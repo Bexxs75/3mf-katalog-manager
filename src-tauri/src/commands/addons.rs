@@ -52,7 +52,7 @@ pub struct EngineInfoDto {
     pub ping_ms: u64,
 }
 
-const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(super) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const ENGINE_TIMEOUT: Duration = Duration::from_secs(15);
 
 impl From<AddonError> for CmdError {
@@ -75,14 +75,14 @@ impl From<AddonError> for CmdError {
     }
 }
 
-fn platform(environment: &RuntimeEnvironment) -> Result<&'static str, AddonError> {
+pub(super) fn platform(environment: &RuntimeEnvironment) -> Result<&'static str, AddonError> {
     if environment.container {
         return Err(AddonError::Unavailable);
     }
     addons::platform_key().ok_or(AddonError::Unavailable)
 }
 
-fn addons_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> CmdResult<PathBuf> {
+pub(super) fn addons_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> CmdResult<PathBuf> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("addons"))
 }
 
@@ -112,21 +112,21 @@ fn base_url() -> String {
     addons::release_base_url(APP_VERSION, cfg!(feature = "preview"))
 }
 
-fn engine_error(error: &ClientError) -> AddonError {
+pub(super) fn engine_error(error: &ClientError) -> AddonError {
     match error {
         ClientError::Incompatible { .. } => AddonError::VersionMismatch { found: String::new(), expected: APP_VERSION.into() },
         other => AddonError::EngineCheck(other.code().to_string()),
     }
 }
 
-fn log_engine_failure(client_error: &ClientError, stderr: &[String]) {
+pub(super) fn log_engine_failure(client_error: &ClientError, stderr: &[String]) {
     log::warn!(target: "addon", "Modell-Splitter antwortet nicht wie erwartet: {client_error}");
     for line in stderr.iter().rev().take(3).rev() {
         log::warn!(target: "addon", "  Engine: {line}");
     }
 }
 
-fn client_options() -> ClientOptions {
+pub(super) fn client_options() -> ClientOptions {
     let mut options = ClientOptions::new("3mf-katalog-manager", APP_VERSION);
     options.handshake_timeout = ENGINE_TIMEOUT;
     options

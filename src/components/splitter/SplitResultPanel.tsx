@@ -1,0 +1,91 @@
+import { useId, type ReactNode, type RefObject } from 'react';
+import { useT } from '../../i18n/LanguageContext';
+import type { SavedParts, SplitPart, SplitResult } from '../../lib/api/splitter';
+import { partLabel } from '../../lib/splitPlanes';
+import type { KeepParts } from './PlaneCutPanel';
+
+/** Parts ticked after a cut: all, or only the ones on side A / B of the first plane. */
+export function initialSelection(parts: SplitPart[], keep: KeepParts): Set<number> {
+  const wanted = keep === 'a' ? 1 : keep === 'b' ? -1 : 0;
+  return new Set(parts.filter(p => !wanted || p.sides[0] === wanted).map(p => p.index));
+}
+
+const cm3 = (mm3: number) => (mm3 / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 });
+const dims = (part: SplitPart) => [0, 1, 2].map(k => Math.round(part.bboxMax[k] - part.bboxMin[k])).join(' × ');
+
+interface Props {
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  result: SplitResult;
+  chosen: Set<number>;
+  onChosen: (next: Set<number>) => void;
+  name: string;
+  onName: (name: string) => void;
+  /** Name used when the field stays empty. */
+  placeholder: string;
+  link: boolean;
+  onLink: (link: boolean) => void;
+  saving: 'catalog' | 'export' | null;
+  saved: SavedParts | null;
+  error: ReactNode;
+}
+
+/** The result of a cut; it takes the place of the tool tabs until the user goes back. */
+export function SplitResultPanel({ headingRef, result, chosen, onChosen, name, onName, placeholder, link, onLink, saving, saved, error }: Props) {
+  const t = useT();
+  const id = useId();
+  const toggle = (index: number, on: boolean) => {
+    const next = new Set(chosen);
+    if (on) next.add(index); else next.delete(index);
+    onChosen(next);
+  };
+  return (
+    <section aria-labelledby={`${id}-title`} className="space-y-3">
+      <h3 ref={headingRef} id={`${id}-title`} tabIndex={-1} className="m-0 text-body font-semibold">
+        {t('splitResultTitle').replace('{0}', String(result.parts.length))}
+      </h3>
+      {!result.exact && <p role="note" className="m-0 px-3 py-2 rounded-[3px] border border-[var(--crit)] text-small">{t('splitResultNotExact')}</p>}
+      <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultHint')}</p>
+      <ul className="m-0 p-0 list-none space-y-1">
+        {result.parts.map(part => (
+          <li key={part.index}>
+            <label className="flex items-start gap-2 px-2 py-1.5 rounded-[3px] border border-[var(--line)] text-small">
+              <input type="checkbox" className="mt-0.5" checked={chosen.has(part.index)} onChange={e => toggle(part.index, e.target.checked)} />
+              <span className="min-w-0 flex-1">
+                <span className="font-semibold">{t('splitPartName').replace('{0}', String(part.index + 1)).replace('{1}', partLabel(part.sides))}</span>
+                <span className="block text-caption text-[var(--ink-2)] tabular-nums">
+                  {dims(part)} mm · {t('splitPartVolume').replace('{0}', cm3(part.volumeMm3))} · {t('splitTriangles').replace('{0}', part.triangles.toLocaleString())}
+                </span>
+                <span className={`block text-caption ${part.watertight ? 'text-[var(--ink-2)]' : 'text-[var(--crit)]'}`}>
+                  {t(part.watertight ? 'splitPartClosed' : 'splitPartOpen')}
+                </span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <div>
+        <label htmlFor={`${id}-name`} className="block text-small font-semibold mb-1">{t('splitCatalogName')}</label>
+        <input id={`${id}-name`} type="text" value={name} placeholder={placeholder} onChange={e => onName(e.target.value)} maxLength={120}
+          aria-describedby={`${id}-name-hint`} className="w-full h-8 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small" />
+        <p id={`${id}-name-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitCatalogNameHint').replace('{0}', `${name.trim() || placeholder}_Teil01`)}</p>
+      </div>
+      <label className="flex items-start gap-2 text-small">
+        <input type="checkbox" className="mt-0.5" checked={link} onChange={e => onLink(e.target.checked)} aria-describedby={`${id}-link-hint`} />
+        <span className="font-semibold">{t('splitLinkOriginal')}</span>
+      </label>
+      <p id={`${id}-link-hint`} className="m-0 ml-6 text-caption text-[var(--ink-2)]">{t('splitLinkOriginalHint')}</p>
+      <div aria-live="polite" className="text-small">
+        {saving && <p role="status" className="m-0">{t(saving === 'catalog' ? 'splitSavingCatalog' : 'splitSavingExport')}</p>}
+        {saved && !saving && (
+          <p role="status" className="m-0">
+            {saved.fileIds.length
+              ? t(saved.bundleId ? 'splitSavedCatalogBundle' : 'splitSavedCatalog').replace('{0}', String(saved.fileIds.length))
+              : t('splitSavedExport').replace('{0}', String(saved.fileNames.length)).replace('{1}', saved.folder)}
+          </p>
+        )}
+        {error && !saving && <p role="alert" className="m-0 text-[var(--crit)]">{error}</p>}
+      </div>
+      <p className="m-0 text-caption text-[var(--ink-3)]">{t('splitResultBackend').replace('{0}', result.backend)}</p>
+    </section>
+  );
+}

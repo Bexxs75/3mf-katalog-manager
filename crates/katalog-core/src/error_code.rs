@@ -354,6 +354,15 @@ error_codes! {
     AddonNotInstalled => "addonNotInstalled",
     /// params: short code of what went wrong (for example `timeout`, `crashed`).
     AddonEngineFailed => "addonEngineFailed",
+    // The model splitter's own actions.
+    /// params: the translation key of the engine's error (`splitterErr...`).
+    SplitterFailed => "splitterFailed",
+    SplitterBusy => "splitterBusy",
+    SplitterSessionGone => "splitterSessionGone",
+    SplitterSourceUnreadable => "splitterSourceUnreadable",
+    /// params: the OS error kind.
+    SplitterWriteFailed => "splitterWriteFailed",
+    SplitterTargetTaken => "splitterTargetTaken",
     ArchiveTargetNotApproved => "archiveTargetNotApproved",
     /// params: path of the target folder.
     ArchiveTargetMissing => "archiveTargetMissing",

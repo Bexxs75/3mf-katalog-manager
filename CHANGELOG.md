@@ -12,6 +12,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 ### Added
 
 - Model splitter add-on (frame): a new "Add-ons" section in the settings installs, updates and removes the optional splitter package (downloaded only on click, signature-checked, with progress and cancel). Once installed, the model context menu offers "Split …", which opens a window that starts the splitter and shows its version; the splitting tools follow later. Without the package the catalog looks and behaves exactly as before.
+- Model splitter, plane cut: "Split …" now opens the "Split model" window with a 3D preview and the tools as tabs. The plane cut works: one or more planes along X, Y or Z, placed with a slider or in millimetres and tilted if needed; the preview shows the planes, the resulting parts (optionally pulled apart) and the cut outline. The cut faces are closed so every part is printable. The result lists the parts with size and volume; chosen parts are saved as new catalog models next to the original (by default linked with it as a "parts" bundle, the original file is never changed) or exported as 3MF or STL. Progress and cancel are shown while the parts are computed. "Separate by colour", "Fit to printer" and "Connectors" already show their settings and follow in a later version.
 
 ## [0.19.0] - 2026-11-26
 
@@ -962,6 +963,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 ### Hinzugefügt
 
 - Zusatzpaket Modell-Splitter (Gerüst): Ein neuer Abschnitt „Zusatzpakete“ in den Einstellungen installiert, aktualisiert und entfernt das optionale Splitter-Paket (Download nur nach Klick, mit Signaturprüfung, Fortschritt und Abbrechen). Ist es installiert, bietet das Kontextmenü der Modelle „Teilen …“; das öffnet ein Fenster, das den Splitter startet und seine Version zeigt; die Werkzeuge zum Teilen folgen später. Ohne das Paket sieht der Katalog genauso aus und verhält sich wie bisher.
+- Modell-Splitter, Ebenenschnitt: „Teilen …“ öffnet jetzt das Fenster „Modell teilen“ mit 3D-Vorschau und den Werkzeugen als Tabs. Der Ebenenschnitt funktioniert: eine oder mehrere Ebenen entlang X, Y oder Z, per Schieber oder in Millimetern gesetzt und bei Bedarf geneigt; die Vorschau zeigt die Ebenen, die entstehenden Teile (auf Wunsch auseinandergezogen) und die Schnittkontur. Die Schnittflächen werden geschlossen, jedes Teil ist druckbar. Das Ergebnis listet die Teile mit Maßen und Volumen; ausgewählte Teile werden als neue Katalogmodelle neben dem Original gespeichert (standardmäßig als Bündel „Teile“ mit ihm verknüpft, die Originaldatei bleibt unverändert) oder als 3MF bzw. STL exportiert. Während der Berechnung gibt es Fortschritt und Abbrechen. „Nach Farbe trennen“, „An Drucker anpassen“ und „Verbinder“ zeigen schon ihre Einstellungen und folgen in einer späteren Version.
 
 ## [0.19.0] - 2026-11-26
 

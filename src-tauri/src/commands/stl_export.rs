@@ -84,7 +84,7 @@ fn is_step(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "stp" | "step"))
 }
 
-fn load_meshes(source: &Path) -> CmdResult<Vec<RenderMesh>> {
+pub(crate) fn load_meshes(source: &Path) -> CmdResult<Vec<RenderMesh>> {
     if is_step(source) {
         return super::files::step_geometry(source).map_err(|e| read_error(e.code, &e.message, source, true));
     }

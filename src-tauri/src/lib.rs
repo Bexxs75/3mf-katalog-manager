@@ -298,6 +298,7 @@ pub fn run() {
             app.manage(commands::DiagnosticsState::default());
             app.manage(commands::UpdaterState::default());
             app.manage(commands::AddonsState::default());
+            app.manage(commands::SplitterState::default());
             commands::sync_linux_menu_path();
             // Reports that slicers left while the program was closed.
             commands::ingest_and_notify(app.handle());
@@ -561,6 +562,11 @@ pub fn run() {
             commands::cancel_addon_install,
             commands::remove_addon,
             commands::splitter_engine_info,
+            commands::splitter_cut_plane,
+            commands::splitter_cancel,
+            commands::splitter_discard,
+            commands::splitter_save_to_catalog,
+            commands::splitter_export_parts,
             commands::open_release_url,
             commands::open_discord_invite,
             commands::get_upgrade_notice,
