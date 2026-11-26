@@ -1,0 +1,393 @@
+//! Line protocol between the catalog and the model splitter engine.
+//!
+//! The engine runs as its own process (sidecar). Both sides exchange one JSON
+//! object per line over standard input and output, UTF-8, `\n` terminated:
+//!
+//! * The catalog sends requests: `{"id": 7, "cmd": "checksum", "args": {...}}`.
+//! * The engine answers each request with exactly one final message, either
+//!   `{"type": "result", "id": 7, "data": {...}}` or
+//!   `{"type": "error", "id": 7, "error": {...}}`. Long-running requests may send
+//!   any number of `{"type": "progress", "id": 7, ...}` lines before that.
+//! * A line that cannot be tied to a request (unparsable, too long) is answered
+//!   with an error whose `id` is `null`.
+//!
+//! Model data never travels through the pipe: requests name input and output
+//! files by absolute path, so a line stays small and the limits below stay
+//! meaningful. The first request of a session must be `hello`, which agrees on a
+//! protocol version; a newer catalog can then still talk to an older engine and
+//! the other way round, as long as their version ranges overlap.
+//!
+//! The engine writes diagnostics to standard error. It never writes file paths
+//! or file contents there, because the catalog may copy those lines into its log.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::io::{self, BufRead};
+
+pub mod client;
+
+/// Newest protocol version this crate speaks.
+pub const PROTOCOL_VERSION: u32 = 1;
+/// Oldest protocol version this crate still speaks.
+pub const MIN_PROTOCOL_VERSION: u32 = 1;
+/// Name the engine reports in `hello`; also the file name of its program.
+pub const ENGINE_NAME: &str = "mf-splitter-engine";
+/// Longest line either side accepts, newline excluded. Requests carry paths and
+/// options only, so this is generous; it exists so a broken peer cannot make the
+/// other side buffer without bound.
+pub const MAX_LINE_BYTES: usize = 1024 * 1024;
+/// Default for the largest input file the engine opens.
+pub const DEFAULT_MAX_FILE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+/// Command names. Everything starting with `debug.` exists only when the engine
+/// was started with [`DEBUG_ENV`] set; tests use them to provoke slow, crashing
+/// or misbehaving engines.
+pub mod cmd {
+    pub const HELLO: &str = "hello";
+    pub const VERSION: &str = "version";
+    pub const CAPABILITIES: &str = "capabilities";
+    pub const PING: &str = "ping";
+    pub const SHUTDOWN: &str = "shutdown";
+    pub const CANCEL: &str = "cancel";
+    /// Reads a file given by path and reports its size and SHA-256. The first
+    /// command with a file argument, progress and cancellation; later phases add
+    /// the geometry commands next to it.
+    pub const CHECKSUM: &str = "checksum";
+    pub const DEBUG_WAIT: &str = "debug.wait";
+    pub const DEBUG_CRASH: &str = "debug.crash";
+    pub const DEBUG_GARBAGE: &str = "debug.garbage";
+}
+
+/// Set to `1` to enable the `debug.*` commands.
+pub const DEBUG_ENV: &str = "MF_SPLITTER_ENGINE_DEBUG";
+/// Overrides [`DEFAULT_MAX_FILE_BYTES`] (tests).
+pub const MAX_FILE_BYTES_ENV: &str = "MF_SPLITTER_ENGINE_MAX_FILE_BYTES";
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub id: u64,
+    pub cmd: String,
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub args: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Message {
+    Result { id: u64, data: Value },
+    Progress { id: u64, #[serde(flatten)] progress: Progress },
+    Error { id: Option<u64>, error: EngineError },
+}
+
+impl Message {
+    pub fn id(&self) -> Option<u64> {
+        match self {
+            Self::Result { id, .. } | Self::Progress { id, .. } => Some(*id),
+            Self::Error { id, .. } => *id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    /// Units done so far (bytes, triangles, ... depending on `stage`).
+    pub done: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+    /// Stable name of the current step, e.g. `read`. The interface translates it.
+    pub stage: String,
+}
+
+/// Stable error codes. The interface translates `message_key`; `params` hold
+/// data only (numbers, names), never wording, and never file paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorKind {
+    BadRequest,
+    UnknownCommand,
+    ProtocolUnsupported,
+    NotReady,
+    LineTooLong,
+    PathNotAbsolute,
+    FileNotFound,
+    NotAFile,
+    FileTooLarge,
+    PermissionDenied,
+    Io,
+    Cancelled,
+    Busy,
+    /// The engine has no geometry module for the requested operation.
+    Unsupported,
+    Internal,
+    /// A code from a newer engine this side does not know yet.
+    #[serde(other)]
+    Unknown,
+}
+
+impl ErrorKind {
+    pub const ALL: &'static [ErrorKind] = &[
+        Self::BadRequest, Self::UnknownCommand, Self::ProtocolUnsupported, Self::NotReady,
+        Self::LineTooLong, Self::PathNotAbsolute, Self::FileNotFound, Self::NotAFile,
+        Self::FileTooLarge, Self::PermissionDenied, Self::Io, Self::Cancelled, Self::Busy,
+        Self::Unsupported, Self::Internal, Self::Unknown,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BadRequest => "bad_request",
+            Self::UnknownCommand => "unknown_command",
+            Self::ProtocolUnsupported => "protocol_unsupported",
+            Self::NotReady => "not_ready",
+            Self::LineTooLong => "line_too_long",
+            Self::PathNotAbsolute => "path_not_absolute",
+            Self::FileNotFound => "file_not_found",
+            Self::NotAFile => "not_a_file",
+            Self::FileTooLarge => "file_too_large",
+            Self::PermissionDenied => "permission_denied",
+            Self::Io => "io",
+            Self::Cancelled => "cancelled",
+            Self::Busy => "busy",
+            Self::Unsupported => "unsupported",
+            Self::Internal => "internal",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// Key of the translated text in the catalog's dictionaries.
+    pub const fn message_key(self) -> &'static str {
+        match self {
+            Self::BadRequest => "splitterErrBadRequest",
+            Self::UnknownCommand => "splitterErrUnknownCommand",
+            Self::ProtocolUnsupported => "splitterErrProtocolUnsupported",
+            Self::NotReady => "splitterErrNotReady",
+            Self::LineTooLong => "splitterErrLineTooLong",
+            Self::PathNotAbsolute => "splitterErrPathNotAbsolute",
+            Self::FileNotFound => "splitterErrFileNotFound",
+            Self::NotAFile => "splitterErrNotAFile",
+            Self::FileTooLarge => "splitterErrFileTooLarge",
+            Self::PermissionDenied => "splitterErrPermissionDenied",
+            Self::Io => "splitterErrIo",
+            Self::Cancelled => "splitterErrCancelled",
+            Self::Busy => "splitterErrBusy",
+            Self::Unsupported => "splitterErrUnsupported",
+            Self::Internal => "splitterErrInternal",
+            Self::Unknown => "splitterErrUnknown",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineError {
+    pub code: ErrorKind,
+    pub message_key: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, String>,
+    /// Short technical hint for the log (an OS error kind, a serde message).
+    /// Never a path and never meant for the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+impl EngineError {
+    pub fn new(code: ErrorKind) -> Self {
+        Self { code, message_key: code.message_key().to_string(), params: BTreeMap::new(), detail: None }
+    }
+
+    pub fn param(mut self, key: &str, value: impl ToString) -> Self {
+        self.params.insert(key.to_string(), value.to_string());
+        self
+    }
+
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        let mut detail: String = detail.into();
+        truncate_utf8(&mut detail, 200);
+        self.detail = Some(detail);
+        self
+    }
+}
+
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.code.as_str())?;
+        if let Some(detail) = &self.detail {
+            write!(f, " ({detail})")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for EngineError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtocolRange {
+    pub min: u32,
+    pub max: u32,
+}
+
+impl ProtocolRange {
+    pub const SUPPORTED: Self = Self { min: MIN_PROTOCOL_VERSION, max: PROTOCOL_VERSION };
+}
+
+/// Highest version both ranges contain, if any.
+pub fn negotiate(ours: ProtocolRange, theirs: ProtocolRange) -> Option<u32> {
+    let high = ours.max.min(theirs.max);
+    let low = ours.min.max(theirs.min);
+    (high >= low).then_some(high)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HelloArgs {
+    pub protocol: ProtocolRange,
+    pub client: String,
+    pub client_version: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Limits {
+    pub max_line_bytes: u64,
+    pub max_file_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HelloResult {
+    /// The agreed protocol version.
+    pub protocol: u32,
+    pub engine: String,
+    pub version: String,
+    pub limits: Limits,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionResult {
+    pub engine: String,
+    pub version: String,
+    pub protocol: ProtocolRange,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeometryInfo {
+    pub name: String,
+    pub version: String,
+    pub operations: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capabilities {
+    pub commands: Vec<String>,
+    /// The plugged-in geometry module; `None` while the engine is only the frame.
+    pub geometry: Option<GeometryInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PathArgs {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CancelArgs {
+    pub target: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChecksumResult {
+    pub size: u64,
+    pub sha256: String,
+}
+
+/// Serialises a message as one protocol line, newline included.
+pub fn encode_line<T: Serialize>(value: &T) -> String {
+    // Our own types always serialise; a failure would be a programming error.
+    let mut line = serde_json::to_string(value).expect("protocol values serialise");
+    line.push('\n');
+    line
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Line {
+    /// One line without its terminator (`\n` or `\r\n`).
+    Complete(Vec<u8>),
+    /// The line was longer than allowed. It has been read up to its end and
+    /// dropped, so the stream is in step again.
+    TooLong,
+    Eof,
+}
+
+/// Reads one line of at most `max` bytes without ever buffering more than that.
+/// A last line without terminator still counts as a line.
+pub fn read_line_limited<R: BufRead + ?Sized>(reader: &mut R, max: usize) -> io::Result<Line> {
+    let mut line = Vec::new();
+    let mut too_long = false;
+    loop {
+        let available = match reader.fill_buf() {
+            Ok(buf) => buf,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if available.is_empty() {
+            return Ok(if too_long { Line::TooLong } else if line.is_empty() { Line::Eof } else { Line::Complete(line) });
+        }
+        let (chunk, found_end) = match available.iter().position(|&b| b == b'\n') {
+            Some(pos) => (&available[..pos], Some(pos + 1)),
+            None => (available, None),
+        };
+        if !too_long {
+            if line.len() + chunk.len() > max {
+                too_long = true;
+                line = Vec::new();
+            } else {
+                line.extend_from_slice(chunk);
+            }
+        }
+        let consumed = found_end.unwrap_or(available.len());
+        reader.consume(consumed);
+        if found_end.is_some() {
+            if too_long {
+                return Ok(Line::TooLong);
+            }
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            return Ok(Line::Complete(line));
+        }
+    }
+}
+
+/// Cuts `text` to at most `max` bytes on a character boundary.
+pub fn truncate_utf8(text: &mut String, max: usize) {
+    if text.len() <= max {
+        return;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+}
+
+/// Replaces everything that looks like a file path before a line goes into a
+/// log. The engine is not supposed to print paths at all; this is the second
+/// line of defence, because logs end up in bug reports.
+pub fn redact_paths(text: &str) -> String {
+    text.split(' ')
+        .map(|word| {
+            let drive_letter = word.as_bytes().get(1) == Some(&b':')
+                && word.as_bytes().first().is_some_and(u8::is_ascii_alphabetic);
+            let looks_like_path = word.contains('/') || word.contains('\\') || drive_letter;
+            if looks_like_path { "<path>" } else { word }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+mod tests;

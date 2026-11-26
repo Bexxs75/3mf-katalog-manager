@@ -1,0 +1,82 @@
+use super::*;
+use serde_json::json;
+use std::io::Cursor;
+
+#[test]
+fn messages_have_the_documented_wire_shape() {
+    let result = Message::Result { id: 3, data: json!({"pong": true}) };
+    assert_eq!(serde_json::to_value(&result).unwrap(), json!({"type": "result", "id": 3, "data": {"pong": true}}));
+    let progress = Message::Progress { id: 4, progress: Progress { done: 10, total: Some(20), stage: "read".into() } };
+    assert_eq!(serde_json::to_value(&progress).unwrap(), json!({"type": "progress", "id": 4, "done": 10, "total": 20, "stage": "read"}));
+    let error = Message::Error { id: None, error: EngineError::new(ErrorKind::LineTooLong).param("max", 5) };
+    assert_eq!(
+        serde_json::to_value(&error).unwrap(),
+        json!({"type": "error", "id": null, "error": {"code": "line_too_long", "messageKey": "splitterErrLineTooLong", "params": {"max": "5"}}})
+    );
+    for message in [result, progress, error] {
+        let line = encode_line(&message);
+        assert!(line.ends_with('\n') && !line[..line.len() - 1].contains('\n'));
+        assert_eq!(serde_json::from_str::<Message>(&line).unwrap(), message);
+    }
+}
+
+#[test]
+fn requests_without_args_parse() {
+    let request: Request = serde_json::from_str(r#"{"id":1,"cmd":"ping"}"#).unwrap();
+    assert_eq!(request, Request { id: 1, cmd: "ping".into(), args: Value::Null });
+    assert_eq!(encode_line(&request), "{\"id\":1,\"cmd\":\"ping\"}\n");
+}
+
+#[test]
+fn error_codes_are_stable_and_unknown_codes_still_parse() {
+    for kind in ErrorKind::ALL {
+        let text = serde_json::to_value(kind).unwrap();
+        assert_eq!(text, json!(kind.as_str()));
+        assert!(kind.message_key().starts_with("splitterErr"));
+        assert_eq!(serde_json::from_value::<ErrorKind>(text).unwrap(), *kind);
+    }
+    assert_eq!(serde_json::from_value::<ErrorKind>(json!("something_new")).unwrap(), ErrorKind::Unknown);
+    let keys: std::collections::HashSet<_> = ErrorKind::ALL.iter().map(|k| k.message_key()).collect();
+    assert_eq!(keys.len(), ErrorKind::ALL.len());
+}
+
+#[test]
+fn negotiation_picks_the_highest_common_version() {
+    let r = |min, max| ProtocolRange { min, max };
+    assert_eq!(negotiate(r(1, 3), r(2, 5)), Some(3));
+    assert_eq!(negotiate(r(1, 1), r(1, 1)), Some(1));
+    assert_eq!(negotiate(r(1, 2), r(3, 4)), None);
+    assert_eq!(negotiate(r(3, 4), r(1, 2)), None);
+}
+
+#[test]
+fn line_reader_splits_limits_and_resynchronises() {
+    let input = b"short\r\nexactly10!\nthis line is too long\nafter\nlast-without-newline";
+    let mut reader = std::io::BufReader::with_capacity(4, Cursor::new(&input[..]));
+    assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::Complete(b"short".to_vec()));
+    assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::Complete(b"exactly10!".to_vec()));
+    assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::TooLong);
+    assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::Complete(b"after".to_vec()));
+    assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::TooLong);
+    assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::Eof);
+    let mut empty = Cursor::new(&b"\n"[..]);
+    assert_eq!(read_line_limited(&mut empty, 10).unwrap(), Line::Complete(Vec::new()));
+    assert_eq!(read_line_limited(&mut empty, 10).unwrap(), Line::Eof);
+}
+
+#[test]
+fn paths_never_reach_the_log() {
+    assert_eq!(redact_paths("cannot open /home/user/secret.3mf now"), "cannot open <path> now");
+    assert_eq!(redact_paths(r"failed C:\Users\me\x.stl"), "failed <path>");
+    assert_eq!(redact_paths("D:relative too"), "<path> too");
+    assert_eq!(redact_paths("plain words stay"), "plain words stay");
+}
+
+#[test]
+fn truncation_respects_character_boundaries() {
+    let mut text = "ääää".to_string();
+    truncate_utf8(&mut text, 3);
+    assert_eq!(text, "ä");
+    let detail = EngineError::new(ErrorKind::Io).detail("x".repeat(500));
+    assert_eq!(detail.detail.unwrap().len(), 200);
+}
