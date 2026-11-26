@@ -193,8 +193,18 @@ fn a_silent_program_times_out_at_the_handshake() {
     }
     let mut options = options(false);
     options.handshake_timeout = Duration::from_millis(300);
-    let started = Instant::now();
-    let error = EngineClient::spawn(&fake, &options).err();
+    // Another test may fork while the script's write handle is still open; the
+    // child then holds it until its exec and this exec fails with "text file busy".
+    let mut error = None;
+    let mut started = Instant::now();
+    for _ in 0..20 {
+        started = Instant::now();
+        error = EngineClient::spawn(&fake, &options).err();
+        if !matches!(error, Some(ClientError::Spawn(std::io::ErrorKind::ExecutableFileBusy))) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert!(matches!(error, Some(ClientError::Timeout)), "{error:?}");
     assert!(started.elapsed() < Duration::from_secs(5), "the silent process was killed, not waited for");
     std::fs::remove_dir_all(&dir).unwrap();

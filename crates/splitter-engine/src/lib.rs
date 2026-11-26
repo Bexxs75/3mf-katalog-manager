@@ -8,7 +8,7 @@
 
 use serde_json::{json, Value};
 use splitter_protocol::{
-    cmd, encode_line, negotiate, read_line_limited, CancelArgs, Capabilities, EngineError, ErrorKind, HelloArgs,
+    cmd, encode_line, negotiate, read_line_limited, CancelArgs, Capabilities, CutPlaneArgs, EngineError, ErrorKind, HelloArgs,
     HelloResult, Limits, Line, Message, PathArgs, Progress, ProtocolRange, Request, VersionResult,
     DEFAULT_MAX_FILE_BYTES, ENGINE_NAME, MAX_LINE_BYTES,
 };
@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 pub mod geometry;
 mod jobs;
+pub mod mesh_io;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -86,6 +87,12 @@ pub(crate) struct ProgressSink<'a> {
 }
 
 impl ProgressSink<'_> {
+    /// Switches to the next named step; its first report always goes out.
+    pub(crate) fn set_stage(&mut self, stage: &'static str) {
+        self.stage = stage;
+        self.last = None;
+    }
+
     pub(crate) fn report(&mut self, done: u64, total: Option<u64>) {
         let now = Instant::now();
         let finished = total.is_some_and(|t| done >= t);
@@ -190,6 +197,18 @@ impl Session {
                     Err(e) => self.out.error(Some(id), e),
                 };
             }
+            cmd::CUT_PLANE => {
+                let Some(backend) = geometry::backend().filter(|b| b.offers(splitter_protocol::OP_PLANE_CUT)) else {
+                    return self.out.error(Some(id), EngineError::new(ErrorKind::Unsupported).param("operation", splitter_protocol::OP_PLANE_CUT));
+                };
+                return match args::<CutPlaneArgs>(raw) {
+                    Ok(cut) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| jobs::cut_plane(cut, backend, max, cancel, progress))
+                    }
+                    Err(e) => self.out.error(Some(id), e),
+                };
+            }
             cmd::DEBUG_WAIT if self.config.debug => {
                 let ms = raw.get("ms").and_then(Value::as_u64).unwrap_or(1000);
                 return self.start_job(id, "wait", move |cancel, progress| jobs::wait(ms, cancel, progress));
@@ -232,6 +251,9 @@ impl Session {
             .iter()
             .map(|c| c.to_string())
             .collect();
+        if geometry::backend().is_some_and(|b| b.offers(splitter_protocol::OP_PLANE_CUT)) {
+            commands.push(cmd::CUT_PLANE.to_string());
+        }
         if self.config.debug {
             commands.extend([cmd::DEBUG_WAIT, cmd::DEBUG_CRASH, cmd::DEBUG_GARBAGE].iter().map(|c| c.to_string()));
         }

@@ -1,0 +1,12 @@
+[package]
+name = "splitter-testkit"
+description = "Deterministic reference meshes, property-test strategies and assertion helpers for the splitter crates"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+splitter-mesh = { path = "../splitter-mesh" }
+proptest = { version = "1", default-features = false, features = ["std"] }

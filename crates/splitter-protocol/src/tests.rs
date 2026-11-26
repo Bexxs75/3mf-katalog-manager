@@ -80,3 +80,60 @@ fn truncation_respects_character_boundaries() {
     let detail = EngineError::new(ErrorKind::Io).detail("x".repeat(500));
     assert_eq!(detail.detail.unwrap().len(), 200);
 }
+
+/// The interface keeps one text per engine error. This list is what its
+/// dictionary test reads, so a new error kind cannot reach users untranslated.
+const MESSAGE_KEY_LIST: &str = include_str!("../../../src/lib/splitterErrorKeys.json");
+
+fn message_key_list_json() -> String {
+    let keys: Vec<String> = ErrorKind::ALL.iter().map(|k| format!("  \"{}\"", k.message_key())).collect();
+    format!("[\n{}\n]\n", keys.join(",\n"))
+}
+
+#[test]
+fn message_key_list_matches_the_error_kinds() {
+    assert_eq!(
+        MESSAGE_KEY_LIST,
+        message_key_list_json(),
+        "src/lib/splitterErrorKeys.json is out of date; run `cargo test -p splitter-protocol regenerate_message_key_list -- --ignored`"
+    );
+}
+
+#[test]
+#[ignore]
+fn regenerate_message_key_list() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/lib/splitterErrorKeys.json");
+    std::fs::write(path, message_key_list_json()).unwrap();
+}
+
+#[test]
+fn cut_requests_have_the_documented_wire_shape() {
+    let args: CutPlaneArgs = serde_json::from_value(json!({
+        "input": "/tmp/in.stl", "outputDir": "/tmp/out",
+        "planes": [{"origin": [0.0, 0.0, 5.0], "normal": [0.0, 0.0, 1.0]}]
+    }))
+    .unwrap();
+    // Capping is the default: an uncapped part is not printable.
+    assert!(args.cap);
+    assert!(!args.separate_pieces);
+    assert_eq!(args.planes[0].origin, [0.0, 0.0, 5.0]);
+    let part = CutPartInfo {
+        file: "part-01.stl".into(), triangles: 12, volume_mm3: 1.5, bbox_min: [0.0; 3], bbox_max: [1.0; 3],
+        sides: vec![1, -1], watertight: true,
+    };
+    let value = serde_json::to_value(&part).unwrap();
+    assert_eq!(value["volumeMm3"], json!(1.5));
+    assert_eq!(value["bboxMin"], json!([0.0, 0.0, 0.0]));
+    assert_eq!(value["sides"], json!([1, -1]));
+}
+
+#[test]
+fn planes_normalise_and_reject_what_is_no_plane() {
+    let plane = CutPlane { origin: [1.0, 2.0, 3.0], normal: [0.0, 0.0, 4.0] }.normalized().unwrap();
+    assert_eq!(plane.normal, [0.0, 0.0, 1.0]);
+    assert!((plane.distance([5.0, 5.0, 10.0]) - 7.0).abs() < 1e-12);
+    assert!(plane.distance([0.0, 0.0, 0.0]) < 0.0);
+    assert!(CutPlane { origin: [0.0; 3], normal: [0.0; 3] }.normalized().is_none());
+    assert!(CutPlane { origin: [f64::NAN, 0.0, 0.0], normal: [1.0, 0.0, 0.0] }.normalized().is_none());
+    assert!(CutPlane { origin: [0.0; 3], normal: [f64::INFINITY, 0.0, 0.0] }.normalized().is_none());
+}

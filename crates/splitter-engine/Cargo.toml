@@ -10,10 +10,12 @@ publish = false
 name = "mf-splitter-engine"
 path = "src/main.rs"
 
-# The geometry module is chosen separately and plugs in behind `geometry::Backend`;
-# until then the engine is the frame only and depends on nothing that computes meshes.
+# The geometry kernel plugs in behind `geometry::Backend` (module `kernel`); the
+# protocol layer never touches its types. `geometry::stub` stays for tests.
 [dependencies]
 splitter-protocol = { path = "../splitter-protocol" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+splitter-kernel = { path = "../splitter-kernel" }
+splitter-mesh = { path = "../splitter-mesh" }

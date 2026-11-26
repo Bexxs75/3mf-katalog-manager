@@ -54,6 +54,11 @@ pub mod cmd {
     /// command with a file argument, progress and cancellation; later phases add
     /// the geometry commands next to it.
     pub const CHECKSUM: &str = "checksum";
+    /// Cuts a mesh file along one or more planes and writes every resulting part
+    /// as its own file into a folder the catalog provides ([`super::CutPlaneArgs`]).
+    /// Offered only when the plugged-in geometry module lists the operation
+    /// [`super::OP_PLANE_CUT`].
+    pub const CUT_PLANE: &str = "cut_plane";
     pub const DEBUG_WAIT: &str = "debug.wait";
     pub const DEBUG_CRASH: &str = "debug.crash";
     pub const DEBUG_GARBAGE: &str = "debug.garbage";
@@ -121,6 +126,20 @@ pub enum ErrorKind {
     /// The engine has no geometry module for the requested operation.
     Unsupported,
     Internal,
+    /// The input file is not a mesh the engine can read (damaged, wrong format, empty).
+    MeshUnreadable,
+    /// A cut plane has a zero or non-finite normal or a non-finite origin.
+    InvalidPlane,
+    /// More planes than [`MAX_PLANES`], or none at all.
+    TooManyPlanes,
+    /// No plane crosses the model: cutting would give back the model unchanged.
+    NothingToCut,
+    /// The cut would give more parts than [`MAX_PARTS`].
+    TooManyParts,
+    /// The output folder is missing, not a folder, or not empty.
+    OutputUnusable,
+    /// The geometry module gave up on this model (self-intersecting, open, ...).
+    GeometryFailed,
     /// A code from a newer engine this side does not know yet.
     #[serde(other)]
     Unknown,
@@ -131,7 +150,8 @@ impl ErrorKind {
         Self::BadRequest, Self::UnknownCommand, Self::ProtocolUnsupported, Self::NotReady,
         Self::LineTooLong, Self::PathNotAbsolute, Self::FileNotFound, Self::NotAFile,
         Self::FileTooLarge, Self::PermissionDenied, Self::Io, Self::Cancelled, Self::Busy,
-        Self::Unsupported, Self::Internal, Self::Unknown,
+        Self::Unsupported, Self::Internal, Self::MeshUnreadable, Self::InvalidPlane, Self::TooManyPlanes,
+        Self::NothingToCut, Self::TooManyParts, Self::OutputUnusable, Self::GeometryFailed, Self::Unknown,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -151,6 +171,13 @@ impl ErrorKind {
             Self::Busy => "busy",
             Self::Unsupported => "unsupported",
             Self::Internal => "internal",
+            Self::MeshUnreadable => "mesh_unreadable",
+            Self::InvalidPlane => "invalid_plane",
+            Self::TooManyPlanes => "too_many_planes",
+            Self::NothingToCut => "nothing_to_cut",
+            Self::TooManyParts => "too_many_parts",
+            Self::OutputUnusable => "output_unusable",
+            Self::GeometryFailed => "geometry_failed",
             Self::Unknown => "unknown",
         }
     }
@@ -173,6 +200,13 @@ impl ErrorKind {
             Self::Busy => "splitterErrBusy",
             Self::Unsupported => "splitterErrUnsupported",
             Self::Internal => "splitterErrInternal",
+            Self::MeshUnreadable => "splitterErrMeshUnreadable",
+            Self::InvalidPlane => "splitterErrInvalidPlane",
+            Self::TooManyPlanes => "splitterErrTooManyPlanes",
+            Self::NothingToCut => "splitterErrNothingToCut",
+            Self::TooManyParts => "splitterErrTooManyParts",
+            Self::OutputUnusable => "splitterErrOutputUnusable",
+            Self::GeometryFailed => "splitterErrGeometryFailed",
             Self::Unknown => "splitterErrUnknown",
         }
     }
@@ -302,6 +336,92 @@ pub struct CancelArgs {
 pub struct ChecksumResult {
     pub size: u64,
     pub sha256: String,
+}
+
+/// Operation name a geometry module lists in [`GeometryInfo::operations`] when it
+/// can serve [`cmd::CUT_PLANE`].
+pub const OP_PLANE_CUT: &str = "plane_cut";
+/// Most planes one `cut_plane` request may carry.
+pub const MAX_PLANES: usize = 16;
+/// Most parts one `cut_plane` request may produce (every plane can at most double
+/// the count; disconnected pieces add more).
+pub const MAX_PARTS: usize = 256;
+
+/// A cut plane in model coordinates (mm, Z up). The `normal` points from the
+/// "back" side (`-1`) to the "front" side (`+1`) and need not be unit length.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CutPlane {
+    pub origin: [f64; 3],
+    pub normal: [f64; 3],
+}
+
+impl CutPlane {
+    /// The plane with a unit normal, or `None` when it cannot describe a plane.
+    pub fn normalized(&self) -> Option<CutPlane> {
+        let [x, y, z] = self.normal;
+        let length = (x * x + y * y + z * z).sqrt();
+        let finite = self.origin.iter().chain(&self.normal).all(|v| v.is_finite());
+        (finite && length > 1e-12).then(|| CutPlane { origin: self.origin, normal: [x / length, y / length, z / length] })
+    }
+
+    /// Signed distance of `point` from the plane, in units of the normal's length.
+    pub fn distance(&self, point: [f64; 3]) -> f64 {
+        (0..3).map(|i| (point[i] - self.origin[i]) * self.normal[i]).sum()
+    }
+}
+
+/// Arguments of [`cmd::CUT_PLANE`]. Both paths are absolute and chosen by the
+/// catalog; the engine reads `input` and only ever creates new files directly in
+/// `output_dir`, which must exist and be empty.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CutPlaneArgs {
+    /// Mesh file to cut (binary or ASCII STL; further formats as the engine learns them).
+    pub input: String,
+    pub output_dir: String,
+    /// 1 to [`MAX_PLANES`] planes; all of them cut the whole model.
+    pub planes: Vec<CutPlane>,
+    /// Close every cut opening with a flat cap so each part is a closed solid.
+    #[serde(default = "default_true")]
+    pub cap: bool,
+    /// Split each side further into its disconnected pieces.
+    #[serde(default)]
+    pub separate_pieces: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// One part of a cut, written as a binary STL into the output folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CutPartInfo {
+    /// File name inside `output_dir` (never a path).
+    pub file: String,
+    pub triangles: u64,
+    /// Enclosed volume in mm³; only meaningful when `watertight` is true.
+    pub volume_mm3: f64,
+    pub bbox_min: [f64; 3],
+    pub bbox_max: [f64; 3],
+    /// Side of every plane, in request order: `1` in front of it, `-1` behind it.
+    pub sides: Vec<i8>,
+    /// Every edge is shared by exactly two triangles.
+    pub watertight: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CutPlaneResult {
+    pub parts: Vec<CutPartInfo>,
+    /// `name version` of the geometry module that did the work.
+    pub backend: String,
+    /// False for a module that only approximates (the stub sorts whole triangles
+    /// instead of cutting them); the interface then says the result is a preview.
+    pub exact: bool,
+    /// Whether the openings were capped.
+    pub capped: bool,
 }
 
 /// Serialises a message as one protocol line, newline included.
