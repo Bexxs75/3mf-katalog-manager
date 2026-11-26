@@ -19,6 +19,14 @@ describe('model menu definitions', () => {
       expect(actions.some(action => action.id === 'slicer')).toBe(!web);
     }
   });
+  it('offers the splitter only on the desktop and for a single file', () => {
+    const ids = (options: Parameters<typeof modelMenuActions>[0]) => modelMenuActions(options).map(action => action.id);
+    const base = { favorite: false, queue: false, printed: false } as const;
+    expect(ids({ ...base, web: false, count: 1 })).toContain('split');
+    expect(ids({ ...base, web: false, count: 2 })).not.toContain('split');
+    expect(ids({ ...base, web: true, count: 1 })).not.toContain('split');
+    expect(modelMenuActions({ ...base, web: false, count: 1 }).find(action => action.id === 'split')).toMatchObject({ group: 'files', label: 'splitterMenuSplit' });
+  });
   it('uses all selected models only if the context model belongs to the selection', () => {
     const models = ['a', 'b', 'c'].map(id => makeModelFile({ id }));
     expect(contextSelection(models, 'b', new Set(['a', 'b'])).map(model => model.id)).toEqual(['a', 'b']);

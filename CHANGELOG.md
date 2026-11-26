@@ -9,6 +9,10 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
+### Added
+
+- Model splitter add-on (frame): a new "Add-ons" section in the settings installs, updates and removes the optional splitter package (downloaded only on click, signature-checked, with progress and cancel). Once installed, the model context menu offers "Split …", which opens a window that starts the splitter and shows its version; the splitting tools follow later. Without the package the catalog looks and behaves exactly as before.
+
 ## [0.19.0] - 2026-11-26
 
 ### Added
@@ -954,6 +958,10 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Ve
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
 
 ## [Unreleased]
+
+### Hinzugefügt
+
+- Zusatzpaket Modell-Splitter (Gerüst): Ein neuer Abschnitt „Zusatzpakete“ in den Einstellungen installiert, aktualisiert und entfernt das optionale Splitter-Paket (Download nur nach Klick, mit Signaturprüfung, Fortschritt und Abbrechen). Ist es installiert, bietet das Kontextmenü der Modelle „Teilen …“; das öffnet ein Fenster, das den Splitter startet und seine Version zeigt; die Werkzeuge zum Teilen folgen später. Ohne das Paket sieht der Katalog genauso aus und verhält sich wie bisher.
 
 ## [0.19.0] - 2026-11-26
 

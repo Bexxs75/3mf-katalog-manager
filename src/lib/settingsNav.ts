@@ -5,12 +5,12 @@ export type SettingsTab = 'general' | 'catalog' | 'services' | 'maintenance' | '
 export type SettingsSectionId =
   | 'appearance' | 'language' | 'controls' | 'printMethod' | 'printers' | 'program'
   | 'storage' | 'sources' | 'import' | 'sync' | 'autoTags' | 'printData'
-  | 'handover' | 'slicers' | 'slicerReports' | 'thingiverse'
+  | 'handover' | 'slicers' | 'slicerReports' | 'thingiverse' | 'addons'
   | 'check' | 'backup' | 'webBackup' | 'reset'
   | 'version' | 'preRelease' | 'help' | 'appData' | 'about';
 
 /** What the rest of the app can ask the settings to show. Each target is one section. */
-export type SettingsTarget = 'printMethod' | 'sourceFolders' | 'printData' | 'slicers' | 'dragOut' | 'thingiverse' | 'storage';
+export type SettingsTarget = 'printMethod' | 'sourceFolders' | 'printData' | 'slicers' | 'dragOut' | 'thingiverse' | 'storage' | 'addons';
 
 export interface SettingsRequest {
   target: SettingsTarget;
@@ -26,6 +26,7 @@ export const SETTINGS_TARGETS: Record<SettingsTarget, { tab: SettingsTab; sectio
   slicers: { tab: 'services', section: 'slicers' },
   dragOut: { tab: 'services', section: 'handover' },
   thingiverse: { tab: 'services', section: 'thingiverse' },
+  addons: { tab: 'services', section: 'addons' },
 };
 
 export const settingsHeadingId = (section: SettingsSectionId) => `settings-sec-${section}`;
