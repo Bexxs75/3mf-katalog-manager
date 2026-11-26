@@ -336,6 +336,24 @@ error_codes! {
     BackupEntryNameUnsafeOnWindows => "backupEntryNameUnsafeOnWindows",
     UpdateNoLongerAvailable => "updateNoLongerAvailable",
     UpdateNotDownloaded => "updateNotDownloaded",
+    // Add-on packages (the model splitter).
+    AddonUnavailable => "addonUnavailable",
+    AddonBusy => "addonBusy",
+    AddonNotPublished => "addonNotPublished",
+    /// params: the HTTP status, or empty when the connection itself failed.
+    AddonDownloadFailed => "addonDownloadFailed",
+    AddonManifestInvalid => "addonManifestInvalid",
+    /// params: the version found, the version expected.
+    AddonVersionMismatch => "addonVersionMismatch",
+    AddonTooLarge => "addonTooLarge",
+    AddonCorrupt => "addonCorrupt",
+    AddonSignatureInvalid => "addonSignatureInvalid",
+    AddonDiskFull => "addonDiskFull",
+    /// params: the OS error kind.
+    AddonWriteFailed => "addonWriteFailed",
+    AddonNotInstalled => "addonNotInstalled",
+    /// params: short code of what went wrong (for example `timeout`, `crashed`).
+    AddonEngineFailed => "addonEngineFailed",
     ArchiveTargetNotApproved => "archiveTargetNotApproved",
     /// params: path of the target folder.
     ArchiveTargetMissing => "archiveTargetMissing",

@@ -46,6 +46,7 @@ mod thingiverse;
 mod source_folders;
 mod trash;
 mod folder_trash;
+mod addons;
 mod updater;
 mod upgrade_notice;
 
@@ -78,6 +79,7 @@ pub use thingiverse::*;
 pub use source_folders::*;
 pub use trash::*;
 pub use folder_trash::*;
+pub use addons::*;
 pub use updater::*;
 pub use upgrade_notice::*;
 

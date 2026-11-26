@@ -20,6 +20,7 @@ pub use katalog_core::step;
 pub use katalog_core::stl;
 pub use katalog_core::tagging;
 pub use katalog_core::threemf;
+mod addons;
 mod updater;
 mod startup;
 mod startup_error;
@@ -296,6 +297,7 @@ pub fn run() {
             app.manage(commands::DroppedImages::default());
             app.manage(commands::DiagnosticsState::default());
             app.manage(commands::UpdaterState::default());
+            app.manage(commands::AddonsState::default());
             commands::sync_linux_menu_path();
             // Reports that slicers left while the program was closed.
             commands::ingest_and_notify(app.handle());
@@ -554,6 +556,11 @@ pub fn run() {
             commands::download_app_update,
             commands::discard_app_update,
             commands::install_app_update,
+            commands::get_addon_status,
+            commands::install_addon,
+            commands::cancel_addon_install,
+            commands::remove_addon,
+            commands::splitter_engine_info,
             commands::open_release_url,
             commands::open_discord_invite,
             commands::get_upgrade_notice,

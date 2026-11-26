@@ -32,6 +32,8 @@ preview = []
 
 [dependencies]
 katalog-core = { path = "../crates/katalog-core", default-features = false }
+# Talks to the model splitter add-on; the engine itself is a separate program.
+splitter-protocol = { path = "../crates/splitter-protocol" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-single-instance = "2"
@@ -50,6 +52,8 @@ tauri-plugin-log = "2.9"
 # Same major as Tauri itself: resolves the log folder before the app exists.
 dirs = "7"
 tauri-plugin-updater = "2.13"
+# The updater plugin's own signature check (same crate and version it uses), applied to add-on packages.
+minisign-verify = "0.3"
 regex = "1"
 unicode-normalization = "0.1.25"
 # Startup header line: OS name/version next to the app version.
