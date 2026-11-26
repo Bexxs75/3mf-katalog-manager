@@ -496,5 +496,71 @@ class Nsis(unittest.TestCase):
                     with self.assertRaises(SystemExit):
                         ra.rc_manifest("v" + version, root / "m.json", root / "r.json", root / "out2.json")
 
+class SplitterAddon(unittest.TestCase):
+    def package(self, version, platform, out, root, binary_name="mf-splitter-engine"):
+        binary = pathlib.Path(root, binary_name)
+        binary.write_bytes(b"binary-bytes")
+        pathlib.Path(root, "LICENSE").write_text("license text")
+        ra.splitter_package(version, platform, binary, out, root=root)
+        return pathlib.Path(out, f"mf-splitter-engine-{version}-{platform}.zip")
+
+    def test_package_content_and_mode(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as r, tempfile.TemporaryDirectory() as o:
+            z = self.package("0.19.0", "windows-x86_64", o, r, "mf-splitter-engine.exe")
+            with zipfile.ZipFile(z) as zf:
+                self.assertEqual(zf.namelist(), ["LICENSE", "addon.json", "mf-splitter-engine.exe"])
+                meta = json.loads(zf.read("addon.json"))
+                self.assertEqual(meta, {"name": "mf-splitter-engine", "version": "0.19.0", "platform": "windows-x86_64", "binary": "mf-splitter-engine.exe"})
+                self.assertTrue(zf.read("addon.json").endswith(b"\n"))
+                self.assertEqual((zf.getinfo("mf-splitter-engine.exe").external_attr >> 16) & 0o777, 0o755)
+                self.assertEqual(zf.read("mf-splitter-engine.exe"), b"binary-bytes")
+
+    def test_package_is_deterministic(self):
+        with tempfile.TemporaryDirectory() as r, tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            first = self.package("0.19.0", "linux-x86_64", a, r).read_bytes()
+            second = self.package("0.19.0", "linux-x86_64", b, r).read_bytes()
+            self.assertEqual(first, second)
+
+    def test_package_rejects_bad_platform_and_version(self):
+        with tempfile.TemporaryDirectory() as r, tempfile.TemporaryDirectory() as o:
+            with self.assertRaises(SystemExit): self.package("0.19.0", "linux-arm64", o, r)
+            with self.assertRaises(SystemExit): self.package("v0.19.0", "linux-x86_64", o, r)
+
+    def sign_all(self, dist, version, skip=None, empty=None):
+        for p in ra.SPLITTER_PLATFORMS:
+            name = f"mf-splitter-engine-{version}-{p}.zip"
+            if p != skip:
+                pathlib.Path(dist, name).write_bytes(b"zip-" + p.encode())
+                if p != empty:
+                    pathlib.Path(dist, name + ".sig").write_text(f"SIG-{p}\n")
+                else:
+                    pathlib.Path(dist, name + ".sig").write_text("\n")
+
+    def test_manifest(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as d:
+            self.sign_all(d, "0.19.0")
+            ra.main(["splitter-manifest", "0.19.0", d])
+            m = json.loads(pathlib.Path(d, "mf-splitter-engine-0.19.0.json").read_text())
+            self.assertEqual(m["name"], "mf-splitter-engine")
+            self.assertEqual(m["version"], "0.19.0")
+            self.assertEqual(set(m["platforms"]), set(ra.SPLITTER_PLATFORMS))
+            e = m["platforms"]["macos-universal"]
+            self.assertEqual(e["file"], "mf-splitter-engine-0.19.0-macos-universal.zip")
+            self.assertEqual(e["size"], len(b"zip-macos-universal"))
+            self.assertEqual(e["sha256"], hashlib.sha256(b"zip-macos-universal").hexdigest())
+            self.assertEqual(e["signature"], "SIG-macos-universal")
+
+    def test_manifest_fails_on_missing_platform_or_signature(self):
+        for kwargs in ({"skip": "linux-x86_64"}, {"empty": "windows-x86_64"}):
+            with tempfile.TemporaryDirectory() as d:
+                self.sign_all(d, "0.19.0", **kwargs)
+                with self.assertRaises(SystemExit): ra.splitter_manifest("0.19.0", d)
+        with tempfile.TemporaryDirectory() as d:
+            self.sign_all(d, "0.19.0")
+            pathlib.Path(d, "mf-splitter-engine-0.19.0-linux-x86_64.zip.sig").unlink()
+            with self.assertRaises(SystemExit): ra.splitter_manifest("0.19.0", d)
+
 if __name__ == "__main__":
     unittest.main()
