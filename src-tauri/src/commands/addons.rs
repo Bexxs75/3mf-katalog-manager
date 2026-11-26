@@ -327,6 +327,68 @@ mod tests {
         assert_eq!(json["state"], "notInstalled");
     }
 
+    fn mock_app(container: bool) -> tauri::App<tauri::test::MockRuntime> {
+        tauri::test::mock_builder()
+            .manage(RuntimeEnvironment { container })
+            .manage(AddonsState::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap()
+    }
+
+    #[test]
+    fn container_commands_refuse_before_any_file_or_network_work() {
+        let app = mock_app(true);
+        let refused = |error: CmdError| assert_eq!(error.message, "addonUnavailable");
+        refused(remove_addon(app.handle().clone(), app.state(), app.state()).unwrap_err());
+        refused(splitter_engine_info(app.handle().clone(), app.state()).unwrap_err());
+        tauri::async_runtime::block_on(async {
+            refused(install_addon(app.handle().clone(), app.state(), app.state(), Channel::new(|_| Ok(()))).await.unwrap_err());
+        });
+        assert!(!get_addon_status(app.handle().clone(), app.state(), app.state()).unwrap().available);
+    }
+
+    /// Full round trip with a real engine and a local release folder. Run by hand:
+    /// `MFK_ADDON_E2E=1 MFK_ADDON_BASE_URL=http://127.0.0.1:<port> MFK_UPDATE_PUBKEY=<key>
+    /// XDG_DATA_HOME=<empty temp dir> cargo test end_to_end_with_a_real_engine -- --ignored --nocapture`
+    /// against a folder made by `release_assets.py splitter-package`/`splitter-manifest`
+    /// and signed with a throwaway key.
+    #[test]
+    #[ignore = "needs a built engine package served over HTTP, see the doc comment"]
+    fn end_to_end_with_a_real_engine() {
+        if std::env::var("MFK_ADDON_E2E").as_deref() != Ok("1") {
+            return;
+        }
+        let app = mock_app(false);
+        let status = get_addon_status(app.handle().clone(), app.state(), app.state()).unwrap();
+        println!("before: {status:?}");
+        assert_eq!(status.state, AddonState::NotInstalled);
+        let phases = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let seen = Arc::clone(&phases);
+        let installed = tauri::async_runtime::block_on(install_addon(
+            app.handle().clone(),
+            app.state(),
+            app.state(),
+            Channel::new(move |body| {
+                if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+                    seen.lock().unwrap().push(json);
+                }
+                Ok(())
+            }),
+        ))
+        .unwrap();
+        println!("installed: {installed:?}");
+        let phases = phases.lock().unwrap();
+        println!("progress messages: {} (first {:?}, last {:?})", phases.len(), phases.first(), phases.last());
+        assert_eq!(installed.state, AddonState::Installed);
+        let info = splitter_engine_info(app.handle().clone(), app.state()).unwrap();
+        println!("engine: {info:?}");
+        assert_eq!(info.version, APP_VERSION);
+        let removed = remove_addon(app.handle().clone(), app.state(), app.state()).unwrap();
+        println!("after remove: {removed:?}");
+        assert_eq!(removed.state, AddonState::NotInstalled);
+        assert_eq!(splitter_engine_info(app.handle().clone(), app.state()).unwrap_err().message, "addonNotInstalled");
+    }
+
     #[test]
     fn progress_is_camel_case() {
         let progress = AddonProgress { phase: Phase::Download, done: 1, total: Some(2) };
