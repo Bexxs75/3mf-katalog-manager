@@ -279,7 +279,11 @@ fn a_missing_program_is_a_spawn_error() {
     .err()
     .expect("fails");
     assert!(
-        matches!(error, ClientError::Spawn(std::io::ErrorKind::NotFound)),
+        // Windows reports a path below a missing directory as NotADirectory.
+        matches!(
+            error,
+            ClientError::Spawn(std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
+        ),
         "{error:?}"
     );
 }
