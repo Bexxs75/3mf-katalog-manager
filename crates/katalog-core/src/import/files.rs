@@ -1027,13 +1027,16 @@ mod web_reader_tests {
     use std::io::Write;
 
     fn fixture(bytes: &[u8]) -> std::fs::File {
+        // The clock can be too coarse (macOS) for parallel tests: add a counter.
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
-            "web-reader-{}-{}",
+            "web-reader-{}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         let mut file = std::fs::OpenOptions::new()
             .create_new(true)
