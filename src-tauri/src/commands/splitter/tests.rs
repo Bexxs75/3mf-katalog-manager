@@ -714,7 +714,13 @@ mod run_ops {
         let mut ok = json!({"parts": [{"input": "session:abc/part-01.3mf"}], "n": 3});
         resolve_session_paths(&mut ok, &root.0).unwrap_or_else(|e| {
             let file = out.join("part-01.3mf");
-            panic!("{e:?}: root={:?} out={:?} out_is_dir={} file_is_file={}", root.0, out, out.is_dir(), file.is_file())
+            panic!(
+                "{e:?}: root={:?} out={:?} out_is_dir={} file_is_file={}",
+                root.0,
+                out,
+                out.is_dir(),
+                file.is_file()
+            )
         });
         assert_eq!(
             ok["parts"][0]["input"],
@@ -802,7 +808,11 @@ fn a_real_engine_sweeps_real_models() {
                     normal: [0.0, 0.0, 1.0],
                 }];
                 match run_cut(program, model, &work, planes, true, &cancel, &mut |_| {}) {
-                    Ok(cut) => println!("  cut z={z:.2}: {} parts in {:?}", cut.parts.len(), t.elapsed()),
+                    Ok(cut) => println!(
+                        "  cut z={z:.2}: {} parts in {:?}",
+                        cut.parts.len(),
+                        t.elapsed()
+                    ),
                     Err(e) => {
                         println!("  cut ERR {e:?}");
                         failures.push(format!("{name}: cut"));
@@ -818,7 +828,11 @@ fn a_real_engine_sweeps_real_models() {
             &cancel,
             &mut |_| {},
         ) {
-            Ok(v) => println!("  analyze_colors in {:?}: {}", t.elapsed(), v.to_string().chars().take(160).collect::<String>()),
+            Ok(v) => println!(
+                "  analyze_colors in {:?}: {}",
+                t.elapsed(),
+                v.to_string().chars().take(160).collect::<String>()
+            ),
             Err(e) => {
                 println!("  analyze_colors ERR {e:?}");
                 failures.push(format!("{name}: analyze_colors"));

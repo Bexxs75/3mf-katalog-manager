@@ -244,7 +244,9 @@ pub(crate) fn analyze(
                     .min(keep)
                     / 2;
                 for object in &mut result {
-                    object.islands.sort_by(|a, b| b.area_mm2.total_cmp(&a.area_mm2));
+                    object
+                        .islands
+                        .sort_by(|a, b| b.area_mm2.total_cmp(&a.area_mm2));
                     object.islands.truncate(keep);
                 }
             }
