@@ -2,13 +2,13 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RuntimeEnvironmentProvider } from './useRuntimeEnvironment';
-import { publishAddonStatus, resetAddonStatusForTests, startAddonInstall, useAddonReady, useAddonStatus } from './useAddonStatus';
+import { publishAddonStatus, resetAddonStatusForTests, useAddonReady, useAddonStatus } from './useAddonStatus';
 import * as api from '../lib/api/addons';
 import type { AddonStatus } from '../lib/api/addons';
 
 vi.mock('../lib/api/addons', async importOriginal => ({
   ...(await importOriginal<typeof import('../lib/api/addons')>()),
-  getAddonStatus: vi.fn(), installAddon: vi.fn(),
+  getAddonStatus: vi.fn(),
 }));
 
 const status = (patch: Partial<AddonStatus> = {}): AddonStatus => ({
@@ -18,7 +18,6 @@ const status = (patch: Partial<AddonStatus> = {}): AddonStatus => ({
 beforeEach(() => {
   resetAddonStatusForTests();
   vi.mocked(api.getAddonStatus).mockReset().mockResolvedValue(status());
-  vi.mocked(api.installAddon).mockReset();
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -71,38 +70,5 @@ describe('useAddonStatus', () => {
     const { result } = renderHook(() => useAddonStatus(), { wrapper });
     expect(result.current.status).toMatchObject({ available: false });
     expect(api.getAddonStatus).not.toHaveBeenCalled();
-  });
-});
-
-describe('startAddonInstall', () => {
-  it('publishes progress and the final status to everyone', async () => {
-    vi.mocked(api.installAddon).mockImplementation(async onProgress => {
-      onProgress({ phase: 'download', done: 5, total: 10 });
-      return status({ state: 'installed', installedVersion: '0.20.0' });
-    });
-    const { result } = renderHook(() => useAddonStatus());
-    await waitFor(() => expect(result.current.status).not.toBeNull());
-    await act(async () => { await startAddonInstall(); });
-    expect(result.current.installing).toBe(false);
-    expect(result.current.progress).toBeNull();
-    expect(result.current.status?.state).toBe('installed');
-  });
-
-  it('shows the running install to a user that appears meanwhile, and refreshes after a failure', async () => {
-    let fail!: (error: unknown) => void;
-    vi.mocked(api.installAddon).mockImplementation((onProgress) => {
-      onProgress({ phase: 'verify', done: 0, total: null });
-      return new Promise((_, reject) => { fail = reject; });
-    });
-    const early = renderHook(() => useAddonStatus());
-    await waitFor(() => expect(early.result.current.status).not.toBeNull());
-    let done!: Promise<void>;
-    act(() => { done = startAddonInstall().catch(() => undefined); });
-    const late = renderHook(() => useAddonStatus());
-    expect(late.result.current.installing).toBe(true);
-    expect(late.result.current.progress?.phase).toBe('verify');
-    await act(async () => { fail({ message: 'cancelled', expected: true }); await done; });
-    expect(late.result.current.installing).toBe(false);
-    await waitFor(() => expect(api.getAddonStatus).toHaveBeenCalledTimes(2));
   });
 });

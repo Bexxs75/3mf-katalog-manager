@@ -9,7 +9,6 @@
 use super::addons::{client_options, engine_error, engine_program, log_engine_failure};
 use super::runtime_environment::RuntimeEnvironment;
 use super::*;
-use crate::addons;
 use katalog_core::error_code::ErrorCode;
 use katalog_core::stl::{self, StlFormat};
 use splitter_protocol::client::{ClientError, EngineClient, RequestOptions};

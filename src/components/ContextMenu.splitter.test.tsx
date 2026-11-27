@@ -43,8 +43,6 @@ describe('ContextMenu "Teilen …"', () => {
 
   it.each([
     ['not installed', status({ state: 'notInstalled', installedVersion: null })],
-    ['needs an update', status({ state: 'updateAvailable' })],
-    ['damaged', status({ state: 'broken' })],
     ['not available here', status({ available: false })],
   ])('has no entry when the add-on is %s', async (_name, value) => {
     vi.mocked(api.getAddonStatus).mockResolvedValue(value);

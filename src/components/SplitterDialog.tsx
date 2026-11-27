@@ -48,8 +48,6 @@ interface Props {
   /** File name of the model the dialog was opened for. */
   modelName: string;
   onClose: () => void;
-  /** Legacy caller compatibility; the bundled engine needs no installation link. */
-  onOpenAddons: () => void;
   /** New catalog models were made from the parts. */
   onSaved?: (saved: SavedParts) => void;
 }

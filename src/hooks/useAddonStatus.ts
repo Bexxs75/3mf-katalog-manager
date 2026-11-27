@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import { getAddonStatus, installAddon, UNAVAILABLE_ADDON_STATUS, type AddonProgress, type AddonStatus } from '../lib/api/addons';
+import { getAddonStatus, UNAVAILABLE_ADDON_STATUS, type AddonStatus } from '../lib/api/addons';
 import { toAppError, type AppError } from '../lib/errors';
 import { useRuntimeEnvironment } from './useRuntimeEnvironment';
 
@@ -7,13 +7,10 @@ interface Snapshot {
   status: AddonStatus | null;
   loading: boolean;
   error: AppError | null;
-  /** An install started from this window is running; kept here so it survives the settings panel closing. */
-  installing: boolean;
-  progress: AddonProgress | null;
 }
 
 // One shared copy so the settings entry, the context menu and the dialog never disagree after an install.
-let snapshot: Snapshot = { status: null, loading: false, error: null, installing: false, progress: null };
+let snapshot: Snapshot = { status: null, loading: false, error: null };
 const listeners = new Set<() => void>();
 let inFlight: Promise<void> | null = null;
 
@@ -39,27 +36,9 @@ export function refreshAddonStatus(): Promise<void> {
   return inFlight;
 }
 
-/**
- * Installs (or updates) the add-on and keeps the progress here, so closing and reopening the settings during
- * the download shows the running install instead of an install button that would only answer "busy".
- * Rejects with the backend error; a cancelled install rejects with message `cancelled`.
- */
-export async function startAddonInstall(): Promise<void> {
-  publish({ ...snapshot, installing: true, progress: null });
-  try {
-    const status = await installAddon(progress => publish({ ...snapshot, progress }));
-    publish({ ...snapshot, status, error: null, installing: false, progress: null });
-  } catch (error) {
-    publish({ ...snapshot, installing: false, progress: null });
-    // A failed or cancelled install may still have changed what is on disk.
-    void refreshAddonStatus();
-    throw error;
-  }
-}
-
 /** Test helper: forgets everything the module cached. */
 export function resetAddonStatusForTests() {
-  snapshot = { status: null, loading: false, error: null, installing: false, progress: null };
+  snapshot = { status: null, loading: false, error: null };
   inFlight = null;
   listeners.clear();
 }
@@ -82,10 +61,10 @@ export function useAddonStatus() {
   const needsLoad = supported && current.status === null && !current.loading && current.error === null;
   useEffect(() => { if (needsLoad) void refreshAddonStatus(); }, [needsLoad]);
   const refresh = useCallback(() => (supported ? refreshAddonStatus() : Promise.resolve()), [supported]);
-  if (!supported) return { status: UNAVAILABLE_ADDON_STATUS, loading: false, error: null, installing: false, progress: null, refresh };
+  if (!supported) return { status: UNAVAILABLE_ADDON_STATUS, loading: false, error: null, refresh };
   return {
     status: current.status, loading: current.loading || needsLoad, error: current.error,
-    installing: current.installing || !!current.status?.installing, progress: current.progress, refresh,
+    refresh,
   };
 }
 

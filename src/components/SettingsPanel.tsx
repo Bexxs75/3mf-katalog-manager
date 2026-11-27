@@ -35,7 +35,6 @@ import type { UpdaterView } from '../hooks/useUpdater';
 import { UpdatePanel } from './UpdatePanel';
 import { PrintDataRereadSettings } from './PrintDataRereadSettings';
 import { ThingiverseSettings } from './ThingiverseSettings';
-import { AddonsSettings } from './AddonsSettings';
 import { DragOutSetting } from './DragOutSetting';
 import { RadioSegments } from './RadioSegments';
 import { ToggleSwitch } from './ToggleSwitch';
@@ -567,11 +566,6 @@ export function SettingsPanel({
               <SettingsSection id="thingiverse" help={t('settingsHelpThingiverse')} advanced title={t('settingsSecThingiverse')} experimental>
                 <ThingiverseSettings onEnabledChange={enabled => onThingiverseEnabledChange?.(enabled)} />
               </SettingsSection>
-              {!web && !container && (
-                <SettingsSection id="addons" help={t('settingsHelpAddons')} title={t('settingsSecAddons')}>
-                  <AddonsSettings />
-                </SettingsSection>
-              )}
             </div></SettingsTabContext.Provider>
           )}
 

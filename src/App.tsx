@@ -1060,7 +1060,7 @@ export default function App() {
 
           {stlExportModel && <StlExportDialog key={stlExportModel.id} model={stlExportModel} onClose={() => { setStlExportModel(null); setPendingStlModels([]); }} onFinished={() => { setStlExportModel(pendingStlModels[0] ?? null); setPendingStlModels(pendingStlModels.slice(1)); }} />}
 
-          {splitterModel && <SplitterDialog key={splitterModel.id} fileId={splitterModel.id} modelName={splitterModel.name} onClose={() => setSplitterModel(null)} onOpenAddons={() => { setSplitterModel(null); openSettingsAt('addons'); }}
+          {splitterModel && <SplitterDialog key={splitterModel.id} fileId={splitterModel.id} modelName={splitterModel.name} onClose={() => setSplitterModel(null)}
             onSaved={saved => { if (saved.imported) store.mergeImported(saved.imported); refreshBundles().catch(error => console.error('[bundles] refresh failed:', error)); }} />}
 
           {plateOverviewModel && (

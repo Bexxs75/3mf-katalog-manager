@@ -34,7 +34,7 @@ const result: splitter.SplitResult = {
 };
 
 function open() {
-  const props = { onClose: vi.fn(), onOpenAddons: vi.fn(), onSaved: vi.fn() };
+  const props = { onClose: vi.fn(), onSaved: vi.fn() };
   render(<LanguageProvider><SplitterDialog fileId="7" modelName="Turm.3mf" {...props} /></LanguageProvider>);
   return props;
 }
