@@ -100,8 +100,11 @@ impl SourceAdapter<'_> {
     }
     pub(super) fn open_file(&self, path: &Path) -> io::Result<std::fs::File> {
         self.locate(path)?;
-        self.directory(path.parent().ok_or_else(io_denied)?)?
-            .read(path.file_name().and_then(|n| n.to_str()).ok_or_else(io_denied)?)
+        self.directory(path.parent().ok_or_else(io_denied)?)?.read(
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(io_denied)?,
+        )
     }
     fn token(&self, path: &Path) -> ImportResult<String> {
         let (idx, rel) = self.locate(path).map_err(|_| denied())?;
@@ -487,7 +490,10 @@ pub fn write(
             let paths = args
                 .paths
                 .iter()
-                .map(|p| fs.resolve_token(p).map(|p| p.to_string_lossy().into_owned()))
+                .map(|p| {
+                    fs.resolve_token(p)
+                        .map(|p| p.to_string_lossy().into_owned())
+                })
                 .collect::<ImportResult<Vec<_>>>()?;
             let n = sources::reject_with_conn(&fs, conn, &[], &paths, MAX_SCAN_ENTRIES)?;
             Ok((json!(n), n as u64))

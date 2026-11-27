@@ -3,10 +3,10 @@
 //! flow control, catalog import and the optional deletion of the original
 //! happen. The folder import deliberately extracts nothing.
 
-use super::*;
-use super::files::{is_model_extension, SkippedFileDto};
 #[cfg(test)]
 use super::files::import_many_with_conn_atomic;
+use super::files::{is_model_extension, SkippedFileDto};
+use super::*;
 
 use serde::Deserialize;
 
@@ -31,7 +31,9 @@ impl From<InspectStatus> for ArchiveStatusDto {
             InspectStatus::TooLarge => ArchiveStatusDto::TooLarge,
             InspectStatus::Encrypted => ArchiveStatusDto::Encrypted,
             InspectStatus::Unreadable => ArchiveStatusDto::Unreadable,
-            InspectStatus::Unsupported | InspectStatus::MemoryLimit => ArchiveStatusDto::Unsupported,
+            InspectStatus::Unsupported | InspectStatus::MemoryLimit => {
+                ArchiveStatusDto::Unsupported
+            }
         }
     }
 }
@@ -132,7 +134,11 @@ impl ApprovedTargets {
 }
 
 /// `true` if `target` is exactly a catalog folder or was picked in the app.
-pub(crate) fn target_is_approved(conn: &Connection, approved: &ApprovedTargets, target: &Path) -> bool {
+pub(crate) fn target_is_approved(
+    conn: &Connection,
+    approved: &ApprovedTargets,
+    target: &Path,
+) -> bool {
     if approved.contains(target) {
         return true;
     }
@@ -161,14 +167,23 @@ fn reject_if_ancestor_of_sensitive(path: &Path, expanded_sensitive: &[PathBuf]) 
 }
 
 /// All target folder checks that consume or write NOTHING.
-pub(super) fn check_target_location(target_dir: &Path, expanded_sensitive: &[PathBuf]) -> CmdResult<()> {
+pub(super) fn check_target_location(
+    target_dir: &Path,
+    expanded_sensitive: &[PathBuf],
+) -> CmdResult<()> {
     if !target_dir.is_dir() {
-        return Err(CmdError::coded_with(ErrorCode::ArchiveTargetMissing, [target_dir.display().to_string()]));
+        return Err(CmdError::coded_with(
+            ErrorCode::ArchiveTargetMissing,
+            [target_dir.display().to_string()],
+        ));
     }
     check_managed_location(target_dir, expanded_sensitive)
 }
 
-pub(super) fn check_managed_location(target_dir: &Path, expanded_sensitive: &[PathBuf]) -> CmdResult<()> {
+pub(super) fn check_managed_location(
+    target_dir: &Path,
+    expanded_sensitive: &[PathBuf],
+) -> CmdResult<()> {
     reject_if_sensitive_path_expanded(target_dir, expanded_sensitive)?;
     reject_if_ancestor_of_sensitive(target_dir, expanded_sensitive)
 }
@@ -224,10 +239,23 @@ pub(crate) fn unique_destination(target_dir: &Path, folder_name: &str) -> PathBu
 /// the folders the extraction made; if nothing new reached the catalog, the
 /// caller removes them from disk, so their catalog rows go as well.
 #[cfg(test)]
-pub(crate) fn import_extracted_dir(conn: &mut Connection, dir: &Path, created_dirs: &[PathBuf]) -> CmdResult<ImportResultDto> {
+pub(crate) fn import_extracted_dir(
+    conn: &mut Connection,
+    dir: &Path,
+    created_dirs: &[PathBuf],
+) -> CmdResult<ImportResultDto> {
     let known_max_id = db::max_folder_id(conn).map_err(|e| e.to_string())?;
-    let result = if created_dirs.is_empty() { import_many_with_conn_atomic(conn, vec![dir.to_path_buf()])? }
-        else { super::files::import_many_selected(&mut &mut *conn, vec![dir.to_path_buf()], super::files::ImportMode::Atomic, None, Some(created_dirs))? };
+    let result = if created_dirs.is_empty() {
+        import_many_with_conn_atomic(conn, vec![dir.to_path_buf()])?
+    } else {
+        super::files::import_many_selected(
+            &mut &mut *conn,
+            vec![dir.to_path_buf()],
+            super::files::ImportMode::Atomic,
+            None,
+            Some(created_dirs),
+        )?
+    };
     if result.imported.is_empty() {
         db::remove_new_folder_rows(conn, created_dirs, known_max_id).map_err(|e| e.to_string())?;
         return Ok(result);
@@ -288,21 +316,66 @@ fn extract_one(
     // Every single new path is checked against the protection list, not just
     // `dest`: second line of defense in case a protected folder below `dest` only
     // appears after the check above.
-    let guard = |p: &Path| !ctx.cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire)) && reject_if_sensitive_path_expanded(p, ctx.expanded_sensitive).is_ok();
-    let extraction = match archive::extract_archive(archive_path, format, &dest, merge, MAX_UNPACKED_BYTES, &guard) {
+    let guard = |p: &Path| {
+        !ctx.cancel
+            .is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire))
+            && reject_if_sensitive_path_expanded(p, ctx.expanded_sensitive).is_ok()
+    };
+    let extraction = match archive::extract_archive(
+        archive_path,
+        format,
+        &dest,
+        merge,
+        MAX_UNPACKED_BYTES,
+        &guard,
+    ) {
         Ok(extraction) => extraction,
         Err(e) => {
-            outcome.error = Some(if ctx.cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire)) { "cancelled".into() } else { e.to_string() });
+            outcome.error = Some(
+                if ctx
+                    .cancel
+                    .is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire))
+                {
+                    "cancelled".into()
+                } else {
+                    e.to_string()
+                },
+            );
             return outcome;
         }
     };
-    outcome.existing_skipped = extraction.stats.skipped_entries.iter().filter(|(_, reason)| reason == "existing").count() as u32;
-    outcome.unsafe_skipped = extraction.stats.skipped_entries.iter().filter(|(_, reason)| reason == "unsafe").count() as u32;
-    outcome.blocked_skipped = extraction.stats.skipped_entries.iter().filter(|(_, reason)| reason == "blocked").count() as u32;
+    outcome.existing_skipped = extraction
+        .stats
+        .skipped_entries
+        .iter()
+        .filter(|(_, reason)| reason == "existing")
+        .count() as u32;
+    outcome.unsafe_skipped = extraction
+        .stats
+        .skipped_entries
+        .iter()
+        .filter(|(_, reason)| reason == "unsafe")
+        .count() as u32;
+    outcome.blocked_skipped = extraction
+        .stats
+        .skipped_entries
+        .iter()
+        .filter(|(_, reason)| reason == "blocked")
+        .count() as u32;
 
-    outcome.models.skipped = extraction.stats.skipped_entries.iter().map(|(path, reason)| serde_json::json!({"entryPath":path,"reason":reason})).collect();
-    if ctx.cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire)) {
-        extraction.rollback(); outcome.error = Some("cancelled".into()); return outcome;
+    outcome.models.skipped = extraction
+        .stats
+        .skipped_entries
+        .iter()
+        .map(|(path, reason)| serde_json::json!({"entryPath":path,"reason":reason}))
+        .collect();
+    if ctx
+        .cancel
+        .is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire))
+    {
+        extraction.rollback();
+        outcome.error = Some("cancelled".into());
+        return outcome;
     }
     on_progress(&request.path, "importing");
     let imported = match import_dir(&dest, extraction.created_paths()) {
@@ -314,12 +387,27 @@ fn extract_one(
         }
     };
     let entry_path = |path: &str| {
-        let rel = Path::new(path).strip_prefix(&dest).unwrap_or(Path::new(path)).to_string_lossy().replace('\\', "/");
-        match &extraction.stripped_root { Some(root) => format!("{root}/{rel}"), None => rel }
+        let rel = Path::new(path)
+            .strip_prefix(&dest)
+            .unwrap_or(Path::new(path))
+            .to_string_lossy()
+            .replace('\\', "/");
+        match &extraction.stripped_root {
+            Some(root) => format!("{root}/{rel}"),
+            None => rel,
+        }
     };
     outcome.models.imported = imported.imported.clone();
-    outcome.models.skipped.extend(imported.skipped.iter().map(|file| serde_json::json!({"entryPath":entry_path(&file.path),"reason":file.reason})));
-    outcome.models.duplicates = imported.duplicate_entries.iter().map(|entry| serde_json::json!({"entryPath":entry_path(&entry.path), "kind":entry.kind})).collect();
+    outcome.models.skipped.extend(
+        imported.skipped.iter().map(
+            |file| serde_json::json!({"entryPath":entry_path(&file.path),"reason":file.reason}),
+        ),
+    );
+    outcome.models.duplicates = imported
+        .duplicate_entries
+        .iter()
+        .map(|entry| serde_json::json!({"entryPath":entry_path(&entry.path), "kind":entry.kind}))
+        .collect();
     let nothing_new = imported.imported.is_empty();
     result.duplicate_count += outcome.models.duplicates.len() as i64;
     result.imported.extend(imported.imported);
@@ -330,30 +418,39 @@ fn extract_one(
         // stays, since nothing was taken from it.
         extraction.rollback();
         if ctx.delete_archive {
-            outcome.delete_error = Some("Archiv behalten: nichts Neues fuer den Katalog".to_string());
+            outcome.delete_error =
+                Some("Archiv behalten: nichts Neues fuer den Katalog".to_string());
         }
         return outcome;
     }
     // Pictures, PDFs and text files of the archive join the model they belong to; the
     // rest stays in the folder. What is left over is what the summary calls "other files".
-    let (assigned, ignored) = assign_companions(&dest, &extraction.written_files(&dest), &outcome.models.imported);
+    let (assigned, ignored) = assign_companions(
+        &dest,
+        &extraction.written_files(&dest),
+        &outcome.models.imported,
+    );
     outcome.companions_assigned = assigned;
     outcome.companions_ignored = ignored;
-    outcome.other_files_extracted = extraction.count_written_files_not_matching(&dest, is_model_extension);
+    outcome.other_files_extracted =
+        extraction.count_written_files_not_matching(&dest, is_model_extension);
     outcome.stripped_root = extraction.stripped_root.clone();
     outcome.extracted_to = Some(dest.to_string_lossy().to_string());
 
     if ctx.delete_archive {
-        let not_extracted = outcome.existing_skipped + outcome.unsafe_skipped + outcome.blocked_skipped;
+        let not_extracted =
+            outcome.existing_skipped + outcome.unsafe_skipped + outcome.blocked_skipped;
         if not_extracted > 0 {
             // Otherwise the content of the skipped entries would be lost.
-            outcome.delete_error =
-                Some(format!("Archiv behalten: {not_extracted} Eintraege wurden nicht entpackt"));
+            outcome.delete_error = Some(format!(
+                "Archiv behalten: {not_extracted} Eintraege wurden nicht entpackt"
+            ));
             return outcome;
         }
         match file_fingerprint(archive_path) {
             Some((size, modified))
-                if size == request.expected_size && modified == request.expected_modified_unix_ms =>
+                if size == request.expected_size
+                    && modified == request.expected_modified_unix_ms =>
             {
                 match std::fs::remove_file(archive_path) {
                     Ok(()) => outcome.archive_deleted = true,
@@ -361,8 +458,9 @@ fn extract_one(
                 }
             }
             _ => {
-                outcome.delete_error =
-                    Some("Archiv wurde seit der Pruefung veraendert und bleibt erhalten".to_string())
+                outcome.delete_error = Some(
+                    "Archiv wurde seit der Pruefung veraendert und bleibt erhalten".to_string(),
+                )
             }
         }
     }
@@ -386,7 +484,10 @@ pub(crate) fn extract_archives_core(
         target_dir,
         requests,
         delete_archives,
-        CatalogSteps { import_dir: &mut import_dir, assign_companions: |_: &Path, _: &[PathBuf], _: &[ModelFileDto]| (0, 0) },
+        CatalogSteps {
+            import_dir: &mut import_dir,
+            assign_companions: |_: &Path, _: &[PathBuf], _: &[ModelFileDto]| (0, 0),
+        },
         &mut on_progress,
         None,
     )
@@ -400,12 +501,16 @@ pub(super) struct CatalogSteps<I, A> {
 }
 
 pub(super) fn extract_archives_controlled(
-    sensitive_dirs: &[PathBuf], target_dir: &Path, requests: Vec<ArchiveRequest>, delete_archives: bool,
+    sensitive_dirs: &[PathBuf],
+    target_dir: &Path,
+    requests: Vec<ArchiveRequest>,
+    delete_archives: bool,
     mut steps: CatalogSteps<
         impl FnMut(&Path, &[PathBuf]) -> CmdResult<ImportResultDto>,
         impl FnMut(&Path, &[PathBuf], &[ModelFileDto]) -> (u32, u32),
     >,
-    mut on_progress: impl FnMut(&str, &'static str), cancel: Option<&std::sync::atomic::AtomicBool>,
+    mut on_progress: impl FnMut(&str, &'static str),
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> CmdResult<ArchiveImportResultDto> {
     // Compute once - the guard runs for every entry.
     let expanded_sensitive = expand_sensitive_dirs(sensitive_dirs);
@@ -425,11 +530,29 @@ pub(super) fn extract_archives_controlled(
     };
     for request in &requests {
         if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Acquire)) {
-            result.archives.push(ArchiveOutcomeDto { path: request.path.clone(), error: Some("notStarted".into()), ..Default::default() });
+            result.archives.push(ArchiveOutcomeDto {
+                path: request.path.clone(),
+                error: Some("notStarted".into()),
+                ..Default::default()
+            });
             continue;
         }
-        let outcome = extract_one(&ctx, request, &mut result, &mut steps.import_dir, &mut steps.assign_companions, &mut on_progress);
-        on_progress(&request.path, if outcome.error.is_some() { "failed" } else { "done" });
+        let outcome = extract_one(
+            &ctx,
+            request,
+            &mut result,
+            &mut steps.import_dir,
+            &mut steps.assign_companions,
+            &mut on_progress,
+        );
+        on_progress(
+            &request.path,
+            if outcome.error.is_some() {
+                "failed"
+            } else {
+                "done"
+            },
+        );
         result.archives.push(outcome);
     }
     Ok(result)
@@ -441,14 +564,20 @@ pub async fn inspect_archives(paths: Vec<String>) -> CmdResult<Vec<ArchiveInfoDt
 }
 
 fn inspect_archive_paths(paths: &[String]) -> CmdResult<Vec<ArchiveInfoDto>> {
-    if paths.iter().any(|path| !archive::is_archive_path(Path::new(path))) {
+    if paths
+        .iter()
+        .any(|path| !archive::is_archive_path(Path::new(path)))
+    {
         return Err(CmdError::coded(ErrorCode::ArchiveTypeUnknown));
     }
     Ok(paths.iter().map(|p| inspect_one(Path::new(p))).collect())
 }
 
 #[tauri::command]
-pub fn archive_target_conflicts(target_dir: String, folder_names: Vec<String>) -> CmdResult<Vec<bool>> {
+pub fn archive_target_conflicts(
+    target_dir: String,
+    folder_names: Vec<String>,
+) -> CmdResult<Vec<bool>> {
     let target = Path::new(&target_dir);
     Ok(folder_names
         .iter()
@@ -527,7 +656,10 @@ mod tests {
     fn inspect_one_reports_models_and_suggested_folder_name() {
         let dir = unique_test_dir("archives_inspect");
         let archive = dir.join("Drache_v2.zip");
-        make_zip(&archive, &[("Drache/koerper.stl", STL), ("Drache/liesmich.txt", b"x")]);
+        make_zip(
+            &archive,
+            &[("Drache/koerper.stl", STL), ("Drache/liesmich.txt", b"x")],
+        );
 
         let info = inspect_one(&archive);
         assert_eq!(info.status, ArchiveStatusDto::Ok);
@@ -547,14 +679,22 @@ mod tests {
         let mut conn = crate::db::connect_in_memory().unwrap();
         let info = inspect_one(&archive);
         assert_eq!(info.suggested_folder_name, "Drache");
-        let result = run(&mut conn, &target, vec![request_for(&info, ConflictMode::New)], false);
+        let result = run(
+            &mut conn,
+            &target,
+            vec![request_for(&info, ConflictMode::New)],
+            false,
+        );
         assert_eq!(result.imported.len(), 1);
         let outcome = &result.archives[0];
         assert_eq!(outcome.error, None);
         assert_eq!(outcome.stripped_root.as_deref(), Some("Garten-Paket"));
         assert!(target.join("Drache/koerper.stl").exists());
         assert!(!target.join("Drache/Garten-Paket").exists());
-        assert_eq!(serde_json::to_value(outcome).unwrap()["strippedRoot"], "Garten-Paket");
+        assert_eq!(
+            serde_json::to_value(outcome).unwrap()["strippedRoot"],
+            "Garten-Paket"
+        );
     }
 
     #[test]
@@ -568,17 +708,31 @@ mod tests {
         let mut conn = crate::db::connect_in_memory().unwrap();
         let target_id = db::ensure_folder_path(&conn, &target, &target).unwrap();
         let info = inspect_one(&archive);
-        let result = run(&mut conn, &target, vec![request_for(&info, ConflictMode::New)], false);
+        let result = run(
+            &mut conn,
+            &target,
+            vec![request_for(&info, ConflictMode::New)],
+            false,
+        );
 
         assert_eq!(result.imported.len(), 1);
         let outcome = &result.archives[0];
         assert_eq!(outcome.error, None);
-        assert_eq!(outcome.extracted_to.as_deref(), Some(target.join("Drache").to_str().unwrap()));
+        assert_eq!(
+            outcome.extracted_to.as_deref(),
+            Some(target.join("Drache").to_str().unwrap())
+        );
         assert!(target.join("Drache/liesmich.txt").exists());
-        assert!(archive.exists(), "ohne Loeschwunsch bleibt das Archiv liegen");
+        assert!(
+            archive.exists(),
+            "ohne Loeschwunsch bleibt das Archiv liegen"
+        );
 
         let folders = db::list_folders(&conn).unwrap();
-        let sub = folders.iter().find(|f| f.path == target.join("Drache").to_string_lossy()).unwrap();
+        let sub = folders
+            .iter()
+            .find(|f| f.path == target.join("Drache").to_string_lossy())
+            .unwrap();
         assert_eq!(sub.parent_id, Some(target_id));
     }
 
@@ -588,26 +742,52 @@ mod tests {
         let target = dir.join("Katalog");
         std::fs::create_dir_all(&target).unwrap();
         let archive = dir.join("Drache.zip");
-        make_zip(&archive, &[("Teile/koerper.stl", STL), ("liesmich.txt", b"x")]);
+        make_zip(
+            &archive,
+            &[("Teile/koerper.stl", STL), ("liesmich.txt", b"x")],
+        );
 
         let mut conn = crate::db::connect_in_memory().unwrap();
         db::ensure_folder_path(&conn, &target, &target).unwrap();
         let info = inspect_one(&archive);
-        let first = run(&mut conn, &target, vec![request_for(&info, ConflictMode::New)], false);
+        let first = run(
+            &mut conn,
+            &target,
+            vec![request_for(&info, ConflictMode::New)],
+            false,
+        );
         assert_eq!(first.imported.len(), 1);
 
         // The same archive again: every model is a duplicate.
-        let second = run(&mut conn, &target, vec![request_for(&info, ConflictMode::New)], true);
+        let second = run(
+            &mut conn,
+            &target,
+            vec![request_for(&info, ConflictMode::New)],
+            true,
+        );
         assert!(second.imported.is_empty());
         assert_eq!(second.duplicate_count, 1);
         let outcome = &second.archives[0];
         assert_eq!(outcome.error, None);
         assert_eq!(outcome.extracted_to, None);
-        assert!(!target.join("Drache (2)").exists(), "nothing new, so nothing may stay on disk");
-        assert!(archive.exists(), "the archive stays when nothing was taken from it");
+        assert!(
+            !target.join("Drache (2)").exists(),
+            "nothing new, so nothing may stay on disk"
+        );
+        assert!(
+            archive.exists(),
+            "the archive stays when nothing was taken from it"
+        );
         assert!(outcome.delete_error.is_some());
-        let paths: Vec<String> = db::list_folders(&conn).unwrap().into_iter().map(|f| f.path).collect();
-        assert!(!paths.iter().any(|p| p.contains("Drache (2)")), "no folder row for the removed folder: {paths:?}");
+        let paths: Vec<String> = db::list_folders(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.path)
+            .collect();
+        assert!(
+            !paths.iter().any(|p| p.contains("Drache (2)")),
+            "no folder row for the removed folder: {paths:?}"
+        );
         // The first extraction is untouched.
         assert!(target.join("Drache/Teile/koerper.stl").exists());
     }
@@ -623,19 +803,38 @@ mod tests {
         let mut conn = crate::db::connect_in_memory().unwrap();
         db::ensure_folder_path(&conn, &target, &target).unwrap();
         let info = inspect_one(&archive);
-        run(&mut conn, &target, vec![request_for(&info, ConflictMode::New)], false);
+        run(
+            &mut conn,
+            &target,
+            vec![request_for(&info, ConflictMode::New)],
+            false,
+        );
 
         // An older catalog row for "Drache (2)" with a subfolder that holds a file,
         // whose directory was deleted outside the app.
         let old = target.join("Drache (2)");
         let old_id = db::ensure_folder_path(&conn, &target, &old).unwrap();
         let sub_id = db::ensure_folder_path(&conn, &target, &old.join("Teile")).unwrap();
-        crate::db::test_insert_minimal_file(&conn, &old.join("Teile/alt.stl").to_string_lossy(), Some(sub_id)).unwrap();
+        crate::db::test_insert_minimal_file(
+            &conn,
+            &old.join("Teile/alt.stl").to_string_lossy(),
+            Some(sub_id),
+        )
+        .unwrap();
 
-        let second = run(&mut conn, &target, vec![request_for(&info, ConflictMode::New)], false);
+        let second = run(
+            &mut conn,
+            &target,
+            vec![request_for(&info, ConflictMode::New)],
+            false,
+        );
         assert!(second.imported.is_empty());
         assert!(!old.exists());
-        let ids: Vec<i64> = db::list_folders(&conn).unwrap().into_iter().map(|f| f.id).collect();
+        let ids: Vec<i64> = db::list_folders(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.id)
+            .collect();
         assert!(ids.contains(&old_id), "the older row must stay");
         assert!(ids.contains(&sub_id), "its subfolder with a file must stay");
     }
@@ -649,11 +848,19 @@ mod tests {
         let archive = dir.join("Drache.zip");
         make_zip(&archive, &[("koerper.stl", STL)]);
 
-        assert_eq!(unique_destination(&target, "Drache"), target.join("Drache (3)"));
+        assert_eq!(
+            unique_destination(&target, "Drache"),
+            target.join("Drache (3)")
+        );
 
         let mut conn = crate::db::connect_in_memory().unwrap();
         let info = inspect_one(&archive);
-        let result = run(&mut conn, &target, vec![request_for(&info, ConflictMode::New)], false);
+        let result = run(
+            &mut conn,
+            &target,
+            vec![request_for(&info, ConflictMode::New)],
+            false,
+        );
         assert_eq!(
             result.archives[0].extracted_to.as_deref(),
             Some(target.join("Drache (3)").to_str().unwrap())
@@ -671,9 +878,17 @@ mod tests {
 
         let mut conn = crate::db::connect_in_memory().unwrap();
         let info = inspect_one(&archive);
-        let result = run(&mut conn, &target, vec![request_for(&info, ConflictMode::Merge)], false);
+        let result = run(
+            &mut conn,
+            &target,
+            vec![request_for(&info, ConflictMode::Merge)],
+            false,
+        );
         assert_eq!(result.archives[0].existing_skipped, 1);
-        assert_eq!(std::fs::read(target.join("Drache/liesmich.txt")).unwrap(), b"meins");
+        assert_eq!(
+            std::fs::read(target.join("Drache/liesmich.txt")).unwrap(),
+            b"meins"
+        );
         assert_eq!(result.imported.len(), 1);
     }
 
@@ -683,10 +898,17 @@ mod tests {
         let target = dir.join("Katalog");
         std::fs::create_dir_all(&target).unwrap();
         let archive = dir.join("Mix.zip");
-        make_zip(&archive, &[
-            ("a.stl", STL), ("b.3mf", b"3mf-ish"), ("hinweis.txt", b"x"), ("doku/anleitung.pdf", b"y"),
-            ("__MACOSX/._a.stl", b"m"), ("doku/.DS_Store", b"d"),
-        ]);
+        make_zip(
+            &archive,
+            &[
+                ("a.stl", STL),
+                ("b.3mf", b"3mf-ish"),
+                ("hinweis.txt", b"x"),
+                ("doku/anleitung.pdf", b"y"),
+                ("__MACOSX/._a.stl", b"m"),
+                ("doku/.DS_Store", b"d"),
+            ],
+        );
         let mut conn = crate::db::connect_in_memory().unwrap();
         let request = request_for(&inspect_one(&archive), ConflictMode::New);
         let result = run(&mut conn, &target, vec![request], false);
@@ -713,7 +935,14 @@ mod tests {
         std::fs::create_dir_all(target.join("Drache")).unwrap();
         std::fs::write(target.join("Drache/liesmich.txt"), b"meins").unwrap();
         let archive = dir.join("Drache.zip");
-        make_zip(&archive, &[("koerper.stl", STL), ("liesmich.txt", b"x"), ("neu.pdf", b"y")]);
+        make_zip(
+            &archive,
+            &[
+                ("koerper.stl", STL),
+                ("liesmich.txt", b"x"),
+                ("neu.pdf", b"y"),
+            ],
+        );
         let mut conn = crate::db::connect_in_memory().unwrap();
         let request = request_for(&inspect_one(&archive), ConflictMode::Merge);
         let result = run(&mut conn, &target, vec![request], false);
@@ -768,7 +997,10 @@ mod tests {
 
         assert!(result.archives[0].error.is_some());
         assert!(broken.exists());
-        assert!(!target.join("Kaputt").exists(), "halb angelegter Ordner wird aufgeraeumt");
+        assert!(
+            !target.join("Kaputt").exists(),
+            "halb angelegter Ordner wird aufgeraeumt"
+        );
         assert_eq!(result.archives[1].error, None);
         assert_eq!(result.imported.len(), 1);
     }
@@ -804,7 +1036,10 @@ mod tests {
         let protected = target.join("Drache/share/applications");
         std::fs::create_dir_all(&protected).unwrap();
         let archive = dir.join("Drache.zip");
-        make_zip(&archive, &[("share/applications/boese.stl", STL), ("ok.stl", STL)]);
+        make_zip(
+            &archive,
+            &[("share/applications/boese.stl", STL), ("ok.stl", STL)],
+        );
 
         let mut conn = crate::db::connect_in_memory().unwrap();
         let request = request_for(&inspect_one(&archive), ConflictMode::Merge);
@@ -816,7 +1051,10 @@ mod tests {
             |d, c| import_extracted_dir(&mut conn, d, c),
             |_, _| {},
         );
-        assert!(result.is_err(), "Ziel 'Home' enthaelt den geschuetzten Ordner");
+        assert!(
+            result.is_err(),
+            "Ziel 'Home' enthaelt den geschuetzten Ordner"
+        );
 
         let request = request_for(&inspect_one(&archive), ConflictMode::Merge);
         let mut conn = crate::db::connect_in_memory().unwrap();
@@ -858,7 +1096,10 @@ mod tests {
         let target = dir.join("Katalog");
         std::fs::create_dir_all(&target).unwrap();
         let archive = dir.join("Paket.zip");
-        make_zip(&archive, &[("a.stl", STL), ("setup.exe", b"MZ"), ("Info.url", b"x")]);
+        make_zip(
+            &archive,
+            &[("a.stl", STL), ("setup.exe", b"MZ"), ("Info.url", b"x")],
+        );
 
         let mut conn = crate::db::connect_in_memory().unwrap();
         let request = request_for(&inspect_one(&archive), ConflictMode::New);
@@ -882,16 +1123,49 @@ mod tests {
     #[test]
     fn only_registered_archives_are_authorized_and_only_once() {
         let dir = unique_test_dir("archives_single_use");
-        let archive = dir.join("a.zip"); make_zip(&archive, &[("a.stl", STL)]);
-        let service = ImportJobs::default(); let parent = service.test_handoff(vec![archive.clone()]);
-        assert!(service.authorize_archives(&[], &dir, true, &[plain_request(&archive), ArchiveRequest { path: "/foreign.zip".into(), ..plain_request(&archive) }], Some(&parent)).is_err());
-        assert_eq!(service.authorize_archives(&[], &dir, true, &[plain_request(&archive)], Some(&parent)).unwrap(), Some(parent.clone()));
-        assert!(service.authorize_archives(&[], &dir, true, &[plain_request(&archive)], Some(&parent)).is_err());
-
+        let archive = dir.join("a.zip");
+        make_zip(&archive, &[("a.stl", STL)]);
+        let service = ImportJobs::default();
+        let parent = service.test_handoff(vec![archive.clone()]);
+        assert!(service
+            .authorize_archives(
+                &[],
+                &dir,
+                true,
+                &[
+                    plain_request(&archive),
+                    ArchiveRequest {
+                        path: "/foreign.zip".into(),
+                        ..plain_request(&archive)
+                    }
+                ],
+                Some(&parent)
+            )
+            .is_err());
+        assert_eq!(
+            service
+                .authorize_archives(&[], &dir, true, &[plain_request(&archive)], Some(&parent))
+                .unwrap(),
+            Some(parent.clone())
+        );
+        assert!(service
+            .authorize_archives(&[], &dir, true, &[plain_request(&archive)], Some(&parent))
+            .is_err());
     }
 
-    fn run_core(conn: &mut Connection, target: &Path, requests: Vec<ArchiveRequest>) -> CmdResult<ArchiveImportResultDto> {
-        extract_archives_core(&[], target, requests, false, |d, c| import_extracted_dir(conn, d, c), |_, _| {})
+    fn run_core(
+        conn: &mut Connection,
+        target: &Path,
+        requests: Vec<ArchiveRequest>,
+    ) -> CmdResult<ArchiveImportResultDto> {
+        extract_archives_core(
+            &[],
+            target,
+            requests,
+            false,
+            |d, c| import_extracted_dir(conn, d, c),
+            |_, _| {},
+        )
     }
 
     fn plain_request(path: &Path) -> ArchiveRequest {
@@ -911,13 +1185,36 @@ mod tests {
 
         let service = ImportJobs::default();
         service.observe_drop(&[dropped.clone(), model.clone(), dir.join("fehlt.zip")]);
-        assert!(service.authorize_models(ImportSource::Dropped, &[dropped.clone(), foreign.clone()], false, &[]).is_err(), "foreign input rejects the entire job");
-        assert_eq!(service.authorize_models(ImportSource::Dropped, &[dropped.clone(), model], false, &[]).unwrap(), ImportSource::Dropped);
+        assert!(
+            service
+                .authorize_models(
+                    ImportSource::Dropped,
+                    &[dropped.clone(), foreign.clone()],
+                    false,
+                    &[]
+                )
+                .is_err(),
+            "foreign input rejects the entire job"
+        );
+        assert_eq!(
+            service
+                .authorize_models(ImportSource::Dropped, &[dropped.clone(), model], false, &[])
+                .unwrap(),
+            ImportSource::Dropped
+        );
         let parent = service.test_handoff(vec![dropped.clone()]);
-        assert!(service.authorize_archives(&[], &dir, true, &[plain_request(&foreign)], Some(&parent)).is_err());
-        assert_eq!(service.authorize_archives(&[], &dir, true, &[plain_request(&dropped)], Some(&parent)).unwrap(), Some(parent));
-        assert!(service.authorize_models(ImportSource::Dropped, &[dropped], false, &[]).is_err());
-
+        assert!(service
+            .authorize_archives(&[], &dir, true, &[plain_request(&foreign)], Some(&parent))
+            .is_err());
+        assert_eq!(
+            service
+                .authorize_archives(&[], &dir, true, &[plain_request(&dropped)], Some(&parent))
+                .unwrap(),
+            Some(parent)
+        );
+        assert!(service
+            .authorize_models(ImportSource::Dropped, &[dropped], false, &[])
+            .is_err());
     }
 
     #[test]
@@ -950,15 +1247,48 @@ mod tests {
         let parent = service.test_handoff(vec![archive.clone()]);
 
         let mut conn = crate::db::connect_in_memory().unwrap();
-        let first = service.authorize_archives(&[], &target, false, &[plain_request(&archive)], Some(&parent));
-        assert!(first.unwrap_err().is(ErrorCode::ArchiveTargetNotApproved, &[]));
+        let first = service.authorize_archives(
+            &[],
+            &target,
+            false,
+            &[plain_request(&archive)],
+            Some(&parent),
+        );
+        assert!(first
+            .unwrap_err()
+            .is(ErrorCode::ArchiveTargetNotApproved, &[]));
         assert!(!target.join("Drache").exists());
-        let missing = service.authorize_archives(&[], &dir.join("gibt-es-nicht"), true, &[plain_request(&archive)], Some(&parent));
-        assert!(missing.unwrap_err().is(ErrorCode::ArchiveTargetMissing, &[dir.join("gibt-es-nicht").display().to_string().as_str()]));
-        assert_eq!(service.authorize_archives(&[], &target, true, &[plain_request(&archive)], Some(&parent)).unwrap(), Some(parent));
-        let retry = run_core(&mut conn, &target, vec![plain_request(&archive)]).expect("zweiter Versuch mit gueltigem Ziel");
+        let missing = service.authorize_archives(
+            &[],
+            &dir.join("gibt-es-nicht"),
+            true,
+            &[plain_request(&archive)],
+            Some(&parent),
+        );
+        assert!(missing.unwrap_err().is(
+            ErrorCode::ArchiveTargetMissing,
+            &[dir.join("gibt-es-nicht").display().to_string().as_str()]
+        ));
+        assert_eq!(
+            service
+                .authorize_archives(
+                    &[],
+                    &target,
+                    true,
+                    &[plain_request(&archive)],
+                    Some(&parent)
+                )
+                .unwrap(),
+            Some(parent)
+        );
+        let retry = run_core(&mut conn, &target, vec![plain_request(&archive)])
+            .expect("zweiter Versuch mit gueltigem Ziel");
         assert_eq!(retry.archives.len(), 1);
-        assert_eq!(retry.archives[0].error, None, "{:?}", retry.archives[0].error);
+        assert_eq!(
+            retry.archives[0].error, None,
+            "{:?}",
+            retry.archives[0].error
+        );
         assert!(target.join("Drache/koerper.stl").exists());
     }
 
@@ -1002,7 +1332,10 @@ mod tests {
             )
             .unwrap();
             let error = result.archives[0].error.as_deref().unwrap_or_default();
-            assert!(error.contains("enthaelt ein geschuetztes Verzeichnis"), "{error}");
+            assert!(
+                error.contains("enthaelt ein geschuetztes Verzeichnis"),
+                "{error}"
+            );
             assert!(!home.join(".bash_profile").exists());
             assert!(!home.join("a.stl").exists());
         }
@@ -1050,7 +1383,10 @@ mod tests {
         assert_eq!(outcome.error.as_deref(), Some("Datenbank weg"));
         assert!(!outcome.archive_deleted);
         assert_eq!(outcome.extracted_to, None);
-        assert!(!target.join("Drache").exists(), "entpackter Ordner wird entfernt");
+        assert!(
+            !target.join("Drache").exists(),
+            "entpackter Ordner wird entfernt"
+        );
         assert!(archive.exists());
     }
 }

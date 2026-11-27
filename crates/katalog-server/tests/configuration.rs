@@ -109,7 +109,11 @@ fn source_roots_resolve_aliases_and_reserve_future_trash() {
         [f.0.join("sources")]
     );
     assert!(f.config(&[f.0.join("models")], &[]).is_err());
-    symlink(f.0.join("sources/missing"), f.0.join("models/.katalog-papierkorb")).unwrap();
+    symlink(
+        f.0.join("sources/missing"),
+        f.0.join("models/.katalog-papierkorb"),
+    )
+    .unwrap();
     assert!(f.config(&[f.0.join("sources")], &[]).is_err());
     std::fs::remove_file(f.0.join("models/.katalog-papierkorb")).unwrap();
     symlink(f.0.join("sources"), f.0.join("models/.katalog-papierkorb")).unwrap();

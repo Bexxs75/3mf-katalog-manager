@@ -55,7 +55,11 @@ pub fn get_model_geometry_with_limits(
     web_limits: Option<crate::import::files::WebImportLimits>,
 ) -> ReadResult<Vec<u8>> {
     let target = resolve_within_roots(path, allowed_roots)?;
-    Ok(encode_render_meshes(&load_geometry_with_obj_limit(&target, MAX_PREVIEW_TRIANGLES, web_limits)?))
+    Ok(encode_render_meshes(&load_geometry_with_obj_limit(
+        &target,
+        MAX_PREVIEW_TRIANGLES,
+        web_limits,
+    )?))
 }
 
 /// Opens a model file for a reader in another process (the STEP worker gets the handle, never the
@@ -69,7 +73,10 @@ pub fn open_geometry_file(path: &Path, allowed_roots: &[PathBuf]) -> ReadResult<
 /// `None` keeps the path as it is. With roots, both roots and the target are canonicalized and the
 /// resolved path that passed the containment check is returned, so a symlink swapped in
 /// afterwards cannot redirect the read.
-pub(super) fn resolve_within_roots(path: &Path, allowed_roots: Option<&[PathBuf]>) -> ReadResult<PathBuf> {
+pub(super) fn resolve_within_roots(
+    path: &Path,
+    allowed_roots: Option<&[PathBuf]>,
+) -> ReadResult<PathBuf> {
     let Some(roots) = allowed_roots else {
         return Ok(path.to_path_buf());
     };
@@ -83,7 +90,9 @@ pub(super) fn resolve_within_roots(path: &Path, allowed_roots: Option<&[PathBuf]
     }
     if !allowed {
         // The path itself is never a parameter: it would show the server's layout.
-        return Err(ReadError::coded(ErrorCode::DlPathNotAllowed).with_code(GeometryErrorCode::Unreadable));
+        return Err(
+            ReadError::coded(ErrorCode::DlPathNotAllowed).with_code(GeometryErrorCode::Unreadable)
+        );
     }
     Ok(canonical)
 }
@@ -337,8 +346,10 @@ fn load_geometry_with_obj_limit(
         }
         .map_err(geometry_3mf_error)?,
         _ => {
-            return Err(ReadError::coded_with(ErrorCode::FileFormatUnsupported, [&extension])
-                .with_code(Code::Unsupported))
+            return Err(
+                ReadError::coded_with(ErrorCode::FileFormatUnsupported, [&extension])
+                    .with_code(Code::Unsupported),
+            )
         }
     };
     if meshes
@@ -597,7 +608,9 @@ mod tests {
         );
         std::fs::write(&path, format!("{vertices}{}", "f 1 2 3\n".repeat(4))).unwrap();
         assert_eq!(
-            load_geometry_with_obj_limit(&path, 3, None).unwrap_err().code,
+            load_geometry_with_obj_limit(&path, 3, None)
+                .unwrap_err()
+                .code,
             Some(Code::TooLarge)
         );
         assert!(obj::parse_obj_file(&path).is_ok());
@@ -608,7 +621,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            load_geometry_with_obj_limit(&path, 3, None).unwrap_err().code,
+            load_geometry_with_obj_limit(&path, 3, None)
+                .unwrap_err()
+                .code,
             Some(Code::TooLarge)
         );
         std::fs::write(&path, format!("{vertices}f 1 2 4 3\n")).unwrap();
@@ -619,7 +634,9 @@ mod tests {
             2
         );
         assert_eq!(
-            load_geometry_with_obj_limit(&path, 1, None).unwrap_err().code,
+            load_geometry_with_obj_limit(&path, 1, None)
+                .unwrap_err()
+                .code,
             Some(Code::TooLarge)
         );
         std::fs::remove_dir_all(dir).unwrap();
@@ -836,15 +853,27 @@ endsolid x
         let dir = crate::unique_test_dir("web_geometry_limits");
         let path = dir.join("tiny.3mf");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default())
+            .unwrap();
         zip.write_all(model.as_bytes()).unwrap();
         zip.finish().unwrap();
         assert!(get_model_geometry_with_limits(&path, None, None).is_ok());
-        assert!(get_model_geometry_with_limits(&path, None, Some(WebImportLimits::default())).is_ok());
+        assert!(
+            get_model_geometry_with_limits(&path, None, Some(WebImportLimits::default())).is_ok()
+        );
         for limits in [
-            WebImportLimits { max_vertices: 2, ..WebImportLimits::default() },
-            WebImportLimits { max_triangles: 0, ..WebImportLimits::default() },
-            WebImportLimits { max_unpacked_bytes: 10, ..WebImportLimits::default() },
+            WebImportLimits {
+                max_vertices: 2,
+                ..WebImportLimits::default()
+            },
+            WebImportLimits {
+                max_triangles: 0,
+                ..WebImportLimits::default()
+            },
+            WebImportLimits {
+                max_unpacked_bytes: 10,
+                ..WebImportLimits::default()
+            },
         ] {
             let error = get_model_geometry_with_limits(&path, None, Some(limits)).unwrap_err();
             assert_eq!(error.code, Some(Code::TooLarge));
@@ -870,7 +899,10 @@ endsolid x
         zip.finish().unwrap();
         let error = load_geometry(&path).unwrap_err();
         assert_eq!(error.code, Some(Code::Unreadable));
-        assert!(error.expected, "a file without geometry must not be logged as a fault");
+        assert!(
+            error.expected,
+            "a file without geometry must not be logged as a fault"
+        );
         assert_eq!(error.message, ErrorCode::GeometryEmpty.as_str());
     }
 }

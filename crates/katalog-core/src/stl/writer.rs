@@ -52,13 +52,19 @@ pub enum StlWriteError {
     /// The selection contains no triangle.
     NothingToExport,
     /// A part index is outside of the mesh list.
-    PartOutOfRange { index: usize, count: usize },
+    PartOutOfRange {
+        index: usize,
+        count: usize,
+    },
     /// A triangle references a vertex that does not exist.
     InvalidIndex,
     /// A coordinate is NaN or infinite.
     NonFinite,
     /// More triangles than the limit (binary STL: `u32::MAX`).
-    TooManyTriangles { count: u64, max: u64 },
+    TooManyTriangles {
+        count: u64,
+        max: u64,
+    },
     /// The target is the source file itself.
     TargetIsSource,
     /// The source file changed after it was read.
@@ -71,9 +77,14 @@ pub enum StlWriteError {
 impl fmt::Display for StlWriteError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StlWriteError::NothingToExport => write!(f, "nothing to export: the selection has no triangles"),
+            StlWriteError::NothingToExport => {
+                write!(f, "nothing to export: the selection has no triangles")
+            }
             StlWriteError::PartOutOfRange { index, count } => {
-                write!(f, "part {index} does not exist (the model has {count} parts)")
+                write!(
+                    f,
+                    "part {index} does not exist (the model has {count} parts)"
+                )
             }
             StlWriteError::InvalidIndex => write!(f, "a triangle references a missing vertex"),
             StlWriteError::NonFinite => write!(f, "a coordinate is not a finite number"),
@@ -97,22 +108,35 @@ impl From<io::Error> for StlWriteError {
 }
 
 /// Picks the meshes for `scope`. Meshes without triangles stay out of the result.
-pub fn select_meshes<'a>(meshes: &'a [RenderMesh], scope: StlScope<'_>) -> Result<Vec<&'a RenderMesh>, StlWriteError> {
+pub fn select_meshes<'a>(
+    meshes: &'a [RenderMesh],
+    scope: StlScope<'_>,
+) -> Result<Vec<&'a RenderMesh>, StlWriteError> {
     let selected: Vec<&RenderMesh> = match scope {
         StlScope::All => meshes.iter().collect(),
         StlScope::Plate(number) => meshes.iter().filter(|m| m.plate == Some(number)).collect(),
         StlScope::Parts(indices) => {
             if let Some(&index) = indices.iter().find(|&&i| i >= meshes.len()) {
-                return Err(StlWriteError::PartOutOfRange { index, count: meshes.len() });
+                return Err(StlWriteError::PartOutOfRange {
+                    index,
+                    count: meshes.len(),
+                });
             }
             let mut wanted = vec![false; meshes.len()];
             for &i in indices {
                 wanted[i] = true;
             }
-            meshes.iter().zip(wanted).filter_map(|(m, w)| w.then_some(m)).collect()
+            meshes
+                .iter()
+                .zip(wanted)
+                .filter_map(|(m, w)| w.then_some(m))
+                .collect()
         }
     };
-    let selected: Vec<&RenderMesh> = selected.into_iter().filter(|m| !m.indices.is_empty()).collect();
+    let selected: Vec<&RenderMesh> = selected
+        .into_iter()
+        .filter(|m| !m.indices.is_empty())
+        .collect();
     if selected.is_empty() {
         return Err(StlWriteError::NothingToExport);
     }
@@ -125,7 +149,11 @@ pub fn write_stl<W: Write>(out: &mut W, meshes: &[&RenderMesh]) -> Result<u64, S
 }
 
 /// Like [`write_stl`] with a configurable triangle limit (for tests of the limit).
-pub fn write_stl_with_limit<W: Write>(out: &mut W, meshes: &[&RenderMesh], max_triangles: u64) -> Result<u64, StlWriteError> {
+pub fn write_stl_with_limit<W: Write>(
+    out: &mut W,
+    meshes: &[&RenderMesh],
+    max_triangles: u64,
+) -> Result<u64, StlWriteError> {
     write_stl_as(out, meshes, StlFormat::Binary, max_triangles)
 }
 
@@ -133,7 +161,12 @@ pub fn write_stl_with_limit<W: Write>(out: &mut W, meshes: &[&RenderMesh], max_t
 /// both formats, so the result never depends on the encoding).
 /// Everything is validated before the first byte is written, so an error never
 /// leaves a half-written stream behind.
-pub fn write_stl_as<W: Write>(out: &mut W, meshes: &[&RenderMesh], format: StlFormat, max_triangles: u64) -> Result<u64, StlWriteError> {
+pub fn write_stl_as<W: Write>(
+    out: &mut W,
+    meshes: &[&RenderMesh],
+    format: StlFormat,
+    max_triangles: u64,
+) -> Result<u64, StlWriteError> {
     let count = validate(meshes, max_triangles)?;
     match format {
         StlFormat::Binary => write_binary(out, meshes, count)?,
@@ -177,7 +210,12 @@ fn write_ascii<W: Write>(out: &mut W, meshes: &[&RenderMesh]) -> io::Result<()> 
         for triangle in &mesh.indices {
             let [a, b, c] = corners(mesh, triangle);
             let n = facet_normal(a, b, c);
-            writeln!(block, "  facet normal {:e} {:e} {:e}\n    outer loop", n[0], n[1], n[2]).unwrap();
+            writeln!(
+                block,
+                "  facet normal {:e} {:e} {:e}\n    outer loop",
+                n[0], n[1], n[2]
+            )
+            .unwrap();
             for v in [a, b, c] {
                 writeln!(block, "      vertex {:e} {:e} {:e}", v[0], v[1], v[2]).unwrap();
             }
@@ -211,7 +249,11 @@ fn facet_normal(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [f32; 3] {
     ];
     let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
     if len > 0.0 && len.is_finite() {
-        [(n[0] / len) as f32, (n[1] / len) as f32, (n[2] / len) as f32]
+        [
+            (n[0] / len) as f32,
+            (n[1] / len) as f32,
+            (n[2] / len) as f32,
+        ]
     } else {
         [0.0; 3]
     }
@@ -221,16 +263,27 @@ fn facet_normal(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> [f32; 3] {
 fn validate(meshes: &[&RenderMesh], max_triangles: u64) -> Result<u64, StlWriteError> {
     let mut count: u64 = 0;
     for mesh in meshes {
-        if mesh.positions.iter().any(|p| p.iter().any(|c| !c.is_finite())) {
+        if mesh
+            .positions
+            .iter()
+            .any(|p| p.iter().any(|c| !c.is_finite()))
+        {
             return Err(StlWriteError::NonFinite);
         }
         let vertices = mesh.positions.len();
-        if mesh.indices.iter().any(|t| t.iter().any(|&i| i as usize >= vertices)) {
+        if mesh
+            .indices
+            .iter()
+            .any(|t| t.iter().any(|&i| i as usize >= vertices))
+        {
             return Err(StlWriteError::InvalidIndex);
         }
         count += mesh.indices.len() as u64;
         if count > max_triangles {
-            return Err(StlWriteError::TooManyTriangles { count, max: max_triangles });
+            return Err(StlWriteError::TooManyTriangles {
+                count,
+                max: max_triangles,
+            });
         }
     }
     if count == 0 {
@@ -250,7 +303,10 @@ pub struct SourceStamp {
 impl SourceStamp {
     pub fn of(path: &Path) -> io::Result<Self> {
         let meta = std::fs::metadata(path)?;
-        Ok(SourceStamp { len: meta.len(), modified: meta.modified().ok() })
+        Ok(SourceStamp {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+        })
     }
 
     pub fn ensure_unchanged(&self, path: &Path) -> Result<(), StlWriteError> {
@@ -267,7 +323,11 @@ impl SourceStamp {
 /// an existing target stays untouched. `source` is the file the meshes came
 /// from; it is never overwritten. The target keeps the default permissions
 /// of the user (no `harden_permissions`, this is a user-chosen file).
-pub fn write_stl_file(target: &Path, source: Option<&Path>, meshes: &[&RenderMesh]) -> Result<u64, StlWriteError> {
+pub fn write_stl_file(
+    target: &Path,
+    source: Option<&Path>,
+    meshes: &[&RenderMesh],
+) -> Result<u64, StlWriteError> {
     write_stl_file_with_limit(target, source, meshes, MAX_STL_TRIANGLES)
 }
 
@@ -298,10 +358,11 @@ pub fn write_stl_file_as(
     let mut written = 0;
     replace_file_atomically(target, |file| {
         let mut buffered = io::BufWriter::new(file);
-        written = write_stl_as(&mut buffered, meshes, format, max_triangles).map_err(|e| match e {
-            StlWriteError::Io(e) => e,
-            other => io::Error::other(other.to_string()),
-        })?;
+        written =
+            write_stl_as(&mut buffered, meshes, format, max_triangles).map_err(|e| match e {
+                StlWriteError::Io(e) => e,
+                other => io::Error::other(other.to_string()),
+            })?;
         buffered.flush()
     })?;
     Ok(written)
@@ -311,7 +372,11 @@ pub fn write_stl_file_as(
 /// (`TargetExists`). The finished temp file is hard-linked to the target, which
 /// fails atomically when the name is taken; where the file system has no hard
 /// links, an existence check and a rename follow (a small race remains there).
-pub fn write_stl_file_new(target: &Path, source: Option<&Path>, meshes: &[&RenderMesh]) -> Result<u64, StlWriteError> {
+pub fn write_stl_file_new(
+    target: &Path,
+    source: Option<&Path>,
+    meshes: &[&RenderMesh],
+) -> Result<u64, StlWriteError> {
     write_stl_file_new_as(target, source, meshes, StlFormat::Binary)
 }
 
@@ -334,10 +399,13 @@ pub fn write_stl_file_new_as(
     let mut written = 0;
     let result = create_file_without_replacing(target, |file| {
         let mut buffered = io::BufWriter::new(file);
-        written = write_stl_as(&mut buffered, meshes, format, MAX_STL_TRIANGLES).map_err(|e| match e {
-            StlWriteError::Io(e) => e,
-            other => io::Error::other(other.to_string()),
-        })?;
+        written =
+            write_stl_as(&mut buffered, meshes, format, MAX_STL_TRIANGLES).map_err(
+                |e| match e {
+                    StlWriteError::Io(e) => e,
+                    other => io::Error::other(other.to_string()),
+                },
+            )?;
         buffered.flush()
     });
     match result {
@@ -354,7 +422,10 @@ fn is_same_file(target: &Path, source: &Path) -> bool {
     };
     let target_real = target.canonicalize().ok().or_else(|| {
         let name = target.file_name()?;
-        let parent = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let parent = target
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
         Some(parent.canonicalize().ok()?.join(name))
     });
     if target_real.as_deref() == Some(source_real.as_path()) {
@@ -372,8 +443,14 @@ fn is_same_file(target: &Path, source: &Path) -> bool {
 
 /// Runs `write` on a new temporary file next to `target`, then renames it to
 /// `target`. On any error the temporary file is removed and `target` is unchanged.
-pub(crate) fn replace_file_atomically(target: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    let dir = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+pub(crate) fn replace_file_atomically(
+    target: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     let (temp, mut file) = create_temp_beside(dir)?;
     let result = write(&mut file).and_then(|()| file.sync_all());
     drop(file);
@@ -386,8 +463,14 @@ pub(crate) fn replace_file_atomically(target: &Path, write: impl FnOnce(&mut Fil
 
 /// Like [`replace_file_atomically`], but fails with `AlreadyExists` instead of
 /// replacing a file that has the target's name.
-fn create_file_without_replacing(target: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    let dir = target.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+fn create_file_without_replacing(
+    target: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let dir = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     let (temp, mut file) = create_temp_beside(dir)?;
     let result = write(&mut file).and_then(|()| file.sync_all());
     drop(file);
@@ -414,7 +497,9 @@ pub(crate) fn copy_into_new_file(temp: &Path, target: &Path) -> io::Result<()> {
         options.mode(0o666);
     }
     let mut out = options.open(target)?;
-    let copied = File::open(temp).and_then(|mut input| io::copy(&mut input, &mut out)).and_then(|_| out.sync_all());
+    let copied = File::open(temp)
+        .and_then(|mut input| io::copy(&mut input, &mut out))
+        .and_then(|_| out.sync_all());
     drop(out);
     if copied.is_err() {
         let _ = std::fs::remove_file(target);
@@ -431,7 +516,10 @@ fn create_temp_beside(dir: &Path) -> io::Result<(PathBuf, File)> {
         .unwrap_or_default();
     let mut last_err = None;
     for attempt in 0..16 {
-        let candidate = dir.join(format!(".stl-export.{}-{nanos}-{attempt}.tmp", std::process::id()));
+        let candidate = dir.join(format!(
+            ".stl-export.{}-{nanos}-{attempt}.tmp",
+            std::process::id()
+        ));
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]

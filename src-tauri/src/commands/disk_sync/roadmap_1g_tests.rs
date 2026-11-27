@@ -73,8 +73,11 @@ impl Fixture {
     }
     /// Runs the real batch import (same store transaction as the job import).
     fn import(&mut self, paths: &[&Path]) -> files::ImportResultDto {
-        files::import_many_with_conn(&mut self.conn, paths.iter().map(|p| p.to_path_buf()).collect())
-            .unwrap()
+        files::import_many_with_conn(
+            &mut self.conn,
+            paths.iter().map(|p| p.to_path_buf()).collect(),
+        )
+        .unwrap()
     }
 }
 fn s(path: &Path) -> String {
@@ -100,11 +103,17 @@ fn h1_import_rejects_hash_duplicate_in_catalog_folder_and_sync_offers_it_as_dupl
     assert_eq!(result.duplicate_count, 1);
     assert_eq!(result.duplicate_entries[0].kind, "hash");
     assert_eq!(result.duplicate_entries[0].path, s(&copy));
-    assert_eq!(result.duplicate_entries[0].existing_file_name.as_deref(), Some("original.obj"));
+    assert_eq!(
+        result.duplicate_entries[0].existing_file_name.as_deref(),
+        Some("original.obj")
+    );
     assert!(result.duplicate_entries[0].existing_file_id.is_some());
     assert!(copy.exists(), "the rejected file stays where it is");
 
-    assert!(f.new_files().is_empty(), "a hash duplicate is not a plain new file");
+    assert!(
+        f.new_files().is_empty(),
+        "a hash duplicate is not a plain new file"
+    );
     assert_eq!(f.duplicate_files(), vec![s(&copy)]);
     let hint = scan(&f.conn).unwrap().duplicate_files.remove(0);
     assert_eq!(hint.duplicate_of_path, s(&original));
@@ -114,7 +123,10 @@ fn h1_import_rejects_hash_duplicate_in_catalog_folder_and_sync_offers_it_as_dupl
     let files = db::list_files(&f.conn).unwrap();
     assert_eq!(files.len(), 2);
     assert_eq!(files[0].content_hash, files[1].content_hash);
-    assert!(f.duplicate_files().is_empty(), "afterwards it is known by path");
+    assert!(
+        f.duplicate_files().is_empty(),
+        "afterwards it is known by path"
+    );
 }
 
 /// H1, archive/extracted folder variant: mixed content, only the hash duplicate
@@ -259,7 +271,11 @@ fn alias_directory_and_alias_file_inside_catalog_folder_are_the_same_file() {
     }
     let preview = scan(&f.conn).unwrap();
     assert!(preview.new_files.is_empty(), "{:?}", preview.new_files);
-    assert!(preview.missing_files.is_empty(), "{:?}", preview.missing_files);
+    assert!(
+        preview.missing_files.is_empty(),
+        "{:?}",
+        preview.missing_files
+    );
 }
 
 /// A symlink loop and a dangling symlink must neither hang nor panic; the key
@@ -329,7 +345,11 @@ fn h2_unicode_spellings_are_different_keys_and_simulated_nfd_row_next_to_nfc_fil
     file.folder_id = Some(folder);
     db::insert_file(&mut f.conn, &file).unwrap();
     let preview = scan(&f.conn).unwrap();
-    assert_eq!(preview.new_files.len(), 1, "NFC file offered although the model exists");
+    assert_eq!(
+        preview.new_files.len(),
+        1,
+        "NFC file offered although the model exists"
+    );
     assert_eq!(preview.missing_files.len(), 1);
 }
 
@@ -414,7 +434,10 @@ fn h4_file_at_trashed_path_is_neither_imported_nor_offered() {
     let result = f.import(&[&path]);
     assert!(result.imported.is_empty());
     assert_eq!(result.duplicate_entries[0].kind, "path");
-    assert_eq!(result.duplicate_entries[0].existing_file_name, None, "a trashed row is not named as a catalog file");
+    assert_eq!(
+        result.duplicate_entries[0].existing_file_name, None,
+        "a trashed row is not named as a catalog file"
+    );
     assert!(result.skipped.is_empty());
     assert!(f.new_files().is_empty());
 }

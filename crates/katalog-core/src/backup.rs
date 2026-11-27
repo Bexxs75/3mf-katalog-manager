@@ -144,7 +144,9 @@ fn backup_kind(name: &str) -> Option<BackupKind> {
         return Some(BackupKind::Normal);
     }
     let label = parse_backup_name(name)?;
-    let Some(from) = label.from_version else { return Some(BackupKind::Schema) };
+    let Some(from) = label.from_version else {
+        return Some(BackupKind::Schema);
+    };
     Some(if from.contains('-') {
         BackupKind::Normal
     } else {
@@ -250,13 +252,27 @@ mod tests {
         let db_path = work.join("catalog.db");
         let conn = crate::db::connect(&db_path).unwrap();
         crate::db::thingiverse::set_enabled(&conn, true).unwrap();
-        crate::db::thingiverse::set_token(&conn, &crate::thingiverse::Token::parse(KEY).unwrap()).unwrap();
-        let has_key = |p: &Path| std::fs::read(p).unwrap().windows(KEY.len()).any(|w| w == KEY.as_bytes());
-        assert!(has_key(&db_path), "precondition: the working database holds the key");
+        crate::db::thingiverse::set_token(&conn, &crate::thingiverse::Token::parse(KEY).unwrap())
+            .unwrap();
+        let has_key = |p: &Path| {
+            std::fs::read(p)
+                .unwrap()
+                .windows(KEY.len())
+                .any(|w| w == KEY.as_bytes())
+        };
+        assert!(
+            has_key(&db_path),
+            "precondition: the working database holds the key"
+        );
         let copy = create(&conn, &dir.join("backups"), "0.17.1", "0.18.0").unwrap();
-        assert!(!has_key(&copy), "the key is in the bytes of the update backup");
+        assert!(
+            !has_key(&copy),
+            "the key is in the bytes of the update backup"
+        );
         let restored = Connection::open(&copy).unwrap();
-        assert!(crate::db::thingiverse::get_token(&restored).unwrap().is_none());
+        assert!(crate::db::thingiverse::get_token(&restored)
+            .unwrap()
+            .is_none());
         assert!(crate::db::thingiverse::get_enabled(&restored).unwrap());
         assert!(has_key(&db_path));
         let _ = std::fs::remove_dir_all(&dir);
@@ -270,15 +286,42 @@ mod tests {
         std::fs::create_dir_all(&work).unwrap();
         let db_path = work.join("catalog.db");
         let conn = crate::db::connect(&db_path).unwrap();
-        conn.execute("INSERT INTO printers (id, name, position) VALUES (1, 'Sovol SV08', 0)", []).unwrap();
+        conn.execute(
+            "INSERT INTO printers (id, name, position) VALUES (1, 'Sovol SV08', 0)",
+            [],
+        )
+        .unwrap();
         let key = crate::printer_link::api_key::ApiKey::parse(KEY).unwrap();
-        crate::db::printer_link::save_connection_after_test(&conn, 1, "moonraker", "192.168.1.60", Some(&key), "", "", 1.0).unwrap();
-        let has_key = |p: &Path| std::fs::read(p).unwrap().windows(KEY.len()).any(|w| w == KEY.as_bytes());
-        assert!(has_key(&db_path), "precondition: the working database holds the key");
+        crate::db::printer_link::save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            Some(&key),
+            "",
+            "",
+            1.0,
+        )
+        .unwrap();
+        let has_key = |p: &Path| {
+            std::fs::read(p)
+                .unwrap()
+                .windows(KEY.len())
+                .any(|w| w == KEY.as_bytes())
+        };
+        assert!(
+            has_key(&db_path),
+            "precondition: the working database holds the key"
+        );
         let copy = create(&conn, &dir.join("backups"), "0.17.1", "0.18.0").unwrap();
-        assert!(!has_key(&copy), "the key is in the bytes of the update backup");
+        assert!(
+            !has_key(&copy),
+            "the key is in the bytes of the update backup"
+        );
         let restored = Connection::open(&copy).unwrap();
-        let connection = crate::db::printer_link::get_connection(&restored, 1).unwrap().unwrap();
+        let connection = crate::db::printer_link::get_connection(&restored, 1)
+            .unwrap()
+            .unwrap();
         assert_eq!(connection.address, "192.168.1.60");
         assert!(!connection.has_api_key);
         assert!(has_key(&db_path));
@@ -287,14 +330,22 @@ mod tests {
 
     #[test]
     fn backup_names_are_read_back_and_look_alikes_are_refused() {
-        let update = parse_backup_name("Katalog-Sicherung_2026-11-03_1432_vor-Update_0.17.1_auf_0.18.0.db").unwrap();
-        assert_eq!((update.from_version.as_deref(), update.to_version.as_deref()), (Some("0.17.1"), Some("0.18.0")));
+        let update =
+            parse_backup_name("Katalog-Sicherung_2026-11-03_1432_vor-Update_0.17.1_auf_0.18.0.db")
+                .unwrap();
+        assert_eq!(
+            (update.from_version.as_deref(), update.to_version.as_deref()),
+            (Some("0.17.1"), Some("0.18.0"))
+        );
         assert_eq!((update.from_schema, update.to_schema), (None, None));
         let schema = parse_backup_name(&schema_file_name(54, 55)).unwrap();
         assert_eq!((schema.from_schema, schema.to_schema), (Some(54), Some(55)));
         assert_eq!(schema.from_version, None);
         // A collision suffix does not change what the copy is.
-        assert!(parse_backup_name("Katalog-Sicherung_2026-11-03_1432_vor-Schema-Migration_54_auf_55_2.db").is_some());
+        assert!(parse_backup_name(
+            "Katalog-Sicherung_2026-11-03_1432_vor-Schema-Migration_54_auf_55_2.db"
+        )
+        .is_some());
         for bad in [
             "Katalog-Sicherung_2026-13-03_1432_vor-Update_0.17.1_auf_0.18.0.db",
             "Katalog-Sicherung_2026-11-03_1432_vor-Update_x_auf_0.18.0.db",
@@ -440,14 +491,24 @@ mod tests {
     #[test]
     fn creates_a_readable_copy_named_after_the_new_version() {
         let conn = crate::db::connect_in_memory().unwrap();
-        conn.execute("INSERT INTO app_settings (key, value) VALUES ('probe', 'x')", []).unwrap();
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('probe', 'x')",
+            [],
+        )
+        .unwrap();
         let dir = tmp("create");
         let path = create(&conn, &dir, "0.15.0", "0.15.1").unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
         assert!(name.starts_with("Katalog-Sicherung_"));
         assert!(name.ends_with("_vor-Update_0.15.0_auf_0.15.1.db"));
         let copy = rusqlite::Connection::open(&path).unwrap();
-        let v: String = copy.query_row("SELECT value FROM app_settings WHERE key='probe'", [], |r| r.get(0)).unwrap();
+        let v: String = copy
+            .query_row(
+                "SELECT value FROM app_settings WHERE key='probe'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(v, "x");
         // Windows cannot remove a folder that holds an open database.
         drop(copy);
@@ -458,7 +519,8 @@ mod tests {
     fn keeps_only_the_newest_three() {
         let dir = tmp("prune");
         std::fs::create_dir_all(&dir).unwrap();
-        let base = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let base =
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
         for (i, v) in ["0.15.1", "0.15.2", "0.15.3", "0.15.4"].iter().enumerate() {
             let p = dir.join(format!("catalog-vor-{v}.db"));
             std::fs::write(&p, b"x").unwrap();
@@ -471,9 +533,20 @@ mod tests {
         }
         std::fs::write(dir.join("fremd.txt"), b"x").unwrap();
         prune(&dir, KEEP).unwrap();
-        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
         left.sort();
-        assert_eq!(left, ["catalog-vor-0.15.2.db", "catalog-vor-0.15.3.db", "catalog-vor-0.15.4.db", "fremd.txt"]);
+        assert_eq!(
+            left,
+            [
+                "catalog-vor-0.15.2.db",
+                "catalog-vor-0.15.3.db",
+                "catalog-vor-0.15.4.db",
+                "fremd.txt"
+            ]
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -494,7 +567,12 @@ mod tests {
         }
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
         for path in &paths[..2] {
-            std::fs::File::options().write(true).open(path).unwrap().set_modified(later).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(later)
+                .unwrap();
         }
 
         prune(&dir, KEEP).unwrap();
@@ -511,7 +589,8 @@ mod tests {
         let dir = tmp("prune-protected");
         std::fs::create_dir_all(&dir).unwrap();
         let mut paths = Vec::new();
-        let base = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let base =
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
         for (i, version) in ["1", "2", "3", "4"].iter().enumerate() {
             let path = dir.join(format!("catalog-vor-{version}.db"));
             std::fs::write(&path, b"x").unwrap();
@@ -539,7 +618,8 @@ mod tests {
         let conn = crate::db::connect_in_memory().unwrap();
         let dir = tmp("prune-stuck");
         std::fs::create_dir_all(&dir).unwrap();
-        let base = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let base =
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
         // Retention owns regular backup files only, not unrelated directories.
         let stuck = dir.join("catalog-vor-0.1.db");
         std::fs::create_dir(&stuck).unwrap();
@@ -554,7 +634,8 @@ mod tests {
                 .set_modified(base + std::time::Duration::from_secs((i + 1) as u64 * 60))
                 .unwrap();
         }
-        let path = create(&conn, &dir, "0.16.0-3", "0.16.0-4").expect("a prune failure must not fail the backup itself");
+        let path = create(&conn, &dir, "0.16.0-3", "0.16.0-4")
+            .expect("a prune failure must not fail the backup itself");
         let name = path.file_name().unwrap().to_str().unwrap();
         assert!(name.starts_with("Katalog-Sicherung_"));
         assert!(name.ends_with("_vor-Update_0.16.0-3_auf_0.16.0-4.db"));

@@ -87,7 +87,11 @@ fn list<'a>(v: &'a Value, key: &str) -> Result<&'a [Value], Box<Response>> {
 
 /// The keys were checked by the caller. At most 1500 rows, at least one after removing duplicates.
 pub(super) fn parse_selection(v: &Value) -> Result<Selection, Box<Response>> {
-    let (new, missing, dangling) = (list(v, "newFiles")?, list(v, "missingModels")?, list(v, "danglingCompanions")?);
+    let (new, missing, dangling) = (
+        list(v, "newFiles")?,
+        list(v, "missingModels")?,
+        list(v, "danglingCompanions")?,
+    );
     if new.len() + missing.len() + dangling.len() > MAX_ROWS {
         return Err(err(422, "limit_exceeded"));
     }
@@ -98,13 +102,25 @@ pub(super) fn parse_selection(v: &Value) -> Result<Selection, Box<Response>> {
             return Err(err(422, "unknown_argument"));
         }
         let root = o.get("root").and_then(Value::as_u64).ok_or_else(bad)?;
-        let path = o.get("relativePath").and_then(Value::as_str).ok_or_else(bad)?;
+        let path = o
+            .get("relativePath")
+            .and_then(Value::as_str)
+            .ok_or_else(bad)?;
         new_files.insert((root, path.to_owned()));
     }
     let ids = |values: &[Value]| -> Result<Vec<i64>, Box<Response>> {
-        Ok(values.iter().map(id_text).collect::<Result<BTreeSet<_>, _>>()?.into_iter().collect())
+        Ok(values
+            .iter()
+            .map(id_text)
+            .collect::<Result<BTreeSet<_>, _>>()?
+            .into_iter()
+            .collect())
     };
-    let selection = Selection { new_files: new_files.into_iter().collect(), missing: ids(missing)?, dangling: ids(dangling)? };
+    let selection = Selection {
+        new_files: new_files.into_iter().collect(),
+        missing: ids(missing)?,
+        dangling: ids(dangling)?,
+    };
     if selection.new_files.len() + selection.missing.len() + selection.dangling.len() == 0 {
         return Err(err(422, "invalid_arguments"));
     }
@@ -124,8 +140,16 @@ pub(super) fn parse_date_items(v: &Value) -> Result<Vec<DateRenameItem>, Box<Res
             if o.keys().any(|k| k != "id" && k != "newName") {
                 return Err(err(422, "unknown_argument"));
             }
-            let text = |key: &str| o.get(key).and_then(Value::as_str).map(str::to_owned).ok_or_else(bad);
-            Ok(DateRenameItem { id: text("id")?, new_name: text("newName")? })
+            let text = |key: &str| {
+                o.get(key)
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(bad)
+            };
+            Ok(DateRenameItem {
+                id: text("id")?,
+                new_name: text("newName")?,
+            })
         })
         .collect()
 }
@@ -164,7 +188,9 @@ pub(super) fn preview(
     selection: Selection,
     now: u64,
 ) -> Result<Value, Box<Response>> {
-    state.plans.retain(|_, p| now.saturating_sub(p.created) < PLAN_TTL);
+    state
+        .plans
+        .retain(|_, p| now.saturating_sub(p.created) < PLAN_TTL);
     let roots = katalog_core::disk_report::ordered_roots(&app.config.file_roots);
     let anchored = anchored(app).map_err(|reason| err(409, reason.code()))?;
     let RuntimeState { ops, plans, .. } = state;
@@ -188,17 +214,28 @@ pub(super) fn preview(
             for id in &selection.dangling {
                 match disk_apply::plan_dangling_companion(conn, &anchored, *id) {
                     Ok(row) => companions.push(row),
-                    Err(reason) => skipped.push(skipped_entry("removeCompanion", &id.to_string(), reason)),
+                    Err(reason) => {
+                        skipped.push(skipped_entry("removeCompanion", &id.to_string(), reason))
+                    }
                 }
             }
             for id in &selection.missing {
                 match disk_apply::plan_missing_model(conn, &anchored, *id) {
                     Ok(row) => models.push(row),
-                    Err(reason) => skipped.push(skipped_entry("removeModel", &id.to_string(), reason)),
+                    Err(reason) => {
+                        skipped.push(skipped_entry("removeModel", &id.to_string(), reason))
+                    }
                 }
             }
             let mostly = mostly_missing(conn, &roots, &models);
-            Ok((news.into_iter().chain(companions).chain(models).collect::<Vec<_>>(), skipped, mostly))
+            Ok((
+                news.into_iter()
+                    .chain(companions)
+                    .chain(models)
+                    .collect::<Vec<_>>(),
+                skipped,
+                mostly,
+            ))
         })
         .map_err(core_error)?;
     let count = |kind: RowKind| rows.iter().filter(|r| r.kind == kind).count();
@@ -242,7 +279,11 @@ pub(super) fn preview(
 
 /// Names of the roots in which more than half of the active models are in the plan as missing
 /// (and at least ten): the volume may be only partly mounted. A hint for the dialog, nothing more.
-fn mostly_missing(conn: &katalog_core::write::Connection, roots: &[PathBuf], models: &[PlanRow]) -> Vec<String> {
+fn mostly_missing(
+    conn: &katalog_core::write::Connection,
+    roots: &[PathBuf],
+    models: &[PlanRow],
+) -> Vec<String> {
     let mut names = Vec::new();
     for (index, root) in roots.iter().enumerate() {
         let gone = models.iter().filter(|r| r.root == index).count();
@@ -258,7 +299,11 @@ fn mostly_missing(conn: &katalog_core::write::Connection, roots: &[PathBuf], mod
             )
             .unwrap_or(0);
         if (gone as i64) * 2 > total {
-            names.push(root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+            names.push(
+                root.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            );
         }
     }
     names
@@ -295,7 +340,12 @@ pub(super) fn apply_start(
     if removes >= REMOVAL_PASSWORD_FROM && !verified {
         return Err(err(403, "password_required"));
     }
-    let models: Vec<i64> = plan.rows.iter().filter(|r| r.kind == RowKind::MissingModel).filter_map(PlanRow::id).collect();
+    let models: Vec<i64> = plan
+        .rows
+        .iter()
+        .filter(|r| r.kind == RowKind::MissingModel)
+        .filter_map(PlanRow::id)
+        .collect();
     progress.set_file_ids(&models);
     if removes > 0 {
         // The whole plan once, against the daily limit: more than the limit is refused with nothing booked.
@@ -411,23 +461,48 @@ fn block_rows(
     let plan = admitted.0;
     // The block before: the answer got lost, hand out the same one and do nothing again.
     if seq.checked_add(1) == Some(plan.seq) {
-        return plan.last_result.clone().ok_or_else(|| err(409, "snapshot_mismatch"));
+        return plan
+            .last_result
+            .clone()
+            .ok_or_else(|| err(409, "snapshot_mismatch"));
     }
     if seq != plan.seq || plan.cursor >= plan.rows.len() {
         return Err(err(409, "snapshot_mismatch"));
     }
-    let batch: Vec<PlanRow> = plan.rows[plan.cursor..(plan.cursor + BLOCK_ROWS).min(plan.rows.len())].to_vec();
+    let batch: Vec<PlanRow> =
+        plan.rows[plan.cursor..(plan.cursor + BLOCK_ROWS).min(plan.rows.len())].to_vec();
     // Logged before the block runs, like the trash blocks.
-    let models: Vec<i64> = batch.iter().filter(|r| r.kind == RowKind::MissingModel).filter_map(PlanRow::id).collect();
-    let companions: Vec<i64> = batch.iter().filter(|r| r.kind == RowKind::DanglingCompanion).filter_map(PlanRow::id).collect();
-    let owners: Vec<i64> = batch.iter().filter(|r| r.kind == RowKind::DanglingCompanion).filter_map(PlanRow::file_id).collect();
+    let models: Vec<i64> = batch
+        .iter()
+        .filter(|r| r.kind == RowKind::MissingModel)
+        .filter_map(PlanRow::id)
+        .collect();
+    let companions: Vec<i64> = batch
+        .iter()
+        .filter(|r| r.kind == RowKind::DanglingCompanion)
+        .filter_map(PlanRow::id)
+        .collect();
+    let owners: Vec<i64> = batch
+        .iter()
+        .filter(|r| r.kind == RowKind::DanglingCompanion)
+        .filter_map(PlanRow::file_id)
+        .collect();
     progress.set_file_ids(&[models.clone(), owners].concat());
     progress.set_companion_ids(&companions);
 
     let anchored = anchored(app);
-    let limits = app.config.upload.as_ref().map(|u| u.limits).unwrap_or_default();
+    let limits = app
+        .config
+        .upload
+        .as_ref()
+        .map(|u| u.limits)
+        .unwrap_or_default();
     let step_fn = |file: &std::fs::File| crate::write::step_metadata(&app.geometry.step, file);
-    let step = app.geometry.step.available().then_some(&step_fn as katalog_core::rescan::StepReader<'_>);
+    let step = app
+        .geometry
+        .step
+        .available()
+        .then_some(&step_fn as katalog_core::rescan::StepReader<'_>);
     let started = Instant::now();
     let mut results = Vec::new();
     let mut stopped = None;
@@ -488,7 +563,9 @@ fn block_rows(
 fn result_entry(row: &PlanRow, outcome: Result<Option<i64>, SkipReason>) -> Value {
     let kind = row_label(row.kind);
     match outcome {
-        Ok(Some(file_id)) => json!({"kind": kind, "key": row.key, "ok": true, "fileId": file_id.to_string()}),
+        Ok(Some(file_id)) => {
+            json!({"kind": kind, "key": row.key, "ok": true, "fileId": file_id.to_string()})
+        }
         Ok(None) => json!({"kind": kind, "key": row.key, "ok": true}),
         Err(reason) => json!({"kind": kind, "key": row.key, "ok": false, "reason": reason.code()}),
     }
@@ -575,8 +652,12 @@ struct WebDateRenameFs<'a> {
 }
 impl WebDateRenameFs<'_> {
     fn resolved(&self, path: &Path) -> io::Result<katalog_core::fsops::Resolved> {
-        let text = path.to_str().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        self.ctx.resolve(text, Access::Source).map_err(|_| io::Error::from(io::ErrorKind::NotFound))
+        let text = path
+            .to_str()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        self.ctx
+            .resolve(text, Access::Source)
+            .map_err(|_| io::Error::from(io::ErrorKind::NotFound))
     }
 }
 impl DateRenameFs for WebDateRenameFs<'_> {
@@ -599,7 +680,11 @@ impl DateRenameFs for WebDateRenameFs<'_> {
 }
 
 /// `preview_date_rename`: reads only.
-pub(super) fn date_preview(state: &mut RuntimeState, ids: &[i64], source: DateSource) -> Result<Value, Box<Response>> {
+pub(super) fn date_preview(
+    state: &mut RuntimeState,
+    ids: &[i64],
+    source: DateSource,
+) -> Result<Value, Box<Response>> {
     let ids: Vec<String> = ids.iter().map(i64::to_string).collect();
     let ops = &mut state.ops;
     let fs = WebDateRenameFs { ctx: &ops.context };

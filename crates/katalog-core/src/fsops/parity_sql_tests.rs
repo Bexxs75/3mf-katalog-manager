@@ -11,12 +11,28 @@
 //! - the other queries are filtered again in Rust (`under`), so only a query that selects
 //!   too FEW rows shows (a row below the base that is no longer found); too many rows are
 //!   absorbed by the Rust check and can not be seen from outside.
-use crate::fsops::parity_golden_tests::assert_golden;
 use super::*;
+use crate::fsops::parity_golden_tests::assert_golden;
 use rusqlite::Connection;
 
 const EDGES: [&str; 17] = [
-    "", "/", "0", ".b", "/b", "/b/c", "-", "1", "\u{1}", "/\u{10ffff}", "_", "x", "/b\\c", "//b", "x/y", ".b/c", "é",
+    "",
+    "/",
+    "0",
+    ".b",
+    "/b",
+    "/b/c",
+    "-",
+    "1",
+    "\u{1}",
+    "/\u{10ffff}",
+    "_",
+    "x",
+    "/b\\c",
+    "//b",
+    "x/y",
+    ".b/c",
+    "é",
 ];
 /// (parent folder of the root of the operation, its name)
 const BASES: [(&str, &str); 2] = [("/m", "a"), ("/m", "a_b")];
@@ -27,17 +43,29 @@ enum Stale {
     File,
     Companion,
 }
-const KINDS: [(&str, Stale); 3] = [("folder", Stale::Folder), ("file", Stale::File), ("companion", Stale::Companion)];
+const KINDS: [(&str, Stale); 3] = [
+    ("folder", Stale::Folder),
+    ("file", Stale::File),
+    ("companion", Stale::Companion),
+];
 
 fn scenario(root: Option<&str>, kind: Stale, path: &str) -> Connection {
     let c = crate::db::connect_in_memory().unwrap();
     if let Some(root) = root {
-        c.execute("INSERT INTO folders(id,name,path) VALUES (1,'a',?1)", [root]).unwrap();
+        c.execute(
+            "INSERT INTO folders(id,name,path) VALUES (1,'a',?1)",
+            [root],
+        )
+        .unwrap();
     }
     c.execute("INSERT INTO files(id,name,path,file_type,file_size_bytes,imported_at) VALUES (1,'owner','/owner/o.3mf','3mf',1,'2026-01-01T00:00:00Z')", []).unwrap();
     match kind {
         Stale::Folder => {
-            c.execute("INSERT OR IGNORE INTO folders(id,name,path) VALUES (2,'n',?1)", [path]).unwrap();
+            c.execute(
+                "INSERT OR IGNORE INTO folders(id,name,path) VALUES (2,'n',?1)",
+                [path],
+            )
+            .unwrap();
         }
         Stale::File => {
             c.execute("INSERT INTO files(id,name,path,file_type,file_size_bytes,imported_at) VALUES (2,'n',?1,'3mf',1,'2026-01-01T00:00:00Z')", [path]).unwrap();
@@ -66,7 +94,8 @@ fn intent(op: FolderOperation, parent: &str, name: &str) -> FolderIntent {
 }
 
 fn verdict<T>(r: Result<T>) -> String {
-    r.map(|_| "Ok".to_owned()).unwrap_or_else(|e| format!("Err {e}"))
+    r.map(|_| "Ok".to_owned())
+        .unwrap_or_else(|e| format!("Err {e}"))
 }
 
 #[test]
@@ -103,8 +132,14 @@ fn available_around_one_stale_row_matches_the_golden_behaviour() {
             for edge in EDGES {
                 let path = format!("{base}{edge}");
                 let c = scenario(None, kind, &path);
-                let relocate = verdict(available(&c, &intent(FolderOperation::Relocate, parent, name)));
-                let create = verdict(available(&c, &intent(FolderOperation::Create, parent, name)));
+                let relocate = verdict(available(
+                    &c,
+                    &intent(FolderOperation::Relocate, parent, name),
+                ));
+                let create = verdict(available(
+                    &c,
+                    &intent(FolderOperation::Create, parent, name),
+                ));
                 text += &format!("available base={base:?} {label} {path:?}: relocate {relocate} | create {create}\n");
             }
         }

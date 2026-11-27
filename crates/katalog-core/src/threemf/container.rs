@@ -7,7 +7,9 @@ use quick_xml::XmlVersion;
 use zip::ZipArchive;
 
 use super::error::ThreeMfError;
-use super::model_xml::{parse_model_xml_reader, parse_model_xml_reader_with_preview, Object, ParsedModel};
+use super::model_xml::{
+    parse_model_xml_reader, parse_model_xml_reader_with_preview, Object, ParsedModel,
+};
 
 const RELS_PATH: &str = "_rels/.rels";
 const MODEL_RELATIONSHIP_TYPE: &str =
@@ -98,11 +100,17 @@ pub fn read_geometry_package<R: Read + Seek>(reader: R) -> Result<PackageParts, 
 }
 
 /// Geometry read with the web budgets instead of the desktop ones.
-pub(crate) fn read_web_geometry_package<R: Read + Seek>(reader: R, limits: crate::import::files::WebImportLimits) -> Result<PackageParts, ThreeMfError> {
+pub(crate) fn read_web_geometry_package<R: Read + Seek>(
+    reader: R,
+    limits: crate::import::files::WebImportLimits,
+) -> Result<PackageParts, ThreeMfError> {
     read_package_inner(reader, true, Some(limits))
 }
 
-pub(crate) fn read_web_package<R: Read + Seek>(reader: R, limits: crate::import::files::WebImportLimits) -> Result<PackageParts, ThreeMfError> {
+pub(crate) fn read_web_package<R: Read + Seek>(
+    reader: R,
+    limits: crate::import::files::WebImportLimits,
+) -> Result<PackageParts, ThreeMfError> {
     read_package_inner(reader, false, Some(limits))
 }
 
@@ -182,9 +190,16 @@ fn read_package_inner<R: Read + Seek>(
         let mut remaining = limits.max_unpacked_bytes;
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index)?;
-            if entry.size() > remaining { return Err(ThreeMfError::ResourceLimitExceeded("unpacked limit".into())); }
-            let count = std::io::copy(&mut (&mut entry).take(remaining.saturating_add(1)), &mut std::io::sink())?;
-            remaining = remaining.checked_sub(count).ok_or_else(|| ThreeMfError::ResourceLimitExceeded("unpacked limit".into()))?;
+            if entry.size() > remaining {
+                return Err(ThreeMfError::ResourceLimitExceeded("unpacked limit".into()));
+            }
+            let count = std::io::copy(
+                &mut (&mut entry).take(remaining.saturating_add(1)),
+                &mut std::io::sink(),
+            )?;
+            remaining = remaining
+                .checked_sub(count)
+                .ok_or_else(|| ThreeMfError::ResourceLimitExceeded("unpacked limit".into()))?;
         }
     }
     let mut mesh_remaining = web.map(|limits| (limits.max_vertices, limits.max_triangles));
@@ -192,18 +207,21 @@ fn read_package_inner<R: Read + Seek>(
     // Counts EVERY resource read from the ZIP, including _rels/.rels and the slicer configs.
     let mut total_unpacked: u64 = 0;
 
-    let (plate_count, plates_bytes, plate_assignments) = super::plates::read_plate_metadata(&mut archive);
+    let (plate_count, plates_bytes, plate_assignments) =
+        super::plates::read_plate_metadata(&mut archive);
     total_unpacked += plates_bytes;
     check_total_budget(total_unpacked)?;
 
     // One reading of slice_info.config serves both the stored slice info and the print data.
-    let (slice_detection, slice_info_bytes) = super::slice_info::read_slice_info_detailed(&mut archive);
+    let (slice_detection, slice_info_bytes) =
+        super::slice_info::read_slice_info_detailed(&mut archive);
     total_unpacked += slice_info_bytes;
     check_total_budget(total_unpacked)?;
 
     let mut print_info = None;
     if !geometry {
-        let (info, bytes) = super::print_info::read_print_info(&mut archive, &slice_detection, &plate_assignments);
+        let (info, bytes) =
+            super::print_info::read_print_info(&mut archive, &slice_detection, &plate_assignments);
         print_info = Some(info);
         total_unpacked += bytes;
         check_total_budget(total_unpacked)?;
@@ -222,13 +240,37 @@ fn read_package_inner<R: Read + Seek>(
     check_total_budget(total_unpacked)?;
     let model_path = model_path.unwrap_or_else(|| DEFAULT_MODEL_PATH.to_string());
 
-    let root_model = match read_model_entry_limited(&mut archive, &model_path, MAX_MODEL_XML_BYTES, &mut total_unpacked, geometry, &mut mesh_remaining) {
+    let root_model = match read_model_entry_limited(
+        &mut archive,
+        &model_path,
+        MAX_MODEL_XML_BYTES,
+        &mut total_unpacked,
+        geometry,
+        &mut mesh_remaining,
+    ) {
         Ok(model) => model,
-        Err(err @ (ThreeMfError::Xml(_) | ThreeMfError::InvalidGeometry(_) | ThreeMfError::InvalidTransform(_) | ThreeMfError::ResourceLimitExceeded(_))) => return Err(err),
+        Err(
+            err @ (ThreeMfError::Xml(_)
+            | ThreeMfError::InvalidGeometry(_)
+            | ThreeMfError::InvalidTransform(_)
+            | ThreeMfError::ResourceLimitExceeded(_)),
+        ) => return Err(err),
         Err(err @ ThreeMfError::EntryTooLarge { .. }) if geometry => return Err(err),
-        Err(_) => match read_model_entry_limited(&mut archive, DEFAULT_MODEL_PATH, MAX_MODEL_XML_BYTES, &mut total_unpacked, geometry, &mut mesh_remaining) {
+        Err(_) => match read_model_entry_limited(
+            &mut archive,
+            DEFAULT_MODEL_PATH,
+            MAX_MODEL_XML_BYTES,
+            &mut total_unpacked,
+            geometry,
+            &mut mesh_remaining,
+        ) {
             Ok(model) => model,
-            Err(err @ (ThreeMfError::Xml(_) | ThreeMfError::InvalidGeometry(_) | ThreeMfError::InvalidTransform(_) | ThreeMfError::ResourceLimitExceeded(_))) => return Err(err),
+            Err(
+                err @ (ThreeMfError::Xml(_)
+                | ThreeMfError::InvalidGeometry(_)
+                | ThreeMfError::InvalidTransform(_)
+                | ThreeMfError::ResourceLimitExceeded(_)),
+            ) => return Err(err),
             Err(err @ ThreeMfError::EntryTooLarge { .. }) if geometry => return Err(err),
             Err(_) => return Err(ThreeMfError::MissingRootModel),
         },
@@ -255,11 +297,22 @@ fn read_package_inner<R: Read + Seek>(
         // Missing or broken references are tolerated, an oversized entry is not:
         // otherwise the limit could be bypassed with references just too large, which
         // would then silently be missing.
-        let parsed = match read_model_entry_limited(&mut archive, &path, MAX_MODEL_XML_BYTES, &mut total_unpacked, geometry, &mut mesh_remaining) {
+        let parsed = match read_model_entry_limited(
+            &mut archive,
+            &path,
+            MAX_MODEL_XML_BYTES,
+            &mut total_unpacked,
+            geometry,
+            &mut mesh_remaining,
+        ) {
             Ok(model) => model,
-            Err(err @ (ThreeMfError::EntryTooLarge { .. } | ThreeMfError::ResourceLimitExceeded(_))) => return Err(err),
+            Err(
+                err @ (ThreeMfError::EntryTooLarge { .. } | ThreeMfError::ResourceLimitExceeded(_)),
+            ) => return Err(err),
             Err(_) => {
-                if web.is_none() { log::warn!(target: "3mf", "referenced model file missing or not parseable, skipped: {path}"); }
+                if web.is_none() {
+                    log::warn!(target: "3mf", "referenced model file missing or not parseable, skipped: {path}");
+                }
                 continue;
             }
         };
@@ -271,7 +324,8 @@ fn read_package_inner<R: Read + Seek>(
         referenced_models.insert(path, parsed);
     }
 
-    let mut thumbnail = thumbnail_path.and_then(|p| read_entry_to_bytes(&mut archive, &p, MAX_THUMBNAIL_BYTES).ok());
+    let mut thumbnail = thumbnail_path
+        .and_then(|p| read_entry_to_bytes(&mut archive, &p, MAX_THUMBNAIL_BYTES).ok());
     if thumbnail.is_none() {
         for candidate in FALLBACK_THUMBNAIL_PATHS {
             if let Ok(bytes) = read_entry_to_bytes(&mut archive, candidate, MAX_THUMBNAIL_BYTES) {
@@ -336,8 +390,18 @@ fn resolve_relationships<R: Read + Seek>(
                 let mut target = None;
                 for attr in e.attributes().flatten() {
                     match attr.key.as_ref() {
-                        b"Type" => rel_type = attr.normalized_value(XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()),
-                        b"Target" => target = attr.normalized_value(XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()),
+                        b"Type" => {
+                            rel_type = attr
+                                .normalized_value(XmlVersion::Implicit1_0)
+                                .ok()
+                                .map(|v| v.into_owned())
+                        }
+                        b"Target" => {
+                            target = attr
+                                .normalized_value(XmlVersion::Implicit1_0)
+                                .ok()
+                                .map(|v| v.into_owned())
+                        }
                         _ => {}
                     }
                 }
@@ -370,7 +434,10 @@ struct ModelReader<'a, R> {
 
 impl<R: Read> Read for ModelReader<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let remaining = self.max.saturating_sub(self.read).min(max_total_unpacked_bytes().saturating_sub(*self.total));
+        let remaining = self
+            .max
+            .saturating_sub(self.read)
+            .min(max_total_unpacked_bytes().saturating_sub(*self.total));
         let len = buf.len().min(remaining.saturating_add(1) as usize);
         let n = self.inner.read(&mut buf[..len])?;
         self.read += n as u64;
@@ -385,18 +452,40 @@ impl<R: Read> Read for ModelReader<'_, R> {
 }
 
 #[cfg(test)]
-fn read_model_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, path: &str, max: u64, total: &mut u64, preview: bool) -> Result<ParsedModel, ThreeMfError> {
+fn read_model_entry<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    path: &str,
+    max: u64,
+    total: &mut u64,
+    preview: bool,
+) -> Result<ParsedModel, ThreeMfError> {
     read_model_entry_limited(archive, path, max, total, preview, &mut None)
 }
 
 fn read_model_entry_limited<R: Read + Seek>(
-    archive: &mut ZipArchive<R>, path: &str, max: u64, total: &mut u64, preview: bool, mesh_remaining: &mut Option<(usize, usize)>,
+    archive: &mut ZipArchive<R>,
+    path: &str,
+    max: u64,
+    total: &mut u64,
+    preview: bool,
+    mesh_remaining: &mut Option<(usize, usize)>,
 ) -> Result<ParsedModel, ThreeMfError> {
     let file = archive.by_name(path)?;
     reject_oversized_entry(path, file.size(), max)?;
-    let mut source = ModelReader { inner: file, read: 0, max, total, exceeded_entry: false, exceeded_total: false };
+    let mut source = ModelReader {
+        inner: file,
+        read: 0,
+        max,
+        total,
+        exceeded_entry: false,
+        exceeded_total: false,
+    };
     let result = if let Some(limits) = mesh_remaining {
-        super::model_xml::parse_model_xml_reader_with_limits(BufReader::new(&mut source), *limits, preview)
+        super::model_xml::parse_model_xml_reader_with_limits(
+            BufReader::new(&mut source),
+            *limits,
+            preview,
+        )
     } else if preview {
         parse_model_xml_reader_with_preview(BufReader::new(&mut source), true)
     } else {
@@ -404,9 +493,14 @@ fn read_model_entry_limited<R: Read + Seek>(
     };
     let result = match result {
         // Preserve ZIP read failures as I/O errors for the root fallback.
-        Err(ThreeMfError::Xml(quick_xml::Error::Io(error))) =>
-            Err(ThreeMfError::Io(std::io::Error::new(error.kind(), error.to_string()))),
-        Err(error @ (ThreeMfError::Xml(_) | ThreeMfError::InvalidGeometry(_) | ThreeMfError::InvalidTransform(_))) => {
+        Err(ThreeMfError::Xml(quick_xml::Error::Io(error))) => Err(ThreeMfError::Io(
+            std::io::Error::new(error.kind(), error.to_string()),
+        )),
+        Err(
+            error @ (ThreeMfError::Xml(_)
+            | ThreeMfError::InvalidGeometry(_)
+            | ThreeMfError::InvalidTransform(_)),
+        ) => {
             // Broken references are tolerated, but their unread tail must not
             // bypass byte limits or ZIP integrity checks.
             match std::io::copy(&mut source, &mut std::io::sink()) {
@@ -417,7 +511,11 @@ fn read_model_entry_limited<R: Read + Seek>(
         other => other,
     };
     if source.exceeded_entry {
-        return Err(ThreeMfError::EntryTooLarge { path: path.into(), size: source.read, max });
+        return Err(ThreeMfError::EntryTooLarge {
+            path: path.into(),
+            size: source.read,
+            max,
+        });
     }
     check_total_budget(*source.total)?;
     if let (Ok(model), Some(remaining)) = (&result, mesh_remaining) {
@@ -579,7 +677,8 @@ mod tests {
             zip.start_file("3D/3dmodel.model", options).unwrap();
             zip.write_all(root.as_bytes()).unwrap();
             for i in 1..=count {
-                zip.start_file(format!("3D/Objects/object_{i}.model"), options).unwrap();
+                zip.start_file(format!("3D/Objects/object_{i}.model"), options)
+                    .unwrap();
                 zip.write_all(CHILD_MODEL_XML.as_bytes()).unwrap();
             }
             zip.finish().unwrap();
@@ -589,7 +688,9 @@ mod tests {
 
     #[test]
     fn projects_with_many_part_files_load_up_to_the_limit() {
-        let package = read_geometry_package(std::io::Cursor::new(build_zip_with_referenced_models(60))).unwrap();
+        let package =
+            read_geometry_package(std::io::Cursor::new(build_zip_with_referenced_models(60)))
+                .unwrap();
         assert_eq!(package.referenced_models.len(), 60);
         let too_many = build_zip_with_referenced_models(MAX_REFERENCED_MODELS + 1);
         assert!(matches!(
@@ -677,8 +778,14 @@ mod tests {
         let size = ((MAX_MODEL_XML_BYTES + 1) as u32).to_le_bytes();
         bytes[central + 24..central + 28].copy_from_slice(&size);
         bytes[local + 22..local + 26].copy_from_slice(&size);
-        assert!(matches!(read_geometry_package(std::io::Cursor::new(&bytes)), Err(ThreeMfError::EntryTooLarge { .. })));
-        assert!(matches!(read_package(std::io::Cursor::new(bytes)), Err(ThreeMfError::MissingRootModel)));
+        assert!(matches!(
+            read_geometry_package(std::io::Cursor::new(&bytes)),
+            Err(ThreeMfError::EntryTooLarge { .. })
+        ));
+        assert!(matches!(
+            read_package(std::io::Cursor::new(bytes)),
+            Err(ThreeMfError::MissingRootModel)
+        ));
     }
 
     #[test]
@@ -692,9 +799,20 @@ mod tests {
         // The ZIP library itself now refuses to read past the declared size, so
         // a lying header ends in a read error before our own counter trips. Either
         // way the entry is rejected and nothing beyond the limit is parsed.
-        assert!(matches!(read_model_entry(&mut archive, "3D/Objects/object_1.model", 16_000, &mut total, false),
-            Err(ThreeMfError::EntryTooLarge { .. } | ThreeMfError::Io(_))));
-        assert!(total <= 16_000, "no more than the limit may be consumed, got {total}");
+        assert!(matches!(
+            read_model_entry(
+                &mut archive,
+                "3D/Objects/object_1.model",
+                16_000,
+                &mut total,
+                false
+            ),
+            Err(ThreeMfError::EntryTooLarge { .. } | ThreeMfError::Io(_))
+        ));
+        assert!(
+            total <= 16_000,
+            "no more than the limit may be consumed, got {total}"
+        );
     }
 
     #[test]
@@ -702,7 +820,10 @@ mod tests {
         let mut bytes = build_minimal_3mf_with_entries(SMALL_RELS_XML, &[]);
         let central = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
         bytes[central + 16..central + 20].copy_from_slice(&0_u32.to_le_bytes());
-        assert!(matches!(read_package(std::io::Cursor::new(bytes)), Err(ThreeMfError::MissingRootModel)));
+        assert!(matches!(
+            read_package(std::io::Cursor::new(bytes)),
+            Err(ThreeMfError::MissingRootModel)
+        ));
     }
 
     #[test]
@@ -710,9 +831,25 @@ mod tests {
         let bytes = build_multi_file_zip(&[("3D/Objects/object_1.model", CHILD_MODEL_XML)]);
         let mut archive = ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let mut total = 0;
-        TEST_MAX_TOTAL_UNPACKED_BYTES.with(|c| c.set(Some((ROOT_MODEL_XML.len() + CHILD_MODEL_XML.len() - 1) as u64)));
-        let root = read_model_entry(&mut archive, DEFAULT_MODEL_PATH, MAX_MODEL_XML_BYTES, &mut total, false);
-        let child = read_model_entry(&mut archive, "3D/Objects/object_1.model", MAX_MODEL_XML_BYTES, &mut total, false);
+        TEST_MAX_TOTAL_UNPACKED_BYTES.with(|c| {
+            c.set(Some(
+                (ROOT_MODEL_XML.len() + CHILD_MODEL_XML.len() - 1) as u64,
+            ))
+        });
+        let root = read_model_entry(
+            &mut archive,
+            DEFAULT_MODEL_PATH,
+            MAX_MODEL_XML_BYTES,
+            &mut total,
+            false,
+        );
+        let child = read_model_entry(
+            &mut archive,
+            "3D/Objects/object_1.model",
+            MAX_MODEL_XML_BYTES,
+            &mut total,
+            false,
+        );
         TEST_MAX_TOTAL_UNPACKED_BYTES.with(|c| c.set(None));
         assert!(root.is_ok());
         assert!(matches!(child, Err(ThreeMfError::ResourceLimitExceeded(_))));
@@ -728,9 +865,14 @@ mod tests {
         let mut archive = ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let mut total = 0;
         // See streaming_checks_remainder_after_malformed_xml: the library may reject first.
-        assert!(matches!(read_model_entry(&mut archive, DEFAULT_MODEL_PATH, 1024, &mut total, false),
-            Err(ThreeMfError::EntryTooLarge { .. } | ThreeMfError::Io(_))));
-        assert!(total <= 1024, "no more than the limit may be consumed, got {total}");
+        assert!(matches!(
+            read_model_entry(&mut archive, DEFAULT_MODEL_PATH, 1024, &mut total, false),
+            Err(ThreeMfError::EntryTooLarge { .. } | ThreeMfError::Io(_))
+        ));
+        assert!(
+            total <= 1024,
+            "no more than the limit may be consumed, got {total}"
+        );
     }
 
     #[test]
@@ -745,7 +887,10 @@ mod tests {
         );
 
         let bytes_too_big = read_entry_to_bytes(&mut archive, "big.model", 1024);
-        assert!(matches!(bytes_too_big, Err(ThreeMfError::EntryTooLarge { .. })));
+        assert!(matches!(
+            bytes_too_big,
+            Err(ThreeMfError::EntryTooLarge { .. })
+        ));
 
         // Below the limit everything stays as before.
         let ok = read_entry_to_bytes(&mut archive, "big.model", 8192).expect("within the cap");
@@ -767,8 +912,7 @@ mod tests {
     #[test]
     fn skips_missing_referenced_file_without_failing() {
         let bytes = build_multi_file_zip(&[]);
-        let package =
-            read_package(std::io::Cursor::new(bytes)).expect("read should still succeed");
+        let package = read_package(std::io::Cursor::new(bytes)).expect("read should still succeed");
 
         assert!(package.referenced_models.is_empty());
         assert_eq!(package.root_model.build_items.len(), 1);
@@ -807,7 +951,12 @@ mod tests {
         );
 
         let extra_files: Vec<(String, String)> = (0..count)
-            .map(|i| (format!("3D/Objects/object_{i}.model"), CHILD_MODEL_XML.to_string()))
+            .map(|i| {
+                (
+                    format!("3D/Objects/object_{i}.model"),
+                    CHILD_MODEL_XML.to_string(),
+                )
+            })
             .collect();
         let extra_files_ref: Vec<(&str, &str)> = extra_files
             .iter()
@@ -966,7 +1115,9 @@ mod tests {
         );
     }
 
-    fn read_with_small_budget(extra_entries: &[(&str, &str)]) -> Result<PackageParts, ThreeMfError> {
+    fn read_with_small_budget(
+        extra_entries: &[(&str, &str)],
+    ) -> Result<PackageParts, ThreeMfError> {
         TEST_MAX_TOTAL_UNPACKED_BYTES.with(|c| c.set(Some(1000)));
         let bytes = build_minimal_3mf_with_entries(SMALL_RELS_XML, extra_entries);
         let result = read_package(std::io::Cursor::new(bytes));
@@ -980,31 +1131,73 @@ mod tests {
         let padded = format!(r#"{{"printer_model":"{}"}}"#, "A".repeat(5000));
         assert!((padded.len() as u64) < MAX_CONFIG_XML_BYTES);
         let header_only = r#"<config><header/></config>"#;
-        let result = read_with_small_budget(&[("Metadata/slice_info.config", header_only), ("Metadata/project_settings.config", &padded)]);
-        assert!(matches!(result, Err(ThreeMfError::ResourceLimitExceeded(_))), "padded settings must exceed the small budget");
+        let result = read_with_small_budget(&[
+            ("Metadata/slice_info.config", header_only),
+            ("Metadata/project_settings.config", &padded),
+        ]);
+        assert!(
+            matches!(result, Err(ThreeMfError::ResourceLimitExceeded(_))),
+            "padded settings must exceed the small budget"
+        );
         // Counter-check: the same settings below the budget are read.
-        let small = read_with_small_budget(&[("Metadata/slice_info.config", header_only), ("Metadata/project_settings.config", r#"{"printer_model":"X"}"#)]).unwrap();
-        assert_eq!(small.print_info.unwrap().printer_model.as_deref(), Some("X"));
+        let small = read_with_small_budget(&[
+            ("Metadata/slice_info.config", header_only),
+            (
+                "Metadata/project_settings.config",
+                r#"{"printer_model":"X"}"#,
+            ),
+        ])
+        .unwrap();
+        assert_eq!(
+            small.print_info.unwrap().printer_model.as_deref(),
+            Some("X")
+        );
     }
 
     #[test]
     fn read_package_rejects_when_plate_json_alone_pushes_total_over_budget() {
         let padded = format!(r#"{{"first_layer_time":5.0,"pad":"{}"}}"#, "A".repeat(5000));
         let header_only = r#"<config><header/></config>"#;
-        let result = read_with_small_budget(&[("Metadata/slice_info.config", header_only), ("Metadata/plate_1.json", &padded)]);
-        assert!(matches!(result, Err(ThreeMfError::ResourceLimitExceeded(_))), "padded plate JSON must exceed the small budget");
-        let small = read_with_small_budget(&[("Metadata/slice_info.config", header_only), ("Metadata/plate_1.json", r#"{"first_layer_time":5.0}"#)]).unwrap();
-        assert_eq!(small.print_info.unwrap().plates[0].first_layer_seconds, Some(5.0));
+        let result = read_with_small_budget(&[
+            ("Metadata/slice_info.config", header_only),
+            ("Metadata/plate_1.json", &padded),
+        ]);
+        assert!(
+            matches!(result, Err(ThreeMfError::ResourceLimitExceeded(_))),
+            "padded plate JSON must exceed the small budget"
+        );
+        let small = read_with_small_budget(&[
+            ("Metadata/slice_info.config", header_only),
+            ("Metadata/plate_1.json", r#"{"first_layer_time":5.0}"#),
+        ])
+        .unwrap();
+        assert_eq!(
+            small.print_info.unwrap().plates[0].first_layer_seconds,
+            Some(5.0)
+        );
     }
 
     /// Settings and plate JSON are only read on the metadata path, never for the preview.
     #[test]
     fn the_geometry_path_reads_no_print_data_and_the_metadata_path_does() {
-        let bytes = build_minimal_3mf_with_entries(SMALL_RELS_XML, &[("Metadata/project_settings.config", r#"{"printer_model":"X"}"#)]);
-        assert!(read_geometry_package(std::io::Cursor::new(bytes.clone())).unwrap().print_info.is_none());
+        let bytes = build_minimal_3mf_with_entries(
+            SMALL_RELS_XML,
+            &[(
+                "Metadata/project_settings.config",
+                r#"{"printer_model":"X"}"#,
+            )],
+        );
+        assert!(read_geometry_package(std::io::Cursor::new(bytes.clone()))
+            .unwrap()
+            .print_info
+            .is_none());
         let parts = read_package(std::io::Cursor::new(bytes)).unwrap();
         let info = parts.print_info.expect("metadata path reads print data");
-        assert_eq!(info.slice_state, super::super::print_info::SliceState::NotRecognized, "no slice_info.config in this package");
+        assert_eq!(
+            info.slice_state,
+            super::super::print_info::SliceState::NotRecognized,
+            "no slice_info.config in this package"
+        );
     }
 
     /// Counter-check: without padding the same package is accepted.
@@ -1015,7 +1208,10 @@ mod tests {
         let result = read_package(std::io::Cursor::new(bytes));
         TEST_MAX_TOTAL_UNPACKED_BYTES.with(|c| c.set(None));
 
-        assert!(result.is_ok(), "ein winziges Paket muss unter dem Testbudget akzeptiert werden");
+        assert!(
+            result.is_ok(),
+            "ein winziges Paket muss unter dem Testbudget akzeptiert werden"
+        );
     }
 
     /// Declare an oversized reference without allocating gigabytes in the test.
@@ -1033,8 +1229,8 @@ mod tests {
         {
             let mut zip = ZipWriter::new(std::io::Cursor::new(&mut buf));
             let options = SimpleFileOptions::default();
-            let stored = SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored);
+            let stored =
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
 
             zip.start_file("_rels/.rels", options).unwrap();
             zip.write_all(SMALL_RELS_XML.as_bytes()).unwrap();
@@ -1048,7 +1244,8 @@ mod tests {
             zip.finish().unwrap();
         }
         let central = buf.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
-        buf[central + 24..central + 28].copy_from_slice(&((MAX_MODEL_XML_BYTES + 1) as u32).to_le_bytes());
+        buf[central + 24..central + 28]
+            .copy_from_slice(&((MAX_MODEL_XML_BYTES + 1) as u32).to_le_bytes());
         buf
     }
 

@@ -68,7 +68,8 @@ impl World {
             Ok(v) => serde_json::json!({ "ok": serde_json::to_value(v).unwrap() }),
             Err(e) => serde_json::json!({ "err": serde_json::to_value(e).unwrap() }),
         };
-        self.steps.push(serde_json::json!({ "step": label, "result": outcome }));
+        self.steps
+            .push(serde_json::json!({ "step": label, "result": outcome }));
     }
 }
 
@@ -79,7 +80,9 @@ fn is_time_column(name: &str) -> bool {
 fn norm_text(s: &str, root: &Path) -> String {
     let root_s = root.to_string_lossy().to_string();
     // A canonicalized Windows path (`\\?\D:\..`) shows up in some messages; it names the same root.
-    s.replace(&root_s, "<ROOT>").replace('\\', "/").replace("//?/<ROOT>", "<ROOT>")
+    s.replace(&root_s, "<ROOT>")
+        .replace('\\', "/")
+        .replace("//?/<ROOT>", "<ROOT>")
 }
 
 /// OS error texts differ per platform ("File exists (os error 17)" vs. the Windows wording);
@@ -111,7 +114,11 @@ fn norm_json(v: &mut serde_json::Value, root: &Path) {
 
 fn dump_table(conn: &Connection, table: &str, root: &Path, out: &mut String) {
     let exists: bool = conn
-        .query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)", [table], |r| r.get(0))
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+            [table],
+            |r| r.get(0),
+        )
         .unwrap();
     if !exists {
         let _ = writeln!(out, "[{table}] (table missing)");
@@ -124,10 +131,17 @@ fn dump_table(conn: &Connection, table: &str, root: &Path, out: &mut String) {
         .unwrap()
         .map(Result::unwrap)
         .collect();
-    let order = (1..=cols.len()).map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
-    let mut stmt = conn.prepare(&format!("SELECT * FROM {table} ORDER BY {order}")).unwrap();
+    let order = (1..=cols.len())
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut stmt = conn
+        .prepare(&format!("SELECT * FROM {table} ORDER BY {order}"))
+        .unwrap();
     let rows: Vec<Vec<Value>> = stmt
-        .query_map([], |r| (0..cols.len()).map(|i| r.get::<_, Value>(i)).collect())
+        .query_map([], |r| {
+            (0..cols.len()).map(|i| r.get::<_, Value>(i)).collect()
+        })
         .unwrap()
         .map(Result::unwrap)
         .collect();
@@ -153,11 +167,18 @@ fn dump_table(conn: &Connection, table: &str, root: &Path, out: &mut String) {
 }
 
 fn dump_tree(dir: &Path, base: &Path, out: &mut Vec<String>) {
-    let mut entries: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap()).collect();
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
         let path = e.path();
-        let rel = path.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = path
+            .strip_prefix(base)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         let meta = std::fs::symlink_metadata(&path).unwrap();
         if meta.is_dir() {
             out.push(format!("{rel}/"));
@@ -192,7 +213,9 @@ fn snapshot(w: &World) -> String {
 }
 
 fn golden_path(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/desktop_golden").join(format!("{name}.golden.txt"))
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("testdata/desktop_golden")
+        .join(format!("{name}.golden.txt"))
 }
 
 /// Runs `body` in a fresh world and compares the snapshot with the golden file.
@@ -203,7 +226,11 @@ pub fn run_golden(name: &str, body: impl FnOnce(&mut World)) {
     // no longer see parent components. Scenarios use the plain spelling, like the app does.
     #[cfg(windows)]
     let root = {
-        let plain = root.to_str().and_then(|s| s.strip_prefix(r"\\?\")).filter(|p| !p.starts_with("UNC")).map(std::path::PathBuf::from);
+        let plain = root
+            .to_str()
+            .and_then(|s| s.strip_prefix(r"\\?\"))
+            .filter(|p| !p.starts_with("UNC"))
+            .map(std::path::PathBuf::from);
         plain.unwrap_or(root)
     };
     let mut w = World {
@@ -220,7 +247,16 @@ pub fn run_golden(name: &str, body: impl FnOnce(&mut World)) {
         std::fs::write(&path, &actual).unwrap();
         return;
     }
-    let expected = std::fs::read_to_string(&path)
-        .unwrap_or_else(|_| panic!("golden missing: {} (run with UPDATE_GOLDEN=1)", path.display()));
-    assert_eq!(expected.replace("\r\n", "\n"), actual, "golden mismatch for {name} ({})", path.display());
+    let expected = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "golden missing: {} (run with UPDATE_GOLDEN=1)",
+            path.display()
+        )
+    });
+    assert_eq!(
+        expected.replace("\r\n", "\n"),
+        actual,
+        "golden mismatch for {name} ({})",
+        path.display()
+    );
 }

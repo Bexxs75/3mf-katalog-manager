@@ -1,0 +1,36 @@
+[package]
+name = "splitter-engine"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+description = "Model splitter engine of the 3MF Katalog Manager (separate program, driven over a line protocol)"
+publish = false
+
+[[bin]]
+name = "mf-splitter-engine"
+path = "src/main.rs"
+
+# The geometry kernel plugs in behind `geometry::Backend` (module `kernel`); the
+# protocol layer never touches its types. `geometry::stub` stays for tests.
+[dependencies]
+splitter-protocol = { path = "../splitter-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+splitter-kernel = { path = "../splitter-kernel" }
+splitter-mesh = { path = "../splitter-mesh" }
+splitter-3mf = { path = "../splitter-3mf" }
+splitter-paint = { path = "../splitter-paint" }
+splitter-colorsplit = { path = "../splitter-colorsplit" }
+splitter-paintops = { path = "../splitter-paintops" }
+splitter-fit = { path = "../splitter-fit" }
+splitter-repair = { path = "../splitter-repair", features = ["serde"] }
+splitter-connectors = { path = "../splitter-connectors" }
+splitter-adapters = { path = "../splitter-adapters" }
+
+[features]
+default = []
+manifold = ["splitter-kernel/manifold", "splitter-adapters/manifold"]
+
+[dev-dependencies]
+splitter-testkit = { path = "../splitter-testkit" }

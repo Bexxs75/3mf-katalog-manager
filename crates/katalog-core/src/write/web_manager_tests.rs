@@ -19,13 +19,27 @@ fn setup() -> (Connection, i64, i64, i64) {
 }
 fn invalid<T: std::fmt::Debug>(result: Result<T, WriteError>) {
     assert!(
-        matches!(result, Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })),
+        matches!(
+            result,
+            Err(WriteError::Invalid { .. }
+                | WriteError::Coded {
+                    kind: crate::write::CodedKind::Invalid,
+                    ..
+                })
+        ),
         "{result:?}"
     );
 }
 fn missing<T: std::fmt::Debug>(result: Result<T, WriteError>) {
     assert!(
-        matches!(result, Err(WriteError::NotFound { .. } | WriteError::Coded { kind: crate::write::CodedKind::NotFound, .. })),
+        matches!(
+            result,
+            Err(WriteError::NotFound { .. }
+                | WriteError::Coded {
+                    kind: crate::write::CodedKind::NotFound,
+                    ..
+                })
+        ),
         "{result:?}"
     );
 }
@@ -189,14 +203,32 @@ fn manager_printer_and_unit_contracts_and_missing_ids() {
         .id
         .parse()
         .unwrap();
-    assert_eq!(update_unit(&mut c, custom, "B", Some(2), None).unwrap().value, 0);
+    assert_eq!(
+        update_unit(&mut c, custom, "B", Some(2), None)
+            .unwrap()
+            .value,
+        0
+    );
     invalid(update_unit(&mut c, custom, "B", Some(0), None));
     invalid(update_unit(&mut c, custom, &"x".repeat(61), None, None));
     missing(update_unit(&mut c, 999, "A", None, None));
     // Type change: only inside the Bambu AMS family.
-    let ams = add_unit(&mut c, p, "bambu_ams", "AMS", None).unwrap().value.id.parse().unwrap();
+    let ams = add_unit(&mut c, p, "bambu_ams", "AMS", None)
+        .unwrap()
+        .value
+        .id
+        .parse()
+        .unwrap();
     update_unit(&mut c, ams, "AMS", None, Some("bambu_ams_2_pro")).unwrap();
-    assert_eq!(db::printers::list_units(&c).unwrap().into_iter().find(|u| u.id == ams).unwrap().kind, "bambu_ams_2_pro");
+    assert_eq!(
+        db::printers::list_units(&c)
+            .unwrap()
+            .into_iter()
+            .find(|u| u.id == ams)
+            .unwrap()
+            .kind,
+        "bambu_ams_2_pro"
+    );
     invalid(update_unit(&mut c, ams, "AMS", None, Some("custom")));
     invalid(update_unit(&mut c, custom, "A", None, Some("bambu_ams")));
     delete_unit(&mut c, ams).unwrap();
@@ -439,13 +471,38 @@ fn manager_history_carries_end_time_raw_status_failure_fields_and_the_closed_fla
     let rows = r::list_printer_history_with_conn(&c, p).unwrap();
     let closed = rows.iter().find(|j| j.file_name == "one").unwrap();
     assert_eq!(
-        (closed.ended_at, closed.raw_status.as_str(), closed.failure_reason.as_deref(), closed.failure_note.as_deref(), closed.auto_closed),
-        (1500.5, "klippy_shutdown", Some("power_network"), Some("Stecker"), true)
+        (
+            closed.ended_at,
+            closed.raw_status.as_str(),
+            closed.failure_reason.as_deref(),
+            closed.failure_note.as_deref(),
+            closed.auto_closed
+        ),
+        (
+            1500.5,
+            "klippy_shutdown",
+            Some("power_network"),
+            Some("Stecker"),
+            true
+        )
     );
     let open = rows.iter().find(|j| j.file_name == "two").unwrap();
-    assert_eq!((open.failure_reason.as_deref(), open.failure_note.as_deref(), open.auto_closed), (None, None, false));
+    assert_eq!(
+        (
+            open.failure_reason.as_deref(),
+            open.failure_note.as_deref(),
+            open.auto_closed
+        ),
+        (None, None, false)
+    );
     let json = serde_json::to_value(closed).unwrap();
-    for key in ["endedAt", "rawStatus", "failureReason", "failureNote", "autoClosed"] {
+    for key in [
+        "endedAt",
+        "rawStatus",
+        "failureReason",
+        "failureNote",
+        "autoClosed",
+    ] {
         assert!(json.get(key).is_some(), "{key}");
     }
 }
@@ -544,7 +601,15 @@ fn spool_count(c: &Connection) -> i64 {
 fn restock_creates_full_copies_in_storage_and_leaves_the_template_alone() {
     let (mut c, _, unit, template) = setup();
     load_spool(&mut c, template, unit, 0).unwrap();
-    let out = restock_filament_spool(&mut c, template, 3, 750.04, Some(24.5), Some("  Shelf B ".into())).unwrap();
+    let out = restock_filament_spool(
+        &mut c,
+        template,
+        3,
+        750.04,
+        Some(24.5),
+        Some("  Shelf B ".into()),
+    )
+    .unwrap();
     assert_eq!(out.value.len(), 3);
     assert_eq!(out.changes, 3, "the audit counts every created row");
     for s in &out.value {
@@ -563,7 +628,13 @@ fn restock_creates_full_copies_in_storage_and_leaves_the_template_alone() {
 #[test]
 fn restock_boundaries_missing_template_and_nothing_created_on_rejection() {
     let (mut c, _, _, template) = setup();
-    assert_eq!(restock_filament_spool(&mut c, template, 20, 1.0, None, None).unwrap().value.len(), 20);
+    assert_eq!(
+        restock_filament_spool(&mut c, template, 20, 1.0, None, None)
+            .unwrap()
+            .value
+            .len(),
+        20
+    );
     for (count, weight, price) in [
         (0, 1000.0, None),
         (21, 1000.0, None),
@@ -578,10 +649,21 @@ fn restock_boundaries_missing_template_and_nothing_created_on_rejection() {
         (1, 1000.0, Some(f64::NAN)),
         (1, 1000.0, Some(f64::INFINITY)),
     ] {
-        invalid(restock_filament_spool(&mut c, template, count, weight, price, None));
+        invalid(restock_filament_spool(
+            &mut c, template, count, weight, price, None,
+        ));
     }
-    invalid(restock_filament_spool(&mut c, template, 1, 1000.0, None, Some("x".repeat(121))));
-    missing(restock_filament_spool(&mut c, 999_999, 1, 1000.0, None, None));
+    invalid(restock_filament_spool(
+        &mut c,
+        template,
+        1,
+        1000.0,
+        None,
+        Some("x".repeat(121)),
+    ));
+    missing(restock_filament_spool(
+        &mut c, 999_999, 1, 1000.0, None, None,
+    ));
     assert_eq!(spool_count(&c), 21);
 }
 #[test]
@@ -589,7 +671,9 @@ fn restock_respects_the_total_spool_quota_without_partial_creation() {
     let (mut c, _, _, template) = setup();
     c.execute_batch("WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<4998) INSERT INTO filament_spools(material,diameter_mm,original_weight_g,remaining_weight_g,created_at) SELECT 'PLA',1.75,1000,1000,'' FROM seq;").unwrap();
     assert_eq!(spool_count(&c), 4999);
-    invalid(restock_filament_spool(&mut c, template, 2, 1000.0, None, None));
+    invalid(restock_filament_spool(
+        &mut c, template, 2, 1000.0, None, None,
+    ));
     assert_eq!(spool_count(&c), 4999);
     restock_filament_spool(&mut c, template, 1, 1000.0, None, None).unwrap();
     assert_eq!(spool_count(&c), 5000);
@@ -603,8 +687,17 @@ fn consume_resin_deducts_rounded_clamps_at_zero_and_is_not_idempotent() {
     assert_eq!(out.value.original_weight_g, 1000.0);
     assert_eq!(out.changes, 1);
     let again = consume_resin(&mut c, bottle, 25.44).unwrap();
-    assert_eq!(again.value.remaining_weight_g, 49.2, "a repeated request subtracts again");
-    assert_eq!(consume_resin(&mut c, bottle, 500.0).unwrap().value.remaining_weight_g, 0.0);
+    assert_eq!(
+        again.value.remaining_weight_g, 49.2,
+        "a repeated request subtracts again"
+    );
+    assert_eq!(
+        consume_resin(&mut c, bottle, 500.0)
+            .unwrap()
+            .value
+            .remaining_weight_g,
+        0.0
+    );
 }
 #[test]
 fn consume_resin_rejects_bad_amounts_filament_and_missing_bottles() {
@@ -615,8 +708,18 @@ fn consume_resin_rejects_bad_amounts_filament_and_missing_bottles() {
     }
     invalid(consume_resin(&mut c, filament, 10.0));
     missing(consume_resin(&mut c, 999_999, 10.0));
-    assert_eq!(db::get_filament_spool(&c, bottle).unwrap().remaining_weight_g, 100.0);
-    assert_eq!(db::get_filament_spool(&c, filament).unwrap().remaining_weight_g, 800.0);
+    assert_eq!(
+        db::get_filament_spool(&c, bottle)
+            .unwrap()
+            .remaining_weight_g,
+        100.0
+    );
+    assert_eq!(
+        db::get_filament_spool(&c, filament)
+            .unwrap()
+            .remaining_weight_g,
+        800.0
+    );
 }
 
 /// Spec test 3: an invalid color value is a 422 with its own code, in both the single
@@ -631,22 +734,38 @@ fn colors_and_amounts_are_rejected_with_their_codes() {
     let mut c = db::connect_in_memory().unwrap();
     let mut one = spool();
     one.color_hex = Some("red".into());
-    assert_eq!(code(add_filament_spool(&mut c, one)), (ErrorCode::InvalidColor, vec![]));
+    assert_eq!(
+        code(add_filament_spool(&mut c, one)),
+        (ErrorCode::InvalidColor, vec![])
+    );
     let mut list = spool();
     list.color_hexes = vec!["#112233".into(), "zz".into()];
-    assert_eq!(code(add_filament_spool(&mut c, list)), (ErrorCode::InvalidColor, vec![]));
+    assert_eq!(
+        code(add_filament_spool(&mut c, list)),
+        (ErrorCode::InvalidColor, vec![])
+    );
     let mut many = spool();
     many.color_hexes = vec!["#112233".into(); 5];
-    assert_eq!(code(add_filament_spool(&mut c, many)), (ErrorCode::SpoolColorsTooMany, vec!["4".to_string()]));
+    assert_eq!(
+        code(add_filament_spool(&mut c, many)),
+        (ErrorCode::SpoolColorsTooMany, vec!["4".to_string()])
+    );
     let mut weight = spool();
     weight.original_weight_g = 0.0;
-    assert_eq!(code(add_filament_spool(&mut c, weight)), (ErrorCode::InvalidAmount, vec![]));
+    assert_eq!(
+        code(add_filament_spool(&mut c, weight)),
+        (ErrorCode::InvalidAmount, vec![])
+    );
     let mut kind = spool();
     kind.kind = "plastic".into();
-    assert_eq!(code(add_filament_spool(&mut c, kind)), (ErrorCode::InvalidMaterialKind, vec![]));
+    assert_eq!(
+        code(add_filament_spool(&mut c, kind)),
+        (ErrorCode::InvalidMaterialKind, vec![])
+    );
 }
 #[test]
-fn print_statistics_return_every_state_newest_first_grams_only_when_confirmed_and_filter_by_printer() {
+fn print_statistics_return_every_state_newest_first_grams_only_when_confirmed_and_filter_by_printer(
+) {
     let (c, p, _, _) = setup();
     let other = db::printers::insert_printer(&c, "Other").unwrap();
     c.execute_batch(&format!(
@@ -659,23 +778,60 @@ fn print_statistics_return_every_state_newest_first_grams_only_when_confirmed_an
     ))
     .unwrap();
     let all = r::print_statistics_rows(&c, None, 5000).unwrap();
-    assert_eq!(all.rows.iter().map(|j| j.ended_at as i64).collect::<Vec<_>>(), [1200, 1100, 1050, 1000]);
+    assert_eq!(
+        all.rows
+            .iter()
+            .map(|j| j.ended_at as i64)
+            .collect::<Vec<_>>(),
+        [1200, 1100, 1050, 1000]
+    );
     assert!(!all.truncated);
     assert_eq!(all.first_connected_at, Some(800.0));
     // Grams only from confirmed prints, even if a column value exists on another state.
-    assert_eq!(all.rows.iter().map(|j| j.grams).collect::<Vec<_>>(), [None, None, None, Some(12.5)]);
-    assert_eq!((all.rows[1].auto_closed, all.rows[0].failure_reason.as_deref(), all.rows[3].material.as_deref()), (true, Some("user_cancel"), Some("PLA")));
+    assert_eq!(
+        all.rows.iter().map(|j| j.grams).collect::<Vec<_>>(),
+        [None, None, None, Some(12.5)]
+    );
+    assert_eq!(
+        (
+            all.rows[1].auto_closed,
+            all.rows[0].failure_reason.as_deref(),
+            all.rows[3].material.as_deref()
+        ),
+        (true, Some("user_cancel"), Some("PLA"))
+    );
     let one = r::print_statistics_rows(&c, Some(p), 5000).unwrap();
     assert_eq!(one.rows.len(), 3);
     assert!(one.rows.iter().all(|j| j.printer_id == p.to_string()));
     assert_eq!(one.first_connected_at, Some(900.5));
     let none = r::print_statistics_rows(&c, Some(999), 5000).unwrap();
-    assert!((none.rows.is_empty(), none.truncated, none.first_connected_at) == (true, false, None));
+    assert!(
+        (
+            none.rows.is_empty(),
+            none.truncated,
+            none.first_connected_at
+        ) == (true, false, None)
+    );
     let json = serde_json::to_value(&all.rows[0]).unwrap();
-    for key in ["printerId", "endedAt", "outcome", "rawStatus", "printDurationS", "grams", "usedMm", "material", "state", "autoClosed", "failureReason"] {
+    for key in [
+        "printerId",
+        "endedAt",
+        "outcome",
+        "rawStatus",
+        "printDurationS",
+        "grams",
+        "usedMm",
+        "material",
+        "state",
+        "autoClosed",
+        "failureReason",
+    ] {
         assert!(json.get(key).is_some(), "{key}");
     }
-    assert!(serde_json::to_value(&all).unwrap().get("firstConnectedAt").is_some());
+    assert!(serde_json::to_value(&all)
+        .unwrap()
+        .get("firstConnectedAt")
+        .is_some());
 }
 #[test]
 fn print_statistics_stop_at_the_limit_and_say_so() {
@@ -707,7 +863,10 @@ fn measure_print_statistics_with_5000_rows() {
         assert!(dto.truncated && dto.rows.len() == 5000);
     }
     times.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    println!("MEASURE rows=5000 bytes={size} query+serialize ms: min={:.2} median={:.2} max={:.2}", times[0], times[10], times[19]);
+    println!(
+        "MEASURE rows=5000 bytes={size} query+serialize ms: min={:.2} median={:.2} max={:.2}",
+        times[0], times[10], times[19]
+    );
 }
 
 #[test]
@@ -779,14 +938,26 @@ fn print_temperatures_web_round_trip_and_validation() {
 
 fn image_limit<T: std::fmt::Debug>(result: Result<T, WriteError>) {
     match result {
-        Err(WriteError::Coded { code: crate::error_code::ErrorCode::WebImageQuotaReached, params, .. }) => {
-            assert_eq!(params, vec![(MAX_SPOOL_IMAGE_TOTAL_BYTES / (1024 * 1024)).to_string()])
+        Err(WriteError::Coded {
+            code: crate::error_code::ErrorCode::WebImageQuotaReached,
+            params,
+            ..
+        }) => {
+            assert_eq!(
+                params,
+                vec![(MAX_SPOOL_IMAGE_TOTAL_BYTES / (1024 * 1024)).to_string()]
+            )
         }
         other => panic!("expected WebImageQuotaReached, got {other:?}"),
     }
 }
 fn image_bytes(c: &Connection) -> i64 {
-    c.query_row("SELECT COALESCE(SUM(length(image_png)),0) FROM filament_spools", [], |r| r.get(0)).unwrap()
+    c.query_row(
+        "SELECT COALESCE(SUM(length(image_png)),0) FROM filament_spools",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -795,12 +966,23 @@ fn spool_images_stop_at_the_total_limit_for_add_update_and_restock() {
     let small = image_bytes(&c);
     // Fill the room except for a few bytes with a padding image on the existing spool.
     let pad = MAX_SPOOL_IMAGE_TOTAL_BYTES - 4;
-    c.execute("UPDATE filament_spools SET image_png = zeroblob(?1) WHERE id=?2", rusqlite::params![pad, id]).unwrap();
+    c.execute(
+        "UPDATE filament_spools SET image_png = zeroblob(?1) WHERE id=?2",
+        rusqlite::params![pad, id],
+    )
+    .unwrap();
     assert!(small < 16 && image_bytes(&c) == pad);
     // A new spool with an 8-byte image does not fit; nothing was written.
-    let count_before: i64 = c.query_row("SELECT COUNT(*) FROM filament_spools", [], |r| r.get(0)).unwrap();
+    let count_before: i64 = c
+        .query_row("SELECT COUNT(*) FROM filament_spools", [], |r| r.get(0))
+        .unwrap();
     image_limit(add_filament_spool(&mut c, spool()));
-    assert_eq!(c.query_row("SELECT COUNT(*) FROM filament_spools", [], |r| r.get::<_, i64>(0)).unwrap(), count_before);
+    assert_eq!(
+        c.query_row("SELECT COUNT(*) FROM filament_spools", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        count_before
+    );
     // Gegenprobe: the same spool without an image is accepted.
     let mut plain = spool();
     plain.image_png = None;
@@ -809,7 +991,13 @@ fn spool_images_stop_at_the_total_limit_for_add_update_and_restock() {
     image_limit(restock_filament_spool(&mut c, id, 2, 100.0, None, None));
     assert_eq!(image_bytes(&c), pad);
     // Gegenprobe: restocking from a spool without an image is fine.
-    let plain_id: i64 = c.query_row("SELECT id FROM filament_spools WHERE image_png IS NULL", [], |r| r.get(0)).unwrap();
+    let plain_id: i64 = c
+        .query_row(
+            "SELECT id FROM filament_spools WHERE image_png IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     restock_filament_spool(&mut c, plain_id, 2, 100.0, None, None).unwrap();
     // Replacing the image of the padded spool by a small one frees the room it held itself:
     // the spool's own old image does not count against its replacement.
@@ -818,7 +1006,11 @@ fn spool_images_stop_at_the_total_limit_for_add_update_and_restock() {
     update_filament_spool(&mut c, id, s, true).unwrap();
     assert!(image_bytes(&c) < 32);
     // Updating without replacing the image is never refused for the image total.
-    c.execute("UPDATE filament_spools SET image_png = zeroblob(?1) WHERE id=?2", rusqlite::params![MAX_SPOOL_IMAGE_TOTAL_BYTES, id]).unwrap();
+    c.execute(
+        "UPDATE filament_spools SET image_png = zeroblob(?1) WHERE id=?2",
+        rusqlite::params![MAX_SPOOL_IMAGE_TOTAL_BYTES, id],
+    )
+    .unwrap();
     let mut s = spool();
     s.id = id.to_string();
     s.material = "ABS".into();
@@ -826,7 +1018,12 @@ fn spool_images_stop_at_the_total_limit_for_add_update_and_restock() {
     // But a replacement above the total is: 8 bytes next to a full catalog of other spools' images.
     let mut other = spool();
     other.image_png = None;
-    let other_id = add_filament_spool(&mut c, other).unwrap().value.id.parse::<i64>().unwrap();
+    let other_id = add_filament_spool(&mut c, other)
+        .unwrap()
+        .value
+        .id
+        .parse::<i64>()
+        .unwrap();
     let mut s = spool();
     s.id = other_id.to_string();
     image_limit(update_filament_spool(&mut c, other_id, s, true));

@@ -73,7 +73,11 @@ pub fn search_url(base: &str, query: &str, page: u32) -> Result<reqwest::Url, Tv
     segments(
         base,
         &["search", query],
-        &[("type", "things"), ("page", &page.max(1).to_string()), ("per_page", &PER_PAGE.to_string())],
+        &[
+            ("type", "things"),
+            ("page", &page.max(1).to_string()),
+            ("per_page", &PER_PAGE.to_string()),
+        ],
     )
 }
 
@@ -84,7 +88,10 @@ pub fn thing_url(base: &str, id: u64) -> Result<reqwest::Url, TvError> {
 /// Builds a URL with percent-encoded path segments; the search term cannot break out of its segment.
 fn segments(base: &str, path: &[&str], query: &[(&str, &str)]) -> Result<reqwest::Url, TvError> {
     let mut url = reqwest::Url::parse(base).map_err(|_| bad())?;
-    url.path_segments_mut().map_err(|_| bad())?.pop_if_empty().extend(path);
+    url.path_segments_mut()
+        .map_err(|_| bad())?
+        .pop_if_empty()
+        .extend(path);
     if !query.is_empty() {
         url.query_pairs_mut().extend_pairs(query);
     }
@@ -92,15 +99,25 @@ fn segments(base: &str, path: &[&str], query: &[(&str, &str)]) -> Result<reqwest
 }
 
 fn text(v: &Value, key: &str, max: usize) -> Option<String> {
-    v.get(key).and_then(Value::as_str).map(|s| bounded(s, max)).filter(|s| !s.is_empty())
+    v.get(key)
+        .and_then(Value::as_str)
+        .map(|s| bounded(s, max))
+        .filter(|s| !s.is_empty())
 }
 
 fn bounded(s: &str, max: usize) -> String {
-    s.chars().filter(|c| !c.is_control()).take(max).collect::<String>().trim().to_string()
+    s.chars()
+        .filter(|c| !c.is_control())
+        .take(max)
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 pub fn parse_user_name(body: &Value) -> Result<String, TvError> {
-    text(body, "name", MAX_NAME_CHARS).or_else(|| text(body, "username", MAX_NAME_CHARS)).ok_or_else(bad)
+    text(body, "name", MAX_NAME_CHARS)
+        .or_else(|| text(body, "username", MAX_NAME_CHARS))
+        .ok_or_else(bad)
 }
 
 /// The address of one entry of `default_image.sizes` (`{ type, size, url }`).
@@ -109,7 +126,10 @@ fn sized_image(image: &Value, kind: &str, size: &str) -> Option<String> {
         .get("sizes")?
         .as_array()?
         .iter()
-        .find(|e| e.get("type").and_then(Value::as_str) == Some(kind) && e.get("size").and_then(Value::as_str) == Some(size))
+        .find(|e| {
+            e.get("type").and_then(Value::as_str) == Some(kind)
+                && e.get("size").and_then(Value::as_str) == Some(size)
+        })
         .and_then(|e| text(e, "url", 2048))
 }
 
@@ -120,7 +140,10 @@ fn parse_common(v: &Value) -> Result<(ThingSummaryDto, ThingRefs), TvError> {
     }
     let id = v.get("id").and_then(Value::as_u64).ok_or_else(bad)?;
     let name = text(v, "name", MAX_NAME_CHARS).ok_or_else(bad)?;
-    let author = v.get("creator").and_then(|c| text(c, "name", MAX_NAME_CHARS)).unwrap_or_default();
+    let author = v
+        .get("creator")
+        .and_then(|c| text(c, "name", MAX_NAME_CHARS))
+        .unwrap_or_default();
     // `preview_image` is the small resized card picture; `thumbnail` is the original
     // file (often over a megabyte), so it is only the fallback.
     let thumb = text(v, "preview_image", 2048).or_else(|| text(v, "thumbnail", 2048));
@@ -153,7 +176,10 @@ pub fn parse_search(body: &Value, page: u32) -> Result<ParsedSearch, TvError> {
         Value::Object(_) => body.get("hits").and_then(Value::as_array).ok_or_else(bad)?,
         _ => return Err(bad()),
     };
-    let things = hits.iter().map(parse_thing).collect::<Result<Vec<_>, _>>()?;
+    let things = hits
+        .iter()
+        .map(parse_thing)
+        .collect::<Result<Vec<_>, _>>()?;
     let has_more = match body.get("total").and_then(Value::as_u64) {
         Some(total) => u64::from(page.max(1)) * u64::from(PER_PAGE) < total,
         None => things.len() as u32 >= PER_PAGE,
@@ -162,7 +188,9 @@ pub fn parse_search(body: &Value, page: u32) -> Result<ParsedSearch, TvError> {
 }
 
 pub fn parse_detail(v: &Value) -> Result<ParsedDetail, TvError> {
-    if v.get("is_private").and_then(Value::as_bool) == Some(true) || v.get("is_deleted").and_then(Value::as_bool) == Some(true) {
+    if v.get("is_private").and_then(Value::as_bool) == Some(true)
+        || v.get("is_deleted").and_then(Value::as_bool) == Some(true)
+    {
         return Err(TvError::new(ErrorCode::ThingiverseNotFound));
     }
     let (s, refs) = parse_common(v)?;
@@ -176,7 +204,11 @@ pub fn parse_detail(v: &Value) -> Result<ParsedDetail, TvError> {
         .and_then(Value::as_array)
         .map(|a| {
             a.iter()
-                .filter_map(|t| t.as_str().map(|s| bounded(s, 60)).or_else(|| text(t, "name", 60)))
+                .filter_map(|t| {
+                    t.as_str()
+                        .map(|s| bounded(s, 60))
+                        .or_else(|| text(t, "name", 60))
+                })
                 .filter(|t| !t.is_empty())
                 .take(MAX_TAGS)
                 .collect()
@@ -204,7 +236,8 @@ pub fn parse_detail(v: &Value) -> Result<ParsedDetail, TvError> {
 /// query, fragment or text after the number).
 pub fn validated_thing_url(candidate: &str, id: u64) -> Option<String> {
     let url = reqwest::Url::parse(candidate).ok()?;
-    let host_ok = matches!(url.host_str(), Some(h) if h == PAGE_HOST || h == format!("www.{PAGE_HOST}"));
+    let host_ok =
+        matches!(url.host_str(), Some(h) if h == PAGE_HOST || h == format!("www.{PAGE_HOST}"));
     let plain = url.scheme() == "https"
         && host_ok
         && url.port().is_none()
@@ -217,7 +250,9 @@ pub fn validated_thing_url(candidate: &str, id: u64) -> Option<String> {
 
 /// The page address: the one the API named when it passes the check, else built from the number.
 pub fn thing_page_url(id: u64, candidate: Option<&str>) -> String {
-    candidate.and_then(|c| validated_thing_url(c, id)).unwrap_or_else(|| format!("https://www.thingiverse.com/thing:{id}"))
+    candidate
+        .and_then(|c| validated_thing_url(c, id))
+        .unwrap_or_else(|| format!("https://www.thingiverse.com/thing:{id}"))
 }
 
 /// Whether an image may be fetched from this address (production rule): https and a
@@ -226,7 +261,9 @@ pub fn image_host_allowed(url: &reqwest::Url) -> bool {
     url.scheme() == "https"
         && url.username().is_empty()
         && url.password().is_none()
-        && url.host_str().is_some_and(|h| h == PAGE_HOST || h.ends_with(&format!(".{PAGE_HOST}")))
+        && url
+            .host_str()
+            .is_some_and(|h| h == PAGE_HOST || h.ends_with(&format!(".{PAGE_HOST}")))
 }
 
 /// Image type from the first bytes: JPEG, PNG or WebP. Everything else (SVG
@@ -255,7 +292,10 @@ pub fn plain_text(input: &str, max_chars: usize) -> String {
     while i < len {
         let bytes = input.as_bytes();
         // A '<' that cannot start a tag ("a < b") is ordinary text.
-        let starts_tag = bytes[i] == b'<' && bytes.get(i + 1).is_some_and(|b| b.is_ascii_alphabetic() || *b == b'/' || *b == b'!');
+        let starts_tag = bytes[i] == b'<'
+            && bytes
+                .get(i + 1)
+                .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'/' || *b == b'!');
         if !starts_tag {
             let ch = input[i..].chars().next().unwrap_or(' ');
             out.push(ch);
@@ -263,16 +303,28 @@ pub fn plain_text(input: &str, max_chars: usize) -> String {
             continue;
         }
         // The content of script and style goes away together with the tags.
-        if let Some(tag) = ["script", "style"].into_iter().find(|t| lower[i..].starts_with(&format!("<{t}"))) {
+        if let Some(tag) = ["script", "style"]
+            .into_iter()
+            .find(|t| lower[i..].starts_with(&format!("<{t}")))
+        {
             i = match lower[i..].find(&format!("</{tag}")) {
                 Some(p) => lower[i + p..].find('>').map_or(len, |g| i + p + g + 1),
                 None => len,
             };
             continue;
         }
-        let Some(gt) = lower[i..].find('>').map(|g| i + g) else { break };
-        let name: String = lower[i + 1..gt].trim_start_matches('/').trim().chars().take_while(char::is_ascii_alphanumeric).collect();
-        let breaks = ["br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"];
+        let Some(gt) = lower[i..].find('>').map(|g| i + g) else {
+            break;
+        };
+        let name: String = lower[i + 1..gt]
+            .trim_start_matches('/')
+            .trim()
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
+        let breaks = [
+            "br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
+        ];
         if breaks.contains(&name.as_str()) && !out.ends_with('\n') {
             out.push('\n');
         }
@@ -349,7 +401,11 @@ mod tests {
     fn query_rules() {
         assert_eq!(validate_query("  cable  ").unwrap(), "cable");
         for bad in ["", "   ", "a\nb", "a\u{0}b", &"x".repeat(101)] {
-            assert_eq!(validate_query(bad).unwrap_err().code, ErrorCode::ThingiverseQueryInvalid, "{bad:?}");
+            assert_eq!(
+                validate_query(bad).unwrap_err().code,
+                ErrorCode::ThingiverseQueryInvalid,
+                "{bad:?}"
+            );
         }
         assert!(validate_query(&"x".repeat(100)).is_ok());
     }
@@ -359,7 +415,10 @@ mod tests {
         let url = search_url("https://api.example.test", "a/b?c#d e", 3).unwrap();
         assert_eq!(url.path(), "/search/a%2Fb%3Fc%23d%20e");
         assert_eq!(url.query(), Some("type=things&page=3&per_page=20"));
-        assert_eq!(thing_url("https://api.example.test", 42).unwrap().path(), "/things/42");
+        assert_eq!(
+            thing_url("https://api.example.test", 42).unwrap().path(),
+            "/things/42"
+        );
     }
 
     #[test]
@@ -385,8 +444,14 @@ mod tests {
             assert!(!ok(u), "{u}");
         }
         // A rejected address falls back to the one built from the number.
-        assert_eq!(thing_page_url(5, Some("https://evil.example/thing:5")), "https://www.thingiverse.com/thing:5");
-        assert_eq!(thing_page_url(5, None), "https://www.thingiverse.com/thing:5");
+        assert_eq!(
+            thing_page_url(5, Some("https://evil.example/thing:5")),
+            "https://www.thingiverse.com/thing:5"
+        );
+        assert_eq!(
+            thing_page_url(5, None),
+            "https://www.thingiverse.com/thing:5"
+        );
     }
 
     #[test]
@@ -394,12 +459,26 @@ mod tests {
         let u = |s: &str| reqwest::Url::parse(s).unwrap();
         assert!(image_host_allowed(&u("https://cdn.thingiverse.com/a.jpg")));
         assert!(!image_host_allowed(&u("http://cdn.thingiverse.com/a.jpg")));
-        assert!(!image_host_allowed(&u("https://cdn.thingiverse.com.evil.example/a.jpg")));
+        assert!(!image_host_allowed(&u(
+            "https://cdn.thingiverse.com.evil.example/a.jpg"
+        )));
         assert!(!image_host_allowed(&u("https://evilthingiverse.com/a.jpg")));
-        assert_eq!(sniff_image(&[0xFF, 0xD8, 0xFF, 0xE0, 0]), Some("image/jpeg"));
-        assert_eq!(sniff_image(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0]), Some("image/png"));
-        assert_eq!(sniff_image(b"RIFF\x00\x00\x00\x00WEBPVP8 "), Some("image/webp"));
-        assert_eq!(sniff_image(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), None);
+        assert_eq!(
+            sniff_image(&[0xFF, 0xD8, 0xFF, 0xE0, 0]),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            sniff_image(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0]),
+            Some("image/png")
+        );
+        assert_eq!(
+            sniff_image(b"RIFF\x00\x00\x00\x00WEBPVP8 "),
+            Some("image/webp")
+        );
+        assert_eq!(
+            sniff_image(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"),
+            None
+        );
         assert_eq!(sniff_image(b"GIF89a"), None);
         assert_eq!(sniff_image(b""), None);
     }
@@ -413,7 +492,10 @@ mod tests {
         assert_eq!(plain_text("x<style>p{}</style>y", 100), "xy");
         assert_eq!(plain_text("x<script>never closed", 100), "x");
         assert_eq!(plain_text("1\n\n\n\n2", 100), "1\n\n2");
-        assert_eq!(plain_text(&"\u{e4}".repeat(5000), 4000).chars().count(), 4000);
+        assert_eq!(
+            plain_text(&"\u{e4}".repeat(5000), 4000).chars().count(),
+            4000
+        );
         assert_eq!(plain_text("bell\u{7}char", 100), "bellchar");
         assert_eq!(plain_text("a < b and <unclosed", 100), "a < b and");
     }
@@ -435,15 +517,30 @@ mod tests {
         assert_eq!(first.summary.url, "https://www.thingiverse.com/thing:1");
         let second = &p.things[1].summary;
         assert!(!second.preview_available);
-        assert_eq!((second.author_name.as_str(), second.license_name.as_deref()), ("", None));
+        assert_eq!(
+            (second.author_name.as_str(), second.license_name.as_deref()),
+            ("", None)
+        );
         // The address of the image never reaches the DTO.
-        assert!(!serde_json::to_string(&first.summary).unwrap().contains("cdn.thingiverse.com"));
+        assert!(!serde_json::to_string(&first.summary)
+            .unwrap()
+            .contains("cdn.thingiverse.com"));
     }
 
     #[test]
     fn wrong_types_are_a_bad_response() {
-        for body in [json!({"hits": [{"id": "1", "name": "A"}]}), json!({"hits": [{"id": 1}]}), json!({"hits": 5}), json!("x"), json!({"nope": []})] {
-            assert_eq!(parse_search(&body, 1).err().map(|e| e.code), Some(ErrorCode::ThingiverseBadResponse), "{body}");
+        for body in [
+            json!({"hits": [{"id": "1", "name": "A"}]}),
+            json!({"hits": [{"id": 1}]}),
+            json!({"hits": 5}),
+            json!("x"),
+            json!({"nope": []}),
+        ] {
+            assert_eq!(
+                parse_search(&body, 1).err().map(|e| e.code),
+                Some(ErrorCode::ThingiverseBadResponse),
+                "{body}"
+            );
         }
     }
 
@@ -452,16 +549,25 @@ mod tests {
         let hit = json!({"id": 1, "name": "A", "thumbnail": "https://cdn.thingiverse.com/original.jpg",
                          "preview_image": "https://resize.thingiverse.com/?url=/assets/a.jpg&w=292&h=219"});
         let (_, refs) = parse_common(&hit).unwrap();
-        assert_eq!(refs.thumb.as_deref(), Some("https://resize.thingiverse.com/?url=/assets/a.jpg&w=292&h=219"));
+        assert_eq!(
+            refs.thumb.as_deref(),
+            Some("https://resize.thingiverse.com/?url=/assets/a.jpg&w=292&h=219")
+        );
         let detail = json!({"id": 1, "name": "A", "thumbnail": "https://cdn.thingiverse.com/original.jpg",
                             "default_image": {"url": "https://cdn.thingiverse.com/original.jpg", "sizes": [
                                 {"type": "thumb", "size": "large", "url": "https://cdn.thingiverse.com/original.jpg"},
                                 {"type": "display", "size": "large", "url": "https://resize.thingiverse.com/?url=/assets/a.jpg&w=1024&h=1024"}]}});
         let (_, refs) = parse_common(&detail).unwrap();
-        assert_eq!(refs.large.as_deref(), Some("https://resize.thingiverse.com/?url=/assets/a.jpg&w=1024&h=1024"));
+        assert_eq!(
+            refs.large.as_deref(),
+            Some("https://resize.thingiverse.com/?url=/assets/a.jpg&w=1024&h=1024")
+        );
         // Without any smaller variant the old behaviour stays: the thumbnail, then the original.
         let (_, refs) = parse_common(&json!({"id": 2, "name": "B", "default_image": {"url": "https://cdn.thingiverse.com/big.jpg"}})).unwrap();
-        assert_eq!(refs.large.as_deref(), Some("https://cdn.thingiverse.com/big.jpg"));
+        assert_eq!(
+            refs.large.as_deref(),
+            Some("https://cdn.thingiverse.com/big.jpg")
+        );
     }
 
     #[test]
@@ -470,12 +576,21 @@ mod tests {
                        "tags": [{"name": "cable"}, "holder", {"x": 1}], "default_image": {"url": "https://cdn.thingiverse.com/big.jpg"}});
         let d = parse_detail(&v).unwrap();
         assert_eq!(d.detail.description, "Hi");
-        assert_eq!(d.detail.tags, vec!["cable".to_string(), "holder".to_string()]);
-        assert_eq!(d.refs.large.as_deref(), Some("https://cdn.thingiverse.com/big.jpg"));
+        assert_eq!(
+            d.detail.tags,
+            vec!["cable".to_string(), "holder".to_string()]
+        );
+        assert_eq!(
+            d.refs.large.as_deref(),
+            Some("https://cdn.thingiverse.com/big.jpg")
+        );
         for flag in ["is_private", "is_deleted"] {
             let mut gone = v.clone();
             gone[flag] = json!(true);
-            assert_eq!(parse_detail(&gone).err().map(|e| e.code), Some(ErrorCode::ThingiverseNotFound));
+            assert_eq!(
+                parse_detail(&gone).err().map(|e| e.code),
+                Some(ErrorCode::ThingiverseNotFound)
+            );
         }
     }
 

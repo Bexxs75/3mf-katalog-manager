@@ -286,7 +286,10 @@ pub fn create_bundle_with(
 }
 
 /// Pairs ids with labels for a restore; without labels every member has none.
-pub fn restore_members(ids: &[i64], labels: Option<Vec<String>>) -> WriteResult<Vec<(i64, String)>> {
+pub fn restore_members(
+    ids: &[i64],
+    labels: Option<Vec<String>>,
+) -> WriteResult<Vec<(i64, String)>> {
     let labels = labels.unwrap_or_else(|| vec![String::new(); ids.len()]);
     if labels.len() != ids.len() {
         return Err(WriteError::coded(ErrorCode::ReqInvalidArguments));

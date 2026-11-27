@@ -11,7 +11,11 @@ pub struct SlicerDto {
     pub executable_path: String,
 }
 fn slicer_dto(r: &RegisteredSlicer) -> SlicerDto {
-    SlicerDto { id: r.id.to_string(), name: r.name.clone(), executable_path: r.executable_path.clone() }
+    SlicerDto {
+        id: r.id.to_string(),
+        name: r.name.clone(),
+        executable_path: r.executable_path.clone(),
+    }
 }
 /// True when both paths name the same file: identical text, or both resolve
 /// (symlinks, `..`) to the same target. A stored path that no longer resolves
@@ -28,11 +32,20 @@ fn same_executable(a: &str, b: &str) -> bool {
 }
 /// Shared by manual registration and the auto-scan, so both treat the same
 /// program reached through different paths as one entry.
-fn find_registered_by_path<'a>(registered: &'a [RegisteredSlicer], path: &str) -> Option<&'a RegisteredSlicer> {
-    registered.iter().find(|r| same_executable(&r.executable_path, path))
+fn find_registered_by_path<'a>(
+    registered: &'a [RegisteredSlicer],
+    path: &str,
+) -> Option<&'a RegisteredSlicer> {
+    registered
+        .iter()
+        .find(|r| same_executable(&r.executable_path, path))
 }
 /// Core logic of the registration, without a dialog, so it's testable.
-pub(crate) fn register_slicer_with_conn(conn: &Connection, name: String, executable_path: String) -> CmdResult<SlicerDto> {
+pub(crate) fn register_slicer_with_conn(
+    conn: &Connection,
+    name: String,
+    executable_path: String,
+) -> CmdResult<SlicerDto> {
     validate_slicer_path(&executable_path)?;
     // Choosing a program that is already registered (directly, or through a symlink
     // or another path to the same file) is not an error: hand back the existing
@@ -41,14 +54,23 @@ pub(crate) fn register_slicer_with_conn(conn: &Connection, name: String, executa
     if let Some(found) = find_registered_by_path(&existing, &executable_path) {
         return Ok(slicer_dto(found));
     }
-    let id = db::insert_registered_slicer(conn, &name, &executable_path, false).map_err(|e| e.to_string())?;
-    Ok(SlicerDto { id: id.to_string(), name, executable_path })
+    let id = db::insert_registered_slicer(conn, &name, &executable_path, false)
+        .map_err(|e| e.to_string())?;
+    Ok(SlicerDto {
+        id: id.to_string(),
+        name,
+        executable_path,
+    })
 }
 /// Opens the file dialog in the backend: the path only comes from the user's
 /// pick, never as a string from the frontend. async, because a synchronous
 /// command runs on the thread GTK needs for the dialog (deadlock).
 #[tauri::command]
-pub async fn pick_and_register_slicer<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, AppState>, environment: State<'_, RuntimeEnvironment>) -> CmdResult<Option<SlicerDto>> {
+pub async fn pick_and_register_slicer<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, AppState>,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<Option<SlicerDto>> {
     environment.require_desktop(DesktopFeature::Slicer)?;
     let dialog = app.dialog().file();
     #[cfg(target_os = "windows")]
@@ -67,14 +89,21 @@ pub async fn pick_and_register_slicer<R: tauri::Runtime>(app: tauri::AppHandle<R
     register_slicer_with_conn(&conn, name, executable_path).map(Some)
 }
 #[tauri::command]
-pub fn list_registered_slicers(state: State<AppState>, environment: State<'_, RuntimeEnvironment>) -> CmdResult<Vec<SlicerDto>> {
+pub fn list_registered_slicers(
+    state: State<AppState>,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<Vec<SlicerDto>> {
     environment.require_desktop(DesktopFeature::Slicer)?;
     let conn = lock_db(&state)?;
     db::list_registered_slicers(&conn)
         .map_err(|e| e.to_string().into())
         .map(|rows| {
             rows.into_iter()
-                .map(|r| SlicerDto { id: r.id.to_string(), name: r.name, executable_path: r.executable_path })
+                .map(|r| SlicerDto {
+                    id: r.id.to_string(),
+                    name: r.name,
+                    executable_path: r.executable_path,
+                })
                 .collect()
         })
 }
@@ -85,7 +114,8 @@ fn validate_slicer_path(slicer_path: &str) -> CmdResult<()> {
     let path = Path::new(slicer_path);
     // A missing slicer executable (uninstalled, moved) is a normal situation for the
     // user to fix, not an application fault.
-    let metadata = std::fs::metadata(path).map_err(|_| CmdError::coded(ErrorCode::SlicerExeNotFound))?;
+    let metadata =
+        std::fs::metadata(path).map_err(|_| CmdError::coded(ErrorCode::SlicerExeNotFound))?;
     if !metadata.is_file() {
         return Err(CmdError::coded(ErrorCode::SlicerPathNotFile));
     }
@@ -123,7 +153,10 @@ fn validate_slicer_target_file(file_path: &str) -> CmdResult<()> {
     if !is_sliceable_extension(path) {
         return Err("model file must be a .3mf or .stl file".into());
     }
-    if !std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false) {
+    if !std::fs::metadata(path)
+        .map(|m| m.is_file())
+        .unwrap_or(false)
+    {
         // The model file was deleted or moved outside the app - a normal situation,
         // not an application fault.
         return Err(CmdError::coded(ErrorCode::ModelFileNotFound));
@@ -143,14 +176,21 @@ fn resolve_registered_slicer_and_model(
     slicer_id: &str,
 ) -> CmdResult<ResolvedSlicerLaunch> {
     let id: i64 = file_id.parse().map_err(|_| "invalid file id".to_string())?;
-    let sid: i64 = slicer_id.parse().map_err(|_| "invalid slicer id".to_string())?;
-    let file = db::get_file(conn, id).map_err(|e| e.to_string())?.ok_or_else(|| "file not found".to_string())?;
+    let sid: i64 = slicer_id
+        .parse()
+        .map_err(|_| "invalid slicer id".to_string())?;
+    let file = db::get_file(conn, id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "file not found".to_string())?;
     let slicer = db::get_registered_slicer(conn, sid)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "slicer not registered".to_string())?;
     validate_slicer_path(&slicer.executable_path)?;
     validate_slicer_target_file(&file.path)?;
-    Ok(ResolvedSlicerLaunch { executable_path: slicer.executable_path, model_path: file.path })
+    Ok(ResolvedSlicerLaunch {
+        executable_path: slicer.executable_path,
+        model_path: file.path,
+    })
 }
 /// The real process start, deliberately not unit-tested.
 fn launch_slicer(resolved: &ResolvedSlicerLaunch) -> CmdResult<()> {
@@ -168,7 +208,12 @@ fn open_in_slicer_with_conn(conn: &Connection, file_id: &str, slicer_id: &str) -
     launch_slicer(&resolved)
 }
 #[tauri::command]
-pub fn open_in_slicer(state: State<AppState>, file_id: String, slicer_id: String, environment: State<'_, RuntimeEnvironment>) -> CmdResult<()> {
+pub fn open_in_slicer(
+    state: State<AppState>,
+    file_id: String,
+    slicer_id: String,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<()> {
     environment.require_desktop(DesktopFeature::Slicer)?;
     let conn = lock_db(&state)?;
     open_in_slicer_with_conn(&conn, &file_id, &slicer_id)
@@ -176,7 +221,10 @@ pub fn open_in_slicer(state: State<AppState>, file_id: String, slicer_id: String
 /// Runs the auto-detection and adds new slicers (`is_auto_detected`) to the
 /// registry; known paths are skipped (UNIQUE). Returns the complete registry.
 #[tauri::command]
-pub fn scan_installed_slicers(state: State<AppState>, environment: State<'_, RuntimeEnvironment>) -> CmdResult<Vec<SlicerDto>> {
+pub fn scan_installed_slicers(
+    state: State<AppState>,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<Vec<SlicerDto>> {
     environment.require_desktop(DesktopFeature::Slicer)?;
     let conn = lock_db(&state)?;
     let existing = db::list_registered_slicers(&conn).map_err(|e| e.to_string())?;
@@ -189,14 +237,23 @@ pub fn scan_installed_slicers(state: State<AppState>, environment: State<'_, Run
         // not abort detecting the other slicers.
         if let Ok(id) = db::insert_registered_slicer(&conn, &detected.name, &detected.path, true) {
             // Also guards against two detected paths that resolve to the same file.
-            known.push(RegisteredSlicer { id, name: detected.name.clone(), executable_path: detected.path.clone(), is_auto_detected: true });
+            known.push(RegisteredSlicer {
+                id,
+                name: detected.name.clone(),
+                executable_path: detected.path.clone(),
+                is_auto_detected: true,
+            });
         }
     }
     db::list_registered_slicers(&conn)
         .map_err(|e| e.to_string().into())
         .map(|rows| {
             rows.into_iter()
-                .map(|r| SlicerDto { id: r.id.to_string(), name: r.name, executable_path: r.executable_path })
+                .map(|r| SlicerDto {
+                    id: r.id.to_string(),
+                    name: r.name,
+                    executable_path: r.executable_path,
+                })
                 .collect()
         })
 }
@@ -209,7 +266,10 @@ mod tests {
     fn validate_slicer_path_rejects_missing_file() {
         let err = validate_slicer_path("/does/not/exist/slicer").unwrap_err();
         // A slicer that's been uninstalled/moved is normal feedback, not a fault.
-        assert!(err.expected, "a missing slicer executable must be an expected error");
+        assert!(
+            err.expected,
+            "a missing slicer executable must be an expected error"
+        );
     }
     #[test]
     fn validate_slicer_path_rejects_directory() {
@@ -224,8 +284,10 @@ mod tests {
         std::fs::write(&model_path, b"CONTENT").unwrap();
 
         let conn = db::connect_in_memory().unwrap();
-        let file_id = db::test_insert_minimal_file(&conn, &model_path.to_string_lossy(), None).unwrap();
-        let result = resolve_registered_slicer_and_model(&conn, &file_id.to_string(), "not-a-registered-id");
+        let file_id =
+            db::test_insert_minimal_file(&conn, &model_path.to_string_lossy(), None).unwrap();
+        let result =
+            resolve_registered_slicer_and_model(&conn, &file_id.to_string(), "not-a-registered-id");
         assert!(result.is_err());
     }
     #[test]
@@ -237,12 +299,19 @@ mod tests {
         std::fs::write(&model_path, b"CONTENT").unwrap();
 
         let conn = db::connect_in_memory().unwrap();
-        let file_id = db::test_insert_minimal_file(&conn, &model_path.to_string_lossy(), None).unwrap();
+        let file_id =
+            db::test_insert_minimal_file(&conn, &model_path.to_string_lossy(), None).unwrap();
         // current_exe() exists and is executable, on Windows too (/bin/true isn't).
         let fake_slicer = std::env::current_exe().unwrap();
-        let slicer = register_slicer_with_conn(&conn, "Test Slicer".into(), fake_slicer.to_string_lossy().to_string()).unwrap();
+        let slicer = register_slicer_with_conn(
+            &conn,
+            "Test Slicer".into(),
+            fake_slicer.to_string_lossy().to_string(),
+        )
+        .unwrap();
 
-        let resolved = resolve_registered_slicer_and_model(&conn, &file_id.to_string(), &slicer.id).unwrap();
+        let resolved =
+            resolve_registered_slicer_and_model(&conn, &file_id.to_string(), &slicer.id).unwrap();
 
         assert_eq!(resolved.executable_path, fake_slicer.to_string_lossy());
         assert_eq!(resolved.model_path, model_path.to_string_lossy());
@@ -250,11 +319,17 @@ mod tests {
     #[test]
     fn registering_the_same_file_twice_is_idempotent() {
         let conn = db::connect_in_memory().unwrap();
-        let exe = std::env::current_exe().unwrap().to_string_lossy().to_string();
+        let exe = std::env::current_exe()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
         let first = register_slicer_with_conn(&conn, "Orca".into(), exe.clone()).unwrap();
         let second = register_slicer_with_conn(&conn, "Other name".into(), exe).unwrap();
         assert_eq!(first.id, second.id);
-        assert_eq!(second.name, "Orca", "the existing entry must stay unchanged");
+        assert_eq!(
+            second.name, "Orca",
+            "the existing entry must stay unchanged"
+        );
         assert_eq!(db::list_registered_slicers(&conn).unwrap().len(), 1);
     }
     #[cfg(unix)]
@@ -264,8 +339,20 @@ mod tests {
         let link = dir.join("orca-slicer");
         std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &link).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        let real = register_slicer_with_conn(&conn, "Orca".into(), std::env::current_exe().unwrap().to_string_lossy().to_string()).unwrap();
-        let via_link = register_slicer_with_conn(&conn, "orca-slicer".into(), link.to_string_lossy().to_string());
+        let real = register_slicer_with_conn(
+            &conn,
+            "Orca".into(),
+            std::env::current_exe()
+                .unwrap()
+                .to_string_lossy()
+                .to_string(),
+        )
+        .unwrap();
+        let via_link = register_slicer_with_conn(
+            &conn,
+            "orca-slicer".into(),
+            link.to_string_lossy().to_string(),
+        );
         let rows = db::list_registered_slicers(&conn).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(via_link.unwrap().id, real.id);
@@ -275,11 +362,24 @@ mod tests {
     fn registering_two_different_files_creates_two_entries() {
         let dir = unique_test_dir("register_slicer_two_files");
         // Windows accepts a slicer only by its `.exe` ending.
-        let other = dir.join(if cfg!(windows) { "other-slicer.exe" } else { "other-slicer" });
+        let other = dir.join(if cfg!(windows) {
+            "other-slicer.exe"
+        } else {
+            "other-slicer"
+        });
         std::fs::copy(std::env::current_exe().unwrap(), &other).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        let a = register_slicer_with_conn(&conn, "A".into(), std::env::current_exe().unwrap().to_string_lossy().to_string()).unwrap();
-        let b = register_slicer_with_conn(&conn, "B".into(), other.to_string_lossy().to_string()).unwrap();
+        let a = register_slicer_with_conn(
+            &conn,
+            "A".into(),
+            std::env::current_exe()
+                .unwrap()
+                .to_string_lossy()
+                .to_string(),
+        )
+        .unwrap();
+        let b = register_slicer_with_conn(&conn, "B".into(), other.to_string_lossy().to_string())
+            .unwrap();
         let rows = db::list_registered_slicers(&conn).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_ne!(a.id, b.id);
@@ -294,8 +394,18 @@ mod tests {
         let link = dir.join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let registered = vec![
-            RegisteredSlicer { id: 1, name: "Real".into(), executable_path: real.to_string_lossy().to_string(), is_auto_detected: true },
-            RegisteredSlicer { id: 2, name: "Gone".into(), executable_path: "/does/not/exist/slicer".into(), is_auto_detected: false },
+            RegisteredSlicer {
+                id: 1,
+                name: "Real".into(),
+                executable_path: real.to_string_lossy().to_string(),
+                is_auto_detected: true,
+            },
+            RegisteredSlicer {
+                id: 2,
+                name: "Gone".into(),
+                executable_path: "/does/not/exist/slicer".into(),
+                is_auto_detected: false,
+            },
         ];
         let via_link = find_registered_by_path(&registered, &link.to_string_lossy()).map(|r| r.id);
         let gone = find_registered_by_path(&registered, "/does/not/exist/slicer").map(|r| r.id);
@@ -329,10 +439,19 @@ mod tests {
         let bad_stp = validate_slicer_target_file(&stp.to_string_lossy());
 
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(ok_3mf.is_ok(), "a real .3mf file must still open: {ok_3mf:?}");
-        assert!(ok_stl.is_ok(), "extension check must be case-insensitive: {ok_stl:?}");
+        assert!(
+            ok_3mf.is_ok(),
+            "a real .3mf file must still open: {ok_3mf:?}"
+        );
+        assert!(
+            ok_stl.is_ok(),
+            "extension check must be case-insensitive: {ok_stl:?}"
+        );
         assert!(bad_ext.is_err(), "unsupported extension must be rejected");
-        assert!(bad_flag.is_err(), "a file name starting with '-' must be rejected");
+        assert!(
+            bad_flag.is_err(),
+            "a file name starting with '-' must be rejected"
+        );
         assert!(bad_bare_flag.is_err(), "a bare CLI flag must be rejected");
         assert!(bad_missing.is_err(), "a non-existent file must be rejected");
         assert!(
@@ -341,6 +460,9 @@ mod tests {
         );
         assert!(bad_dir.is_err(), "a directory must be rejected");
         // .stp can be cataloged, but not launched in a slicer.
-        assert!(bad_stp.is_err(), "a .stp file must not be launchable in a slicer");
+        assert!(
+            bad_stp.is_err(),
+            "a .stp file must not be launchable in a slicer"
+        );
     }
 }

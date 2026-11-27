@@ -94,15 +94,21 @@ pub fn create_folder(
                     folder.path = path.to_string_lossy().into_owned();
                 }
             }
-            let base = new_dir.parent().ok_or_else(|| CmdError::from("folder has no parent path"))?;
+            let base = new_dir
+                .parent()
+                .ok_or_else(|| CmdError::from("folder has no parent path"))?;
             let base = fs.canonicalize(base).unwrap_or_else(|_| base.to_path_buf());
             find_catalog_parent(&base, &folders)
         }
     };
     if fs.exists(new_dir) {
-        return Err(map_create_folder_error(io::ErrorKind::AlreadyExists.into(), new_dir));
+        return Err(map_create_folder_error(
+            io::ErrorKind::AlreadyExists.into(),
+            new_dir,
+        ));
     }
-    fs.create_dir(new_dir).map_err(|e| map_create_folder_error(e, new_dir))?;
+    fs.create_dir(new_dir)
+        .map_err(|e| map_create_folder_error(e, new_dir))?;
 
     let new_id = db::insert_folder_with_parent(conn, &name, parent, &new_dir.to_string_lossy())
         .map_err(|e| CmdError::from(e.to_string()))?;
@@ -144,7 +150,12 @@ mod tests {
 
     impl FaultCreateFs {
         fn new(fail: Option<(&'static str, usize, io::ErrorKind)>) -> Self {
-            Self { fail, seen: Cell::new(0), calls: RefCell::new(Vec::new()), exists_override: false }
+            Self {
+                fail,
+                seen: Cell::new(0),
+                calls: RefCell::new(Vec::new()),
+                exists_override: false,
+            }
         }
         fn step(&self, op: &'static str) -> io::Result<()> {
             self.calls.borrow_mut().push(op);
@@ -176,12 +187,20 @@ mod tests {
     }
 
     fn rows(conn: &Connection) -> Vec<(i64, String, Option<i64>, String)> {
-        db::list_folders(conn).unwrap().into_iter().map(|f| (f.id, f.name, f.parent_id, f.path)).collect()
+        db::list_folders(conn)
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.id, f.name, f.parent_id, f.path))
+            .collect()
     }
 
     #[test]
     fn mkdir_failure_leaves_no_row_and_maps_like_the_desktop() {
-        for kind in [io::ErrorKind::PermissionDenied, io::ErrorKind::NotFound, io::ErrorKind::Other] {
+        for kind in [
+            io::ErrorKind::PermissionDenied,
+            io::ErrorKind::NotFound,
+            io::ErrorKind::Other,
+        ] {
             let conn = db::connect_in_memory().unwrap();
             let base = unique_test_dir("p2_core_mkdir_fail");
             let dir = base.join("child");
@@ -203,7 +222,10 @@ mod tests {
         // The check before mkdir misses it (race): mkdir itself reports AlreadyExists.
         let fs = FaultCreateFs::new(Some(("create_dir", 1, io::ErrorKind::AlreadyExists)));
         let err = create_folder(&conn, &fs, None, "child".into(), &dir, &[]).unwrap_err();
-        assert_eq!((err.expected, err.message.as_str(), err.params.clone()), (true, "folderExists", vec![dir.display().to_string()]));
+        assert_eq!(
+            (err.expected, err.message.as_str(), err.params.clone()),
+            (true, "folderExists", vec![dir.display().to_string()])
+        );
         assert!(rows(&conn).is_empty());
         std::fs::remove_dir_all(base).unwrap();
     }
@@ -217,7 +239,10 @@ mod tests {
         let mut fs = FaultCreateFs::new(None);
         fs.exists_override = true;
         let err = create_folder(&conn, &fs, None, "neu".into(), &dir, &[]).unwrap_err();
-        assert_eq!((err.expected, err.message.as_str(), err.params.clone()), (true, "folderExists", vec![dir.display().to_string()]));
+        assert_eq!(
+            (err.expected, err.message.as_str(), err.params.clone()),
+            (true, "folderExists", vec![dir.display().to_string()])
+        );
         assert!(!fs.calls.borrow().contains(&"create_dir"));
         assert!(rows(&conn).is_empty());
         std::fs::remove_dir_all(base).unwrap();
@@ -227,7 +252,8 @@ mod tests {
     fn canonicalize_failure_falls_back_to_the_given_spelling() {
         let conn = db::connect_in_memory().unwrap();
         let base = unique_test_dir("p2_core_canon");
-        let root = db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
+        let root =
+            db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
         let dir = base.join("child");
         // Every canonicalize call fails (the first is the catalog folder, the second the base).
         struct NoCanon(FaultCreateFs);
@@ -242,7 +268,15 @@ mod tests {
                 self.0.create_dir(p)
             }
         }
-        let dto = create_folder(&conn, &NoCanon(FaultCreateFs::new(None)), None, "child".into(), &dir, &[]).unwrap();
+        let dto = create_folder(
+            &conn,
+            &NoCanon(FaultCreateFs::new(None)),
+            None,
+            "child".into(),
+            &dir,
+            &[],
+        )
+        .unwrap();
         assert_eq!(dto.parent_id, Some(root.to_string()));
         assert!(dir.is_dir());
         std::fs::remove_dir_all(base).unwrap();
@@ -253,9 +287,13 @@ mod tests {
         let conn = db::connect_in_memory().unwrap();
         let base = unique_test_dir("p2_core_noparent");
         let dir = base.join("gone").join("child");
-        let err = create_folder(&conn, &StdCreateFolderFs, None, "child".into(), &dir, &[]).unwrap_err();
+        let err =
+            create_folder(&conn, &StdCreateFolderFs, None, "child".into(), &dir, &[]).unwrap_err();
         assert!(!err.expected, "{err:?}");
-        assert_eq!(err.message, std::fs::create_dir(&dir).unwrap_err().to_string());
+        assert_eq!(
+            err.message,
+            std::fs::create_dir(&dir).unwrap_err().to_string()
+        );
         assert!(rows(&conn).is_empty());
         std::fs::remove_dir_all(base).unwrap();
     }
@@ -264,12 +302,16 @@ mod tests {
     fn success_creates_dir_and_row_below_the_catalog_parent() {
         let conn = db::connect_in_memory().unwrap();
         let base = unique_test_dir("p2_core_ok");
-        let parent = db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
+        let parent =
+            db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
         let dir = base.join("Neu");
         let fs = FaultCreateFs::new(None);
         let dto = create_folder(&conn, &fs, Some(parent), "Neu".into(), &dir, &[]).unwrap();
         assert!(dir.is_dir());
-        assert_eq!((dto.name.as_str(), dto.count, dto.missing, dto.move_target), ("Neu", 0, false, true));
+        assert_eq!(
+            (dto.name.as_str(), dto.count, dto.missing, dto.move_target),
+            ("Neu", 0, false, true)
+        );
         assert_eq!(dto.parent_id, Some(parent.to_string()));
         assert_eq!(*fs.calls.borrow(), vec!["exists", "create_dir"]);
         assert_eq!(rows(&conn).len(), 2);
@@ -280,13 +322,25 @@ mod tests {
     fn parent_lookup_and_longest_catalog_parent() {
         let conn = db::connect_in_memory().unwrap();
         let base = unique_test_dir("p2_core_lookup");
-        let parent = db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
-        assert_eq!(new_dir_below_parent(&conn, parent, "n").unwrap(), base.join("n"));
+        let parent =
+            db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
+        assert_eq!(
+            new_dir_below_parent(&conn, parent, "n").unwrap(),
+            base.join("n")
+        );
         let err = new_dir_below_parent(&conn, parent + 99, "n").unwrap_err();
-        assert_eq!((err.message.as_str(), err.expected), ("folder not found", false));
+        assert_eq!(
+            (err.message.as_str(), err.expected),
+            ("folder not found", false)
+        );
         std::fs::remove_dir_all(base).unwrap();
 
-        let rec = |id, path: &str| FolderRecord { id, name: String::new(), parent_id: None, path: native_test_path(path) };
+        let rec = |id, path: &str| FolderRecord {
+            id,
+            name: String::new(),
+            parent_id: None,
+            path: native_test_path(path),
+        };
         let folders = [rec(1, "/m"), rec(2, "/m/sub"), rec(3, "/m-other")];
         let probe = |p: &str| find_catalog_parent(Path::new(&native_test_path(p)), &folders);
         assert_eq!(probe("/m/sub/x"), Some(2));
@@ -306,7 +360,11 @@ mod tests {
             ("lpt9.log", ErrorCode::FolderNameWindowsReserved),
         ];
         for (name, code) in cases {
-            assert_eq!(validate_folder_name(name).unwrap_err().message, code.as_str(), "{name:?}");
+            assert_eq!(
+                validate_folder_name(name).unwrap_err().message,
+                code.as_str(),
+                "{name:?}"
+            );
         }
         assert!(validate_folder_name("Projekt 2026").is_ok());
     }

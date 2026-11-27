@@ -4,8 +4,8 @@
 use super::*;
 use std::sync::Arc;
 
-pub(super) use katalog_core::disk_sync_settings::{SETTING_AUTO_ADD, SETTING_ON_START};
 use katalog_core::disk_sync_settings as settings;
+pub(super) use katalog_core::disk_sync_settings::{SETTING_AUTO_ADD, SETTING_ON_START};
 
 pub(super) fn flag(conn: &Connection, key: &str) -> CmdResult<bool> {
     settings::flag(conn, key).map_err(Into::into)
@@ -72,13 +72,20 @@ fn repeated_new_files(scan: &DiskScan) -> HashSet<String> {
 pub(super) fn repeated_new_files_within(scan: &DiskScan, max_bytes: u64) -> HashSet<String> {
     let mut by_size: HashMap<u64, Vec<(&str, PathBuf)>> = HashMap::new();
     for entry in &scan.new_files {
-        let Some(disk_path) = scan.roots.iter().find(|r| r.stored == Path::new(&entry.root)).and_then(|r| r.resolve(Path::new(&entry.path)))
+        let Some(disk_path) = scan
+            .roots
+            .iter()
+            .find(|r| r.stored == Path::new(&entry.root))
+            .and_then(|r| r.resolve(Path::new(&entry.path)))
         else {
             continue;
         };
         if let Ok(meta) = std::fs::symlink_metadata(&disk_path) {
             if meta.is_file() && meta.len() <= max_bytes {
-                by_size.entry(meta.len()).or_default().push((entry.path.as_str(), disk_path));
+                by_size
+                    .entry(meta.len())
+                    .or_default()
+                    .push((entry.path.as_str(), disk_path));
             }
         }
     }
@@ -100,8 +107,17 @@ pub(super) fn repeated_new_files_within(scan: &DiskScan, max_bytes: u64) -> Hash
 /// Picks only what may happen without asking: new files (with the folders they need) and
 /// detected renames. Missing entries and copies of present models are left out on purpose,
 /// and so are repeats of another new file (`held_back`).
-fn auto_selection(scan: &DiskScan, held_back: &HashSet<String>, sensitive_dirs: Vec<PathBuf>) -> DiskSelection {
-    let files: Vec<&str> = scan.new_files.iter().map(|e| e.path.as_str()).filter(|p| !held_back.contains(*p)).collect();
+fn auto_selection(
+    scan: &DiskScan,
+    held_back: &HashSet<String>,
+    sensitive_dirs: Vec<PathBuf>,
+) -> DiskSelection {
+    let files: Vec<&str> = scan
+        .new_files
+        .iter()
+        .map(|e| e.path.as_str())
+        .filter(|p| !held_back.contains(*p))
+        .collect();
     // A folder is only created for files that are actually taken over below it.
     let folders = scan
         .new_folders
@@ -113,7 +129,10 @@ fn auto_selection(scan: &DiskScan, held_back: &HashSet<String>, sensitive_dirs: 
         renames: scan
             .renamed_files
             .iter()
-            .map(|r| RenameChoice { id: r.id.clone(), new_path: r.new_path.clone() })
+            .map(|r| RenameChoice {
+                id: r.id.clone(),
+                new_path: r.new_path.clone(),
+            })
             .collect(),
         remove_missing: false,
         sensitive_dirs,
@@ -134,12 +153,19 @@ pub(super) fn sync_at_start(
     let auto_add = flag(conn, SETTING_AUTO_ADD)?;
     // Never wait: a running import or another sync means "not now", not a stalled start.
     let Some(_guard) = gate.try_background_exclusive().map_err(|e| e.to_string())? else {
-        return Ok(StartSyncResult { busy: true, ..Default::default() });
+        return Ok(StartSyncResult {
+            busy: true,
+            ..Default::default()
+        });
     };
     let scan = scan(conn)?;
     if !scan.unreachable_roots.is_empty() {
         // An unplugged drive must never look like deleted files or trigger changes.
-        return Ok(StartSyncResult { ran: true, unreachable_roots: scan.unreachable_roots.len(), ..Default::default() });
+        return Ok(StartSyncResult {
+            ran: true,
+            unreachable_roots: scan.unreachable_roots.len(),
+            ..Default::default()
+        });
     }
     let mut result = StartSyncResult {
         ran: true,
@@ -154,7 +180,11 @@ pub(super) fn sync_at_start(
         let held_back = repeated_new_files(&scan);
         // They stay open for the manual sync, which then shows them as copies.
         result.duplicates += held_back.len();
-        let applied = apply_with_reader(conn, auto_selection(&scan, &held_back, sensitive_dirs), read)?;
+        let applied = apply_with_reader(
+            conn,
+            auto_selection(&scan, &held_back, sensitive_dirs),
+            read,
+        )?;
         result.applied = Some(StartSyncApplied {
             added: applied.file_ids.len(),
             renamed: applied.renamed_count,

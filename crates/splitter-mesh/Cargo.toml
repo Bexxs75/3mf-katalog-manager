@@ -1,0 +1,15 @@
+[package]
+name = "splitter-mesh"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+
+[dev-dependencies]
+splitter-testkit = { path = "../splitter-testkit" }
+proptest = { version = "1", default-features = false, features = ["std"] }

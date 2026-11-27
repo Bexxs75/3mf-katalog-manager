@@ -346,7 +346,9 @@ pub fn walk_source_folder(
                 && !files::is_ignored_import_path(&path)
             {
                 match fs.stat(&path, false) {
-                    Ok(meta) if meta.kind == SourceKind::File => walked.files.push((path, meta.len)),
+                    Ok(meta) if meta.kind == SourceKind::File => {
+                        walked.files.push((path, meta.len))
+                    }
                     _ => walked.skipped += 1,
                 }
             }
@@ -504,7 +506,10 @@ pub fn scan_with_conn(
     let folders = store::list_source_folders(conn)?;
     let view = load_catalog_view(conn)?;
     let expanded = expand_sensitive_dirs(fs, sensitive_dirs);
-    Ok(folders.iter().map(|folder| scan_one(fs, folder, &view, &expanded, max_entries)).collect())
+    Ok(folders
+        .iter()
+        .map(|folder| scan_one(fs, folder, &view, &expanded, max_entries))
+        .collect())
 }
 
 pub fn reject_with_conn(

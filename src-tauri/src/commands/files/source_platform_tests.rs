@@ -45,26 +45,46 @@ fn model_in(dir: &Path, name: &str, metadata: &[(&str, &str)]) -> PathBuf {
 }
 
 fn source_of(file: &db::models::NewFile) -> (Option<&str>, Option<&str>, Option<&str>) {
-    (file.source.platform.as_deref(), file.source.model_id.as_deref(), file.source.profile_id.as_deref())
+    (
+        file.source.platform.as_deref(),
+        file.source.model_id.as_deref(),
+        file.source.profile_id.as_deref(),
+    )
 }
 
 fn stored(conn: &Connection, id: i64) -> (Option<String>, Option<String>, Option<String>) {
     let file = db::get_file(conn, id).unwrap().unwrap();
-    (file.source_platform, file.source_model_id, file.source_profile_id)
+    (
+        file.source_platform,
+        file.source_model_id,
+        file.source_profile_id,
+    )
 }
 
-const MAKERWORLD_SOURCE: (Option<&str>, Option<&str>, Option<&str>) =
-    (Some("makerworld"), Some("USfa963547e39de4"), Some("1067399466"));
+const MAKERWORLD_SOURCE: (Option<&str>, Option<&str>, Option<&str>) = (
+    Some("makerworld"),
+    Some("USfa963547e39de4"),
+    Some("1067399466"),
+);
 
 #[test]
 fn every_reader_recognises_a_makerworld_file() {
     let dir = unique_test_dir("source_platform_readers");
     let path = model_in(&dir, "gingerbread.3mf", MAKERWORLD);
-    assert_eq!(source_of(&read_model_file(&path, None).unwrap()), MAKERWORLD_SOURCE);
+    assert_eq!(
+        source_of(&read_model_file(&path, None).unwrap()),
+        MAKERWORLD_SOURCE
+    );
     // Job, folder, archive and disk-sync imports all use this reader.
-    assert_eq!(source_of(&read_import_model_file(&path, None).unwrap()), MAKERWORLD_SOURCE);
+    assert_eq!(
+        source_of(&read_import_model_file(&path, None).unwrap()),
+        MAKERWORLD_SOURCE
+    );
     // creator keeps coming from `Designer`.
-    assert_eq!(read_model_file(&path, None).unwrap().creator.as_deref(), Some("Jane"));
+    assert_eq!(
+        read_model_file(&path, None).unwrap().creator.as_deref(),
+        Some("Jane")
+    );
 }
 
 #[test]
@@ -80,9 +100,20 @@ fn import_stores_the_source_and_the_dto_carries_it_in_camel_case() {
     assert_eq!(json["sourceModelId"], "USfa963547e39de4");
     assert_eq!(json["sourceProfileId"], "1067399466");
     let id: i64 = dto.id.parse().unwrap();
-    assert_eq!(stored(&conn, id), (Some("makerworld".into()), Some("USfa963547e39de4".into()), Some("1067399466".into())));
+    assert_eq!(
+        stored(&conn, id),
+        (
+            Some("makerworld".into()),
+            Some("USfa963547e39de4".into()),
+            Some("1067399466".into())
+        )
+    );
 
-    let summary = db::list_file_summaries(&conn).unwrap().into_iter().next().unwrap();
+    let summary = db::list_file_summaries(&conn)
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
     let json = serde_json::to_value(summary_to_dto(summary)).unwrap();
     assert_eq!(json["sourcePlatform"], "makerworld");
     assert_eq!(json["sourceModelId"], "USfa963547e39de4");
@@ -97,18 +128,34 @@ fn a_file_without_proof_gets_null_fields_in_the_dto() {
     let dto = import_one(&conn, &path, None, None, None).unwrap();
     let json = serde_json::to_value(&dto).unwrap();
     for key in ["sourcePlatform", "sourceModelId", "sourceProfileId"] {
-        assert!(json.get(key).is_some_and(serde_json::Value::is_null), "{key} must be present and null");
+        assert!(
+            json.get(key).is_some_and(serde_json::Value::is_null),
+            "{key} must be present and null"
+        );
     }
 }
 
 #[test]
 fn nothing_is_recognised_without_both_ids() {
     let dir = unique_test_dir("source_platform_partial");
-    let only_model = model_in(&dir, "only_model.3mf", &[("DesignModelId", "USfa963547e39de4"), ("Designer", "Jane")]);
-    let only_profile = model_in(&dir, "only_profile.3mf", &[("DesignProfileId", "1067399466")]);
+    let only_model = model_in(
+        &dir,
+        "only_model.3mf",
+        &[("DesignModelId", "USfa963547e39de4"), ("Designer", "Jane")],
+    );
+    let only_profile = model_in(
+        &dir,
+        "only_profile.3mf",
+        &[("DesignProfileId", "1067399466")],
+    );
     let none = model_in(&dir, "none.3mf", &[("Application", "PrusaSlicer-2.8.0")]);
     for path in [only_model, only_profile, none] {
-        assert_eq!(source_of(&read_model_file(&path, None).unwrap()), (None, None, None), "{}", path.display());
+        assert_eq!(
+            source_of(&read_model_file(&path, None).unwrap()),
+            (None, None, None),
+            "{}",
+            path.display()
+        );
     }
 }
 
@@ -116,22 +163,38 @@ fn nothing_is_recognised_without_both_ids() {
 fn a_file_saved_again_in_a_slicer_with_empty_fields_is_not_recognised() {
     let dir = unique_test_dir("source_platform_resaved");
     // Bambu Studio keeps the keys but writes them empty after "save as".
-    let path = model_in(&dir, "luigi.3mf", &[
-        ("Application", "BambuStudio-02.01.00.00"), ("Designer", ""), ("DesignerUserId", ""),
-        ("Origin", ""), ("DesignRegion", ""), ("DesignModelId", ""), ("DesignProfileId", ""),
-    ]);
-    assert_eq!(source_of(&read_model_file(&path, None).unwrap()), (None, None, None));
+    let path = model_in(
+        &dir,
+        "luigi.3mf",
+        &[
+            ("Application", "BambuStudio-02.01.00.00"),
+            ("Designer", ""),
+            ("DesignerUserId", ""),
+            ("Origin", ""),
+            ("DesignRegion", ""),
+            ("DesignModelId", ""),
+            ("DesignProfileId", ""),
+        ],
+    );
+    assert_eq!(
+        source_of(&read_model_file(&path, None).unwrap()),
+        (None, None, None)
+    );
 }
 
 #[test]
 fn values_are_cleaned_before_they_are_stored() {
     let dir = unique_test_dir("source_platform_sanitize");
     let long = "7".repeat(400);
-    let path = model_in(&dir, "dirty.3mf", &[
-        // tab, line feed and a right-to-left override between the digits
-        ("DesignModelId", "US&#9;fa&#10;96&#8238;35"),
-        ("DesignProfileId", &long),
-    ]);
+    let path = model_in(
+        &dir,
+        "dirty.3mf",
+        &[
+            // tab, line feed and a right-to-left override between the digits
+            ("DesignModelId", "US&#9;fa&#10;96&#8238;35"),
+            ("DesignProfileId", &long),
+        ],
+    );
     let file = read_model_file(&path, None).unwrap();
     assert_eq!(file.source.model_id.as_deref(), Some("USfa9635"));
     assert_eq!(file.source.profile_id.as_deref(), Some(&long[..128]));
@@ -143,14 +206,29 @@ fn rescan_fills_the_fields_of_an_entry_imported_before_the_feature() {
     let dir = unique_test_dir("source_platform_rescan_set");
     let path = model_in(&dir, "old.3mf", MAKERWORLD);
     let mut conn = crate::db::connect_in_memory().unwrap();
-    let id: i64 = import_one(&conn, &path, None, None, None).unwrap().id.parse().unwrap();
+    let id: i64 = import_one(&conn, &path, None, None, None)
+        .unwrap()
+        .id
+        .parse()
+        .unwrap();
     // The state of a catalog from before the columns existed.
-    conn.execute("UPDATE files SET source_platform = NULL, source_model_id = NULL, source_profile_id = NULL", []).unwrap();
+    conn.execute(
+        "UPDATE files SET source_platform = NULL, source_model_id = NULL, source_profile_id = NULL",
+        [],
+    )
+    .unwrap();
     assert_eq!(stored(&conn, id), (None, None, None));
 
     let dto = rescan_file(&mut conn, id).unwrap();
 
-    assert_eq!(stored(&conn, id), (Some("makerworld".into()), Some("USfa963547e39de4".into()), Some("1067399466".into())));
+    assert_eq!(
+        stored(&conn, id),
+        (
+            Some("makerworld".into()),
+            Some("USfa963547e39de4".into()),
+            Some("1067399466".into())
+        )
+    );
     assert_eq!(dto.source_platform.as_deref(), Some("makerworld"));
     assert_eq!(dto.source_model_id.as_deref(), Some("USfa963547e39de4"));
     assert_eq!(dto.source_profile_id.as_deref(), Some("1067399466"));
@@ -161,10 +239,21 @@ fn rescan_clears_the_fields_when_the_file_no_longer_carries_them() {
     let dir = unique_test_dir("source_platform_rescan_clear");
     let path = model_in(&dir, "model.3mf", MAKERWORLD);
     let mut conn = crate::db::connect_in_memory().unwrap();
-    let id: i64 = import_one(&conn, &path, None, None, None).unwrap().id.parse().unwrap();
+    let id: i64 = import_one(&conn, &path, None, None, None)
+        .unwrap()
+        .id
+        .parse()
+        .unwrap();
     assert!(stored(&conn, id).0.is_some());
 
-    write_3mf(&path, &[("Application", "BambuStudio-02.01.00.00"), ("DesignModelId", ""), ("DesignProfileId", "")]);
+    write_3mf(
+        &path,
+        &[
+            ("Application", "BambuStudio-02.01.00.00"),
+            ("DesignModelId", ""),
+            ("DesignProfileId", ""),
+        ],
+    );
     rescan_file(&mut conn, id).unwrap();
 
     assert_eq!(stored(&conn, id), (None, None, None));
@@ -176,7 +265,11 @@ fn rescan_of_other_formats_leaves_the_fields_empty() {
     let path = dir.join("part.obj");
     std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
     let mut conn = crate::db::connect_in_memory().unwrap();
-    let id: i64 = import_one(&conn, &path, None, None, None).unwrap().id.parse().unwrap();
+    let id: i64 = import_one(&conn, &path, None, None, None)
+        .unwrap()
+        .id
+        .parse()
+        .unwrap();
     conn.execute("UPDATE files SET source_platform = 'makerworld', source_model_id = 'x', source_profile_id = 'y'", []).unwrap();
     rescan_file(&mut conn, id).unwrap();
     assert_eq!(stored(&conn, id), (None, None, None));
@@ -185,14 +278,29 @@ fn rescan_of_other_formats_leaves_the_fields_empty() {
 #[test]
 fn numeric_makerworld_id_prefills_the_source_url_on_import() {
     let dir = unique_test_dir("source_platform_url");
-    let numeric = model_in(&dir, "numeric.3mf", &[("DesignModelId", "123456"), ("DesignProfileId", "9")]);
+    let numeric = model_in(
+        &dir,
+        "numeric.3mf",
+        &[("DesignModelId", "123456"), ("DesignProfileId", "9")],
+    );
     let hashed = model_in(&dir, "hashed.3mf", MAKERWORLD);
-    for reader in [read_model_file(&numeric, None).unwrap(), read_import_model_file(&numeric, None).unwrap()] {
-        assert_eq!(reader.source_url.as_deref(), Some("https://makerworld.com/models/123456"));
+    for reader in [
+        read_model_file(&numeric, None).unwrap(),
+        read_import_model_file(&numeric, None).unwrap(),
+    ] {
+        assert_eq!(
+            reader.source_url.as_deref(),
+            Some("https://makerworld.com/models/123456")
+        );
     }
     assert_eq!(read_model_file(&hashed, None).unwrap().source_url, None);
     let conn = crate::db::connect_in_memory().unwrap();
     let dto = import_one(&conn, &numeric, None, None, None).unwrap();
-    let stored = db::get_file(&conn, dto.id.parse().unwrap()).unwrap().unwrap();
-    assert_eq!(stored.source_url.as_deref(), Some("https://makerworld.com/models/123456"));
+    let stored = db::get_file(&conn, dto.id.parse().unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stored.source_url.as_deref(),
+        Some("https://makerworld.com/models/123456")
+    );
 }

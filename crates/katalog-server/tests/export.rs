@@ -79,17 +79,36 @@ impl Fixture {
             None
         };
         let time = Arc::new(Time(AtomicU64::new(1_793_000_000)));
-        let app = katalog_server::try_build_app(AppConfig { config, auth, clock: time.clone() }).await.unwrap();
+        let app = katalog_server::try_build_app(AppConfig {
+            config,
+            auth,
+            clock: time.clone(),
+        })
+        .await
+        .unwrap();
         // A write session legitimately changes the catalog file.
-        let digest = (!write).then(|| Sha256::digest(std::fs::read(dir.join("catalog.db")).unwrap()).to_vec());
-        Self { app, dir, time, digest, _serial: serial }
+        let digest = (!write)
+            .then(|| Sha256::digest(std::fs::read(dir.join("catalog.db")).unwrap()).to_vec());
+        Self {
+            app,
+            dir,
+            time,
+            digest,
+            _serial: serial,
+        }
     }
     async fn get(&self, cookie: Option<&str>) -> Response {
-        let mut req = Request::builder().uri("/api/backup/export").header("host", "localhost:8080");
+        let mut req = Request::builder()
+            .uri("/api/backup/export")
+            .header("host", "localhost:8080");
         if let Some(c) = cookie {
             req = req.header("cookie", c);
         }
-        self.app.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap()
+        self.app
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
     }
     async fn login(&self) -> String {
         let response = self
@@ -107,11 +126,21 @@ impl Fixture {
             .await
             .unwrap();
         assert_eq!(response.status(), 200);
-        response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().into()
+        response.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .into()
     }
     fn leftovers(&self) -> Vec<String> {
-        let Ok(entries) = std::fs::read_dir(self.dir.join("backups")) else { return Vec::new() };
-        entries.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()
+        let Ok(entries) = std::fs::read_dir(self.dir.join("backups")) else {
+            return Vec::new();
+        };
+        entries
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
     }
 }
 impl Drop for Fixture {
@@ -128,7 +157,10 @@ impl Drop for Fixture {
 }
 
 async fn all_bytes(r: Response) -> Vec<u8> {
-    to_bytes(r.into_body(), 512 * 1024 * 1024).await.unwrap().to_vec()
+    to_bytes(r.into_body(), 512 * 1024 * 1024)
+        .await
+        .unwrap()
+        .to_vec()
 }
 
 #[tokio::test]
@@ -157,27 +189,52 @@ async fn export_in_read_only_mode_returns_a_zip_with_desktop_layout() {
     assert_eq!(r.status(), 200);
     let h = r.headers().clone();
     assert_eq!(h["content-type"], "application/zip");
-    assert_eq!(h["content-disposition"], "attachment; filename=\"3mf-katalog-sicherung-20261026.zip\"");
+    assert_eq!(
+        h["content-disposition"],
+        "attachment; filename=\"3mf-katalog-sicherung-20261026.zip\""
+    );
     assert_eq!(h["cache-control"], "no-store");
     assert_eq!(h["x-content-type-options"], "nosniff");
     let body = all_bytes(r).await;
-    assert_eq!(h["content-length"].to_str().unwrap(), body.len().to_string());
+    assert_eq!(
+        h["content-length"].to_str().unwrap(),
+        body.len().to_string()
+    );
 
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(body)).unwrap();
     assert_eq!(archive.len(), 2);
     let mut database = Vec::new();
-    archive.by_name("catalog.db").unwrap().read_to_end(&mut database).unwrap();
+    archive
+        .by_name("catalog.db")
+        .unwrap()
+        .read_to_end(&mut database)
+        .unwrap();
     let mut settings = String::new();
-    archive.by_name("settings.json").unwrap().read_to_string(&mut settings).unwrap();
-    assert!(serde_json::from_str::<serde_json::Value>(&settings).unwrap().is_object());
+    archive
+        .by_name("settings.json")
+        .unwrap()
+        .read_to_string(&mut settings)
+        .unwrap();
+    assert!(serde_json::from_str::<serde_json::Value>(&settings)
+        .unwrap()
+        .is_object());
 
     let copy = f.dir.join("restored.db");
     std::fs::write(&copy, &database).unwrap();
     let conn = rusqlite::Connection::open(&copy).unwrap();
-    assert_eq!(conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
-    assert_eq!(conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get::<_, i64>(0)).unwrap(), 3);
     assert_eq!(
-        conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(),
+        conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
         db::migrations_current_version()
     );
     drop(conn);
@@ -207,7 +264,11 @@ async fn second_export_is_refused_while_one_is_streaming_and_abort_frees_everyth
     // Same session: the interval applies first.
     let again = f.get(Some(&first)).await;
     assert_eq!(again.status(), 429);
-    let wait: u64 = again.headers()["retry-after"].to_str().unwrap().parse().unwrap();
+    let wait: u64 = again.headers()["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     assert!((1..=30).contains(&wait));
     // The archive name is already gone while the client is still reading.
     assert_eq!(f.leftovers(), Vec::<String>::new());
@@ -253,7 +314,14 @@ async fn export_rejects_other_methods_hosts_and_unknown_siblings() {
     let sibling = f
         .app
         .clone()
-        .oneshot(Request::builder().uri("/api/backup/other").header("host", "localhost:8080").header("cookie", &cookie).body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/api/backup/other")
+                .header("host", "localhost:8080")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(sibling.status(), 404);
@@ -262,12 +330,18 @@ async fn export_rejects_other_methods_hosts_and_unknown_siblings() {
 #[tokio::test]
 async fn export_failure_is_generic_and_leaves_no_files() {
     // A regular file where the work directory belongs: preparation must fail.
-    let f = Fixture::with(true, false, false, |dir| std::fs::write(dir.join("backups"), b"x").unwrap()).await;
+    let f = Fixture::with(true, false, false, |dir| {
+        std::fs::write(dir.join("backups"), b"x").unwrap()
+    })
+    .await;
     let cookie = f.login().await;
     let r = f.get(Some(&cookie)).await;
     assert_eq!(r.status(), 500);
     let text = String::from_utf8(all_bytes(r).await).unwrap();
-    assert!(!text.contains(f.dir.to_str().unwrap()) && !text.contains("backups"), "{text}");
+    assert!(
+        !text.contains(f.dir.to_str().unwrap()) && !text.contains("backups"),
+        "{text}"
+    );
     assert!(text.contains("Die Sicherung konnte nicht erstellt werden"));
 }
 
@@ -275,17 +349,31 @@ async fn export_failure_is_generic_and_leaves_no_files() {
 async fn startup_sweeps_only_old_export_temp_files() {
     let f = Fixture::with(true, false, false, |dir| {
         std::fs::create_dir(dir.join("backups")).unwrap();
-        std::fs::set_permissions(dir.join("backups"), std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(
+            dir.join("backups"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .unwrap();
         std::fs::write(dir.join("backups/.web-export-db.1-2-3.tmp"), b"stale").unwrap();
         std::fs::write(dir.join("backups/.web-export-zip.1-2-3.tmp"), b"fresh").unwrap();
-        let old = std::fs::OpenOptions::new().write(true).open(dir.join("backups/.web-export-db.1-2-3.tmp")).unwrap();
-        old.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600)).unwrap();
+        let old = std::fs::OpenOptions::new()
+            .write(true)
+            .open(dir.join("backups/.web-export-db.1-2-3.tmp"))
+            .unwrap();
+        old.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600))
+            .unwrap();
         std::fs::write(dir.join("backups/web-fileops-day-1.db"), b"keep").unwrap();
     })
     .await;
     let mut left = f.leftovers();
     left.sort();
-    assert_eq!(left, vec![".web-export-zip.1-2-3.tmp".to_string(), "web-fileops-day-1.db".to_string()]);
+    assert_eq!(
+        left,
+        vec![
+            ".web-export-zip.1-2-3.tmp".to_string(),
+            "web-fileops-day-1.db".to_string()
+        ]
+    );
 }
 
 #[tokio::test]
@@ -304,7 +392,8 @@ async fn cancelled_request_still_releases_slot_and_temp_files() {
     let first = f.login().await;
     let second = f.login().await;
     // The client gives up right away; preparation may still be running.
-    let abandoned = tokio::time::timeout(std::time::Duration::from_millis(1), f.get(Some(&first))).await;
+    let abandoned =
+        tokio::time::timeout(std::time::Duration::from_millis(1), f.get(Some(&first))).await;
     drop(abandoned);
     let mut status = 0;
     for _ in 0..200 {
@@ -339,28 +428,55 @@ async fn export_of_a_large_catalog_does_not_make_concurrent_writes_fail() {
     // would make committers fail with BUSY, which surfaces as a 500.
     let f = Fixture::with(true, false, true, |dir| {
         let conn = rusqlite::Connection::open(dir.join("catalog.db")).unwrap();
-        assert_eq!(conn.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0)).unwrap().to_lowercase(), "delete");
+        assert_eq!(
+            conn.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0))
+                .unwrap()
+                .to_lowercase(),
+            "delete"
+        );
         for index in 0..14 {
             db::test_insert_minimal_file(&conn, &format!("/models/big{index}.stl"), None).unwrap();
         }
-        conn.execute("UPDATE files SET thumbnail_png = zeroblob(7 * 1024 * 1024)", []).unwrap();
+        conn.execute(
+            "UPDATE files SET thumbnail_png = zeroblob(7 * 1024 * 1024)",
+            [],
+        )
+        .unwrap();
     })
     .await;
     let cookie = f.login().await;
     let session = f
         .app
         .clone()
-        .oneshot(Request::builder().uri("/api/session").header("host", "localhost:8080").header("cookie", &cookie).body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/api/session")
+                .header("host", "localhost:8080")
+                .header("cookie", &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
-    let csrf = serde_json::from_slice::<serde_json::Value>(&all_bytes(session).await).unwrap()["csrfToken"].as_str().unwrap().to_owned();
+    let csrf = serde_json::from_slice::<serde_json::Value>(&all_bytes(session).await).unwrap()
+        ["csrfToken"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert!(std::fs::metadata(f.dir.join("catalog.db")).unwrap().len() > 100 * 1024 * 1024);
 
     let app = f.app.clone();
     let export_cookie = cookie.clone();
     let export = tokio::spawn(async move {
         let response = app
-            .oneshot(Request::builder().uri("/api/backup/export").header("host", "localhost:8080").header("cookie", export_cookie).body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/backup/export")
+                    .header("host", "localhost:8080")
+                    .header("cookie", export_cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         let status = response.status();
@@ -368,7 +484,12 @@ async fn export_of_a_large_catalog_does_not_make_concurrent_writes_fail() {
     });
     let mut statuses = Vec::new();
     while !export.is_finished() {
-        let response = f.app.clone().oneshot(post_favorite(&cookie, &csrf)).await.unwrap();
+        let response = f
+            .app
+            .clone()
+            .oneshot(post_favorite(&cookie, &csrf))
+            .await
+            .unwrap();
         statuses.push(response.status().as_u16());
         // The write bucket refills with the (fake) clock.
         f.time.0.fetch_add(1, Ordering::SeqCst);
@@ -377,17 +498,40 @@ async fn export_of_a_large_catalog_does_not_make_concurrent_writes_fail() {
     let (status, body) = export.await.unwrap();
     assert_eq!(status, 200);
     assert!(!statuses.is_empty());
-    assert!(statuses.iter().all(|s| matches!(s, 200 | 503)), "{statuses:?}");
+    assert!(
+        statuses.iter().all(|s| matches!(s, 200 | 503)),
+        "{statuses:?}"
+    );
     assert!(statuses.contains(&200), "{statuses:?}");
     // Writes work again right after the export.
-    assert_eq!(f.app.clone().oneshot(post_favorite(&cookie, &csrf)).await.unwrap().status(), 200);
+    assert_eq!(
+        f.app
+            .clone()
+            .oneshot(post_favorite(&cookie, &csrf))
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
 
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(body)).unwrap();
     let copy = f.dir.join("restored.db");
-    std::io::copy(&mut archive.by_name("catalog.db").unwrap(), &mut std::fs::File::create(&copy).unwrap()).unwrap();
+    std::io::copy(
+        &mut archive.by_name("catalog.db").unwrap(),
+        &mut std::fs::File::create(&copy).unwrap(),
+    )
+    .unwrap();
     let conn = rusqlite::Connection::open(&copy).unwrap();
-    assert_eq!(conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
-    assert_eq!(conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get::<_, i64>(0)).unwrap(), 17);
+    assert_eq!(
+        conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        17
+    );
     assert_eq!(f.leftovers(), Vec::<String>::new());
 }
 
@@ -396,28 +540,58 @@ async fn desktop_settings_commands_are_unavailable_and_export_ignores_the_file()
     for (auth, writable) in [(false, false), (true, false), (true, true)] {
         let f = Fixture::with(auth, !auth, writable, |_| {}).await;
         let cookie = if auth { f.login().await } else { String::new() };
-        let response = f.app.clone().oneshot(Request::builder().uri("/api/session")
-            .header("host", "localhost:8080").header("cookie", &cookie).body(Body::empty()).unwrap()).await.unwrap();
-        let session: serde_json::Value = serde_json::from_slice(&all_bytes(response).await).unwrap();
+        let response = f
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/session")
+                    .header("host", "localhost:8080")
+                    .header("cookie", &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let session: serde_json::Value =
+            serde_json::from_slice(&all_bytes(response).await).unwrap();
         let csrf = session["csrfToken"].as_str().unwrap_or("");
         let original = r#"{"schema_version":1,"values":{"3mf-katalog-theme":"dark"}}"#;
         std::fs::write(f.dir.join("ui-settings.json"), original).unwrap();
         for command in ["get_ui_settings", "set_ui_setting", "migrate_ui_settings"] {
-            let request = Request::builder().method("POST").uri(format!("/api/invoke/{command}"))
-                .header("host", "localhost:8080").header("cookie", &cookie)
-                .header("origin", "http://localhost:8080").header("x-csrf-token", csrf)
-                .header("content-type", "application/json").body(Body::from("{}")).unwrap();
+            let request = Request::builder()
+                .method("POST")
+                .uri(format!("/api/invoke/{command}"))
+                .header("host", "localhost:8080")
+                .header("cookie", &cookie)
+                .header("origin", "http://localhost:8080")
+                .header("x-csrf-token", csrf)
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap();
             assert_eq!(f.app.clone().oneshot(request).await.unwrap().status(), 404);
         }
-        assert_eq!(std::fs::read_to_string(f.dir.join("ui-settings.json")).unwrap(), original);
+        assert_eq!(
+            std::fs::read_to_string(f.dir.join("ui-settings.json")).unwrap(),
+            original
+        );
         assert!(!f.dir.join("ui-settings.json.broken").exists());
         let response = f.get(if auth { Some(&cookie) } else { None }).await;
         assert_eq!(response.status(), 200);
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(all_bytes(response).await)).unwrap();
+        let mut archive =
+            zip::ZipArchive::new(std::io::Cursor::new(all_bytes(response).await)).unwrap();
         let mut settings = String::new();
-        archive.by_name("settings.json").unwrap().read_to_string(&mut settings).unwrap();
+        archive
+            .by_name("settings.json")
+            .unwrap()
+            .read_to_string(&mut settings)
+            .unwrap();
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
         assert_eq!(settings.as_object().unwrap().len(), 4);
-        assert!(settings.as_object().unwrap().values().all(serde_json::Value::is_null));
+        assert!(settings
+            .as_object()
+            .unwrap()
+            .values()
+            .all(serde_json::Value::is_null));
     }
 }

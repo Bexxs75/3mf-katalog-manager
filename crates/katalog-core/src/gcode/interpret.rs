@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::threemf::print_info::{PlatePrintInfo, PrintInfo, Reduced, SettingsState, SliceState, MAX_FILAMENT_COLORS};
+use crate::threemf::print_info::{
+    PlatePrintInfo, PrintInfo, Reduced, SettingsState, SliceState, MAX_FILAMENT_COLORS,
+};
 use crate::threemf::slice_info::{FilamentUsage, PlateFilamentUsage};
 use crate::threemf::source::sanitize_source_value;
 use crate::threemf::SliceInfo;
@@ -13,7 +15,11 @@ use super::{FilamentFacts, GcodeRead, Raw};
 
 /// Print time keys, strongest first. `total estimated time` (Bambu Studio, Orca) is what the
 /// slicer shows as the print time; it includes preparation, `model printing time` does not.
-const TIME_KEYS: &[&str] = &["total estimated time", "estimated printing time (normal mode)", "model printing time"];
+const TIME_KEYS: &[&str] = &[
+    "total estimated time",
+    "estimated printing time (normal mode)",
+    "model printing time",
+];
 const FIRST_LAYER_TIME_KEY: &str = "estimated first layer printing time (normal mode)";
 const LENGTH_KEYS: &[&str] = &["filament used [mm]", "total filament length [mm]"];
 const WEIGHT_KEYS: &[&str] = &["filament used [g]", "total filament weight [g]"];
@@ -25,7 +31,10 @@ const TOTAL_WEIGHT_KEY: &str = "total filament used [g]";
 const NOZZLE_TEMP_KEYS: &[&str] = &["nozzle_temperature", "temperature"];
 /// Bed temperature key of the Orca family by `curr_bed_type`. Only the two plates real files
 /// proved are listed; another plate name leaves the bed temperature unknown.
-const BED_TEMP_BY_PLATE: &[(&str, &str)] = &[("Cool Plate", "cool_plate_temp"), ("High Temp Plate", "hot_plate_temp")];
+const BED_TEMP_BY_PLATE: &[(&str, &str)] = &[
+    ("Cool Plate", "cool_plate_temp"),
+    ("High Temp Plate", "hot_plate_temp"),
+];
 /// PrusaSlicer family (no plate types).
 const PRUSA_BED_TEMP_KEY: &str = "bed_temperature";
 
@@ -33,7 +42,11 @@ const PRUSA_BED_TEMP_KEY: &str = "bed_temperature";
 const CURA_TIME_PLACEHOLDER: f64 = 6666.0;
 
 pub(super) fn interpret(raw: Raw) -> GcodeRead {
-    let thumbnail_png = raw.thumbs.iter().max_by_key(|t| u64::from(t.width) * u64::from(t.height)).map(|t| t.png.clone());
+    let thumbnail_png = raw
+        .thumbs
+        .iter()
+        .max_by_key(|t| u64::from(t.width) * u64::from(t.height))
+        .map(|t| t.png.clone());
     let kv = &raw.kv;
 
     if !raw.recognized {
@@ -69,37 +82,79 @@ pub(super) fn interpret(raw: Raw) -> GcodeRead {
         ids.clone()
     };
 
-    let plate_key = get(kv, "curr_bed_type").and_then(|t| BED_TEMP_BY_PLATE.iter().find(|(name, _)| *name == t).map(|(_, key)| *key));
+    let plate_key = get(kv, "curr_bed_type").and_then(|t| {
+        BED_TEMP_BY_PLATE
+            .iter()
+            .find(|(name, _)| *name == t)
+            .map(|(_, key)| *key)
+    });
     let bed_temps = match (get(kv, "curr_bed_type"), plate_key) {
         (Some(_), Some(key)) => number_list(kv, key),
         (Some(_), None) => Vec::new(),
         (None, _) => number_list(kv, PRUSA_BED_TEMP_KEY),
     };
-    let nozzle_temps = NOZZLE_TEMP_KEYS.iter().map(|k| number_list(kv, k)).find(|l| !l.is_empty()).unwrap_or_default();
+    let nozzle_temps = NOZZLE_TEMP_KEYS
+        .iter()
+        .map(|k| number_list(kv, k))
+        .find(|l| !l.is_empty())
+        .unwrap_or_default();
 
-    let print_seconds = TIME_KEYS.iter().find_map(|k| get(kv, k).and_then(parse_duration)).or_else(|| cura_seconds(kv));
-    let first_layer_seconds = get(kv, FIRST_LAYER_TIME_KEY).and_then(parse_duration).map(|s| s as f64);
+    let print_seconds = TIME_KEYS
+        .iter()
+        .find_map(|k| get(kv, k).and_then(parse_duration))
+        .or_else(|| cura_seconds(kv));
+    let first_layer_seconds = get(kv, FIRST_LAYER_TIME_KEY)
+        .and_then(parse_duration)
+        .map(|s| s as f64);
 
     let filament_colors = {
-        let from_slots: Vec<usize> = if !slots.is_empty() || colours.len() != 1 { slots.clone() } else { vec![0] };
-        from_slots.iter().filter_map(|s| colours.get(*s)).filter_map(|c| normalize_color(c)).collect::<Vec<_>>()
+        let from_slots: Vec<usize> = if !slots.is_empty() || colours.len() != 1 {
+            slots.clone()
+        } else {
+            vec![0]
+        };
+        from_slots
+            .iter()
+            .filter_map(|s| colours.get(*s))
+            .filter_map(|c| normalize_color(c))
+            .collect::<Vec<_>>()
     };
 
     let print_info = PrintInfo {
         slice_state: SliceState::Sliced,
-        settings_state: if raw.config { SettingsState::Read } else { SettingsState::Missing },
-        printer_model: get(kv, "printer_model").or_else(|| get(kv, "TARGET_MACHINE.NAME")).and_then(sanitize_source_value),
+        settings_state: if raw.config {
+            SettingsState::Read
+        } else {
+            SettingsState::Missing
+        },
+        printer_model: get(kv, "printer_model")
+            .or_else(|| get(kv, "TARGET_MACHINE.NAME"))
+            .and_then(sanitize_source_value),
         bed_type: get(kv, "curr_bed_type").and_then(sanitize_source_value),
-        layer_height_mm: get(kv, "layer_height").or_else(|| get(kv, "Layer height")).and_then(parse_number),
+        layer_height_mm: get(kv, "layer_height")
+            .or_else(|| get(kv, "Layer height"))
+            .and_then(parse_number),
         nozzle_mm: reduce(number_list(kv, "nozzle_diameter").into_iter().flatten()),
         bed_temp_c: reduce(pick(&bed_temps, &slots)),
         nozzle_temp_c: reduce(pick(&nozzle_temps, &slots)),
-        plates: vec![PlatePrintInfo { plate_index: 1, plate_name: None, print_seconds, first_layer_seconds, plate_bed_type: None }],
+        plates: vec![PlatePrintInfo {
+            plate_index: 1,
+            plate_name: None,
+            print_seconds,
+            first_layer_seconds,
+            plate_bed_type: None,
+        }],
         filament_colors: dedupe_colors(filament_colors),
     };
 
     let slice_info = slice_info(kv, &filaments);
-    GcodeRead { slicer: raw.slicer.clone(), print_info, filaments, slice_info, thumbnail_png }
+    GcodeRead {
+        slicer: raw.slicer.clone(),
+        print_info,
+        filaments,
+        slice_info,
+        thumbnail_png,
+    }
 }
 
 fn get<'a>(kv: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
@@ -107,26 +162,44 @@ fn get<'a>(kv: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
 }
 
 fn parse_number(text: &str) -> Option<f64> {
-    text.trim().trim_matches('"').parse::<f64>().ok().filter(|v| v.is_finite())
+    text.trim()
+        .trim_matches('"')
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
 }
 
 /// Items of a list value: `1372.73, 1371.79`, `PLA;PETG`, `0.4,0.4`, `#E4002B;#00AA00`.
 fn items(value: &str) -> Vec<&str> {
-    value.split([',', ';']).map(|p| p.trim().trim_matches('"').trim()).collect()
+    value
+        .split([',', ';'])
+        .map(|p| p.trim().trim_matches('"').trim())
+        .collect()
 }
 
 fn number_list(kv: &BTreeMap<String, String>, key: &str) -> Vec<Option<f64>> {
-    get(kv, key).map(|v| items(v).into_iter().map(parse_number).collect()).unwrap_or_default()
+    get(kv, key)
+        .map(|v| items(v).into_iter().map(parse_number).collect())
+        .unwrap_or_default()
 }
 
 fn text_list(kv: &BTreeMap<String, String>, key: &str) -> Vec<String> {
-    get(kv, key).map(|v| items(v).into_iter().map(str::to_string).collect()).unwrap_or_default()
+    get(kv, key)
+        .map(|v| items(v).into_iter().map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 /// One-based filament numbers of the header (`; filament: 1,2`) as zero-based slots.
 fn id_list(kv: &BTreeMap<String, String>, key: &str) -> Vec<usize> {
     get(kv, key)
-        .map(|v| items(v).into_iter().filter_map(|n| n.parse::<usize>().ok()).filter(|n| (1..=1024).contains(n)).map(|n| n - 1).collect())
+        .map(|v| {
+            items(v)
+                .into_iter()
+                .filter_map(|n| n.parse::<usize>().ok())
+                .filter(|n| (1..=1024).contains(n))
+                .map(|n| n - 1)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -135,7 +208,10 @@ fn pick(list: &[Option<f64>], slots: &[usize]) -> Vec<f64> {
     if list.len() == 1 || slots.is_empty() {
         return list.iter().flatten().copied().collect();
     }
-    slots.iter().filter_map(|s| list.get(*s).copied().flatten()).collect()
+    slots
+        .iter()
+        .filter_map(|s| list.get(*s).copied().flatten())
+        .collect()
 }
 
 fn reduce(values: impl IntoIterator<Item = f64>) -> Reduced<f64> {
@@ -172,9 +248,14 @@ pub(super) fn parse_duration(text: &str) -> Option<u64> {
 /// the value is a placeholder, and the last `;TIME_ELAPSED:` of the file is the estimate the engine
 /// itself wrote.
 fn cura_seconds(kv: &BTreeMap<String, String>) -> Option<u64> {
-    let seconds = |key: &str| get(kv, key).and_then(parse_number).filter(|s| *s > 0.0 && *s < 1e9);
+    let seconds = |key: &str| {
+        get(kv, key)
+            .and_then(parse_number)
+            .filter(|s| *s > 0.0 && *s < 1e9)
+    };
     let real = seconds("TIME").filter(|s| (*s - CURA_TIME_PLACEHOLDER).abs() > 0.5);
-    real.or_else(|| seconds("TIME_ELAPSED")).map(|s| s.round() as u64)
+    real.or_else(|| seconds("TIME_ELAPSED"))
+        .map(|s| s.round() as u64)
 }
 
 /// `#RRGGBB` or `#RRGGBBAA` to `#rrggbb`.
@@ -200,8 +281,17 @@ fn dedupe_colors(colors: Vec<String>) -> Vec<String> {
 /// Filaments the slicer reports a positive use for. The lists of the sums run over all filaments
 /// (PrusaSlicer, Orca: unused ones as 0) or over the used ones only (Bambu Studio); the
 /// `; filament: 1,2` header tells which.
-fn filament_use(kv: &BTreeMap<String, String>, types: &[String], colours: &[String]) -> Vec<FilamentFacts> {
-    let first_list = |keys: &[&str]| keys.iter().map(|k| number_list(kv, k)).find(|l| !l.is_empty()).unwrap_or_default();
+fn filament_use(
+    kv: &BTreeMap<String, String>,
+    types: &[String],
+    colours: &[String],
+) -> Vec<FilamentFacts> {
+    let first_list = |keys: &[&str]| {
+        keys.iter()
+            .map(|k| number_list(kv, k))
+            .find(|l| !l.is_empty())
+            .unwrap_or_default()
+    };
     let lengths = first_list(LENGTH_KEYS);
     let weights = first_list(WEIGHT_KEYS);
     let volumes_cm3 = first_list(VOLUME_CM3_KEYS);
@@ -210,12 +300,27 @@ fn filament_use(kv: &BTreeMap<String, String>, types: &[String], colours: &[Stri
     if lengths.is_empty() {
         // `;Filament used: 1.23m` or `1.2m, 0.3m`
         if let Some(v) = get(kv, "Filament used") {
-            cura_length = items(v).into_iter().map(|p| p.strip_suffix('m').and_then(parse_number).map(|m| m * 1000.0)).collect();
+            cura_length = items(v)
+                .into_iter()
+                .map(|p| {
+                    p.strip_suffix('m')
+                        .and_then(parse_number)
+                        .map(|m| m * 1000.0)
+                })
+                .collect();
         }
     }
-    let lengths = if lengths.is_empty() { cura_length } else { lengths };
+    let lengths = if lengths.is_empty() {
+        cura_length
+    } else {
+        lengths
+    };
 
-    let count = lengths.len().max(weights.len()).max(volumes_cm3.len()).max(volumes_mm3.len());
+    let count = lengths
+        .len()
+        .max(weights.len())
+        .max(volumes_cm3.len())
+        .max(volumes_mm3.len());
     if count == 0 {
         return Vec::new();
     }
@@ -227,7 +332,8 @@ fn filament_use(kv: &BTreeMap<String, String>, types: &[String], colours: &[Stri
     for i in 0..count.min(1024) {
         let length_mm = at(&lengths, i);
         let weight_g = at(&weights, i);
-        let volume_cm3 = at(&volumes_cm3, i).or_else(|| at(&volumes_mm3, i).map(|mm3| mm3 / 1000.0));
+        let volume_cm3 =
+            at(&volumes_cm3, i).or_else(|| at(&volumes_mm3, i).map(|mm3| mm3 / 1000.0));
         let positive = |v: Option<f64>| v.is_some_and(|v| v > 0.0);
         if !(positive(length_mm) || positive(weight_g) || positive(volume_cm3)) {
             continue;
@@ -279,7 +385,10 @@ fn slice_info(kv: &BTreeMap<String, String>, filaments: &[FilamentFacts]) -> Opt
         return None;
     }
     let sum: f64 = filaments.iter().filter_map(|f| f.weight_g).sum();
-    let total = get(kv, TOTAL_WEIGHT_KEY).and_then(parse_number).filter(|t| *t > 0.0).unwrap_or(sum);
+    let total = get(kv, TOTAL_WEIGHT_KEY)
+        .and_then(parse_number)
+        .filter(|t| *t > 0.0)
+        .unwrap_or(sum);
     Some(SliceInfo {
         total_weight_g: total,
         plates: vec![PlateFilamentUsage {

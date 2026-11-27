@@ -156,6 +156,7 @@ it('has four tabs without Slicer & Dienste and only the sections the browser can
   expect(headings()).toEqual([de.settingsSecSources, de.settingsSecAutoTags, de.settingsSecPrintData]);
   fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
   expect(headings()).toEqual([de.settingsSecVersionWeb, de.settingsSecAbout]);
+  expect(screen.queryByRole('heading', { name: de.settingsSecAddons })).toBeNull();
 });
 
 it('shows the print method in the web build as an information line, not as a choice', () => {

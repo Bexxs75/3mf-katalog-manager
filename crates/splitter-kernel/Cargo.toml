@@ -1,0 +1,26 @@
+[package]
+name = "splitter-kernel"
+description = "Geometry kernel interface, plane cut with numbered caps, multi-cut trees and booleans for the model splitter"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[features]
+default = []
+# Manifold (C++, Apache-2.0) via manifold-csg. Single-threaded build (no TBB). Needs CMake, a
+# C++17 compiler and, unless MANIFOLD_CSG_LIB_DIR points at prebuilt libraries, git + network.
+manifold = ["dep:manifold-csg"]
+
+[dependencies]
+splitter-mesh = { path = "../splitter-mesh" }
+spade = "2.15"
+robust = "1.2"
+manifold-csg = { version = "0.4.2", default-features = false, optional = true }
+
+[dev-dependencies]
+splitter-testkit = { path = "../splitter-testkit" }
+proptest = { version = "1", default-features = false, features = ["std"] }

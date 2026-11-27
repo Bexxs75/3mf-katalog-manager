@@ -2,7 +2,7 @@ import type { Translations } from '../i18n/types';
 import type { ModelFile } from '../types';
 
 type LabelKey = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
-export type ModelMenuActionId = 'dateRename' | 'rereadPrintData' | 'editBundle' | 'dissolveBundle' | 'favorite' | 'queue' | 'printed' | 'slicer' | 'reveal' | 'download' | 'stl' | 'plates' | 'addTag' | 'removeTag' | 'collection' | 'uncollect' | 'license' | 'bundle' | 'addBundle' | 'unbundle' | 'rename' | 'move' | 'remove' | 'trash';
+export type ModelMenuActionId = 'dateRename' | 'rereadPrintData' | 'editBundle' | 'dissolveBundle' | 'favorite' | 'queue' | 'printed' | 'slicer' | 'reveal' | 'download' | 'stl' | 'plates' | 'split' | 'addTag' | 'removeTag' | 'collection' | 'uncollect' | 'license' | 'bundle' | 'addBundle' | 'unbundle' | 'rename' | 'move' | 'remove' | 'trash';
 export interface ModelMenuAction {
   id: ModelMenuActionId;
   label: LabelKey;
@@ -34,6 +34,8 @@ export function modelMenuActions(options: { toolbar?: boolean; web: boolean; cou
       { id: 'slicer', group: 'files', label: 'openInSlicer' } as const,
       { id: 'reveal', group: 'files', label: 'showInFileManager' } as const,
       { id: 'stl', group: 'files', label: 'stSaveAsStl' } as const,
+      // Only one file at a time: the splitter works on a single model.
+      ...(options.count === 1 ? [{ id: 'split', group: 'files', label: 'splitterMenuSplit' } as const] : []),
     ]),
     { id: 'plates', group: 'files', label: 'poOpen' },
     { id: 'addTag', group: 'organize', label: 'bulkAddTagLabel' },

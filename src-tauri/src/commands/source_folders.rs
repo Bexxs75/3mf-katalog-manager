@@ -11,11 +11,20 @@ use katalog_core::import::sources::{self, SourceState, StdSourceFs, MAX_SCAN_ENT
 pub use katalog_core::import::sources::{SourceFolderDto, SourceScanDto};
 
 fn source_state(state: &AppState) -> SourceState<'_> {
-    SourceState { db: &state.db, sensitive_dirs: &state.sensitive_dirs, fs: &StdSourceFs }
+    SourceState {
+        db: &state.db,
+        sensitive_dirs: &state.sensitive_dirs,
+        fs: &StdSourceFs,
+    }
 }
 
-pub(super) fn add_source_folder_with_conn(conn: &Connection, requested: &Path, sensitive_dirs: &[PathBuf]) -> CmdResult<SourceFolderDto> {
-    let folder = sources::add_source_folder_with_conn(&StdSourceFs, conn, requested, sensitive_dirs)?;
+pub(super) fn add_source_folder_with_conn(
+    conn: &Connection,
+    requested: &Path,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<SourceFolderDto> {
+    let folder =
+        sources::add_source_folder_with_conn(&StdSourceFs, conn, requested, sensitive_dirs)?;
     log::info!(target: "catalog", "Quellordner hinzugefügt");
     Ok(folder)
 }
@@ -28,12 +37,23 @@ pub(super) fn remove_source_folder_with_conn(conn: &Connection, id: i64) -> CmdR
 }
 
 /// The core releases the database lock before walking the disk.
-pub(super) fn scan_with_state(state: &AppState, max_entries: usize) -> CmdResult<Vec<SourceScanDto>> {
+pub(super) fn scan_with_state(
+    state: &AppState,
+    max_entries: usize,
+) -> CmdResult<Vec<SourceScanDto>> {
     Ok(sources::scan_with_state(&source_state(state), max_entries)?)
 }
 
-pub(super) fn reject_with_state(state: &AppState, requested: &[String], max_entries: usize) -> CmdResult<usize> {
-    Ok(sources::reject_with_state(&source_state(state), requested, max_entries)?)
+pub(super) fn reject_with_state(
+    state: &AppState,
+    requested: &[String],
+    max_entries: usize,
+) -> CmdResult<usize> {
+    Ok(sources::reject_with_state(
+        &source_state(state),
+        requested,
+        max_entries,
+    )?)
 }
 
 fn lock(db: &Mutex<Connection>) -> CmdResult<std::sync::MutexGuard<'_, Connection>> {
@@ -47,7 +67,10 @@ pub async fn list_source_folders(app: tauri::AppHandle) -> CmdResult<Vec<SourceF
         let conn = lock(&state.db)?;
         let records = store::list_source_folders(&conn)?;
         drop(conn);
-        Ok(records.into_iter().map(|record| sources::source_dto(&StdSourceFs, record)).collect())
+        Ok(records
+            .into_iter()
+            .map(|record| sources::source_dto(&StdSourceFs, record))
+            .collect())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -97,16 +120,22 @@ pub fn set_source_check_on_start(state: State<AppState>, enabled: bool) -> CmdRe
 /// Checks every source folder for model files that are not in the catalog yet.
 #[tauri::command]
 pub async fn scan_source_folders(app: tauri::AppHandle) -> CmdResult<Vec<SourceScanDto>> {
-    tauri::async_runtime::spawn_blocking(move || scan_with_state(&app.state::<AppState>(), MAX_SCAN_ENTRIES))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        scan_with_state(&app.state::<AppState>(), MAX_SCAN_ENTRIES)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The files an import from source folders may take: a catalog folder must be set up
 /// (otherwise the import would register the files where they are instead of moving
 /// them) and every path must be listed by a fresh scan.
 #[cfg(test)]
-pub(super) fn accepted_import_paths(state: &AppState, requested: &[String], max_entries: usize) -> CmdResult<Vec<PathBuf>> {
+pub(super) fn accepted_import_paths(
+    state: &AppState,
+    requested: &[String],
+    max_entries: usize,
+) -> CmdResult<Vec<PathBuf>> {
     accepted_import_selection(state, requested, max_entries).map(|(paths, _)| paths)
 }
 
@@ -117,19 +146,28 @@ pub(super) fn accepted_import_selection(
     requested: &[String],
     max_entries: usize,
 ) -> CmdResult<sources::ImportSelection> {
-    Ok(sources::accepted_import_selection(&source_state(state), requested, max_entries)?)
+    Ok(sources::accepted_import_selection(
+        &source_state(state),
+        requested,
+        max_entries,
+    )?)
 }
 
 /// Takes the chosen files into the catalog through the normal import job, which moves
 /// them into the catalog folder. Only files a fresh scan lists for a registered source
 /// folder are accepted. Returns the job to follow, like `start_import`.
 #[tauri::command]
-pub async fn import_source_files(app: tauri::AppHandle, paths: Vec<String>) -> CmdResult<StartedImport> {
+pub async fn import_source_files(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+) -> CmdResult<StartedImport> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let (paths, roots) = accepted_import_selection(&state, &paths, MAX_SCAN_ENTRIES)?;
         let job = submit_models_confined(&app, ImportSource::Files, paths, None, false, roots)?;
-        Ok(StartedImport { job_id: Some(job.id.clone()) })
+        Ok(StartedImport {
+            job_id: Some(job.id.clone()),
+        })
     })
     .await
     .map_err(|e| e.to_string())?

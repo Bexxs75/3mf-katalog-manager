@@ -16,7 +16,12 @@ fn write_3mf(path: &Path, triangles: usize) {
     for i in 0..triangles {
         let x = i as f64;
         vertices.push_str(&format!(r#"<vertex x="{x}" y="0" z="0"/><vertex x="{x}" y="1" z="0"/><vertex x="{x}" y="0" z="1"/>"#));
-        faces.push_str(&format!(r#"<triangle v1="{}" v2="{}" v3="{}"/>"#, i * 3, i * 3 + 1, i * 3 + 2));
+        faces.push_str(&format!(
+            r#"<triangle v1="{}" v2="{}" v3="{}"/>"#,
+            i * 3,
+            i * 3 + 1,
+            i * 3 + 2
+        ));
     }
     let model = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices>{vertices}</vertices><triangles>{faces}</triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#
@@ -50,14 +55,25 @@ fn gate() -> Arc<CatalogGate> {
 }
 
 fn content_hash(db: &Mutex<Connection>, id: i64) -> Option<String> {
-    crate::db::get_file(&db.lock().unwrap(), id).unwrap().unwrap().content_hash
+    crate::db::get_file(&db.lock().unwrap(), id)
+        .unwrap()
+        .unwrap()
+        .content_hash
 }
 
 fn print_info_rows(db: &Mutex<Connection>) -> i64 {
-    db.lock().unwrap().query_row("SELECT COUNT(*) FROM file_print_info", [], |r| r.get(0)).unwrap()
+    db.lock()
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM file_print_info", [], |r| r.get(0))
+        .unwrap()
 }
 
-fn rescan(db: &Mutex<Connection>, gate: &Arc<CatalogGate>, id: i64, lean: bool) -> CmdResult<ModelFileDto> {
+fn rescan(
+    db: &Mutex<Connection>,
+    gate: &Arc<CatalogGate>,
+    id: i64,
+    lean: bool,
+) -> CmdResult<ModelFileDto> {
     rescan_in_phases(db, gate, id, lean, &|_| {}).map(|(dto, _)| dto)
 }
 
@@ -71,12 +87,21 @@ fn h1_reading_holds_neither_the_database_lock_nor_the_catalog_gate() {
     let reached = std::cell::Cell::new(false);
     let hook = |_: &katalog_core::rescan::PreparedRescan| {
         reached.set(true);
-        assert!(db.try_lock().is_ok(), "the database lock must be free while the file is read");
+        assert!(
+            db.try_lock().is_ok(),
+            "the database lock must be free while the file is read"
+        );
         let free = gate.try_background_exclusive().unwrap();
-        assert!(free.is_some(), "the catalog gate must be free while the file is read");
+        assert!(
+            free.is_some(),
+            "the catalog gate must be free while the file is read"
+        );
     };
     rescan_in_phases(&db, &gate, ids[0], false, &hook).unwrap();
-    assert!(reached.get(), "the hook between the read and the write step must run");
+    assert!(
+        reached.get(),
+        "the hook between the read and the write step must run"
+    );
     assert!(content_hash(&db, ids[0]).is_some());
 }
 
@@ -87,9 +112,14 @@ fn h2_a_file_changed_after_reading_is_refused_and_the_row_stays_as_it_was() {
     std::fs::write(&path, OBJ).unwrap();
     let (db, ids) = catalog_with(&[&path]);
     let gate = gate();
-    let rewrite = |_: &katalog_core::rescan::PreparedRescan| std::fs::write(&path, [OBJ, b"v 1 1 1\n"].concat()).unwrap();
+    let rewrite = |_: &katalog_core::rescan::PreparedRescan| {
+        std::fs::write(&path, [OBJ, b"v 1 1 1\n"].concat()).unwrap()
+    };
     let err = rescan_in_phases(&db, &gate, ids[0], false, &rewrite).unwrap_err();
-    assert_eq!((err.message.as_str(), err.expected), ("rescan_file_changed", true));
+    assert_eq!(
+        (err.message.as_str(), err.expected),
+        ("rescan_file_changed", true)
+    );
     assert_eq!(content_hash(&db, ids[0]), None);
     // Removed after reading: the file is no longer the one that was read.
     let remove = |_: &katalog_core::rescan::PreparedRescan| std::fs::remove_file(&path).unwrap();
@@ -99,7 +129,10 @@ fn h2_a_file_changed_after_reading_is_refused_and_the_row_stays_as_it_was() {
     assert_eq!(content_hash(&db, ids[0]), None);
     // Gone before reading starts: the old message with the stored path.
     let err = rescan(&db, &gate, ids[0], false).unwrap_err();
-    assert_eq!(err.message, format!("Datei nicht gefunden: {}", path.display()));
+    assert_eq!(
+        err.message,
+        format!("Datei nicht gefunden: {}", path.display())
+    );
     assert_eq!(content_hash(&db, ids[0]), None);
     // The gate was released on every failure.
     std::fs::write(&path, OBJ).unwrap();
@@ -126,7 +159,8 @@ fn h3_the_write_step_waits_for_no_import_and_refuses_while_one_runs() {
     write_3mf(&other, 5);
     let (db, ids) = catalog_with(&[&other]);
     let held = std::cell::RefCell::new(None);
-    let start_import = |_: &katalog_core::rescan::PreparedRescan| *held.borrow_mut() = Some(gate.import());
+    let start_import =
+        |_: &katalog_core::rescan::PreparedRescan| *held.borrow_mut() = Some(gate.import());
     let err = rescan_in_phases(&db, &gate, ids[0], false, &start_import).unwrap_err();
     assert_eq!(err.message, "importActive");
     assert_eq!(print_info_rows(&db), 0);
@@ -142,17 +176,37 @@ fn h6_lean_leaves_the_images_out_of_the_answer_but_not_out_of_the_database() {
     crate::db::set_custom_image_png(&db.lock().unwrap(), id, &[1, 2, 3]).unwrap();
     let gate = gate();
     let full = rescan(&db, &gate, id, false).unwrap();
-    assert!(full.custom_image.is_some(), "without lean the answer is complete");
+    assert!(
+        full.custom_image.is_some(),
+        "without lean the answer is complete"
+    );
     let lean = rescan(&db, &gate, id, true).unwrap();
-    assert!(lean.custom_image.is_none() && lean.thumbnail_image.is_none() && lean.render_snapshot_image.is_none());
+    assert!(
+        lean.custom_image.is_none()
+            && lean.thumbnail_image.is_none()
+            && lean.render_snapshot_image.is_none()
+    );
     // Everything else is identical to the full answer.
     assert_eq!(lean.content_hash, full.content_hash);
-    let state = |d: &ModelFileDto| d.print_info.as_ref().map(|p| (p.slice_state.clone(), p.settings_state.clone()));
+    let state = |d: &ModelFileDto| {
+        d.print_info
+            .as_ref()
+            .map(|p| (p.slice_state.clone(), p.settings_state.clone()))
+    };
     assert_eq!(state(&lean), state(&full));
     assert_eq!(lean.dimensions_mm, full.dimensions_mm);
     // The image is still stored, and the next full answer carries it again.
-    assert_eq!(crate::db::get_file(&db.lock().unwrap(), id).unwrap().unwrap().custom_image_png, Some(vec![1, 2, 3]));
-    assert!(rescan(&db, &gate, id, false).unwrap().custom_image.is_some());
+    assert_eq!(
+        crate::db::get_file(&db.lock().unwrap(), id)
+            .unwrap()
+            .unwrap()
+            .custom_image_png,
+        Some(vec![1, 2, 3])
+    );
+    assert!(rescan(&db, &gate, id, false)
+        .unwrap()
+        .custom_image
+        .is_some());
 }
 
 /// 200 files with another command running meanwhile and an import starting mid-run.
@@ -180,7 +234,9 @@ fn h5_a_run_over_200_files_keeps_the_app_responsive_and_pauses_for_an_import() {
             while !done.load(std::sync::atomic::Ordering::SeqCst) {
                 let started = Instant::now();
                 let conn = db.lock().unwrap();
-                let rows = katalog_core::read::list_file_summaries(&conn).unwrap().len();
+                let rows = katalog_core::read::list_file_summaries(&conn)
+                    .unwrap()
+                    .len();
                 drop(conn);
                 durations.push(started.elapsed());
                 assert_eq!(rows, FILES);
@@ -224,7 +280,11 @@ fn h5_a_run_over_200_files_keeps_the_app_responsive_and_pauses_for_an_import() {
     let share = gate.import();
     let rows_at_import = print_info_rows(&db);
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(print_info_rows(&db), rows_at_import, "no print data may be written while an import holds the gate");
+    assert_eq!(
+        print_info_rows(&db),
+        rows_at_import,
+        "no print data may be written while an import holds the gate"
+    );
     drop(share);
 
     let (holds, paused, hash_parse, total) = runner.join().unwrap();
@@ -242,17 +302,26 @@ fn h5_a_run_over_200_files_keeps_the_app_responsive_and_pauses_for_an_import() {
         latencies.len(),
         latencies.last().unwrap()
     );
-    assert!(p95 < Duration::from_millis(200), "p95 of the other command was {p95:?}");
-    assert!(max_hold < Duration::from_millis(50), "the write step held the lock for {max_hold:?}");
+    assert!(
+        p95 < Duration::from_millis(200),
+        "p95 of the other command was {p95:?}"
+    );
+    assert!(
+        max_hold < Duration::from_millis(50),
+        "the write step held the lock for {max_hold:?}"
+    );
     assert!(paused > 0, "the import must have paused the run");
 
     // Criterion 6: the database is intact and every file was read.
     let conn = db.lock().unwrap();
-    let integrity: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+    let integrity: String = conn
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(integrity, "ok");
     assert_eq!(print_info_rows_locked(&conn), FILES as i64);
 }
 
 fn print_info_rows_locked(conn: &Connection) -> i64 {
-    conn.query_row("SELECT COUNT(*) FROM file_print_info", [], |r| r.get(0)).unwrap()
+    conn.query_row("SELECT COUNT(*) FROM file_print_info", [], |r| r.get(0))
+        .unwrap()
 }

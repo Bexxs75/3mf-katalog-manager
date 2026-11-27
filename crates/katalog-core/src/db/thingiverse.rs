@@ -31,7 +31,10 @@ pub fn get_token(conn: &Connection) -> Result<Option<Token>, DbError> {
 
 /// Runs `f` with `secure_delete` on, so overwritten or deleted key bytes do not stay
 /// readable in free pages of the working database; restores the previous setting.
-pub(super) fn with_secure_delete<T>(conn: &Connection, f: impl FnOnce() -> Result<T, DbError>) -> Result<T, DbError> {
+pub(super) fn with_secure_delete<T>(
+    conn: &Connection,
+    f: impl FnOnce() -> Result<T, DbError>,
+) -> Result<T, DbError> {
     let before: i64 = conn.query_row("PRAGMA secure_delete", [], |r| r.get(0))?;
     conn.execute_batch("PRAGMA secure_delete = ON")?;
     let result = f();
@@ -45,7 +48,10 @@ pub fn set_token(conn: &Connection, token: &Token) -> Result<(), DbError> {
 
 pub fn clear_token(conn: &Connection) -> Result<(), DbError> {
     with_secure_delete(conn, || {
-        conn.execute("DELETE FROM app_settings WHERE key = ?1", params![SETTING_TOKEN])?;
+        conn.execute(
+            "DELETE FROM app_settings WHERE key = ?1",
+            params![SETTING_TOKEN],
+        )?;
         Ok(())
     })
 }
@@ -82,7 +88,10 @@ pub struct LocalSettings {
 
 /// Reads what [`keep_local`] puts back. The key is read only when it is a valid one.
 pub fn local_settings(conn: &Connection) -> Result<LocalSettings, DbError> {
-    Ok(LocalSettings { enabled: get_setting(conn, SETTING_ENABLED)?, token: get_token(conn)? })
+    Ok(LocalSettings {
+        enabled: get_setting(conn, SETTING_ENABLED)?,
+        token: get_token(conn)?,
+    })
 }
 
 /// Puts the local key (and the local switch, when there was one) into a database that
@@ -107,10 +116,13 @@ pub enum Usage {
 }
 
 fn parse_usage(raw: Option<String>, today: &str) -> u32 {
-    raw.and_then(|v| v.split_once(':').map(|(d, n)| (d.to_string(), n.to_string())))
-        .filter(|(d, _)| d == today)
-        .and_then(|(_, n)| n.parse().ok())
-        .unwrap_or(0)
+    raw.and_then(|v| {
+        v.split_once(':')
+            .map(|(d, n)| (d.to_string(), n.to_string()))
+    })
+    .filter(|(d, _)| d == today)
+    .and_then(|(_, n)| n.parse().ok())
+    .unwrap_or(0)
 }
 
 pub fn usage_today(conn: &Connection, today: &str) -> Result<u32, DbError> {
@@ -172,10 +184,14 @@ mod tests {
     #[test]
     fn secure_delete_is_restored_after_set_and_clear() {
         let c = conn();
-        let before: i64 = c.query_row("PRAGMA secure_delete", [], |r| r.get(0)).unwrap();
+        let before: i64 = c
+            .query_row("PRAGMA secure_delete", [], |r| r.get(0))
+            .unwrap();
         set_token(&c, &Token::parse(KEY).unwrap()).unwrap();
         clear_token(&c).unwrap();
-        let after: i64 = c.query_row("PRAGMA secure_delete", [], |r| r.get(0)).unwrap();
+        let after: i64 = c
+            .query_row("PRAGMA secure_delete", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(before, after);
     }
 
@@ -187,7 +203,11 @@ mod tests {
         assert_eq!(bump_usage(&c, "2026-11-04", 3).unwrap(), Usage::Counted(2));
         assert_eq!(bump_usage(&c, "2026-11-04", 3).unwrap(), Usage::Counted(3));
         assert_eq!(bump_usage(&c, "2026-11-04", 3).unwrap(), Usage::AtLimit);
-        assert_eq!(usage_today(&c, "2026-11-04").unwrap(), 3, "a refused request is not counted");
+        assert_eq!(
+            usage_today(&c, "2026-11-04").unwrap(),
+            3,
+            "a refused request is not counted"
+        );
         // The next day starts again.
         assert_eq!(usage_today(&c, "2026-11-05").unwrap(), 0);
         assert_eq!(bump_usage(&c, "2026-11-05", 3).unwrap(), Usage::Counted(1));

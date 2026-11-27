@@ -9,6 +9,11 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
+### Added
+
+- Model splitter add-on (frame): a new "Add-ons" section in the settings installs, updates and removes the optional splitter package (downloaded only on click, signature-checked, with progress and cancel). Once installed, the model context menu offers "Split …", which opens a window that starts the splitter and shows its version; the splitting tools follow later. Without the package the catalog looks and behaves exactly as before.
+- Model splitter, plane cut: "Split …" now opens the "Split model" window with a 3D preview and the tools as tabs. The plane cut works: one or more planes along X, Y or Z, placed with a slider or in millimetres and tilted if needed; the preview shows the planes, the resulting parts (optionally pulled apart) and the cut outline. The cut faces are closed so every part is printable. The result lists the parts with size and volume; chosen parts are saved as new catalog models next to the original (by default linked with it as a "parts" bundle, the original file is never changed) or exported as 3MF or STL. Progress and cancel are shown while the parts are computed. "Separate by colour", "Fit to printer" and "Connectors" already show their settings and follow in a later version.
+
 ## [0.19.0] - 2026-11-26
 
 ### Added
@@ -63,6 +68,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 ### Known limitations
 
 - On GNOME (Wayland), the window does not get keyboard focus after "Open" in the tray icon's menu: the compositor's focus-stealing prevention blocks it. The order of unminimize, show and set-focus is correct; a fix would need xdg-activation. Click into the window to continue.
+- Dragging into OrcaSlicer on GNOME (Wayland): in the test VM OrcaSlicer took no drop from synthetic input (it works on GNOME X11 and KDE); not yet confirmed with a real mouse. If it fails, use an X11 session or the file manager.
 - In Settings, the header count and the "Changed" marker compare with the value when Settings was opened, not with the default.
 - The window remembers its size and maximized state, not its position: a restored position could leave the title bar off screen after a monitor was removed.
 - Dragging out on Linux: if the mouse is released immediately, the drag can still start (about 1 of 3 attempts in the measurement); after a cancel by a GTK3 target the window has frozen in the tests (3 reproductions, not measured again). Both are accepted for 0.19.0.
@@ -954,6 +960,11 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ## [Unreleased]
 
+### Hinzugefügt
+
+- Zusatzpaket Modell-Splitter (Gerüst): Ein neuer Abschnitt „Zusatzpakete“ in den Einstellungen installiert, aktualisiert und entfernt das optionale Splitter-Paket (Download nur nach Klick, mit Signaturprüfung, Fortschritt und Abbrechen). Ist es installiert, bietet das Kontextmenü der Modelle „Teilen …“; das öffnet ein Fenster, das den Splitter startet und seine Version zeigt; die Werkzeuge zum Teilen folgen später. Ohne das Paket sieht der Katalog genauso aus und verhält sich wie bisher.
+- Modell-Splitter, Ebenenschnitt: „Teilen …“ öffnet jetzt das Fenster „Modell teilen“ mit 3D-Vorschau und den Werkzeugen als Tabs. Der Ebenenschnitt funktioniert: eine oder mehrere Ebenen entlang X, Y oder Z, per Schieber oder in Millimetern gesetzt und bei Bedarf geneigt; die Vorschau zeigt die Ebenen, die entstehenden Teile (auf Wunsch auseinandergezogen) und die Schnittkontur. Die Schnittflächen werden geschlossen, jedes Teil ist druckbar. Das Ergebnis listet die Teile mit Maßen und Volumen; ausgewählte Teile werden als neue Katalogmodelle neben dem Original gespeichert (standardmäßig als Bündel „Teile“ mit ihm verknüpft, die Originaldatei bleibt unverändert) oder als 3MF bzw. STL exportiert. Während der Berechnung gibt es Fortschritt und Abbrechen. „Nach Farbe trennen“, „An Drucker anpassen“ und „Verbinder“ zeigen schon ihre Einstellungen und folgen in einer späteren Version.
+
 ## [0.19.0] - 2026-11-26
 
 ### Hinzugefügt
@@ -1008,6 +1019,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 ### Bekannte Einschränkungen
 
 - Unter GNOME (Wayland) bekommt das Fenster nach „Öffnen“ im Menü des Infobereich-Symbols keinen Tastaturfokus: Der Fokus-Stehlschutz des Compositors verhindert es. Die Reihenfolge unminimize, show und set_focus ist korrekt; ein Fix bräuchte xdg-activation. Klicke ins Fenster, um weiterzumachen.
+- Herausziehen in OrcaSlicer unter GNOME (Wayland): In der Test-VM nahm OrcaSlicer bei künstlicher Eingabe keine Datei an (unter GNOME X11 und KDE geht es); mit echter Maus noch nicht bestätigt. Falls es fehlschlägt, eine X11-Sitzung oder den Dateimanager nutzen.
 - In den Einstellungen vergleichen die Zahl in der Kopfzeile und die Markierung „Geändert“ mit dem Wert beim Öffnen der Einstellungen, nicht mit dem Standard.
 - Das Fenster merkt sich Größe und Maximiert-Zustand, nicht die Position: Eine wiederhergestellte Position könnte die Titelleiste außerhalb des Bildschirms lassen, wenn ein Monitor entfernt wurde.
 - Herausziehen unter Linux: Wird die Maustaste sofort losgelassen, kann der Zug trotzdem noch starten (etwa 1 von 3 Versuchen in der Messung); nach einem Abbruch durch ein GTK3-Ziel fror die Oberfläche in den Tests ein (3 Reproduktionen, nicht erneut gemessen). Beides bleibt für 0.19.0 bewusst so.

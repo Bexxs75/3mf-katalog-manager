@@ -1,0 +1,23 @@
+[package]
+name = "splitter-adapters"
+description = "Manifold geometry adapters for connectors and repair"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[features]
+default = []
+manifold = ["dep:splitter-kernel", "splitter-kernel/manifold"]
+
+[dependencies]
+splitter-connectors = { path = "../splitter-connectors" }
+splitter-repair = { path = "../splitter-repair" }
+splitter-mesh = { path = "../splitter-mesh" }
+splitter-kernel = { path = "../splitter-kernel", optional = true }
+
+[dev-dependencies]
+splitter-testkit = { path = "../splitter-testkit" }

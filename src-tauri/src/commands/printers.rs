@@ -222,16 +222,34 @@ mod tests {
         let mut conn = db::connect_in_memory().unwrap();
         let printer = add_printer_with_conn(&mut conn, "Test", "Holder", "filament").unwrap();
         let id = printer.id.parse().unwrap();
-        update_printer_details_with_conn(&mut conn, id, PrinterDetails {
-            manufacturer: Some("a".repeat(120)), model: Some("😀".repeat(60)), ..Default::default()
-        }).unwrap();
+        update_printer_details_with_conn(
+            &mut conn,
+            id,
+            PrinterDetails {
+                manufacturer: Some("a".repeat(120)),
+                model: Some("😀".repeat(60)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         for details in [
-            PrinterDetails { manufacturer: Some("a".repeat(121)), ..Default::default() },
-            PrinterDetails { model: Some("😀".repeat(61)), ..Default::default() },
+            PrinterDetails {
+                manufacturer: Some("a".repeat(121)),
+                ..Default::default()
+            },
+            PrinterDetails {
+                model: Some("😀".repeat(61)),
+                ..Default::default()
+            },
         ] {
             let error = update_printer_details_with_conn(&mut conn, id, details).unwrap_err();
             assert!(error.expected);
-            assert!(error.message == "printerManufacturerTooLong" || error.message == "printerModelTooLong", "{}", error.message);
+            assert!(
+                error.message == "printerManufacturerTooLong"
+                    || error.message == "printerModelTooLong",
+                "{}",
+                error.message
+            );
             assert_eq!(error.params, vec!["120".to_string()]);
         }
         let saved = list_printers_with_conn(&conn).unwrap().remove(0);
@@ -242,45 +260,86 @@ mod tests {
     #[test]
     fn last_printer_only_uses_confirmed_jobs_for_the_requested_file() {
         let mut conn = db::connect_in_memory().unwrap();
-        let a: i64 = add_printer_with_conn(&mut conn, "A", "Holder", "filament").unwrap().id.parse().unwrap();
-        let b: i64 = add_printer_with_conn(&mut conn, "B", "Holder", "filament").unwrap().id.parse().unwrap();
+        let a: i64 = add_printer_with_conn(&mut conn, "A", "Holder", "filament")
+            .unwrap()
+            .id
+            .parse()
+            .unwrap();
+        let b: i64 = add_printer_with_conn(&mut conn, "B", "Holder", "filament")
+            .unwrap()
+            .id
+            .parse()
+            .unwrap();
         conn.execute("INSERT INTO files (id, name, path, file_type, file_size_bytes, imported_at) VALUES (1, 'one', '/one.3mf', '3mf', 1, ''), (2, 'two', '/two.3mf', '3mf', 1, '')", []).unwrap();
-        assert!(get_last_printer_for_file_with_conn(&conn, 1).unwrap().is_none());
+        assert!(get_last_printer_for_file_with_conn(&conn, 1)
+            .unwrap()
+            .is_none());
         let insert = |printer, remote, state, time| {
             conn.execute("INSERT INTO printer_jobs (printer_id, remote_id, file_name, outcome, raw_status, ended_at, print_duration_s, used_mm, state, booked_file_id) VALUES (?1, ?2, 'one', 'completed', 'completed', ?4, 100, 100, ?3, 1)", rusqlite::params![printer, remote, state, time]).unwrap();
         };
         insert(a, "open", "open", 900.0);
-        assert!(get_last_printer_for_file_with_conn(&conn, 1).unwrap().is_none());
+        assert!(get_last_printer_for_file_with_conn(&conn, 1)
+            .unwrap()
+            .is_none());
         insert(a, "first", "confirmed", 100.0);
-        let first = get_last_printer_for_file_with_conn(&conn, 1).unwrap().unwrap();
+        let first = get_last_printer_for_file_with_conn(&conn, 1)
+            .unwrap()
+            .unwrap();
         assert_eq!(first.printer_name, "A");
         assert_eq!(first.ended_at, 100.0);
         insert(a, "newest", "confirmed", 300.0);
         insert(b, "older", "confirmed", 200.0);
-        assert_eq!(get_last_printer_for_file_with_conn(&conn, 1).unwrap().unwrap().ended_at, 300.0);
+        assert_eq!(
+            get_last_printer_for_file_with_conn(&conn, 1)
+                .unwrap()
+                .unwrap()
+                .ended_at,
+            300.0
+        );
         insert(b, "other-printer", "confirmed", 400.0);
-        let newest = get_last_printer_for_file_with_conn(&conn, 1).unwrap().unwrap();
+        let newest = get_last_printer_for_file_with_conn(&conn, 1)
+            .unwrap()
+            .unwrap();
         assert_eq!(newest.printer_name, "B");
         assert_eq!(newest.ended_at, 400.0);
-        assert!(get_last_printer_for_file_with_conn(&conn, 2).unwrap().is_none());
-        assert!(get_last_printer_for_file_with_conn(&conn, 999).unwrap().is_none());
+        assert!(get_last_printer_for_file_with_conn(&conn, 2)
+            .unwrap()
+            .is_none());
+        assert!(get_last_printer_for_file_with_conn(&conn, 999)
+            .unwrap()
+            .is_none());
         let json = serde_json::to_value(newest).unwrap();
         assert_eq!(json["printerName"], "B");
         assert_eq!(json["endedAt"], 400.0);
     }
 
-
     #[test]
     fn history_contains_all_states_but_only_the_requested_printer() {
         let mut conn = db::connect_in_memory().unwrap();
-        let a: i64 = add_printer_with_conn(&mut conn, "A", "Holder", "filament").unwrap().id.parse().unwrap();
-        let b: i64 = add_printer_with_conn(&mut conn, "B", "Holder", "filament").unwrap().id.parse().unwrap();
-        for (printer, remote, state, grams) in [(a, "1", "open", None), (a, "2", "confirmed", Some(18.4)), (a, "3", "ignored", None), (b, "4", "open", None)] {
+        let a: i64 = add_printer_with_conn(&mut conn, "A", "Holder", "filament")
+            .unwrap()
+            .id
+            .parse()
+            .unwrap();
+        let b: i64 = add_printer_with_conn(&mut conn, "B", "Holder", "filament")
+            .unwrap()
+            .id
+            .parse()
+            .unwrap();
+        for (printer, remote, state, grams) in [
+            (a, "1", "open", None),
+            (a, "2", "confirmed", Some(18.4)),
+            (a, "3", "ignored", None),
+            (b, "4", "open", None),
+        ] {
             conn.execute("INSERT INTO printer_jobs (printer_id, remote_id, file_name, outcome, raw_status, ended_at, print_duration_s, used_mm, state, booked_g) VALUES (?1, ?2, 'test.gcode', 'completed', 'completed', ?2, 120, 100, ?3, ?4)", rusqlite::params![printer, remote, state, grams]).unwrap();
         }
         let jobs = list_printer_history_with_conn(&conn, a).unwrap();
         assert_eq!(jobs.len(), 3);
-        assert_eq!(jobs.iter().map(|j| j.state.as_str()).collect::<Vec<_>>(), vec!["ignored", "confirmed", "open"]);
+        assert_eq!(
+            jobs.iter().map(|j| j.state.as_str()).collect::<Vec<_>>(),
+            vec!["ignored", "confirmed", "open"]
+        );
         assert_eq!(jobs[1].grams, Some(18.4));
         assert_eq!(list_printer_history_with_conn(&conn, b).unwrap().len(), 1);
     }
@@ -293,7 +352,8 @@ mod tests {
         let mut conn = db::connect_in_memory().unwrap();
         let p = add_printer_with_conn(&mut conn, "A", "Holder", "filament").unwrap();
         update_printer_details_with_conn(&mut conn, p.id.parse().unwrap(), details).unwrap();
-        let value = serde_json::to_value(list_printers_with_conn(&conn).unwrap().remove(0)).unwrap();
+        let value =
+            serde_json::to_value(list_printers_with_conn(&conn).unwrap().remove(0)).unwrap();
         assert_eq!(value["nozzleMm"], 0.4);
         assert_eq!(value["bedXMm"], 200.0);
         assert_eq!(value["bedYMm"], 201.0);
@@ -306,7 +366,15 @@ mod tests {
         let printer = add_printer_with_conn(&mut conn, "Test", "Holder", "filament").unwrap();
         let id = printer.id.parse().unwrap();
         for nozzle in [0.1, 2.0] {
-            let details = PrinterDetails { manufacturer: Some(" Qidi ".into()), model: Some(" ".into()), nozzle_mm: Some(nozzle), bed_x_mm: Some(1.0), bed_y_mm: Some(2000.0), bed_z_mm: None };
+            let details = PrinterDetails {
+                manufacturer: Some(" Qidi ".into()),
+                model: Some(" ".into()),
+                nozzle_mm: Some(nozzle),
+                bed_x_mm: Some(1.0),
+                bed_y_mm: Some(2000.0),
+                bed_z_mm: None,
+                ..Default::default()
+            };
             update_printer_details_with_conn(&mut conn, id, details).unwrap();
             let result = list_printers_with_conn(&conn).unwrap().remove(0);
             assert_eq!(result.manufacturer.as_deref(), Some("Qidi"));
@@ -316,30 +384,69 @@ mod tests {
             assert_eq!(result.bed_y_mm, Some(2000.0));
         }
         for nozzle in [0.099, 2.001, f64::NAN, f64::INFINITY] {
-            assert!(update_printer_details_with_conn(&mut conn, id, PrinterDetails { nozzle_mm: Some(nozzle), ..Default::default() }).unwrap_err().expected);
+            assert!(
+                update_printer_details_with_conn(
+                    &mut conn,
+                    id,
+                    PrinterDetails {
+                        nozzle_mm: Some(nozzle),
+                        ..Default::default()
+                    }
+                )
+                .unwrap_err()
+                .expected
+            );
         }
         for axis in 0..3 {
             for value in [0.9, 2000.1, f64::NAN] {
                 let mut details = PrinterDetails::default();
-                match axis { 0 => details.bed_x_mm = Some(value), 1 => details.bed_y_mm = Some(value), _ => details.bed_z_mm = Some(value) };
-                assert!(update_printer_details_with_conn(&mut conn, id, details).unwrap_err().expected);
+                match axis {
+                    0 => details.bed_x_mm = Some(value),
+                    1 => details.bed_y_mm = Some(value),
+                    _ => details.bed_z_mm = Some(value),
+                };
+                assert!(
+                    update_printer_details_with_conn(&mut conn, id, details)
+                        .unwrap_err()
+                        .expected
+                );
             }
         }
         update_printer_details_with_conn(&mut conn, id, PrinterDetails::default()).unwrap();
         let cleared = list_printers_with_conn(&conn).unwrap().remove(0);
-        assert!(cleared.manufacturer.is_none() && cleared.nozzle_mm.is_none() && cleared.bed_y_mm.is_none());
-        assert!(update_printer_details_with_conn(&mut conn, 999, PrinterDetails::default()).unwrap_err().expected);
+        assert!(
+            cleared.manufacturer.is_none()
+                && cleared.nozzle_mm.is_none()
+                && cleared.bed_y_mm.is_none()
+        );
+        assert!(
+            update_printer_details_with_conn(&mut conn, 999, PrinterDetails::default())
+                .unwrap_err()
+                .expected
+        );
     }
 
     #[test]
     fn reorder_printers_requires_exact_permutation() {
         let mut conn = db::connect_in_memory().unwrap();
-        let a: i64 = add_printer_with_conn(&mut conn, "A", "Holder", "filament").unwrap().id.parse().unwrap();
-        let b: i64 = add_printer_with_conn(&mut conn, "B", "Vat", "resin").unwrap().id.parse().unwrap();
+        let a: i64 = add_printer_with_conn(&mut conn, "A", "Holder", "filament")
+            .unwrap()
+            .id
+            .parse()
+            .unwrap();
+        let b: i64 = add_printer_with_conn(&mut conn, "B", "Vat", "resin")
+            .unwrap()
+            .id
+            .parse()
+            .unwrap();
         in_tx(&mut conn, |tx| p::reorder_printers(tx, &[b, a])).unwrap();
         assert_eq!(list_printers_with_conn(&conn).unwrap()[0].name, "B");
         for ids in [vec![a], vec![a, a], vec![a, 999]] {
-            assert!(in_tx(&mut conn, |tx| p::reorder_printers(tx, &ids)).unwrap_err().expected);
+            assert!(
+                in_tx(&mut conn, |tx| p::reorder_printers(tx, &ids))
+                    .unwrap_err()
+                    .expected
+            );
             assert_eq!(list_printers_with_conn(&conn).unwrap()[0].name, "B");
         }
     }
@@ -348,10 +455,15 @@ mod tests {
     fn in_tx_keeps_a_dberror_invalid_from_the_closure_marked_expected() {
         let mut conn = db::connect_in_memory().unwrap();
         let result: CmdResult<()> = in_tx(&mut conn, |_tx| {
-            Err(db::error::DbError::Invalid("Name darf nicht leer sein".into()))
+            Err(db::error::DbError::Invalid(
+                "Name darf nicht leer sein".into(),
+            ))
         });
         let err = result.unwrap_err();
-        assert!(err.expected, "DbError::Invalid routed through in_tx must stay `expected`");
+        assert!(
+            err.expected,
+            "DbError::Invalid routed through in_tx must stay `expected`"
+        );
     }
 
     fn spool(conn: &Connection, location: &str) -> String {
@@ -391,12 +503,23 @@ mod tests {
 
         let printers = list_printers_with_conn(&conn).unwrap();
 
-        assert_eq!(printers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["X1C", "A1"]);
         assert_eq!(
-            printers[0].units.iter().map(|u| (u.name.as_str(), u.slot_count)).collect::<Vec<_>>(),
+            printers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["X1C", "A1"]
+        );
+        assert_eq!(
+            printers[0]
+                .units
+                .iter()
+                .map(|u| (u.name.as_str(), u.slot_count))
+                .collect::<Vec<_>>(),
             vec![("AMS A", 4), ("Spulenhalter", 1)]
         );
-        assert_eq!(printers[1].units[0].bambu_ams_index, Some(0), "Nummern zaehlen pro Drucker");
+        assert_eq!(
+            printers[1].units[0].bambu_ams_index,
+            Some(0),
+            "Nummern zaehlen pro Drucker"
+        );
         assert_eq!(printers[0].units[0].printer_id, x1c.to_string());
     }
 
@@ -404,28 +527,44 @@ mod tests {
     fn load_and_unload_round_trip_through_the_command_layer() {
         let mut conn = db::connect_in_memory().unwrap();
         let printer = p::insert_printer(&conn, "X1C").unwrap();
-        let unit = p::insert_unit(&conn, printer, "bambu_ams", "AMS A", None).unwrap().to_string();
+        let unit = p::insert_unit(&conn, printer, "bambu_ams", "AMS A", None)
+            .unwrap()
+            .to_string();
         let first = spool(&conn, "Regal 1");
         let second = spool(&conn, "Regal 2");
 
-        assert_eq!(load_spool_with_conn(&mut conn, &first, &unit, 0).unwrap().displaced_spool_id, None);
+        assert_eq!(
+            load_spool_with_conn(&mut conn, &first, &unit, 0)
+                .unwrap()
+                .displaced_spool_id,
+            None
+        );
         let swap = load_spool_with_conn(&mut conn, &second, &unit, 0).unwrap();
         assert_eq!(swap.displaced_spool_id, Some(first.clone()));
-        assert_eq!(unload_spool_with_conn(&mut conn, &second, None).unwrap(), Some("Regal 2".into()));
+        assert_eq!(
+            unload_spool_with_conn(&mut conn, &second, None).unwrap(),
+            Some("Regal 2".into())
+        );
     }
 
     #[test]
     fn a_failed_operation_leaves_nothing_half_done() {
         let mut conn = db::connect_in_memory().unwrap();
         let printer = p::insert_printer(&conn, "X1C").unwrap();
-        let unit = p::insert_unit(&conn, printer, "bambu_ams", "AMS A", None).unwrap().to_string();
+        let unit = p::insert_unit(&conn, printer, "bambu_ams", "AMS A", None)
+            .unwrap()
+            .to_string();
         let first = spool(&conn, "Regal 1");
 
         assert!(load_spool_with_conn(&mut conn, &first, &unit, 9).is_err());
         assert!(load_spool_with_conn(&mut conn, "abc", &unit, 0).is_err());
         assert!(unload_spool_with_conn(&mut conn, &first, None).is_err());
         let location: Option<String> = conn
-            .query_row("SELECT location FROM filament_spools WHERE id = ?1", [first.parse::<i64>().unwrap()], |r| r.get(0))
+            .query_row(
+                "SELECT location FROM filament_spools WHERE id = ?1",
+                [first.parse::<i64>().unwrap()],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(location, Some("Regal 1".into()));
     }
@@ -434,12 +573,20 @@ mod tests {
     fn a_new_printer_gets_a_spool_holder_with_one_slot() {
         let mut conn = db::connect_in_memory().unwrap();
 
-        let printer = add_printer_with_conn(&mut conn, "A1 mini", "Spulenhalter", "filament").unwrap();
+        let printer =
+            add_printer_with_conn(&mut conn, "A1 mini", "Spulenhalter", "filament").unwrap();
 
         assert_eq!(printer.name, "A1 mini");
         assert_eq!(printer.units.len(), 1);
         let holder = &printer.units[0];
-        assert_eq!((holder.name.as_str(), holder.kind.as_str(), holder.slot_count), ("Spulenhalter", "external", 1));
+        assert_eq!(
+            (
+                holder.name.as_str(),
+                holder.kind.as_str(),
+                holder.slot_count
+            ),
+            ("Spulenhalter", "external", 1)
+        );
         assert_eq!(holder.bambu_ams_index, None);
     }
 
@@ -449,7 +596,10 @@ mod tests {
 
         assert!(add_printer_with_conn(&mut conn, "A1 mini", "   ", "filament").is_err());
 
-        assert!(list_printers_with_conn(&conn).unwrap().is_empty(), "keine halbe Anlage");
+        assert!(
+            list_printers_with_conn(&conn).unwrap().is_empty(),
+            "keine halbe Anlage"
+        );
     }
 
     #[test]
@@ -458,10 +608,16 @@ mod tests {
 
         let printer = add_printer_with_conn(&mut conn, "Saturn 4", "Harzwanne", "resin").unwrap();
 
-        assert_eq!((printer.name.as_str(), printer.kind.as_str()), ("Saturn 4", "resin"));
+        assert_eq!(
+            (printer.name.as_str(), printer.kind.as_str()),
+            ("Saturn 4", "resin")
+        );
         assert_eq!(printer.units.len(), 1);
         let vat = &printer.units[0];
-        assert_eq!((vat.name.as_str(), vat.kind.as_str(), vat.slot_count), ("Harzwanne", "resin_vat", 1));
+        assert_eq!(
+            (vat.name.as_str(), vat.kind.as_str(), vat.slot_count),
+            ("Harzwanne", "resin_vat", 1)
+        );
         let filament = add_printer_with_conn(&mut conn, "X1C", "Spulenhalter", "filament").unwrap();
         assert_eq!(filament.kind, "filament");
     }
@@ -470,7 +626,10 @@ mod tests {
     fn an_unknown_printer_kind_creates_nothing() {
         let mut conn = db::connect_in_memory().unwrap();
         assert!(add_printer_with_conn(&mut conn, "X", "Halter", "toast").is_err());
-        assert!(add_printer_with_conn(&mut conn, "Saturn", "  ", "resin").is_err(), "Wanne ohne Namen");
+        assert!(
+            add_printer_with_conn(&mut conn, "Saturn", "  ", "resin").is_err(),
+            "Wanne ohne Namen"
+        );
         assert!(list_printers_with_conn(&conn).unwrap().is_empty());
     }
 
@@ -506,10 +665,19 @@ mod tests {
         .unwrap()
         .to_string();
 
-        assert!(load_spool_with_conn(&mut conn, &bottle, &holder, 0).is_err(), "Resin nie in einen Filament-Drucker");
-        assert!(load_spool_with_conn(&mut conn, &pla, &vat, 0).is_err(), "Filament nie in die Harzwanne");
+        assert!(
+            load_spool_with_conn(&mut conn, &bottle, &holder, 0).is_err(),
+            "Resin nie in einen Filament-Drucker"
+        );
+        assert!(
+            load_spool_with_conn(&mut conn, &pla, &vat, 0).is_err(),
+            "Filament nie in die Harzwanne"
+        );
         load_spool_with_conn(&mut conn, &bottle, &vat, 0).unwrap();
-        assert_eq!(unload_spool_with_conn(&mut conn, &bottle, None).unwrap(), Some("Resin-Schrank".into()));
+        assert_eq!(
+            unload_spool_with_conn(&mut conn, &bottle, None).unwrap(),
+            Some("Resin-Schrank".into())
+        );
     }
 }
 

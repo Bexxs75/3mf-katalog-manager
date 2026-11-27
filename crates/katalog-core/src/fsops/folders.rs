@@ -137,7 +137,9 @@ fn tree(c: &Connection, id: i64) -> Result<FolderTree> {
         crate::db::FOLDER_SUBTREE_CTE
     ))?;
     let mut files = Vec::new();
-    for fid in stmt.query_map(params![id, root.path, SEP, AFTER_SEP], |r| r.get::<_, i64>(0))? {
+    for fid in stmt.query_map(params![id, root.path, SEP, AFTER_SEP], |r| {
+        r.get::<_, i64>(0)
+    })? {
         let f = operations::read_state(c, fid?)?.ok_or(Error::Changed)?;
         let assigned = f.folder_id.is_some_and(|id| ids.contains(&id));
         if assigned || under(&f.path, &root.path) {
@@ -169,7 +171,10 @@ fn tree(c: &Connection, id: i64) -> Result<FolderTree> {
     let mut stmt = c.prepare(
         "SELECT id,file_id,name,path,deleted_at,trash_path FROM companion_files WHERE path>=?1||?2 AND path<?1||?3 ORDER BY id",
     )?;
-    for row in stmt.query_map(params![root.path, SEP, AFTER_SEP], carry::companion_from_row)? {
+    for row in stmt.query_map(
+        params![root.path, SEP, AFTER_SEP],
+        carry::companion_from_row,
+    )? {
         let row = row?;
         rows.insert(row.id, row);
     }
@@ -342,7 +347,8 @@ fn matches(c: &Connection, i: &FolderIntent, after: bool) -> Result<bool> {
         .map(|r| r.id)
         .collect();
     for id in companion_ids {
-        if carry::read_companion(c, id)?.as_ref() != expected.companions.iter().find(|r| r.id == id) {
+        if carry::read_companion(c, id)?.as_ref() != expected.companions.iter().find(|r| r.id == id)
+        {
             return Ok(false);
         }
     }
@@ -391,8 +397,14 @@ fn available(c: &Connection, i: &FolderIntent) -> Result<()> {
         if let Some(target) = &i.target {
             let path = paths::join(&i.root_path, target).ok_or(Error::PathUnresolvable)?;
             for (table, ids) in [
-                ("files", i.after.files.iter().map(|f| f.id).collect::<HashSet<_>>()),
-                ("companion_files", i.after.companions.iter().map(|r| r.id).collect()),
+                (
+                    "files",
+                    i.after.files.iter().map(|f| f.id).collect::<HashSet<_>>(),
+                ),
+                (
+                    "companion_files",
+                    i.after.companions.iter().map(|r| r.id).collect(),
+                ),
             ] {
                 let mut stmt = c.prepare(&format!(
                     "SELECT id,path FROM {table} WHERE path>=?1||?2 AND path<?1||?3"
@@ -625,7 +637,16 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             return Err(Error::Cycle);
         }
         let parent = self.folder_state(pid)?;
-        let cycle=self.db.with_conn(|c|Ok(c.query_row(&format!("{} SELECT EXISTS(SELECT 1 FROM subtree WHERE id=?2)",crate::db::FOLDER_SUBTREE_CTE),params![id,pid],|r|r.get::<_,bool>(0))?))?;
+        let cycle = self.db.with_conn(|c| {
+            Ok(c.query_row(
+                &format!(
+                    "{} SELECT EXISTS(SELECT 1 FROM subtree WHERE id=?2)",
+                    crate::db::FOLDER_SUBTREE_CTE
+                ),
+                params![id, pid],
+                |r| r.get::<_, bool>(0),
+            )?)
+        })?;
         if cycle {
             return Err(Error::Cycle);
         }
@@ -732,7 +753,12 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             }
             if let Some(trash) = &row.trash_path {
                 match self.context.resolve(trash, Access::Trash) {
-                    Ok(r) if r.root == root && r.name.starts_with(&companion_trash_prefix(row.id)) => (),
+                    Ok(r)
+                        if r.root == root
+                            && r.name.starts_with(&companion_trash_prefix(row.id)) =>
+                    {
+                        ()
+                    }
                     Err(Error::Internal) => return Err(Error::Internal),
                     _ => facts.rows_foreign_trash += 1,
                 }
@@ -808,7 +834,11 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     /// Refuses a removal that would reach the catalog's own folder (by path or by identity) and
     /// returns the identity of the chosen folder when it can be read. Stale disk paths do not
     /// block a database-only removal.
-    pub(super) fn protect_folder_removal(&mut self, id: i64, before: &FolderTree) -> Result<Option<Identity>> {
+    pub(super) fn protect_folder_removal(
+        &mut self,
+        id: i64,
+        before: &FolderTree,
+    ) -> Result<Option<Identity>> {
         // DB-only removal must also work for stale disk paths. Check every registered
         // descendant independently, so inconsistent links cannot bypass protection.
         let mut identity = None;

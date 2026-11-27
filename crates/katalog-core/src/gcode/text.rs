@@ -22,17 +22,45 @@ pub(super) fn read<R: Read + Seek>(source: &mut R, len: u64) -> Result<Raw, Gcod
     if len <= HEAD_BYTES + TAIL_BYTES {
         // Short file: one read, one pass, nothing counted twice.
         let bytes = read_range(source, 0, len)?;
-        scan(&mut raw, &bytes, Window { first_partial: false, last_partial: false, head: true });
+        scan(
+            &mut raw,
+            &bytes,
+            Window {
+                first_partial: false,
+                last_partial: false,
+                head: true,
+            },
+        );
     } else {
         let head = read_range(source, 0, HEAD_BYTES)?;
-        scan(&mut raw, &head, Window { first_partial: false, last_partial: true, head: true });
+        scan(
+            &mut raw,
+            &head,
+            Window {
+                first_partial: false,
+                last_partial: true,
+                head: true,
+            },
+        );
         let tail = read_range(source, len - TAIL_BYTES, TAIL_BYTES)?;
-        scan(&mut raw, &tail, Window { first_partial: true, last_partial: false, head: false });
+        scan(
+            &mut raw,
+            &tail,
+            Window {
+                first_partial: true,
+                last_partial: false,
+                head: false,
+            },
+        );
     }
     Ok(raw)
 }
 
-fn read_range<R: Read + Seek>(source: &mut R, start: u64, count: u64) -> Result<Vec<u8>, GcodeError> {
+fn read_range<R: Read + Seek>(
+    source: &mut R,
+    start: u64,
+    count: u64,
+) -> Result<Vec<u8>, GcodeError> {
     source.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
     // `take` bounds the read even if the file grows while it is read.
@@ -62,7 +90,9 @@ fn scan(raw: &mut Raw, buf: &[u8], window: Window) {
     let mut line_number = 0usize;
     for_each_line(buf, window, |line| {
         line_number += 1;
-        let Some(body) = line.trim_start().strip_prefix(';') else { return };
+        let Some(body) = line.trim_start().strip_prefix(';') else {
+            return;
+        };
         let body = body.trim_start();
 
         if let Some(open) = thumbnail.as_mut() {
@@ -149,10 +179,24 @@ fn begin_thumbnail(rest: &str) -> Thumbnail {
     let height = size.and_then(|(_, h)| h.parse::<u32>().ok());
     let declared = parts.next().and_then(|n| n.parse::<usize>().ok());
     match (width, height, declared) {
-        (Some(width), Some(height), Some(declared)) if declared > 0 && declared <= MAX_THUMBNAIL_CHARS => {
-            Thumbnail { width, height, declared, data: String::new(), bad: false }
+        (Some(width), Some(height), Some(declared))
+            if declared > 0 && declared <= MAX_THUMBNAIL_CHARS =>
+        {
+            Thumbnail {
+                width,
+                height,
+                declared,
+                data: String::new(),
+                bad: false,
+            }
         }
-        _ => Thumbnail { width: 0, height: 0, declared: 0, data: String::new(), bad: true },
+        _ => Thumbnail {
+            width: 0,
+            height: 0,
+            declared: 0,
+            data: String::new(),
+            bad: true,
+        },
     }
 }
 

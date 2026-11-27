@@ -3,26 +3,30 @@
 //! of `fsops` goes through it yet.
 use super::{cstring, cvt, Directory};
 use crate::fs_portable::backend::{
-    AliasMap, DirHandle, DirMode, EntryKind, EntryMeta, FileBackend, FileMode, MountAlias, Name, OpenFile,
+    AliasMap, DirHandle, DirMode, EntryKind, EntryMeta, FileBackend, FileMode, MountAlias, Name,
+    OpenFile,
 };
 use crate::fs_portable::capabilities::{
     Capabilities, FileKey, IdentityKind, Level, NlinkKind, Normalization,
 };
 use crate::fs_portable::path::{NativePath, Style};
 use std::{
-    io::{Read, Write},
-    path::Path,
     fs::File,
     io,
+    io::{Read, Write},
     os::{
         fd::AsRawFd,
         unix::fs::{MetadataExt, PermissionsExt},
     },
+    path::Path,
     time::Duration,
 };
 
 fn key_of(meta: &std::fs::Metadata) -> FileKey {
-    FileKey { volume: meta.dev(), index: u128::from(meta.ino()) }
+    FileKey {
+        volume: meta.dev(),
+        index: u128::from(meta.ino()),
+    }
 }
 fn owned_by_me_with_mode(meta: &std::fs::Metadata, mask: u32, mode: u32) -> Level {
     // SAFETY: geteuid has no preconditions and cannot fail.
@@ -87,7 +91,12 @@ impl DirHandle for Directory {
         let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
         // SAFETY: live descriptor, valid C string, the buffer is only read after success.
         cvt(unsafe {
-            libc::fstatat(self.0.as_raw_fd(), name.as_ptr(), stat.as_mut_ptr(), libc::AT_SYMLINK_NOFOLLOW)
+            libc::fstatat(
+                self.0.as_raw_fd(),
+                name.as_ptr(),
+                stat.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
         })?;
         let stat = unsafe { stat.assume_init() };
         let kind = match stat.st_mode & libc::S_IFMT {
@@ -97,7 +106,10 @@ impl DirHandle for Directory {
         };
         Ok(EntryMeta {
             kind,
-            key: FileKey { volume: stat.st_dev as u64, index: u128::from(stat.st_ino as u64) },
+            key: FileKey {
+                volume: stat.st_dev as u64,
+                index: u128::from(stat.st_ino as u64),
+            },
             len: stat.st_size as u64,
             nlink: Some(stat.st_nlink as u64),
         })
@@ -188,7 +200,12 @@ fn probe_files(root: &Directory, trash: &Directory, id: &str) -> io::Result<Capa
     let link = Name::new(&format!(".fsops-probe-{id}-link"))?;
     let target = Name::new(&format!(".fsops-target-{id}"))?;
     let result = probe_steps(root, trash, &name, &link, &target);
-    for (dir, leftover) in [(root, &name), (root, &link), (trash, &target), (trash, &name)] {
+    for (dir, leftover) in [
+        (root, &name),
+        (root, &link),
+        (trash, &target),
+        (trash, &name),
+    ] {
         let _ = DirHandle::unlink(dir, leftover);
     }
     // Only the result of the steps counts; a directory sync that fails here was judged above.
@@ -283,7 +300,11 @@ fn probe_steps(
         case_insensitive_names: Level::Unknown,
         unicode_normalization: Normalization::None,
         detects_mount_aliases,
-        private_files: if trash.owned_private()? == Level::Yes { Level::Yes } else { Level::No },
+        private_files: if trash.owned_private()? == Level::Yes {
+            Level::Yes
+        } else {
+            Level::No
+        },
         // Deleting goes by name; no delete through the checked object exists here.
         unlink_verified_object: Level::No,
     })
@@ -297,7 +318,10 @@ fn unescape_mount_path(s: &str) -> io::Result<Option<String>> {
         if b == b'\\' {
             let mut n = 0u16;
             for _ in 0..3 {
-                let digit = input.next().filter(|b| (b'0'..=b'7').contains(b)).ok_or_else(bad)?;
+                let digit = input
+                    .next()
+                    .filter(|b| (b'0'..=b'7').contains(b))
+                    .ok_or_else(bad)?;
                 n = n * 8 + u16::from(digit - b'0');
             }
             bytes.push(u8::try_from(n).map_err(|_| bad())?);
@@ -316,9 +340,16 @@ pub(crate) fn parse_mountinfo(text: &str) -> io::Result<AliasMap> {
         if fields.len() < 6 {
             return Err(bad());
         }
-        let (root, point) = (unescape_mount_path(fields[3])?, unescape_mount_path(fields[4])?);
+        let (root, point) = (
+            unescape_mount_path(fields[3])?,
+            unescape_mount_path(fields[4])?,
+        );
         if let (Some(root), Some(point)) = (root, point) {
-            out.push(MountAlias { mount_id: fields[0].parse().map_err(|_| bad())?, root, point });
+            out.push(MountAlias {
+                mount_id: fields[0].parse().map_err(|_| bad())?,
+                root,
+                point,
+            });
         }
     }
     Ok(out)
@@ -333,7 +364,11 @@ impl FileBackend for HandleBackend {
         Directory::open(Path::new(root.as_str()))
     }
     fn probe(&self, root: &Directory, trash: &Directory) -> io::Result<Capabilities> {
-        let id: String = self.random_op_id()?.iter().map(|b| format!("{b:02x}")).collect();
+        let id: String = self
+            .random_op_id()?
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         probe_files(root, trash, &id)
     }
     fn mount_aliases(&self) -> io::Result<AliasMap> {

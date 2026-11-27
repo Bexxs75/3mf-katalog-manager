@@ -19,6 +19,7 @@ import { ImportLockContext } from './hooks/ImportLockContext';
 import { PlateOverviewContext } from './hooks/PlateOverviewContext';
 import { useDuplicateRemoval } from './hooks/useDuplicateRemoval';
 import { PlateOverviewDialog } from './components/PlateOverviewDialog';
+import { SplitterDialog } from './components/SplitterDialog';
 import { StlExportDialog } from './components/StlExportDialog';
 import { modelFileType } from './lib/stlExport';
 import { PrintDataRereadProvider } from './hooks/usePrintDataReread';
@@ -496,6 +497,7 @@ export default function App() {
   const [pendingPlateIds, setPendingPlateIds] = useState<string[]>([]);
   const [pendingStlModels, setPendingStlModels] = useState<{ id: string; name: string; fileType: string }[]>([]);
   const [plateOverviewId, setPlateOverviewId] = useState<string | null>(null);
+  const [splitterModel, setSplitterModel] = useState<{ id: string; name: string } | null>(null);
   const [stlExportModel, setStlExportModel] = useState<{ id: string; name: string; fileType: string } | null>(null);
   // A queue belongs to the catalog it was started in.
   useEffect(() => { if (mainView !== 'catalog') { setPendingPlateIds([]); setPendingStlModels([]); } }, [mainView]);
@@ -1009,6 +1011,7 @@ export default function App() {
               onOpenPlateOverview={contextPlateModels.length ? () => {
                 setPendingPlateIds(contextPlateModels.slice(1).map(model => model.id)); openPlateOverview(contextPlateModels[0].id);
               } : undefined}
+              onOpenSplitter={contextModels.length === 1 ? () => setSplitterModel({ id: contextModels[0].id, name: contextModels[0].name }) : undefined}
               onSaveAsStl={contextStlModels.length ? () => {
                 const models = contextStlModels.map(model => ({ id: model.id, name: model.name, fileType: modelFileType(model) }));
                 setPendingStlModels(models.slice(1)); setStlExportModel(models[0]);
@@ -1056,6 +1059,9 @@ export default function App() {
             onClose={() => closeOpenFiles(openFiles.filter((r): r is ExternalRequest => r.kind === 'external'), true)} />}
 
           {stlExportModel && <StlExportDialog key={stlExportModel.id} model={stlExportModel} onClose={() => { setStlExportModel(null); setPendingStlModels([]); }} onFinished={() => { setStlExportModel(pendingStlModels[0] ?? null); setPendingStlModels(pendingStlModels.slice(1)); }} />}
+
+          {splitterModel && <SplitterDialog key={splitterModel.id} fileId={splitterModel.id} modelName={splitterModel.name} onClose={() => setSplitterModel(null)}
+            onSaved={saved => { if (saved.imported) store.mergeImported(saved.imported); refreshBundles().catch(error => console.error('[bundles] refresh failed:', error)); }} />}
 
           {plateOverviewModel && (
             <PlateOverviewDialog key={plateOverviewModel.id} model={plateOverviewModel}

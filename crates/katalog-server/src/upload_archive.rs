@@ -27,11 +27,11 @@ use katalog_core::{
 use serde_json::Value;
 use std::{
     collections::HashSet,
-    time::{Duration, Instant},
     io::Read,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     sync::{atomic::AtomicBool, Arc},
+    time::{Duration, Instant},
 };
 
 /// Largest dictionary / model memory ONE 7z decoder may reserve. Typical 7-Zip
@@ -78,12 +78,16 @@ fn extraction_failure(error: ArchiveError) -> Failure {
         ArchiveError::Encrypted => Failure::Invalid("archive_encrypted"),
         ArchiveError::Unsupported(_) => Failure::Invalid("archive_format_unsupported"),
         ArchiveError::Unreadable(_) => Failure::Invalid("archive_unreadable"),
-        ArchiveError::LimitExceeded | ArchiveError::TooManyEntries => Failure::Invalid("archive_too_large"),
+        ArchiveError::LimitExceeded | ArchiveError::TooManyEntries => {
+            Failure::Invalid("archive_too_large")
+        }
         ArchiveError::Cancelled => Failure::Cancelled,
         ArchiveError::TimedOut => Failure::Invalid("archive_timeout"),
         ArchiveError::MemoryLimit => Failure::Invalid("archive_memory_limit"),
         // A path deeper than the file system allows is a property of the archive.
-        ArchiveError::Io(e) if e.raw_os_error() == Some(36) => Failure::Invalid("archive_unreadable"),
+        ArchiveError::Io(e) if e.raw_os_error() == Some(36) => {
+            Failure::Invalid("archive_unreadable")
+        }
         // An error without an OS error number did not come from our disk but from
         // decoding (checksum mismatch, truncated stream): the archive is damaged.
         ArchiveError::Io(e) if e.raw_os_error().is_none() => Failure::Invalid("archive_unreadable"),
@@ -107,7 +111,13 @@ pub(crate) struct Hook {
 pub(crate) static HOOKS: std::sync::Mutex<Vec<(String, Hook)>> = std::sync::Mutex::new(Vec::new());
 #[cfg(test)]
 fn hook_for(name: &str) -> Hook {
-    HOOKS.lock().unwrap().iter().find(|(n, _)| n == name).map(|(_, h)| h.clone()).unwrap_or_default()
+    HOOKS
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, h)| h.clone())
+        .unwrap_or_default()
 }
 
 // Lets a test act between the end of unpacking and the hand-over to the journal.
@@ -152,7 +162,9 @@ fn walk_files(root: &Path) -> std::io::Result<Vec<(PathBuf, String)>> {
 
 fn head_of(path: &Path) -> std::io::Result<Vec<u8>> {
     let mut head = Vec::new();
-    std::fs::File::open(path)?.take(65536).read_to_end(&mut head)?;
+    std::fs::File::open(path)?
+        .take(65536)
+        .read_to_end(&mut head)?;
     Ok(head)
 }
 
@@ -260,11 +272,15 @@ pub(crate) fn expand(
     for (dir, file) in walk_files(&staging.0).map_err(StoreError::from)? {
         let source = dir.join(&file);
         let ext = extension(&file);
-        let Ok(name) = clean_name(&file) else { continue };
+        let Ok(name) = clean_name(&file) else {
+            continue;
+        };
         if !is_model_extension(&ext) {
             continue;
         }
-        let size = std::fs::symlink_metadata(&source).map_err(StoreError::from)?.len();
+        let size = std::fs::symlink_metadata(&source)
+            .map_err(StoreError::from)?
+            .len();
         let limit = if matches!(ext.as_str(), "stl" | "obj") {
             ctx.upload.max_bytes.min(mesh_limit)
         } else {
@@ -292,9 +308,13 @@ pub(crate) fn expand(
     let occupied = occupied_paths(ctx.db_path)?;
     let models = staged.len() as u32;
     let skipped = inspected.file_count.saturating_sub(models);
-    let children =
-        ctx.store
-            .adopt_extracted(&entry.id, ctx.job_id, &staged, &occupied, summary(models, skipped))?;
+    let children = ctx.store.adopt_extracted(
+        &entry.id,
+        ctx.job_id,
+        &staged,
+        &occupied,
+        summary(models, skipped),
+    )?;
     Ok(Expanded {
         children,
         models,

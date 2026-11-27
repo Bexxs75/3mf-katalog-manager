@@ -17,7 +17,10 @@ impl log::Log for Capture {
         true
     }
     fn log(&self, r: &log::Record) {
-        self.0.lock().unwrap().push(format!("{} {} {}", r.level(), r.target(), r.args()));
+        self.0
+            .lock()
+            .unwrap()
+            .push(format!("{} {} {}", r.level(), r.target(), r.args()));
     }
     fn flush(&self) {}
 }
@@ -39,7 +42,11 @@ fn server(status: u16, fixture: bool) -> String {
                 }
             }
             let body = if fixture {
-                std::fs::read(format!("{}/tests/fixtures/moonraker/server_info_v0_8_0_209.json", env!("CARGO_MANIFEST_DIR"))).unwrap()
+                std::fs::read(format!(
+                    "{}/tests/fixtures/moonraker/server_info_v0_8_0_209.json",
+                    env!("CARGO_MANIFEST_DIR")
+                ))
+                .unwrap()
             } else {
                 format!(r#"{{"error":"bad key {KEY}"}}"#).into_bytes()
             };
@@ -87,7 +94,10 @@ fn api_key_is_in_no_log_line_and_no_error_text() {
     texts.push(format!("{hostile:?}"));
 
     let logs = CAPTURE.0.lock().unwrap().join("\n");
-    assert!(logs.contains("drucker"), "the connection test must log something, or this test proves nothing");
+    assert!(
+        logs.contains("drucker"),
+        "the connection test must log something, or this test proves nothing"
+    );
     assert!(!logs.contains(KEY), "key in log output:\n{logs}");
     for t in &texts {
         assert!(!t.contains(KEY), "key in text: {t}");

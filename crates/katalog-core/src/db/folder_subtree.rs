@@ -8,7 +8,9 @@ pub const FOLDER_SUBTREE_CTE: &str = "WITH RECURSIVE subtree(id) AS (SELECT id F
 
 /// Ids of the folder and all its descendants, ascending.
 pub fn folder_subtree_ids(c: &Connection, id: i64) -> rusqlite::Result<Vec<i64>> {
-    let mut stmt = c.prepare(&format!("{FOLDER_SUBTREE_CTE} SELECT id FROM subtree ORDER BY id"))?;
+    let mut stmt = c.prepare(&format!(
+        "{FOLDER_SUBTREE_CTE} SELECT id FROM subtree ORDER BY id"
+    ))?;
     let ids = stmt.query_map([id], |r| r.get(0))?.collect();
     ids
 }
@@ -30,10 +32,15 @@ mod tests {
         assert_eq!(folder_subtree_ids(&c, 4).unwrap(), vec![4]);
         assert_eq!(folder_subtree_ids(&c, 99).unwrap(), Vec::<i64>::new());
         // A damaged catalog may contain a parent loop; the query must still terminate.
-        c.execute("UPDATE folders SET parent_id=3 WHERE id=1", []).unwrap();
+        c.execute("UPDATE folders SET parent_id=3 WHERE id=1", [])
+            .unwrap();
         assert_eq!(folder_subtree_ids(&c, 1).unwrap(), vec![1, 2, 3]);
         let n: i64 = c
-            .query_row(&format!("{FOLDER_SUBTREE_CTE} SELECT COUNT(*) FROM subtree"), [2], |r| r.get(0))
+            .query_row(
+                &format!("{FOLDER_SUBTREE_CTE} SELECT COUNT(*) FROM subtree"),
+                [2],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(n, 3);
     }

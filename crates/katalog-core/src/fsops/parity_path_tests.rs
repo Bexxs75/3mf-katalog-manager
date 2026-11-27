@@ -37,10 +37,52 @@ fn valid_path_reference(path: &str) -> Result<&std::path::Path> {
 // ---- Tables ----
 
 const INPUTS: &[&str] = &[
-    "", "/", "//", "a", "/a", "a/", "/a/", "a/b", "/a/b", "/a//b", "/a/./b", "/a/../b", "/a/.", "/a/..",
-    ".", "..", "./a", "../a", "/.", "/..", "/a\\b", "\\a", "a\\", "/a\0b", "\0", "/\0", "/ a", "/a ", "/a/ ",
-    "/a.", "/.a", "/a/b.", "/é", "/e\u{301}", "/a b/c", "/...", "/a/b/c/d/e/f", "C:\\a", "/C:/a", "\\\\?\\C:\\a",
-    "//server/share", "/a/b/", "/ /", "/a/ /b", "/%2e%2e/a", "/a%2fb",
+    "",
+    "/",
+    "//",
+    "a",
+    "/a",
+    "a/",
+    "/a/",
+    "a/b",
+    "/a/b",
+    "/a//b",
+    "/a/./b",
+    "/a/../b",
+    "/a/.",
+    "/a/..",
+    ".",
+    "..",
+    "./a",
+    "../a",
+    "/.",
+    "/..",
+    "/a\\b",
+    "\\a",
+    "a\\",
+    "/a\0b",
+    "\0",
+    "/\0",
+    "/ a",
+    "/a ",
+    "/a/ ",
+    "/a.",
+    "/.a",
+    "/a/b.",
+    "/é",
+    "/e\u{301}",
+    "/a b/c",
+    "/...",
+    "/a/b/c/d/e/f",
+    "C:\\a",
+    "/C:/a",
+    "\\\\?\\C:\\a",
+    "//server/share",
+    "/a/b/",
+    "/ /",
+    "/a/ /b",
+    "/%2e%2e/a",
+    "/a%2fb",
 ];
 
 fn show<T: std::fmt::Debug>(r: &Result<T>) -> String {
@@ -105,8 +147,16 @@ fn differential() -> (u64, [u64; 3], u64) {
             lexical(&input).is_ok(),
             super::super::folders::valid_path_for_parity_tests(&input).is_ok(),
         ];
-        assert_eq!(components(&input), components_reference(&input), "components {input:?}");
-        assert_eq!(lexical(&input), lexical_reference(&input), "lexical {input:?}");
+        assert_eq!(
+            components(&input),
+            components_reference(&input),
+            "components {input:?}"
+        );
+        assert_eq!(
+            lexical(&input),
+            lexical_reference(&input),
+            "lexical {input:?}"
+        );
         assert_eq!(
             super::super::folders::valid_path_for_parity_tests(&input),
             valid_path_reference(&input).map(|_| ()),
@@ -127,7 +177,10 @@ fn differential() -> (u64, [u64; 3], u64) {
             accepted[i] += u64::from(*ok);
         }
         fnv(&mut hash, input.as_bytes());
-        fnv(&mut hash, &[0xff, current[0] as u8, current[1] as u8, current[2] as u8]);
+        fnv(
+            &mut hash,
+            &[0xff, current[0] as u8, current[1] as u8, current[2] as u8],
+        );
     }
     (count, accepted, hash)
 }
@@ -168,7 +221,10 @@ fn world() -> World {
 }
 fn mask(text: &str, w: &World) -> String {
     let mut text = text.to_owned();
-    for d in [fs::canonicalize(&w.dir).ok(), Some(w.dir.clone())].into_iter().flatten() {
+    for d in [fs::canonicalize(&w.dir).ok(), Some(w.dir.clone())]
+        .into_iter()
+        .flatten()
+    {
         text = text.replace(d.to_str().unwrap(), "<DIR>");
     }
     text
@@ -186,24 +242,84 @@ fn locate_and_resolve_relative_accept_and_reject_as_the_golden_table() {
     let r = w.root.to_str().unwrap();
     let o = w.other.to_str().unwrap();
     let located = [
-        format!("{r}/sub/f.stl"), format!("{r}/file.stl"), format!("{r}/"), r.to_owned(), format!("{r}x/f"),
-        format!("{r}/sub/../file.stl"), format!("{r}//file.stl"), format!("{r}/./file.stl"), format!("{r}/a\\b"),
-        format!("{o}/z"), o.to_owned(), "/".into(), "/nonexistent/x".into(), "relative/x".into(), String::new(),
-        format!("{r}/upload/x"), format!("{r}/link/x"), format!("{r}/a b/x"), format!("{r}/é"),
+        format!("{r}/sub/f.stl"),
+        format!("{r}/file.stl"),
+        format!("{r}/"),
+        r.to_owned(),
+        format!("{r}x/f"),
+        format!("{r}/sub/../file.stl"),
+        format!("{r}//file.stl"),
+        format!("{r}/./file.stl"),
+        format!("{r}/a\\b"),
+        format!("{o}/z"),
+        o.to_owned(),
+        "/".into(),
+        "/nonexistent/x".into(),
+        "relative/x".into(),
+        String::new(),
+        format!("{r}/upload/x"),
+        format!("{r}/link/x"),
+        format!("{r}/a b/x"),
+        format!("{r}/é"),
     ];
     for input in &located {
-        text += &mask(&format!("locate {input:?}: {}\n", show(&ctx.locate(input))), &w);
+        text += &mask(
+            &format!("locate {input:?}: {}\n", show(&ctx.locate(input))),
+            &w,
+        );
     }
     let relatives = [
-        "file.stl", "sub/f.stl", "sub", "sub/deep", "sub/deep/x", "missing", "missing/x", "", "/file.stl", "sub//f.stl",
-        "./file.stl", "sub/../file.stl", "sub/.", "a b", "a b/x", "link", "link/x", "sublink", "sublink/f.stl", "upload",
-        "upload/x", "upload/sub/x", "sub\\f", "sub/\0", "file.stl/x", ".katalog-papierkorb", ".katalog-papierkorb/x",
+        "file.stl",
+        "sub/f.stl",
+        "sub",
+        "sub/deep",
+        "sub/deep/x",
+        "missing",
+        "missing/x",
+        "",
+        "/file.stl",
+        "sub//f.stl",
+        "./file.stl",
+        "sub/../file.stl",
+        "sub/.",
+        "a b",
+        "a b/x",
+        "link",
+        "link/x",
+        "sublink",
+        "sublink/f.stl",
+        "upload",
+        "upload/x",
+        "upload/sub/x",
+        "sub\\f",
+        "sub/\0",
+        "file.stl/x",
+        ".katalog-papierkorb",
+        ".katalog-papierkorb/x",
     ];
-    for access in [Access::Source, Access::MoveTarget, Access::RenameTarget, Access::RestoreTarget, Access::Trash, Access::Directory] {
+    for access in [
+        Access::Source,
+        Access::MoveTarget,
+        Access::RenameTarget,
+        Access::RestoreTarget,
+        Access::Trash,
+        Access::Directory,
+    ] {
         for root in [0usize, 1, 2] {
             for rel in relatives {
-                let got = ctx.resolve_relative(root, rel, access).map(|x| format!("root={} relative={:?} name={:?}", x.root, x.relative, x.name));
-                text += &mask(&format!("resolve_relative root={root} {access:?} {rel:?}: {}\n", show(&got)), &w);
+                let got = ctx.resolve_relative(root, rel, access).map(|x| {
+                    format!(
+                        "root={} relative={:?} name={:?}",
+                        x.root, x.relative, x.name
+                    )
+                });
+                text += &mask(
+                    &format!(
+                        "resolve_relative root={root} {access:?} {rel:?}: {}\n",
+                        show(&got)
+                    ),
+                    &w,
+                );
             }
         }
     }
@@ -216,28 +332,72 @@ fn fs_context_new_accepts_and_rejects_as_the_golden_table() {
     fs::create_dir(w.dir.join("back\\slash")).unwrap();
     fs::create_dir(w.dir.join("dot.")).unwrap();
     let d = |s: &str| w.dir.join(s);
-    type Case<'a> = (&'a str, Vec<std::path::PathBuf>, Vec<(std::path::PathBuf, Protection)>);
+    type Case<'a> = (
+        &'a str,
+        Vec<std::path::PathBuf>,
+        Vec<(std::path::PathBuf, Protection)>,
+    );
     let cases: Vec<Case> = vec![
         ("one root", vec![d("models")], vec![]),
         ("two roots", vec![d("models"), d("other")], vec![]),
         ("no roots", vec![], vec![]),
         ("same root twice", vec![d("models"), d("models")], vec![]),
         ("nested roots", vec![d("models"), d("models/sub")], vec![]),
-        ("nested roots reversed", vec![d("models/sub"), d("models")], vec![]),
+        (
+            "nested roots reversed",
+            vec![d("models/sub"), d("models")],
+            vec![],
+        ),
         ("missing root", vec![d("nope")], vec![]),
         ("root is a file", vec![d("models/file.stl")], vec![]),
         ("root through symlink", vec![d("models/sublink")], vec![]),
         ("root with backslash", vec![d("back\\slash")], vec![]),
         ("root with trailing dot", vec![d("dot.")], vec![]),
-        ("root with dot segments", vec![d("models/sub/../sub")], vec![]),
-        ("upload folder inside root", vec![d("models")], vec![(d("models/upload"), Protection::Upload)]),
-        ("forbidden folder inside root", vec![d("models")], vec![(d("models/sub"), Protection::Forbidden)]),
-        ("forbidden folder is the root", vec![d("models")], vec![(d("models"), Protection::Forbidden)]),
-        ("forbidden folder above root", vec![d("models/sub")], vec![(d("models"), Protection::Forbidden)]),
-        ("upload folder above root", vec![d("models/sub")], vec![(d("models"), Protection::Upload)]),
-        ("catalog base above root", vec![d("models/sub")], vec![(d("models"), Protection::CatalogBase)]),
-        ("missing protected folder", vec![d("models")], vec![(d("nope"), Protection::Upload)]),
-        ("protected folder through symlink", vec![d("models")], vec![(d("models/sublink"), Protection::Forbidden)]),
+        (
+            "root with dot segments",
+            vec![d("models/sub/../sub")],
+            vec![],
+        ),
+        (
+            "upload folder inside root",
+            vec![d("models")],
+            vec![(d("models/upload"), Protection::Upload)],
+        ),
+        (
+            "forbidden folder inside root",
+            vec![d("models")],
+            vec![(d("models/sub"), Protection::Forbidden)],
+        ),
+        (
+            "forbidden folder is the root",
+            vec![d("models")],
+            vec![(d("models"), Protection::Forbidden)],
+        ),
+        (
+            "forbidden folder above root",
+            vec![d("models/sub")],
+            vec![(d("models"), Protection::Forbidden)],
+        ),
+        (
+            "upload folder above root",
+            vec![d("models/sub")],
+            vec![(d("models"), Protection::Upload)],
+        ),
+        (
+            "catalog base above root",
+            vec![d("models/sub")],
+            vec![(d("models"), Protection::CatalogBase)],
+        ),
+        (
+            "missing protected folder",
+            vec![d("models")],
+            vec![(d("nope"), Protection::Upload)],
+        ),
+        (
+            "protected folder through symlink",
+            vec![d("models")],
+            vec![(d("models/sublink"), Protection::Forbidden)],
+        ),
     ];
     let mut text = String::new();
     for (label, roots, protected) in cases {

@@ -20,8 +20,10 @@
 use crate::db;
 use crate::db::models::NewFile;
 use crate::disk_report::{self, Presence, Root as ReportRoot, RootStatus};
-use crate::fsops::{Access, Error as FsError, FsContext, Identity, Protection, is_root_content};
-use crate::import::files::{is_ignored_import_path, is_model_extension, read_web_model, WebImportLimits};
+use crate::fsops::{is_root_content, Access, Error as FsError, FsContext, Identity, Protection};
+use crate::import::files::{
+    is_ignored_import_path, is_model_extension, read_web_model, WebImportLimits,
+};
 use crate::rescan::{FileStamp, RescanError, StepReader};
 use crate::upload_fs::Directory;
 use rusqlite::{Connection, TransactionBehavior};
@@ -85,9 +87,20 @@ pub enum RowKind {
 
 #[derive(Debug, Clone)]
 enum Detail {
-    New { stamp: FileStamp, entry: Ident },
-    Model { id: i64, path: String, content_hash: Option<String> },
-    Companion { id: i64, file_id: i64, path: String },
+    New {
+        stamp: FileStamp,
+        entry: Ident,
+    },
+    Model {
+        id: i64,
+        path: String,
+        content_hash: Option<String>,
+    },
+    Companion {
+        id: i64,
+        file_id: i64,
+        path: String,
+    },
 }
 
 /// One planned row: what the preview saw. Never leaves the server.
@@ -125,7 +138,11 @@ impl PlanRow {
 /// Shape violations are `Outside`, an unsupported ending is `Invalid`. Backslash is an ordinary
 /// character; only `/` separates.
 pub fn validate_relative(path: &str) -> Res<PathBuf> {
-    if path.is_empty() || path.len() > MAX_PATH_BYTES || path.contains('\0') || path.starts_with('/') {
+    if path.is_empty()
+        || path.len() > MAX_PATH_BYTES
+        || path.contains('\0')
+        || path.starts_with('/')
+    {
         return Err(SkipReason::Outside);
     }
     let parts: Vec<&str> = path.split('/').collect();
@@ -134,14 +151,21 @@ pub fn validate_relative(path: &str) -> Res<PathBuf> {
     }
     let mut out = PathBuf::new();
     for part in &parts {
-        if part.is_empty() || *part == "." || *part == ".." || is_ignored_import_path(Path::new(part)) {
+        if part.is_empty()
+            || *part == "."
+            || *part == ".."
+            || is_ignored_import_path(Path::new(part))
+        {
             return Err(SkipReason::Outside);
         }
         out.push(part);
     }
     // `.part`/hidden/`~$` are already excluded above for every component, the folder rule is the rest.
     let (last, dirs) = parts.split_last().expect("split gives at least one part");
-    if dirs.iter().any(|d| crate::companions::is_extras_dir_name(Path::new(d))) {
+    if dirs
+        .iter()
+        .any(|d| crate::companions::is_extras_dir_name(Path::new(d)))
+    {
         return Err(SkipReason::Outside);
     }
     if !is_model_extension(Path::new(last)) {
@@ -151,7 +175,11 @@ pub fn validate_relative(path: &str) -> Res<PathBuf> {
 }
 
 fn normalized_lowercase(text: &str) -> String {
-    text.nfc().collect::<String>().to_lowercase().nfc().collect()
+    text.nfc()
+        .collect::<String>()
+        .to_lowercase()
+        .nfc()
+        .collect()
 }
 
 /// Every path the catalog holds (active and in the trash), compared without regard to case and
@@ -162,12 +190,18 @@ impl CatalogPaths {
     pub fn load(conn: &Connection) -> Res<Self> {
         let paths = conn
             .prepare("SELECT path FROM files")
-            .and_then(|mut s| s.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<HashSet<_>, _>>())
+            .and_then(|mut s| {
+                s.query_map([], |r| r.get::<_, String>(0))?
+                    .collect::<Result<HashSet<_>, _>>()
+            })
             .map_err(|_| SkipReason::Failed)?;
-        Ok(Self(paths.iter().map(|p| normalized_lowercase(p)).collect()))
+        Ok(Self(
+            paths.iter().map(|p| normalized_lowercase(p)).collect(),
+        ))
     }
     pub fn contains(&self, path: &Path) -> bool {
-        self.0.contains(&normalized_lowercase(&path.to_string_lossy()))
+        self.0
+            .contains(&normalized_lowercase(&path.to_string_lossy()))
     }
 }
 
@@ -243,7 +277,12 @@ impl Anchored {
             .collect::<Option<Vec<_>>>()
             .ok_or(SkipReason::RootUnavailable)?;
         let ctx = FsContext::new(&paths, &protected).map_err(|_| SkipReason::RootUnavailable)?;
-        Ok(Self { roots, slots, ctx, excluded })
+        Ok(Self {
+            roots,
+            slots,
+            ctx,
+            excluded,
+        })
     }
 
     /// Root and relative path of a stored absolute path, indexed like the report.
@@ -252,7 +291,10 @@ impl Anchored {
     }
 
     fn stored_root(&self, root: usize) -> Res<&Path> {
-        self.roots.get(root).map(|r| r.stored.as_path()).ok_or(SkipReason::RootUnavailable)
+        self.roots
+            .get(root)
+            .map(|r| r.stored.as_path())
+            .ok_or(SkipReason::RootUnavailable)
     }
 
     /// Identity of the pinned handle of `root`; `None` for a root without one.
@@ -273,8 +315,12 @@ impl Anchored {
     /// The root must still be the one the plan saw: the pinned handle and a fresh open of its
     /// path both have the planned identity.
     pub fn check_root_identity(&self, root: usize, expected: Ident) -> Res<()> {
-        let pinned = self.root_identity(root).ok_or(SkipReason::RootUnavailable)?;
-        let fresh = self.fresh_root_identity(root).ok_or(SkipReason::RootUnavailable)?;
+        let pinned = self
+            .root_identity(root)
+            .ok_or(SkipReason::RootUnavailable)?;
+        let fresh = self
+            .fresh_root_identity(root)
+            .ok_or(SkipReason::RootUnavailable)?;
         if pinned != expected || fresh != expected {
             return Err(SkipReason::RootUnavailable);
         }
@@ -285,8 +331,12 @@ impl Anchored {
     /// the root must be readable and not empty while the catalog holds active models below it
     /// (an unmounted volume, or a root replaced by an empty folder).
     pub fn root_usable(&self, conn: &Connection, root: usize) -> bool {
-        let Some(slot) = self.slots.get(root).copied().flatten() else { return false };
-        let Ok(names) = self.ctx.roots[slot].handle.names() else { return false };
+        let Some(slot) = self.slots.get(root).copied().flatten() else {
+            return false;
+        };
+        let Ok(names) = self.ctx.roots[slot].handle.names() else {
+            return false;
+        };
         let has_content = names.iter().any(|n| is_root_content(n));
         has_content || !self.catalog_holds_models_below(conn, root)
     }
@@ -301,7 +351,9 @@ impl Anchored {
     }
 
     fn catalog_holds_models_below(&self, conn: &Connection, root: usize) -> bool {
-        let Some(r) = self.roots.get(root) else { return true };
+        let Some(r) = self.roots.get(root) else {
+            return true;
+        };
         let prefix = |p: &Path| format!("{}/", p.to_string_lossy().trim_end_matches('/'));
         let (a, b) = (prefix(&r.stored), prefix(&r.canonical));
         conn.query_row(
@@ -315,7 +367,12 @@ impl Anchored {
     }
 
     fn resolve(&self, root: usize, relative: &str) -> Result<crate::fsops::Resolved, Lookup> {
-        let slot = self.slots.get(root).copied().flatten().ok_or(Lookup::Unclear)?;
+        let slot = self
+            .slots
+            .get(root)
+            .copied()
+            .flatten()
+            .ok_or(Lookup::Unclear)?;
         match self.ctx.resolve_relative(slot, relative, Access::Source) {
             Ok(resolved) => {
                 let parent = Identity::of(&resolved.parent).map_err(|_| Lookup::Unclear)?;
@@ -347,7 +404,12 @@ impl Anchored {
         }
         match resolved.parent.read(&resolved.name) {
             Ok(_) => Presence::File,
-            Err(e) if errno(&e) == Some(libc::ELOOP) || e.kind() == std::io::ErrorKind::InvalidData => Presence::Other,
+            Err(e)
+                if errno(&e) == Some(libc::ELOOP)
+                    || e.kind() == std::io::ErrorKind::InvalidData =>
+            {
+                Presence::Other
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Presence::Missing,
             Err(_) => Presence::Unknown,
         }
@@ -361,17 +423,32 @@ impl Anchored {
             Lookup::Gone => SkipReason::Changed,
             _ => SkipReason::Outside,
         })?;
-        let entry = resolved.parent.entry_identity(&resolved.name).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound { SkipReason::Changed } else { SkipReason::Outside }
-        })?;
+        let entry = resolved
+            .parent
+            .entry_identity(&resolved.name)
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    SkipReason::Changed
+                } else {
+                    SkipReason::Outside
+                }
+            })?;
         let file = resolved.parent.read(&resolved.name).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound { SkipReason::Changed } else { SkipReason::Outside }
+            if e.kind() == std::io::ErrorKind::NotFound {
+                SkipReason::Changed
+            } else {
+                SkipReason::Outside
+            }
         })?;
         let meta = file.metadata().map_err(|_| SkipReason::Outside)?;
         if (meta.dev(), meta.ino()) != entry {
             return Err(SkipReason::Changed);
         }
-        Ok(Opened { file, stamp: FileStamp::of(&meta), entry })
+        Ok(Opened {
+            file,
+            stamp: FileStamp::of(&meta),
+            entry,
+        })
     }
 
     /// The identity of the entry as it is now (re-resolved from the root, nothing cached).
@@ -384,9 +461,16 @@ impl Anchored {
 // planning (preview) and re-checking (apply)
 
 /// A file the report listed as new. Everything that can be seen without writing.
-pub fn plan_new_file(anchored: &Anchored, known: &CatalogPaths, root: usize, relative: &str) -> Res<PlanRow> {
+pub fn plan_new_file(
+    anchored: &Anchored,
+    known: &CatalogPaths,
+    root: usize,
+    relative: &str,
+) -> Res<PlanRow> {
     let rel = validate_relative(relative)?;
-    let root_identity = anchored.root_identity(root).ok_or(SkipReason::RootUnavailable)?;
+    let root_identity = anchored
+        .root_identity(root)
+        .ok_or(SkipReason::RootUnavailable)?;
     let r = &anchored.roots[root];
     if known.contains(&r.stored.join(&rel)) || known.contains(&r.canonical.join(&rel)) {
         return Err(SkipReason::AlreadyInCatalog);
@@ -398,7 +482,10 @@ pub fn plan_new_file(anchored: &Anchored, known: &CatalogPaths, root: usize, rel
         root,
         root_identity,
         relative: relative.to_owned(),
-        detail: Detail::New { stamp: opened.stamp, entry: opened.entry },
+        detail: Detail::New {
+            stamp: opened.stamp,
+            entry: opened.entry,
+        },
     })
 }
 
@@ -411,18 +498,28 @@ struct ModelNow {
 }
 fn judge_missing(conn: &Connection, anchored: &Anchored, id: i64) -> Res<ModelNow> {
     let (path, content_hash, active): (String, Option<String>, bool) = conn
-        .query_row("SELECT path, content_hash, deleted_at IS NULL FROM files WHERE id = ?1", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
+        .query_row(
+            "SELECT path, content_hash, deleted_at IS NULL FROM files WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
         .map_err(|_| SkipReason::Changed)?;
     if !active {
         return Err(SkipReason::Changed);
     }
     let (root, relative) = anchored.locate(&path).ok_or(SkipReason::Outside)?;
-    let root_identity = anchored.root_identity(root).ok_or(SkipReason::RootUnavailable)?;
+    let root_identity = anchored
+        .root_identity(root)
+        .ok_or(SkipReason::RootUnavailable)?;
     anchored.check_root(conn, root, root_identity)?;
     match anchored.presence(root, &relative) {
-        Presence::Missing => Ok(ModelNow { root, relative, root_identity, path, content_hash }),
+        Presence::Missing => Ok(ModelNow {
+            root,
+            relative,
+            root_identity,
+            path,
+            content_hash,
+        }),
         Presence::File | Presence::Other => Err(SkipReason::ExistsAgain),
         Presence::Unknown => Err(SkipReason::Unclear),
     }
@@ -437,14 +534,25 @@ pub fn plan_missing_model(conn: &Connection, anchored: &Anchored, id: i64) -> Re
         root: now.root,
         root_identity: now.root_identity,
         relative: now.relative,
-        detail: Detail::Model { id, path: now.path, content_hash: now.content_hash },
+        detail: Detail::Model {
+            id,
+            path: now.path,
+            content_hash: now.content_hash,
+        },
     })
 }
 
 /// Right before removing a missing model: the row, the root and the absence are checked again
 /// against the plan. Writes nothing.
 pub fn recheck_missing(row: &PlanRow, conn: &Connection, anchored: &Anchored) -> Res<()> {
-    let Detail::Model { id, path, content_hash } = &row.detail else { return Err(SkipReason::Failed) };
+    let Detail::Model {
+        id,
+        path,
+        content_hash,
+    } = &row.detail
+    else {
+        return Err(SkipReason::Failed);
+    };
     // The planned identity first: a replaced root must never reach the presence test.
     anchored.check_root(conn, row.root, row.root_identity)?;
     let now = judge_missing(conn, anchored, *id)?;
@@ -480,11 +588,20 @@ fn judge_companion(conn: &Connection, anchored: &Anchored, id: i64) -> Res<Compa
         return Err(SkipReason::Changed);
     }
     let (root, relative) = anchored.locate(&path).ok_or(SkipReason::Outside)?;
-    let root_identity = anchored.root_identity(root).ok_or(SkipReason::RootUnavailable)?;
+    let root_identity = anchored
+        .root_identity(root)
+        .ok_or(SkipReason::RootUnavailable)?;
     // The same root rules as for models: an emptied or replaced root would make every companion "missing".
     anchored.check_root(conn, root, root_identity)?;
     let presence = anchored.presence(root, &relative);
-    Ok(CompanionNow { file_id, path, root, relative, root_identity, presence })
+    Ok(CompanionNow {
+        file_id,
+        path,
+        root,
+        relative,
+        root_identity,
+        presence,
+    })
 }
 
 /// A companion row the report listed as dangling (nothing there, or something that is not a file).
@@ -501,13 +618,19 @@ pub fn plan_dangling_companion(conn: &Connection, anchored: &Anchored, id: i64) 
         root: now.root,
         root_identity: now.root_identity,
         relative: now.relative,
-        detail: Detail::Companion { id, file_id: now.file_id, path: now.path },
+        detail: Detail::Companion {
+            id,
+            file_id: now.file_id,
+            path: now.path,
+        },
     })
 }
 
 /// Right before removing a dangling companion row. Writes nothing.
 pub fn recheck_dangling(row: &PlanRow, conn: &Connection, anchored: &Anchored) -> Res<()> {
-    let Detail::Companion { id, file_id, path } = &row.detail else { return Err(SkipReason::Failed) };
+    let Detail::Companion { id, file_id, path } = &row.detail else {
+        return Err(SkipReason::Failed);
+    };
     anchored.check_root(conn, row.root, row.root_identity)?;
     let now = judge_companion(conn, anchored, *id)?;
     if now.path != *path
@@ -562,10 +685,15 @@ pub fn read_new_file(
     limits: WebImportLimits,
     step: Option<StepReader<'_>>,
 ) -> Res<PreparedNew> {
-    let Detail::New { stamp, entry } = &row.detail else { return Err(SkipReason::Failed) };
+    let Detail::New { stamp, entry } = &row.detail else {
+        return Err(SkipReason::Failed);
+    };
     anchored.check_root_identity(row.root, row.root_identity)?;
     let rel = validate_relative(&row.relative)?;
-    let extension = rel.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let extension = rel
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
     let is_step = matches!(extension.as_deref(), Some("stp" | "step"));
     if is_step && step.is_none() {
         return Err(SkipReason::StepUnavailable);
@@ -576,16 +704,22 @@ pub fn read_new_file(
     }
     let stored_root = anchored.stored_root(row.root)?.to_path_buf();
     let logical = stored_root.join(&rel);
-    let name = rel.file_name().and_then(|n| n.to_str()).ok_or(SkipReason::Outside)?.to_owned();
+    let name = rel
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(SkipReason::Outside)?
+        .to_owned();
     let handle = opened.file.try_clone().map_err(|_| SkipReason::Failed)?;
     let step_metadata = match step {
         Some(read) if is_step => Some(read(&opened.file).map_err(from_rescan)?),
         _ => None,
     };
-    let mut new_file = read_web_model(opened.file, &logical, &name, limits).map_err(|kind| match kind.as_str() {
-        "resource_limit" => SkipReason::TooLarge,
-        "changed" => SkipReason::Changed,
-        _ => SkipReason::Invalid,
+    let mut new_file = read_web_model(opened.file, &logical, &name, limits).map_err(|kind| {
+        match kind.as_str() {
+            "resource_limit" => SkipReason::TooLarge,
+            "changed" => SkipReason::Changed,
+            _ => SkipReason::Invalid,
+        }
     })?;
     if let Some((dimensions_mm, volume_cm3, object_count)) = step_metadata {
         new_file.dimensions_mm = dimensions_mm;
@@ -596,14 +730,22 @@ pub fn read_new_file(
     if FileStamp::of(&handle.metadata().map_err(|_| SkipReason::Changed)?) != *stamp {
         return Err(SkipReason::Changed);
     }
-    Ok(PreparedNew { row: row.clone(), handle, new_file, stored_root, logical })
+    Ok(PreparedNew {
+        row: row.clone(),
+        handle,
+        new_file,
+        stored_root,
+        logical,
+    })
 }
 
 /// Rows for every directory level from `root_dir` to `dir`, like the import does it (a root that is
 /// new is hung below its cataloged parent folder). Only rows are written; nothing happens on disk,
 /// and the caller has resolved `dir` as an existing directory.
 pub fn ensure_folder_chain(conn: &Connection, root_dir: &Path, dir: &Path) -> Result<i64, String> {
-    let inside = dir.strip_prefix(root_dir).is_ok_and(|rel| rel.components().all(|c| matches!(c, Component::Normal(_))));
+    let inside = dir
+        .strip_prefix(root_dir)
+        .is_ok_and(|rel| rel.components().all(|c| matches!(c, Component::Normal(_))));
     if !inside {
         return Err("folder outside the root".into());
     }
@@ -620,17 +762,36 @@ pub fn ensure_folder_chain(conn: &Connection, root_dir: &Path, dir: &Path) -> Re
 /// current path entry resolved afresh must all still be what the preview saw and what was parsed.
 /// Anything else rolls the transaction back (no folder row, no file row) and returns `changed`
 /// (`outside` for a link). The window between that check and the COMMIT stays, as with the rescan.
-pub fn store_new_file(conn: &mut Connection, anchored: &Anchored, prepared: PreparedNew) -> Res<i64> {
-    let PreparedNew { row, handle, mut new_file, stored_root, logical } = prepared;
-    let Detail::New { stamp, entry } = &row.detail else { return Err(SkipReason::Failed) };
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|_| SkipReason::Failed)?;
+pub fn store_new_file(
+    conn: &mut Connection,
+    anchored: &Anchored,
+    prepared: PreparedNew,
+) -> Res<i64> {
+    let PreparedNew {
+        row,
+        handle,
+        mut new_file,
+        stored_root,
+        logical,
+    } = prepared;
+    let Detail::New { stamp, entry } = &row.detail else {
+        return Err(SkipReason::Failed);
+    };
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|_| SkipReason::Failed)?;
     let known = CatalogPaths::load(&tx)?;
-    let canonical_logical = anchored.roots[row.root].canonical.join(logical.strip_prefix(&stored_root).map_err(|_| SkipReason::Failed)?);
+    let canonical_logical = anchored.roots[row.root].canonical.join(
+        logical
+            .strip_prefix(&stored_root)
+            .map_err(|_| SkipReason::Failed)?,
+    );
     if known.contains(&logical) || known.contains(&canonical_logical) {
         return Err(SkipReason::AlreadyInCatalog);
     }
     let dir = logical.parent().ok_or(SkipReason::Outside)?;
-    new_file.folder_id = Some(ensure_folder_chain(&tx, &stored_root, dir).map_err(|_| SkipReason::Failed)?);
+    new_file.folder_id =
+        Some(ensure_folder_chain(&tx, &stored_root, dir).map_err(|_| SkipReason::Failed)?);
     let id = db::insert_file_within_tx(&tx, &new_file).map_err(|_| SkipReason::Failed)?;
     anchored.check_root_identity(row.root, row.root_identity)?;
     let meta = handle.metadata().map_err(|_| SkipReason::Changed)?;

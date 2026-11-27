@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
 use crate::threemf::print_info::{
-    PrintInfo, Reduced, SettingsState, SliceState, MAX_LAYER_HEIGHT_MM, MAX_NOZZLE_MM, MAX_PLATES, MAX_SECONDS,
-    MAX_TEMP_C, MAX_FILAMENT_COLORS, MIN_LAYER_HEIGHT_MM, MIN_NOZZLE_MM, MIN_SECONDS, MIN_TEMP_C,
-    PRINT_INFO_READER_VERSION,
+    PrintInfo, Reduced, SettingsState, SliceState, MAX_FILAMENT_COLORS, MAX_LAYER_HEIGHT_MM,
+    MAX_NOZZLE_MM, MAX_PLATES, MAX_SECONDS, MAX_TEMP_C, MIN_LAYER_HEIGHT_MM, MIN_NOZZLE_MM,
+    MIN_SECONDS, MIN_TEMP_C, PRINT_INFO_READER_VERSION,
 };
 use crate::threemf::source::sanitize_source_value;
 
@@ -160,9 +160,16 @@ impl PrintInfoRecord {
     /// for the two states that recognised a slicer project. Idempotent.
     pub fn validated(mut self) -> Self {
         self.reader_version = self.reader_version.max(1);
-        self.printer_model = self.printer_model.as_deref().and_then(sanitize_source_value);
+        self.printer_model = self
+            .printer_model
+            .as_deref()
+            .and_then(sanitize_source_value);
         self.bed_type = self.bed_type.as_deref().and_then(sanitize_source_value);
-        self.layer_height_mm = in_range(self.layer_height_mm, MIN_LAYER_HEIGHT_MM, MAX_LAYER_HEIGHT_MM);
+        self.layer_height_mm = in_range(
+            self.layer_height_mm,
+            MIN_LAYER_HEIGHT_MM,
+            MAX_LAYER_HEIGHT_MM,
+        );
         self.nozzle_mm = in_range(self.nozzle_mm, MIN_NOZZLE_MM, MAX_NOZZLE_MM);
         self.bed_temp_c = in_range(self.bed_temp_c, MIN_TEMP_C, MAX_TEMP_C);
         self.nozzle_temp_c = in_range(self.nozzle_temp_c, MIN_TEMP_C, MAX_TEMP_C);
@@ -182,7 +189,10 @@ impl PrintInfoRecord {
             self.nozzle_temp_c = None;
         }
 
-        if !matches!(self.slice_state, SliceState::Sliced | SliceState::NoSliceData) {
+        if !matches!(
+            self.slice_state,
+            SliceState::Sliced | SliceState::NoSliceData
+        ) {
             self.plates.clear();
         }
         let mut seen = std::collections::BTreeSet::new();
@@ -198,19 +208,26 @@ impl PrintInfoRecord {
                 break;
             }
             plate.plate_name = plate.plate_name.as_deref().and_then(sanitize_source_value);
-            plate.plate_bed_type = plate.plate_bed_type.as_deref().and_then(sanitize_source_value);
+            plate.plate_bed_type = plate
+                .plate_bed_type
+                .as_deref()
+                .and_then(sanitize_source_value);
             plate.print_seconds = plate
                 .print_seconds
                 .filter(|s| sliced && (MIN_SECONDS as i64..=MAX_SECONDS as i64).contains(s));
-            plate.first_layer_seconds = in_range(plate.first_layer_seconds, MIN_SECONDS, MAX_SECONDS);
+            plate.first_layer_seconds =
+                in_range(plate.first_layer_seconds, MIN_SECONDS, MAX_SECONDS);
             kept.push(plate);
         }
         self.plates = kept;
 
         // Same canonical form the reader produces: usable `#rrggbb`, distinct, at most 32.
-        let mut colors: Vec<String> = Vec::with_capacity(self.filament_colors.len().min(MAX_FILAMENT_COLORS));
+        let mut colors: Vec<String> =
+            Vec::with_capacity(self.filament_colors.len().min(MAX_FILAMENT_COLORS));
         for color in std::mem::take(&mut self.filament_colors) {
-            let usable = color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit());
+            let usable = color.len() == 7
+                && color.starts_with('#')
+                && color[1..].bytes().all(|b| b.is_ascii_hexdigit());
             let color = color.to_ascii_lowercase();
             if usable && !colors.contains(&color) && colors.len() < MAX_FILAMENT_COLORS {
                 colors.push(color);
@@ -226,7 +243,11 @@ impl PrintInfoRecord {
         256 + text(&self.printer_model)
             + text(&self.bed_type)
             + self.read_at.len()
-            + self.plates.iter().map(|p| 64 + text(&p.plate_name) + text(&p.plate_bed_type)).sum::<usize>()
+            + self
+                .plates
+                .iter()
+                .map(|p| 64 + text(&p.plate_name) + text(&p.plate_bed_type))
+                .sum::<usize>()
             + self.filament_colors.len() * 8
     }
 }
@@ -446,6 +467,14 @@ pub struct NewFilamentSpool {
     pub kind: String,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepOutDto {
+    pub id: String,
+    pub name: Option<String>,
+    pub outline: Vec<[f64; 2]>,
+}
+
 #[derive(Debug, Clone)]
 pub struct PrinterRecord {
     pub id: i64,
@@ -458,6 +487,8 @@ pub struct PrinterRecord {
     pub bed_x_mm: Option<f64>,
     pub bed_y_mm: Option<f64>,
     pub bed_z_mm: Option<f64>,
+    pub bed_shape: String,
+    pub keep_outs: Vec<KeepOutDto>,
 }
 
 #[derive(Debug, Clone)]

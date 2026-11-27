@@ -342,8 +342,7 @@ impl UploadStore {
         // gone, and the check below insists on a single one.
         self.remove_stale_staging(&journal)?;
         journal.entries.retain(|_, e| {
-            if dir.checked(&e.name, e.dev, e.ino).is_err()
-            {
+            if dir.checked(&e.name, e.dev, e.ino).is_err() {
                 return false;
             }
             if e.archive && e.state == UploadState::Imported {
@@ -466,7 +465,9 @@ impl UploadStore {
                 else {
                     return true;
                 };
-                if self.dir.checked(&e.name, e.dev, e.ino).is_err() { return false; }
+                if self.dir.checked(&e.name, e.dev, e.ino).is_err() {
+                    return false;
+                }
                 if ids.get(&self.path.join(&e.name)).is_some_and(|v| v == id) {
                     known.insert(e.id.clone());
                     true
@@ -635,7 +636,9 @@ impl UploadStore {
                 continue;
             }
             let path = self.path.join(name);
-            if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
+            if std::fs::symlink_metadata(&path)
+                .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+            {
                 staging.push(path);
             }
         }
@@ -645,9 +648,13 @@ impl UploadStore {
         let mut staged: HashSet<(u64, u64)> = HashSet::new();
         let mut stack = staging.clone();
         while let Some(dir) = stack.pop() {
-            let Ok(read) = std::fs::read_dir(&dir) else { continue };
+            let Ok(read) = std::fs::read_dir(&dir) else {
+                continue;
+            };
             for item in read.flatten() {
-                let Ok(meta) = std::fs::symlink_metadata(item.path()) else { continue };
+                let Ok(meta) = std::fs::symlink_metadata(item.path()) else {
+                    continue;
+                };
                 if meta.is_dir() {
                     stack.push(item.path());
                 } else if meta.is_file() {
@@ -660,7 +667,9 @@ impl UploadStore {
             if name.starts_with(STAGING_PREFIX) || journalled.contains(name.as_str()) {
                 continue;
             }
-            let Ok(meta) = std::fs::symlink_metadata(self.path.join(name)) else { continue };
+            let Ok(meta) = std::fs::symlink_metadata(self.path.join(name)) else {
+                continue;
+            };
             if meta.is_file() && meta.nlink() == 2 && staged.contains(&(meta.dev(), meta.ino())) {
                 self.dir.unlink(name)?;
             }
@@ -690,7 +699,8 @@ impl UploadStore {
             .filter(|e| e.state != UploadState::Imported && e.id != parent_id)
             .collect();
         let pending_bytes = pending.iter().map(|e| e.size).sum::<u64>();
-        if pending.len() as u64 + inner.active as u64 + inner.extracting_models + model_count > MAX_PENDING_UPLOADS
+        if pending.len() as u64 + inner.active as u64 + inner.extracting_models + model_count
+            > MAX_PENDING_UPLOADS
             || pending_bytes
                 .saturating_add(inner.active_bytes)
                 .saturating_add(inner.extracting_bytes)
@@ -783,7 +793,10 @@ impl UploadStore {
                 // removed AFTER the journal knows the upload name: a crash in between
                 // must leave the staged file recognisable (see `remove_stale_staging`).
                 let linked_meta = self.dir.read(&name)?.metadata()?;
-                if linked_meta.dev() != meta.dev() || linked_meta.ino() != meta.ino() || linked_meta.nlink() != 2 {
+                if linked_meta.dev() != meta.dev()
+                    || linked_meta.ino() != meta.ino()
+                    || linked_meta.nlink() != 2
+                {
                     return Err(StoreError::new(409, "upload_changed"));
                 }
                 entries.push(Entry {
@@ -873,7 +886,8 @@ impl UploadStore {
             return Err(StoreError::new(409, "upload_state"));
         }
         let metadata = self.dir.entry_identity(&e.name);
-        let removable = handled_archive || matches!(e.state, UploadState::Duplicate | UploadState::Invalid);
+        let removable =
+            handled_archive || matches!(e.state, UploadState::Duplicate | UploadState::Invalid);
         match metadata {
             Ok((dev, ino)) if dev == e.dev && ino == e.ino => {
                 self.dir.unlink(&e.name)?;

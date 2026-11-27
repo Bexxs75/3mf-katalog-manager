@@ -25,7 +25,10 @@ pub fn triangles_to_mesh(positions: &[[f64; 3]]) -> RenderMesh {
         .collect();
 
     RenderMesh {
-        positions: positions.iter().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect(),
+        positions: positions
+            .iter()
+            .map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
+            .collect(),
         normals: Some(compute_flat_normals(positions, &indices)),
         indices,
         ..Default::default()
@@ -60,7 +63,9 @@ mod tests {
 
     /// A body of `n` triangles that all start at x = `tag`, so the order stays visible.
     fn body(tag: f64, n: usize) -> Vec<[f64; 3]> {
-        (0..n).flat_map(|_| [[tag, 0.0, 0.0], [tag + 1.0, 0.0, 0.0], [tag, 1.0, 0.0]]).collect()
+        (0..n)
+            .flat_map(|_| [[tag, 0.0, 0.0], [tag + 1.0, 0.0, 0.0], [tag, 1.0, 0.0]])
+            .collect()
     }
 
     #[test]
@@ -111,7 +116,9 @@ mod tests {
         assert_eq!(rest.indices.len(), 4);
         assert_eq!(rest.positions[0][0], (MAX_PARTS - 1) as f64 as f32);
         assert_eq!(meshes.iter().map(|m| m.indices.len()).sum::<usize>(), total);
-        assert!(meshes[..MAX_PARTS - 1].iter().all(|m| m.object_name.is_none()));
+        assert!(meshes[..MAX_PARTS - 1]
+            .iter()
+            .all(|m| m.object_name.is_none()));
     }
 
     #[test]

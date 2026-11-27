@@ -161,39 +161,101 @@ mod tests {
 
     #[test]
     fn a_model_without_rows_is_never_affected() {
-        for op in [CompanionOp::Rename, CompanionOp::Move, CompanionOp::Trash, CompanionOp::Restore, CompanionOp::DeletePermanently] {
-            assert_eq!(companion_block(CompanionFacts::rows_only(op, 0)), Verdict::Unaffected, "{op:?}");
+        for op in [
+            CompanionOp::Rename,
+            CompanionOp::Move,
+            CompanionOp::Trash,
+            CompanionOp::Restore,
+            CompanionOp::DeletePermanently,
+        ] {
+            assert_eq!(
+                companion_block(CompanionFacts::rows_only(op, 0)),
+                Verdict::Unaffected,
+                "{op:?}"
+            );
         }
     }
 
     #[test]
     fn a_stranded_row_blocks_every_operation() {
-        for op in [CompanionOp::Rename, CompanionOp::Move, CompanionOp::Trash, CompanionOp::Restore, CompanionOp::DeletePermanently] {
-            let f = CompanionFacts { op, rows_unhandled: 1, ..base() };
+        for op in [
+            CompanionOp::Rename,
+            CompanionOp::Move,
+            CompanionOp::Trash,
+            CompanionOp::Restore,
+            CompanionOp::DeletePermanently,
+        ] {
+            let f = CompanionFacts {
+                op,
+                rows_unhandled: 1,
+                ..base()
+            };
             assert_eq!(companion_block(f), Verdict::Blocked, "{op:?}");
             // Even when nothing else would travel.
-            let f = CompanionFacts { op, rows_unhandled: 1, rows_to_carry: 0, ..base() };
+            let f = CompanionFacts {
+                op,
+                rows_unhandled: 1,
+                rows_to_carry: 0,
+                ..base()
+            };
             assert_eq!(companion_block(f), Verdict::Blocked, "{op:?}");
         }
     }
 
     #[test]
     fn rows_that_are_none_of_our_business_do_not_block_trash_restore_or_delete() {
-        for op in [CompanionOp::Trash, CompanionOp::Restore, CompanionOp::DeletePermanently] {
-            assert_eq!(companion_block(CompanionFacts::rows_only(op, 3)), Verdict::Unaffected, "{op:?}");
+        for op in [
+            CompanionOp::Trash,
+            CompanionOp::Restore,
+            CompanionOp::DeletePermanently,
+        ] {
+            assert_eq!(
+                companion_block(CompanionFacts::rows_only(op, 3)),
+                Verdict::Unaffected,
+                "{op:?}"
+            );
         }
     }
 
     #[test]
     fn trash_restore_and_delete_carry_like_rename_when_everything_is_plain() {
-        for op in [CompanionOp::Trash, CompanionOp::Restore, CompanionOp::DeletePermanently] {
-            assert_eq!(companion_block(CompanionFacts { op, ..base() }), Verdict::Carry, "{op:?}");
+        for op in [
+            CompanionOp::Trash,
+            CompanionOp::Restore,
+            CompanionOp::DeletePermanently,
+        ] {
+            assert_eq!(
+                companion_block(CompanionFacts { op, ..base() }),
+                Verdict::Carry,
+                "{op:?}"
+            );
             // The model's folder, a link or a foreign inode stops trash and restore alike.
-            assert_eq!(companion_block(CompanionFacts { op, old_dir: DirState::Unsafe, ..base() }), Verdict::Blocked, "{op:?}");
-            assert_eq!(companion_block(CompanionFacts { op, unsafe_files: 1, ..base() }), Verdict::Blocked, "{op:?}");
+            assert_eq!(
+                companion_block(CompanionFacts {
+                    op,
+                    old_dir: DirState::Unsafe,
+                    ..base()
+                }),
+                Verdict::Blocked,
+                "{op:?}"
+            );
+            assert_eq!(
+                companion_block(CompanionFacts {
+                    op,
+                    unsafe_files: 1,
+                    ..base()
+                }),
+                Verdict::Blocked,
+                "{op:?}"
+            );
         }
         assert_eq!(
-            companion_block(CompanionFacts { op: CompanionOp::Restore, old_dir: DirState::Absent, new_dir: DirState::Unsafe, ..base() }),
+            companion_block(CompanionFacts {
+                op: CompanionOp::Restore,
+                old_dir: DirState::Absent,
+                new_dir: DirState::Unsafe,
+                ..base()
+            }),
             Verdict::Conflict
         );
     }
@@ -202,7 +264,11 @@ mod tests {
     fn rename_and_move_carry_when_everything_is_plain() {
         for op in [CompanionOp::Rename, CompanionOp::Move] {
             for new_dir in [DirState::Absent, DirState::Plain] {
-                let f = CompanionFacts { op, new_dir, ..base() };
+                let f = CompanionFacts {
+                    op,
+                    new_dir,
+                    ..base()
+                };
                 assert_eq!(companion_block(f), Verdict::Carry, "{op:?} {new_dir:?}");
             }
         }
@@ -210,27 +276,73 @@ mod tests {
 
     #[test]
     fn rows_that_do_not_travel_block_nothing() {
-        let f = CompanionFacts { rows_to_carry: 0, old_dir: DirState::Unsafe, ..base() };
+        let f = CompanionFacts {
+            rows_to_carry: 0,
+            old_dir: DirState::Unsafe,
+            ..base()
+        };
         assert_eq!(companion_block(f), Verdict::Unaffected);
     }
 
     #[test]
     fn an_untrustworthy_source_folder_or_file_is_the_remaining_block() {
         for old_dir in [DirState::Unsafe, DirState::SameAsSource] {
-            assert_eq!(companion_block(CompanionFacts { old_dir, ..base() }), Verdict::Blocked, "{old_dir:?}");
+            assert_eq!(
+                companion_block(CompanionFacts { old_dir, ..base() }),
+                Verdict::Blocked,
+                "{old_dir:?}"
+            );
         }
-        assert_eq!(companion_block(CompanionFacts { unsafe_files: 1, ..base() }), Verdict::Blocked);
-        assert_eq!(companion_block(CompanionFacts { new_dir: DirState::SameAsSource, ..base() }), Verdict::Blocked);
+        assert_eq!(
+            companion_block(CompanionFacts {
+                unsafe_files: 1,
+                ..base()
+            }),
+            Verdict::Blocked
+        );
+        assert_eq!(
+            companion_block(CompanionFacts {
+                new_dir: DirState::SameAsSource,
+                ..base()
+            }),
+            Verdict::Blocked
+        );
         // A model whose files are all gone still moves: only the rows are rewritten.
-        assert_eq!(companion_block(CompanionFacts { old_dir: DirState::Absent, ..base() }), Verdict::Carry);
+        assert_eq!(
+            companion_block(CompanionFacts {
+                old_dir: DirState::Absent,
+                ..base()
+            }),
+            Verdict::Carry
+        );
     }
 
     #[test]
     fn a_destination_that_cannot_take_the_files_is_a_conflict() {
-        assert_eq!(companion_block(CompanionFacts { new_dir: DirState::Unsafe, ..base() }), Verdict::Conflict);
-        assert_eq!(companion_block(CompanionFacts { names_taken: 1, new_dir: DirState::Plain, ..base() }), Verdict::Conflict);
+        assert_eq!(
+            companion_block(CompanionFacts {
+                new_dir: DirState::Unsafe,
+                ..base()
+            }),
+            Verdict::Conflict
+        );
+        assert_eq!(
+            companion_block(CompanionFacts {
+                names_taken: 1,
+                new_dir: DirState::Plain,
+                ..base()
+            }),
+            Verdict::Conflict
+        );
         // Unsafe files outrank a conflict: the source side is checked first.
-        assert_eq!(companion_block(CompanionFacts { unsafe_files: 1, names_taken: 1, ..base() }), Verdict::Blocked);
+        assert_eq!(
+            companion_block(CompanionFacts {
+                unsafe_files: 1,
+                names_taken: 1,
+                ..base()
+            }),
+            Verdict::Blocked
+        );
     }
 
     #[test]
@@ -238,7 +350,10 @@ mod tests {
         assert_eq!(Verdict::Unaffected.into_result(), Ok(false));
         assert_eq!(Verdict::Carry.into_result(), Ok(true));
         assert_eq!(Verdict::Blocked.into_result(), Err(Error::HasCompanions));
-        assert_eq!(Verdict::Conflict.into_result(), Err(Error::CompanionsConflict));
+        assert_eq!(
+            Verdict::Conflict.into_result(),
+            Err(Error::CompanionsConflict)
+        );
     }
 
     #[test]

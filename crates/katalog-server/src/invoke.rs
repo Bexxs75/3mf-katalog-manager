@@ -94,6 +94,9 @@ pub struct GeometryGate {
     /// Folders the comparison does not walk (the upload folder), like the preview.
     report_excluded: Vec<PathBuf>,
     report_timeout: std::time::Duration,
+    /// Tests only: the scan thread waits here until the sender is dropped or sends, so a timeout test needs no clock race.
+    #[cfg(test)]
+    scan_block: Option<Arc<std::sync::Mutex<std::sync::mpsc::Receiver<()>>>>,
     issue_limits: catalog_issues::IssueLimits,
     /// Result of the start comparison, written by `disk_start_sync`, read by `run_start_sync`.
     pub start_sync: Arc<StartSyncStore>,
@@ -113,6 +116,8 @@ impl Default for GeometryGate {
             report_limits: disk_report::Limits::default(),
             report_excluded: Vec::new(),
             report_timeout: DISK_REPORT_TIMEOUT,
+            #[cfg(test)]
+            scan_block: None,
             issue_limits: catalog_issues::IssueLimits {
                 max_orphaned: ISSUE_MAX_ORPHANED,
                 max_groups: ISSUE_MAX_GROUPS,
@@ -127,19 +132,32 @@ impl Default for GeometryGate {
 }
 impl GeometryGate {
     pub fn with_step(step: crate::step_worker::StepWorker) -> Self {
-        Self { step: Arc::new(step), ..Self::default() }
+        Self {
+            step: Arc::new(step),
+            ..Self::default()
+        }
     }
     /// The folders the disk comparison leaves out, the same ones the preview refuses.
     pub fn with_report_excluded(mut self, excluded: Vec<PathBuf>) -> Self {
         self.report_excluded = excluded;
         self
     }
-    pub(crate) async fn acquire(&self) -> Result<(OwnedSemaphorePermit, OwnedSemaphorePermit), Box<Response>> {
+    pub(crate) async fn acquire(
+        &self,
+    ) -> Result<(OwnedSemaphorePermit, OwnedSemaphorePermit), Box<Response>> {
         let admission = self.admission.clone().try_acquire_owned().map_err(|_| {
-            error(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::WebTooManyRequests, &[])
+            error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                ErrorCode::WebTooManyRequests,
+                &[],
+            )
         })?;
         let worker = self.workers.clone().acquire_owned().await.map_err(|_| {
-            error(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::GeometryUnavailable, &[])
+            error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                ErrorCode::GeometryUnavailable,
+                &[],
+            )
         })?;
         Ok((admission, worker))
     }
@@ -153,7 +171,11 @@ impl GeometryGate {
     /// request goes away.
     pub(crate) fn manager_read(&self) -> Result<OwnedSemaphorePermit, Box<Response>> {
         self.manager_reads.clone().try_acquire_owned().map_err(|_| {
-            let mut r = *error(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::WebTooManyRequests, &[]);
+            let mut r = *error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                ErrorCode::WebTooManyRequests,
+                &[],
+            );
             r.headers_mut().insert("retry-after", "1".parse().unwrap());
             Box::new(r)
         })
@@ -172,7 +194,11 @@ pub(crate) fn read_error(e: ReadError) -> Response {
     // A busy database is a condition of the server, not of the request: the answer is
     // a fixed code and never the database's own text.
     if e.busy {
-        return *error(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::WebServerBusy, &[]);
+        return *error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::WebServerBusy,
+            &[],
+        );
     }
     let status = if e.code == Some(GeometryErrorCode::NotFound) {
         StatusCode::NOT_FOUND
@@ -191,7 +217,11 @@ pub(crate) fn read_error(e: ReadError) -> Response {
                 .flat_map(char::escape_default)
                 .collect::<String>()
         );
-        return *error(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::WebServerInternal, &[]);
+        return *error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorCode::WebServerInternal,
+            &[],
+        );
     }
     (status, Json(e)).into_response()
 }
@@ -205,9 +235,7 @@ fn id(args: &Value, key: &str) -> Result<String, Box<Response>> {
         .and_then(Value::as_str)
         .filter(|s| s.parse::<i64>().is_ok())
         .map(str::to_owned)
-        .ok_or_else(|| {
-            error(StatusCode::BAD_REQUEST, ErrorCode::ReqInvalidIds, &[])
-        })
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, ErrorCode::ReqInvalidIds, &[]))
 }
 const MAX_FILE_IDS: usize = 500;
 
@@ -217,12 +245,20 @@ fn ids(args: &Value, images: bool) -> Result<Vec<String>, Box<Response>> {
         .and_then(Value::as_array)
         .ok_or_else(|| error(StatusCode::BAD_REQUEST, ErrorCode::ReqInvalidIds, &[]))?;
     if images && values.len() > 200 {
-        return Err(error(StatusCode::BAD_REQUEST, ErrorCode::ReqIdsTooMany, &["200".to_string()]));
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::ReqIdsTooMany,
+            &["200".to_string()],
+        ));
     }
     // Each ID loads a full file record; an unbounded list would hold the
     // database lock and build an arbitrarily large response.
     if !images && values.len() > MAX_FILE_IDS {
-        return Err(error(StatusCode::BAD_REQUEST, ErrorCode::ReqIdsTooMany, &["500".to_string()]));
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::ReqIdsTooMany,
+            &["500".to_string()],
+        ));
     }
     values
         .iter()
@@ -230,9 +266,7 @@ fn ids(args: &Value, images: bool) -> Result<Vec<String>, Box<Response>> {
             v.as_str()
                 .filter(|s| s.parse::<i64>().is_ok())
                 .map(str::to_owned)
-                .ok_or_else(|| {
-                    error(StatusCode::BAD_REQUEST, ErrorCode::ReqInvalidIds, &[])
-                })
+                .ok_or_else(|| error(StatusCode::BAD_REQUEST, ErrorCode::ReqInvalidIds, &[]))
         })
         .collect()
 }
@@ -245,8 +279,14 @@ const IMAGE_RESPONSE_BUDGET: usize = 24 * 1024 * 1024;
 // unaffected (50 000 summaries are ~36 MB). Server path only, the desktop calls the core directly.
 const MAX_LIST_SUMMARIES: i64 = 50_000;
 const MAX_LIST_TRASH: i64 = 20_000;
-fn guard_row_count(conn: &rusqlite::Connection, count_sql: &str, max: i64) -> Result<(), ReadError> {
-    let count: i64 = conn.query_row(count_sql, [], |r| r.get(0)).map_err(|e| ReadError::from(db::error::DbError::from(e)))?;
+fn guard_row_count(
+    conn: &rusqlite::Connection,
+    count_sql: &str,
+    max: i64,
+) -> Result<(), ReadError> {
+    let count: i64 = conn
+        .query_row(count_sql, [], |r| r.get(0))
+        .map_err(|e| ReadError::from(db::error::DbError::from(e)))?;
     if count > max {
         return Err(ReadError::coded_with(ErrorCode::WebLimitReached, [max]));
     }
@@ -266,7 +306,6 @@ pub const READ_COMMANDS: &[&str] = &[
     "list_open_printer_jobs",
     "preview_printer_job",
     "get_printer_job_thumbnail",
-
     "folder_removal_summary",
     "folder_trash_summary",
     "empty_trash_summary",
@@ -308,20 +347,24 @@ pub const READ_COMMANDS: &[&str] = &[
 pub(crate) fn companion_error(e: companion_read::RowError) -> ReadError {
     use companion_read::RowError as R;
     match e {
-        R::TooLarge => ReadError::coded(ErrorCode::CompanionTooLarge).with_code(GeometryErrorCode::TooLarge),
+        R::TooLarge => {
+            ReadError::coded(ErrorCode::CompanionTooLarge).with_code(GeometryErrorCode::TooLarge)
+        }
         // Everything else looks the same from outside: no hint which check failed.
         _ => ReadError::coded(ErrorCode::CompanionNotFound).with_code(GeometryErrorCode::NotFound),
     }
 }
 
 // New summaries intentionally expose no server paths or SQLite error text.
-fn trash_summary(conn: &katalog_core::write::Connection, roots: &[PathBuf]) -> Result<Value, ReadError> {
+fn trash_summary(
+    conn: &katalog_core::write::Connection,
+    roots: &[PathBuf],
+) -> Result<Value, ReadError> {
     // Entries a permanent delete would refuse are counted apart and not offered for emptying.
-    let summary = katalog_core::fsops::trash_summary(conn, roots)
-        .map_err(|e| match e {
-            katalog_core::fsops::Error::Changed => ReadError::from("Ungültiger Papierkorb-Zeitstempel"),
-            _ => ReadError::from("Zusammenfassung nicht verfügbar"),
-        })?;
+    let summary = katalog_core::fsops::trash_summary(conn, roots).map_err(|e| match e {
+        katalog_core::fsops::Error::Changed => ReadError::from("Ungültiger Papierkorb-Zeitstempel"),
+        _ => ReadError::from("Zusammenfassung nicht verfügbar"),
+    })?;
     Ok(json!({
         "count": summary.count,
         "blockedByCompanions": summary.blocked_by_companions,
@@ -344,7 +387,10 @@ fn folder_trash_summary(
         .query_row("SELECT path FROM folders WHERE id=?1", [id], |r| r.get(0))
         .ok();
     let Some(path) = path else { return Ok(None) };
-    if !roots.iter().any(|root| std::path::Path::new(&path).starts_with(root)) {
+    if !roots
+        .iter()
+        .any(|root| std::path::Path::new(&path).starts_with(root))
+    {
         return Ok(None);
     }
     match folder_trash_summary_with_conn(&StdFolderTrashFs, conn, id, &[]) {
@@ -376,30 +422,52 @@ fn folder_summary(
 
 /// Missing models and duplicates for the web: only rows the probe positively judged count, the
 /// answer carries full DTOs for the hits only (never the whole catalog with its pictures).
-fn scan_issues(conn: &rusqlite::Connection, roots: &[PathBuf], limits: catalog_issues::IssueLimits) -> Result<Value, ReadError> {
+fn scan_issues(
+    conn: &rusqlite::Connection,
+    roots: &[PathBuf],
+    limits: catalog_issues::IssueLimits,
+) -> Result<Value, ReadError> {
     // Same root numbering as `disk_sync_report`, so `root` means the same in both answers.
     let ordered = disk_report::ordered_roots(roots);
     let probe = catalog_issues::RootsMissingProbe::new(&ordered);
-    let issues = catalog_issues::scan(conn, &probe, limits).map_err(|_| ReadError::from("Abgleich nicht verfügbar"))?;
-    let ids: Vec<i64> = issues.orphaned.iter().chain(issues.duplicate_groups.iter().flatten()).copied().collect();
+    let issues = catalog_issues::scan(conn, &probe, limits)
+        .map_err(|_| ReadError::from("Abgleich nicht verfügbar"))?;
+    let ids: Vec<i64> = issues
+        .orphaned
+        .iter()
+        .chain(issues.duplicate_groups.iter().flatten())
+        .copied()
+        .collect();
     // Chunked: a few huge duplicate groups must not exceed SQLite's variable limit.
     let mut files = Vec::with_capacity(ids.len());
     for chunk in ids.chunks(500) {
         files.extend(db::list_files_by_ids(conn, chunk).map_err(ReadError::from)?);
     }
     let spools = db::list_filament_spools(conn).map_err(ReadError::from)?;
-    let mut by_id: std::collections::HashMap<i64, read::ModelFileDto> =
-        files.into_iter().map(|f| (f.id, read::to_dto(f, &spools))).collect();
+    let mut by_id: std::collections::HashMap<i64, read::ModelFileDto> = files
+        .into_iter()
+        .map(|f| (f.id, read::to_dto(f, &spools)))
+        .collect();
     // A row that vanished since the scan (deleted meanwhile) is left out, not an error.
-    let orphaned: Vec<_> = issues.orphaned.iter().filter_map(|id| by_id.remove(id)).collect();
-    let by_listed: std::collections::HashSet<i64> = orphaned.iter().filter_map(|m| m.id.parse().ok()).collect();
+    let orphaned: Vec<_> = issues
+        .orphaned
+        .iter()
+        .filter_map(|id| by_id.remove(id))
+        .collect();
+    let by_listed: std::collections::HashSet<i64> =
+        orphaned.iter().filter_map(|m| m.id.parse().ok()).collect();
     let groups: Vec<Vec<_>> = issues
         .duplicate_groups
         .iter()
-        .map(|g| g.iter().filter_map(|id| by_id.remove(id)).collect::<Vec<_>>())
+        .map(|g| {
+            g.iter()
+                .filter_map(|id| by_id.remove(id))
+                .collect::<Vec<_>>()
+        })
         .filter(|g| g.len() >= 2)
         .collect();
-    let mut answer = json!({"orphaned": orphaned, "duplicateGroups": groups, "truncated": issues.truncated});
+    let mut answer =
+        json!({"orphaned": orphaned, "duplicateGroups": groups, "truncated": issues.truncated});
     // Only present when there is something to say (older clients ignore both).
     if !issues.unclear.is_empty() {
         answer["unclear"] = issues
@@ -415,8 +483,12 @@ fn scan_issues(conn: &rusqlite::Connection, roots: &[PathBuf], limits: catalog_i
         .missing_folders
         .iter()
         .map(|f| {
-            let models: Vec<String> =
-                f.models.iter().filter(|id| by_listed.contains(id)).map(|id| id.to_string()).collect();
+            let models: Vec<String> = f
+                .models
+                .iter()
+                .filter(|id| by_listed.contains(id))
+                .map(|id| id.to_string())
+                .collect();
             json!({"relativePath": f.place.relative, "root": f.place.root, "models": models})
         })
         .collect();
@@ -447,18 +519,23 @@ pub async fn invoke(
             | "get_sync_auto_add"
             | "run_start_sync"
     ) {
-        let allowed: &[&str] = if command == "folder_removal_summary" || command == "folder_trash_summary" {
-            &["folderId"]
-        } else {
-            &[]
-        };
+        let allowed: &[&str] =
+            if command == "folder_removal_summary" || command == "folder_trash_summary" {
+                &["folderId"]
+            } else {
+                &[]
+            };
         if args
             .as_object()
             .unwrap()
             .keys()
             .any(|key| !allowed.contains(&key.as_str()))
         {
-            return *error(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::ReqInvalidArguments, &[]);
+            return *error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ErrorCode::ReqInvalidArguments,
+                &[],
+            );
         }
     }
     let file_id = match command.as_str() {
@@ -466,12 +543,15 @@ pub async fn invoke(
             Ok(value) => Some(value),
             Err(error) => return *error,
         },
-        "list_print_log_entries" | "get_model_geometry" | "read_plate_overview" | "get_last_printer_for_file" | "list_suggested_auto_tags" | "list_companions" => {
-            match id(&args, "fileId") {
-                Ok(v) => Some(v),
-                Err(e) => return *e,
-            }
-        }
+        "list_print_log_entries"
+        | "get_model_geometry"
+        | "read_plate_overview"
+        | "get_last_printer_for_file"
+        | "list_suggested_auto_tags"
+        | "list_companions" => match id(&args, "fileId") {
+            Ok(v) => Some(v),
+            Err(e) => return *e,
+        },
         "list_printer_history" => match id(&args, "printerId") {
             Ok(v) => Some(v),
             Err(e) => return *e,
@@ -519,7 +599,11 @@ pub async fn invoke(
             return *error(StatusCode::BAD_REQUEST, ErrorCode::ReqInvalidIds, &[]);
         };
         if values.len() > 1000 {
-            return *error(StatusCode::UNPROCESSABLE_ENTITY, ErrorCode::ReqIdsTooMany, &["1000".to_string()]);
+            return *error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ErrorCode::ReqIdsTooMany,
+                &["1000".to_string()],
+            );
         }
         let Some(ids) = values
             .iter()
@@ -566,7 +650,11 @@ pub async fn invoke(
         match gate.disk_reports.clone().try_acquire_owned() {
             Ok(p) => Some(p),
             Err(_) => {
-                let mut r = *error(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::RescanRunning, &[]);
+                let mut r = *error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    ErrorCode::RescanRunning,
+                    &[],
+                );
                 r.headers_mut().insert("retry-after", "5".parse().unwrap());
                 return r;
             }
@@ -574,41 +662,72 @@ pub async fn invoke(
     } else {
         None
     };
-    let catalog_guard = match gate.barrier.reader() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+    let catalog_guard = match gate.barrier.reader() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     // The start comparison's stored result: memory only, no catalog access.
     if command == "run_start_sync" {
         drop(catalog_guard);
         return Json(gate.start_sync.get()).into_response();
     }
     if is_scan {
-        let (limits, wait, excluded) = (gate.report_limits, gate.report_timeout, gate.report_excluded.clone());
+        let (limits, wait, excluded) = (
+            gate.report_limits,
+            gate.report_timeout,
+            gate.report_excluded.clone(),
+        );
         let (issue_limits, issues) = (gate.issue_limits, command == "scan_catalog_issues");
+        #[cfg(test)]
+        let scan_block = gate.scan_block.clone();
         let (tx, rx) = tokio::sync::oneshot::channel();
         // A thread of its own, not the blocking pool: the scan may never return. The permits
         // move into it on purpose and are released only when it ends, so a stuck scan keeps
         // blocking further ones (single flight, manager gate) instead of piling up new threads.
-        let started = std::thread::Builder::new().name("disk-report".into()).spawn(move || {
-            let _held = (catalog_guard, manager_permit, report_permit);
-            let outcome = (|| -> Result<Value, ReadError> {
-                let conn = db::open_read_only(&db_path).map_err(ReadError::from)?;
-                if issues {
-                    return scan_issues(&conn, &roots, issue_limits);
+        let started = std::thread::Builder::new()
+            .name("disk-report".into())
+            .spawn(move || {
+                let _held = (catalog_guard, manager_permit, report_permit);
+                #[cfg(test)]
+                if let Some(release) = &scan_block {
+                    let _ = release.lock().unwrap_or_else(|e| e.into_inner()).recv();
                 }
-                // The database is only read for the copy; the disk scan runs without it.
-                let snapshot = disk_report::snapshot(&conn).map_err(|_| ReadError::from("Abgleich nicht verfügbar"))?;
-                drop(conn);
-                serde_json::to_value(disk_report::build_report_with(&snapshot, &roots, disk_report::ReportOptions { limits, excluded: &excluded }))
+                let outcome = (|| -> Result<Value, ReadError> {
+                    let conn = db::open_read_only(&db_path).map_err(ReadError::from)?;
+                    if issues {
+                        return scan_issues(&conn, &roots, issue_limits);
+                    }
+                    // The database is only read for the copy; the disk scan runs without it.
+                    let snapshot = disk_report::snapshot(&conn)
+                        .map_err(|_| ReadError::from("Abgleich nicht verfügbar"))?;
+                    drop(conn);
+                    serde_json::to_value(disk_report::build_report_with(
+                        &snapshot,
+                        &roots,
+                        disk_report::ReportOptions {
+                            limits,
+                            excluded: &excluded,
+                        },
+                    ))
                     .map_err(|_| ReadError::from("Antwort konnte nicht kodiert werden"))
-            })();
-            let _ = tx.send(outcome);
-        });
+                })();
+                let _ = tx.send(outcome);
+            });
         if started.is_err() {
-            return *error(StatusCode::SERVICE_UNAVAILABLE, ErrorCode::RescanUnavailable, &[]);
+            return *error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                ErrorCode::RescanUnavailable,
+                &[],
+            );
         }
         return match tokio::time::timeout(wait, rx).await {
             Ok(Ok(Ok(value))) => Json(value).into_response(),
             Ok(Ok(Err(e))) => read_error(e),
-            Ok(Err(_)) => *error(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::WebServerInternal, &[]),
+            Ok(Err(_)) => *error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                ErrorCode::WebServerInternal,
+                &[],
+            ),
             Err(_) => *error(StatusCode::GATEWAY_TIMEOUT, ErrorCode::RescanTimeout, &[]),
         };
     }
@@ -623,7 +742,9 @@ pub async fn invoke(
         .await;
         match source {
             Ok(Ok(source)) if source.file_type == katalog_core::db::models::FileType::Stp => {
-                let Ok(slot) = gate.step.try_slot() else { return step_busy() };
+                let Ok(slot) = gate.step.try_slot() else {
+                    return step_busy();
+                };
                 let step = gate.step.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     // Place and catalog guard live with the blocking work: a dropped request does
@@ -635,16 +756,29 @@ pub async fn invoke(
                 return match result {
                     Ok(Ok(response)) => response,
                     Ok(Err(e)) => read_error(e),
-                    Err(_) => *error(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::WebServerInternal, &[]),
+                    Err(_) => *error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        ErrorCode::WebServerInternal,
+                        &[],
+                    ),
                 };
             }
             Ok(Ok(_)) => {}
             Ok(Err(e)) => return read_error(e),
-            Err(_) => return *error(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::WebServerInternal, &[]),
+            Err(_) => {
+                return *error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    ErrorCode::WebServerInternal,
+                    &[],
+                )
+            }
         }
     }
     // Both open and parse a 3MF, so both wait for the parser gate.
-    let permits = if matches!(command.as_str(), "get_model_geometry" | "read_plate_overview") {
+    let permits = if matches!(
+        command.as_str(),
+        "get_model_geometry" | "read_plate_overview"
+    ) {
         match gate.acquire().await {
             Ok(p) => Some(p),
             Err(e) => return *e,
@@ -685,7 +819,13 @@ pub async fn invoke(
             "check_filament" => encode(read::manager::check_filament_with_conn(&conn, &check_ids)?),
 
             "list_companions" => encode(
-                companion_read::list_for_web_with(&conn, file_id.unwrap().parse().unwrap(), &roots, include_removed).map_err(companion_error)?,
+                companion_read::list_for_web_with(
+                    &conn,
+                    file_id.unwrap().parse().unwrap(),
+                    &roots,
+                    include_removed,
+                )
+                .map_err(companion_error)?,
             ),
             "companion_image_data" => {
                 let opened = companion_read::open_for_web(
@@ -699,17 +839,30 @@ pub async fn invoke(
                 if kind != katalog_core::companions::CompanionKind::Image {
                     return Err(companion_error(companion_read::RowError::Invalid));
                 }
-                encode(companion_read::image_data_uri(&mut file, head, &row.name).map_err(companion_error)?)
+                encode(
+                    companion_read::image_data_uri(&mut file, head, &row.name)
+                        .map_err(companion_error)?,
+                )
             }
             "list_file_summaries" => {
-                guard_row_count(&conn, "SELECT COUNT(*) FROM files WHERE deleted_at IS NULL", MAX_LIST_SUMMARIES)?;
+                guard_row_count(
+                    &conn,
+                    "SELECT COUNT(*) FROM files WHERE deleted_at IS NULL",
+                    MAX_LIST_SUMMARIES,
+                )?;
                 encode(read::list_file_summaries(&conn)?)
             }
             "list_all_file_tags" => encode(read::list_all_file_tags(&conn)?),
             "list_files_by_ids" => encode(read::list_files_by_ids(&conn, file_ids)?),
             "list_tag_counts" => encode(read::list_tag_counts(&conn)?),
-            "get_sync_on_start" => encode(disk_sync_settings::flag(&conn, disk_sync_settings::SETTING_ON_START).map_err(ReadError::from)?),
-            "get_sync_auto_add" => encode(disk_sync_settings::flag(&conn, disk_sync_settings::SETTING_AUTO_ADD).map_err(ReadError::from)?),
+            "get_sync_on_start" => encode(
+                disk_sync_settings::flag(&conn, disk_sync_settings::SETTING_ON_START)
+                    .map_err(ReadError::from)?,
+            ),
+            "get_sync_auto_add" => encode(
+                disk_sync_settings::flag(&conn, disk_sync_settings::SETTING_AUTO_ADD)
+                    .map_err(ReadError::from)?,
+            ),
             "get_auto_tagging" => encode(read::get_auto_tagging(&conn)?),
             "get_print_technology" => encode(read::get_print_technology(&conn)?),
             "list_blocked_auto_tags" => encode(read::list_blocked_auto_tags(&conn)?),
@@ -732,13 +885,19 @@ pub async fn invoke(
                 encode(read::list_collection_files(&conn, file_id.unwrap())?)
             }
             "list_trash" => {
-                guard_row_count(&conn, "SELECT COUNT(*) FROM files WHERE deleted_at IS NOT NULL", MAX_LIST_TRASH)?;
-                let mut value = serde_json::to_value(read::list_trash(&conn)?).map_err(|_| ReadError::coded(ErrorCode::WebServerInternal))?;
+                guard_row_count(
+                    &conn,
+                    "SELECT COUNT(*) FROM files WHERE deleted_at IS NOT NULL",
+                    MAX_LIST_TRASH,
+                )?;
+                let mut value = serde_json::to_value(read::list_trash(&conn)?)
+                    .map_err(|_| ReadError::coded(ErrorCode::WebServerInternal))?;
                 let desktop_ids = katalog_core::fsops::desktop_trash_ids(&conn)
                     .map_err(|_| ReadError::coded(ErrorCode::WebServerInternal))?;
                 if let Some(items) = value.as_array_mut() {
                     for item in items {
-                        if let Some(id) = item["id"].as_str().and_then(|id| id.parse::<i64>().ok()) {
+                        if let Some(id) = item["id"].as_str().and_then(|id| id.parse::<i64>().ok())
+                        {
                             if desktop_ids.contains(&id) {
                                 item["desktopTrash"] = serde_json::Value::Bool(true);
                             }
@@ -746,19 +905,27 @@ pub async fn invoke(
                     }
                 }
                 encode(value)
-            },
+            }
             "empty_trash_summary" => encode(trash_summary(&conn, &roots)?),
             "folder_trash_summary" => {
                 match folder_trash_summary(&conn, &file_id.unwrap(), &roots) {
                     Ok(Some(summary)) => encode(summary),
-                    Ok(None) => Ok(*error(StatusCode::NOT_FOUND, ErrorCode::FolderNotFound, &[])),
+                    Ok(None) => Ok(*error(
+                        StatusCode::NOT_FOUND,
+                        ErrorCode::FolderNotFound,
+                        &[],
+                    )),
                     Err(e) => Err(e),
                 }
             }
             "folder_removal_summary" => {
                 match folder_summary(&conn, file_id.unwrap().parse().unwrap())? {
                     Some(summary) => encode(summary),
-                    None => Ok(*error(StatusCode::NOT_FOUND, ErrorCode::FolderNotFound, &[])),
+                    None => Ok(*error(
+                        StatusCode::NOT_FOUND,
+                        ErrorCode::FolderNotFound,
+                        &[],
+                    )),
                 }
             }
             "list_file_images" => {
@@ -769,7 +936,10 @@ pub async fn invoke(
                 let images = read::load_file_images(&conn, &numeric)?;
                 drop(conn);
                 // Up to 200 full-size covers could add up to hundreds of MiB in one answer.
-                encode(read::encode_file_images_budgeted(images, IMAGE_RESPONSE_BUDGET))
+                encode(read::encode_file_images_budgeted(
+                    images,
+                    IMAGE_RESPONSE_BUDGET,
+                ))
             }
             "get_model_geometry" => {
                 let source = read::load_geometry_source(&conn, &file_id.unwrap())?;
@@ -787,7 +957,12 @@ pub async fn invoke(
             "read_plate_overview" => {
                 let source = read::load_geometry_source(&conn, &file_id.unwrap())?;
                 drop(conn);
-                encode(read::read_plate_overview(&source.path, source.file_type, Some(&roots), with_previews)?)
+                encode(read::read_plate_overview(
+                    &source.path,
+                    source.file_type,
+                    Some(&roots),
+                    with_previews,
+                )?)
             }
             _ => unreachable!("allowlist checked"),
         }
@@ -796,7 +971,11 @@ pub async fn invoke(
     match result {
         Ok(Ok(response)) => response,
         Ok(Err(e)) => read_error(e),
-        Err(_) => *error(StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::WebServerInternal, &[]),
+        Err(_) => *error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorCode::WebServerInternal,
+            &[],
+        ),
     }
 }
 
@@ -809,16 +988,27 @@ fn step_geometry(
 ) -> Result<Response, ReadError> {
     let file = read::open_geometry_file(path, roots)?;
     let bytes = step
-        .run(crate::step_worker::Mode::Geometry, &file, step.limits().wall)
+        .run(
+            crate::step_worker::Mode::Geometry,
+            &file,
+            step.limits().wall,
+        )
         .map_err(step_read_error)?;
     Ok(([("content-type", "application/octet-stream")], bytes).into_response())
 }
 /// Too many STEP previews at once: repeatable, with a hint when to try again.
 pub(crate) fn step_busy() -> Response {
-    let mut r = *error(StatusCode::TOO_MANY_REQUESTS, ErrorCode::WebTooManyRequests, &[]);
+    let mut r = *error(
+        StatusCode::TOO_MANY_REQUESTS,
+        ErrorCode::WebTooManyRequests,
+        &[],
+    );
     r.headers_mut().insert(
         "retry-after",
-        crate::step_worker::StepWorker::RETRY_AFTER_SECONDS.to_string().parse().unwrap(),
+        crate::step_worker::StepWorker::RETRY_AFTER_SECONDS
+            .to_string()
+            .parse()
+            .unwrap(),
     );
     r
 }
@@ -826,16 +1016,26 @@ pub(crate) fn step_busy() -> Response {
 pub(crate) fn step_read_error(e: crate::step_worker::WorkerError) -> ReadError {
     use crate::step_worker::WorkerError as W;
     match e {
-        W::TooLarge => ReadError::coded_with(ErrorCode::FileTooLarge, [crate::step_worker::MAX_INPUT_BYTES.to_string()])
-            .with_code(GeometryErrorCode::TooLarge),
-        W::TooComplex => ReadError::coded(ErrorCode::PreviewTooLarge).with_code(GeometryErrorCode::TooLarge),
-        W::NoGeometry => ReadError::coded(ErrorCode::GeometryEmpty).with_code(GeometryErrorCode::Unreadable),
+        W::TooLarge => ReadError::coded_with(
+            ErrorCode::FileTooLarge,
+            [crate::step_worker::MAX_INPUT_BYTES.to_string()],
+        )
+        .with_code(GeometryErrorCode::TooLarge),
+        W::TooComplex => {
+            ReadError::coded(ErrorCode::PreviewTooLarge).with_code(GeometryErrorCode::TooLarge)
+        }
+        W::NoGeometry => {
+            ReadError::coded(ErrorCode::GeometryEmpty).with_code(GeometryErrorCode::Unreadable)
+        }
         // For the viewer a crash or a broken answer means the same as a refused file: no preview.
         W::Unreadable | W::Crashed | W::Protocol => {
-            ReadError::coded(ErrorCode::GeometryUnavailable).with_code(GeometryErrorCode::Unreadable)
+            ReadError::coded(ErrorCode::GeometryUnavailable)
+                .with_code(GeometryErrorCode::Unreadable)
         }
-        W::Unavailable | W::NoIsolation | W::Busy => ReadError::coded_with(ErrorCode::FileFormatUnsupported, ["step"])
-            .with_code(GeometryErrorCode::Unsupported),
+        W::Unavailable | W::NoIsolation | W::Busy => {
+            ReadError::coded_with(ErrorCode::FileFormatUnsupported, ["step"])
+                .with_code(GeometryErrorCode::Unsupported)
+        }
     }
 }
 
@@ -913,13 +1113,32 @@ mod tests {
     async fn companion_reads_share_the_manager_gate() {
         let c = catalog();
         let gate = Arc::new(GeometryGate::default());
-        let held: Vec<_> = (0..4).map(|_| gate.manager_reads.clone().try_acquire_owned().unwrap()).collect();
-        for (command, args) in [("list_companions", json!({"fileId": c.id})), ("companion_image_data", json!({"companionId": "1"}))] {
-            let r = invoke(c.db.clone(), vec![c.dir.clone()], command.into(), args, gate.clone()).await;
+        let held: Vec<_> = (0..4)
+            .map(|_| gate.manager_reads.clone().try_acquire_owned().unwrap())
+            .collect();
+        for (command, args) in [
+            ("list_companions", json!({"fileId": c.id})),
+            ("companion_image_data", json!({"companionId": "1"})),
+        ] {
+            let r = invoke(
+                c.db.clone(),
+                vec![c.dir.clone()],
+                command.into(),
+                args,
+                gate.clone(),
+            )
+            .await;
             assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE, "{command}");
         }
         drop(held);
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "list_companions".into(), json!({"fileId": c.id}), gate).await;
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "list_companions".into(),
+            json!({"fileId": c.id}),
+            gate,
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::OK);
     }
     #[tokio::test]
@@ -927,40 +1146,89 @@ mod tests {
         let c = catalog();
         let gate = Arc::new(GeometryGate::default());
         let running = gate.disk_reports.clone().try_acquire_owned().unwrap();
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "disk_sync_report".into(), json!({}), gate.clone()).await;
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "disk_sync_report".into(),
+            json!({}),
+            gate.clone(),
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert!(r.headers().contains_key("retry-after"));
         drop(running);
-        let held: Vec<_> = (0..4).map(|_| gate.manager_reads.clone().try_acquire_owned().unwrap()).collect();
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "disk_sync_report".into(), json!({}), gate.clone()).await;
+        let held: Vec<_> = (0..4)
+            .map(|_| gate.manager_reads.clone().try_acquire_owned().unwrap())
+            .collect();
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "disk_sync_report".into(),
+            json!({}),
+            gate.clone(),
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
         drop(held);
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "disk_sync_report".into(), json!({}), gate).await;
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "disk_sync_report".into(),
+            json!({}),
+            gate,
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::OK);
     }
     #[tokio::test]
     async fn a_scan_that_hangs_is_answered_with_a_timeout_and_keeps_its_permits_until_it_ends() {
         let c = catalog();
-        let hook: &'static (dyn Fn(&std::path::Path) + Sync) = Box::leak(Box::new(|_: &std::path::Path| std::thread::sleep(std::time::Duration::from_millis(700))));
+        let hook: &'static (dyn Fn(&std::path::Path) + Sync) =
+            Box::leak(Box::new(|_: &std::path::Path| {
+                std::thread::sleep(std::time::Duration::from_millis(700))
+            }));
         let gate = Arc::new(GeometryGate {
             report_timeout: std::time::Duration::from_millis(150),
-            report_limits: disk_report::Limits { walk_hook: Some(hook), ..Default::default() },
+            report_limits: disk_report::Limits {
+                walk_hook: Some(hook),
+                ..Default::default()
+            },
             ..Default::default()
         });
         let started = std::time::Instant::now();
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "disk_sync_report".into(), json!({}), gate.clone()).await;
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "disk_sync_report".into(),
+            json!({}),
+            gate.clone(),
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::GATEWAY_TIMEOUT);
         assert!(started.elapsed() < std::time::Duration::from_millis(600));
         let text = String::from_utf8(body(r).await).unwrap();
-        assert!(text.contains("\"rescanTimeout\"") && !text.contains(c.dir.to_str().unwrap()), "{text}");
+        assert!(
+            text.contains("\"rescanTimeout\"") && !text.contains(c.dir.to_str().unwrap()),
+            "{text}"
+        );
         // The scan thread still owns the single-flight permit and one manager permit.
         assert_eq!(gate.disk_reports.available_permits(), 0);
         assert_eq!(gate.manager_reads.available_permits(), 3);
         assert_eq!(gate.barrier.snapshot().readers, 1);
-        let again = invoke(c.db.clone(), vec![c.dir.clone()], "disk_sync_report".into(), json!({}), gate.clone()).await;
+        let again = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "disk_sync_report".into(),
+            json!({}),
+            gate.clone(),
+        )
+        .await;
         assert_eq!(again.status(), StatusCode::SERVICE_UNAVAILABLE);
         for _ in 0..100 {
-            if gate.disk_reports.available_permits() == 1 && gate.manager_reads.available_permits() == 4 && gate.barrier.snapshot().readers == 0 {
+            if gate.disk_reports.available_permits() == 1
+                && gate.manager_reads.available_permits() == 4
+                && gate.barrier.snapshot().readers == 0
+            {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -972,16 +1240,34 @@ mod tests {
     async fn a_writer_commits_while_the_disk_scan_is_running() {
         let c = catalog();
         let db = c.db.clone();
-        let committed: &'static std::sync::atomic::AtomicBool = Box::leak(Box::new(std::sync::atomic::AtomicBool::new(false)));
-        let hook: &'static (dyn Fn(&std::path::Path) + Sync) = Box::leak(Box::new(move |_: &std::path::Path| {
-            let writer = db::connect(&db).unwrap();
-            writer.execute("UPDATE files SET path = path", []).unwrap();
-            committed.store(true, std::sync::atomic::Ordering::SeqCst);
-        }));
-        let gate = GeometryGate { report_limits: disk_report::Limits { walk_hook: Some(hook), ..Default::default() }, ..Default::default() };
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "disk_sync_report".into(), json!({}), Arc::new(gate)).await;
+        let committed: &'static std::sync::atomic::AtomicBool =
+            Box::leak(Box::new(std::sync::atomic::AtomicBool::new(false)));
+        let hook: &'static (dyn Fn(&std::path::Path) + Sync) =
+            Box::leak(Box::new(move |_: &std::path::Path| {
+                let writer = db::connect(&db).unwrap();
+                writer.execute("UPDATE files SET path = path", []).unwrap();
+                committed.store(true, std::sync::atomic::Ordering::SeqCst);
+            }));
+        let gate = GeometryGate {
+            report_limits: disk_report::Limits {
+                walk_hook: Some(hook),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "disk_sync_report".into(),
+            json!({}),
+            Arc::new(gate),
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::OK);
-        assert!(committed.load(std::sync::atomic::Ordering::SeqCst), "the walk never ran");
+        assert!(
+            committed.load(std::sync::atomic::Ordering::SeqCst),
+            "the walk never ran"
+        );
     }
 
     /// A catalog with: two live copies of one hash, a missing model, a model that is only
@@ -998,7 +1284,8 @@ mod tests {
     fn issues_catalog() -> Issues {
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).unwrap();
-        let base = std::env::temp_dir().join(format!("server-issues-{:x}", u128::from_le_bytes(random)));
+        let base =
+            std::env::temp_dir().join(format!("server-issues-{:x}", u128::from_le_bytes(random)));
         let (dir, outside) = (base.join("root"), base.join("outside"));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
@@ -1007,25 +1294,47 @@ mod tests {
         let conn = db::connect(&db).unwrap();
         for name in ["a.stl", "b.stl"] {
             std::fs::write(dir.join(name), b"same").unwrap();
-            let id = db::test_insert_minimal_file(&conn, dir.join(name).to_str().unwrap(), None).unwrap();
-            conn.execute("UPDATE files SET content_hash='h1' WHERE id=?1", [id]).unwrap();
+            let id = db::test_insert_minimal_file(&conn, dir.join(name).to_str().unwrap(), None)
+                .unwrap();
+            conn.execute("UPDATE files SET content_hash='h1' WHERE id=?1", [id])
+                .unwrap();
         }
         db::test_insert_minimal_file(&conn, dir.join("gone.stl").to_str().unwrap(), None).unwrap();
         std::fs::write(outside.join("o.stl"), b"x").unwrap();
-        let o = db::test_insert_minimal_file(&conn, outside.join("o.stl").to_str().unwrap(), None).unwrap();
-        conn.execute("UPDATE files SET content_hash='h2' WHERE id=?1", [o]).unwrap();
-        let o2 = db::test_insert_minimal_file(&conn, outside.join("missing.stl").to_str().unwrap(), None).unwrap();
-        conn.execute("UPDATE files SET content_hash='h2' WHERE id=?1", [o2]).unwrap();
+        let o = db::test_insert_minimal_file(&conn, outside.join("o.stl").to_str().unwrap(), None)
+            .unwrap();
+        conn.execute("UPDATE files SET content_hash='h2' WHERE id=?1", [o])
+            .unwrap();
+        let o2 = db::test_insert_minimal_file(
+            &conn,
+            outside.join("missing.stl").to_str().unwrap(),
+            None,
+        )
+        .unwrap();
+        conn.execute("UPDATE files SET content_hash='h2' WHERE id=?1", [o2])
+            .unwrap();
         Issues { dir, db }
     }
     async fn scan(i: &Issues, gate: Arc<GeometryGate>) -> Response {
-        invoke(i.db.clone(), vec![i.dir.clone()], "scan_catalog_issues".into(), json!({}), gate).await
+        invoke(
+            i.db.clone(),
+            vec![i.dir.clone()],
+            "scan_catalog_issues".into(),
+            json!({}),
+            gate,
+        )
+        .await
     }
     async fn json_body(r: Response) -> Value {
         serde_json::from_slice(&body(r).await).unwrap()
     }
     fn names(files: &Value) -> Vec<String> {
-        let mut n: Vec<String> = files.as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap().to_owned()).collect();
+        let mut n: Vec<String> = files
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["name"].as_str().unwrap().to_owned())
+            .collect();
         n.sort();
         n
     }
@@ -1038,23 +1347,41 @@ mod tests {
         let v = json_body(r).await;
         let mut keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(keys, ["duplicateGroups", "missingFolders", "orphaned", "roots", "truncated"]);
+        assert_eq!(
+            keys,
+            [
+                "duplicateGroups",
+                "missingFolders",
+                "orphaned",
+                "roots",
+                "truncated"
+            ]
+        );
         assert_eq!(v["truncated"], false);
         assert_eq!(v["missingFolders"], json!([]));
         // Only the model under the root that is really gone; rows outside the roots (even a
         // missing one) are unclear and never listed or grouped.
         assert_eq!(v["orphaned"].as_array().unwrap().len(), 1);
-        assert!(v["orphaned"][0]["path"].as_str().unwrap().ends_with("gone.stl"));
+        assert!(v["orphaned"][0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("gone.stl"));
         let groups = v["duplicateGroups"].as_array().unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(names(&groups[0]).len(), 2);
-        assert!(groups[0][0]["id"].is_string(), "full file DTO like the desktop");
+        assert!(
+            groups[0][0]["id"].is_string(),
+            "full file DTO like the desktop"
+        );
     }
     #[tokio::test]
     async fn issue_scan_is_read_only() {
         let i = issues_catalog();
         let before = Sha256::digest(std::fs::read(&i.db).unwrap());
-        assert_eq!(scan(&i, Arc::new(GeometryGate::default())).await.status(), StatusCode::OK);
+        assert_eq!(
+            scan(&i, Arc::new(GeometryGate::default())).await.status(),
+            StatusCode::OK
+        );
         assert_eq!(Sha256::digest(std::fs::read(&i.db).unwrap()), before);
     }
     #[cfg(unix)]
@@ -1065,44 +1392,118 @@ mod tests {
         std::fs::create_dir(i.dir.join("locked")).unwrap();
         std::fs::write(i.dir.join("locked/x.stl"), b"x").unwrap();
         let conn = db::connect(&i.db).unwrap();
-        db::test_insert_minimal_file(&conn, i.dir.join("locked/x.stl").to_str().unwrap(), None).unwrap();
+        db::test_insert_minimal_file(&conn, i.dir.join("locked/x.stl").to_str().unwrap(), None)
+            .unwrap();
         drop(conn);
-        std::fs::set_permissions(i.dir.join("locked"), std::fs::Permissions::from_mode(0o000)).unwrap();
+        std::fs::set_permissions(i.dir.join("locked"), std::fs::Permissions::from_mode(0o000))
+            .unwrap();
         let v = json_body(scan(&i, Arc::new(GeometryGate::default())).await).await;
-        std::fs::set_permissions(i.dir.join("locked"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(v["orphaned"].as_array().unwrap().iter().all(|f| !f["path"].as_str().unwrap().contains("locked")), "{v}");
+        std::fs::set_permissions(i.dir.join("locked"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        assert!(
+            v["orphaned"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|f| !f["path"].as_str().unwrap().contains("locked")),
+            "{v}"
+        );
     }
     #[tokio::test]
     async fn issue_scan_limits_report_truncated_and_form_no_group_from_unchecked_rows() {
         let i = issues_catalog();
         let conn = db::connect(&i.db).unwrap();
         for n in 0..3 {
-            db::test_insert_minimal_file(&conn, i.dir.join(format!("gone{n}.stl")).to_str().unwrap(), None).unwrap();
+            db::test_insert_minimal_file(
+                &conn,
+                i.dir.join(format!("gone{n}.stl")).to_str().unwrap(),
+                None,
+            )
+            .unwrap();
         }
         drop(conn);
-        let limited = |limits| Arc::new(GeometryGate { issue_limits: limits, ..Default::default() });
-        let v = json_body(scan(&i, limited(catalog_issues::IssueLimits { max_orphaned: 2, ..GeometryGate::default().issue_limits })).await).await;
+        let limited = |limits| {
+            Arc::new(GeometryGate {
+                issue_limits: limits,
+                ..Default::default()
+            })
+        };
+        let v = json_body(
+            scan(
+                &i,
+                limited(catalog_issues::IssueLimits {
+                    max_orphaned: 2,
+                    ..GeometryGate::default().issue_limits
+                }),
+            )
+            .await,
+        )
+        .await;
         assert_eq!(v["truncated"], true);
         assert_eq!(v["orphaned"].as_array().unwrap().len(), 2);
         // A zero time budget checks no row at all: nothing may be listed or grouped.
-        let v = json_body(scan(&i, limited(catalog_issues::IssueLimits { max_duration: std::time::Duration::ZERO, ..GeometryGate::default().issue_limits })).await).await;
+        let v = json_body(
+            scan(
+                &i,
+                limited(catalog_issues::IssueLimits {
+                    max_duration: std::time::Duration::ZERO,
+                    ..GeometryGate::default().issue_limits
+                }),
+            )
+            .await,
+        )
+        .await;
         assert_eq!(v["truncated"], true);
-        assert_eq!((v["orphaned"].as_array().unwrap().len(), v["duplicateGroups"].as_array().unwrap().len()), (0, 0));
+        assert_eq!(
+            (
+                v["orphaned"].as_array().unwrap().len(),
+                v["duplicateGroups"].as_array().unwrap().len()
+            ),
+            (0, 0)
+        );
         // Group limit.
         let conn = db::connect(&i.db).unwrap();
         for (n, hash) in [("c1", "h9"), ("c2", "h9"), ("d1", "h8"), ("d2", "h8")] {
             std::fs::write(i.dir.join(format!("{n}.stl")), n).unwrap();
-            let id = db::test_insert_minimal_file(&conn, i.dir.join(format!("{n}.stl")).to_str().unwrap(), None).unwrap();
-            conn.execute("UPDATE files SET content_hash=?2 WHERE id=?1", rusqlite::params![id, hash]).unwrap();
+            let id = db::test_insert_minimal_file(
+                &conn,
+                i.dir.join(format!("{n}.stl")).to_str().unwrap(),
+                None,
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE files SET content_hash=?2 WHERE id=?1",
+                rusqlite::params![id, hash],
+            )
+            .unwrap();
         }
         drop(conn);
-        let v = json_body(scan(&i, limited(catalog_issues::IssueLimits { max_groups: 1, ..GeometryGate::default().issue_limits })).await).await;
-        assert_eq!((v["truncated"].clone(), v["duplicateGroups"].as_array().unwrap().len()), (json!(true), 1));
+        let v = json_body(
+            scan(
+                &i,
+                limited(catalog_issues::IssueLimits {
+                    max_groups: 1,
+                    ..GeometryGate::default().issue_limits
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            (
+                v["truncated"].clone(),
+                v["duplicateGroups"].as_array().unwrap().len()
+            ),
+            (json!(true), 1)
+        );
     }
     #[tokio::test]
     async fn issue_scan_limits_default_to_the_specified_values() {
         let l = GeometryGate::default().issue_limits;
-        assert_eq!((l.max_orphaned, l.max_groups, l.max_duration), (500, 200, std::time::Duration::from_secs(20)));
+        assert_eq!(
+            (l.max_orphaned, l.max_groups, l.max_duration),
+            (500, 200, std::time::Duration::from_secs(20))
+        );
     }
     #[tokio::test]
     async fn issue_scan_is_single_flight_and_shares_the_report_and_manager_gates() {
@@ -1113,12 +1514,20 @@ mod tests {
         assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert!(r.headers().contains_key("retry-after"));
         drop(running);
-        let held: Vec<_> = (0..4).map(|_| gate.manager_reads.clone().try_acquire_owned().unwrap()).collect();
-        assert_eq!(scan(&i, gate.clone()).await.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let held: Vec<_> = (0..4)
+            .map(|_| gate.manager_reads.clone().try_acquire_owned().unwrap())
+            .collect();
+        assert_eq!(
+            scan(&i, gate.clone()).await.status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
         drop(held);
         assert_eq!(scan(&i, gate.clone()).await.status(), StatusCode::OK);
         for _ in 0..100 {
-            if gate.disk_reports.available_permits() == 1 && gate.manager_reads.available_permits() == 4 && gate.barrier.snapshot().readers == 0 {
+            if gate.disk_reports.available_permits() == 1
+                && gate.manager_reads.available_permits() == 4
+                && gate.barrier.snapshot().readers == 0
+            {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -1128,10 +1537,24 @@ mod tests {
     #[tokio::test]
     async fn issue_scan_runs_on_its_own_thread_and_answers_a_timeout() {
         let i = issues_catalog();
-        let gate = Arc::new(GeometryGate { report_timeout: std::time::Duration::ZERO, ..Default::default() });
+        // The scan thread cannot start until `release` is dropped, so the timeout always fires first.
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let gate = Arc::new(GeometryGate {
+            report_timeout: std::time::Duration::from_millis(50),
+            scan_block: Some(Arc::new(std::sync::Mutex::new(blocked))),
+            ..Default::default()
+        });
         let r = scan(&i, gate.clone()).await;
         assert_eq!(r.status(), StatusCode::GATEWAY_TIMEOUT);
-        assert!(String::from_utf8(body(r).await).unwrap().contains("\"rescanTimeout\""));
+        assert!(String::from_utf8(body(r).await)
+            .unwrap()
+            .contains("\"rescanTimeout\""));
+        assert_eq!(
+            gate.disk_reports.available_permits(),
+            0,
+            "the stuck scan keeps its permit"
+        );
+        drop(release);
         // The permits stay with the thread until it ends, then come back.
         for _ in 0..100 {
             if gate.disk_reports.available_permits() == 1 && gate.barrier.snapshot().readers == 0 {
@@ -1147,19 +1570,48 @@ mod tests {
         conn.execute_batch("CREATE TABLE files (id INTEGER PRIMARY KEY, deleted_at TEXT); INSERT INTO files (deleted_at) VALUES (NULL),(NULL),(NULL),('x');").unwrap();
         let live = "SELECT COUNT(*) FROM files WHERE deleted_at IS NULL";
         assert_eq!(guard_row_count(&conn, live, 3), Ok(()));
-        assert_eq!(guard_row_count(&conn, live, 2), Err(ReadError::coded_with(ErrorCode::WebLimitReached, [2])));
-        assert_eq!(guard_row_count(&conn, "SELECT COUNT(*) FROM files WHERE deleted_at IS NOT NULL", 1), Ok(()));
+        assert_eq!(
+            guard_row_count(&conn, live, 2),
+            Err(ReadError::coded_with(ErrorCode::WebLimitReached, [2]))
+        );
+        assert_eq!(
+            guard_row_count(
+                &conn,
+                "SELECT COUNT(*) FROM files WHERE deleted_at IS NOT NULL",
+                1
+            ),
+            Ok(())
+        );
     }
     #[tokio::test]
     async fn the_new_read_commands_respect_the_barrier() {
         let i = issues_catalog();
         let gate = Arc::new(GeometryGate::default());
-        let window = gate.barrier.enter_draining(std::time::Duration::from_secs(1)).await.unwrap();
+        let window = gate
+            .barrier
+            .enter_draining(std::time::Duration::from_secs(1))
+            .await
+            .unwrap();
         // Draining lets readers in.
         assert_eq!(scan(&i, gate.clone()).await.status(), StatusCode::OK);
-        let window = window.enter_exclusive(std::time::Duration::from_secs(1)).await.unwrap();
-        for command in ["scan_catalog_issues", "get_sync_on_start", "get_sync_auto_add", "run_start_sync"] {
-            let r = invoke(i.db.clone(), vec![i.dir.clone()], command.into(), json!({}), gate.clone()).await;
+        let window = window
+            .enter_exclusive(std::time::Duration::from_secs(1))
+            .await
+            .unwrap();
+        for command in [
+            "scan_catalog_issues",
+            "get_sync_on_start",
+            "get_sync_auto_add",
+            "run_start_sync",
+        ] {
+            let r = invoke(
+                i.db.clone(),
+                vec![i.dir.clone()],
+                command.into(),
+                json!({}),
+                gate.clone(),
+            )
+            .await;
             assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE, "{command}");
             assert_eq!(json_body(r).await["message"], "maintenance", "{command}");
         }
@@ -1170,10 +1622,29 @@ mod tests {
     async fn the_new_read_commands_take_no_arguments() {
         let i = issues_catalog();
         let gate = Arc::new(GeometryGate::default());
-        for command in ["scan_catalog_issues", "get_sync_on_start", "get_sync_auto_add", "run_start_sync"] {
-            let r = invoke(i.db.clone(), vec![i.dir.clone()], command.into(), json!({"path": "/etc"}), gate.clone()).await;
+        for command in [
+            "scan_catalog_issues",
+            "get_sync_on_start",
+            "get_sync_auto_add",
+            "run_start_sync",
+        ] {
+            let r = invoke(
+                i.db.clone(),
+                vec![i.dir.clone()],
+                command.into(),
+                json!({"path": "/etc"}),
+                gate.clone(),
+            )
+            .await;
             assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY, "{command}");
-            let r = invoke(i.db.clone(), vec![i.dir.clone()], command.into(), json!([]), gate.clone()).await;
+            let r = invoke(
+                i.db.clone(),
+                vec![i.dir.clone()],
+                command.into(),
+                json!([]),
+                gate.clone(),
+            )
+            .await;
             assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{command}");
         }
     }
@@ -1183,34 +1654,81 @@ mod tests {
         let gate = Arc::new(GeometryGate::default());
         let get = |command: &'static str| {
             let (db_path, dir, gate) = (i.db.clone(), i.dir.clone(), gate.clone());
-            async move { json_body(invoke(db_path, vec![dir], command.into(), json!({}), gate).await).await }
+            async move {
+                json_body(invoke(db_path, vec![dir], command.into(), json!({}), gate).await).await
+            }
         };
-        assert_eq!((get("get_sync_on_start").await, get("get_sync_auto_add").await), (json!(false), json!(false)));
+        assert_eq!(
+            (
+                get("get_sync_on_start").await,
+                get("get_sync_auto_add").await
+            ),
+            (json!(false), json!(false))
+        );
         let conn = db::connect(&i.db).unwrap();
         disk_sync_settings::set_flag(&conn, disk_sync_settings::SETTING_AUTO_ADD, true).unwrap();
         drop(conn);
-        assert_eq!((get("get_sync_on_start").await, get("get_sync_auto_add").await), (json!(false), json!(true)));
+        assert_eq!(
+            (
+                get("get_sync_on_start").await,
+                get("get_sync_auto_add").await
+            ),
+            (json!(false), json!(true))
+        );
     }
     #[tokio::test]
     async fn run_start_sync_only_reports_the_stored_state_and_never_touches_the_catalog() {
         let gate = Arc::new(GeometryGate::default());
         // The catalog does not even exist: the answer comes from memory.
         let missing = std::env::temp_dir().join("server-no-such-catalog.db");
-        let ask = |gate: Arc<GeometryGate>| invoke(missing.clone(), vec![], "run_start_sync".into(), json!({}), gate);
+        let ask = |gate: Arc<GeometryGate>| {
+            invoke(
+                missing.clone(),
+                vec![],
+                "run_start_sync".into(),
+                json!({}),
+                gate,
+            )
+        };
         let v = json_body(ask(gate.clone()).await).await;
-        assert_eq!(v, json!({"ran":false,"busy":false,"state":"off","newFiles":0,"renamed":0,"missingFiles":0,"missingFolders":0,"duplicates":0,"unreachableRoots":0,"applied":null}));
-        gate.start_sync.set(StartSyncState { busy: true, state: StartSyncPhase::Running, ..Default::default() });
+        assert_eq!(
+            v,
+            json!({"ran":false,"busy":false,"state":"off","newFiles":0,"renamed":0,"missingFiles":0,"missingFolders":0,"duplicates":0,"unreachableRoots":0,"applied":null})
+        );
+        gate.start_sync.set(StartSyncState {
+            busy: true,
+            state: StartSyncPhase::Running,
+            ..Default::default()
+        });
         let v = json_body(ask(gate.clone()).await).await;
-        assert_eq!((v["busy"].clone(), v["state"].clone(), v["ran"].clone()), (json!(true), json!("running"), json!(false)));
+        assert_eq!(
+            (v["busy"].clone(), v["state"].clone(), v["ran"].clone()),
+            (json!(true), json!("running"), json!(false))
+        );
         gate.start_sync.set(StartSyncState {
             ran: true,
             state: StartSyncPhase::Done,
             new_files: 3,
-            applied: Some(StartSyncApplied { added: 2, renamed: 0, failed: 1 }),
+            applied: Some(StartSyncApplied {
+                added: 2,
+                renamed: 0,
+                failed: 1,
+            }),
             ..Default::default()
         });
         let v = json_body(ask(gate).await).await;
-        assert_eq!((v["state"].clone(), v["newFiles"].clone(), v["applied"].clone()), (json!("done"), json!(3), json!({"added":2,"renamed":0,"failed":1})));
+        assert_eq!(
+            (
+                v["state"].clone(),
+                v["newFiles"].clone(),
+                v["applied"].clone()
+            ),
+            (
+                json!("done"),
+                json!(3),
+                json!({"added":2,"renamed":0,"failed":1})
+            )
+        );
     }
 
     async fn body(response: Response) -> Vec<u8> {
@@ -1232,18 +1750,34 @@ mod tests {
     }
     #[tokio::test]
     async fn unexpected_errors_hide_details_and_expected_errors_keep_their_code() {
-        let busy = ReadError { busy: true, ..ReadError::from("database is locked: /srv/catalog.db") };
+        let busy = ReadError {
+            busy: true,
+            ..ReadError::from("database is locked: /srv/catalog.db")
+        };
         for (e, status, message) in [
             (
                 ReadError::from("no such table: private_table"),
                 500,
                 "webServerInternal",
             ),
-            (ReadError::coded(ErrorCode::FileNotFound), 422, "fileNotFound"),
-            (ReadError::expected("imageUploadTooLarge"), 422, "imageUploadTooLarge"),
+            (
+                ReadError::coded(ErrorCode::FileNotFound),
+                422,
+                "fileNotFound",
+            ),
+            (
+                ReadError::expected("imageUploadTooLarge"),
+                422,
+                "imageUploadTooLarge",
+            ),
             // Free text that claims to be expected never reaches the client.
             (ReadError::expected("Fachfehler"), 500, "webServerInternal"),
-            (ReadError::expected("/srv/models/a.stl fehlt").with_code(GeometryErrorCode::NotFound), 500, "webServerInternal"),
+            (
+                ReadError::expected("/srv/models/a.stl fehlt")
+                    .with_code(GeometryErrorCode::NotFound),
+                500,
+                "webServerInternal",
+            ),
             (busy, 503, "webServerBusy"),
         ] {
             let response = read_error(e);
@@ -1282,13 +1816,22 @@ mod tests {
             let conn = db::connect(&c.db).unwrap();
             let path = c.dir.join("plates.3mf");
             std::fs::copy(katalog_core_fixture("creality-3plates.3mf"), &path).unwrap();
-            db::test_insert_minimal_file(&conn, path.to_str().unwrap(), None).unwrap().to_string()
+            db::test_insert_minimal_file(&conn, path.to_str().unwrap(), None)
+                .unwrap()
+                .to_string()
         };
         // A bundle, so the bundle list travels through the same comparison with a member in it.
         {
             let conn = db::connect(&c.db).unwrap();
             let members = [print_id.parse().unwrap(), c.id.parse().unwrap()];
-            db::bundles::create_bundle(&conn, "Pair", db::bundles::BundleKind::Parts, &members, "2026-11-04T10:00:00+00:00").unwrap();
+            db::bundles::create_bundle(
+                &conn,
+                "Pair",
+                db::bundles::BundleKind::Parts,
+                &members,
+                "2026-11-04T10:00:00+00:00",
+            )
+            .unwrap();
         }
         // A printer with prints, so the statistics travel through the same comparison.
         {
@@ -1314,8 +1857,10 @@ mod tests {
             (
                 "list_files_by_ids",
                 json!({"ids":[print_id]}),
-                serde_json::to_value(read::list_files_by_ids(&conn, vec![print_id.clone()]).unwrap())
-                    .unwrap(),
+                serde_json::to_value(
+                    read::list_files_by_ids(&conn, vec![print_id.clone()]).unwrap(),
+                )
+                .unwrap(),
             ),
             (
                 "list_file_summaries",
@@ -1341,17 +1886,41 @@ mod tests {
             (
                 "get_print_statistics",
                 json!({}),
-                serde_json::to_value(read::manager::print_statistics_rows(&conn, None, read::manager::PRINT_STATS_MAX_ROWS).unwrap()).unwrap(),
+                serde_json::to_value(
+                    read::manager::print_statistics_rows(
+                        &conn,
+                        None,
+                        read::manager::PRINT_STATS_MAX_ROWS,
+                    )
+                    .unwrap(),
+                )
+                .unwrap(),
             ),
             (
                 "get_print_statistics",
                 json!({"printerId":null}),
-                serde_json::to_value(read::manager::print_statistics_rows(&conn, None, read::manager::PRINT_STATS_MAX_ROWS).unwrap()).unwrap(),
+                serde_json::to_value(
+                    read::manager::print_statistics_rows(
+                        &conn,
+                        None,
+                        read::manager::PRINT_STATS_MAX_ROWS,
+                    )
+                    .unwrap(),
+                )
+                .unwrap(),
             ),
             (
                 "get_print_statistics",
                 json!({"printerId":"1"}),
-                serde_json::to_value(read::manager::print_statistics_rows(&conn, Some(1), read::manager::PRINT_STATS_MAX_ROWS).unwrap()).unwrap(),
+                serde_json::to_value(
+                    read::manager::print_statistics_rows(
+                        &conn,
+                        Some(1),
+                        read::manager::PRINT_STATS_MAX_ROWS,
+                    )
+                    .unwrap(),
+                )
+                .unwrap(),
             ),
             (
                 "get_print_technology",
@@ -1411,7 +1980,13 @@ mod tests {
                 "read_plate_overview",
                 json!({"fileId":plates_id,"withPreviews":true}),
                 serde_json::to_value(
-                    read::read_plate_overview(&c.dir.join("plates.3mf"), db::models::FileType::ThreeMf, Some(std::slice::from_ref(&c.dir)), true).unwrap(),
+                    read::read_plate_overview(
+                        &c.dir.join("plates.3mf"),
+                        db::models::FileType::ThreeMf,
+                        Some(std::slice::from_ref(&c.dir)),
+                        true,
+                    )
+                    .unwrap(),
                 )
                 .unwrap(),
             ),
@@ -1419,7 +1994,13 @@ mod tests {
                 "read_plate_overview",
                 json!({"fileId":plates_id}),
                 serde_json::to_value(
-                    read::read_plate_overview(&c.dir.join("plates.3mf"), db::models::FileType::ThreeMf, Some(std::slice::from_ref(&c.dir)), false).unwrap(),
+                    read::read_plate_overview(
+                        &c.dir.join("plates.3mf"),
+                        db::models::FileType::ThreeMf,
+                        Some(std::slice::from_ref(&c.dir)),
+                        false,
+                    )
+                    .unwrap(),
                 )
                 .unwrap(),
             ),
@@ -1435,23 +2016,68 @@ mod tests {
             );
         }
         // The fields are really there, not just equal to a core answer that lacks them.
-        let stats = serde_json::from_slice::<Value>(&body(call(&c, "get_print_statistics", json!({})).await).await).unwrap();
+        let stats = serde_json::from_slice::<Value>(
+            &body(call(&c, "get_print_statistics", json!({})).await).await,
+        )
+        .unwrap();
         assert_eq!(stats["rows"].as_array().unwrap().len(), 2);
         assert_eq!(stats["rows"][0]["endedAt"], 1200.0);
         assert_eq!(stats["firstConnectedAt"], 900.5);
         assert_eq!(stats["truncated"], false);
-        let listed = serde_json::from_slice::<Value>(&body(call(&c, "list_files_by_ids", json!({"ids":[print_id]})).await).await).unwrap();
+        let listed = serde_json::from_slice::<Value>(
+            &body(call(&c, "list_files_by_ids", json!({"ids":[print_id]})).await).await,
+        )
+        .unwrap();
         assert_eq!(listed[0]["printInfo"]["sliceState"], "no_slice_data");
-        assert_eq!(listed[0]["printInfo"]["plates"][0]["firstLayerSeconds"], 123.5);
-        let summaries = serde_json::from_slice::<Value>(&body(call(&c, "list_file_summaries", json!({})).await).await).unwrap();
-        let state_of = |id: &str| summaries.as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["printDataState"].clone();
+        assert_eq!(
+            listed[0]["printInfo"]["plates"][0]["firstLayerSeconds"],
+            123.5
+        );
+        let summaries = serde_json::from_slice::<Value>(
+            &body(call(&c, "list_file_summaries", json!({})).await).await,
+        )
+        .unwrap();
+        let state_of = |id: &str| {
+            summaries
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["id"] == id)
+                .unwrap()["printDataState"]
+                .clone()
+        };
         assert_eq!(state_of(&print_id), "no_slice_data");
         assert_eq!(state_of(&c.id), "none", "an STL has no print data");
         // The answers really carry the objects and pictures, not just equal a core answer without them.
-        let overview = serde_json::from_slice::<Value>(&body(call(&c, "read_plate_overview", json!({"fileId":plates_id,"withPreviews":true})).await).await).unwrap();
-        assert_eq!(overview["plates"].as_array().unwrap().iter().map(|p| p["objectCount"].as_u64().unwrap()).collect::<Vec<_>>(), [1, 3, 1]);
-        assert!(overview["plates"][1]["preview"].as_str().unwrap().starts_with("data:image/png;base64,"));
-        let plain = serde_json::from_slice::<Value>(&body(call(&c, "read_plate_overview", json!({"fileId":plates_id})).await).await).unwrap();
+        let overview = serde_json::from_slice::<Value>(
+            &body(
+                call(
+                    &c,
+                    "read_plate_overview",
+                    json!({"fileId":plates_id,"withPreviews":true}),
+                )
+                .await,
+            )
+            .await,
+        )
+        .unwrap();
+        assert_eq!(
+            overview["plates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p["objectCount"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            [1, 3, 1]
+        );
+        assert!(overview["plates"][1]["preview"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+        let plain = serde_json::from_slice::<Value>(
+            &body(call(&c, "read_plate_overview", json!({"fileId":plates_id})).await).await,
+        )
+        .unwrap();
         assert!(plain["plates"][0].get("preview").is_none());
         let response = call(&c, "get_model_geometry", json!({"fileId":c.id})).await;
         assert_eq!(
@@ -1496,19 +2122,68 @@ mod tests {
         let c = catalog();
         let thousand = vec!["1"; 1001];
         for (cmd, args, status, expected) in [
-            ("list_file_summaries", json!([]), 400, json!({"message":"reqInvalidArguments","expected":true})),
-            ("get_model_geometry", json!({"fileId":"no"}), 400, json!({"message":"reqInvalidIds","expected":true})),
-            ("list_file_images", json!({"ids":vec!["1";201]}), 400, json!({"message":"reqIdsTooMany","expected":true,"params":["200"]})),
-            ("list_files_by_ids", json!({"ids":vec!["1";501]}), 400, json!({"message":"reqIdsTooMany","expected":true,"params":["500"]})),
-            ("check_filament", json!({"fileIds":thousand}), 422, json!({"message":"reqIdsTooMany","expected":true,"params":["1000"]})),
-            ("check_filament", json!({"fileIds":"x"}), 400, json!({"message":"reqInvalidIds","expected":true})),
-            ("folder_removal_summary", json!({"folderId":"999999"}), 404, json!({"message":"folderNotFound","expected":true})),
-            ("empty_trash_summary", json!({"x":1}), 422, json!({"message":"reqInvalidArguments","expected":true})),
-            ("get_model_geometry", json!({"fileId":"999999"}), 404, json!({"message":"fileNotFound","expected":true,"code":"notFound"})),
+            (
+                "list_file_summaries",
+                json!([]),
+                400,
+                json!({"message":"reqInvalidArguments","expected":true}),
+            ),
+            (
+                "get_model_geometry",
+                json!({"fileId":"no"}),
+                400,
+                json!({"message":"reqInvalidIds","expected":true}),
+            ),
+            (
+                "list_file_images",
+                json!({"ids":vec!["1";201]}),
+                400,
+                json!({"message":"reqIdsTooMany","expected":true,"params":["200"]}),
+            ),
+            (
+                "list_files_by_ids",
+                json!({"ids":vec!["1";501]}),
+                400,
+                json!({"message":"reqIdsTooMany","expected":true,"params":["500"]}),
+            ),
+            (
+                "check_filament",
+                json!({"fileIds":thousand}),
+                422,
+                json!({"message":"reqIdsTooMany","expected":true,"params":["1000"]}),
+            ),
+            (
+                "check_filament",
+                json!({"fileIds":"x"}),
+                400,
+                json!({"message":"reqInvalidIds","expected":true}),
+            ),
+            (
+                "folder_removal_summary",
+                json!({"folderId":"999999"}),
+                404,
+                json!({"message":"folderNotFound","expected":true}),
+            ),
+            (
+                "empty_trash_summary",
+                json!({"x":1}),
+                422,
+                json!({"message":"reqInvalidArguments","expected":true}),
+            ),
+            (
+                "get_model_geometry",
+                json!({"fileId":"999999"}),
+                404,
+                json!({"message":"fileNotFound","expected":true,"code":"notFound"}),
+            ),
         ] {
             let r = call(&c, cmd, args).await;
             assert_eq!(r.status(), status, "{cmd}");
-            assert_eq!(serde_json::from_slice::<Value>(&body(r).await).unwrap(), expected, "{cmd}");
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body(r).await).unwrap(),
+                expected,
+                "{cmd}"
+            );
         }
     }
     #[tokio::test]
@@ -1535,7 +2210,8 @@ mod tests {
         std::fs::write(&path, b"ISO-10303-21;\nEND-ISO-10303-21;\n").unwrap();
         let conn = db::connect(&c.db).unwrap();
         let id = db::test_insert_minimal_file(&conn, path.to_str().unwrap(), None).unwrap();
-        conn.execute("UPDATE files SET file_type='stp' WHERE id=?1", [id]).unwrap();
+        conn.execute("UPDATE files SET file_type='stp' WHERE id=?1", [id])
+            .unwrap();
         id.to_string()
     }
     fn step_gate(parallel: usize) -> Arc<GeometryGate> {
@@ -1551,16 +2227,43 @@ mod tests {
     #[tokio::test]
     async fn has_step_preview_follows_the_worker() {
         let c = catalog();
-        let disabled = invoke(c.db.clone(), vec![c.dir.clone()], "has_step_preview".into(), json!({}), Arc::new(GeometryGate::default())).await;
-        assert_eq!(serde_json::from_slice::<Value>(&body(disabled).await).unwrap(), json!(false));
-        let enabled = invoke(c.db.clone(), vec![c.dir.clone()], "has_step_preview".into(), json!({}), step_gate(1)).await;
-        assert_eq!(serde_json::from_slice::<Value>(&body(enabled).await).unwrap(), json!(true));
+        let disabled = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "has_step_preview".into(),
+            json!({}),
+            Arc::new(GeometryGate::default()),
+        )
+        .await;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body(disabled).await).unwrap(),
+            json!(false)
+        );
+        let enabled = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "has_step_preview".into(),
+            json!({}),
+            step_gate(1),
+        )
+        .await;
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body(enabled).await).unwrap(),
+            json!(true)
+        );
     }
     #[tokio::test]
     async fn step_geometry_without_a_worker_stays_unsupported() {
         let c = catalog();
         let id = step_entry(&c);
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "get_model_geometry".into(), json!({"fileId":id}), Arc::new(GeometryGate::default())).await;
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "get_model_geometry".into(),
+            json!({"fileId":id}),
+            Arc::new(GeometryGate::default()),
+        )
+        .await;
         assert_eq!(r.status(), 422);
         let v: Value = serde_json::from_slice(&body(r).await).unwrap();
         assert_eq!(v["message"], "fileFormatUnsupported");
@@ -1570,7 +2273,14 @@ mod tests {
     async fn step_geometry_over_the_worker_limit_is_429_with_retry_after() {
         let c = catalog();
         let id = step_entry(&c);
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "get_model_geometry".into(), json!({"fileId":id}), step_gate(0)).await;
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "get_model_geometry".into(),
+            json!({"fileId":id}),
+            step_gate(0),
+        )
+        .await;
         assert_eq!(r.status(), 429);
         assert_eq!(r.headers()["retry-after"], "5");
         let v: Value = serde_json::from_slice(&body(r).await).unwrap();
@@ -1587,10 +2297,18 @@ mod tests {
                 gate.workers.clone().try_acquire_owned().unwrap(),
                 gate.workers.clone().try_acquire_owned().unwrap(),
             );
-            let call = invoke(c.db.clone(), vec![c.dir.clone()], "get_model_geometry".into(), json!({"fileId":id}), gate.clone());
+            let call = invoke(
+                c.db.clone(),
+                vec![c.dir.clone()],
+                "get_model_geometry".into(),
+                json!({"fileId":id}),
+                gate.clone(),
+            );
             let r = tokio::time::timeout(std::time::Duration::from_secs(5), call)
                 .await
-                .unwrap_or_else(|_| panic!("STEP request waited for the 3MF gate (parallel {parallel})"));
+                .unwrap_or_else(|_| {
+                    panic!("STEP request waited for the 3MF gate (parallel {parallel})")
+                });
             if parallel == 0 {
                 assert_eq!(r.status(), 429);
                 assert_eq!(r.headers()["retry-after"], "5");
@@ -1606,7 +2324,14 @@ mod tests {
         let id = step_entry(&c);
         let root = c.dir.join("allowed");
         std::fs::create_dir(&root).unwrap();
-        let r = invoke(c.db.clone(), vec![root], "get_model_geometry".into(), json!({"fileId":id}), step_gate(1)).await;
+        let r = invoke(
+            c.db.clone(),
+            vec![root],
+            "get_model_geometry".into(),
+            json!({"fileId":id}),
+            step_gate(1),
+        )
+        .await;
         assert_eq!(r.status(), 422);
         let text = String::from_utf8(body(r).await).unwrap();
         assert!(text.contains("\"dlPathNotAllowed\""), "{text}");
@@ -1616,7 +2341,14 @@ mod tests {
     async fn a_worker_that_cannot_start_is_a_coded_answer_not_a_crash() {
         let c = catalog();
         let id = step_entry(&c);
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "get_model_geometry".into(), json!({"fileId":id}), step_gate(1)).await;
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "get_model_geometry".into(),
+            json!({"fileId":id}),
+            step_gate(1),
+        )
+        .await;
         assert_eq!(r.status(), 422);
         let v: Value = serde_json::from_slice(&body(r).await).unwrap();
         assert_eq!(v["message"], "fileFormatUnsupported");
@@ -1628,19 +2360,48 @@ mod tests {
         let id = step_entry(&c);
         let gate = step_gate(1);
         let held = gate.step.try_slot().expect("the only place is free");
-        let busy = invoke(c.db.clone(), vec![c.dir.clone()], "get_model_geometry".into(), json!({"fileId": id}), gate.clone()).await;
+        let busy = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "get_model_geometry".into(),
+            json!({"fileId": id}),
+            gate.clone(),
+        )
+        .await;
         assert_eq!(busy.status(), 429);
-        assert_eq!(busy.headers()["retry-after"], crate::step_worker::StepWorker::RETRY_AFTER_SECONDS.to_string().as_str());
+        assert_eq!(
+            busy.headers()["retry-after"],
+            crate::step_worker::StepWorker::RETRY_AFTER_SECONDS
+                .to_string()
+                .as_str()
+        );
         let v: Value = serde_json::from_slice(&body(busy).await).unwrap();
         assert_eq!(v["message"], "webTooManyRequests");
         drop(held);
-        let again = invoke(c.db.clone(), vec![c.dir.clone()], "get_model_geometry".into(), json!({"fileId": id}), gate).await;
+        let again = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "get_model_geometry".into(),
+            json!({"fileId": id}),
+            gate,
+        )
+        .await;
         assert_eq!(again.status(), 422, "a freed place is used, not refused");
     }
     #[test]
     fn every_worker_outcome_is_a_wire_code() {
         use crate::step_worker::WorkerError as W;
-        for e in [W::TooLarge, W::TooComplex, W::NoGeometry, W::Unreadable, W::Crashed, W::Protocol, W::Unavailable, W::NoIsolation, W::Busy] {
+        for e in [
+            W::TooLarge,
+            W::TooComplex,
+            W::NoGeometry,
+            W::Unreadable,
+            W::Crashed,
+            W::Protocol,
+            W::Unavailable,
+            W::NoIsolation,
+            W::Busy,
+        ] {
             let r = step_read_error(e.clone());
             assert!(r.expected, "{e:?}");
             assert!(is_wire_code(&r.message), "{e:?}: {}", r.message);
@@ -1652,7 +2413,12 @@ mod tests {
         let c = catalog();
         let too_many = call(&c, "list_files_by_ids", json!({"ids": vec!["1"; 501]})).await;
         assert_eq!(too_many.status(), 400);
-        let at_limit = call(&c, "list_files_by_ids", json!({"ids": vec![c.id.clone(); 500]})).await;
+        let at_limit = call(
+            &c,
+            "list_files_by_ids",
+            json!({"ids": vec![c.id.clone(); 500]}),
+        )
+        .await;
         assert_eq!(at_limit.status(), 200);
     }
     #[tokio::test]
@@ -1692,32 +2458,77 @@ mod tests {
         }
     }
     fn katalog_core_fixture(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../katalog-core/tests/fixtures").join(name)
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../katalog-core/tests/fixtures")
+            .join(name)
     }
     #[tokio::test]
     async fn plate_overview_checks_arguments_roots_and_missing_files() {
         let c = catalog();
         // An STL answers with an empty list, not an error.
-        let r = call(&c, "read_plate_overview", json!({"fileId":c.id,"withPreviews":true})).await;
+        let r = call(
+            &c,
+            "read_plate_overview",
+            json!({"fileId":c.id,"withPreviews":true}),
+        )
+        .await;
         assert_eq!(r.status(), 200);
-        assert_eq!(serde_json::from_slice::<Value>(&body(r).await).unwrap(), json!({"plates":[]}));
-        for args in [json!({"fileId":"no"}), json!({}), json!({"fileId":c.id,"withPreviews":"yes"}), json!({"fileId":c.id,"withPreviews":1})] {
-            assert_eq!(call(&c, "read_plate_overview", args.clone()).await.status(), 400, "{args}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body(r).await).unwrap(),
+            json!({"plates":[]})
+        );
+        for args in [
+            json!({"fileId":"no"}),
+            json!({}),
+            json!({"fileId":c.id,"withPreviews":"yes"}),
+            json!({"fileId":c.id,"withPreviews":1}),
+        ] {
+            assert_eq!(
+                call(&c, "read_plate_overview", args.clone()).await.status(),
+                400,
+                "{args}"
+            );
         }
-        assert_eq!(call(&c, "read_plate_overview", json!([])).await.status(), 400);
+        assert_eq!(
+            call(&c, "read_plate_overview", json!([])).await.status(),
+            400
+        );
         // Unknown id and a file that is gone.
         let conn = db::connect(&c.db).unwrap();
-        let gone = db::test_insert_minimal_file(&conn, c.dir.join("gone.3mf").to_str().unwrap(), None).unwrap();
+        let gone =
+            db::test_insert_minimal_file(&conn, c.dir.join("gone.3mf").to_str().unwrap(), None)
+                .unwrap();
         let inside = c.dir.join("in.3mf");
         std::fs::copy(katalog_core_fixture("creality-3plates.3mf"), &inside).unwrap();
         let present = db::test_insert_minimal_file(&conn, inside.to_str().unwrap(), None).unwrap();
         drop(conn);
-        assert_eq!(call(&c, "read_plate_overview", json!({"fileId":"999999"})).await.status(), 404);
-        assert_eq!(call(&c, "read_plate_overview", json!({"fileId":gone.to_string()})).await.status(), 404);
+        assert_eq!(
+            call(&c, "read_plate_overview", json!({"fileId":"999999"}))
+                .await
+                .status(),
+            404
+        );
+        assert_eq!(
+            call(
+                &c,
+                "read_plate_overview",
+                json!({"fileId":gone.to_string()})
+            )
+            .await
+            .status(),
+            404
+        );
         // Outside the shared roots the file is refused and nothing of it is read.
         let root = c.dir.join("allowed");
         std::fs::create_dir(&root).unwrap();
-        let outside = invoke(c.db.clone(), vec![root], "read_plate_overview".into(), json!({"fileId":present.to_string(),"withPreviews":true}), Arc::new(GeometryGate::default())).await;
+        let outside = invoke(
+            c.db.clone(),
+            vec![root],
+            "read_plate_overview".into(),
+            json!({"fileId":present.to_string(),"withPreviews":true}),
+            Arc::new(GeometryGate::default()),
+        )
+        .await;
         assert_eq!(outside.status(), 422);
         assert!(!String::from_utf8_lossy(&body(outside).await).contains("base64"));
     }
@@ -1725,11 +2536,27 @@ mod tests {
     async fn plate_overview_waits_for_the_same_parser_gate_as_the_geometry() {
         let c = catalog();
         let gate = Arc::new(GeometryGate::default());
-        let held: Vec<_> = (0..10).map(|_| gate.admission.clone().try_acquire_owned().unwrap()).collect();
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "read_plate_overview".into(), json!({"fileId":c.id}), gate.clone()).await;
+        let held: Vec<_> = (0..10)
+            .map(|_| gate.admission.clone().try_acquire_owned().unwrap())
+            .collect();
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "read_plate_overview".into(),
+            json!({"fileId":c.id}),
+            gate.clone(),
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
         drop(held);
-        let r = invoke(c.db.clone(), vec![c.dir.clone()], "read_plate_overview".into(), json!({"fileId":c.id}), gate).await;
+        let r = invoke(
+            c.db.clone(),
+            vec![c.dir.clone()],
+            "read_plate_overview".into(),
+            json!({"fileId":c.id}),
+            gate,
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::OK);
     }
     #[tokio::test]

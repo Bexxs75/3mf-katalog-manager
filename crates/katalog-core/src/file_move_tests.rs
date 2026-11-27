@@ -14,10 +14,20 @@ struct FaultMoveFs {
 
 impl FaultMoveFs {
     fn new(fail: &[(&'static str, usize, io::ErrorKind)]) -> Self {
-        Self { fail: fail.to_vec(), seen: RefCell::new(Vec::new()), calls: RefCell::new(Vec::new()), lies_about_dir: Cell::new(false) }
+        Self {
+            fail: fail.to_vec(),
+            seen: RefCell::new(Vec::new()),
+            calls: RefCell::new(Vec::new()),
+            lies_about_dir: Cell::new(false),
+        }
     }
     fn step(&self, op: &'static str, path: &Path) -> io::Result<()> {
-        self.calls.borrow_mut().push(format!("{op} {}", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+        self.calls.borrow_mut().push(format!(
+            "{op} {}",
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        ));
         let mut seen = self.seen.borrow_mut();
         let n = match seen.iter_mut().find(|s| s.0 == op) {
             Some(s) => {
@@ -101,22 +111,46 @@ impl World {
         std::fs::create_dir_all(&src).unwrap();
         std::fs::create_dir_all(&dst).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        let src_id = db::insert_folder_with_parent(&conn, "src", None, &src.to_string_lossy()).unwrap();
-        let dst_id = db::insert_folder_with_parent(&conn, "dst", None, &dst.to_string_lossy()).unwrap();
-        Self { base, conn, src, dst, src_id, dst_id }
+        let src_id =
+            db::insert_folder_with_parent(&conn, "src", None, &src.to_string_lossy()).unwrap();
+        let dst_id =
+            db::insert_folder_with_parent(&conn, "dst", None, &dst.to_string_lossy()).unwrap();
+        Self {
+            base,
+            conn,
+            src,
+            dst,
+            src_id,
+            dst_id,
+        }
     }
     fn model(&self, name: &str) -> (i64, PathBuf) {
         let path = self.src.join(name);
         std::fs::write(&path, b"model").unwrap();
-        (db::test_insert_minimal_file(&self.conn, &path.to_string_lossy(), Some(self.src_id)).unwrap(), path)
+        (
+            db::test_insert_minimal_file(&self.conn, &path.to_string_lossy(), Some(self.src_id))
+                .unwrap(),
+            path,
+        )
     }
     /// A companion row with a real file in the model's `_extras` folder.
     fn companion(&self, model: i64, model_name: &str) -> PathBuf {
-        let dir = self.src.join(format!("{}_extras", model_name.trim_end_matches(".3mf")));
+        let dir = self
+            .src
+            .join(format!("{}_extras", model_name.trim_end_matches(".3mf")));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("pic.png");
         std::fs::write(&file, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
-        db::companions::insert_companion(&self.conn, model, "pic.png", &file.to_string_lossy(), "image", None, "2026-01-01T00:00:00Z").unwrap();
+        db::companions::insert_companion(
+            &self.conn,
+            model,
+            "pic.png",
+            &file.to_string_lossy(),
+            "image",
+            None,
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap();
         file
     }
     fn path_of(&self, id: i64) -> String {
@@ -132,7 +166,13 @@ fn a_move_changes_disk_and_catalog() {
     let w = World::new("ok");
     let (id, old) = w.model("a.3mf");
     let outcome = w.go(&StdFileMoveFs, id).unwrap();
-    assert_eq!(outcome, MoveOutcome::Moved { from_folder_id: Some(w.src_id), from_path: old.to_string_lossy().into_owned() });
+    assert_eq!(
+        outcome,
+        MoveOutcome::Moved {
+            from_folder_id: Some(w.src_id),
+            from_path: old.to_string_lossy().into_owned()
+        }
+    );
     assert!(!old.exists() && w.dst.join("a.3mf").exists());
     assert_eq!(w.path_of(id), w.dst.join("a.3mf").to_string_lossy());
     assert_eq!(w.go(&StdFileMoveFs, id).unwrap(), MoveOutcome::AlreadyThere);
@@ -143,8 +183,21 @@ fn refusals_carry_their_stable_code() {
     let w = World::new("codes");
     let (id, old) = w.model("a.3mf");
     assert_eq!(w.go(&StdFileMoveFs, 999).unwrap_err().code, "not_found");
-    assert_eq!(move_file(&StdFileMoveFs, &w.conn, id, Some(4242), &[], false).unwrap_err().code, "folder_not_found");
-    let r = move_file(&StdFileMoveFs, &w.conn, id, Some(w.dst_id), std::slice::from_ref(&w.dst), false).unwrap_err();
+    assert_eq!(
+        move_file(&StdFileMoveFs, &w.conn, id, Some(4242), &[], false)
+            .unwrap_err()
+            .code,
+        "folder_not_found"
+    );
+    let r = move_file(
+        &StdFileMoveFs,
+        &w.conn,
+        id,
+        Some(w.dst_id),
+        std::slice::from_ref(&w.dst),
+        false,
+    )
+    .unwrap_err();
     assert_eq!(r.code, "sensitive_path");
     // The two lookups that tell an out-of-date catalog from a fault.
     let fs = FaultMoveFs::new(&[]);
@@ -179,7 +232,10 @@ fn a_companion_that_cannot_follow_sends_the_model_back() {
     let fs = FaultMoveFs::new(&[("move_file", 2, PermissionDenied)]);
     let r = w.go(&fs, id).unwrap_err();
     assert_eq!(r.code, "error");
-    assert!(r.origin.is_none(), "the returned error is the origin itself");
+    assert!(
+        r.origin.is_none(),
+        "the returned error is the origin itself"
+    );
     assert!(old.exists() && !w.dst.join("Foo.3mf").exists());
     assert_eq!(w.path_of(id), old.to_string_lossy());
     assert!(pic.exists());
@@ -190,11 +246,23 @@ fn a_companion_fault_and_a_failing_move_back_name_the_new_place() {
     let w = World::new("comp2");
     let (id, old) = w.model("Foo.3mf");
     w.companion(id, "Foo.3mf");
-    let fs = FaultMoveFs::new(&[("move_file", 2, PermissionDenied), ("move_file", 3, PermissionDenied)]);
+    let fs = FaultMoveFs::new(&[
+        ("move_file", 2, PermissionDenied),
+        ("move_file", 3, PermissionDenied),
+    ]);
     let r = w.go(&fs, id).unwrap_err();
     assert_eq!(r.code, "error");
-    assert!(r.error.message.contains("UND Rollback der Dateiverschiebung fehlgeschlagen"), "{}", r.error.message);
-    assert!(r.error.message.contains(&w.dst.join("Foo.3mf").display().to_string()));
+    assert!(
+        r.error
+            .message
+            .contains("UND Rollback der Dateiverschiebung fehlgeschlagen"),
+        "{}",
+        r.error.message
+    );
+    assert!(r
+        .error
+        .message
+        .contains(&w.dst.join("Foo.3mf").display().to_string()));
     // The documented state: the model stays at the new place, the catalog at the old one.
     assert!(!old.exists() && w.dst.join("Foo.3mf").exists());
     assert_eq!(w.path_of(id), old.to_string_lossy());
@@ -226,8 +294,15 @@ fn a_failing_catalog_update_and_a_failing_move_back_say_where_the_file_is() {
     block_update(&w, id);
     let fs = FaultMoveFs::new(&[("move_file", 2, PermissionDenied)]);
     let r = w.go(&fs, id).unwrap_err();
-    assert!(r.error.message.contains("DB-Update fehlgeschlagen"), "{}", r.error.message);
-    assert!(r.error.message.contains("UND Rollback der Dateiverschiebung fehlgeschlagen"));
+    assert!(
+        r.error.message.contains("DB-Update fehlgeschlagen"),
+        "{}",
+        r.error.message
+    );
+    assert!(r
+        .error
+        .message
+        .contains("UND Rollback der Dateiverschiebung fehlgeschlagen"));
     assert!(w.dst.join("a.3mf").exists() && !old.exists());
 }
 
@@ -235,13 +310,23 @@ fn a_failing_catalog_update_and_a_failing_move_back_say_where_the_file_is() {
 fn a_path_owned_by_another_row_is_a_name_clash_after_the_move_back() {
     let w = World::new("owned");
     let (id, old) = w.model("a.3mf");
-    db::test_insert_minimal_file(&w.conn, &w.dst.join("a.3mf").to_string_lossy(), Some(w.dst_id)).unwrap();
+    db::test_insert_minimal_file(
+        &w.conn,
+        &w.dst.join("a.3mf").to_string_lossy(),
+        Some(w.dst_id),
+    )
+    .unwrap();
     let r = w.go(&FaultMoveFs::new(&[]), id).unwrap_err();
     assert_eq!(r.code, "name_exists");
     assert!(old.exists() && !w.dst.join("a.3mf").exists());
 }
 
-fn batch(w: &World, fs: &dyn FileMoveFs, ids: &[String], folder: i64) -> Result<Vec<MoveFileResult>, CmdError> {
+fn batch(
+    w: &World,
+    fs: &dyn FileMoveFs,
+    ids: &[String],
+    folder: i64,
+) -> Result<Vec<MoveFileResult>, CmdError> {
     move_files(fs, || Ok::<_, CmdError>(&w.conn), ids, folder, &[], false)
 }
 
@@ -251,14 +336,33 @@ fn the_batch_reports_each_file_and_keeps_going() {
     let (ok, _) = w.model("ok.3mf");
     let (dup, _) = w.model("dup.3mf");
     std::fs::write(w.dst.join("dup.3mf"), b"other").unwrap();
-    let ids: Vec<String> = [ok.to_string(), dup.to_string(), "9999".into(), "x".into(), ok.to_string()].into();
+    let ids: Vec<String> = [
+        ok.to_string(),
+        dup.to_string(),
+        "9999".into(),
+        "x".into(),
+        ok.to_string(),
+    ]
+    .into();
     let results = batch(&w, &StdFileMoveFs, &ids, w.dst_id).unwrap();
-    let summary: Vec<_> = results.iter().map(|r| (r.status, r.reason.as_deref().unwrap_or("-"))).collect();
+    let summary: Vec<_> = results
+        .iter()
+        .map(|r| (r.status, r.reason.as_deref().unwrap_or("-")))
+        .collect();
     assert_eq!(
         summary,
-        vec![("moved", "-"), ("skipped", "name_exists"), ("failed", "not_found"), ("failed", "invalid_id"), ("skipped", "already_there")]
+        vec![
+            ("moved", "-"),
+            ("skipped", "name_exists"),
+            ("failed", "not_found"),
+            ("failed", "invalid_id"),
+            ("skipped", "already_there")
+        ]
     );
-    assert_eq!(results[0].from_folder_id.as_deref(), Some(w.src_id.to_string().as_str()));
+    assert_eq!(
+        results[0].from_folder_id.as_deref(),
+        Some(w.src_id.to_string().as_str())
+    );
     assert!(results[1].from_path.is_none());
 }
 
@@ -267,14 +371,33 @@ fn the_batch_limit_is_5000_and_a_bad_target_fails_the_whole_call() {
     let w = World::new("limit");
     assert_eq!(MAX_BATCH_MOVE_FILES, 5000);
     let at_limit: Vec<String> = vec!["x".into(); MAX_BATCH_MOVE_FILES];
-    assert_eq!(batch(&w, &StdFileMoveFs, &at_limit, w.dst_id).unwrap().len(), MAX_BATCH_MOVE_FILES);
+    assert_eq!(
+        batch(&w, &StdFileMoveFs, &at_limit, w.dst_id)
+            .unwrap()
+            .len(),
+        MAX_BATCH_MOVE_FILES
+    );
     let over: Vec<String> = vec!["x".into(); MAX_BATCH_MOVE_FILES + 1];
-    let err = move_files(&StdFileMoveFs, || -> Result<&Connection, CmdError> { unreachable!("refused before the first lock") }, &over, 1, &[], false).unwrap_err();
+    let err = move_files(
+        &StdFileMoveFs,
+        || -> Result<&Connection, CmdError> { unreachable!("refused before the first lock") },
+        &over,
+        1,
+        &[],
+        false,
+    )
+    .unwrap_err();
     assert_eq!(err.message, ErrorCode::MoveTooManyFiles.as_str());
     assert_eq!(err.params, vec!["5001".to_string(), "5000".to_string()]);
-    assert_eq!(batch(&w, &StdFileMoveFs, &[], 4242).unwrap_err().message, "folder not found");
+    assert_eq!(
+        batch(&w, &StdFileMoveFs, &[], 4242).unwrap_err().message,
+        "folder not found"
+    );
     let fs = FaultMoveFs::new(&[("is_dir", 1, PermissionDenied)]);
-    assert_eq!(batch(&w, &fs, &[], w.dst_id).unwrap_err().message, ErrorCode::TargetFolderMissingOnDisk.as_str());
+    assert_eq!(
+        batch(&w, &fs, &[], w.dst_id).unwrap_err().message,
+        ErrorCode::TargetFolderMissingOnDisk.as_str()
+    );
 }
 
 #[test]
@@ -285,9 +408,21 @@ fn the_batch_stops_when_the_lock_fails_and_keeps_what_was_moved() {
     let left = Cell::new(2);
     let lock = || {
         left.set(left.get() - 1);
-        if left.get() >= 0 { Ok(&w.conn) } else { Err(CmdError::from("locked")) }
+        if left.get() >= 0 {
+            Ok(&w.conn)
+        } else {
+            Err(CmdError::from("locked"))
+        }
     };
-    let err = move_files(&StdFileMoveFs, lock, &[a.to_string(), b.to_string()], w.dst_id, &[], false).unwrap_err();
+    let err = move_files(
+        &StdFileMoveFs,
+        lock,
+        &[a.to_string(), b.to_string()],
+        w.dst_id,
+        &[],
+        false,
+    )
+    .unwrap_err();
     assert_eq!(err.message, "locked");
     assert!(w.dst.join("a.3mf").exists() && w.src.join("b.3mf").exists());
 }
@@ -299,9 +434,16 @@ fn the_original_companion_error_survives_a_failing_move_back() {
     w.companion(id, "Foo.3mf");
     // The companion's name is taken in the new folder (coded error with a parameter), then
     // the move back of the model fails too.
-    let fs = FaultMoveFs::new(&[("move_file", 2, AlreadyExists), ("move_file", 3, PermissionDenied)]);
+    let fs = FaultMoveFs::new(&[
+        ("move_file", 2, AlreadyExists),
+        ("move_file", 3, PermissionDenied),
+    ]);
     let r = w.go(&fs, id).unwrap_err();
-    assert!(r.error.message.contains("UND Rollback"), "{}", r.error.message);
+    assert!(
+        r.error.message.contains("UND Rollback"),
+        "{}",
+        r.error.message
+    );
     let origin = r.origin.expect("origin kept for the log");
     assert!(origin.expected);
     assert_eq!(origin.message, ErrorCode::CompanionNameTaken.as_str());
@@ -310,7 +452,9 @@ fn the_original_companion_error_survives_a_failing_move_back() {
     let w = World::new("origin2");
     let (id, _) = w.model("Foo.3mf");
     w.companion(id, "Foo.3mf");
-    let r = w.go(&FaultMoveFs::new(&[("move_file", 2, AlreadyExists)]), id).unwrap_err();
+    let r = w
+        .go(&FaultMoveFs::new(&[("move_file", 2, AlreadyExists)]), id)
+        .unwrap_err();
     assert!(r.origin.is_none());
     assert_eq!(r.error.message, ErrorCode::CompanionNameTaken.as_str());
     assert_eq!(r.error.params, vec!["pic.png".to_string()]);

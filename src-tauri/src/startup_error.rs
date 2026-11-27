@@ -24,7 +24,11 @@ pub struct StartupFailure {
 
 impl StartupFailure {
     pub fn new(stage: StartupStage, path: &Path, error: impl std::error::Error + 'static) -> Self {
-        Self { stage, path: path.to_path_buf(), error: Box::new(error) }
+        Self {
+            stage,
+            path: path.to_path_buf(),
+            error: Box::new(error),
+        }
     }
 }
 
@@ -42,14 +46,19 @@ fn classify(error: &(dyn std::error::Error + 'static)) -> Cause {
     use rusqlite::ErrorCode;
     use std::io::ErrorKind;
 
-    if matches!(error.downcast_ref::<crate::db::instance_lock::LockError>(), Some(crate::db::instance_lock::LockError::InUse)) {
+    if matches!(
+        error.downcast_ref::<crate::db::instance_lock::LockError>(),
+        Some(crate::db::instance_lock::LockError::InUse)
+    ) {
         return Cause::CatalogInUse;
     }
     if let Some(db_error) = error.downcast_ref::<DbError>() {
         return match db_error {
             DbError::NewerSchema { .. } => Cause::NewerCatalog,
             DbError::Sqlite(rusqlite::Error::SqliteFailure(failure, _)) => match failure.code {
-                ErrorCode::ReadOnly | ErrorCode::PermissionDenied | ErrorCode::CannotOpen => Cause::NoAccess,
+                ErrorCode::ReadOnly | ErrorCode::PermissionDenied | ErrorCode::CannotOpen => {
+                    Cause::NoAccess
+                }
                 ErrorCode::DiskFull => Cause::DiskFull,
                 ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt => Cause::Damaged,
                 _ => Cause::Unknown,
@@ -80,9 +89,17 @@ fn single_line(text: &str) -> String {
 
 /// `path` is the folder or file that could not be used; only it and the error text are
 /// included in the message.
-pub fn startup_error_message(stage: StartupStage, path: &Path, error: &(dyn std::error::Error + 'static)) -> String {
+pub fn startup_error_message(
+    stage: StartupStage,
+    path: &Path,
+    error: &(dyn std::error::Error + 'static),
+) -> String {
     let cause = classify(error);
-    let shown_path = if path.as_os_str().is_empty() { "(unknown)".to_string() } else { path.display().to_string() };
+    let shown_path = if path.as_os_str().is_empty() {
+        "(unknown)".to_string()
+    } else {
+        path.display().to_string()
+    };
     let backups = crate::db::BACKUP_DIR_NAME;
 
     let (what_en, what_de) = match (stage, cause) {
@@ -169,8 +186,21 @@ pub fn report_and_exit(app: &tauri::AppHandle, failure: &StartupFailure) {
 fn linux_dialog_helpers(title: &str, message: &str) -> Vec<(&'static str, Vec<String>)> {
     let s = |v: &str| v.to_string();
     vec![
-        ("zenity", vec![s("--error"), s("--no-markup"), s("--title"), s(title), s("--text"), s(message)]),
-        ("kdialog", vec![s("--title"), s(title), s("--error"), s(message)]),
+        (
+            "zenity",
+            vec![
+                s("--error"),
+                s("--no-markup"),
+                s("--title"),
+                s(title),
+                s("--text"),
+                s(message),
+            ],
+        ),
+        (
+            "kdialog",
+            vec![s("--title"), s(title), s("--error"), s(message)],
+        ),
         ("xmessage", vec![s("-center"), s(message)]),
     ]
 }
@@ -178,9 +208,14 @@ fn linux_dialog_helpers(title: &str, message: &str) -> Vec<(&'static str, Vec<St
 /// True once one tool showed the message and was closed by the user.
 #[cfg(target_os = "linux")]
 fn show_with_linux_helper(title: &str, message: &str) -> bool {
-    linux_dialog_helpers(title, message).into_iter().any(|(program, args)| {
-        std::process::Command::new(program).args(args).status().is_ok_and(|status| status.success())
-    })
+    linux_dialog_helpers(title, message)
+        .into_iter()
+        .any(|(program, args)| {
+            std::process::Command::new(program)
+                .args(args)
+                .status()
+                .is_ok_and(|status| status.success())
+        })
 }
 
 #[cfg(test)]
@@ -194,21 +229,36 @@ mod tests {
         let helpers = linux_dialog_helpers("T", "a <b> & c\nzweite Zeile");
         let programs: Vec<_> = helpers.iter().map(|(p, _)| *p).collect();
         assert_eq!(programs, ["zenity", "kdialog", "xmessage"]);
-        assert!(helpers.iter().all(|(_, args)| args.iter().any(|a| a == "a <b> & c\nzweite Zeile")));
+        assert!(helpers
+            .iter()
+            .all(|(_, args)| args.iter().any(|a| a == "a <b> & c\nzweite Zeile")));
     }
     use std::path::PathBuf;
 
     fn assert_bilingual_with_path(text: &str, path: &Path) {
-        assert!(text.contains(&path.display().to_string()), "full path missing: {text}");
-        assert!(text.contains("Location:") && text.contains("Ort:"), "both languages expected: {text}");
+        assert!(
+            text.contains(&path.display().to_string()),
+            "full path missing: {text}"
+        );
+        assert!(
+            text.contains("Location:") && text.contains("Ort:"),
+            "both languages expected: {text}"
+        );
         assert!(text.contains("Cause:") && text.contains("Ursache:"));
-        assert!(text.find("Location:").unwrap() < text.find("Ort:").unwrap(), "English must come first");
+        assert!(
+            text.find("Location:").unwrap() < text.find("Ort:").unwrap(),
+            "English must come first"
+        );
     }
 
     #[test]
     fn data_folder_not_writable() {
         let path = Path::new("/data/app");
-        let text = startup_error_message(StartupStage::DataFolder, path, &Error::new(ErrorKind::PermissionDenied, "denied"));
+        let text = startup_error_message(
+            StartupStage::DataFolder,
+            path,
+            &Error::new(ErrorKind::PermissionDenied, "denied"),
+        );
         assert_bilingual_with_path(&text, path);
         assert!(text.contains("data folder") && text.contains("Datenordner"));
         assert!(text.contains("permission") && text.contains("darfst"));
@@ -218,13 +268,21 @@ mod tests {
     #[test]
     fn full_disk_asks_for_free_space() {
         let path = Path::new("/data/app");
-        let text = startup_error_message(StartupStage::DataFolder, path, &Error::new(ErrorKind::StorageFull, "no space"));
+        let text = startup_error_message(
+            StartupStage::DataFolder,
+            path,
+            &Error::new(ErrorKind::StorageFull, "no space"),
+        );
         assert!(text.contains("free space") && text.contains("Speicherplatz"));
     }
 
     #[test]
     fn read_only_filesystem_counts_as_missing_access() {
-        let text = startup_error_message(StartupStage::TrashFolder, Path::new("/data/trash"), &Error::new(ErrorKind::ReadOnlyFilesystem, "ro"));
+        let text = startup_error_message(
+            StartupStage::TrashFolder,
+            Path::new("/data/trash"),
+            &Error::new(ErrorKind::ReadOnlyFilesystem, "ro"),
+        );
         assert!(text.contains("trash folder") && text.contains("Papierkorb"));
         assert!(text.contains("read-only") && text.contains("schreibgeschützt"));
     }
@@ -232,7 +290,10 @@ mod tests {
     #[test]
     fn newer_catalog_explains_backup_folder_and_unchanged_data() {
         let path = Path::new("/data/app/catalog.db");
-        let error = DbError::NewerSchema { found: 99, supported: 5 };
+        let error = DbError::NewerSchema {
+            found: 99,
+            supported: 5,
+        };
         let text = startup_error_message(StartupStage::Catalog, path, &error);
         assert_bilingual_with_path(&text, path);
         assert!(text.contains("newer version") && text.contains("neueren Version"));
@@ -244,7 +305,8 @@ mod tests {
     fn damaged_catalog_warns_not_to_delete() {
         let failure = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_NOTADB);
         let error = DbError::Sqlite(rusqlite::Error::SqliteFailure(failure, None));
-        let text = startup_error_message(StartupStage::Catalog, Path::new("/data/catalog.db"), &error);
+        let text =
+            startup_error_message(StartupStage::Catalog, Path::new("/data/catalog.db"), &error);
         assert!(text.contains("Do not delete") && text.contains("Lösche sie nicht"));
     }
 
@@ -254,7 +316,10 @@ mod tests {
         let error = DbError::Other("something odd\nsecond line".into());
         let text = startup_error_message(StartupStage::Catalog, &path, &error);
         assert_bilingual_with_path(&text, &path);
-        assert!(text.contains("something odd second line"), "cause must be one line");
+        assert!(
+            text.contains("something odd second line"),
+            "cause must be one line"
+        );
         assert!(!text.contains("was not changed") && !text.contains("nicht verändert"));
         assert!(text.contains("Check the location") && text.contains("Prüfe den Ort"));
     }
@@ -295,15 +360,23 @@ mod tests {
         let path = dir.join("catalog.db");
         {
             let conn = rusqlite::Connection::open(&path).unwrap();
-            conn.execute_batch("CREATE TABLE sentinel (value TEXT); PRAGMA user_version = 0;").unwrap();
+            conn.execute_batch("CREATE TABLE sentinel (value TEXT); PRAGMA user_version = 0;")
+                .unwrap();
         }
         let before = std::fs::read(&path).unwrap();
         std::fs::write(dir.join("trash"), b"blocker").unwrap();
         let error = crate::open_storage_at(&dir).expect_err("trash must fail");
         assert_eq!(error.stage, StartupStage::TrashFolder);
-        assert!(std::fs::read(&path).unwrap() == before, "catalog must stay byte-identical");
+        assert!(
+            std::fs::read(&path).unwrap() == before,
+            "catalog must stay byte-identical"
+        );
         let conn = rusqlite::Connection::open(&path).unwrap();
-        assert_eq!(conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), 0);
+        assert_eq!(
+            conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
         drop(conn);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -315,16 +388,26 @@ mod tests {
         {
             let conn = rusqlite::Connection::open(&db_path).unwrap();
             conn.execute_batch(crate::db::SCHEMA_SQL).unwrap();
-            conn.pragma_update(None, "user_version", crate::db::migrations_current_version() + 1).unwrap();
+            conn.pragma_update(
+                None,
+                "user_version",
+                crate::db::migrations_current_version() + 1,
+            )
+            .unwrap();
         }
         let before = std::fs::read(&db_path).unwrap();
 
-        let error = crate::db::connect_with_report(&db_path).expect_err("newer catalog must be rejected");
+        let error =
+            crate::db::connect_with_report(&db_path).expect_err("newer catalog must be rejected");
         let text = startup_error_message(StartupStage::Catalog, &db_path, &error);
 
         assert_bilingual_with_path(&text, &db_path);
         assert!(text.contains("newer version"));
-        assert_eq!(std::fs::read(&db_path).unwrap(), before, "catalog must stay byte-identical");
+        assert_eq!(
+            std::fs::read(&db_path).unwrap(),
+            before,
+            "catalog must stay byte-identical"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

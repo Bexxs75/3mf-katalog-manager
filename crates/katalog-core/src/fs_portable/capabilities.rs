@@ -130,7 +130,10 @@ pub fn decide(c: &Capabilities, private_journal_place: bool) -> Decisions {
     use Group::*;
     // Stage 0: preconditions of the whole root.
     if c.atomic_noreplace_rename != Level::Yes
-        || matches!(c.file_identity, IdentityKind::Unstable | IdentityKind::Unknown)
+        || matches!(
+            c.file_identity,
+            IdentityKind::Unstable | IdentityKind::Unknown
+        )
         || c.nlink == NlinkKind::Unreliable
         || (c.private_files != Level::Yes && !private_journal_place)
     {
@@ -142,26 +145,41 @@ pub fn decide(c: &Capabilities, private_journal_place: bool) -> Decisions {
         u.raise(&Group::ALL, Verdict::Restricted);
     }
     if c.nlink == NlinkKind::NoHardlinks {
-        u.raise(&[Rename, Delete, CompanionAdd, Journal, Recovery], Verdict::Alternative);
+        u.raise(
+            &[Rename, Delete, CompanionAdd, Journal, Recovery],
+            Verdict::Alternative,
+        );
     }
     if c.dir_fsync != Level::Yes {
         u.raise(&Group::ALL, Verdict::Restricted);
     }
     if c.prevents_symlink_races != Level::Yes {
-        u.raise(&[Rename, Delete, CompanionAdd, FolderRemove, Recovery], Verdict::Restricted);
+        u.raise(
+            &[Rename, Delete, CompanionAdd, FolderRemove, Recovery],
+            Verdict::Restricted,
+        );
         u.raise(&[Folder, Journal], Verdict::Alternative);
     }
     if c.unlink_verified_object != Level::Yes {
         u.raise(&[Delete, Recovery], Verdict::Restricted);
     }
     if c.case_insensitive_names != Level::No {
-        u.raise(&[Rename, Folder, CompanionAdd, Recovery], Verdict::Alternative);
+        u.raise(
+            &[Rename, Folder, CompanionAdd, Recovery],
+            Verdict::Alternative,
+        );
     }
     if c.unicode_normalization != Normalization::None {
-        u.raise(&[Rename, Folder, Delete, CompanionAdd, Recovery], Verdict::Restricted);
+        u.raise(
+            &[Rename, Folder, Delete, CompanionAdd, Recovery],
+            Verdict::Restricted,
+        );
     }
     if c.detects_mount_aliases != Level::Yes {
-        u.raise(&[Rename, Folder, Delete, CompanionAdd, FolderRemove], Verdict::Alternative);
+        u.raise(
+            &[Rename, Folder, Delete, CompanionAdd, FolderRemove],
+            Verdict::Alternative,
+        );
     }
     if c.private_files != Level::Yes {
         u.raise(&[Journal, Recovery], Verdict::Alternative);

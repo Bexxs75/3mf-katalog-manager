@@ -159,7 +159,9 @@ fn contract_10_cancel_second_archive_preserves_first_and_never_starts_third() {
         requests,
         false,
         CatalogSteps {
-            import_dir: |dir: &Path, created: &[PathBuf]| import_extracted_dir(&mut conn, dir, created),
+            import_dir: |dir: &Path, created: &[PathBuf]| {
+                import_extracted_dir(&mut conn, dir, created)
+            },
             assign_companions: |_: &Path, _: &[PathBuf], _: &[ModelFileDto]| (0, 0),
         },
         |path, phase| {

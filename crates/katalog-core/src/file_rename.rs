@@ -67,14 +67,21 @@ impl FileRenameFs for StdFileRenameFs {
 }
 
 pub fn normalized_lowercase(name: &str) -> String {
-    name.nfc().collect::<String>().to_lowercase().nfc().collect()
+    name.nfc()
+        .collect::<String>()
+        .to_lowercase()
+        .nfc()
+        .collect()
 }
 
 /// Same folder, different spelling of the name only in letter case (after Unicode normalisation).
 pub fn is_case_only(old: &Path, new: &Path) -> bool {
     old.parent() == new.parent()
         && old.file_name() != new.file_name()
-        && match (old.file_name().and_then(|s| s.to_str()), new.file_name().and_then(|s| s.to_str())) {
+        && match (
+            old.file_name().and_then(|s| s.to_str()),
+            new.file_name().and_then(|s| s.to_str()),
+        ) {
             (Some(old), Some(new)) => normalized_lowercase(old) == normalized_lowercase(new),
             _ => false,
         }
@@ -95,8 +102,14 @@ pub fn target_collides(fs: &dyn FileRenameFs, old: &Path, new: &Path) -> io::Res
     // Exactly one matching entry rules out distinct hard links and symlinks.
     let expected = normalized_lowercase(old.file_name().unwrap().to_str().unwrap());
     let mut matches = 0;
-    for entry_name in fs.read_dir_names(old.parent().ok_or_else(|| io::Error::other("missing parent"))?)? {
-        if entry_name.to_str().is_some_and(|name| normalized_lowercase(name) == expected) {
+    for entry_name in fs.read_dir_names(
+        old.parent()
+            .ok_or_else(|| io::Error::other("missing parent"))?,
+    )? {
+        if entry_name
+            .to_str()
+            .is_some_and(|name| normalized_lowercase(name) == expected)
+        {
             matches += 1;
         }
     }
@@ -113,24 +126,34 @@ pub fn target_collides(fs: &dyn FileRenameFs, old: &Path, new: &Path) -> io::Res
     {
         // Canonical paths provide a stable fallback without unstable Windows
         // metadata APIs; metadata above also checks that both entries exist.
-        Ok(old_metadata.file_type() != new_metadata.file_type() || fs.canonicalize(old)? != fs.canonicalize(new)?)
+        Ok(old_metadata.file_type() != new_metadata.file_type()
+            || fs.canonicalize(old)? != fs.canonicalize(new)?)
     }
 }
 
 /// A sibling name for the first step of a case-only rename: visible (no leading dot), keeps the
 /// extension of a file, fits the 255 byte name limit.
 pub fn intermediate_name(fs: &dyn FileRenameFs, old: &Path, counter: u64) -> io::Result<String> {
-    let name = old.file_name().and_then(|s| s.to_str()).ok_or_else(|| io::Error::other("invalid source name"))?;
+    let name = old
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| io::Error::other("invalid source name"))?;
     let is_directory = fs.symlink_metadata(old)?.is_dir();
     let (stem, extension) = if is_directory {
         (name, String::new())
     } else {
         (
             old.file_stem().and_then(|s| s.to_str()).unwrap_or(name),
-            old.extension().and_then(|s| s.to_str()).map(|ext| format!(".{ext}")).unwrap_or_default(),
+            old.extension()
+                .and_then(|s| s.to_str())
+                .map(|ext| format!(".{ext}"))
+                .unwrap_or_default(),
         )
     };
-    let suffix = format!(".3mf-rename-tmp-{}-{counter}{extension}", std::process::id());
+    let suffix = format!(
+        ".3mf-rename-tmp-{}-{counter}{extension}",
+        std::process::id()
+    );
     let budget = 255usize
         .checked_sub(suffix.len())
         .filter(|budget| *budget > 0)
@@ -153,9 +176,14 @@ pub fn intermediate_name(fs: &dyn FileRenameFs, old: &Path, counter: u64) -> io:
 /// to a symlink would not move the symlink.
 pub fn rename_file_on_disk(fs: &dyn FileRenameFs, old: &Path, new: &Path) -> io::Result<()> {
     if target_collides(fs, old, new)? {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "rename target exists"));
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "rename target exists",
+        ));
     }
-    let is_symlink = fs.symlink_metadata(old).is_ok_and(|m| m.file_type().is_symlink());
+    let is_symlink = fs
+        .symlink_metadata(old)
+        .is_ok_and(|m| m.file_type().is_symlink());
     if is_case_only(old, new) || is_symlink {
         return rename_on_disk(fs, old, new);
     }
@@ -170,9 +198,17 @@ pub fn rename_on_disk(fs: &dyn FileRenameFs, old: &Path, new: &Path) -> io::Resu
 }
 
 /// `rename_on_disk` with the rename step given by the caller (tests count and fail steps).
-pub fn rename_with(fs: &dyn FileRenameFs, old: &Path, new: &Path, mut rename: impl FnMut(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
+pub fn rename_with(
+    fs: &dyn FileRenameFs,
+    old: &Path,
+    new: &Path,
+    mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     if target_collides(fs, old, new)? {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "rename target exists"));
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "rename target exists",
+        ));
     }
     if !is_case_only(old, new) {
         return rename(old, new);
@@ -189,8 +225,15 @@ pub fn rename_with(fs: &dyn FileRenameFs, old: &Path, new: &Path, mut rename: im
 /// The two-step rename of a case-only change on a case-insensitive volume: old -> intermediate
 /// -> new. A failing second step puts the file back; if that fails too, the error names the
 /// intermediate file so nothing is lost.
-pub fn rename_via_intermediate(fs: &dyn FileRenameFs, old: &Path, new: &Path, mut rename: impl FnMut(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
-    let parent = old.parent().ok_or_else(|| io::Error::other("missing parent"))?;
+pub fn rename_via_intermediate(
+    fs: &dyn FileRenameFs,
+    old: &Path,
+    new: &Path,
+    mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let parent = old
+        .parent()
+        .ok_or_else(|| io::Error::other("missing parent"))?;
     // A sibling keeps both rename steps on the same filesystem. Check with
     // symlink_metadata so dangling links cannot be used as intermediate names.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -209,13 +252,19 @@ pub fn rename_via_intermediate(fs: &dyn FileRenameFs, old: &Path, new: &Path, mu
     let second = match fs.symlink_metadata(new) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => rename(&intermediate, new),
         Err(error) => Err(error),
-        Ok(_) => Err(io::Error::new(io::ErrorKind::AlreadyExists, "rename target exists")),
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "rename target exists",
+        )),
     };
     if let Err(error) = second {
         let rollback = match fs.symlink_metadata(old) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => rename(&intermediate, old),
             Err(e) => Err(e),
-            Ok(_) => Err(io::Error::new(io::ErrorKind::AlreadyExists, "rollback target exists")),
+            Ok(_) => Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "rollback target exists",
+            )),
         };
         if let Err(rollback) = rollback {
             return Err(io::Error::other(format!(
@@ -240,7 +289,10 @@ pub enum RenameFlowError {
     Combined(String),
     /// The companions could not follow and the rename could not be put back either. `text` names
     /// where the file is; `companion` is the original error, which the host logs on its own.
-    CompanionAndRollback { companion: ImportError, text: String },
+    CompanionAndRollback {
+        companion: ImportError,
+        text: String,
+    },
     /// The host's commit failed; the rename and the companions were put back.
     Commit(String),
 }
@@ -261,7 +313,14 @@ pub fn rename_reversible(
 ) -> Result<(), RenameFlowError> {
     rename_file_on_disk(fs, old, new).map_err(RenameFlowError::Disk)?;
     // The model's companion files follow into the folder named after the new name.
-    let carried = match companion_actions::carry(companion_fs, conn, file_id, old, new, case_insensitive) {
+    let carried = match companion_actions::carry(
+        companion_fs,
+        conn,
+        file_id,
+        old,
+        new,
+        case_insensitive,
+    ) {
         Ok(carried) => carried,
         Err(error) => {
             if let Err(rollback_err) = rename_file_on_disk(fs, new, old) {
@@ -269,7 +328,10 @@ pub fn rename_reversible(
                     "Begleitdateien konnten nicht mitgenommen werden ({error}) UND Rollback der Datei-Umbenennung fehlgeschlagen ({rollback_err}) - Datei heisst jetzt {}",
                     new.display()
                 );
-                return Err(RenameFlowError::CompanionAndRollback { companion: error, text });
+                return Err(RenameFlowError::CompanionAndRollback {
+                    companion: error,
+                    text,
+                });
             }
             return Err(RenameFlowError::Companion(error));
         }
@@ -317,7 +379,9 @@ pub fn rename_file(
     case_insensitive: bool,
 ) -> Result<(), RenameFileError> {
     validate_name(new_name, true, NameKind::File)?;
-    let file = db::get_file(conn, id).map_err(|e| ImportError::from(e.to_string()))?.ok_or_else(|| ImportError::from("file not found"))?;
+    let file = db::get_file(conn, id)
+        .map_err(|e| ImportError::from(e.to_string()))?
+        .ok_or_else(|| ImportError::from("file not found"))?;
     if file.deleted_at.is_some() {
         return Err(ImportError::coded(ErrorCode::FileInTrash).into());
     }
@@ -331,24 +395,45 @@ pub fn rename_file(
         return Ok(());
     }
     if target_collides(fs, &old_path, &new_path).map_err(|e| ImportError::from(e.to_string()))? {
-        return Err(ImportError::coded_with(ErrorCode::FileTargetExists, [new_path.display()]).into());
+        return Err(
+            ImportError::coded_with(ErrorCode::FileTargetExists, [new_path.display()]).into(),
+        );
     }
-    let mut commit = || db::rename_file(conn, id, new_name, &new_path.to_string_lossy()).map_err(|e| e.to_string());
-    rename_reversible(conn, fs, companion_fs, id, &old_path, &new_path, case_insensitive, &mut commit).map_err(|error| match error {
+    let mut commit = || {
+        db::rename_file(conn, id, new_name, &new_path.to_string_lossy()).map_err(|e| e.to_string())
+    };
+    rename_reversible(
+        conn,
+        fs,
+        companion_fs,
+        id,
+        &old_path,
+        &new_path,
+        case_insensitive,
+        &mut commit,
+    )
+    .map_err(|error| match error {
         // Created by someone else after the check above; reported like the early collision.
-        RenameFlowError::Disk(e) if e.kind() == io::ErrorKind::AlreadyExists => ImportError::coded_with(ErrorCode::FileTargetExists, [new_path.display()]).into(),
+        RenameFlowError::Disk(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            ImportError::coded_with(ErrorCode::FileTargetExists, [new_path.display()]).into()
+        }
         RenameFlowError::Disk(e) => ImportError::from(e.to_string()).into(),
         RenameFlowError::Companion(error) => error.into(),
-        RenameFlowError::CompanionAndRollback { companion, text } => RenameFileError { error: text.into(), first: Some(companion) },
-        RenameFlowError::Combined(text) | RenameFlowError::Commit(text) => ImportError::from(text).into(),
+        RenameFlowError::CompanionAndRollback { companion, text } => RenameFileError {
+            error: text.into(),
+            first: Some(companion),
+        },
+        RenameFlowError::Combined(text) | RenameFlowError::Commit(text) => {
+            ImportError::from(text).into()
+        }
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::import::ImportResult;
     use crate::companion_actions::{add_companion, StdCompanionFs};
+    use crate::import::ImportResult;
     use crate::unique_test_dir;
     use std::cell::{Cell, RefCell};
     use std::io::ErrorKind::PermissionDenied;
@@ -376,7 +461,9 @@ mod tests {
             self
         }
         fn enter(&self, op: &'static str, path: &Path) -> io::Result<()> {
-            self.calls.borrow_mut().push(format!("{op} {}", path.display()));
+            self.calls
+                .borrow_mut()
+                .push(format!("{op} {}", path.display()));
             let mut seen = self.seen.borrow_mut();
             let n = match seen.iter_mut().find(|s| s.0 == op) {
                 Some(s) => {
@@ -399,7 +486,12 @@ mod tests {
                 .ok()?
                 .flatten()
                 .map(|e| e.path())
-                .find(|p| self.insensitive && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_lowercase() == lower))
+                .find(|p| {
+                    self.insensitive
+                        && p.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.to_lowercase() == lower)
+                })
         }
     }
 
@@ -453,24 +545,57 @@ mod tests {
             let root = base.join("catalog");
             std::fs::create_dir_all(&root).unwrap();
             let conn = db::connect_in_memory().unwrap();
-            let folder = db::insert_folder_with_parent(&conn, "catalog", None, &root.to_string_lossy()).unwrap();
-            Self { base, root, conn, folder }
+            let folder =
+                db::insert_folder_with_parent(&conn, "catalog", None, &root.to_string_lossy())
+                    .unwrap();
+            Self {
+                base,
+                root,
+                conn,
+                folder,
+            }
         }
         fn model(&self, name: &str) -> (i64, PathBuf) {
             let path = self.root.join(name);
             std::fs::write(&path, b"model").unwrap();
-            (db::test_insert_minimal_file(&self.conn, &path.to_string_lossy(), Some(self.folder)).unwrap(), path)
+            (
+                db::test_insert_minimal_file(
+                    &self.conn,
+                    &path.to_string_lossy(),
+                    Some(self.folder),
+                )
+                .unwrap(),
+                path,
+            )
         }
         fn companion(&self, model: i64, name: &str) {
             let source = self.base.join(name);
             std::fs::write(&source, PNG).unwrap();
             add_companion(&self.conn, &StdCompanionFs, model, &source, &[]).unwrap();
         }
-        fn rename(&self, fs: &dyn FileRenameFs, id: i64, name: &str, case_insensitive: bool) -> ImportResult<()> {
-            rename_file(&self.conn, fs, &StdCompanionFs, id, name, &[], case_insensitive).map_err(|e| e.error)
+        fn rename(
+            &self,
+            fs: &dyn FileRenameFs,
+            id: i64,
+            name: &str,
+            case_insensitive: bool,
+        ) -> ImportResult<()> {
+            rename_file(
+                &self.conn,
+                fs,
+                &StdCompanionFs,
+                id,
+                name,
+                &[],
+                case_insensitive,
+            )
+            .map_err(|e| e.error)
         }
         fn names(&self) -> Vec<String> {
-            let mut names: Vec<String> = std::fs::read_dir(&self.root).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            let mut names: Vec<String> = std::fs::read_dir(&self.root)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
             names.sort();
             names
         }
@@ -487,9 +612,18 @@ mod tests {
         fx.companion(id, "a.png");
         fx.rename(&StdFileRenameFs, id, "Bar.3mf", false).unwrap();
         assert_eq!(fx.names(), ["Bar.3mf", "Bar_extras"]);
-        assert_eq!(fx.row(id), ("Bar.3mf".to_string(), fx.root.join("Bar.3mf").to_string_lossy().into_owned()));
+        assert_eq!(
+            fx.row(id),
+            (
+                "Bar.3mf".to_string(),
+                fx.root.join("Bar.3mf").to_string_lossy().into_owned()
+            )
+        );
         let rows = db::companions::list_active_companions(&fx.conn, id).unwrap();
-        assert_eq!(rows[0].path, fx.root.join("Bar_extras/a.png").to_string_lossy());
+        assert_eq!(
+            rows[0].path,
+            fx.root.join("Bar_extras/a.png").to_string_lossy()
+        );
         assert!(!old.exists());
     }
 
@@ -500,8 +634,19 @@ mod tests {
         fx.model("taken.3mf");
         std::fs::create_dir(fx.root.join("adir.3mf")).unwrap();
         let code = |e: ImportError| (e.message, e.params);
-        assert_eq!(code(fx.rename(&StdFileRenameFs, id, "a/b.3mf", false).unwrap_err()), ("fileNameForbiddenChar".to_string(), vec!["/".to_string()]));
-        assert_eq!(fx.rename(&StdFileRenameFs, 999, "x.3mf", false).unwrap_err().message, "file not found");
+        assert_eq!(
+            code(
+                fx.rename(&StdFileRenameFs, id, "a/b.3mf", false)
+                    .unwrap_err()
+            ),
+            ("fileNameForbiddenChar".to_string(), vec!["/".to_string()])
+        );
+        assert_eq!(
+            fx.rename(&StdFileRenameFs, 999, "x.3mf", false)
+                .unwrap_err()
+                .message,
+            "file not found"
+        );
         assert_eq!(fx.rename(&StdFileRenameFs, id, "a.3mf", false), Ok(()));
         for name in ["taken.3mf", "adir.3mf"] {
             let e = fx.rename(&StdFileRenameFs, id, name, false).unwrap_err();
@@ -510,7 +655,12 @@ mod tests {
         }
         let trashed = db::soft_delete_file(&fx.conn, id, Some("x"), "2026-01-01T00:00:00Z");
         trashed.unwrap();
-        assert_eq!(fx.rename(&StdFileRenameFs, id, "c.3mf", false).unwrap_err().message, "fileInTrash");
+        assert_eq!(
+            fx.rename(&StdFileRenameFs, id, "c.3mf", false)
+                .unwrap_err()
+                .message,
+            "fileInTrash"
+        );
         assert_eq!(fx.names(), ["a.3mf", "adir.3mf", "taken.3mf"]);
     }
 
@@ -535,10 +685,15 @@ mod tests {
             }
             fn move_file(&self, _from: &Path, to: &Path) -> io::Result<()> {
                 std::fs::write(&self.0, b"someone else").unwrap();
-                Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{}", to.display())))
+                Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    format!("{}", to.display()),
+                ))
             }
         }
-        let e = fx.rename(&Racing(fx.root.join("b.3mf")), id, "b.3mf", false).unwrap_err();
+        let e = fx
+            .rename(&Racing(fx.root.join("b.3mf")), id, "b.3mf", false)
+            .unwrap_err();
         assert_eq!((e.message.as_str(), e.expected), ("fileTargetExists", true));
         assert!(old.exists());
         assert_eq!(fx.row(id).0, "a.3mf");
@@ -550,7 +705,9 @@ mod tests {
         let (id, old) = fx.model("Foo.3mf");
         fx.companion(id, "a.png");
         std::fs::write(fx.root.join("Bar_extras"), b"a file").unwrap();
-        let e = fx.rename(&StdFileRenameFs, id, "Bar.3mf", false).unwrap_err();
+        let e = fx
+            .rename(&StdFileRenameFs, id, "Bar.3mf", false)
+            .unwrap_err();
         assert_eq!(e.message, "companionTargetFolderBlocked");
         assert!(old.exists() && !fx.root.join("Bar.3mf").exists());
         assert_eq!(fx.row(id).0, "Foo.3mf");
@@ -565,7 +722,10 @@ mod tests {
         let fs = FakeFs::default().fail("move_file", 2);
         let e = rename_file(&fx.conn, &fs, &StdCompanionFs, id, "Bar.3mf", &[], false).unwrap_err();
         let first = e.first.expect("the companion error is kept");
-        assert_eq!((first.message.as_str(), first.expected), ("companionTargetFolderBlocked", true));
+        assert_eq!(
+            (first.message.as_str(), first.expected),
+            ("companionTargetFolderBlocked", true)
+        );
         assert!(e.error.message.starts_with("Begleitdateien konnten nicht mitgenommen werden (companionTargetFolderBlocked) UND Rollback der Datei-Umbenennung fehlgeschlagen (injected move_file #2) - Datei heisst jetzt "), "{}", e.error.message);
         assert!(!e.error.expected && !old.exists());
     }
@@ -581,19 +741,52 @@ mod tests {
             calls.set(calls.get() + 1);
             Err("simulated".to_string())
         };
-        let r = rename_reversible(&fx.conn, &StdFileRenameFs, &StdCompanionFs, id, &old, &new, false, &mut commit);
-        assert!(matches!(r, Err(RenameFlowError::Commit(ref t)) if t == "simulated"), "{r:?}");
+        let r = rename_reversible(
+            &fx.conn,
+            &StdFileRenameFs,
+            &StdCompanionFs,
+            id,
+            &old,
+            &new,
+            false,
+            &mut commit,
+        );
+        assert!(
+            matches!(r, Err(RenameFlowError::Commit(ref t)) if t == "simulated"),
+            "{r:?}"
+        );
         assert_eq!(calls.get(), 1);
         assert_eq!(fx.names(), ["Foo.3mf", "Foo_extras"]);
         let rows = db::companions::list_active_companions(&fx.conn, id).unwrap();
-        assert_eq!(rows[0].path, fx.root.join("Foo_extras/a.png").to_string_lossy());
+        assert_eq!(
+            rows[0].path,
+            fx.root.join("Foo_extras/a.png").to_string_lossy()
+        );
         // The way back of the file is locked too: the text says where the file is now.
         let fs = FakeFs::default().fail("move_file", 2);
         let mut commit = || Err("simulated".to_string());
-        let r = rename_reversible(&fx.conn, &fs, &StdCompanionFs, id, &old, &new, false, &mut commit);
-        let Err(RenameFlowError::Combined(text)) = r else { panic!("{r:?}") };
+        let r = rename_reversible(
+            &fx.conn,
+            &fs,
+            &StdCompanionFs,
+            id,
+            &old,
+            &new,
+            false,
+            &mut commit,
+        );
+        let Err(RenameFlowError::Combined(text)) = r else {
+            panic!("{r:?}")
+        };
         assert!(text.starts_with("DB-Update fehlgeschlagen (simulated) UND Rollback der Datei-Umbenennung fehlgeschlagen (injected move_file #2)"), "{text}");
-        assert!(text.ends_with(&format!("Datei heisst jetzt {}, DB verweist weiter auf {}", new.display(), old.display())), "{text}");
+        assert!(
+            text.ends_with(&format!(
+                "Datei heisst jetzt {}, DB verweist weiter auf {}",
+                new.display(),
+                old.display()
+            )),
+            "{text}"
+        );
         assert!(new.exists());
     }
 
@@ -604,7 +797,11 @@ mod tests {
         fx.companion(id, "a.png");
         let fs = FakeFs::default().insensitive();
         fx.rename(&fs, id, "Foo.3mf", true).unwrap();
-        assert_eq!(fs.renames.get(), 2, "intermediate and target (the companion folder uses the companion fs)");
+        assert_eq!(
+            fs.renames.get(),
+            2,
+            "intermediate and target (the companion folder uses the companion fs)"
+        );
         assert_eq!(fx.names(), ["Foo.3mf", "Foo_extras"]);
         assert_eq!(fx.row(id).0, "Foo.3mf");
     }
@@ -618,20 +815,35 @@ mod tests {
         assert!(e.message.starts_with("injected rename #2"), "{}", e.message);
         assert_eq!(fx.names(), ["two.3mf"]);
         assert_eq!(fx.row(id).0, "two.3mf");
-        assert_eq!(fs.renames.get(), 3, "intermediate, failed second step, way back");
+        assert_eq!(
+            fs.renames.get(),
+            3,
+            "intermediate, failed second step, way back"
+        );
     }
 
     #[test]
     fn a_failed_way_back_leaves_the_intermediate_file_and_names_it() {
         let fx = Fx::new("lost");
         let (id, _) = fx.model("three.3mf");
-        let fs = FakeFs::default().insensitive().fail("rename", 2).fail("rename", 3);
+        let fs = FakeFs::default()
+            .insensitive()
+            .fail("rename", 2)
+            .fail("rename", 3);
         let e = fx.rename(&fs, id, "Three.3mf", true).unwrap_err();
         assert!(e.message.starts_with("Umbenennung fehlgeschlagen (injected rename #2); Rollback fehlgeschlagen (injected rename #3); Daten liegen unter "), "{}", e.message);
         let names = fx.names();
         assert_eq!(names.len(), 1);
-        assert!(names[0].contains(".3mf-rename-tmp-") && names[0].ends_with(".3mf"), "{names:?}");
-        assert!(e.message.ends_with(&fx.root.join(&names[0]).display().to_string()), "{}", e.message);
+        assert!(
+            names[0].contains(".3mf-rename-tmp-") && names[0].ends_with(".3mf"),
+            "{names:?}"
+        );
+        assert!(
+            e.message
+                .ends_with(&fx.root.join(&names[0]).display().to_string()),
+            "{}",
+            e.message
+        );
     }
 
     #[test]
@@ -654,7 +866,11 @@ mod tests {
         let (id, _) = fx.model("list.3mf");
         let fs = FakeFs::default().insensitive().fail("read_dir_names", 1);
         let e = fx.rename(&fs, id, "List.3mf", true).unwrap_err();
-        assert!(e.message.starts_with("injected read_dir_names #1"), "{}", e.message);
+        assert!(
+            e.message.starts_with("injected read_dir_names #1"),
+            "{}",
+            e.message
+        );
         assert_eq!(fx.names(), ["list.3mf"]);
     }
 }

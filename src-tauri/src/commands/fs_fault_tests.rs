@@ -28,14 +28,27 @@ impl Fx {
         std::fs::create_dir_all(&src).unwrap();
         std::fs::create_dir_all(&dst).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        let src_id = db::insert_folder_with_parent(&conn, "src", None, &src.to_string_lossy()).unwrap();
-        let dst_id = db::insert_folder_with_parent(&conn, "dst", None, &dst.to_string_lossy()).unwrap();
-        Self { base, conn, src, dst, src_id, dst_id }
+        let src_id =
+            db::insert_folder_with_parent(&conn, "src", None, &src.to_string_lossy()).unwrap();
+        let dst_id =
+            db::insert_folder_with_parent(&conn, "dst", None, &dst.to_string_lossy()).unwrap();
+        Self {
+            base,
+            conn,
+            src,
+            dst,
+            src_id,
+            dst_id,
+        }
     }
     fn model(&self, name: &str) -> (i64, PathBuf) {
         let p = self.src.join(name);
         std::fs::write(&p, b"model").unwrap();
-        (db::test_insert_minimal_file(&self.conn, &p.to_string_lossy(), Some(self.src_id)).unwrap(), p)
+        (
+            db::test_insert_minimal_file(&self.conn, &p.to_string_lossy(), Some(self.src_id))
+                .unwrap(),
+            p,
+        )
     }
     fn companion(&self, model: i64, name: &str) -> db::models::CompanionRecord {
         let source = self.base.join(name);
@@ -46,8 +59,10 @@ impl Fx {
         db::get_file(&self.conn, id).unwrap().unwrap().path
     }
     fn names(dir: &Path) -> Vec<String> {
-        let mut n: Vec<String> =
-            std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let mut n: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         n.sort();
         n
     }
@@ -64,7 +79,12 @@ fn realfs_move_calls_link_then_remove() {
     assert_eq!(fs.count(Op::HardLink), 1);
     assert_eq!(fs.count(Op::RemoveFile), 1);
     assert_eq!(fs.count(Op::CopyNew), 0);
-    let ops: Vec<Op> = fs.calls().iter().map(|c| c.0).filter(|o| matches!(o, Op::HardLink | Op::RemoveFile)).collect();
+    let ops: Vec<Op> = fs
+        .calls()
+        .iter()
+        .map(|c| c.0)
+        .filter(|o| matches!(o, Op::HardLink | Op::RemoveFile))
+        .collect();
     assert_eq!(ops, vec![Op::HardLink, Op::RemoveFile]);
 }
 
@@ -73,9 +93,16 @@ fn move_copy_ok_but_removing_the_original_fails() {
     let f = Fx::new("copyrm");
     let (id, old) = f.model("a.3mf");
     // Hard link not possible (other volume) -> copy; then deleting the source is refused.
-    let fs = FaultFs::new().fail(Op::HardLink, 1, Unsupported).fail(Op::RemoveFile, 1, PermissionDenied);
+    let fs =
+        FaultFs::new()
+            .fail(Op::HardLink, 1, Unsupported)
+            .fail(Op::RemoveFile, 1, PermissionDenied);
     let err = move_file_to_folder_with_conn_fs(&fs, &f.conn, id, Some(f.dst_id), &[]).unwrap_err();
-    assert!(err.message.contains("injected RemoveFile"), "{}", err.message);
+    assert!(
+        err.message.contains("injected RemoveFile"),
+        "{}",
+        err.message
+    );
     assert_eq!(fs.count(Op::CopyNew), 1);
     // The copy is removed again, the original stays, the DB was never touched.
     assert!(old.exists());
@@ -90,7 +117,10 @@ fn move_link_ok_but_removing_the_original_fails() {
     let fs = FaultFs::new().fail(Op::RemoveFile, 1, PermissionDenied);
     assert!(move_file_to_folder_with_conn_fs(&fs, &f.conn, id, Some(f.dst_id), &[]).is_err());
     assert!(old.exists());
-    assert!(Fx::names(&f.dst).is_empty(), "the new link is removed again");
+    assert!(
+        Fx::names(&f.dst).is_empty(),
+        "the new link is removed again"
+    );
     assert_eq!(f.path_of(id), old.to_string_lossy());
 }
 
@@ -105,9 +135,14 @@ fn move_companion_fails_and_the_model_move_is_undone() {
     let err = move_file_to_folder_with_conn_fs(&fs, &f.conn, id, Some(f.dst_id), &[]).unwrap_err();
     assert!(err.message.contains("injected"), "{}", err.message);
     assert!(old.exists(), "model is back");
-    assert!(Fx::names(&f.dst).is_empty(), "no leftover folder in the target");
+    assert!(
+        Fx::names(&f.dst).is_empty(),
+        "no leftover folder in the target"
+    );
     assert_eq!(f.path_of(id), old.to_string_lossy());
-    let after = db::companions::get_companion(&f.conn, row.id).unwrap().unwrap();
+    let after = db::companions::get_companion(&f.conn, row.id)
+        .unwrap()
+        .unwrap();
     assert_eq!(after.path, row.path);
     assert!(Path::new(&row.path).exists());
 }
@@ -124,7 +159,12 @@ fn move_companion_fails_and_the_rollback_fails_too() {
         .fail(Op::HardLink, 3, PermissionDenied)
         .fail(Op::CopyNew, 2, PermissionDenied);
     let err = move_file_to_folder_with_conn_fs(&fs, &f.conn, id, Some(f.dst_id), &[]).unwrap_err();
-    assert!(err.message.contains("Rollback der Dateiverschiebung fehlgeschlagen"), "{}", err.message);
+    assert!(
+        err.message
+            .contains("Rollback der Dateiverschiebung fehlgeschlagen"),
+        "{}",
+        err.message
+    );
     // Documented current behaviour: the model stays at the new place while the DB still
     // points at the old path (the message tells the user where the file is).
     assert!(!old.exists() && f.dst.join("Foo.3mf").exists());
@@ -150,10 +190,20 @@ fn move_onto_a_name_that_differs_only_in_case_is_refused() {
 fn rename_case_only_second_step_fails_and_is_rolled_back() {
     let f = Fx::new("ren2");
     let (id, old) = f.model("A.stl");
-    let fs = FaultFs::new().case_insensitive().fail(Op::Rename, 2, PermissionDenied);
+    let fs = FaultFs::new()
+        .case_insensitive()
+        .fail(Op::Rename, 2, PermissionDenied);
     let err = files::rename_file_with_conn_fs(&fs, &f.conn, id, "a.stl".into(), &[]).unwrap_err();
-    assert!(err.message.contains("injected Rename #2"), "{}", err.message);
-    assert_eq!(fs.count(Op::Rename), 3, "to intermediate, to target (fails), back");
+    assert!(
+        err.message.contains("injected Rename #2"),
+        "{}",
+        err.message
+    );
+    assert_eq!(
+        fs.count(Op::Rename),
+        3,
+        "to intermediate, to target (fails), back"
+    );
     assert_eq!(Fx::names(&f.src), vec!["A.stl"]);
     assert_eq!(f.path_of(id), old.to_string_lossy());
 }
@@ -167,7 +217,11 @@ fn rename_case_only_second_step_and_rollback_fail() {
         .fail(Op::Rename, 2, PermissionDenied)
         .fail(Op::Rename, 3, PermissionDenied);
     let err = files::rename_file_with_conn_fs(&fs, &f.conn, id, "a.stl".into(), &[]).unwrap_err();
-    assert!(err.message.contains("Rollback fehlgeschlagen"), "{}", err.message);
+    assert!(
+        err.message.contains("Rollback fehlgeschlagen"),
+        "{}",
+        err.message
+    );
     // Documented current behaviour: the data lies under the intermediate name, DB keeps the old.
     let names = Fx::names(&f.src);
     assert_eq!(names.len(), 1);
@@ -210,7 +264,11 @@ fn trash_metadata_permission_error_changes_nothing() {
     let fs = FaultFs::new().fail(Op::Metadata, 1, PermissionDenied);
     assert!(trash::delete_file_with_conn_fs(&fs, &f.conn, &file, id, &trash).is_err());
     assert!(old.exists() && Fx::names(&trash).is_empty());
-    assert!(db::get_file(&f.conn, id).unwrap().unwrap().deleted_at.is_none());
+    assert!(db::get_file(&f.conn, id)
+        .unwrap()
+        .unwrap()
+        .deleted_at
+        .is_none());
 }
 
 #[test]
@@ -220,11 +278,21 @@ fn trash_copy_ok_but_removing_the_original_fails() {
     let trash = f.base.join("trash");
     std::fs::create_dir_all(&trash).unwrap();
     let file = db::get_file(&f.conn, id).unwrap().unwrap();
-    let fs = FaultFs::new().fail(Op::HardLink, 1, Unsupported).fail(Op::RemoveFile, 1, PermissionDenied);
+    let fs =
+        FaultFs::new()
+            .fail(Op::HardLink, 1, Unsupported)
+            .fail(Op::RemoveFile, 1, PermissionDenied);
     assert!(trash::delete_file_with_conn_fs(&fs, &f.conn, &file, id, &trash).is_err());
     assert!(old.exists());
-    assert!(Fx::names(&trash).is_empty(), "the copy in the trash is removed again");
-    assert!(db::get_file(&f.conn, id).unwrap().unwrap().deleted_at.is_none());
+    assert!(
+        Fx::names(&trash).is_empty(),
+        "the copy in the trash is removed again"
+    );
+    assert!(db::get_file(&f.conn, id)
+        .unwrap()
+        .unwrap()
+        .deleted_at
+        .is_none());
 }
 
 #[test]
@@ -240,10 +308,16 @@ fn trash_companion_move_fails_model_still_goes_to_trash() {
         .fail_on(Op::CopyNew, Some("Foo_extras"), 1, PermissionDenied);
     trash::delete_file_with_conn_fs(&fs, &f.conn, &file, id, &trash).unwrap();
     assert!(!old.exists());
-    assert!(db::get_file(&f.conn, id).unwrap().unwrap().deleted_at.is_some());
+    assert!(db::get_file(&f.conn, id)
+        .unwrap()
+        .unwrap()
+        .deleted_at
+        .is_some());
     // The companion stays where it is and active (documented: it never fails the removal).
     assert!(Path::new(&row.path).exists());
-    let after = db::companions::get_companion(&f.conn, row.id).unwrap().unwrap();
+    let after = db::companions::get_companion(&f.conn, row.id)
+        .unwrap()
+        .unwrap();
     assert!(after.deleted_at.is_none());
     assert_eq!(Fx::names(&trash), vec![format!("{id}-Foo.3mf")]);
 }
@@ -260,6 +334,14 @@ fn trash_companion_original_removal_fails_row_and_file_stay_consistent() {
     let fs = FaultFs::new().fail(Op::RemoveFile, 2, PermissionDenied);
     trash::delete_file_with_conn_fs(&fs, &f.conn, &file, id, &trash).unwrap();
     assert!(Path::new(&row.path).exists());
-    assert!(db::companions::get_companion(&f.conn, row.id).unwrap().unwrap().deleted_at.is_none());
-    assert_eq!(Fx::names(&trash).len(), 1, "no half-copied companion in the trash");
+    assert!(db::companions::get_companion(&f.conn, row.id)
+        .unwrap()
+        .unwrap()
+        .deleted_at
+        .is_none());
+    assert_eq!(
+        Fx::names(&trash).len(),
+        1,
+        "no half-copied companion in the trash"
+    );
 }

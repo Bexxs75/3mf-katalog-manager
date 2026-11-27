@@ -67,13 +67,18 @@ pub fn image_mime(name: &str) -> &'static str {
 /// Reads at most the first [`CONTENT_CHECK_BYTES`] of an open file.
 pub fn read_head(file: &mut File) -> std::io::Result<Vec<u8>> {
     let mut head = Vec::new();
-    Read::by_ref(file).take(CONTENT_CHECK_BYTES as u64).read_to_end(&mut head)?;
+    Read::by_ref(file)
+        .take(CONTENT_CHECK_BYTES as u64)
+        .read_to_end(&mut head)?;
     Ok(head)
 }
 
 /// Whether two folder paths name the same folder, by the same rule everywhere.
 pub fn same_dir_with(a: &Path, b: &Path, case_insensitive: bool) -> bool {
-    let (a, b) = (crate::import::placement::comparison_path(a), crate::import::placement::comparison_path(b));
+    let (a, b) = (
+        crate::import::placement::comparison_path(a),
+        crate::import::placement::comparison_path(b),
+    );
     if case_insensitive {
         a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
     } else {
@@ -101,7 +106,8 @@ pub fn extras_dir_problem(dir: &Path, expected: &Path) -> Option<FolderProblem> 
     let (Some(model_dir), Some(name)) = (expected.parent(), expected.file_name()) else {
         return Some(FolderProblem::ModelPathInvalid);
     };
-    let (Ok(resolved_dir), Ok(resolved_model_dir)) = (dir.canonicalize(), model_dir.canonicalize()) else {
+    let (Ok(resolved_dir), Ok(resolved_model_dir)) = (dir.canonicalize(), model_dir.canonicalize())
+    else {
         return Some(FolderProblem::Unverifiable);
     };
     if !same_dir(&resolved_dir, &resolved_model_dir.join(name)) {
@@ -112,7 +118,8 @@ pub fn extras_dir_problem(dir: &Path, expected: &Path) -> Option<FolderProblem> 
 
 /// Structure of the row and not in the trash.
 pub fn check_row_state(row: &CompanionRecord) -> Result<CompanionKind, RowError> {
-    let kind = validate_stored_fields(&row.name, &row.path, &row.kind).map_err(|_| RowError::Invalid)?;
+    let kind =
+        validate_stored_fields(&row.name, &row.path, &row.kind).map_err(|_| RowError::Invalid)?;
     if row.deleted_at.is_some() {
         return Err(RowError::Trashed);
     }
@@ -123,7 +130,9 @@ pub fn check_row_state(row: &CompanionRecord) -> Result<CompanionKind, RowError>
 /// model the row belongs to, before any file in it is opened or read. Returns the model's
 /// trash state so a web caller can refuse trashed models.
 pub fn check_row_folder(conn: &Connection, row: &CompanionRecord) -> Result<bool, RowError> {
-    let model = db::get_file(conn, row.file_id).map_err(|_| RowError::ModelMissing)?.ok_or(RowError::ModelMissing)?;
+    let model = db::get_file(conn, row.file_id)
+        .map_err(|_| RowError::ModelMissing)?
+        .ok_or(RowError::ModelMissing)?;
     let expected = extras_dir_for(Path::new(&model.path)).ok_or(RowError::ModelPathInvalid)?;
     let dir = Path::new(&row.path).parent().ok_or(RowError::Invalid)?;
     if !same_dir(dir, &expected) {
@@ -153,7 +162,11 @@ pub fn open_row_file(
     if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
         return Err(RowError::NotAFile);
     }
-    let mut file = if strict { open_strict(path, roots, || {})? } else { safe_file::open_regular(path).map_err(|_| RowError::Unreadable)? };
+    let mut file = if strict {
+        open_strict(path, roots, || {})?
+    } else {
+        safe_file::open_regular(path).map_err(|_| RowError::Unreadable)?
+    };
     let meta = file.metadata().map_err(|_| RowError::Unreadable)?;
     if !meta.is_file() {
         return Err(RowError::NotAFile);
@@ -178,17 +191,28 @@ pub fn open_row_file(
 
 /// Whether `dir` (resolved) lies below one of the configured roots.
 pub fn dir_in_roots(dir: &Path, roots: &[PathBuf]) -> bool {
-    let Ok(canonical) = dir.canonicalize() else { return false };
-    roots.iter().any(|root| root.canonicalize().is_ok_and(|root| canonical.starts_with(root)))
+    let Ok(canonical) = dir.canonicalize() else {
+        return false;
+    };
+    roots.iter().any(|root| {
+        root.canonicalize()
+            .is_ok_and(|root| canonical.starts_with(root))
+    })
 }
 
 #[cfg(unix)]
-fn open_strict(path: &Path, roots: Option<&[PathBuf]>, between: impl FnOnce()) -> Result<File, RowError> {
+fn open_strict(
+    path: &Path,
+    roots: Option<&[PathBuf]>,
+    between: impl FnOnce(),
+) -> Result<File, RowError> {
     use std::ffi::CString;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::MetadataExt;
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return Err(RowError::NotAFile) };
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(RowError::NotAFile);
+    };
     let canonical = dir.canonicalize().map_err(|_| RowError::NotInModelFolder)?;
     if roots.is_some_and(|r| !dir_in_roots(&canonical, r)) {
         return Err(RowError::NotInModelFolder);
@@ -201,27 +225,48 @@ fn open_strict(path: &Path, roots: Option<&[PathBuf]>, between: impl FnOnce()) -
     let c_dir = CString::new(canonical.as_os_str().as_bytes()).map_err(|_| RowError::Invalid)?;
     let c_name = CString::new(name.as_bytes()).map_err(|_| RowError::Invalid)?;
     // SAFETY: valid NUL-terminated strings; the descriptors are wrapped at once.
-    let dir_fd = unsafe { libc::open(c_dir.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+    let dir_fd = unsafe {
+        libc::open(
+            c_dir.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
     if dir_fd < 0 {
         return Err(RowError::Folder(FolderProblem::NotReal));
     }
     let dir_fd = unsafe { OwnedFd::from_raw_fd(dir_fd) };
-    let opened = File::from(dir_fd.try_clone().map_err(|_| RowError::Unreadable)?).metadata().map_err(|_| RowError::Unreadable)?;
+    let opened = File::from(dir_fd.try_clone().map_err(|_| RowError::Unreadable)?)
+        .metadata()
+        .map_err(|_| RowError::Unreadable)?;
     if opened.dev() != checked.dev() || opened.ino() != checked.ino() {
         return Err(RowError::Folder(FolderProblem::Elsewhere));
     }
     let fd = unsafe {
-        libc::openat(dir_fd.as_raw_fd(), c_name.as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC)
+        libc::openat(
+            dir_fd.as_raw_fd(),
+            c_name.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC,
+        )
     };
     if fd < 0 {
         let error = std::io::Error::last_os_error();
-        return Err(if error.raw_os_error() == Some(libc::ELOOP) { RowError::NotAFile } else { RowError::Unreadable });
+        return Err(if error.raw_os_error() == Some(libc::ELOOP) {
+            RowError::NotAFile
+        } else {
+            RowError::Unreadable
+        });
     }
     let file = unsafe { File::from_raw_fd(fd) };
     // Where the opened file really is, where the system can tell (Linux).
     #[cfg(target_os = "linux")]
-    if let (Some(roots), Ok(real)) = (roots, std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))) {
-        if !roots.iter().any(|root| root.canonicalize().is_ok_and(|root| real.starts_with(root))) {
+    if let (Some(roots), Ok(real)) = (
+        roots,
+        std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())),
+    ) {
+        if !roots
+            .iter()
+            .any(|root| root.canonicalize().is_ok_and(|root| real.starts_with(root)))
+        {
             return Err(RowError::NotInModelFolder);
         }
     }
@@ -229,7 +274,11 @@ fn open_strict(path: &Path, roots: Option<&[PathBuf]>, between: impl FnOnce()) -
 }
 
 #[cfg(not(unix))]
-fn open_strict(path: &Path, roots: Option<&[PathBuf]>, between: impl FnOnce()) -> Result<File, RowError> {
+fn open_strict(
+    path: &Path,
+    roots: Option<&[PathBuf]>,
+    between: impl FnOnce(),
+) -> Result<File, RowError> {
     if roots.is_some_and(|r| !path.parent().is_some_and(|d| dir_in_roots(d, r))) {
         return Err(RowError::NotInModelFolder);
     }
@@ -246,7 +295,9 @@ pub fn open_for_web(
     roots: &[PathBuf],
     max_bytes: u64,
 ) -> Result<(CompanionRecord, CompanionKind, File, Vec<u8>), RowError> {
-    let row = db::companions::get_companion(conn, companion_id).map_err(|_| RowError::Invalid)?.ok_or(RowError::Invalid)?;
+    let row = db::companions::get_companion(conn, companion_id)
+        .map_err(|_| RowError::Invalid)?
+        .ok_or(RowError::Invalid)?;
     let kind = check_row_state(&row)?;
     if check_row_folder(conn, &row)? {
         return Err(RowError::ModelTrashed);
@@ -279,28 +330,48 @@ pub struct WebCompanion {
 
 /// Active companions of a live model, then the ones removed on their own. A trashed
 /// model lists none.
-pub fn list_for_web(conn: &Connection, file_id: i64, roots: &[PathBuf]) -> Result<Vec<WebCompanion>, RowError> {
+pub fn list_for_web(
+    conn: &Connection,
+    file_id: i64,
+    roots: &[PathBuf],
+) -> Result<Vec<WebCompanion>, RowError> {
     list_for_web_with(conn, file_id, roots, false)
 }
 
 /// `include_removed` appends the files that were removed on their own, for the file-management UI.
-pub fn list_for_web_with(conn: &Connection, file_id: i64, roots: &[PathBuf], include_removed: bool) -> Result<Vec<WebCompanion>, RowError> {
-    let model = db::get_file(conn, file_id).map_err(|_| RowError::ModelMissing)?.ok_or(RowError::ModelMissing)?;
+pub fn list_for_web_with(
+    conn: &Connection,
+    file_id: i64,
+    roots: &[PathBuf],
+    include_removed: bool,
+) -> Result<Vec<WebCompanion>, RowError> {
+    let model = db::get_file(conn, file_id)
+        .map_err(|_| RowError::ModelMissing)?
+        .ok_or(RowError::ModelMissing)?;
     if model.deleted_at.is_some() {
         return Ok(Vec::new());
     }
-    let rows = db::companions::list_active_companions_limited(conn, file_id, MAX_COMPANIONS_PER_MODEL).map_err(|_| RowError::ModelMissing)?;
+    let rows =
+        db::companions::list_active_companions_limited(conn, file_id, MAX_COMPANIONS_PER_MODEL)
+            .map_err(|_| RowError::ModelMissing)?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
-        let Ok(kind) = check_row_state(&row) else { continue };
-        let genuine = check_row_folder(conn, &row).is_ok() && Path::new(&row.path).parent().is_some_and(|d| dir_in_roots(d, roots));
+        let Ok(kind) = check_row_state(&row) else {
+            continue;
+        };
+        let genuine = check_row_folder(conn, &row).is_ok()
+            && Path::new(&row.path)
+                .parent()
+                .is_some_and(|d| dir_in_roots(d, roots));
         let present = genuine && std::fs::symlink_metadata(&row.path).is_ok_and(|m| m.is_file());
         let size = row.size_bytes.filter(|s| *s >= 0);
         out.push(WebCompanion {
             id: row.id.to_string(),
             file_id: row.file_id.to_string(),
             kind: kind.as_str().to_owned(),
-            previewable: present && kind == CompanionKind::Image && size.is_some_and(|s| s as u64 <= MAX_PREVIEW_BYTES),
+            previewable: present
+                && kind == CompanionKind::Image
+                && size.is_some_and(|s| s as u64 <= MAX_PREVIEW_BYTES),
             missing: !present,
             size_bytes: row.size_bytes,
             added_at: row.added_at,
@@ -312,12 +383,16 @@ pub fn list_for_web_with(conn: &Connection, file_id: i64, roots: &[PathBuf], inc
     if !include_removed {
         return Ok(out);
     }
-    let removed = db::companions::list_trashed_files_of_model(conn, file_id).map_err(|_| RowError::ModelMissing)?;
+    let removed = db::companions::list_trashed_files_of_model(conn, file_id)
+        .map_err(|_| RowError::ModelMissing)?;
     for row in removed.into_iter().take(MAX_COMPANIONS_PER_MODEL as usize) {
-        let Ok(kind) = validate_stored_fields(&row.name, &row.path, &row.kind) else { continue };
+        let Ok(kind) = validate_stored_fields(&row.name, &row.path, &row.kind) else {
+            continue;
+        };
         // Restoring from the web trash exists on Linux only (the web server's platform); elsewhere the desktop restores.
         #[cfg(target_os = "linux")]
-        let restorable = crate::fsops::web_restorable(roots, &model.path, row.id, row.trash_path.as_deref());
+        let restorable =
+            crate::fsops::web_restorable(roots, &model.path, row.id, row.trash_path.as_deref());
         #[cfg(not(target_os = "linux"))]
         let restorable = false;
         out.push(WebCompanion {
@@ -347,7 +422,11 @@ pub fn image_data_uri(file: &mut File, head: Vec<u8>, name: &str) -> Result<Stri
     if bytes.len() as u64 > MAX_PREVIEW_BYTES {
         return Err(RowError::TooLarge);
     }
-    Ok(format!("data:{};base64,{}", image_mime(name), base64::engine::general_purpose::STANDARD.encode(bytes)))
+    Ok(format!(
+        "data:{};base64,{}",
+        image_mime(name),
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
 }
 
 /// Sniffs nothing: the download type comes from the stored kind, never from the file.
@@ -355,7 +434,9 @@ pub fn image_data_uri(file: &mut File, head: Vec<u8>, name: &str) -> Result<Stri
 pub fn download_content_type(kind: CompanionKind, name: &str) -> &'static str {
     match kind {
         CompanionKind::Image => image_mime(name),
-        CompanionKind::Pdf | CompanionKind::Text | CompanionKind::Other => "application/octet-stream",
+        CompanionKind::Pdf | CompanionKind::Text | CompanionKind::Other => {
+            "application/octet-stream"
+        }
     }
 }
 
@@ -380,28 +461,50 @@ mod tests {
         }
     }
     fn fx() -> Fx {
-        let dir = std::env::temp_dir().join(format!("companion-read-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "companion-read-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
         let conn = db::connect(&dir.join("catalog.db")).unwrap();
         let model_path = dir.join("Foo.3mf");
         std::fs::write(&model_path, b"x").unwrap();
-        let model = db::test_insert_minimal_file(&conn, model_path.to_str().unwrap(), None).unwrap();
+        let model =
+            db::test_insert_minimal_file(&conn, model_path.to_str().unwrap(), None).unwrap();
         let extras = dir.join("Foo_extras");
         std::fs::create_dir(&extras).unwrap();
-        Fx { dir, conn, model, extras }
+        Fx {
+            dir,
+            conn,
+            model,
+            extras,
+        }
     }
     impl Fx {
         fn add(&self, name: &str, body: &[u8]) -> i64 {
             let path = self.extras.join(name);
             std::fs::write(&path, body).unwrap();
             let kind = kind_for_extension(&lowercase_extension(name).unwrap()).unwrap();
-            db::companions::insert_companion(&self.conn, self.model, name, path.to_str().unwrap(), kind.as_str(), Some(body.len() as i64), "now").unwrap()
+            db::companions::insert_companion(
+                &self.conn,
+                self.model,
+                name,
+                path.to_str().unwrap(),
+                kind.as_str(),
+                Some(body.len() as i64),
+                "now",
+            )
+            .unwrap()
         }
         fn roots(&self) -> Vec<PathBuf> {
             vec![self.dir.clone()]
         }
-        fn open(&self, id: i64) -> Result<(CompanionRecord, CompanionKind, File, Vec<u8>), RowError> {
+        fn open(
+            &self,
+            id: i64,
+        ) -> Result<(CompanionRecord, CompanionKind, File, Vec<u8>), RowError> {
             open_for_web(&self.conn, id, &self.roots(), 1 << 20)
         }
     }
@@ -420,10 +523,24 @@ mod tests {
         let f = fx();
         assert_eq!(f.open(999).err(), Some(RowError::Invalid));
         let id = f.add("pic.png", PNG);
-        f.conn.execute("UPDATE companion_files SET deleted_at='x' WHERE id=?1", [id]).unwrap();
+        f.conn
+            .execute(
+                "UPDATE companion_files SET deleted_at='x' WHERE id=?1",
+                [id],
+            )
+            .unwrap();
         assert_eq!(f.open(id).err(), Some(RowError::Trashed));
         let other = f.add("b.png", PNG);
-        assert_eq!(open_for_web(&f.conn, other, &[PathBuf::from("/nonexistent-root")], 1 << 20).err(), Some(RowError::NotInModelFolder));
+        assert_eq!(
+            open_for_web(
+                &f.conn,
+                other,
+                &[PathBuf::from("/nonexistent-root")],
+                1 << 20
+            )
+            .err(),
+            Some(RowError::NotInModelFolder)
+        );
     }
 
     #[test]
@@ -432,7 +549,16 @@ mod tests {
         let other = f.dir.join("Bar_extras");
         std::fs::create_dir(&other).unwrap();
         std::fs::write(other.join("s.png"), PNG).unwrap();
-        let id = db::companions::insert_companion(&f.conn, f.model, "s.png", other.join("s.png").to_str().unwrap(), "image", None, "now").unwrap();
+        let id = db::companions::insert_companion(
+            &f.conn,
+            f.model,
+            "s.png",
+            other.join("s.png").to_str().unwrap(),
+            "image",
+            None,
+            "now",
+        )
+        .unwrap();
         assert_eq!(f.open(id).err(), Some(RowError::NotInModelFolder));
     }
 
@@ -441,7 +567,10 @@ mod tests {
         let f = fx();
         std::fs::write(f.dir.join("s.png"), PNG).unwrap();
         let path = format!("{}/../s.png", f.extras.display());
-        let id = db::companions::insert_companion(&f.conn, f.model, "s.png", &path, "image", None, "now").unwrap();
+        let id = db::companions::insert_companion(
+            &f.conn, f.model, "s.png", &path, "image", None, "now",
+        )
+        .unwrap();
         assert_eq!(f.open(id).err(), Some(RowError::Invalid));
     }
 
@@ -461,7 +590,10 @@ mod tests {
         let moved = g.dir.join("elsewhere");
         std::fs::rename(&g.extras, &moved).unwrap();
         std::os::unix::fs::symlink(&moved, &g.extras).unwrap();
-        assert_eq!(g.open(id).err(), Some(RowError::Folder(FolderProblem::NotReal)));
+        assert_eq!(
+            g.open(id).err(),
+            Some(RowError::Folder(FolderProblem::NotReal))
+        );
     }
 
     #[cfg(unix)]
@@ -480,16 +612,23 @@ mod tests {
         std::fs::write(f.extras.join("pic.png"), b"MZ not a picture").unwrap();
         assert_eq!(f.open(id).err(), Some(RowError::Content(Refusal::Content)));
         std::fs::write(f.extras.join("pic.png"), [PNG, &[0u8; 100][..]].concat()).unwrap();
-        assert_eq!(open_for_web(&f.conn, id, &f.roots(), 50).err(), Some(RowError::TooLarge));
+        assert_eq!(
+            open_for_web(&f.conn, id, &f.roots(), 50).err(),
+            Some(RowError::TooLarge)
+        );
     }
 
     #[test]
     fn a_trashed_model_serves_nothing_and_lists_nothing() {
         let f = fx();
         let id = f.add("pic.png", PNG);
-        f.conn.execute("UPDATE files SET deleted_at='x'", []).unwrap();
+        f.conn
+            .execute("UPDATE files SET deleted_at='x'", [])
+            .unwrap();
         assert_eq!(f.open(id).err(), Some(RowError::ModelTrashed));
-        assert!(list_for_web(&f.conn, f.model, &f.roots()).unwrap().is_empty());
+        assert!(list_for_web(&f.conn, f.model, &f.roots())
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -498,28 +637,52 @@ mod tests {
         let a = f.add("b.png", PNG);
         let gone = f.add("a.pdf", b"%PDF-1");
         let trashed = f.add("c.txt", b"hi");
-        f.conn.execute("UPDATE companion_files SET deleted_at='x' WHERE id=?1", [trashed]).unwrap();
+        f.conn
+            .execute(
+                "UPDATE companion_files SET deleted_at='x' WHERE id=?1",
+                [trashed],
+            )
+            .unwrap();
         std::fs::remove_file(f.extras.join("a.pdf")).unwrap();
         let plain = list_for_web(&f.conn, f.model, &f.roots()).unwrap();
-        assert_eq!(plain.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), vec!["a.pdf", "b.png"], "the plain listing hides removed rows");
+        assert_eq!(
+            plain.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            vec!["a.pdf", "b.png"],
+            "the plain listing hides removed rows"
+        );
         let list = list_for_web_with(&f.conn, f.model, &f.roots(), true).unwrap();
         // The removed one is listed last, with its timestamp and without any path.
         assert_eq!(
-            list.iter().map(|c| (c.name.as_str(), c.missing)).collect::<Vec<_>>(),
+            list.iter()
+                .map(|c| (c.name.as_str(), c.missing))
+                .collect::<Vec<_>>(),
             vec![("a.pdf", true), ("b.png", false), ("c.txt", false)]
         );
         assert_eq!(list[2].deleted_at.as_deref(), Some("x"));
-        assert_eq!(list[2].restorable, Some(cfg!(target_os = "linux")), "no trash file: only the row comes back");
+        assert_eq!(
+            list[2].restorable,
+            Some(cfg!(target_os = "linux")),
+            "no trash file: only the row comes back"
+        );
         assert!(list[0].deleted_at.is_none() && list[0].restorable.is_none());
         f.conn
             .execute("UPDATE companion_files SET trash_path='/desktop/trash/companion-3-x.txt' WHERE id=?1", [trashed])
             .unwrap();
-        assert_eq!(list_for_web_with(&f.conn, f.model, &f.roots(), true).unwrap()[2].restorable, Some(false), "the desktop's trash");
+        assert_eq!(
+            list_for_web_with(&f.conn, f.model, &f.roots(), true).unwrap()[2].restorable,
+            Some(false),
+            "the desktop's trash"
+        );
         assert_eq!(list[1].id, a.to_string());
         assert_eq!(list[0].id, gone.to_string());
         assert!(list[1].previewable && !list[0].previewable && !list[2].previewable);
-        assert!(!serde_json::to_string(&list).unwrap().contains(f.dir.to_str().unwrap()));
-        assert_eq!(list_for_web(&f.conn, 424242, &f.roots()).err(), Some(RowError::ModelMissing));
+        assert!(!serde_json::to_string(&list)
+            .unwrap()
+            .contains(f.dir.to_str().unwrap()));
+        assert_eq!(
+            list_for_web(&f.conn, 424242, &f.roots()).err(),
+            Some(RowError::ModelMissing)
+        );
     }
 
     #[cfg(unix)]
@@ -528,7 +691,10 @@ mod tests {
         let f = fx();
         f.add("pic.png", PNG);
         assert!(!list_for_web(&f.conn, f.model, &f.roots()).unwrap()[0].missing);
-        assert!(list_for_web(&f.conn, f.model, &[PathBuf::from("/nonexistent-root")]).unwrap()[0].missing);
+        assert!(
+            list_for_web(&f.conn, f.model, &[PathBuf::from("/nonexistent-root")]).unwrap()[0]
+                .missing
+        );
         let moved = f.dir.join("moved");
         std::fs::rename(&f.extras, &moved).unwrap();
         std::os::unix::fs::symlink(&moved, &f.extras).unwrap();
@@ -543,7 +709,10 @@ mod tests {
         let f = fx();
         std::fs::write(f.dir.join("real.png"), PNG).unwrap();
         std::os::unix::fs::symlink(f.dir.join("real.png"), f.extras.join("link.png")).unwrap();
-        assert_eq!(open_strict(&f.extras.join("link.png"), None, || {}).err(), Some(RowError::NotAFile));
+        assert_eq!(
+            open_strict(&f.extras.join("link.png"), None, || {}).err(),
+            Some(RowError::NotAFile)
+        );
         std::fs::write(f.extras.join("ok.png"), PNG).unwrap();
         assert!(open_strict(&f.extras.join("ok.png"), Some(&f.roots()), || {}).is_ok());
     }
@@ -561,7 +730,10 @@ mod tests {
             std::fs::rename(&f.extras, f.dir.join("old")).unwrap();
             std::fs::rename(&decoy, &f.extras).unwrap();
         });
-        assert_eq!(swapped.err(), Some(RowError::Folder(FolderProblem::Elsewhere)));
+        assert_eq!(
+            swapped.err(),
+            Some(RowError::Folder(FolderProblem::Elsewhere))
+        );
         // Replaced by a link instead.
         let g = fx();
         std::fs::write(g.extras.join("pic.png"), PNG).unwrap();
@@ -583,15 +755,34 @@ mod tests {
         let big = vec![7u8; MAX_PREVIEW_BYTES as usize];
         std::fs::write(f.extras.join("pic.png"), [PNG, &big[..]].concat()).unwrap();
         let (_, _, mut file, head) = open_for_web(&f.conn, id, &f.roots(), u64::MAX).unwrap();
-        assert_eq!(image_data_uri(&mut file, head, "pic.png").err(), Some(RowError::TooLarge));
+        assert_eq!(
+            image_data_uri(&mut file, head, "pic.png").err(),
+            Some(RowError::TooLarge)
+        );
     }
 
     #[test]
     fn downloads_never_get_a_renderable_type_except_images() {
-        assert_eq!(download_content_type(CompanionKind::Pdf, "a.pdf"), "application/octet-stream");
-        assert_eq!(download_content_type(CompanionKind::Text, "a.md"), "application/octet-stream");
-        assert_eq!(download_content_type(CompanionKind::Other, "a.fcstd"), "application/octet-stream");
-        assert_eq!(download_content_type(CompanionKind::Other, "a.png"), "application/octet-stream", "the name never decides for this kind");
-        assert_eq!(download_content_type(CompanionKind::Image, "a.webp"), "image/webp");
+        assert_eq!(
+            download_content_type(CompanionKind::Pdf, "a.pdf"),
+            "application/octet-stream"
+        );
+        assert_eq!(
+            download_content_type(CompanionKind::Text, "a.md"),
+            "application/octet-stream"
+        );
+        assert_eq!(
+            download_content_type(CompanionKind::Other, "a.fcstd"),
+            "application/octet-stream"
+        );
+        assert_eq!(
+            download_content_type(CompanionKind::Other, "a.png"),
+            "application/octet-stream",
+            "the name never decides for this kind"
+        );
+        assert_eq!(
+            download_content_type(CompanionKind::Image, "a.webp"),
+            "image/webp"
+        );
     }
 }

@@ -8,7 +8,11 @@ pub enum ThreeMfError {
     MissingRootModel,
     InvalidTransform(String),
     /// A ZIP entry exceeds the allowed unpacked size (zip bomb).
-    EntryTooLarge { path: String, size: u64, max: u64 },
+    EntryTooLarge {
+        path: String,
+        size: u64,
+        max: u64,
+    },
     /// Objects reference each other via <component> elements.
     ComponentCycle,
     /// The component chain exceeds MAX_COMPONENT_DEPTH although acyclic - protects against extremely deep but valid graphs.

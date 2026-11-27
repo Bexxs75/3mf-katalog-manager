@@ -55,7 +55,11 @@ pub struct PrinterJobRecord {
 
 pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>, DbError> {
     Ok(conn
-        .query_row("SELECT value FROM app_settings WHERE key = ?1", params![key], |r| r.get(0))
+        .query_row(
+            "SELECT value FROM app_settings WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
         .optional()?)
 }
 
@@ -73,10 +77,15 @@ pub fn printer_link_enabled(conn: &Connection) -> Result<bool, DbError> {
 }
 
 pub fn set_printer_link_enabled(conn: &Connection, enabled: bool) -> Result<(), DbError> {
-    set_setting(conn, SETTING_PRINTER_LINK_ENABLED, if enabled { "1" } else { "0" })
+    set_setting(
+        conn,
+        SETTING_PRINTER_LINK_ENABLED,
+        if enabled { "1" } else { "0" },
+    )
 }
 
-const CONNECTION_COLUMNS: &str = "printer_id, kind, address, base_url, remote_version, connected_since,
+const CONNECTION_COLUMNS: &str =
+    "printer_id, kind, address, base_url, remote_version, connected_since,
     last_synced_at, last_error, error_since, paused, clock_offset_s, failures, last_attempt_at,
     api_key IS NOT NULL";
 
@@ -102,7 +111,11 @@ fn connection_from_row(r: &Row) -> rusqlite::Result<PrinterConnectionRecord> {
 /// The stored key of a connection, if it is a valid one (a hand-edited value counts as no key).
 pub fn get_api_key(conn: &Connection, printer_id: i64) -> Result<Option<ApiKey>, DbError> {
     let raw: Option<Option<String>> = conn
-        .query_row("SELECT api_key FROM printer_connections WHERE printer_id = ?1", params![printer_id], |r| r.get(0))
+        .query_row(
+            "SELECT api_key FROM printer_connections WHERE printer_id = ?1",
+            params![printer_id],
+            |r| r.get(0),
+        )
         .optional()?;
     Ok(raw.flatten().and_then(|k| ApiKey::parse(&k).ok()))
 }
@@ -110,7 +123,10 @@ pub fn get_api_key(conn: &Connection, printer_id: i64) -> Result<Option<ApiKey>,
 /// Removes the key of a connection; the freed bytes are overwritten, not left in a free page.
 pub fn clear_api_key(conn: &Connection, printer_id: i64) -> Result<(), DbError> {
     super::thingiverse::with_secure_delete(conn, || {
-        conn.execute("UPDATE printer_connections SET api_key = NULL WHERE printer_id = ?1", params![printer_id])?;
+        conn.execute(
+            "UPDATE printer_connections SET api_key = NULL WHERE printer_id = ?1",
+            params![printer_id],
+        )?;
         Ok(())
     })
 }
@@ -125,7 +141,10 @@ pub(super) fn scrub_api_keys(conn: &Connection) -> Result<(), DbError> {
         |r| r.get(0),
     )?;
     if has_column {
-        conn.execute("UPDATE printer_connections SET api_key = NULL WHERE api_key IS NOT NULL", [])?;
+        conn.execute(
+            "UPDATE printer_connections SET api_key = NULL WHERE api_key IS NOT NULL",
+            [],
+        )?;
     }
     Ok(())
 }
@@ -147,9 +166,12 @@ pub fn save_connection_after_test(
     // Resin printers have no printer connection.
     crate::db::printers::ensure_filament_printer(conn, printer_id)?;
     super::thingiverse::with_secure_delete(conn, || {
-        save_connection_row(conn, printer_id, kind, address, api_key, base_url, version, now)
+        save_connection_row(
+            conn, printer_id, kind, address, api_key, base_url, version, now,
+        )
     })?;
-    get_connection(conn, printer_id)?.ok_or_else(|| DbError::Other("Verbindung fehlt nach dem Speichern".into()))
+    get_connection(conn, printer_id)?
+        .ok_or_else(|| DbError::Other("Verbindung fehlt nach dem Speichern".into()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -178,12 +200,18 @@ fn save_connection_row(
         params![printer_id, kind, address, base_url, version, now],
     )?;
     if let Some(key) = api_key {
-        conn.execute("UPDATE printer_connections SET api_key = ?2 WHERE printer_id = ?1", params![printer_id, key.expose()])?;
+        conn.execute(
+            "UPDATE printer_connections SET api_key = ?2 WHERE printer_id = ?1",
+            params![printer_id, key.expose()],
+        )?;
     }
     Ok(())
 }
 
-pub fn get_connection(conn: &Connection, printer_id: i64) -> Result<Option<PrinterConnectionRecord>, DbError> {
+pub fn get_connection(
+    conn: &Connection,
+    printer_id: i64,
+) -> Result<Option<PrinterConnectionRecord>, DbError> {
     Ok(conn
         .query_row(
             &format!("SELECT {CONNECTION_COLUMNS} FROM printer_connections WHERE printer_id = ?1"),
@@ -197,16 +225,24 @@ pub fn list_connections(conn: &Connection) -> Result<Vec<PrinterConnectionRecord
     let mut stmt = conn.prepare(&format!(
         "SELECT {CONNECTION_COLUMNS} FROM printer_connections ORDER BY printer_id"
     ))?;
-    let rows = stmt.query_map([], connection_from_row)?.collect::<Result<Vec<_>, _>>()?;
+    let rows = stmt
+        .query_map([], connection_from_row)?
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
 /// Removes the connection and all still open prints of this printer.
 /// Confirmed and ignored prints stay as history.
 pub fn delete_connection(conn: &Connection, printer_id: i64) -> Result<(), DbError> {
-    conn.execute("DELETE FROM printer_jobs WHERE printer_id = ?1 AND state = 'open'", params![printer_id])?;
+    conn.execute(
+        "DELETE FROM printer_jobs WHERE printer_id = ?1 AND state = 'open'",
+        params![printer_id],
+    )?;
     super::thingiverse::with_secure_delete(conn, || {
-        conn.execute("DELETE FROM printer_connections WHERE printer_id = ?1", params![printer_id])?;
+        conn.execute(
+            "DELETE FROM printer_connections WHERE printer_id = ?1",
+            params![printer_id],
+        )?;
         Ok(())
     })
 }
@@ -220,7 +256,13 @@ pub fn set_clock_offset(conn: &Connection, printer_id: i64, offset_s: f64) -> Re
     Ok(())
 }
 
-pub fn record_sync_success(conn: &Connection, printer_id: i64, now: f64, base_url: &str, version: &str) -> Result<(), DbError> {
+pub fn record_sync_success(
+    conn: &Connection,
+    printer_id: i64,
+    now: f64,
+    base_url: &str,
+    version: &str,
+) -> Result<(), DbError> {
     conn.execute(
         "UPDATE printer_connections SET last_synced_at = ?2, last_error = NULL, error_since = NULL,
              base_url = ?3, remote_version = ?4, failures = 0, last_attempt_at = ?2
@@ -232,7 +274,12 @@ pub fn record_sync_success(conn: &Connection, printer_id: i64, now: f64, base_ur
 
 /// Remembers the error and counts it; `error_since` stays at the first error.
 /// `auth_required` and `auth_rejected` pause the connection until the next test.
-pub fn record_sync_error(conn: &Connection, printer_id: i64, code: &str, now: f64) -> Result<(), DbError> {
+pub fn record_sync_error(
+    conn: &Connection,
+    printer_id: i64,
+    code: &str,
+    now: f64,
+) -> Result<(), DbError> {
     conn.execute(
         "UPDATE printer_connections SET last_error = ?2, error_since = COALESCE(error_since, ?3),
              failures = failures + 1, last_attempt_at = ?3,
@@ -261,9 +308,16 @@ pub fn sync_from(conn: &Connection, printer_id: i64, now: f64) -> Result<f64, Db
 /// Where the next "include older history" read goes on: before the oldest print already taken
 /// over, and never later than the connection. Without this every press would read the same newest
 /// page of a long history again.
-pub fn older_history_before(conn: &Connection, printer_id: i64, connected_since: f64) -> Result<f64, DbError> {
-    let oldest: Option<f64> =
-        conn.query_row("SELECT MIN(ended_at) FROM printer_jobs WHERE printer_id = ?1", params![printer_id], |r| r.get(0))?;
+pub fn older_history_before(
+    conn: &Connection,
+    printer_id: i64,
+    connected_since: f64,
+) -> Result<f64, DbError> {
+    let oldest: Option<f64> = conn.query_row(
+        "SELECT MIN(ended_at) FROM printer_jobs WHERE printer_id = ?1",
+        params![printer_id],
+        |r| r.get(0),
+    )?;
     Ok(oldest.map_or(connected_since, |o| o.min(connected_since)))
 }
 
@@ -279,17 +333,30 @@ pub fn open_job_limit_reached(conn: &Connection, printer_id: i64) -> Result<bool
 
 /// Inserts a print if it doesn't exist yet for this printer. Returns `true` if it was new.
 /// A print with usage waits to be confirmed; one without is history from the start.
-pub fn insert_job_if_new(conn: &Connection, printer_id: i64, job: &RemoteJob) -> Result<bool, DbError> {
+pub fn insert_job_if_new(
+    conn: &Connection,
+    printer_id: i64,
+    job: &RemoteJob,
+) -> Result<bool, DbError> {
     insert_job(conn, printer_id, job, !job.deductible)
 }
 
 /// Like [`insert_job_if_new`], but the print is history whatever it used: a print from before the
 /// connection counts for the statistics only and must never be deducted.
-pub fn insert_older_job_if_new(conn: &Connection, printer_id: i64, job: &RemoteJob) -> Result<bool, DbError> {
+pub fn insert_older_job_if_new(
+    conn: &Connection,
+    printer_id: i64,
+    job: &RemoteJob,
+) -> Result<bool, DbError> {
     insert_job(conn, printer_id, job, true)
 }
 
-fn insert_job(conn: &Connection, printer_id: i64, job: &RemoteJob, auto_closed: bool) -> Result<bool, DbError> {
+fn insert_job(
+    conn: &Connection,
+    printer_id: i64,
+    job: &RemoteJob,
+    auto_closed: bool,
+) -> Result<bool, DbError> {
     if let Some((legacy_id, _)) = job.remote_id.split_once('@') {
         // Match the print as well as the ID, since Moonraker can reuse IDs.
         let exists: bool = conn.query_row(
@@ -358,13 +425,19 @@ pub fn list_open_jobs(conn: &Connection) -> Result<Vec<PrinterJobRecord>, DbErro
     let mut stmt = conn.prepare(&format!(
         "SELECT {JOB_COLUMNS} FROM printer_jobs WHERE state = 'open' ORDER BY printer_id, ended_at"
     ))?;
-    let rows = stmt.query_map([], job_from_row)?.collect::<Result<Vec<_>, _>>()?;
+    let rows = stmt
+        .query_map([], job_from_row)?
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
 pub fn get_job(conn: &Connection, job_id: i64) -> Result<Option<PrinterJobRecord>, DbError> {
     Ok(conn
-        .query_row(&format!("SELECT {JOB_COLUMNS} FROM printer_jobs WHERE id = ?1"), params![job_id], job_from_row)
+        .query_row(
+            &format!("SELECT {JOB_COLUMNS} FROM printer_jobs WHERE id = ?1"),
+            params![job_id],
+            job_from_row,
+        )
         .optional()?)
 }
 
@@ -384,7 +457,11 @@ pub fn mark_job_confirmed(
     )?)
 }
 
-pub fn mark_job_ignored(conn: &Connection, job_id: i64, decided_at: &str) -> Result<usize, DbError> {
+pub fn mark_job_ignored(
+    conn: &Connection,
+    job_id: i64,
+    decided_at: &str,
+) -> Result<usize, DbError> {
     Ok(conn.execute(
         "UPDATE printer_jobs SET state = 'ignored', decided_at = ?2 WHERE id = ?1 AND state = 'open'",
         params![job_id, decided_at],
@@ -398,7 +475,11 @@ mod tests {
 
     fn setup() -> Connection {
         let conn = crate::db::connect_in_memory().unwrap();
-        conn.execute("INSERT INTO printers (id, name, position) VALUES (1, 'Sovol SV08', 0)", []).unwrap();
+        conn.execute(
+            "INSERT INTO printers (id, name, position) VALUES (1, 'Sovol SV08', 0)",
+            [],
+        )
+        .unwrap();
         conn
     }
 
@@ -437,7 +518,13 @@ mod tests {
     }
 
     fn row(conn: &Connection, remote_id: &str) -> PrinterJobRecord {
-        let id: i64 = conn.query_row("SELECT id FROM printer_jobs WHERE remote_id = ?1", [remote_id], |r| r.get(0)).unwrap();
+        let id: i64 = conn
+            .query_row(
+                "SELECT id FROM printer_jobs WHERE remote_id = ?1",
+                [remote_id],
+                |r| r.get(0),
+            )
+            .unwrap();
         get_job(conn, id).unwrap().unwrap()
     }
 
@@ -458,15 +545,31 @@ mod tests {
         let conn = setup();
         assert!(insert_job_if_new(&conn, 1, &without_usage("A@1", 2000.0)).unwrap());
         let stored = row(&conn, "A@1");
-        assert_eq!((stored.state.as_str(), stored.auto_closed, stored.used_mm), ("ignored", true, 0.0));
-        assert_eq!((stored.outcome.as_str(), stored.raw_status.as_str()), ("partial", "cancelled"));
-        let decided: Option<String> = conn.query_row("SELECT decided_at FROM printer_jobs", [], |r| r.get(0)).unwrap();
+        assert_eq!(
+            (stored.state.as_str(), stored.auto_closed, stored.used_mm),
+            ("ignored", true, 0.0)
+        );
+        assert_eq!(
+            (stored.outcome.as_str(), stored.raw_status.as_str()),
+            ("partial", "cancelled")
+        );
+        let decided: Option<String> = conn
+            .query_row("SELECT decided_at FROM printer_jobs", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(decided, None, "nobody decided anything");
         assert!(list_open_jobs(&conn).unwrap().is_empty());
         // A print with usage stays what it was: offered, not closed.
         assert!(insert_job_if_new(&conn, 1, &job("B@2", 2100.0)).unwrap());
         let offered = row(&conn, "B@2");
-        assert_eq!((offered.state.as_str(), offered.auto_closed, offered.failure_reason, offered.failure_note), ("open", false, None, None));
+        assert_eq!(
+            (
+                offered.state.as_str(),
+                offered.auto_closed,
+                offered.failure_reason,
+                offered.failure_note
+            ),
+            ("open", false, None, None)
+        );
     }
 
     #[test]
@@ -497,8 +600,13 @@ mod tests {
         let j = without_usage("A@1", 2000.0);
         assert!(insert_job_if_new(&conn, 1, &j).unwrap());
         assert!(!insert_job_if_new(&conn, 1, &j).unwrap());
-        assert!(!insert_older_job_if_new(&conn, 1, &j).unwrap(), "the older history finds it too");
-        let rows: i64 = conn.query_row("SELECT COUNT(*) FROM printer_jobs", [], |r| r.get(0)).unwrap();
+        assert!(
+            !insert_older_job_if_new(&conn, 1, &j).unwrap(),
+            "the older history finds it too"
+        );
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM printer_jobs", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(rows, 1);
     }
 
@@ -507,9 +615,14 @@ mod tests {
         let conn = setup();
         assert!(insert_older_job_if_new(&conn, 1, &job("old@1", 50.0)).unwrap());
         let stored = row(&conn, "old@1");
-        assert_eq!((stored.state.as_str(), stored.auto_closed), ("ignored", true));
+        assert_eq!(
+            (stored.state.as_str(), stored.auto_closed),
+            ("ignored", true)
+        );
         assert_eq!(stored.used_mm, 303.2658, "what the printer reported stays");
-        let booked: Option<f64> = conn.query_row("SELECT booked_g FROM printer_jobs", [], |r| r.get(0)).unwrap();
+        let booked: Option<f64> = conn
+            .query_row("SELECT booked_g FROM printer_jobs", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(booked, None, "nothing is deducted");
         assert!(list_open_jobs(&conn).unwrap().is_empty());
         // The same print arriving later through the normal pass is not offered again.
@@ -562,7 +675,11 @@ mod tests {
     #[test]
     fn legacy_row_for_another_printer_does_not_block_job() {
         let conn = setup();
-        conn.execute("INSERT INTO printers (id, name, position) VALUES (2, 'Other printer', 1)", []).unwrap();
+        conn.execute(
+            "INSERT INTO printers (id, name, position) VALUES (2, 'Other printer', 1)",
+            [],
+        )
+        .unwrap();
         assert!(insert_job_if_new(&conn, 1, &job("00003F", 2000.0)).unwrap());
         assert!(insert_job_if_new(&conn, 2, &job("00003F@1000", 2000.0)).unwrap());
         assert_eq!(list_open_jobs(&conn).unwrap().len(), 2);
@@ -581,9 +698,29 @@ mod tests {
     #[test]
     fn connected_since_is_kept_when_testing_again() {
         let conn = setup();
-        save_connection_after_test(&conn, 1, "moonraker", "192.168.1.60", None, "http://192.168.1.60", "v0.8.0", 1000.0).unwrap();
+        save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            None,
+            "http://192.168.1.60",
+            "v0.8.0",
+            1000.0,
+        )
+        .unwrap();
         record_sync_error(&conn, 1, "auth_required", 1100.0).unwrap();
-        let c = save_connection_after_test(&conn, 1, "moonraker", "192.168.1.61", None, "http://192.168.1.61", "v0.8.1", 2000.0).unwrap();
+        let c = save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.61",
+            None,
+            "http://192.168.1.61",
+            "v0.8.1",
+            2000.0,
+        )
+        .unwrap();
         assert_eq!(c.connected_since, 1000.0);
         assert_eq!(c.address, "192.168.1.61");
         assert!(!c.paused);
@@ -593,24 +730,64 @@ mod tests {
     #[test]
     fn errors_are_counted_and_a_success_or_a_test_resets_the_count() {
         let conn = setup();
-        let fresh = save_connection_after_test(&conn, 1, "moonraker", "192.168.1.60", None, "http://192.168.1.60", "v0.8.0", 1000.0).unwrap();
+        let fresh = save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            None,
+            "http://192.168.1.60",
+            "v0.8.0",
+            1000.0,
+        )
+        .unwrap();
         assert_eq!((fresh.failures, fresh.last_attempt_at), (0, None));
         record_sync_error(&conn, 1, "timeout", 1100.0).unwrap();
         record_sync_error(&conn, 1, "connection_refused", 1400.0).unwrap();
         let c = get_connection(&conn, 1).unwrap().unwrap();
-        assert_eq!((c.failures, c.last_attempt_at, c.error_since), (2, Some(1400.0), Some(1100.0)));
+        assert_eq!(
+            (c.failures, c.last_attempt_at, c.error_since),
+            (2, Some(1400.0), Some(1100.0))
+        );
         record_sync_success(&conn, 1, 1700.0, "http://192.168.1.60", "v0.8.0").unwrap();
         let c = get_connection(&conn, 1).unwrap().unwrap();
-        assert_eq!((c.failures, c.last_attempt_at, c.last_error), (0, Some(1700.0), None));
+        assert_eq!(
+            (c.failures, c.last_attempt_at, c.last_error),
+            (0, Some(1700.0), None)
+        );
         record_sync_error(&conn, 1, "timeout", 2000.0).unwrap();
-        let tested = save_connection_after_test(&conn, 1, "moonraker", "192.168.1.60", None, "http://192.168.1.60", "v0.8.0", 3000.0).unwrap();
-        assert_eq!((tested.failures, tested.last_attempt_at), (0, None), "a successful test starts over");
+        let tested = save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            None,
+            "http://192.168.1.60",
+            "v0.8.0",
+            3000.0,
+        )
+        .unwrap();
+        assert_eq!(
+            (tested.failures, tested.last_attempt_at),
+            (0, None),
+            "a successful test starts over"
+        );
     }
 
     #[test]
     fn auth_errors_pause_the_connection_and_keep_error_since() {
         let conn = setup();
-        save_connection_after_test(&conn, 1, "moonraker", "192.168.1.60", None, "http://192.168.1.60", "v0.8.0", 1000.0).unwrap();
+        save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            None,
+            "http://192.168.1.60",
+            "v0.8.0",
+            1000.0,
+        )
+        .unwrap();
         record_sync_error(&conn, 1, "unreachable", 1100.0).unwrap();
         record_sync_error(&conn, 1, "auth_required", 1400.0).unwrap();
         let c = get_connection(&conn, 1).unwrap().unwrap();
@@ -630,7 +807,17 @@ mod tests {
     }
 
     fn save(conn: &Connection, address: &str, api_key: Option<&ApiKey>) -> PrinterConnectionRecord {
-        save_connection_after_test(conn, 1, "moonraker", address, api_key, &format!("http://{address}"), "v0.8.0", 1000.0).unwrap()
+        save_connection_after_test(
+            conn,
+            1,
+            "moonraker",
+            address,
+            api_key,
+            &format!("http://{address}"),
+            "v0.8.0",
+            1000.0,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -642,8 +829,14 @@ mod tests {
         let with = save(&conn, "192.168.1.60", Some(&key(KEY)));
         assert!(with.has_api_key);
         assert_eq!(get_api_key(&conn, 1).unwrap().unwrap().expose(), KEY);
-        assert!(!format!("{with:?}").contains(KEY), "the record's Debug text carries the key");
-        assert!(get_api_key(&conn, 2).unwrap().is_none(), "no connection, no key");
+        assert!(
+            !format!("{with:?}").contains(KEY),
+            "the record's Debug text carries the key"
+        );
+        assert!(
+            get_api_key(&conn, 2).unwrap().is_none(),
+            "no connection, no key"
+        );
     }
 
     #[test]
@@ -652,8 +845,15 @@ mod tests {
         save(&conn, "192.168.1.60", Some(&key(KEY)));
         assert!(save(&conn, "192.168.1.60", None).has_api_key);
         assert_eq!(get_api_key(&conn, 1).unwrap().unwrap().expose(), KEY);
-        save(&conn, "192.168.1.60", Some(&key("ffffffffffffffffffffffffffffffff")));
-        assert_eq!(get_api_key(&conn, 1).unwrap().unwrap().expose(), "ffffffffffffffffffffffffffffffff");
+        save(
+            &conn,
+            "192.168.1.60",
+            Some(&key("ffffffffffffffffffffffffffffffff")),
+        );
+        assert_eq!(
+            get_api_key(&conn, 1).unwrap().unwrap().expose(),
+            "ffffffffffffffffffffffffffffffff"
+        );
     }
 
     #[test]
@@ -661,12 +861,22 @@ mod tests {
         let conn = setup();
         save(&conn, "192.168.1.60", Some(&key(KEY)));
         let moved = save(&conn, "192.168.1.61", None);
-        assert!(!moved.has_api_key, "the key of one printer went along to another address");
+        assert!(
+            !moved.has_api_key,
+            "the key of one printer went along to another address"
+        );
         // A new address with a new key keeps the new key.
         save(&conn, "192.168.1.60", Some(&key(KEY)));
-        let moved = save(&conn, "192.168.1.62", Some(&key("ffffffffffffffffffffffffffffffff")));
+        let moved = save(
+            &conn,
+            "192.168.1.62",
+            Some(&key("ffffffffffffffffffffffffffffffff")),
+        );
         assert!(moved.has_api_key);
-        assert_eq!(get_api_key(&conn, 1).unwrap().unwrap().expose(), "ffffffffffffffffffffffffffffffff");
+        assert_eq!(
+            get_api_key(&conn, 1).unwrap().unwrap().expose(),
+            "ffffffffffffffffffffffffffffffff"
+        );
     }
 
     #[test]
@@ -684,7 +894,11 @@ mod tests {
     fn a_stored_value_that_is_not_a_key_counts_as_no_key() {
         let conn = setup();
         save(&conn, "192.168.1.60", None);
-        conn.execute("UPDATE printer_connections SET api_key = 'bad value with spaces'", []).unwrap();
+        conn.execute(
+            "UPDATE printer_connections SET api_key = 'bad value with spaces'",
+            [],
+        )
+        .unwrap();
         assert!(get_api_key(&conn, 1).unwrap().is_none());
     }
 
@@ -707,15 +921,33 @@ mod tests {
     #[test]
     fn scrubbing_a_copy_empties_every_key_and_leaves_the_connection() {
         let conn = setup();
-        conn.execute("INSERT INTO printers (id, name, position) VALUES (2, 'Other', 1)", []).unwrap();
+        conn.execute(
+            "INSERT INTO printers (id, name, position) VALUES (2, 'Other', 1)",
+            [],
+        )
+        .unwrap();
         save(&conn, "192.168.1.60", Some(&key(KEY)));
-        save_connection_after_test(&conn, 2, "moonraker", "192.168.1.70", Some(&key("ffffffffffffffffffffffffffffffff")), "", "", 1.0).unwrap();
+        save_connection_after_test(
+            &conn,
+            2,
+            "moonraker",
+            "192.168.1.70",
+            Some(&key("ffffffffffffffffffffffffffffffff")),
+            "",
+            "",
+            1.0,
+        )
+        .unwrap();
         scrub_api_keys(&conn).unwrap();
-        assert!(list_connections(&conn).unwrap().iter().all(|c| !c.has_api_key));
+        assert!(list_connections(&conn)
+            .unwrap()
+            .iter()
+            .all(|c| !c.has_api_key));
         assert_eq!(list_connections(&conn).unwrap().len(), 2);
         // A database from before the column existed has nothing to scrub and must not fail.
         let old = Connection::open_in_memory().unwrap();
-        old.execute_batch("CREATE TABLE printer_connections (printer_id INTEGER)").unwrap();
+        old.execute_batch("CREATE TABLE printer_connections (printer_id INTEGER)")
+            .unwrap();
         scrub_api_keys(&old).unwrap();
     }
 
@@ -735,16 +967,25 @@ mod tests {
         };
         {
             let conn = crate::db::connect(&path).unwrap();
-            conn.execute("INSERT INTO printers (id, name, position) VALUES (1, 'A', 0), (2, 'B', 1)", []).unwrap();
+            conn.execute(
+                "INSERT INTO printers (id, name, position) VALUES (1, 'A', 0), (2, 'B', 1)",
+                [],
+            )
+            .unwrap();
             save(&conn, "192.168.1.60", Some(&key(KEY)));
             assert!(has_key(), "precondition: the file holds the key");
             clear_api_key(&conn, 1).unwrap();
-            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .unwrap();
             assert!(!has_key(), "the cleared key is still in the file");
             save(&conn, "192.168.1.60", Some(&key(KEY)));
             delete_connection(&conn, 1).unwrap();
-            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
-            assert!(!has_key(), "the key of a removed connection is still in the file");
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .unwrap();
+            assert!(
+                !has_key(),
+                "the key of a removed connection is still in the file"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -761,19 +1002,55 @@ mod tests {
     #[test]
     fn clock_offset_starts_at_zero_and_is_stored() {
         let conn = setup();
-        let c = save_connection_after_test(&conn, 1, "moonraker", "192.168.1.60", None, "http://192.168.1.60", "v0.7.1", 1000.0).unwrap();
+        let c = save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            None,
+            "http://192.168.1.60",
+            "v0.7.1",
+            1000.0,
+        )
+        .unwrap();
         assert_eq!(c.clock_offset_s, 0.0);
         set_clock_offset(&conn, 1, -87_000_000.0).unwrap();
-        assert_eq!(get_connection(&conn, 1).unwrap().unwrap().clock_offset_s, -87_000_000.0);
+        assert_eq!(
+            get_connection(&conn, 1).unwrap().unwrap().clock_offset_s,
+            -87_000_000.0
+        );
         // A new test keeps the column until the command stores the new measurement.
-        save_connection_after_test(&conn, 1, "moonraker", "192.168.1.60", None, "http://192.168.1.60", "v0.7.1", 2000.0).unwrap();
-        assert_eq!(list_connections(&conn).unwrap()[0].clock_offset_s, -87_000_000.0);
+        save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            None,
+            "http://192.168.1.60",
+            "v0.7.1",
+            2000.0,
+        )
+        .unwrap();
+        assert_eq!(
+            list_connections(&conn).unwrap()[0].clock_offset_s,
+            -87_000_000.0
+        );
     }
 
     #[test]
     fn sync_from_is_connected_since_or_latest_job_end() {
         let conn = setup();
-        save_connection_after_test(&conn, 1, "moonraker", "192.168.1.60", None, "http://192.168.1.60", "v0.8.0", 1000.0).unwrap();
+        save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            None,
+            "http://192.168.1.60",
+            "v0.8.0",
+            1000.0,
+        )
+        .unwrap();
         assert_eq!(sync_from(&conn, 1, 2000.0).unwrap(), 1000.0);
         insert_job_if_new(&conn, 1, &job("A", 4000.0)).unwrap();
         assert_eq!(sync_from(&conn, 1, 2000.0).unwrap(), 3999.999);
@@ -782,14 +1059,33 @@ mod tests {
     #[test]
     fn removing_a_connection_deletes_only_open_jobs() {
         let conn = setup();
-        save_connection_after_test(&conn, 1, "moonraker", "192.168.1.60", None, "http://192.168.1.60", "v0.8.0", 1000.0).unwrap();
+        save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            None,
+            "http://192.168.1.60",
+            "v0.8.0",
+            1000.0,
+        )
+        .unwrap();
         insert_job_if_new(&conn, 1, &job("A", 4000.0)).unwrap();
         insert_job_if_new(&conn, 1, &job("B", 4100.0)).unwrap();
-        let b = list_open_jobs(&conn).unwrap().into_iter().find(|j| j.remote_id == "B").unwrap();
-        assert_eq!(mark_job_ignored(&conn, b.id, "2026-09-24T00:00:00Z").unwrap(), 1);
+        let b = list_open_jobs(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|j| j.remote_id == "B")
+            .unwrap();
+        assert_eq!(
+            mark_job_ignored(&conn, b.id, "2026-09-24T00:00:00Z").unwrap(),
+            1
+        );
         delete_connection(&conn, 1).unwrap();
         assert!(get_connection(&conn, 1).unwrap().is_none());
-        let remaining: i64 = conn.query_row("SELECT COUNT(*) FROM printer_jobs", [], |r| r.get(0)).unwrap();
+        let remaining: i64 = conn
+            .query_row("SELECT COUNT(*) FROM printer_jobs", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(remaining, 1);
     }
 
@@ -800,6 +1096,9 @@ mod tests {
         let a = list_open_jobs(&conn).unwrap().remove(0);
         assert_eq!(mark_job_ignored(&conn, a.id, "t").unwrap(), 1);
         assert_eq!(mark_job_ignored(&conn, a.id, "t").unwrap(), 0);
-        assert_eq!(mark_job_confirmed(&conn, a.id, 1, None, 0.9, "t").unwrap(), 0);
+        assert_eq!(
+            mark_job_confirmed(&conn, a.id, 1, None, 0.9, "t").unwrap(),
+            0
+        );
     }
 }

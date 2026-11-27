@@ -271,7 +271,10 @@ fn imported_paths_have_a_length_limit() {
             conn.execute(
                 "INSERT INTO folders (name, path) VALUES ('root', ?1)",
                 // The drive Windows needs counts toward the length like any other character.
-                [n(&format!("/{}", "a".repeat(length - if cfg!(windows) { 3 } else { 1 })))],
+                [n(&format!(
+                    "/{}",
+                    "a".repeat(length - if cfg!(windows) { 3 } else { 1 })
+                ))],
             )
             .unwrap();
         });
@@ -1193,7 +1196,8 @@ fn validate_catalog_db_bytes_accepts_a_full_catalog_with_data_in_every_table() {
         let mut conn = crate::db::connect(&tmp_path).unwrap();
 
         let folder_id =
-            crate::db::insert_folder_with_parent(&conn, "Projekte", None, &n("/tmp/Projekte")).unwrap();
+            crate::db::insert_folder_with_parent(&conn, "Projekte", None, &n("/tmp/Projekte"))
+                .unwrap();
 
         let mut metadata = BTreeMap::new();
         metadata.insert("Slicer".to_string(), "Bambu Studio".to_string());
@@ -1329,7 +1333,8 @@ fn validate_catalog_db_bytes_accepts_harmless_file_rows() {
         &dir.join("modell.3mf").to_string_lossy(),
         Some(&dir.join("1-modell.3mf").to_string_lossy()),
     );
-    let result = validate_catalog_db_bytes(&bytes, &[std::path::PathBuf::from(n("/etc"))], &dir, &[]);
+    let result =
+        validate_catalog_db_bytes(&bytes, &[std::path::PathBuf::from(n("/etc"))], &dir, &[]);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         result.is_ok(),
@@ -3113,10 +3118,13 @@ fn a_companion_row_in_a_protected_folder_is_rejected() {
             None,
         )
     });
-    assert!(
-        validate_catalog_db_bytes(&bytes, &[PathBuf::from(n("/home/user/.config"))], &trash, &[])
-            .is_err()
-    );
+    assert!(validate_catalog_db_bytes(
+        &bytes,
+        &[PathBuf::from(n("/home/user/.config"))],
+        &trash,
+        &[]
+    )
+    .is_err());
     assert!(
         validate(&bytes, &trash).is_ok(),
         "counter-check: allowed when nothing is protected there"
@@ -3593,7 +3601,9 @@ fn trash_policy_rejects_symlink_escapes() {
         desktop_trash: Some(&desktop),
         catalog_roots: &[],
     };
-    assert!(validate_trash_path(&fs, &desktop.join("1-a.3mf"), 1, false, &policy, &[], None).is_err());
+    assert!(
+        validate_trash_path(&fs, &desktop.join("1-a.3mf"), 1, false, &policy, &[], None).is_err()
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -3683,4 +3693,95 @@ fn strict_backup_bounds_actual_expansion_with_forged_sizes() {
         }
     }
     assert!(read_catalog_archive_strict(std::io::Cursor::new(bytes)).is_err());
+}
+
+#[test]
+fn printer_geometry_survives_backup_export_and_restore() {
+    use crate::write::printers::{update_printer_details_with_conn, KeepOutInput, PrinterDetails};
+    let dir = unique_test_dir("printer_geometry");
+    let path = dir.join("source.db");
+    let mut incoming = db::connect(&path).unwrap();
+    let id = db::printers::insert_printer(&incoming, "Delta").unwrap();
+    update_printer_details_with_conn(
+        &mut incoming,
+        id,
+        PrinterDetails {
+            bed_shape: "circle".into(),
+            bed_x_mm: Some(200.0),
+            bed_y_mm: Some(200.0),
+            keep_outs: vec![KeepOutInput {
+                name: Some("clip".into()),
+                outline: vec![[-10.0, 0.0], [0.0, 0.0], [0.0, 10.0]],
+            }],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let expected =
+        serde_json::to_value(crate::read::manager::list_printers_with_conn(&incoming).unwrap())
+            .unwrap();
+    let backup =
+        crate::backup::create(&incoming, &dir.join("backups"), "0.19.0", "0.20.0").unwrap();
+    let archive = dir.join("catalog.zip");
+    crate::catalog_export::write_zip(&backup, "{}", std::fs::File::create(&archive).unwrap())
+        .unwrap();
+    let (bytes, _) =
+        read_catalog_archive(std::io::Cursor::new(std::fs::read(archive).unwrap())).unwrap();
+    let policy = TrashPolicy {
+        desktop_trash: None,
+        catalog_roots: &[],
+    };
+    let settings = db::thingiverse::local_settings(&incoming).unwrap();
+    let mut ready = prepare_catalog(
+        &bytes,
+        &[],
+        &policy,
+        &[],
+        &StdRestoreFs::new(dir.clone()),
+        &[],
+        &settings,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(
+            crate::read::manager::list_printers_with_conn(ready.connection()).unwrap()
+        )
+        .unwrap(),
+        expected
+    );
+    drop(ready);
+    drop(incoming);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn restore_rejects_invalid_printer_geometry() {
+    let c = db::connect_in_memory().unwrap();
+    let id = db::printers::insert_printer(&c, "Delta").unwrap();
+    c.execute(
+        "UPDATE printers SET bed_shape='circle', bed_x_mm=200, bed_y_mm=199 WHERE id=?1",
+        [id],
+    )
+    .unwrap();
+    assert!(validate_printer_invariants(&c).is_err());
+    c.execute("UPDATE printers SET bed_y_mm=200 WHERE id=?1", [id])
+        .unwrap();
+    c.execute(
+        "INSERT INTO printer_keep_outs(printer_id, outline_json) VALUES (?1, 'not json')",
+        [id],
+    )
+    .unwrap();
+    assert!(validate_printer_invariants(&c).is_err());
+    c.execute(
+        "UPDATE printer_keep_outs SET outline_json='[[0,0],[90,90],[0,10]]'",
+        [],
+    )
+    .unwrap();
+    assert!(validate_printer_invariants(&c).is_err());
+    c.execute(
+        "UPDATE printer_keep_outs SET outline_json='[[0,0],[10,0],[0,10]]'",
+        [],
+    )
+    .unwrap();
+    assert!(validate_printer_invariants(&c).is_ok());
 }

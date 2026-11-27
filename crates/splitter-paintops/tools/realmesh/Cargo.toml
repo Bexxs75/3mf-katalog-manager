@@ -1,0 +1,16 @@
+# Converts the colour paint of real 3MF projects into flat meshes with one
+# colour per triangle (`.pmesh`), for the measurements of splitter-paintops.
+# Stand-alone: uses the paint prototype of spike S1 and is not part of the
+# workspace build.
+[package]
+name = "realmesh"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+splitter-paint = { path = "../../../../spike/splitter-paint" }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[workspace]

@@ -31,7 +31,12 @@ fn model_xml(triangles: usize, seed: usize) -> String {
     for i in 0..triangles {
         let x = (i + seed * 7) as f64 * 0.01;
         vertices.push_str(&format!(r#"<vertex x="{x}" y="0" z="0"/><vertex x="{x}" y="1" z="0"/><vertex x="{x}" y="0" z="1"/>"#));
-        faces.push_str(&format!(r#"<triangle v1="{}" v2="{}" v3="{}"/>"#, i * 3, i * 3 + 1, i * 3 + 2));
+        faces.push_str(&format!(
+            r#"<triangle v1="{}" v2="{}" v3="{}"/>"#,
+            i * 3,
+            i * 3 + 1,
+            i * 3 + 2
+        ));
     }
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices>{vertices}</vertices><triangles>{faces}</triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#
@@ -41,10 +46,38 @@ fn model_xml(triangles: usize, seed: usize) -> String {
 /// Project settings as JSON with the shapes of a Bambu file (9 filaments, 17 nozzle values) and
 /// invented padding keys up to about `pad_bytes`, so the parse cost resembles a real project.
 fn project_settings(pad_bytes: usize) -> String {
-    let nine = |v: &str| format!("[{}]", (0..9).map(|_| format!("\"{v}\"")).collect::<Vec<_>>().join(","));
-    let seventeen = |v: &str| format!("[{}]", (0..17).map(|_| format!("\"{v}\"")).collect::<Vec<_>>().join(","));
+    let nine = |v: &str| {
+        format!(
+            "[{}]",
+            (0..9)
+                .map(|_| format!("\"{v}\""))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
+    let seventeen = |v: &str| {
+        format!(
+            "[{}]",
+            (0..17)
+                .map(|_| format!("\"{v}\""))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    };
     // Nine invented filament colors (the last one with alpha, as the slicers write them).
-    let colors = format!("[{}]", (0..9).map(|i| format!("\"#{:02X}{:02X}{:02X}{}\"", 20 + i * 20, 200 - i * 10, 40 + i * 15, if i == 8 { "FF" } else { "" })).collect::<Vec<_>>().join(","));
+    let colors = format!(
+        "[{}]",
+        (0..9)
+            .map(|i| format!(
+                "\"#{:02X}{:02X}{:02X}{}\"",
+                20 + i * 20,
+                200 - i * 10,
+                40 + i * 15,
+                if i == 8 { "FF" } else { "" }
+            ))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
     let mut json = format!(
         r#"{{"from":"project","printer_model":"Invented Printer","curr_bed_type":"Supertack Plate","layer_height":"0.2","nozzle_diameter":["0.4"],"filament_type":{},"filament_colour":{},"nozzle_temperature":{},"nozzle_temperature_initial_layer":{},"supertack_plate_temp":{},"hot_plate_temp":{},"cool_plate_temp":{}"#,
         nine("PLA"),
@@ -65,7 +98,9 @@ fn project_settings(pad_bytes: usize) -> String {
 }
 
 fn slice_info(plates: usize, with_plates: bool) -> String {
-    let mut xml = String::from(r#"<?xml version="1.0" encoding="UTF-8"?><config><header><header_item key="X-BBL-Client-Type" value="slicer"/></header>"#);
+    let mut xml = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8"?><config><header><header_item key="X-BBL-Client-Type" value="slicer"/></header>"#,
+    );
     if with_plates {
         for n in 1..=plates {
             xml.push_str(&format!(
@@ -81,9 +116,13 @@ fn slice_info(plates: usize, with_plates: bool) -> String {
 }
 
 fn model_settings(plates: usize) -> String {
-    let mut xml = String::from(r#"<?xml version="1.0" encoding="UTF-8"?><config><object id="1"><metadata key="name" value="shape"/><metadata key="extruder" value="2"/><part id="1" subtype="normal_part"><metadata key="extruder" value="3"/></part></object>"#);
+    let mut xml = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8"?><config><object id="1"><metadata key="name" value="shape"/><metadata key="extruder" value="2"/><part id="1" subtype="normal_part"><metadata key="extruder" value="3"/></part></object>"#,
+    );
     for n in 1..=plates {
-        xml.push_str(&format!(r#"<plate><metadata key="plater_id" value="{n}"/></plate>"#));
+        xml.push_str(&format!(
+            r#"<plate><metadata key="plater_id" value="{n}"/></plate>"#
+        ));
     }
     xml.push_str("</config>");
     xml
@@ -92,25 +131,52 @@ fn model_settings(plates: usize) -> String {
 /// The entries of a valid archive of `kind`, as (name, bytes).
 fn entries(kind: Kind, seed: usize, triangles: usize) -> Vec<(String, Vec<u8>)> {
     let mut list: Vec<(String, Vec<u8>)> = vec![
-        ("[Content_Types].xml".into(), CONTENT_TYPES.as_bytes().to_vec()),
+        (
+            "[Content_Types].xml".into(),
+            CONTENT_TYPES.as_bytes().to_vec(),
+        ),
         ("_rels/.rels".into(), RELS.as_bytes().to_vec()),
-        ("3D/3dmodel.model".into(), model_xml(triangles, seed).into_bytes()),
+        (
+            "3D/3dmodel.model".into(),
+            model_xml(triangles, seed).into_bytes(),
+        ),
     ];
     let plates = 1 + seed % 4;
     match kind {
         Kind::Sliced => {
-            list.push(("Metadata/model_settings.config".into(), model_settings(plates).into_bytes()));
-            list.push(("Metadata/slice_info.config".into(), slice_info(plates, true).into_bytes()));
-            list.push(("Metadata/project_settings.config".into(), project_settings(88_000).into_bytes()));
+            list.push((
+                "Metadata/model_settings.config".into(),
+                model_settings(plates).into_bytes(),
+            ));
+            list.push((
+                "Metadata/slice_info.config".into(),
+                slice_info(plates, true).into_bytes(),
+            ));
+            list.push((
+                "Metadata/project_settings.config".into(),
+                project_settings(88_000).into_bytes(),
+            ));
             for n in 1..=plates {
-                let body = format!(r#"{{"bed_type":"supertack_plate","first_layer_time":{}.25,"bbox_objects":[],"version":2}}"#, 100 + n);
+                let body = format!(
+                    r#"{{"bed_type":"supertack_plate","first_layer_time":{}.25,"bbox_objects":[],"version":2}}"#,
+                    100 + n
+                );
                 list.push((format!("Metadata/plate_{n}.json"), body.into_bytes()));
             }
         }
         Kind::NoPrintData => {
-            list.push(("Metadata/model_settings.config".into(), model_settings(1).into_bytes()));
-            list.push(("Metadata/slice_info.config".into(), slice_info(0, false).into_bytes()));
-            list.push(("Metadata/project_settings.config".into(), project_settings(88_000).into_bytes()));
+            list.push((
+                "Metadata/model_settings.config".into(),
+                model_settings(1).into_bytes(),
+            ));
+            list.push((
+                "Metadata/slice_info.config".into(),
+                slice_info(0, false).into_bytes(),
+            ));
+            list.push((
+                "Metadata/project_settings.config".into(),
+                project_settings(88_000).into_bytes(),
+            ));
         }
         Kind::Prusa => {
             let mut config = String::from("; invented PrusaSlicer-style settings\n");
@@ -157,7 +223,11 @@ pub(super) fn write_with_huge_settings(path: &Path, settings_bytes: usize) {
     let mut list = entries(Kind::Sliced, 1, 10);
     for (name, bytes) in list.iter_mut() {
         if name == "Metadata/project_settings.config" {
-            *bytes = format!(r#"{{"layer_height":"0.2","pad":"{}"}}"#, "x".repeat(settings_bytes)).into_bytes();
+            *bytes = format!(
+                r#"{{"layer_height":"0.2","pad":"{}"}}"#,
+                "x".repeat(settings_bytes)
+            )
+            .into_bytes();
         }
     }
     std::fs::write(path, zip_bytes(&list)).unwrap();

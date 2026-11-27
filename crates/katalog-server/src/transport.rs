@@ -52,7 +52,11 @@ impl PeerLimiter {
     /// `max = None` disables the limit (behind a trusted proxy every client
     /// shares the proxy's address).
     pub fn new(max: Option<usize>) -> Self {
-        Self { max, exempt: Default::default(), open: Arc::default() }
+        Self {
+            max,
+            exempt: Default::default(),
+            open: Arc::default(),
+        }
     }
     /// Trusted reverse proxies share one address for all their clients, so they
     /// are not limited per peer (only the global limit applies to them).
@@ -71,7 +75,10 @@ impl PeerLimiter {
     }
     fn acquire(&self, address: IpAddr) -> Option<PeerGuard> {
         let Some(max) = self.max.filter(|_| !self.exempt.contains(address)) else {
-            return Some(PeerGuard { key: None, open: self.open.clone() });
+            return Some(PeerGuard {
+                key: None,
+                open: self.open.clone(),
+            });
         };
         let key = Self::key(address);
         let mut open = self.open.lock().unwrap();
@@ -80,14 +87,19 @@ impl PeerLimiter {
             return None;
         }
         *count += 1;
-        Some(PeerGuard { key: Some(key), open: self.open.clone() })
+        Some(PeerGuard {
+            key: Some(key),
+            open: self.open.clone(),
+        })
     }
 }
 
 #[derive(Clone)]
 pub(crate) struct Restart(watch::Sender<bool>);
 impl Restart {
-    pub(crate) fn request(&self) { self.0.send_replace(true); }
+    pub(crate) fn request(&self) {
+        self.0.send_replace(true);
+    }
 }
 
 pub async fn serve(
@@ -226,10 +238,25 @@ where
             let response = app.oneshot(request).await;
             // EventSource sends tiny pings. Renew only on actual socket writes,
             // and reset the normal download threshold for every next response.
-            let event_stream = response.as_ref().ok().and_then(|response| response.headers()
-                .get(axum::http::header::CONTENT_TYPE)).and_then(|value| value.to_str().ok())
-                .is_some_and(|value| value.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("text/event-stream"));
-            *state.lock().unwrap() = (false, Instant::now(), 0, if event_stream { 1 } else { MIN_WRITE_PROGRESS });
+            let event_stream = response
+                .as_ref()
+                .ok()
+                .and_then(|response| response.headers().get(axum::http::header::CONTENT_TYPE))
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| {
+                    value
+                        .split(';')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .eq_ignore_ascii_case("text/event-stream")
+                });
+            *state.lock().unwrap() = (
+                false,
+                Instant::now(),
+                0,
+                if event_stream { 1 } else { MIN_WRITE_PROGRESS },
+            );
             response
         }
     });
@@ -299,25 +326,38 @@ mod tests {
         Router::new().route("/", axum::routing::get(|| async { "ok" }))
     }
 
-
     #[tokio::test]
     async fn restore_restart_drains_the_response_before_connection_finishes() {
         let (restart, mut restarting) = watch::channel(false);
-        let app = Router::new().route("/", axum::routing::post(
-            |axum::Extension(restart): axum::Extension<Restart>| async move {
-                restart.request();
-                tokio::time::sleep(Duration::from_millis(20)).await;
-                "restore-response-complete"
-            }
-        )).layer(axum::Extension(Restart(restart)));
+        let app = Router::new()
+            .route(
+                "/",
+                axum::routing::post(
+                    |axum::Extension(restart): axum::Extension<Restart>| async move {
+                        restart.request();
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                        "restore-response-complete"
+                    },
+                ),
+            )
+            .layer(axum::Extension(Restart(restart)));
         let (mut client, server) = tokio::io::duplex(1024);
         let (stop, stopped) = watch::channel(false);
         let task = tokio::spawn(connection(server, app, stopped));
-        client.write_all(b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n").await.unwrap();
-        tokio::time::timeout(Duration::from_secs(2), restarting.changed()).await.unwrap().unwrap();
+        client
+            .write_all(b"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), restarting.changed())
+            .await
+            .unwrap()
+            .unwrap();
         stop.send(true).unwrap();
         let mut response = String::new();
-        tokio::time::timeout(Duration::from_secs(2), client.read_to_string(&mut response)).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(2), client.read_to_string(&mut response))
+            .await
+            .unwrap()
+            .unwrap();
         task.await.unwrap();
         assert!(response.contains("200 OK"));
         assert!(response.contains("restore-response-complete"));
@@ -409,16 +449,40 @@ mod tests {
         for i in 0..256u32 {
             let (client, server) = tokio::io::duplex(4096);
             let ip = IpAddr::from([10, 0, (i / 32) as u8, 1]);
-            assert!(admit(&mut tasks, &slots, &peers, ip, server, app(), rx.clone()));
+            assert!(admit(
+                &mut tasks,
+                &slots,
+                &peers,
+                ip,
+                server,
+                app(),
+                rx.clone()
+            ));
             clients.push(client);
         }
         let (mut client, server) = tokio::io::duplex(4096);
-        assert!(!admit(&mut tasks, &slots, &peers, IpAddr::from([10, 1, 0, 1]), server, app(), rx.clone()));
+        assert!(!admit(
+            &mut tasks,
+            &slots,
+            &peers,
+            IpAddr::from([10, 1, 0, 1]),
+            server,
+            app(),
+            rx.clone()
+        ));
         assert_eq!(client.read(&mut [0; 1]).await.unwrap(), 0);
         drop(clients);
         while tasks.join_next().await.is_some() {}
         let (_client, server) = tokio::io::duplex(4096);
-        assert!(admit(&mut tasks, &slots, &peers, IpAddr::from([10, 1, 0, 1]), server, app(), rx));
+        assert!(admit(
+            &mut tasks,
+            &slots,
+            &peers,
+            IpAddr::from([10, 1, 0, 1]),
+            server,
+            app(),
+            rx
+        ));
     }
 
     #[tokio::test(start_paused = true)]
@@ -433,38 +497,103 @@ mod tests {
         let mut clients = Vec::new();
         for _ in 0..MAX_CONNECTIONS_PER_PEER {
             let (client, server) = tokio::io::duplex(4096);
-            assert!(admit(&mut tasks, &slots, &peers, a, server, app(), rx.clone()));
+            assert!(admit(
+                &mut tasks,
+                &slots,
+                &peers,
+                a,
+                server,
+                app(),
+                rx.clone()
+            ));
             clients.push(client);
         }
         let (_c, server) = tokio::io::duplex(4096);
-        assert!(!admit(&mut tasks, &slots, &peers, same_64, server, app(), rx.clone()));
+        assert!(!admit(
+            &mut tasks,
+            &slots,
+            &peers,
+            same_64,
+            server,
+            app(),
+            rx.clone()
+        ));
         let (_c, server) = tokio::io::duplex(4096);
-        assert!(admit(&mut tasks, &slots, &peers, other_64, server, app(), rx.clone()));
+        assert!(admit(
+            &mut tasks,
+            &slots,
+            &peers,
+            other_64,
+            server,
+            app(),
+            rx.clone()
+        ));
         drop(clients);
         while tasks.join_next().await.is_some() {}
         let (_c, server) = tokio::io::duplex(4096);
-        assert!(admit(&mut tasks, &slots, &peers, same_64, server, app(), rx.clone()));
+        assert!(admit(
+            &mut tasks,
+            &slots,
+            &peers,
+            same_64,
+            server,
+            app(),
+            rx.clone()
+        ));
         // A trusted proxy address is exempt from the per-peer limit, any other peer is not.
-        let exempt = PeerLimiter::new(Some(MAX_CONNECTIONS_PER_PEER)).with_exempt(crate::config::TrustedProxies::parse("10.9.0.0/16").unwrap());
+        let exempt = PeerLimiter::new(Some(MAX_CONNECTIONS_PER_PEER))
+            .with_exempt(crate::config::TrustedProxies::parse("10.9.0.0/16").unwrap());
         let proxy: IpAddr = "10.9.0.5".parse().unwrap();
         let stranger: IpAddr = "10.8.0.5".parse().unwrap();
         for _ in 0..(MAX_CONNECTIONS_PER_PEER + 1) {
             let (c, server) = tokio::io::duplex(4096);
-            assert!(admit(&mut tasks, &slots, &exempt, proxy, server, app(), rx.clone()));
+            assert!(admit(
+                &mut tasks,
+                &slots,
+                &exempt,
+                proxy,
+                server,
+                app(),
+                rx.clone()
+            ));
             std::mem::forget(c);
         }
         for _ in 0..MAX_CONNECTIONS_PER_PEER {
             let (c, server) = tokio::io::duplex(4096);
-            assert!(admit(&mut tasks, &slots, &exempt, stranger, server, app(), rx.clone()));
+            assert!(admit(
+                &mut tasks,
+                &slots,
+                &exempt,
+                stranger,
+                server,
+                app(),
+                rx.clone()
+            ));
             std::mem::forget(c);
         }
         let (_c, server) = tokio::io::duplex(4096);
-        assert!(!admit(&mut tasks, &slots, &exempt, stranger, server, app(), rx.clone()));
+        assert!(!admit(
+            &mut tasks,
+            &slots,
+            &exempt,
+            stranger,
+            server,
+            app(),
+            rx.clone()
+        ));
         // Without a per-peer limit (trusted proxy) only the global limit remains.
         let unlimited = PeerLimiter::new(None);
         for _ in 0..(MAX_CONNECTIONS_PER_PEER + 1) {
             let (c, server) = tokio::io::duplex(4096);
-            assert!(admit(&mut tasks, &slots, &unlimited, a, server, app(), rx.clone()));
+            assert!(admit(
+                &mut tasks,
+                &slots,
+                &unlimited,
+                a,
+                server,
+                app(),
+                rx.clone()
+            ));
             std::mem::forget(c);
         }
     }
@@ -570,29 +699,48 @@ mod output_tests {
 #[cfg(test)]
 mod sse_output_tests {
     use super::*;
-    use axum::{body::{Body, Bytes}, http::{header, Response}};
-    use tokio::{io::{AsyncReadExt, AsyncWriteExt}, sync::mpsc};
+    use axum::{
+        body::{Body, Bytes},
+        http::{header, Response},
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        sync::mpsc,
+    };
 
     struct Events(mpsc::Receiver<Bytes>);
     impl hyper::body::Body for Events {
         type Data = Bytes;
         type Error = std::convert::Infallible;
-        fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<hyper::body::Frame<Bytes>, Self::Error>>> {
-            self.0.poll_recv(cx).map(|value| value.map(|bytes| Ok(hyper::body::Frame::data(bytes))))
+        fn poll_frame(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<Option<Result<hyper::body::Frame<Bytes>, Self::Error>>> {
+            self.0
+                .poll_recv(cx)
+                .map(|value| value.map(|bytes| Ok(hyper::body::Frame::data(bytes))))
         }
     }
     fn app() -> (Router, mpsc::Sender<Bytes>) {
         let (tx, rx) = mpsc::channel(4);
         let rx = Arc::new(Mutex::new(Some(rx)));
         let app = Router::new()
-            .route("/events", axum::routing::get(move || {
-                let rx = rx.clone();
-                async move {
-                    Response::builder().header(header::CONTENT_TYPE, "text/event-stream; charset=utf-8")
-                        .body(Body::new(Events(rx.lock().unwrap().take().unwrap()))).unwrap()
-                }
-            }))
-            .route("/download", axum::routing::get(|| async { vec![42u8; 1024 * 1024] }));
+            .route(
+                "/events",
+                axum::routing::get(move || {
+                    let rx = rx.clone();
+                    async move {
+                        Response::builder()
+                            .header(header::CONTENT_TYPE, "text/event-stream; charset=utf-8")
+                            .body(Body::new(Events(rx.lock().unwrap().take().unwrap())))
+                            .unwrap()
+                    }
+                }),
+            )
+            .route(
+                "/download",
+                axum::routing::get(|| async { vec![42u8; 1024 * 1024] }),
+            );
         (app, tx)
     }
 
@@ -602,12 +750,17 @@ mod sse_output_tests {
         let (mut client, server) = tokio::io::duplex(4096);
         let (_stop, rx) = watch::channel(false);
         let task = tokio::spawn(connection(server, app, rx));
-        client.write_all(b"GET /events HTTP/1.1\r\nHost: local\r\n\r\n").await.unwrap();
+        client
+            .write_all(b"GET /events HTTP/1.1\r\nHost: local\r\n\r\n")
+            .await
+            .unwrap();
         let mut bytes = [0u8; 4096];
         assert!(client.read(&mut bytes).await.unwrap() > 0);
         for _ in 0..8 {
             tokio::time::advance(Duration::from_secs(15)).await;
-            tx.send(Bytes::from_static(b"event: ping\ndata: {}\n\n")).await.unwrap();
+            tx.send(Bytes::from_static(b"event: ping\ndata: {}\n\n"))
+                .await
+                .unwrap();
             let n = client.read(&mut bytes).await.unwrap();
             assert!(n > 0, "SSE was closed despite periodic ping writes");
             tokio::task::yield_now().await;
@@ -624,15 +777,23 @@ mod sse_output_tests {
         let (mut client, server) = tokio::io::duplex(64);
         let (_stop, rx) = watch::channel(false);
         let task = tokio::spawn(connection(server, app, rx));
-        client.write_all(b"GET /events HTTP/1.1\r\nHost: local\r\n\r\n").await.unwrap();
+        client
+            .write_all(b"GET /events HTTP/1.1\r\nHost: local\r\n\r\n")
+            .await
+            .unwrap();
         tokio::task::yield_now().await;
-        tx.send(Bytes::from_static(b"event: ping\ndata: {}\n\n")).await.unwrap();
+        tx.send(Bytes::from_static(b"event: ping\ndata: {}\n\n"))
+            .await
+            .unwrap();
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(59)).await;
         tokio::task::yield_now().await;
         assert!(!task.is_finished());
         tokio::time::advance(Duration::from_secs(1)).await;
-        tokio::time::timeout(Duration::from_millis(1), task).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_millis(1), task)
+            .await
+            .unwrap()
+            .unwrap();
     }
     #[tokio::test(start_paused = true)]
     async fn download_after_sse_restores_trickle_protection() {
@@ -640,7 +801,10 @@ mod sse_output_tests {
         let (mut client, server) = tokio::io::duplex(4096);
         let (_stop, rx) = watch::channel(false);
         let task = tokio::spawn(connection(server, app, rx));
-        client.write_all(b"GET /events HTTP/1.1\r\nHost: local\r\n\r\n").await.unwrap();
+        client
+            .write_all(b"GET /events HTTP/1.1\r\nHost: local\r\n\r\n")
+            .await
+            .unwrap();
         let mut bytes = [0u8; 4096];
         let first = client.read(&mut bytes).await.unwrap();
         let mut response = bytes[..first].to_vec();
@@ -650,7 +814,10 @@ mod sse_output_tests {
             assert!(n > 0);
             response.extend_from_slice(&bytes[..n]);
         }
-        client.write_all(b"GET /download HTTP/1.1\r\nHost: local\r\n\r\n").await.unwrap();
+        client
+            .write_all(b"GET /download HTTP/1.1\r\nHost: local\r\n\r\n")
+            .await
+            .unwrap();
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(55)).await;
         client.read_exact(&mut [0u8; 8]).await.unwrap();
@@ -658,8 +825,10 @@ mod sse_output_tests {
         assert!(!task.is_finished());
         tokio::time::advance(Duration::from_secs(5)).await;
         tokio::task::yield_now().await;
-        assert!(task.is_finished(), "download retained the SSE write threshold");
+        assert!(
+            task.is_finished(),
+            "download retained the SSE write threshold"
+        );
         task.await.unwrap();
     }
-
 }

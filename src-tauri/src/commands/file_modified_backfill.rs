@@ -60,7 +60,10 @@ fn backfill_with_reader(
                 "SELECT id, path FROM files WHERE file_modified_at IS NULL AND id > ?1 ORDER BY id LIMIT 200",
             )?;
             let rows = stmt.query_map([cursor], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            Ok((rows.collect::<Result<_, _>>()?, imported_paths::folder_paths(conn)?))
+            Ok((
+                rows.collect::<Result<_, _>>()?,
+                imported_paths::folder_paths(conn)?,
+            ))
         })?;
         if batch.is_empty() {
             with_catalog(state, |conn| {
@@ -110,10 +113,14 @@ mod tests {
     #[test]
     fn backfill_never_calls_reader_for_network_paths() {
         let state = state();
-        db::test_insert_minimal_file(&state.db.lock().unwrap(), r"\\192.0.2.10\probe\x", None).unwrap();
-        assert_eq!(backfill_with_reader(&state, |_| panic!("network path reached filesystem reader")).unwrap(), Some((0, 0)));
+        db::test_insert_minimal_file(&state.db.lock().unwrap(), r"\\192.0.2.10\probe\x", None)
+            .unwrap();
+        assert_eq!(
+            backfill_with_reader(&state, |_| panic!("network path reached filesystem reader"))
+                .unwrap(),
+            Some((0, 0))
+        );
     }
-
 
     #[test]
     fn backfill_reads_unc_rows_under_known_folder() {
@@ -123,10 +130,14 @@ mod tests {
             db::insert_folder_with_parent(&conn, "NAS", None, r"\\nas\share").unwrap();
             db::test_insert_minimal_file(&conn, r"\\?\UNC\nas\share\x.stl", None).unwrap();
         }
-        assert_eq!(backfill_with_reader(&state, |_| {
-            assert!(state.db.try_lock().is_ok());
-            Some("date".into())
-        }).unwrap(), Some((1, 0)));
+        assert_eq!(
+            backfill_with_reader(&state, |_| {
+                assert!(state.db.try_lock().is_ok());
+                Some("date".into())
+            })
+            .unwrap(),
+            Some((1, 0))
+        );
     }
 
     fn state() -> AppState {
@@ -233,8 +244,12 @@ mod tests {
     #[test]
     fn backfill_does_not_overwrite_concurrent_rescan() {
         let state = state();
-        let id = db::test_insert_minimal_file(&state.db.lock().unwrap(), &crate::commands::native_test_path("/tmp/backfill.stl"), None)
-            .unwrap();
+        let id = db::test_insert_minimal_file(
+            &state.db.lock().unwrap(),
+            &crate::commands::native_test_path("/tmp/backfill.stl"),
+            None,
+        )
+        .unwrap();
         assert_eq!(
             backfill_with_reader(&state, |_| {
                 state
@@ -304,8 +319,12 @@ mod tests {
     #[test]
     fn backfill_yields_to_import_and_does_not_write_a_changed_path() {
         let state = state();
-        let id = db::test_insert_minimal_file(&state.db.lock().unwrap(), &crate::commands::native_test_path("/tmp/before.stl"), None)
-            .unwrap();
+        let id = db::test_insert_minimal_file(
+            &state.db.lock().unwrap(),
+            &crate::commands::native_test_path("/tmp/before.stl"),
+            None,
+        )
+        .unwrap();
         let share = state.import_jobs.gate.import();
         let (sent, received) = std::sync::mpsc::channel();
         std::thread::scope(|scope| {
@@ -349,7 +368,12 @@ mod tests {
         let state = state();
         {
             let conn = state.db.lock().unwrap();
-            db::test_insert_minimal_file(&conn, &crate::commands::native_test_path("/tmp/fail.stl"), None).unwrap();
+            db::test_insert_minimal_file(
+                &conn,
+                &crate::commands::native_test_path("/tmp/fail.stl"),
+                None,
+            )
+            .unwrap();
             conn.execute_batch("CREATE TRIGGER reject_modified BEFORE UPDATE OF file_modified_at ON files BEGIN SELECT RAISE(ABORT, 'injected failure'); END;").unwrap();
         }
         assert!(backfill_with_reader(&state, |_| Some("date".into())).is_err());

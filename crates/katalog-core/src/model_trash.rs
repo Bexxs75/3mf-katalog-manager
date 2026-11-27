@@ -21,7 +21,10 @@ use crate::db::{self, error::DbError};
 use crate::error_code::ErrorCode;
 use crate::folder_create::find_catalog_parent;
 use crate::import::file_names::SETTING_CATALOG_BASE_DIR;
-use crate::import::placement::{comparison_path, expand_sensitive_dirs, reject_if_sensitive_path_expanded, resolve_path_for_sensitivity_check};
+use crate::import::placement::{
+    comparison_path, expand_sensitive_dirs, reject_if_sensitive_path_expanded,
+    resolve_path_for_sensitivity_check,
+};
 use crate::import::{ImportError as CmdError, ImportResult as CmdResult};
 
 /// Entries older than this many days are removed by the startup clean-up.
@@ -79,7 +82,13 @@ pub fn delete_missing_file(conn: &Connection, id: i64) -> CmdResult<()> {
 }
 
 /// Moves a model with its companions into the trash. `file` is the already loaded record.
-pub fn delete_file(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::FileRecord, id: i64, trash_dir: &Path) -> CmdResult<()> {
+pub fn delete_file(
+    fs: &dyn ModelTrashFs,
+    conn: &Connection,
+    file: &db::models::FileRecord,
+    id: i64,
+    trash_dir: &Path,
+) -> CmdResult<()> {
     if file.deleted_at.is_some() {
         return Err(CmdError::coded(ErrorCode::FileInTrash));
     }
@@ -89,7 +98,8 @@ pub fn delete_file(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::
             // still only soft-delete, because the file is usually not really gone. Other
             // errors like PermissionDenied go through the error path below.
             let deleted_at = chrono::Utc::now().to_rfc3339();
-            db::soft_delete_file(conn, id, None, &deleted_at).map_err(|e| CmdError::from(e.to_string()))?;
+            db::soft_delete_file(conn, id, None, &deleted_at)
+                .map_err(|e| CmdError::from(e.to_string()))?;
             actions::trash_with_model(fs.companions(), conn, id, trash_dir, &deleted_at);
             return Ok(());
         }
@@ -98,10 +108,13 @@ pub fn delete_file(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::
     }
 
     let trash_path = trash_dir.join(format!("{id}-{}", file.name));
-    fs.move_file(Path::new(&file.path), &trash_path).map_err(|e| e.to_string())?;
+    fs.move_file(Path::new(&file.path), &trash_path)
+        .map_err(|e| e.to_string())?;
 
     let deleted_at = chrono::Utc::now().to_rfc3339();
-    if let Err(db_err) = db::soft_delete_file(conn, id, Some(&trash_path.to_string_lossy()), &deleted_at) {
+    if let Err(db_err) =
+        db::soft_delete_file(conn, id, Some(&trash_path.to_string_lossy()), &deleted_at)
+    {
         // Move the file back out of the trash if the DB couldn't mark it as deleted;
         // otherwise it would vanish for the user.
         if let Err(rollback_err) = fs.move_file(&trash_path, Path::new(&file.path)) {
@@ -123,7 +136,12 @@ pub fn delete_file(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::
 
 /// The cleanup batch: single errors are logged and the batch goes on, so the frontend can
 /// reload cleanly afterwards.
-pub fn delete_files(fs: &dyn ModelTrashFs, conn: &Connection, trash_dir: &Path, file_ids: Vec<String>) -> CmdResult<()> {
+pub fn delete_files(
+    fs: &dyn ModelTrashFs,
+    conn: &Connection,
+    trash_dir: &Path,
+    file_ids: Vec<String>,
+) -> CmdResult<()> {
     for file_id in file_ids {
         let id: i64 = match file_id.parse() {
             Ok(id) => id,
@@ -151,7 +169,13 @@ pub fn delete_files(fs: &dyn ModelTrashFs, conn: &Connection, trash_dir: &Path, 
 }
 
 /// Brings a model back, and the companions that went to the trash together with it.
-pub fn restore_file(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::FileRecord, id: i64, sensitive_dirs: &[PathBuf]) -> CmdResult<()> {
+pub fn restore_file(
+    fs: &dyn ModelTrashFs,
+    conn: &Connection,
+    file: &db::models::FileRecord,
+    id: i64,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<()> {
     restore_model(fs, conn, file, id, sensitive_dirs)?;
     // Companions that went to the trash together with the model come back with it.
     if let Some(deleted_at) = &file.deleted_at {
@@ -160,7 +184,13 @@ pub fn restore_file(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models:
     Ok(())
 }
 
-fn restore_model(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::FileRecord, id: i64, sensitive_dirs: &[PathBuf]) -> CmdResult<()> {
+fn restore_model(
+    fs: &dyn ModelTrashFs,
+    conn: &Connection,
+    file: &db::models::FileRecord,
+    id: i64,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<()> {
     if file.deleted_at.is_none() {
         return Err("file is not in trash".into());
     }
@@ -173,7 +203,10 @@ fn restore_model(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::Fi
 
     let original = Path::new(&file.path);
     let target_path = if fs.exists(original) {
-        let stem = original.file_stem().and_then(|s| s.to_str()).unwrap_or("datei");
+        let stem = original
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("datei");
         let ext = original.extension().and_then(|s| s.to_str());
         let parent = original.parent().unwrap_or_else(|| Path::new("."));
         let new_name = match ext {
@@ -208,14 +241,28 @@ fn restore_model(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::Fi
     }
 
     let from_folder_trash = conn
-        .query_row("SELECT 1 FROM folder_trash_origin WHERE file_id = ?1", [id], |_| Ok(()))
+        .query_row(
+            "SELECT 1 FROM folder_trash_origin WHERE file_id = ?1",
+            [id],
+            |_| Ok(()),
+        )
         .is_ok();
     let new_path_str = target_path.to_string_lossy().to_string();
-    let new_path_arg = if new_path_str == file.path { None } else { Some(new_path_str.as_str()) };
+    let new_path_arg = if new_path_str == file.path {
+        None
+    } else {
+        Some(new_path_str.as_str())
+    };
     let db_result = (|| -> Result<(), DbError> {
         let tx = conn.unchecked_transaction()?;
         db::restore_file(&tx, id, new_path_arg)?;
-        relink_restored_folder(&tx, id, target_path.parent(), created_dirs.first().map(|d| d.as_path()), from_folder_trash)?;
+        relink_restored_folder(
+            &tx,
+            id,
+            target_path.parent(),
+            created_dirs.first().map(|d| d.as_path()),
+            from_folder_trash,
+        )?;
         tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
         tx.commit().map_err(DbError::from)
     })();
@@ -243,8 +290,15 @@ fn restore_model(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::Fi
 fn check_managed_location(target_dir: &Path, expanded_sensitive: &[PathBuf]) -> CmdResult<()> {
     reject_if_sensitive_path_expanded(target_dir, expanded_sensitive)?;
     let resolved = resolve_path_for_sensitivity_check(target_dir)?;
-    match expanded_sensitive.iter().find(|dir| **dir != resolved && dir.starts_with(&resolved)) {
-        Some(dir) => Err(format!("Zielpfad enthaelt ein geschuetztes Verzeichnis ({}) und wird abgelehnt", dir.display()).into()),
+    match expanded_sensitive
+        .iter()
+        .find(|dir| **dir != resolved && dir.starts_with(&resolved))
+    {
+        Some(dir) => Err(format!(
+            "Zielpfad enthaelt ein geschuetztes Verzeichnis ({}) und wird abgelehnt",
+            dir.display()
+        )
+        .into()),
         None => Ok(()),
     }
 }
@@ -295,12 +349,17 @@ fn relink_restored_folder(
         None if created_root.is_none() && !from_folder_trash => return Ok(()),
         None => {
             let anchor = match find_catalog_parent(dir, &folders) {
-                Some(parent) => folders.iter().find(|f| f.id == parent).map(|f| PathBuf::from(&f.path)),
+                Some(parent) => folders
+                    .iter()
+                    .find(|f| f.id == parent)
+                    .map(|f| PathBuf::from(&f.path)),
                 None => db::printer_link::get_setting(conn, SETTING_CATALOG_BASE_DIR)?
                     .map(PathBuf::from)
                     .filter(|base| comparison_path(dir).starts_with(comparison_path(base))),
             };
-            let Some(anchor) = anchor.or_else(|| created_root.map(PathBuf::from)) else { return Ok(()) };
+            let Some(anchor) = anchor.or_else(|| created_root.map(PathBuf::from)) else {
+                return Ok(());
+            };
             db::ensure_folder_path(conn, &anchor, dir)?
         }
     };
@@ -321,7 +380,12 @@ fn remove_trash_file(fs: &dyn ModelTrashFs, trash_path: &str) -> io::Result<()> 
 }
 
 /// Deletes a model in the trash for good: its file, the trash files of its companions and the row.
-pub fn delete_file_permanently(fs: &dyn ModelTrashFs, conn: &Connection, id: i64, trash_dir: &Path) -> CmdResult<()> {
+pub fn delete_file_permanently(
+    fs: &dyn ModelTrashFs,
+    conn: &Connection,
+    id: i64,
+    trash_dir: &Path,
+) -> CmdResult<()> {
     let file = db::get_file(conn, id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "file not found".to_string())?;
@@ -346,7 +410,9 @@ pub fn empty_trash(fs: &dyn ModelTrashFs, conn: &Connection, trash_dir: &Path) -
                 continue;
             }
         }
-        if let Err(e) = actions::purge_trash_files_of_model(fs.companions(), conn, file.id, trash_dir) {
+        if let Err(e) =
+            actions::purge_trash_files_of_model(fs.companions(), conn, file.id, trash_dir)
+        {
             log::error!(target: "trash", "removing companions failed for file ID {}: {e}", file.id);
             continue;
         }
@@ -361,7 +427,12 @@ pub fn empty_trash(fs: &dyn ModelTrashFs, conn: &Connection, trash_dir: &Path) -
 
 /// At startup: removes trash entries older than [`TRASH_RETENTION_DAYS`] days before `now`.
 /// Single errors are logged and skipped.
-pub fn purge_expired_trash(fs: &dyn ModelTrashFs, conn: &Connection, trash_dir: &Path, now: chrono::DateTime<chrono::Utc>) {
+pub fn purge_expired_trash(
+    fs: &dyn ModelTrashFs,
+    conn: &Connection,
+    trash_dir: &Path,
+    now: chrono::DateTime<chrono::Utc>,
+) {
     let cutoff = (now - chrono::Duration::days(TRASH_RETENTION_DAYS)).to_rfc3339();
     let expired = match db::purge_expired_trash(conn, &cutoff) {
         Ok(files) => files,
@@ -377,7 +448,9 @@ pub fn purge_expired_trash(fs: &dyn ModelTrashFs, conn: &Connection, trash_dir: 
                 continue;
             }
         }
-        if let Err(e) = actions::purge_trash_files_of_model(fs.companions(), conn, file.id, trash_dir) {
+        if let Err(e) =
+            actions::purge_trash_files_of_model(fs.companions(), conn, file.id, trash_dir)
+        {
             log::error!(target: "startup", "trash cleanup: companions failed for ID {}: {e}", file.id);
             continue;
         }
@@ -411,7 +484,12 @@ mod tests {
 
     impl FaultFs {
         fn fail(mut self, op: &'static str, nth: usize, kind: io::ErrorKind) -> Self {
-            self.faults.push(Fault { op, nth, kind, seen: Cell::new(0) });
+            self.faults.push(Fault {
+                op,
+                nth,
+                kind,
+                seen: Cell::new(0),
+            });
             self
         }
         fn step(&self, op: &'static str, path: &Path) -> io::Result<()> {
@@ -420,7 +498,10 @@ mod tests {
             for fault in self.faults.iter().filter(|f| f.op == op) {
                 fault.seen.set(fault.seen.get() + 1);
                 if fault.seen.get() == fault.nth && result.is_ok() {
-                    result = Err(io::Error::new(fault.kind, format!("injected {op} #{}", fault.nth)));
+                    result = Err(io::Error::new(
+                        fault.kind,
+                        format!("injected {op} #{}", fault.nth),
+                    ));
                 }
             }
             result
@@ -507,13 +588,20 @@ mod tests {
             let base = base.canonicalize().unwrap_or(base);
             let trash = base.join("trash");
             std::fs::create_dir_all(&trash).unwrap();
-            Self { base, trash, conn: db::connect_in_memory().unwrap() }
+            Self {
+                base,
+                trash,
+                conn: db::connect_in_memory().unwrap(),
+            }
         }
         fn model(&self, rel: &str) -> (i64, PathBuf) {
             let path = self.base.join(rel);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, b"model").unwrap();
-            (db::test_insert_minimal_file(&self.conn, &path.to_string_lossy(), None).unwrap(), path)
+            (
+                db::test_insert_minimal_file(&self.conn, &path.to_string_lossy(), None).unwrap(),
+                path,
+            )
         }
         fn file(&self, id: i64) -> db::models::FileRecord {
             db::get_file(&self.conn, id).unwrap().unwrap()
@@ -521,7 +609,14 @@ mod tests {
         /// Puts a model into the trash with the real file system.
         fn trashed(&self, rel: &str) -> (i64, PathBuf) {
             let (id, path) = self.model(rel);
-            delete_file(&StdModelTrashFs, &self.conn, &self.file(id), id, &self.trash).unwrap();
+            delete_file(
+                &StdModelTrashFs,
+                &self.conn,
+                &self.file(id),
+                id,
+                &self.trash,
+            )
+            .unwrap();
             (id, path)
         }
         fn exists(&self, id: i64) -> bool {
@@ -572,9 +667,17 @@ mod tests {
             .unwrap();
         let fs = FaultFs::default().fail("move_file", 2, PermissionDenied);
         let error = delete_file(&fs, &f.conn, &f.file(id), id, &f.trash).unwrap_err();
-        assert!(error.message.contains("UND Rollback aus dem Papierkorb fehlgeschlagen"), "{error}");
+        assert!(
+            error
+                .message
+                .contains("UND Rollback aus dem Papierkorb fehlgeschlagen"),
+            "{error}"
+        );
         assert!(!path.exists());
-        assert!(f.trash.join(format!("{id}-m.3mf")).exists(), "the file stays in the trash and the text says where");
+        assert!(
+            f.trash.join(format!("{id}-m.3mf")).exists(),
+            "the file stays in the trash and the text says where"
+        );
         assert!(error.message.contains(&format!("{id}-m.3mf")));
     }
 
@@ -596,7 +699,13 @@ mod tests {
         std::fs::remove_dir_all(f.base.join("a")).unwrap();
         let fs = FaultFs::default().fail("move_file", 1, PermissionDenied);
         assert!(restore_file(&fs, &f.conn, &f.file(id), id, &[]).is_err());
-        let removed: Vec<PathBuf> = fs.calls.borrow().iter().filter(|c| c.0 == "remove_dir").map(|c| c.1.clone()).collect();
+        let removed: Vec<PathBuf> = fs
+            .calls
+            .borrow()
+            .iter()
+            .filter(|c| c.0 == "remove_dir")
+            .map(|c| c.1.clone())
+            .collect();
         assert_eq!(removed, vec![f.base.join("a/b"), f.base.join("a")]);
         assert!(!f.base.join("a").exists() && !path.exists());
     }
@@ -614,7 +723,12 @@ mod tests {
             .unwrap();
         let fs = FaultFs::default().fail("move_file", 2, PermissionDenied);
         let error = restore_file(&fs, &f.conn, &f.file(id), id, &[]).unwrap_err();
-        assert!(error.message.contains("UND Rollback in den Papierkorb fehlgeschlagen"), "{error}");
+        assert!(
+            error
+                .message
+                .contains("UND Rollback in den Papierkorb fehlgeschlagen"),
+            "{error}"
+        );
         assert_eq!(fs.count("remove_dir"), 0);
         assert!(path.exists(), "the file is where the text says");
     }
@@ -626,7 +740,10 @@ mod tests {
         std::fs::write(&path, b"occupant").unwrap();
         restore_file(&StdModelTrashFs, &f.conn, &f.file(id), id, &[]).unwrap();
         assert!(f.base.join("m (wiederhergestellt).3mf").exists());
-        assert_eq!(f.file(id).path, f.base.join("m (wiederhergestellt).3mf").to_string_lossy());
+        assert_eq!(
+            f.file(id).path,
+            f.base.join("m (wiederhergestellt).3mf").to_string_lossy()
+        );
     }
 
     #[test]
@@ -649,13 +766,19 @@ mod tests {
         let fs = FaultFs::default().fail("remove_file", 1, PermissionDenied);
         empty_trash(&fs, &f.conn, &f.trash).unwrap();
         let left: Vec<bool> = [a, b].iter().map(|id| f.exists(*id)).collect();
-        assert_eq!(left.iter().filter(|x| **x).count(), 1, "exactly the failing entry stays");
+        assert_eq!(
+            left.iter().filter(|x| **x).count(),
+            1,
+            "exactly the failing entry stays"
+        );
     }
 
     #[test]
     fn the_startup_clean_up_uses_the_seven_day_limit_of_the_given_time() {
         let f = Fx::new("cutoff");
-        let now = chrono::DateTime::parse_from_rfc3339("2026-06-15T12:00:00+00:00").unwrap().with_timezone(&chrono::Utc);
+        let now = chrono::DateTime::parse_from_rfc3339("2026-06-15T12:00:00+00:00")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
         let stamps = [
             ("2026-06-08T11:59:59+00:00", false),
             ("2026-06-08T12:00:00+00:00", true),
@@ -665,7 +788,12 @@ mod tests {
         let mut ids = Vec::new();
         for (i, (stamp, _)) in stamps.iter().enumerate() {
             let (id, _) = f.trashed(&format!("m{i}.3mf"));
-            f.conn.execute("UPDATE files SET deleted_at = ?1 WHERE id = ?2", rusqlite::params![stamp, id]).unwrap();
+            f.conn
+                .execute(
+                    "UPDATE files SET deleted_at = ?1 WHERE id = ?2",
+                    rusqlite::params![stamp, id],
+                )
+                .unwrap();
             ids.push(id);
         }
         purge_expired_trash(&StdModelTrashFs, &f.conn, &f.trash, now);
@@ -679,7 +807,12 @@ mod tests {
         let f = Fx::new("startup_fault");
         let (a, _) = f.trashed("a.3mf");
         let (b, _) = f.trashed("b.3mf");
-        f.conn.execute("UPDATE files SET deleted_at = '2020-01-01T00:00:00+00:00'", []).unwrap();
+        f.conn
+            .execute(
+                "UPDATE files SET deleted_at = '2020-01-01T00:00:00+00:00'",
+                [],
+            )
+            .unwrap();
         let fs = FaultFs::default().fail("remove_file", 1, PermissionDenied);
         purge_expired_trash(&fs, &f.conn, &f.trash, chrono::Utc::now());
         assert_eq!([a, b].iter().filter(|id| f.exists(**id)).count(), 1);
@@ -691,8 +824,17 @@ mod tests {
         let (a, _) = f.model("a.3mf");
         let (b, _) = f.model("b.3mf");
         let fs = FaultFs::default().fail("move_file", 1, PermissionDenied);
-        delete_files(&fs, &f.conn, &f.trash, vec!["x".into(), "9999".into(), a.to_string(), b.to_string()]).unwrap();
-        assert!(f.file(a).deleted_at.is_none(), "the failing one stays active");
+        delete_files(
+            &fs,
+            &f.conn,
+            &f.trash,
+            vec!["x".into(), "9999".into(), a.to_string(), b.to_string()],
+        )
+        .unwrap();
+        assert!(
+            f.file(a).deleted_at.is_none(),
+            "the failing one stays active"
+        );
         assert!(f.file(b).deleted_at.is_some(), "the batch goes on");
     }
 }

@@ -6,7 +6,11 @@
 pub fn form_version(v: &str) -> &str {
     let without_build = v.split('+').next().unwrap_or(v);
     match without_build.split_once('-') {
-        Some((_, pre)) if !pre.is_empty() && pre.len() <= 5 && pre.bytes().all(|b| b.is_ascii_digit()) => without_build,
+        Some((_, pre))
+            if !pre.is_empty() && pre.len() <= 5 && pre.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            without_build
+        }
         Some((core, _)) => core,
         None => without_build,
     }

@@ -32,13 +32,21 @@ impl DroppedImages {
     pub(crate) fn observe_drop(&self, paths: &[PathBuf]) {
         if let Ok(mut set) = self.observed.lock() {
             set.clear();
-            set.extend(paths.iter().filter(|p| p.is_file() && is_droppable_image_path(p)).cloned());
+            set.extend(
+                paths
+                    .iter()
+                    .filter(|p| p.is_file() && is_droppable_image_path(p))
+                    .cloned(),
+            );
         }
     }
 
     /// Consumes the approval for `path`.
     pub(crate) fn claim(&self, path: &Path) -> bool {
-        self.observed.lock().map(|mut set| set.remove(path)).unwrap_or(false)
+        self.observed
+            .lock()
+            .map(|mut set| set.remove(path))
+            .unwrap_or(false)
     }
 }
 
@@ -96,7 +104,10 @@ mod tests {
         let first = read_dropped_image_with(&images, png.to_str().unwrap()).expect("read");
 
         assert_eq!(first, "iVBORw0KGgo=");
-        assert!(read_dropped_image_with(&images, png.to_str().unwrap()).is_err(), "Freigabe gilt nur einmal");
+        assert!(
+            read_dropped_image_with(&images, png.to_str().unwrap()).is_err(),
+            "Freigabe gilt nur einmal"
+        );
     }
 
     #[test]

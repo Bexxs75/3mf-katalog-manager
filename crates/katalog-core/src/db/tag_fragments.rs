@@ -1,13 +1,21 @@
-use rusqlite::{params, Connection, OptionalExtension};
 use super::error::DbError;
+use rusqlite::{params, Connection, OptionalExtension};
 
 /// The completion marker and all repairs commit together; a failed run retries.
-pub fn cleanup_tag_fragments(conn: &mut Connection) -> Result<Option<(usize, usize, usize)>, DbError> {
+pub fn cleanup_tag_fragments(
+    conn: &mut Connection,
+) -> Result<Option<(usize, usize, usize)>, DbError> {
     let tx = conn.transaction()?;
-    let done: Option<String> = tx.query_row(
-        "SELECT value FROM app_settings WHERE key = 'tag_fragment_cleanup_done'", [], |row| row.get(0),
-    ).optional()?;
-    if done.is_some() { return Ok(None); }
+    let done: Option<String> = tx
+        .query_row(
+            "SELECT value FROM app_settings WHERE key = 'tag_fragment_cleanup_done'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if done.is_some() {
+        return Ok(None);
+    }
     let files: Vec<(i64, String)> = {
         let mut stmt = tx.prepare("SELECT id, name FROM files")?;
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
@@ -16,7 +24,9 @@ pub fn cleanup_tag_fragments(conn: &mut Connection) -> Result<Option<(usize, usi
     let (mut changed, mut removed, mut added) = (0, 0, 0);
     for (id, name) in files {
         let (fragments, correct) = crate::tagging::filename_tag_fragments(&name);
-        if fragments.is_empty() { continue; }
+        if fragments.is_empty() {
+            continue;
+        }
         let (before_removed, before_added) = (removed, added);
         for fragment in fragments {
             removed += tx.prepare_cached(
@@ -34,10 +44,15 @@ pub fn cleanup_tag_fragments(conn: &mut Connection) -> Result<Option<(usize, usi
                 added += 1;
             }
         }
-        if removed != before_removed || added != before_added { changed += 1; }
+        if removed != before_removed || added != before_added {
+            changed += 1;
+        }
     }
     super::delete_unused_tags(&tx)?;
-    tx.execute("INSERT INTO app_settings (key, value) VALUES ('tag_fragment_cleanup_done', '1')", [])?;
+    tx.execute(
+        "INSERT INTO app_settings (key, value) VALUES ('tag_fragment_cleanup_done', '1')",
+        [],
+    )?;
     tx.commit()?;
     Ok(Some((changed, removed, added)))
 }
@@ -50,31 +65,58 @@ mod tests {
 
     fn tags(conn: &Connection, id: i64) -> Vec<String> {
         let mut stmt = conn.prepare("SELECT t.name FROM tags t JOIN file_tags ft ON ft.tag_id = t.id WHERE ft.file_id = ?1 ORDER BY t.name").unwrap();
-        stmt.query_map([id], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+        stmt.query_map([id], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
     }
 
     #[test]
     fn repairs_nfd_fragments_per_file_preserves_other_tags_and_runs_once() {
         let mut conn = connect_in_memory().unwrap();
         let cases = [
-            ("Zahnrad 20 Zähne.3mf", vec!["zahnrad", "hne"], vec!["zahnrad", "zähne"]),
-            ("Einplatinen-Gehäuse.3mf", vec!["einplatinen", "geha", "use"], vec!["einplatinen", "gehäuse"]),
-            ("Handyständer.3mf", vec!["handysta", "nder"], vec!["handyständer"]),
+            (
+                "Zahnrad 20 Zähne.3mf",
+                vec!["zahnrad", "hne"],
+                vec!["zahnrad", "zähne"],
+            ),
+            (
+                "Einplatinen-Gehäuse.3mf",
+                vec!["einplatinen", "geha", "use"],
+                vec!["einplatinen", "gehäuse"],
+            ),
+            (
+                "Handyständer.3mf",
+                vec!["handysta", "nder"],
+                vec!["handyständer"],
+            ),
         ];
         let mut ids = Vec::new();
         for (name, old, correct) in cases {
-            let id = test_insert_minimal_file(&conn, &format!("/tmp/{}", name.nfd().collect::<String>()), None).unwrap();
-            for tag in old { add_tag_to_file(&conn, id, tag).unwrap(); }
+            let id = test_insert_minimal_file(
+                &conn,
+                &format!("/tmp/{}", name.nfd().collect::<String>()),
+                None,
+            )
+            .unwrap();
+            for tag in old {
+                add_tag_to_file(&conn, id, tag).unwrap();
+            }
             add_tag_to_file(&conn, id, "mein-manueller-tag").unwrap();
             ids.push((id, correct));
         }
         let plain = test_insert_minimal_file(&conn, "/tmp/use.3mf", None).unwrap();
         add_tag_to_file(&conn, plain, "use").unwrap();
         let untagged = test_insert_minimal_file(&conn, "/tmp/halter.3mf", None).unwrap();
-        conn.execute("INSERT INTO tags (name, color_hue) VALUES ('verwaist', 0)", []).unwrap();
+        conn.execute(
+            "INSERT INTO tags (name, color_hue) VALUES ('verwaist', 0)",
+            [],
+        )
+        .unwrap();
         assert_eq!(cleanup_tag_fragments(&mut conn).unwrap(), Some((3, 5, 3)));
         for (id, mut correct) in ids {
-            correct.push("mein-manueller-tag"); correct.sort();
+            correct.push("mein-manueller-tag");
+            correct.sort();
             assert_eq!(tags(&conn, id), correct);
         }
         assert_eq!(tags(&conn, plain), vec!["use"]);
@@ -90,7 +132,9 @@ mod tests {
     fn repairs_composed_names_and_preserves_legitimate_fragment_in_same_name() {
         let mut conn = connect_in_memory().unwrap();
         let id = test_insert_minimal_file(&conn, "/tmp/use-Gehäuse.3mf", None).unwrap();
-        for tag in ["use", "geha"] { add_tag_to_file(&conn, id, tag).unwrap(); }
+        for tag in ["use", "geha"] {
+            add_tag_to_file(&conn, id, tag).unwrap();
+        }
         assert_eq!(cleanup_tag_fragments(&mut conn).unwrap(), Some((1, 1, 1)));
         assert_eq!(tags(&conn, id), vec!["gehäuse", "use"]);
     }
@@ -104,7 +148,8 @@ mod tests {
             WHEN NEW.key = 'tag_fragment_cleanup_done' BEGIN SELECT RAISE(ABORT, 'test failure'); END;").unwrap();
         assert!(cleanup_tag_fragments(&mut conn).is_err());
         assert_eq!(tags(&conn, id), vec!["nder"]);
-        conn.execute_batch("DROP TRIGGER reject_cleanup_marker").unwrap();
+        conn.execute_batch("DROP TRIGGER reject_cleanup_marker")
+            .unwrap();
         assert_eq!(cleanup_tag_fragments(&mut conn).unwrap(), Some((1, 1, 1)));
         assert_eq!(tags(&conn, id), vec!["handyständer"]);
     }
@@ -118,14 +163,22 @@ mod tests {
             let mut conn = connect_in_memory().unwrap();
             let tx = conn.transaction().unwrap();
             for i in 0..5000 {
-                let id = test_insert_minimal_file(&tx, &format!("/tmp/{i}-Handyständer.3mf"), None).unwrap();
-                for tag in ["handysta", "nder"] { add_tag_to_file(&tx, id, tag).unwrap(); }
+                let id = test_insert_minimal_file(&tx, &format!("/tmp/{i}-Handyständer.3mf"), None)
+                    .unwrap();
+                for tag in ["handysta", "nder"] {
+                    add_tag_to_file(&tx, id, tag).unwrap();
+                }
             }
             tx.commit().unwrap();
             let start = std::time::Instant::now();
-            assert_eq!(cleanup_tag_fragments(&mut conn).unwrap(), Some((5000, 10000, 5000)));
+            assert_eq!(
+                cleanup_tag_fragments(&mut conn).unwrap(),
+                Some((5000, 10000, 5000))
+            );
             best = best.min(start.elapsed());
-            if best < std::time::Duration::from_secs(2) { break; }
+            if best < std::time::Duration::from_secs(2) {
+                break;
+            }
         }
         eprintln!("5000-file cleanup (best run): {best:?}");
         // Debug build on a shared CI runner next to other tests measures ~1 s; 2 s leaves room for that noise.

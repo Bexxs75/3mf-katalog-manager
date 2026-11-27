@@ -28,17 +28,33 @@ pub(crate) fn color_key(hex: &str) -> Option<String> {
 
 fn parse_rgb(hex: &str) -> Option<(f64, f64, f64)> {
     let key = color_key(hex)?;
-    let c = |i: usize| u8::from_str_radix(&key[i..i + 2], 16).ok().map(|v| f64::from(v) / 255.0);
+    let c = |i: usize| {
+        u8::from_str_radix(&key[i..i + 2], 16)
+            .ok()
+            .map(|v| f64::from(v) / 255.0)
+    };
     Some((c(1)?, c(3)?, c(5)?))
 }
 
 fn to_lab((r, g, b): (f64, f64, f64)) -> (f64, f64, f64) {
-    let lin = |c: f64| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    let lin = |c: f64| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
     let (r, g, b) = (lin(r), lin(g), lin(b));
     let x = (r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047;
     let y = r * 0.2126 + g * 0.7152 + b * 0.0722;
     let z = (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883;
-    let f = |t: f64| if t > 0.008856 { t.cbrt() } else { 7.787 * t + 16.0 / 116.0 };
+    let f = |t: f64| {
+        if t > 0.008856 {
+            t.cbrt()
+        } else {
+            7.787 * t + 16.0 / 116.0
+        }
+    };
     let (fx, fy, fz) = (f(x), f(y), f(z));
     (116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz))
 }
@@ -58,7 +74,11 @@ pub fn delta_e_2000(a: &str, b: &str) -> Option<f64> {
     let c2p = a2p.hypot(b2);
     let hue = |b: f64, ap: f64| {
         let h = b.atan2(ap).to_degrees();
-        if h < 0.0 { h + 360.0 } else { h }
+        if h < 0.0 {
+            h + 360.0
+        } else {
+            h
+        }
     };
     let h1 = hue(b1, a1p);
     let h2 = hue(b2, a2p);
@@ -85,7 +105,8 @@ pub fn delta_e_2000(a: &str, b: &str) -> Option<f64> {
     } else {
         (h1 + h2 - 360.0) / 2.0
     };
-    let t = 1.0 - 0.17 * (hm - 30.0).to_radians().cos() + 0.24 * (2.0 * hm).to_radians().cos()
+    let t = 1.0 - 0.17 * (hm - 30.0).to_radians().cos()
+        + 0.24 * (2.0 * hm).to_radians().cos()
         + 0.32 * (3.0 * hm + 6.0).to_radians().cos()
         - 0.20 * (4.0 * hm - 63.0).to_radians().cos();
     let dtheta = 30.0 * (-((hm - 275.0) / 25.0).powi(2)).exp();
@@ -94,12 +115,18 @@ pub fn delta_e_2000(a: &str, b: &str) -> Option<f64> {
     let sc = 1.0 + 0.045 * cmp;
     let sh = 1.0 + 0.015 * cmp * t;
     let rt = -(2.0 * dtheta).to_radians().sin() * rc;
-    Some(((dl / sl).powi(2) + (dc / sc).powi(2) + (dh / sh).powi(2) + rt * (dc / sc) * (dh / sh)).sqrt())
+    Some(
+        ((dl / sl).powi(2) + (dc / sc).powi(2) + (dh / sh).powi(2) + rt * (dc / sc) * (dh / sh))
+            .sqrt(),
+    )
 }
 
 /// Lowercase, letters and digits only ("PETG-HF" -> "petghf").
 pub(crate) fn norm(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// Does a spool's material match? "PLA Silk" contains "PLA", "PETG HF" == "PETG-HF".
@@ -201,9 +228,16 @@ fn collect_needs(slice: &SliceInfo) -> Vec<Need> {
             }
             let color = f.color.as_deref().and_then(color_key);
             let key = norm(&f.filament_type);
-            match needs.iter_mut().find(|n| norm(&n.filament_type) == key && n.color == color) {
+            match needs
+                .iter_mut()
+                .find(|n| norm(&n.filament_type) == key && n.color == color)
+            {
                 Some(n) => n.needed_g += f.used_g,
-                None => needs.push(Need { filament_type: f.filament_type.trim().to_string(), color, needed_g: f.used_g }),
+                None => needs.push(Need {
+                    filament_type: f.filament_type.trim().to_string(),
+                    color,
+                    needed_g: f.used_g,
+                }),
             }
         }
     }
@@ -218,7 +252,12 @@ fn spool_label(s: &SpoolInput) -> String {
         .filter(|p| !p.is_empty())
         .collect();
     let mut label = head.join(" ");
-    if let Some(color) = s.color_name.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+    if let Some(color) = s
+        .color_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+    {
         label.push_str(" · ");
         label.push_str(color);
     }
@@ -233,7 +272,11 @@ fn spool_use(s: &SpoolInput, available: f64) -> SpoolUse {
         remaining_g: available,
         original_g: s.original_g,
         slot: s.slot.clone(),
-        location: if s.slot.is_some() { None } else { s.location.clone().filter(|l| !l.trim().is_empty()) },
+        location: if s.slot.is_some() {
+            None
+        } else {
+            s.location.clone().filter(|l| !l.trim().is_empty())
+        },
     }
 }
 
@@ -242,7 +285,11 @@ fn left(s: &SpoolInput, available: &HashMap<String, f64>) -> f64 {
     available.get(&s.id).copied().unwrap_or(0.0)
 }
 
-fn check_need(need: &Need, spools: &[SpoolInput], available: &mut HashMap<String, f64>) -> NeedCheck {
+fn check_need(
+    need: &Need,
+    spools: &[SpoolInput],
+    available: &mut HashMap<String, f64>,
+) -> NeedCheck {
     // Candidates are filtered by the stored remaining_g, not the hypothetically
     // deducted state (left()): a spool emptied by an earlier queue entry stays a
     // candidate, so a later need is reported as "short" (with the correct shortfall)
@@ -266,7 +313,8 @@ fn check_need(need: &Need, spools: &[SpoolInput], available: &mut HashMap<String
         None => Vec::new(),
     };
     hits.sort_by(|a, b| {
-        b.slot.is_some()
+        b.slot
+            .is_some()
             .cmp(&a.slot.is_some())
             .then(left(b, available).total_cmp(&left(a, available)))
             .then(a.id.cmp(&b.id))
@@ -287,12 +335,24 @@ fn check_need(need: &Need, spools: &[SpoolInput], available: &mut HashMap<String
             .into_iter()
             .filter(|s| need.color.is_none() || spool_color(s).is_none())
             .collect();
-        possible.sort_by(|a, b| left(b, available).total_cmp(&left(a, available)).then(a.id.cmp(&b.id)));
-        result.possible = possible.into_iter().take(MAX_POSSIBLE).map(|s| spool_use(s, left(s, available))).collect();
+        possible.sort_by(|a, b| {
+            left(b, available)
+                .total_cmp(&left(a, available))
+                .then(a.id.cmp(&b.id))
+        });
+        result.possible = possible
+            .into_iter()
+            .take(MAX_POSSIBLE)
+            .map(|s| spool_use(s, left(s, available)))
+            .collect();
         return result;
     }
 
-    if let Some(single) = hits.iter().copied().find(|s| left(s, available) >= need.needed_g - EPS) {
+    if let Some(single) = hits
+        .iter()
+        .copied()
+        .find(|s| left(s, available) >= need.needed_g - EPS)
+    {
         let before = left(single, available);
         result.status = CheckStatus::Ok;
         result.spools.push(spool_use(single, before));
@@ -336,8 +396,14 @@ fn check_need(need: &Need, spools: &[SpoolInput], available: &mut HashMap<String
 
 /// Checks models in the given order (= queue) with a shared, purely hypothetical
 /// deduction state. Changes nothing in the DB.
-pub fn check_models(models: &[(String, Option<SliceInfo>)], spools: &[SpoolInput]) -> Vec<ModelCheck> {
-    let mut available: HashMap<String, f64> = spools.iter().map(|s| (s.id.clone(), s.remaining_g.max(0.0))).collect();
+pub fn check_models(
+    models: &[(String, Option<SliceInfo>)],
+    spools: &[SpoolInput],
+) -> Vec<ModelCheck> {
+    let mut available: HashMap<String, f64> = spools
+        .iter()
+        .map(|s| (s.id.clone(), s.remaining_g.max(0.0)))
+        .collect();
     models
         .iter()
         .map(|(file_id, slice)| {
@@ -351,9 +417,17 @@ pub fn check_models(models: &[(String, Option<SliceInfo>)], spools: &[SpoolInput
             let status = if needs.is_empty() {
                 CheckStatus::NoData
             } else {
-                needs.iter().map(|n| n.status).max_by_key(|s| s.severity()).unwrap_or(CheckStatus::Ok)
+                needs
+                    .iter()
+                    .map(|n| n.status)
+                    .max_by_key(|s| s.severity())
+                    .unwrap_or(CheckStatus::Ok)
             };
-            ModelCheck { file_id: file_id.clone(), status, needs }
+            ModelCheck {
+                file_id: file_id.clone(),
+                status,
+                needs,
+            }
         })
         .collect()
 }
@@ -379,7 +453,10 @@ mod tests {
             ("#3A7BD5", "#5DADE2", 16.6),
         ] {
             let got = de(a, b);
-            assert!((got - expected).abs() <= 0.3, "{a}/{b}: {got} statt ~{expected}");
+            assert!(
+                (got - expected).abs() <= 0.3,
+                "{a}/{b}: {got} statt ~{expected}"
+            );
         }
     }
 
@@ -425,7 +502,9 @@ mod tests {
     }
 
     fn one_plate(filaments: &str) -> Option<SliceInfo> {
-        slice(&format!(r#"{{"total_weight_g":0,"plates":[{{"plate_index":1,"weight_g":0,"filaments":[{filaments}]}}]}}"#))
+        slice(&format!(
+            r#"{{"total_weight_g":0,"plates":[{{"plate_index":1,"weight_g":0,"filaments":[{filaments}]}}]}}"#
+        ))
     }
 
     fn fil(t: &str, color: &str, g: f64) -> String {
@@ -441,7 +520,11 @@ mod tests {
             color_hex: hex.map(str::to_string),
             remaining_g: g,
             original_g: 1000.0,
-            slot: loaded.then(|| SlotRef { printer: "X1C".into(), unit: "AMS 1".into(), slot_number: 2 }),
+            slot: loaded.then(|| SlotRef {
+                printer: "X1C".into(),
+                unit: "AMS 1".into(),
+                slot_number: 2,
+            }),
             location: (!loaded).then(|| "Regal A".to_string()),
         }
     }
@@ -454,7 +537,10 @@ mod tests {
 
     #[test]
     fn ok_when_one_matching_spool_has_enough() {
-        let r = check_one(one_plate(&fil("PLA", RED, 100.0)), &[spool("s1", "PLA", Some("#B03020"), 640.0, false)]);
+        let r = check_one(
+            one_plate(&fil("PLA", RED, 100.0)),
+            &[spool("s1", "PLA", Some("#B03020"), 640.0, false)],
+        );
         assert_eq!(r.status, CheckStatus::Ok);
         let need = &r.needs[0];
         assert_eq!(need.status, CheckStatus::Ok);
@@ -467,7 +553,10 @@ mod tests {
 
     #[test]
     fn loaded_spool_is_preferred_when_it_suffices() {
-        let spools = [spool("big", "PLA", Some(RED), 900.0, false), spool("ams", "PLA", Some(RED), 200.0, true)];
+        let spools = [
+            spool("big", "PLA", Some(RED), 900.0, false),
+            spool("ams", "PLA", Some(RED), 200.0, true),
+        ];
         let r = check_one(one_plate(&fil("PLA", RED, 150.0)), &spools);
         assert_eq!(r.needs[0].spools[0].spool_id, "ams");
         assert!(r.needs[0].spools[0].slot.is_some());
@@ -475,7 +564,10 @@ mod tests {
 
     #[test]
     fn larger_unloaded_spool_is_used_when_loaded_one_is_too_small() {
-        let spools = [spool("big", "PLA", Some(RED), 900.0, false), spool("ams", "PLA", Some(RED), 50.0, true)];
+        let spools = [
+            spool("big", "PLA", Some(RED), 900.0, false),
+            spool("ams", "PLA", Some(RED), 50.0, true),
+        ];
         let r = check_one(one_plate(&fil("PLA", RED, 150.0)), &spools);
         assert_eq!(r.needs[0].status, CheckStatus::Ok);
         assert_eq!(r.needs[0].spools[0].spool_id, "big");
@@ -483,23 +575,36 @@ mod tests {
 
     #[test]
     fn swap_when_only_the_sum_of_spools_suffices() {
-        let spools = [spool("a", "PLA", Some(RED), 100.0, true), spool("b", "PLA", Some(RED), 100.0, false)];
+        let spools = [
+            spool("a", "PLA", Some(RED), 100.0, true),
+            spool("b", "PLA", Some(RED), 100.0, false),
+        ];
         let r = check_one(one_plate(&fil("PLA", RED, 150.0)), &spools);
         assert_eq!(r.status, CheckStatus::Swap);
-        let ids: Vec<&str> = r.needs[0].spools.iter().map(|s| s.spool_id.as_str()).collect();
+        let ids: Vec<&str> = r.needs[0]
+            .spools
+            .iter()
+            .map(|s| s.spool_id.as_str())
+            .collect();
         assert_eq!(ids, vec!["a", "b"]);
     }
 
     #[test]
     fn short_reports_the_missing_amount() {
-        let r = check_one(one_plate(&fil("PLA", RED, 150.0)), &[spool("a", "PLA", Some(RED), 40.0, false)]);
+        let r = check_one(
+            one_plate(&fil("PLA", RED, 150.0)),
+            &[spool("a", "PLA", Some(RED), 40.0, false)],
+        );
         assert_eq!(r.status, CheckStatus::Short);
         assert!((r.needs[0].missing_g - 110.0).abs() < 1e-9);
     }
 
     #[test]
     fn wrong_color_does_not_count_and_yields_unknown() {
-        let r = check_one(one_plate(&fil("PLA", RED, 10.0)), &[spool("orange", "PLA", Some("#E67E22"), 900.0, false)]);
+        let r = check_one(
+            one_plate(&fil("PLA", RED, 10.0)),
+            &[spool("orange", "PLA", Some("#E67E22"), 900.0, false)],
+        );
         assert_eq!(r.status, CheckStatus::Unknown);
         assert!(r.needs[0].spools.is_empty());
         assert!(r.needs[0].possible.is_empty());
@@ -507,7 +612,10 @@ mod tests {
 
     #[test]
     fn spool_without_color_is_only_a_possible_match() {
-        let r = check_one(one_plate(&fil("PLA", RED, 10.0)), &[spool("nocolor", "PLA", None, 900.0, false)]);
+        let r = check_one(
+            one_plate(&fil("PLA", RED, 10.0)),
+            &[spool("nocolor", "PLA", None, 900.0, false)],
+        );
         assert_eq!(r.needs[0].status, CheckStatus::Unknown);
         assert_eq!(r.needs[0].possible.len(), 1);
         assert_eq!(r.needs[0].possible[0].spool_id, "nocolor");
@@ -516,7 +624,10 @@ mod tests {
     #[test]
     fn filament_without_color_makes_every_material_match_possible_only() {
         let json = r#"{"filament_type":"PLA","color":null,"used_g":10,"used_m":1}"#;
-        let r = check_one(one_plate(json), &[spool("a", "PLA", Some(RED), 900.0, false)]);
+        let r = check_one(
+            one_plate(json),
+            &[spool("a", "PLA", Some(RED), 900.0, false)],
+        );
         assert_eq!(r.needs[0].status, CheckStatus::Unknown);
         assert_eq!(r.needs[0].possible.len(), 1);
     }
@@ -530,13 +641,20 @@ mod tests {
             spool("d", "PLA", None, 200.0, false),
         ];
         let r = check_one(one_plate(&fil("PLA", RED, 10.0)), &spools);
-        let ids: Vec<&str> = r.needs[0].possible.iter().map(|s| s.spool_id.as_str()).collect();
+        let ids: Vec<&str> = r.needs[0]
+            .possible
+            .iter()
+            .map(|s| s.spool_id.as_str())
+            .collect();
         assert_eq!(ids, vec!["b", "c", "d"]);
     }
 
     #[test]
     fn empty_spools_are_ignored() {
-        let r = check_one(one_plate(&fil("PLA", RED, 10.0)), &[spool("empty", "PLA", Some(RED), 0.0, false)]);
+        let r = check_one(
+            one_plate(&fil("PLA", RED, 10.0)),
+            &[spool("empty", "PLA", Some(RED), 0.0, false)],
+        );
         assert_eq!(r.status, CheckStatus::Unknown);
         assert!(r.needs[0].possible.is_empty());
     }
@@ -560,7 +678,10 @@ mod tests {
 
     #[test]
     fn empty_type_and_zero_usage_are_ignored_and_yield_no_data() {
-        let r = check_one(one_plate(&format!("{},{}", fil("", RED, 10.0), fil("PLA", RED, 0.0))), &[]);
+        let r = check_one(
+            one_plate(&format!("{},{}", fil("", RED, 10.0), fil("PLA", RED, 0.0))),
+            &[],
+        );
         assert_eq!(r.status, CheckStatus::NoData);
         assert!(r.needs.is_empty());
     }
@@ -573,32 +694,54 @@ mod tests {
     #[test]
     fn model_status_is_the_worst_need_status() {
         let json = format!("{},{}", fil("PLA", RED, 10.0), fil("PETG", "#000000", 10.0));
-        let spools = [spool("a", "PLA", Some(RED), 900.0, false), spool("b", "PETG", Some("#000000"), 5.0, false)];
-        assert_eq!(check_one(one_plate(&json), &spools).status, CheckStatus::Short);
+        let spools = [
+            spool("a", "PLA", Some(RED), 900.0, false),
+            spool("b", "PETG", Some("#000000"), 5.0, false),
+        ];
+        assert_eq!(
+            check_one(one_plate(&json), &spools).status,
+            CheckStatus::Short
+        );
     }
 
     #[test]
     fn short_outranks_unknown() {
         let json = format!("{},{}", fil("PLA", RED, 100.0), fil("TPU", "#3A7BD5", 5.0));
         let spools = [spool("a", "PLA", Some(RED), 10.0, false)];
-        assert_eq!(check_one(one_plate(&json), &spools).status, CheckStatus::Short);
+        assert_eq!(
+            check_one(one_plate(&json), &spools).status,
+            CheckStatus::Short
+        );
     }
 
     #[test]
     fn queue_deducts_cumulatively_in_order() {
         let m = || one_plate(&fil("PLA", RED, 200.0));
-        let models = vec![("1".to_string(), m()), ("2".to_string(), m()), ("3".to_string(), m())];
+        let models = vec![
+            ("1".to_string(), m()),
+            ("2".to_string(), m()),
+            ("3".to_string(), m()),
+        ];
         let r = check_models(&models, &[spool("a", "PLA", Some(RED), 500.0, false)]);
         let statuses: Vec<CheckStatus> = r.iter().map(|m| m.status).collect();
-        assert_eq!(statuses, vec![CheckStatus::Ok, CheckStatus::Ok, CheckStatus::Short]);
+        assert_eq!(
+            statuses,
+            vec![CheckStatus::Ok, CheckStatus::Ok, CheckStatus::Short]
+        );
         assert!((r[2].needs[0].missing_g - 100.0).abs() < 1e-9);
         assert_eq!(r[1].needs[0].spools[0].remaining_g, 300.0);
     }
 
     #[test]
     fn status_serializes_as_snake_case() {
-        assert_eq!(serde_json::to_string(&CheckStatus::NoData).unwrap(), "\"no_data\"");
-        assert_eq!(serde_json::to_string(&CheckStatus::Swap).unwrap(), "\"swap\"");
+        assert_eq!(
+            serde_json::to_string(&CheckStatus::NoData).unwrap(),
+            "\"no_data\""
+        );
+        assert_eq!(
+            serde_json::to_string(&CheckStatus::Swap).unwrap(),
+            "\"swap\""
+        );
     }
 
     #[test]
@@ -638,26 +781,48 @@ mod tests {
             spool("full", "PLA", Some(RED), 90.0, false),
             spool("extra", "PLA", Some(RED), 90.0, false),
         ];
-        let mut available: HashMap<String, f64> = spools.iter().map(|s| (s.id.clone(), s.remaining_g)).collect();
+        let mut available: HashMap<String, f64> = spools
+            .iter()
+            .map(|s| (s.id.clone(), s.remaining_g))
+            .collect();
         available.insert("loaded".to_string(), 0.0); // already emptied by an earlier entry
-        let need = Need { filament_type: "PLA".to_string(), color: color_key(RED), needed_g: 150.0 };
+        let need = Need {
+            filament_type: "PLA".to_string(),
+            color: color_key(RED),
+            needed_g: 150.0,
+        };
         let result = check_need(&need, &spools, &mut available);
         assert_eq!(result.status, CheckStatus::Swap);
         let ids: Vec<&str> = result.spools.iter().map(|s| s.spool_id.as_str()).collect();
-        assert_eq!(ids, vec!["extra", "full"], "'loaded' ist geleert und darf nicht auftauchen");
+        assert_eq!(
+            ids,
+            vec!["extra", "full"],
+            "'loaded' ist geleert und darf nicht auftauchen"
+        );
     }
 
     #[test]
     fn tiny_float_rounding_still_counts_as_ok() {
         // 3 x 11.1 g summed can differ slightly from 33.3.
-        let json = format!("{},{},{}", fil("PLA", RED, 11.1), fil("PLA", RED, 11.1), fil("PLA", RED, 11.1));
-        let r = check_one(one_plate(&json), &[spool("a", "PLA", Some(RED), 33.3, false)]);
+        let json = format!(
+            "{},{},{}",
+            fil("PLA", RED, 11.1),
+            fil("PLA", RED, 11.1),
+            fil("PLA", RED, 11.1)
+        );
+        let r = check_one(
+            one_plate(&json),
+            &[spool("a", "PLA", Some(RED), 33.3, false)],
+        );
         assert_eq!(r.status, CheckStatus::Ok);
     }
 
     #[test]
     fn spool_use_carries_the_original_weight() {
-        let r = check_one(one_plate(&fil("PLA", RED, 100.0)), &[spool("s1", "PLA", Some(RED), 640.0, false)]);
+        let r = check_one(
+            one_plate(&fil("PLA", RED, 100.0)),
+            &[spool("s1", "PLA", Some(RED), 640.0, false)],
+        );
         assert_eq!(r.needs[0].spools[0].original_g, 1000.0);
     }
 }

@@ -3,7 +3,7 @@
 
 Used by .github/workflows/release.yml; see .github/RELEASE_TEMPLATE.md for the names.
 """
-import datetime, json, pathlib, re, shutil, sys
+import datetime, hashlib, json, pathlib, re, shutil, stat, sys, zipfile
 
 REPO = "Bexxs75/3mf-katalog-manager"
 PRODUCT = "3MF-Katalog-Manager"
@@ -42,6 +42,12 @@ OPTIONAL_TARGETS = {
     "windows-x86_64-msi": ("Windows-x64", ".msi"),
     "windows-x86_64-nsis": ("Windows-x64-Setup", ".exe"),
 }
+
+# Add-on "model splitter": a separate program the catalog downloads from the release.
+SPLITTER_NAME = "mf-splitter-engine"
+SPLITTER_PLATFORMS = ("linux-x86_64", "windows-x86_64", "macos-universal")
+# Fixed timestamp (the zip format cannot go below 1980) so equal input gives equal bytes.
+ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
 
 def fail(msg):
     print(f"release_assets: {msg}", file=sys.stderr)
@@ -312,6 +318,67 @@ def set_version(version, root="."):
             fail(f"could not find workspace package {name_match.group(1)} in {lock_path}")
     lock_path.write_text(lock_text, encoding="utf-8", newline="\n")
 
+def _splitter_version(version):
+    # Same numeric SemVer subset as the other commands; the name ends up in file names.
+    numeric = r"(0|[1-9][0-9]*)"
+    if not isinstance(version, str) or not re.fullmatch(rf"{numeric}\.{numeric}\.{numeric}(?:-{numeric})?", version):
+        fail(f"invalid version {version!r}")
+
+def splitter_package(version, platform, binary_path, out_dir, root="."):
+    """Packs the splitter engine of one platform into a reproducible zip.
+
+    Top level holds exactly addon.json, the binary and LICENSE. Entries are sorted,
+    timestamps fixed and the binary is marked executable, so the catalog can run it
+    after unpacking and a rebuild of the same input yields the same file.
+    """
+    _splitter_version(version)
+    if platform not in SPLITTER_PLATFORMS:
+        fail(f"unknown splitter platform {platform!r}")
+    binary = pathlib.Path(binary_path)
+    if not binary.is_file():
+        fail(f"splitter binary {binary} is missing")
+    license_path = pathlib.Path(root, "LICENSE")
+    if not license_path.is_file():
+        fail("LICENSE is missing")
+    meta = {"name": SPLITTER_NAME, "version": version, "platform": platform, "binary": binary.name}
+    entries = {
+        "addon.json": (json.dumps(meta, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8"),
+        binary.name: binary.read_bytes(),
+        "LICENSE": license_path.read_bytes(),
+    }
+    modes = {"addon.json": 0o644, binary.name: 0o755, "LICENSE": 0o644}
+    out = pathlib.Path(out_dir); out.mkdir(parents=True, exist_ok=True)
+    target = out / f"{SPLITTER_NAME}-{version}-{platform}.zip"
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name in sorted(entries):
+            info = zipfile.ZipInfo(name, ZIP_EPOCH)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3  # Unix, so external_attr carries the mode
+            info.external_attr = (stat.S_IFREG | modes[name]) << 16
+            zf.writestr(info, entries[name])
+
+def splitter_manifest(version, dist_dir):
+    """Writes mf-splitter-engine-<version>.json: size, hash and signature of each platform zip.
+
+    Fails when a platform is missing or its signature is missing/empty: the catalog
+    refuses unsigned add-ons, so a manifest without one would be a dead download.
+    """
+    _splitter_version(version)
+    dist = pathlib.Path(dist_dir)
+    platforms = {}
+    for platform in SPLITTER_PLATFORMS:
+        name = f"{SPLITTER_NAME}-{version}-{platform}.zip"
+        archive, sig = dist / name, dist / f"{name}.sig"
+        if not archive.is_file():
+            fail(f"missing {name}")
+        signature = sig.read_text(encoding="utf-8").strip() if sig.is_file() else ""
+        if not signature:
+            fail(f"missing or empty signature for {name}")
+        data = archive.read_bytes()
+        platforms[platform] = {"file": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "signature": signature}
+    manifest = {"name": SPLITTER_NAME, "version": version, "platforms": platforms}
+    (dist / f"{SPLITTER_NAME}-{version}.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+
 def check_ci_run(sha, stream=None):
     """The newest CI-checks run for the commit decides: it must be completed and successful.
 
@@ -347,6 +414,8 @@ def main(argv):
         "check-preview": check_preview,
         "rc-manifest": rc_manifest,
         "set-version": set_version,
+        "splitter-package": splitter_package,
+        "splitter-manifest": splitter_manifest,
     }
     if cmd not in commands:
         fail(f"unknown command {cmd}")

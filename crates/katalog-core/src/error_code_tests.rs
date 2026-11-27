@@ -7,20 +7,31 @@ const SHARED_LIST: &str = include_str!("../../../src/lib/errorCodes.json");
 fn list_differences(shared: &[String], registry: &[&str]) -> Vec<String> {
     let shared_set: HashSet<&str> = shared.iter().map(String::as_str).collect();
     let registry_set: HashSet<&str> = registry.iter().copied().collect();
-    let mut diff: Vec<String> = shared_set.symmetric_difference(&registry_set).map(|c| c.to_string()).collect();
+    let mut diff: Vec<String> = shared_set
+        .symmetric_difference(&registry_set)
+        .map(|c| c.to_string())
+        .collect();
     diff.sort();
     diff
 }
 
 fn strings(value: &serde_json::Value, key: &str) -> Vec<String> {
-    value[key].as_array().unwrap_or_else(|| panic!("{key} missing"))
-        .iter().map(|v| v.as_str().expect("string").to_string()).collect()
+    value[key]
+        .as_array()
+        .unwrap_or_else(|| panic!("{key} missing"))
+        .iter()
+        .map(|v| v.as_str().expect("string").to_string())
+        .collect()
 }
 
 /// The shared list the frontend test reads (`src/lib/errorCodes.json`).
 fn shared_list_json() -> String {
     let list = |codes: Vec<&str>| {
-        codes.iter().map(|c| format!("    \"{c}\"")).collect::<Vec<_>>().join(",\n")
+        codes
+            .iter()
+            .map(|c| format!("    \"{c}\""))
+            .collect::<Vec<_>>()
+            .join(",\n")
     };
     format!(
         "{{\n  \"registered\": [\n{}\n  ],\n  \"legacy\": [\n{}\n  ]\n}}\n",
@@ -35,29 +46,45 @@ fn names_are_unique_camel_case() {
     for code in ErrorCode::ALL {
         let name = code.as_str();
         assert!(seen.insert(name), "{name} is registered twice");
-        assert!(name.chars().next().is_some_and(|c| c.is_ascii_lowercase()), "{name}");
+        assert!(
+            name.chars().next().is_some_and(|c| c.is_ascii_lowercase()),
+            "{name}"
+        );
         assert!(name.chars().all(|c| c.is_ascii_alphanumeric()), "{name}");
-        assert!(!LEGACY_CODES.contains(&name), "{name} is also a legacy code");
+        assert!(
+            !LEGACY_CODES.contains(&name),
+            "{name} is also a legacy code"
+        );
     }
 }
 
 #[test]
 fn shared_list_matches_the_registry() {
-    let json: serde_json::Value = serde_json::from_str(SHARED_LIST).expect("errorCodes.json parses");
+    let json: serde_json::Value =
+        serde_json::from_str(SHARED_LIST).expect("errorCodes.json parses");
     let registered: Vec<&str> = ErrorCode::ALL.iter().map(|c| c.as_str()).collect();
     assert_eq!(
         list_differences(&strings(&json, "registered"), &registered), Vec::<String>::new(),
         "src/lib/errorCodes.json is out of date; run `cargo test regenerate_shared_list -- --ignored`"
     );
-    assert_eq!(list_differences(&strings(&json, "legacy"), LEGACY_CODES), Vec::<String>::new());
+    assert_eq!(
+        list_differences(&strings(&json, "legacy"), LEGACY_CODES),
+        Vec::<String>::new()
+    );
 }
 
 /// A code the backend can emit but the shared list does not know shows up as a difference.
 #[test]
 fn an_unregistered_code_is_reported() {
     let shared = vec!["folderNameEmpty".to_string()];
-    assert_eq!(list_differences(&shared, &["folderNameEmpty", "madeUpCode"]), vec!["madeUpCode".to_string()]);
-    assert_eq!(list_differences(&["staleCode".to_string()], &[]), vec!["staleCode".to_string()]);
+    assert_eq!(
+        list_differences(&shared, &["folderNameEmpty", "madeUpCode"]),
+        vec!["madeUpCode".to_string()]
+    );
+    assert_eq!(
+        list_differences(&["staleCode".to_string()], &[]),
+        vec!["staleCode".to_string()]
+    );
 }
 
 /// The check above compares two lists; this one proves it against the real file by
@@ -65,7 +92,8 @@ fn an_unregistered_code_is_reported() {
 /// to be reported.
 #[test]
 fn dropping_a_code_from_the_shared_list_is_detected() {
-    let json: serde_json::Value = serde_json::from_str(SHARED_LIST).expect("errorCodes.json parses");
+    let json: serde_json::Value =
+        serde_json::from_str(SHARED_LIST).expect("errorCodes.json parses");
     let mut shared = strings(&json, "registered");
     let removed = shared.pop().expect("the list is not empty");
     let registered: Vec<&str> = ErrorCode::ALL.iter().map(|c| c.as_str()).collect();
@@ -76,7 +104,8 @@ fn dropping_a_code_from_the_shared_list_is_detected() {
 #[test]
 #[ignore]
 fn regenerate_shared_list() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/lib/errorCodes.json");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/lib/errorCodes.json");
     std::fs::write(path, shared_list_json()).unwrap();
 }
 
@@ -99,7 +128,9 @@ fn production_part(source: &str) -> String {
         }
         if item.is_some_and(|l| !l.trim_end().ends_with(';')) {
             for rest in lines.by_ref() {
-                if rest.starts_with('}') { break; }
+                if rest.starts_with('}') {
+                    break;
+                }
             }
         }
     }
@@ -109,7 +140,8 @@ fn production_part(source: &str) -> String {
 /// The body of `fn name`, up to the closing brace at column 0.
 fn function_body(source: &str, name: &str) -> String {
     let production = production_part(source);
-    let start = ["(", "<"].iter()
+    let start = ["(", "<"]
+        .iter()
         .filter_map(|next| production.find(&format!("fn {name}{next}")))
         .min()
         .unwrap_or_else(|| panic!("fn {name} not found"));
@@ -131,18 +163,54 @@ struct Sink {
 }
 
 const SINKS: &[Sink] = &[
-    Sink { name: "CmdError::expected", text_arg: 0, qualified: true },
-    Sink { name: "WriteError::expected", text_arg: 0, qualified: true },
-    Sink { name: "ReadError::expected", text_arg: 0, qualified: true },
-    Sink { name: "ImportError::expected", text_arg: 0, qualified: true },
-    Sink { name: "DbError::Invalid", text_arg: 0, qualified: true },
+    Sink {
+        name: "CmdError::expected",
+        text_arg: 0,
+        qualified: true,
+    },
+    Sink {
+        name: "WriteError::expected",
+        text_arg: 0,
+        qualified: true,
+    },
+    Sink {
+        name: "ReadError::expected",
+        text_arg: 0,
+        qualified: true,
+    },
+    Sink {
+        name: "ImportError::expected",
+        text_arg: 0,
+        qualified: true,
+    },
+    Sink {
+        name: "DbError::Invalid",
+        text_arg: 0,
+        qualified: true,
+    },
     // The server helpers take the status first and the message second.
-    Sink { name: "error", text_arg: 1, qualified: false },
-    Sink { name: "boxed_error", text_arg: 1, qualified: false },
+    Sink {
+        name: "error",
+        text_arg: 1,
+        qualified: false,
+    },
+    Sink {
+        name: "boxed_error",
+        text_arg: 1,
+        qualified: false,
+    },
     // The write path helper takes the message only.
-    Sink { name: "invalid", text_arg: 0, qualified: false },
+    Sink {
+        name: "invalid",
+        text_arg: 0,
+        qualified: false,
+    },
     // The slicer link helper takes the status first and the code second.
-    Sink { name: "plain", text_arg: 1, qualified: false },
+    Sink {
+        name: "plain",
+        text_arg: 1,
+        qualified: false,
+    },
 ];
 
 /// Snake-case codes of the upload, file-operation and rescan routes. They predate
@@ -177,7 +245,10 @@ fn is_identifier_char(c: char) -> bool {
 /// The source without whole-line comments, so a sentence in a comment or doc line
 /// that mentions a constructor is not mistaken for a call.
 fn without_comment_lines(code: &str) -> String {
-    code.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+    code.lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The arguments of the call whose opening parenthesis starts `rest`, split at the
@@ -195,12 +266,16 @@ fn call_arguments(rest: &str) -> Option<Vec<String>> {
             '"' => {
                 index += 1;
                 while index < chars.len() && chars[index] != '"' {
-                    if chars[index] == '\\' { index += 1; }
+                    if chars[index] == '\\' {
+                        index += 1;
+                    }
                     index += 1;
                 }
             }
             '\'' if chars.get(index + 2) == Some(&'\'') => index += 2,
-            '\'' if chars.get(index + 1) == Some(&'\\') && chars.get(index + 3) == Some(&'\'') => index += 3,
+            '\'' if chars.get(index + 1) == Some(&'\\') && chars.get(index + 3) == Some(&'\'') => {
+                index += 3
+            }
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => {
                 depth -= 1;
@@ -237,7 +312,8 @@ fn free_text_errors(code: &str) -> Vec<String> {
     for sink in SINKS {
         for (index, _) in code.match_indices(sink.name) {
             let before = &code[..index];
-            if before.chars().next_back().is_some_and(is_identifier_char) || before.ends_with("fn ") {
+            if before.chars().next_back().is_some_and(is_identifier_char) || before.ends_with("fn ")
+            {
                 continue;
             }
             let rest = &code[index + sink.name.len()..];
@@ -248,11 +324,18 @@ fn free_text_errors(code: &str) -> Vec<String> {
                 arguments.get(sink.text_arg).is_none_or(|text| {
                     // A variant of the enum is a registered code by construction.
                     text.trim_start().starts_with("ErrorCode::")
-                        || LEGACY_CODES.iter().chain(WIRE_CODES).any(|code| text.trim_start() == format!("\"{code}\""))
+                        || LEGACY_CODES
+                            .iter()
+                            .chain(WIRE_CODES)
+                            .any(|code| text.trim_start() == format!("\"{code}\""))
                 })
             });
             if !allowed {
-                found.push(format!("{}{}", sink.name, rest.lines().next().unwrap_or_default()));
+                found.push(format!(
+                    "{}{}",
+                    sink.name,
+                    rest.lines().next().unwrap_or_default()
+                ));
             }
         }
     }
@@ -265,28 +348,71 @@ fn free_text_errors(code: &str) -> Vec<String> {
 fn migrated_sources() -> Vec<(&'static str, String)> {
     let whole = |name: &'static str, source: &str| (name, production_part(source));
     let functions = |name: &'static str, source: &str, fns: &[&str]| {
-        (name, fns.iter().map(|f| function_body(source, f)).collect::<Vec<_>>().join("\n"))
+        (
+            name,
+            fns.iter()
+                .map(|f| function_body(source, f))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
     };
     vec![
-        whole("folders.rs", include_str!("../../../src-tauri/src/commands/folders.rs")),
-        whole("folder_trash.rs", include_str!("../../../src-tauri/src/commands/folder_trash.rs")),
-        whole("trash.rs", include_str!("../../../src-tauri/src/commands/trash.rs")),
-        whole("catalog_removal.rs", include_str!("../../../src-tauri/src/commands/catalog_removal.rs")),
-        whole("source_folders.rs", include_str!("../../../src-tauri/src/commands/source_folders.rs")),
-        functions("files.rs", include_str!("../../../src-tauri/src/commands/files.rs"), &[
-            "validate_file_name", "move_files_to_folder_with", "rename_file_with_conn",
-        ]),
+        whole(
+            "folders.rs",
+            include_str!("../../../src-tauri/src/commands/folders.rs"),
+        ),
+        whole(
+            "folder_trash.rs",
+            include_str!("../../../src-tauri/src/commands/folder_trash.rs"),
+        ),
+        whole(
+            "trash.rs",
+            include_str!("../../../src-tauri/src/commands/trash.rs"),
+        ),
+        whole(
+            "catalog_removal.rs",
+            include_str!("../../../src-tauri/src/commands/catalog_removal.rs"),
+        ),
+        whole(
+            "source_folders.rs",
+            include_str!("../../../src-tauri/src/commands/source_folders.rs"),
+        ),
+        functions(
+            "files.rs",
+            include_str!("../../../src-tauri/src/commands/files.rs"),
+            &[
+                "validate_file_name",
+                "move_files_to_folder_with",
+                "rename_file_with_conn",
+            ],
+        ),
         // The move flow moved from the desktop into the core with issue #20 (P5).
         whole("file_move.rs", include_str!("file_move.rs")),
         // The folder rename and move moved from the desktop into the core with issue #20 (P6).
         whole("folder_move.rs", include_str!("folder_move.rs")),
         // The carry of the companions moved from the desktop into the core with issue #20 (P3).
-        functions("companion_actions.rs", include_str!("companion_actions.rs"), &["carry", "extras_dir_problem"]),
+        functions(
+            "companion_actions.rs",
+            include_str!("companion_actions.rs"),
+            &["carry", "extras_dir_problem"],
+        ),
         whole("web.rs", include_str!("../../katalog-server/src/web.rs")),
-        whole("write.rs", include_str!("../../katalog-server/src/write.rs")),
-        whole("download.rs", include_str!("../../katalog-server/src/download.rs")),
-        whole("slicer.rs", include_str!("../../katalog-server/src/slicer.rs")),
-        whole("invoke.rs", include_str!("../../katalog-server/src/invoke.rs")),
+        whole(
+            "write.rs",
+            include_str!("../../katalog-server/src/write.rs"),
+        ),
+        whole(
+            "download.rs",
+            include_str!("../../katalog-server/src/download.rs"),
+        ),
+        whole(
+            "slicer.rs",
+            include_str!("../../katalog-server/src/slicer.rs"),
+        ),
+        whole(
+            "invoke.rs",
+            include_str!("../../katalog-server/src/invoke.rs"),
+        ),
         // The core: write path, database checks and the import and read paths the
         // server and the desktop share. `db/error.rs` and `import/files.rs` hold other
         // code too (the text variant itself, technical `database:` errors), so only
@@ -298,7 +424,11 @@ fn migrated_sources() -> Vec<(&'static str, String)> {
         whole("write/printers.rs", include_str!("write/printers.rs")),
         whole("db/blocked_tags.rs", include_str!("db/blocked_tags.rs")),
         whole("db/printers.rs", include_str!("db/printers.rs")),
-        functions("db/error.rs", include_str!("db/error.rs"), &["validate_text_length"]),
+        functions(
+            "db/error.rs",
+            include_str!("db/error.rs"),
+            &["validate_text_length"],
+        ),
         whole("import/file_names.rs", include_str!("import/file_names.rs")),
         whole("import/rename.rs", include_str!("import/rename.rs")),
         whole("import/placement.rs", include_str!("import/placement.rs")),
@@ -306,18 +436,51 @@ fn migrated_sources() -> Vec<(&'static str, String)> {
         whole("read/geometry.rs", include_str!("read/geometry.rs")),
         whole("read/manager.rs", include_str!("read/manager.rs")),
         whole("read/mod.rs", include_str!("read/mod.rs")),
-        whole("slicers.rs", include_str!("../../../src-tauri/src/commands/slicers.rs")),
-        whole("date_rename.rs", include_str!("../../../src-tauri/src/commands/date_rename.rs")),
-        whole("updater.rs", include_str!("../../../src-tauri/src/commands/updater.rs")),
-        whole("archives.rs", include_str!("../../../src-tauri/src/commands/archives.rs")),
-        whole("diagnostics.rs", include_str!("../../../src-tauri/src/commands/diagnostics.rs")),
-        whole("security.rs", include_str!("../../../src-tauri/src/commands/security.rs")),
-        whole("import_jobs.rs", include_str!("../../../src-tauri/src/commands/import_jobs.rs")),
-        functions("backup.rs", include_str!("../../../src-tauri/src/commands/backup.rs"), &[
-            "read_catalog_archive", "validate_catalog_db_bytes", "validate_backup_for_import",
-        ]),
-        whole("catalog_restore/mod.rs", include_str!("catalog_restore/mod.rs")),
-        whole("catalog_restore/imported_paths.rs", include_str!("catalog_restore/imported_paths.rs")),
+        whole(
+            "slicers.rs",
+            include_str!("../../../src-tauri/src/commands/slicers.rs"),
+        ),
+        whole(
+            "date_rename.rs",
+            include_str!("../../../src-tauri/src/commands/date_rename.rs"),
+        ),
+        whole(
+            "updater.rs",
+            include_str!("../../../src-tauri/src/commands/updater.rs"),
+        ),
+        whole(
+            "archives.rs",
+            include_str!("../../../src-tauri/src/commands/archives.rs"),
+        ),
+        whole(
+            "diagnostics.rs",
+            include_str!("../../../src-tauri/src/commands/diagnostics.rs"),
+        ),
+        whole(
+            "security.rs",
+            include_str!("../../../src-tauri/src/commands/security.rs"),
+        ),
+        whole(
+            "import_jobs.rs",
+            include_str!("../../../src-tauri/src/commands/import_jobs.rs"),
+        ),
+        functions(
+            "backup.rs",
+            include_str!("../../../src-tauri/src/commands/backup.rs"),
+            &[
+                "read_catalog_archive",
+                "validate_catalog_db_bytes",
+                "validate_backup_for_import",
+            ],
+        ),
+        whole(
+            "catalog_restore/mod.rs",
+            include_str!("catalog_restore/mod.rs"),
+        ),
+        whole(
+            "catalog_restore/imported_paths.rs",
+            include_str!("catalog_restore/imported_paths.rs"),
+        ),
         whole("folder_trash.rs (core)", include_str!("folder_trash.rs")),
         whole("model_trash.rs (core)", include_str!("model_trash.rs")),
         whole("date_rename.rs (core)", include_str!("date_rename.rs")),
@@ -330,7 +493,10 @@ fn migrated_sources() -> Vec<(&'static str, String)> {
 /// code. The struct form has no call parentheses, so the sinks above cannot see it.
 #[test]
 fn the_core_write_path_builds_no_text_variants() {
-    for (name, code) in migrated_sources().into_iter().filter(|(name, _)| name.starts_with("write/")) {
+    for (name, code) in migrated_sources()
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("write/"))
+    {
         for form in ["WriteError::Invalid {", "WriteError::NotFound {"] {
             assert!(!code.contains(form), "{name} builds {form} with text");
         }
@@ -340,7 +506,11 @@ fn the_core_write_path_builds_no_text_variants() {
 #[test]
 fn migrated_code_emits_no_free_text() {
     for (name, code) in migrated_sources() {
-        assert_eq!(free_text_errors(&code), Vec::<String>::new(), "{name} still emits free text");
+        assert_eq!(
+            free_text_errors(&code),
+            Vec::<String>::new(),
+            "{name} still emits free text"
+        );
     }
 }
 
@@ -348,8 +518,19 @@ fn migrated_code_emits_no_free_text() {
 /// before the migration would be caught there.
 #[test]
 fn the_remaining_desktop_actions_are_scanned() {
-    let names: Vec<_> = migrated_sources().into_iter().map(|(name, _)| name).collect();
-    for name in ["slicers.rs", "date_rename.rs", "updater.rs", "archives.rs", "diagnostics.rs", "security.rs", "import_jobs.rs"] {
+    let names: Vec<_> = migrated_sources()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    for name in [
+        "slicers.rs",
+        "date_rename.rs",
+        "updater.rs",
+        "archives.rs",
+        "diagnostics.rs",
+        "security.rs",
+        "import_jobs.rs",
+    ] {
         assert!(names.contains(&name), "{name} is not scanned");
     }
     for old in [
@@ -367,9 +548,15 @@ fn production_code_after_a_test_only_helper_is_scanned() {
     let fixture = "fn a() {}\n#[cfg(test)]\npub(super) fn helper() -> u8 {\n    CmdError::expected(\"Nur im Test\");\n    1\n}\n\npub(super) fn production() {\n    return Err(CmdError::expected(\"Es fehlt etwas.\"));\n}\n#[cfg(test)]\n#[path = \"x_tests.rs\"]\nmod tests;\n";
     let production = production_part(fixture);
     assert!(!production.contains("Nur im Test"), "{production}");
-    assert_eq!(free_text_errors(&production), vec!["CmdError::expected(\"Es fehlt etwas.\"));".to_string()]);
+    assert_eq!(
+        free_text_errors(&production),
+        vec!["CmdError::expected(\"Es fehlt etwas.\"));".to_string()]
+    );
     let with_module = "fn b() {}\n#[cfg(test)]\nmod tests {\n    fn t() { CmdError::expected(\"Test\"); }\n}\nfn c() { CmdError::expected(\"Danach\"); }\n";
-    assert_eq!(free_text_errors(&production_part(with_module)), vec!["CmdError::expected(\"Danach\"); }".to_string()]);
+    assert_eq!(
+        free_text_errors(&production_part(with_module)),
+        vec!["CmdError::expected(\"Danach\"); }".to_string()]
+    );
 }
 
 /// An unregistered code that is emitted through a variable must fail the real
@@ -379,21 +566,34 @@ fn an_unregistered_code_emitted_through_a_variable_fails_the_contract() {
     let fixture = "fn migrated() -> CmdResult<()> {\n    let problem = \"unregisteredCode\";\n    Err(CmdError::expected(problem))\n}\n";
     let violations = free_text_errors(&production_part(fixture));
     assert_eq!(violations, vec!["CmdError::expected(problem))".to_string()]);
-    let via_constant = "const CODE: &str = \"alsoUnregistered\";\nfn f() { let _ = CmdError::expected(CODE); }\n";
+    let via_constant =
+        "const CODE: &str = \"alsoUnregistered\";\nfn f() { let _ = CmdError::expected(CODE); }\n";
     assert_eq!(free_text_errors(&production_part(via_constant)).len(), 1);
 }
 
 /// The scanner itself must fail on free text and accept registered and legacy codes.
 #[test]
 fn the_scanner_flags_free_text() {
-    assert_eq!(free_text_errors(r#"Err(CmdError::expected("Ordner existiert bereits"))"#).len(), 1);
-    assert_eq!(free_text_errors(r#"CmdError::expected(format!("x {}", 1))"#).len(), 1);
+    assert_eq!(
+        free_text_errors(r#"Err(CmdError::expected("Ordner existiert bereits"))"#).len(),
+        1
+    );
+    assert_eq!(
+        free_text_errors(r#"CmdError::expected(format!("x {}", 1))"#).len(),
+        1
+    );
     assert!(free_text_errors(r#"CmdError::expected("cancelled")"#).is_empty());
     assert!(free_text_errors("CmdError::coded(ErrorCode::FolderNameEmpty)").is_empty());
     // Indirect arguments cannot be told apart from free text, so they are refused too.
-    assert_eq!(free_text_errors("CmdError::expected(e.to_string())").len(), 1);
+    assert_eq!(
+        free_text_errors("CmdError::expected(e.to_string())").len(),
+        1
+    );
     assert_eq!(free_text_errors("map_err(CmdError::expected)").len(), 1);
-    assert_eq!(free_text_errors(r#"CmdError::expected("cancelled" )"#).len(), 1);
+    assert_eq!(
+        free_text_errors(r#"CmdError::expected("cancelled" )"#).len(),
+        1
+    );
 }
 
 /// The constructors of the core error types and the server helpers are held to the
@@ -430,7 +630,10 @@ fn the_scanner_covers_the_core_and_server_constructors() {
         assert_eq!(free_text_errors(indirect).len(), 1, "{indirect}");
     }
     // A comma inside the text does not move the text to another argument.
-    assert_eq!(free_text_errors(r#"error(400, "Eins, zwei (drei)")"#).len(), 1);
+    assert_eq!(
+        free_text_errors(r#"error(400, "Eins, zwei (drei)")"#).len(),
+        1
+    );
 }
 
 /// What the scanner has to leave alone, so a migrated file can use the helpers for
@@ -461,7 +664,11 @@ fn the_scanner_accepts_code_only_calls_and_unrelated_names() {
         // A variable called `error` is not a call.
         "Err(error) => return error.into(),",
     ] {
-        assert_eq!(free_text_errors(harmless), Vec::<String>::new(), "{harmless}");
+        assert_eq!(
+            free_text_errors(harmless),
+            Vec::<String>::new(),
+            "{harmless}"
+        );
     }
 }
 
@@ -469,7 +676,10 @@ fn the_scanner_accepts_code_only_calls_and_unrelated_names() {
 #[test]
 fn call_arguments_splits_at_the_top_level_only() {
     assert_eq!(call_arguments("(a, b)").unwrap(), vec!["a", " b"]);
-    assert_eq!(call_arguments(r#"(404, "x, y")"#).unwrap(), vec!["404", r#" "x, y""#]);
+    assert_eq!(
+        call_arguments(r#"(404, "x, y")"#).unwrap(),
+        vec!["404", r#" "x, y""#]
+    );
     assert_eq!(call_arguments("(f(a, b), c)").unwrap().len(), 2);
     assert_eq!(call_arguments(r#"(1, "a\"b", 'x', '"')"#).unwrap().len(), 4);
     assert_eq!(call_arguments("(a,\n b,\n)").unwrap().len(), 2);

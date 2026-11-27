@@ -9,47 +9,47 @@ mod desktop_trash_tests;
 pub use desktop_trash::DesktopTrashPurge;
 mod paths;
 use crate::fs_portable::names;
-pub use context::*;
 pub use crate::fs_portable::names::*;
-pub use crate::fs_portable::recovery::*;
 use crate::fs_portable::path::{NativePath, RelPath, Style};
+pub use crate::fs_portable::recovery::*;
 pub use crate::fs_portable::{Error, Result};
+pub use context::*;
 mod carry;
 mod companion_add;
-mod companion_edit;
+#[cfg(test)]
+mod companion_add_tests;
 mod companion_block;
-mod trash_carry;
-mod trash_view;
-mod journal;
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod companion_gap_tests;
-#[cfg(test)]
-mod parity_golden_tests;
-#[cfg(test)]
-mod parity_error_tests;
 #[cfg(test)]
 mod companion_carry_tests;
-#[cfg(test)]
-mod companion_trash_tests;
-#[cfg(test)]
-mod companion_folder_tests;
+mod companion_edit;
 #[cfg(test)]
 mod companion_edit_tests;
 #[cfg(test)]
-mod companion_add_tests;
-pub use journal::*;
-mod restore;
+mod companion_folder_tests;
 #[cfg(test)]
-mod restore_tests;
+mod companion_gap_tests;
+#[cfg(test)]
+mod companion_trash_tests;
+mod journal;
+#[cfg(test)]
+mod parity_error_tests;
+#[cfg(test)]
+mod parity_golden_tests;
+#[cfg(test)]
+mod tests;
+mod trash_carry;
+mod trash_view;
+pub use journal::*;
 #[cfg(test)]
 mod folder_trash_tests;
 mod operations;
-pub use operations::*;
-pub use companion_block::*;
+mod restore;
+#[cfg(test)]
+mod restore_tests;
 pub use companion_add::*;
+pub use companion_block::*;
 pub use companion_edit::*;
+pub use operations::*;
 pub use trash_view::*;
 
 pub fn fs_rename_file<D: FsDatabase, L: UploadLedger>(

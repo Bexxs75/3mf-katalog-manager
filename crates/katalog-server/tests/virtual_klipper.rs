@@ -31,12 +31,16 @@ const PASSWORD: &str = "virtual-klipper-test-password";
 struct Now;
 impl Clock for Now {
     fn now(&self) -> u64 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
     }
 }
 
 fn env(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set (see the header of this file)"))
+    std::env::var(name)
+        .unwrap_or_else(|_| panic!("{name} is not set (see the header of this file)"))
 }
 
 struct Web {
@@ -71,9 +75,13 @@ impl Web {
             must_change: false,
             updated_at: 0,
         };
-        let app = katalog_server::try_build_app(AppConfig { config, auth: Some(auth), clock: Arc::new(Now) })
-            .await
-            .unwrap();
+        let app = katalog_server::try_build_app(AppConfig {
+            config,
+            auth: Some(auth),
+            clock: Arc::new(Now),
+        })
+        .await
+        .unwrap();
         let response = app
             .clone()
             .oneshot(
@@ -88,9 +96,23 @@ impl Web {
             .await
             .unwrap();
         assert_eq!(response.status(), 200);
-        let cookie = response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
-        let csrf = json(response).await["csrfToken"].as_str().unwrap().to_string();
-        Self { app, dir, cookie, csrf }
+        let cookie = response.headers()["set-cookie"]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let csrf = json(response).await["csrfToken"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        Self {
+            app,
+            dir,
+            cookie,
+            csrf,
+        }
     }
     async fn call(&self, command: &str, args: Value) -> (u16, Value, String) {
         let response: Response = self
@@ -113,7 +135,11 @@ impl Web {
         let status = response.status().as_u16();
         let bytes = to_bytes(response.into_body(), 4 << 20).await.unwrap();
         let text = String::from_utf8_lossy(&bytes).to_string();
-        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null), text)
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            text,
+        )
     }
     async fn ok(&self, command: &str, args: Value) -> Value {
         let (status, value, text) = self.call(command, args).await;
@@ -153,13 +179,19 @@ fn spool() -> Value {
 }
 async fn remaining(web: &Web) -> f64 {
     let all = web.ok("list_filament_spools", json!({})).await;
-    all.as_array().unwrap()[0]["remainingWeightG"].as_f64().unwrap()
+    all.as_array().unwrap()[0]["remainingWeightG"]
+        .as_f64()
+        .unwrap()
 }
 async fn sync(web: &Web) {
     web.ok("sync_printers_now", json!({})).await;
 }
 async fn open_jobs(web: &Web) -> Vec<Value> {
-    web.ok("list_open_printer_jobs", json!({})).await.as_array().unwrap().clone()
+    web.ok("list_open_printer_jobs", json!({}))
+        .await
+        .as_array()
+        .unwrap()
+        .clone()
 }
 
 /// connect -> status of a running print -> finished prints appear once -> booked off the spool.
@@ -168,34 +200,71 @@ async fn open_jobs(web: &Web) -> Vec<Value> {
 async fn connect_status_and_booking_against_the_virtual_printer() {
     let (printer, key, allow) = (env("VK_PRINTER"), env("VK_KEY"), env("VK_ALLOW"));
     let web = Web::new(&allow).await;
-    let printer_id = web.ok("add_printer", json!({"name": "Virtuell", "holderName": "Spule"})).await["id"]
+    let printer_id = web
+        .ok(
+            "add_printer",
+            json!({"name": "Virtuell", "holderName": "Spule"}),
+        )
+        .await["id"]
         .as_str()
         .unwrap()
         .to_string();
     web.ok("add_filament_spool", spool()).await;
-    web.ok("set_printer_link_enabled", json!({"enabled": true})).await;
+    web.ok("set_printer_link_enabled", json!({"enabled": true}))
+        .await;
     let args = |key: &str| json!({"printerId": printer_id, "kind": "moonraker", "address": printer, "apiKey": key});
 
     // A wrong key is refused by the printer and nothing is stored.
-    let rejected = web.ok("test_printer_connection", args("0000000000000000wrongwrongwrong00")).await;
-    assert_eq!((rejected["ok"].as_bool(), rejected["error"].as_str()), (Some(false), Some("auth_rejected")), "{rejected}");
-    assert!(web.ok("list_printer_connections", json!({})).await.as_array().unwrap().is_empty());
+    let rejected = web
+        .ok(
+            "test_printer_connection",
+            args("0000000000000000wrongwrongwrong00"),
+        )
+        .await;
+    assert_eq!(
+        (rejected["ok"].as_bool(), rejected["error"].as_str()),
+        (Some(false), Some("auth_rejected")),
+        "{rejected}"
+    );
+    assert!(web
+        .ok("list_printer_connections", json!({}))
+        .await
+        .as_array()
+        .unwrap()
+        .is_empty());
 
     // The right key connects. The key is never part of an answer.
     let (status, connected, text) = web.call("test_printer_connection", args(&key)).await;
     assert_eq!(status, 200, "{text}");
     assert_eq!(connected["ok"], true, "{connected}");
     assert_eq!(connected["connection"]["hasApiKey"], true);
-    assert!(!text.contains(&key), "the API key leaked into the connection answer");
+    assert!(
+        !text.contains(&key),
+        "the API key leaked into the connection answer"
+    );
     let (_, _, listed) = web.call("list_printer_connections", json!({})).await;
-    assert!(!listed.contains(&key), "the API key leaked into the connection list");
+    assert!(
+        !listed.contains(&key),
+        "the API key leaked into the connection list"
+    );
 
     // Printing status: a job that is still running is not offered for booking.
-    sim(&printer, "/_sim/print", json!({"filename": "Virtuell_A_PLA.gcode", "filament_mm": 3000.0, "seconds": 2.0}));
+    sim(
+        &printer,
+        "/_sim/print",
+        json!({"filename": "Virtuell_A_PLA.gcode", "filament_mm": 3000.0, "seconds": 2.0}),
+    );
     sync(&web).await;
-    assert!(open_jobs(&web).await.is_empty(), "a running print must not be offered");
+    assert!(
+        open_jobs(&web).await.is_empty(),
+        "a running print must not be offered"
+    );
     tokio::time::sleep(Duration::from_millis(2600)).await;
-    sim(&printer, "/_sim/print", json!({"filename": "Virtuell_B_PLA.gcode", "filament_mm": 6000.0, "seconds": 1.0}));
+    sim(
+        &printer,
+        "/_sim/print",
+        json!({"filename": "Virtuell_B_PLA.gcode", "filament_mm": 6000.0, "seconds": 1.0}),
+    );
     tokio::time::sleep(Duration::from_millis(1600)).await;
 
     // Both finished prints arrive once, also after a second sync (no duplicates).
@@ -203,26 +272,55 @@ async fn connect_status_and_booking_against_the_virtual_printer() {
     sync(&web).await;
     let jobs = open_jobs(&web).await;
     assert_eq!(jobs.len(), 2, "{jobs:?}");
-    let mut names: Vec<&str> = jobs.iter().map(|j| j["fileName"].as_str().unwrap()).collect();
+    let mut names: Vec<&str> = jobs
+        .iter()
+        .map(|j| j["fileName"].as_str().unwrap())
+        .collect();
     names.sort();
     assert_eq!(names, ["Virtuell_A_PLA.gcode", "Virtuell_B_PLA.gcode"]);
 
     // Booking off the spool: grams from the filament length, once per print.
-    let spool_id = web.ok("list_filament_spools", json!({})).await[0]["id"].as_str().unwrap().to_string();
+    let spool_id = web.ok("list_filament_spools", json!({})).await[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let mut expected = 0.0;
     for job in &jobs {
-        let preview = web.ok("preview_printer_job", json!({"jobId": job["id"], "spoolId": spool_id})).await;
+        let preview = web
+            .ok(
+                "preview_printer_job",
+                json!({"jobId": job["id"], "spoolId": spool_id}),
+            )
+            .await;
         expected += preview["grams"].as_f64().unwrap();
     }
     assert!(expected > 5.0, "unexpected total weight {expected}");
-    let decisions: Vec<Value> = jobs.iter().map(|j| json!({"jobId": j["id"], "spoolId": spool_id})).collect();
-    let done = web.ok("confirm_printer_jobs", json!({"decisions": decisions})).await;
-    assert_eq!((done["confirmed"].as_u64(), done["failed"].as_u64()), (Some(2), Some(0)), "{done}");
+    let decisions: Vec<Value> = jobs
+        .iter()
+        .map(|j| json!({"jobId": j["id"], "spoolId": spool_id}))
+        .collect();
+    let done = web
+        .ok("confirm_printer_jobs", json!({"decisions": decisions}))
+        .await;
+    assert_eq!(
+        (done["confirmed"].as_u64(), done["failed"].as_u64()),
+        (Some(2), Some(0)),
+        "{done}"
+    );
     let left = remaining(&web).await;
-    assert!((1000.0 - left - expected).abs() < 0.05, "spool {left} g, expected {} g", 1000.0 - expected);
+    assert!(
+        (1000.0 - left - expected).abs() < 0.05,
+        "spool {left} g, expected {} g",
+        1000.0 - expected
+    );
     assert!(open_jobs(&web).await.is_empty());
-    let again = web.ok("confirm_printer_jobs", json!({"decisions": decisions})).await;
-    assert_eq!(again["confirmed"], 0, "a print must not be booked twice: {again}");
+    let again = web
+        .ok("confirm_printer_jobs", json!({"decisions": decisions}))
+        .await;
+    assert_eq!(
+        again["confirmed"], 0,
+        "a print must not be booked twice: {again}"
+    );
     assert_eq!(remaining(&web).await, left);
 
     // Later syncs bring no old print back.
@@ -237,23 +335,51 @@ async fn forbidden_addresses_and_redirects_are_refused() {
     let (printer, redirect, allow) = (env("VK_PRINTER"), env("VK_REDIRECT"), env("VK_ALLOW"));
     // Wide list on purpose: metadata and loopback stay refused even when the list covers them.
     let web = Web::new(&format!("{allow},127.0.0.0/8,169.254.0.0/16,0.0.0.0/0")).await;
-    let printer_id = web.ok("add_printer", json!({"name": "Virtuell", "holderName": "Spule"})).await["id"]
+    let printer_id = web
+        .ok(
+            "add_printer",
+            json!({"name": "Virtuell", "holderName": "Spule"}),
+        )
+        .await["id"]
         .as_str()
         .unwrap()
         .to_string();
-    web.ok("set_printer_link_enabled", json!({"enabled": true})).await;
-    let test = |address: &str| json!({"printerId": printer_id, "kind": "moonraker", "address": address});
-    for address in ["127.0.0.1:7125", "localhost:7125", "169.254.169.254", "169.254.169.254:80", "8.8.8.8", "[::1]:7125", "[fd00:ec2::254]"] {
+    web.ok("set_printer_link_enabled", json!({"enabled": true}))
+        .await;
+    let test =
+        |address: &str| json!({"printerId": printer_id, "kind": "moonraker", "address": address});
+    for address in [
+        "127.0.0.1:7125",
+        "localhost:7125",
+        "169.254.169.254",
+        "169.254.169.254:80",
+        "8.8.8.8",
+        "[::1]:7125",
+        "[fd00:ec2::254]",
+    ] {
         let result = web.ok("test_printer_connection", test(address)).await;
-        assert_eq!((result["ok"].as_bool(), result["error"].as_str()), (Some(false), Some("address_not_allowed")), "{address}: {result}");
+        assert_eq!(
+            (result["ok"].as_bool(), result["error"].as_str()),
+            (Some(false), Some("address_not_allowed")),
+            "{address}: {result}"
+        );
     }
     // A printer that answers with a redirect to the metadata address is not followed.
     let result = web.ok("test_printer_connection", test(&redirect)).await;
     assert_eq!(result["ok"], false, "{result}");
-    assert!(web.ok("list_printer_connections", json!({})).await.as_array().unwrap().is_empty());
+    assert!(web
+        .ok("list_printer_connections", json!({}))
+        .await
+        .as_array()
+        .unwrap()
+        .is_empty());
     // The reachable printer needs its key; without one it is refused, not connected.
     let result = web.ok("test_printer_connection", test(&printer)).await;
-    assert_eq!((result["ok"].as_bool(), result["error"].as_str()), (Some(false), Some("auth_required")), "{result}");
+    assert_eq!(
+        (result["ok"].as_bool(), result["error"].as_str()),
+        (Some(false), Some("auth_required")),
+        "{result}"
+    );
 }
 
 /// A narrow list keeps a private address out that is not on it, and an empty list switches the link off.
@@ -262,9 +388,21 @@ async fn forbidden_addresses_and_redirects_are_refused() {
 async fn address_outside_the_allowlist_and_empty_allowlist() {
     let (printer, _allow) = (env("VK_PRINTER"), env("VK_ALLOW"));
     let narrow = Web::new("192.0.2.0/24").await;
-    let printer_id = narrow.ok("add_printer", json!({"name": "V", "holderName": "S"})).await["id"].as_str().unwrap().to_string();
-    narrow.ok("set_printer_link_enabled", json!({"enabled": true})).await;
-    let result = narrow.ok("test_printer_connection", json!({"printerId": printer_id, "kind": "moonraker", "address": printer})).await;
+    let printer_id = narrow
+        .ok("add_printer", json!({"name": "V", "holderName": "S"}))
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    narrow
+        .ok("set_printer_link_enabled", json!({"enabled": true}))
+        .await;
+    let result = narrow
+        .ok(
+            "test_printer_connection",
+            json!({"printerId": printer_id, "kind": "moonraker", "address": printer}),
+        )
+        .await;
     assert_eq!(result["error"], "address_not_allowed", "{result}");
     drop(narrow);
     let off = Web::new("").await;

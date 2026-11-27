@@ -18,7 +18,11 @@ pub fn is_active(until_ms: Option<i64>, now_ms: i64) -> bool {
 }
 
 pub fn level(active: bool) -> log::LevelFilter {
-    if active { log::LevelFilter::Debug } else { log::LevelFilter::Info }
+    if active {
+        log::LevelFilter::Debug
+    } else {
+        log::LevelFilter::Info
+    }
 }
 
 #[cfg(test)]
@@ -50,7 +54,9 @@ mod tests {
 }
 
 /// WARN would still pass the plugin's ERROR on an unreachable release endpoint.
-pub fn updater_level() -> log::LevelFilter { log::LevelFilter::Off }
+pub fn updater_level() -> log::LevelFilter {
+    log::LevelFilter::Off
+}
 
 #[cfg(test)]
 #[test]

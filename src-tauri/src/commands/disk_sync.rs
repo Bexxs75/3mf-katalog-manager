@@ -7,10 +7,12 @@ use super::*;
 use katalog_core::disk_sync::{self as sync_core, DiskScanFs, DiskSyncEffects};
 use tauri::Manager;
 
-pub use sync_core::{DiskApplied, DiskScan, DiskSelection, RenameChoice};
-use sync_core::{DirectoryEntries, CASE_INSENSITIVE_PATHS};
 #[cfg(test)]
-use sync_core::{apply_rename, entry, path_key, suppress_case_only_new_files, DiskRename, KeyResolver};
+use sync_core::{
+    apply_rename, entry, path_key, suppress_case_only_new_files, DiskRename, KeyResolver,
+};
+use sync_core::{DirectoryEntries, CASE_INSENSITIVE_PATHS};
+pub use sync_core::{DiskApplied, DiskScan, DiskSelection, RenameChoice};
 
 #[derive(Debug, Serialize)]
 pub struct DiskSyncError {
@@ -63,7 +65,11 @@ impl DiskScanFs for DiskScanFsAdapter<'_> {
     fn symlink_metadata(&self, path: &Path) -> std::io::Result<std::fs::Metadata> {
         self.0.symlink_metadata(path)
     }
-    fn read_dir_entries(&self, dir: &Path, ignore: &dyn Fn(&Path) -> bool) -> std::io::Result<DirectoryEntries> {
+    fn read_dir_entries(
+        &self,
+        dir: &Path,
+        ignore: &dyn Fn(&Path) -> bool,
+    ) -> std::io::Result<DirectoryEntries> {
         self.0.read_dir_entries(dir, ignore)
     }
 }
@@ -76,7 +82,11 @@ impl DiskSyncEffects for DesktopEffects {
     fn content_hash(&self, path: &Path) -> Option<String> {
         files::compute_content_hash(path).ok()
     }
-    fn check_managed_location(&self, path: &Path, expanded_sensitive: &[PathBuf]) -> Result<(), String> {
+    fn check_managed_location(
+        &self,
+        path: &Path,
+        expanded_sensitive: &[PathBuf],
+    ) -> Result<(), String> {
         archives::check_managed_location(path, expanded_sensitive).map_err(|e| e.message)
     }
     fn may_relocate_folder(&self, conn: &Connection, path: &Path) -> bool {
@@ -151,8 +161,13 @@ fn hash_for_match_fs(fs: &dyn Fs, path: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
-fn skip_known_copies(conn: &Connection, scan: &mut DiskScan, case_insensitive: bool) -> SyncResult<()> {
-    sync_core::skip_known_copies(&DiskScanFsAdapter(&RealFs), conn, scan, case_insensitive).map_err(Into::into)
+fn skip_known_copies(
+    conn: &Connection,
+    scan: &mut DiskScan,
+    case_insensitive: bool,
+) -> SyncResult<()> {
+    sync_core::skip_known_copies(&DiskScanFsAdapter(&RealFs), conn, scan, case_insensitive)
+        .map_err(Into::into)
 }
 
 #[cfg(test)]
@@ -162,7 +177,14 @@ fn classify_by_content(
     case_insensitive: bool,
     hash: &dyn Fn(&Path) -> Option<String>,
 ) -> SyncResult<()> {
-    sync_core::classify_by_content(&DiskScanFsAdapter(&RealFs), conn, scan, case_insensitive, hash).map_err(Into::into)
+    sync_core::classify_by_content(
+        &DiskScanFsAdapter(&RealFs),
+        conn,
+        scan,
+        case_insensitive,
+        hash,
+    )
+    .map_err(Into::into)
 }
 
 #[cfg(test)]
@@ -172,14 +194,22 @@ fn verify_rename(
     rename: &DiskRename,
     expanded_sensitive: &[PathBuf],
 ) -> Result<(), String> {
-    sync_core::verify_rename(&DiskScanFsAdapter(&RealFs), &DesktopEffects, conn, scan, rename, expanded_sensitive)
+    sync_core::verify_rename(
+        &DiskScanFsAdapter(&RealFs),
+        &DesktopEffects,
+        conn,
+        scan,
+        rename,
+        expanded_sensitive,
+    )
 }
 
 /// Cheap existence check for the folder tree: ids of catalog folders whose directory is
 /// gone. Folders of a root that is missing, unreadable or empty (unplugged drive, mount
 /// point without its volume) are "unknown" and not listed; only NotFound counts as gone.
 pub(super) fn missing_folder_ids(folders: &[db::models::FolderRecord]) -> HashSet<i64> {
-    let by_id: HashMap<i64, &db::models::FolderRecord> = folders.iter().map(|f| (f.id, f)).collect();
+    let by_id: HashMap<i64, &db::models::FolderRecord> =
+        folders.iter().map(|f| (f.id, f)).collect();
     let mut root_readable: HashMap<i64, bool> = HashMap::new();
     let mut gone = HashSet::new();
     for folder in folders {
@@ -207,7 +237,6 @@ pub(super) fn missing_folder_ids(folders: &[db::models::FolderRecord]) -> HashSe
     }
     gone
 }
-
 
 /// Reads a model for import including its content hash, which rename detection needs later.
 fn read_model_with_hash(path: &Path) -> CmdResult<db::models::NewFile> {
@@ -244,7 +273,15 @@ fn apply_with_fs(
     case_insensitive: bool,
 ) -> SyncResult<DiskApplied> {
     let reader = |path: &Path| read(path).map_err(|error| error.message);
-    sync_core::apply(&DiskScanFsAdapter(fs), &DesktopEffects, conn, selection, reader, case_insensitive).map_err(Into::into)
+    sync_core::apply(
+        &DiskScanFsAdapter(fs),
+        &DesktopEffects,
+        conn,
+        selection,
+        reader,
+        case_insensitive,
+    )
+    .map_err(Into::into)
 }
 
 fn connection(state: &AppState) -> CmdResult<Connection> {

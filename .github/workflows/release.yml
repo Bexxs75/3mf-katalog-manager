@@ -135,7 +135,7 @@ jobs:
         run: |
           # nullglob: a stable version has no Setup.exe, an unmatched pattern must not be signed as a file name.
           shopt -s nullglob
-          for f in dist/*.msi dist/*-Setup.exe dist/*.app.tar.gz dist/*.AppImage; do
+          for f in dist/*.msi dist/*-Setup.exe dist/*.app.tar.gz dist/*.AppImage ; do
             npx --yes @tauri-apps/cli@2.11.4 signer sign "$f"
           done
       - name: Updater manifests

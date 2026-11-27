@@ -8,7 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) const PNG: &[u8] = &[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52];
+pub(super) const PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52,
+];
 
 #[derive(Default)]
 pub(super) struct Ledger;
@@ -42,8 +44,10 @@ impl Fx {
         let dir = crate::unique_test_dir("fsops_companion_carry");
         fs::create_dir_all(dir.join("root/sub")).unwrap();
         fs::create_dir(dir.join("journal")).unwrap();
-        let protected: Vec<(PathBuf, Protection)> =
-            protected.iter().map(|(p, k)| (dir.join("root").join(p), *k)).collect();
+        let protected: Vec<(PathBuf, Protection)> = protected
+            .iter()
+            .map(|(p, k)| (dir.join("root").join(p), *k))
+            .collect();
         for (p, _) in &protected {
             fs::create_dir_all(p).unwrap();
         }
@@ -56,7 +60,11 @@ impl Fx {
         .unwrap();
         let context = FsContext::new(&[dir.join("root")], &protected).unwrap();
         let journal = Journal::open(&dir.join("journal")).unwrap();
-        Fx { dir: dir.clone(), db_path, ops: FileOps::new(context, journal, db, Ledger) }
+        Fx {
+            dir: dir.clone(),
+            db_path,
+            ops: FileOps::new(context, journal, db, Ledger),
+        }
     }
     pub(super) fn root(&self) -> PathBuf {
         self.dir.join("root")
@@ -102,11 +110,16 @@ impl Fx {
     pub(super) fn cpath(&self, id: i64) -> String {
         self.ops
             .db
-            .query_row("SELECT path FROM companion_files WHERE id=?1", [id], |r| r.get(0))
+            .query_row("SELECT path FROM companion_files WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
             .unwrap()
     }
     pub(super) fn mpath(&self, id: i64) -> String {
-        self.ops.db.query_row("SELECT path FROM files WHERE id=?1", [id], |r| r.get(0)).unwrap()
+        self.ops
+            .db
+            .query_row("SELECT path FROM files WHERE id=?1", [id], |r| r.get(0))
+            .unwrap()
     }
     /// Disk tree and database rows, paths relative to the root: two equal snapshots
     /// mean the same state.
@@ -114,7 +127,11 @@ impl Fx {
         let mut lines = Vec::new();
         walk(&self.root(), &self.root(), &mut lines);
         let strip = |s: String| s.replace(self.root().to_str().unwrap(), "");
-        let mut stmt = self.ops.db.prepare("SELECT id,name,path,folder_id,deleted_at,trash_path FROM files ORDER BY id").unwrap();
+        let mut stmt = self
+            .ops
+            .db
+            .prepare("SELECT id,name,path,folder_id,deleted_at,trash_path FROM files ORDER BY id")
+            .unwrap();
         for r in stmt
             .query_map([], |r| {
                 Ok(format!(
@@ -156,7 +173,11 @@ impl Fx {
     }
     /// Every active companion row points at a regular file that exists.
     pub(super) fn assert_rows_match_disk(&self) {
-        let mut stmt = self.ops.db.prepare("SELECT path FROM companion_files WHERE deleted_at IS NULL").unwrap();
+        let mut stmt = self
+            .ops
+            .db
+            .prepare("SELECT path FROM companion_files WHERE deleted_at IS NULL")
+            .unwrap();
         for p in stmt.query_map([], |r| r.get::<_, String>(0)).unwrap() {
             let p = p.unwrap();
             assert!(Path::new(&p).is_file(), "row without file: {p}");
@@ -213,7 +234,10 @@ fn rename_carries_every_companion_and_removes_the_empty_old_folder() {
     f.ops.rename_file(1, "Bar").unwrap();
     assert!(f.p("Bar.3mf").exists() && !f.p("Foo.3mf").exists());
     assert!(f.p("Bar_extras/pic.png").is_file() && f.p("Bar_extras/zzz.png").is_file());
-    assert!(!f.p("Foo_extras").exists(), "the empty old folder goes away");
+    assert!(
+        !f.p("Foo_extras").exists(),
+        "the empty old folder goes away"
+    );
     assert_eq!(f.cpath(1), f.p("Bar_extras/pic.png").to_str().unwrap());
     assert_eq!(f.cpath(2), f.p("Bar_extras/zzz.png").to_str().unwrap());
     assert!(f.ops.journal.is_empty());
@@ -252,7 +276,10 @@ fn models_with_the_same_stem_only_take_their_own_files() {
     let theirs = f.cpath(2);
     f.ops.rename_file(1, "Bar").unwrap();
     assert!(f.p("Bar_extras/mine.png").is_file());
-    assert!(f.p("Foo_extras/theirs.png").is_file(), "the other model keeps its file");
+    assert!(
+        f.p("Foo_extras/theirs.png").is_file(),
+        "the other model keeps its file"
+    );
     assert!(f.p("Foo_extras/loose.txt").is_file());
     assert_eq!(f.cpath(2), theirs, "its row is untouched");
     f.assert_rows_match_disk();
@@ -275,8 +302,14 @@ fn a_missing_file_only_rewrites_its_row_and_creates_no_folder() {
     f.model(1, "Foo.3mf");
     let gone = f.row_for(1, &f.p("Foo_extras/gone.png"));
     f.ops.move_file_to_folder(1, Some(1)).unwrap();
-    assert_eq!(f.cpath(gone), f.p("sub/Foo_extras/gone.png").to_str().unwrap());
-    assert!(!f.p("sub/Foo_extras").exists(), "nothing to carry, so no folder");
+    assert_eq!(
+        f.cpath(gone),
+        f.p("sub/Foo_extras/gone.png").to_str().unwrap()
+    );
+    assert!(
+        !f.p("sub/Foo_extras").exists(),
+        "nothing to carry, so no folder"
+    );
     assert!(f.ops.journal.is_empty());
 }
 
@@ -297,14 +330,20 @@ fn rows_outside_the_extras_folder_and_trashed_rows_stay_as_they_are() {
     let trashed = f.companion(1, "Foo_extras/old.png");
     f.ops
         .db
-        .execute("UPDATE companion_files SET deleted_at='2026-01-02T00:00:00Z' WHERE id=?1", [trashed])
+        .execute(
+            "UPDATE companion_files SET deleted_at='2026-01-02T00:00:00Z' WHERE id=?1",
+            [trashed],
+        )
         .unwrap();
     let (outside_path, trashed_path) = (f.cpath(outside), f.cpath(trashed));
     f.ops.rename_file(1, "Bar").unwrap();
     assert_eq!(f.cpath(outside), outside_path);
     assert_eq!(f.cpath(trashed), trashed_path);
     assert!(f.p("elsewhere/odd.png").is_file());
-    assert!(f.p("Foo_extras/old.png").is_file(), "the trashed row's file is not ours to move");
+    assert!(
+        f.p("Foo_extras/old.png").is_file(),
+        "the trashed row's file is not ours to move"
+    );
     assert!(f.p("Foo_extras").exists(), "so the old folder stays");
 }
 
@@ -316,12 +355,18 @@ fn batch_move_with_mixed_models() {
     f.companion(3, "Clash_extras/pic.png");
     fs::create_dir_all(f.p("sub/Clash_extras")).unwrap();
     fs::write(f.p("sub/Clash_extras/pic.png"), b"someone else").unwrap();
-    let r = f.ops.move_files_to_folder(&[1, 2, 3], Some(1), || true).unwrap();
+    let r = f
+        .ops
+        .move_files_to_folder(&[1, 2, 3], Some(1), || true)
+        .unwrap();
     assert!(r[0].ok && r[1].ok);
     assert_eq!(r[2].kind, Some(Error::CompanionsConflict));
     assert!(f.p("sub/Foo_extras/pic.png").is_file());
     assert!(f.p("Clash.3mf").exists() && f.p("Clash_extras/pic.png").is_file());
-    assert_eq!(fs::read(f.p("sub/Clash_extras/pic.png")).unwrap(), b"someone else");
+    assert_eq!(
+        fs::read(f.p("sub/Clash_extras/pic.png")).unwrap(),
+        b"someone else"
+    );
 }
 
 // ---- Konflikte und Sperren ----
@@ -332,7 +377,10 @@ fn a_taken_name_at_the_destination_changes_nothing() {
     fs::create_dir(f.p("sub/Foo_extras")).unwrap();
     fs::write(f.p("sub/Foo_extras/zzz.png"), b"someone else").unwrap();
     let before = f.snapshot();
-    assert_eq!(f.ops.move_file_to_folder(1, Some(1)), Err(Error::CompanionsConflict));
+    assert_eq!(
+        f.ops.move_file_to_folder(1, Some(1)),
+        Err(Error::CompanionsConflict)
+    );
     assert_eq!(f.snapshot(), before);
     assert!(f.ops.journal.is_empty());
 }
@@ -359,11 +407,21 @@ fn a_name_taken_after_the_pre_check_rolls_the_first_file_back() {
             PointAction::Run(Box::new(move || fs::write(&p, b"late").unwrap())),
         ))
     });
-    assert_eq!(f.ops.move_file_to_folder(1, Some(1)), Err(Error::CompanionsConflict));
-    assert_eq!(fs::read(f.p("sub/Foo_extras/zzz.png")).unwrap(), b"late", "the late file is not ours and stays");
+    assert_eq!(
+        f.ops.move_file_to_folder(1, Some(1)),
+        Err(Error::CompanionsConflict)
+    );
+    assert_eq!(
+        fs::read(f.p("sub/Foo_extras/zzz.png")).unwrap(),
+        b"late",
+        "the late file is not ours and stays"
+    );
     assert!(f.p("Foo_extras/pic.png").is_file() && f.p("Foo_extras/zzz.png").is_file());
     assert!(f.p("Foo.3mf").exists() && !f.p("sub/Foo.3mf").exists());
-    assert!(!f.p("sub/Foo_extras/pic.png").exists(), "the first file is back");
+    assert!(
+        !f.p("sub/Foo_extras/pic.png").exists(),
+        "the first file is back"
+    );
     assert!(f.ops.journal.is_empty());
 }
 
@@ -378,9 +436,18 @@ fn a_destination_extras_symlink_or_file_is_a_conflict() {
             fs::write(f.p("sub/Foo_extras"), b"x").unwrap();
         }
         let before = f.snapshot();
-        assert_eq!(f.ops.move_file_to_folder(1, Some(1)), Err(Error::CompanionsConflict), "{kind}");
+        assert_eq!(
+            f.ops.move_file_to_folder(1, Some(1)),
+            Err(Error::CompanionsConflict),
+            "{kind}"
+        );
         assert_eq!(f.snapshot(), before, "{kind}");
-        assert!(f.dir.join("elsewhere").read_dir().map(|mut d| d.next().is_none()).unwrap_or(true));
+        assert!(f
+            .dir
+            .join("elsewhere")
+            .read_dir()
+            .map(|mut d| d.next().is_none())
+            .unwrap_or(true));
     }
 }
 
@@ -398,10 +465,23 @@ fn an_extras_symlink_at_the_source_stays_blocked() {
         }
         f.row_for(1, &f.p("Foo_extras/pic.png"));
         let before = f.snapshot();
-        assert_eq!(f.ops.rename_file(1, "Bar"), Err(Error::HasCompanions), "{kind}");
-        assert_eq!(f.ops.move_file_to_folder(1, Some(1)), Err(Error::HasCompanions), "{kind}");
+        assert_eq!(
+            f.ops.rename_file(1, "Bar"),
+            Err(Error::HasCompanions),
+            "{kind}"
+        );
+        assert_eq!(
+            f.ops.move_file_to_folder(1, Some(1)),
+            Err(Error::HasCompanions),
+            "{kind}"
+        );
         assert_eq!(f.snapshot(), before, "{kind}");
-        assert!(f.dir.join("elsewhere").read_dir().map(|d| d.count() <= 1).unwrap_or(true));
+        assert!(f
+            .dir
+            .join("elsewhere")
+            .read_dir()
+            .map(|d| d.count() <= 1)
+            .unwrap_or(true));
     }
 }
 
@@ -419,7 +499,11 @@ fn a_symlinked_or_hardlinked_companion_stays_blocked() {
         }
         f.row_for(1, &f.p("Foo_extras/pic.png"));
         let before = f.snapshot();
-        assert_eq!(f.ops.rename_file(1, "Bar"), Err(Error::HasCompanions), "{kind}");
+        assert_eq!(
+            f.ops.rename_file(1, "Bar"),
+            Err(Error::HasCompanions),
+            "{kind}"
+        );
         assert_eq!(f.snapshot(), before, "{kind}");
     }
 }
@@ -445,13 +529,28 @@ fn a_row_added_after_the_pre_check_undoes_the_whole_move() {
     BEFORE_MUTATION.with(|h| {
         *h.borrow_mut() = Some(Box::new(move || {
             let other = crate::db::connect(&db_path).unwrap();
-            crate::db::companions::insert_companion(&other, 1, "late.png", extra.to_str().unwrap(), "image", None, "t").unwrap();
+            crate::db::companions::insert_companion(
+                &other,
+                1,
+                "late.png",
+                extra.to_str().unwrap(),
+                "image",
+                None,
+                "t",
+            )
+            .unwrap();
         }))
     });
-    assert_eq!(f.ops.move_file_to_folder(1, Some(1)), Err(Error::CompanionsChanged));
+    assert_eq!(
+        f.ops.move_file_to_folder(1, Some(1)),
+        Err(Error::CompanionsChanged)
+    );
     assert!(f.p("Foo.3mf").exists() && !f.p("sub/Foo.3mf").exists());
     assert!(f.p("Foo_extras/pic.png").is_file() && f.p("Foo_extras/zzz.png").is_file());
-    assert!(!f.p("sub/Foo_extras").exists(), "the folder this move made is gone again");
+    assert!(
+        !f.p("sub/Foo_extras").exists(),
+        "the folder this move made is gone again"
+    );
     assert_eq!(f.cpath(1), f.p("Foo_extras/pic.png").to_str().unwrap());
     assert!(f.ops.journal.is_empty());
 }
@@ -463,11 +562,17 @@ fn a_row_changed_after_the_pre_check_undoes_the_whole_rename() {
     BEFORE_MUTATION.with(|h| {
         *h.borrow_mut() = Some(Box::new(move || {
             let other = crate::db::connect(&db_path).unwrap();
-            other.execute("DELETE FROM companion_files WHERE id=2", []).unwrap();
+            other
+                .execute("DELETE FROM companion_files WHERE id=2", [])
+                .unwrap();
         }))
     });
     assert_eq!(f.ops.rename_file(1, "Bar"), Err(Error::CompanionsChanged));
-    assert!(f.p("Foo.3mf").exists() && f.p("Foo_extras/pic.png").is_file() && f.p("Foo_extras/zzz.png").is_file());
+    assert!(
+        f.p("Foo.3mf").exists()
+            && f.p("Foo_extras/pic.png").is_file()
+            && f.p("Foo_extras/zzz.png").is_file()
+    );
     assert!(!f.p("Bar_extras").exists());
 }
 
@@ -475,9 +580,14 @@ fn a_row_changed_after_the_pre_check_undoes_the_whole_rename() {
 fn a_companion_changed_after_the_pre_check_is_not_moved() {
     let mut f = standard();
     let file = f.p("Foo_extras/pic.png");
-    BEFORE_MUTATION.with(|h| *h.borrow_mut() = Some(Box::new(move || fs::write(&file, b"changed size").unwrap())));
+    BEFORE_MUTATION.with(|h| {
+        *h.borrow_mut() = Some(Box::new(move || fs::write(&file, b"changed size").unwrap()))
+    });
     assert_eq!(f.ops.rename_file(1, "Bar"), Err(Error::Changed));
-    assert_eq!(fs::read(f.p("Foo_extras/pic.png")).unwrap(), b"changed size");
+    assert_eq!(
+        fs::read(f.p("Foo_extras/pic.png")).unwrap(),
+        b"changed size"
+    );
     assert!(f.p("Foo.3mf").exists() && !f.p("Bar_extras").exists());
     assert!(f.ops.journal.is_empty());
 }
@@ -534,9 +644,15 @@ fn a_crash_at_any_step_ends_completely_before_or_completely_after() {
             let before = f.snapshot();
             match crash {
                 Crash::Phase(p) => f.ops.journal.crash_at = Some(*p),
-                Crash::Point(name, k) => POINT.with(|c| *c.borrow_mut() = Some((name, *k, PointAction::Crash))),
+                Crash::Point(name, k) => {
+                    POINT.with(|c| *c.borrow_mut() = Some((name, *k, PointAction::Crash)))
+                }
             }
-            assert_eq!(run(&mut f, op), Err(Error::RestartRequired), "{op:?} {crash:?}");
+            assert_eq!(
+                run(&mut f, op),
+                Err(Error::RestartRequired),
+                "{op:?} {crash:?}"
+            );
             f.ops.journal.crash_at = None;
             let report = f.reopen_and_recover();
             assert!(report.manual.is_empty(), "{op:?} {crash:?}");
@@ -559,7 +675,11 @@ fn a_journal_with_companions_is_version_2_and_one_without_stays_version_1() {
     f.ops.journal.crash_at = Some(Phase::CompanionsMoved);
     assert_eq!(f.ops.rename_file(1, "Bar"), Err(Error::RestartRequired));
     let text = f.journal_text();
-    assert!(text.contains("\"version\":2") && text.contains("\"companions\"") && text.contains("\"companion_rows\""));
+    assert!(
+        text.contains("\"version\":2")
+            && text.contains("\"companions\"")
+            && text.contains("\"companion_rows\"")
+    );
 
     let mut plain = Fx::new();
     plain.model(1, "Foo.3mf");
@@ -599,15 +719,27 @@ fn a_version_1_file_with_companion_data_and_unknown_versions_are_refused() {
     assert_eq!(f.ops.rename_file(1, "Bar"), Err(Error::RestartRequired));
     let path = f.dir.join("journal/web-fsops.json");
     let good = f.journal_text();
-    for bad in [good.replace("\"version\":2", "\"version\":1"), good.replace("\"version\":2", "\"version\":3")] {
+    for bad in [
+        good.replace("\"version\":2", "\"version\":1"),
+        good.replace("\"version\":2", "\"version\":3"),
+    ] {
         fs::write(&path, bad).unwrap();
-        assert!(matches!(Journal::open(&f.dir.join("journal")), Err(Error::RestartRequired)));
+        assert!(matches!(
+            Journal::open(&f.dir.join("journal")),
+            Err(Error::RestartRequired)
+        ));
     }
     fs::write(&path, good).unwrap();
     let reopened = Journal::open(&f.dir.join("journal")).unwrap();
     assert_eq!(reopened.intents.len(), 1);
     assert_eq!(reopened.intents[0].companions.len(), 2);
-    assert_eq!(reopened.intents[0].extras_dir.as_ref().map(|d| d.identity.is_some()), Some(true));
+    assert_eq!(
+        reopened.intents[0]
+            .extras_dir
+            .as_ref()
+            .map(|d| d.identity.is_some()),
+        Some(true)
+    );
 }
 
 #[test]
@@ -642,7 +774,10 @@ fn a_failing_rollback_blocks_the_journal_and_deletes_nothing() {
             })),
         ))
     });
-    assert_eq!(f.ops.move_file_to_folder(1, Some(1)), Err(Error::RestartRequired));
+    assert_eq!(
+        f.ops.move_file_to_folder(1, Some(1)),
+        Err(Error::RestartRequired)
+    );
     assert!(f.ops.journal.is_blocked());
     assert_eq!(fs::read(f.p("sub/Foo_extras/pic.png")).unwrap(), b"foreign");
     assert_eq!(fs::read(f.p("sub/Foo_extras/zzz.png")).unwrap(), b"late");
@@ -655,11 +790,17 @@ fn a_failing_rollback_blocks_the_journal_and_deletes_nothing() {
 fn a_folder_created_but_not_recorded_is_left_alone_by_recovery() {
     let mut f = standard();
     f.ops.journal.crash_at = Some(Phase::Prepared);
-    assert_eq!(f.ops.move_file_to_folder(1, Some(1)), Err(Error::RestartRequired));
+    assert_eq!(
+        f.ops.move_file_to_folder(1, Some(1)),
+        Err(Error::RestartRequired)
+    );
     // As if the process died between mkdir and recording its inode.
     fs::create_dir(f.p("sub/Foo_extras")).unwrap();
     assert!(f.reopen_and_recover().manual.is_empty());
-    assert!(f.p("sub/Foo_extras").is_dir(), "an unknown inode is never removed");
+    assert!(
+        f.p("sub/Foo_extras").is_dir(),
+        "an unknown inode is never removed"
+    );
     assert!(f.p("Foo_extras/pic.png").is_file() && f.p("Foo.3mf").exists());
 }
 
@@ -672,7 +813,11 @@ fn an_old_entry_without_companion_data_is_not_finished_over_a_companion_added_si
     // The desktop added a companion while the web side was down.
     f.companion(1, "Foo_extras/new.png");
     let report = f.reopen_and_recover();
-    assert_eq!(report.manual.len(), 1, "finishing would strand the new file");
+    assert_eq!(
+        report.manual.len(),
+        1,
+        "finishing would strand the new file"
+    );
     assert_eq!(f.mpath(1), f.p("Foo.3mf").to_str().unwrap());
 
     // Giving the operation up is still safe: nothing was committed.
@@ -705,25 +850,102 @@ fn recovery_decision_cases_for_companions() {
         companions_any: false,
     };
     use RecoveryDecision::*;
-    let partly = RecoveryFacts { companions_any: true, companions_all_source: false, companions_all_target: false, companions_mixed: true, ..base };
-    let all_there = RecoveryFacts { companions_any: true, companions_all_source: false, ..base };
-    let invalid = RecoveryFacts { companions_any: true, companions_all_source: false, companions_all_target: false, ..base };
+    let partly = RecoveryFacts {
+        companions_any: true,
+        companions_all_source: false,
+        companions_all_target: false,
+        companions_mixed: true,
+        ..base
+    };
+    let all_there = RecoveryFacts {
+        companions_any: true,
+        companions_all_source: false,
+        ..base
+    };
+    let invalid = RecoveryFacts {
+        companions_any: true,
+        companions_all_source: false,
+        companions_all_target: false,
+        ..base
+    };
     assert_eq!(recovery_decision(partly), RollbackCompanions);
     assert_eq!(recovery_decision(all_there), RollbackCompanions);
-    assert_eq!(recovery_decision(invalid), Manual, "a lost or foreign companion needs a human");
-    assert_eq!(recovery_decision(RecoveryFacts { companions_any: true, ..base }), Discard);
-    let moved = RecoveryFacts { source_matches: false, source_absent: true, target_matches: true, ..all_there };
+    assert_eq!(
+        recovery_decision(invalid),
+        Manual,
+        "a lost or foreign companion needs a human"
+    );
+    assert_eq!(
+        recovery_decision(RecoveryFacts {
+            companions_any: true,
+            ..base
+        }),
+        Discard
+    );
+    let moved = RecoveryFacts {
+        source_matches: false,
+        source_absent: true,
+        target_matches: true,
+        ..all_there
+    };
     assert_eq!(recovery_decision(moved), Finish);
-    assert_eq!(recovery_decision(RecoveryFacts { companions_all_target: false, companions_mixed: true, ..moved }), Manual);
-    assert_eq!(recovery_decision(RecoveryFacts { companions_db_before: false, ..moved }), Manual);
-    let committed = RecoveryFacts { db_before: false, db_after: true, ..moved };
+    assert_eq!(
+        recovery_decision(RecoveryFacts {
+            companions_all_target: false,
+            companions_mixed: true,
+            ..moved
+        }),
+        Manual
+    );
+    assert_eq!(
+        recovery_decision(RecoveryFacts {
+            companions_db_before: false,
+            ..moved
+        }),
+        Manual
+    );
+    let committed = RecoveryFacts {
+        db_before: false,
+        db_after: true,
+        ..moved
+    };
     assert_eq!(recovery_decision(committed), Committed);
-    assert_eq!(recovery_decision(RecoveryFacts { companions_db_after: false, ..committed }), Manual);
-    assert_eq!(recovery_decision(RecoveryFacts { companions_all_target: false, ..committed }), Manual);
-    let temp = RecoveryFacts { source_matches: false, source_absent: true, temporary_matches: true, ..all_there };
+    assert_eq!(
+        recovery_decision(RecoveryFacts {
+            companions_db_after: false,
+            ..committed
+        }),
+        Manual
+    );
+    assert_eq!(
+        recovery_decision(RecoveryFacts {
+            companions_all_target: false,
+            ..committed
+        }),
+        Manual
+    );
+    let temp = RecoveryFacts {
+        source_matches: false,
+        source_absent: true,
+        temporary_matches: true,
+        ..all_there
+    };
     assert_eq!(recovery_decision(temp), FinishTemporary);
-    assert_eq!(recovery_decision(RecoveryFacts { companions_all_target: false, ..temp }), Manual);
-    assert_eq!(recovery_decision(RecoveryFacts { db_before: false, ..temp }), Manual, "never move only the model back");
+    assert_eq!(
+        recovery_decision(RecoveryFacts {
+            companions_all_target: false,
+            ..temp
+        }),
+        Manual
+    );
+    assert_eq!(
+        recovery_decision(RecoveryFacts {
+            db_before: false,
+            ..temp
+        }),
+        Manual,
+        "never move only the model back"
+    );
 }
 
 fn run_at(name: &'static str, k: usize, f: impl FnOnce() + 'static) {
@@ -741,7 +963,10 @@ fn a_failed_model_rename_puts_the_companions_back() {
         });
         assert_eq!(run(&mut f, op), Err(Error::Conflict), "{op:?}");
         assert_eq!(f.snapshot(), before, "{op:?}");
-        assert!(f.ops.journal.is_empty() && !f.ops.journal.is_blocked(), "{op:?}");
+        assert!(
+            f.ops.journal.is_empty() && !f.ops.journal.is_blocked(),
+            "{op:?}"
+        );
     }
 }
 
@@ -753,10 +978,20 @@ fn a_foreign_file_at_a_source_blocks_the_rollback_and_nothing_is_deleted() {
         fs::write(&source, b"foreign at source").unwrap();
         fs::write(&late, b"late").unwrap();
     });
-    assert_eq!(f.ops.move_file_to_folder(1, Some(1)), Err(Error::RestartRequired));
+    assert_eq!(
+        f.ops.move_file_to_folder(1, Some(1)),
+        Err(Error::RestartRequired)
+    );
     assert!(f.ops.journal.is_blocked());
-    assert_eq!(fs::read(f.p("Foo_extras/pic.png")).unwrap(), b"foreign at source");
-    assert_eq!(fs::read(f.p("sub/Foo_extras/pic.png")).unwrap(), PNG, "our moved file is not touched");
+    assert_eq!(
+        fs::read(f.p("Foo_extras/pic.png")).unwrap(),
+        b"foreign at source"
+    );
+    assert_eq!(
+        fs::read(f.p("sub/Foo_extras/pic.png")).unwrap(),
+        PNG,
+        "our moved file is not touched"
+    );
     assert_eq!(fs::read(f.p("sub/Foo_extras/zzz.png")).unwrap(), b"late");
     assert!(f.p("Foo.3mf").exists());
 }
@@ -769,7 +1004,16 @@ fn a_row_with_the_destination_path_inserted_before_the_commit_is_a_conflict() {
     let target = f.p("Bar_extras/pic.png");
     run_at("before_commit", 0, move || {
         let other = crate::db::connect(&db_path).unwrap();
-        crate::db::companions::insert_companion(&other, 2, "pic.png", target.to_str().unwrap(), "image", None, "t").unwrap();
+        crate::db::companions::insert_companion(
+            &other,
+            2,
+            "pic.png",
+            target.to_str().unwrap(),
+            "image",
+            None,
+            "t",
+        )
+        .unwrap();
     });
     assert_eq!(f.ops.rename_file(1, "Bar"), Err(Error::CompanionsConflict));
     assert!(f.p("Foo.3mf").exists() && !f.p("Bar.3mf").exists());
@@ -810,8 +1054,14 @@ fn a_folder_swapped_for_another_one_is_not_removed_by_the_rollback() {
         fs::write(&source, b"changed size").unwrap();
     });
     assert_eq!(f.ops.move_file_to_folder(1, Some(1)), Err(Error::Changed));
-    assert!(f.p("sub/Foo_extras").is_dir(), "an inode that is not ours stays");
-    assert_eq!(fs::read(f.p("Foo_extras/pic.png")).unwrap(), b"changed size");
+    assert!(
+        f.p("sub/Foo_extras").is_dir(),
+        "an inode that is not ours stays"
+    );
+    assert_eq!(
+        fs::read(f.p("Foo_extras/pic.png")).unwrap(),
+        b"changed size"
+    );
     assert!(f.ops.journal.is_empty());
 }
 
@@ -823,7 +1073,10 @@ fn an_unchanged_source_with_nothing_moved_is_discarded_by_recovery() {
     fs::write(f.p("Foo_extras/pic.png"), b"edited in place").unwrap();
     assert!(f.reopen_and_recover().manual.is_empty());
     assert!(f.p("Foo.3mf").exists());
-    assert_eq!(fs::read(f.p("Foo_extras/pic.png")).unwrap(), b"edited in place");
+    assert_eq!(
+        fs::read(f.p("Foo_extras/pic.png")).unwrap(),
+        b"edited in place"
+    );
 }
 
 #[test]
@@ -834,7 +1087,10 @@ fn a_loose_file_at_the_name_of_a_missing_companion_is_a_conflict() {
     fs::create_dir(f.p("sub/Foo_extras")).unwrap();
     fs::write(f.p("sub/Foo_extras/gone.png"), b"not registered").unwrap();
     let before = f.snapshot();
-    assert_eq!(f.ops.move_file_to_folder(1, Some(1)), Err(Error::CompanionsConflict));
+    assert_eq!(
+        f.ops.move_file_to_folder(1, Some(1)),
+        Err(Error::CompanionsConflict)
+    );
     assert_eq!(f.snapshot(), before);
     assert_eq!(f.cpath(gone), f.p("Foo_extras/gone.png").to_str().unwrap());
 }

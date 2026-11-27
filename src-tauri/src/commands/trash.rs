@@ -16,7 +16,10 @@ pub(super) struct ModelTrashFsAdapter<'a> {
 
 impl<'a> ModelTrashFsAdapter<'a> {
     pub(super) fn new(fs: &'a dyn Fs) -> Self {
-        Self { fs, companions: companions::CompanionFsAdapter(fs) }
+        Self {
+            fs,
+            companions: companions::CompanionFsAdapter(fs),
+        }
     }
 }
 
@@ -85,8 +88,18 @@ pub fn delete_files(state: State<AppState>, file_ids: Vec<String>) -> CmdResult<
     delete_files_with_conn(&conn, &state.trash_dir, file_ids)
 }
 /// Core logic of `delete_files`, without `State`, so it's testable.
-pub(super) fn delete_files_with_conn(conn: &Connection, trash_dir: &std::path::Path, file_ids: Vec<String>) -> CmdResult<()> {
-    core::delete_files(&ModelTrashFsAdapter::new(&RealFs), conn, trash_dir, file_ids).map_err(Into::into)
+pub(super) fn delete_files_with_conn(
+    conn: &Connection,
+    trash_dir: &std::path::Path,
+    file_ids: Vec<String>,
+) -> CmdResult<()> {
+    core::delete_files(
+        &ModelTrashFsAdapter::new(&RealFs),
+        conn,
+        trash_dir,
+        file_ids,
+    )
+    .map_err(Into::into)
 }
 #[tauri::command]
 pub fn list_trash(state: State<AppState>) -> CmdResult<Vec<ModelFileDto>> {
@@ -100,7 +113,14 @@ pub(super) fn restore_file_with_conn(
     id: i64,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<()> {
-    core::restore_file(&ModelTrashFsAdapter::new(&RealFs), conn, file, id, sensitive_dirs).map_err(Into::into)
+    core::restore_file(
+        &ModelTrashFsAdapter::new(&RealFs),
+        conn,
+        file,
+        id,
+        sensitive_dirs,
+    )
+    .map_err(Into::into)
 }
 #[tauri::command]
 pub fn restore_file(state: State<AppState>, file_id: String) -> CmdResult<()> {
@@ -120,8 +140,13 @@ pub fn delete_file_permanently(state: State<AppState>, file_id: String) -> CmdRe
     delete_file_permanently_with_conn(&conn, id, &state.trash_dir)
 }
 /// Core logic of `delete_file_permanently`, without `State`, so it's testable.
-pub(super) fn delete_file_permanently_with_conn(conn: &Connection, id: i64, trash_dir: &std::path::Path) -> CmdResult<()> {
-    core::delete_file_permanently(&ModelTrashFsAdapter::new(&RealFs), conn, id, trash_dir).map_err(Into::into)
+pub(super) fn delete_file_permanently_with_conn(
+    conn: &Connection,
+    id: i64,
+    trash_dir: &std::path::Path,
+) -> CmdResult<()> {
+    core::delete_file_permanently(&ModelTrashFsAdapter::new(&RealFs), conn, id, trash_dir)
+        .map_err(Into::into)
 }
 #[tauri::command]
 pub fn empty_trash(state: State<AppState>) -> CmdResult<()> {
@@ -130,13 +155,21 @@ pub fn empty_trash(state: State<AppState>) -> CmdResult<()> {
     empty_trash_with_conn(&conn, &state.trash_dir)
 }
 /// Core logic of `empty_trash`, without `State`, so it's testable.
-pub(super) fn empty_trash_with_conn(conn: &Connection, trash_dir: &std::path::Path) -> CmdResult<()> {
+pub(super) fn empty_trash_with_conn(
+    conn: &Connection,
+    trash_dir: &std::path::Path,
+) -> CmdResult<()> {
     core::empty_trash(&ModelTrashFsAdapter::new(&RealFs), conn, trash_dir).map_err(Into::into)
 }
 /// At startup: removes trash entries older than 7 days. Single errors are
 /// logged and skipped.
 pub fn purge_expired_trash_on_startup(conn: &Connection, trash_dir: &std::path::Path) {
-    core::purge_expired_trash(&ModelTrashFsAdapter::new(&RealFs), conn, trash_dir, chrono::Utc::now());
+    core::purge_expired_trash(
+        &ModelTrashFsAdapter::new(&RealFs),
+        conn,
+        trash_dir,
+        chrono::Utc::now(),
+    );
 }
 
 #[cfg(test)]
@@ -150,7 +183,14 @@ mod tests {
         db::soft_delete_file(&conn, id, Some("existing-trash"), "now").unwrap();
         let file = db::get_file(&conn, id).unwrap().unwrap();
         assert!(delete_file_with_conn(&conn, &file, id, Path::new("unused")).is_err());
-        assert_eq!(db::get_file(&conn, id).unwrap().unwrap().trash_path.as_deref(), Some("existing-trash"));
+        assert_eq!(
+            db::get_file(&conn, id)
+                .unwrap()
+                .unwrap()
+                .trash_path
+                .as_deref(),
+            Some("existing-trash")
+        );
     }
 
     #[test]
@@ -162,7 +202,8 @@ mod tests {
         std::fs::write(&src_path, b"CONTENT").unwrap();
 
         let conn = db::connect_in_memory().unwrap();
-        let file_id = db::test_insert_minimal_file(&conn, &src_path.to_string_lossy(), None).unwrap();
+        let file_id =
+            db::test_insert_minimal_file(&conn, &src_path.to_string_lossy(), None).unwrap();
         // Hard-delete the row first: the UPDATE hits 0 rows, but the FileRecord is
         // already loaded.
         let file = db::get_file(&conn, file_id).unwrap().unwrap();
@@ -172,8 +213,14 @@ mod tests {
         std::fs::create_dir_all(&trash_dir).unwrap();
         let result = delete_file_with_conn(&conn, &file, file_id, &trash_dir);
 
-        assert!(result.is_err(), "must surface the soft_delete_file failure (0 rows affected)");
-        assert!(src_path.exists(), "source file must be moved back from trash after soft_delete_file failed");
+        assert!(
+            result.is_err(),
+            "must surface the soft_delete_file failure (0 rows affected)"
+        );
+        assert!(
+            src_path.exists(),
+            "source file must be moved back from trash after soft_delete_file failed"
+        );
     }
     #[test]
     fn bulk_delete_compensates_for_one_failing_file_without_stranding_it_in_trash() {
@@ -202,19 +249,32 @@ mod tests {
         ))
         .unwrap();
 
-        let result = delete_files_with_conn(&conn, &trash_dir, vec![id1.to_string(), id2.to_string()]);
+        let result =
+            delete_files_with_conn(&conn, &trash_dir, vec![id1.to_string(), id2.to_string()]);
 
-        assert!(result.is_ok(), "bulk delete must not fail the whole batch on one item's error: {result:?}");
+        assert!(
+            result.is_ok(),
+            "bulk delete must not fail the whole batch on one item's error: {result:?}"
+        );
 
         // id1: landed in the trash as usual.
         let file1 = db::get_file(&conn, id1).unwrap().unwrap();
         assert!(file1.deleted_at.is_some(), "file 1 must be soft-deleted");
-        assert!(!path1.exists(), "file 1 must have been moved into the trash");
+        assert!(
+            !path1.exists(),
+            "file 1 must have been moved into the trash"
+        );
 
         // id2 must be back at its original place, not orphaned in the trash.
-        assert!(path2.exists(), "file 2 must be moved back out of trash after the compensating rollback");
+        assert!(
+            path2.exists(),
+            "file 2 must be moved back out of trash after the compensating rollback"
+        );
         let trash_entry = trash_dir.join(format!("{id2}-model2.3mf"));
-        assert!(!trash_entry.exists(), "file 2 must not remain stranded in the trash directory");
+        assert!(
+            !trash_entry.exists(),
+            "file 2 must not remain stranded in the trash directory"
+        );
     }
 
     #[test]
@@ -229,9 +289,16 @@ mod tests {
         std::fs::write(&trash_path, b"CONTENT").unwrap();
 
         let conn = db::connect_in_memory().unwrap();
-        let file_id = db::test_insert_minimal_file(&conn, &original_path.to_string_lossy(), None).unwrap();
+        let file_id =
+            db::test_insert_minimal_file(&conn, &original_path.to_string_lossy(), None).unwrap();
         let deleted_at = chrono::Utc::now().to_rfc3339();
-        db::soft_delete_file(&conn, file_id, Some(&trash_path.to_string_lossy()), &deleted_at).unwrap();
+        db::soft_delete_file(
+            &conn,
+            file_id,
+            Some(&trash_path.to_string_lossy()),
+            &deleted_at,
+        )
+        .unwrap();
 
         // The trigger fails exactly the change from deleted to restored, after the
         // file was already moved back.
@@ -245,13 +312,29 @@ mod tests {
         let file = db::get_file(&conn, file_id).unwrap().unwrap();
         let result = restore_file_with_conn(&conn, &file, file_id, &[]);
 
-        assert!(result.is_err(), "must surface the db::restore_file failure raised by the trigger");
-        assert!(trash_path.exists(), "file must be moved back into the trash after db::restore_file failed");
-        assert!(!original_path.exists(), "destination must not exist after the rollback");
+        assert!(
+            result.is_err(),
+            "must surface the db::restore_file failure raised by the trigger"
+        );
+        assert!(
+            trash_path.exists(),
+            "file must be moved back into the trash after db::restore_file failed"
+        );
+        assert!(
+            !original_path.exists(),
+            "destination must not exist after the rollback"
+        );
         let still_deleted: Option<String> = conn
-            .query_row("SELECT deleted_at FROM files WHERE id = ?1", [file_id], |r| r.get(0))
+            .query_row(
+                "SELECT deleted_at FROM files WHERE id = ?1",
+                [file_id],
+                |r| r.get(0),
+            )
             .unwrap();
-        assert!(still_deleted.is_some(), "db must still show the file as deleted after the failed restore");
+        assert!(
+            still_deleted.is_some(),
+            "db must still show the file as deleted after the failed restore"
+        );
     }
 }
 
@@ -269,16 +352,27 @@ mod catalog_removal_restore_tests {
         std::fs::create_dir_all(&trash).unwrap();
         let path = models.join("model.stl");
         std::fs::write(&path, b"original model bytes").unwrap();
-        let folder = db::insert_folder_with_parent(&conn, "models", None, models.to_str().unwrap()).unwrap();
+        let folder =
+            db::insert_folder_with_parent(&conn, "models", None, models.to_str().unwrap()).unwrap();
         let id = db::test_insert_minimal_file(&conn, path.to_str().unwrap(), Some(folder)).unwrap();
-        delete_file_with_conn(&conn, &db::get_file(&conn, id).unwrap().unwrap(), id, &trash).unwrap();
+        delete_file_with_conn(
+            &conn,
+            &db::get_file(&conn, id).unwrap().unwrap(),
+            id,
+            &trash,
+        )
+        .unwrap();
         super::super::catalog_removal::remove_folder_with_conn(&conn, &folder.to_string()).unwrap();
         let trashed = db::get_file(&conn, id).unwrap().unwrap();
         assert_eq!(trashed.folder_id, None);
         assert!(trashed.deleted_at.is_some());
         restore_file_with_conn(&conn, &trashed, id, &[]).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"original model bytes");
-        assert!(db::get_file(&conn, id).unwrap().unwrap().deleted_at.is_none());
+        assert!(db::get_file(&conn, id)
+            .unwrap()
+            .unwrap()
+            .deleted_at
+            .is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -296,10 +390,23 @@ mod restore_into_missing_folder_tests {
         std::fs::create_dir_all(&dir_b).unwrap();
         std::fs::create_dir_all(&trash).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        db::printer_link::set_setting(&conn, folders::SETTING_CATALOG_BASE_DIR, &base.to_string_lossy()).unwrap();
-        let base_id = db::insert_folder_with_parent(&conn, "catalog", None, &base.to_string_lossy()).unwrap();
-        let a = db::insert_folder_with_parent(&conn, "A", Some(base_id), &base.join("A").to_string_lossy()).unwrap();
-        let b = db::insert_folder_with_parent(&conn, "B", Some(a), &dir_b.to_string_lossy()).unwrap();
+        db::printer_link::set_setting(
+            &conn,
+            folders::SETTING_CATALOG_BASE_DIR,
+            &base.to_string_lossy(),
+        )
+        .unwrap();
+        let base_id =
+            db::insert_folder_with_parent(&conn, "catalog", None, &base.to_string_lossy()).unwrap();
+        let a = db::insert_folder_with_parent(
+            &conn,
+            "A",
+            Some(base_id),
+            &base.join("A").to_string_lossy(),
+        )
+        .unwrap();
+        let b =
+            db::insert_folder_with_parent(&conn, "B", Some(a), &dir_b.to_string_lossy()).unwrap();
         let path = dir_b.join("m.3mf");
         std::fs::write(&path, b"bytes").unwrap();
         let id = db::test_insert_minimal_file(&conn, &path.to_string_lossy(), Some(b)).unwrap();
@@ -327,7 +434,9 @@ mod restore_into_missing_folder_tests {
             )
             .unwrap();
         assert_eq!(PathBuf::from(folder.0), base.join("A").join("B"));
-        let rows: i64 = conn.query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0)).unwrap();
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(rows, 3, "base, A and B again, without duplicates");
     }
 
@@ -339,15 +448,30 @@ mod restore_into_missing_folder_tests {
         std::fs::create_dir_all(base.join("A")).unwrap();
         std::fs::create_dir_all(&trash).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        db::printer_link::set_setting(&conn, folders::SETTING_CATALOG_BASE_DIR, &base.to_string_lossy()).unwrap();
-        let base_id = db::insert_folder_with_parent(&conn, "catalog", None, &base.to_string_lossy()).unwrap();
-        let a = db::insert_folder_with_parent(&conn, "A", Some(base_id), &base.join("A").to_string_lossy()).unwrap();
+        db::printer_link::set_setting(
+            &conn,
+            folders::SETTING_CATALOG_BASE_DIR,
+            &base.to_string_lossy(),
+        )
+        .unwrap();
+        let base_id =
+            db::insert_folder_with_parent(&conn, "catalog", None, &base.to_string_lossy()).unwrap();
+        let a = db::insert_folder_with_parent(
+            &conn,
+            "A",
+            Some(base_id),
+            &base.join("A").to_string_lossy(),
+        )
+        .unwrap();
         let ids = ["one.3mf", "two.3mf"].map(|n| {
             let path = base.join("A").join(n);
             std::fs::write(&path, n.as_bytes()).unwrap();
             db::test_insert_minimal_file(&conn, &path.to_string_lossy(), Some(a)).unwrap()
         });
-        assert_eq!(super::super::folder_trash::trash_folder_for_test(&conn, a, &trash), 2);
+        assert_eq!(
+            super::super::folder_trash::trash_folder_for_test(&conn, a, &trash),
+            2
+        );
         (conn, base, ids)
     }
 
@@ -366,10 +490,20 @@ mod restore_into_missing_folder_tests {
         restore(&conn, one);
         restore(&conn, two);
         let first = folder_of(&conn, one).expect("first model is assigned");
-        assert_eq!(folder_of(&conn, two), Some(first), "the second model must join the recreated folder");
-        let path: String = conn.query_row("SELECT path FROM folders WHERE id = ?1", [first], |r| r.get(0)).unwrap();
+        assert_eq!(
+            folder_of(&conn, two),
+            Some(first),
+            "the second model must join the recreated folder"
+        );
+        let path: String = conn
+            .query_row("SELECT path FROM folders WHERE id = ?1", [first], |r| {
+                r.get(0)
+            })
+            .unwrap();
         assert_eq!(PathBuf::from(path), base.join("A"));
-        let rows: i64 = conn.query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0)).unwrap();
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(rows, 2, "base and A, no duplicates");
     }
 
@@ -378,9 +512,23 @@ mod restore_into_missing_folder_tests {
         let (conn, base, [one, two]) = two_models_trashed("restore_stale_assignment");
         restore(&conn, one);
         let a = folder_of(&conn, one).unwrap();
-        let other = db::insert_folder_with_parent(&conn, "Other", None, &base.join("Other").to_string_lossy()).unwrap();
-        conn.execute("UPDATE files SET folder_id = ?1 WHERE id = ?2", [other, two]).unwrap();
-        conn.execute("UPDATE files SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?1", [two]).unwrap();
+        let other = db::insert_folder_with_parent(
+            &conn,
+            "Other",
+            None,
+            &base.join("Other").to_string_lossy(),
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE files SET folder_id = ?1 WHERE id = ?2",
+            [other, two],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE files SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?1",
+            [two],
+        )
+        .unwrap();
         restore(&conn, two);
         assert_eq!(folder_of(&conn, two), Some(a));
     }
@@ -395,8 +543,10 @@ mod restore_into_missing_folder_tests {
         std::fs::create_dir_all(&trash).unwrap();
         let conn = db::connect_in_memory().unwrap();
         // The trashed folder is a catalog root of its own; no base folder setting exists.
-        let t = db::insert_folder_with_parent(&conn, "Technik2", None, &technik.to_string_lossy()).unwrap();
-        let s = db::insert_folder_with_parent(&conn, "Sub", Some(t), &sub.to_string_lossy()).unwrap();
+        let t = db::insert_folder_with_parent(&conn, "Technik2", None, &technik.to_string_lossy())
+            .unwrap();
+        let s =
+            db::insert_folder_with_parent(&conn, "Sub", Some(t), &sub.to_string_lossy()).unwrap();
         let path = sub.join("m.3mf");
         std::fs::write(&path, b"bytes").unwrap();
         let id = db::test_insert_minimal_file(&conn, &path.to_string_lossy(), Some(s)).unwrap();
@@ -406,14 +556,26 @@ mod restore_into_missing_folder_tests {
         let file = db::get_file(&conn, id).unwrap().unwrap();
         restore_file_with_conn(&conn, &file, id, &[]).unwrap();
         assert!(path.exists());
-        let folder_id = db::get_file(&conn, id).unwrap().unwrap().folder_id.expect("assigned to a folder again");
+        let folder_id = db::get_file(&conn, id)
+            .unwrap()
+            .unwrap()
+            .folder_id
+            .expect("assigned to a folder again");
         let (name, parent): (String, Option<i64>) = conn
-            .query_row("SELECT name, parent_id FROM folders WHERE id = ?1", [folder_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT name, parent_id FROM folders WHERE id = ?1",
+                [folder_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
         assert_eq!(name, "Sub");
         let parent = parent.expect("Sub hangs below the recreated Technik2");
         let top: (String, Option<i64>) = conn
-            .query_row("SELECT name, parent_id FROM folders WHERE id = ?1", [parent], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT name, parent_id FROM folders WHERE id = ?1",
+                [parent],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
         assert_eq!(top, ("Technik2".to_string(), None));
     }
@@ -428,22 +590,44 @@ mod restore_into_missing_folder_tests {
         std::fs::create_dir_all(base.join("A")).unwrap();
         std::fs::create_dir_all(&trash).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        db::printer_link::set_setting(&conn, folders::SETTING_CATALOG_BASE_DIR, &base.to_string_lossy()).unwrap();
-        let base_id = db::insert_folder_with_parent(&conn, "catalog", None, &base.to_string_lossy()).unwrap();
-        let a = db::insert_folder_with_parent(&conn, "A", Some(base_id), &base.join("A").to_string_lossy()).unwrap();
+        db::printer_link::set_setting(
+            &conn,
+            folders::SETTING_CATALOG_BASE_DIR,
+            &base.to_string_lossy(),
+        )
+        .unwrap();
+        let base_id =
+            db::insert_folder_with_parent(&conn, "catalog", None, &base.to_string_lossy()).unwrap();
+        let a = db::insert_folder_with_parent(
+            &conn,
+            "A",
+            Some(base_id),
+            &base.join("A").to_string_lossy(),
+        )
+        .unwrap();
         let ids = ["one.3mf", "two.3mf"].map(|n| {
             let path = base.join("A").join(n);
             std::fs::write(&path, n.as_bytes()).unwrap();
             let id = db::test_insert_minimal_file(&conn, &path.to_string_lossy(), Some(a)).unwrap();
-            delete_file_with_conn(&conn, &db::get_file(&conn, id).unwrap().unwrap(), id, &trash).unwrap();
+            delete_file_with_conn(
+                &conn,
+                &db::get_file(&conn, id).unwrap().unwrap(),
+                id,
+                &trash,
+            )
+            .unwrap();
             id
         });
         super::super::catalog_removal::remove_folder_with_conn(&conn, &a.to_string()).unwrap();
-        let rows_before: i64 = conn.query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0)).unwrap();
+        let rows_before: i64 = conn
+            .query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0))
+            .unwrap();
         for id in ids {
             restore(&conn, id);
         }
-        let rows_after: i64 = conn.query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0)).unwrap();
+        let rows_after: i64 = conn
+            .query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(rows_after, rows_before);
         assert_eq!(folder_of(&conn, ids[0]), None);
         assert_eq!(folder_of(&conn, ids[1]), None);
@@ -459,24 +643,48 @@ mod restore_into_missing_folder_tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::create_dir_all(&trash).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        db::printer_link::set_setting(&conn, folders::SETTING_CATALOG_BASE_DIR, &base.to_string_lossy()).unwrap();
-        let base_id = db::insert_folder_with_parent(&conn, "catalog", None, &base.to_string_lossy()).unwrap();
-        let w = db::insert_folder_with_parent(&conn, "Werkstatt", Some(base_id), &dir.to_string_lossy()).unwrap();
+        db::printer_link::set_setting(
+            &conn,
+            folders::SETTING_CATALOG_BASE_DIR,
+            &base.to_string_lossy(),
+        )
+        .unwrap();
+        let base_id =
+            db::insert_folder_with_parent(&conn, "catalog", None, &base.to_string_lossy()).unwrap();
+        let w = db::insert_folder_with_parent(
+            &conn,
+            "Werkstatt",
+            Some(base_id),
+            &dir.to_string_lossy(),
+        )
+        .unwrap();
         std::fs::write(dir.join("notiz.txt"), b"foreign").unwrap();
         let path = dir.join("Prisma.stl");
         std::fs::write(&path, b"bytes").unwrap();
         let id = db::test_insert_minimal_file(&conn, &path.to_string_lossy(), Some(w)).unwrap();
-        assert_eq!(super::super::folder_trash::trash_folder_for_test(&conn, w, &trash), 1);
-        assert!(dir.join("notiz.txt").exists(), "the directory stays because of the foreign file");
+        assert_eq!(
+            super::super::folder_trash::trash_folder_for_test(&conn, w, &trash),
+            1
+        );
+        assert!(
+            dir.join("notiz.txt").exists(),
+            "the directory stays because of the foreign file"
+        );
         restore(&conn, id);
         let folder_id = folder_of(&conn, id).expect("model must hang at a folder row again");
         let (path_db, parent): (String, Option<i64>) = conn
-            .query_row("SELECT path, parent_id FROM folders WHERE id = ?1", [folder_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT path, parent_id FROM folders WHERE id = ?1",
+                [folder_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
         assert_eq!(PathBuf::from(path_db), dir);
         assert_eq!(parent, Some(base_id));
         assert_eq!(std::fs::read(dir.join("notiz.txt")).unwrap(), b"foreign");
-        let marks: i64 = conn.query_row("SELECT COUNT(*) FROM folder_trash_origin", [], |r| r.get(0)).unwrap();
+        let marks: i64 = conn
+            .query_row("SELECT COUNT(*) FROM folder_trash_origin", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(marks, 0, "the mark is used up by the restore");
     }
 
@@ -486,9 +694,20 @@ mod restore_into_missing_folder_tests {
         let file = db::get_file(&conn, id).unwrap().unwrap();
         let result = restore_file_with_conn(&conn, &file, id, std::slice::from_ref(&base));
         assert!(result.is_err());
-        assert!(!base.join("A").exists(), "no directory may be created in a sensitive location");
-        assert!(db::get_file(&conn, id).unwrap().unwrap().deleted_at.is_some());
-        assert_eq!(std::fs::read_dir(trash).unwrap().count(), 1, "file stays in the trash");
+        assert!(
+            !base.join("A").exists(),
+            "no directory may be created in a sensitive location"
+        );
+        assert!(db::get_file(&conn, id)
+            .unwrap()
+            .unwrap()
+            .deleted_at
+            .is_some());
+        assert_eq!(
+            std::fs::read_dir(trash).unwrap().count(),
+            1,
+            "file stays in the trash"
+        );
     }
 
     #[test]
@@ -502,9 +721,14 @@ mod restore_into_missing_folder_tests {
         .unwrap();
         let file = db::get_file(&conn, id).unwrap().unwrap();
         assert!(restore_file_with_conn(&conn, &file, id, &[]).is_err());
-        assert!(!base.join("A").exists(), "recreated directories must be undone");
+        assert!(
+            !base.join("A").exists(),
+            "recreated directories must be undone"
+        );
         assert_eq!(std::fs::read_dir(trash).unwrap().count(), 1);
-        let rows: i64 = conn.query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0)).unwrap();
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(rows, 1, "only the base row remains");
     }
 }

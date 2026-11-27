@@ -1,0 +1,68 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { invoke } from '../../lib/transport';
+import type { FileSplitResult, SplitResult } from '../../lib/api/splitter';
+import { de } from '../../i18n/de';
+import { SplitResultPreview } from './SplitResultPreview';
+import { show } from './testSupport';
+
+vi.mock('../../lib/transport', () => ({ invoke: vi.fn() }));
+vi.mock('./SplitPreview', () => ({ SplitPreview: (props: unknown) => <div data-testid="geometry">{JSON.stringify(props)}</div> }));
+beforeEach(() => vi.mocked(invoke).mockReset());
+function buffer(x: number) {
+  const header = JSON.stringify([{ vertexCount: 3, hasNormal: false, indexCount: 3 }]);
+  const bytes = new TextEncoder().encode(header + ' '.repeat((4 - header.length % 4) % 4));
+  const data = new ArrayBuffer(4 + bytes.length + 48);
+  new DataView(data).setUint32(0, bytes.length, true);
+  new Uint8Array(data, 4, bytes.length).set(bytes);
+  new Float32Array(data, 4 + bytes.length, 9).set([x, 0, 0, x + 1, 0, 0, x, 1, 1]);
+  new Uint32Array(data, 4 + bytes.length + 36, 3).set([0, 1, 2]);
+  return data;
+}
+const result: FileSplitResult = { sessionId: 's', files: ['a.3mf', 'b.3mf'], connectorParts: [] };
+it('loads and decodes each session file in file order with radial spread and highlighting', async () => {
+  let finish!: (value: ArrayBuffer) => void;
+  vi.mocked(invoke).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(buffer(10));
+  const view = show(<SplitResultPreview result={result} planes={[]} spread={8} highlighted={1} />);
+  expect(screen.getByRole('progressbar', { name: de.splitLoadingParts })).toBeVisible();
+  expect(invoke).toHaveBeenCalledWith('splitter_session_geometry', { sessionId: 's', file: 'a.3mf' });
+  expect(invoke).toHaveBeenCalledWith('splitter_session_geometry', { sessionId: 's', file: 'b.3mf' });
+  await act(async () => finish(buffer(0)));
+  const geometry = JSON.parse(screen.getByTestId('geometry').textContent!);
+  expect(geometry.resultParts.map((p: { direction: number[] }) => p.direction)).toEqual([[-1, 0, 0], [1, 0, 0]]);
+  expect(geometry.meshes[0].position['0']).toBe(0);
+  expect(geometry.meshes[1].position['0']).toBe(10);
+  expect(geometry.spread).toBe(8);
+  expect(geometry.highlighted).toBe(1);
+  expect(geometry.planes).toEqual([]);
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  view.unmount();
+});
+it('uses cut sides and normals for plane results', async () => {
+  const cut: SplitResult = { sessionId: 'cut', backend: 'kernel', exact: true, capped: true, parts: [1, -1].map((side, index) => ({
+    index, file: `${index}.3mf`, triangles: 1, volumeMm3: 10, bboxMin: [0, 0, 0], bboxMax: [1, 1, 1], sides: [side], watertight: true,
+  })) };
+  vi.mocked(invoke).mockResolvedValue(buffer(0));
+  show(<SplitResultPreview result={cut} planes={[{ origin: [0, 0, 0], normal: [0, 0, 1] }]} spread={4} highlighted={null} />);
+  const geometry = JSON.parse((await screen.findByTestId('geometry')).textContent!);
+  expect(geometry.resultParts.map((p: { direction: number[] }) => p.direction)).toEqual([[0, 0, 0.5], [0, 0, -0.5]]);
+});
+it('shows translated errors and retries failed geometry', async () => {
+  vi.mocked(invoke).mockRejectedValue({ message: 'splitterFailed', expected: true, params: ['splitterErrGeometryFailed'] });
+  show(<SplitResultPreview result={result} planes={[]} spread={0} highlighted={null} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent(de.splitterErrGeometryFailed);
+  vi.mocked(invoke).mockResolvedValue(buffer(0));
+  fireEvent.click(screen.getByRole('button', { name: de.splitterRetry }));
+  await screen.findByTestId('geometry');
+});
+it('ignores late responses from a replaced result', async () => {
+  let finish!: (value: ArrayBuffer) => void;
+  vi.mocked(invoke).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const view = show(<SplitResultPreview result={{ ...result, files: ['old.3mf'] }} planes={[]} spread={0} highlighted={null} />);
+  view.unmount();
+  vi.mocked(invoke).mockResolvedValue(buffer(20));
+  show(<SplitResultPreview result={{ ...result, sessionId: 'new', files: ['new.3mf'] }} planes={[]} spread={0} highlighted={null} />);
+  await screen.findByTestId('geometry');
+  await act(async () => finish(buffer(0)));
+  await waitFor(() => expect(JSON.parse(screen.getByTestId('geometry').textContent!).meshes[0].position['0']).toBe(20));
+});

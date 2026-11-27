@@ -5,10 +5,10 @@ use std::f64::consts::PI;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::error::DbError;
-use crate::error_code::ErrorCode;
 use crate::db::models::NewPrintLogEntry;
 use crate::db::printer_link::{get_job, mark_job_confirmed, mark_job_ignored};
 use crate::db::printers::round_tenth;
+use crate::error_code::ErrorCode;
 
 /// First word in lowercase: "PLA Matt" -> "pla", "PETG-CF" -> "petg".
 pub fn normalize_material(m: &str) -> String {
@@ -109,10 +109,16 @@ pub fn spool_info(conn: &Connection, spool_id: i64) -> Result<Option<SpoolInfo>,
 /// filament). An unknown ID passes - `spool_info` reports that.
 pub fn ensure_filament(conn: &Connection, spool_id: i64) -> Result<(), DbError> {
     let kind: Option<String> = conn
-        .query_row("SELECT kind FROM filament_spools WHERE id = ?1", params![spool_id], |r| r.get(0))
+        .query_row(
+            "SELECT kind FROM filament_spools WHERE id = ?1",
+            params![spool_id],
+            |r| r.get(0),
+        )
         .optional()?;
     if kind.as_deref() == Some("resin") {
-        return Err(DbError::Other("Resin kann nicht über die Druckeranbindung abgebucht werden".into()));
+        return Err(DbError::Other(
+            "Resin kann nicht über die Druckeranbindung abgebucht werden".into(),
+        ));
     }
     Ok(())
 }
@@ -139,10 +145,20 @@ pub fn confirm_job(conn: &mut Connection, d: &Decision, decided_at: &str) -> Res
         .filter(|j| j.state == "open")
         .ok_or_else(|| DbError::Other("Druck ist nicht mehr offen".into()))?;
     ensure_filament(&tx, d.spool_id)?;
-    let spool = spool_info(&tx, d.spool_id)?.ok_or_else(|| DbError::Other("Spule nicht gefunden".into()))?;
-    let g = grams(job.used_mm, job.slicer_total_mm, job.slicer_weight_g, spool.diameter_mm, &spool.material);
+    let spool = spool_info(&tx, d.spool_id)?
+        .ok_or_else(|| DbError::Other("Spule nicht gefunden".into()))?;
+    let g = grams(
+        job.used_mm,
+        job.slicer_total_mm,
+        job.slicer_weight_g,
+        spool.diameter_mm,
+        &spool.material,
+    );
     let rest = round_tenth((spool.remaining_weight_g - g).max(0.0));
-    tx.execute("UPDATE filament_spools SET remaining_weight_g = ?2 WHERE id = ?1", params![d.spool_id, rest])?;
+    tx.execute(
+        "UPDATE filament_spools SET remaining_weight_g = ?2 WHERE id = ?1",
+        params![d.spool_id, rest],
+    )?;
     if let Some(file_id) = d.file_id {
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM files WHERE id = ?1 AND deleted_at IS NULL)",
@@ -152,13 +168,22 @@ pub fn confirm_job(conn: &mut Connection, d: &Decision, decided_at: &str) -> Res
         if !exists {
             return Err(DbError::Other("Modell nicht gefunden".into()));
         }
-        let printer_name: String = tx.query_row("SELECT name FROM printers WHERE id = ?1", params![job.printer_id], |r| r.get(0))?;
+        let printer_name: String = tx.query_row(
+            "SELECT name FROM printers WHERE id = ?1",
+            params![job.printer_id],
+            |r| r.get(0),
+        )?;
         crate::db::insert_print_log_entry(
             &tx,
             &NewPrintLogEntry {
                 file_id,
                 printed_at: rfc3339_from_unix(job.ended_at),
-                note: Some(log_note(&printer_name, g, &job.outcome, partial_percent(job.used_mm, job.slicer_total_mm))),
+                note: Some(log_note(
+                    &printer_name,
+                    g,
+                    &job.outcome,
+                    partial_percent(job.used_mm, job.slicer_total_mm),
+                )),
                 photo_png: None,
             },
         )?;
@@ -181,19 +206,30 @@ pub fn ignore_job(conn: &Connection, job_id: i64, decided_at: &str) -> Result<()
 /// Sets or clears why a print ended early (`reason = None` clears reason and note). Works in
 /// every state, also for prints the program closed itself. The note is trimmed, an empty one
 /// is dropped and a long one is cut at a character boundary.
-pub fn set_job_failure(conn: &Connection, job_id: i64, reason: Option<&str>, note: Option<&str>) -> Result<(), DbError> {
+pub fn set_job_failure(
+    conn: &Connection,
+    job_id: i64,
+    reason: Option<&str>,
+    note: Option<&str>,
+) -> Result<(), DbError> {
     if let Some(code) = reason {
         if !crate::printer_link::failure::is_failure_reason(code) {
             return Err(DbError::coded(ErrorCode::PrintFailureReasonUnknown));
         }
     }
-    let job = get_job(conn, job_id)?.ok_or_else(|| DbError::coded(ErrorCode::PrinterJobNotFound))?;
+    let job =
+        get_job(conn, job_id)?.ok_or_else(|| DbError::coded(ErrorCode::PrinterJobNotFound))?;
     if job.outcome != "partial" {
         return Err(DbError::coded(ErrorCode::PrinterJobNotPartial));
     }
     let note = reason.and_then(|_| {
         let trimmed = note?.trim();
-        (!trimmed.is_empty()).then(|| trimmed.chars().take(crate::printer_link::failure::MAX_NOTE_CHARS).collect::<String>())
+        (!trimmed.is_empty()).then(|| {
+            trimmed
+                .chars()
+                .take(crate::printer_link::failure::MAX_NOTE_CHARS)
+                .collect::<String>()
+        })
     });
     conn.execute(
         "UPDATE printer_jobs SET failure_reason = ?2, failure_note = ?3 WHERE id = ?1",
@@ -203,7 +239,11 @@ pub fn set_job_failure(conn: &Connection, job_id: i64, reason: Option<&str>, not
 }
 
 /// Each decision in its own transaction. Returns (confirmed, failed).
-pub fn confirm_many(conn: &mut Connection, decisions: &[Decision], decided_at: &str) -> (usize, usize) {
+pub fn confirm_many(
+    conn: &mut Connection,
+    decisions: &[Decision],
+    decided_at: &str,
+) -> (usize, usize) {
     let mut ok = 0;
     let mut failed = 0;
     for d in decisions {
@@ -224,9 +264,18 @@ mod pure_tests {
 
     #[test]
     fn grams_follow_the_slicer_weight_of_the_sv08_prints() {
-        assert_eq!(grams(303.265800000015, Some(279.17), Some(0.83), 1.75, "PLA"), 0.9);
-        assert_eq!(grams(18464.74639999127, Some(18440.65), Some(55.0), 1.75, "PLA"), 55.1);
-        assert_eq!(grams(1331.9600600000035, Some(3440.41), Some(10.26), 1.75, "PLA"), 4.0);
+        assert_eq!(
+            grams(303.265800000015, Some(279.17), Some(0.83), 1.75, "PLA"),
+            0.9
+        );
+        assert_eq!(
+            grams(18464.74639999127, Some(18440.65), Some(55.0), 1.75, "PLA"),
+            55.1
+        );
+        assert_eq!(
+            grams(1331.9600600000035, Some(3440.41), Some(10.26), 1.75, "PLA"),
+            4.0
+        );
     }
 
     #[test]
@@ -288,22 +337,28 @@ mod db_tests {
                  VALUES (101, 'PETG', 1.75, 1000, 0.5, '2026-09-24');",
         )
         .unwrap();
-        let fid = crate::db::test_insert_minimal_file(&conn, "Distanzhülse 13,40mm.3mf", None).unwrap();
-        conn.execute("UPDATE files SET queue_position = 1 WHERE id = ?1", [fid]).unwrap();
-        insert_job_if_new(&conn, 1, &RemoteJob {
-            remote_id: "00003F".into(),
-            file_name: "Distanzhulse_13,40mm_PLA_0.2_6m29s.gcode".into(),
-            outcome: JobOutcome::Completed,
-            raw_status: "completed".into(),
-            ended_at: 1789042135.8,
-            print_duration_s: 394.65,
-            used_mm: 303.2658,
-            deductible: true,
-            slicer_total_mm: Some(279.17),
-            slicer_weight_g: Some(0.83),
-            material: Some("PLA".into()),
-            thumbnail_path: None,
-        })
+        let fid =
+            crate::db::test_insert_minimal_file(&conn, "Distanzhülse 13,40mm.3mf", None).unwrap();
+        conn.execute("UPDATE files SET queue_position = 1 WHERE id = ?1", [fid])
+            .unwrap();
+        insert_job_if_new(
+            &conn,
+            1,
+            &RemoteJob {
+                remote_id: "00003F".into(),
+                file_name: "Distanzhulse_13,40mm_PLA_0.2_6m29s.gcode".into(),
+                outcome: JobOutcome::Completed,
+                raw_status: "completed".into(),
+                ended_at: 1789042135.8,
+                print_duration_s: 394.65,
+                used_mm: 303.2658,
+                deductible: true,
+                slicer_total_mm: Some(279.17),
+                slicer_weight_g: Some(0.83),
+                material: Some("PLA".into()),
+                thumbnail_path: None,
+            },
+        )
         .unwrap();
         conn
     }
@@ -313,7 +368,8 @@ mod db_tests {
     }
 
     fn file_id(conn: &Connection) -> i64 {
-        conn.query_row("SELECT id FROM files LIMIT 1", [], |r| r.get(0)).unwrap()
+        conn.query_row("SELECT id FROM files LIMIT 1", [], |r| r.get(0))
+            .unwrap()
     }
 
     #[test]
@@ -328,15 +384,41 @@ mod db_tests {
         let mut conn = setup();
         let job = first_job(&conn);
         let fid = file_id(&conn);
-        let g = confirm_job(&mut conn, &Decision { job_id: job, spool_id: 100, file_id: Some(fid) }, "2026-09-24T20:00:00Z").unwrap();
+        let g = confirm_job(
+            &mut conn,
+            &Decision {
+                job_id: job,
+                spool_id: 100,
+                file_id: Some(fid),
+            },
+            "2026-09-24T20:00:00Z",
+        )
+        .unwrap();
         assert_eq!(g, 0.9);
-        let rest: f64 = conn.query_row("SELECT remaining_weight_g FROM filament_spools WHERE id = 100", [], |r| r.get(0)).unwrap();
+        let rest: f64 = conn
+            .query_row(
+                "SELECT remaining_weight_g FROM filament_spools WHERE id = 100",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(rest, 611.5);
-        let (status, queue): (String, Option<i64>) =
-            conn.query_row("SELECT print_status, queue_position FROM files WHERE id = ?1", [fid], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let (status, queue): (String, Option<i64>) = conn
+            .query_row(
+                "SELECT print_status, queue_position FROM files WHERE id = ?1",
+                [fid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
         assert_eq!(status, "printed");
         assert_eq!(queue, None);
-        let note: String = conn.query_row("SELECT note FROM print_log WHERE file_id = ?1", [fid], |r| r.get(0)).unwrap();
+        let note: String = conn
+            .query_row(
+                "SELECT note FROM print_log WHERE file_id = ?1",
+                [fid],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(note, "Sovol SV08 · 0.9 g");
         assert!(list_open_jobs(&conn).unwrap().is_empty());
     }
@@ -345,8 +427,19 @@ mod db_tests {
     fn confirming_without_model_only_books_grams() {
         let mut conn = setup();
         let job = first_job(&conn);
-        confirm_job(&mut conn, &Decision { job_id: job, spool_id: 100, file_id: None }, "t").unwrap();
-        let logs: i64 = conn.query_row("SELECT COUNT(*) FROM print_log", [], |r| r.get(0)).unwrap();
+        confirm_job(
+            &mut conn,
+            &Decision {
+                job_id: job,
+                spool_id: 100,
+                file_id: None,
+            },
+            "t",
+        )
+        .unwrap();
+        let logs: i64 = conn
+            .query_row("SELECT COUNT(*) FROM print_log", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(logs, 0);
     }
 
@@ -354,8 +447,23 @@ mod db_tests {
     fn remaining_weight_never_goes_below_zero() {
         let mut conn = setup();
         let job = first_job(&conn);
-        confirm_job(&mut conn, &Decision { job_id: job, spool_id: 101, file_id: None }, "t").unwrap();
-        let rest: f64 = conn.query_row("SELECT remaining_weight_g FROM filament_spools WHERE id = 101", [], |r| r.get(0)).unwrap();
+        confirm_job(
+            &mut conn,
+            &Decision {
+                job_id: job,
+                spool_id: 101,
+                file_id: None,
+            },
+            "t",
+        )
+        .unwrap();
+        let rest: f64 = conn
+            .query_row(
+                "SELECT remaining_weight_g FROM filament_spools WHERE id = 101",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(rest, 0.0);
     }
 
@@ -363,9 +471,23 @@ mod db_tests {
     fn a_failing_step_rolls_everything_back() {
         let mut conn = setup();
         let job = first_job(&conn);
-        let err = confirm_job(&mut conn, &Decision { job_id: job, spool_id: 100, file_id: Some(999_999) }, "t");
+        let err = confirm_job(
+            &mut conn,
+            &Decision {
+                job_id: job,
+                spool_id: 100,
+                file_id: Some(999_999),
+            },
+            "t",
+        );
         assert!(err.is_err());
-        let rest: f64 = conn.query_row("SELECT remaining_weight_g FROM filament_spools WHERE id = 100", [], |r| r.get(0)).unwrap();
+        let rest: f64 = conn
+            .query_row(
+                "SELECT remaining_weight_g FROM filament_spools WHERE id = 100",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(rest, 612.4);
         assert_eq!(list_open_jobs(&conn).unwrap().len(), 1);
     }
@@ -374,7 +496,16 @@ mod db_tests {
     fn missing_spool_is_an_error() {
         let mut conn = setup();
         let job = first_job(&conn);
-        assert!(confirm_job(&mut conn, &Decision { job_id: job, spool_id: 555, file_id: None }, "t").is_err());
+        assert!(confirm_job(
+            &mut conn,
+            &Decision {
+                job_id: job,
+                spool_id: 555,
+                file_id: None
+            },
+            "t"
+        )
+        .is_err());
     }
 
     #[test]
@@ -387,11 +518,33 @@ mod db_tests {
         )
         .unwrap();
         let job = first_job(&conn);
-        let err = confirm_job(&mut conn, &Decision { job_id: job, spool_id: 200, file_id: None }, "t").unwrap_err();
-        assert!(err.to_string().contains("Resin"), "unerwartete Meldung: {err}");
-        let rest: f64 = conn.query_row("SELECT remaining_weight_g FROM filament_spools WHERE id = 200", [], |r| r.get(0)).unwrap();
+        let err = confirm_job(
+            &mut conn,
+            &Decision {
+                job_id: job,
+                spool_id: 200,
+                file_id: None,
+            },
+            "t",
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("Resin"),
+            "unerwartete Meldung: {err}"
+        );
+        let rest: f64 = conn
+            .query_row(
+                "SELECT remaining_weight_g FROM filament_spools WHERE id = 200",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(rest, 640.5);
-        assert_eq!(list_open_jobs(&conn).unwrap().len(), 1, "der Druck bleibt offen");
+        assert_eq!(
+            list_open_jobs(&conn).unwrap().len(),
+            1,
+            "der Druck bleibt offen"
+        );
         assert_eq!(spool_info(&conn, 200).unwrap(), None);
     }
 
@@ -415,27 +568,45 @@ mod db_tests {
         let job = first_job(&conn);
         ignore_job(&conn, job, "t").unwrap();
         assert!(ignore_job(&conn, job, "t").is_err());
-        assert!(confirm_job(&mut conn, &Decision { job_id: job, spool_id: 100, file_id: None }, "t").is_err());
+        assert!(confirm_job(
+            &mut conn,
+            &Decision {
+                job_id: job,
+                spool_id: 100,
+                file_id: None
+            },
+            "t"
+        )
+        .is_err());
     }
 
     /// A print that ended early, in the given way: offered (with usage) or closed by the program (without).
     fn ended_early(conn: &Connection, remote_id: &str, deductible: bool) -> i64 {
-        insert_job_if_new(conn, 1, &RemoteJob {
-            remote_id: remote_id.into(),
-            file_name: "Halter.gcode".into(),
-            outcome: JobOutcome::Partial,
-            raw_status: "cancelled".into(),
-            ended_at: 1789042200.0,
-            print_duration_s: 120.0,
-            used_mm: if deductible { 150.0 } else { 0.0 },
-            deductible,
-            slicer_total_mm: None,
-            slicer_weight_g: None,
-            material: None,
-            thumbnail_path: None,
-        })
+        insert_job_if_new(
+            conn,
+            1,
+            &RemoteJob {
+                remote_id: remote_id.into(),
+                file_name: "Halter.gcode".into(),
+                outcome: JobOutcome::Partial,
+                raw_status: "cancelled".into(),
+                ended_at: 1789042200.0,
+                print_duration_s: 120.0,
+                used_mm: if deductible { 150.0 } else { 0.0 },
+                deductible,
+                slicer_total_mm: None,
+                slicer_weight_g: None,
+                material: None,
+                thumbnail_path: None,
+            },
+        )
         .unwrap();
-        conn.query_row("SELECT id FROM printer_jobs WHERE remote_id = ?1", [remote_id], |r| r.get(0)).unwrap()
+        conn.query_row(
+            "SELECT id FROM printer_jobs WHERE remote_id = ?1",
+            [remote_id],
+            |r| r.get(0),
+        )
+        .unwrap()
     }
 
     fn failure_of(conn: &Connection, job: i64) -> (Option<String>, Option<String>) {
@@ -453,20 +624,43 @@ mod db_tests {
         let open = ended_early(&conn, "A@1", true);
         let closed = ended_early(&conn, "B@2", false);
         let confirmed = ended_early(&conn, "C@3", true);
-        confirm_job(&mut conn, &Decision { job_id: confirmed, spool_id: 100, file_id: None }, "t").unwrap();
+        confirm_job(
+            &mut conn,
+            &Decision {
+                job_id: confirmed,
+                spool_id: 100,
+                file_id: None,
+            },
+            "t",
+        )
+        .unwrap();
         let ignored = ended_early(&conn, "D@4", true);
         ignore_job(&conn, ignored, "t").unwrap();
         for job in [open, closed, confirmed, ignored] {
             set_job_failure(&conn, job, Some("clog"), None).unwrap();
-            assert_eq!(failure_of(&conn, job), (Some("clog".into()), None), "job {job}");
+            assert_eq!(
+                failure_of(&conn, job),
+                (Some("clog".into()), None),
+                "job {job}"
+            );
             set_job_failure(&conn, job, Some("other"), Some("  Kabel  ")).unwrap();
-            assert_eq!(failure_of(&conn, job), (Some("other".into()), Some("Kabel".into())));
+            assert_eq!(
+                failure_of(&conn, job),
+                (Some("other".into()), Some("Kabel".into()))
+            );
             set_job_failure(&conn, job, None, Some("left over")).unwrap();
-            assert_eq!(failure_of(&conn, job), (None, None), "null clears both fields");
+            assert_eq!(
+                failure_of(&conn, job),
+                (None, None),
+                "null clears both fields"
+            );
         }
         // Setting a reason decides nothing: state, booking and the auto flag stay.
         let stored = get_job(&conn, closed).unwrap().unwrap();
-        assert_eq!((stored.state.as_str(), stored.auto_closed), ("ignored", true));
+        assert_eq!(
+            (stored.state.as_str(), stored.auto_closed),
+            ("ignored", true)
+        );
     }
 
     #[test]
@@ -486,12 +680,31 @@ mod db_tests {
         let early = ended_early(&conn, "A@1", true);
         let finished = first_job(&conn);
         set_job_failure(&conn, early, Some("clog"), None).unwrap();
-        assert!(code_of(set_job_failure(&conn, early, Some("Clog"), None).unwrap_err(), ErrorCode::PrintFailureReasonUnknown));
-        assert!(code_of(set_job_failure(&conn, early, Some(""), None).unwrap_err(), ErrorCode::PrintFailureReasonUnknown));
-        assert_eq!(failure_of(&conn, early).0.as_deref(), Some("clog"), "a refused change leaves the old reason");
-        assert!(code_of(set_job_failure(&conn, finished, Some("clog"), None).unwrap_err(), ErrorCode::PrinterJobNotPartial));
-        assert!(code_of(set_job_failure(&conn, finished, None, None).unwrap_err(), ErrorCode::PrinterJobNotPartial));
-        assert!(code_of(set_job_failure(&conn, 424242, Some("clog"), None).unwrap_err(), ErrorCode::PrinterJobNotFound));
+        assert!(code_of(
+            set_job_failure(&conn, early, Some("Clog"), None).unwrap_err(),
+            ErrorCode::PrintFailureReasonUnknown
+        ));
+        assert!(code_of(
+            set_job_failure(&conn, early, Some(""), None).unwrap_err(),
+            ErrorCode::PrintFailureReasonUnknown
+        ));
+        assert_eq!(
+            failure_of(&conn, early).0.as_deref(),
+            Some("clog"),
+            "a refused change leaves the old reason"
+        );
+        assert!(code_of(
+            set_job_failure(&conn, finished, Some("clog"), None).unwrap_err(),
+            ErrorCode::PrinterJobNotPartial
+        ));
+        assert!(code_of(
+            set_job_failure(&conn, finished, None, None).unwrap_err(),
+            ErrorCode::PrinterJobNotPartial
+        ));
+        assert!(code_of(
+            set_job_failure(&conn, 424242, Some("clog"), None).unwrap_err(),
+            ErrorCode::PrinterJobNotFound
+        ));
     }
 
     #[test]
@@ -500,7 +713,18 @@ mod db_tests {
         let job = first_job(&conn);
         let (ok, failed) = confirm_many(
             &mut conn,
-            &[Decision { job_id: job, spool_id: 100, file_id: None }, Decision { job_id: 424242, spool_id: 100, file_id: None }],
+            &[
+                Decision {
+                    job_id: job,
+                    spool_id: 100,
+                    file_id: None,
+                },
+                Decision {
+                    job_id: 424242,
+                    spool_id: 100,
+                    file_id: None,
+                },
+            ],
             "t",
         );
         assert_eq!((ok, failed), (1, 1));
@@ -509,7 +733,10 @@ mod db_tests {
     #[test]
     fn notes_are_language_neutral() {
         assert_eq!(log_note("SV08", 0.9, "completed", None), "SV08 · 0.9 g");
-        assert_eq!(log_note("SV08", 4.0, "partial", Some(39)), "SV08 · 4.0 g · 39 %");
+        assert_eq!(
+            log_note("SV08", 4.0, "partial", Some(39)),
+            "SV08 · 4.0 g · 39 %"
+        );
         assert_eq!(log_note("SV08", 4.0, "partial", None), "SV08 · 4.0 g · ✕");
     }
 }

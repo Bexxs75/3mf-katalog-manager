@@ -20,9 +20,15 @@ pub enum Style {
 pub enum Prefix {
     PosixRoot,
     Drive(u8),
-    Unc { server: Range<usize>, share: Range<usize> },
+    Unc {
+        server: Range<usize>,
+        share: Range<usize>,
+    },
     VerbatimDrive(u8),
-    VerbatimUnc { server: Range<usize>, share: Range<usize> },
+    VerbatimUnc {
+        server: Range<usize>,
+        share: Range<usize>,
+    },
 }
 
 /// Anchor of a portable path. Only a type for now: the journal stores no anchor field yet.
@@ -77,7 +83,10 @@ fn is_sep(b: u8) -> bool {
 }
 
 fn windows_unit(s: &str) -> bool {
-    !s.is_empty() && s != "." && s != ".." && !s.chars().any(|c| c.is_control() || ":/\\".contains(c))
+    !s.is_empty()
+        && s != "."
+        && s != ".."
+        && !s.chars().any(|c| c.is_control() || ":/\\".contains(c))
 }
 
 impl RelPath {
@@ -140,7 +149,12 @@ impl NativePath {
             segments.push(at..at + s.len());
             at += s.len() + 1;
         }
-        Ok(Self { text: text.to_owned(), style: Style::Posix, prefix: Prefix::PosixRoot, segments })
+        Ok(Self {
+            text: text.to_owned(),
+            style: Style::Posix,
+            prefix: Prefix::PosixRoot,
+            segments,
+        })
     }
 
     fn parse_windows(text: &str) -> Result<Self> {
@@ -184,14 +198,21 @@ impl NativePath {
                 pos += s.len() + 1;
             }
         }
-        Ok(Self { text: text.to_owned(), style: Style::Windows, prefix, segments })
+        Ok(Self {
+            text: text.to_owned(),
+            style: Style::Windows,
+            prefix,
+            segments,
+        })
     }
 
     /// `X:` followed by a separator at `from`; returns the letter and the index after the separator.
     fn drive_at(text: &str, from: usize) -> Option<(u8, usize)> {
         let b = text.as_bytes();
-        (b.get(from)?.is_ascii_alphabetic() && *b.get(from + 1)? == b':' && is_sep(*b.get(from + 2)?))
-            .then(|| (b[from], from + 3))
+        (b.get(from)?.is_ascii_alphabetic()
+            && *b.get(from + 1)? == b':'
+            && is_sep(*b.get(from + 2)?))
+        .then(|| (b[from], from + 3))
     }
 
     /// `server` and `share` starting at `from`; returns both ranges and the index after the
@@ -242,7 +263,11 @@ impl NativePath {
                 format!("D:{}", l.to_ascii_uppercase() as char)
             }
             Prefix::Unc { server, share } | Prefix::VerbatimUnc { server, share } => {
-                format!("U:{}/{}", &self.text[server.clone()], &self.text[share.clone()])
+                format!(
+                    "U:{}/{}",
+                    &self.text[server.clone()],
+                    &self.text[share.clone()]
+                )
             }
         }
     }

@@ -10,7 +10,10 @@ fn main() {
     if args.first().map(String::as_str) == Some("step-worker") {
         std::process::exit(katalog_server::step_worker::worker_main(&args[1..]));
     }
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
         Ok(runtime) => runtime,
         Err(e) => {
             eprintln!("Fehler: Laufzeit nicht startbar: {e}");
@@ -84,7 +87,13 @@ async fn run() -> Result<(), String> {
         .map_err(|e| format!("Adresse nicht lesbar: {e}"))?;
     eprintln!("http://{address} – Katalog {mode}");
     // Trusted proxies are exempt from the per-peer limit; every other peer is limited by its own address.
-    katalog_server::transport::serve(listener, app, Some(katalog_server::transport::MAX_CONNECTIONS_PER_PEER), trusted_proxies, katalog_server::transport::shutdown_signal())
-        .await
-        .map_err(|e| format!("HTTP-Server fehlgeschlagen: {e}"))
+    katalog_server::transport::serve(
+        listener,
+        app,
+        Some(katalog_server::transport::MAX_CONNECTIONS_PER_PEER),
+        trusted_proxies,
+        katalog_server::transport::shutdown_signal(),
+    )
+    .await
+    .map_err(|e| format!("HTTP-Server fehlgeschlagen: {e}"))
 }

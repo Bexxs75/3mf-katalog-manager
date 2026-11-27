@@ -8,8 +8,9 @@ use std::path::Path;
 
 pub use error::StlError;
 pub use writer::{
-    select_meshes, write_stl, write_stl_as, write_stl_file, write_stl_file_as, write_stl_file_new, write_stl_file_new_as,
-    write_stl_file_with_limit, write_stl_with_limit, SourceStamp, StlFormat, StlScope, StlWriteError, MAX_STL_TRIANGLES,
+    select_meshes, write_stl, write_stl_as, write_stl_file, write_stl_file_as, write_stl_file_new,
+    write_stl_file_new_as, write_stl_file_with_limit, write_stl_with_limit, SourceStamp, StlFormat,
+    StlScope, StlWriteError, MAX_STL_TRIANGLES,
 };
 
 use crate::geometry::{signed_volume, BoundingBox};
@@ -30,7 +31,11 @@ pub fn parse_stl_bytes(bytes: &[u8]) -> Result<StlDocument, StlError> {
     parse_stl_bytes_limited(bytes, usize::MAX, usize::MAX)
 }
 
-pub(crate) fn parse_stl_bytes_limited(bytes: &[u8], vertices: usize, triangles: usize) -> Result<StlDocument, StlError> {
+pub(crate) fn parse_stl_bytes_limited(
+    bytes: &[u8],
+    vertices: usize,
+    triangles: usize,
+) -> Result<StlDocument, StlError> {
     let (vertices, triangles) = parser::parse_limited(bytes, vertices, triangles)?;
 
     let mut bbox = BoundingBox::empty();
@@ -165,9 +170,18 @@ mod tests {
     fn rejects_stl_without_triangles() {
         let mut empty_binary = vec![0u8; 80];
         empty_binary.extend_from_slice(&0u32.to_le_bytes());
-        for bytes in [Vec::new(), b"solid empty\nendsolid empty\n".to_vec(), b"hello".to_vec(), empty_binary] {
+        for bytes in [
+            Vec::new(),
+            b"solid empty\nendsolid empty\n".to_vec(),
+            b"hello".to_vec(),
+            empty_binary,
+        ] {
             let result = parse_stl_bytes(&bytes);
-            assert!(matches!(result, Err(StlError::Parse(_))), "accepted {} bytes without triangles", bytes.len());
+            assert!(
+                matches!(result, Err(StlError::Parse(_))),
+                "accepted {} bytes without triangles",
+                bytes.len()
+            );
         }
     }
 
@@ -197,8 +211,14 @@ mod tests {
         // - computed by hand (cb=(C-B)=[0,10,0], ab=(A-B)=[-10,0,0], cb x ab = [0,0,100]),
         // the normal must point to [0,0,1].
         let top_face_normal = normals[6];
-        assert!(top_face_normal[0].abs() < 1e-4, "unexpected: {top_face_normal:?}");
-        assert!(top_face_normal[1].abs() < 1e-4, "unexpected: {top_face_normal:?}");
+        assert!(
+            top_face_normal[0].abs() < 1e-4,
+            "unexpected: {top_face_normal:?}"
+        );
+        assert!(
+            top_face_normal[1].abs() < 1e-4,
+            "unexpected: {top_face_normal:?}"
+        );
         assert!(
             (top_face_normal[2] - 1.0).abs() < 1e-4,
             "unexpected: {top_face_normal:?}"

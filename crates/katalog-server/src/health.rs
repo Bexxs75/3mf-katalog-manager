@@ -26,26 +26,40 @@ pub fn target(lookup: impl Fn(&str) -> Option<String>) -> Result<(SocketAddr, St
     };
     let addr = SocketAddr::new(ip, bind.port());
     let host = lookup("KATALOG_ALLOWED_HOSTS")
-        .and_then(|v| v.split(',').map(str::trim).find(|h| !h.is_empty()).map(str::to_owned))
+        .and_then(|v| {
+            v.split(',')
+                .map(str::trim)
+                .find(|h| !h.is_empty())
+                .map(str::to_owned)
+        })
         .unwrap_or_else(|| addr.to_string());
     Ok((addr, host))
 }
 
 /// One GET against `/api/health`; `Ok` only for status 200.
 pub fn probe(addr: SocketAddr, host: &str) -> Result<(), String> {
-    let mut stream = TcpStream::connect_timeout(&addr, TIMEOUT).map_err(|e| format!("no connection to {addr}: {e}"))?;
-    stream.set_read_timeout(Some(TIMEOUT)).map_err(|e| e.to_string())?;
-    stream.set_write_timeout(Some(TIMEOUT)).map_err(|e| e.to_string())?;
+    let mut stream = TcpStream::connect_timeout(&addr, TIMEOUT)
+        .map_err(|e| format!("no connection to {addr}: {e}"))?;
+    stream
+        .set_read_timeout(Some(TIMEOUT))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(TIMEOUT))
+        .map_err(|e| e.to_string())?;
     // The forwarded-for header is only read behind a trusted proxy, where it is mandatory.
     let request = format!(
         "GET /api/health HTTP/1.1\r\nHost: {host}\r\nX-Forwarded-For: 127.0.0.1\r\nConnection: close\r\n\r\n"
     );
-    stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|e| e.to_string())?;
     let mut head = Vec::new();
     // Only the status line matters; stop after the first chunk that contains it.
     let mut buf = [0u8; 256];
     while !head.contains(&b'\n') && head.len() < 1024 {
-        let n = stream.read(&mut buf).map_err(|e| format!("no answer from {addr}: {e}"))?;
+        let n = stream
+            .read(&mut buf)
+            .map_err(|e| format!("no answer from {addr}: {e}"))?;
         if n == 0 {
             break;
         }
@@ -86,7 +100,8 @@ mod tests {
 
     #[test]
     fn running_server_with_200_is_healthy_and_gets_host_header() {
-        let (addr, handle) = serve_once("HTTP/1.1 200 OK\r\ncontent-length: 11\r\n\r\n{\"ok\":true}");
+        let (addr, handle) =
+            serve_once("HTTP/1.1 200 OK\r\ncontent-length: 11\r\n\r\n{\"ok\":true}");
         probe(addr, "katalog.example:8080").unwrap();
         let request = handle.join().unwrap();
         assert!(request.starts_with("GET /api/health HTTP/1.1\r\n"));
@@ -119,7 +134,10 @@ mod tests {
         assert_eq!(addr, "127.0.0.1:8080".parse().unwrap());
         assert_eq!(host, "katalog.home:8080");
         let (addr, host) = target(|_| None).unwrap();
-        assert_eq!((addr, host.as_str()), ("127.0.0.1:8080".parse().unwrap(), "127.0.0.1:8080"));
+        assert_eq!(
+            (addr, host.as_str()),
+            ("127.0.0.1:8080".parse().unwrap(), "127.0.0.1:8080")
+        );
         assert!(target(|k| (k == "KATALOG_BIND").then(|| "nonsense".into())).is_err());
     }
 }

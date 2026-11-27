@@ -1,8 +1,8 @@
 //! Tauri commands for the "detailed log" switch (see `diagnostics::verbose`)
 //! and for exporting a log excerpt for a bug report.
 
-use super::*;
 use super::runtime_environment::DesktopFeature;
+use super::*;
 use crate::db::printer_link::{get_setting, set_setting};
 use crate::diagnostics::{anonymize, export, form_url, verbose};
 
@@ -27,7 +27,10 @@ pub(crate) fn apply_verbose_state(conn: &Connection) -> VerboseLoggingDto {
         log::info!(target: "diagnose", "Ausführliches Protokoll automatisch ausgeschaltet");
     }
     log::set_max_level(verbose::level(active));
-    VerboseLoggingDto { enabled: active, until_ms: if active { until } else { None } }
+    VerboseLoggingDto {
+        enabled: active,
+        until_ms: if active { until } else { None },
+    }
 }
 
 #[tauri::command]
@@ -39,7 +42,11 @@ pub fn get_verbose_logging(state: State<AppState>) -> CmdResult<VerboseLoggingDt
 #[tauri::command]
 pub fn set_verbose_logging(state: State<AppState>, enabled: bool) -> CmdResult<VerboseLoggingDto> {
     let conn = lock_db(&state)?;
-    let value = if enabled { verbose::until_from(now_ms()).to_string() } else { String::new() };
+    let value = if enabled {
+        verbose::until_from(now_ms()).to_string()
+    } else {
+        String::new()
+    };
     set_setting(&conn, verbose::SETTING_KEY, &value).map_err(|e| e.to_string())?;
     log::info!(target: "diagnose", "Ausführliches Protokoll {}", if enabled { "eingeschaltet" } else { "ausgeschaltet" });
     Ok(apply_verbose_state(&conn))
@@ -73,7 +80,10 @@ impl PreviewCache {
     /// saving always writes exactly what was shown, never an older or
     /// already-superseded preview.
     fn take_for_save(&self, id: u64) -> Option<String> {
-        self.stored.as_ref().filter(|(cur, _)| *cur == id).map(|(_, text)| text.clone())
+        self.stored
+            .as_ref()
+            .filter(|(cur, _)| *cur == id)
+            .map(|(_, text)| text.clone())
     }
 }
 
@@ -87,9 +97,16 @@ impl DiagnosticsState {
         self.cache.lock().unwrap().reserve_id()
     }
 
-    fn store_preview(&self, id: u64, result: Result<Vec<anonymize::Segment>, String>) -> CmdResult<Vec<anonymize::Segment>> {
+    fn store_preview(
+        &self,
+        id: u64,
+        result: Result<Vec<anonymize::Segment>, String>,
+    ) -> CmdResult<Vec<anonymize::Segment>> {
         let segments = result?;
-        self.cache.lock().unwrap().store_if_newer(id, anonymize::to_text(&segments));
+        self.cache
+            .lock()
+            .unwrap()
+            .store_if_newer(id, anonymize::to_text(&segments));
         Ok(segments)
     }
 
@@ -126,17 +143,32 @@ pub fn get_bug_report_info() -> BugReportInfoDto {
     }
 }
 
-fn anonymize_context(app: &tauri::AppHandle, conn: &Connection, replace_file_names: bool) -> anonymize::Context {
+fn anonymize_context(
+    app: &tauri::AppHandle,
+    conn: &Connection,
+    replace_file_names: bool,
+) -> anonymize::Context {
     use tauri::Manager;
     let catalog_roots = db::list_folders(conn)
-        .map(|fs| fs.into_iter().filter(|f| f.parent_id.is_none()).map(|f| f.path).collect())
+        .map(|fs| {
+            fs.into_iter()
+                .filter(|f| f.parent_id.is_none())
+                .map(|f| f.path)
+                .collect()
+        })
         .unwrap_or_default();
     let printer_addresses = crate::db::printer_link::list_connections(conn)
         .map(|cs| cs.into_iter().map(|c| c.address).collect())
         .unwrap_or_default();
     anonymize::Context {
-        home: app.path().home_dir().ok().map(|p| p.to_string_lossy().into_owned()),
-        user: std::env::var("USER").or_else(|_| std::env::var("USERNAME")).ok(),
+        home: app
+            .path()
+            .home_dir()
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned()),
+        user: std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .ok(),
         host: gethostname::gethostname().into_string().ok(),
         catalog_roots,
         printer_addresses,
@@ -162,9 +194,11 @@ pub async fn preview_log_export(
     // The file read and the anonymizer's regex passes run on up to 1 MB of
     // text; run them off the async runtime's own thread so the UI thread
     // stays responsive.
-    let raw = tauri::async_runtime::spawn_blocking(move || export::collect_tail(&export::read_logs(&dir), export::EXPORT_LIMIT))
-        .await
-        .map_err(|e| e.to_string())?;
+    let raw = tauri::async_runtime::spawn_blocking(move || {
+        export::collect_tail(&export::read_logs(&dir), export::EXPORT_LIMIT)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     let contains_debug = export::contains_debug(&raw);
     let empty = raw.trim().is_empty();
     let replace = replace_file_names.unwrap_or(contains_debug);
@@ -176,17 +210,30 @@ pub async fn preview_log_export(
         .await
         .map_err(|e| e.to_string())?;
     let segments = diag.store_preview(id, segments)?;
-    Ok(LogPreviewDto { id, empty, segments, contains_debug, replace_file_names: replace })
+    Ok(LogPreviewDto {
+        id,
+        empty,
+        segments,
+        contains_debug,
+        replace_file_names: replace,
+    })
 }
 
 /// Picks the export destination: the OS download folder, or the home folder if
 /// that one isn't configured (some minimal Linux setups have no XDG user dirs).
-fn choose_export_dir(download_dir: Option<std::path::PathBuf>, home_dir: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
+fn choose_export_dir(
+    download_dir: Option<std::path::PathBuf>,
+    home_dir: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
     download_dir.or(home_dir)
 }
 
 #[tauri::command]
-pub fn save_log_export(app: tauri::AppHandle, diag: State<DiagnosticsState>, id: u64) -> CmdResult<String> {
+pub fn save_log_export(
+    app: tauri::AppHandle,
+    diag: State<DiagnosticsState>,
+    id: u64,
+) -> CmdResult<String> {
     use tauri::Manager;
     let text = diag
         .preview_for_save(id)
@@ -202,7 +249,10 @@ pub fn save_log_export(app: tauri::AppHandle, diag: State<DiagnosticsState>, id:
 }
 
 #[tauri::command]
-pub fn open_log_folder<R: tauri::Runtime>(app: tauri::AppHandle<R>, environment: State<'_, RuntimeEnvironment>) -> CmdResult<()> {
+pub fn open_log_folder<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<()> {
     environment.require_desktop(DesktopFeature::ExternalAction)?;
     use tauri::Manager;
     let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
@@ -213,7 +263,10 @@ pub fn open_log_folder<R: tauri::Runtime>(app: tauri::AppHandle<R>, environment:
 // Separate from the log folder: on Windows and macOS logs live in a different
 // system folder than the catalog and the backups taken before updates.
 #[tauri::command]
-pub fn open_data_folder<R: tauri::Runtime>(app: tauri::AppHandle<R>, environment: State<'_, RuntimeEnvironment>) -> CmdResult<()> {
+pub fn open_data_folder<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<()> {
     environment.require_desktop(DesktopFeature::ExternalAction)?;
     use tauri::Manager;
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -222,9 +275,18 @@ pub fn open_data_folder<R: tauri::Runtime>(app: tauri::AppHandle<R>, environment
 }
 
 #[tauri::command]
-pub fn open_bug_report_form(lang: String, with_log: bool, environment: State<'_, RuntimeEnvironment>) -> CmdResult<()> {
+pub fn open_bug_report_form(
+    lang: String,
+    with_log: bool,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<()> {
     environment.require_desktop(DesktopFeature::ExternalAction)?;
-    let url = form_url::bug_report_url(&lang, env!("CARGO_PKG_VERSION"), form_url::current_os(), with_log);
+    let url = form_url::bug_report_url(
+        &lang,
+        env!("CARGO_PKG_VERSION"),
+        form_url::current_os(),
+        with_log,
+    );
     super::security::open_url(&url, *environment)
 }
 
@@ -238,14 +300,29 @@ pub struct DataPaths {
 pub fn get_data_paths<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> CmdResult<DataPaths> {
     use tauri::Manager;
     Ok(DataPaths {
-        data: app.path().app_data_dir().map_err(|e| e.to_string())?.to_string_lossy().into_owned(),
-        logs: app.path().app_log_dir().map_err(|e| e.to_string())?.to_string_lossy().into_owned(),
+        data: app
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .to_string_lossy()
+            .into_owned(),
+        logs: app
+            .path()
+            .app_log_dir()
+            .map_err(|e| e.to_string())?
+            .to_string_lossy()
+            .into_owned(),
     })
 }
 
 #[tauri::command]
 pub fn get_bug_report_url(lang: String, with_log: bool) -> String {
-    form_url::bug_report_url(&lang, env!("CARGO_PKG_VERSION"), form_url::current_os(), with_log)
+    form_url::bug_report_url(
+        &lang,
+        env!("CARGO_PKG_VERSION"),
+        form_url::current_os(),
+        with_log,
+    )
 }
 
 #[cfg(test)]
@@ -256,8 +333,13 @@ mod tests {
     fn failed_anonymization_never_becomes_exportable() {
         let diag = DiagnosticsState::default();
         let id = diag.reserve_preview_id();
-        let context = anonymize::Context { catalog_roots: vec!["a".repeat(2_000_000)], ..Default::default() };
-        assert!(diag.store_preview(id, anonymize::anonymize("private data", &context)).is_err());
+        let context = anonymize::Context {
+            catalog_roots: vec!["a".repeat(2_000_000)],
+            ..Default::default()
+        };
+        assert!(diag
+            .store_preview(id, anonymize::anonymize("private data", &context))
+            .is_err());
         assert!(diag.preview_for_save(id).is_none());
     }
 
@@ -265,18 +347,32 @@ mod tests {
     fn data_paths_match_the_folders_used_by_the_open_commands() {
         use tauri::Manager;
         let app = tauri::test::mock_builder()
-            .build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
         let paths = get_data_paths(app.handle().clone()).unwrap();
-        assert_eq!(paths.data, app.path().app_data_dir().unwrap().to_string_lossy());
-        assert_eq!(paths.logs, app.path().app_log_dir().unwrap().to_string_lossy());
+        assert_eq!(
+            paths.data,
+            app.path().app_data_dir().unwrap().to_string_lossy()
+        );
+        assert_eq!(
+            paths.logs,
+            app.path().app_log_dir().unwrap().to_string_lossy()
+        );
     }
 
     #[test]
     fn report_link_uses_the_same_form_address_without_opening_it() {
         for lang in ["de", "en", "es", "fr"] {
             for with_log in [false, true] {
-                assert_eq!(get_bug_report_url(lang.into(), with_log),
-                    form_url::bug_report_url(lang, env!("CARGO_PKG_VERSION"), form_url::current_os(), with_log));
+                assert_eq!(
+                    get_bug_report_url(lang.into(), with_log),
+                    form_url::bug_report_url(
+                        lang,
+                        env!("CARGO_PKG_VERSION"),
+                        form_url::current_os(),
+                        with_log
+                    )
+                );
             }
         }
     }
@@ -287,7 +383,13 @@ mod tests {
         assert_eq!(choose_export_dir(None, Some(home.clone())), Some(home));
         assert_eq!(choose_export_dir(None, None), None);
         let download = std::path::PathBuf::from("/home/someone/Downloads");
-        assert_eq!(choose_export_dir(Some(download.clone()), Some(std::path::PathBuf::from("/home/someone"))), Some(download));
+        assert_eq!(
+            choose_export_dir(
+                Some(download.clone()),
+                Some(std::path::PathBuf::from("/home/someone"))
+            ),
+            Some(download)
+        );
     }
 
     #[test]
@@ -295,8 +397,17 @@ mod tests {
         let conn = crate::db::connect_in_memory().unwrap();
         set_setting(&conn, verbose::SETTING_KEY, "1").unwrap(); // 1970 → long expired
         let dto = apply_verbose_state(&conn);
-        assert_eq!(dto, VerboseLoggingDto { enabled: false, until_ms: None });
-        assert_eq!(get_setting(&conn, verbose::SETTING_KEY).unwrap().as_deref(), Some(""));
+        assert_eq!(
+            dto,
+            VerboseLoggingDto {
+                enabled: false,
+                until_ms: None
+            }
+        );
+        assert_eq!(
+            get_setting(&conn, verbose::SETTING_KEY).unwrap().as_deref(),
+            Some("")
+        );
     }
 
     #[test]

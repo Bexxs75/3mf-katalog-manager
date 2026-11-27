@@ -7,14 +7,14 @@ use std::fs::Metadata;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::fs_boundary::{move_file_with, Fs};
 #[cfg(test)]
 use super::fs_boundary::RealFs;
+use super::fs_boundary::{move_file_with, Fs};
 #[cfg(test)]
 use katalog_core::file_rename as core;
-use katalog_core::file_rename::FileRenameFs;
 #[cfg(test)]
 use katalog_core::file_rename::is_case_only;
+use katalog_core::file_rename::FileRenameFs;
 
 /// On these systems two names that differ only in letter case are the same entry.
 pub(super) const CASE_INSENSITIVE_PATHS: bool = cfg!(any(windows, target_os = "macos"));
@@ -52,12 +52,20 @@ pub(super) fn rename_on_disk(old: &Path, new: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
-fn rename_with(old: &Path, new: &Path, rename: impl FnMut(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
+fn rename_with(
+    old: &Path,
+    new: &Path,
+    rename: impl FnMut(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     core::rename_with(&FileRenameFsAdapter(&RealFs), old, new, rename)
 }
 
 #[cfg(test)]
-fn rename_via_intermediate_with(old: &Path, new: &Path, rename: impl FnMut(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
+fn rename_via_intermediate_with(
+    old: &Path,
+    new: &Path,
+    rename: impl FnMut(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     core::rename_via_intermediate(&FileRenameFsAdapter(&RealFs), old, new, rename)
 }
 
@@ -132,7 +140,12 @@ mod tests {
                     let temporary = to.file_name().unwrap().to_str().unwrap();
                     assert!(!temporary.starts_with('.'));
                     assert!(temporary.contains(".3mf-rename-tmp-"));
-                    assert!(super::super::folders::validate_name(temporary, true, super::super::folders::NameKind::File).is_ok());
+                    assert!(super::super::folders::validate_name(
+                        temporary,
+                        true,
+                        super::super::folders::NameKind::File
+                    )
+                    .is_ok());
                     if !directory {
                         assert_eq!(to.extension(), old.extension());
                     } else {

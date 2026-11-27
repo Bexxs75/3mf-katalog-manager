@@ -7,8 +7,8 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::error::DbError;
-use crate::error_code::ErrorCode;
 use super::models::{MaterialUnitRecord, PrinterRecord};
+use crate::error_code::ErrorCode;
 
 /// Color names (German/English, lowercase) -> color value. Same values as the
 /// frontend palette (`src/lib/filamentColors.ts`).
@@ -82,9 +82,7 @@ pub fn color_hex_for_name(name: &str) -> Option<&'static str> {
 
 /// `#rrggbb` (case-insensitive).
 pub fn is_valid_color_hex(value: &str) -> bool {
-    value.len() == 7
-        && value.starts_with('#')
-        && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+    value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Most colours a single spool can carry.
@@ -94,7 +92,9 @@ pub const MAX_SPOOL_COLORS: usize = 4;
 /// Duplicates are fine (a spool can repeat a colour in its pattern).
 pub fn validate_color_list(list: &[String]) -> Result<(), String> {
     if list.len() > MAX_SPOOL_COLORS {
-        return Err(format!("hoechstens {MAX_SPOOL_COLORS} Farben je Spule erlaubt"));
+        return Err(format!(
+            "hoechstens {MAX_SPOOL_COLORS} Farben je Spule erlaubt"
+        ));
     }
     match list.iter().find(|c| !is_valid_color_hex(c)) {
         Some(bad) => Err(format!("ungueltiger Farbwert: {bad}")),
@@ -117,7 +117,10 @@ pub fn color_list_from_json(raw: Option<&str>) -> Vec<String> {
 
 /// The single colour that goes into `color_hex`: the first list entry when there is one.
 pub fn primary_color_hex(list: &[String], single: Option<&str>) -> Option<String> {
-    list.first().map(String::as_str).or(single).map(str::to_string)
+    list.first()
+        .map(String::as_str)
+        .or(single)
+        .map(str::to_string)
 }
 
 /// Rounds to one decimal place (gram values in the filament stock).
@@ -127,8 +130,9 @@ pub fn round_tenth(x: f64) -> f64 {
 
 /// Migration step: sets `color_hex` for all spools without a color value whose color name is known. Idempotent.
 pub fn backfill_color_hex(conn: &Connection) -> Result<(), DbError> {
-    let mut stmt =
-        conn.prepare("SELECT id, color FROM filament_spools WHERE color_hex IS NULL AND color IS NOT NULL")?;
+    let mut stmt = conn.prepare(
+        "SELECT id, color FROM filament_spools WHERE color_hex IS NULL AND color IS NOT NULL",
+    )?;
     let rows: Vec<(i64, String)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
@@ -179,7 +183,9 @@ pub const BAMBU_AMS_FAMILY: &[&str] = &["bambu_ams", "bambu_ams_lite", "bambu_am
 /// Fixed slot count of the templates; `None` = free choice ("Custom...").
 pub fn template_slot_count(kind: &str) -> Option<i64> {
     match kind {
-        "bambu_ams" | "bambu_ams_lite" | "bambu_ams_2_pro" | "creality_cfs" | "anycubic_ace" => Some(4),
+        "bambu_ams" | "bambu_ams_lite" | "bambu_ams_2_pro" | "creality_cfs" | "anycubic_ace" => {
+            Some(4)
+        }
         "bambu_ams_ht" | "external" | "resin_vat" => Some(1),
         "prusa_mmu3" => Some(5),
         "bambu_ams_3h" => Some(9),
@@ -197,16 +203,53 @@ fn clean_name(name: &str) -> Result<String, DbError> {
         return Err(DbError::coded(ErrorCode::PrinterNameEmpty));
     }
     if trimmed.chars().count() > MAX_NAME_LEN {
-        return Err(DbError::coded_with(ErrorCode::PrinterNameTooLong, [MAX_NAME_LEN]));
+        return Err(DbError::coded_with(
+            ErrorCode::PrinterNameTooLong,
+            [MAX_NAME_LEN],
+        ));
     }
     Ok(trimmed.to_string())
 }
 
 pub fn list_printers(conn: &Connection) -> Result<Vec<PrinterRecord>, DbError> {
-    let mut stmt = conn.prepare("SELECT id, name, kind, manufacturer, model, nozzle_mm, bed_x_mm, bed_y_mm, bed_z_mm FROM printers ORDER BY position, id")?;
-    let rows = stmt
-        .query_map([], |r| Ok(PrinterRecord { id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, manufacturer: r.get(3)?, model: r.get(4)?, nozzle_mm: r.get(5)?, bed_x_mm: r.get(6)?, bed_y_mm: r.get(7)?, bed_z_mm: r.get(8)? }))?
+    let mut stmt = conn.prepare("SELECT id, name, kind, manufacturer, model, nozzle_mm, bed_x_mm, bed_y_mm, bed_z_mm, bed_shape FROM printers ORDER BY position, id")?;
+    let mut rows = stmt
+        .query_map([], |r| {
+            Ok(PrinterRecord {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                kind: r.get(2)?,
+                manufacturer: r.get(3)?,
+                model: r.get(4)?,
+                nozzle_mm: r.get(5)?,
+                bed_x_mm: r.get(6)?,
+                bed_y_mm: r.get(7)?,
+                bed_z_mm: r.get(8)?,
+                bed_shape: r.get(9)?,
+                keep_outs: Vec::new(),
+            })
+        })?
         .collect::<Result<Vec<_>, _>>()?;
+    let mut zones = conn.prepare("SELECT id, name, outline_json FROM printer_keep_outs WHERE printer_id=?1 ORDER BY position, id")?;
+    for printer in &mut rows {
+        printer.keep_outs = zones
+            .query_map([printer.id], |r| {
+                let json: String = r.get(2)?;
+                let outline = serde_json::from_str(&json).map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        2,
+                        rusqlite::types::Type::Text,
+                        Box::new(e),
+                    )
+                })?;
+                Ok(crate::db::models::KeepOutDto {
+                    id: r.get::<_, i64>(0)?.to_string(),
+                    name: r.get(1)?,
+                    outline,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+    }
     Ok(rows)
 }
 
@@ -220,7 +263,10 @@ pub fn reorder_printers(conn: &Connection, ids: &[i64]) -> Result<(), DbError> {
         return Err(DbError::coded(ErrorCode::PrinterOrderIncomplete));
     }
     for (position, id) in ids.iter().enumerate() {
-        conn.execute("UPDATE printers SET position = ?1 WHERE id = ?2", params![position as i64, id])?;
+        conn.execute(
+            "UPDATE printers SET position = ?1 WHERE id = ?2",
+            params![position as i64, id],
+        )?;
     }
     Ok(())
 }
@@ -274,16 +320,22 @@ pub fn insert_printer_of_kind(conn: &Connection, name: &str, kind: &str) -> Resu
 
 /// Kind of the printer; error if it doesn't exist.
 pub fn printer_kind(conn: &Connection, printer_id: i64) -> Result<String, DbError> {
-    conn.query_row("SELECT kind FROM printers WHERE id = ?1", params![printer_id], |r| r.get(0))
-        .optional()?
-        .ok_or_else(|| DbError::Other(format!("Drucker {printer_id} existiert nicht")))
+    conn.query_row(
+        "SELECT kind FROM printers WHERE id = ?1",
+        params![printer_id],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| DbError::Other(format!("Drucker {printer_id} existiert nicht")))
 }
 
 /// The printer connection, "Is there enough filament?" etc. only exist for
 /// filament printers. Rejects resin printers and unknown IDs.
 pub fn ensure_filament_printer(conn: &Connection, printer_id: i64) -> Result<(), DbError> {
     if printer_kind(conn, printer_id)? == PRINTER_KIND_RESIN {
-        return Err(DbError::Other("Resin-Drucker haben keine Druckeranbindung".into()));
+        return Err(DbError::Other(
+            "Resin-Drucker haben keine Druckeranbindung".into(),
+        ));
     }
     Ok(())
 }
@@ -292,27 +344,43 @@ pub fn ensure_filament_printer(conn: &Connection, printer_id: i64) -> Result<(),
 /// and only once per printer. The caller holds a transaction.
 pub fn insert_resin_vat(conn: &Connection, printer_id: i64, name: &str) -> Result<i64, DbError> {
     if printer_kind(conn, printer_id)? != PRINTER_KIND_RESIN {
-        return Err(DbError::Other("Eine Harzwanne gibt es nur bei Resin-Druckern".into()));
+        return Err(DbError::Other(
+            "Eine Harzwanne gibt es nur bei Resin-Druckern".into(),
+        ));
     }
-    let has_units: bool =
-        conn.query_row("SELECT EXISTS(SELECT 1 FROM material_units WHERE printer_id = ?1)", params![printer_id], |r| r.get(0))?;
+    let has_units: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM material_units WHERE printer_id = ?1)",
+        params![printer_id],
+        |r| r.get(0),
+    )?;
     if has_units {
-        return Err(DbError::Other("Ein Resin-Drucker hat genau eine Harzwanne".into()));
+        return Err(DbError::Other(
+            "Ein Resin-Drucker hat genau eine Harzwanne".into(),
+        ));
     }
     insert_unit_row(conn, printer_id, UNIT_KIND_RESIN_VAT, name, None)
 }
 
 pub fn rename_printer(conn: &Connection, printer_id: i64, name: &str) -> Result<(), DbError> {
     let name = clean_name(name)?;
-    let changed = conn.execute("UPDATE printers SET name = ?1 WHERE id = ?2", params![name, printer_id])?;
+    let changed = conn.execute(
+        "UPDATE printers SET name = ?1 WHERE id = ?2",
+        params![name, printer_id],
+    )?;
     if changed == 0 {
-        return Err(DbError::Other(format!("Drucker {printer_id} existiert nicht")));
+        return Err(DbError::Other(format!(
+            "Drucker {printer_id} existiert nicht"
+        )));
     }
     Ok(())
 }
 
 /// Returns all spools matching the condition to their home location. Returns the count.
-fn return_spools_home(conn: &Connection, where_clause: &str, args: &[&dyn rusqlite::ToSql]) -> Result<usize, DbError> {
+fn return_spools_home(
+    conn: &Connection,
+    where_clause: &str,
+    args: &[&dyn rusqlite::ToSql],
+) -> Result<usize, DbError> {
     let sql = format!(
         "UPDATE filament_spools
          SET location = home_location, home_location = NULL, unit_id = NULL, slot_index = NULL
@@ -331,7 +399,9 @@ pub fn delete_printer(conn: &Connection, printer_id: i64) -> Result<usize, DbErr
     )?;
     let deleted = conn.execute("DELETE FROM printers WHERE id = ?1", params![printer_id])?;
     if deleted == 0 {
-        return Err(DbError::Other(format!("Drucker {printer_id} existiert nicht")));
+        return Err(DbError::Other(format!(
+            "Drucker {printer_id} existiert nicht"
+        )));
     }
     Ok(returned)
 }
@@ -348,10 +418,14 @@ pub fn insert_unit(
     slot_count: Option<i64>,
 ) -> Result<i64, DbError> {
     if kind == UNIT_KIND_RESIN_VAT {
-        return Err(DbError::Other("Eine Harzwanne entsteht nur mit dem Resin-Drucker".into()));
+        return Err(DbError::Other(
+            "Eine Harzwanne entsteht nur mit dem Resin-Drucker".into(),
+        ));
     }
     if printer_kind(conn, printer_id)? == PRINTER_KIND_RESIN {
-        return Err(DbError::Other("Resin-Drucker haben nur ihre Harzwanne".into()));
+        return Err(DbError::Other(
+            "Resin-Drucker haben nur ihre Harzwanne".into(),
+        ));
     }
     insert_unit_row(conn, printer_id, kind, name, slot_count)
 }
@@ -372,12 +446,19 @@ fn insert_unit_row(
         None => slot_count.ok_or_else(|| DbError::Other("Fachanzahl fehlt".into()))?,
     };
     if !(1..=MAX_SLOTS).contains(&slots) {
-        return Err(DbError::Other(format!("Fachanzahl muss zwischen 1 und {MAX_SLOTS} liegen")));
+        return Err(DbError::Other(format!(
+            "Fachanzahl muss zwischen 1 und {MAX_SLOTS} liegen"
+        )));
     }
-    let printer_exists: bool =
-        conn.query_row("SELECT EXISTS(SELECT 1 FROM printers WHERE id = ?1)", params![printer_id], |r| r.get(0))?;
+    let printer_exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM printers WHERE id = ?1)",
+        params![printer_id],
+        |r| r.get(0),
+    )?;
     if !printer_exists {
-        return Err(DbError::Other(format!("Drucker {printer_id} existiert nicht")));
+        return Err(DbError::Other(format!(
+            "Drucker {printer_id} existiert nicht"
+        )));
     }
     let ams_index = if uses_bambu_ams_index(kind) {
         let used: Vec<i64> = conn
@@ -386,7 +467,9 @@ fn insert_unit_row(
             .collect::<Result<_, _>>()?;
         let free = (0..MAX_BAMBU_AMS).find(|i| !used.contains(i));
         Some(free.ok_or_else(|| {
-            DbError::Other(format!("Ein Drucker kann hoechstens {MAX_BAMBU_AMS} AMS haben"))
+            DbError::Other(format!(
+                "Ein Drucker kann hoechstens {MAX_BAMBU_AMS} AMS haben"
+            ))
         })?)
     } else {
         None
@@ -413,7 +496,9 @@ pub fn update_unit(
 ) -> Result<usize, DbError> {
     let unit = get_unit(conn, unit_id)?;
     if unit.kind == UNIT_KIND_RESIN_VAT {
-        return Err(DbError::Other("Die Harzwanne kann nicht geaendert werden".into()));
+        return Err(DbError::Other(
+            "Die Harzwanne kann nicht geaendert werden".into(),
+        ));
     }
     let new_kind = match kind {
         Some(k) if k != unit.kind => {
@@ -430,9 +515,15 @@ pub fn update_unit(
         None => slot_count.unwrap_or(unit.slot_count),
     };
     if !(1..=MAX_SLOTS).contains(&slots) {
-        return Err(DbError::Other(format!("Fachanzahl muss zwischen 1 und {MAX_SLOTS} liegen")));
+        return Err(DbError::Other(format!(
+            "Fachanzahl muss zwischen 1 und {MAX_SLOTS} liegen"
+        )));
     }
-    let returned = return_spools_home(conn, "unit_id = ?1 AND slot_index >= ?2", &[&unit_id, &slots])?;
+    let returned = return_spools_home(
+        conn,
+        "unit_id = ?1 AND slot_index >= ?2",
+        &[&unit_id, &slots],
+    )?;
     conn.execute(
         "UPDATE material_units SET name = ?1, slot_count = ?2, kind = ?3 WHERE id = ?4",
         params![name, slots, new_kind, unit_id],
@@ -444,7 +535,9 @@ pub fn update_unit(
 /// holds a transaction.
 pub fn delete_unit(conn: &Connection, unit_id: i64) -> Result<usize, DbError> {
     if get_unit(conn, unit_id)?.kind == UNIT_KIND_RESIN_VAT {
-        return Err(DbError::Other("Die Harzwanne kann nicht geloescht werden".into()));
+        return Err(DbError::Other(
+            "Die Harzwanne kann nicht geloescht werden".into(),
+        ));
     }
     let returned = return_spools_home(conn, "unit_id = ?1", &[&unit_id])?;
     conn.execute("DELETE FROM material_units WHERE id = ?1", params![unit_id])?;
@@ -462,10 +555,15 @@ pub fn reorder_units(conn: &Connection, printer_id: i64, unit_ids: &[i64]) -> Re
     current.sort_unstable();
     requested.sort_unstable();
     if current != requested {
-        return Err(DbError::Other("Reihenfolge passt nicht zu den Einheiten des Druckers".into()));
+        return Err(DbError::Other(
+            "Reihenfolge passt nicht zu den Einheiten des Druckers".into(),
+        ));
     }
     for (position, id) in unit_ids.iter().enumerate() {
-        conn.execute("UPDATE material_units SET position = ?1 WHERE id = ?2", params![position as i64, id])?;
+        conn.execute(
+            "UPDATE material_units SET position = ?1 WHERE id = ?2",
+            params![position as i64, id],
+        )?;
     }
     Ok(())
 }
@@ -480,10 +578,19 @@ pub struct LoadOutcome {
 /// home location (swap). If the spool already sits in another slot, it moves and
 /// keeps its home location; coming from storage, its location becomes the home
 /// location. The caller holds a transaction.
-pub fn load_spool(conn: &Connection, spool_id: i64, unit_id: i64, slot_index: i64) -> Result<LoadOutcome, DbError> {
+pub fn load_spool(
+    conn: &Connection,
+    spool_id: i64,
+    unit_id: i64,
+    slot_index: i64,
+) -> Result<LoadOutcome, DbError> {
     let unit = get_unit(conn, unit_id)?;
     if slot_index < 0 || slot_index >= unit.slot_count {
-        return Err(DbError::Other(format!("Fach {} existiert in {} nicht", slot_index + 1, unit.name)));
+        return Err(DbError::Other(format!(
+            "Fach {} existiert in {} nicht",
+            slot_index + 1,
+            unit.name
+        )));
     }
     let (current_unit, current_slot, kind): (Option<i64>, Option<i64>, String) = conn
         .query_row(
@@ -498,13 +605,19 @@ pub fn load_spool(conn: &Connection, spool_id: i64, unit_id: i64, slot_index: i6
     let is_resin = kind == crate::db::models::SPOOL_KIND_RESIN;
     let is_vat = unit.kind == UNIT_KIND_RESIN_VAT;
     if is_resin && !is_vat {
-        return Err(DbError::Other("Resin-Flaschen passen nur in die Harzwanne eines Resin-Druckers".to_string()));
+        return Err(DbError::Other(
+            "Resin-Flaschen passen nur in die Harzwanne eines Resin-Druckers".to_string(),
+        ));
     }
     if !is_resin && is_vat {
-        return Err(DbError::Other("Filament-Spulen passen nicht in eine Harzwanne".to_string()));
+        return Err(DbError::Other(
+            "Filament-Spulen passen nicht in eine Harzwanne".to_string(),
+        ));
     }
     if current_unit == Some(unit_id) && current_slot == Some(slot_index) {
-        return Ok(LoadOutcome { displaced_spool_id: None });
+        return Ok(LoadOutcome {
+            displaced_spool_id: None,
+        });
     }
     let occupant: Option<i64> = conn
         .query_row(
@@ -529,12 +642,18 @@ pub fn load_spool(conn: &Connection, spool_id: i64, unit_id: i64, slot_index: i6
             params![unit_id, slot_index, spool_id],
         )?;
     }
-    Ok(LoadOutcome { displaced_spool_id: occupant })
+    Ok(LoadOutcome {
+        displaced_spool_id: occupant,
+    })
 }
 
 /// Takes a spool out of its slot. The target is `location` (if not empty) or its
 /// home location. Returns the new location. The caller holds a transaction.
-pub fn unload_spool(conn: &Connection, spool_id: i64, location: Option<&str>) -> Result<Option<String>, DbError> {
+pub fn unload_spool(
+    conn: &Connection,
+    spool_id: i64,
+    location: Option<&str>,
+) -> Result<Option<String>, DbError> {
     let (unit_id, home): (Option<i64>, Option<String>) = conn
         .query_row(
             "SELECT unit_id, home_location FROM filament_spools WHERE id = ?1",
@@ -606,11 +725,22 @@ mod tests {
         .unwrap();
         // Later steps touch these columns of `files`; every real catalog has them.
         conn.execute_batch("CREATE TABLE files (id INTEGER PRIMARY KEY, slice_info_json TEXT, deleted_at TEXT, trash_path TEXT);").unwrap();
-        conn.pragma_update(None, "user_version", super::super::migrations::FIRST_PRINTER_MIGRATION_VERSION).unwrap();
+        conn.pragma_update(
+            None,
+            "user_version",
+            super::super::migrations::FIRST_PRINTER_MIGRATION_VERSION,
+        )
+        .unwrap();
 
         crate::db::run_migrations(&mut conn).unwrap();
 
-        type Row = (String, Option<String>, Option<String>, Option<i64>, Option<i64>);
+        type Row = (
+            String,
+            Option<String>,
+            Option<String>,
+            Option<i64>,
+            Option<i64>,
+        );
         let rows: Vec<Row> = conn
             .prepare("SELECT material, color_hex, location, unit_id, slot_index FROM filament_spools ORDER BY id")
             .unwrap()
@@ -618,13 +748,33 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(rows[0], ("PLA".into(), Some("#1a1a1a".into()), Some("Regal 2".into()), None, None));
+        assert_eq!(
+            rows[0],
+            (
+                "PLA".into(),
+                Some("#1a1a1a".into()),
+                Some("Regal 2".into()),
+                None,
+                None
+            )
+        );
         assert_eq!(rows[1], ("PETG".into(), None, None, None, None));
-        assert_eq!(rows[2], ("ASA".into(), None, Some("Trockenbox".into()), None, None));
+        assert_eq!(
+            rows[2],
+            ("ASA".into(), None, Some("Trockenbox".into()), None, None)
+        );
 
         let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-        assert_eq!(count("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('printers', 'material_units')"), 2);
-        assert_eq!(count("SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_filament_spools_slot'"), 1);
+        assert_eq!(
+            count(
+                "SELECT COUNT(*) FROM sqlite_master WHERE name IN ('printers', 'material_units')"
+            ),
+            2
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_filament_spools_slot'"),
+            1
+        );
     }
 
     fn spool(conn: &Connection, material: &str, location: Option<&str>) -> i64 {
@@ -653,7 +803,10 @@ mod tests {
     }
 
     /// (location, home_location, unit_id, slot_index)
-    fn placement(conn: &Connection, id: i64) -> (Option<String>, Option<String>, Option<i64>, Option<i64>) {
+    fn placement(
+        conn: &Connection,
+        id: i64,
+    ) -> (Option<String>, Option<String>, Option<i64>, Option<i64>) {
         conn.query_row(
             "SELECT location, home_location, unit_id, slot_index FROM filament_spools WHERE id = ?1",
             params![id],
@@ -678,12 +831,29 @@ mod tests {
 
         let units = list_units(&conn).unwrap();
         let by_id = |id: i64| units.iter().find(|u| u.id == id).unwrap().clone();
-        assert_eq!((by_id(ams_a).slot_count, by_id(ams_a).bambu_ams_index), (4, Some(0)));
-        assert_eq!((by_id(ams_b).slot_count, by_id(ams_b).bambu_ams_index), (4, Some(1)));
-        assert_eq!((by_id(custom).slot_count, by_id(custom).bambu_ams_index), (8, None));
-        assert_eq!(by_id(mmu).slot_count, 5, "Vorlagen ignorieren eine abweichende Fachanzahl");
         assert_eq!(
-            units.iter().filter(|u| u.printer_id == printer).map(|u| u.id).collect::<Vec<_>>(),
+            (by_id(ams_a).slot_count, by_id(ams_a).bambu_ams_index),
+            (4, Some(0))
+        );
+        assert_eq!(
+            (by_id(ams_b).slot_count, by_id(ams_b).bambu_ams_index),
+            (4, Some(1))
+        );
+        assert_eq!(
+            (by_id(custom).slot_count, by_id(custom).bambu_ams_index),
+            (8, None)
+        );
+        assert_eq!(
+            by_id(mmu).slot_count,
+            5,
+            "Vorlagen ignorieren eine abweichende Fachanzahl"
+        );
+        assert_eq!(
+            units
+                .iter()
+                .filter(|u| u.printer_id == printer)
+                .map(|u| u.id)
+                .collect::<Vec<_>>(),
             vec![ams_a, ams_b, custom, mmu],
             "neue Einheiten kommen ans Ende"
         );
@@ -695,9 +865,15 @@ mod tests {
         let (printer, _, _) = x1c_with_two_ams(&conn);
         insert_unit(&conn, printer, "bambu_ams_lite", "C", None).unwrap();
         insert_unit(&conn, printer, "bambu_ams", "D", None).unwrap();
-        assert!(insert_unit(&conn, printer, "bambu_ams", "E", None).is_err(), "hoechstens 4 AMS");
+        assert!(
+            insert_unit(&conn, printer, "bambu_ams", "E", None).is_err(),
+            "hoechstens 4 AMS"
+        );
         assert!(insert_unit(&conn, printer, "toaster", "X", None).is_err());
-        assert!(insert_unit(&conn, printer, "custom", "X", None).is_err(), "Eigene braucht Fachanzahl");
+        assert!(
+            insert_unit(&conn, printer, "custom", "X", None).is_err(),
+            "Eigene braucht Fachanzahl"
+        );
         assert!(insert_unit(&conn, printer, "custom", "X", Some(17)).is_err());
         assert!(insert_unit(&conn, 999, "external", "X", None).is_err());
         assert!(insert_printer(&conn, "   ").is_err());
@@ -713,7 +889,10 @@ mod tests {
         let outcome = load_spool(&conn, pla, ams_a, 2).unwrap();
 
         assert_eq!(outcome.displaced_spool_id, None);
-        assert_eq!(placement(&conn, pla), (None, Some("Regal 2".into()), Some(ams_a), Some(2)));
+        assert_eq!(
+            placement(&conn, pla),
+            (None, Some("Regal 2".into()), Some(ams_a), Some(2))
+        );
     }
 
     #[test]
@@ -727,8 +906,14 @@ mod tests {
         let outcome = load_spool(&conn, petg, ams_a, 0).unwrap();
 
         assert_eq!(outcome.displaced_spool_id, Some(pla));
-        assert_eq!(placement(&conn, pla), (Some("Regal 2".into()), None, None, None));
-        assert_eq!(placement(&conn, petg), (None, Some("Trockenbox".into()), Some(ams_a), Some(0)));
+        assert_eq!(
+            placement(&conn, pla),
+            (Some("Regal 2".into()), None, None, None)
+        );
+        assert_eq!(
+            placement(&conn, petg),
+            (None, Some("Trockenbox".into()), Some(ams_a), Some(0))
+        );
     }
 
     #[test]
@@ -740,8 +925,15 @@ mod tests {
 
         load_spool(&conn, pla, ams_b, 3).unwrap();
 
-        assert_eq!(placement(&conn, pla), (None, Some("Regal 2".into()), Some(ams_b), Some(3)));
-        assert_eq!(load_spool(&conn, pla, ams_b, 3).unwrap().displaced_spool_id, None, "gleiches Fach = nichts tun");
+        assert_eq!(
+            placement(&conn, pla),
+            (None, Some("Regal 2".into()), Some(ams_b), Some(3))
+        );
+        assert_eq!(
+            load_spool(&conn, pla, ams_b, 3).unwrap().displaced_spool_id,
+            None,
+            "gleiches Fach = nichts tun"
+        );
     }
 
     #[test]
@@ -780,12 +972,21 @@ mod tests {
         assert!(!uses_bambu_ams_index("bambu_ams_3h"));
         let id = insert_unit(&conn, printer, "bambu_ams_3h", "AMS 3H", Some(4)).unwrap();
         let unit = get_unit(&conn, id).unwrap();
-        assert_eq!((unit.kind.as_str(), unit.slot_count, unit.bambu_ams_index), ("bambu_ams_3h", 9, None));
-        assert!(list_units(&conn).unwrap().iter().any(|u| u.id == id && u.slot_count == 9));
+        assert_eq!(
+            (unit.kind.as_str(), unit.slot_count, unit.bambu_ams_index),
+            ("bambu_ams_3h", 9, None)
+        );
+        assert!(list_units(&conn)
+            .unwrap()
+            .iter()
+            .any(|u| u.id == id && u.slot_count == 9));
         for slot in 0..9 {
             let pla = spool(&conn, "PLA", Some("Shelf"));
             load_spool(&conn, pla, id, slot).unwrap();
-            assert_eq!(placement(&conn, pla), (None, Some("Shelf".into()), Some(id), Some(slot)));
+            assert_eq!(
+                placement(&conn, pla),
+                (None, Some("Shelf".into()), Some(id), Some(slot))
+            );
         }
         let extra = spool(&conn, "PLA", None);
         assert!(load_spool(&conn, extra, id, 9).is_err());
@@ -801,7 +1002,10 @@ mod tests {
     fn every_registered_unit_kind_is_accepted_by_the_schema() {
         let conn = crate::db::connect_in_memory().unwrap();
         let printer = insert_printer(&conn, "Printer").unwrap();
-        assert_eq!(UNIT_KINDS.iter().filter(|&&k| k == "bambu_ams_3h").count(), 1);
+        assert_eq!(
+            UNIT_KINDS.iter().filter(|&&k| k == "bambu_ams_3h").count(),
+            1
+        );
         for kind in UNIT_KINDS {
             let slots = template_slot_count(kind).unwrap_or(16);
             conn.execute(
@@ -817,9 +1021,15 @@ mod tests {
         let (printer, _, _) = x1c_with_two_ams(&conn);
         let id = insert_unit(&conn, printer, "bambu_ams_2_pro", "AMS 2 Pro", Some(9)).unwrap();
         let unit = get_unit(&conn, id).unwrap();
-        assert_eq!((unit.kind.as_str(), unit.slot_count, unit.bambu_ams_index), ("bambu_ams_2_pro", 4, Some(2)));
+        assert_eq!(
+            (unit.kind.as_str(), unit.slot_count, unit.bambu_ams_index),
+            ("bambu_ams_2_pro", 4, Some(2))
+        );
         insert_unit(&conn, printer, "bambu_ams_lite", "C", None).unwrap();
-        assert!(insert_unit(&conn, printer, "bambu_ams_2_pro", "E", None).is_err(), "at most 4 AMS in total, all kinds counted");
+        assert!(
+            insert_unit(&conn, printer, "bambu_ams_2_pro", "E", None).is_err(),
+            "at most 4 AMS in total, all kinds counted"
+        );
     }
 
     #[test]
@@ -830,18 +1040,40 @@ mod tests {
         load_spool(&conn, pla, ams_a, 3).unwrap();
         let before = get_unit(&conn, ams_a).unwrap();
 
-        assert_eq!(update_unit(&conn, ams_a, &before.name, None, Some("bambu_ams_2_pro")).unwrap(), 0);
+        assert_eq!(
+            update_unit(&conn, ams_a, &before.name, None, Some("bambu_ams_2_pro")).unwrap(),
+            0
+        );
         let after = get_unit(&conn, ams_a).unwrap();
         assert_eq!(after.kind, "bambu_ams_2_pro");
-        assert_eq!((after.id, after.name.as_str(), after.slot_count, after.bambu_ams_index), (before.id, before.name.as_str(), 4, before.bambu_ams_index));
-        assert_eq!(placement(&conn, pla).2, Some(ams_a), "the spool stays in its slot");
+        assert_eq!(
+            (
+                after.id,
+                after.name.as_str(),
+                after.slot_count,
+                after.bambu_ams_index
+            ),
+            (before.id, before.name.as_str(), 4, before.bambu_ams_index)
+        );
+        assert_eq!(
+            placement(&conn, pla).2,
+            Some(ams_a),
+            "the spool stays in its slot"
+        );
 
         update_unit(&conn, ams_a, "Renamed", None, Some("bambu_ams_lite")).unwrap();
         let again = get_unit(&conn, ams_a).unwrap();
-        assert_eq!((again.kind.as_str(), again.name.as_str()), ("bambu_ams_lite", "Renamed"));
+        assert_eq!(
+            (again.kind.as_str(), again.name.as_str()),
+            ("bambu_ams_lite", "Renamed")
+        );
         update_unit(&conn, ams_a, "Renamed", None, Some("bambu_ams_lite")).unwrap();
         update_unit(&conn, ams_a, "Renamed", None, None).unwrap();
-        assert_eq!(get_unit(&conn, ams_a).unwrap().kind, "bambu_ams_lite", "same or no kind changes nothing");
+        assert_eq!(
+            get_unit(&conn, ams_a).unwrap().kind,
+            "bambu_ams_lite",
+            "same or no kind changes nothing"
+        );
     }
 
     #[test]
@@ -860,11 +1092,18 @@ mod tests {
             (custom, "bambu_ams"),
         ] {
             let err = update_unit(&conn, unit, "X", None, Some(kind)).unwrap_err();
-            assert!(err.to_string().contains("Typ kann nicht geaendert werden"), "{kind}: {err}");
+            assert!(
+                err.to_string().contains("Typ kann nicht geaendert werden"),
+                "{kind}: {err}"
+            );
         }
         assert_eq!(get_unit(&conn, ams_a).unwrap().kind, "bambu_ams");
         assert_eq!(get_unit(&conn, ht).unwrap().kind, "bambu_ams_ht");
-        assert_eq!(get_unit(&conn, ams_a).unwrap().name, "AMS A", "a refused change changes nothing, not even the name");
+        assert_eq!(
+            get_unit(&conn, ams_a).unwrap().name,
+            "AMS A",
+            "a refused change changes nothing, not even the name"
+        );
     }
 
     #[test]
@@ -876,10 +1115,22 @@ mod tests {
         load_spool(&conn, pla, ams_a, 0).unwrap();
         load_spool(&conn, petg, ams_a, 1).unwrap();
 
-        assert_eq!(unload_spool(&conn, pla, None).unwrap(), Some("Regal 2".into()));
-        assert_eq!(placement(&conn, pla), (Some("Regal 2".into()), None, None, None));
-        assert_eq!(unload_spool(&conn, petg, Some("  Trockenbox ")).unwrap(), Some("Trockenbox".into()));
-        assert!(unload_spool(&conn, petg, None).is_err(), "liegt schon im Lager");
+        assert_eq!(
+            unload_spool(&conn, pla, None).unwrap(),
+            Some("Regal 2".into())
+        );
+        assert_eq!(
+            placement(&conn, pla),
+            (Some("Regal 2".into()), None, None, None)
+        );
+        assert_eq!(
+            unload_spool(&conn, petg, Some("  Trockenbox ")).unwrap(),
+            Some("Trockenbox".into())
+        );
+        assert!(
+            unload_spool(&conn, petg, None).is_err(),
+            "liegt schon im Lager"
+        );
     }
 
     #[test]
@@ -896,11 +1147,26 @@ mod tests {
         load_spool(&conn, c, ams_a, 0).unwrap();
         load_spool(&conn, d, ams_b, 0).unwrap();
 
-        assert_eq!(update_unit(&conn, custom, "Box 4", Some(4), None).unwrap(), 1);
+        assert_eq!(
+            update_unit(&conn, custom, "Box 4", Some(4), None).unwrap(),
+            1
+        );
         assert_eq!(placement(&conn, a), (Some("R1".into()), None, None, None));
         assert_eq!(placement(&conn, b).2, Some(custom));
-        assert_eq!(update_unit(&conn, ams_a, "AMS Links", Some(9), None).unwrap(), 0, "Vorlagen behalten ihre Fachanzahl");
-        assert_eq!(list_units(&conn).unwrap().iter().find(|u| u.id == ams_a).unwrap().slot_count, 4);
+        assert_eq!(
+            update_unit(&conn, ams_a, "AMS Links", Some(9), None).unwrap(),
+            0,
+            "Vorlagen behalten ihre Fachanzahl"
+        );
+        assert_eq!(
+            list_units(&conn)
+                .unwrap()
+                .iter()
+                .find(|u| u.id == ams_a)
+                .unwrap()
+                .slot_count,
+            4
+        );
 
         assert_eq!(delete_unit(&conn, custom).unwrap(), 1);
         assert_eq!(placement(&conn, b), (Some("R2".into()), None, None, None));
@@ -920,7 +1186,12 @@ mod tests {
         let petg = spool(&conn, "PETG", None);
         load_spool(&conn, pla, ams_a, 0).unwrap();
         crate::db::delete_filament_spool(&conn, pla).unwrap();
-        assert_eq!(load_spool(&conn, petg, ams_a, 0).unwrap().displaced_spool_id, None);
+        assert_eq!(
+            load_spool(&conn, petg, ams_a, 0)
+                .unwrap()
+                .displaced_spool_id,
+            None
+        );
     }
 
     #[test]
@@ -959,7 +1230,10 @@ mod tests {
             kind: "filament".into(),
         };
         crate::db::update_filament_spool(&conn, pla, &edited).unwrap();
-        assert_eq!(placement(&conn, pla), (None, Some("Regal 5".into()), Some(ams_a), Some(0)));
+        assert_eq!(
+            placement(&conn, pla),
+            (None, Some("Regal 5".into()), Some(ams_a), Some(0))
+        );
     }
 
     fn bottle(conn: &Connection, location: &str) -> i64 {
@@ -1001,8 +1275,18 @@ mod tests {
         insert_printer_of_kind(&conn, "Saturn 4", PRINTER_KIND_RESIN).unwrap();
         assert!(insert_printer_of_kind(&conn, "Toaster", "toast").is_err());
 
-        let kinds: Vec<(String, String)> = list_printers(&conn).unwrap().into_iter().map(|p| (p.name, p.kind)).collect();
-        assert_eq!(kinds, vec![("X1C".into(), "filament".into()), ("Saturn 4".into(), "resin".into())]);
+        let kinds: Vec<(String, String)> = list_printers(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.name, p.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("X1C".into(), "filament".into()),
+                ("Saturn 4".into(), "resin".into())
+            ]
+        );
     }
 
     #[test]
@@ -1010,10 +1294,23 @@ mod tests {
         let conn = crate::db::connect_in_memory().unwrap();
         let (printer, vat) = saturn_with_vat(&conn);
 
-        let unit = list_units(&conn).unwrap().into_iter().find(|u| u.id == vat).unwrap();
-        assert_eq!((unit.kind.as_str(), unit.slot_count, unit.bambu_ams_index), ("resin_vat", 1, None));
-        assert!(insert_resin_vat(&conn, printer, "Zweite Wanne").is_err(), "nur eine Wanne");
-        assert!(insert_unit(&conn, printer, "external", "Halter", None).is_err(), "keine weiteren Einheiten");
+        let unit = list_units(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|u| u.id == vat)
+            .unwrap();
+        assert_eq!(
+            (unit.kind.as_str(), unit.slot_count, unit.bambu_ams_index),
+            ("resin_vat", 1, None)
+        );
+        assert!(
+            insert_resin_vat(&conn, printer, "Zweite Wanne").is_err(),
+            "nur eine Wanne"
+        );
+        assert!(
+            insert_unit(&conn, printer, "external", "Halter", None).is_err(),
+            "keine weiteren Einheiten"
+        );
         assert!(insert_unit(&conn, printer, "custom", "Box", Some(2)).is_err());
     }
 
@@ -1022,7 +1319,10 @@ mod tests {
         let conn = crate::db::connect_in_memory().unwrap();
         let (x1c, _, _) = x1c_with_two_ams(&conn);
         assert!(insert_resin_vat(&conn, x1c, "Harzwanne").is_err());
-        assert!(insert_unit(&conn, x1c, "resin_vat", "Harzwanne", None).is_err(), "nicht ueber add_unit");
+        assert!(
+            insert_unit(&conn, x1c, "resin_vat", "Harzwanne", None).is_err(),
+            "nicht ueber add_unit"
+        );
         assert!(insert_resin_vat(&conn, 999, "Harzwanne").is_err());
     }
 
@@ -1042,11 +1342,27 @@ mod tests {
         let grey = bottle(&conn, "Resin-Schrank");
         let clear = bottle(&conn, "Keller");
 
-        assert_eq!(load_spool(&conn, grey, vat, 0).unwrap().displaced_spool_id, None);
-        assert_eq!(placement(&conn, grey), (None, Some("Resin-Schrank".into()), Some(vat), Some(0)));
-        assert_eq!(load_spool(&conn, clear, vat, 0).unwrap().displaced_spool_id, Some(grey), "Tausch");
-        assert_eq!(placement(&conn, grey), (Some("Resin-Schrank".into()), None, None, None));
-        assert_eq!(unload_spool(&conn, clear, None).unwrap(), Some("Keller".into()));
+        assert_eq!(
+            load_spool(&conn, grey, vat, 0).unwrap().displaced_spool_id,
+            None
+        );
+        assert_eq!(
+            placement(&conn, grey),
+            (None, Some("Resin-Schrank".into()), Some(vat), Some(0))
+        );
+        assert_eq!(
+            load_spool(&conn, clear, vat, 0).unwrap().displaced_spool_id,
+            Some(grey),
+            "Tausch"
+        );
+        assert_eq!(
+            placement(&conn, grey),
+            (Some("Resin-Schrank".into()), None, None, None)
+        );
+        assert_eq!(
+            unload_spool(&conn, clear, None).unwrap(),
+            Some("Keller".into())
+        );
     }
 
     #[test]
@@ -1059,7 +1375,10 @@ mod tests {
 
         assert!(load_spool(&conn, resin, holder, 0).is_err());
         assert!(load_spool(&conn, resin, ams, 2).is_err());
-        assert_eq!(placement(&conn, resin), (Some("Resin-Schrank".into()), None, None, None));
+        assert_eq!(
+            placement(&conn, resin),
+            (Some("Resin-Schrank".into()), None, None, None)
+        );
     }
 
     #[test]
@@ -1070,8 +1389,14 @@ mod tests {
         let pla = spool(&conn, "PLA", Some("Regal 2"));
         load_spool(&conn, pla, ams_a, 0).unwrap();
 
-        assert!(load_spool(&conn, pla, vat, 0).is_err(), "auch nicht aus einem Fach heraus");
-        assert_eq!(placement(&conn, pla), (None, Some("Regal 2".into()), Some(ams_a), Some(0)));
+        assert!(
+            load_spool(&conn, pla, vat, 0).is_err(),
+            "auch nicht aus einem Fach heraus"
+        );
+        assert_eq!(
+            placement(&conn, pla),
+            (None, Some("Regal 2".into()), Some(ams_a), Some(0))
+        );
     }
 
     #[test]
@@ -1099,9 +1424,16 @@ mod tests {
             kind: "filament".into(),
         };
         assert!(crate::db::update_filament_spool(&conn, grey, &as_filament).is_err());
-        assert_eq!(crate::db::get_filament_spool(&conn, grey).unwrap().kind, "resin");
-        let as_resin = crate::db::models::NewFilamentSpool { kind: "resin".into(), ..as_filament };
-        crate::db::update_filament_spool(&conn, grey, &as_resin).expect("Art bleibt gleich: erlaubt");
+        assert_eq!(
+            crate::db::get_filament_spool(&conn, grey).unwrap().kind,
+            "resin"
+        );
+        let as_resin = crate::db::models::NewFilamentSpool {
+            kind: "resin".into(),
+            ..as_filament
+        };
+        crate::db::update_filament_spool(&conn, grey, &as_resin)
+            .expect("Art bleibt gleich: erlaubt");
     }
 
     #[test]
@@ -1112,7 +1444,10 @@ mod tests {
         load_spool(&conn, grey, vat, 0).unwrap();
 
         assert_eq!(delete_printer(&conn, printer).unwrap(), 1);
-        assert_eq!(placement(&conn, grey), (Some("Resin-Schrank".into()), None, None, None));
+        assert_eq!(
+            placement(&conn, grey),
+            (Some("Resin-Schrank".into()), None, None, None)
+        );
     }
 
     #[test]

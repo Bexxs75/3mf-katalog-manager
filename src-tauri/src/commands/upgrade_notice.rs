@@ -26,21 +26,33 @@ struct RunVersions {
 }
 
 fn plausible_version(value: &str) -> bool {
-    let (base, suffix) = value.split_once('-').map_or((value, None), |(a, b)| (a, Some(b)));
+    let (base, suffix) = value
+        .split_once('-')
+        .map_or((value, None), |(a, b)| (a, Some(b)));
     let numeric = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    base.split('.').count() == 3 && base.split('.').all(numeric)
-        && suffix.is_none_or(numeric)
+    base.split('.').count() == 3 && base.split('.').all(numeric) && suffix.is_none_or(numeric)
 }
 
 /// Keep the previous version across restarts until the next version change.
 /// Reading before writing ensures the notice never mistakes this start for the previous one.
 pub fn remember_app_version(conn: &Connection, version: &str) -> CmdResult<PreviousAppVersion> {
-    let stored = get_setting(conn, RUN_VERSION_KEY).map_err(|e| e.to_string())?
+    let stored = get_setting(conn, RUN_VERSION_KEY)
+        .map_err(|e| e.to_string())?
         .and_then(|raw| serde_json::from_str::<RunVersions>(&raw).ok());
-    let previous = stored.and_then(|s| if s.version == version { s.previous } else { Some(s.version) })
+    let previous = stored
+        .and_then(|s| {
+            if s.version == version {
+                s.previous
+            } else {
+                Some(s.version)
+            }
+        })
         .filter(|v| plausible_version(v) && v != version);
-    let json = serde_json::to_string(&RunVersions { version: version.to_string(), previous: previous.clone() })
-        .map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(&RunVersions {
+        version: version.to_string(),
+        previous: previous.clone(),
+    })
+    .map_err(|e| e.to_string())?;
     set_setting(conn, RUN_VERSION_KEY, &json).map_err(|e| e.to_string())?;
     Ok(PreviousAppVersion(previous))
 }
@@ -105,17 +117,24 @@ fn backup_dir_of(db_path: &Path) -> Option<PathBuf> {
 fn backup_file(dir: &Path, name: &str) -> Option<BackupFileDto> {
     parse_backup_name(name)?;
     let path = dir.join(name);
-    let meta = std::fs::symlink_metadata(&path).ok().filter(|m| m.is_file())?;
+    let meta = std::fs::symlink_metadata(&path)
+        .ok()
+        .filter(|m| m.is_file())?;
     Some(BackupFileDto {
         file_name: name.to_string(),
         path: path.to_string_lossy().into_owned(),
         size_bytes: meta.len(),
-        modified: meta.modified().ok().map(|t| chrono::DateTime::<chrono::Local>::from(t).to_rfc3339()),
+        modified: meta
+            .modified()
+            .ok()
+            .map(|t| chrono::DateTime::<chrono::Local>::from(t).to_rfc3339()),
     })
 }
 
 fn build_notice(input: &NoticeInputs) -> Option<UpgradeNoticeDto> {
-    let seen = input.seen.and_then(|raw| serde_json::from_str::<SeenNotice>(raw).ok());
+    let seen = input
+        .seen
+        .and_then(|raw| serde_json::from_str::<SeenNotice>(raw).ok());
     if seen.is_some_and(|s| s.version == input.version && s.schema == input.schema) {
         return None;
     }
@@ -130,12 +149,20 @@ fn build_notice(input: &NoticeInputs) -> Option<UpgradeNoticeDto> {
     let (backup, from_version, derived) = match update_copy {
         Some((file, from)) => (Some(file), Some(from), false),
         None => {
-            let file = input.report.and_then(|r| r.backup.as_deref())
+            let file = input
+                .report
+                .and_then(|r| r.backup.as_deref())
                 .and_then(|p| p.file_name()?.to_str())
                 .and_then(|name| backup_file(&dir, name));
-            let exact = input.previous_version.filter(|v| plausible_version(v) && *v != input.version);
-            let from = exact.map(str::to_string)
-                .or_else(|| input.report.and_then(|r| app_version_for_schema(r.from)).map(str::to_string));
+            let exact = input
+                .previous_version
+                .filter(|v| plausible_version(v) && *v != input.version);
+            let from = exact.map(str::to_string).or_else(|| {
+                input
+                    .report
+                    .and_then(|r| app_version_for_schema(r.from))
+                    .map(str::to_string)
+            });
             let derived = exact.is_none() && from.is_some();
             (file, from, derived)
         }
@@ -148,7 +175,8 @@ fn build_notice(input: &NoticeInputs) -> Option<UpgradeNoticeDto> {
         Some(r) => Some(r.from).filter(|from| *from > 0),
         None => Some(input.schema),
     };
-    let previous_release_url = from_version.as_deref()
+    let previous_release_url = from_version
+        .as_deref()
         .filter(|_| !input.container && !input.preview && !backup_failed)
         .map(|v| updater::release_page(v, false, updater::UpdateChannel::Stable));
     Some(UpgradeNoticeDto {
@@ -167,7 +195,9 @@ fn build_notice(input: &NoticeInputs) -> Option<UpgradeNoticeDto> {
 }
 
 fn read_last_update(conn: &rusqlite::Connection, version: &str) -> Option<LastUpdateInfo> {
-    let stored = get_setting(conn, updater::LAST_UPDATE_KEY).ok().flatten()
+    let stored = get_setting(conn, updater::LAST_UPDATE_KEY)
+        .ok()
+        .flatten()
         .and_then(|raw| serde_json::from_str::<LastUpdateInfo>(&raw).ok());
     updater::visible_last_update(stored, version)
 }
@@ -175,11 +205,19 @@ fn read_last_update(conn: &rusqlite::Connection, version: &str) -> Option<LastUp
 /// The notice for this start, or nothing when there is nothing to tell or the
 /// user already confirmed it for this version and schema.
 #[tauri::command]
-pub fn get_upgrade_notice(state: State<'_, AppState>, report: State<'_, UpgradeReport>, previous: State<'_, PreviousAppVersion>, environment: State<'_, RuntimeEnvironment>) -> CmdResult<Option<UpgradeNoticeDto>> {
+pub fn get_upgrade_notice(
+    state: State<'_, AppState>,
+    report: State<'_, UpgradeReport>,
+    previous: State<'_, PreviousAppVersion>,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<Option<UpgradeNoticeDto>> {
     let version = env!("CARGO_PKG_VERSION");
     let (seen, last_update) = {
         let conn = lock_db(&state)?;
-        (get_setting(&conn, SEEN_KEY).ok().flatten(), read_last_update(&conn, version))
+        (
+            get_setting(&conn, SEEN_KEY).ok().flatten(),
+            read_last_update(&conn, version),
+        )
     };
     Ok(build_notice(&NoticeInputs {
         seen: seen.as_deref(),
@@ -197,7 +235,10 @@ pub fn get_upgrade_notice(state: State<'_, AppState>, report: State<'_, UpgradeR
 /// Remembers that the notice was read for this version and schema.
 #[tauri::command]
 pub fn dismiss_upgrade_notice(state: State<'_, AppState>) -> CmdResult<()> {
-    let seen = SeenNotice { version: env!("CARGO_PKG_VERSION").to_string(), schema: katalog_core::db::migrations_current_version() };
+    let seen = SeenNotice {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        schema: katalog_core::db::migrations_current_version(),
+    };
     let json = serde_json::to_string(&seen).map_err(|e| e.to_string())?;
     let conn = lock_db(&state)?;
     set_setting(&conn, SEEN_KEY, &json).map_err(|e| e.to_string())?;
@@ -207,13 +248,21 @@ pub fn dismiss_upgrade_notice(state: State<'_, AppState>) -> CmdResult<()> {
 /// Opens the folder with the update copies. It takes no path: the frontend must
 /// not be able to point this at anything else.
 #[tauri::command]
-pub fn open_update_backup_folder(state: State<'_, AppState>, environment: State<'_, RuntimeEnvironment>) -> CmdResult<()> {
+pub fn open_update_backup_folder(
+    state: State<'_, AppState>,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<()> {
     open_backup_folder(&state.db_path, *environment, open_directory_in_file_manager)
 }
 
-fn open_backup_folder(db_path: &Path, environment: RuntimeEnvironment, open: impl FnOnce(String) -> CmdResult<()>) -> CmdResult<()> {
+fn open_backup_folder(
+    db_path: &Path,
+    environment: RuntimeEnvironment,
+    open: impl FnOnce(String) -> CmdResult<()>,
+) -> CmdResult<()> {
     environment.require_desktop(DesktopFeature::FileManager)?;
-    let dir = backup_dir_of(db_path).filter(|d| d.is_dir())
+    let dir = backup_dir_of(db_path)
+        .filter(|d| d.is_dir())
         .ok_or_else(|| CmdError::coded(ErrorCode::UpdateBackupFolderMissing))?;
     open(dir.to_string_lossy().into_owned())
 }
@@ -225,12 +274,38 @@ mod tests {
     #[test]
     fn remembers_versions_without_losing_previous_on_restart() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);").unwrap();
-        assert!(remember_app_version(&conn, "0.18.0-10").unwrap().0.is_none());
-        assert_eq!(remember_app_version(&conn, "0.18.0-11").unwrap().0.as_deref(), Some("0.18.0-10"));
-        assert_eq!(remember_app_version(&conn, "0.18.0-11").unwrap().0.as_deref(), Some("0.18.0-10"));
-        assert_eq!(remember_app_version(&conn, "0.18.0").unwrap().0.as_deref(), Some("0.18.0-11"));
-        set_setting(&conn, RUN_VERSION_KEY, r#"{"version":"invalid","previous":null}"#).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .unwrap();
+        assert!(remember_app_version(&conn, "0.18.0-10")
+            .unwrap()
+            .0
+            .is_none());
+        assert_eq!(
+            remember_app_version(&conn, "0.18.0-11")
+                .unwrap()
+                .0
+                .as_deref(),
+            Some("0.18.0-10")
+        );
+        assert_eq!(
+            remember_app_version(&conn, "0.18.0-11")
+                .unwrap()
+                .0
+                .as_deref(),
+            Some("0.18.0-10")
+        );
+        assert_eq!(
+            remember_app_version(&conn, "0.18.0").unwrap().0.as_deref(),
+            Some("0.18.0-11")
+        );
+        set_setting(
+            &conn,
+            RUN_VERSION_KEY,
+            r#"{"version":"invalid","previous":null}"#,
+        )
+        .unwrap();
         assert!(remember_app_version(&conn, "0.18.0").unwrap().0.is_none());
     }
 
@@ -240,12 +315,23 @@ mod tests {
         put(&dir, SCHEMA_COPY);
         let r = report(&dir, Some(SCHEMA_COPY), false);
         let path = db(&dir);
-        for value in ["0.18.0-6", "0.17.2", "invalid", "1.2", "1.2.3-beta", "1.2.3-", "1.2.3.4"] {
+        for value in [
+            "0.18.0-6",
+            "0.17.2",
+            "invalid",
+            "1.2",
+            "1.2.3-beta",
+            "1.2.3-",
+            "1.2.3.4",
+        ] {
             let mut input = inputs(&path, Some(&r));
             input.previous_version = Some(value);
             let notice = build_notice(&input).unwrap();
             let valid = matches!(value, "0.18.0-6" | "0.17.2");
-            assert_eq!(notice.from_version.as_deref(), Some(if valid { value } else { "0.17.2" }));
+            assert_eq!(
+                notice.from_version.as_deref(),
+                Some(if valid { value } else { "0.17.2" })
+            );
             assert_eq!(notice.from_version_derived, !valid);
         }
         let _ = std::fs::remove_dir_all(dir);
@@ -254,8 +340,14 @@ mod tests {
     const CURRENT: i64 = 54;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("mfk-notice-{name}-{}-{}", std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let dir = std::env::temp_dir().join(format!(
+            "mfk-notice-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir_all(dir.join(BACKUP_DIR_NAME)).unwrap();
         dir
     }
@@ -270,19 +362,40 @@ mod tests {
     const UPDATE_COPY: &str = "Katalog-Sicherung_2026-11-03_1430_vor-Update_0.17.1_auf_0.18.0.db";
 
     fn inputs<'a>(dir: &'a Path, report: Option<&'a MigrationReport>) -> NoticeInputs<'a> {
-        NoticeInputs { seen: None, previous_version: None, last_update: None, report, db_path: dir, version: "0.18.0", schema: CURRENT, container: false, preview: false }
+        NoticeInputs {
+            seen: None,
+            previous_version: None,
+            last_update: None,
+            report,
+            db_path: dir,
+            version: "0.18.0",
+            schema: CURRENT,
+            container: false,
+            preview: false,
+        }
     }
 
     fn report(dir: &Path, name: Option<&str>, failed: bool) -> MigrationReport {
-        MigrationReport { from: 52, to: CURRENT, backup: name.map(|n| dir.join(BACKUP_DIR_NAME).join(n)), backup_error: failed }
+        MigrationReport {
+            from: 52,
+            to: CURRENT,
+            backup: name.map(|n| dir.join(BACKUP_DIR_NAME).join(n)),
+            backup_error: failed,
+        }
     }
 
     fn update_info() -> LastUpdateInfo {
-        LastUpdateInfo { version: "0.18.0".into(), date: "2026-11-03".into(), backup_file: UPDATE_COPY.into() }
+        LastUpdateInfo {
+            version: "0.18.0".into(),
+            date: "2026-11-03".into(),
+            backup_file: UPDATE_COPY.into(),
+        }
     }
 
     // `db_path` points at a file inside the data folder, as in the app.
-    fn db(dir: &Path) -> PathBuf { dir.join("catalog.db") }
+    fn db(dir: &Path) -> PathBuf {
+        dir.join("catalog.db")
+    }
 
     #[test]
     fn a_manual_install_names_the_schema_copy_and_derives_the_previous_version() {
@@ -296,7 +409,10 @@ mod tests {
         assert!(notice.from_version_derived);
         assert_eq!((notice.from_schema, notice.to_schema), (Some(52), CURRENT));
         assert!(!notice.backup_failed);
-        assert_eq!(notice.previous_release_url.as_deref(), Some("https://github.com/Bexxs75/3mf-katalog-manager/releases/tag/v0.17.2"));
+        assert_eq!(
+            notice.previous_release_url.as_deref(),
+            Some("https://github.com/Bexxs75/3mf-katalog-manager/releases/tag/v0.17.2")
+        );
         assert_eq!(notice.backup.unwrap().size_bytes, 4);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -388,7 +504,11 @@ mod tests {
 
     #[test]
     fn the_seen_marker_has_the_documented_shape() {
-        let json = serde_json::to_string(&SeenNotice { version: "0.18.0".into(), schema: 55 }).unwrap();
+        let json = serde_json::to_string(&SeenNotice {
+            version: "0.18.0".into(),
+            schema: 55,
+        })
+        .unwrap();
         assert_eq!(json, r#"{"version":"0.18.0","schema":55}"#);
     }
 
@@ -433,10 +553,24 @@ mod tests {
         let r = report(&dir, Some(SCHEMA_COPY), false);
         let path = db(&dir);
         let value = serde_json::to_value(build_notice(&inputs(&path, Some(&r))).unwrap()).unwrap();
-        for key in ["fromVersion", "fromVersionDerived", "toVersion", "fromSchema", "toSchema", "backup", "backupFailed", "folder", "catalogFile", "previousReleaseUrl", "container"] {
+        for key in [
+            "fromVersion",
+            "fromVersionDerived",
+            "toVersion",
+            "fromSchema",
+            "toSchema",
+            "backup",
+            "backupFailed",
+            "folder",
+            "catalogFile",
+            "previousReleaseUrl",
+            "container",
+        ] {
             assert!(value.get(key).is_some(), "{key}");
         }
-        assert!(value["backup"].get("fileName").is_some() && value["backup"].get("sizeBytes").is_some());
+        assert!(
+            value["backup"].get("fileName").is_some() && value["backup"].get("sizeBytes").is_some()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -445,8 +579,15 @@ mod tests {
         let dir = temp("open");
         let path = db(&dir);
         let mut opened = Vec::new();
-        open_backup_folder(&path, RuntimeEnvironment { container: false }, |p| { opened.push(p); Ok(()) }).unwrap();
-        assert_eq!(opened, vec![dir.join(BACKUP_DIR_NAME).to_string_lossy().into_owned()]);
+        open_backup_folder(&path, RuntimeEnvironment { container: false }, |p| {
+            opened.push(p);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            opened,
+            vec![dir.join(BACKUP_DIR_NAME).to_string_lossy().into_owned()]
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -454,11 +595,17 @@ mod tests {
     fn opening_the_folder_is_refused_in_a_container_and_when_it_is_missing() {
         let dir = temp("open-refused");
         let path = db(&dir);
-        let error = open_backup_folder(&path, RuntimeEnvironment { container: true }, |_| panic!("must not open")).unwrap_err();
+        let error = open_backup_folder(&path, RuntimeEnvironment { container: true }, |_| {
+            panic!("must not open")
+        })
+        .unwrap_err();
         assert!(error.expected);
         assert_eq!(error.message, "containerFileManagerUnavailable");
         std::fs::remove_dir_all(dir.join(BACKUP_DIR_NAME)).unwrap();
-        let error = open_backup_folder(&path, RuntimeEnvironment { container: false }, |_| panic!("must not open")).unwrap_err();
+        let error = open_backup_folder(&path, RuntimeEnvironment { container: false }, |_| {
+            panic!("must not open")
+        })
+        .unwrap_err();
         assert_eq!(error.message, ErrorCode::UpdateBackupFolderMissing.as_str());
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -38,12 +38,22 @@ pub struct Variant {
     pub display_name: &'static str,
 }
 
-pub const REGULAR: Variant = Variant { stem: "mf-katalog-manager", display_name: "3MF Katalog Manager" };
-pub const PREVIEW: Variant = Variant { stem: "mf-katalog-manager-preview", display_name: "3MF Katalog Manager (Preview)" };
+pub const REGULAR: Variant = Variant {
+    stem: "mf-katalog-manager",
+    display_name: "3MF Katalog Manager",
+};
+pub const PREVIEW: Variant = Variant {
+    stem: "mf-katalog-manager-preview",
+    display_name: "3MF Katalog Manager (Preview)",
+};
 
 impl Variant {
     pub fn current(preview: bool) -> Self {
-        if preview { PREVIEW } else { REGULAR }
+        if preview {
+            PREVIEW
+        } else {
+            REGULAR
+        }
     }
 }
 
@@ -62,7 +72,10 @@ pub enum MenuError {
 impl std::fmt::Display for MenuError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::ForeignFile => write!(f, "A start-menu entry with this name already exists and was not created by this app."),
+            Self::ForeignFile => write!(
+                f,
+                "A start-menu entry with this name already exists and was not created by this app."
+            ),
             Self::ThirdParty => write!(f, "This AppImage is already integrated by another tool."),
             Self::BadPath => write!(f, "The AppImage path cannot be used in a start-menu entry."),
             Self::NoDataDir => write!(f, "The user data directory could not be determined."),
@@ -88,7 +101,8 @@ pub fn data_home(xdg_data_home: Option<&str>, home: Option<&str>) -> Option<Path
     if let Some(dir) = xdg_data_home.filter(absolute) {
         return Some(PathBuf::from(dir));
     }
-    home.filter(absolute).map(|h| Path::new(h).join(".local/share"))
+    home.filter(absolute)
+        .map(|h| Path::new(h).join(".local/share"))
 }
 
 #[derive(Debug, Clone)]
@@ -106,10 +120,21 @@ pub fn paths(variant: Variant, data_home: &Path) -> Paths {
     let hicolor_dir = data_home.join("icons/hicolor");
     let icons = ICONS
         .iter()
-        .map(|(size, bytes)| (hicolor_dir.join(format!("{size}x{size}/apps/{}.png", variant.stem)), *bytes))
+        .map(|(size, bytes)| {
+            (
+                hicolor_dir.join(format!("{size}x{size}/apps/{}.png", variant.stem)),
+                *bytes,
+            )
+        })
         .collect();
     let launcher_icon = hicolor_dir.join(format!("256x256/apps/{}.png", variant.stem));
-    Paths { desktop_file: applications_dir.join(format!("{}.desktop", variant.stem)), applications_dir, hicolor_dir, icons, launcher_icon }
+    Paths {
+        desktop_file: applications_dir.join(format!("{}.desktop", variant.stem)),
+        applications_dir,
+        hicolor_dir,
+        icons,
+        launcher_icon,
+    }
 }
 
 /// Quotes one `Exec` argument following the Desktop Entry specification: the
@@ -282,11 +307,17 @@ pub enum EntryState {
     Absent,
     /// Written by us; `current` tells whether its `Exec` already points at the
     /// AppImage and its `Icon` at the icon file (older entries named a theme icon).
-    Managed { current: bool },
+    Managed {
+        current: bool,
+    },
     Foreign,
 }
 
-pub fn entry_state(desktop_file: &Path, appimage: &str, icon: &str) -> Result<EntryState, MenuError> {
+pub fn entry_state(
+    desktop_file: &Path,
+    appimage: &str,
+    icon: &str,
+) -> Result<EntryState, MenuError> {
     // Inspect the entry itself, not what it points at: reading follows symlinks,
     // so a foreign symlink with a missing target would look absent and then be
     // replaced by the install.
@@ -298,7 +329,8 @@ pub fn entry_state(desktop_file: &Path, appimage: &str, icon: &str) -> Result<En
     }
     match fs::read_to_string(desktop_file) {
         Ok(content) if is_managed(&content) => {
-            let current = exec_program(&content).as_deref() == Some(appimage) && icon_line(&content) == Some(icon);
+            let current = exec_program(&content).as_deref() == Some(appimage)
+                && icon_line(&content) == Some(icon);
             Ok(EntryState::Managed { current })
         }
         Ok(_) => Ok(EntryState::Foreign),
@@ -313,17 +345,25 @@ pub fn entry_state(desktop_file: &Path, appimage: &str, icon: &str) -> Result<En
 /// this very AppImage (AppImageLauncher, appimaged, a hand-made entry).
 pub fn third_party_entry_exists(variant: Variant, applications_dir: &Path, appimage: &str) -> bool {
     let own = format!("{}.desktop", variant.stem);
-    let Ok(entries) = fs::read_dir(applications_dir) else { return false };
+    let Ok(entries) = fs::read_dir(applications_dir) else {
+        return false;
+    };
     entries.flatten().any(|entry| {
         let path = entry.path();
-        if path.extension().is_none_or(|e| e != "desktop") || path.file_name().is_some_and(|n| *n == *own) {
+        if path.extension().is_none_or(|e| e != "desktop")
+            || path.file_name().is_some_and(|n| *n == *own)
+        {
             return false;
         }
-        let small = entry.metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX_DESKTOP_BYTES);
+        let small = entry
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() <= MAX_DESKTOP_BYTES);
         if !small {
             return false;
         }
-        let Ok(content) = fs::read_to_string(&path) else { return false };
+        let Ok(content) = fs::read_to_string(&path) else {
+            return false;
+        };
         !is_managed(&content)
             && exec_value(&content).is_some_and(|v| parse_exec(v).iter().any(|a| a == appimage))
     })
@@ -384,7 +424,10 @@ pub fn should_prompt(i: &PromptInput) -> bool {
 fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), MenuError> {
     let dir = target.parent().ok_or(MenuError::NoDataDir)?;
     fs::create_dir_all(dir).map_err(io_err)?;
-    let name = target.file_name().and_then(|n| n.to_str()).unwrap_or("entry");
+    let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("entry");
     let tmp = dir.join(format!(".{name}.tmp{}", std::process::id()));
     let result = (|| {
         let mut options = fs::OpenOptions::new();
@@ -500,10 +543,22 @@ mod tests {
 
     #[test]
     fn data_home_prefers_absolute_xdg_then_home() {
-        assert_eq!(data_home(Some("/x/data"), Some("/home/u")), Some(PathBuf::from("/x/data")));
-        assert_eq!(data_home(Some("rel/data"), Some("/home/u")), Some(PathBuf::from("/home/u/.local/share")));
-        assert_eq!(data_home(Some(""), Some("/home/u")), Some(PathBuf::from("/home/u/.local/share")));
-        assert_eq!(data_home(None, Some("/home/u")), Some(PathBuf::from("/home/u/.local/share")));
+        assert_eq!(
+            data_home(Some("/x/data"), Some("/home/u")),
+            Some(PathBuf::from("/x/data"))
+        );
+        assert_eq!(
+            data_home(Some("rel/data"), Some("/home/u")),
+            Some(PathBuf::from("/home/u/.local/share"))
+        );
+        assert_eq!(
+            data_home(Some(""), Some("/home/u")),
+            Some(PathBuf::from("/home/u/.local/share"))
+        );
+        assert_eq!(
+            data_home(None, Some("/home/u")),
+            Some(PathBuf::from("/home/u/.local/share"))
+        );
         assert_eq!(data_home(None, Some("home")), None);
         assert_eq!(data_home(None, None), None);
     }
@@ -538,23 +593,47 @@ mod tests {
 
     #[test]
     fn parse_exec_reads_unquoted_values_of_other_tools() {
-        assert_eq!(parse_exec("/opt/app.AppImage %U"), vec!["/opt/app.AppImage", "%U"]);
-        assert_eq!(parse_exec("\"/o p/app\" --flag"), vec!["/o p/app", "--flag"]);
+        assert_eq!(
+            parse_exec("/opt/app.AppImage %U"),
+            vec!["/opt/app.AppImage", "%U"]
+        );
+        assert_eq!(
+            parse_exec("\"/o p/app\" --flag"),
+            vec!["/o p/app", "--flag"]
+        );
     }
 
     #[test]
     fn rendering_rejects_relative_and_control_character_paths() {
-        assert_eq!(render_desktop(REGULAR, "app.AppImage", Path::new(ICON)), Err(MenuError::BadPath));
-        assert_eq!(render_desktop(REGULAR, "/a\nExec=evil", Path::new(ICON)), Err(MenuError::BadPath));
+        assert_eq!(
+            render_desktop(REGULAR, "app.AppImage", Path::new(ICON)),
+            Err(MenuError::BadPath)
+        );
+        assert_eq!(
+            render_desktop(REGULAR, "/a\nExec=evil", Path::new(ICON)),
+            Err(MenuError::BadPath)
+        );
     }
 
     #[test]
     fn rendering_rejects_unusable_icon_paths() {
-        assert_eq!(render_desktop(REGULAR, APPIMAGE, Path::new("icon.png")), Err(MenuError::BadPath));
-        assert_eq!(render_desktop(REGULAR, APPIMAGE, Path::new("/a\nExec=evil/icon.png")), Err(MenuError::BadPath));
+        assert_eq!(
+            render_desktop(REGULAR, APPIMAGE, Path::new("icon.png")),
+            Err(MenuError::BadPath)
+        );
+        assert_eq!(
+            render_desktop(REGULAR, APPIMAGE, Path::new("/a\nExec=evil/icon.png")),
+            Err(MenuError::BadPath)
+        );
         // Spaces stay unquoted, a backslash is doubled.
-        assert_eq!(icon_value(Path::new("/a b/c.png")).as_deref(), Ok("/a b/c.png"));
-        assert_eq!(icon_value(Path::new("/a\\b/c.png")).as_deref(), Ok("/a\\\\b/c.png"));
+        assert_eq!(
+            icon_value(Path::new("/a b/c.png")).as_deref(),
+            Ok("/a b/c.png")
+        );
+        assert_eq!(
+            icon_value(Path::new("/a\\b/c.png")).as_deref(),
+            Ok("/a\\\\b/c.png")
+        );
     }
 
     #[test]
@@ -590,7 +669,10 @@ mod tests {
         assert_ne!(REGULAR.display_name, PREVIEW.display_name);
         install(REGULAR, APPIMAGE, &tmp.0).unwrap();
         install(PREVIEW, "/home/u/Preview.AppImage", &tmp.0).unwrap();
-        assert_eq!(exec_program(&fs::read_to_string(&regular.desktop_file).unwrap()).as_deref(), Some(APPIMAGE));
+        assert_eq!(
+            exec_program(&fs::read_to_string(&regular.desktop_file).unwrap()).as_deref(),
+            Some(APPIMAGE)
+        );
         remove(PREVIEW, &tmp.0).unwrap();
         assert!(regular.desktop_file.exists() && !preview.desktop_file.exists());
         assert!(regular.icons.iter().all(|(p, _)| p.exists()));
@@ -608,11 +690,17 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(&p.desktop_file).unwrap().permissions().mode() & 0o777, 0o644);
+            assert_eq!(
+                fs::metadata(&p.desktop_file).unwrap().permissions().mode() & 0o777,
+                0o644
+            );
         }
         // No temp files left behind.
-        let leftovers: Vec<_> = fs::read_dir(&p.applications_dir).unwrap().flatten()
-            .filter(|e| e.file_name().to_string_lossy().starts_with('.')).collect();
+        let leftovers: Vec<_> = fs::read_dir(&p.applications_dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
+            .collect();
         assert!(leftovers.is_empty());
         // Installing again is fine.
         install(REGULAR, APPIMAGE, &tmp.0).unwrap();
@@ -625,7 +713,10 @@ mod tests {
         fs::create_dir_all(&p.applications_dir).unwrap();
         let theirs = "[Desktop Entry]\nName=Mine\nExec=/bin/true\n";
         fs::write(&p.desktop_file, theirs).unwrap();
-        assert_eq!(install(REGULAR, APPIMAGE, &tmp.0), Err(MenuError::ForeignFile));
+        assert_eq!(
+            install(REGULAR, APPIMAGE, &tmp.0),
+            Err(MenuError::ForeignFile)
+        );
         assert_eq!(remove(REGULAR, &tmp.0), Err(MenuError::ForeignFile));
         assert_eq!(sync_path(REGULAR, APPIMAGE, &tmp.0), Ok(false));
         assert_eq!(fs::read_to_string(&p.desktop_file).unwrap(), theirs);
@@ -640,8 +731,18 @@ mod tests {
         fs::create_dir_all(&p.applications_dir).unwrap();
         let target = tmp.0.join("missing-target.desktop");
         std::os::unix::fs::symlink(&target, &p.desktop_file).unwrap();
-        assert_eq!(entry_state(&p.desktop_file, APPIMAGE, &icon_value(&p.launcher_icon).unwrap()), Ok(EntryState::Foreign));
-        assert_eq!(install(REGULAR, APPIMAGE, &tmp.0), Err(MenuError::ForeignFile));
+        assert_eq!(
+            entry_state(
+                &p.desktop_file,
+                APPIMAGE,
+                &icon_value(&p.launcher_icon).unwrap()
+            ),
+            Ok(EntryState::Foreign)
+        );
+        assert_eq!(
+            install(REGULAR, APPIMAGE, &tmp.0),
+            Err(MenuError::ForeignFile)
+        );
         assert_eq!(remove(REGULAR, &tmp.0), Err(MenuError::ForeignFile));
         assert_eq!(sync_path(REGULAR, APPIMAGE, &tmp.0), Ok(false));
         assert_eq!(fs::read_link(&p.desktop_file).unwrap(), target);
@@ -657,7 +758,14 @@ mod tests {
         let target = tmp.0.join("theirs.desktop");
         fs::write(&target, "[Desktop Entry]\nName=Mine\nExec=/bin/true\n").unwrap();
         std::os::unix::fs::symlink(&target, &p.desktop_file).unwrap();
-        assert_eq!(entry_state(&p.desktop_file, APPIMAGE, &icon_value(&p.launcher_icon).unwrap()), Ok(EntryState::Foreign));
+        assert_eq!(
+            entry_state(
+                &p.desktop_file,
+                APPIMAGE,
+                &icon_value(&p.launcher_icon).unwrap()
+            ),
+            Ok(EntryState::Foreign)
+        );
     }
 
     #[cfg(unix)]
@@ -666,7 +774,14 @@ mod tests {
         let tmp = Tmp::new("managed-regular");
         install(REGULAR, APPIMAGE, &tmp.0).unwrap();
         let p = paths(REGULAR, &tmp.0);
-        assert_eq!(entry_state(&p.desktop_file, APPIMAGE, &icon_value(&p.launcher_icon).unwrap()), Ok(EntryState::Managed { current: true }));
+        assert_eq!(
+            entry_state(
+                &p.desktop_file,
+                APPIMAGE,
+                &icon_value(&p.launcher_icon).unwrap()
+            ),
+            Ok(EntryState::Managed { current: true })
+        );
     }
 
     #[test]
@@ -677,13 +792,28 @@ mod tests {
         assert!(!third_party_entry_exists(REGULAR, &apps, APPIMAGE));
         fs::write(
             apps.join("appimagekit_abc123-3MF_Katalog_Manager.desktop"),
-            format!("[Desktop Entry]\nName=3MF\nExec={} %U\nX-AppImage-Integrate=false\n", quote_exec_arg(APPIMAGE)),
-        ).unwrap();
+            format!(
+                "[Desktop Entry]\nName=3MF\nExec={} %U\nX-AppImage-Integrate=false\n",
+                quote_exec_arg(APPIMAGE)
+            ),
+        )
+        .unwrap();
         // Different AppImage and unrelated entries do not count.
-        fs::write(apps.join("other.desktop"), "[Desktop Entry]\nExec=/x/other.AppImage\n").unwrap();
+        fs::write(
+            apps.join("other.desktop"),
+            "[Desktop Entry]\nExec=/x/other.AppImage\n",
+        )
+        .unwrap();
         assert!(third_party_entry_exists(REGULAR, &apps, APPIMAGE));
-        assert!(!third_party_entry_exists(REGULAR, &apps, "/x/unrelated.AppImage"));
-        assert_eq!(install(REGULAR, APPIMAGE, &tmp.0), Err(MenuError::ThirdParty));
+        assert!(!third_party_entry_exists(
+            REGULAR,
+            &apps,
+            "/x/unrelated.AppImage"
+        ));
+        assert_eq!(
+            install(REGULAR, APPIMAGE, &tmp.0),
+            Err(MenuError::ThirdParty)
+        );
         assert!(!paths(REGULAR, &tmp.0).desktop_file.exists());
     }
 
@@ -691,7 +821,11 @@ mod tests {
     fn our_own_entry_does_not_count_as_third_party() {
         let tmp = Tmp::new("own");
         install(REGULAR, APPIMAGE, &tmp.0).unwrap();
-        assert!(!third_party_entry_exists(REGULAR, &paths(REGULAR, &tmp.0).applications_dir, APPIMAGE));
+        assert!(!third_party_entry_exists(
+            REGULAR,
+            &paths(REGULAR, &tmp.0).applications_dir,
+            APPIMAGE
+        ));
     }
 
     #[test]
@@ -717,7 +851,9 @@ mod tests {
             install(variant, APPIMAGE, &tmp.0).unwrap();
             let p = paths(variant, &tmp.0);
             let content = fs::read_to_string(&p.desktop_file).unwrap();
-            let expected = tmp.0.join(format!("icons/hicolor/256x256/apps/{}.png", variant.stem));
+            let expected = tmp
+                .0
+                .join(format!("icons/hicolor/256x256/apps/{}.png", variant.stem));
             assert_eq!(icon_line(&content), Some(expected.to_str().unwrap()));
             assert_eq!(p.launcher_icon, expected);
             assert!(expected.is_file());
@@ -743,8 +879,12 @@ mod tests {
         let tmp = Tmp::new("old-entry");
         let p = paths(REGULAR, &tmp.0);
         fs::create_dir_all(&p.applications_dir).unwrap();
-        let old = render_desktop(REGULAR, APPIMAGE, &p.launcher_icon).unwrap()
-            .replace(&format!("Icon={}", p.launcher_icon.to_str().unwrap()), "Icon=mf-katalog-manager");
+        let old = render_desktop(REGULAR, APPIMAGE, &p.launcher_icon)
+            .unwrap()
+            .replace(
+                &format!("Icon={}", p.launcher_icon.to_str().unwrap()),
+                "Icon=mf-katalog-manager",
+            );
         assert!(old.contains("Icon=mf-katalog-manager\n"));
         fs::write(&p.desktop_file, &old).unwrap();
         // The icons are missing as well and get written again.
@@ -761,7 +901,10 @@ mod tests {
         let tmp = Tmp::new("foreign-icon");
         let p = paths(REGULAR, &tmp.0);
         fs::create_dir_all(&p.applications_dir).unwrap();
-        let theirs = format!("[Desktop Entry]\nName=Mine\nExec={}\nIcon=mine\n", quote_exec_arg(APPIMAGE));
+        let theirs = format!(
+            "[Desktop Entry]\nName=Mine\nExec={}\nIcon=mine\n",
+            quote_exec_arg(APPIMAGE)
+        );
         fs::write(&p.desktop_file, &theirs).unwrap();
         assert_eq!(sync_path(REGULAR, APPIMAGE, &tmp.0), Ok(false));
         assert_eq!(fs::read_to_string(&p.desktop_file).unwrap(), theirs);
@@ -789,7 +932,10 @@ mod tests {
         let tmp = Tmp::new("ro");
         // A plain file where the applications directory should be.
         fs::write(tmp.0.join("applications"), b"x").unwrap();
-        assert!(matches!(install(REGULAR, APPIMAGE, &tmp.0), Err(MenuError::Io(_))));
+        assert!(matches!(
+            install(REGULAR, APPIMAGE, &tmp.0),
+            Err(MenuError::Io(_))
+        ));
         assert!(matches!(remove(REGULAR, &tmp.0), Err(MenuError::Io(_))));
     }
 
@@ -818,25 +964,49 @@ mod tests {
     fn prompt_is_shown_once_on_first_run() {
         assert!(should_prompt(&input()));
         for decision in [Decision::Never, Decision::Enabled] {
-            assert!(!should_prompt(&PromptInput { decision: Some(decision), ..input() }));
+            assert!(!should_prompt(&PromptInput {
+                decision: Some(decision),
+                ..input()
+            }));
         }
     }
 
     #[test]
     fn prompt_is_suppressed_when_not_applicable_or_integrated() {
-        assert!(!should_prompt(&PromptInput { applicable: false, ..input() }));
-        assert!(!should_prompt(&PromptInput { third_party_entry: true, ..input() }));
-        assert!(!should_prompt(&PromptInput { own_entry_exists: true, ..input() }));
-        assert!(!should_prompt(&PromptInput { foreign_file_in_the_way: true, ..input() }));
+        assert!(!should_prompt(&PromptInput {
+            applicable: false,
+            ..input()
+        }));
+        assert!(!should_prompt(&PromptInput {
+            third_party_entry: true,
+            ..input()
+        }));
+        assert!(!should_prompt(&PromptInput {
+            own_entry_exists: true,
+            ..input()
+        }));
+        assert!(!should_prompt(&PromptInput {
+            foreign_file_in_the_way: true,
+            ..input()
+        }));
     }
 
     #[test]
     fn not_now_is_asked_again_only_after_a_while() {
         let now = 100 * 24 * 3600;
-        assert!(!should_prompt(&PromptInput { decision: Some(Decision::NotNow(now - 1000)), ..input() }));
-        assert!(should_prompt(&PromptInput { decision: Some(Decision::NotNow(now - NOT_NOW_SECS)), ..input() }));
+        assert!(!should_prompt(&PromptInput {
+            decision: Some(Decision::NotNow(now - 1000)),
+            ..input()
+        }));
+        assert!(should_prompt(&PromptInput {
+            decision: Some(Decision::NotNow(now - NOT_NOW_SECS)),
+            ..input()
+        }));
         // A clock set back never panics.
-        assert!(!should_prompt(&PromptInput { decision: Some(Decision::NotNow(now + 5)), ..input() }));
+        assert!(!should_prompt(&PromptInput {
+            decision: Some(Decision::NotNow(now + 5)),
+            ..input()
+        }));
     }
 
     #[test]
@@ -847,7 +1017,10 @@ mod tests {
         let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         fs::File::open(&dir).unwrap().set_modified(old).unwrap();
         touch_icon_theme_dir(&dir);
-        assert!(fs::metadata(&dir).unwrap().modified().unwrap() > old + std::time::Duration::from_secs(3000));
+        assert!(
+            fs::metadata(&dir).unwrap().modified().unwrap()
+                > old + std::time::Duration::from_secs(3000)
+        );
         // A missing folder is not an error.
         touch_icon_theme_dir(&tmp.0.join("missing"));
     }
@@ -861,9 +1034,16 @@ mod tests {
         let p = paths(REGULAR, &home);
         install(REGULAR, APPIMAGE, &home).unwrap();
         let validate = |expect_ok: bool| {
-            match std::process::Command::new("desktop-file-validate").arg(&p.desktop_file).output() {
+            match std::process::Command::new("desktop-file-validate")
+                .arg(&p.desktop_file)
+                .output()
+            {
                 Ok(out) => {
-                    let report = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+                    let report = format!(
+                        "{}{}",
+                        String::from_utf8_lossy(&out.stdout),
+                        String::from_utf8_lossy(&out.stderr)
+                    );
                     assert_eq!(out.status.success(), expect_ok, "{report}");
                     // Hints (for example about several main categories) count as findings too.
                     assert!(!expect_ok || report.is_empty(), "{report}");

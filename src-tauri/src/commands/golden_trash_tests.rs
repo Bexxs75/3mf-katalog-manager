@@ -26,7 +26,10 @@ fn cat(w: &World) -> i64 {
 
 fn model(w: &World, rel: &str, folder: Option<i64>) -> (i64, PathBuf) {
     let path = put(w, rel, rel.as_bytes());
-    (db::test_insert_minimal_file(&w.conn, &path.to_string_lossy(), folder).unwrap(), path)
+    (
+        db::test_insert_minimal_file(&w.conn, &path.to_string_lossy(), folder).unwrap(),
+        path,
+    )
 }
 
 fn companion(w: &World, model: i64, name: &str) {
@@ -49,7 +52,15 @@ fn restore(w: &World, id: i64, sensitive: &[PathBuf]) -> CmdResult<()> {
 fn calls(fs: &FaultFs) -> Vec<String> {
     fs.calls()
         .iter()
-        .map(|(op, a, b)| format!("{op:?} {}{}", a.display(), b.as_ref().map(|b| format!(" -> {}", b.display())).unwrap_or_default()))
+        .map(|(op, a, b)| {
+            format!(
+                "{op:?} {}{}",
+                a.display(),
+                b.as_ref()
+                    .map(|b| format!(" -> {}", b.display()))
+                    .unwrap_or_default()
+            )
+        })
         .collect()
 }
 
@@ -63,7 +74,12 @@ fn days_ago(days: i64) -> String {
 
 /// Sets the time a trashed model (and the companions that went with it) was deleted.
 fn age(w: &World, id: i64, when: &str) {
-    w.conn.execute("UPDATE files SET deleted_at = ?1 WHERE id = ?2", rusqlite::params![when, id]).unwrap();
+    w.conn
+        .execute(
+            "UPDATE files SET deleted_at = ?1 WHERE id = ?2",
+            rusqlite::params![when, id],
+        )
+        .unwrap();
     w.conn.execute("UPDATE companion_files SET deleted_at = ?1 WHERE file_id = ?2 AND deleted_at IS NOT NULL", rusqlite::params![when, id]).unwrap();
 }
 
@@ -78,7 +94,9 @@ fn block_soft_delete(w: &World, id: i64) {
 }
 
 fn unblock_soft_delete(w: &World, id: i64) {
-    w.conn.execute_batch(&format!("DROP TRIGGER block_soft_delete_{id}")).unwrap();
+    w.conn
+        .execute_batch(&format!("DROP TRIGGER block_soft_delete_{id}"))
+        .unwrap();
 }
 
 fn block_restore(w: &World) {
@@ -114,7 +132,10 @@ fn golden_trash_delete() {
         companion(w, d, "d.png");
         block_soft_delete(w, d);
         let r = del(w, d);
-        w.step("delete with the DB update failing (file moved back, companion stays)", r);
+        w.step(
+            "delete with the DB update failing (file moved back, companion stays)",
+            r,
+        );
         unblock_soft_delete(w, d);
         let r = del(w, d);
         w.step("delete d again", r);
@@ -122,7 +143,10 @@ fn golden_trash_delete() {
         let record = load(w, stale);
         db::delete_file(&w.conn, stale).unwrap();
         let r = trash::delete_file_with_conn(&w.conn, &record, stale, &w.dir("trash"));
-        w.step("delete with a stale record (row already gone, file moved back)", r);
+        w.step(
+            "delete with a stale record (row already gone, file moved back)",
+            r,
+        );
         let (loose, _) = model(w, "loose/x.3mf", None);
         let r = del(w, loose);
         w.step("delete a model outside every catalog folder", r);
@@ -158,11 +182,18 @@ fn golden_trash_delete_batch() {
             b.to_string(),
         ];
         let r = trash::delete_files_with_conn(&w.conn, &w.dir("trash"), ids);
-        w.step("batch (invalid, unknown, duplicate and failing ids are skipped)", r);
+        w.step(
+            "batch (invalid, unknown, duplicate and failing ids are skipped)",
+            r,
+        );
         let r = trash::delete_files_with_conn(&w.conn, &w.dir("trash"), vec![]);
         w.step("empty batch", r);
         unblock_soft_delete(w, failing);
-        let r = trash::delete_files_with_conn(&w.conn, &w.dir("trash"), vec![failing.to_string(), c.to_string()]);
+        let r = trash::delete_files_with_conn(
+            &w.conn,
+            &w.dir("trash"),
+            vec![failing.to_string(), c.to_string()],
+        );
         w.step("batch with the former failure and c", r);
     });
 }
@@ -182,44 +213,88 @@ fn golden_trash_delete_faults() {
             w.step("calls", ok(calls(&fs)));
             id
         };
-        run(w, "metadata fails with PermissionDenied", "cat/m1.3mf", false, FaultFs::new().fail(Op::Metadata, 1, PermissionDenied));
-        run(w, "trash on another drive (hard link unsupported, copy path)", "cat/m2.3mf", true, FaultFs::new().fail(Op::HardLink, 1, Unsupported));
+        run(
+            w,
+            "metadata fails with PermissionDenied",
+            "cat/m1.3mf",
+            false,
+            FaultFs::new().fail(Op::Metadata, 1, PermissionDenied),
+        );
+        run(
+            w,
+            "trash on another drive (hard link unsupported, copy path)",
+            "cat/m2.3mf",
+            true,
+            FaultFs::new().fail(Op::HardLink, 1, Unsupported),
+        );
         run(
             w,
             "another drive and removing the original fails",
             "cat/m3.3mf",
             false,
-            FaultFs::new().fail(Op::HardLink, 1, Unsupported).fail(Op::RemoveFile, 1, PermissionDenied),
+            FaultFs::new().fail(Op::HardLink, 1, Unsupported).fail(
+                Op::RemoveFile,
+                1,
+                PermissionDenied,
+            ),
         );
-        run(w, "hard link ok but removing the original fails", "cat/m4.3mf", false, FaultFs::new().fail(Op::RemoveFile, 1, PermissionDenied));
+        run(
+            w,
+            "hard link ok but removing the original fails",
+            "cat/m4.3mf",
+            false,
+            FaultFs::new().fail(Op::RemoveFile, 1, PermissionDenied),
+        );
         run(
             w,
             "copy fails too",
             "cat/m5.3mf",
             false,
-            FaultFs::new().fail(Op::HardLink, 1, Unsupported).fail(Op::CopyNew, 1, PermissionDenied),
+            FaultFs::new().fail(Op::HardLink, 1, Unsupported).fail(
+                Op::CopyNew,
+                1,
+                PermissionDenied,
+            ),
         );
         run(
             w,
             "companion move fails, the model still goes to the trash",
             "cat/m6.3mf",
             true,
-            FaultFs::new().fail_on(Op::HardLink, Some("m6_extras"), 1, PermissionDenied).fail_on(Op::CopyNew, Some("m6_extras"), 1, PermissionDenied),
+            FaultFs::new()
+                .fail_on(Op::HardLink, Some("m6_extras"), 1, PermissionDenied)
+                .fail_on(Op::CopyNew, Some("m6_extras"), 1, PermissionDenied),
         );
-        run(w, "companion original removal fails", "cat/m7.3mf", true, FaultFs::new().fail(Op::RemoveFile, 2, PermissionDenied));
+        run(
+            w,
+            "companion original removal fails",
+            "cat/m7.3mf",
+            true,
+            FaultFs::new().fail(Op::RemoveFile, 2, PermissionDenied),
+        );
         // The DB update fails after the move, and the move back fails as well.
         let (id, _) = model(w, "cat/m8.3mf", Some(folder));
         block_soft_delete(w, id);
-        let fs = FaultFs::new().fail(Op::HardLink, 2, PermissionDenied).fail(Op::CopyNew, 1, PermissionDenied);
+        let fs = FaultFs::new().fail(Op::HardLink, 2, PermissionDenied).fail(
+            Op::CopyNew,
+            1,
+            PermissionDenied,
+        );
         let r = trash::delete_file_with_conn_fs(&fs, &w.conn, &load(w, id), id, &trash_dir);
-        w.step("DB update fails and the move back fails (file stays in the trash)", r);
+        w.step(
+            "DB update fails and the move back fails (file stays in the trash)",
+            r,
+        );
         w.step("calls", ok(calls(&fs)));
         // A case-insensitive volume: the trash name differs from an existing one only in case.
         let (id, _) = model(w, "cat/Case.3mf", Some(folder));
         put(w, &format!("trash/{id}-case.3mf"), b"older");
         let fs = FaultFs::new().case_insensitive();
         let r = trash::delete_file_with_conn_fs(&fs, &w.conn, &load(w, id), id, &trash_dir);
-        w.step("trash name collides in case only (case-insensitive volume)", r);
+        w.step(
+            "trash name collides in case only (case-insensitive volume)",
+            r,
+        );
         w.step("calls", ok(calls(&fs)));
     });
 }
@@ -272,7 +347,10 @@ fn golden_trash_restore_rollback() {
         del(w, a).unwrap();
         block_restore(w);
         let r = restore(w, a, &[]);
-        w.step("DB update fails after the move (file goes back into the trash)", r);
+        w.step(
+            "DB update fails after the move (file goes back into the trash)",
+            r,
+        );
         w.conn.execute_batch("DROP TRIGGER block_restore").unwrap();
         let r = restore(w, a, &[]);
         w.step("restore works afterwards", r);
@@ -282,10 +360,28 @@ fn golden_trash_restore_rollback() {
 /// Catalog base `catalog` with folder rows catalog -> A -> B, two models in B, trashed with their folder.
 fn folder_world(w: &mut World) -> (PathBuf, i64, [i64; 2]) {
     let base = w.dir("catalog");
-    db::printer_link::set_setting(&w.conn, folders::SETTING_CATALOG_BASE_DIR, &base.to_string_lossy()).unwrap();
-    let base_id = db::insert_folder_with_parent(&w.conn, "catalog", None, &base.to_string_lossy()).unwrap();
-    let a = db::insert_folder_with_parent(&w.conn, "A", Some(base_id), &w.dir("catalog/A").to_string_lossy()).unwrap();
-    let b_folder = db::insert_folder_with_parent(&w.conn, "B", Some(a), &w.dir("catalog/A/B").to_string_lossy()).unwrap();
+    db::printer_link::set_setting(
+        &w.conn,
+        folders::SETTING_CATALOG_BASE_DIR,
+        &base.to_string_lossy(),
+    )
+    .unwrap();
+    let base_id =
+        db::insert_folder_with_parent(&w.conn, "catalog", None, &base.to_string_lossy()).unwrap();
+    let a = db::insert_folder_with_parent(
+        &w.conn,
+        "A",
+        Some(base_id),
+        &w.dir("catalog/A").to_string_lossy(),
+    )
+    .unwrap();
+    let b_folder = db::insert_folder_with_parent(
+        &w.conn,
+        "B",
+        Some(a),
+        &w.dir("catalog/A/B").to_string_lossy(),
+    )
+    .unwrap();
     let (one, _) = model(w, "catalog/A/B/one.3mf", Some(b_folder));
     let (two, _) = model(w, "catalog/A/B/two.3mf", Some(b_folder));
     companion(w, one, "pic.png");
@@ -300,7 +396,10 @@ fn golden_trash_restore_missing_folder() {
         let r = folder_trash::trash_folder_result_for_test(&w.conn, a, &trash_dir, &[]);
         w.step("trash folder A", r);
         let r = restore(w, one, &[]);
-        w.step("restore one (folders recreated on disk and in the catalog)", r);
+        w.step(
+            "restore one (folders recreated on disk and in the catalog)",
+            r,
+        );
         let r = restore(w, two, &[]);
         w.step("restore two (joins the recreated folder)", r);
     });
@@ -314,7 +413,10 @@ fn golden_trash_restore_missing_folder_refusals() {
         let r = folder_trash::trash_folder_result_for_test(&w.conn, a, &trash_dir, &[]);
         w.step("trash folder A", r);
         let r = restore(w, one, std::slice::from_ref(&base));
-        w.step("restore into a protected location (refused, nothing created)", r);
+        w.step(
+            "restore into a protected location (refused, nothing created)",
+            r,
+        );
         block_restore(w);
         let r = restore(w, one, &[]);
         w.step("DB update fails (created directories are removed again)", r);
@@ -336,8 +438,19 @@ fn golden_trash_restore_foreign_file_and_removed_row() {
         w.step("restore one (directory exists, folder row comes back)", r);
         // A folder row the user removed on purpose is not brought back by a plain restore.
         let (loose, _) = model(w, "elsewhere/x.3mf", None);
-        let elsewhere = db::insert_folder_with_parent(&w.conn, "elsewhere", None, &w.dir("elsewhere").to_string_lossy()).unwrap();
-        w.conn.execute("UPDATE files SET folder_id = ?1 WHERE id = ?2", rusqlite::params![elsewhere, loose]).unwrap();
+        let elsewhere = db::insert_folder_with_parent(
+            &w.conn,
+            "elsewhere",
+            None,
+            &w.dir("elsewhere").to_string_lossy(),
+        )
+        .unwrap();
+        w.conn
+            .execute(
+                "UPDATE files SET folder_id = ?1 WHERE id = ?2",
+                rusqlite::params![elsewhere, loose],
+            )
+            .unwrap();
         del(w, loose).unwrap();
         catalog_removal::remove_folder_with_conn(&w.conn, &elsewhere.to_string()).unwrap();
         let r = restore(w, loose, &[]);
@@ -350,14 +463,25 @@ fn golden_trash_restore_foreign_file_and_removed_row() {
 #[test]
 fn golden_trash_restore_top_level_folder() {
     run_golden("trash_restore_top_level_folder", |w| {
-        let top = db::insert_folder_with_parent(&w.conn, "top", None, &w.dir("top").to_string_lossy()).unwrap();
-        let sub = db::insert_folder_with_parent(&w.conn, "sub", Some(top), &w.dir("top/sub").to_string_lossy()).unwrap();
+        let top =
+            db::insert_folder_with_parent(&w.conn, "top", None, &w.dir("top").to_string_lossy())
+                .unwrap();
+        let sub = db::insert_folder_with_parent(
+            &w.conn,
+            "sub",
+            Some(top),
+            &w.dir("top/sub").to_string_lossy(),
+        )
+        .unwrap();
         let (m, _) = model(w, "top/sub/m.3mf", Some(sub));
         let trash_dir = w.dir("trash");
         let r = folder_trash::trash_folder_result_for_test(&w.conn, top, &trash_dir, &[]);
         w.step("trash the top-level folder (no catalog base set)", r);
         let r = restore(w, m, &[]);
-        w.step("restore (outermost directory becomes a top-level folder row)", r);
+        w.step(
+            "restore (outermost directory becomes a top-level folder row)",
+            r,
+        );
     });
 }
 
@@ -366,7 +490,12 @@ fn golden_trash_folder_models() {
     run_golden("trash_folder_models", |w| {
         let (_base, a, [one, two]) = folder_world(w);
         let (failing, _) = model(w, "catalog/A/failing.3mf", None);
-        w.conn.execute("UPDATE files SET folder_id = ?1 WHERE id = ?2", rusqlite::params![a, failing]).unwrap();
+        w.conn
+            .execute(
+                "UPDATE files SET folder_id = ?1 WHERE id = ?2",
+                rusqlite::params![a, failing],
+            )
+            .unwrap();
         block_soft_delete(w, failing);
         let trash_dir = w.dir("trash");
         let r = folder_trash::trash_folder_result_for_test(&w.conn, a, &trash_dir, &[]);
@@ -418,7 +547,10 @@ fn golden_trash_purge() {
         companion(w, f, "f.png");
         del(w, f).unwrap();
         let r = trash::empty_trash_with_conn(&w.conn, &trash_dir);
-        w.step("empty the trash (models, their companions and the loose companion)", r);
+        w.step(
+            "empty the trash (models, their companions and the loose companion)",
+            r,
+        );
         let r = trash::empty_trash_with_conn(&w.conn, &trash_dir);
         w.step("empty the empty trash", r);
     });
@@ -451,7 +583,12 @@ fn golden_trash_startup_cleanup() {
         let rows = db::companions::list_companions(&w.conn, keep).unwrap();
         for (row, when) in rows.iter().zip([days_ago(8), days_ago(6)]) {
             companions::remove_companion_with_conn(&w.conn, row.id, &trash_dir).unwrap();
-            w.conn.execute("UPDATE companion_files SET deleted_at = ?1 WHERE id = ?2", rusqlite::params![when, row.id]).unwrap();
+            w.conn
+                .execute(
+                    "UPDATE companion_files SET deleted_at = ?1 WHERE id = ?2",
+                    rusqlite::params![when, row.id],
+                )
+                .unwrap();
         }
         trash::purge_expired_trash_on_startup(&w.conn, &trash_dir);
         w.step("startup clean-up (8 days go, 6 days stay)", ok(()));
@@ -470,30 +607,58 @@ fn golden_trash_linux_special() {
         // The stored path is a directory.
         let dir_path = w.dir("cat/adir");
         let (id, _) = model(w, "cat/other.3mf", Some(folder));
-        w.conn.execute("UPDATE files SET path = ?1, name = 'adir' WHERE id = ?2", rusqlite::params![dir_path.to_string_lossy(), id]).unwrap();
+        w.conn
+            .execute(
+                "UPDATE files SET path = ?1, name = 'adir' WHERE id = ?2",
+                rusqlite::params![dir_path.to_string_lossy(), id],
+            )
+            .unwrap();
         let r = del(w, id);
         w.step("delete a model whose path is a directory", r);
         // The recorded spelling differs from the file on disk only in case (case-sensitive volume).
         let (cased, cased_path) = model(w, "cat/Real.3mf", Some(folder));
-        std::fs::rename(&cased_path, w.root.join(crate::commands::golden_harness::nat("cat/real.3mf"))).unwrap();
+        std::fs::rename(
+            &cased_path,
+            w.root
+                .join(crate::commands::golden_harness::nat("cat/real.3mf")),
+        )
+        .unwrap();
         let r = del(w, cased);
-        w.step("delete a model recorded as Real.3mf while real.3mf is on disk", r);
+        w.step(
+            "delete a model recorded as Real.3mf while real.3mf is on disk",
+            r,
+        );
         let (twin, twin_path) = model(w, "cat/Twin.3mf", Some(folder));
-        std::fs::rename(&twin_path, w.root.join(crate::commands::golden_harness::nat("cat/twin.3mf"))).unwrap();
+        std::fs::rename(
+            &twin_path,
+            w.root
+                .join(crate::commands::golden_harness::nat("cat/twin.3mf")),
+        )
+        .unwrap();
         let fs = FaultFs::new().case_insensitive();
         let r = trash::delete_file_with_conn_fs(&fs, &w.conn, &load(w, twin), twin, &trash_dir);
-        w.step("same on a simulated case-insensitive volume (the twin is found, the move fails)", r);
+        w.step(
+            "same on a simulated case-insensitive volume (the twin is found, the move fails)",
+            r,
+        );
         w.step("calls", ok(calls(&fs)));
         // Restore: a file that differs in case is a different file here.
         let (m, _) = model(w, "cat/Model.3mf", Some(folder));
         del(w, m).unwrap();
         put(w, "cat/model.3mf", b"other file");
         let r = restore(w, m, &[]);
-        w.step("restore Model.3mf while model.3mf exists (separate file on this system)", r);
+        w.step(
+            "restore Model.3mf while model.3mf exists (separate file on this system)",
+            r,
+        );
         // Restore with a file where the directory should be.
         let (blocked, _) = model(w, "cat/blocked/b.3mf", Some(folder));
         del(w, blocked).unwrap();
-        std::fs::remove_dir(w.root.join(crate::commands::golden_harness::nat("cat/blocked"))).unwrap();
+        std::fs::remove_dir(
+            w.root
+                .join(crate::commands::golden_harness::nat("cat/blocked")),
+        )
+        .unwrap();
         put(w, "cat/blocked", b"a file where the folder was");
         let r = restore(w, blocked, &[]);
         w.step("restore where the folder cannot be created", r);
@@ -516,6 +681,9 @@ fn golden_trash_linux_special() {
         age(w, stuck[1], &days_ago(8));
         age(w, stuck[2], &days_ago(8));
         trash::purge_expired_trash_on_startup(&w.conn, &trash_dir);
-        w.step("startup clean-up: entries that cannot be removed stay", ok(()));
+        w.step(
+            "startup clean-up: entries that cannot be removed stay",
+            ok(()),
+        );
     });
 }

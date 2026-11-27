@@ -60,10 +60,15 @@ impl std::fmt::Display for ReportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ReportError::PathMissing => write!(f, "no file path was given after {REPORT_FLAG}"),
-            ReportError::FileMissing => write!(f, "the file does not exist or is not a regular file"),
+            ReportError::FileMissing => {
+                write!(f, "the file does not exist or is not a regular file")
+            }
             ReportError::NotGcode => write!(f, "the file is not G-code from a known slicer"),
             ReportError::Unreadable(code) => write!(f, "the file could not be read ({code})"),
-            ReportError::InboxFull => write!(f, "the inbox is full; open the program to take the reports over"),
+            ReportError::InboxFull => write!(
+                f,
+                "the inbox is full; open the program to take the reports over"
+            ),
             ReportError::Io(e) => write!(f, "could not write the report: {e}"),
         }
     }
@@ -114,7 +119,11 @@ pub fn report_request(args: &[String]) -> Option<Result<PathBuf, ReportError>> {
     let mut iter = args.iter().skip(1);
     while let Some(arg) = iter.next() {
         if let Some(value) = arg.strip_prefix("--report-sliced=") {
-            return Some(if value.is_empty() { Err(ReportError::PathMissing) } else { Ok(PathBuf::from(value)) });
+            return Some(if value.is_empty() {
+                Err(ReportError::PathMissing)
+            } else {
+                Ok(PathBuf::from(value))
+            });
         }
         if arg == REPORT_FLAG {
             let mut after_dashes = false;
@@ -135,7 +144,10 @@ pub fn report_request(args: &[String]) -> Option<Result<PathBuf, ReportError>> {
 
 fn clean_text(value: &str, max_chars: usize) -> Option<String> {
     let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.chars().count() > max_chars || trimmed.chars().any(|c| c.is_control()) {
+    if trimmed.is_empty()
+        || trimmed.chars().count() > max_chars
+        || trimmed.chars().any(|c| c.is_control())
+    {
         return None;
     }
     Some(trimmed.to_string())
@@ -143,25 +155,42 @@ fn clean_text(value: &str, max_chars: usize) -> Option<String> {
 
 fn usable_path(value: &str) -> Option<String> {
     let path = clean_text(value, MAX_PATH_CHARS)?;
-    let absolute = Path::new(&path).is_absolute() || path.starts_with('/') || path.as_bytes().get(1) == Some(&b':') || path.starts_with("\\\\");
+    let absolute = Path::new(&path).is_absolute()
+        || path.starts_with('/')
+        || path.as_bytes().get(1) == Some(&b':')
+        || path.starts_with("\\\\");
     absolute.then_some(path)
 }
 
 /// Builds the ticket for `file`. `output_name` is the value of [`OUTPUT_NAME_ENV`]; a value that is not a
 /// usable absolute path is ignored.
-pub fn build_ticket(file: &Path, output_name: Option<&str>, now: chrono::DateTime<chrono::Utc>) -> Result<Ticket, ReportError> {
+pub fn build_ticket(
+    file: &Path,
+    output_name: Option<&str>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<Ticket, ReportError> {
     let mut handle = crate::safe_file::open_regular(file).map_err(|_| ReportError::FileMissing)?;
-    let size = handle.metadata().map_err(|_| ReportError::FileMissing)?.len();
+    let size = handle
+        .metadata()
+        .map_err(|_| ReportError::FileMissing)?
+        .len();
     let read = match gcode::read_gcode(&mut handle) {
         Ok(read) => read,
-        Err(error) if error.is_damaged_file() => return Err(ReportError::Unreadable(error.code().as_str())),
+        Err(error) if error.is_damaged_file() => {
+            return Err(ReportError::Unreadable(error.code().as_str()))
+        }
         Err(_) => return Err(ReportError::FileMissing),
     };
     if read.print_info.slice_state == SliceState::NotRecognized {
         return Err(ReportError::NotGcode);
     }
     let info = &read.print_info;
-    let weight_g = read.slice_info.as_ref().filter(|s| !s.weight_unknown()).map(|s| s.total_weight_g).filter(|w| *w > 0.0);
+    let weight_g = read
+        .slice_info
+        .as_ref()
+        .filter(|s| !s.weight_unknown())
+        .map(|s| s.total_weight_g)
+        .filter(|w| *w > 0.0);
     let summary = Summary {
         print_seconds: info.plates.first().and_then(|p| p.print_seconds),
         weight_g,
@@ -170,7 +199,10 @@ pub fn build_ticket(file: &Path, output_name: Option<&str>, now: chrono::DateTim
             Reduced::Value(v) => Some(v),
             _ => None,
         },
-        printer_model: info.printer_model.as_deref().and_then(|m| clean_text(m, MAX_TEXT_CHARS)),
+        printer_model: info
+            .printer_model
+            .as_deref()
+            .and_then(|m| clean_text(m, MAX_TEXT_CHARS)),
         filaments: read
             .filaments
             .iter()
@@ -184,7 +216,15 @@ pub fn build_ticket(file: &Path, output_name: Option<&str>, now: chrono::DateTim
             .collect(),
         test: false,
     };
-    let absolute = |p: &Path| if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir().map(|d| d.join(p)).unwrap_or_else(|_| p.to_path_buf()) };
+    let absolute = |p: &Path| {
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|d| d.join(p))
+                .unwrap_or_else(|_| p.to_path_buf())
+        }
+    };
     let reported_path = output_name
         .and_then(usable_path)
         .unwrap_or_else(|| absolute(file).to_string_lossy().into_owned());
@@ -193,7 +233,10 @@ pub fn build_ticket(file: &Path, output_name: Option<&str>, now: chrono::DateTim
         reported_at: now.to_rfc3339(),
         reported_path,
         file_size_bytes: size,
-        slicer: read.slicer.as_deref().and_then(|s| clean_text(s, MAX_TEXT_CHARS)),
+        slicer: read
+            .slicer
+            .as_deref()
+            .and_then(|s| clean_text(s, MAX_TEXT_CHARS)),
         summary,
     })
 }
@@ -201,7 +244,12 @@ pub fn build_ticket(file: &Path, output_name: Option<&str>, now: chrono::DateTim
 fn random_name() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+    );
     hasher.write_u32(std::process::id());
     format!("{:016x}", hasher.finish())
 }
@@ -212,7 +260,9 @@ fn is_ticket_name(name: &str) -> bool {
 
 /// Regular `*.json` files of the inbox (symlinks and everything else are not counted).
 fn ticket_entries(inbox: &Path) -> Vec<(PathBuf, std::fs::Metadata)> {
-    let Ok(dir) = std::fs::read_dir(inbox) else { return Vec::new() };
+    let Ok(dir) = std::fs::read_dir(inbox) else {
+        return Vec::new();
+    };
     dir.flatten()
         .filter(|e| e.file_name().to_str().is_some_and(is_ticket_name))
         .filter_map(|e| {
@@ -244,7 +294,10 @@ pub fn write_ticket(inbox: &Path, ticket: &Ticket) -> Result<PathBuf, ReportErro
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let result = options.open(&temp).and_then(|mut f| f.write_all(&json).and_then(|_| f.sync_all())).and_then(|_| std::fs::rename(&temp, &target));
+    let result = options
+        .open(&temp)
+        .and_then(|mut f| f.write_all(&json).and_then(|_| f.sync_all()))
+        .and_then(|_| std::fs::rename(&temp, &target));
     if let Err(e) = result {
         let _ = std::fs::remove_file(&temp);
         return Err(io(e));
@@ -254,8 +307,14 @@ pub fn write_ticket(inbox: &Path, ticket: &Ticket) -> Result<PathBuf, ReportErro
 
 /// The report call: reads the file and writes the ticket. Touches nothing but the inbox folder. A request
 /// without a path (`Err`) is recorded as a failure like any other.
-pub fn report_sliced(request: Result<PathBuf, ReportError>, output_name: Option<&str>, inbox: &Path) -> Result<PathBuf, ReportError> {
-    let result = request.and_then(|file| build_ticket(&file, output_name, chrono::Utc::now())).and_then(|ticket| write_ticket(inbox, &ticket));
+pub fn report_sliced(
+    request: Result<PathBuf, ReportError>,
+    output_name: Option<&str>,
+    inbox: &Path,
+) -> Result<PathBuf, ReportError> {
+    let result = request
+        .and_then(|file| build_ticket(&file, output_name, chrono::Utc::now()))
+        .and_then(|ticket| write_ticket(inbox, &ticket));
     match &result {
         Ok(_) => {
             let _ = std::fs::remove_file(inbox.join(LAST_ERROR_FILE));
@@ -263,7 +322,10 @@ pub fn report_sliced(request: Result<PathBuf, ReportError>, output_name: Option<
         Err(error) => {
             // Best effort: nothing can be shown by a program without a console; the settings page reads this.
             if std::fs::create_dir_all(inbox).is_ok() {
-                let _ = std::fs::write(inbox.join(LAST_ERROR_FILE), format!("{} {error}", chrono::Utc::now().to_rfc3339()));
+                let _ = std::fs::write(
+                    inbox.join(LAST_ERROR_FILE),
+                    format!("{} {error}", chrono::Utc::now().to_rfc3339()),
+                );
             }
         }
     }
@@ -281,10 +343,16 @@ pub fn write_test_ticket(inbox: &Path) -> Result<PathBuf, ReportError> {
     let ticket = Ticket {
         version: TICKET_VERSION,
         reported_at: chrono::Utc::now().to_rfc3339(),
-        reported_path: inbox.join("Test report.gcode").to_string_lossy().into_owned(),
+        reported_path: inbox
+            .join("Test report.gcode")
+            .to_string_lossy()
+            .into_owned(),
         file_size_bytes: 0,
         slicer: None,
-        summary: Summary { test: true, ..Summary::default() },
+        summary: Summary {
+            test: true,
+            ..Summary::default()
+        },
     };
     write_ticket(inbox, &ticket)
 }
@@ -303,21 +371,34 @@ fn accept(ticket: Ticket) -> Option<NewReport> {
     summary.weight_g = sane(summary.weight_g);
     summary.layer_height_mm = sane(summary.layer_height_mm);
     summary.nozzle_mm = sane(summary.nozzle_mm);
-    summary.print_seconds = summary.print_seconds.filter(|s| *s > 0 && *s < 10_u64.pow(9));
-    summary.printer_model = summary.printer_model.as_deref().and_then(|m| clean_text(m, MAX_TEXT_CHARS));
+    summary.print_seconds = summary
+        .print_seconds
+        .filter(|s| *s > 0 && *s < 10_u64.pow(9));
+    summary.printer_model = summary
+        .printer_model
+        .as_deref()
+        .and_then(|m| clean_text(m, MAX_TEXT_CHARS));
     for f in &mut summary.filaments {
         f.weight_g = sane(f.weight_g);
         f.length_mm = sane(f.length_mm);
         f.filament_type = f.filament_type.as_deref().and_then(|t| clean_text(t, 40));
-        f.color = f.color.as_deref().and_then(|c| (c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|d| d.is_ascii_hexdigit())).then(|| c.to_ascii_lowercase()));
+        f.color = f.color.as_deref().and_then(|c| {
+            (c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|d| d.is_ascii_hexdigit()))
+                .then(|| c.to_ascii_lowercase())
+        });
     }
-    let summary_json = serde_json::to_string(&summary).ok().filter(|j| j.len() <= slicer_reports::MAX_SUMMARY_BYTES)?;
+    let summary_json = serde_json::to_string(&summary)
+        .ok()
+        .filter(|j| j.len() <= slicer_reports::MAX_SUMMARY_BYTES)?;
     Some(NewReport {
         reported_at: ticket.reported_at,
         reported_path: path,
         file_name,
         file_size_bytes: i64::try_from(ticket.file_size_bytes).ok()?,
-        slicer: ticket.slicer.as_deref().and_then(|s| clean_text(s, MAX_TEXT_CHARS)),
+        slicer: ticket
+            .slicer
+            .as_deref()
+            .and_then(|s| clean_text(s, MAX_TEXT_CHARS)),
         summary_json,
     })
 }
@@ -341,13 +422,18 @@ pub fn ingest_inbox(conn: &Connection, inbox: &Path) -> Result<IngestOutcome, Db
     let enabled = slicer_reports::is_enabled(conn)?;
     // Newest first, so the limit drops the oldest.
     entries.sort_by_key(|(_, meta)| std::cmp::Reverse(meta.modified().ok()));
-    let oldest = std::time::SystemTime::now() - std::time::Duration::from_secs(MAX_AGE_DAYS as u64 * 86_400);
+    let oldest =
+        std::time::SystemTime::now() - std::time::Duration::from_secs(MAX_AGE_DAYS as u64 * 86_400);
     for (index, (path, meta)) in entries.into_iter().enumerate() {
         let too_old = meta.modified().is_ok_and(|m| m < oldest);
-        let ticket = if !enabled || index >= MAX_TICKETS || too_old || meta.len() > MAX_TICKET_BYTES {
+        let ticket = if !enabled || index >= MAX_TICKETS || too_old || meta.len() > MAX_TICKET_BYTES
+        {
             None
         } else {
-            crate::safe_file::read_bounded(&path, MAX_TICKET_BYTES).ok().and_then(|bytes| serde_json::from_slice::<Ticket>(&bytes).ok()).and_then(accept)
+            crate::safe_file::read_bounded(&path, MAX_TICKET_BYTES)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Ticket>(&bytes).ok())
+                .and_then(accept)
         };
         match ticket {
             Some(report) => {
@@ -372,7 +458,13 @@ pub fn ingest_inbox(conn: &Connection, inbox: &Path) -> Result<IngestOutcome, Db
 /// would win by name and take the print away from the model).
 pub fn model_candidates(conn: &Connection) -> Result<Vec<Candidate>, DbError> {
     let mut stmt = conn.prepare("SELECT id, name, imported_at FROM files WHERE deleted_at IS NULL AND file_type NOT IN ('gcode', 'resin')")?;
-    let rows = stmt.query_map([], |r| Ok(Candidate { file_id: r.get(0)?, name: r.get(1)?, imported_at: r.get(2)? }))?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Candidate {
+            file_id: r.get(0)?,
+            name: r.get(1)?,
+            imported_at: r.get(2)?,
+        })
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 

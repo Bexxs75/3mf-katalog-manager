@@ -36,8 +36,15 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
         .map(|e| {
             let path = e.unwrap().path();
             // The lock file text (owner, pid, start time) changes on every start by design.
-            let bytes = if path.file_name().is_some_and(|n| n == "catalog.db.lock") { Vec::new() } else { fs::read(&path).unwrap() };
-            (path.file_name().unwrap().into(), Sha256::digest(bytes).to_vec())
+            let bytes = if path.file_name().is_some_and(|n| n == "catalog.db.lock") {
+                Vec::new()
+            } else {
+                fs::read(&path).unwrap()
+            };
+            (
+                path.file_name().unwrap().into(),
+                Sha256::digest(bytes).to_vec(),
+            )
         })
         .collect();
     files.sort();
@@ -88,7 +95,11 @@ async fn startup_bootstrap_existing_auth_and_invalid_auth_preserve_catalog() {
     // The generated start password is in a file next to the auth file, not in the log.
     assert!(password::initial_password_path(&config.auth_file).is_file());
     let mut after = snapshot(&dir.0);
-    after.retain(|(name, _)| name != Path::new("web-auth.json") && name != Path::new("catalog.db.lock") && name != Path::new("web-initial-password.txt"));
+    after.retain(|(name, _)| {
+        name != Path::new("web-auth.json")
+            && name != Path::new("catalog.db.lock")
+            && name != Path::new("web-initial-password.txt")
+    });
     assert_eq!(after, before);
     let existing = snapshot(&dir.0);
     config.password = Some(UNUSED_BOOTSTRAP_PASSWORD.into());
@@ -131,12 +142,19 @@ fn cli_requires_a_valid_trusted_proxy_list_with_trust_proxy() {
     for list in [None, Some(""), Some("not-an-ip"), Some("0.0.0.0/0")] {
         let output = run(list);
         assert_eq!(output.status.code(), Some(1), "{list:?}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("KATALOG_TRUSTED_PROXIES"), "{list:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("KATALOG_TRUSTED_PROXIES"),
+            "{list:?}"
+        );
     }
     // Counter-check: a valid list gets past this check (the unused catalog path fails later).
     let output = run(Some("127.0.0.1,172.18.0.0/16,::1"));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!stderr.contains("erfordert KATALOG_TRUSTED_PROXIES") && !stderr.contains("ungültiger Eintrag"), "{stderr}");
+    assert!(
+        !stderr.contains("erfordert KATALOG_TRUSTED_PROXIES")
+            && !stderr.contains("ungültiger Eintrag"),
+        "{stderr}"
+    );
 }
 
 #[test]

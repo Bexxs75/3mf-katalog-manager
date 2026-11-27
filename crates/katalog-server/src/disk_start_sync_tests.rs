@@ -12,7 +12,11 @@ const OBJ: &[u8] = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
 const OTHER_OBJ: &[u8] = b"v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n";
 
 fn quick() -> Timing {
-    Timing { first_wait: Duration::from_millis(10), retry_wait: Duration::from_millis(60), deadline: Duration::from_secs(120) }
+    Timing {
+        first_wait: Duration::from_millis(10),
+        retry_wait: Duration::from_millis(60),
+        deadline: Duration::from_secs(120),
+    }
 }
 
 impl Fixture {
@@ -32,18 +36,47 @@ impl Fixture {
     /// A catalog row for a file that is not on the disk (or that is, when written separately).
     fn row_for(&self, root: &str, name: &str) -> i64 {
         let path = self.dir.join(root).join(name);
-        db::test_insert_minimal_file(&self.app.writer.as_ref().unwrap().conn.lock().unwrap(), path.to_str().unwrap(), None).unwrap()
+        db::test_insert_minimal_file(
+            &self.app.writer.as_ref().unwrap().conn.lock().unwrap(),
+            path.to_str().unwrap(),
+            None,
+        )
+        .unwrap()
     }
     /// Everything the catalog holds about files and folders, as one number.
     fn fingerprint(&self) -> u64 {
         let conn = self.app.writer.as_ref().unwrap().conn.lock().unwrap();
         let mut text = String::new();
-        let mut files = conn.prepare("SELECT id, path, deleted_at, trash_path FROM files ORDER BY id").unwrap();
-        for row in files.query_map([], |r| Ok(format!("{:?}|{:?}|{:?}|{:?};", r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?))).unwrap() {
+        let mut files = conn
+            .prepare("SELECT id, path, deleted_at, trash_path FROM files ORDER BY id")
+            .unwrap();
+        for row in files
+            .query_map([], |r| {
+                Ok(format!(
+                    "{:?}|{:?}|{:?}|{:?};",
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?
+                ))
+            })
+            .unwrap()
+        {
             text.push_str(&row.unwrap());
         }
-        let mut folders = conn.prepare("SELECT id, name FROM folders ORDER BY id").unwrap();
-        for row in folders.query_map([], |r| Ok(format!("{:?}|{:?};", r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).unwrap() {
+        let mut folders = conn
+            .prepare("SELECT id, name FROM folders ORDER BY id")
+            .unwrap();
+        for row in folders
+            .query_map([], |r| {
+                Ok(format!(
+                    "{:?}|{:?};",
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?
+                ))
+            })
+            .unwrap()
+        {
             text.push_str(&row.unwrap());
         }
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -52,15 +85,23 @@ impl Fixture {
     }
     fn paths(&self) -> Vec<String> {
         let conn = self.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        let mut statement = conn.prepare("SELECT path FROM files WHERE deleted_at IS NULL ORDER BY path").unwrap();
-        let rows = statement.query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect();
+        let mut statement = conn
+            .prepare("SELECT path FROM files WHERE deleted_at IS NULL ORDER BY path")
+            .unwrap();
+        let rows = statement
+            .query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
         rows
     }
     fn result(&self) -> StartSyncState {
         self.app.geometry.start_sync.get()
     }
     fn backups_exist(&self) -> bool {
-        std::fs::read_dir(self.dir.join("config/backups")).map(|d| d.count() > 0).unwrap_or(false)
+        std::fs::read_dir(self.dir.join("config/backups"))
+            .map(|d| d.count() > 0)
+            .unwrap_or(false)
     }
     /// Starts the run and waits for the end of its task.
     async fn run(&self) -> StartSyncState {
@@ -68,7 +109,10 @@ impl Fixture {
     }
     async fn run_with(&self, timing: Timing) -> StartSyncState {
         let handle = start_with(&self.app, timing).expect("the run starts");
-        tokio::time::timeout(Duration::from_secs(60), handle).await.expect("the run ends").unwrap();
+        tokio::time::timeout(Duration::from_secs(60), handle)
+            .await
+            .expect("the run ends")
+            .unwrap();
         self.result()
     }
 }
@@ -119,7 +163,10 @@ async fn a_blocked_journal_means_no_automatic_writing() {
     if let Some(handle) = handle {
         handle.await.unwrap();
     }
-    assert!(matches!(f.result().state, StartSyncPhase::Off | StartSyncPhase::Skipped));
+    assert!(matches!(
+        f.result().state,
+        StartSyncPhase::Off | StartSyncPhase::Skipped
+    ));
     assert!(!f.result().ran);
     assert_eq!(f.fingerprint(), before);
 }
@@ -134,10 +181,20 @@ async fn report_only_without_auto_add_leaves_the_catalog_byte_equal() {
     let before = f.fingerprint();
     let result = f.run().await;
     assert_eq!(f.fingerprint(), before);
-    assert!(!f.backups_exist(), "a report-only run does not even make a copy");
+    assert!(
+        !f.backups_exist(),
+        "a report-only run does not even make a copy"
+    );
     assert_eq!(
         result,
-        StartSyncState { ran: true, busy: false, state: StartSyncPhase::Done, new_files: 2, missing_files: 1, ..Default::default() }
+        StartSyncState {
+            ran: true,
+            busy: false,
+            state: StartSyncPhase::Done,
+            new_files: 2,
+            missing_files: 1,
+            ..Default::default()
+        }
     );
     assert!(result.applied.is_none());
 }
@@ -154,18 +211,35 @@ async fn auto_add_takes_new_files_over_and_never_removes_anything() {
     f.row_for("models", "known.obj");
     let result = f.run().await;
     assert_eq!(result.state, StartSyncPhase::Done);
-    assert_eq!((result.ran, result.new_files, result.missing_files), (true, 2, 1));
-    assert_eq!(result.applied.map(|a| (a.added, a.renamed, a.failed)), Some((2, 0, 0)));
+    assert_eq!(
+        (result.ran, result.new_files, result.missing_files),
+        (true, 2, 1)
+    );
+    assert_eq!(
+        result.applied.map(|a| (a.added, a.renamed, a.failed)),
+        Some((2, 0, 0))
+    );
     let paths = f.paths();
     assert_eq!(paths.len(), 4, "{paths:?}");
     // The missing model stays a normal active row.
     let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-    let (deleted_at, trash): (Option<String>, Option<String>) =
-        conn.query_row("SELECT deleted_at, trash_path FROM files WHERE id=?1", [kept], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    let (deleted_at, trash): (Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT deleted_at, trash_path FROM files WHERE id=?1",
+            [kept],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
     assert!(deleted_at.is_none() && trash.is_none());
     drop(conn);
-    assert!(f.backups_exist(), "the day copy exists before the first change");
-    assert_eq!(f.app.fileops.as_ref().unwrap().pending_entries_for_test(), 0);
+    assert!(
+        f.backups_exist(),
+        "the day copy exists before the first change"
+    );
+    assert_eq!(
+        f.app.fileops.as_ref().unwrap().pending_entries_for_test(),
+        0
+    );
     // The files on the disk stay where they are.
     assert!(f.dir.join("models/a.obj").exists() && f.dir.join("models/sub/b.obj").exists());
 }
@@ -184,7 +258,10 @@ async fn at_most_two_hundred_files_are_taken_over_and_the_rest_stays_open() {
     assert_eq!(f.paths().len(), 200);
     // The five that stayed open are the last ones, still on the disk and not in the catalog.
     for n in 200..205 {
-        assert!(!f.paths().iter().any(|p| p.ends_with(&format!("f{n:03}.obj"))));
+        assert!(!f
+            .paths()
+            .iter()
+            .any(|p| p.ends_with(&format!("f{n:03}.obj"))));
     }
 }
 
@@ -203,18 +280,35 @@ async fn an_unreachable_empty_or_replaced_root_means_nothing_is_applied() {
             "empty-with-trash" => {
                 for entry in std::fs::read_dir(f.dir.join("models/x/b")).unwrap() {
                     let path = entry.unwrap().path();
-                    if path.file_name().is_some_and(|n| n == katalog_core::fsops::TRASH) {
+                    if path
+                        .file_name()
+                        .is_some_and(|n| n == katalog_core::fsops::TRASH)
+                    {
                         continue;
                     }
-                    if path.is_dir() { std::fs::remove_dir_all(path).unwrap() } else { std::fs::remove_file(path).unwrap() }
+                    if path.is_dir() {
+                        std::fs::remove_dir_all(path).unwrap()
+                    } else {
+                        std::fs::remove_file(path).unwrap()
+                    }
                 }
-                assert!(f.dir.join("models/x/b").join(katalog_core::fsops::TRASH).is_dir(), "the trash folder is there");
+                assert!(
+                    f.dir
+                        .join("models/x/b")
+                        .join(katalog_core::fsops::TRASH)
+                        .is_dir(),
+                    "the trash folder is there"
+                );
             }
             // Empty root (also without the hidden trash folder, as an unmounted volume is).
             "empty" => {
                 for entry in std::fs::read_dir(f.dir.join("models/x/b")).unwrap() {
                     let path = entry.unwrap().path();
-                    if path.is_dir() { std::fs::remove_dir_all(path).unwrap() } else { std::fs::remove_file(path).unwrap() }
+                    if path.is_dir() {
+                        std::fs::remove_dir_all(path).unwrap()
+                    } else {
+                        std::fs::remove_file(path).unwrap()
+                    }
                 }
             }
             "gone" => std::fs::remove_dir_all(f.dir.join("models/x/b")).unwrap(),
@@ -229,7 +323,12 @@ async fn an_unreachable_empty_or_replaced_root_means_nothing_is_applied() {
         assert!(!f.backups_exist(), "{case}");
         assert_eq!(
             result,
-            StartSyncState { ran: true, state: StartSyncPhase::Done, unreachable_roots: 1, ..Default::default() },
+            StartSyncState {
+                ran: true,
+                state: StartSyncPhase::Done,
+                unreachable_roots: 1,
+                ..Default::default()
+            },
             "{case}"
         );
     }
@@ -242,7 +341,11 @@ async fn a_root_with_content_next_to_the_trash_folder_stays_usable() {
     f.put_in("models/x/a", "new.obj", OBJ);
     f.put_in("models/x/b", "known.obj", OBJ);
     f.row_for("models/x/b", "known.obj");
-    assert!(f.dir.join("models/x/b").join(katalog_core::fsops::TRASH).is_dir());
+    assert!(f
+        .dir
+        .join("models/x/b")
+        .join(katalog_core::fsops::TRASH)
+        .is_dir());
     let result = f.run().await;
     assert_eq!(result.unreachable_roots, 0);
     assert_eq!(result.new_files, 1);
@@ -256,9 +359,18 @@ async fn maintenance_at_the_start_means_skipped() {
         f.switches(true, true);
         f.put_model("new.obj");
         let before = f.fingerprint();
-        let mut window = f.app.geometry.barrier.enter_draining(Duration::from_secs(5)).await.unwrap();
+        let mut window = f
+            .app
+            .geometry
+            .barrier
+            .enter_draining(Duration::from_secs(5))
+            .await
+            .unwrap();
         if exclusive {
-            window = window.enter_exclusive(Duration::from_secs(5)).await.unwrap();
+            window = window
+                .enter_exclusive(Duration::from_secs(5))
+                .await
+                .unwrap();
         }
         let result = f.run().await;
         assert_eq!(result.state, StartSyncPhase::Skipped);
@@ -275,12 +387,33 @@ async fn a_running_import_means_busy_first_and_skipped_after_the_second_try() {
     f.switches(true, true);
     f.put_model("new.obj");
     let before = f.fingerprint();
-    let place = f.app.uploads.as_ref().unwrap().active.clone().try_acquire_owned().unwrap();
-    let handle = start_with(&f.app, Timing { retry_wait: Duration::from_millis(300), ..quick() }).unwrap();
+    let place = f
+        .app
+        .uploads
+        .as_ref()
+        .unwrap()
+        .active
+        .clone()
+        .try_acquire_owned()
+        .unwrap();
+    let handle = start_with(
+        &f.app,
+        Timing {
+            retry_wait: Duration::from_millis(300),
+            ..quick()
+        },
+    )
+    .unwrap();
     // Immediately after the start and while it waits for the second try: running and busy.
-    assert_eq!((f.result().state, f.result().busy), (StartSyncPhase::Running, true));
+    assert_eq!(
+        (f.result().state, f.result().busy),
+        (StartSyncPhase::Running, true)
+    );
     tokio::time::sleep(Duration::from_millis(150)).await;
-    assert_eq!((f.result().state, f.result().busy), (StartSyncPhase::Running, true));
+    assert_eq!(
+        (f.result().state, f.result().busy),
+        (StartSyncPhase::Running, true)
+    );
     handle.await.unwrap();
     assert_eq!(f.result().state, StartSyncPhase::Skipped);
     assert_eq!(f.fingerprint(), before);
@@ -292,13 +425,31 @@ async fn the_second_try_succeeds_when_the_place_is_free_again() {
     let f = Fixture::new(true).await;
     f.switches(true, true);
     f.put_model("new.obj");
-    let place = f.app.uploads.as_ref().unwrap().active.clone().try_acquire_owned().unwrap();
-    let handle = start_with(&f.app, Timing { retry_wait: Duration::from_millis(400), ..quick() }).unwrap();
+    let place = f
+        .app
+        .uploads
+        .as_ref()
+        .unwrap()
+        .active
+        .clone()
+        .try_acquire_owned()
+        .unwrap();
+    let handle = start_with(
+        &f.app,
+        Timing {
+            retry_wait: Duration::from_millis(400),
+            ..quick()
+        },
+    )
+    .unwrap();
     tokio::time::sleep(Duration::from_millis(150)).await;
     drop(place);
     handle.await.unwrap();
     let result = f.result();
-    assert_eq!((result.state, result.applied.map(|a| a.added)), (StartSyncPhase::Done, Some(1)));
+    assert_eq!(
+        (result.state, result.applied.map(|a| a.added)),
+        (StartSyncPhase::Done, Some(1))
+    );
 }
 
 #[tokio::test]
@@ -360,7 +511,11 @@ async fn maintenance_during_the_run_stops_between_rows_and_keeps_what_was_taken(
     }
     assert_eq!(f.app.geometry.barrier.snapshot().writers, 0);
     assert!(f.app.geometry.barrier.writer().is_err());
-    let w = window.lock().unwrap().take().expect("the exchange got its window");
+    let w = window
+        .lock()
+        .unwrap()
+        .take()
+        .expect("the exchange got its window");
     w.release();
     assert!(f.app.geometry.barrier.writer().is_ok());
 }
@@ -405,7 +560,10 @@ async fn the_row_checks_of_the_manual_apply_hold_for_changed_deleted_exchanged_a
     assert_eq!((applied.added, applied.failed), (2, 5), "{result:?}");
     let paths = f.paths();
     assert_eq!(paths.len(), 2, "{paths:?}");
-    assert!(paths[0].ends_with("/models/a.obj") && paths[1].ends_with("/models/other/g.obj"), "{paths:?}");
+    assert!(
+        paths[0].ends_with("/models/a.obj") && paths[1].ends_with("/models/other/g.obj"),
+        "{paths:?}"
+    );
     assert!(!paths.iter().any(|p| p.contains("uploads")));
     // The report listed a..e, other/g and sub/g, but neither the upload file nor the link.
     assert_eq!(result.new_files, 7);
@@ -433,14 +591,24 @@ async fn the_task_holds_only_a_weak_reference_and_ends_with_the_server() {
     f.switches(true, true);
     f.put_model("new.obj");
     let weak = Arc::downgrade(&f.app);
-    let handle = start_with(&f.app, Timing { first_wait: Duration::from_millis(300), ..quick() }).unwrap();
+    let handle = start_with(
+        &f.app,
+        Timing {
+            first_wait: Duration::from_millis(300),
+            ..quick()
+        },
+    )
+    .unwrap();
     // One weak reference is the task's, the other one is `weak` above.
     assert_eq!((Arc::strong_count(&f.app), Arc::weak_count(&f.app)), (1, 2));
     // The server goes away while the task sleeps: the last strong reference is dropped.
     let other = Fixture::new(true).await;
     drop(std::mem::replace(&mut f.app, other.app.clone()));
     assert!(weak.upgrade().is_none());
-    tokio::time::timeout(Duration::from_secs(5), handle).await.expect("the task ended").unwrap();
+    tokio::time::timeout(Duration::from_secs(5), handle)
+        .await
+        .expect("the task ended")
+        .unwrap();
     // Nothing was done.
     assert_eq!(f.app.geometry.start_sync.get().state, StartSyncPhase::Off);
 }
@@ -466,14 +634,27 @@ async fn run_start_sync_shows_running_and_then_the_numbers() {
     let f = Fixture::new(true).await;
     // Off: not run.
     let off = value(f.invoke("run_start_sync", json!({})).await).await;
-    assert_eq!((off["ran"].clone(), off["state"].clone()), (json!(false), json!("off")));
+    assert_eq!(
+        (off["ran"].clone(), off["state"].clone()),
+        (json!(false), json!("off"))
+    );
     f.switches(true, true);
     f.put_model("a.obj");
     f.put_model("b.obj");
     f.row_for("models", "gone.obj");
-    let handle = start_with(&f.app, Timing { first_wait: Duration::from_millis(200), ..quick() }).unwrap();
+    let handle = start_with(
+        &f.app,
+        Timing {
+            first_wait: Duration::from_millis(200),
+            ..quick()
+        },
+    )
+    .unwrap();
     let running = value(f.invoke("run_start_sync", json!({})).await).await;
-    assert_eq!((running["busy"].clone(), running["state"].clone()), (json!(true), json!("running")));
+    assert_eq!(
+        (running["busy"].clone(), running["state"].clone()),
+        (json!(true), json!("running"))
+    );
     handle.await.unwrap();
     let done = value(f.invoke("run_start_sync", json!({})).await).await;
     assert_eq!(

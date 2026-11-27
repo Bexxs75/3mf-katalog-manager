@@ -30,7 +30,13 @@ fn s(path: &Path) -> String {
 }
 
 fn id_of(w: &World, rel: &str) -> i64 {
-    w.conn.query_row("SELECT id FROM files WHERE path = ?1", [s(&w.root.join(crate::commands::golden_harness::nat(rel)))], |r| r.get(0)).unwrap()
+    w.conn
+        .query_row(
+            "SELECT id FROM files WHERE path = ?1",
+            [s(&w.root.join(crate::commands::golden_harness::nat(rel)))],
+            |r| r.get(0),
+        )
+        .unwrap()
 }
 
 /// The real import reader without the preview images: their PNG size depends on the platform.
@@ -53,7 +59,10 @@ fn strip_location(text: &str) -> String {
 fn logged<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
     let mut out = None;
     let records = capture(|| out = Some(f()));
-    let lines = records.into_iter().map(|(level, target, text)| format!("{level} {target}: {}", strip_location(&text))).collect();
+    let lines = records
+        .into_iter()
+        .map(|(level, target, text)| format!("{level} {target}: {}", strip_location(&text)))
+        .collect();
     (out.unwrap(), lines)
 }
 
@@ -66,7 +75,13 @@ fn op_counts(fs: &FaultFs) -> BTreeMap<String, usize> {
     counts
 }
 
-fn record<T: Serialize>(w: &mut World, label: &str, result: &SyncResult<T>, logs: Vec<String>, fs: &FaultFs) {
+fn record<T: Serialize>(
+    w: &mut World,
+    label: &str,
+    result: &SyncResult<T>,
+    logs: Vec<String>,
+    fs: &FaultFs,
+) {
     let mut value = match result {
         Ok(v) => serde_json::json!({ "value": v }),
         Err(e) => serde_json::json!({ "syncError": e }),
@@ -77,13 +92,28 @@ fn record<T: Serialize>(w: &mut World, label: &str, result: &SyncResult<T>, logs
 }
 
 fn scan_step(w: &mut World, label: &str, fs: &FaultFs, case_insensitive: bool) -> DiskScan {
-    let (result, logs) = logged(|| scan_with_fs(fs, &w.conn, &mut |dir| read_directory_fs(fs, dir), case_insensitive, &|p| hash_for_match_fs(fs, p)));
+    let (result, logs) = logged(|| {
+        scan_with_fs(
+            fs,
+            &w.conn,
+            &mut |dir| read_directory_fs(fs, dir),
+            case_insensitive,
+            &|p| hash_for_match_fs(fs, p),
+        )
+    });
     record(w, label, &result, logs, fs);
     result.unwrap_or_default()
 }
 
-fn apply_step(w: &mut World, label: &str, fs: &FaultFs, selection: DiskSelection, case_insensitive: bool) {
-    let (result, logs) = logged(|| apply_with_fs(fs, &mut w.conn, selection, golden_read, case_insensitive));
+fn apply_step(
+    w: &mut World,
+    label: &str,
+    fs: &FaultFs,
+    selection: DiskSelection,
+    case_insensitive: bool,
+) {
+    let (result, logs) =
+        logged(|| apply_with_fs(fs, &mut w.conn, selection, golden_read, case_insensitive));
     record(w, label, &result, logs, fs);
 }
 
@@ -97,9 +127,20 @@ fn everything(scan: &DiskScan, remove_missing: bool) -> DiskSelection {
             .chain(scan.duplicate_files.iter().map(|d| &d.entry))
             .map(|e| e.path.clone())
             .collect(),
-        missing_ids: scan.missing_files.iter().filter_map(|e| e.id.clone()).collect(),
+        missing_ids: scan
+            .missing_files
+            .iter()
+            .filter_map(|e| e.id.clone())
+            .collect(),
         remove_missing,
-        renames: scan.renamed_files.iter().map(|r| RenameChoice { id: r.id.clone(), new_path: r.new_path.clone() }).collect(),
+        renames: scan
+            .renamed_files
+            .iter()
+            .map(|r| RenameChoice {
+                id: r.id.clone(),
+                new_path: r.new_path.clone(),
+            })
+            .collect(),
         ..Default::default()
     }
 }
@@ -117,7 +158,10 @@ fn state(w: &mut World, label: &str) {
         &w.conn,
         "SELECT id || '|' || name || '|' || path || '|' || ifnull(folder_id, '-') || '|' || (deleted_at IS NOT NULL) || '|' || ifnull(trash_path, '-') FROM files ORDER BY id",
     );
-    let copies = rows(&w.conn, "SELECT path || '|' || size_bytes FROM disk_sync_known_copies ORDER BY path");
+    let copies = rows(
+        &w.conn,
+        "SELECT path || '|' || size_bytes FROM disk_sync_known_copies ORDER BY path",
+    );
     let value = serde_json::json!({ "folders": folders, "files": files, "knownCopies": copies });
     w.step(&format!("{label}: state"), Ok::<_, CmdError>(value));
 }
@@ -130,7 +174,13 @@ fn catalogue(w: &mut World, files: &[(&str, String)], case_insensitive: bool) ->
         put(w, &format!("models/{rel}"), content);
     }
     let first = scan_step(w, "first scan", &FaultFs::new(), case_insensitive);
-    apply_step(w, "take over everything", &FaultFs::new(), everything(&first, false), case_insensitive);
+    apply_step(
+        w,
+        "take over everything",
+        &FaultFs::new(),
+        everything(&first, false),
+        case_insensitive,
+    );
     root
 }
 
@@ -153,7 +203,15 @@ fn golden_disk_sync_plan() {
         state(w, "after the first sync");
         // A trash row whose file is still on disk blocks the path.
         let t = id_of(w, "models/t.obj");
-        db::soft_delete_file(&w.conn, t, Some(&s(&w.root.join(crate::commands::golden_harness::nat("trash/t.obj")))), STAMP).unwrap();
+        db::soft_delete_file(
+            &w.conn,
+            t,
+            Some(&s(&w
+                .root
+                .join(crate::commands::golden_harness::nat("trash/t.obj")))),
+            STAMP,
+        )
+        .unwrap();
         // The companion folder of a catalog model is not scanned.
         let extras = katalog_core::companions::extras_dir_for(&root.join("m.obj")).unwrap();
         let extras_rel = extras.strip_prefix(&w.root).unwrap().join("inside.obj");
@@ -166,7 +224,13 @@ fn golden_disk_sync_plan() {
         put(w, "models/fresh/deeper/n2.obj", &obj(12));
         put(w, "models/notes.txt", "kein Modellformat");
         let plan = scan_step(w, "scan after the changes", &FaultFs::new(), false);
-        apply_step(w, "apply everything, missing entries removed", &FaultFs::new(), everything(&plan, true), false);
+        apply_step(
+            w,
+            "apply everything, missing entries removed",
+            &FaultFs::new(),
+            everything(&plan, true),
+            false,
+        );
         state(w, "after apply");
         scan_step(w, "scan after apply", &FaultFs::new(), false);
     });
@@ -179,28 +243,89 @@ fn golden_disk_sync_known_copies() {
         let copy = s(&put(w, "models/copy.obj", &obj(1)));
         let copy2 = s(&put(w, "models/copy2.obj", &obj(1)));
         scan_step(w, "copies offered", &FaultFs::new(), false);
-        let decline = DiskSelection { declined_copies: vec![copy.clone(), copy2.clone()], ..Default::default() };
+        let decline = DiskSelection {
+            declined_copies: vec![copy.clone(), copy2.clone()],
+            ..Default::default()
+        };
         apply_step(w, "decline both copies", &FaultFs::new(), decline, false);
         state(w, "after declining");
-        scan_step(w, "remembered copies are not offered", &FaultFs::new(), false);
-        let decline_again = DiskSelection { declined_copies: vec![copy2.clone(), s(&root.join("unknown.obj"))], ..Default::default() };
-        apply_step(w, "decline a remembered copy and an unknown path", &FaultFs::new(), decline_again, false);
+        scan_step(
+            w,
+            "remembered copies are not offered",
+            &FaultFs::new(),
+            false,
+        );
+        let decline_again = DiskSelection {
+            declined_copies: vec![copy2.clone(), s(&root.join("unknown.obj"))],
+            ..Default::default()
+        };
+        apply_step(
+            w,
+            "decline a remembered copy and an unknown path",
+            &FaultFs::new(),
+            decline_again,
+            false,
+        );
         std::fs::write(&copy, format!("{}# geaendert\n", obj(1))).unwrap();
-        scan_step(w, "changed copy is a new file again", &FaultFs::new(), false);
+        scan_step(
+            w,
+            "changed copy is a new file again",
+            &FaultFs::new(),
+            false,
+        );
         state(w, "after the change");
         std::fs::remove_file(root.join("orig.obj")).unwrap();
-        scan_step(w, "original gone: the remembered copy is offered as its rename", &FaultFs::new(), false);
-        let chosen_and_declined = DiskSelection { new_paths: vec![copy.clone()], declined_copies: vec![copy.clone()], ..Default::default() };
-        apply_step(w, "a chosen path is never remembered", &FaultFs::new(), chosen_and_declined, false);
+        scan_step(
+            w,
+            "original gone: the remembered copy is offered as its rename",
+            &FaultFs::new(),
+            false,
+        );
+        let chosen_and_declined = DiskSelection {
+            new_paths: vec![copy.clone()],
+            declined_copies: vec![copy.clone()],
+            ..Default::default()
+        };
+        apply_step(
+            w,
+            "a chosen path is never remembered",
+            &FaultFs::new(),
+            chosen_and_declined,
+            false,
+        );
         let plan = scan_step(w, "rename still offered", &FaultFs::new(), false);
-        apply_step(w, "take over the rename", &FaultFs::new(), everything(&plan, false), false);
+        apply_step(
+            w,
+            "take over the rename",
+            &FaultFs::new(),
+            everything(&plan, false),
+            false,
+        );
         state(w, "after the rename");
         put(w, "models/copy3.obj", &obj(1));
         let plan = scan_step(w, "a new copy of the renamed model", &FaultFs::new(), false);
-        let declined: Vec<String> = plan.duplicate_files.iter().map(|d| d.entry.path.clone()).collect();
-        apply_step(w, "decline it", &FaultFs::new(), DiskSelection { declined_copies: declined, ..Default::default() }, false);
+        let declined: Vec<String> = plan
+            .duplicate_files
+            .iter()
+            .map(|d| d.entry.path.clone())
+            .collect();
+        apply_step(
+            w,
+            "decline it",
+            &FaultFs::new(),
+            DiskSelection {
+                declined_copies: declined,
+                ..Default::default()
+            },
+            false,
+        );
         std::fs::remove_file(root.join("copy3.obj")).unwrap();
-        scan_step(w, "a remembered copy that is gone is forgotten", &FaultFs::new(), false);
+        scan_step(
+            w,
+            "a remembered copy that is gone is forgotten",
+            &FaultFs::new(),
+            false,
+        );
         state(w, "end");
     });
 }
@@ -219,18 +344,41 @@ fn golden_disk_sync_emptied_folders() {
             ("Bleibt/r.obj", obj(8)),
         ];
         let root = catalogue(w, &files, false);
-        db::printer_link::set_setting(&w.conn, folders::SETTING_CATALOG_BASE_DIR, &s(&root.join("Basis"))).unwrap();
+        db::printer_link::set_setting(
+            &w.conn,
+            folders::SETTING_CATALOG_BASE_DIR,
+            &s(&root.join("Basis")),
+        )
+        .unwrap();
         state(w, "before");
         std::fs::rename(root.join("Alt"), root.join("Neu")).unwrap();
         std::fs::create_dir(root.join("Q")).unwrap();
-        std::fs::rename(root.join(crate::commands::golden_harness::nat("P/x.obj")), root.join(crate::commands::golden_harness::nat("Q/x.obj"))).unwrap();
-        std::fs::rename(root.join("M"), root.join(crate::commands::golden_harness::nat("Ziel/M"))).unwrap();
+        std::fs::rename(
+            root.join(crate::commands::golden_harness::nat("P/x.obj")),
+            root.join(crate::commands::golden_harness::nat("Q/x.obj")),
+        )
+        .unwrap();
+        std::fs::rename(
+            root.join("M"),
+            root.join(crate::commands::golden_harness::nat("Ziel/M")),
+        )
+        .unwrap();
         std::fs::rename(root.join("Basis"), root.join("Basis2")).unwrap();
         // All files moved, but the folder itself is still there: its row stays.
         std::fs::create_dir(root.join("Bleibt2")).unwrap();
-        std::fs::rename(root.join(crate::commands::golden_harness::nat("Bleibt/r.obj")), root.join(crate::commands::golden_harness::nat("Bleibt2/r.obj"))).unwrap();
+        std::fs::rename(
+            root.join(crate::commands::golden_harness::nat("Bleibt/r.obj")),
+            root.join(crate::commands::golden_harness::nat("Bleibt2/r.obj")),
+        )
+        .unwrap();
         let plan = scan_step(w, "renames found", &FaultFs::new(), false);
-        apply_step(w, "take over the renames", &FaultFs::new(), everything(&plan, false), false);
+        apply_step(
+            w,
+            "take over the renames",
+            &FaultFs::new(),
+            everything(&plan, false),
+            false,
+        );
         state(w, "after apply");
         scan_step(w, "scan after apply", &FaultFs::new(), false);
     });
@@ -252,29 +400,80 @@ fn golden_disk_sync_refusals() {
         db::test_insert_minimal_file(&w.conn, &s(&loose), None).unwrap();
         let fresh = FaultFs::new;
 
-        let stale = DiskSelection { new_paths: vec![s(&root.join("none.obj"))], ..Default::default() };
-        apply_step(w, "new path the scan does not offer", &fresh(), stale, false);
-        let stale = DiskSelection { renames: vec![RenameChoice { id: "1".into(), new_path: s(&root.join("x.obj")) }], ..Default::default() };
+        let stale = DiskSelection {
+            new_paths: vec![s(&root.join("none.obj"))],
+            ..Default::default()
+        };
+        apply_step(
+            w,
+            "new path the scan does not offer",
+            &fresh(),
+            stale,
+            false,
+        );
+        let stale = DiskSelection {
+            renames: vec![RenameChoice {
+                id: "1".into(),
+                new_path: s(&root.join("x.obj")),
+            }],
+            ..Default::default()
+        };
         apply_step(w, "rename the scan does not offer", &fresh(), stale, false);
-        let stale = DiskSelection { missing_ids: vec!["999".into()], remove_missing: true, ..Default::default() };
-        apply_step(w, "remove a row that is not missing", &fresh(), stale, false);
+        let stale = DiskSelection {
+            missing_ids: vec!["999".into()],
+            remove_missing: true,
+            ..Default::default()
+        };
+        apply_step(
+            w,
+            "remove a row that is not missing",
+            &fresh(),
+            stale,
+            false,
+        );
 
         std::fs::create_dir(root.join("Prot")).unwrap();
-        std::fs::rename(root.join("a.obj"), root.join(crate::commands::golden_harness::nat("Prot/a.obj"))).unwrap();
+        std::fs::rename(
+            root.join("a.obj"),
+            root.join(crate::commands::golden_harness::nat("Prot/a.obj")),
+        )
+        .unwrap();
         let plan = scan_step(w, "rename into a protected folder", &fresh(), false);
         let mut protected = everything(&plan, false);
         protected.sensitive_dirs = vec![root.join("Prot")];
-        apply_step(w, "protected target fails that pairing", &fresh(), protected, false);
-        apply_step(w, "same rename without protection", &fresh(), everything(&plan, false), false);
+        apply_step(
+            w,
+            "protected target fails that pairing",
+            &fresh(),
+            protected,
+            false,
+        );
+        apply_step(
+            w,
+            "same rename without protection",
+            &fresh(),
+            everything(&plan, false),
+            false,
+        );
 
         w.conn
             .execute_batch("CREATE TRIGGER block_insert BEFORE INSERT ON files WHEN NEW.path LIKE '%boom%' BEGIN SELECT RAISE(ABORT, 'blocked insert'); END;")
             .unwrap();
         put(w, "models/boom.obj", &obj(9));
         put(w, "models/neu/n.obj", &obj(10));
-        std::fs::rename(root.join(crate::commands::golden_harness::nat("Prot/a.obj")), root.join("a2.obj")).unwrap();
+        std::fs::rename(
+            root.join(crate::commands::golden_harness::nat("Prot/a.obj")),
+            root.join("a2.obj"),
+        )
+        .unwrap();
         let plan = scan_step(w, "new files and a rename", &fresh(), false);
-        apply_step(w, "insert fails: nothing is kept", &fresh(), everything(&plan, false), false);
+        apply_step(
+            w,
+            "insert fails: nothing is kept",
+            &fresh(),
+            everything(&plan, false),
+            false,
+        );
         state(w, "after the failed insert");
         w.conn.execute_batch("DROP TRIGGER block_insert").unwrap();
         std::fs::remove_file(root.join("boom.obj")).unwrap();
@@ -285,28 +484,63 @@ fn golden_disk_sync_refusals() {
         std::fs::rename(root.join("c.obj"), root.join("blockren.obj")).unwrap();
         std::fs::rename(root.join("d.obj"), root.join("d2.obj")).unwrap();
         let plan = scan_step(w, "two renames, one row blocked", &fresh(), false);
-        apply_step(w, "a failed pairing leaves the others", &fresh(), everything(&plan, false), false);
+        apply_step(
+            w,
+            "a failed pairing leaves the others",
+            &fresh(),
+            everything(&plan, false),
+            false,
+        );
         state(w, "after the blocked rename");
         w.conn.execute_batch("DROP TRIGGER block_rename").unwrap();
 
-        db::printer_link::set_setting(&w.conn, folders::SETTING_CATALOG_BASE_DIR, &s(&root.join("Basis"))).unwrap();
+        db::printer_link::set_setting(
+            &w.conn,
+            folders::SETTING_CATALOG_BASE_DIR,
+            &s(&root.join("Basis")),
+        )
+        .unwrap();
         std::fs::remove_dir_all(root.join("Weg")).unwrap();
         std::fs::remove_dir_all(root.join("Basis")).unwrap();
         std::fs::remove_file(&loose).unwrap();
         let plan = scan_step(w, "missing files and folders", &fresh(), false);
-        apply_step(w, "missing files kept without remove_missing", &fresh(), everything(&plan, false), false);
+        apply_step(
+            w,
+            "missing files kept without remove_missing",
+            &fresh(),
+            everything(&plan, false),
+            false,
+        );
         let plan = scan_step(w, "missing entries still offered", &fresh(), false);
-        apply_step(w, "remove the missing entries", &fresh(), everything(&plan, true), false);
+        apply_step(
+            w,
+            "remove the missing entries",
+            &fresh(),
+            everything(&plan, true),
+            false,
+        );
         state(w, "after removing");
         scan_step(w, "scan after removing", &fresh(), false);
 
         std::fs::remove_dir_all(w.root.join("outside")).unwrap();
-        let loose2 = w.root.join(crate::commands::golden_harness::nat("outside/again.obj"));
+        let loose2 = w
+            .root
+            .join(crate::commands::golden_harness::nat("outside/again.obj"));
         db::test_insert_minimal_file(&w.conn, &s(&loose2), None).unwrap();
-        scan_step(w, "loose file without its folder is unreachable", &fresh(), false);
-        w.conn.execute("DELETE FROM files WHERE path = ?1", [s(&loose2)]).unwrap();
+        scan_step(
+            w,
+            "loose file without its folder is unreachable",
+            &fresh(),
+            false,
+        );
+        w.conn
+            .execute("DELETE FROM files WHERE path = ?1", [s(&loose2)])
+            .unwrap();
 
-        let entries: Vec<PathBuf> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().path()).collect();
+        let entries: Vec<PathBuf> = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
         for path in entries {
             if path.is_dir() {
                 std::fs::remove_dir_all(path).unwrap();
@@ -314,8 +548,19 @@ fn golden_disk_sync_refusals() {
                 std::fs::remove_file(path).unwrap();
             }
         }
-        let plan = scan_step(w, "empty root with catalogued files is unreachable", &fresh(), false);
-        apply_step(w, "apply on an unreachable root", &fresh(), everything(&plan, true), false);
+        let plan = scan_step(
+            w,
+            "empty root with catalogued files is unreachable",
+            &fresh(),
+            false,
+        );
+        apply_step(
+            w,
+            "apply on an unreachable root",
+            &fresh(),
+            everything(&plan, true),
+            false,
+        );
         std::fs::remove_dir(&root).unwrap();
         scan_step(w, "root gone", &fresh(), false);
         state(w, "end");
@@ -325,7 +570,11 @@ fn golden_disk_sync_refusals() {
 #[test]
 fn golden_disk_sync_faults() {
     run_golden("disk_sync_faults", |w| {
-        let files: Vec<(&str, String)> = vec![("Sub/s.obj", obj(1)), ("a.obj", obj(2)), ("Other/o.obj", obj(3))];
+        let files: Vec<(&str, String)> = vec![
+            ("Sub/s.obj", obj(1)),
+            ("a.obj", obj(2)),
+            ("Other/o.obj", obj(3)),
+        ];
         let root = catalogue(w, &files, false);
         std::fs::remove_file(root.join("a.obj")).unwrap();
         put(w, "models/Sub/new.obj", &obj(4));
@@ -350,7 +599,15 @@ fn golden_disk_sync_faults() {
 
         // A fault in step n of the apply: each run has its own root, a new file, a missing
         // file and a rename, and fails the n-th call of one operation below that root.
-        for (k, (op, name)) in [(Op::Canonicalize, "canon"), (Op::Metadata, "meta"), (Op::SymlinkMetadata, "link"), (Op::ReadDir, "list")].into_iter().enumerate() {
+        for (k, (op, name)) in [
+            (Op::Canonicalize, "canon"),
+            (Op::Metadata, "meta"),
+            (Op::SymlinkMetadata, "link"),
+            (Op::ReadDir, "list"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             // Content unique per run, so no run sees a copy of another one.
             let base = 1000 * (k as u32 + 1);
             for n in 1..=8u32 {
@@ -360,16 +617,34 @@ fn golden_disk_sync_faults() {
                 put(w, &format!("{dir}/old.obj"), &obj(base + 100 + n));
                 put(w, &format!("{dir}/gone.obj"), &obj(base + 200 + n));
                 let first = scan_step(w, &format!("{dir}: prepare"), &FaultFs::new(), false);
-                apply_step(w, &format!("{dir}: take over"), &FaultFs::new(), everything(&first, false), false);
+                apply_step(
+                    w,
+                    &format!("{dir}: take over"),
+                    &FaultFs::new(),
+                    everything(&first, false),
+                    false,
+                );
                 std::fs::rename(run_root.join("old.obj"), run_root.join("new-name.obj")).unwrap();
                 std::fs::remove_file(run_root.join("gone.obj")).unwrap();
                 put(w, &format!("{dir}/Neu/fresh.obj"), &obj(base + 300 + n));
                 let plan = scan_step(w, &format!("{dir}: plan"), &FaultFs::new(), false);
                 let fs = FaultFs::new().fail_on(op, Some(&dir), n as usize, PermissionDenied);
-                apply_step(w, &format!("{dir}: apply with {op:?} #{n} failing"), &fs, everything(&plan, true), false);
+                apply_step(
+                    w,
+                    &format!("{dir}: apply with {op:?} #{n} failing"),
+                    &fs,
+                    everything(&plan, true),
+                    false,
+                );
                 // Settle the run so it does not change the next ones.
                 let rest = scan_step(w, &format!("{dir}: rest"), &FaultFs::new(), false);
-                apply_step(w, &format!("{dir}: settle"), &FaultFs::new(), everything(&rest, true), false);
+                apply_step(
+                    w,
+                    &format!("{dir}: settle"),
+                    &FaultFs::new(),
+                    everything(&rest, true),
+                    false,
+                );
             }
         }
     });
@@ -384,21 +659,70 @@ fn golden_disk_sync_case_insensitive() {
         put(w, "models/Part/A.obj", &obj(1));
         put(w, "models/orig.obj", &obj(2));
         let first = scan_step(w, "first scan", &insensitive(), true);
-        apply_step(w, "take over everything", &insensitive(), everything(&first, false), true);
-        std::fs::rename(root.join(crate::commands::golden_harness::nat("Part/A.obj")), root.join(crate::commands::golden_harness::nat("Part/a.obj"))).unwrap();
-        scan_step(w, "case-only rename is neither new nor missing", &insensitive(), true);
+        apply_step(
+            w,
+            "take over everything",
+            &insensitive(),
+            everything(&first, false),
+            true,
+        );
+        std::fs::rename(
+            root.join(crate::commands::golden_harness::nat("Part/A.obj")),
+            root.join(crate::commands::golden_harness::nat("Part/a.obj")),
+        )
+        .unwrap();
+        scan_step(
+            w,
+            "case-only rename is neither new nor missing",
+            &insensitive(),
+            true,
+        );
         let kopie = put(w, "models/Kopie.obj", &obj(2));
         let plan = scan_step(w, "copy offered", &insensitive(), true);
-        let declined: Vec<String> = plan.duplicate_files.iter().map(|d| d.entry.path.clone()).collect();
-        apply_step(w, "decline the copy", &insensitive(), DiskSelection { declined_copies: declined, ..Default::default() }, true);
+        let declined: Vec<String> = plan
+            .duplicate_files
+            .iter()
+            .map(|d| d.entry.path.clone())
+            .collect();
+        apply_step(
+            w,
+            "decline the copy",
+            &insensitive(),
+            DiskSelection {
+                declined_copies: declined,
+                ..Default::default()
+            },
+            true,
+        );
         std::fs::rename(&kopie, root.join("kopie.obj")).unwrap();
-        scan_step(w, "remembered copy under another spelling", &insensitive(), true);
+        scan_step(
+            w,
+            "remembered copy under another spelling",
+            &insensitive(),
+            true,
+        );
         put(w, "models/Part/B.obj", &obj(3));
-        db::test_insert_minimal_file(&w.conn, &s(&root.join(crate::commands::golden_harness::nat("Part/b.obj"))), None).unwrap();
-        scan_step(w, "row with another spelling of a new file", &insensitive(), true);
+        db::test_insert_minimal_file(
+            &w.conn,
+            &s(&root.join(crate::commands::golden_harness::nat("Part/b.obj"))),
+            None,
+        )
+        .unwrap();
+        scan_step(
+            w,
+            "row with another spelling of a new file",
+            &insensitive(),
+            true,
+        );
         put(w, "models/Neu/N.obj", &obj(4));
         let plan = scan_step(w, "new folder", &insensitive(), true);
-        apply_step(w, "take over the new folder", &insensitive(), everything(&plan, false), true);
+        apply_step(
+            w,
+            "take over the new folder",
+            &insensitive(),
+            everything(&plan, false),
+            true,
+        );
         state(w, "end");
         scan_step(w, "scan after apply", &insensitive(), true);
     });
@@ -415,14 +739,36 @@ fn golden_disk_sync_symlinks() {
         let alias = w.root.join("alias");
         symlink(&real, &alias).unwrap();
         db::ensure_folder_path(&w.conn, &alias, &alias).unwrap();
-        symlink(w.root.join(crate::commands::golden_harness::nat("elsewhere/e.obj")), real.join("link.obj")).unwrap();
+        symlink(
+            w.root
+                .join(crate::commands::golden_harness::nat("elsewhere/e.obj")),
+            real.join("link.obj"),
+        )
+        .unwrap();
         symlink(w.root.join("elsewhere"), real.join("linkdir")).unwrap();
-        let first = scan_step(w, "root through a link, links inside are not followed", &FaultFs::new(), false);
-        apply_step(w, "take over", &FaultFs::new(), everything(&first, false), false);
+        let first = scan_step(
+            w,
+            "root through a link, links inside are not followed",
+            &FaultFs::new(),
+            false,
+        );
+        apply_step(
+            w,
+            "take over",
+            &FaultFs::new(),
+            everything(&first, false),
+            false,
+        );
         state(w, "after apply");
         std::fs::rename(real.join("a.obj"), real.join("b.obj")).unwrap();
         let plan = scan_step(w, "rename below the aliased root", &FaultFs::new(), false);
-        apply_step(w, "take over the rename", &FaultFs::new(), everything(&plan, false), false);
+        apply_step(
+            w,
+            "take over the rename",
+            &FaultFs::new(),
+            everything(&plan, false),
+            false,
+        );
         state(w, "after the rename");
         // Link sizes depend on the temp path; they never reach the tree.
         for link in [real.join("link.obj"), real.join("linkdir"), alias] {

@@ -16,8 +16,11 @@ fn setup(name: &str) -> (Connection, PathBuf, i64, i64) {
     let conn = db::connect_in_memory().unwrap();
     std::fs::create_dir_all(dir.join("Alt")).unwrap();
     std::fs::create_dir_all(dir.join("Ziel")).unwrap();
-    let alt = db::insert_folder_with_parent(&conn, "Alt", None, &dir.join("Alt").to_string_lossy()).unwrap();
-    let ziel = db::insert_folder_with_parent(&conn, "Ziel", None, &dir.join("Ziel").to_string_lossy()).unwrap();
+    let alt = db::insert_folder_with_parent(&conn, "Alt", None, &dir.join("Alt").to_string_lossy())
+        .unwrap();
+    let ziel =
+        db::insert_folder_with_parent(&conn, "Ziel", None, &dir.join("Ziel").to_string_lossy())
+            .unwrap();
     let model = dir.join("Alt/a.3mf");
     std::fs::write(&model, b"model").unwrap();
     db::test_insert_minimal_file(&conn, &model.to_string_lossy(), Some(alt)).unwrap();
@@ -26,7 +29,10 @@ fn setup(name: &str) -> (Connection, PathBuf, i64, i64) {
 }
 
 fn count(records: &Records, level: log::Level, starts: &str) -> usize {
-    records.iter().filter(|(l, _, text)| *l == level && text.starts_with(starts)).count()
+    records
+        .iter()
+        .filter(|(l, _, text)| *l == level && text.starts_with(starts))
+        .count()
 }
 
 fn levels(records: &Records, level: log::Level) -> usize {
@@ -42,9 +48,14 @@ fn run(f: impl FnOnce() -> CmdResult<()>) -> (CmdResult<()>, Records) {
 #[test]
 fn rename_logs_a_failed_catalog_update_once() {
     let (conn, dir, alt, _) = setup("folder_log_rename_db");
-    let (result, records) = run(|| rename_folder_with_conn_fs(&FaultFs::new(), &conn, alt, "Neu".into(), &[]));
+    let (result, records) =
+        run(|| rename_folder_with_conn_fs(&FaultFs::new(), &conn, alt, "Neu".into(), &[]));
     assert_eq!(result.unwrap_err().message, "database error: blocked");
-    assert_eq!(count(&records, log::Level::Error, "database error: blocked"), 1, "{records:?}");
+    assert_eq!(
+        count(&records, log::Level::Error, "database error: blocked"),
+        1,
+        "{records:?}"
+    );
     assert_eq!(levels(&records, log::Level::Error), 1, "{records:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -64,9 +75,14 @@ fn rename_logs_only_the_combined_text_when_the_roll_back_fails_too() {
 #[test]
 fn move_logs_a_failed_catalog_update_once() {
     let (conn, dir, alt, ziel) = setup("folder_log_move_db");
-    let (result, records) = run(|| move_folder_with_conn_fs(&FaultFs::new(), &conn, alt, Some(ziel), &[]));
+    let (result, records) =
+        run(|| move_folder_with_conn_fs(&FaultFs::new(), &conn, alt, Some(ziel), &[]));
     assert_eq!(result.unwrap_err().message, "database error: blocked");
-    assert_eq!(count(&records, log::Level::Error, "database error: blocked"), 1, "{records:?}");
+    assert_eq!(
+        count(&records, log::Level::Error, "database error: blocked"),
+        1,
+        "{records:?}"
+    );
     assert_eq!(levels(&records, log::Level::Error), 1, "{records:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -88,15 +104,37 @@ fn refusals_log_their_code_with_the_parameters_once_at_info_level() {
     let (conn, dir, alt, ziel) = setup("folder_log_refusals");
     std::fs::create_dir_all(dir.join("Ziel/Alt")).unwrap();
     let taken = dir.join("Ziel/Alt").display().to_string();
-    let (result, records) = run(|| move_folder_with_conn_fs(&FaultFs::new(), &conn, alt, Some(ziel), &[]));
-    assert!(result.unwrap_err().is(ErrorCode::FolderMoveNameTaken, &[&taken]));
-    assert_eq!(count(&records, log::Level::Info, &format!("folderMoveNameTaken: {taken} (")), 1, "{records:?}");
+    let (result, records) =
+        run(|| move_folder_with_conn_fs(&FaultFs::new(), &conn, alt, Some(ziel), &[]));
+    assert!(result
+        .unwrap_err()
+        .is(ErrorCode::FolderMoveNameTaken, &[&taken]));
+    assert_eq!(
+        count(
+            &records,
+            log::Level::Info,
+            &format!("folderMoveNameTaken: {taken} (")
+        ),
+        1,
+        "{records:?}"
+    );
     assert_eq!(records.len(), 1, "{records:?}");
 
-    let (result, records) = run(|| rename_folder_with_conn_fs(&FaultFs::new(), &conn, ziel, "Alt".into(), &[]));
+    let (result, records) =
+        run(|| rename_folder_with_conn_fs(&FaultFs::new(), &conn, ziel, "Alt".into(), &[]));
     let target = dir.join("Alt").display().to_string();
-    assert!(result.unwrap_err().is(ErrorCode::RenameTargetFolderExists, &[&target]));
-    assert_eq!(count(&records, log::Level::Info, &format!("renameTargetFolderExists: {target} (")), 1, "{records:?}");
+    assert!(result
+        .unwrap_err()
+        .is(ErrorCode::RenameTargetFolderExists, &[&target]));
+    assert_eq!(
+        count(
+            &records,
+            log::Level::Info,
+            &format!("renameTargetFolderExists: {target} (")
+        ),
+        1,
+        "{records:?}"
+    );
     assert_eq!(records.len(), 1, "{records:?}");
     let _ = std::fs::remove_dir_all(dir);
 }

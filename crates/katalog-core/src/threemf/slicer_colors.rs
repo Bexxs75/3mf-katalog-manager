@@ -41,8 +41,13 @@ impl SlicerColors {
     /// Extruder of a mesh: the part's own setting, else its object's, else
     /// the first extruder, like the slicers resolve it.
     pub fn extruder(&self, object_id: Option<&str>, part_id: Option<&str>) -> u32 {
-        let Some(object) = object_id.and_then(|id| self.objects.get(id)) else { return 1 };
-        part_id.and_then(|id| object.parts.get(id).copied()).or(object.extruder).unwrap_or(1)
+        let Some(object) = object_id.and_then(|id| self.objects.get(id)) else {
+            return 1;
+        };
+        part_id
+            .and_then(|id| object.parts.get(id).copied())
+            .or(object.extruder)
+            .unwrap_or(1)
     }
 
     pub fn has_colors(&self) -> bool {
@@ -54,11 +59,19 @@ impl SlicerColors {
 pub fn read_slicer_colors<R: Read + Seek>(archive: &mut ZipArchive<R>) -> (SlicerColors, u64) {
     let mut bytes = 0;
     let mut colors = SlicerColors::default();
-    if let Ok(json) = super::container::read_entry_to_string(archive, PROJECT_SETTINGS_PATH, super::container::MAX_CONFIG_XML_BYTES) {
+    if let Ok(json) = super::container::read_entry_to_string(
+        archive,
+        PROJECT_SETTINGS_PATH,
+        super::container::MAX_CONFIG_XML_BYTES,
+    ) {
         bytes += json.len() as u64;
         colors.filaments = parse_filament_colors(&json);
     }
-    if let Ok(xml) = super::container::read_entry_to_string(archive, MODEL_SETTINGS_PATH, super::container::MAX_CONFIG_XML_BYTES) {
+    if let Ok(xml) = super::container::read_entry_to_string(
+        archive,
+        MODEL_SETTINGS_PATH,
+        super::container::MAX_CONFIG_XML_BYTES,
+    ) {
         bytes += xml.len() as u64;
         colors.objects = parse_object_extruders(&xml);
     }
@@ -85,14 +98,37 @@ pub(super) fn used_extruders(xml: &str) -> Option<std::collections::BTreeSet<u32
 }
 
 fn parse_filament_colors(json: &str) -> Vec<Option<RenderColor>> {
-    let Ok(settings) = serde_json::from_str::<serde_json::Value>(json) else { return Vec::new() };
-    let list = |key: &str| settings.get(key).and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
+    let Ok(settings) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    let list = |key: &str| {
+        settings
+            .get(key)
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
     let types = list("filament_type");
-    list("filament_colour").iter().take(MAX_FILAMENTS).enumerate().map(|(index, color)| {
-        let color = super::normalize_color(color.as_str()?.trim())?;
-        let name = super::display_name(types.get(index).and_then(serde_json::Value::as_str).unwrap_or("").trim());
-        Some(RenderColor { name, color, filament: Some(index as u32 + 1) })
-    }).collect()
+    list("filament_colour")
+        .iter()
+        .take(MAX_FILAMENTS)
+        .enumerate()
+        .map(|(index, color)| {
+            let color = super::normalize_color(color.as_str()?.trim())?;
+            let name = super::display_name(
+                types
+                    .get(index)
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .trim(),
+            );
+            Some(RenderColor {
+                name,
+                color,
+                filament: Some(index as u32 + 1),
+            })
+        })
+        .collect()
 }
 
 /// Extruder 0 means "inherit" in the slicers, so it is stored as unset.
@@ -101,10 +137,18 @@ fn parse_object_extruders(xml: &str) -> HashMap<String, ObjectExtruders> {
     let mut objects = HashMap::new();
     let mut object: Option<(String, ObjectExtruders)> = None;
     let mut part: Option<String> = None;
-    let attribute = |element: &quick_xml::events::BytesStart, name: &[u8], reader: &quick_xml::Reader<&[u8]>| {
-        element.attributes().flatten().find(|a| a.key.local_name().as_ref() == name).and_then(|a| {
-            a.decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, reader.decoder()).ok().map(|v| v.into_owned())
-        })
+    let attribute = |element: &quick_xml::events::BytesStart,
+                     name: &[u8],
+                     reader: &quick_xml::Reader<&[u8]>| {
+        element
+            .attributes()
+            .flatten()
+            .find(|a| a.key.local_name().as_ref() == name)
+            .and_then(|a| {
+                a.decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, reader.decoder())
+                    .ok()
+                    .map(|v| v.into_owned())
+            })
     };
     loop {
         match reader.read_event() {
@@ -116,7 +160,8 @@ fn parse_object_extruders(xml: &str) -> HashMap<String, ObjectExtruders> {
                 };
                 match element.local_name().as_ref() {
                     b"object" if opens => {
-                        object = attribute(&element, b"id", &reader).map(|id| (id, ObjectExtruders::default()));
+                        object = attribute(&element, b"id", &reader)
+                            .map(|id| (id, ObjectExtruders::default()));
                     }
                     b"part" => {
                         // An empty `<part/>` has no entries and inherits, but it is a part.
@@ -128,12 +173,22 @@ fn parse_object_extruders(xml: &str) -> HashMap<String, ObjectExtruders> {
                         }
                     }
                     b"metadata" => {
-                        let Some((_, extruders)) = &mut object else { continue };
-                        if attribute(&element, b"key", &reader).as_deref() != Some("extruder") { continue; }
+                        let Some((_, extruders)) = &mut object else {
+                            continue;
+                        };
+                        if attribute(&element, b"key", &reader).as_deref() != Some("extruder") {
+                            continue;
+                        }
                         let Some(value) = attribute(&element, b"value", &reader)
-                            .and_then(|v| v.trim().parse::<u32>().ok()).filter(|v| *v > 0) else { continue };
+                            .and_then(|v| v.trim().parse::<u32>().ok())
+                            .filter(|v| *v > 0)
+                        else {
+                            continue;
+                        };
                         match &part {
-                            Some(id) => { extruders.parts.insert(id.clone(), value); }
+                            Some(id) => {
+                                extruders.parts.insert(id.clone(), value);
+                            }
                             None => extruders.extruder = Some(value),
                         }
                     }
@@ -143,7 +198,9 @@ fn parse_object_extruders(xml: &str) -> HashMap<String, ObjectExtruders> {
             Ok(Event::End(e)) => match e.local_name().as_ref() {
                 b"part" => part = None,
                 b"object" => {
-                    if let Some((id, extruders)) = object.take() { objects.insert(id, extruders); }
+                    if let Some((id, extruders)) = object.take() {
+                        objects.insert(id, extruders);
+                    }
                     part = None;
                 }
                 _ => {}
@@ -161,22 +218,44 @@ mod tests {
 
     #[test]
     fn filament_colors_keep_their_slot_and_skip_unusable_entries() {
-        let colors = parse_filament_colors(r##"{"filament_colour": ["#F88343", "oops", "#00000080", 7],
-            "filament_type": ["PLA", "PETG"]}"##);
-        assert_eq!(colors, vec![
-            Some(RenderColor { name: "PLA".into(), color: "#f88343".into(), filament: Some(1) }),
-            None,
-            Some(RenderColor { name: String::new(), color: "#000000".into(), filament: Some(3) }),
-            None,
-        ]);
-        for json in ["", "[]", "{}", r##"{"filament_colour": "#FFFFFF"}"##, "{broken"] {
+        let colors = parse_filament_colors(
+            r##"{"filament_colour": ["#F88343", "oops", "#00000080", 7],
+            "filament_type": ["PLA", "PETG"]}"##,
+        );
+        assert_eq!(
+            colors,
+            vec![
+                Some(RenderColor {
+                    name: "PLA".into(),
+                    color: "#f88343".into(),
+                    filament: Some(1)
+                }),
+                None,
+                Some(RenderColor {
+                    name: String::new(),
+                    color: "#000000".into(),
+                    filament: Some(3)
+                }),
+                None,
+            ]
+        );
+        for json in [
+            "",
+            "[]",
+            "{}",
+            r##"{"filament_colour": "#FFFFFF"}"##,
+            "{broken",
+        ] {
             assert!(parse_filament_colors(json).is_empty(), "{json}");
         }
     }
 
     #[test]
     fn overlong_color_lists_are_cut_at_the_filament_limit() {
-        let json = format!(r##"{{"filament_colour": [{}"#FFFFFF"]}}"##, "null,".repeat(1_000_000));
+        let json = format!(
+            r##"{{"filament_colour": [{}"#FFFFFF"]}}"##,
+            "null,".repeat(1_000_000)
+        );
         let colors = parse_filament_colors(&json);
         assert_eq!(colors.len(), MAX_FILAMENTS);
         assert!(colors.iter().all(Option::is_none));
@@ -184,13 +263,18 @@ mod tests {
 
     #[test]
     fn extruders_resolve_part_then_object_then_first() {
-        let colors = SlicerColors { objects: parse_object_extruders(r#"<config>
+        let colors = SlicerColors {
+            objects: parse_object_extruders(
+                r#"<config>
           <object id="7"><metadata key="name" value="Duck"/><metadata key="extruder" value="2"/>
             <part id="1" subtype="normal_part"><metadata key="extruder" value="3"/></part>
             <part id="2"><metadata key="extruder" value="0"/></part></object>
           <object id="9"><part id="1"><metadata key="extruder" value="4"/></part></object>
           <plate><metadata key="extruder" value="5"/><model_instance><metadata key="object_id" value="7"/></model_instance></plate>
-        </config>"#), ..Default::default() };
+        </config>"#,
+            ),
+            ..Default::default()
+        };
         assert_eq!(colors.extruder(Some("7"), Some("1")), 3);
         assert_eq!(colors.extruder(Some("7"), Some("2")), 2);
         assert_eq!(colors.extruder(Some("7"), None), 2);
@@ -202,7 +286,10 @@ mod tests {
 
     #[test]
     fn malformed_model_settings_have_no_extruders() {
-        for xml in ["<config><object id='1'><metadata key='extruder' value='2'/></object></wrong>", "<<<"] {
+        for xml in [
+            "<config><object id='1'><metadata key='extruder' value='2'/></object></wrong>",
+            "<<<",
+        ] {
             assert!(parse_object_extruders(xml).is_empty(), "{xml}");
         }
     }

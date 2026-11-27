@@ -15,7 +15,8 @@ pub fn flag(conn: &Connection, key: &str) -> Result<bool, String> {
 }
 
 pub fn set_flag(conn: &Connection, key: &str, enabled: bool) -> Result<(), String> {
-    db::printer_link::set_setting(conn, key, if enabled { "1" } else { "0" }).map_err(|e| e.to_string())
+    db::printer_link::set_setting(conn, key, if enabled { "1" } else { "0" })
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -38,8 +39,18 @@ mod tests {
     fn the_stored_keys_and_values_stay_stable_for_exported_catalogs() {
         let conn = db::connect_in_memory().unwrap();
         set_flag(&conn, SETTING_AUTO_ADD, true).unwrap();
-        assert_eq!(db::printer_link::get_setting(&conn, "sync_auto_add").unwrap().as_deref(), Some("1"));
+        assert_eq!(
+            db::printer_link::get_setting(&conn, "sync_auto_add")
+                .unwrap()
+                .as_deref(),
+            Some("1")
+        );
         set_flag(&conn, SETTING_AUTO_ADD, false).unwrap();
-        assert_eq!(db::printer_link::get_setting(&conn, "sync_auto_add").unwrap().as_deref(), Some("0"));
+        assert_eq!(
+            db::printer_link::get_setting(&conn, "sync_auto_add")
+                .unwrap()
+                .as_deref(),
+            Some("0")
+        );
     }
 }

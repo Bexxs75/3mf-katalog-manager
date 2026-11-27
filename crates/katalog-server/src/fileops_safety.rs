@@ -33,7 +33,13 @@ struct Budget {
     entries: VecDeque<(u64, [usize; 2])>,
 }
 impl Budget {
-    fn reserve(&mut self, count: usize, now: u64, daily_limit: usize, mode: Charge) -> Result<(), BudgetError> {
+    fn reserve(
+        &mut self,
+        count: usize,
+        now: u64,
+        daily_limit: usize,
+        mode: Charge,
+    ) -> Result<(), BudgetError> {
         let limits = [(600, 200), (86400, daily_limit)];
         let impossible = match mode {
             Charge::Strict => limits.iter().any(|(_, limit)| count > *limit),
@@ -50,13 +56,18 @@ impl Budget {
         let mut retry = 0;
         for (index, (window, limit)) in limits.into_iter().enumerate() {
             let count = charges[index];
-            let used: usize = self.entries.iter()
+            let used: usize = self
+                .entries
+                .iter()
                 .filter(|(at, _)| now.saturating_sub(*at) < window)
-                .map(|(_, n)| n[index]).sum();
+                .map(|(_, n)| n[index])
+                .sum();
             if count.saturating_add(used) > limit {
                 let mut pending = used;
                 for (at, n) in &self.entries {
-                    if now.saturating_sub(*at) >= window { continue; }
+                    if now.saturating_sub(*at) >= window {
+                        continue;
+                    }
                     pending = pending.saturating_sub(n[index]);
                     if pending.saturating_add(count) <= limit {
                         retry = retry.max(at.saturating_add(window).saturating_sub(now).max(1));
@@ -65,9 +76,14 @@ impl Budget {
                 }
             }
         }
-        if retry > 0 { return Err(BudgetError::Retry(retry)); }
-        self.entries.retain(|(at, _)| now.saturating_sub(*at) < 86400);
-        if count > 0 { self.entries.push_back((now, charges)); }
+        if retry > 0 {
+            return Err(BudgetError::Retry(retry));
+        }
+        self.entries
+            .retain(|(at, _)| now.saturating_sub(*at) < 86400);
+        if count > 0 {
+            self.entries.push_back((now, charges));
+        }
         Ok(())
     }
 }
@@ -106,7 +122,8 @@ impl FileOpsSafety {
         budget.reserve(count, now, self.daily_limit, Charge::Strict)
     }
     pub(crate) fn reserve_folder(&mut self, count: usize, now: u64) -> Result<(), BudgetError> {
-        self.permanent.reserve(count, now, self.daily_limit, Charge::Folder)
+        self.permanent
+            .reserve(count, now, self.daily_limit, Charge::Folder)
     }
     /// The disk comparison removes `count` catalog entries (to the trash) in blocks that are
     /// not charged again. The whole plan is charged once, against the daily limit only: a plan
@@ -114,10 +131,16 @@ impl FileOpsSafety {
     /// exactly `count` is booked, so the blocks can never remove more than was paid for.
     /// (`reserve_folder` differs only in the 10-minute window, which it charges at most 200.)
     pub(crate) fn reserve_disk_sync(&mut self, count: usize, now: u64) -> Result<(), BudgetError> {
-        self.trash.reserve(count, now, self.daily_limit, Charge::DailyOnly)
+        self.trash
+            .reserve(count, now, self.daily_limit, Charge::DailyOnly)
     }
-    pub(crate) fn reserve_empty_block_items(&mut self, count: usize, now: u64) -> Result<(), BudgetError> {
-        self.permanent.reserve(count, now, self.daily_limit, Charge::DailyOnly)
+    pub(crate) fn reserve_empty_block_items(
+        &mut self,
+        count: usize,
+        now: u64,
+    ) -> Result<(), BudgetError> {
+        self.permanent
+            .reserve(count, now, self.daily_limit, Charge::DailyOnly)
     }
     pub(crate) fn reserve_empty_start(&mut self, now: u64) -> Result<(), u64> {
         interval(&mut self.empty_start, now, 60)
@@ -290,15 +313,26 @@ fn ensure_backups(
 /// untouched for `max_age`, are removed; a running backup keeps touching its own.
 pub(crate) fn remove_stale_backup_stages(db_path: &Path, max_age: std::time::Duration) -> usize {
     use std::os::unix::fs::MetadataExt;
-    let Ok(db_path) = db_path.canonicalize() else { return 0 };
-    let Some(dir) = db_path.parent().map(|p| p.join("backups")) else { return 0 };
-    let Ok(entries) = std::fs::read_dir(&dir) else { return 0 };
+    let Ok(db_path) = db_path.canonicalize() else {
+        return 0;
+    };
+    let Some(dir) = db_path.parent().map(|p| p.join("backups")) else {
+        return 0;
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return 0;
+    };
     // Same ownership rule as the backup files: whoever owns `backups/` itself.
-    let Ok(owner) = std::fs::metadata(&dir).map(|m| m.uid()) else { return 0 };
+    let Ok(owner) = std::fs::metadata(&dir).map(|m| m.uid()) else {
+        return 0;
+    };
     let mut removed = 0;
     for entry in entries.flatten() {
         let name = entry.file_name();
-        let Some(rest) = name.to_str().and_then(|n| n.strip_prefix(".web-fileops-stage-")) else {
+        let Some(rest) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix(".web-fileops-stage-"))
+        else {
             continue;
         };
         let shaped = rest.split_once('-').is_some_and(|(pid, id)| {
@@ -308,7 +342,9 @@ pub(crate) fn remove_stale_backup_stages(db_path: &Path, max_age: std::time::Dur
                 && id.bytes().all(|b| b.is_ascii_hexdigit())
         });
         // symlink_metadata: a symlink named like a stage must never be followed.
-        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
         let old_enough = meta
             .modified()
             .ok()
@@ -352,9 +388,15 @@ mod tests {
         std::os::unix::fs::symlink(&outside, &link).unwrap();
         let old = SystemTime::now() - Duration::from_secs(2 * 3600);
         for path in [&stale, &foreign] {
-            std::fs::File::open(path).unwrap().set_modified(old).unwrap();
+            std::fs::File::open(path)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
         }
-        assert_eq!(remove_stale_backup_stages(&dir.join("catalog.db"), Duration::from_secs(3600)), 1);
+        assert_eq!(
+            remove_stale_backup_stages(&dir.join("catalog.db"), Duration::from_secs(3600)),
+            1
+        );
         assert!(!stale.exists());
         assert!(fresh.exists() && foreign.exists() && keep_file.exists());
         assert!(link.symlink_metadata().is_ok() && outside.exists());
@@ -363,10 +405,16 @@ mod tests {
     #[test]
     fn batch_above_window_limit_is_rejected_without_retry_and_leaves_budget_unchanged() {
         let mut safety = FileOpsSafety::new(1000);
-        assert_eq!(safety.reserve(DestructiveKind::Trash, 201, 10), Err(BudgetError::LimitExceeded));
+        assert_eq!(
+            safety.reserve(DestructiveKind::Trash, 201, 10),
+            Err(BudgetError::LimitExceeded)
+        );
         assert_eq!(safety.reserve(DestructiveKind::Trash, 200, 10), Ok(()));
         let mut small = FileOpsSafety::new(50);
-        assert_eq!(small.reserve(DestructiveKind::Permanent, 51, 10), Err(BudgetError::LimitExceeded));
+        assert_eq!(
+            small.reserve(DestructiveKind::Permanent, 51, 10),
+            Err(BudgetError::LimitExceeded)
+        );
         assert_eq!(small.reserve(DestructiveKind::Permanent, 50, 10), Ok(()));
     }
     #[test]
@@ -374,7 +422,10 @@ mod tests {
         let mut safety = FileOpsSafety::new(100_000);
         assert_eq!(safety.reserve_folder(5000, 100), Ok(()));
         // The 10-minute window is full: a real, finite wait, not a permanent refusal.
-        assert_eq!(safety.reserve_folder(5000, 101), Err(BudgetError::Retry(599)));
+        assert_eq!(
+            safety.reserve_folder(5000, 101),
+            Err(BudgetError::Retry(599))
+        );
         assert_eq!(safety.reserve_folder(5000, 700), Ok(()));
         let mut half = FileOpsSafety::new(100_000);
         assert_eq!(half.reserve(DestructiveKind::Permanent, 100, 100), Ok(()));
@@ -384,11 +435,20 @@ mod tests {
     fn folder_removal_above_the_daily_limit_is_refused_and_books_exactly_the_count() {
         let mut safety = FileOpsSafety::new(1000);
         // 5000 entries against a daily limit of 1000: refused for good, nothing booked.
-        assert_eq!(safety.reserve_folder(5000, 100), Err(BudgetError::LimitExceeded));
-        assert_eq!(safety.reserve_folder(1001, 100), Err(BudgetError::LimitExceeded));
+        assert_eq!(
+            safety.reserve_folder(5000, 100),
+            Err(BudgetError::LimitExceeded)
+        );
+        assert_eq!(
+            safety.reserve_folder(1001, 100),
+            Err(BudgetError::LimitExceeded)
+        );
         // Nothing was booked: a full-day folder still fits, and is booked in full (not capped).
         assert_eq!(safety.reserve_folder(1000, 101), Ok(()));
-        assert_eq!(safety.reserve_folder(1, 800), Err(BudgetError::Retry(85701)));
+        assert_eq!(
+            safety.reserve_folder(1, 800),
+            Err(BudgetError::Retry(85701))
+        );
         // After the day the room is back.
         assert_eq!(safety.reserve_folder(1000, 101 + 86400), Ok(()));
     }
@@ -396,24 +456,39 @@ mod tests {
     fn empty_trash_blocks_count_only_against_daily_limit() {
         let mut safety = FileOpsSafety::new(1200);
         for block in 0..5 {
-            assert_eq!(safety.reserve_empty_block_items(200, 100 + block * 2), Ok(()));
+            assert_eq!(
+                safety.reserve_empty_block_items(200, 100 + block * 2),
+                Ok(())
+            );
         }
         // The 10-minute pot of single permanent deletions is untouched.
         assert_eq!(safety.reserve(DestructiveKind::Permanent, 200, 112), Ok(()));
         // The daily limit still applies, with the real wait until the oldest entry expires.
-        assert_eq!(safety.reserve_empty_block_items(1, 113), Err(BudgetError::Retry(86387)));
+        assert_eq!(
+            safety.reserve_empty_block_items(1, 113),
+            Err(BudgetError::Retry(86387))
+        );
         assert_eq!(safety.reserve_empty_block_items(1, 100 + 86400), Ok(()));
         let mut small = FileOpsSafety::new(100);
-        assert_eq!(small.reserve_empty_block_items(101, 1), Err(BudgetError::LimitExceeded));
+        assert_eq!(
+            small.reserve_empty_block_items(101, 1),
+            Err(BudgetError::LimitExceeded)
+        );
     }
     #[test]
     fn disk_sync_books_exactly_the_plan_and_refuses_a_plan_above_the_daily_limit() {
         let mut safety = FileOpsSafety::new(10);
         // 100 removals against a daily limit of 10: refused, nothing booked.
-        assert_eq!(safety.reserve_disk_sync(100, 100), Err(BudgetError::LimitExceeded));
+        assert_eq!(
+            safety.reserve_disk_sync(100, 100),
+            Err(BudgetError::LimitExceeded)
+        );
         assert_eq!(safety.reserve_disk_sync(10, 101), Ok(()));
         // The day is used up: a real wait, not a refusal for good.
-        assert_eq!(safety.reserve_disk_sync(1, 102), Err(BudgetError::Retry(86399)));
+        assert_eq!(
+            safety.reserve_disk_sync(1, 102),
+            Err(BudgetError::Retry(86399))
+        );
         assert_eq!(safety.reserve_disk_sync(1, 101 + 86400), Ok(()));
         // The 10-minute window is not touched, the single deletions keep their room.
         let mut other = FileOpsSafety::new(2000);
@@ -425,10 +500,16 @@ mod tests {
     fn budgets_are_atomic_separate_and_rolling() {
         let mut safety = FileOpsSafety::new(250);
         assert_eq!(safety.reserve(DestructiveKind::Trash, 200, 100), Ok(()));
-        assert_eq!(safety.reserve(DestructiveKind::Trash, 1, 101), Err(BudgetError::Retry(599)));
+        assert_eq!(
+            safety.reserve(DestructiveKind::Trash, 1, 101),
+            Err(BudgetError::Retry(599))
+        );
         assert_eq!(safety.reserve(DestructiveKind::Permanent, 200, 101), Ok(()));
         assert_eq!(safety.reserve(DestructiveKind::Trash, 50, 700), Ok(()));
-        assert_eq!(safety.reserve(DestructiveKind::Trash, 1, 1300), Err(BudgetError::Retry(85200)));
+        assert_eq!(
+            safety.reserve(DestructiveKind::Trash, 1, 1300),
+            Err(BudgetError::Retry(85200))
+        );
         assert_eq!(safety.reserve(DestructiveKind::Trash, 200, 86500), Ok(()));
     }
     #[test]

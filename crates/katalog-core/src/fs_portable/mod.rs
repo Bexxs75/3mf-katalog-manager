@@ -112,6 +112,6 @@ impl From<rusqlite::Error> for Error {
     }
 }
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod path_tests;
+#[cfg(test)]
+mod tests;

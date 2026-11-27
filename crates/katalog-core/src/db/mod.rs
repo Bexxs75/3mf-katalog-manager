@@ -1,23 +1,25 @@
 pub mod instance_lock;
-pub use repository::{refresh_render_lighting, invalidate_old_render_snapshots, RENDER_LIGHTING_VERSION};
-pub mod error;
-pub mod models;
-pub mod licenses;
-mod repository;
-mod collections;
+pub use repository::{
+    invalidate_old_render_snapshots, refresh_render_lighting, RENDER_LIGHTING_VERSION,
+};
 pub mod bundles;
-mod tag_fragments;
+mod collections;
+pub mod error;
 mod folder_subtree;
+pub mod licenses;
+pub mod models;
+mod repository;
+mod tag_fragments;
 pub use folder_subtree::{folder_subtree_ids, FOLDER_SUBTREE_CTE};
-pub mod companions;
-pub mod sources;
-pub mod known_copies;
 pub mod blocked_tags;
+pub mod companions;
+pub mod known_copies;
+pub mod sources;
 pub use tag_fragments::cleanup_tag_fragments;
 pub mod printers;
 // Printer connection: settings, connections, fetched prints.
-pub mod printer_link;
 pub mod print_technology;
+pub mod printer_link;
 pub mod slicer_reports;
 pub mod thingiverse;
 pub use thingiverse::scrub_secrets;
@@ -26,7 +28,10 @@ mod migrations;
 pub use migrations::run_migrations;
 // Used by the desktop backup tests.
 #[cfg(feature = "test-support")]
-pub use migrations::{BLOCKED_AUTO_TAGS_MIGRATION_VERSION, SOURCE_COLUMNS_MIGRATION_VERSION, SPOOL_COLOR_LIST_MIGRATION_VERSION};
+pub use migrations::{
+    BLOCKED_AUTO_TAGS_MIGRATION_VERSION, SOURCE_COLUMNS_MIGRATION_VERSION,
+    SPOOL_COLOR_LIST_MIGRATION_VERSION,
+};
 
 /// Schema version of this build (update notice and tests that check the migration backup).
 pub fn migrations_current_version() -> i64 {
@@ -34,29 +39,28 @@ pub fn migrations_current_version() -> i64 {
 }
 
 pub use repository::set_auto_tag_limit;
-pub use repository::{BACKUP_DIR_NAME, update_filament_spool_image_policy, list_filament_spools_with_image_flags};
+pub use repository::{
+    add_tag_to_file, attach_folder_to_parent_by_path, connect, connect_with_report,
+    delete_filament_spool, delete_file, delete_print_log_entry, delete_unused_tags,
+    ensure_folder_path, find_existing_by_hash, find_existing_by_path, folder_path_exists,
+    get_filament_spool, get_file, get_registered_slicer, insert_filament_spool,
+    insert_file_within_tx, insert_folder_with_parent, insert_print_log_entry,
+    insert_registered_slicer, list_all_file_tags, list_filament_spools,
+    list_filament_spools_with_images, list_file_images, list_file_summaries, list_files,
+    list_files_by_ids, list_folders, list_issue_rows, list_print_log_entries,
+    list_registered_slicers, list_tag_counts, list_trash, mark_file_viewed, max_queue_position,
+    merge_tags, open_read_only, open_read_write, purge_expired_trash, remove_tag_from_file,
+    rename_file, rename_folder_name, rename_tag, restore_file, set_custom_image_png, set_favorite,
+    set_folder_parent, set_print_status, set_queue_position, set_render_snapshot_png,
+    set_source_url, soft_delete_file, update_filament_spool, update_file_folder,
+    update_paths_under_folder, update_scanned_metadata, ExistingFileRef, FileImages, FileSummary,
+    IssueRow, MigrationReport,
+};
+pub use repository::{
+    list_filament_spools_with_image_flags, update_filament_spool_image_policy, BACKUP_DIR_NAME,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub use repository::{list_files_missing_content_hash, set_content_hash};
-pub use repository::{
-    FileSummary, FileImages, open_read_only, open_read_write,
-    rename_tag, merge_tags, add_tag_to_file, attach_folder_to_parent_by_path, folder_path_exists, connect, connect_with_report, MigrationReport, delete_file, delete_filament_spool, delete_print_log_entry,
-    delete_unused_tags, ensure_folder_path,
-    find_existing_by_hash, find_existing_by_path, ExistingFileRef, get_file, get_filament_spool,
-    get_registered_slicer,
-    insert_file_within_tx,
-    insert_filament_spool, insert_folder_with_parent, insert_print_log_entry,
-    insert_registered_slicer,
-    list_all_file_tags, list_filament_spools, list_filament_spools_with_images, list_file_summaries, list_file_images, list_files,
-    list_files_by_ids, list_folders, list_issue_rows, IssueRow, list_print_log_entries,
-    list_registered_slicers,
-    list_tag_counts,
-    list_trash,
-    mark_file_viewed, max_queue_position, purge_expired_trash, remove_tag_from_file, rename_file, restore_file,
-    rename_folder_name, set_custom_image_png, set_favorite, set_folder_parent,
-    set_print_status, set_queue_position, set_render_snapshot_png, set_source_url,
-    soft_delete_file, update_file_folder, update_filament_spool, update_paths_under_folder,
-    update_scanned_metadata,
-};
 
 #[cfg(any(test, feature = "test-support"))]
 pub use repository::insert_folder;
@@ -73,9 +77,9 @@ pub use repository::test_insert_minimal_file;
 pub use repository::merge_auto_tag_aliases;
 
 pub use collections::{
-    add_file_to_collection, create_collection, delete_collection,
-    list_collection_file_ids, list_collections, max_collection_position,
-    remove_file_from_collection, rename_collection, set_collection_position,
+    add_file_to_collection, create_collection, delete_collection, list_collection_file_ids,
+    list_collections, max_collection_position, remove_file_from_collection, rename_collection,
+    set_collection_position,
 };
 
 #[cfg(any(test, feature = "test-support"))]
@@ -85,19 +89,19 @@ pub use repository::connect_in_memory;
 pub use repository::SCHEMA_SQL;
 
 #[cfg(any(test, feature = "test-support"))]
-pub use repository::{max_folder_id, remove_new_folder_rows};
-#[cfg(any(test, feature = "test-support"))]
 pub use repository::{file_exists_by_hash, file_exists_by_path};
+#[cfg(any(test, feature = "test-support"))]
+pub use repository::{max_folder_id, remove_new_folder_rows};
 
 #[cfg(test)]
-pub(crate) mod print_info_tests;
-#[cfg(test)]
 mod auto_tag_tests;
+#[cfg(test)]
+pub(crate) mod print_info_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use models::{FileType, MaterialRecord, NewFile, NewFilamentSpool, NewPrintLogEntry};
+    use models::{FileType, MaterialRecord, NewFilamentSpool, NewFile, NewPrintLogEntry};
     use std::collections::BTreeMap;
 
     #[test]
@@ -107,7 +111,12 @@ mod tests {
         let mut file = sample_file();
         file.tags = vec!["Miniature".into(), "miniatur".into(), "kabelhalter".into()];
         let id = insert_file(&mut conn, &file).expect("insert");
-        let tags: Vec<String> = list_all_file_tags(&conn).unwrap().into_iter().filter(|(f, _)| *f == id).map(|(_, t)| t).collect();
+        let tags: Vec<String> = list_all_file_tags(&conn)
+            .unwrap()
+            .into_iter()
+            .filter(|(f, _)| *f == id)
+            .map(|(_, t)| t)
+            .collect();
         assert_eq!(tags, vec!["kabelhalter".to_string()]);
     }
 
@@ -131,7 +140,11 @@ mod tests {
         assert!(!blocked_tags::auto_tagging_enabled(&conn).unwrap());
         file.path = "/tmp/other.3mf".into();
         let after = insert_file(&mut conn, &file).expect("insert");
-        assert_eq!(tags_of(&conn, before), vec!["kabelhalter".to_string()], "existing tags stay");
+        assert_eq!(
+            tags_of(&conn, before),
+            vec!["kabelhalter".to_string()],
+            "existing tags stay"
+        );
         assert!(tags_of(&conn, after).is_empty());
         // Manual assignment and the block list keep working while the switch is off.
         add_tag_to_file(&conn, after, "von-hand").unwrap();
@@ -206,18 +219,29 @@ mod tests {
     fn plate_dimensions_roundtrip_in_full_and_summary_reads() {
         let mut conn = connect_in_memory().unwrap();
         let mut file = sample_file();
-        file.plate_dimensions_json = Some(r#"[{"number":1,"name":"lithophane","dimensionsMm":[144,108,2.5]}]"#.into());
+        file.plate_dimensions_json =
+            Some(r#"[{"number":1,"name":"lithophane","dimensionsMm":[144,108,2.5]}]"#.into());
         let id = insert_file(&mut conn, &file).unwrap();
         let fetched = get_file(&conn, id).unwrap().unwrap();
         assert_eq!(fetched.plate_dimensions_json, file.plate_dimensions_json);
         let summaries = list_file_summaries(&conn).unwrap();
-        assert_eq!(summaries[0].plate_dimensions_json, file.plate_dimensions_json);
+        assert_eq!(
+            summaries[0].plate_dimensions_json,
+            file.plate_dimensions_json
+        );
         let dto = crate::read::summary_to_dto(summaries.into_iter().next().unwrap());
-        assert_eq!(dto.plate_dimensions.unwrap()[0].dimensions_mm, [144.0, 108.0, 2.5]);
+        assert_eq!(
+            dto.plate_dimensions.unwrap()[0].dimensions_mm,
+            [144.0, 108.0, 2.5]
+        );
         let mut legacy = sample_file();
         legacy.path = "/tmp/legacy.3mf".into();
         let id = insert_file(&mut conn, &legacy).unwrap();
-        assert!(get_file(&conn, id).unwrap().unwrap().plate_dimensions_json.is_none());
+        assert!(get_file(&conn, id)
+            .unwrap()
+            .unwrap()
+            .plate_dimensions_json
+            .is_none());
     }
 
     #[test]
@@ -237,7 +261,10 @@ mod tests {
         file.slice_info_json = Some(r#"{"total_weight_g":12.4,"plates":[]}"#.to_string());
         let id = insert_file(&mut conn, &file).expect("insert");
         let fetched = get_file(&conn, id).expect("query").expect("present");
-        assert_eq!(fetched.slice_info_json, Some(r#"{"total_weight_g":12.4,"plates":[]}"#.to_string()));
+        assert_eq!(
+            fetched.slice_info_json,
+            Some(r#"{"total_weight_g":12.4,"plates":[]}"#.to_string())
+        );
     }
 
     #[test]
@@ -298,21 +325,43 @@ mod tests {
         let id = insert_file(&mut conn, &file).expect("insert");
 
         let by_hash = find_existing_by_hash(&conn, "hash-a").expect("query");
-        assert_eq!(by_hash, vec![ExistingFileRef { id, name: "cube.3mf".into() }]);
+        assert_eq!(
+            by_hash,
+            vec![ExistingFileRef {
+                id,
+                name: "cube.3mf".into()
+            }]
+        );
         let by_path = find_existing_by_path(&conn, "/tmp/cube.3mf").expect("query");
         assert_eq!(by_path, by_hash);
-        assert!(find_existing_by_hash(&conn, "hash-b").expect("query").is_empty());
-        assert!(find_existing_by_path(&conn, "/tmp/other.3mf").expect("query").is_empty());
+        assert!(find_existing_by_hash(&conn, "hash-b")
+            .expect("query")
+            .is_empty());
+        assert!(find_existing_by_path(&conn, "/tmp/other.3mf")
+            .expect("query")
+            .is_empty());
 
-        conn.execute("UPDATE files SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?1", [id]).unwrap();
-        assert!(find_existing_by_hash(&conn, "hash-a").expect("query").is_empty());
-        assert!(find_existing_by_path(&conn, "/tmp/cube.3mf").expect("query").is_empty());
+        conn.execute(
+            "UPDATE files SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
+        assert!(find_existing_by_hash(&conn, "hash-a")
+            .expect("query")
+            .is_empty());
+        assert!(find_existing_by_path(&conn, "/tmp/cube.3mf")
+            .expect("query")
+            .is_empty());
     }
 
     #[test]
     fn find_existing_by_hash_reports_every_match_up_to_two() {
         let mut conn = connect_in_memory().expect("connect");
-        for (name, path) in [("a.3mf", "/tmp/a.3mf"), ("a(2).3mf", "/tmp/a(2).3mf"), ("a(3).3mf", "/tmp/a(3).3mf")] {
+        for (name, path) in [
+            ("a.3mf", "/tmp/a.3mf"),
+            ("a(2).3mf", "/tmp/a(2).3mf"),
+            ("a(3).3mf", "/tmp/a(3).3mf"),
+        ] {
             let mut file = sample_file();
             file.name = name.into();
             file.path = path.into();
@@ -322,7 +371,10 @@ mod tests {
         let found = find_existing_by_hash(&conn, "same").expect("query");
         assert_eq!(found.len(), 2, "callers only need to tell one from several");
         let entry = crate::import::DuplicateEntry::new("/x/a.3mf".into(), "hash", &found);
-        assert_eq!(entry.existing_file_name, None, "an ambiguous match must not be named");
+        assert_eq!(
+            entry.existing_file_name, None,
+            "an ambiguous match must not be named"
+        );
         assert_eq!(entry.existing_file_id, None);
         let single = crate::import::DuplicateEntry::new("/x/a.3mf".into(), "hash", &found[..1]);
         assert_eq!(single.existing_file_name.as_deref(), Some("a.3mf"));
@@ -652,7 +704,10 @@ mod tests {
         let stored = get_file(&conn, id).expect("query").expect("present");
         assert_eq!(stored.render_snapshot_png, Some(vec![1, 2, 3]));
         assert_eq!(stored.custom_image_png, Some(vec![4, 5, 6]));
-        assert_eq!(stored.source_url, Some("https://example.com/model".to_string()));
+        assert_eq!(
+            stored.source_url,
+            Some("https://example.com/model".to_string())
+        );
     }
 
     #[test]
@@ -721,7 +776,10 @@ mod tests {
 
         set_source_url(&conn, id, Some("https://example.com/model")).expect("set");
         let file = get_file(&conn, id).expect("query").expect("present");
-        assert_eq!(file.source_url, Some("https://example.com/model".to_string()));
+        assert_eq!(
+            file.source_url,
+            Some("https://example.com/model".to_string())
+        );
 
         set_source_url(&conn, id, None).expect("clear");
         let file = get_file(&conn, id).expect("query").expect("present");
@@ -788,21 +846,31 @@ mod tests {
         let file = sample_file();
         let id = repository::insert_file(&mut conn, &file).unwrap();
 
-        repository::soft_delete_file(&conn, id, Some("/trash/1-test.3mf"), "2026-01-01T00:00:00Z").unwrap();
+        repository::soft_delete_file(&conn, id, Some("/trash/1-test.3mf"), "2026-01-01T00:00:00Z")
+            .unwrap();
         let fetched = repository::get_file(&conn, id).unwrap().unwrap();
         assert_eq!(fetched.deleted_at.as_deref(), Some("2026-01-01T00:00:00Z"));
         assert_eq!(fetched.trash_path.as_deref(), Some("/trash/1-test.3mf"));
 
         let visible = repository::list_files(&conn).unwrap();
-        assert!(visible.iter().all(|f| f.id != id), "geloeschte Datei darf nicht in list_files erscheinen");
+        assert!(
+            visible.iter().all(|f| f.id != id),
+            "geloeschte Datei darf nicht in list_files erscheinen"
+        );
 
         let trashed = repository::list_trash(&conn).unwrap();
         let trashed_entry = trashed
             .iter()
             .find(|f| f.id == id)
             .expect("geloeschte Datei muss in list_trash erscheinen");
-        assert_eq!(trashed_entry.deleted_at.as_deref(), Some("2026-01-01T00:00:00Z"));
-        assert_eq!(trashed_entry.trash_path.as_deref(), Some("/trash/1-test.3mf"));
+        assert_eq!(
+            trashed_entry.deleted_at.as_deref(),
+            Some("2026-01-01T00:00:00Z")
+        );
+        assert_eq!(
+            trashed_entry.trash_path.as_deref(),
+            Some("/trash/1-test.3mf")
+        );
 
         repository::restore_file(&conn, id, None).unwrap();
         let restored = repository::get_file(&conn, id).unwrap().unwrap();
@@ -819,11 +887,16 @@ mod tests {
         assert_eq!(live.current_path(), live.path);
 
         // A stray value in trash_path must never be used while the file is not trashed.
-        conn.execute("UPDATE files SET trash_path = '{\"total_weight_g\":1}' WHERE id = ?1", [id]).unwrap();
+        conn.execute(
+            "UPDATE files SET trash_path = '{\"total_weight_g\":1}' WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
         let stray = repository::get_file(&conn, id).unwrap().unwrap();
         assert_eq!(stray.current_path(), stray.path);
 
-        repository::soft_delete_file(&conn, id, Some("/trash/1-test.3mf"), "2026-01-01T00:00:00Z").unwrap();
+        repository::soft_delete_file(&conn, id, Some("/trash/1-test.3mf"), "2026-01-01T00:00:00Z")
+            .unwrap();
         let trashed = repository::get_file(&conn, id).unwrap().unwrap();
         assert_eq!(trashed.current_path(), "/trash/1-test.3mf");
 
@@ -856,7 +929,10 @@ mod tests {
         let restored = repository::get_file(&conn, id).unwrap().unwrap();
         assert!(restored.deleted_at.is_none());
         assert!(restored.trash_path.is_none());
-        assert_eq!(restored.path, file.path, "Pfad bleibt unveraendert, da nie verschoben wurde");
+        assert_eq!(
+            restored.path, file.path,
+            "Pfad bleibt unveraendert, da nie verschoben wurde"
+        );
     }
 
     #[test]
@@ -928,7 +1004,10 @@ mod tests {
         assert_eq!(entries[0].id, id2);
         assert_eq!(entries[0].photo_png, Some(vec![1, 2, 3]));
         assert_eq!(entries[1].id, id1);
-        assert_eq!(entries[1].note.as_deref(), Some("Erster Versuch, Stringing an Bruecken"));
+        assert_eq!(
+            entries[1].note.as_deref(),
+            Some("Erster Versuch, Stringing an Bruecken")
+        );
     }
 
     #[test]
@@ -937,12 +1016,22 @@ mod tests {
         let file_id = insert_file(&mut conn, &sample_file()).expect("insert file");
         let id1 = insert_print_log_entry(
             &conn,
-            &NewPrintLogEntry { file_id, printed_at: "2026-09-01T10:00:00Z".to_string(), note: None, photo_png: None },
+            &NewPrintLogEntry {
+                file_id,
+                printed_at: "2026-09-01T10:00:00Z".to_string(),
+                note: None,
+                photo_png: None,
+            },
         )
         .expect("insert entry 1");
         let _id2 = insert_print_log_entry(
             &conn,
-            &NewPrintLogEntry { file_id, printed_at: "2026-09-02T10:00:00Z".to_string(), note: None, photo_png: None },
+            &NewPrintLogEntry {
+                file_id,
+                printed_at: "2026-09-02T10:00:00Z".to_string(),
+                note: None,
+                photo_png: None,
+            },
         )
         .expect("insert entry 2");
 
@@ -959,13 +1048,19 @@ mod tests {
         let file_id = insert_file(&mut conn, &sample_file()).expect("insert file");
         insert_print_log_entry(
             &conn,
-            &NewPrintLogEntry { file_id, printed_at: "2026-09-01T10:00:00Z".to_string(), note: None, photo_png: None },
+            &NewPrintLogEntry {
+                file_id,
+                printed_at: "2026-09-01T10:00:00Z".to_string(),
+                note: None,
+                photo_png: None,
+            },
         )
         .expect("insert entry");
 
         delete_file(&conn, file_id).expect("delete file");
 
-        let entries = list_print_log_entries(&conn, file_id).expect("list entries after file deletion");
+        let entries =
+            list_print_log_entries(&conn, file_id).expect("list entries after file deletion");
         assert!(entries.is_empty());
     }
 
@@ -981,7 +1076,11 @@ mod tests {
     }
 
     fn tag_names(conn: &rusqlite::Connection) -> Vec<String> {
-        list_tag_counts(conn).expect("counts").into_iter().map(|t| t.name).collect()
+        list_tag_counts(conn)
+            .expect("counts")
+            .into_iter()
+            .map(|t| t.name)
+            .collect()
     }
 
     #[test]
@@ -1036,7 +1135,10 @@ mod tests {
 
         assert_eq!(merge_auto_tag_aliases(&mut conn).expect("first"), 1);
         assert_eq!(merge_auto_tag_aliases(&mut conn).expect("second"), 0);
-        assert_eq!(tags_of(&conn, a), vec!["Zierde".to_string(), "grossformat".to_string()]);
+        assert_eq!(
+            tags_of(&conn, a),
+            vec!["Zierde".to_string(), "grossformat".to_string()]
+        );
     }
 
     #[test]
@@ -1056,10 +1158,24 @@ mod tests {
         assert_eq!(tags_of(&conn, a), vec!["deckel".to_string()]);
         let mut b_tags = tags_of(&conn, b);
         b_tags.sort();
-        assert_eq!(b_tags, vec!["deckel".to_string(), "holder".to_string(), "vase".to_string()]);
+        assert_eq!(
+            b_tags,
+            vec![
+                "deckel".to_string(),
+                "holder".to_string(),
+                "vase".to_string()
+            ]
+        );
         let mut names = tag_names(&conn);
         names.sort();
-        assert_eq!(names, vec!["deckel".to_string(), "holder".to_string(), "vase".to_string()]);
+        assert_eq!(
+            names,
+            vec![
+                "deckel".to_string(),
+                "holder".to_string(),
+                "vase".to_string()
+            ]
+        );
     }
 
     #[test]
@@ -1091,7 +1207,10 @@ mod tests {
     fn connect_merges_aliases_that_are_already_in_the_database() {
         let path = std::env::temp_dir().join(format!(
             "merge_on_connect_{}.db",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         {
             let conn = connect(&path).expect("connect 1");

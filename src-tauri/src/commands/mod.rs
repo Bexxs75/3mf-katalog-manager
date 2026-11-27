@@ -8,76 +8,80 @@ pub use catalog_removal::*;
 // in the submodules by topic and are re-exported here.
 mod archives;
 mod backup;
-mod imported_paths;
 mod bundles;
 mod collections;
+mod imported_paths;
 // The model trash now reaches the companion actions through the core (P7); the wrappers here
 // are only used by the companion tests now (kept so those tests stay unchanged).
 #[cfg_attr(not(test), allow(dead_code))]
 mod companions;
-mod fs_boundary;
 mod diagnostics;
 mod dropped_image;
 mod error;
 mod error_code;
 mod external_env;
-mod files;
 mod file_modified_backfill;
+mod files;
+mod fs_boundary;
 pub(crate) use file_modified_backfill::backfill_file_modified_at;
+mod date_rename;
 mod import_jobs;
 mod import_rename;
-mod date_rename;
 pub use import_jobs::*;
-mod filament;
-mod folders;
-mod rename;
+mod addons;
 mod close_behavior;
-mod linux_menu;
-mod printer_link;
-mod print_technology;
-mod slicer_reports;
-mod printers;
-mod security;
-mod slicers;
-mod stl_export;
+mod filament;
 mod file_drag;
-mod open_requests;
-mod thingiverse;
-mod source_folders;
-mod trash;
 mod folder_trash;
+mod folders;
+mod linux_menu;
+mod open_requests;
+mod print_technology;
+mod printer_link;
+mod printers;
+mod rename;
+mod security;
+mod slicer_reports;
+mod slicers;
+mod source_folders;
+mod splitter;
+mod stl_export;
+mod thingiverse;
+mod trash;
 mod updater;
 mod upgrade_notice;
 
+pub use addons::*;
 pub use archives::*;
 pub use backup::*;
 pub use bundles::*;
+pub use close_behavior::*;
 pub use collections::*;
 pub use companions::*;
+pub use date_rename::*;
 pub use diagnostics::*;
 pub use dropped_image::*;
 pub use error::*;
 pub use error_code::*;
-pub use files::*;
-pub use import_rename::*;
-pub use date_rename::*;
 pub use filament::*;
+pub use file_drag::*;
+pub use files::*;
+pub use folder_trash::*;
 pub use folders::*;
-pub use close_behavior::*;
+pub use import_rename::*;
 pub use linux_menu::*;
-pub use printer_link::*;
+pub use open_requests::*;
 pub use print_technology::*;
-pub use slicer_reports::*;
+pub use printer_link::*;
 pub use printers::*;
 pub use security::*;
+pub use slicer_reports::*;
 pub use slicers::*;
-pub use stl_export::*;
-pub use file_drag::*;
-pub use open_requests::*;
-pub use thingiverse::*;
 pub use source_folders::*;
+pub use splitter::*;
+pub use stl_export::*;
+pub use thingiverse::*;
 pub use trash::*;
-pub use folder_trash::*;
 pub use updater::*;
 pub use upgrade_notice::*;
 
@@ -93,9 +97,11 @@ use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::db::error::DbError;
+#[cfg(test)]
+use crate::db::models::FileType;
+#[cfg(test)]
+use crate::db::models::MaterialRecord;
 use crate::db::models::NewFile;
-#[cfg(test)] use crate::db::models::MaterialRecord;
-#[cfg(test)] use crate::db::models::FileType;
 use crate::db::{self, models::FileRecord};
 use crate::geometry::RenderMesh;
 use crate::slicers::detect_slicers;
@@ -114,10 +120,16 @@ pub struct AppState {
     pub sensitive_dirs: Vec<std::path::PathBuf>,
 }
 pub(crate) type CmdResult<T> = Result<T, CmdError>;
-#[allow(unused_imports)] // Preserve the shared DTO API for desktop callers.
-pub use katalog_core::read::{ModelFileDto, MaterialDto, FilamentUsageDto, PlateFilamentUsageDto, SliceInfoDto, CostEstimateDto, FileSummaryDto, FileImagesDto, TagCountDto, PrintLogEntryDto, FolderDto, CollectionDto, BundleDto};
 use katalog_core::read::to_dto;
-pub(crate) fn lock_db<'a>(state: &'a State<AppState>) -> CmdResult<std::sync::MutexGuard<'a, Connection>> {
+#[allow(unused_imports)] // Preserve the shared DTO API for desktop callers.
+pub use katalog_core::read::{
+    BundleDto, CollectionDto, CostEstimateDto, FilamentUsageDto, FileImagesDto, FileSummaryDto,
+    FolderDto, MaterialDto, ModelFileDto, PlateFilamentUsageDto, PrintLogEntryDto, SliceInfoDto,
+    TagCountDto,
+};
+pub(crate) fn lock_db<'a>(
+    state: &'a State<AppState>,
+) -> CmdResult<std::sync::MutexGuard<'a, Connection>> {
     state.db.lock().map_err(|_| "database lock poisoned".into())
 }
 /// Moves a file without ever overwriting an existing target, keeping its
@@ -136,7 +148,8 @@ pub(crate) fn move_file(from: &std::path::Path, to: &std::path::Path) -> std::io
 /// The RESOLVED path is compared (`resolve_path_for_sensitivity_check`),
 /// otherwise `..` or symlinks could bypass the check.
 pub(crate) fn reject_if_sensitive_path(path: &Path, sensitive_dirs: &[PathBuf]) -> CmdResult<()> {
-    katalog_core::import::placement::reject_if_sensitive_path(path, sensitive_dirs).map_err(Into::into)
+    katalog_core::import::placement::reject_if_sensitive_path(path, sensitive_dirs)
+        .map_err(Into::into)
 }
 /// Adds the canonical spelling of each protected folder (e.g. /bin -> /usr/bin).
 /// Compute once when many paths are checked.
@@ -144,7 +157,8 @@ fn expand_sensitive_dirs(sensitive_dirs: &[PathBuf]) -> Vec<PathBuf> {
     katalog_core::import::placement::expand_sensitive_dirs(sensitive_dirs)
 }
 fn reject_if_sensitive_path_expanded(path: &Path, expanded_dirs: &[PathBuf]) -> CmdResult<()> {
-    katalog_core::import::placement::reject_if_sensitive_path_expanded(path, expanded_dirs).map_err(Into::into)
+    katalog_core::import::placement::reject_if_sensitive_path_expanded(path, expanded_dirs)
+        .map_err(Into::into)
 }
 /// Resolves a path far enough that the prefix comparison in
 /// `reject_if_sensitive_path` can't be undermined by `..` components or symlinks.
@@ -164,13 +178,15 @@ fn validate_source_url(url: Option<String>) -> CmdResult<Option<String>> {
     katalog_core::write::validate_source_url(url).map_err(Into::into)
 }
 
-
 // Von Tests in mehreren Untermodulen gebraucht.
 #[cfg(test)]
 pub(crate) fn unique_test_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "{name}_{}",
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
     ));
     std::fs::create_dir_all(&dir).expect("create test dir");
     dir
@@ -205,7 +221,11 @@ pub(crate) fn join_unresolved(base: &std::path::Path, tail: &str) -> std::path::
 
 /// Minimal `FileRecord` for tests, remaining fields with placeholders.
 #[cfg(test)]
-pub(crate) fn sample_file_record(id: i64, content_hash: Option<&str>, imported_at: &str) -> FileRecord {
+pub(crate) fn sample_file_record(
+    id: i64,
+    content_hash: Option<&str>,
+    imported_at: &str,
+) -> FileRecord {
     FileRecord {
         source_platform: None,
         source_model_id: None,
@@ -278,10 +298,26 @@ mod tests {
         // Deliberately no "/home/..." prefix: on macOS "/home" is an automounter
         // symlink and would be resolved while canonicalizing.
         let sensitive = vec![PathBuf::from("/nonexistent-3mf-test-root/.config")];
-        assert!(reject_if_sensitive_path(Path::new("/nonexistent-3mf-test-root/.config"), &sensitive).is_err());
-        assert!(reject_if_sensitive_path(Path::new("/nonexistent-3mf-test-root/.config/autostart"), &sensitive).is_err());
-        assert!(reject_if_sensitive_path(Path::new("/nonexistent-3mf-test-root/.config-backup"), &sensitive).is_ok());
-        assert!(reject_if_sensitive_path(Path::new("/nonexistent-3mf-test-root/3D-Drucke"), &sensitive).is_ok());
+        assert!(reject_if_sensitive_path(
+            Path::new("/nonexistent-3mf-test-root/.config"),
+            &sensitive
+        )
+        .is_err());
+        assert!(reject_if_sensitive_path(
+            Path::new("/nonexistent-3mf-test-root/.config/autostart"),
+            &sensitive
+        )
+        .is_err());
+        assert!(reject_if_sensitive_path(
+            Path::new("/nonexistent-3mf-test-root/.config-backup"),
+            &sensitive
+        )
+        .is_ok());
+        assert!(reject_if_sensitive_path(
+            Path::new("/nonexistent-3mf-test-root/3D-Drucke"),
+            &sensitive
+        )
+        .is_ok());
     }
     #[test]
     fn reject_if_sensitive_path_rejects_parent_dir_traversal_into_sensitive_dir() {
@@ -298,8 +334,14 @@ mod tests {
         let inside = reject_if_sensitive_path(&catalog.join("Unterordner"), &[sensitive]);
 
         let _ = std::fs::remove_dir_all(&base);
-        assert!(result.is_err(), "a path traversing into a sensitive dir must be rejected");
-        assert!(inside.is_ok(), "a regular new subfolder of the catalog must stay allowed: {inside:?}");
+        assert!(
+            result.is_err(),
+            "a path traversing into a sensitive dir must be rejected"
+        );
+        assert!(
+            inside.is_ok(),
+            "a regular new subfolder of the catalog must stay allowed: {inside:?}"
+        );
     }
     #[test]
     fn reject_if_sensitive_path_rejects_symlink_into_sensitive_dir() {
@@ -314,7 +356,10 @@ mod tests {
             let result = reject_if_sensitive_path(&link, &[sensitive]);
 
             let _ = std::fs::remove_dir_all(&base);
-            assert!(result.is_err(), "a symlink pointing into a sensitive dir must be rejected");
+            assert!(
+                result.is_err(),
+                "a symlink pointing into a sensitive dir must be rejected"
+            );
         }
     }
     #[test]
@@ -323,9 +368,13 @@ mod tests {
         // directory chosen during setup doesn't exist yet.
         let base = unique_test_dir("reject_sensitive_fresh");
         let fresh = base.join("Neuer Katalog").join("Unterordner");
-        let result = reject_if_sensitive_path(&fresh, &[std::env::temp_dir().join("3mf-nichts-davon")]);
+        let result =
+            reject_if_sensitive_path(&fresh, &[std::env::temp_dir().join("3mf-nichts-davon")]);
         let _ = std::fs::remove_dir_all(&base);
-        assert!(result.is_ok(), "a fresh, not yet created catalog dir must remain a valid choice: {result:?}");
+        assert!(
+            result.is_ok(),
+            "a fresh, not yet created catalog dir must remain a valid choice: {result:?}"
+        );
     }
 
     #[test]
@@ -340,7 +389,9 @@ mod tests {
         let result = move_file(&from, &to);
 
         assert_eq!(
-            result.expect_err("move_file must refuse to overwrite an existing destination").kind(),
+            result
+                .expect_err("move_file must refuse to overwrite an existing destination")
+                .kind(),
             std::io::ErrorKind::AlreadyExists
         );
         assert_eq!(
@@ -348,7 +399,10 @@ mod tests {
             b"EXISTING-DEST-CONTENT",
             "destination content must be unchanged after a refused move"
         );
-        assert!(from.exists(), "source must still exist after a refused move");
+        assert!(
+            from.exists(),
+            "source must still exist after a refused move"
+        );
     }
     #[test]
     fn move_file_cleans_up_a_partially_written_destination_on_copy_failure() {
@@ -368,11 +422,13 @@ mod tests {
             // Reset permissions so the unique_test_dir cleanup (if any) isn't blocked.
             std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o644)).unwrap();
             assert!(result.is_err());
-            assert!(!to.exists(), "partially written destination must be cleaned up on copy failure");
+            assert!(
+                !to.exists(),
+                "partially written destination must be cleaned up on copy failure"
+            );
             assert!(from.exists(), "source must survive a failed copy");
         }
     }
-
 }
 
 mod ui_settings;
@@ -380,24 +436,24 @@ pub use ui_settings::*;
 
 // Golden-Harness (nur Tests): Szenarien gegen den Desktop-Code, Snapshot unter testdata/desktop_golden/.
 #[cfg(test)]
+mod folder_log_tests;
+#[cfg(test)]
 mod fs_fault_tests;
-#[cfg(test)]
-mod golden_harness;
-#[cfg(test)]
-mod golden_tests;
 #[cfg(test)]
 mod golden_companion_tests;
 #[cfg(test)]
-mod golden_trash_tests;
+mod golden_folder_tests;
 #[cfg(test)]
-mod golden_rename_tests;
-#[cfg(test)]
-mod test_log;
-#[cfg(test)]
-mod rename_log_tests;
+mod golden_harness;
 #[cfg(test)]
 mod golden_move_tests;
 #[cfg(test)]
-mod golden_folder_tests;
+mod golden_rename_tests;
 #[cfg(test)]
-mod folder_log_tests;
+mod golden_tests;
+#[cfg(test)]
+mod golden_trash_tests;
+#[cfg(test)]
+mod rename_log_tests;
+#[cfg(test)]
+mod test_log;

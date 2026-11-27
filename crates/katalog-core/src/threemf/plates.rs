@@ -5,7 +5,9 @@ use zip::ZipArchive;
 /// Studio/OrcaSlicer, not part of the 3MF standard). Missing or broken file:
 /// `None`. Read with a size limit (zip bomb); the bytes read are returned, so
 /// `read_package()` adds them to the total budget.
-pub fn read_plate_metadata<R: Read + Seek>(archive: &mut ZipArchive<R>) -> (Option<u32>, u64, PlateAssignments) {
+pub fn read_plate_metadata<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+) -> (Option<u32>, u64, PlateAssignments) {
     let xml = super::container::read_entry_to_string(
         archive,
         "Metadata/model_settings.config",
@@ -78,7 +80,9 @@ pub fn parse_assignments(xml: &str) -> PlateAssignments {
                     Event::Empty(e) => (e, false),
                     _ => unreachable!(),
                 };
-                if opens { depth += 1; }
+                if opens {
+                    depth += 1;
+                }
                 match element.local_name().as_ref() {
                     b"plate" if opens => plate = Some(PendingPlate::default()),
                     b"model_instance" => {
@@ -86,8 +90,13 @@ pub fn parse_assignments(xml: &str) -> PlateAssignments {
                         if let Some(plate) = &mut plate {
                             for attr in element.attributes().flatten() {
                                 if attr.key.as_ref() == b"object_id" {
-                                    if let Ok(value) = attr.decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, reader.decoder()) {
-                                        if !value.is_empty() { plate.objects.push(value.into_owned()); }
+                                    if let Ok(value) = attr.decoded_and_normalized_value(
+                                        quick_xml::XmlVersion::Implicit1_0,
+                                        reader.decoder(),
+                                    ) {
+                                        if !value.is_empty() {
+                                            plate.objects.push(value.into_owned());
+                                        }
                                     }
                                 }
                             }
@@ -97,7 +106,12 @@ pub fn parse_assignments(xml: &str) -> PlateAssignments {
                         let mut key = None;
                         let mut value = None;
                         for attr in element.attributes().flatten() {
-                            let Ok(text) = attr.decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, reader.decoder()) else { continue; };
+                            let Ok(text) = attr.decoded_and_normalized_value(
+                                quick_xml::XmlVersion::Implicit1_0,
+                                reader.decoder(),
+                            ) else {
+                                continue;
+                            };
                             match attr.key.as_ref() {
                                 b"key" => key = Some(text.into_owned()),
                                 b"value" => value = Some(text.into_owned()),
@@ -106,9 +120,15 @@ pub fn parse_assignments(xml: &str) -> PlateAssignments {
                         }
                         if let (Some(plate), Some(key), Some(value)) = (&mut plate, key, value) {
                             match key.as_str() {
-                                "plater_id" if !in_instance => plate.number = value.parse::<u32>().ok().filter(|n| *n > 0),
-                                "plater_name" if !in_instance => plate.name = (!value.trim().is_empty()).then_some(value),
-                                "object_id" if in_instance && !value.is_empty() => plate.objects.push(value),
+                                "plater_id" if !in_instance => {
+                                    plate.number = value.parse::<u32>().ok().filter(|n| *n > 0)
+                                }
+                                "plater_name" if !in_instance => {
+                                    plate.name = (!value.trim().is_empty()).then_some(value)
+                                }
+                                "object_id" if in_instance && !value.is_empty() => {
+                                    plate.objects.push(value)
+                                }
                                 _ => {}
                             }
                         }
@@ -121,10 +141,19 @@ pub fn parse_assignments(xml: &str) -> PlateAssignments {
                 match e.local_name().as_ref() {
                     b"model_instance" => in_instance = false,
                     b"plate" => {
-                        if let Some(PendingPlate { number: Some(number), name, objects }) = plate.take() {
-                            if result.plates.insert(number, name).is_some() { result.ambiguous = true; }
+                        if let Some(PendingPlate {
+                            number: Some(number),
+                            name,
+                            objects,
+                        }) = plate.take()
+                        {
+                            if result.plates.insert(number, name).is_some() {
+                                result.ambiguous = true;
+                            }
                             for object in objects {
-                                if result.objects.insert(object, number).is_some() { result.ambiguous = true; }
+                                if result.objects.insert(object, number).is_some() {
+                                    result.ambiguous = true;
+                                }
                             }
                         }
                     }
@@ -147,14 +176,16 @@ mod tests {
 
     #[test]
     fn assignments_use_object_ids_and_ignore_incomplete_fields() {
-        let result = parse_assignments(r#"<config>
+        let result = parse_assignments(
+            r#"<config>
           <plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value=""/>
             <model_instance><metadata key="object_id" value="4"/></model_instance></plate>
           <plate><metadata key="plater_id" value="2"/><metadata key="plater_name" value="Regal &amp; Böden"></metadata>
             <model_instance object_id="18"/><model_instance><metadata key="object_id" value="20"/></model_instance></plate>
           <plate><metadata key="plater_id" value=""/><model_instance object_id="27"/></plate>
           <plate/><plate><metadata key="plater_id" value="3"/></plate>
-        </config>"#);
+        </config>"#,
+        );
         assert_eq!(result.objects.get("4"), Some(&1));
         assert_eq!(result.objects.get("18"), Some(&2));
         assert_eq!(result.objects.get("20"), Some(&2));
@@ -165,17 +196,24 @@ mod tests {
 
     #[test]
     fn repeated_object_ids_do_not_guess_instance_assignments() {
-        let result = parse_assignments(r#"<config>
+        let result = parse_assignments(
+            r#"<config>
           <plate><metadata key="plater_id" value="1"/><model_instance object_id="4"/></plate>
           <plate><metadata key="plater_id" value="2"/><model_instance object_id="4"/></plate>
-        </config>"#);
+        </config>"#,
+        );
         assert!(result.ambiguous);
     }
 
     #[test]
     fn broken_or_absent_plate_metadata_has_no_assignments() {
-        for xml in ["", "<config/>", "<<<", "<config><plate>",
-            r#"<config><plate><metadata key="plater_id" value="1"/></plate></wrong>"#] {
+        for xml in [
+            "",
+            "<config/>",
+            "<<<",
+            "<config><plate>",
+            r#"<config><plate><metadata key="plater_id" value="1"/></plate></wrong>"#,
+        ] {
             let result = parse_assignments(xml);
             assert!(result.objects.is_empty());
             assert!(result.plates.is_empty());
@@ -212,7 +250,9 @@ mod tests {
         let mut buf = Vec::new();
         {
             let mut writer = ZipWriter::new(Cursor::new(&mut buf));
-            writer.start_file(name, SimpleFileOptions::default()).unwrap();
+            writer
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
             writer.write_all(&vec![b'A'; oversized]).unwrap();
             writer.finish().unwrap();
         }
@@ -231,9 +271,8 @@ mod tests {
 
     #[test]
     fn counts_plate_elements_when_config_present() {
-        let mut archive = build_zip(&[
-            ("Metadata/model_settings.config", MODEL_SETTINGS_TWO_PLATES),
-        ]);
+        let mut archive =
+            build_zip(&[("Metadata/model_settings.config", MODEL_SETTINGS_TWO_PLATES)]);
         assert_eq!(read_plate_metadata(&mut archive).0, Some(2));
     }
 
@@ -245,9 +284,7 @@ mod tests {
 
     #[test]
     fn returns_none_when_config_is_not_valid_xml() {
-        let mut archive = build_zip(&[
-            ("Metadata/model_settings.config", "not xml at all <<<"),
-        ]);
+        let mut archive = build_zip(&[("Metadata/model_settings.config", "not xml at all <<<")]);
         assert_eq!(read_plate_metadata(&mut archive).0, None);
     }
 
@@ -262,9 +299,8 @@ mod tests {
 
     #[test]
     fn reports_bytes_read_when_config_present() {
-        let mut archive = build_zip(&[
-            ("Metadata/model_settings.config", MODEL_SETTINGS_TWO_PLATES),
-        ]);
+        let mut archive =
+            build_zip(&[("Metadata/model_settings.config", MODEL_SETTINGS_TWO_PLATES)]);
         let (_, bytes_read, _) = read_plate_metadata(&mut archive);
         assert_eq!(bytes_read, MODEL_SETTINGS_TWO_PLATES.len() as u64);
     }

@@ -13,11 +13,18 @@ pub fn parse(text: &str) -> Result<ObjGeometry, ObjError> {
     parse_with_triangle_limit(text, None)
 }
 
-pub fn parse_with_triangle_limit(text: &str, max_triangles: Option<u64>) -> Result<ObjGeometry, ObjError> {
+pub fn parse_with_triangle_limit(
+    text: &str,
+    max_triangles: Option<u64>,
+) -> Result<ObjGeometry, ObjError> {
     parse_with_limits(text, usize::MAX, max_triangles)
 }
 
-pub(super) fn parse_with_limits(text: &str, max_vertices: usize, max_triangles: Option<u64>) -> Result<ObjGeometry, ObjError> {
+pub(super) fn parse_with_limits(
+    text: &str,
+    max_vertices: usize,
+    max_triangles: Option<u64>,
+) -> Result<ObjGeometry, ObjError> {
     let mut vertices: Vec<[f64; 3]> = Vec::new();
     let mut triangles: Vec<[u32; 3]> = Vec::new();
 
@@ -27,18 +34,24 @@ pub(super) fn parse_with_limits(text: &str, max_vertices: usize, max_triangles: 
             continue;
         }
         let mut tokens = line.split_whitespace();
-        let Some(keyword) = tokens.next() else { continue };
+        let Some(keyword) = tokens.next() else {
+            continue;
+        };
 
         match keyword {
             "v" => {
-                if vertices.len() >= max_vertices { return Err(ObjError::TooLarge); }
+                if vertices.len() >= max_vertices {
+                    return Err(ObjError::TooLarge);
+                }
                 let coords: Vec<f64> = tokens
                     .take(3)
                     .map(|t| t.parse::<f64>())
                     .collect::<Result<_, _>>()
                     .map_err(|_| ObjError::Parse(format!("invalid vertex coordinates: {line}")))?;
                 if coords.len() != 3 {
-                    return Err(ObjError::Parse(format!("invalid vertex coordinates: {line}")));
+                    return Err(ObjError::Parse(format!(
+                        "invalid vertex coordinates: {line}"
+                    )));
                 }
                 // Y-up (file) -> internal Z-up (see the doc comment above).
                 vertices.push([coords[0], -coords[2], coords[1]]);
@@ -48,15 +61,19 @@ pub(super) fn parse_with_limits(text: &str, max_vertices: usize, max_triangles: 
                 for token in tokens {
                     // Each vertex after the first two adds a fan triangle. Check
                     // while reading so even one huge polygon stops at the budget.
-                    if face_indices.len() >= 2 && max_triangles.is_some_and(|limit| {
-                        triangles.len() as u64 + face_indices.len() as u64 - 1 > limit
-                    }) {
+                    if face_indices.len() >= 2
+                        && max_triangles.is_some_and(|limit| {
+                            triangles.len() as u64 + face_indices.len() as u64 - 1 > limit
+                        })
+                    {
                         return Err(ObjError::TooLarge);
                     }
                     face_indices.push(resolve_index(token, vertices.len(), line)?);
                 }
                 if face_indices.len() < 3 {
-                    return Err(ObjError::Parse(format!("face needs at least 3 vertices: {line}")));
+                    return Err(ObjError::Parse(format!(
+                        "face needs at least 3 vertices: {line}"
+                    )));
                 }
                 // Fan triangulation for n-gon faces (quads etc.) - the standard assumption for simple OBJ loaders, convexity assumed.
                 for i in 1..face_indices.len() - 1 {
@@ -92,7 +109,9 @@ fn resolve_index(token: &str, vertex_count: usize, line: &str) -> Result<u32, Ob
     };
 
     if resolved < 0 || resolved >= vertex_count as i64 {
-        return Err(ObjError::Parse(format!("face index out of range '{token}' in: {line}")));
+        return Err(ObjError::Parse(format!(
+            "face index out of range '{token}' in: {line}"
+        )));
     }
     Ok(resolved as u32)
 }
@@ -112,7 +131,10 @@ f 1 2 3
     fn parses_a_single_triangle() {
         let (vertices, triangles) = parse(TRIANGLE_OBJ).unwrap();
         // File vertex (0,1,0) (up in Y-up) becomes (0,0,1) internally.
-        assert_eq!(vertices, vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]);
+        assert_eq!(
+            vertices,
+            vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+        );
         assert_eq!(triangles, vec![[0, 1, 2]]);
     }
 

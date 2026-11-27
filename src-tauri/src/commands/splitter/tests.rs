@@ -1,0 +1,732 @@
+use super::*;
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("mfk-splitter-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Binary STL of a closed 10 mm cube, written triangle by triangle like any STL.
+fn cube_stl(path: &Path) {
+    let p = |x: f32, y: f32, z: f32| [x * 10.0, y * 10.0, z * 10.0];
+    let quads = [
+        [p(0., 0., 0.), p(0., 1., 0.), p(1., 1., 0.), p(1., 0., 0.)],
+        [p(0., 0., 1.), p(1., 0., 1.), p(1., 1., 1.), p(0., 1., 1.)],
+        [p(0., 0., 0.), p(1., 0., 0.), p(1., 0., 1.), p(0., 0., 1.)],
+        [p(1., 0., 0.), p(1., 1., 0.), p(1., 1., 1.), p(1., 0., 1.)],
+        [p(1., 1., 0.), p(0., 1., 0.), p(0., 1., 1.), p(1., 1., 1.)],
+        [p(0., 1., 0.), p(0., 0., 0.), p(0., 0., 1.), p(0., 1., 1.)],
+    ];
+    let mut bytes = vec![0u8; 80];
+    bytes.extend_from_slice(&12u32.to_le_bytes());
+    for [a, b, c, d] in quads {
+        for tri in [[a, b, c], [a, c, d]] {
+            bytes.extend_from_slice(&[0u8; 12]);
+            for corner in tri {
+                for v in corner {
+                    bytes.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+            bytes.extend_from_slice(&[0, 0]);
+        }
+    }
+    std::fs::write(path, bytes).unwrap();
+}
+
+fn part(file: &str) -> CutPartInfo {
+    CutPartInfo {
+        part_id: None,
+        object_id: None,
+        caps: vec![],
+        file: file.into(),
+        triangles: 12,
+        volume_mm3: 1000.0,
+        bbox_min: [0.0; 3],
+        bbox_max: [10.0; 3],
+        sides: vec![1],
+        watertight: true,
+    }
+}
+
+#[test]
+fn part_names_never_reuse_a_taken_name() {
+    let dir = TempDir::new("names");
+    assert_eq!(
+        part_names(&dir.0, "Vase", 2, "3mf").unwrap(),
+        ["Vase_Teil01.3mf", "Vase_Teil02.3mf"]
+    );
+    std::fs::write(dir.0.join("Vase_Teil02.3mf"), b"x").unwrap();
+    assert_eq!(
+        part_names(&dir.0, "Vase", 2, "3mf").unwrap(),
+        ["Vase-2_Teil01.3mf", "Vase-2_Teil02.3mf"]
+    );
+    // Another extension is another name.
+    assert_eq!(
+        part_names(&dir.0, "Vase", 1, "stl").unwrap(),
+        ["Vase_Teil01.stl"]
+    );
+    let many = part_names(&dir.0, "M", 120, "stl").unwrap();
+    assert_eq!(
+        (many[0].as_str(), many[119].as_str()),
+        ("M_Teil001.stl", "M_Teil120.stl")
+    );
+}
+
+#[test]
+fn parts_are_written_as_stl_and_as_3mf_that_reads_back_closed() {
+    let dir = TempDir::new("write");
+    let session = dir.0.join("session");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    cube_stl(&session.join("out/part-01.stl"));
+    let target = dir.0.join("target");
+    std::fs::create_dir_all(&target).unwrap();
+    let parts = [part("part-01.stl")];
+    let refs: Vec<&CutPartInfo> = parts.iter().collect();
+
+    let stl = write_parts(&session, &refs, &target, "Würfel & <Co>", PartFormat::Stl).unwrap();
+    assert_eq!(
+        std::fs::read(&stl[0]).unwrap(),
+        std::fs::read(session.join("out/part-01.stl")).unwrap()
+    );
+
+    let threemf = write_parts(
+        &session,
+        &refs,
+        &target,
+        "Würfel & <Co>",
+        PartFormat::ThreeMf,
+    )
+    .unwrap();
+    assert_eq!(threemf[0].file_name().unwrap(), "Würfel & <Co>_Teil01.3mf");
+    let meshes = katalog_core::read::load_render_meshes(&threemf[0]).unwrap();
+    let triangles: usize = meshes.iter().map(|m| m.indices.len()).sum();
+    assert_eq!(triangles, 12);
+    // Welded: 8 corners, so every edge is shared and slicers see a closed body.
+    let vertices: usize = meshes.iter().map(|m| m.positions.len()).sum();
+    assert_eq!(vertices, 8);
+    let xml = threemf_out::model_xml(&meshes, "a<b");
+    assert!(xml.contains("name=\"a&lt;b\""));
+
+    // A second save next to the first takes the next free series.
+    let again = write_parts(
+        &session,
+        &refs,
+        &target,
+        "Würfel & <Co>",
+        PartFormat::ThreeMf,
+    )
+    .unwrap();
+    assert_eq!(again[0].file_name().unwrap(), "Würfel & <Co>-2_Teil01.3mf");
+}
+
+#[test]
+fn a_failed_write_leaves_no_half_set_behind() {
+    let dir = TempDir::new("fail");
+    let session = dir.0.join("session");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    cube_stl(&session.join("out/part-01.stl"));
+    let parts = [part("part-01.stl"), part("missing.stl")];
+    let refs: Vec<&CutPartInfo> = parts.iter().collect();
+    let error = write_parts(&session, &refs, &dir.0, "M", PartFormat::Stl).unwrap_err();
+    assert_eq!(error.message, "splitterWriteFailed");
+    assert!(!dir.0.join("M_Teil1.stl").exists() && !dir.0.join("M_Teil01.stl").exists());
+}
+
+#[test]
+fn the_engine_reads_stl_and_3mf_directly() {
+    let dir = TempDir::new("input");
+    let stl = dir.0.join("cube.stl");
+    cube_stl(&stl);
+    assert_eq!(engine_input(&stl, &dir.0).unwrap(), stl);
+    let session = dir.0.join("s");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    std::fs::copy(&stl, session.join("out/part-01.stl")).unwrap();
+    let written = write_parts(
+        &session,
+        &[&part("part-01.stl")],
+        &dir.0,
+        "cube",
+        PartFormat::ThreeMf,
+    )
+    .unwrap();
+    // A 3MF goes to the engine as it is, so paint and project data reach it.
+    assert_eq!(engine_input(&written[0], &dir.0).unwrap(), written[0]);
+}
+
+#[test]
+fn parts_in_one_engine_file_are_written_once_and_a_3mf_converts_to_stl() {
+    let dir = TempDir::new("shared");
+    let stl = dir.0.join("cube.stl");
+    cube_stl(&stl);
+    let session = dir.0.join("s");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    std::fs::copy(&stl, session.join("out/part-01.stl")).unwrap();
+    let (a, b) = (part("part-01.stl"), part("part-01.stl"));
+    let three = write_parts(&session, &[&a, &b], &dir.0, "cube", PartFormat::ThreeMf).unwrap();
+    assert_eq!(three.len(), 1);
+    // Engine file in 3MF, export as STL: converted, 12 triangles of the cube.
+    std::fs::copy(&three[0], session.join("out/part-02.3mf")).unwrap();
+    let out = dir.0.join("exp");
+    std::fs::create_dir_all(&out).unwrap();
+    let stls = write_parts(
+        &session,
+        &[&part("part-02.3mf")],
+        &out,
+        "cube",
+        PartFormat::Stl,
+    )
+    .unwrap();
+    assert_eq!(std::fs::metadata(&stls[0]).unwrap().len(), 84 + 12 * 50);
+}
+
+#[test]
+fn planes_are_checked_before_anything_starts() {
+    let ok = CutPlane {
+        origin: [0.0; 3],
+        normal: [0.0, 0.0, 1.0],
+    };
+    assert!(check_planes(&[ok]).is_ok());
+    assert_eq!(
+        check_planes(&[]).unwrap_err().message,
+        "reqInvalidArguments"
+    );
+    assert!(check_planes(&vec![ok; MAX_PLANES + 1]).is_err());
+    assert!(check_planes(&[CutPlane {
+        origin: [0.0; 3],
+        normal: [0.0; 3]
+    }])
+    .is_err());
+}
+
+#[test]
+fn sessions_are_found_by_id_and_old_ones_are_deleted() {
+    let dir = TempDir::new("sessions");
+    let state = SplitterState::default();
+    let mut ids = Vec::new();
+    for n in 0..3 {
+        let id = state.new_session_id();
+        let session_dir = dir.0.join(format!("s{n}"));
+        std::fs::create_dir_all(&session_dir).unwrap();
+        state.store(
+            id.clone(),
+            Session {
+                dir: session_dir,
+                file_id: n,
+                parts: vec![part("part-01.stl")],
+            },
+        );
+        ids.push(id);
+    }
+    assert_eq!(
+        ids.iter().collect::<HashSet<_>>().len(),
+        3,
+        "ids are unique"
+    );
+    assert!(
+        !dir.0.join("s0").exists(),
+        "only the newest sessions are kept"
+    );
+    assert_eq!(
+        state.with_session(&ids[0], |_| Ok(())).unwrap_err().message,
+        "splitterSessionGone"
+    );
+    assert_eq!(state.with_session(&ids[2], |s| Ok(s.file_id)).unwrap(), 2);
+    let session = state
+        .sessions
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(k, _)| k == &ids[2])
+        .map(|(_, s)| s.parts.clone())
+        .unwrap();
+    let selected = Session {
+        dir: dir.0.clone(),
+        file_id: 0,
+        parts: session,
+    };
+    assert_eq!(
+        selected_parts(&selected, &[]).unwrap_err().message,
+        "reqInvalidArguments"
+    );
+    assert_eq!(
+        selected_parts(&selected, &[3]).unwrap_err().message,
+        "reqInvalidArguments"
+    );
+    state.discard(&ids[2]);
+    assert!(!dir.0.join("s2").exists());
+    assert!(state.with_session(&ids[2], |_| Ok(())).is_err());
+}
+
+#[test]
+fn parts_join_the_original_in_a_bundle() {
+    let conn = db::connect_in_memory().unwrap();
+    let file =
+        |name: &str| db::test_insert_minimal_file(&conn, &format!("/tmp/{name}"), None).unwrap();
+    let original = file("vase.3mf");
+    let (a, b) = (file("vase_Teil01.3mf"), file("vase_Teil02.3mf"));
+    let bundle = link_parts(&conn, original, "vase.3mf", &[a.to_string(), b.to_string()])
+        .expect("bundle created");
+    let dto = katalog_core::read::list_bundles(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|x| x.id == bundle)
+        .unwrap();
+    assert_eq!(
+        (dto.name.as_str(), dto.kind.as_str(), dto.members.len()),
+        ("vase", "parts", 3)
+    );
+    // A later cut of the same original adds to that bundle instead of making a second one.
+    let c = file("vase-2_Teil01.3mf");
+    assert_eq!(
+        link_parts(&conn, original, "vase.3mf", &[c.to_string()]).unwrap(),
+        bundle
+    );
+    assert_eq!(katalog_core::read::list_bundles(&conn).unwrap().len(), 1);
+    // Unknown ids make the link fail with a reported reason; the parts are saved either way.
+    assert!(link_parts(&conn, original, "vase.3mf", &["999999".into()]).is_err());
+}
+
+#[test]
+fn a_full_bundle_is_noticed_before_anything_is_saved() {
+    let conn = db::connect_in_memory().unwrap();
+    let file =
+        |n: usize| db::test_insert_minimal_file(&conn, &format!("/tmp/f{n}.3mf"), None).unwrap();
+    let original = file(0);
+    // Not in a bundle yet: the new bundle holds the original plus the parts.
+    assert!(check_bundle_capacity(&conn, original, 199).is_ok());
+    assert_eq!(
+        check_bundle_capacity(&conn, original, 200)
+            .unwrap_err()
+            .message,
+        "bundleTooManyFiles"
+    );
+    let members: Vec<String> = std::iter::once(original)
+        .chain((1..199).map(file))
+        .map(|id| id.to_string())
+        .collect();
+    katalog_core::write::create_bundle_with(
+        &conn,
+        "big".into(),
+        "parts".into(),
+        members,
+        None,
+        None,
+    )
+    .unwrap();
+    // 199 members: one more fits, two do not.
+    assert!(check_bundle_capacity(&conn, original, 1).is_ok());
+    assert_eq!(
+        check_bundle_capacity(&conn, original, 2)
+            .unwrap_err()
+            .message,
+        "bundleTooManyFiles"
+    );
+}
+
+#[test]
+fn a_run_lists_what_each_written_file_holds() {
+    let dir = TempDir::new("info");
+    std::fs::create_dir_all(dir.0.join("out")).unwrap();
+    cube_stl(&dir.0.join("out").join("cube.stl"));
+    let info = crate::commands::splitter::run_file_info(&dir.0, "cube.stl");
+    assert_eq!((info.triangles, info.size_mm), (12, [10.0, 10.0, 10.0]));
+    assert_eq!(
+        crate::commands::splitter::run_file_info(&dir.0, "missing.3mf").triangles,
+        0
+    );
+}
+
+/// The generic operations against a real engine: analysis, repair and connectors on a real cut.
+#[test]
+fn a_real_engine_runs_the_generic_operations() {
+    use crate::commands::splitter::ops::run_request;
+    use serde_json::json;
+    let Ok(program) = std::env::var("MFK_SPLITTER_ENGINE") else {
+        return;
+    };
+    let program = Path::new(&program);
+    let dir = TempDir::new("e2e-ops");
+    let model = dir.0.join("cube.stl");
+    cube_stl(&model);
+    let cancel = AtomicBool::new(false);
+    let run = |command: &str, args: serde_json::Value| {
+        run_request(program, command, args, &cancel, &mut |_| {})
+    };
+    let check = run("check_mesh", json!({"input": model})).unwrap();
+    println!("check_mesh: {check}");
+    let repaired_dir = dir.0.join("repaired");
+    std::fs::create_dir_all(&repaired_dir).unwrap();
+    let repair = run(
+        "repair_mesh",
+        json!({"input": model, "outputDir": repaired_dir}),
+    )
+    .unwrap();
+    println!("repair_mesh: {repair}");
+    assert!(
+        std::fs::read_dir(&repaired_dir).unwrap().count() > 0,
+        "the repair wrote a file"
+    );
+    // Cut, then join the two parts with connectors.
+    let work = dir.0.join("work");
+    let planes = vec![CutPlane {
+        origin: [0.0, 0.0, 5.0],
+        normal: [0.0, 0.0, 1.0],
+    }];
+    let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(cut.parts.len(), 2);
+    let inputs: Vec<serde_json::Value> = cut
+        .parts
+        .iter()
+        .map(|p| {
+            let value = serde_json::to_value(p).unwrap();
+            json!({"input": work.join("out").join(value["file"].as_str().unwrap()), "partId": value["partId"], "caps": value["caps"]})
+        })
+        .collect();
+    let pair = cut.parts[0].caps[0]
+        .pair
+        .as_ref()
+        .expect("a cap knows its neighbour");
+    let out = dir.0.join("joined");
+    std::fs::create_dir_all(&out).unwrap();
+    let joined = run(
+        "add_connectors",
+        json!({
+            "parts": inputs,
+            "outputDir": out,
+            "pairs": [{"capA": cut.parts[0].caps[0].cap_id, "capB": pair.cap_id}],
+            "spec": {"shape": "cuboid", "peg": "partial", "sizeMm": 3.0, "lengthMm": 2.0, "clearanceMm": 0.0},
+            "count": {"kind": "fixed", "count": 1},
+        }),
+    );
+    println!("add_connectors: {joined:?}");
+    let joined = joined.unwrap();
+    assert!(std::fs::read_dir(&out).unwrap().count() >= 2, "{joined}");
+}
+
+/// A cut at an awkward position, then connectors: part files store single precision, so the cut
+/// faces must still be recognised.
+#[test]
+fn a_real_engine_joins_parts_cut_at_an_awkward_position() {
+    use crate::commands::splitter::ops::run_request;
+    use serde_json::json;
+    let Ok(program) = std::env::var("MFK_SPLITTER_ENGINE") else {
+        return;
+    };
+    let program = Path::new(&program);
+    let dir = TempDir::new("e2e-awkward");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../crates/katalog-core/tests/fixtures/synthetic-bambu-colors.3mf");
+    let cancel = AtomicBool::new(false);
+    let work = dir.0.join("work");
+    let planes = vec![CutPlane {
+        origin: [0.0, 0.0, 3.7013],
+        normal: [0.0, 0.0, 1.0],
+    }];
+    let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(cut.parts.len(), 2);
+    let inputs: Vec<serde_json::Value> = cut
+        .parts
+        .iter()
+        .map(|p| {
+            let value = serde_json::to_value(p).unwrap();
+            json!({"input": work.join("out").join(value["file"].as_str().unwrap()), "partId": value["partId"], "objectId": value["objectId"], "caps": value["caps"]})
+        })
+        .collect();
+    let pair = cut.parts[0].caps[0]
+        .pair
+        .as_ref()
+        .expect("a cap knows its neighbour");
+    let out = dir.0.join("joined");
+    std::fs::create_dir_all(&out).unwrap();
+    let joined = run_request(
+        program,
+        "add_connectors",
+        json!({
+            "parts": inputs,
+            "outputDir": out,
+            "pairs": [{"capA": cut.parts[0].caps[0].cap_id, "capB": pair.cap_id}],
+            "spec": {"shape": "cylinder", "peg": "partial", "sizeMm": 3.0, "lengthMm": 2.0, "clearanceMm": 0.2, "axialClearanceMm": 0.2},
+            "count": {"kind": "area", "cm2": 4.0},
+            "minWallMm": 1.2,
+            "minSpacingMm": 2.0,
+        }),
+        &cancel,
+        &mut |_| {},
+    );
+    println!("add_connectors: {joined:?}");
+    joined.unwrap();
+}
+
+/// A rim without connectors: ridge on one part, groove in the other.
+#[test]
+fn a_real_engine_joins_parts_with_a_rim_only() {
+    use crate::commands::splitter::ops::run_request;
+    use serde_json::json;
+    let Ok(program) = std::env::var("MFK_SPLITTER_ENGINE") else {
+        return;
+    };
+    let program = Path::new(&program);
+    let dir = TempDir::new("e2e-rim-only");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../crates/katalog-core/tests/fixtures/synthetic-bambu-colors.3mf");
+    let cancel = AtomicBool::new(false);
+    let work = dir.0.join("work");
+    let planes = vec![CutPlane {
+        origin: [0.0, 0.0, 3.7013],
+        normal: [0.0, 0.0, 1.0],
+    }];
+    let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(cut.parts.len(), 2);
+    let inputs: Vec<serde_json::Value> = cut
+        .parts
+        .iter()
+        .map(|p| {
+            let value = serde_json::to_value(p).unwrap();
+            json!({"input": work.join("out").join(value["file"].as_str().unwrap()), "partId": value["partId"], "objectId": value["objectId"], "caps": value["caps"]})
+        })
+        .collect();
+    let pair = cut.parts[0].caps[0]
+        .pair
+        .as_ref()
+        .expect("a cap knows its neighbour");
+    let out = dir.0.join("joined");
+    std::fs::create_dir_all(&out).unwrap();
+    let joined = run_request(
+        program,
+        "add_connectors",
+        json!({
+            "parts": inputs,
+            "outputDir": out,
+            "pairs": [{"capA": cut.parts[0].caps[0].cap_id, "capB": pair.cap_id}],
+            "spec": {"shape": "none", "peg": "partial", "sizeMm": 3.0, "lengthMm": 2.0, "clearanceMm": 0.2, "axialClearanceMm": 0.2},
+            "count": {"kind": "area", "cm2": 4.0},
+            "minWallMm": 1.2,
+            "minSpacingMm": 2.0,
+            "rim": {"widthMm": 1.6, "heightMm": 2.0, "edgeDistanceMm": 1.2, "clearanceMm": 0.2},
+        }),
+        &cancel,
+        &mut |_| {},
+    );
+    println!("add_connectors: {joined:?}");
+    let joined = joined.unwrap();
+    assert_eq!(joined["parts"].as_array().unwrap().len(), 2);
+}
+
+/// Rim and a connector inside it.
+#[test]
+fn a_real_engine_joins_parts_with_a_rim_and_a_connector() {
+    use crate::commands::splitter::ops::run_request;
+    use serde_json::json;
+    let Ok(program) = std::env::var("MFK_SPLITTER_ENGINE") else {
+        return;
+    };
+    let program = Path::new(&program);
+    let dir = TempDir::new("e2e-rim-connector");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../crates/katalog-core/tests/fixtures/synthetic-bambu-colors.3mf");
+    let cancel = AtomicBool::new(false);
+    let work = dir.0.join("work");
+    let planes = vec![CutPlane {
+        origin: [0.0, 0.0, 3.7013],
+        normal: [0.0, 0.0, 1.0],
+    }];
+    let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(cut.parts.len(), 2);
+    let inputs: Vec<serde_json::Value> = cut
+        .parts
+        .iter()
+        .map(|p| {
+            let value = serde_json::to_value(p).unwrap();
+            json!({"input": work.join("out").join(value["file"].as_str().unwrap()), "partId": value["partId"], "objectId": value["objectId"], "caps": value["caps"]})
+        })
+        .collect();
+    let pair = cut.parts[0].caps[0]
+        .pair
+        .as_ref()
+        .expect("a cap knows its neighbour");
+    let out = dir.0.join("joined");
+    std::fs::create_dir_all(&out).unwrap();
+    let joined = run_request(
+        program,
+        "add_connectors",
+        json!({
+            "parts": inputs,
+            "outputDir": out,
+            "pairs": [{"capA": cut.parts[0].caps[0].cap_id, "capB": pair.cap_id}],
+            "spec": {"shape": "cylinder", "peg": "partial", "sizeMm": 2.0, "lengthMm": 2.0, "clearanceMm": 0.2, "axialClearanceMm": 0.2},
+            "count": {"kind": "area", "cm2": 4.0},
+            "minWallMm": 1.2,
+            "minSpacingMm": 2.0,
+            "rim": {"widthMm": 1.0, "heightMm": 2.0, "edgeDistanceMm": 0.8, "clearanceMm": 0.2},
+        }),
+        &cancel,
+        &mut |_| {},
+    );
+    println!("add_connectors: {joined:?}");
+    let joined = joined.unwrap();
+    assert_eq!(joined["parts"].as_array().unwrap().len(), 2);
+}
+
+/// Cuts with a real engine binary: `MFK_SPLITTER_ENGINE=/path/to/mf-splitter-engine`.
+#[test]
+fn a_real_engine_cuts_a_model_end_to_end() {
+    let Ok(program) = std::env::var("MFK_SPLITTER_ENGINE") else {
+        return;
+    };
+    let dir = TempDir::new("e2e");
+    let model = dir.0.join("cube.stl");
+    cube_stl(&model);
+    let work = dir.0.join("work");
+    let mut stages = Vec::new();
+    let cancel = AtomicBool::new(false);
+    let planes = vec![CutPlane {
+        origin: [0.0, 0.0, 5.0],
+        normal: [0.0, 0.0, 1.0],
+    }];
+    let result = run_cut(
+        Path::new(&program),
+        &model,
+        &work,
+        planes,
+        true,
+        &cancel,
+        &mut |p| stages.push(p.stage),
+    )
+    .unwrap();
+    println!(
+        "backend {}, exact {}, parts {}",
+        result.backend,
+        result.exact,
+        result.parts.len()
+    );
+    assert_eq!(result.parts.len(), 2);
+    assert_eq!(stages.first().map(String::as_str), Some("prepare"));
+    assert!(stages.iter().any(|s| s == "cut"));
+    let triangles: u64 = result.parts.iter().map(|p| p.triangles).sum();
+    if !result.exact {
+        assert_eq!(triangles, 12, "the stub keeps every triangle");
+    }
+    // A plane outside the model has nothing to cut: the engine's own reason comes through.
+    let outside = vec![CutPlane {
+        origin: [0.0, 0.0, 50.0],
+        normal: [0.0, 0.0, 1.0],
+    }];
+    let error = run_cut(
+        Path::new(&program),
+        &model,
+        &dir.0.join("work2"),
+        outside,
+        true,
+        &cancel,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert_eq!(error.message, "splitterFailed");
+    assert_eq!(error.params, vec!["splitterErrNothingToCut".to_string()]);
+}
+
+#[test]
+fn typed_names_become_one_safe_file_name() {
+    let source = Path::new("/models/Vase.3mf");
+    assert_eq!(base_name(None, source), "Vase");
+    assert_eq!(base_name(Some("  "), source), "Vase");
+    assert_eq!(base_name(Some("../../etc/passwd"), source), "....etcpasswd");
+    assert_eq!(base_name(Some(".."), source), "Vase");
+    assert_eq!(base_name(Some("Turm: oben?"), source), "Turm oben");
+    assert_eq!(base_name(Some("Turm."), source), "Turm");
+    assert_eq!(base_name(Some(&"x".repeat(300)), source).len(), 120);
+}
+
+mod run_ops {
+    use super::*;
+    use crate::commands::splitter::ops::{
+        engine_args, operation, output_files, resolve_session_paths, Output,
+    };
+    use serde_json::json;
+
+    #[test]
+    fn only_known_operations_run_and_each_has_its_output_kind() {
+        assert!(operation("rm_rf").is_none());
+        assert!(
+            operation("cut_plane").is_none(),
+            "the plane cut has its own command"
+        );
+        assert!(matches!(operation("check_mesh"), Some((_, Output::None))));
+        assert!(matches!(
+            operation("color_split"),
+            Some((_, Output::Folder))
+        ));
+        assert!(matches!(operation("smooth_paint"), Some((_, Output::File))));
+    }
+
+    #[test]
+    fn the_interface_cannot_name_paths_but_the_catalog_fills_them_in() {
+        let dir = TempDir::new("args");
+        let input = dir.0.join("in.3mf");
+        let out = dir.0.join("out");
+        let args = engine_args(
+            json!({"method": "patch"}),
+            Output::Folder,
+            Some(&input),
+            &out,
+            "x.3mf",
+        )
+        .unwrap();
+        assert_eq!(args["input"], input.to_string_lossy().as_ref());
+        assert_eq!(args["outputDir"], out.to_string_lossy().as_ref());
+        assert_eq!(args["method"], "patch");
+        let file = engine_args(json!({}), Output::File, Some(&input), &out, "painted.3mf").unwrap();
+        assert_eq!(
+            file["output"],
+            out.join("painted.3mf").to_string_lossy().as_ref()
+        );
+        for key in ["input", "outputDir", "output"] {
+            let error = engine_args(
+                json!({ key: "/etc/passwd" }),
+                Output::Folder,
+                Some(&input),
+                &out,
+                "x",
+            )
+            .unwrap_err();
+            assert_eq!(error.message, "reqInvalidArguments", "{key}");
+        }
+        assert!(engine_args(json!([1]), Output::None, None, &out, "x").is_err());
+    }
+
+    #[test]
+    fn session_files_resolve_only_to_plain_files_the_engine_wrote() {
+        let root = TempDir::new("sessions");
+        let out = root.0.join("abc").join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("part-01.3mf"), b"x").unwrap();
+        let mut ok = json!({"parts": [{"input": "session:abc/part-01.3mf"}], "n": 3});
+        resolve_session_paths(&mut ok, &root.0).unwrap();
+        assert_eq!(
+            ok["parts"][0]["input"],
+            out.join("part-01.3mf").to_string_lossy().as_ref()
+        );
+        for bad in [
+            "session:abc/../x",
+            "session:../abc/part-01.3mf",
+            "session:abc/missing.3mf",
+            "session:abc",
+            "session:abc/.hidden",
+        ] {
+            let mut v = json!(bad);
+            assert!(resolve_session_paths(&mut v, &root.0).is_err(), "{bad}");
+        }
+        assert_eq!(output_files(&out).unwrap(), ["part-01.3mf"]);
+    }
+}

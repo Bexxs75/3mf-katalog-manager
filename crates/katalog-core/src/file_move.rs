@@ -81,7 +81,10 @@ impl FileMoveFs for StdFileMoveFs {
 pub enum MoveOutcome {
     /// Moved (or, for a file already lying in the folder's directory, only
     /// re-assigned in the catalog). Carries the old place for an undo.
-    Moved { from_folder_id: Option<i64>, from_path: String },
+    Moved {
+        from_folder_id: Option<i64>,
+        from_path: String,
+    },
     /// Already in the target folder, nothing to do.
     AlreadyThere,
 }
@@ -101,7 +104,11 @@ pub struct MoveRefusal {
 
 impl MoveRefusal {
     fn new(code: &'static str, error: impl Into<CmdError>) -> Self {
-        Self { code, error: error.into(), origin: None }
+        Self {
+            code,
+            error: error.into(),
+            origin: None,
+        }
     }
 }
 
@@ -122,16 +129,19 @@ pub fn move_file(
         .map_err(|e| MoveRefusal::new("error", e.to_string()))?
         .ok_or_else(|| MoveRefusal::new("not_found", "file not found".to_string()))?;
     if file.deleted_at.is_some() {
-        return Err(MoveRefusal::new("in_trash", CmdError::coded(ErrorCode::FileInTrash)));
+        return Err(MoveRefusal::new(
+            "in_trash",
+            CmdError::coded(ErrorCode::FileInTrash),
+        ));
     }
 
     let target_dir: PathBuf = match folder_id {
         Some(fid) => {
-            let folders = db::list_folders(conn).map_err(|e| MoveRefusal::new("error", e.to_string()))?;
-            let folder = folders
-                .iter()
-                .find(|f| f.id == fid)
-                .ok_or_else(|| MoveRefusal::new("folder_not_found", "folder not found".to_string()))?;
+            let folders =
+                db::list_folders(conn).map_err(|e| MoveRefusal::new("error", e.to_string()))?;
+            let folder = folders.iter().find(|f| f.id == fid).ok_or_else(|| {
+                MoveRefusal::new("folder_not_found", "folder not found".to_string())
+            })?;
             PathBuf::from(&folder.path)
         }
         None => Path::new(&file.path)
@@ -139,7 +149,10 @@ pub fn move_file(
             .map(|p| p.to_path_buf())
             .ok_or_else(|| MoveRefusal::new("error", "invalid current path".to_string()))?,
     };
-    let sensitive = |path: &Path| reject_if_sensitive_path(path, sensitive_dirs).map_err(|e| MoveRefusal::new("sensitive_path", e));
+    let sensitive = |path: &Path| {
+        reject_if_sensitive_path(path, sensitive_dirs)
+            .map_err(|e| MoveRefusal::new("sensitive_path", e))
+    };
     sensitive(&target_dir)?;
 
     let old_path = PathBuf::from(&file.path);
@@ -156,7 +169,10 @@ pub fn move_file(
         // Importing the target's own contents only needs a catalog assignment.
         db::update_file_folder(conn, file_id, folder_id, &new_path.to_string_lossy())
             .map_err(|e| MoveRefusal::new("error", e.to_string()))?;
-        return Ok(MoveOutcome::Moved { from_folder_id: file.folder_id, from_path: file.path });
+        return Ok(MoveOutcome::Moved {
+            from_folder_id: file.folder_id,
+            from_path: file.path,
+        });
     }
     // Without these checks the OS error ("No such file or directory") would reach
     // the user as an unexpected fault, although the catalog is merely out of date.
@@ -173,11 +189,22 @@ pub fn move_file(
         ));
     }
     if let Err(e) = fs.move_file(&old_path, &new_path) {
-        let code = if e.kind() == io::ErrorKind::AlreadyExists { "name_exists" } else { "error" };
+        let code = if e.kind() == io::ErrorKind::AlreadyExists {
+            "name_exists"
+        } else {
+            "error"
+        };
         return Err(MoveRefusal::new(code, e.to_string()));
     }
     // The model's companion files travel with it; a clash there undoes the model move.
-    let carried = match companion_actions::carry(fs, conn, file_id, &old_path, &new_path, case_insensitive) {
+    let carried = match companion_actions::carry(
+        fs,
+        conn,
+        file_id,
+        &old_path,
+        &new_path,
+        case_insensitive,
+    ) {
         Ok(carried) => carried,
         Err(error) => {
             if let Err(rollback_err) = fs.move_file(&new_path, &old_path) {
@@ -185,13 +212,18 @@ pub fn move_file(
                     "Begleitdateien konnten nicht mitgenommen werden ({error}) UND Rollback der Dateiverschiebung fehlgeschlagen ({rollback_err}) - Datei liegt jetzt unter {}",
                     new_path.display()
                 );
-                return Err(MoveRefusal { origin: Some(Box::new(error)), ..MoveRefusal::new("error", composed) });
+                return Err(MoveRefusal {
+                    origin: Some(Box::new(error)),
+                    ..MoveRefusal::new("error", composed)
+                });
             }
             return Err(MoveRefusal::new("error", error));
         }
     };
 
-    if let Err(db_err) = db::update_file_folder(conn, file_id, folder_id, &new_path.to_string_lossy()) {
+    if let Err(db_err) =
+        db::update_file_folder(conn, file_id, folder_id, &new_path.to_string_lossy())
+    {
         carried.undo(fs, conn);
         // Undo the physical move so file system and DB don't drift apart. move_file
         // never overwrites anything.
@@ -219,7 +251,10 @@ pub fn move_file(
     }
     carried.finish(fs);
     log::debug!(target: "datei", "verschoben: {} -> {}", old_path.display(), new_path.display());
-    Ok(MoveOutcome::Moved { from_folder_id: file.folder_id, from_path: file.path })
+    Ok(MoveOutcome::Moved {
+        from_folder_id: file.folder_id,
+        from_path: file.path,
+    })
 }
 
 /// Per-file result of a batch move. `status` is "moved", "skipped" or "failed"; `reason` is a
@@ -240,19 +275,36 @@ pub struct MoveFileResult {
 
 impl MoveFileResult {
     fn with_reason(id: &str, status: &'static str, reason: &str) -> Self {
-        Self { id: id.to_string(), status, reason: Some(reason.to_string()), from_folder_id: None, from_path: None }
+        Self {
+            id: id.to_string(),
+            status,
+            reason: Some(reason.to_string()),
+            from_folder_id: None,
+            from_path: None,
+        }
     }
 }
 
 /// The target folder of a batch: the same for every file, so a wrong one fails the whole call
 /// instead of producing thousands of identical per-file failures.
-fn check_batch_target(fs: &dyn FileMoveFs, conn: &Connection, folder_id: i64, sensitive_dirs: &[PathBuf]) -> CmdResult<()> {
+fn check_batch_target(
+    fs: &dyn FileMoveFs,
+    conn: &Connection,
+    folder_id: i64,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<()> {
     let folders = db::list_folders(conn).map_err(|e| e.to_string())?;
-    let folder = folders.iter().find(|f| f.id == folder_id).ok_or_else(|| "folder not found".to_string())?;
+    let folder = folders
+        .iter()
+        .find(|f| f.id == folder_id)
+        .ok_or_else(|| "folder not found".to_string())?;
     let target_dir = PathBuf::from(&folder.path);
     reject_if_sensitive_path(&target_dir, sensitive_dirs)?;
     if !fs.is_dir(&target_dir) {
-        return Err(CmdError::coded_with(ErrorCode::TargetFolderMissingOnDisk, [target_dir.display()]));
+        return Err(CmdError::coded_with(
+            ErrorCode::TargetFolderMissingOnDisk,
+            [target_dir.display()],
+        ));
     }
     Ok(())
 }
@@ -276,7 +328,11 @@ where
     E: From<CmdError>,
 {
     if file_ids.len() > MAX_BATCH_MOVE_FILES {
-        return Err(CmdError::coded_with(ErrorCode::MoveTooManyFiles, [file_ids.len(), MAX_BATCH_MOVE_FILES]).into());
+        return Err(CmdError::coded_with(
+            ErrorCode::MoveTooManyFiles,
+            [file_ids.len(), MAX_BATCH_MOVE_FILES],
+        )
+        .into());
     }
     {
         let conn = lock()?;
@@ -290,26 +346,44 @@ where
             continue;
         };
         let conn = lock()?;
-        results.push(match move_file(fs, &conn, id, Some(folder_id), sensitive_dirs, case_insensitive) {
-            Ok(MoveOutcome::Moved { from_folder_id, from_path }) => MoveFileResult {
-                id: id_str.clone(),
-                status: "moved",
-                reason: None,
-                from_folder_id: from_folder_id.map(|f| f.to_string()),
-                from_path: Some(from_path),
-            },
-            Ok(MoveOutcome::AlreadyThere) => MoveFileResult::with_reason(id_str, "skipped", "already_there"),
-            Err(refusal) => {
-                // The caller's error type is built (and so logged) for a refused file, as it
-                // always was, although the batch reports only the code.
-                if let Some(origin) = refusal.origin {
-                    drop(E::from(*origin));
+        results.push(
+            match move_file(
+                fs,
+                &conn,
+                id,
+                Some(folder_id),
+                sensitive_dirs,
+                case_insensitive,
+            ) {
+                Ok(MoveOutcome::Moved {
+                    from_folder_id,
+                    from_path,
+                }) => MoveFileResult {
+                    id: id_str.clone(),
+                    status: "moved",
+                    reason: None,
+                    from_folder_id: from_folder_id.map(|f| f.to_string()),
+                    from_path: Some(from_path),
+                },
+                Ok(MoveOutcome::AlreadyThere) => {
+                    MoveFileResult::with_reason(id_str, "skipped", "already_there")
                 }
-                drop(E::from(refusal.error));
-                let status = if refusal.code == "name_exists" { "skipped" } else { "failed" };
-                MoveFileResult::with_reason(id_str, status, refusal.code)
-            }
-        });
+                Err(refusal) => {
+                    // The caller's error type is built (and so logged) for a refused file, as it
+                    // always was, although the batch reports only the code.
+                    if let Some(origin) = refusal.origin {
+                        drop(E::from(*origin));
+                    }
+                    drop(E::from(refusal.error));
+                    let status = if refusal.code == "name_exists" {
+                        "skipped"
+                    } else {
+                        "failed"
+                    };
+                    MoveFileResult::with_reason(id_str, status, refusal.code)
+                }
+            },
+        );
     }
     Ok(results)
 }

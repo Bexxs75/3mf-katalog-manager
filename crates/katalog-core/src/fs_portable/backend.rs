@@ -135,7 +135,11 @@ mod tests {
             assert_eq!(Name::new(good).unwrap().as_str(), good);
         }
         for bad in ["", ".", "..", "a/b", "/", "a\0b"] {
-            assert_eq!(Name::new(bad).unwrap_err().kind(), io::ErrorKind::InvalidInput, "{bad:?}");
+            assert_eq!(
+                Name::new(bad).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput,
+                "{bad:?}"
+            );
         }
     }
 }

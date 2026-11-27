@@ -19,11 +19,13 @@ impl Drop for Fixture {
 impl Fixture {
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!(
-            "disk-missing-folder-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        let base = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!(
+                "disk-missing-folder-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
         std::fs::create_dir(&base).unwrap();
         let root = base.join("models");
         std::fs::create_dir(&root).unwrap();
@@ -45,19 +47,35 @@ impl Fixture {
     fn selection(&self, remove_missing: bool) -> DiskSelection {
         let preview = scan(&self.conn).unwrap();
         DiskSelection {
-            new_paths: preview.new_folders.iter().chain(&preview.new_files).map(|e| e.path.clone()).collect(),
-            missing_ids: preview.missing_files.iter().filter_map(|e| e.id.clone()).collect(),
+            new_paths: preview
+                .new_folders
+                .iter()
+                .chain(&preview.new_files)
+                .map(|e| e.path.clone())
+                .collect(),
+            missing_ids: preview
+                .missing_files
+                .iter()
+                .filter_map(|e| e.id.clone())
+                .collect(),
             renames: preview
                 .renamed_files
                 .iter()
-                .map(|r| RenameChoice { id: r.id.clone(), new_path: r.new_path.clone() })
+                .map(|r| RenameChoice {
+                    id: r.id.clone(),
+                    new_path: r.new_path.clone(),
+                })
                 .collect(),
             remove_missing,
             ..Default::default()
         }
     }
     fn folder_paths(&self) -> Vec<String> {
-        let mut paths: Vec<String> = db::list_folders(&self.conn).unwrap().into_iter().map(|f| f.path).collect();
+        let mut paths: Vec<String> = db::list_folders(&self.conn)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.path)
+            .collect();
         paths.sort();
         paths
     }
@@ -73,7 +91,12 @@ fn deleted_subfolder_is_reported_once_at_its_top_with_the_models_below_it() {
     f.add("gone/deep/b.obj", OBJ_B);
     std::fs::remove_dir_all(f.root.join("gone")).unwrap();
     let preview = scan(&f.conn).unwrap();
-    assert_eq!(preview.missing_folders.len(), 1, "{:?}", preview.missing_folders);
+    assert_eq!(
+        preview.missing_folders.len(),
+        1,
+        "{:?}",
+        preview.missing_folders
+    );
     let folder = &preview.missing_folders[0];
     assert_eq!(folder.path, f.root.join("gone").to_string_lossy());
     assert_eq!(folder.relative_path, "gone");
@@ -97,14 +120,28 @@ fn model_count_ignores_trash_and_counts_an_empty_folder_as_zero() {
     let a = f.add("gone/a.obj", OBJ_A);
     f.add("gone/b.obj", OBJ_B);
     f.add("empty-one/x.obj", OBJ_A.replace("1 0 0", "9 0 0").as_str());
-    let id: i64 = f.conn.query_row("SELECT id FROM files WHERE path = ?1", [a.to_string_lossy()], |r| r.get(0)).unwrap();
+    let id: i64 = f
+        .conn
+        .query_row(
+            "SELECT id FROM files WHERE path = ?1",
+            [a.to_string_lossy()],
+            |r| r.get(0),
+        )
+        .unwrap();
     db::soft_delete_file(&f.conn, id, None, "2026-01-01T00:00:00Z").unwrap();
     std::fs::remove_dir_all(f.root.join("gone")).unwrap();
-    let folder_id = db::ensure_folder_path(&f.conn, &f.root, &f.root.join("never-had-models")).unwrap();
+    let folder_id =
+        db::ensure_folder_path(&f.conn, &f.root, &f.root.join("never-had-models")).unwrap();
     std::fs::create_dir(f.root.join("never-had-models")).unwrap();
     std::fs::remove_dir(f.root.join("never-had-models")).unwrap();
     let preview = scan(&f.conn).unwrap();
-    let by_name = |name: &str| preview.missing_folders.iter().find(|e| e.relative_path == name).unwrap();
+    let by_name = |name: &str| {
+        preview
+            .missing_folders
+            .iter()
+            .find(|e| e.relative_path == name)
+            .unwrap()
+    };
     assert_eq!(by_name("gone").model_count, 1);
     assert_eq!(by_name("never-had-models").model_count, 0);
     assert_eq!(by_name("never-had-models").id, folder_id.to_string());
@@ -118,7 +155,11 @@ fn renamed_folder_is_not_reported_as_missing() {
     std::fs::rename(f.root.join("Teile"), f.root.join("Bauteile")).unwrap();
     let preview = scan(&f.conn).unwrap();
     assert_eq!(preview.renamed_files.len(), 2);
-    assert!(preview.missing_folders.is_empty(), "{:?}", preview.missing_folders);
+    assert!(
+        preview.missing_folders.is_empty(),
+        "{:?}",
+        preview.missing_folders
+    );
 }
 
 #[test]
@@ -130,7 +171,11 @@ fn folder_moved_below_another_one_is_not_reported_as_missing() {
     std::fs::rename(f.root.join("Teile"), f.root.join("Archiv/Teile")).unwrap();
     let preview = scan(&f.conn).unwrap();
     assert_eq!(preview.renamed_files.len(), 2);
-    assert!(preview.missing_folders.is_empty(), "{:?}", preview.missing_folders);
+    assert!(
+        preview.missing_folders.is_empty(),
+        "{:?}",
+        preview.missing_folders
+    );
 }
 
 #[test]
@@ -167,7 +212,10 @@ fn apply_removes_only_the_reported_folder_and_sends_its_models_to_the_trash() {
     let applied = apply(&mut f.conn, selection).unwrap();
     assert_eq!(applied.removed_count, 2);
     let root = f.root.to_string_lossy().into_owned();
-    let expected: Vec<String> = ["", "/keep", "/other"].iter().map(|s| format!("{root}{}", s.replace('/', std::path::MAIN_SEPARATOR_STR))).collect();
+    let expected: Vec<String> = ["", "/keep", "/other"]
+        .iter()
+        .map(|s| format!("{root}{}", s.replace('/', std::path::MAIN_SEPARATOR_STR)))
+        .collect();
     assert_eq!(f.folder_paths(), expected);
     assert!(before.len() > expected.len());
     assert_eq!(db::list_trash(&f.conn).unwrap().len(), 2);
@@ -198,7 +246,9 @@ fn folder_with_a_model_the_user_did_not_see_as_missing_stays() {
     let mut selection = f.selection(true);
     selection.missing_ids.clear();
     apply(&mut f.conn, selection).unwrap();
-    assert!(f.folder_paths().contains(&f.root.join("gone").to_string_lossy().into_owned()));
+    assert!(f
+        .folder_paths()
+        .contains(&f.root.join("gone").to_string_lossy().into_owned()));
     assert_eq!(f.active_files(), 2);
 }
 
@@ -212,7 +262,9 @@ fn folder_that_exists_again_before_apply_is_kept() {
     std::fs::write(f.root.join("gone/a.obj"), OBJ_A).unwrap();
     // The files are back, so the stale selection is rejected and nothing is removed.
     assert!(apply(&mut f.conn, selection).is_err());
-    assert!(f.folder_paths().contains(&f.root.join("gone").to_string_lossy().into_owned()));
+    assert!(f
+        .folder_paths()
+        .contains(&f.root.join("gone").to_string_lossy().into_owned()));
     assert_eq!(f.active_files(), 2);
 }
 
@@ -224,7 +276,11 @@ fn folder_tree_check_marks_gone_folders_and_skips_unknown_roots() {
     std::fs::remove_dir_all(f.root.join("gone")).unwrap();
     let folders = db::list_folders(&f.conn).unwrap();
     let name_of = |ids: HashSet<i64>| {
-        let mut names: Vec<String> = folders.iter().filter(|x| ids.contains(&x.id)).map(|x| x.name.clone()).collect();
+        let mut names: Vec<String> = folders
+            .iter()
+            .filter(|x| ids.contains(&x.id))
+            .map(|x| x.name.clone())
+            .collect();
         names.sort();
         names
     };

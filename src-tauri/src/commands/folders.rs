@@ -37,7 +37,10 @@ pub async fn create_folder(
 ) -> CmdResult<Option<FolderDto>> {
     validate_folder_name(&name)?;
     let parent: Option<i64> = parent_id
-        .map(|s| s.parse::<i64>().map_err(|_| "invalid folder id".to_string()))
+        .map(|s| {
+            s.parse::<i64>()
+                .map_err(|_| "invalid folder id".to_string())
+        })
         .transpose()?;
 
     let new_dir = {
@@ -98,8 +101,15 @@ fn create_folder_with_conn_fs(
     new_dir: &Path,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<FolderDto> {
-    katalog_core::folder_create::create_folder(conn, &FolderFs(fs), parent, name, new_dir, sensitive_dirs)
-        .map_err(Into::into)
+    katalog_core::folder_create::create_folder(
+        conn,
+        &FolderFs(fs),
+        parent,
+        name,
+        new_dir,
+        sensitive_dirs,
+    )
+    .map_err(Into::into)
 }
 #[cfg(test)]
 fn map_create_folder_error(error: std::io::Error, path: &Path) -> CmdError {
@@ -125,7 +135,10 @@ pub(super) fn reject_catalog_root_relocation(conn: &Connection, path: &Path) -> 
 
 // Pure component comparison; callers resolve existing filesystem paths first.
 #[cfg(test)]
-pub(super) fn find_catalog_parent(path: &Path, folders: &[db::models::FolderRecord]) -> Option<i64> {
+pub(super) fn find_catalog_parent(
+    path: &Path,
+    folders: &[db::models::FolderRecord],
+) -> Option<i64> {
     katalog_core::folder_create::find_catalog_parent(path, folders)
 }
 
@@ -179,7 +192,14 @@ pub(super) fn rename_folder_with_conn_fs(
     name: String,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<()> {
-    katalog_core::folder_move::rename_folder(conn, &FolderMoveFsAdapter(fs), id, name, sensitive_dirs).map_err(Into::into)
+    katalog_core::folder_move::rename_folder(
+        conn,
+        &FolderMoveFsAdapter(fs),
+        id,
+        name,
+        sensitive_dirs,
+    )
+    .map_err(Into::into)
 }
 /// Renames a real folder on disk (`std::fs::rename`) and updates `folders.name`
 /// plus, recursively, `folders.path`/`files.path` for the folder and all its
@@ -187,7 +207,9 @@ pub(super) fn rename_folder_with_conn_fs(
 #[tauri::command]
 pub fn rename_folder(state: State<AppState>, folder_id: String, name: String) -> CmdResult<()> {
     let _catalog_share = state.import_jobs.gate.exclusive()?;
-    let id: i64 = folder_id.parse().map_err(|_| "invalid folder id".to_string())?;
+    let id: i64 = folder_id
+        .parse()
+        .map_err(|_| "invalid folder id".to_string())?;
     let conn = lock_db(&state)?;
     rename_folder_with_conn(&conn, id, name, &state.sensitive_dirs)
 }
@@ -209,16 +231,32 @@ pub(super) fn move_folder_with_conn_fs(
     target: Option<i64>,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<()> {
-    katalog_core::folder_move::move_folder(conn, &FolderMoveFsAdapter(fs), id, target, sensitive_dirs).map_err(Into::into)
+    katalog_core::folder_move::move_folder(
+        conn,
+        &FolderMoveFsAdapter(fs),
+        id,
+        target,
+        sensitive_dirs,
+    )
+    .map_err(Into::into)
 }
 /// Moves a folder on disk below another parent folder and updates `parent_id`
 /// and all paths below. Rejects cycles and `new_parent_id: None`.
 #[tauri::command]
-pub fn move_folder(state: State<AppState>, folder_id: String, new_parent_id: Option<String>) -> CmdResult<()> {
+pub fn move_folder(
+    state: State<AppState>,
+    folder_id: String,
+    new_parent_id: Option<String>,
+) -> CmdResult<()> {
     let _catalog_share = state.import_jobs.gate.exclusive()?;
-    let id: i64 = folder_id.parse().map_err(|_| "invalid folder id".to_string())?;
+    let id: i64 = folder_id
+        .parse()
+        .map_err(|_| "invalid folder id".to_string())?;
     let target: Option<i64> = new_parent_id
-        .map(|s| s.parse::<i64>().map_err(|_| "invalid folder id".to_string()))
+        .map(|s| {
+            s.parse::<i64>()
+                .map_err(|_| "invalid folder id".to_string())
+        })
         .transpose()?;
 
     let conn = lock_db(&state)?;
@@ -249,7 +287,10 @@ fn register_catalog_base_dir_with_conn(conn: &Connection, dir: &Path) -> CmdResu
     let id = db::ensure_folder_path(conn, dir, dir).map_err(|e| e.to_string())?;
 
     let folders = db::list_folders(conn).map_err(|e| e.to_string())?;
-    let folder = folders.iter().find(|f| f.id == id).ok_or_else(|| "folder not found".to_string())?;
+    let folder = folders
+        .iter()
+        .find(|f| f.id == id)
+        .ok_or_else(|| "folder not found".to_string())?;
 
     Ok(FolderDto {
         id: folder.id.to_string(),
@@ -277,7 +318,8 @@ fn register_picked_catalog_base_dir(
     reject_if_sensitive_path(dir, sensitive_dirs)?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let folder = register_catalog_base_dir_with_conn(&tx, dir)?;
-    db::printer_link::set_setting(&tx, SETTING_CATALOG_BASE_DIR, &folder.path).map_err(|e| e.to_string())?;
+    db::printer_link::set_setting(&tx, SETTING_CATALOG_BASE_DIR, &folder.path)
+        .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(folder)
 }
@@ -297,20 +339,33 @@ pub fn register_catalog_base_dir(
 /// Like `register_catalog_base_dir_with_conn`, but NEVER creates a directory:
 /// at startup a storage location deleted in the meantime must not silently
 /// reappear. `None` if the folder is missing.
-pub(super) fn register_existing_catalog_base_dir_with_conn(conn: &Connection, dir: &Path, sensitive_dirs: &[PathBuf]) -> CmdResult<Option<FolderDto>> {
+pub(super) fn register_existing_catalog_base_dir_with_conn(
+    conn: &Connection,
+    dir: &Path,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<Option<FolderDto>> {
     archives::check_managed_location(dir, &expand_sensitive_dirs(sensitive_dirs))?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    let saved = db::printer_link::get_setting(&tx, SETTING_CATALOG_BASE_DIR).map_err(|e| e.to_string())?;
-    if saved.as_deref().is_some_and(|saved| saved != dir.to_string_lossy()) {
-        return Err("Der Katalog-Speicherort stimmt nicht mit dem registrierten Pfad überein".into());
+    let saved =
+        db::printer_link::get_setting(&tx, SETTING_CATALOG_BASE_DIR).map_err(|e| e.to_string())?;
+    if saved
+        .as_deref()
+        .is_some_and(|saved| saved != dir.to_string_lossy())
+    {
+        return Err(
+            "Der Katalog-Speicherort stimmt nicht mit dem registrierten Pfad überein".into(),
+        );
     }
     if !dir.is_dir() {
         return Ok(None);
     }
     // Startup must never create a directory, even if it disappears after is_dir.
     let id = db::ensure_folder_path(&tx, dir, dir).map_err(|e| e.to_string())?;
-    let folder = db::list_folders(&tx).map_err(|e| e.to_string())?
-        .into_iter().find(|folder| folder.id == id).ok_or_else(|| "folder not found".to_string())?;
+    let folder = db::list_folders(&tx)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|folder| folder.id == id)
+        .ok_or_else(|| "folder not found".to_string())?;
     let folder = FolderDto {
         id: folder.id.to_string(),
         name: folder.name,
@@ -320,7 +375,8 @@ pub(super) fn register_existing_catalog_base_dir_with_conn(conn: &Connection, di
         missing: false,
         move_target: true,
     };
-    db::printer_link::set_setting(&tx, SETTING_CATALOG_BASE_DIR, &folder.path).map_err(|e| e.to_string())?;
+    db::printer_link::set_setting(&tx, SETTING_CATALOG_BASE_DIR, &folder.path)
+        .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(Some(folder))
 }
@@ -328,15 +384,18 @@ pub(super) fn register_existing_catalog_base_dir_with_conn(conn: &Connection, di
 /// (among other things so it counts as an extraction target, see
 /// `target_is_approved`).
 #[tauri::command]
-pub fn register_existing_catalog_base_dir(state: State<AppState>, path: String) -> CmdResult<Option<FolderDto>> {
+pub fn register_existing_catalog_base_dir(
+    state: State<AppState>,
+    path: String,
+) -> CmdResult<Option<FolderDto>> {
     let conn = lock_db(&state)?;
     register_existing_catalog_base_dir_with_conn(&conn, Path::new(&path), &state.sensitive_dirs)
 }
 
 // Name rules shared with the import worker (date prefix on import).
-pub(super) use katalog_core::import::file_names::{FORBIDDEN_DIR_NAME_CHARS, MAX_DIR_NAME_BYTES};
 #[allow(unused_imports)]
 pub(super) use katalog_core::import::file_names::WINDOWS_RESERVED_NAMES;
+pub(super) use katalog_core::import::file_names::{FORBIDDEN_DIR_NAME_CHARS, MAX_DIR_NAME_BYTES};
 
 /// Name of a new catalog folder, typed freely by the user. Must be exactly one
 /// harmless path component, otherwise "../x" or "/etc/x" would create the folder
@@ -364,30 +423,68 @@ pub(super) fn validate_name(name: &str, limit_length: bool, kind: NameKind) -> C
         NameKind::File => file,
     };
     if name.trim().is_empty() {
-        return Err(CmdError::coded(code(ErrorCode::FolderNameEmpty, ErrorCode::FileNameEmpty)));
+        return Err(CmdError::coded(code(
+            ErrorCode::FolderNameEmpty,
+            ErrorCode::FileNameEmpty,
+        )));
     }
-    if let Some(c) = name.chars().find(|c| FORBIDDEN_DIR_NAME_CHARS.contains(c) || c.is_control()) {
-        let shown = if c.is_control() { format!("U+{:04X}", c as u32) } else { c.to_string() };
-        return Err(CmdError::coded_with(code(ErrorCode::FolderNameForbiddenChar, ErrorCode::FileNameForbiddenChar), [shown]));
+    if let Some(c) = name
+        .chars()
+        .find(|c| FORBIDDEN_DIR_NAME_CHARS.contains(c) || c.is_control())
+    {
+        let shown = if c.is_control() {
+            format!("U+{:04X}", c as u32)
+        } else {
+            c.to_string()
+        };
+        return Err(CmdError::coded_with(
+            code(
+                ErrorCode::FolderNameForbiddenChar,
+                ErrorCode::FileNameForbiddenChar,
+            ),
+            [shown],
+        ));
     }
     if limit_length && name.len() > MAX_DIR_NAME_BYTES {
-        return Err(CmdError::coded(code(ErrorCode::FolderNameTooLong, ErrorCode::FileNameTooLong)));
+        return Err(CmdError::coded(code(
+            ErrorCode::FolderNameTooLong,
+            ErrorCode::FileNameTooLong,
+        )));
     }
-    let not_allowed = || CmdError::coded(code(ErrorCode::FolderNameNotAllowed, ErrorCode::FileNameNotAllowed));
+    let not_allowed = || {
+        CmdError::coded(code(
+            ErrorCode::FolderNameNotAllowed,
+            ErrorCode::FileNameNotAllowed,
+        ))
+    };
     if name == "." || name == ".." {
         return Err(not_allowed());
     }
     if name.ends_with('.') || name.ends_with(' ') {
-        return Err(CmdError::coded(code(ErrorCode::FolderNameEndsWithDotOrSpace, ErrorCode::FileNameEndsWithDotOrSpace)));
+        return Err(CmdError::coded(code(
+            ErrorCode::FolderNameEndsWithDotOrSpace,
+            ErrorCode::FileNameEndsWithDotOrSpace,
+        )));
     }
-    let stem = name.split('.').next().unwrap_or(name).trim_end().to_uppercase();
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end()
+        .to_uppercase();
     if WINDOWS_RESERVED_NAMES.contains(&stem.as_str()) {
-        return Err(CmdError::coded(code(ErrorCode::FolderNameWindowsReserved, ErrorCode::FileNameWindowsReserved)));
+        return Err(CmdError::coded(code(
+            ErrorCode::FolderNameWindowsReserved,
+            ErrorCode::FileNameWindowsReserved,
+        )));
     }
     // Defence in depth: whatever slipped through above must still be a single
     // plain component, never a root, prefix or parent reference.
     let mut components = Path::new(name).components();
-    if !matches!((components.next(), components.next()), (Some(std::path::Component::Normal(_)), None)) {
+    if !matches!(
+        (components.next(), components.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    ) {
         return Err(not_allowed());
     }
     Ok(())
@@ -480,7 +577,9 @@ fn map_catalog_dir_io_error(e: std::io::Error) -> CmdError {
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     const NAME_TOO_LONG: &[i32] = &[];
 
-    let too_long = e.raw_os_error().is_some_and(|code| NAME_TOO_LONG.contains(&code));
+    let too_long = e
+        .raw_os_error()
+        .is_some_and(|code| NAME_TOO_LONG.contains(&code));
     match e.kind() {
         ErrorKind::PermissionDenied => CmdError::coded(ErrorCode::CatalogDirNoPermission),
         _ if too_long => CmdError::coded(ErrorCode::CatalogDirNameTooLong),
@@ -528,7 +627,10 @@ fn create_catalog_dir_at(
 /// Suggested place for a new catalog folder: the user's Documents folder, if
 /// the system has one. Approved only as a parent for `create_catalog_dir`.
 #[tauri::command]
-pub fn default_catalog_parent(app: tauri::AppHandle, suggested: State<'_, ApprovedCatalogParents>) -> Option<String> {
+pub fn default_catalog_parent(
+    app: tauri::AppHandle,
+    suggested: State<'_, ApprovedCatalogParents>,
+) -> Option<String> {
     use tauri::Manager;
     let dir = app.path().document_dir().ok().filter(|d| d.is_dir())?;
     suggested.approve(&dir);
@@ -554,7 +656,10 @@ pub fn preview_catalog_dir(
     let parent = Path::new(&parent);
     let target = new_catalog_dir_target(&picked, &suggested, parent, &name)?;
     let state = catalog_dir_state(parent, &target)?;
-    Ok(CatalogDirPreview { path: target.to_string_lossy().into_owned(), state })
+    Ok(CatalogDirPreview {
+        path: target.to_string_lossy().into_owned(),
+        state,
+    })
 }
 
 /// Creates (or reuses) the folder `name` inside an approved `parent` and returns
@@ -569,8 +674,14 @@ pub fn create_catalog_dir(
     parent: String,
     name: String,
 ) -> CmdResult<String> {
-    create_catalog_dir_at(&picked, &suggested, &state.sensitive_dirs, Path::new(&parent), &name)
-        .map(|p| p.to_string_lossy().into_owned())
+    create_catalog_dir_at(
+        &picked,
+        &suggested,
+        &state.sensitive_dirs,
+        Path::new(&parent),
+        &name,
+    )
+    .map(|p| p.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -589,9 +700,18 @@ mod tests {
                 std::fs::create_dir_all(&target).unwrap();
                 let conn = db::connect_in_memory().unwrap();
                 let source = if ancestor { &parent } else { &root };
-                let id = db::insert_folder_with_parent(&conn, "source", None, source.to_str().unwrap()).unwrap();
-                let target_id = db::insert_folder_with_parent(&conn, "target", None, target.to_str().unwrap()).unwrap();
-                db::printer_link::set_setting(&conn, SETTING_CATALOG_BASE_DIR, root.to_str().unwrap()).unwrap();
+                let id =
+                    db::insert_folder_with_parent(&conn, "source", None, source.to_str().unwrap())
+                        .unwrap();
+                let target_id =
+                    db::insert_folder_with_parent(&conn, "target", None, target.to_str().unwrap())
+                        .unwrap();
+                db::printer_link::set_setting(
+                    &conn,
+                    SETTING_CATALOG_BASE_DIR,
+                    root.to_str().unwrap(),
+                )
+                .unwrap();
                 let result = if rename {
                     rename_folder_with_conn(&conn, id, "renamed".into(), &[])
                 } else {
@@ -599,8 +719,21 @@ mod tests {
                 };
                 assert!(result.is_err(), "configured root must remain reachable");
                 assert!(root.is_dir());
-                assert_eq!(db::list_folders(&conn).unwrap().iter().find(|f| f.id == id).unwrap().path, source.to_str().unwrap());
-                assert_eq!(db::printer_link::get_setting(&conn, SETTING_CATALOG_BASE_DIR).unwrap().as_deref(), root.to_str());
+                assert_eq!(
+                    db::list_folders(&conn)
+                        .unwrap()
+                        .iter()
+                        .find(|f| f.id == id)
+                        .unwrap()
+                        .path,
+                    source.to_str().unwrap()
+                );
+                assert_eq!(
+                    db::printer_link::get_setting(&conn, SETTING_CATALOG_BASE_DIR)
+                        .unwrap()
+                        .as_deref(),
+                    root.to_str()
+                );
                 std::fs::remove_dir_all(dir).unwrap();
             }
         }
@@ -614,8 +747,10 @@ mod tests {
         std::fs::create_dir_all(&source).unwrap();
         std::fs::create_dir_all(&target).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        let id = db::insert_folder_with_parent(&conn, "C:fake", None, source.to_str().unwrap()).unwrap();
-        let target_id = db::insert_folder_with_parent(&conn, "target", None, target.to_str().unwrap()).unwrap();
+        let id =
+            db::insert_folder_with_parent(&conn, "C:fake", None, source.to_str().unwrap()).unwrap();
+        let target_id =
+            db::insert_folder_with_parent(&conn, "target", None, target.to_str().unwrap()).unwrap();
         move_folder_with_conn(&conn, id, Some(target_id), &[]).unwrap();
         assert!(target.join("actual").is_dir());
         let _ = std::fs::remove_dir_all(dir);
@@ -627,12 +762,24 @@ mod tests {
         let sensitive = dir.join("private");
         std::fs::create_dir_all(&sensitive).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        assert!(register_existing_catalog_base_dir_with_conn(&conn, &dir, std::slice::from_ref(&sensitive)).is_err());
+        assert!(register_existing_catalog_base_dir_with_conn(
+            &conn,
+            &dir,
+            std::slice::from_ref(&sensitive)
+        )
+        .is_err());
         let id = db::insert_folder_with_parent(&conn, "root", None, dir.to_str().unwrap()).unwrap();
-        assert!(rename_folder_with_conn(&conn, id, "renamed".into(), std::slice::from_ref(&sensitive)).is_err());
+        assert!(rename_folder_with_conn(
+            &conn,
+            id,
+            "renamed".into(),
+            std::slice::from_ref(&sensitive)
+        )
+        .is_err());
         let target = unique_test_dir("protected_ancestor_target");
         std::fs::create_dir_all(&target).unwrap();
-        let target_id = db::insert_folder_with_parent(&conn, "target", None, target.to_str().unwrap()).unwrap();
+        let target_id =
+            db::insert_folder_with_parent(&conn, "target", None, target.to_str().unwrap()).unwrap();
         assert!(move_folder_with_conn(&conn, id, Some(target_id), &[sensitive]).is_err());
         assert!(dir.exists());
         let _ = std::fs::remove_dir_all(target);
@@ -641,7 +788,10 @@ mod tests {
 
     #[test]
     fn folder_names_reject_windows_special_components_on_every_platform() {
-        for name in ["D:Neu", "C:", "CON", "nul.txt", "COM1", "lpt9.log", "COM¹", "a.", "a ", "a?", "a*", "a|", "a\0"] {
+        for name in [
+            "D:Neu", "C:", "CON", "nul.txt", "COM1", "lpt9.log", "COM¹", "a.", "a ", "a?", "a*",
+            "a|", "a\0",
+        ] {
             assert!(validate_folder_name(name).is_err(), "accepted {name:?}");
         }
         for name in ["Neue Modelle", "COM10", "console", "Modell.stl"] {
@@ -654,30 +804,53 @@ mod tests {
         let path = Path::new("/catalog/child");
         let err = map_create_folder_error(std::io::ErrorKind::AlreadyExists.into(), path);
         assert!(err.expected);
-        assert!(err.is(ErrorCode::FolderExists, &[&path.display().to_string()]), "{err:?}");
-        assert!(!map_create_folder_error(std::io::ErrorKind::PermissionDenied.into(), path).expected);
+        assert!(
+            err.is(ErrorCode::FolderExists, &[&path.display().to_string()]),
+            "{err:?}"
+        );
+        assert!(
+            !map_create_folder_error(std::io::ErrorKind::PermissionDenied.into(), path).expected
+        );
     }
 
     #[test]
     fn create_folder_without_explicit_parent_infers_catalog_parent() {
         let conn = db::connect_in_memory().unwrap();
         let base = unique_test_dir("create_inferred");
-        let parent = db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
+        let parent =
+            db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
         let picked = base.join("uncatalogued");
         std::fs::create_dir(&picked).unwrap();
         let dir = picked.join("child");
         let dto = create_folder_with_conn(&conn, None, "child".into(), &dir, &[]).unwrap();
         assert_eq!(dto.parent_id, Some(parent.to_string()));
         let folders = db::list_folders(&conn).unwrap();
-        assert_eq!(folders.iter().find(|f| f.id.to_string() == dto.id).unwrap().parent_id, Some(parent));
+        assert_eq!(
+            folders
+                .iter()
+                .find(|f| f.id.to_string() == dto.id)
+                .unwrap()
+                .parent_id,
+            Some(parent)
+        );
         std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
     fn catalog_parent_uses_deepest_component_prefix() {
         let folders = vec![
-            db::models::FolderRecord { id: 1, name: "foo".into(), parent_id: None, path: "/a/foo".into() },
-            db::models::FolderRecord { id: 2, name: "deep".into(), parent_id: Some(1), path: "/a/foo/deep".into() },
+            db::models::FolderRecord {
+                id: 1,
+                name: "foo".into(),
+                parent_id: None,
+                path: "/a/foo".into(),
+            },
+            db::models::FolderRecord {
+                id: 2,
+                name: "deep".into(),
+                parent_id: Some(1),
+                path: "/a/foo/deep".into(),
+            },
         ];
         for (path, expected) in [
             ("/a/foo/child", Some(1)),
@@ -686,7 +859,11 @@ mod tests {
             ("/elsewhere", None),
             ("/a/foo", Some(1)),
         ] {
-            assert_eq!(find_catalog_parent(Path::new(path), &folders), expected, "{path}");
+            assert_eq!(
+                find_catalog_parent(Path::new(path), &folders),
+                expected,
+                "{path}"
+            );
         }
     }
 
@@ -694,10 +871,19 @@ mod tests {
     #[test]
     fn catalog_parent_handles_windows_case_and_separators() {
         let folders = vec![db::models::FolderRecord {
-            id: 1, name: "Models".into(), parent_id: None, path: r"C:\Users\Models".into(),
+            id: 1,
+            name: "Models".into(),
+            parent_id: None,
+            path: r"C:\Users\Models".into(),
         }];
-        assert_eq!(find_catalog_parent(Path::new("c:/users/MODELS/child"), &folders), Some(1));
-        assert_eq!(find_catalog_parent(Path::new("c:/users/MODELS-other"), &folders), None);
+        assert_eq!(
+            find_catalog_parent(Path::new("c:/users/MODELS/child"), &folders),
+            Some(1)
+        );
+        assert_eq!(
+            find_catalog_parent(Path::new("c:/users/MODELS-other"), &folders),
+            None
+        );
     }
 
     #[test]
@@ -706,7 +892,10 @@ mod tests {
         let dir = unique_test_dir("create_existing");
         let err = create_folder_with_conn(&conn, None, "existing".into(), &dir, &[]).unwrap_err();
         assert!(err.expected, "{err}");
-        assert!(err.is(ErrorCode::FolderExists, &[&dir.display().to_string()]), "{err:?}");
+        assert!(
+            err.is(ErrorCode::FolderExists, &[&dir.display().to_string()]),
+            "{err:?}"
+        );
         assert!(db::list_folders(&conn).unwrap().is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -715,7 +904,8 @@ mod tests {
     fn create_folder_new_target_returns_and_stores_parent() {
         let conn = db::connect_in_memory().unwrap();
         let base = unique_test_dir("create_new");
-        let parent = db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
+        let parent =
+            db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
         let dir = base.join("child");
         let dto = create_folder_with_conn(&conn, Some(parent), "child".into(), &dir, &[]).unwrap();
         assert!(dir.is_dir());
@@ -728,8 +918,11 @@ mod tests {
     }
 
     fn rows(conn: &Connection) -> Vec<(i64, String, Option<i64>, String)> {
-        let mut rows: Vec<_> =
-            db::list_folders(conn).unwrap().into_iter().map(|f| (f.id, f.name, f.parent_id, f.path)).collect();
+        let mut rows: Vec<_> = db::list_folders(conn)
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.id, f.name, f.parent_id, f.path))
+            .collect();
         rows.sort_by_key(|r| r.0);
         rows
     }
@@ -755,7 +948,9 @@ mod tests {
             assert!(err.is(*code, params), "{name:?}: {err:?}");
         }
         let long = "a".repeat(MAX_DIR_NAME_BYTES + 1);
-        assert!(validate_folder_name(&long).unwrap_err().is(ErrorCode::FolderNameTooLong, &[]));
+        assert!(validate_folder_name(&long)
+            .unwrap_err()
+            .is(ErrorCode::FolderNameTooLong, &[]));
         assert!(validate_folder_name(&"a".repeat(MAX_DIR_NAME_BYTES)).is_ok());
     }
 
@@ -763,7 +958,8 @@ mod tests {
     fn create_folder_parity_dto_rows_and_disk() {
         let conn = db::connect_in_memory().unwrap();
         let base = unique_test_dir("create_parity_dto");
-        let parent = db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
+        let parent =
+            db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
         let dir = base.join("Neu");
         let dto = create_folder_with_conn(&conn, Some(parent), "Neu".into(), &dir, &[]).unwrap();
         assert!(dir.is_dir());
@@ -771,10 +967,23 @@ mod tests {
         assert_eq!(dto.path, dir.to_string_lossy());
         assert_eq!((dto.count, dto.missing, dto.move_target), (0, false, true));
         assert_eq!(dto.parent_id, Some(parent.to_string()));
-        assert_eq!(rows(&conn), vec![
-            (parent, "base".into(), None, base.to_string_lossy().into_owned()),
-            (dto.id.parse().unwrap(), "Neu".into(), Some(parent), dir.to_string_lossy().into_owned()),
-        ]);
+        assert_eq!(
+            rows(&conn),
+            vec![
+                (
+                    parent,
+                    "base".into(),
+                    None,
+                    base.to_string_lossy().into_owned()
+                ),
+                (
+                    dto.id.parse().unwrap(),
+                    "Neu".into(),
+                    Some(parent),
+                    dir.to_string_lossy().into_owned()
+                ),
+            ]
+        );
         std::fs::remove_dir_all(base).unwrap();
     }
 
@@ -796,7 +1005,10 @@ mod tests {
         let dir = base.join("gone").join("child");
         let err = create_folder_with_conn(&conn, None, "child".into(), &dir, &[]).unwrap_err();
         assert!(!err.expected, "{err:?}");
-        assert_eq!(err.message, std::fs::create_dir(&dir).unwrap_err().to_string());
+        assert_eq!(
+            err.message,
+            std::fs::create_dir(&dir).unwrap_err().to_string()
+        );
         assert!(rows(&conn).is_empty());
         std::fs::remove_dir_all(base).unwrap();
     }
@@ -807,8 +1019,18 @@ mod tests {
         let base = unique_test_dir("create_parity_sensitive");
         let dir = base.join("child");
         let expected = reject_if_sensitive_path(&dir, std::slice::from_ref(&base)).unwrap_err();
-        let err = create_folder_with_conn(&conn, None, "child".into(), &dir, std::slice::from_ref(&base)).unwrap_err();
-        assert_eq!((err.expected, &err.message, &err.params), (expected.expected, &expected.message, &expected.params));
+        let err = create_folder_with_conn(
+            &conn,
+            None,
+            "child".into(),
+            &dir,
+            std::slice::from_ref(&base),
+        )
+        .unwrap_err();
+        assert_eq!(
+            (err.expected, &err.message, &err.params),
+            (expected.expected, &expected.message, &expected.params)
+        );
         assert!(!dir.exists());
         assert!(rows(&conn).is_empty());
         std::fs::remove_dir_all(base).unwrap();
@@ -841,7 +1063,10 @@ mod tests {
         let dir = base.join("f");
         std::fs::write(&dir, b"x").unwrap();
         let err = create_folder_with_conn(&conn, None, "f".into(), &dir, &[]).unwrap_err();
-        assert!(err.is(ErrorCode::FolderExists, &[&dir.display().to_string()]), "{err:?}");
+        assert!(
+            err.is(ErrorCode::FolderExists, &[&dir.display().to_string()]),
+            "{err:?}"
+        );
         assert!(dir.is_file());
         std::fs::remove_dir_all(base).unwrap();
     }
@@ -855,9 +1080,13 @@ mod tests {
             let base = unique_test_dir("create_fault_mkdir");
             let dir = base.join("child");
             let fs = FaultFs::new().fail(Op::CreateDir, 1, kind);
-            let err = create_folder_with_conn_fs(&conn, &fs, None, "child".into(), &dir, &[]).unwrap_err();
+            let err = create_folder_with_conn_fs(&conn, &fs, None, "child".into(), &dir, &[])
+                .unwrap_err();
             if coded {
-                assert!(err.is(ErrorCode::FolderExists, &[&dir.display().to_string()]), "{err:?}");
+                assert!(
+                    err.is(ErrorCode::FolderExists, &[&dir.display().to_string()]),
+                    "{err:?}"
+                );
             } else {
                 assert!(!err.expected, "{err:?}");
                 assert!(err.message.contains("CreateDir"), "{err:?}");
@@ -877,7 +1106,10 @@ mod tests {
         let dir = base.join("neu");
         let fs = FaultFs::new().case_insensitive();
         let err = create_folder_with_conn_fs(&conn, &fs, None, "neu".into(), &dir, &[]);
-        let ci_hit = err.as_ref().err().is_some_and(|e| e.is(ErrorCode::FolderExists, &[&dir.display().to_string()]));
+        let ci_hit = err
+            .as_ref()
+            .err()
+            .is_some_and(|e| e.is(ErrorCode::FolderExists, &[&dir.display().to_string()]));
         // On a case-sensitive disk the lookalike is a different folder; both outcomes are consistent.
         assert!(ci_hit || dir.is_dir(), "{err:?}");
         assert_eq!(fs.count(Op::CreateDir) == 0, ci_hit);
@@ -888,9 +1120,18 @@ mod tests {
     fn create_folder_parity_parent_lookup() {
         let conn = db::connect_in_memory().unwrap();
         let base = unique_test_dir("create_parity_lookup");
-        let parent = db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
-        assert_eq!(new_dir_below_parent(&conn, parent, "n").unwrap(), base.join("n"));
-        assert_eq!(new_dir_below_parent(&conn, parent + 99, "n").unwrap_err().message, "folder not found");
+        let parent =
+            db::insert_folder_with_parent(&conn, "base", None, &base.to_string_lossy()).unwrap();
+        assert_eq!(
+            new_dir_below_parent(&conn, parent, "n").unwrap(),
+            base.join("n")
+        );
+        assert_eq!(
+            new_dir_below_parent(&conn, parent + 99, "n")
+                .unwrap_err()
+                .message,
+            "folder not found"
+        );
         std::fs::remove_dir_all(base).unwrap();
     }
 
@@ -898,9 +1139,16 @@ mod tests {
     fn startup_registration_remembers_first_path_and_accepts_saved_path() {
         let conn = db::connect_in_memory().unwrap();
         let dir = unique_test_dir("startup_first_path");
-        let first = register_existing_catalog_base_dir_with_conn(&conn, &dir, &[]).unwrap().unwrap();
-        assert_eq!(db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap(), Some(first.path.clone()));
-        let second = register_existing_catalog_base_dir_with_conn(&conn, &dir, &[]).unwrap().unwrap();
+        let first = register_existing_catalog_base_dir_with_conn(&conn, &dir, &[])
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap(),
+            Some(first.path.clone())
+        );
+        let second = register_existing_catalog_base_dir_with_conn(&conn, &dir, &[])
+            .unwrap()
+            .unwrap();
         assert_eq!(first.id, second.id);
     }
 
@@ -913,19 +1161,37 @@ mod tests {
         assert!(db::list_folders(&conn).unwrap().is_empty());
         db::ensure_folder_path(&conn, &dir, &dir).unwrap();
         assert!(register_existing_catalog_base_dir_with_conn(&conn, &dir, &[]).is_err());
-        assert_eq!(db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap().as_deref(), Some("/saved/catalog"));
+        assert_eq!(
+            db::printer_link::get_setting(&conn, "catalog_base_dir")
+                .unwrap()
+                .as_deref(),
+            Some("/saved/catalog")
+        );
     }
 
     #[test]
     fn startup_registration_rejects_sensitive_path_before_first_adoption() {
         let conn = db::connect_in_memory().unwrap();
         let dir = unique_test_dir("startup_sensitive_path");
-        assert!(register_existing_catalog_base_dir_with_conn(&conn, &dir, std::slice::from_ref(&dir)).is_err());
+        assert!(register_existing_catalog_base_dir_with_conn(
+            &conn,
+            &dir,
+            std::slice::from_ref(&dir)
+        )
+        .is_err());
         assert!(db::list_folders(&conn).unwrap().is_empty());
-        assert_eq!(db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap(), None);
+        assert_eq!(
+            db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap(),
+            None
+        );
         db::ensure_folder_path(&conn, &dir, &dir).unwrap();
         db::printer_link::set_setting(&conn, "catalog_base_dir", &dir.to_string_lossy()).unwrap();
-        assert!(register_existing_catalog_base_dir_with_conn(&conn, &dir, std::slice::from_ref(&dir)).is_err());
+        assert!(register_existing_catalog_base_dir_with_conn(
+            &conn,
+            &dir,
+            std::slice::from_ref(&dir)
+        )
+        .is_err());
     }
 
     #[test]
@@ -936,7 +1202,10 @@ mod tests {
         let approved = ApprovedTargets::default();
         approved.approve(&dir);
         let folder = register_picked_catalog_base_dir(&conn, &approved, &[], &dir).unwrap();
-        assert_eq!(db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap(), Some(folder.path));
+        assert_eq!(
+            db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap(),
+            Some(folder.path)
+        );
     }
 
     #[test]
@@ -944,12 +1213,20 @@ mod tests {
         let conn = crate::db::connect_in_memory().expect("connect");
         let missing = unique_test_dir("register-existing-missing");
         std::fs::remove_dir_all(&missing).unwrap();
-        assert!(register_existing_catalog_base_dir_with_conn(&conn, &missing, &[]).unwrap().is_none());
+        assert!(
+            register_existing_catalog_base_dir_with_conn(&conn, &missing, &[])
+                .unwrap()
+                .is_none()
+        );
         assert!(!missing.exists(), "Startaufruf darf keinen Ordner anlegen");
 
         let existing = unique_test_dir("register-existing-present");
-        let first = register_existing_catalog_base_dir_with_conn(&conn, &existing, &[]).unwrap().unwrap();
-        let second = register_existing_catalog_base_dir_with_conn(&conn, &existing, &[]).unwrap().unwrap();
+        let first = register_existing_catalog_base_dir_with_conn(&conn, &existing, &[])
+            .unwrap()
+            .unwrap();
+        let second = register_existing_catalog_base_dir_with_conn(&conn, &existing, &[])
+            .unwrap()
+            .unwrap();
         assert_eq!(first.id, second.id, "idempotent");
         assert_eq!(first.path, existing.to_string_lossy());
     }
@@ -966,15 +1243,24 @@ mod tests {
 
         let conn = crate::db::connect_in_memory().expect("connect");
 
-        let first = register_picked_catalog_base_dir(&conn, &approved, &[], &base).expect("first call should succeed");
+        let first = register_picked_catalog_base_dir(&conn, &approved, &[], &base)
+            .expect("first call should succeed");
         assert!(base.exists(), "directory must be created on disk");
         assert_eq!(first.name, base.file_name().unwrap().to_string_lossy());
         assert_eq!(first.parent_id, None);
 
-        let second = register_picked_catalog_base_dir(&conn, &approved, &[], &base).expect("second call should succeed");
-        assert_eq!(first.id, second.id, "same path must resolve to the same folder id");
+        let second = register_picked_catalog_base_dir(&conn, &approved, &[], &base)
+            .expect("second call should succeed");
+        assert_eq!(
+            first.id, second.id,
+            "same path must resolve to the same folder id"
+        );
 
-        assert_eq!(db::list_folders(&conn).unwrap().len(), 1, "must not create a duplicate folders row");
+        assert_eq!(
+            db::list_folders(&conn).unwrap().len(),
+            1,
+            "must not create a duplicate folders row"
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -986,18 +1272,29 @@ mod tests {
         std::fs::create_dir_all(&b_dir).unwrap();
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).expect("insert A");
-        let b_id = db::insert_folder_with_parent(&conn, "B", Some(a_id), &b_dir.to_string_lossy()).expect("insert B");
+        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy())
+            .expect("insert A");
+        let b_id = db::insert_folder_with_parent(&conn, "B", Some(a_id), &b_dir.to_string_lossy())
+            .expect("insert B");
 
         let result = move_folder_with_conn(&conn, a_id, Some(b_id), &[]);
-        assert!(result.is_err(), "moving A into its own descendant B must be rejected");
+        assert!(
+            result.is_err(),
+            "moving A into its own descendant B must be rejected"
+        );
 
         // Neither disk nor DB may have changed.
         assert!(a_dir.exists());
         assert!(b_dir.exists());
         let folders = db::list_folders(&conn).expect("list_folders");
-        let a_after = folders.iter().find(|f| f.id == a_id).expect("A still present");
-        assert_eq!(a_after.parent_id, None, "A's parent_id must be unchanged after rejected move");
+        let a_after = folders
+            .iter()
+            .find(|f| f.id == a_id)
+            .expect("A still present");
+        assert_eq!(
+            a_after.parent_id, None,
+            "A's parent_id must be unchanged after rejected move"
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1008,20 +1305,29 @@ mod tests {
         std::fs::create_dir_all(&a_dir).unwrap();
         std::fs::create_dir_all(&b_dir).unwrap();
         let conn = crate::db::connect_in_memory().expect("connect");
-        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).unwrap();
-        let b_id = db::insert_folder_with_parent(&conn, "B", None, &b_dir.to_string_lossy()).unwrap();
+        let a_id =
+            db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).unwrap();
+        let b_id =
+            db::insert_folder_with_parent(&conn, "B", None, &b_dir.to_string_lossy()).unwrap();
         (tmp, conn, a_id, b_id, a_dir, b_dir)
     }
     fn expected_refusal(result: CmdResult<()>) -> CmdError {
         let err = result.expect_err("move must be refused");
-        assert!(err.expected, "refusals are feedback, not faults: {}", err.message);
+        assert!(
+            err.expected,
+            "refusals are feedback, not faults: {}",
+            err.message
+        );
         err
     }
     #[test]
     fn move_folder_explains_moving_into_itself() {
         let (tmp, conn, a_id, _, a_dir, _) = two_folders("move_folder_self");
         let refusal = expected_refusal(move_folder_with_conn(&conn, a_id, Some(a_id), &[]));
-        assert!(refusal.is(ErrorCode::FolderMoveIntoSelf, &[]), "{refusal:?}");
+        assert!(
+            refusal.is(ErrorCode::FolderMoveIntoSelf, &[]),
+            "{refusal:?}"
+        );
         assert!(a_dir.is_dir());
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1030,7 +1336,13 @@ mod tests {
         let (tmp, conn, a_id, b_id, a_dir, b_dir) = two_folders("move_folder_name_taken");
         std::fs::create_dir_all(b_dir.join("A")).unwrap();
         let refusal = expected_refusal(move_folder_with_conn(&conn, a_id, Some(b_id), &[]));
-        assert!(refusal.is(ErrorCode::FolderMoveNameTaken, &[&b_dir.join("A").display().to_string()]), "{refusal:?}");
+        assert!(
+            refusal.is(
+                ErrorCode::FolderMoveNameTaken,
+                &[&b_dir.join("A").display().to_string()]
+            ),
+            "{refusal:?}"
+        );
         assert!(a_dir.is_dir());
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1041,10 +1353,16 @@ mod tests {
         let child = a_dir.join("child");
         std::fs::create_dir_all(&child).unwrap();
         let conn = crate::db::connect_in_memory().expect("connect");
-        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).unwrap();
-        let child_id = db::insert_folder_with_parent(&conn, "child", Some(a_id), &child.to_string_lossy()).unwrap();
+        let a_id =
+            db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).unwrap();
+        let child_id =
+            db::insert_folder_with_parent(&conn, "child", Some(a_id), &child.to_string_lossy())
+                .unwrap();
         let refusal = expected_refusal(move_folder_with_conn(&conn, child_id, Some(a_id), &[]));
-        assert!(refusal.is(ErrorCode::FolderMoveAlreadyThere, &[]), "{refusal:?}");
+        assert!(
+            refusal.is(ErrorCode::FolderMoveAlreadyThere, &[]),
+            "{refusal:?}"
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
     #[test]
@@ -1055,10 +1373,15 @@ mod tests {
         let b_dir = a_dir.join("B");
         std::fs::create_dir_all(&b_dir).unwrap();
         let conn = crate::db::connect_in_memory().expect("connect");
-        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).unwrap();
-        let b_id = db::insert_folder_with_parent(&conn, "B", None, &b_dir.to_string_lossy()).unwrap();
+        let a_id =
+            db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).unwrap();
+        let b_id =
+            db::insert_folder_with_parent(&conn, "B", None, &b_dir.to_string_lossy()).unwrap();
         let refusal = expected_refusal(move_folder_with_conn(&conn, a_id, Some(b_id), &[]));
-        assert!(refusal.is(ErrorCode::FolderMoveIntoSelfOrDescendant, &[]), "{refusal:?}");
+        assert!(
+            refusal.is(ErrorCode::FolderMoveIntoSelfOrDescendant, &[]),
+            "{refusal:?}"
+        );
         assert!(a_dir.is_dir() && b_dir.is_dir());
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1067,7 +1390,13 @@ mod tests {
         let (tmp, conn, a_id, b_id, a_dir, b_dir) = two_folders("move_folder_missing_target");
         std::fs::remove_dir_all(&b_dir).unwrap();
         let refusal = expected_refusal(move_folder_with_conn(&conn, a_id, Some(b_id), &[]));
-        assert!(refusal.is(ErrorCode::TargetFolderMissingOnDisk, &[&b_dir.display().to_string()]), "{refusal:?}");
+        assert!(
+            refusal.is(
+                ErrorCode::TargetFolderMissingOnDisk,
+                &[&b_dir.display().to_string()]
+            ),
+            "{refusal:?}"
+        );
         assert!(a_dir.is_dir());
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1076,7 +1405,13 @@ mod tests {
         let (tmp, conn, a_id, b_id, a_dir, _) = two_folders("move_folder_missing_source");
         std::fs::remove_dir_all(&a_dir).unwrap();
         let refusal = expected_refusal(move_folder_with_conn(&conn, a_id, Some(b_id), &[]));
-        assert!(refusal.is(ErrorCode::FolderMissingOnDisk, &[&a_dir.display().to_string()]), "{refusal:?}");
+        assert!(
+            refusal.is(
+                ErrorCode::FolderMissingOnDisk,
+                &[&a_dir.display().to_string()]
+            ),
+            "{refusal:?}"
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
     #[test]
@@ -1095,16 +1430,28 @@ mod tests {
         std::fs::create_dir_all(&b_dir).unwrap();
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).expect("insert A");
-        let b_id = db::insert_folder_with_parent(&conn, "B", Some(a_id), &b_dir.to_string_lossy()).expect("insert B");
+        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy())
+            .expect("insert A");
+        let b_id = db::insert_folder_with_parent(&conn, "B", Some(a_id), &b_dir.to_string_lossy())
+            .expect("insert B");
 
         let result = move_folder_with_conn(&conn, b_id, None, &[]);
-        assert!(result.is_err(), "move_folder with new_parent_id=None must be rejected");
+        assert!(
+            result.is_err(),
+            "move_folder with new_parent_id=None must be rejected"
+        );
 
         assert!(b_dir.exists(), "B must remain at its old physical location");
         let folders = db::list_folders(&conn).expect("list_folders");
-        let b_after = folders.iter().find(|f| f.id == b_id).expect("B still present");
-        assert_eq!(b_after.parent_id, Some(a_id), "B's parent_id must be unchanged after rejected move");
+        let b_after = folders
+            .iter()
+            .find(|f| f.id == b_id)
+            .expect("B still present");
+        assert_eq!(
+            b_after.parent_id,
+            Some(a_id),
+            "B's parent_id must be unchanged after rejected move"
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1112,18 +1459,32 @@ mod tests {
     fn folder_operations_explain_invalid_names() {
         let conn = db::connect_in_memory().unwrap();
         for (name, code, params) in [
-            ("Projekt: Test", ErrorCode::FolderNameForbiddenChar, vec![":"]),
+            (
+                "Projekt: Test",
+                ErrorCode::FolderNameForbiddenChar,
+                vec![":"],
+            ),
             ("Neu.", ErrorCode::FolderNameEndsWithDotOrSpace, vec![]),
             ("a?", ErrorCode::FolderNameForbiddenChar, vec!["?"]),
             ("CON", ErrorCode::FolderNameWindowsReserved, vec![]),
             ("", ErrorCode::FolderNameEmpty, vec![]),
             ("..", ErrorCode::FolderNameNotAllowed, vec![]),
         ] {
-            assert!(validate_folder_name(name).unwrap_err().is(code, &params), "{name:?}");
-            assert!(rename_folder_with_conn(&conn, 0, name.into(), &[]).unwrap_err().is(code, &params), "{name:?}");
+            assert!(
+                validate_folder_name(name).unwrap_err().is(code, &params),
+                "{name:?}"
+            );
+            assert!(
+                rename_folder_with_conn(&conn, 0, name.into(), &[])
+                    .unwrap_err()
+                    .is(code, &params),
+                "{name:?}"
+            );
         }
         // A control character is reported by code point, never as the raw character.
-        assert!(validate_folder_name("a\u{7}b").unwrap_err().is(ErrorCode::FolderNameForbiddenChar, &["U+0007"]));
+        assert!(validate_folder_name("a\u{7}b")
+            .unwrap_err()
+            .is(ErrorCode::FolderNameForbiddenChar, &["U+0007"]));
         assert!(validate_folder_name("Projekt 2026").is_ok());
         assert!(validate_folder_name(&"a".repeat(256)).is_err());
         assert!(validate_new_catalog_dir_name(&"a".repeat(256)).is_err());
@@ -1153,11 +1514,18 @@ mod tests {
         let sensitive = vec![tmp.clone()];
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).expect("insert A");
+        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy())
+            .expect("insert A");
 
         let result = rename_folder_with_conn(&conn, a_id, "B".to_string(), &sensitive);
-        assert!(result.is_err(), "rename_folder_with_conn must reject a target path under a sensitive directory");
-        assert!(a_dir.exists(), "original directory must be untouched after a rejected rename");
+        assert!(
+            result.is_err(),
+            "rename_folder_with_conn must reject a target path under a sensitive directory"
+        );
+        assert!(
+            a_dir.exists(),
+            "original directory must be untouched after a rejected rename"
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1171,12 +1539,20 @@ mod tests {
         let sensitive = vec![tmp.clone()];
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).expect("insert A");
-        let b_id = db::insert_folder_with_parent(&conn, "B", None, &b_dir.to_string_lossy()).expect("insert B");
+        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy())
+            .expect("insert A");
+        let b_id = db::insert_folder_with_parent(&conn, "B", None, &b_dir.to_string_lossy())
+            .expect("insert B");
 
         let result = move_folder_with_conn(&conn, a_id, Some(b_id), &sensitive);
-        assert!(result.is_err(), "move_folder_with_conn must reject a move into a sensitive directory");
-        assert!(a_dir.exists(), "original directory must be untouched after a rejected move");
+        assert!(
+            result.is_err(),
+            "move_folder_with_conn must reject a move into a sensitive directory"
+        );
+        assert!(
+            a_dir.exists(),
+            "original directory must be untouched after a rejected move"
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1187,15 +1563,28 @@ mod tests {
         std::fs::create_dir_all(&a_dir).unwrap();
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).expect("insert A");
+        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy())
+            .expect("insert A");
 
         let result = rename_folder_with_conn(&conn, a_id, "../../escaped".to_string(), &[]);
-        assert!(result.is_err(), "rename_folder_with_conn must reject a name containing path separators");
+        assert!(
+            result.is_err(),
+            "rename_folder_with_conn must reject a name containing path separators"
+        );
 
-        assert!(a_dir.exists(), "original directory must be untouched after a rejected rename");
+        assert!(
+            a_dir.exists(),
+            "original directory must be untouched after a rejected rename"
+        );
         let folders = db::list_folders(&conn).expect("list_folders");
-        let a_after = folders.iter().find(|f| f.id == a_id).expect("A still present");
-        assert_eq!(a_after.name, "A", "name in the DB must be unchanged after a rejected rename");
+        let a_after = folders
+            .iter()
+            .find(|f| f.id == a_id)
+            .expect("A still present");
+        assert_eq!(
+            a_after.name, "A",
+            "name in the DB must be unchanged after a rejected rename"
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1233,12 +1622,17 @@ mod tests {
         write_minimal_3mf(&file_path);
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).expect("insert A");
-        let b_id = db::insert_folder_with_parent(&conn, "B", Some(a_id), &b_dir.to_string_lossy()).expect("insert B");
-        let c_id = db::insert_folder_with_parent(&conn, "C", Some(b_id), &c_dir.to_string_lossy()).expect("insert C");
-        let x_id = db::insert_folder_with_parent(&conn, "X", None, &x_dir.to_string_lossy()).expect("insert X");
+        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy())
+            .expect("insert A");
+        let b_id = db::insert_folder_with_parent(&conn, "B", Some(a_id), &b_dir.to_string_lossy())
+            .expect("insert B");
+        let c_id = db::insert_folder_with_parent(&conn, "C", Some(b_id), &c_dir.to_string_lossy())
+            .expect("insert C");
+        let x_id = db::insert_folder_with_parent(&conn, "X", None, &x_dir.to_string_lossy())
+            .expect("insert X");
 
-        let imported = import_one(&conn, &file_path, None, None, Some(c_id)).expect("import should succeed");
+        let imported =
+            import_one(&conn, &file_path, None, None, Some(c_id)).expect("import should succeed");
         let file_id: i64 = imported.id.parse().unwrap();
 
         move_folder_with_conn(&conn, b_id, Some(x_id), &[]).expect("move should succeed");
@@ -1247,10 +1641,22 @@ mod tests {
         let expected_c_dir = expected_b_dir.join("C");
         let expected_file_path = expected_c_dir.join("model.3mf");
 
-        assert!(expected_b_dir.exists(), "B must physically exist under X after move");
-        assert!(expected_c_dir.exists(), "C must physically exist under the new B location");
-        assert!(expected_file_path.exists(), "file must physically exist under the new C location");
-        assert!(!a_dir.join("B").exists(), "B must no longer exist under its old parent A");
+        assert!(
+            expected_b_dir.exists(),
+            "B must physically exist under X after move"
+        );
+        assert!(
+            expected_c_dir.exists(),
+            "C must physically exist under the new B location"
+        );
+        assert!(
+            expected_file_path.exists(),
+            "file must physically exist under the new C location"
+        );
+        assert!(
+            !a_dir.join("B").exists(),
+            "B must no longer exist under its old parent A"
+        );
 
         let folders = db::list_folders(&conn).expect("list_folders");
         let b_after = folders.iter().find(|f| f.id == b_id).expect("B present");
@@ -1258,9 +1664,15 @@ mod tests {
         assert_eq!(b_after.path, expected_b_dir.to_string_lossy().to_string());
 
         let c_after = folders.iter().find(|f| f.id == c_id).expect("C present");
-        assert_eq!(c_after.path, expected_c_dir.to_string_lossy().to_string(), "C's path must carry the new B prefix");
+        assert_eq!(
+            c_after.path,
+            expected_c_dir.to_string_lossy().to_string(),
+            "C's path must carry the new B prefix"
+        );
 
-        let file_after = db::get_file(&conn, file_id).expect("get_file").expect("file exists");
+        let file_after = db::get_file(&conn, file_id)
+            .expect("get_file")
+            .expect("file exists");
         assert_eq!(
             file_after.path,
             expected_file_path.to_string_lossy().to_string(),
@@ -1301,11 +1713,15 @@ mod tests {
         write_minimal_3mf(&file_path);
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy()).expect("insert A");
-        let b_id = db::insert_folder_with_parent(&conn, "B", Some(a_id), &b_dir.to_string_lossy()).expect("insert B");
-        let c_id = db::insert_folder_with_parent(&conn, "C", Some(b_id), &c_dir.to_string_lossy()).expect("insert C");
+        let a_id = db::insert_folder_with_parent(&conn, "A", None, &a_dir.to_string_lossy())
+            .expect("insert A");
+        let b_id = db::insert_folder_with_parent(&conn, "B", Some(a_id), &b_dir.to_string_lossy())
+            .expect("insert B");
+        let c_id = db::insert_folder_with_parent(&conn, "C", Some(b_id), &c_dir.to_string_lossy())
+            .expect("insert C");
 
-        let imported = import_one(&conn, &file_path, None, None, Some(c_id)).expect("import should succeed");
+        let imported =
+            import_one(&conn, &file_path, None, None, Some(c_id)).expect("import should succeed");
         let file_id: i64 = imported.id.parse().unwrap();
 
         rename_folder_with_conn(&conn, b_id, "B2".to_string(), &[]).expect("rename should succeed");
@@ -1315,8 +1731,14 @@ mod tests {
         let expected_file_path = expected_c_dir.join("model.3mf");
 
         assert!(expected_b_dir.exists(), "B2 must physically exist");
-        assert!(expected_c_dir.exists(), "C must physically exist under the renamed B2");
-        assert!(expected_file_path.exists(), "file must physically exist under the renamed B2/C");
+        assert!(
+            expected_c_dir.exists(),
+            "C must physically exist under the renamed B2"
+        );
+        assert!(
+            expected_file_path.exists(),
+            "file must physically exist under the renamed B2/C"
+        );
         assert!(!b_dir.exists(), "old B directory must no longer exist");
 
         let folders = db::list_folders(&conn).expect("list_folders");
@@ -1325,9 +1747,15 @@ mod tests {
         assert_eq!(b_after.path, expected_b_dir.to_string_lossy().to_string());
 
         let c_after = folders.iter().find(|f| f.id == c_id).expect("C present");
-        assert_eq!(c_after.path, expected_c_dir.to_string_lossy().to_string(), "C's path must carry the new B2 prefix");
+        assert_eq!(
+            c_after.path,
+            expected_c_dir.to_string_lossy().to_string(),
+            "C's path must carry the new B2 prefix"
+        );
 
-        let file_after = db::get_file(&conn, file_id).expect("get_file").expect("file exists");
+        let file_after = db::get_file(&conn, file_id)
+            .expect("get_file")
+            .expect("file exists");
         assert_eq!(
             file_after.path,
             expected_file_path.to_string_lossy().to_string(),
@@ -1368,20 +1796,31 @@ mod tests {
 
         let conn = crate::db::connect_in_memory().expect("connect");
         let folder_id =
-            db::insert_folder_with_parent(&conn, "Pr\u{fc}fen", None, &src_dir.to_string_lossy()).expect("insert folder");
+            db::insert_folder_with_parent(&conn, "Pr\u{fc}fen", None, &src_dir.to_string_lossy())
+                .expect("insert folder");
 
-        let imported = import_one(&conn, &file_path, None, None, Some(folder_id)).expect("import should succeed");
+        let imported = import_one(&conn, &file_path, None, None, Some(folder_id))
+            .expect("import should succeed");
         let file_id: i64 = imported.id.parse().unwrap();
 
-        rename_folder_with_conn(&conn, folder_id, "Neu".to_string(), &[]).expect("rename should succeed");
+        rename_folder_with_conn(&conn, folder_id, "Neu".to_string(), &[])
+            .expect("rename should succeed");
 
         let expected_dir = tmp.join("Neu");
         let expected_file_path = expected_dir.join("model.3mf");
 
-        assert!(expected_dir.exists(), "renamed folder must physically exist");
-        assert!(expected_file_path.exists(), "file must physically exist under the renamed folder");
+        assert!(
+            expected_dir.exists(),
+            "renamed folder must physically exist"
+        );
+        assert!(
+            expected_file_path.exists(),
+            "file must physically exist under the renamed folder"
+        );
 
-        let file_after = db::get_file(&conn, file_id).expect("get_file").expect("file exists");
+        let file_after = db::get_file(&conn, file_id)
+            .expect("get_file")
+            .expect("file exists");
         assert_eq!(
             file_after.path,
             expected_file_path.to_string_lossy().to_string(),
@@ -1401,23 +1840,39 @@ mod tests {
                 let child = old.join("part.stl");
                 std::fs::write(&child, b"original").unwrap();
                 let conn = db::connect_in_memory().unwrap();
-                let id = db::insert_folder_with_parent(&conn, old_name, None, &old.to_string_lossy()).unwrap();
-                let file_id = db::test_insert_minimal_file(&conn, &child.to_string_lossy(), Some(id)).unwrap();
+                let id =
+                    db::insert_folder_with_parent(&conn, old_name, None, &old.to_string_lossy())
+                        .unwrap();
+                let file_id =
+                    db::test_insert_minimal_file(&conn, &child.to_string_lossy(), Some(id))
+                        .unwrap();
                 if fail_db {
                     // Fail after the folder's name update, to verify transaction
                     // rollback together with restoration of the disk spelling.
                     conn.execute_batch("CREATE TRIGGER block_case_rename BEFORE UPDATE ON files BEGIN SELECT RAISE(ABORT, 'blocked'); END;").unwrap();
                 }
-                assert_eq!(rename_folder_with_conn(&conn, id, new_name.into(), &[]).is_err(), fail_db);
+                assert_eq!(
+                    rename_folder_with_conn(&conn, id, new_name.into(), &[]).is_err(),
+                    fail_db
+                );
                 let expected = if fail_db { &old } else { &new };
-                let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+                let entries: Vec<_> = std::fs::read_dir(&dir)
+                    .unwrap()
+                    .map(|e| e.unwrap().file_name())
+                    .collect();
                 assert_eq!(entries, vec![expected.file_name().unwrap()]);
-                assert_eq!(std::fs::read(expected.join("part.stl")).unwrap(), b"original");
+                assert_eq!(
+                    std::fs::read(expected.join("part.stl")).unwrap(),
+                    b"original"
+                );
                 let folders = db::list_folders(&conn).unwrap();
                 let folder = folders.iter().find(|f| f.id == id).unwrap();
                 assert_eq!(folder.path, expected.to_string_lossy());
                 assert_eq!(folder.name, if fail_db { old_name } else { new_name });
-                assert_eq!(db::get_file(&conn, file_id).unwrap().unwrap().path, expected.join("part.stl").to_string_lossy());
+                assert_eq!(
+                    db::get_file(&conn, file_id).unwrap().unwrap().path,
+                    expected.join("part.stl").to_string_lossy()
+                );
                 std::fs::remove_dir_all(dir).unwrap();
             }
         }
@@ -1429,15 +1884,23 @@ mod tests {
         std::fs::create_dir_all(dir.join("Alt")).unwrap();
 
         let conn = db::connect_in_memory().unwrap();
-        let folder_id = db::insert_folder_with_parent(&conn, "Alt", None, &dir.join("Alt").to_string_lossy()).unwrap();
+        let folder_id =
+            db::insert_folder_with_parent(&conn, "Alt", None, &dir.join("Alt").to_string_lossy())
+                .unwrap();
         // folders.path is UNIQUE: forces a DB error after the rename.
-        db::insert_folder_with_parent(&conn, "Neu", None, &dir.join("Neu").to_string_lossy()).unwrap();
+        db::insert_folder_with_parent(&conn, "Neu", None, &dir.join("Neu").to_string_lossy())
+            .unwrap();
 
         let result = rename_folder_with_conn(&conn, folder_id, "Neu".to_string(), &[]);
 
         assert!(result.is_err());
-        assert!(dir.join("Alt").exists(), "folder must be renamed back after the DB update failed");
-        assert!(!dir.join("Neu").is_dir() || std::fs::read_dir(dir.join("Neu")).unwrap().count() == 0);
+        assert!(
+            dir.join("Alt").exists(),
+            "folder must be renamed back after the DB update failed"
+        );
+        assert!(
+            !dir.join("Neu").is_dir() || std::fs::read_dir(dir.join("Neu")).unwrap().count() == 0
+        );
     }
 
     fn db_file_path(conn: &Connection, id: i64) -> String {
@@ -1453,21 +1916,52 @@ mod tests {
         std::fs::create_dir_all(&deko2).unwrap();
 
         let conn = db::connect_in_memory().unwrap();
-        let deko_id = db::insert_folder_with_parent(&conn, "Deko", None, &deko.to_string_lossy()).unwrap();
+        let deko_id =
+            db::insert_folder_with_parent(&conn, "Deko", None, &deko.to_string_lossy()).unwrap();
         db::insert_folder_with_parent(&conn, "Deko2", None, &deko2.to_string_lossy()).unwrap();
-        let loose = db::test_insert_minimal_file(&conn, &deko.join("loose.3mf").to_string_lossy(), None).unwrap();
-        let loose_deep = db::test_insert_minimal_file(&conn, &deko.join("Sub").join("d.3mf").to_string_lossy(), None).unwrap();
-        let sibling = db::test_insert_minimal_file(&conn, &deko2.join("x.3mf").to_string_lossy(), None).unwrap();
-        let trashed = db::test_insert_minimal_file(&conn, &deko.join("gone.3mf").to_string_lossy(), None).unwrap();
-        db::soft_delete_file(&conn, trashed, Some("/trash/1-gone.3mf"), "2026-01-01T00:00:00Z").unwrap();
+        let loose =
+            db::test_insert_minimal_file(&conn, &deko.join("loose.3mf").to_string_lossy(), None)
+                .unwrap();
+        let loose_deep = db::test_insert_minimal_file(
+            &conn,
+            &deko.join("Sub").join("d.3mf").to_string_lossy(),
+            None,
+        )
+        .unwrap();
+        let sibling =
+            db::test_insert_minimal_file(&conn, &deko2.join("x.3mf").to_string_lossy(), None)
+                .unwrap();
+        let trashed =
+            db::test_insert_minimal_file(&conn, &deko.join("gone.3mf").to_string_lossy(), None)
+                .unwrap();
+        db::soft_delete_file(
+            &conn,
+            trashed,
+            Some("/trash/1-gone.3mf"),
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap();
 
-        rename_folder_with_conn(&conn, deko_id, "Dekor".to_string(), &[]).expect("rename should succeed");
+        rename_folder_with_conn(&conn, deko_id, "Dekor".to_string(), &[])
+            .expect("rename should succeed");
 
         let new = tmp.join("Dekor");
-        assert_eq!(db_file_path(&conn, loose), new.join("loose.3mf").to_string_lossy());
-        assert_eq!(db_file_path(&conn, loose_deep), new.join("Sub").join("d.3mf").to_string_lossy());
-        assert_eq!(db_file_path(&conn, trashed), new.join("gone.3mf").to_string_lossy());
-        assert_eq!(db_file_path(&conn, sibling), deko2.join("x.3mf").to_string_lossy());
+        assert_eq!(
+            db_file_path(&conn, loose),
+            new.join("loose.3mf").to_string_lossy()
+        );
+        assert_eq!(
+            db_file_path(&conn, loose_deep),
+            new.join("Sub").join("d.3mf").to_string_lossy()
+        );
+        assert_eq!(
+            db_file_path(&conn, trashed),
+            new.join("gone.3mf").to_string_lossy()
+        );
+        assert_eq!(
+            db_file_path(&conn, sibling),
+            deko2.join("x.3mf").to_string_lossy()
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1483,19 +1977,39 @@ mod tests {
         std::fs::create_dir_all(&x_dir).unwrap();
 
         let conn = db::connect_in_memory().unwrap();
-        let b_id = db::insert_folder_with_parent(&conn, "B", None, &b_dir.to_string_lossy()).unwrap();
-        let x_id = db::insert_folder_with_parent(&conn, "X", None, &x_dir.to_string_lossy()).unwrap();
-        let loose = db::test_insert_minimal_file(&conn, &b_dir.join("C").join("l.3mf").to_string_lossy(), None).unwrap();
-        let sibling = db::test_insert_minimal_file(&conn, &b2_dir.join("s.3mf").to_string_lossy(), None).unwrap();
-        let trashed = db::test_insert_minimal_file(&conn, &b_dir.join("gone.3mf").to_string_lossy(), None).unwrap();
+        let b_id =
+            db::insert_folder_with_parent(&conn, "B", None, &b_dir.to_string_lossy()).unwrap();
+        let x_id =
+            db::insert_folder_with_parent(&conn, "X", None, &x_dir.to_string_lossy()).unwrap();
+        let loose = db::test_insert_minimal_file(
+            &conn,
+            &b_dir.join("C").join("l.3mf").to_string_lossy(),
+            None,
+        )
+        .unwrap();
+        let sibling =
+            db::test_insert_minimal_file(&conn, &b2_dir.join("s.3mf").to_string_lossy(), None)
+                .unwrap();
+        let trashed =
+            db::test_insert_minimal_file(&conn, &b_dir.join("gone.3mf").to_string_lossy(), None)
+                .unwrap();
         db::soft_delete_file(&conn, trashed, None, "2026-01-01T00:00:00Z").unwrap();
 
         move_folder_with_conn(&conn, b_id, Some(x_id), &[]).expect("move should succeed");
 
         let new = x_dir.join("B");
-        assert_eq!(db_file_path(&conn, loose), new.join("C").join("l.3mf").to_string_lossy());
-        assert_eq!(db_file_path(&conn, trashed), new.join("gone.3mf").to_string_lossy());
-        assert_eq!(db_file_path(&conn, sibling), b2_dir.join("s.3mf").to_string_lossy());
+        assert_eq!(
+            db_file_path(&conn, loose),
+            new.join("C").join("l.3mf").to_string_lossy()
+        );
+        assert_eq!(
+            db_file_path(&conn, trashed),
+            new.join("gone.3mf").to_string_lossy()
+        );
+        assert_eq!(
+            db_file_path(&conn, sibling),
+            b2_dir.join("s.3mf").to_string_lossy()
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1506,21 +2020,49 @@ mod tests {
         std::fs::create_dir_all(tmp.join("Alt")).unwrap();
 
         let conn = db::connect_in_memory().unwrap();
-        let id = db::insert_folder_with_parent(&conn, "Alt", None, &tmp.join("Alt").to_string_lossy()).unwrap();
-        let moving = db::test_insert_minimal_file(&conn, &tmp.join("Alt").join("a.3mf").to_string_lossy(), None).unwrap();
+        let id =
+            db::insert_folder_with_parent(&conn, "Alt", None, &tmp.join("Alt").to_string_lossy())
+                .unwrap();
+        let moving = db::test_insert_minimal_file(
+            &conn,
+            &tmp.join("Alt").join("a.3mf").to_string_lossy(),
+            None,
+        )
+        .unwrap();
         // Stale entry (no folder on disk or in the catalog) that already holds the new path.
-        let squatter = db::test_insert_minimal_file(&conn, &tmp.join("Neu").join("a.3mf").to_string_lossy(), None).unwrap();
+        let squatter = db::test_insert_minimal_file(
+            &conn,
+            &tmp.join("Neu").join("a.3mf").to_string_lossy(),
+            None,
+        )
+        .unwrap();
 
         let result = rename_folder_with_conn(&conn, id, "Neu".to_string(), &[]);
 
-        assert!(result.is_err(), "a colliding file path must fail the rename, not be skipped");
-        assert!(tmp.join("Alt").is_dir(), "the folder on disk must be renamed back");
+        assert!(
+            result.is_err(),
+            "a colliding file path must fail the rename, not be skipped"
+        );
+        assert!(
+            tmp.join("Alt").is_dir(),
+            "the folder on disk must be renamed back"
+        );
         assert!(!tmp.join("Neu").exists());
-        let folder = db::list_folders(&conn).unwrap().into_iter().find(|f| f.id == id).unwrap();
+        let folder = db::list_folders(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|f| f.id == id)
+            .unwrap();
         assert_eq!(folder.name, "Alt");
         assert_eq!(folder.path, tmp.join("Alt").to_string_lossy());
-        assert_eq!(db_file_path(&conn, moving), tmp.join("Alt").join("a.3mf").to_string_lossy());
-        assert_eq!(db_file_path(&conn, squatter), tmp.join("Neu").join("a.3mf").to_string_lossy());
+        assert_eq!(
+            db_file_path(&conn, moving),
+            tmp.join("Alt").join("a.3mf").to_string_lossy()
+        );
+        assert_eq!(
+            db_file_path(&conn, squatter),
+            tmp.join("Neu").join("a.3mf").to_string_lossy()
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -1536,8 +2078,19 @@ mod tests {
     #[test]
     fn new_catalog_dir_name_accepts_ordinary_names() {
         let longest = "a".repeat(MAX_DIR_NAME_BYTES);
-        for name in ["3D-Katalog", "Meine Modelle", "Catálogo 3D", ".versteckt", "a.b", "CONSOLE", longest.as_str()] {
-            assert!(validate_new_catalog_dir_name(name).is_ok(), "{name} should be allowed");
+        for name in [
+            "3D-Katalog",
+            "Meine Modelle",
+            "Catálogo 3D",
+            ".versteckt",
+            "a.b",
+            "CONSOLE",
+            longest.as_str(),
+        ] {
+            assert!(
+                validate_new_catalog_dir_name(name).is_ok(),
+                "{name} should be allowed"
+            );
         }
     }
 
@@ -1545,14 +2098,40 @@ mod tests {
     fn new_catalog_dir_name_rejects_empty_forbidden_and_reserved_names() {
         let too_long = "ä".repeat(128); // 256 bytes
         for name in [
-            "", "   ", "a/b", "a\\b", "3D:Katalog", "a*", "a?", "a\"b", "a<b", "a>b", "a|b", "a\u{7}b", ".", "..",
-            "Katalog.", "Katalog ", "CON", "nul.txt", "Com1", "CONIN$", "conout$.log", "COM¹", "lpt³", too_long.as_str(),
+            "",
+            "   ",
+            "a/b",
+            "a\\b",
+            "3D:Katalog",
+            "a*",
+            "a?",
+            "a\"b",
+            "a<b",
+            "a>b",
+            "a|b",
+            "a\u{7}b",
+            ".",
+            "..",
+            "Katalog.",
+            "Katalog ",
+            "CON",
+            "nul.txt",
+            "Com1",
+            "CONIN$",
+            "conout$.log",
+            "COM¹",
+            "lpt³",
+            too_long.as_str(),
         ] {
             let err = validate_new_catalog_dir_name(name).expect_err(name);
             assert!(err.expected, "{name} is a user mistake, not a fault");
         }
-        assert!(validate_new_catalog_dir_name("3D:Katalog").unwrap_err().is(ErrorCode::FolderNameForbiddenChar, &[":"]));
-        assert!(validate_new_catalog_dir_name(&too_long).unwrap_err().is(ErrorCode::FolderNameTooLong, &[]));
+        assert!(validate_new_catalog_dir_name("3D:Katalog")
+            .unwrap_err()
+            .is(ErrorCode::FolderNameForbiddenChar, &[":"]));
+        assert!(validate_new_catalog_dir_name(&too_long)
+            .unwrap_err()
+            .is(ErrorCode::FolderNameTooLong, &[]));
     }
 
     #[test]
@@ -1563,7 +2142,10 @@ mod tests {
         picked.approve(&parent);
 
         for name in ["..", "../raus", "/tmp/raus", "..\\raus"] {
-            assert!(create_catalog_dir_at(&picked, &suggested, &[], &parent, name).is_err(), "{name} must be rejected");
+            assert!(
+                create_catalog_dir_at(&picked, &suggested, &[], &parent, name).is_err(),
+                "{name} must be rejected"
+            );
         }
         assert!(!base.join("raus").exists());
         let _ = std::fs::remove_dir_all(&base);
@@ -1575,16 +2157,24 @@ mod tests {
         let picked = ApprovedTargets::default();
         let suggested = ApprovedCatalogParents::default();
 
-        let err = create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap_err();
-        assert!(!err.expected, "an unapproved parent means a misbehaving frontend");
+        let err =
+            create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap_err();
+        assert!(
+            !err.expected,
+            "an unapproved parent means a misbehaving frontend"
+        );
         assert!(!parent.join("3D-Katalog").exists());
 
         // The Documents suggestion is allowed as a parent, but never becomes an
         // extraction target itself.
         suggested.approve(&parent);
-        let created = create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap();
+        let created =
+            create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap();
         assert!(created.is_dir());
-        assert!(!picked.contains(&parent), "the suggestion must not widen the extraction allowlist");
+        assert!(
+            !picked.contains(&parent),
+            "the suggestion must not widen the extraction allowlist"
+        );
         assert!(picked.contains(&created));
         let _ = std::fs::remove_dir_all(&parent);
     }
@@ -1593,11 +2183,18 @@ mod tests {
     fn new_catalog_dir_is_created_and_approved() {
         let (parent, picked, suggested) = picked_parent("catalog_dir_create");
 
-        assert_eq!(catalog_dir_state(&parent, &parent.join("3D-Katalog")).unwrap(), CatalogDirState::New);
-        let created = create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap();
+        assert_eq!(
+            catalog_dir_state(&parent, &parent.join("3D-Katalog")).unwrap(),
+            CatalogDirState::New
+        );
+        let created =
+            create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap();
         assert_eq!(created, parent.join("3D-Katalog"));
         assert!(created.is_dir());
-        assert!(picked.contains(&created), "the new folder counts as picked in the app");
+        assert!(
+            picked.contains(&created),
+            "the new folder counts as picked in the app"
+        );
         let _ = std::fs::remove_dir_all(&parent);
     }
 
@@ -1607,10 +2204,17 @@ mod tests {
         std::fs::create_dir(parent.join("3D-Katalog")).unwrap();
         std::fs::write(parent.join("3D-Katalog").join("model.3mf"), b"x").unwrap();
 
-        assert_eq!(catalog_dir_state(&parent, &parent.join("3D-Katalog")).unwrap(), CatalogDirState::ExistingDir);
-        let reused = create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap();
+        assert_eq!(
+            catalog_dir_state(&parent, &parent.join("3D-Katalog")).unwrap(),
+            CatalogDirState::ExistingDir
+        );
+        let reused =
+            create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap();
         assert_eq!(reused, parent.join("3D-Katalog"));
-        assert!(reused.join("model.3mf").exists(), "existing content stays untouched");
+        assert!(
+            reused.join("model.3mf").exists(),
+            "existing content stays untouched"
+        );
         let _ = std::fs::remove_dir_all(&parent);
     }
 
@@ -1619,8 +2223,12 @@ mod tests {
         let (parent, picked, suggested) = picked_parent("catalog_dir_file");
         std::fs::write(parent.join("3D-Katalog"), b"x").unwrap();
 
-        assert_eq!(catalog_dir_state(&parent, &parent.join("3D-Katalog")).unwrap(), CatalogDirState::ExistingFile);
-        let err = create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap_err();
+        assert_eq!(
+            catalog_dir_state(&parent, &parent.join("3D-Katalog")).unwrap(),
+            CatalogDirState::ExistingFile
+        );
+        let err =
+            create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap_err();
         assert!(err.expected);
         let _ = std::fs::remove_dir_all(&parent);
     }
@@ -1632,8 +2240,12 @@ mod tests {
         let elsewhere = unique_test_dir("catalog_dir_symlink_target");
         std::os::unix::fs::symlink(&elsewhere, parent.join("3D-Katalog")).unwrap();
 
-        assert_eq!(catalog_dir_state(&parent, &parent.join("3D-Katalog")).unwrap(), CatalogDirState::Link);
-        let err = create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap_err();
+        assert_eq!(
+            catalog_dir_state(&parent, &parent.join("3D-Katalog")).unwrap(),
+            CatalogDirState::Link
+        );
+        let err =
+            create_catalog_dir_at(&picked, &suggested, &[], &parent, "3D-Katalog").unwrap_err();
         assert!(err.expected);
         assert!(!picked.contains(&parent.join("3D-Katalog")));
         assert!(!picked.contains(&elsewhere));
@@ -1645,7 +2257,14 @@ mod tests {
     fn new_catalog_dir_inside_a_sensitive_dir_is_rejected() {
         let (parent, picked, suggested) = picked_parent("catalog_dir_sensitive");
 
-        assert!(create_catalog_dir_at(&picked, &suggested, std::slice::from_ref(&parent), &parent, "3D-Katalog").is_err());
+        assert!(create_catalog_dir_at(
+            &picked,
+            &suggested,
+            std::slice::from_ref(&parent),
+            &parent,
+            "3D-Katalog"
+        )
+        .is_err());
         assert!(!parent.join("3D-Katalog").exists());
         let _ = std::fs::remove_dir_all(&parent);
     }
@@ -1688,10 +2307,17 @@ mod tests {
 
         let err = register_picked_catalog_base_dir(&conn, &approved, &[], &dir).unwrap_err();
         assert!(!err.expected);
-        assert!(db::list_folders(&conn).unwrap().is_empty(), "no folder row, so no new extraction target");
+        assert!(
+            db::list_folders(&conn).unwrap().is_empty(),
+            "no folder row, so no new extraction target"
+        );
 
         approved.approve(&dir);
-        assert!(register_picked_catalog_base_dir(&conn, &approved, std::slice::from_ref(&dir), &dir).is_err(), "sensitive dirs stay off-limits");
+        assert!(
+            register_picked_catalog_base_dir(&conn, &approved, std::slice::from_ref(&dir), &dir)
+                .is_err(),
+            "sensitive dirs stay off-limits"
+        );
         let folder = register_picked_catalog_base_dir(&conn, &approved, &[], &dir).unwrap();
         assert_eq!(folder.path, dir.to_string_lossy());
         let _ = std::fs::remove_dir_all(&dir);
@@ -1719,11 +2345,19 @@ mod companion_tests {
     fn tree(name: &str) -> Tree {
         let catalog = unique_test_dir(name).canonicalize().unwrap();
         let conn = db::connect_in_memory().unwrap();
-        let root = db::insert_folder_with_parent(&conn, "catalog", None, &catalog.to_string_lossy()).unwrap();
+        let root =
+            db::insert_folder_with_parent(&conn, "catalog", None, &catalog.to_string_lossy())
+                .unwrap();
         let folder = |parent: i64, relative: &str| {
             let path = catalog.join(relative);
             std::fs::create_dir_all(&path).unwrap();
-            db::insert_folder_with_parent(&conn, relative.rsplit('/').next().unwrap(), Some(parent), &path.to_string_lossy()).unwrap()
+            db::insert_folder_with_parent(
+                &conn,
+                relative.rsplit('/').next().unwrap(),
+                Some(parent),
+                &path.to_string_lossy(),
+            )
+            .unwrap()
         };
         let deko = folder(root, "Deko");
         let sub = folder(deko, "Deko/sub");
@@ -1732,21 +2366,47 @@ mod companion_tests {
         let model = |folder_id: i64, relative: &str| {
             let path = catalog.join(relative);
             std::fs::write(&path, b"model").unwrap();
-            let id = db::test_insert_minimal_file(&conn, &path.to_string_lossy(), Some(folder_id)).unwrap();
-            let extras = path.with_file_name(format!("{}_extras", path.file_stem().unwrap().to_string_lossy()));
+            let id = db::test_insert_minimal_file(&conn, &path.to_string_lossy(), Some(folder_id))
+                .unwrap();
+            let extras = path.with_file_name(format!(
+                "{}_extras",
+                path.file_stem().unwrap().to_string_lossy()
+            ));
             std::fs::create_dir_all(&extras).unwrap();
             let companion = extras.join("pic.png");
             std::fs::write(&companion, PNG).unwrap();
-            let row = db::companions::insert_companion(&conn, id, "pic.png", &companion.to_string_lossy(), "image", None, "now").unwrap();
+            let row = db::companions::insert_companion(
+                &conn,
+                id,
+                "pic.png",
+                &companion.to_string_lossy(),
+                "image",
+                None,
+                "now",
+            )
+            .unwrap();
             (id, row)
         };
         let (model_id, companion) = model(sub, "Deko/sub/Foo.3mf");
         let (_, other_companion) = model(deko2, "Deko2/Bar.3mf");
-        Tree { conn, catalog, model: model_id, companion, other_companion, deko, target }
+        Tree {
+            conn,
+            catalog,
+            model: model_id,
+            companion,
+            other_companion,
+            deko,
+            target,
+        }
     }
 
     fn path_of(tree: &Tree, companion: i64) -> PathBuf {
-        PathBuf::from(db::companions::get_companion(&tree.conn, companion).unwrap().unwrap().path)
+        PathBuf::from(
+            db::companions::get_companion(&tree.conn, companion)
+                .unwrap()
+                .unwrap()
+                .path,
+        )
     }
 
     #[test]
@@ -1756,7 +2416,11 @@ mod companion_tests {
         let moved = path_of(&t, t.companion);
         assert_eq!(moved, t.catalog.join("Decor/sub/Foo_extras/pic.png"));
         assert!(moved.is_file(), "the file moved with its folder");
-        assert_eq!(path_of(&t, t.other_companion), t.catalog.join("Deko2/Bar_extras/pic.png"), "a folder with a similar name is untouched");
+        assert_eq!(
+            path_of(&t, t.other_companion),
+            t.catalog.join("Deko2/Bar_extras/pic.png"),
+            "a folder with a similar name is untouched"
+        );
         assert!(path_of(&t, t.other_companion).is_file());
     }
 

@@ -160,7 +160,9 @@ mod tests {
         assert_eq!(sidecar, dir.canonicalize().unwrap().join("catalog.db.lock"));
         let before = locked_sidecar_state(&sidecar);
         #[cfg(not(windows))]
-        assert!(std::fs::read_to_string(&sidecar).unwrap().starts_with("desktop, pid="));
+        assert!(std::fs::read_to_string(&sidecar)
+            .unwrap()
+            .starts_with("desktop, pid="));
         assert!(matches!(
             InstanceLock::acquire(&db, "server"),
             Err(LockError::InUse)
@@ -169,7 +171,9 @@ mod tests {
         drop(lock);
         assert!(sidecar.exists());
         // Released, the text is readable everywhere: the refused attempt left the owner's line.
-        assert!(std::fs::read_to_string(&sidecar).unwrap().starts_with("desktop, pid="));
+        assert!(std::fs::read_to_string(&sidecar)
+            .unwrap()
+            .starts_with("desktop, pid="));
         drop(acquire_released(&db, "server"));
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -210,7 +214,9 @@ mod tests {
         assert!(status.success());
         assert!(locked_sidecar_state(&sidecar) == before);
         drop(lock);
-        assert!(std::fs::read_to_string(&sidecar).unwrap().starts_with("desktop, pid="));
+        assert!(std::fs::read_to_string(&sidecar)
+            .unwrap()
+            .starts_with("desktop, pid="));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

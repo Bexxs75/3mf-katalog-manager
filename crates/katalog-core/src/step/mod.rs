@@ -13,7 +13,9 @@ pub mod reader;
 
 use std::{fmt, path::Path};
 
-use opencascade_sys::{top_abs::TopAbs_ShapeEnum, top_exp::TopExp_Explorer_new, topo_ds::TopoDS_Shape};
+use opencascade_sys::{
+    top_abs::TopAbs_ShapeEnum, top_exp::TopExp_Explorer_new, topo_ds::TopoDS_Shape,
+};
 
 use crate::geometry::RenderMesh;
 use crate::step_parts::{bodies_to_meshes, MAX_PARTS};
@@ -57,7 +59,8 @@ impl fmt::Display for StepError {
                 write!(f, "STEP-Geometrie konnte nicht vernetzt werden")
             }
             StepError::TooManyFaces { faces, limit } => write!(
-                f, "STEP-Geometrie zu komplex: {faces} Flächen (Grenze {limit})"
+                f,
+                "STEP-Geometrie zu komplex: {faces} Flächen (Grenze {limit})"
             ),
             StepError::TooComplex { triangles, limit } => write!(
                 f,
@@ -130,8 +133,13 @@ fn body_triangles(shape: &TopoDS_Shape, deflection: f64) -> Result<Vec<Vec<[f64;
             }
             // An empty body (no face got a triangulation) is simply not a part.
             Err(StepError::NoGeometry) => {}
-            Err(StepError::TooComplex { triangles: more, .. }) => {
-                return Err(StepError::TooComplex { triangles: triangles + more, limit: MAX_TRIANGLES })
+            Err(StepError::TooComplex {
+                triangles: more, ..
+            }) => {
+                return Err(StepError::TooComplex {
+                    triangles: triangles + more,
+                    limit: MAX_TRIANGLES,
+                })
             }
             Err(err) => return Err(err),
         }
@@ -139,7 +147,11 @@ fn body_triangles(shape: &TopoDS_Shape, deflection: f64) -> Result<Vec<Vec<[f64;
     }
 
     if bodies.is_empty() || solid_faces != count_faces(shape) {
-        return Ok(vec![mesh::raw_triangles_limited(shape, deflection, MAX_TRIANGLES)?]);
+        return Ok(vec![mesh::raw_triangles_limited(
+            shape,
+            deflection,
+            MAX_TRIANGLES,
+        )?]);
     }
     Ok(bodies)
 }
@@ -239,9 +251,12 @@ mod tests {
             "die Koerper liegen auseinander"
         );
         // Same triangles as the old single list, only split.
-        let whole = mesh::raw_triangles(&reader::read_shape(&fixture("zwei-koerper.step")).unwrap(), 0.01)
-            .unwrap()
-            .len()
+        let whole = mesh::raw_triangles(
+            &reader::read_shape(&fixture("zwei-koerper.step")).unwrap(),
+            0.01,
+        )
+        .unwrap()
+        .len()
             / 3;
         assert_eq!(meshes.iter().map(|m| m.indices.len()).sum::<usize>(), whole);
     }

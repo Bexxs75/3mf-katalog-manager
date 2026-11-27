@@ -1,40 +1,43 @@
+pub mod archive;
+pub mod backup;
+pub mod catalog_export;
+pub mod catalog_issues;
+pub mod catalog_removal;
+pub mod companion_actions;
+pub mod companion_read;
+pub mod companions;
 pub mod db;
+pub mod disk_apply;
+pub mod disk_report;
+pub mod disk_sync;
+pub mod disk_sync_settings;
 pub mod error_code;
-pub mod threemf;
+pub mod filament_check;
 pub mod gcode;
-pub mod stl;
+pub mod geometry;
+pub mod model_trash;
 pub mod obj;
+pub mod printer_link;
+pub mod rescan;
+pub mod safe_file;
+pub mod schema_versions;
+pub mod slicer_report;
 #[cfg(feature = "step-preview")]
 pub mod step;
 pub mod step_parts;
-pub mod archive;
-pub mod geometry;
-pub mod safe_file;
-pub mod companions;
-pub mod companion_read;
-pub mod companion_actions;
-pub mod model_trash;
-pub mod rescan;
-pub mod disk_report;
-pub mod disk_apply;
-pub mod catalog_issues;
-pub mod disk_sync;
-pub mod disk_sync_settings;
+pub mod stl;
 pub mod tagging;
-pub mod filament_check;
-pub mod printer_link;
-pub mod slicer_report;
 pub mod thingiverse;
-pub mod backup;
-pub mod schema_versions;
-pub mod catalog_export;
-pub mod catalog_removal;
+pub mod threemf;
 
 #[cfg(test)]
 pub(crate) fn unique_test_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "{name}_{}",
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
     ));
     std::fs::create_dir_all(&dir).expect("create test dir");
     dir
@@ -71,14 +74,14 @@ pub mod read;
 
 pub mod write;
 
-pub mod import;
-pub mod folder_create;
+pub mod catalog_restore;
+pub mod date_rename;
 pub mod file_move;
 pub mod file_rename;
+pub mod folder_create;
 pub mod folder_move;
 pub mod folder_trash;
-pub mod date_rename;
-pub mod catalog_restore;
+pub mod import;
 
 pub mod fs_portable;
 

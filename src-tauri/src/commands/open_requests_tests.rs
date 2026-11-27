@@ -13,7 +13,11 @@ fn touch(dir: &Path, name: &str) -> PathBuf {
 fn uri_of(path: &Path) -> String {
     // A Windows path `C:\dir\a.3mf` is written `file:///C:/dir/a.3mf`.
     let text = path.to_string_lossy().replace('\\', "/");
-    let mut out = String::from(if text.starts_with('/') { "file://" } else { "file:///" });
+    let mut out = String::from(if text.starts_with('/') {
+        "file://"
+    } else {
+        "file:///"
+    });
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"/-_.~:".contains(&byte) {
             out.push(byte as char);
@@ -31,13 +35,22 @@ fn args_yield_absolute_relative_and_uri_paths() {
     let relative = touch(&dir, "b.STL");
     let spaced = touch(&dir, "mit Leerzeichen \u{e4}.3mf");
     let args = strings(&["app", plain.to_str().unwrap(), "b.STL", &uri_of(&spaced)]);
-    assert_eq!(open_requests_from_args(&args, &dir), vec![plain, relative, spaced]);
+    assert_eq!(
+        open_requests_from_args(&args, &dir),
+        vec![plain, relative, spaced]
+    );
 }
 
 #[test]
 fn uri_with_localhost_and_windows_drive_is_read_but_foreign_hosts_are_not() {
-    assert_eq!(path_from_file_uri("file://localhost/tmp/a%20b.3mf"), Some(PathBuf::from("/tmp/a b.3mf")));
-    assert_eq!(path_from_file_uri("FILE:///C:/Mod%C3%A8le.3mf"), Some(PathBuf::from("C:/Mod\u{e8}le.3mf")));
+    assert_eq!(
+        path_from_file_uri("file://localhost/tmp/a%20b.3mf"),
+        Some(PathBuf::from("/tmp/a b.3mf"))
+    );
+    assert_eq!(
+        path_from_file_uri("FILE:///C:/Mod%C3%A8le.3mf"),
+        Some(PathBuf::from("C:/Mod\u{e8}le.3mf"))
+    );
     assert_eq!(path_from_file_uri("file://server/share/a.3mf"), None);
     assert_eq!(path_from_file_uri("file:///tmp/%zz.3mf"), None);
     assert_eq!(path_from_file_uri("https://example.com/a.3mf"), None);
@@ -50,7 +63,15 @@ fn options_unsupported_files_directories_and_missing_files_are_ignored() {
     touch(&dir, "notes.txt");
     std::fs::create_dir(dir.join("folder.3mf")).unwrap();
     let args = strings(&[
-        "app", "--verbose", "-psn_0_12345", "notes.txt", "folder.3mf", "gone.3mf", "", "https://x.example/a.3mf", "ok.step",
+        "app",
+        "--verbose",
+        "-psn_0_12345",
+        "notes.txt",
+        "folder.3mf",
+        "gone.3mf",
+        "",
+        "https://x.example/a.3mf",
+        "ok.step",
     ]);
     assert_eq!(open_requests_from_args(&args, &dir), vec![good]);
 }
@@ -60,7 +81,10 @@ fn a_path_starting_with_a_dash_needs_the_separator() {
     let dir = unique_test_dir("open_args_dash");
     let dashed = touch(&dir, "-model.3mf");
     assert!(open_requests_from_args(&strings(&["app", "-model.3mf"]), &dir).is_empty());
-    assert_eq!(open_requests_from_args(&strings(&["app", "--", "-model.3mf"]), &dir), vec![dashed]);
+    assert_eq!(
+        open_requests_from_args(&strings(&["app", "--", "-model.3mf"]), &dir),
+        vec![dashed]
+    );
 }
 
 #[test]
@@ -77,12 +101,20 @@ fn more_than_the_limit_is_dropped() {
     let dir = unique_test_dir("open_args_limit");
     let mut args = vec!["app".to_string()];
     for i in 0..MAX_OPEN_FILES + 10 {
-        args.push(touch(&dir, &format!("m{i:03}.3mf")).to_string_lossy().into_owned());
+        args.push(
+            touch(&dir, &format!("m{i:03}.3mf"))
+                .to_string_lossy()
+                .into_owned(),
+        );
     }
     assert_eq!(open_requests_from_args(&args, &dir).len(), MAX_OPEN_FILES);
 
     let pending = PendingOpenFiles::default();
-    pending.push((0..MAX_OPEN_FILES + 5).map(|i| PathBuf::from(format!("/m{i}.3mf"))).collect());
+    pending.push(
+        (0..MAX_OPEN_FILES + 5)
+            .map(|i| PathBuf::from(format!("/m{i}.3mf")))
+            .collect(),
+    );
     pending.push(vec![PathBuf::from("/late.3mf")]);
     let taken = pending.take();
     assert_eq!(taken.len(), MAX_OPEN_FILES);
@@ -95,7 +127,10 @@ fn pending_keeps_each_path_once() {
     let pending = PendingOpenFiles::default();
     pending.push(vec![PathBuf::from("/a.3mf"), PathBuf::from("/a.3mf")]);
     pending.push(vec![PathBuf::from("/a.3mf"), PathBuf::from("/b.3mf")]);
-    assert_eq!(pending.take(), vec![PathBuf::from("/a.3mf"), PathBuf::from("/b.3mf")]);
+    assert_eq!(
+        pending.take(),
+        vec![PathBuf::from("/a.3mf"), PathBuf::from("/b.3mf")]
+    );
 }
 
 fn catalog_file(path: &Path, hash: Option<&str>) -> NewFile {
@@ -149,17 +184,39 @@ fn catalog_files_are_found_by_path_or_hash_and_the_rest_is_external() {
     let by_hash = db::insert_file(&mut conn, &catalog_file(&other_path, Some(&hash))).unwrap();
 
     let sources = ExternalSources::default();
-    let found = resolve_open_requests(&conn, &sources, vec![in_catalog.clone(), copy.clone(), stranger.clone()]);
+    let found = resolve_open_requests(
+        &conn,
+        &sources,
+        vec![in_catalog.clone(), copy.clone(), stranger.clone()],
+    );
     // Every fixture file holds the same bytes, so "stranger" has the same hash as the cataloged copy.
-    assert_eq!(found[0], OpenRequest::Catalog { file_id: by_path.to_string() });
-    assert_eq!(found[1], OpenRequest::Catalog { file_id: by_hash.to_string() });
+    assert_eq!(
+        found[0],
+        OpenRequest::Catalog {
+            file_id: by_path.to_string()
+        }
+    );
+    assert_eq!(
+        found[1],
+        OpenRequest::Catalog {
+            file_id: by_hash.to_string()
+        }
+    );
     assert!(matches!(found[2], OpenRequest::Catalog { .. }));
 
     std::fs::write(&stranger, b"different bytes").unwrap();
     let found = resolve_open_requests(&conn, &sources, vec![stranger.clone()]);
     match &found[0] {
-        OpenRequest::External { source_id, name, size_bytes, extension } => {
-            assert_eq!((name.as_str(), *size_bytes, extension.as_str()), ("stranger.stl", 15, "stl"));
+        OpenRequest::External {
+            source_id,
+            name,
+            size_bytes,
+            extension,
+        } => {
+            assert_eq!(
+                (name.as_str(), *size_bytes, extension.as_str()),
+                ("stranger.stl", 15, "stl")
+            );
             assert_eq!(sources.resolve(source_id).unwrap(), stranger);
         }
         other => panic!("expected an external source, got {other:?}"),
@@ -186,20 +243,35 @@ fn only_registered_sources_resolve_and_the_store_is_bounded() {
     let sources = ExternalSources::default();
     let first = PathBuf::from("/first.3mf");
     let id = sources.register(&first).unwrap();
-    assert_eq!(sources.register(&first).as_deref(), Some(id.as_str()), "the same path keeps its id");
+    assert_eq!(
+        sources.register(&first).as_deref(),
+        Some(id.as_str()),
+        "the same path keeps its id"
+    );
     assert_eq!(sources.resolve(&id).unwrap(), first);
     assert!(sources.resolve("ext-forged").is_err());
     assert!(sources.resolve("/etc/passwd").is_err());
 
     for i in 1..MAX_EXTERNAL_SOURCES {
-        assert!(sources.register(&PathBuf::from(format!("/m{i}.3mf"))).is_some());
+        assert!(sources
+            .register(&PathBuf::from(format!("/m{i}.3mf")))
+            .is_some());
     }
-    assert!(sources.register(&PathBuf::from("/newest.3mf")).is_none(), "a full table refuses instead of pushing out");
-    assert_eq!(sources.resolve(&id).unwrap(), first, "an issued id stays valid");
+    assert!(
+        sources.register(&PathBuf::from("/newest.3mf")).is_none(),
+        "a full table refuses instead of pushing out"
+    );
+    assert_eq!(
+        sources.resolve(&id).unwrap(),
+        first,
+        "an issued id stays valid"
+    );
     assert_eq!(sources.0.lock().unwrap().len(), MAX_EXTERNAL_SOURCES);
 
     sources.release(&id);
-    let newest = sources.register(&PathBuf::from("/newest.3mf")).expect("room again after a release");
+    let newest = sources
+        .register(&PathBuf::from("/newest.3mf"))
+        .expect("room again after a release");
     sources.release(&newest);
     assert!(sources.resolve(&newest).is_err());
 }
@@ -208,32 +280,53 @@ fn only_registered_sources_resolve_and_the_store_is_bounded() {
 fn a_full_hand_over_keeps_every_issued_id_valid() {
     let dir = unique_test_dir("open_full_handover");
     let conn = db::connect_in_memory().unwrap();
-    let files: Vec<PathBuf> = (0..MAX_OPEN_FILES).map(|i| touch(&dir, &format!("f{i}.3mf"))).collect();
+    let files: Vec<PathBuf> = (0..MAX_OPEN_FILES)
+        .map(|i| touch(&dir, &format!("f{i}.3mf")))
+        .collect();
     let sources = ExternalSources::default();
     let found = resolve_open_requests(&conn, &sources, files);
     assert_eq!(found.len(), MAX_OPEN_FILES);
     for request in &found {
-        let OpenRequest::External { source_id, .. } = request else { panic!("external expected") };
-        assert!(sources.resolve(source_id).is_ok(), "{source_id} must stay valid");
+        let OpenRequest::External { source_id, .. } = request else {
+            panic!("external expected")
+        };
+        assert!(
+            sources.resolve(source_id).is_ok(),
+            "{source_id} must stay valid"
+        );
     }
     // A further hand-over neither displaces them nor hands out ids that cannot work.
     let extra = touch(&dir, "extra.3mf");
     assert!(resolve_open_requests(&conn, &sources, vec![extra]).is_empty());
     for request in &found {
-        let OpenRequest::External { source_id, .. } = request else { unreachable!() };
+        let OpenRequest::External { source_id, .. } = request else {
+            unreachable!()
+        };
         assert!(sources.resolve(source_id).is_ok());
     }
 }
 
 #[test]
 fn the_wire_format_names_the_kind() {
-    let json = serde_json::to_value(OpenRequest::Catalog { file_id: "7".into() }).unwrap();
-    assert_eq!(json, serde_json::json!({ "kind": "catalog", "fileId": "7" }));
-    let json = serde_json::to_value(OpenRequest::External {
-        source_id: "ext-1".into(), name: "a.stl".into(), size_bytes: 3, extension: "stl".into(),
+    let json = serde_json::to_value(OpenRequest::Catalog {
+        file_id: "7".into(),
     })
     .unwrap();
-    assert_eq!(json, serde_json::json!({ "kind": "external", "sourceId": "ext-1", "name": "a.stl", "sizeBytes": 3, "extension": "stl" }));
+    assert_eq!(
+        json,
+        serde_json::json!({ "kind": "catalog", "fileId": "7" })
+    );
+    let json = serde_json::to_value(OpenRequest::External {
+        source_id: "ext-1".into(),
+        name: "a.stl".into(),
+        size_bytes: 3,
+        extension: "stl".into(),
+    })
+    .unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({ "kind": "external", "sourceId": "ext-1", "name": "a.stl", "sizeBytes": 3, "extension": "stl" })
+    );
 }
 
 #[test]
@@ -246,12 +339,33 @@ fn an_external_source_is_vouched_for_by_the_backend_for_the_import() {
 
     // Without the hand-over no proof exists: neither a forged id nor the plain path is accepted.
     assert!(prove_external_source(&sources, &jobs, "ext-forged").is_err());
-    assert!(jobs.authorize_models(ImportSource::Dropped, std::slice::from_ref(&file), false, &[]).is_err());
+    assert!(jobs
+        .authorize_models(
+            ImportSource::Dropped,
+            std::slice::from_ref(&file),
+            false,
+            &[]
+        )
+        .is_err());
 
     assert_eq!(prove_external_source(&sources, &jobs, &id).unwrap(), file);
-    assert!(jobs.authorize_models(ImportSource::Dropped, std::slice::from_ref(&file), false, &[]).is_ok());
+    assert!(jobs
+        .authorize_models(
+            ImportSource::Dropped,
+            std::slice::from_ref(&file),
+            false,
+            &[]
+        )
+        .is_ok());
     // The proof is single use, like a real drop.
-    assert!(jobs.authorize_models(ImportSource::Dropped, std::slice::from_ref(&file), false, &[]).is_err());
+    assert!(jobs
+        .authorize_models(
+            ImportSource::Dropped,
+            std::slice::from_ref(&file),
+            false,
+            &[]
+        )
+        .is_err());
 }
 
 #[test]
@@ -264,7 +378,14 @@ fn a_vanished_or_released_source_gives_no_proof() {
     std::fs::remove_file(&file).unwrap();
     let error = prove_external_source(&sources, &jobs, &id).unwrap_err();
     assert!(error.is(ErrorCode::FileNotFound, &[]));
-    assert!(jobs.authorize_models(ImportSource::Dropped, std::slice::from_ref(&file), false, &[]).is_err());
+    assert!(jobs
+        .authorize_models(
+            ImportSource::Dropped,
+            std::slice::from_ref(&file),
+            false,
+            &[]
+        )
+        .is_err());
 
     let again = touch(&dir, "released.stl");
     let id = sources.register(&again).unwrap();
@@ -278,26 +399,49 @@ fn a_vanished_or_released_source_gives_no_proof() {
 /// ProgIDs cannot collide with a normal installation; everything else must stay identical.
 #[test]
 fn file_associations_match_model_extensions_and_stay_alternate() {
-    let conf: serde_json::Value = serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
-    let preview: serde_json::Value = serde_json::from_str(include_str!("../../tauri.preview.conf.json")).unwrap();
-    let entries = conf.pointer("/bundle/fileAssociations").and_then(|v| v.as_array()).expect("fileAssociations");
+    let conf: serde_json::Value =
+        serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    let preview: serde_json::Value =
+        serde_json::from_str(include_str!("../../tauri.preview.conf.json")).unwrap();
+    let entries = conf
+        .pointer("/bundle/fileAssociations")
+        .and_then(|v| v.as_array())
+        .expect("fileAssociations");
     let mut declared: Vec<String> = Vec::new();
     for entry in entries {
-        assert_eq!(entry["rank"], "Alternate", "must not take over as default program: {entry}");
+        assert_eq!(
+            entry["rank"], "Alternate",
+            "must not take over as default program: {entry}"
+        );
         assert_eq!(entry["role"], "Viewer", "{entry}");
-        assert!(entry["mimeType"].as_str().is_some_and(|m| m.starts_with("model/")), "{entry}");
+        assert!(
+            entry["mimeType"]
+                .as_str()
+                .is_some_and(|m| m.starts_with("model/")),
+            "{entry}"
+        );
         for ext in entry["ext"].as_array().unwrap() {
             declared.push(ext.as_str().unwrap().to_string());
         }
     }
-    let preview_entries = preview.pointer("/bundle/fileAssociations").and_then(|v| v.as_array()).expect("Preview fileAssociations");
+    let preview_entries = preview
+        .pointer("/bundle/fileAssociations")
+        .and_then(|v| v.as_array())
+        .expect("Preview fileAssociations");
     assert_eq!(preview_entries.len(), entries.len());
     for (base, variant) in entries.iter().zip(preview_entries) {
         for key in ["ext", "mimeType", "role", "rank"] {
-            assert_eq!(base[key], variant[key], "Preview must not differ in {key}: {variant}");
+            assert_eq!(
+                base[key], variant[key],
+                "Preview must not differ in {key}: {variant}"
+            );
         }
         for key in ["name", "description"] {
-            assert_eq!(variant[key].as_str().unwrap(), format!("{} (Preview)", base[key].as_str().unwrap()), "{variant}");
+            assert_eq!(
+                variant[key].as_str().unwrap(),
+                format!("{} (Preview)", base[key].as_str().unwrap()),
+                "{variant}"
+            );
         }
     }
     declared.sort();

@@ -235,7 +235,26 @@ const REQUIRED_COLUMNS: &[(&str, &[&str])] = &[
             "bed_temp_max",
         ],
     ),
-    ("printers", &["id", "name", "position", "kind"]),
+    (
+        "printers",
+        &[
+            "id",
+            "name",
+            "position",
+            "kind",
+            "manufacturer",
+            "model",
+            "nozzle_mm",
+            "bed_x_mm",
+            "bed_y_mm",
+            "bed_z_mm",
+            "bed_shape",
+        ],
+    ),
+    (
+        "printer_keep_outs",
+        &["id", "printer_id", "position", "name", "outline_json"],
+    ),
     (
         "material_units",
         &[
@@ -470,6 +489,12 @@ const COLUMN_TYPES: &[(&str, &str, ColType, bool)] = &[
     ("printers", "id", ColType::Integer, false),
     ("printers", "name", ColType::Text, false),
     ("printers", "kind", ColType::Text, false),
+    ("printers", "bed_shape", ColType::Text, false),
+    ("printer_keep_outs", "id", ColType::Integer, false),
+    ("printer_keep_outs", "printer_id", ColType::Integer, false),
+    ("printer_keep_outs", "position", ColType::Integer, false),
+    ("printer_keep_outs", "name", ColType::Text, true),
+    ("printer_keep_outs", "outline_json", ColType::Text, false),
     // material_units - see list_units (printers.rs).
     ("material_units", "id", ColType::Integer, false),
     ("material_units", "printer_id", ColType::Integer, false),
@@ -673,6 +698,37 @@ fn validate_column_types(conn: &Connection) -> Result<(), String> {
 /// UNKNOWN, so `kind = NULL` does not satisfy `kind NOT IN (...)` and would slip
 /// through, although `list_printers`/`list_units` can't read the row afterwards.
 fn validate_printer_invariants(conn: &Connection) -> Result<(), String> {
+    use crate::write::printers::{validate_bed_geometry, KeepOutInput, PrinterDetails};
+    for printer in db::printers::list_printers(conn).map_err(|e| e.to_string())? {
+        let details = PrinterDetails {
+            bed_shape: printer.bed_shape,
+            bed_x_mm: printer.bed_x_mm,
+            bed_y_mm: printer.bed_y_mm,
+            keep_outs: printer
+                .keep_outs
+                .into_iter()
+                .map(|z| KeepOutInput {
+                    name: z.name,
+                    outline: z.outline,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        // Restore must also reject non-finite or invalid dimensions used by polygons.
+        if [details.bed_x_mm, details.bed_y_mm]
+            .into_iter()
+            .flatten()
+            .any(|v| !v.is_finite() || !(1.0..=2000.0).contains(&v))
+        {
+            return Err("Katalog-Datenbank enthaelt ungueltige Druckbettmasse".into());
+        }
+        validate_bed_geometry(&details).map_err(|e| e.to_string())?;
+    }
+    let orphan_zones: i64 = conn.query_row("SELECT COUNT(*) FROM printer_keep_outs WHERE printer_id NOT IN (SELECT id FROM printers)", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if orphan_zones != 0 {
+        return Err("Katalog-Datenbank enthaelt verwaiste Sperrzonen".into());
+    }
+
     let bad_printers: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM printers
@@ -1457,8 +1513,14 @@ fn validate_connection(
         for (name, path) in paths {
             validate_file_name(&name).map_err(|e| e.message)?;
             validate_imported_path_length(&path, known_folders)?;
-            reject_sensitive_bounded(fs, Path::new(&path), &expanded_dirs, sensitive_dirs, boundary)
-                .map_err(|e| format!("Ordner-Eintrag im Archiv abgelehnt: {}", e.message))?;
+            reject_sensitive_bounded(
+                fs,
+                Path::new(&path),
+                &expanded_dirs,
+                sensitive_dirs,
+                boundary,
+            )
+            .map_err(|e| format!("Ordner-Eintrag im Archiv abgelehnt: {}", e.message))?;
         }
 
         // Cycles in folders.parent_id would send every path reconstruction into an endless loop.
@@ -1511,8 +1573,14 @@ fn validate_connection(
             }
             validate_file_name(&name)
                 .map_err(|e| format!("Datei-Eintrag im Archiv abgelehnt: {}", e.message))?;
-            reject_sensitive_bounded(fs, Path::new(&path), &expanded_dirs, sensitive_dirs, boundary)
-                .map_err(|e| format!("Datei-Eintrag im Archiv abgelehnt: {}", e.message))?;
+            reject_sensitive_bounded(
+                fs,
+                Path::new(&path),
+                &expanded_dirs,
+                sensitive_dirs,
+                boundary,
+            )
+            .map_err(|e| format!("Datei-Eintrag im Archiv abgelehnt: {}", e.message))?;
             if let Some(trash_path) = trash_path.filter(|p| !p.trim().is_empty()) {
                 validate_trash_path(
                     fs,
@@ -1552,8 +1620,14 @@ fn validate_connection(
             }
             companions::validate_stored_fields(&name, &path, &kind)
                 .map_err(|why| format!("Begleitdatei-Eintrag im Archiv abgelehnt ({why})"))?;
-            reject_sensitive_bounded(fs, Path::new(&path), &expanded_dirs, sensitive_dirs, boundary)
-                .map_err(|e| format!("Begleitdatei-Eintrag im Archiv abgelehnt: {}", e.message))?;
+            reject_sensitive_bounded(
+                fs,
+                Path::new(&path),
+                &expanded_dirs,
+                sensitive_dirs,
+                boundary,
+            )
+            .map_err(|e| format!("Begleitdatei-Eintrag im Archiv abgelehnt: {}", e.message))?;
             if let Some(trash_path) = trash_path.filter(|p| !p.trim().is_empty()) {
                 validate_trash_path(
                     fs,
@@ -1564,7 +1638,7 @@ fn validate_connection(
                     &expanded_dirs,
                     boundary,
                 )
-                    .map_err(|e| e.message)?;
+                .map_err(|e| e.message)?;
             }
         }
         drop(stmt);
@@ -1596,7 +1670,14 @@ fn validate_connection(
             crate::db::known_copies::validate_stored_fields(&path, size_bytes, &content_hash)
                 .map_err(|why| format!("Eintrag gemerkter Kopien im Archiv abgelehnt ({why})"))?;
             validate_imported_path_length(&path, known_folders)?;
-            reject_sensitive_bounded(fs, Path::new(&path), &expanded_dirs, sensitive_dirs, boundary).map_err(|e| {
+            reject_sensitive_bounded(
+                fs,
+                Path::new(&path),
+                &expanded_dirs,
+                sensitive_dirs,
+                boundary,
+            )
+            .map_err(|e| {
                 format!(
                     "Eintrag gemerkter Kopien im Archiv abgelehnt: {}",
                     e.message

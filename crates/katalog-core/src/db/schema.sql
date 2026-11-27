@@ -110,7 +110,17 @@ CREATE TABLE IF NOT EXISTS filament_spools (
     kind TEXT NOT NULL DEFAULT 'filament' CHECK (kind IN ('filament', 'resin'))
 );
 
+CREATE TABLE IF NOT EXISTS printer_keep_outs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    printer_id INTEGER NOT NULL REFERENCES printers(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    name TEXT,
+    outline_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_printer_keep_outs_printer_id ON printer_keep_outs(printer_id);
+
 CREATE TABLE IF NOT EXISTS printers (
+    bed_shape TEXT NOT NULL DEFAULT 'rect' CHECK (bed_shape IN ('rect','circle')),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     position INTEGER NOT NULL DEFAULT 0,

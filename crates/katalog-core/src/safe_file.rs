@@ -64,14 +64,21 @@ pub fn create_new_private(path: &Path) -> std::io::Result<File> {
 /// A fixed name would collide with a leftover or a second run in the same
 /// process (`create_new` then fails with "File exists"); a name taken by
 /// someone else (e.g. a planted symlink) is skipped, never opened.
-pub fn create_private_temp(dir: &Path, prefix: &str, suffix: &str) -> std::io::Result<(std::path::PathBuf, File)> {
+pub fn create_private_temp(
+    dir: &Path,
+    prefix: &str,
+    suffix: &str,
+) -> std::io::Result<(std::path::PathBuf, File)> {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or_default();
     let mut last_err = None;
     for attempt in 0..16 {
-        let candidate = dir.join(format!("{prefix}.{}-{nanos}-{attempt}{suffix}", std::process::id()));
+        let candidate = dir.join(format!(
+            "{prefix}.{}-{nanos}-{attempt}{suffix}",
+            std::process::id()
+        ));
         match create_new_private(&candidate) {
             Ok(file) => return Ok((candidate, file)),
             Err(e) => last_err = Some(e),
@@ -109,7 +116,10 @@ mod tests {
     fn rejects_a_file_over_the_limit() {
         let path = unique_test_dir("safe_file_big").join("a.stl");
         std::fs::write(&path, vec![0u8; 101]).unwrap();
-        assert_eq!(read_bounded(&path, 100).unwrap_err().kind(), ErrorKind::InvalidData);
+        assert_eq!(
+            read_bounded(&path, 100).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
     }
 
     #[test]
@@ -131,7 +141,10 @@ mod tests {
         let path = unique_test_dir("safe_file_fifo").join("pipe.stl");
         let c_path = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
-        assert_eq!(open_regular(&path).unwrap_err().kind(), ErrorKind::InvalidInput);
+        assert_eq!(
+            open_regular(&path).unwrap_err().kind(),
+            ErrorKind::InvalidInput
+        );
     }
 
     /// Every parser entry that takes a path must reject special files at once.
@@ -170,7 +183,10 @@ mod tests {
         let path = dir.join("a.db");
         let file = create_new_private(&path).unwrap();
         assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(create_new_private(&path).unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(
+            create_new_private(&path).unwrap_err().kind(),
+            ErrorKind::AlreadyExists
+        );
 
         let target = dir.join("victim.txt");
         std::fs::write(&target, b"KEEP").unwrap();

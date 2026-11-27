@@ -15,13 +15,13 @@
 use super::*;
 use crate::invoke::{StartSyncApplied, StartSyncPhase, StartSyncState};
 use katalog_core::disk_apply::{self, Anchored, CatalogPaths};
-use katalog_core::fsops::FsDatabase;
 use katalog_core::disk_report::{self, RootStatus};
 use katalog_core::disk_sync_settings::{self, SETTING_AUTO_ADD, SETTING_ON_START};
-use std::path::PathBuf;
-use std::sync::Weak;
+use katalog_core::fsops::FsDatabase;
 #[cfg(test)]
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Weak;
 
 /// New files one run takes over; more stay open for the manual comparison.
 const MAX_ADD: usize = 200;
@@ -37,7 +37,11 @@ pub(crate) struct Timing {
 }
 impl Default for Timing {
     fn default() -> Self {
-        Self { first_wait: Duration::from_secs(5), retry_wait: Duration::from_secs(60), deadline: Duration::from_secs(120) }
+        Self {
+            first_wait: Duration::from_secs(5),
+            retry_wait: Duration::from_secs(60),
+            deadline: Duration::from_secs(120),
+        }
     }
 }
 
@@ -56,7 +60,8 @@ enum Outcome {
 pub(crate) type RowHook = Arc<dyn Fn(usize) + Send + Sync>;
 #[cfg(test)]
 pub(crate) fn row_hooks() -> &'static Mutex<HashMap<PathBuf, RowHook>> {
-    static HOOKS: std::sync::OnceLock<Mutex<HashMap<PathBuf, RowHook>>> = std::sync::OnceLock::new();
+    static HOOKS: std::sync::OnceLock<Mutex<HashMap<PathBuf, RowHook>>> =
+        std::sync::OnceLock::new();
     HOOKS.get_or_init(Default::default)
 }
 
@@ -78,7 +83,11 @@ pub(crate) fn start_with(app: &Arc<App>, timing: Timing) -> Option<tokio::task::
     if !enabled {
         return None;
     }
-    store.set(StartSyncState { busy: true, state: StartSyncPhase::Running, ..Default::default() });
+    store.set(StartSyncState {
+        busy: true,
+        state: StartSyncPhase::Running,
+        ..Default::default()
+    });
     // Startup holds the instance lock already; a sleeping task must not keep the app (and with
     // it that lock) alive after the server is gone.
     let weak = Arc::downgrade(app);
@@ -98,7 +107,10 @@ pub(crate) fn start_with(app: &Arc<App>, timing: Timing) -> Option<tokio::task::
         store.set(match outcome {
             Outcome::Done(state) => state,
             Outcome::Off => StartSyncState::default(),
-            Outcome::Busy | Outcome::Skipped => StartSyncState { state: StartSyncPhase::Skipped, ..Default::default() },
+            Outcome::Busy | Outcome::Skipped => StartSyncState {
+                state: StartSyncPhase::Skipped,
+                ..Default::default()
+            },
         });
     }))
 }
@@ -130,10 +142,14 @@ async fn once(app: Arc<App>, weak: &Weak<App>, timing: Timing) -> Outcome {
 
 /// Import place and runtime lock, like every file action. Never waits.
 fn attempt(app: &Arc<App>, cancel: &Arc<AtomicBool>, timing: Timing) -> Outcome {
-    let Some(rt) = app.fileops.clone() else { return Outcome::Skipped };
+    let Some(rt) = app.fileops.clone() else {
+        return Outcome::Skipped;
+    };
     let _import = match &app.uploads {
         Some(upload) => {
-            let Ok(place) = upload.active.clone().try_acquire_owned() else { return Outcome::Busy };
+            let Ok(place) = upload.active.clone().try_acquire_owned() else {
+                return Outcome::Busy;
+            };
             match upload.store.has_importing() {
                 Ok(false) => Some(place),
                 Ok(true) => return Outcome::Busy,
@@ -156,7 +172,12 @@ fn attempt(app: &Arc<App>, cancel: &Arc<AtomicBool>, timing: Timing) -> Outcome 
     outcome
 }
 
-fn work(app: &Arc<App>, state: &mut RuntimeState, cancel: &Arc<AtomicBool>, timing: Timing) -> Outcome {
+fn work(
+    app: &Arc<App>,
+    state: &mut RuntimeState,
+    cancel: &Arc<AtomicBool>,
+    timing: Timing,
+) -> Outcome {
     let ops = &mut state.ops;
     // Read again: the switches may have changed while the run waited.
     let flags = ops.db.with_conn(|conn| {
@@ -176,10 +197,17 @@ fn work(app: &Arc<App>, state: &mut RuntimeState, cancel: &Arc<AtomicBool>, timi
     let report = disk_report::build_report_with(
         &snapshot,
         &app.config.file_roots,
-        disk_report::ReportOptions { limits: disk_report::Limits::default(), excluded: &excluded },
+        disk_report::ReportOptions {
+            limits: disk_report::Limits::default(),
+            excluded: &excluded,
+        },
     );
     // An unplugged or replaced drive must never lead to a change.
-    let unreachable = report.roots.iter().filter(|r| r.status != RootStatus::Ok).count();
+    let unreachable = report
+        .roots
+        .iter()
+        .filter(|r| r.status != RootStatus::Ok)
+        .count();
     if unreachable > 0 {
         return Outcome::Done(StartSyncState {
             ran: true,
@@ -215,7 +243,11 @@ fn work(app: &Arc<App>, state: &mut RuntimeState, cancel: &Arc<AtomicBool>, timi
             Err(_) => failed += 1,
         }
     }
-    let mut applied = StartSyncApplied { added: 0, renamed: 0, failed };
+    let mut applied = StartSyncApplied {
+        added: 0,
+        renamed: 0,
+        failed,
+    };
     if rows.is_empty() {
         result.applied = Some(applied);
         return Outcome::Done(result);
@@ -233,9 +265,18 @@ fn work(app: &Arc<App>, state: &mut RuntimeState, cancel: &Arc<AtomicBool>, timi
             && started.elapsed() < timing.deadline
     });
     ops.db.cancellation = Some(cancellation.clone());
-    let limits = app.config.upload.as_ref().map(|u| u.limits).unwrap_or_default();
+    let limits = app
+        .config
+        .upload
+        .as_ref()
+        .map(|u| u.limits)
+        .unwrap_or_default();
     let step_fn = |file: &std::fs::File| crate::write::step_metadata(&app.geometry.step, file);
-    let step = app.geometry.step.available().then_some(&step_fn as katalog_core::rescan::StepReader<'_>);
+    let step = app
+        .geometry
+        .step
+        .available()
+        .then_some(&step_fn as katalog_core::rescan::StepReader<'_>);
     let mut aborted = false;
     for row in &rows {
         if !cancellation.allowed() {
@@ -244,7 +285,10 @@ fn work(app: &Arc<App>, state: &mut RuntimeState, cancel: &Arc<AtomicBool>, timi
         }
         match disk_apply::read_new_file(row, &anchored, limits, step) {
             Err(_) => applied.failed += 1,
-            Ok(prepared) => match ops.db.with_conn(|conn| Ok(disk_apply::store_new_file(conn, &anchored, prepared))) {
+            Ok(prepared) => match ops
+                .db
+                .with_conn(|conn| Ok(disk_apply::store_new_file(conn, &anchored, prepared)))
+            {
                 Ok(Ok(_)) => applied.added += 1,
                 Ok(Err(_)) => applied.failed += 1,
                 // Interrupted by maintenance or the time limit: nothing of this row was kept.
@@ -256,16 +300,22 @@ fn work(app: &Arc<App>, state: &mut RuntimeState, cancel: &Arc<AtomicBool>, timi
         }
         #[cfg(test)]
         {
-            let hook = row_hooks().lock().unwrap().get(&app.config.db_path).cloned();
+            let hook = row_hooks()
+                .lock()
+                .unwrap()
+                .get(&app.config.db_path)
+                .cloned();
             if let Some(hook) = hook {
                 hook(applied.added + applied.failed);
             }
         }
     }
     if aborted {
-        eprintln!("start comparison stopped early: added={} failed={}", applied.added, applied.failed);
+        eprintln!(
+            "start comparison stopped early: added={} failed={}",
+            applied.added, applied.failed
+        );
     }
     result.applied = Some(applied);
     Outcome::Done(result)
 }
-

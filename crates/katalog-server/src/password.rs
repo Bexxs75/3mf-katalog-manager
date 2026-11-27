@@ -58,7 +58,9 @@ pub(crate) fn check_hash(hash: &PasswordHash<'_>) -> Result<(), String> {
     }
     let params = Params::try_from(hash).map_err(|_| invalid())?;
     if hash.hash.is_some_and(|h| h.len() > ARGON_MAX_OUTPUT_BYTES)
-        || hash.salt.is_some_and(|salt| salt.as_str().len() > ARGON_MAX_SALT_CHARS)
+        || hash
+            .salt
+            .is_some_and(|salt| salt.as_str().len() > ARGON_MAX_SALT_CHARS)
     {
         return Err(invalid());
     }
@@ -66,7 +68,9 @@ pub(crate) fn check_hash(hash: &PasswordHash<'_>) -> Result<(), String> {
         || params.t_cost() > ARGON_MAX_ITERATIONS
         || params.p_cost() > ARGON_MAX_PARALLELISM
     {
-        return Err("Argon2-Parameter des Passwort-Hashes überschreiten die erlaubten Obergrenzen".into());
+        return Err(
+            "Argon2-Parameter des Passwort-Hashes überschreiten die erlaubten Obergrenzen".into(),
+        );
     }
     Ok(())
 }
@@ -250,7 +254,10 @@ pub fn validate_writable(path: &Path) -> Result<(), String> {
 }
 
 pub fn write_auth(path: &Path, auth: &AuthFile) -> Result<(), String> {
-    check_hash(&PasswordHash::new(&auth.password_hash).map_err(|_| "Ungültiger Passwort-Hash".to_owned())?)?;
+    check_hash(
+        &PasswordHash::new(&auth.password_hash)
+            .map_err(|_| "Ungültiger Passwort-Hash".to_owned())?,
+    )?;
     validate_writable(path)?;
     let parent = path
         .parent()
@@ -460,7 +467,10 @@ impl PolicyViolation {
     /// Values for the placeholders of the translated text.
     pub fn params(self) -> Vec<String> {
         match self {
-            Self::Length => vec![MIN_PASSWORD_CHARS.to_string(), MAX_PASSWORD_CHARS.to_string()],
+            Self::Length => vec![
+                MIN_PASSWORD_CHARS.to_string(),
+                MAX_PASSWORD_CHARS.to_string(),
+            ],
             Self::Unchanged | Self::Guessable => Vec::new(),
         }
     }
@@ -624,7 +634,9 @@ mod tests {
         let tail = good.split('$').skip(4).collect::<Vec<_>>().join("$");
         let with = |params: &str| format!("$argon2id$v=19${params}${tail}");
         // Exactly at the limits is still fine; one step above is refused.
-        let at_limit = with(&format!("m={ARGON_MAX_MEMORY_KIB},t={ARGON_MAX_ITERATIONS},p={ARGON_MAX_PARALLELISM}"));
+        let at_limit = with(&format!(
+            "m={ARGON_MAX_MEMORY_KIB},t={ARGON_MAX_ITERATIONS},p={ARGON_MAX_PARALLELISM}"
+        ));
         assert!(check_hash(&PasswordHash::new(&at_limit).unwrap()).is_ok());
         for bad in [
             format!("m={},t=2,p=1", ARGON_MAX_MEMORY_KIB + 1),
@@ -635,20 +647,35 @@ mod tests {
             "m=19456,t=2,p=255".to_owned(),
         ] {
             let hash = with(&bad);
-            assert!(check_hash(&PasswordHash::new(&hash).unwrap()).is_err(), "{bad}");
+            assert!(
+                check_hash(&PasswordHash::new(&hash).unwrap()).is_err(),
+                "{bad}"
+            );
             // Verification refuses before computing anything (this would otherwise allocate GiB).
             let started = std::time::Instant::now();
-            assert!(verify_password(hash.clone(), PASSWORD.into()).await.is_err(), "{bad}");
+            assert!(
+                verify_password(hash.clone(), PASSWORD.into())
+                    .await
+                    .is_err(),
+                "{bad}"
+            );
             assert!(started.elapsed() < Duration::from_secs(1), "{bad}");
             // Reading a stored file and writing one refuse it as well.
             let p = path();
-            let auth = AuthFile { version: 1, password_hash: hash, must_change: false, updated_at: 1 };
+            let auth = AuthFile {
+                version: 1,
+                password_hash: hash,
+                must_change: false,
+                updated_at: 1,
+            };
             assert!(write_auth(&p, &auth).is_err(), "{bad}");
             fs::write(&p, serde_json::to_vec(&auth).unwrap()).unwrap();
             assert!(read_auth(&p).is_err(), "{bad}");
         }
         // Counter-check: the valid hash still verifies, with the right and the wrong password.
-        assert!(verify_password(good.clone(), PASSWORD.into()).await.unwrap());
+        assert!(verify_password(good.clone(), PASSWORD.into())
+            .await
+            .unwrap());
         assert!(!verify_password(good, "falsch".into()).await.unwrap());
     }
     #[tokio::test]
@@ -686,10 +713,14 @@ mod tests {
         let p = path();
         let short = bootstrap(&p, Some("kurz".into()), None).await.unwrap();
         assert!(short.must_change);
-        assert!(verify_password(short.password_hash.clone(), "kurz".into()).await.unwrap());
+        assert!(verify_password(short.password_hash.clone(), "kurz".into())
+            .await
+            .unwrap());
         fs::remove_dir_all(p.parent().unwrap()).unwrap();
         let p = path();
-        let exactly_twelve = bootstrap(&p, Some("123456789012".into()), None).await.unwrap();
+        let exactly_twelve = bootstrap(&p, Some("123456789012".into()), None)
+            .await
+            .unwrap();
         assert!(!exactly_twelve.must_change);
         fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
@@ -705,7 +736,9 @@ mod tests {
         let generated = bootstrap(&p, None, None).await.unwrap();
         let secret = strip_line_ending(fs::read_to_string(initial_password_path(&p)).unwrap());
         assert_ne!(secret, "stale");
-        assert!(verify_password(generated.password_hash, secret).await.unwrap());
+        assert!(verify_password(generated.password_hash, secret)
+            .await
+            .unwrap());
         // A chosen password at the next start removes the file even when it was never "changed" here.
         let mut auth = read_auth(&p).unwrap();
         auth.must_change = false;
@@ -745,11 +778,18 @@ mod tests {
         let initial = initial_password_path(&p);
         let secret = strip_line_ending(fs::read_to_string(&initial).unwrap());
         assert_eq!(secret.chars().count(), 20);
-        assert!(verify_password(generated.password_hash.clone(), secret.clone()).await.unwrap());
+        assert!(
+            verify_password(generated.password_hash.clone(), secret.clone())
+                .await
+                .unwrap()
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(&initial).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                fs::metadata(&initial).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
         // Restarting before the change keeps the file; the password is still the start password.
         bootstrap(&p, None, None).await.unwrap();

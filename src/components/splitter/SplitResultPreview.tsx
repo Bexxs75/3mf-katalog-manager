@@ -1,0 +1,59 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useT } from '../../i18n/LanguageContext';
+import { getSplitGeometry, type SplitOutput } from '../../lib/api/splitter';
+import { decodeModelGeometry, type ParsedMesh } from '../../lib/parseModelGeometry';
+import { toAppError, type AppError } from '../../lib/errors';
+import { boundsOf, centerOf, normalize, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
+import { catalogActionButton } from '../CatalogActionDialog';
+import { SplitErrorText } from './useSplitOperation';
+import { SplitPreview } from './SplitPreview';
+
+export function SplitResultPreview({ result, planes, spread, highlighted }: {
+  result: SplitOutput; planes: CutPlane[]; spread: number; highlighted: number | null;
+}) {
+  const t = useT();
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ result: SplitOutput; parts: ParsedMesh[][] } | null>(null);
+  const [error, setError] = useState<AppError | null>(null);
+  const [done, setDone] = useState(0);
+  const count = 'files' in result ? result.files.length : result.parts.length;
+  useEffect(() => {
+    let current = true;
+    setState(null); setError(null); setDone(0);
+    const files = 'files' in result ? result.files : result.parts.map(part => part.file);
+    Promise.all(files.map(async file => {
+      if (!file) throw { message: 'splitResultGeometryMissing', expected: true };
+      const { meshes } = decodeModelGeometry(await getSplitGeometry(result.sessionId, file));
+      if (!boundsOf(meshes.map(mesh => mesh.position))) throw { message: 'splitResultGeometryMissing', expected: true };
+      if (current) setDone(n => n + 1);
+      return meshes;
+    })).then(parts => { if (current) setState({ result, parts }); }).catch(e => { if (current) setError(toAppError(e)); });
+    return () => { current = false; };
+  }, [result, attempt]);
+  const geometry = useMemo(() => {
+    if (!state || state.result !== result) return null;
+    const meshes = state.parts.flat();
+    const box = boundsOf(meshes.map(mesh => mesh.position));
+    if (!box) return null;
+    const center = centerOf(box);
+    let firstMesh = 0;
+    const parts = state.parts.map((part, index) => {
+      const partCenter = centerOf(boundsOf(part.map(mesh => mesh.position))!);
+      let direction: Vec3;
+      if ('parts' in result && planes.length) {
+        direction = [0, 0, 0];
+        result.parts[index].sides.forEach((side, p) => planes[p]?.normal.forEach((value, k) => { direction[k] += side * value / 2; }));
+      } else {
+        direction = normalize(partCenter.map((value, k) => value - center[k]) as Vec3);
+        if (direction.every(value => value === 0)) direction = [Math.cos(index * 2 * Math.PI / count), Math.sin(index * 2 * Math.PI / count), 0];
+      }
+      const item = { index: 'parts' in result ? result.parts[index].index : index, firstMesh, meshCount: part.length, direction };
+      firstMesh += part.length;
+      return item;
+    });
+    return { meshes, box, parts };
+  }, [state, result, planes, count]);
+  if (error) return <div role="alert" className="p-4 text-small text-[var(--crit)]"><SplitErrorText error={error} /><button className={`${catalogActionButton} block mt-2`} onClick={() => setAttempt(n => n + 1)}>{t('splitterRetry')}</button></div>;
+  if (!geometry) return <div role="status" className="p-4 text-small"><p>{t('splitLoadingParts')} · {done}/{count}</p><progress aria-label={t('splitLoadingParts')} className="w-full" max={count || 1} value={done} /></div>;
+  return <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={spread} showCaps={false} resultParts={geometry.parts} highlighted={highlighted} />;
+}

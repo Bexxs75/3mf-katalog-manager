@@ -34,7 +34,10 @@ pub(super) fn remove_files_with_conn(conn: &Connection, file_ids: Vec<String>) -
     Ok(removed)
 }
 
-pub(super) fn folder_summary_with_conn(conn: &Connection, folder_id: &str) -> CmdResult<FolderRemovalSummary> {
+pub(super) fn folder_summary_with_conn(
+    conn: &Connection,
+    folder_id: &str,
+) -> CmdResult<FolderRemovalSummary> {
     let s = catalog_removal::folder_summary(conn, parse_id(folder_id)?)?;
     Ok(FolderRemovalSummary {
         name: s.name,
@@ -59,7 +62,10 @@ pub(super) fn reset_with_conn(conn: &Connection) -> CmdResult<CatalogRemovalCoun
 }
 
 fn count_of(c: catalog_removal::CatalogRemovalCount) -> CatalogRemovalCount {
-    CatalogRemovalCount { model_count: c.model_count, folder_count: c.folder_count }
+    CatalogRemovalCount {
+        model_count: c.model_count,
+        folder_count: c.folder_count,
+    }
 }
 
 #[tauri::command]
@@ -165,7 +171,11 @@ mod tests {
             .unwrap();
             conn.execute("INSERT INTO print_log (file_id, printed_at, created_at) VALUES (?1, 'today', 'today')", [id]).unwrap();
             conn.execute("INSERT INTO file_print_info (file_id, reader_version, read_at, slice_state, settings_state) VALUES (?1, 1, 'today', 'no_slice_data', 'read')", [id]).unwrap();
-            conn.execute("INSERT INTO file_print_plates (file_id, plate_index) VALUES (?1, 1)", [id]).unwrap();
+            conn.execute(
+                "INSERT INTO file_print_plates (file_id, plate_index) VALUES (?1, 1)",
+                [id],
+            )
+            .unwrap();
         }
         conn.execute(
             "UPDATE files SET queue_position = 1 WHERE id = ?1",
@@ -185,12 +195,32 @@ mod tests {
         for mode in ["files", "folder", "reset"] {
             let (conn, root, _child, active, _trash) = fixture();
             let other_folder = db::insert_folder(&conn, "other").unwrap();
-            let kept = db::test_insert_minimal_file(&conn, "/catalog/other/c.stl", Some(other_folder)).unwrap();
-            let kept_too = db::test_insert_minimal_file(&conn, "/catalog/other/d.stl", Some(other_folder)).unwrap();
+            let kept =
+                db::test_insert_minimal_file(&conn, "/catalog/other/c.stl", Some(other_folder))
+                    .unwrap();
+            let kept_too =
+                db::test_insert_minimal_file(&conn, "/catalog/other/d.stl", Some(other_folder))
+                    .unwrap();
             // One bundle of the file that goes and one that stays whole; the trashed file is a member too.
-            let pair = db::bundles::create_bundle(&conn, "Pair", db::bundles::BundleKind::Parts, &[active, kept], "t").unwrap();
-            let member_to_trash = db::test_insert_minimal_file(&conn, "/catalog/other/e.stl", Some(other_folder)).unwrap();
-            let pair_with_trash = db::bundles::create_bundle(&conn, "Trash", db::bundles::BundleKind::Variants, &[member_to_trash, kept_too], "t").unwrap();
+            let pair = db::bundles::create_bundle(
+                &conn,
+                "Pair",
+                db::bundles::BundleKind::Parts,
+                &[active, kept],
+                "t",
+            )
+            .unwrap();
+            let member_to_trash =
+                db::test_insert_minimal_file(&conn, "/catalog/other/e.stl", Some(other_folder))
+                    .unwrap();
+            let pair_with_trash = db::bundles::create_bundle(
+                &conn,
+                "Trash",
+                db::bundles::BundleKind::Variants,
+                &[member_to_trash, kept_too],
+                "t",
+            )
+            .unwrap();
             db::soft_delete_file(&conn, member_to_trash, Some("/trash/e.stl"), "today").unwrap();
             match mode {
                 "files" => {
@@ -207,14 +237,24 @@ mod tests {
             if mode == "reset" {
                 assert!(left.is_none(), "{mode}: a reset removes every bundle");
             } else {
-                assert_eq!(left.map(|b| b.members.len()), Some(1), "{mode}: a bundle left with one member stays");
+                assert_eq!(
+                    left.map(|b| b.members.len()),
+                    Some(1),
+                    "{mode}: a bundle left with one member stays"
+                );
             }
             let trash_bundle = db::bundles::get_bundle(&conn, pair_with_trash).unwrap();
             if mode == "reset" {
-                assert!(trash_bundle.is_none(), "{mode}: a reset removes every bundle");
+                assert!(
+                    trash_bundle.is_none(),
+                    "{mode}: a reset removes every bundle"
+                );
                 assert_eq!(count(&conn, "bundle_members"), 0);
             } else {
-                assert!(trash_bundle.is_some(), "{mode}: a trashed member keeps its bundle");
+                assert!(
+                    trash_bundle.is_some(),
+                    "{mode}: a trashed member keeps its bundle"
+                );
             }
         }
     }
@@ -264,7 +304,13 @@ mod tests {
                 assert_eq!(std::fs::read(path).unwrap(), b"unchanged bytes");
             }
             // Only the trashed file's rows remain; the removed file's print data went with it.
-            for table in ["file_metadata", "file_materials", "print_log", "file_print_info", "file_print_plates"] {
+            for table in [
+                "file_metadata",
+                "file_materials",
+                "print_log",
+                "file_print_info",
+                "file_print_plates",
+            ] {
                 assert_eq!(count(&conn, table), 1, "{mode}: {table}");
             }
             for table in ["tags", "collections", "file_tags", "collection_files"] {
@@ -436,9 +482,14 @@ mod tests {
     fn file_removal_rejects_unknown_and_trashed_ids_without_deleting_anything() {
         let (conn, _root, _child, active, trash) = fixture();
         for bad in [trash, 9999] {
-            let err = remove_files_with_conn(&conn, vec![active.to_string(), bad.to_string()]).unwrap_err();
+            let err = remove_files_with_conn(&conn, vec![active.to_string(), bad.to_string()])
+                .unwrap_err();
             assert!(err.is(ErrorCode::ModelNotFoundOrTrashed, &[]), "{bad}");
-            assert_eq!(file_count(&conn), 2, "the valid id must survive a rejected batch");
+            assert_eq!(
+                file_count(&conn),
+                2,
+                "the valid id must survive a rejected batch"
+            );
         }
         for bad in ["0", "-3", "abc", ""] {
             let err = remove_files_with_conn(&conn, vec![bad.to_string()]).unwrap_err();
@@ -457,7 +508,15 @@ mod tests {
         assert_eq!(remove_files_with_conn(&conn, vec![]).unwrap(), 0);
         // The desktop command has no batch limit; select-all on a large catalog relies on it.
         let ids: Vec<String> = (0..250)
-            .map(|i| db::test_insert_minimal_file(&conn, &format!("/catalog/child/bulk{i}.stl"), Some(child)).unwrap().to_string())
+            .map(|i| {
+                db::test_insert_minimal_file(
+                    &conn,
+                    &format!("/catalog/child/bulk{i}.stl"),
+                    Some(child),
+                )
+                .unwrap()
+                .to_string()
+            })
             .collect();
         assert_eq!(remove_files_with_conn(&conn, ids).unwrap(), 250);
         assert_eq!(file_count(&conn), 1, "only the trashed row remains");
@@ -467,9 +526,22 @@ mod tests {
     fn file_removal_keeps_tags_and_drops_dependent_rows_with_the_file() {
         let (conn, _root, _child, active, trash) = fixture();
         related_rows(&conn, active, trash);
-        db::companions::insert_companion(&conn, active, "p.png", "/catalog/child/p.png", "image", None, "now").unwrap();
+        db::companions::insert_companion(
+            &conn,
+            active,
+            "p.png",
+            "/catalog/child/p.png",
+            "image",
+            None,
+            "now",
+        )
+        .unwrap();
         remove_files_with_conn(&conn, vec![active.to_string()]).unwrap();
-        assert_eq!(count(&conn, "tags"), 1, "unused tags are not cleaned up here");
+        assert_eq!(
+            count(&conn, "tags"),
+            1,
+            "unused tags are not cleaned up here"
+        );
         assert_eq!(count(&conn, "companion_files"), 0);
         // The trashed model's rows are untouched.
         assert_eq!(count(&conn, "file_tags"), 1);
@@ -492,13 +564,27 @@ mod companion_tests {
         std::fs::create_dir(&extras).unwrap();
         let companion = extras.join("pic.png");
         std::fs::write(&companion, b"\x89PNG\r\n\x1a\n").unwrap();
-        db::companions::insert_companion(&conn, id, "pic.png", &companion.to_string_lossy(), "image", None, "now").unwrap();
+        db::companions::insert_companion(
+            &conn,
+            id,
+            "pic.png",
+            &companion.to_string_lossy(),
+            "image",
+            None,
+            "now",
+        )
+        .unwrap();
 
         remove_files_with_conn(&conn, vec![id.to_string()]).unwrap();
 
-        let rows: i64 = conn.query_row("SELECT COUNT(*) FROM companion_files", [], |r| r.get(0)).unwrap();
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM companion_files", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(rows, 0, "the rows go with the model entry");
-        assert!(companion.is_file() && model_path.is_file(), "nothing on disk is deleted");
+        assert!(
+            companion.is_file() && model_path.is_file(),
+            "nothing on disk is deleted"
+        );
     }
 
     #[test]
@@ -506,16 +592,34 @@ mod companion_tests {
         for mode in ["folder", "reset"] {
             let dir = unique_test_dir(&format!("catalog_remove_companions_{mode}"));
             let conn = db::connect_in_memory().unwrap();
-            let folder = db::insert_folder_with_parent(&conn, "f", None, &dir.to_string_lossy()).unwrap();
+            let folder =
+                db::insert_folder_with_parent(&conn, "f", None, &dir.to_string_lossy()).unwrap();
             let model_path = dir.join("Foo.3mf");
             std::fs::write(&model_path, b"model").unwrap();
-            let id = db::test_insert_minimal_file(&conn, &model_path.to_string_lossy(), Some(folder)).unwrap();
+            let id =
+                db::test_insert_minimal_file(&conn, &model_path.to_string_lossy(), Some(folder))
+                    .unwrap();
             let companion = dir.join("Foo_extras").join("pic.png");
             std::fs::create_dir(companion.parent().unwrap()).unwrap();
             std::fs::write(&companion, b"\x89PNG\r\n\x1a\n").unwrap();
-            db::companions::insert_companion(&conn, id, "pic.png", &companion.to_string_lossy(), "image", None, "now").unwrap();
-            if mode == "folder" { remove_folder_with_conn(&conn, &folder.to_string()).unwrap(); } else { reset_with_conn(&conn).unwrap(); }
-            let rows: i64 = conn.query_row("SELECT COUNT(*) FROM companion_files", [], |r| r.get(0)).unwrap();
+            db::companions::insert_companion(
+                &conn,
+                id,
+                "pic.png",
+                &companion.to_string_lossy(),
+                "image",
+                None,
+                "now",
+            )
+            .unwrap();
+            if mode == "folder" {
+                remove_folder_with_conn(&conn, &folder.to_string()).unwrap();
+            } else {
+                reset_with_conn(&conn).unwrap();
+            }
+            let rows: i64 = conn
+                .query_row("SELECT COUNT(*) FROM companion_files", [], |r| r.get(0))
+                .unwrap();
             assert_eq!(rows, 0, "{mode}");
             assert!(companion.is_file(), "{mode}");
         }

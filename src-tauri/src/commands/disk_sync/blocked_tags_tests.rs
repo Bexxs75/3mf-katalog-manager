@@ -1,7 +1,6 @@
 //! Blocked automatic tags must hold on every path that assigns tags by itself.
 use super::*;
 
-
 struct Fixture {
     base: PathBuf,
     conn: Connection,
@@ -15,11 +14,13 @@ impl Drop for Fixture {
 impl Fixture {
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!(
-            "blocked-tags-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        let base = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!(
+                "blocked-tags-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
         std::fs::create_dir(&base).unwrap();
         let root = base.join("models");
         std::fs::create_dir(&root).unwrap();
@@ -31,11 +32,20 @@ impl Fixture {
         let path = self.root.join(name);
         // Different content per name: an identical file would be skipped as a duplicate.
         let size = 1 + name.len();
-        std::fs::write(&path, format!("v 0 0 0\nv {size} 0 0\nv 0 {size} 0\nf 1 2 3\n")).unwrap();
+        std::fs::write(
+            &path,
+            format!("v 0 0 0\nv {size} 0 0\nv 0 {size} 0\nf 1 2 3\n"),
+        )
+        .unwrap();
         path
     }
     fn tags_of(&self, name: &str) -> Vec<String> {
-        let id = db::list_files(&self.conn).unwrap().into_iter().find(|f| f.name == name).unwrap().id;
+        let id = db::list_files(&self.conn)
+            .unwrap()
+            .into_iter()
+            .find(|f| f.name == name)
+            .unwrap()
+            .id;
         let mut tags: Vec<String> = db::list_all_file_tags(&self.conn)
             .unwrap()
             .into_iter()
@@ -52,7 +62,10 @@ fn the_tiny_model_gets_both_tags_while_nothing_is_blocked() {
     let mut f = Fixture::new();
     let path = f.model("Kabelhalter.obj");
     files::import_many_with_conn(&mut f.conn, vec![path]).unwrap();
-    assert_eq!(f.tags_of("Kabelhalter.obj"), vec!["kabelhalter", "miniatur"]);
+    assert_eq!(
+        f.tags_of("Kabelhalter.obj"),
+        vec!["kabelhalter", "miniatur"]
+    );
 }
 
 #[test]
@@ -80,7 +93,12 @@ fn disk_sync_import_skips_blocked_tags() {
     f.model("Kabelhalter.obj");
     let preview = scan(&f.conn).unwrap();
     let selection = DiskSelection {
-        new_paths: preview.new_folders.into_iter().chain(preview.new_files).map(|e| e.path).collect(),
+        new_paths: preview
+            .new_folders
+            .into_iter()
+            .chain(preview.new_files)
+            .map(|e| e.path)
+            .collect(),
         ..Default::default()
     };
     apply(&mut f.conn, selection).unwrap();
@@ -99,7 +117,12 @@ fn a_tag_added_by_hand_is_never_blocked_and_existing_tags_stay() {
     let second = f.model("Zweites.obj");
     files::import_many_with_conn(&mut f.conn, vec![second]).unwrap();
     assert_eq!(f.tags_of("Zweites.obj"), vec!["zweites"]);
-    let id = db::list_files(&f.conn).unwrap().into_iter().find(|x| x.name == "Zweites.obj").unwrap().id;
+    let id = db::list_files(&f.conn)
+        .unwrap()
+        .into_iter()
+        .find(|x| x.name == "Zweites.obj")
+        .unwrap()
+        .id;
     files::add_tag_with_conn(&f.conn, id, "Miniatur").unwrap();
     assert_eq!(f.tags_of("Zweites.obj"), vec!["miniatur", "zweites"]);
 }
@@ -111,7 +134,10 @@ fn unblocking_restores_the_automatic_assignment() {
     db::blocked_tags::unblock_auto_tag(&f.conn, "MINIATURE").unwrap();
     let path = f.model("Kabelhalter.obj");
     files::import_many_with_conn(&mut f.conn, vec![path]).unwrap();
-    assert_eq!(f.tags_of("Kabelhalter.obj"), vec!["kabelhalter", "miniatur"]);
+    assert_eq!(
+        f.tags_of("Kabelhalter.obj"),
+        vec!["kabelhalter", "miniatur"]
+    );
 }
 
 #[test]
@@ -146,7 +172,12 @@ fn atomic_import_and_disk_sync_assign_no_automatic_tags_while_the_switch_is_off(
     f.model("Kabelhalter.obj");
     let preview = scan(&f.conn).unwrap();
     let selection = DiskSelection {
-        new_paths: preview.new_folders.into_iter().chain(preview.new_files).map(|e| e.path).collect(),
+        new_paths: preview
+            .new_folders
+            .into_iter()
+            .chain(preview.new_files)
+            .map(|e| e.path)
+            .collect(),
         ..Default::default()
     };
     apply(&mut f.conn, selection).unwrap();
@@ -162,7 +193,12 @@ fn switching_off_keeps_existing_tags_and_manual_tags_still_work() {
     assert_eq!(f.tags_of("Erstes.obj"), vec!["erstes", "miniatur"]);
     let second = f.model("Zweites.obj");
     files::import_many_with_conn(&mut f.conn, vec![second]).unwrap();
-    let id = db::list_files(&f.conn).unwrap().into_iter().find(|x| x.name == "Zweites.obj").unwrap().id;
+    let id = db::list_files(&f.conn)
+        .unwrap()
+        .into_iter()
+        .find(|x| x.name == "Zweites.obj")
+        .unwrap()
+        .id;
     files::add_tag_with_conn(&f.conn, id, "Miniatur").unwrap();
     assert_eq!(f.tags_of("Zweites.obj"), vec!["miniatur"]);
 }

@@ -7,17 +7,26 @@ pub enum DbError {
     Sqlite(rusqlite::Error),
     Other(String),
     /// The catalog was written by a newer app version; opening it with this one could lose data.
-    NewerSchema { found: i64, supported: i64 },
+    NewerSchema {
+        found: i64,
+        supported: i64,
+    },
     /// Rejected user input (e.g. an empty name): normal feedback, not a fault.
     Invalid(String),
     /// Rejected user input identified by a registered code; the interface turns it
     /// into text. `params` hold data only, never wording.
-    Coded { code: ErrorCode, params: Vec<String> },
+    Coded {
+        code: ErrorCode,
+        params: Vec<String>,
+    },
 }
 
 impl DbError {
     pub fn coded(code: ErrorCode) -> Self {
-        DbError::Coded { code, params: Vec::new() }
+        DbError::Coded {
+            code,
+            params: Vec::new(),
+        }
     }
 
     pub fn coded_with<I, S>(code: ErrorCode, params: I) -> Self
@@ -25,7 +34,10 @@ impl DbError {
         I: IntoIterator<Item = S>,
         S: ToString,
     {
-        DbError::Coded { code, params: params.into_iter().map(|p| p.to_string()).collect() }
+        DbError::Coded {
+            code,
+            params: params.into_iter().map(|p| p.to_string()).collect(),
+        }
     }
 }
 
