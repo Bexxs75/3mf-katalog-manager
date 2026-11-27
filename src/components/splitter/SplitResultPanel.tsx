@@ -1,4 +1,5 @@
 import { useId, type ReactNode, type RefObject } from 'react';
+import { FILAMENT_PALETTE } from '../../lib/filamentColors';
 import { useT } from '../../i18n/LanguageContext';
 import type { SavedParts, SplitPart, SplitOutput } from '../../lib/api/splitter';
 import { partLabel } from '../../lib/splitPlanes';
@@ -14,6 +15,7 @@ const cm3 = (mm3: number) => (mm3 / 1000).toLocaleString(undefined, { maximumFra
 const dims = (part: SplitPart) => [0, 1, 2].map(k => Math.round(part.bboxMax[k] - part.bboxMin[k])).join(' × ');
 
 interface Props {
+  onHighlight?: (index: number | null) => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
   result: SplitOutput;
   chosen: Set<number>;
@@ -30,7 +32,7 @@ interface Props {
 }
 
 /** The result of a cut; it takes the place of the tool tabs until the user goes back. */
-export function SplitResultPanel({ headingRef, result, chosen, onChosen, name, onName, placeholder, link, onLink, saving, saved, error }: Props) {
+export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onChosen, name, onName, placeholder, link, onLink, saving, saved, error }: Props) {
   const t = useT();
   const id = useId();
   const fileOutput = 'files' in result;
@@ -44,18 +46,23 @@ export function SplitResultPanel({ headingRef, result, chosen, onChosen, name, o
       <h3 ref={headingRef} id={`${id}-title`} tabIndex={-1} className="m-0 text-body font-semibold">
         {t('splitResultTitle').replace('{0}', String(fileOutput ? result.files.length : result.parts.length))}
       </h3>
+      {fileOutput && result.withConnectors && <p className="text-small font-semibold">{t('splitWithConnectors')}</p>}
       {!fileOutput && !result.exact && <p role="note" className="m-0 px-3 py-2 rounded-[3px] border border-[var(--crit)] text-small">{t('splitResultNotExact')}</p>}
       <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultHint')}</p>
       <ul className="m-0 p-0 list-none space-y-1">
-        {fileOutput ? result.files.map((file, index) => <li key={index}>
+        {fileOutput ? result.files.map((file, index) => <li key={index} onMouseEnter={() => onHighlight?.(index)} onMouseLeave={e => { if (!e.currentTarget.contains(document.activeElement)) onHighlight?.(null); }} onFocus={() => onHighlight?.(index)} onBlur={() => onHighlight?.(null)}>
           <label className="flex items-start gap-2 px-2 py-1.5 rounded-[3px] border border-[var(--line)] text-small">
             <input type="checkbox" className="mt-0.5" checked={chosen.has(index)} onChange={e => toggle(index, e.target.checked)} />
-            <span className="min-w-0 break-all">{file}</span>
+            <span aria-hidden="true" className="w-3 h-3 mt-1 shrink-0 border border-[var(--line-strong)]" style={{ background: FILAMENT_PALETTE[(index * 5 + 4) % FILAMENT_PALETTE.length] }} />
+            <span className="min-w-0 break-all">{file}{result.fileInfo?.find(info => info.file === file) && <span className="block text-caption tabular-nums text-[var(--ink-2)]">
+              {result.fileInfo.find(info => info.file === file)!.sizeMm.map(n => Math.round(n * 10) / 10).join(' × ')} mm · {t('splitTriangles').replace('{0}', result.fileInfo.find(info => info.file === file)!.triangles.toLocaleString())}
+            </span>}</span>
           </label>
         </li>) : result.parts.map(part => (
-          <li key={part.index}>
+          <li key={part.index} onMouseEnter={() => onHighlight?.(part.index)} onMouseLeave={e => { if (!e.currentTarget.contains(document.activeElement)) onHighlight?.(null); }} onFocus={() => onHighlight?.(part.index)} onBlur={() => onHighlight?.(null)}>
             <label className="flex items-start gap-2 px-2 py-1.5 rounded-[3px] border border-[var(--line)] text-small">
               <input type="checkbox" className="mt-0.5" checked={chosen.has(part.index)} onChange={e => toggle(part.index, e.target.checked)} />
+              <span aria-hidden="true" className="w-3 h-3 mt-1 shrink-0 border border-[var(--line-strong)]" style={{ background: FILAMENT_PALETTE[(part.index * 5 + 4) % FILAMENT_PALETTE.length] }} />
               <span className="min-w-0 flex-1">
                 <span className="font-semibold">{t('splitPartName').replace('{0}', String(part.index + 1)).replace('{1}', partLabel(part.sides))}</span>
                 <span className="block text-caption text-[var(--ink-2)] tabular-nums">

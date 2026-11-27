@@ -2988,6 +2988,14 @@ export interface Translations {
   splitConnPeg: string;
   splitConnPegPartial: string;
   splitConnPegBody: string;
+  splitCutFace: string;
+  splitConnAxialClearance: string;
+  splitConnSizeWarning: string;
+  splitConnLengthWarning: string;
+  splitWithConnectors: string;
+  splitBackToCut: string;
+  splitLoadingParts: string;
+  splitResultGeometryMissing: string;
   splitConnClearance: string;
   splitConnSize: string;
   splitConnLength: string;

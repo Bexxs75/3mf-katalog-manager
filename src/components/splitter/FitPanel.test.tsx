@@ -17,15 +17,16 @@ it('loads catalog printers, displays bed details and plans numbered faces with p
   await screen.findByText('Round', { selector: 'option' });
   expect(invoke).toHaveBeenCalledWith('list_printers');
   expect(screen.getByText(/Rund Ø 220 mm/)).toHaveTextContent('2 Sperrzonen');
-  expect(screen.getByLabelText(de.splitFitMargin)).toHaveAttribute('readonly');
+  expect(screen.getByLabelText(de.splitFitMargin)).toHaveValue(2);
+  fireEvent.change(screen.getByLabelText(de.splitFitMargin), { target: { value: '7' } });
   fireEvent.change(screen.getByLabelText(de.splitFitOrientation), { target: { value: 'fixed' } });
   fireEvent.click(screen.getByRole('button', { name: de.splitShowPlan }));
   expect(await screen.findByText(/A12 ↔ B12/)).toBeInTheDocument();
   expect(screen.getByText(de.splitAllFit)).toBeInTheDocument();
-  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'plan_fit', args: { printerId: '91', options: { orientation: 'fixed' } } }));
+  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'plan_fit', args: { printerId: '91', marginMm: 7, options: { orientation: 'fixed' } } }));
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
   await waitFor(() => expect(p.onResult).toHaveBeenCalledWith({ sessionId: 'fit', files: source.files, connectorParts: source.connectorParts }));
-  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'fit_to_printer', args: { printerId: '91', options: { orientation: 'fixed' } } }));
+  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'fit_to_printer', args: { printerId: '91', marginMm: 7, options: { orientation: 'fixed' } } }));
 });
 
 it.each([{ printers: [] }, { printers: [{ ...printer, bedXMm: null }] }])('explains missing printers or dimensions', async ({ printers }) => {

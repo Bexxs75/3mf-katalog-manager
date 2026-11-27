@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { FILAMENT_PALETTE } from '../../lib/filamentColors';
 import { useT } from '../../i18n/LanguageContext';
 import { createRenderLoop } from '../../lib/renderLoop';
 import { isWebGLUnavailable, markWebGLUnavailable } from '../../lib/webglAvailability';
 import type { ParsedMesh } from '../../lib/parseModelGeometry';
-import { centerOf, sectionSegments, sideCombinations, sizeOf, type Box, type CutPlane } from '../../lib/splitPlanes';
+import { centerOf, sectionSegments, sideCombinations, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
 
 /** More planes than this are drawn as widgets only: 2^n clipped copies get too heavy. */
 export const MAX_PREVIEW_PLANES = 3;
 
 interface Props {
+  resultParts?: { index: number; firstMesh: number; meshCount: number; direction: Vec3 }[];
+  highlighted?: number | null;
   meshes: ParsedMesh[];
   box: Box;
   planes: CutPlane[];
@@ -32,6 +35,7 @@ interface Scene {
   geometries: THREE.BufferGeometry[];
   dynamic: THREE.Group;
   invalidate: () => void;
+  frameScale: number;
 }
 
 const colour = (container: HTMLElement, token: string, fallback: string) => {
@@ -63,7 +67,7 @@ function disposeGroup(group: THREE.Group) {
  * clipped copy pulled apart along the plane normals, the planes as translucent
  * squares and their section outline as the edge of the cap.
  */
-export function SplitPreview({ meshes, box, planes, selected, spread, showCaps }: Props) {
+export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted }: Props) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<Scene | null>(null);
@@ -131,6 +135,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps }
       const { clientWidth: width, clientHeight: height } = container;
       if (!width || !height) return;
       camera.aspect = width / height;
+      camera.zoom = Math.min(1, camera.aspect);
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
       invalidate();
@@ -138,7 +143,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps }
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
     observer?.observe(container);
     resize();
-    sceneRef.current = { renderer, scene, camera, controls, root, geometries, dynamic, invalidate };
+    sceneRef.current = { renderer, scene, camera, controls, root, geometries, dynamic, invalidate, frameScale: 1 };
 
     return () => {
       observer?.disconnect();
@@ -171,7 +176,24 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps }
 
     const previewPlanes = planes.length <= MAX_PREVIEW_PLANES ? planes : [];
     const combos = previewPlanes.length ? sideCombinations(previewPlanes, box) : [[]];
-    for (const sides of combos) {
+    if (resultParts) {
+      for (const part of resultParts) {
+        const group = new THREE.Group();
+        group.position.set(...part.direction).multiplyScalar(spread);
+        const material = new THREE.MeshStandardMaterial({ color: FILAMENT_PALETTE[(part.index * 5 + 4) % FILAMENT_PALETTE.length], roughness: 0.55, metalness: 0.05, flatShading: true, side: THREE.DoubleSide });
+        for (const geometry of ctx.geometries.slice(part.firstMesh, part.firstMesh + part.meshCount)) {
+          group.add(new THREE.Mesh(geometry, material));
+          if (highlighted === part.index) {
+            const outline = new THREE.LineSegments(new THREE.EdgesGeometry(geometry), new THREE.LineBasicMaterial({ color: colour(container, '--ink', '#ffffff'), depthTest: false }));
+            outline.userData.ownGeometry = true;
+            outline.renderOrder = 1;
+            group.add(outline);
+          }
+        }
+        ctx.dynamic.add(group);
+      }
+    }
+    for (const sides of resultParts ? [] : combos) {
       const offset = new THREE.Vector3();
       sides.forEach((side, k) => offset.addScaledVector(new THREE.Vector3(...previewPlanes[k].normal), (side * spread) / 2));
       const clipping = sides.map((side, k) => keepPlane(previewPlanes[k], side, new THREE.Matrix4().makeTranslation(offset.x, offset.y, offset.z).premultiply(toWorld)));
@@ -219,8 +241,14 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps }
         }
       }
     });
+    if (resultParts) {
+      const maxDirection = Math.max(0, ...resultParts.map(part => Math.hypot(...part.direction)));
+      const frameScale = 1 + 2 * maxDirection * spread / Math.max(...size, 1);
+      ctx.camera.position.sub(ctx.controls.target).multiplyScalar(frameScale / ctx.frameScale).add(ctx.controls.target);
+      ctx.frameScale = frameScale;
+    }
     ctx.invalidate();
-  }, [planes, selected, spread, showCaps, meshes, box]);
+  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted]);
 
   return (
     <div className="relative h-full min-h-[280px] bg-[var(--plate,var(--panel-2))]">

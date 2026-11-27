@@ -10,9 +10,10 @@ import {
   cancelSplit, cutPlane, discardSplit, exportSplitParts, saveSplitToCatalog,
   type PartFormat, type SavedParts, type SplitProgress, type SplitOutput,
 } from '../lib/api/splitter';
-import { boundsOf, cutPlaneOf, defaultPlane, sizeOf, type Box } from '../lib/splitPlanes';
+import { boundsOf, cutPlaneOf, defaultPlane, sizeOf, type CutPlane, type Box } from '../lib/splitPlanes';
 import { ErrorText } from '../diagnostics/ErrorText';
 import { CatalogActionDialog, catalogActionBase, catalogActionButton } from './CatalogActionDialog';
+import { SplitResultPreview } from './splitter/SplitResultPreview';
 import { SplitPreview } from './splitter/SplitPreview';
 import { PlaneCutPanel, type PlaneCutSettings } from './splitter/PlaneCutPanel';
 import { ColorSplitPanel } from './splitter/ColorSplitPanel';
@@ -65,6 +66,12 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
   const [geometry, setGeometry] = useState<Geometry>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [tool, setTool] = useState<Tool>('plane');
+  const [visited, setVisited] = useState<Set<Tool>>(new Set(['plane']));
+  const selectTool = (next: Tool) => { setTool(next); setVisited(previous => new Set([...previous, next])); };
+  const [highlighted, setHighlighted] = useState<number | null>(null);
+  const [resultSpread, setResultSpread] = useState(0);
+  const sourceChosen = useRef<Set<number>>(new Set());
+  const sourcePlanes = useRef<CutPlane[]>([]);
   const [settings, setSettings] = useState<PlaneCutSettings | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'setup' });
   const [operationBusy, setOperationBusy] = useState(false);
@@ -138,7 +145,10 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
       if (!mountedRef.current) { void discardSplit(result.sessionId).catch(() => {}); return; }
       sessionsRef.current.add(result.sessionId);
       setLastResult(result);
-      setChosen(initialSelection(result.parts, settings.keep));
+      sourcePlanes.current = cutPlanes;
+      sourceChosen.current = initialSelection(result.parts, settings.keep);
+      setChosen(sourceChosen.current);
+      setHighlighted(null);
       setPhase({ kind: 'result', result });
       requestAnimationFrame(() => resultHeadingRef.current?.focus());
     }, error => {
@@ -152,7 +162,12 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
 
   const acceptResult = useCallback((result: SplitOutput) => {
     sessionsRef.current.add(result.sessionId);
-    setLastResult(result);
+    if (!('files' in result && result.withConnectors)) {
+      setLastResult(result);
+      sourcePlanes.current = [];
+      sourceChosen.current = 'files' in result ? new Set(result.files.map((_, index) => index)) : initialSelection(result.parts, 'both');
+    }
+    setHighlighted(null);
     setChosen('files' in result ? new Set(result.files.map((_, index) => index)) : initialSelection(result.parts, 'both'));
     setSaved(null); setSaveError(null);
     setPhase({ kind: 'result', result });
@@ -160,6 +175,7 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
   }, []);
 
   const backToSettings = () => {
+    if (phase.kind === 'result' && !('files' in phase.result && phase.result.withConnectors)) sourceChosen.current = new Set(chosen);
     setPhase({ kind: 'setup' });
     requestAnimationFrame(() => tabRefs.current[TOOLS.findIndex(x => x.id === tool)]?.focus());
   };
@@ -186,7 +202,7 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
         : event.key === 'Home' ? 0 : event.key === 'End' ? last : null;
     if (next === null) return;
     event.preventDefault();
-    setTool(TOOLS[next].id);
+    selectTool(TOOLS[next].id);
     tabRefs.current[next]?.focus();
   };
 
@@ -199,6 +215,10 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
       {phase.kind === 'result' && !running ? (
         <>
           <button type="button" className={catalogActionButton} onClick={backToSettings} disabled={!!saving || running}>{t('splitBackToSettings')}</button>
+          {'files' in phase.result && phase.result.withConnectors && lastResult && <button type="button" className={catalogActionButton} disabled={!!saving} onClick={() => {
+            setPhase({ kind: 'result', result: lastResult }); setChosen(new Set(sourceChosen.current)); setHighlighted(null); setSaved(null); setSaveError(null);
+            requestAnimationFrame(() => resultHeadingRef.current?.focus());
+          }}>{t('splitBackToCut')}</button>}
           <span className="flex-1" />
           <fieldset className="m-0 p-0 border-0 flex items-center gap-3 text-small">
             <legend className="sr-only">{t('splitFormat')}</legend>
@@ -235,13 +255,15 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
         {' · '}{t('splitOriginalUnchanged')}
       </p>
 
-        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]">
-          <div className="min-h-[300px] md:min-h-[460px] rounded-[3px] border border-[var(--line)] overflow-hidden">
-            {geometry.status === 'ready' && settings
-              ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={tool === 'plane' && !(phase.kind === 'result' && 'files' in phase.result) ? cutPlanes : []} selected={selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap} />
+        <div className="grid items-stretch gap-4 md:grid-cols-[minmax(0,1fr)_minmax(280px,400px)]">
+          <div className="relative min-w-0 min-h-[300px] md:min-h-[460px] rounded-[3px] border border-[var(--line)] overflow-hidden">
+            <div className="absolute inset-0">
+            {phase.kind === 'result' ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} /> : geometry.status === 'ready' && settings
+              ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={tool === 'plane' ? cutPlanes : []} selected={selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap} />
               : geometry.status === 'failed'
                 ? <p role="alert" className="m-0 p-4 text-small text-[var(--crit)]"><ErrorText error={geometry.error} /></p>
                 : <p role="status" className="m-0 p-4 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>}
+            </div>
           </div>
 
           <div className="min-w-0 space-y-3">
@@ -263,34 +285,36 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
               </div>
             )}
 
-            {phase.kind === 'result' ? (
-              <SplitResultPanel headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
+            {phase.kind === 'result' && <div className="space-y-3">
+              <label className="block text-small">{t('splitSpread')} · {resultSpread} mm
+                <input type="range" min={0} max={box ? Math.max(...sizeOf(box)) : 100} step={0.1} value={resultSpread} onChange={e => setResultSpread(Number(e.target.value))} className="block w-full accent-[var(--accent)]" />
+              </label>
+              <SplitResultPanel onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
                 name={name} onName={setName} placeholder={displayName(modelName).replace(/\.[^.]+$/, '')} link={link} onLink={setLink}
                 saving={saving} saved={saved} error={saveError ? <SplitErrorText error={saveError} /> : null} />
-            ) : (
-              <>
+            </div>}
+              <div hidden={phase.kind === 'result'}>
                 <div role="tablist" aria-label={t('splitToolsLabel')} className="grid grid-cols-2 border border-[var(--line-strong)] rounded-[3px] overflow-hidden">
                   {TOOLS.map((x, n) => (
                     <button key={x.id} ref={el => { tabRefs.current[n] = el; }} type="button" role="tab" id={`${id}-tab-${x.id}`}
                       aria-selected={tool === x.id} aria-controls={`${id}-panel-${x.id}`} tabIndex={tool === x.id ? 0 : -1}
-                      onClick={() => setTool(x.id)} onKeyDown={e => onTabKey(e, n)} disabled={running}
+                      onClick={() => selectTool(x.id)} onKeyDown={e => onTabKey(e, n)} disabled={running}
                       className={`min-h-9 px-2 py-1 text-small font-semibold text-left border-[var(--line)] ${n % 2 === 0 ? 'border-r' : ''} ${n < 2 ? 'border-b' : ''} ${tool === x.id ? 'bg-[var(--panel)] text-[var(--ink)] shadow-[inset_3px_0_0_var(--accent)]' : 'bg-[var(--panel-2)] text-[var(--ink-2)]'}`}>
                       <span className="text-caption text-[var(--ink-3)] mr-1">{n + 1}</span>{t(x.label)}
                     </button>
                   ))}
                 </div>
-                <div role="tabpanel" id={`${id}-panel-${tool}`} aria-labelledby={`${id}-tab-${tool}`} tabIndex={0} className="rounded-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
-                  <fieldset disabled={running} className="m-0 p-0 border-0 min-w-0">
-                  {tool === 'plane' && (box && settings
-                    ? <fieldset disabled={running} className="m-0 p-0 border-0"><PlaneCutPanel box={box} settings={settings} onChange={setSettings} /></fieldset>
+                {TOOLS.filter(x => visited.has(x.id)).map(x => <div key={x.id} hidden={tool !== x.id} role="tabpanel" id={`${id}-panel-${x.id}`} aria-labelledby={`${id}-tab-${x.id}`} tabIndex={0} className="rounded-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
+                  <fieldset disabled={running || phase.kind === 'result'} className="m-0 p-0 border-0 min-w-0">
+                  {x.id === 'plane' && (box && settings
+                    ? <PlaneCutPanel box={box} settings={settings} onChange={setSettings} />
                     : <p className="m-0 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>)}
-                  {tool === 'color' && <ColorSplitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} />}
-                  {tool === 'fit' && <FitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} />}
-                  {tool === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} chosen={chosen} onPlane={() => { setTool('plane'); requestAnimationFrame(() => tabRefs.current[0]?.focus()); }} />}
+                  {x.id === 'color' && <ColorSplitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} />}
+                  {x.id === 'fit' && <FitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} />}
+                  {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} chosen={sourceChosen.current} onPlane={() => { selectTool('plane'); requestAnimationFrame(() => tabRefs.current[0]?.focus()); }} />}
                   </fieldset>
-                </div>
-              </>
-            )}
+                </div>)}
+              </div>
           </div>
         </div>
     </CatalogActionDialog>

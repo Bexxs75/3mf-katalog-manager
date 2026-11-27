@@ -16,6 +16,7 @@ export function FitPanel({ fileId, onResult, onBusy }: ToolProps) {
   const [loadError, setLoadError] = useState<AppError | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [printerId, setPrinterId] = useState('');
+  const [margin, setMargin] = useState(2);
   const [orientation, setOrientation] = useState<'free' | 'fixed'>('free');
   const [plan, setPlan] = useState<FitResult | null>(null);
   useEffect(() => {
@@ -26,9 +27,10 @@ export function FitPanel({ fileId, onResult, onBusy }: ToolProps) {
   }, [attempt]);
   const printer = printers?.find(p => p.id === printerId);
   const dimensions = !!printer && [printer.bedXMm, printer.bedYMm, printer.bedZMm].every(v => v !== null && Number.isFinite(v) && v > 0);
+  const marginValid = Number.isFinite(margin) && margin >= 0 && margin <= 20;
   async function run(execute: boolean) {
-    if (!dimensions) return;
-    const response = await operation.run(execute ? 'fit_to_printer' : 'plan_fit', { printerId, options: { orientation } });
+    if (!dimensions || !marginValid) return;
+    const response = await operation.run(execute ? 'fit_to_printer' : 'plan_fit', { printerId, marginMm: margin, options: { orientation } });
     if (!response) return;
     setPlan(response.result);
     const result = fileResult(response);
@@ -48,14 +50,13 @@ export function FitPanel({ fileId, onResult, onBusy }: ToolProps) {
       </select>
       {printer && !dimensions && <p role="note">{t('splitPrinterDimensionsMissing')}</p>}
       {printer && dimensions && <p className="tabular-nums">{printer.bedShape === 'circle' ? t('splitRoundBed').replace('{0}', String(printer.bedXMm)) : `${printer.bedXMm} × ${printer.bedYMm} mm`} · {printer.bedZMm} mm<br />{t('splitKeepOuts').replace('{0}', String(printer.keepOuts?.length ?? 0))}</p>}
-      <NumberField label={t('splitFitMargin')} value={2} min={0} unit="mm" />
-      <p className="text-caption text-[var(--ink-2)]">{t('splitMarginFixed')}</p>
+      <NumberField label={t('splitFitMargin')} value={margin} onChange={value => { setMargin(value); setPlan(null); }} min={0} max={20} unit="mm" />
       <label htmlFor={`${id}-orientation`} className="block font-semibold">{t('splitFitOrientation')}</label>
       <select id={`${id}-orientation`} className={`${fieldClass} w-full`} value={orientation} onChange={e => { setOrientation(e.target.value as 'free' | 'fixed'); setPlan(null); }}>
         <option value="free">{t('splitFitFree')}</option><option value="fixed">{t('splitFitUpright')}</option>
       </select>
-      <div className="flex flex-wrap gap-2"><button className={catalogActionButton} disabled={!dimensions} onClick={() => void run(false)}>{t('splitShowPlan')}</button>
-        <button className={catalogActionButton} disabled={!dimensions || plan?.alreadyFits || (plan !== null && !plan.plans.every(p => p.plan.allFit))} onClick={() => void run(true)}>{t('splitRun')}</button></div>
+      <div className="flex flex-wrap gap-2"><button className={catalogActionButton} disabled={!dimensions || !marginValid} onClick={() => void run(false)}>{t('splitShowPlan')}</button>
+        <button className={catalogActionButton} disabled={!dimensions || !marginValid || plan?.alreadyFits || (plan !== null && !plan.plans.every(p => p.plan.allFit))} onClick={() => void run(true)}>{t('splitRun')}</button></div>
     </fieldset>
     {plan && <section aria-label={t('splitShowPlan')} className="space-y-2" aria-live="polite">
       {plan.alreadyFits ? <p>{t('splitAlreadyFits')}</p> : <>

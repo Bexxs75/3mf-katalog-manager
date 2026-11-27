@@ -120,14 +120,14 @@ export interface SplitOpArgs {
   check_mesh: { objectId?: number };
   color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch'; inlayDepthMm: number; mergeInverted: boolean };
   smooth_paint: { strength: number; maxMoveMm?: number; method?: 'laplace' | 'taubin' };
-  plan_fit: { printerId: string; options: { orientation: 'free' | 'fixed' } };
+  plan_fit: { printerId: string; marginMm?: number; options: { orientation: 'free' | 'fixed' } };
   fit_to_printer: SplitOpArgs['plan_fit'];
   repair_mesh: { holeFill: 'all' | 'none'; minPartVolume: number | null };
   simplify_mesh: { keepPercent: number };
   add_connectors: {
     parts: [{ input: string; partId: string; objectId?: number | null; caps: CapInfo[] }, { input: string; partId: string; objectId?: number | null; caps: CapInfo[] }];
     pairs: { capA: string; capB: string }[];
-    spec: { shape: 'triangular_prism' | 'cylinder' | 'cuboid'; peg: 'partial' | 'body'; sizeMm: number; lengthMm: number; clearanceMm: number };
+    spec: { shape: 'triangular_prism' | 'cylinder' | 'cuboid'; peg: 'partial' | 'body'; sizeMm: number; lengthMm: number; clearanceMm: number; axialClearanceMm?: number };
     count: { kind: 'area'; cm2: number } | { kind: 'fixed'; count: number };
     minWallMm: number; minSpacingMm: number;
   };
@@ -144,7 +144,8 @@ export interface SplitOpResults {
   add_connectors: { parts: { file: string; objectId: number | null; dowel: boolean; watertight: boolean; volumeMm3: number }[] };
 }
 export type SplitOp = keyof SplitOpArgs;
-export interface SplitOpResponse<T> { sessionId: string | null; result: T; files: string[] }
+export interface SplitFileInfo { file: string; triangles: number; sizeMm: [number, number, number] }
+export interface SplitOpResponse<T> { sessionId: string | null; result: T; files: string[]; fileInfo?: SplitFileInfo[] }
 
 export function runSplitOp<O extends SplitOp>(fileId: string, op: O, args: SplitOpArgs[O], onProgress: (p: SplitProgress) => void): Promise<SplitOpResponse<SplitOpResults[O]>> {
   if (isWeb()) return unavailable();
@@ -158,5 +159,10 @@ export interface FileSplitResult {
   sessionId: string;
   files: string[];
   connectorParts: ConnectorSourcePart[];
+  fileInfo?: SplitFileInfo[];
+  withConnectors?: boolean;
 }
 export type SplitOutput = SplitResult | FileSplitResult;
+
+export const getSplitGeometry = (sessionId: string, file: string): Promise<ArrayBuffer> =>
+  isWeb() ? unavailable() : invoke<ArrayBuffer>('splitter_session_geometry', { sessionId, file });

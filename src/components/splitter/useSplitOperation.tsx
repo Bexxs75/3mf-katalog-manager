@@ -55,5 +55,5 @@ export function OperationStatus({ busy, progress, error }: { busy: boolean; prog
 }
 
 export function fileResult(response: SplitOpResponse<unknown>): FileSplitResult | null {
-  return response.sessionId && response.files.length ? { sessionId: response.sessionId, files: response.files, connectorParts: [] } : null;
+  return response.sessionId && response.files.length ? { sessionId: response.sessionId, files: response.files, fileInfo: response.fileInfo, connectorParts: [] } : null;
 }
