@@ -6,7 +6,7 @@
 //! app's cache that only this module creates and deletes. The engine reads the
 //! model itself (STL, OBJ, 3MF) or one STL made from another format and writes the parts into an
 //! empty sub-folder, so it never sees or touches the catalog.
-use super::addons::{addons_dir, client_options, engine_error, log_engine_failure, platform, APP_VERSION};
+use super::addons::{client_options, engine_error, engine_program, log_engine_failure};
 use super::runtime_environment::RuntimeEnvironment;
 use super::*;
 use crate::addons;
@@ -59,6 +59,13 @@ pub struct SplitProgress {
 #[serde(rename_all = "camelCase")]
 pub struct SplitPartDto {
     pub index: usize,
+    /// Stable id of the part within the run; with `file` it names the part for later operations.
+    pub part_id: Option<String>,
+    pub object_id: Option<u32>,
+    /// Engine file of this part (several parts of a multi-object project can share one).
+    pub file: String,
+    /// Cut faces with their numbering and the matching face on the neighbour part.
+    pub caps: Vec<splitter_protocol::CapInfo>,
     pub triangles: u64,
     pub volume_mm3: f64,
     pub bbox_min: [f64; 3],
@@ -258,7 +265,6 @@ pub async fn splitter_cut_plane(
     cap: Option<bool>,
     on_progress: Channel<SplitProgress>,
 ) -> CmdResult<SplitResultDto> {
-    let platform = platform(&environment)?;
     check_planes(&planes)?;
     let id: i64 = file_id.parse().map_err(|_| CmdError::coded(ErrorCode::InvalidCatalogId))?;
     let source = {
@@ -269,7 +275,7 @@ pub async fn splitter_cut_plane(
     if !source.is_file() {
         return Err(CmdError::coded_with(ErrorCode::FileMissingOnDisk, [source.to_string_lossy()]));
     }
-    let program = addons::engine_path(&addons_dir(&app)?, APP_VERSION, platform)?;
+    let program = engine_program(&environment)?;
     if splitter.running.swap(true, Ordering::SeqCst) {
         return Err(CmdError::coded(ErrorCode::SplitterBusy));
     }
@@ -304,6 +310,10 @@ pub async fn splitter_cut_plane(
             .enumerate()
             .map(|(index, p)| SplitPartDto {
                 index,
+                part_id: p.part_id.clone(),
+                object_id: p.object_id,
+                file: p.file.clone(),
+                caps: p.caps.clone(),
                 triangles: p.triangles,
                 volume_mm3: p.volume_mm3,
                 bbox_min: p.bbox_min,
@@ -348,7 +358,6 @@ pub async fn splitter_run(
     on_progress: Channel<SplitProgress>,
 ) -> CmdResult<SplitRunDto> {
     let (command, output) = ops::operation(&op).ok_or_else(|| CmdError::coded(ErrorCode::ReqInvalidArguments))?;
-    let platform = platform(&environment)?;
     let id: i64 = file_id.parse().map_err(|_| CmdError::coded(ErrorCode::InvalidCatalogId))?;
     let (source, mut args) = {
         let conn = lock_db(&state)?;
@@ -368,7 +377,7 @@ pub async fn splitter_run(
     }
     let root = sessions_root(&app)?;
     ops::resolve_session_paths(&mut args, &root)?;
-    let program = addons::engine_path(&addons_dir(&app)?, APP_VERSION, platform)?;
+    let program = engine_program(&environment)?;
     if splitter.running.swap(true, Ordering::SeqCst) {
         return Err(CmdError::coded(ErrorCode::SplitterBusy));
     }

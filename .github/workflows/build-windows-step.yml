@@ -115,6 +115,10 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
 
+      - name: Stage the model splitter engine
+        shell: bash
+        run: tools/stage-splitter-engine.sh x86_64-pc-windows-msvc
+
       # bash instead of PowerShell: the preview flags must split into separate
       # arguments, which PowerShell would pass on as a single quoted one. Tauri
       # merges several --config overlays in the given order.

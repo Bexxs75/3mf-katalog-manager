@@ -535,6 +535,19 @@ pub fn status(addons_dir: &Path, app_version: &str, platform: &str) -> Status {
     }
 }
 
+/// Environment variable that points at an engine program (tests, development builds).
+pub const ENGINE_ENV: &str = "MFK_SPLITTER_ENGINE";
+
+/// The engine program that ships inside the app: the bundler puts the sidecar next to the
+/// main program. An empty file is the placeholder of a development build and counts as missing.
+pub fn bundled_engine_path(exe_dir: &Path, platform: &str) -> Result<PathBuf, AddonError> {
+    let path = exe_dir.join(binary_name(platform));
+    match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_file() && meta.len() > 0 => Ok(path),
+        _ => Err(AddonError::NotInstalled),
+    }
+}
+
 /// Path of the program of a usable installation.
 pub fn engine_path(addons_dir: &Path, app_version: &str, platform: &str) -> Result<PathBuf, AddonError> {
     match status(addons_dir, app_version, platform).state {
