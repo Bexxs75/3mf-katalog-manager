@@ -182,17 +182,14 @@ jobs:
 
       # Model splitter on the real systems. The engine is a separate program (Manifold, C++ built by
       # CMake); it must build, answer hello and pass its tests on Windows and macOS before it ships.
-      # continue-on-error until the first green run on dev/0.20.0; then remove it so a failure blocks.
       - name: Build and stage the model splitter engine
         id: splitter-stage
-        continue-on-error: true
         timeout-minutes: 60
         shell: bash
         run: tools/stage-splitter-engine.sh ${{ matrix.stage }}
 
       - name: Test the model splitter crates
         if: steps.splitter-stage.outcome == 'success'
-        continue-on-error: true
         timeout-minutes: 60
         shell: bash
         run: >
@@ -205,7 +202,6 @@ jobs:
       # connectors, rim). They skip themselves when MFK_SPLITTER_ENGINE is not set.
       - name: Test the app with the real model splitter engine
         if: steps.splitter-stage.outcome == 'success'
-        continue-on-error: true
         timeout-minutes: 60
         shell: bash
         run: |
