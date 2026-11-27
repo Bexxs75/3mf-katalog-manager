@@ -86,3 +86,18 @@ it('selects multiple readable cap pairs by default and sends only checked pairs'
   fireEvent.click(screen.getByLabelText(/Schnittfläche 2/));
   expect(screen.getByRole('button', { name: de.splitSetConnectors })).toBeDisabled();
 });
+
+it('sends a rim without connectors as shape none and hides the connector fields', async () => {
+  vi.mocked(invoke).mockResolvedValue({ sessionId: 'rim', files: ['a.3mf', 'b.3mf'], result: {} });
+  const p = props();
+  show(<ConnectorsPanel {...p} source={source} chosen={new Set([0, 1])} onPlane={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText(de.splitJoint), { target: { value: 'rim' } });
+  expect(screen.queryByLabelText(de.splitConnShape)).toBeNull();
+  fireEvent.change(screen.getByLabelText(de.splitRimEdge), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: de.splitSetConnectors }));
+  await waitFor(() => expect(p.onResult).toHaveBeenCalledWith(expect.objectContaining({ files: ['a.3mf', 'b.3mf'] })));
+  expect(invoke).toHaveBeenCalledWith('splitter_run', expect.objectContaining({ op: 'add_connectors', args: expect.objectContaining({
+    spec: expect.objectContaining({ shape: 'none' }),
+    rim: { widthMm: 1.6, heightMm: 2, edgeDistanceMm: 2, clearanceMm: 0.2, axialClearanceMm: 0.2 },
+  }) }));
+});

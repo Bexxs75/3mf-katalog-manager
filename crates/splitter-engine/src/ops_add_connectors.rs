@@ -18,13 +18,57 @@ fn cap_tolerance(area_mm2: f64) -> f64 {
     1e-4 * area_mm2.sqrt().max(1.0)
 }
 
+fn rim(r: &wire::RimSpec) -> Result<c::RimSpec, EngineError> {
+    let spec = c::RimSpec {
+        width_mm: r.width_mm,
+        height_mm: r.height_mm,
+        edge_distance_mm: r.edge_distance_mm,
+        clearance_mm: r.clearance_mm,
+        axial_clearance_mm: r.axial_clearance_mm.unwrap_or(r.clearance_mm),
+    };
+    spec.validate()
+        .map_err(|_| ops_mesh::bad("invalid_rim_spec"))?;
+    Ok(spec)
+}
+
+fn adapter_union(
+    a: &splitter_adapters::ManifoldAdapter,
+    x: &Mesh,
+    y: &Mesh,
+) -> Result<Mesh, EngineError> {
+    c::BooleanOps::union(a, x, y).map_err(|_| ops_mesh::failed("rim_boolean_failed"))
+}
+
+fn adapter_difference(
+    a: &splitter_adapters::ManifoldAdapter,
+    x: &Mesh,
+    y: &Mesh,
+) -> Result<Mesh, EngineError> {
+    c::BooleanOps::difference(a, x, y).map_err(|_| ops_mesh::failed("rim_boolean_failed"))
+}
+
+fn rim_failure(e: c::RimError) -> EngineError {
+    match e {
+        c::RimError::InvalidSpec => ops_mesh::bad("invalid_rim_spec"),
+        c::RimError::FaceTooSmall => ops_mesh::failed("rim_face_too_small"),
+        c::RimError::Boolean => ops_mesh::failed("rim_boolean_failed"),
+    }
+}
+
 fn spec(s: &wire::ConnectorSpec) -> Result<c::ConnectorSpec, EngineError> {
     let axial = s.axial_clearance_mm.unwrap_or(s.clearance_mm);
     if !s.clearance_mm.is_finite() || s.clearance_mm < 0.0 || !axial.is_finite() || axial < 0.0 {
         return Err(ops_mesh::bad("invalid_connector_spec"));
     }
+    if matches!(s.shape, wire::ConnectorShape::None) {
+        return Ok(c::ConnectorSpec {
+            shape: c::ConnectorShape::None,
+            ..Default::default()
+        });
+    }
     let spec = c::ConnectorSpec {
         shape: match s.shape {
+            wire::ConnectorShape::None => c::ConnectorShape::None,
             wire::ConnectorShape::TriangularPrism => c::ConnectorShape::TriangularPrism,
             wire::ConnectorShape::Cylinder => c::ConnectorShape::Cylinder,
             wire::ConnectorShape::Cuboid => c::ConnectorShape::Cuboid,
@@ -141,6 +185,11 @@ pub(crate) fn run(
         return Err(ops_mesh::bad("invalid_placement"));
     }
     let spec = spec(&args.spec)?;
+    let rim = args.rim.as_ref().map(rim).transpose()?;
+    let connectors = spec.shape != c::ConnectorShape::None;
+    if !connectors && rim.is_none() {
+        return Err(ops_mesh::bad("invalid_connector_spec"));
+    }
     let count = match args.count {
         wire::ConnectorCount::Fixed { count } if count > 0 && count <= 64 => {
             c::CountRule::Fixed(count)
@@ -220,8 +269,17 @@ pub(crate) fn run(
     progress.set_stage("connectors");
     for (i, (pair, (frame, ra, rb))) in args.pairs.iter().zip(regions).enumerate() {
         jobs::check_cancel(cancel)?;
+        // Connectors stay inside the ridge, so they are placed on the face without its rim zone.
+        let (ra_c, rb_c) = match &rim {
+            Some(r) => (
+                c::offset_inward(&ra, r.reach_mm()).map_err(rim_failure)?,
+                c::offset_inward(&rb, r.reach_mm()).map_err(rim_failure)?,
+            ),
+            None => (ra.clone(), rb.clone()),
+        };
         let mut placements = Vec::new();
-        if let Some(manual) = &pair.positions {
+        if !connectors {
+        } else if let Some(manual) = &pair.positions {
             if manual.is_empty() || manual.len() > 64 {
                 return Err(ops_mesh::bad("invalid_connector_count"));
             }
@@ -230,7 +288,7 @@ pub(crate) fn run(
                     pos: p.pos,
                     rotation: p.rotation,
                 };
-                for region in [&ra, &rb] {
+                for region in [&ra_c, &rb_c] {
                     c::check_manual(region, &spec, &params, &placements, candidate, &|_| true)
                         .map_err(|e| match e {
                             c::PlacementError::TooCloseToConnector { .. } => {
@@ -242,7 +300,7 @@ pub(crate) fn run(
                 placements.push(candidate);
             }
         } else {
-            let placed = c::place_auto(&ra, &spec, &params)
+            let placed = c::place_auto(&ra_c, &spec, &params)
                 .map_err(|_| ops_mesh::bad("invalid_connector_spec"))?;
             if placed.placements.len() != placed.requested || placed.placements.is_empty() {
                 return Err(ops_mesh::failed("connector_face_too_small"));
@@ -250,41 +308,66 @@ pub(crate) fn run(
             placements = placed.placements;
             let mut checked = Vec::new();
             for &p in &placements {
-                c::check_manual(&rb, &spec, &params, &checked, p, &|_| true)
+                c::check_manual(&rb_c, &spec, &params, &checked, p, &|_| true)
                     .map_err(|_| ops_mesh::failed("connector_face_too_small"))?;
                 checked.push(p);
             }
         }
-        if spec.peg == c::PegKind::Body
+        if connectors
+            && spec.peg == c::PegKind::Body
             && dowels.len() + placements.len() + 2 > splitter_protocol::MAX_PARTS
         {
             return Err(EngineError::new(splitter_protocol::ErrorKind::TooManyParts));
         }
-        let applied = c::apply_connectors(
-            &splitter_adapters::ManifoldAdapter,
-            &ma,
-            &mb,
-            &frame,
-            &spec,
-            &placements,
-            &c::ApplyOptions {
-                min_wall_mm: args.min_wall_mm,
-                attr_a: ma.attr(0),
-                attr_b: mb.attr(0),
-                ..Default::default()
-            },
-        )
-        .map_err(|e| match e {
-            c::ApplyError::DepthCollision { .. } => ops_mesh::failed("connector_collision"),
-            c::ApplyError::Boolean(splitter_adapters::AdapterError::Unavailable) => {
-                project::unsupported("manifold_unavailable")
+        if connectors {
+            let applied = c::apply_connectors(
+                &splitter_adapters::ManifoldAdapter,
+                &ma,
+                &mb,
+                &frame,
+                &spec,
+                &placements,
+                &c::ApplyOptions {
+                    min_wall_mm: args.min_wall_mm,
+                    attr_a: ma.attr(0),
+                    attr_b: mb.attr(0),
+                    ..Default::default()
+                },
+            )
+            .map_err(|e| match e {
+                c::ApplyError::DepthCollision { .. } => ops_mesh::failed("connector_collision"),
+                c::ApplyError::Boolean(splitter_adapters::AdapterError::Unavailable) => {
+                    project::unsupported("manifold_unavailable")
+                }
+                c::ApplyError::Boolean(_) => ops_mesh::failed("connector_boolean_failed"),
+                c::ApplyError::Spec(_) => ops_mesh::bad("invalid_connector_spec"),
+            })?;
+            ma = applied.part_a;
+            mb = applied.part_b;
+            dowels.extend(applied.dowels);
+        }
+        if let Some(r) = &rim {
+            let adapter = splitter_adapters::ManifoldAdapter;
+            let (ridge, groove) = c::build_rim(&adapter, &ra, &frame, r).map_err(rim_failure)?;
+            // The groove must stay inside part B: deep enough material behind it, and everything
+            // the cutter should remove really was part B (a breakthrough removes less).
+            let depth = r.groove_depth_mm();
+            let behind = mb
+                .positions
+                .iter()
+                .map(|&p| frame.to_local(p).1)
+                .fold(f64::NEG_INFINITY, f64::max);
+            if behind < depth + args.min_wall_mm {
+                return Err(ops_mesh::failed("rim_depth_collision"));
             }
-            c::ApplyError::Boolean(_) => ops_mesh::failed("connector_boolean_failed"),
-            c::ApplyError::Spec(_) => ops_mesh::bad("invalid_connector_spec"),
-        })?;
-        ma = applied.part_a;
-        mb = applied.part_b;
-        dowels.extend(applied.dowels);
+            let before = mb.signed_volume().abs();
+            ma = adapter_union(&adapter, &ma, &ridge)?;
+            mb = adapter_difference(&adapter, &mb, &groove)?;
+            let wanted = groove.signed_volume().abs() * depth / (depth + c::rim::OVERLAP_MM);
+            if before - mb.signed_volume().abs() < 0.98 * wanted {
+                return Err(ops_mesh::failed("rim_depth_collision"));
+            }
+        }
         jobs::check_cancel(cancel)?;
         progress.report(i as u64 + 1, Some(args.pairs.len() as u64));
     }

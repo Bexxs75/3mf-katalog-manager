@@ -408,11 +408,7 @@ fn object_missed_by_plane_occurs_only_in_its_own_side_file() {
     std::fs::write(&input, doc.write().unwrap()).unwrap();
     let result = execute(&dir, &input, None, plane());
     assert_eq!(result.parts.len(), 3);
-    let whole = result
-        .parts
-        .iter()
-        .find(|p| p.caps.is_empty())
-        .unwrap();
+    let whole = result.parts.iter().find(|p| p.caps.is_empty()).unwrap();
     // `object_id` is the id inside the written file, not the source's.
     assert!(whole.object_id.is_some());
     assert_eq!(whole.sides, [1]);

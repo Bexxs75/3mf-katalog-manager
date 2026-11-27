@@ -9,10 +9,13 @@ import errorKeys from '../../lib/splitterErrorKeys.json';
 export type TextKey = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
 export interface ToolProps { fileId: string; onResult: (result: FileSplitResult) => void; onBusy: (busy: boolean) => void }
 
+// Texts for reasons the engine names in its detail; the app maps those to these keys.
+const detailKeys = ['splitterErrRimFaceTooSmall', 'splitterErrRimDepth', 'splitterErrConnectorFaceTooSmall', 'splitterErrConnectorCollision'];
+
 export function SplitErrorText({ error }: { error: AppError }) {
   const t = useT();
   const key = error.message === 'splitterFailed' ? error.params?.[0] : undefined;
-  return key && errorKeys.includes(key) ? <span>{t(key as TextKey)}</span> : <ErrorText error={error} />;
+  return key && (errorKeys.includes(key) || detailKeys.includes(key)) ? <span>{t(key as TextKey)}</span> : <ErrorText error={error} />;
 }
 
 export function useSplitOperation(fileId: string, onBusy: (busy: boolean) => void) {

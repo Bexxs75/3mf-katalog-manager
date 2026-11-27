@@ -122,7 +122,14 @@ fn split_error(client: Option<&EngineClient>, error: ClientError) -> CmdError {
         ClientError::Cancelled => CmdError::expected("cancelled"),
         ClientError::Engine(e) => {
             log::info!(target: "splitter", "Modell-Splitter meldet {} ({})", e.code.as_str(), e.detail.as_deref().unwrap_or("-"));
-            CmdError::coded_with(ErrorCode::SplitterFailed, [e.message_key])
+            let key = match e.detail.as_deref() {
+                Some("rim_face_too_small") => "splitterErrRimFaceTooSmall".to_string(),
+                Some("rim_depth_collision") => "splitterErrRimDepth".to_string(),
+                Some("connector_face_too_small") => "splitterErrConnectorFaceTooSmall".to_string(),
+                Some("connector_collision") => "splitterErrConnectorCollision".to_string(),
+                _ => e.message_key.to_string(),
+            };
+            CmdError::coded_with(ErrorCode::SplitterFailed, [key])
         }
         other => {
             log_engine_failure(

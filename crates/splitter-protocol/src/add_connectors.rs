@@ -13,6 +13,8 @@ pub struct ConnectorInput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectorShape {
+    /// No connectors; only meaningful together with a rim.
+    None,
     TriangularPrism,
     Cylinder,
     Cuboid,
@@ -78,6 +80,18 @@ pub struct ConnectorPair {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RimSpec {
+    pub width_mm: f64,
+    pub height_mm: f64,
+    /// Wall that stays in part B between the face edge and the groove.
+    pub edge_distance_mm: f64,
+    pub clearance_mm: f64,
+    /// Gap between ridge top and groove bottom; the lateral value when omitted.
+    #[serde(default)]
+    pub axial_clearance_mm: Option<f64>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AddConnectorsArgs {
     pub parts: [ConnectorInput; 2],
     #[serde(alias = "output_dir")]
@@ -90,6 +104,9 @@ pub struct AddConnectorsArgs {
     pub min_wall_mm: f64,
     #[serde(default = "spacing")]
     pub min_spacing_mm: f64,
+    /// Ridge and groove along the cut face outline, with or without connectors.
+    #[serde(default)]
+    pub rim: Option<RimSpec>,
 }
 fn wall() -> f64 {
     1.2

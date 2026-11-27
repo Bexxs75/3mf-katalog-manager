@@ -468,6 +468,116 @@ fn a_real_engine_joins_parts_cut_at_an_awkward_position() {
     joined.unwrap();
 }
 
+/// A rim without connectors: ridge on one part, groove in the other.
+#[test]
+fn a_real_engine_joins_parts_with_a_rim_only() {
+    use crate::commands::splitter::ops::run_request;
+    use serde_json::json;
+    let Ok(program) = std::env::var("MFK_SPLITTER_ENGINE") else {
+        return;
+    };
+    let program = Path::new(&program);
+    let dir = TempDir::new("e2e-rim-only");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../crates/katalog-core/tests/fixtures/synthetic-bambu-colors.3mf");
+    let cancel = AtomicBool::new(false);
+    let work = dir.0.join("work");
+    let planes = vec![CutPlane {
+        origin: [0.0, 0.0, 3.7013],
+        normal: [0.0, 0.0, 1.0],
+    }];
+    let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(cut.parts.len(), 2);
+    let inputs: Vec<serde_json::Value> = cut
+        .parts
+        .iter()
+        .map(|p| {
+            let value = serde_json::to_value(p).unwrap();
+            json!({"input": work.join("out").join(value["file"].as_str().unwrap()), "partId": value["partId"], "objectId": value["objectId"], "caps": value["caps"]})
+        })
+        .collect();
+    let pair = cut.parts[0].caps[0]
+        .pair
+        .as_ref()
+        .expect("a cap knows its neighbour");
+    let out = dir.0.join("joined");
+    std::fs::create_dir_all(&out).unwrap();
+    let joined = run_request(
+        program,
+        "add_connectors",
+        json!({
+            "parts": inputs,
+            "outputDir": out,
+            "pairs": [{"capA": cut.parts[0].caps[0].cap_id, "capB": pair.cap_id}],
+            "spec": {"shape": "none", "peg": "partial", "sizeMm": 3.0, "lengthMm": 2.0, "clearanceMm": 0.2, "axialClearanceMm": 0.2},
+            "count": {"kind": "area", "cm2": 4.0},
+            "minWallMm": 1.2,
+            "minSpacingMm": 2.0,
+            "rim": {"widthMm": 1.6, "heightMm": 2.0, "edgeDistanceMm": 1.2, "clearanceMm": 0.2},
+        }),
+        &cancel,
+        &mut |_| {},
+    );
+    println!("add_connectors: {joined:?}");
+    let joined = joined.unwrap();
+    assert_eq!(joined["parts"].as_array().unwrap().len(), 2);
+}
+
+/// Rim and a connector inside it.
+#[test]
+fn a_real_engine_joins_parts_with_a_rim_and_a_connector() {
+    use crate::commands::splitter::ops::run_request;
+    use serde_json::json;
+    let Ok(program) = std::env::var("MFK_SPLITTER_ENGINE") else {
+        return;
+    };
+    let program = Path::new(&program);
+    let dir = TempDir::new("e2e-rim-connector");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../crates/katalog-core/tests/fixtures/synthetic-bambu-colors.3mf");
+    let cancel = AtomicBool::new(false);
+    let work = dir.0.join("work");
+    let planes = vec![CutPlane {
+        origin: [0.0, 0.0, 3.7013],
+        normal: [0.0, 0.0, 1.0],
+    }];
+    let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(cut.parts.len(), 2);
+    let inputs: Vec<serde_json::Value> = cut
+        .parts
+        .iter()
+        .map(|p| {
+            let value = serde_json::to_value(p).unwrap();
+            json!({"input": work.join("out").join(value["file"].as_str().unwrap()), "partId": value["partId"], "objectId": value["objectId"], "caps": value["caps"]})
+        })
+        .collect();
+    let pair = cut.parts[0].caps[0]
+        .pair
+        .as_ref()
+        .expect("a cap knows its neighbour");
+    let out = dir.0.join("joined");
+    std::fs::create_dir_all(&out).unwrap();
+    let joined = run_request(
+        program,
+        "add_connectors",
+        json!({
+            "parts": inputs,
+            "outputDir": out,
+            "pairs": [{"capA": cut.parts[0].caps[0].cap_id, "capB": pair.cap_id}],
+            "spec": {"shape": "cylinder", "peg": "partial", "sizeMm": 2.0, "lengthMm": 2.0, "clearanceMm": 0.2, "axialClearanceMm": 0.2},
+            "count": {"kind": "area", "cm2": 4.0},
+            "minWallMm": 1.2,
+            "minSpacingMm": 2.0,
+            "rim": {"widthMm": 1.0, "heightMm": 2.0, "edgeDistanceMm": 0.8, "clearanceMm": 0.2},
+        }),
+        &cancel,
+        &mut |_| {},
+    );
+    println!("add_connectors: {joined:?}");
+    let joined = joined.unwrap();
+    assert_eq!(joined["parts"].as_array().unwrap().len(), 2);
+}
+
 /// Cuts with a real engine binary: `MFK_SPLITTER_ENGINE=/path/to/mf-splitter-engine`.
 #[test]
 fn a_real_engine_cuts_a_model_end_to_end() {

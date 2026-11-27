@@ -12,6 +12,7 @@ pub mod convex;
 pub mod frame;
 pub mod geom2;
 pub mod place;
+pub mod rim;
 pub mod shape;
 pub mod solid;
 mod v3;
@@ -24,6 +25,7 @@ pub use place::{
     check_manual, nearest_valid, place_auto, place_auto_with, CountRule, PlacementError,
     PlacementParams, PlacementResult,
 };
+pub use rim::{build_rim, offset_inward, RimError, RimSpec};
 pub use shape::{
     build_solids, Clearance, ConnectorShape, ConnectorSolids, ConnectorSpec, PegKind, Placement,
     Side, SpecError,

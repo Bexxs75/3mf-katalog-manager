@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useT } from '../../i18n/LanguageContext';
-import type { ConnectorSourcePart, SplitOpArgs, SplitOutput } from '../../lib/api/splitter';
+import type { ConnectorSourcePart, SplitOutput } from '../../lib/api/splitter';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
 import { fileResult, OperationStatus, useSplitOperation, type ToolProps } from './useSplitOperation';
@@ -17,7 +17,13 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
   const selected = parts.map((_, i) => i).filter(i => source && 'files' in source ? chosen.has(source.files.indexOf(parts[i].file)) : chosen.has(i));
   const [aIndex, setA] = useState(selected[0] ?? 0);
   const [bIndex, setB] = useState(selected[1] ?? 1);
-  const [shape, setShape] = useState<SplitOpArgs['add_connectors']['spec']['shape']>('cylinder');
+  const [joint, setJoint] = useState<'pegs' | 'rim' | 'both'>('pegs');
+  const [rimWidth, setRimWidth] = useState(1.6);
+  const [rimHeight, setRimHeight] = useState(2);
+  const [rimEdge, setRimEdge] = useState(1.5);
+  const [rimClearance, setRimClearance] = useState(0.2);
+  const [rimAxial, setRimAxial] = useState(0.2);
+  const [shape, setShape] = useState<'triangular_prism' | 'cylinder' | 'cuboid'>('cylinder');
   const [peg, setPeg] = useState<'partial' | 'body'>('partial');
   const [size, setSize] = useState(5);
   const [length, setLength] = useState(5);
@@ -48,8 +54,9 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
     const input = (part: ConnectorSourcePart, partId: string) => ({ input: `session:${source.sessionId}/${part.file}`, partId, objectId: part.objectId, caps: part.caps.map(cap => { const { label: _label, ...plain } = cap as typeof cap & { label?: string }; return plain; }) });
     const response = await operation.run('add_connectors', {
       parts: [input(a, a.partId), input(b, b.partId)], pairs,
-      spec: { shape, peg, sizeMm: size, lengthMm: length, clearanceMm: clearance, axialClearanceMm: axialClearance },
+      spec: { shape: joint === 'rim' ? 'none' : shape, peg, sizeMm: size, lengthMm: length, clearanceMm: clearance, axialClearanceMm: axialClearance },
       count: auto ? { kind: 'area', cm2: area } : { kind: 'fixed', count }, minWallMm: wall, minSpacingMm: spacing,
+      ...(joint !== 'pegs' && { rim: { widthMm: rimWidth, heightMm: rimHeight, edgeDistanceMm: rimEdge, clearanceMm: rimClearance, axialClearanceMm: rimAxial } }),
     });
     if (response) { const result = fileResult(response); if (result) onResult({ ...result, withConnectors: true }); }
   }
@@ -71,6 +78,18 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
             const next = new Set(previous); if (e.target.checked) next.delete(pair.capA); else next.add(pair.capA); return next;
           })} /><span>{t('splitCutFace').replace('{0}', String(index + 1))} · {(pair.areaMm2 / 100).toLocaleString()} cm² · {partName(a)} ↔ {partName(b)}</span></label>
         </li>)}</ul> : <p role="note">{t('splitCapsMissing')}</p>}
+        <label className="block">{t('splitJoint')}<select className={`${fieldClass} w-full mt-1`} value={joint} onChange={e => setJoint(e.target.value as typeof joint)}>
+          <option value="pegs">{t('splitJointPegs')}</option><option value="rim">{t('splitJointRim')}</option><option value="both">{t('splitJointBoth')}</option>
+        </select></label>
+        {joint !== 'pegs' && <div className="space-y-3">
+          <p role="note" className="text-[var(--ink-2)]">{t('splitRimNote')}</p>
+          <NumberField label={t('splitRimWidth')} value={rimWidth} onChange={setRimWidth} min={0.4} max={30} unit="mm" />
+          <NumberField label={t('splitRimHeight')} value={rimHeight} onChange={setRimHeight} min={0.4} max={30} unit="mm" />
+          <NumberField label={t('splitRimEdge')} value={rimEdge} onChange={setRimEdge} min={0} max={60} unit="mm" />
+          <NumberField label={t('splitRimClearance')} value={rimClearance} onChange={setRimClearance} min={0} max={1} step={0.05} unit="mm" />
+          <NumberField label={t('splitRimAxialClearance')} value={rimAxial} onChange={setRimAxial} min={0} max={1} step={0.05} unit="mm" />
+        </div>}
+        {joint !== 'rim' && <div className="space-y-3">
         {sizeWarning && <p role="note">{t('splitConnSizeWarning')}</p>}
         {lengthWarning && <p role="note">{t('splitConnLengthWarning')}</p>}
         <label className="block">{t('splitConnShape')}<select className={`${fieldClass} w-full mt-1`} value={shape} onChange={e => setShape(e.target.value as typeof shape)}>
@@ -90,6 +109,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
         {auto ? <NumberField label={t('splitConnAreaPer')} value={area} onChange={setArea} min={0.1} unit="cm²" /> : <NumberField label={t('splitConnCount')} value={count} onChange={setCount} min={1} max={64} step={1} />}
         <NumberField label={t('splitConnMinWall')} value={wall} onChange={setWall} min={0} unit="mm" />
         <NumberField label={t('splitConnSpacing')} value={spacing} onChange={setSpacing} min={0} unit="mm" />
+        </div>}
         <button className={catalogActionButton} type="submit" disabled={!ready}>{t('splitSetConnectors')}</button>
       </fieldset>
     </form>

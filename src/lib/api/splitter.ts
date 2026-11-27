@@ -127,9 +127,10 @@ export interface SplitOpArgs {
   add_connectors: {
     parts: [{ input: string; partId: string; objectId?: number | null; caps: CapInfo[] }, { input: string; partId: string; objectId?: number | null; caps: CapInfo[] }];
     pairs: { capA: string; capB: string }[];
-    spec: { shape: 'triangular_prism' | 'cylinder' | 'cuboid'; peg: 'partial' | 'body'; sizeMm: number; lengthMm: number; clearanceMm: number; axialClearanceMm?: number };
+    spec: { shape: 'none' | 'triangular_prism' | 'cylinder' | 'cuboid'; peg: 'partial' | 'body'; sizeMm: number; lengthMm: number; clearanceMm: number; axialClearanceMm?: number };
     count: { kind: 'area'; cm2: number } | { kind: 'fixed'; count: number };
     minWallMm: number; minSpacingMm: number;
+    rim?: { widthMm: number; heightMm: number; edgeDistanceMm: number; clearanceMm: number; axialClearanceMm: number };
   };
 }
 export interface SplitOpResults {
