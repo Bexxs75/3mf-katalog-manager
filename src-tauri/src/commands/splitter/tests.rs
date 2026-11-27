@@ -108,7 +108,7 @@ fn parts_are_written_as_stl_and_as_3mf_that_reads_back_closed() {
         PartFormat::ThreeMf,
     )
     .unwrap();
-    assert_eq!(threemf[0].file_name().unwrap(), "Würfel & <Co>_Teil01.3mf");
+    assert_eq!(threemf[0].file_name().unwrap(), "Würfel & _Co__Teil01.3mf");
     let meshes = katalog_core::read::load_render_meshes(&threemf[0]).unwrap();
     let triangles: usize = meshes.iter().map(|m| m.indices.len()).sum();
     assert_eq!(triangles, 12);
@@ -127,7 +127,7 @@ fn parts_are_written_as_stl_and_as_3mf_that_reads_back_closed() {
         PartFormat::ThreeMf,
     )
     .unwrap();
-    assert_eq!(again[0].file_name().unwrap(), "Würfel & <Co>-2_Teil01.3mf");
+    assert_eq!(again[0].file_name().unwrap(), "Würfel & _Co_-2_Teil01.3mf");
 }
 
 #[test]
@@ -712,7 +712,10 @@ mod run_ops {
         std::fs::create_dir_all(&out).unwrap();
         std::fs::write(out.join("part-01.3mf"), b"x").unwrap();
         let mut ok = json!({"parts": [{"input": "session:abc/part-01.3mf"}], "n": 3});
-        resolve_session_paths(&mut ok, &root.0).unwrap();
+        resolve_session_paths(&mut ok, &root.0).unwrap_or_else(|e| {
+            let file = out.join("part-01.3mf");
+            panic!("{e:?}: root={:?} out={:?} out_is_dir={} file_is_file={}", root.0, out, out.is_dir(), file.is_file())
+        });
         assert_eq!(
             ok["parts"][0]["input"],
             out.join("part-01.3mf").to_string_lossy().as_ref()

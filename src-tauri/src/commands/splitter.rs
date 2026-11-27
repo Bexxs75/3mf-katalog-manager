@@ -668,6 +668,10 @@ pub(crate) fn part_names(
     count: usize,
     extension: &str,
 ) -> Option<Vec<String>> {
+    // The stem is the name the user typed; keep it a valid file name on every system
+    // (Windows refuses `<>:"|?*` and trailing dots or spaces).
+    let stem = katalog_core::archive::safe_folder_name(stem);
+    let stem = if stem.is_empty() { "Teile" } else { stem.as_str() };
     let width = count.to_string().len().max(2);
     (1..=99).find_map(|series| {
         let base = if series == 1 {
