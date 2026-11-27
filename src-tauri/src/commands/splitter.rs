@@ -230,7 +230,8 @@ pub(crate) fn run_cut(
         planes,
         cap,
         separate_pieces: false,
-        output_format: None,
+        // 3MF parts even from an STL: connectors need the project form, and an STL export converts back.
+        output_format: Some(splitter_protocol::OutputFormat::ThreeMf),
     };
     let mut forward = |p: &splitter_protocol::Progress| progress(SplitProgress { stage: p.stage.clone(), done: p.done, total: p.total });
     let options = RequestOptions { timeout: CUT_TIMEOUT, cancel: Some(cancel), on_progress: Some(&mut forward) };

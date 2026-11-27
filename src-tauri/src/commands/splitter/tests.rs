@@ -202,6 +202,56 @@ fn a_full_bundle_is_noticed_before_anything_is_saved() {
     assert_eq!(check_bundle_capacity(&conn, original, 2).unwrap_err().message, "bundleTooManyFiles");
 }
 
+/// The generic operations against a real engine: analysis, repair and connectors on a real cut.
+#[test]
+fn a_real_engine_runs_the_generic_operations() {
+    use crate::commands::splitter::ops::run_request;
+    use serde_json::json;
+    let Ok(program) = std::env::var("MFK_SPLITTER_ENGINE") else { return };
+    let program = Path::new(&program);
+    let dir = TempDir::new("e2e-ops");
+    let model = dir.0.join("cube.stl");
+    cube_stl(&model);
+    let cancel = AtomicBool::new(false);
+    let mut run = |command: &str, args: serde_json::Value| run_request(program, command, args, &cancel, &mut |_| {});
+    let check = run("check_mesh", json!({"input": model})).unwrap();
+    println!("check_mesh: {check}");
+    let repaired_dir = dir.0.join("repaired");
+    std::fs::create_dir_all(&repaired_dir).unwrap();
+    let repair = run("repair_mesh", json!({"input": model, "outputDir": repaired_dir})).unwrap();
+    println!("repair_mesh: {repair}");
+    assert!(std::fs::read_dir(&repaired_dir).unwrap().count() > 0, "the repair wrote a file");
+    // Cut, then join the two parts with connectors.
+    let work = dir.0.join("work");
+    let planes = vec![CutPlane { origin: [0.0, 0.0, 5.0], normal: [0.0, 0.0, 1.0] }];
+    let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
+    assert_eq!(cut.parts.len(), 2);
+    let inputs: Vec<serde_json::Value> = cut
+        .parts
+        .iter()
+        .map(|p| {
+            let value = serde_json::to_value(p).unwrap();
+            json!({"input": work.join("out").join(value["file"].as_str().unwrap()), "partId": value["partId"], "caps": value["caps"]})
+        })
+        .collect();
+    let pair = cut.parts[0].caps[0].pair.as_ref().expect("a cap knows its neighbour");
+    let out = dir.0.join("joined");
+    std::fs::create_dir_all(&out).unwrap();
+    let joined = run(
+        "add_connectors",
+        json!({
+            "parts": inputs,
+            "outputDir": out,
+            "pairs": [{"capA": cut.parts[0].caps[0].cap_id, "capB": pair.cap_id}],
+            "spec": {"shape": "cuboid", "peg": "partial", "sizeMm": 3.0, "lengthMm": 2.0, "clearanceMm": 0.0},
+            "count": {"kind": "fixed", "count": 1},
+        }),
+    );
+    println!("add_connectors: {joined:?}");
+    let joined = joined.unwrap();
+    assert!(std::fs::read_dir(&out).unwrap().count() >= 2, "{joined}");
+}
+
 /// Cuts with a real engine binary: `MFK_SPLITTER_ENGINE=/path/to/mf-splitter-engine`.
 #[test]
 fn a_real_engine_cuts_a_model_end_to_end() {
