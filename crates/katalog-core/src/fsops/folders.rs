@@ -756,9 +756,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                     Ok(r)
                         if r.root == root
                             && r.name.starts_with(&companion_trash_prefix(row.id)) =>
-                    {
-                        ()
-                    }
+                    {}
                     Err(Error::Internal) => return Err(Error::Internal),
                     _ => facts.rows_foreign_trash += 1,
                 }

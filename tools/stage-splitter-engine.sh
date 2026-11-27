@@ -12,9 +12,16 @@ mkdir -p "$OUT"
 # would link an arm64 library. The CMake environment variable seeds CMAKE_OSX_ARCHITECTURES.
 build() {
   case "$1" in
-    aarch64-apple-darwin) export CMAKE_OSX_ARCHITECTURES=arm64 ;;
-    x86_64-apple-darwin) export CMAKE_OSX_ARCHITECTURES=x86_64 ;;
+    aarch64-apple-darwin) arch=arm64 ;;
+    x86_64-apple-darwin) arch=x86_64 ;;
+    *) arch= ;;
   esac
+  if [ -n "$arch" ]; then
+    # Manifold's build script calls CMake directly; the flags make clang compile for the target
+    # architecture whatever the host is. A cached build of the other architecture must not be reused.
+    export CMAKE_OSX_ARCHITECTURES="$arch" CFLAGS="-arch $arch" CXXFLAGS="-arch $arch"
+    cargo clean --release -p manifold-csg-sys --target "$1" || true
+  fi
   cargo build --release --locked -p splitter-engine --features manifold --target "$1"
 }
 bin() { echo "src-tauri/target/$1/release/mf-splitter-engine$2"; }
