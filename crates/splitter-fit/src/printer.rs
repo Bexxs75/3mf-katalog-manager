@@ -109,8 +109,8 @@ impl std::error::Error for SpecError {}
 /// | `bed_y_mm` REAL (1..2000)   | Option, mm  | `bed_y_mm`              | `bed = Rect { depth }`            |
 /// | `bed_z_mm` REAL (1..2000)   | Option, mm  | `bed_z_mm`              | `height`                          |
 ///
-/// Not stored in the catalog (yet): bed shape (always rectangular there), keep-out zones,
-/// margin. They default to rectangular / none / [`PrinterSpec::DEFAULT_MARGIN`].
+/// Bed shape and keep-out zones come from the catalog since schema 67 and default to
+/// rectangular / none. The margin is not stored; it is [`PrinterSpec::DEFAULT_MARGIN`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogPrinter {
@@ -129,6 +129,12 @@ pub struct CatalogPrinter {
     pub bed_y_mm: Option<f64>,
     #[serde(default)]
     pub bed_z_mm: Option<f64>,
+    /// `"rect"` (default) or `"circle"`; a circle has `bed_x_mm == bed_y_mm` (the diameter).
+    #[serde(default)]
+    pub bed_shape: Option<String>,
+    /// Keep-out zones (the catalog DTO also sends `id` and `name`, which are ignored here).
+    #[serde(default)]
+    pub keep_outs: Vec<KeepOut>,
 }
 
 fn positive(v: f64, what: &'static str) -> Result<f64, SpecError> {
@@ -166,13 +172,19 @@ impl PrinterSpec {
         let x = positive(p.bed_x_mm.ok_or(SpecError::MissingBedSize("X"))?, "X")?;
         let y = positive(p.bed_y_mm.ok_or(SpecError::MissingBedSize("Y"))?, "Y")?;
         let z = positive(p.bed_z_mm.ok_or(SpecError::MissingBedSize("Z"))?, "Z")?;
+        let bed = match p.bed_shape.as_deref() {
+            None | Some("rect") => BedShape::Rect { width: x, depth: y },
+            Some("circle") if x == y => BedShape::Circle { diameter: x },
+            Some("circle") => return Err(SpecError::InvalidSize("diameter")),
+            Some(_) => return Err(SpecError::InvalidSize("bed shape")),
+        };
         Ok(Self {
             name: p.name.clone(),
             kind,
-            bed: BedShape::Rect { width: x, depth: y },
+            bed,
             height: z,
             margin: Self::DEFAULT_MARGIN,
-            keep_outs: Vec::new(),
+            keep_outs: p.keep_outs.clone(),
             catalog: Some(CatalogIdentity {
                 id: p.id.clone(),
                 manufacturer: p.manufacturer.clone(),
@@ -183,7 +195,7 @@ impl PrinterSpec {
     }
 
     /// Inverse of [`PrinterSpec::from_catalog`] for the fields the catalog stores. A round bed
-    /// maps to its bounding square (the catalog has no shape column).
+    /// keeps its diameter as width and depth.
     pub fn to_catalog(&self) -> CatalogPrinter {
         let (x, y) = match self.bed {
             BedShape::Rect { width, depth } => (width, depth),
@@ -203,6 +215,11 @@ impl PrinterSpec {
             bed_x_mm: Some(x),
             bed_y_mm: Some(y),
             bed_z_mm: Some(self.height),
+            bed_shape: Some(match self.bed {
+                BedShape::Rect { .. } => "rect".into(),
+                BedShape::Circle { .. } => "circle".into(),
+            }),
+            keep_outs: self.keep_outs.clone(),
         }
     }
 
@@ -414,7 +431,24 @@ mod tests {
             bed_x_mm: x,
             bed_y_mm: Some(220.0),
             bed_z_mm: Some(250.0),
+            bed_shape: Some("rect".into()),
+            keep_outs: Vec::new(),
         }
+    }
+
+    #[test]
+    fn catalog_circle_bed_and_keep_outs_map_both_ways() {
+        let mut c = cat(Some(220.0));
+        c.bed_shape = Some("circle".into());
+        c.keep_outs = vec![KeepOut::rect([0.0, 0.0], [20.0, 20.0])];
+        let s = PrinterSpec::from_catalog(&c).unwrap();
+        assert_eq!(s.bed, BedShape::Circle { diameter: 220.0 });
+        assert_eq!(s.keep_outs.len(), 1);
+        assert_eq!(s.to_catalog(), c);
+        c.bed_x_mm = Some(200.0);
+        assert!(PrinterSpec::from_catalog(&c).is_err());
+        c.bed_shape = Some("oval".into());
+        assert!(PrinterSpec::from_catalog(&c).is_err());
     }
 
     #[test]
@@ -435,7 +469,8 @@ mod tests {
         );
         // Deserialises the catalog's PrinterDto JSON (extra fields ignored).
         let json = r#"{"id":"3","name":"Harz","kind":"resin","units":[],"manufacturer":null,
-            "model":null,"nozzleMm":null,"bedXMm":153.36,"bedYMm":77.76,"bedZMm":165}"#;
+            "model":null,"nozzleMm":null,"bedXMm":153.36,"bedYMm":77.76,"bedZMm":165,
+            "bedShape":"rect","keepOuts":[{"id":"1","name":null,"outline":[[0,0],[5,0],[5,5]]}]}"#;
         let c: CatalogPrinter = serde_json::from_str(json).unwrap();
         let s = PrinterSpec::from_catalog(&c).unwrap();
         assert_eq!(s.kind, PrinterKind::Resin);
