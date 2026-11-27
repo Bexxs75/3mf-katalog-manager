@@ -45,7 +45,7 @@ fn cube_stl(path: &Path) {
 }
 
 fn part(file: &str) -> CutPartInfo {
-    CutPartInfo { file: file.into(), triangles: 12, volume_mm3: 1000.0, bbox_min: [0.0; 3], bbox_max: [10.0; 3], sides: vec![1], watertight: true }
+    CutPartInfo { part_id: None, object_id: None, caps: vec![], file: file.into(), triangles: 12, volume_mm3: 1000.0, bbox_min: [0.0; 3], bbox_max: [10.0; 3], sides: vec![1], watertight: true }
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn a_failed_write_leaves_no_half_set_behind() {
 }
 
 #[test]
-fn the_engine_reads_a_stl_directly_and_other_formats_as_a_written_stl() {
+fn the_engine_reads_stl_and_3mf_directly() {
     let dir = TempDir::new("input");
     let stl = dir.0.join("cube.stl");
     cube_stl(&stl);
@@ -113,11 +113,27 @@ fn the_engine_reads_a_stl_directly_and_other_formats_as_a_written_stl() {
     std::fs::create_dir_all(session.join("out")).unwrap();
     std::fs::copy(&stl, session.join("out/part-01.stl")).unwrap();
     let written = write_parts(&session, &[&part("part-01.stl")], &dir.0, "cube", PartFormat::ThreeMf).unwrap();
-    let work = dir.0.join("work");
-    std::fs::create_dir_all(&work).unwrap();
-    let input = engine_input(&written[0], &work).unwrap();
-    assert_eq!(input, work.join("input.stl"));
-    assert_eq!(std::fs::metadata(&input).unwrap().len(), 84 + 12 * 50);
+    // A 3MF goes to the engine as it is, so paint and project data reach it.
+    assert_eq!(engine_input(&written[0], &dir.0).unwrap(), written[0]);
+}
+
+#[test]
+fn parts_in_one_engine_file_are_written_once_and_a_3mf_converts_to_stl() {
+    let dir = TempDir::new("shared");
+    let stl = dir.0.join("cube.stl");
+    cube_stl(&stl);
+    let session = dir.0.join("s");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    std::fs::copy(&stl, session.join("out/part-01.stl")).unwrap();
+    let (a, b) = (part("part-01.stl"), part("part-01.stl"));
+    let three = write_parts(&session, &[&a, &b], &dir.0, "cube", PartFormat::ThreeMf).unwrap();
+    assert_eq!(three.len(), 1);
+    // Engine file in 3MF, export as STL: converted, 12 triangles of the cube.
+    std::fs::copy(&three[0], session.join("out/part-02.3mf")).unwrap();
+    let out = dir.0.join("exp");
+    std::fs::create_dir_all(&out).unwrap();
+    let stls = write_parts(&session, &[&part("part-02.3mf")], &out, "cube", PartFormat::Stl).unwrap();
+    assert_eq!(std::fs::metadata(&stls[0]).unwrap().len(), 84 + 12 * 50);
 }
 
 #[test]

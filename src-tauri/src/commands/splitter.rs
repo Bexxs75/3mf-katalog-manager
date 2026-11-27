@@ -3,8 +3,8 @@
 //!
 //! The interface never sends a path. It names the model by its catalog id and
 //! the result by a session id; every file of a session lives in a folder of the
-//! app's cache that only this module creates and deletes. The engine reads one
-//! STL there (or the model itself when it is a STL) and writes the parts into an
+//! app's cache that only this module creates and deletes. The engine reads the
+//! model itself (STL, OBJ, 3MF) or one STL made from another format and writes the parts into an
 //! empty sub-folder, so it never sees or touches the catalog.
 use super::addons::{addons_dir, client_options, engine_error, log_engine_failure, platform, APP_VERSION};
 use super::runtime_environment::RuntimeEnvironment;
@@ -165,14 +165,15 @@ impl Drop for RunningGuard<'_> {
     }
 }
 
-fn is_stl(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("stl"))
+fn has_extension(path: &Path, wanted: &str) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(wanted))
 }
 
-/// The file the engine reads: a STL as it is, every other format as a STL the
-/// catalog writes from its own reader (the same geometry the preview shows).
+/// The file the engine reads: STL, OBJ and 3MF as they are (the engine keeps the
+/// paint and project data of a 3MF), every other format as a STL the catalog
+/// writes from its own reader (the same geometry the preview shows).
 pub(crate) fn engine_input(source: &Path, session_dir: &Path) -> CmdResult<PathBuf> {
-    if is_stl(source) {
+    if ["stl", "3mf", "obj"].iter().any(|e| has_extension(source, e)) {
         return Ok(source.to_path_buf());
     }
     let meshes = super::stl_export::load_meshes(source)?;
@@ -220,6 +221,7 @@ pub(crate) fn run_cut(
         planes,
         cap,
         separate_pieces: false,
+        output_format: None,
     };
     let mut forward = |p: &splitter_protocol::Progress| progress(SplitProgress { stage: p.stage.clone(), done: p.done, total: p.total });
     let options = RequestOptions { timeout: CUT_TIMEOUT, cancel: Some(cancel), on_progress: Some(&mut forward) };
@@ -355,10 +357,13 @@ pub(crate) fn part_names(folder: &Path, stem: &str, count: usize, extension: &st
     })
 }
 
-/// Writes the chosen parts of a session into `folder` as new files.
+/// Writes the chosen parts of a session into `folder` as new files. Several parts
+/// of a multi-object project can live in one engine file; each file is written once.
 pub(crate) fn write_parts(session_dir: &Path, parts: &[&CutPartInfo], folder: &Path, stem: &str, format: PartFormat) -> CmdResult<Vec<PathBuf>> {
-    let names = part_names(folder, stem, parts.len(), format.extension()).ok_or_else(|| CmdError::coded(ErrorCode::SplitterTargetTaken))?;
-    let mut written = Vec::with_capacity(parts.len());
+    let mut seen = std::collections::HashSet::new();
+    let files: Vec<&str> = parts.iter().map(|p| p.file.as_str()).filter(|f| seen.insert(*f)).collect();
+    let names = part_names(folder, stem, files.len(), format.extension()).ok_or_else(|| CmdError::coded(ErrorCode::SplitterTargetTaken))?;
+    let mut written = Vec::with_capacity(files.len());
     let fail = |written: &[PathBuf], e: std::io::Error| {
         // Leave nothing half done behind in the user's folder.
         for path in written {
@@ -366,15 +371,23 @@ pub(crate) fn write_parts(session_dir: &Path, parts: &[&CutPartInfo], folder: &P
         }
         CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
     };
-    for (part, name) in parts.iter().zip(names) {
-        let source = session_dir.join("out").join(&part.file);
+    for (file, name) in files.into_iter().zip(names) {
+        let source = session_dir.join("out").join(file);
         let target = folder.join(name);
-        let result = match format {
-            PartFormat::Stl => std::fs::File::open(&source).and_then(|mut input| {
+        let engine_is_3mf = has_extension(&source, "3mf");
+        let result = match (format, engine_is_3mf) {
+            // The engine's file already has the wanted format: copy it as it is.
+            (PartFormat::Stl, false) | (PartFormat::ThreeMf, true) => std::fs::File::open(&source).and_then(|mut input| {
                 let mut output = std::fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
                 std::io::copy(&mut input, &mut output).map(|_| ())
             }),
-            PartFormat::ThreeMf => threemf_out::write_part_3mf(&source, &target, stem),
+            (PartFormat::ThreeMf, false) => threemf_out::write_part_3mf(&source, &target, stem),
+            (PartFormat::Stl, true) => katalog_core::read::load_render_meshes(&source)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))
+                .and_then(|meshes| {
+                    let refs: Vec<&RenderMesh> = meshes.iter().filter(|m| !m.indices.is_empty()).collect();
+                    stl::write_stl_file_new_as(&target, Some(&source), &refs, StlFormat::Binary).map(|_| ()).map_err(std::io::Error::other)
+                }),
         };
         if let Err(e) = result {
             if e.kind() != std::io::ErrorKind::AlreadyExists {
