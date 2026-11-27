@@ -172,6 +172,22 @@ pub(crate) fn analyze(
         result.push(ColorObjectAnalysis {
             object_id: object.object_id,
             island_count: islands.islands.len(),
+            filaments: {
+                let mut totals = std::collections::BTreeMap::<u32, (usize, f64)>::new();
+                for i in &islands.islands {
+                    let t = totals.entry(i.color).or_default();
+                    t.0 += 1;
+                    t.1 += i.area;
+                }
+                totals
+                    .into_iter()
+                    .map(|(filament, (islands, area_mm2))| ColorFilamentInfo {
+                        filament,
+                        islands,
+                        area_mm2,
+                    })
+                    .collect()
+            },
             islands: islands
                 .islands
                 .iter()
@@ -212,7 +228,29 @@ pub(crate) fn analyze(
         progress.report(index as u64 + 1, Some(objects.len() as u64));
     }
     jobs::check_cancel(cancel)?;
-    response(&AnalyzeColorsResult { objects: result })
+    // Textured models can have hundreds of thousands of islands: keep the largest ones until the
+    // answer fits one line (the per-filament totals stay complete).
+    let mut keep = usize::MAX;
+    loop {
+        match response(&AnalyzeColorsResult {
+            objects: result.clone(),
+        }) {
+            Err(_) if keep > 1 => {
+                keep = result
+                    .iter()
+                    .map(|o| o.islands.len())
+                    .max()
+                    .unwrap_or(0)
+                    .min(keep)
+                    / 2;
+                for object in &mut result {
+                    object.islands.sort_by(|a, b| b.area_mm2.total_cmp(&a.area_mm2));
+                    object.islands.truncate(keep);
+                }
+            }
+            other => return other,
+        }
+    }
 }
 
 pub(crate) fn response(value: &impl serde::Serialize) -> Result<Value, EngineError> {

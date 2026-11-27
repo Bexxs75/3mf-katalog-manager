@@ -66,6 +66,14 @@ pub struct ColorIslandInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ColorFilamentInfo {
+    pub filament: u32,
+    pub islands: usize,
+    pub area_mm2: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PrintEstimateInfo {
     pub changes: usize,
     pub time_seconds: f64,
@@ -90,6 +98,10 @@ pub struct ColorSavings {
 pub struct ColorObjectAnalysis {
     pub object_id: u32,
     pub island_count: usize,
+    /// Totals per filament over ALL islands, even when `islands` was shortened to fit the line.
+    #[serde(default)]
+    pub filaments: Vec<ColorFilamentInfo>,
+    /// The largest islands; shortened when the full list would not fit one protocol line.
     pub islands: Vec<ColorIslandInfo>,
     pub rating: String,
     pub reasons: Vec<String>,

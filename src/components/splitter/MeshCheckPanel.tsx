@@ -32,7 +32,7 @@ export function MeshCheckPanel({ fileId, onResult, onBusy, disabled }: ToolProps
         <h3 className="font-semibold">{t('splitObject').replace('{0}', String(objectId))}</h3>
         <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
           <dt>{t('splitHoles')}</dt><dd>{r.holes.length}</dd><dt>{t('splitOpenEdges')}</dt><dd>{r.open_edges.count}</dd>
-          <dt>{t('splitLooseParts')}</dt><dd>{Math.max(0, r.parts.length - 1)}</dd><dt>{t('splitIntersections')}</dt><dd>{r.self_intersections?.count ?? t('splitNotChecked')}</dd>
+          <dt>{t('splitLooseParts')}</dt><dd>{Math.max(0, (r.partCount ?? r.parts.length) - 1)}</dd><dt>{t('splitIntersections')}</dt><dd>{r.self_intersections?.count ?? t('splitNotChecked')}</dd>
           <dt>{t('splitWatertight')}</dt><dd>{t(r.watertight ? 'splitYes' : 'splitNo')}</dd>
         </dl>
       </section>)}

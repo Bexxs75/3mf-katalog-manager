@@ -733,3 +733,97 @@ mod run_ops {
         assert_eq!(output_files(&out).unwrap(), ["part-01.3mf"]);
     }
 }
+
+/// Sweep over real models (set MFK_SPLITTER_SAMPLES to a folder of .3mf files): check, cut in the
+/// middle, analyse colours. Prints one line per file; fails at the end when an operation errored.
+#[test]
+fn a_real_engine_sweeps_real_models() {
+    use crate::commands::splitter::ops::run_request;
+    use serde_json::json;
+    use std::time::Instant;
+    let (Ok(program), Ok(samples)) = (
+        std::env::var("MFK_SPLITTER_ENGINE"),
+        std::env::var("MFK_SPLITTER_SAMPLES"),
+    ) else {
+        return;
+    };
+    let program = Path::new(&program);
+    let cancel = AtomicBool::new(false);
+    let dir = TempDir::new("e2e-sweep");
+    let mut failures = Vec::new();
+    let mut files: Vec<_> = std::fs::read_dir(&samples)
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| has_extension(p, "3mf"))
+        .collect();
+    files.sort();
+    for (n, model) in files.iter().enumerate() {
+        let name = model.file_name().unwrap().to_string_lossy().into_owned();
+        let started = Instant::now();
+        let check = run_request(
+            program,
+            "check_mesh",
+            json!({"input": model}),
+            &cancel,
+            &mut |_| {},
+        );
+        let check = match check {
+            Ok(v) => v,
+            Err(e) => {
+                println!("{name}: check_mesh ERR {e:?}");
+                // Projects with modifiers are refused on purpose.
+                if !format!("{e:?}").contains("splitterErrUnsupported") {
+                    failures.push(format!("{name}: check_mesh"));
+                }
+                continue;
+            }
+        };
+        let report = &check["objects"][0]["report"];
+        let bbox = |key: &str| {
+            report[key]
+                .as_array()
+                .map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>())
+        };
+        let (min, max) = (bbox("bbox_min"), bbox("bbox_max"));
+        println!(
+            "{name}: check {:?} objects={} bbox={:?}..{:?}",
+            started.elapsed(),
+            check["objects"].as_array().map_or(0, |a| a.len()),
+            min,
+            max
+        );
+        if let (Some(min), Some(max)) = (min, max) {
+            if min.len() == 3 && max.len() == 3 {
+                let z = (min[2] + max[2]) / 2.0;
+                let work = dir.0.join(format!("work{n}"));
+                let t = Instant::now();
+                let planes = vec![CutPlane {
+                    origin: [0.0, 0.0, z],
+                    normal: [0.0, 0.0, 1.0],
+                }];
+                match run_cut(program, model, &work, planes, true, &cancel, &mut |_| {}) {
+                    Ok(cut) => println!("  cut z={z:.2}: {} parts in {:?}", cut.parts.len(), t.elapsed()),
+                    Err(e) => {
+                        println!("  cut ERR {e:?}");
+                        failures.push(format!("{name}: cut"));
+                    }
+                }
+            }
+        }
+        let t = Instant::now();
+        match run_request(
+            program,
+            "analyze_colors",
+            json!({"input": model}),
+            &cancel,
+            &mut |_| {},
+        ) {
+            Ok(v) => println!("  analyze_colors in {:?}: {}", t.elapsed(), v.to_string().chars().take(160).collect::<String>()),
+            Err(e) => {
+                println!("  analyze_colors ERR {e:?}");
+                failures.push(format!("{name}: analyze_colors"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}

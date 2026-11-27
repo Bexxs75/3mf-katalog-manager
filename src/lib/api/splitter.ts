@@ -88,6 +88,7 @@ export interface AnalyzeColorsResult {
   objects: {
     objectId: number;
     islandCount: number;
+    filaments?: { filament: number; islands: number; areaMm2: number }[];
     islands: { islandId: number; filament: number; triangles: number; areaMm2: number; zRangeMm: [number, number] }[];
     rating: string;
     reasons: string[];
@@ -112,7 +113,7 @@ export interface FitResult {
 }
 export interface CheckMeshResult {
   objects: { objectId: number; report: {
-    holes: unknown[]; open_edges: { count: number }; parts: unknown[];
+    holes: unknown[]; open_edges: { count: number }; parts: unknown[]; partCount?: number;
     self_intersections: { count: number } | null; watertight: boolean;
   } }[];
 }

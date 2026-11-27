@@ -26,8 +26,8 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette }: ToolProps
     if (response) setAnalysis(response.result);
   }
   useEffect(() => { void analyze(); }, [fileId]); // A fresh analysis whenever this tool opens.
-  const filaments = [...new Set(analysis?.objects.flatMap(o => o.islands.map(i => i.filament)) ?? [])];
-  const painted = !!analysis?.objects.some(o => new Set(o.islands.map(i => i.filament)).size > 1);
+  const filaments = [...new Set(analysis?.objects.flatMap(o => o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)) ?? [])];
+  const painted = !!analysis?.objects.some(o => new Set(o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)).size > 1);
   async function split() {
     const response = await operation.run('color_split', { selection: selection === 'all' ? { kind: 'all' } : { kind: 'color', filament: Number(selection) }, method: 'patch', inlayDepthMm: depth, mergeInverted: merge });
     if (response) { const result = fileResult(response); if (result) onResult(result); }
@@ -42,18 +42,17 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette }: ToolProps
     {!analysis && !operation.busy && <button className={catalogActionButton} onClick={() => void analyze()}>{t('splitterRetry')}</button>}
     {analysis && !painted && <p role="note" className="text-small">{t('splitNoPaint')}</p>}
     {analysis?.objects.map(object => {
-      const colors = [...new Set(object.islands.map(i => i.filament))];
+      const totals = object.filaments?.length ? object.filaments : [...new Set(object.islands.map(i => i.filament))].map(filament => { const own = object.islands.filter(i => i.filament === filament); return { filament, islands: own.length, areaMm2: own.reduce((sum, i) => sum + i.areaMm2, 0) }; });
       const rating = object.rating === 'green' ? 'splitRatingGreen' : object.rating === 'yellow' ? 'splitRatingYellow' : object.rating === 'red' ? 'splitRatingRed' : 'splitRatingUnknown';
       return <section key={object.objectId} className="space-y-2 text-small" aria-label={t('splitObject').replace('{0}', String(object.objectId))}>
         <h3 className="font-semibold">{t('splitObject').replace('{0}', String(object.objectId))}</h3>
         <p className="flex gap-2 items-center"><span aria-hidden="true" className={`w-3 h-3 shrink-0 rounded-full border border-current ${object.rating === 'green' ? 'bg-green-600' : object.rating === 'yellow' ? 'bg-amber-500' : object.rating === 'red' ? 'bg-red-600' : 'bg-[var(--ink-3)]'}`} />{t(rating)}</p>
         <ul className="list-none p-0 space-y-1">{object.reasons.map(reason => <li key={reason}>{t(reasons[reason] ?? 'splitRatingUnknown')}</li>)}</ul>
-        <ul className="list-none p-0 space-y-1">{colors.map(filament => {
+        <ul className="list-none p-0 space-y-1">{totals.map(({ filament, islands, areaMm2 }) => {
           const color = palette.find(c => c.filament === filament);
-          const islands = object.islands.filter(i => i.filament === filament);
           return <li key={filament} className="flex gap-2 items-center">
             <span aria-hidden="true" className="w-5 h-5 shrink-0 rounded-sm border border-[var(--line-strong)]" style={{ backgroundColor: color?.color ?? 'var(--panel-2)' }} />
-            <span>{t('splitFilament').replace('{0}', String(filament))}{color ? ` · ${color.name}` : ` · ${t('splitColorUnknown')}`}<span className="block text-caption tabular-nums">{islands.reduce((sum, i) => sum + i.areaMm2, 0).toLocaleString(undefined, { maximumFractionDigits: 1 })} mm² · {t('splitIslands').replace('{0}', String(islands.length))}</span></span>
+            <span>{t('splitFilament').replace('{0}', String(filament))}{color ? ` · ${color.name}` : ` · ${t('splitColorUnknown')}`}<span className="block text-caption tabular-nums">{areaMm2.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm² · {t('splitIslands').replace('{0}', String(islands))}</span></span>
           </li>;
         })}</ul>
         {object.savings && <p className="text-caption tabular-nums">{t('splitSavings').replace('{0}', String(object.savings.before.changes - object.savings.after.changes)).replace('{1}', (object.savings.savedTimeSeconds / 60).toFixed(1)).replace('{2}', object.savings.savedFilamentGrams.toFixed(1)).replace('{3}', String(object.savings.plates))}</p>}
