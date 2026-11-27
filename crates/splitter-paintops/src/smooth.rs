@@ -509,6 +509,59 @@ fn positive_area(area: f64, s: [f64; 3], zero_is_positive: bool) -> f64 {
     }
 }
 
+/// Per strip triangle: it lies (partly) on the other side of the line than
+/// its colour, but no chain of such triangles leads to the old line, so the
+/// recolouring will leave it alone. `data` holds `(area, corners, is_lo)`.
+fn unreached_wants(
+    data: &[(f64, [u32; 3], bool)],
+    old_edges: &FastMap<u64, ()>,
+    value: impl Fn(u32) -> f64,
+) -> Vec<bool> {
+    let mut wants = vec![false; data.len()];
+    let mut by_edge: FastMap<u64, [usize; 2]> = FastMap::default();
+    let mut stack: Vec<usize> = Vec::new();
+    let mut reached = vec![false; data.len()];
+    for (i, (_, tri, is_lo)) in data.iter().enumerate() {
+        let s = tri.map(&value);
+        let pos = s.iter().any(|x| *x > 0.0);
+        let neg = s.iter().any(|x| *x < 0.0);
+        // The strip holds the two colours of the line; `is_lo` tells which.
+        wants[i] = (pos && neg) || (pos && !*is_lo) || (neg && *is_lo);
+        if !wants[i] {
+            continue;
+        }
+        let mut seed = false;
+        for k in 0..3 {
+            let key = ekey(tri[k], tri[(k + 1) % 3]);
+            seed |= old_edges.contains_key(&key);
+            let slot = by_edge.entry(key).or_insert([usize::MAX; 2]);
+            if slot[0] == usize::MAX {
+                slot[0] = i;
+            } else if slot[1] == usize::MAX {
+                slot[1] = i;
+            }
+        }
+        if seed {
+            reached[i] = true;
+            stack.push(i);
+        }
+    }
+    while let Some(i) = stack.pop() {
+        let tri = data[i].1;
+        for k in 0..3 {
+            if let Some(pair) = by_edge.get(&ekey(tri[k], tri[(k + 1) % 3])) {
+                for &nb in pair {
+                    if nb != usize::MAX && !reached[nb] {
+                        reached[nb] = true;
+                        stack.push(nb);
+                    }
+                }
+            }
+        }
+    }
+    (0..data.len()).map(|i| wants[i] && !reached[i]).collect()
+}
+
 struct Work {
     curve: Curve,
     /// Current mesh edges of the line as it was before smoothing.
@@ -1247,7 +1300,16 @@ pub fn smooth_boundaries(
                 data.push((area, rec.mesh.triangles[t as usize], is_lo));
             }
             let mut delta = 0.0;
-            for _ in 0..6 {
+            // Pieces that will keep their colour although the line passes
+            // them (the recolouring only follows what the old line reaches).
+            // They must not take part in the area balance.
+            let mut frozen = vec![false; data.len()];
+            let old_edges: FastMap<u64, ()> = work[c]
+                .edges
+                .iter()
+                .map(|&(a, b)| (ekey(a, b), ()))
+                .collect();
+            for _ in 0..10 {
                 let value = |v: u32, delta: f64| -> f64 {
                     let s = field.value[v as usize] + delta * field.omega[v as usize];
                     if pinned[v as usize] || s.abs() < 1e-9 {
@@ -1258,8 +1320,17 @@ pub fn smooth_boundaries(
                 };
                 let f = |delta: f64| -> f64 {
                     data.iter()
-                        .map(|(a, tri, is_lo)| {
-                            positive_area(*a, tri.map(|v| value(v, delta)), *is_lo)
+                        .zip(&frozen)
+                        .map(|((a, tri, is_lo), frozen)| {
+                            if *frozen {
+                                if *is_lo {
+                                    *a
+                                } else {
+                                    0.0
+                                }
+                            } else {
+                                positive_area(*a, tri.map(|v| value(v, delta)), *is_lo)
+                            }
                         })
                         .sum::<f64>()
                         - lo_before
@@ -1288,7 +1359,13 @@ pub fn smooth_boundaries(
                                     a = m;
                                 }
                             }
-                            delta = 0.5 * (a + b);
+                            // Where the line leaves a whole triangle the area
+                            // jumps; take the side that is closer to the
+                            // balance instead of whichever the midpoint hits.
+                            delta = [a, 0.5 * (a + b), b]
+                                .into_iter()
+                                .min_by(|x, y| f(*x).abs().total_cmp(&f(*y).abs()))
+                                .unwrap_or(0.0);
                         }
                     }
                 }
@@ -1307,7 +1384,10 @@ pub fn smooth_boundaries(
                         }
                     }
                 }
-                if pins.is_empty() {
+                let unreached = unreached_wants(&data, &old_edges, |v| value(v, delta));
+                let changed = unreached != frozen;
+                frozen = unreached;
+                if pins.is_empty() && !changed {
                     break;
                 }
                 for (v, s) in pins {
