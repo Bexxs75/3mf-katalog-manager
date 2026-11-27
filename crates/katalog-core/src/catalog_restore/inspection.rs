@@ -244,13 +244,14 @@ mod tests {
 
     #[test]
     fn inspection_rejects_foreign_objects_types_fk_and_newer_schema() {
+        let newer = format!("PRAGMA user_version = {}", db::migrations_current_version() + 1);
         for (name, sql) in [
             ("trigger", "CREATE TRIGGER injected AFTER INSERT ON files BEGIN DELETE FROM files; END; PRAGMA user_version = 40"),
             ("view", "CREATE VIEW injected AS SELECT * FROM files"),
             ("virtual", "CREATE VIRTUAL TABLE injected USING fts5(content)"),
             ("types", "UPDATE files SET file_size_bytes = 'wrong'"),
             ("fk", "PRAGMA foreign_keys = OFF; UPDATE files SET folder_id = 999"),
-            ("newer", "PRAGMA user_version = 67"),
+            ("newer", newer.as_str()),
         ] {
             let (bytes, dir) = fixture(name, |conn, dir| {
                 db::test_insert_minimal_file(conn, &dir.join("model.3mf").to_string_lossy(), None).unwrap();

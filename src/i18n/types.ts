@@ -2412,6 +2412,13 @@ export interface Translations {
   errPrinterModelTooLong: string;
   errPrinterNozzleOutOfRange: string;
   errPrinterBedOutOfRange: string;
+  errPrinterBedShapeInvalid: string;
+  errPrinterCircleDimensionsInvalid: string;
+  errPrinterKeepOutLimit: string;
+  errPrinterKeepOutPointCount: string;
+  errPrinterKeepOutNonFinite: string;
+  errPrinterKeepOutOutsideBed: string;
+  errPrinterKeepOutNotSimple: string;
   errSpoolTemplateNotFound: string;
   errBottleNotFound: string;
   errRestockCountOutOfRange: string;

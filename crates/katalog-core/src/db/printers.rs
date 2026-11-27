@@ -203,10 +203,44 @@ fn clean_name(name: &str) -> Result<String, DbError> {
 }
 
 pub fn list_printers(conn: &Connection) -> Result<Vec<PrinterRecord>, DbError> {
-    let mut stmt = conn.prepare("SELECT id, name, kind, manufacturer, model, nozzle_mm, bed_x_mm, bed_y_mm, bed_z_mm FROM printers ORDER BY position, id")?;
-    let rows = stmt
-        .query_map([], |r| Ok(PrinterRecord { id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, manufacturer: r.get(3)?, model: r.get(4)?, nozzle_mm: r.get(5)?, bed_x_mm: r.get(6)?, bed_y_mm: r.get(7)?, bed_z_mm: r.get(8)? }))?
+    let mut stmt = conn.prepare("SELECT id, name, kind, manufacturer, model, nozzle_mm, bed_x_mm, bed_y_mm, bed_z_mm, bed_shape FROM printers ORDER BY position, id")?;
+    let mut rows = stmt
+        .query_map([], |r| {
+            Ok(PrinterRecord {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                kind: r.get(2)?,
+                manufacturer: r.get(3)?,
+                model: r.get(4)?,
+                nozzle_mm: r.get(5)?,
+                bed_x_mm: r.get(6)?,
+                bed_y_mm: r.get(7)?,
+                bed_z_mm: r.get(8)?,
+                bed_shape: r.get(9)?,
+                keep_outs: Vec::new(),
+            })
+        })?
         .collect::<Result<Vec<_>, _>>()?;
+    let mut zones = conn.prepare("SELECT id, name, outline_json FROM printer_keep_outs WHERE printer_id=?1 ORDER BY position, id")?;
+    for printer in &mut rows {
+        printer.keep_outs = zones
+            .query_map([printer.id], |r| {
+                let json: String = r.get(2)?;
+                let outline = serde_json::from_str(&json).map_err(|e| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        2,
+                        rusqlite::types::Type::Text,
+                        Box::new(e),
+                    )
+                })?;
+                Ok(crate::db::models::KeepOutDto {
+                    id: r.get::<_, i64>(0)?.to_string(),
+                    name: r.get(1)?,
+                    outline,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+    }
     Ok(rows)
 }
 

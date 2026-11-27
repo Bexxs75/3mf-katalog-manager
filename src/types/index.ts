@@ -388,7 +388,17 @@ export interface MaterialUnit {
   bambuAmsIndex: number | null;
 }
 
+/** A zone of the print bed that parts must not cover (outline points in mm, bed origin). */
+export interface PrinterKeepOut {
+  id?: string;
+  name: string | null;
+  outline: [number, number][];
+}
+
 export interface PrinterDetails {
+  /** `circle`: width and depth are the same diameter. Missing means rectangular. */
+  bedShape?: 'rect' | 'circle';
+  keepOuts?: PrinterKeepOut[];
   manufacturer: string | null;
   model: string | null;
   nozzleMm: number | null;

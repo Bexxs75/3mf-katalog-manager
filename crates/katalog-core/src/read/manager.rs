@@ -1,7 +1,8 @@
 use super::{ReadError, ReadResult};
 use crate::db;
-use crate::error_code::ErrorCode;
+pub use crate::db::models::KeepOutDto;
 use crate::db::printers as p;
+use crate::error_code::ErrorCode;
 use rusqlite::Connection;
 use serde::Serialize;
 
@@ -63,6 +64,8 @@ pub struct PrinterDto {
     pub bed_x_mm: Option<f64>,
     pub bed_y_mm: Option<f64>,
     pub bed_z_mm: Option<f64>,
+    pub bed_shape: String,
+    pub keep_outs: Vec<KeepOutDto>,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +147,8 @@ pub fn list_printers_with_conn(conn: &Connection) -> ReadResult<Vec<PrinterDto>>
             bed_x_mm: printer.bed_x_mm,
             bed_y_mm: printer.bed_y_mm,
             bed_z_mm: printer.bed_z_mm,
+            bed_shape: printer.bed_shape,
+            keep_outs: printer.keep_outs,
             units: units
                 .iter()
                 .filter(|u| u.printer_id == printer.id)
@@ -312,7 +317,11 @@ pub fn print_statistics_rows(
             |r| r.get::<_, Option<f64>>(0),
         )
         .map_err(sql_error)?;
-    Ok(PrintStatisticsDto { rows, truncated, first_connected_at })
+    Ok(PrintStatisticsDto {
+        rows,
+        truncated,
+        first_connected_at,
+    })
 }
 pub fn get_last_printer_for_file_with_conn(
     conn: &Connection,

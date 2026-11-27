@@ -517,7 +517,7 @@ fn spool(a: &Value) -> Result<katalog_core::read::manager::FilamentSpoolDto, Box
 fn printer_details(a: &Value) -> Result<katalog_core::write::printers::PrinterDetails, Box<Response>> {
     let value = a.get("details").ok_or_else(bad)?;
     let object = value.as_object().ok_or_else(bad)?;
-    const FIELDS: &[&str] = &["manufacturer", "model", "nozzleMm", "bedXMm", "bedYMm", "bedZMm"];
+    const FIELDS: &[&str] = &["manufacturer", "model", "nozzleMm", "bedXMm", "bedYMm", "bedZMm", "bedShape", "keepOuts"];
     if object.keys().any(|k| !FIELDS.contains(&k.as_str())) {
         return Err(map_error(WriteError::coded(ErrorCode::PrinterDetailUnknown)));
     }
@@ -1112,5 +1112,22 @@ mod coded_error_tests {
         let (status, text) = body(response).await;
         assert_eq!(status, 503);
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["message"], "webWriteBusy");
+    }
+}
+
+#[cfg(test)]
+mod printer_geometry_dto_tests {
+    use super::*;
+    #[test]
+    fn printer_geometry_fields_reach_the_shared_validator() {
+        let args = serde_json::json!({"details": {
+            "bedShape": "circle", "bedXMm": 200.0, "bedYMm": 200.0,
+            "keepOuts": [{"name": "clip", "outline": [[-10.0,0.0],[0.0,0.0],[0.0,10.0]]}]
+        }});
+        let details = printer_details(&args).unwrap();
+        assert_eq!(details.bed_shape, "circle");
+        assert_eq!(details.keep_outs.len(), 1);
+        katalog_core::write::printers::validate_printer_details(&details).unwrap();
+        assert!(printer_details(&serde_json::json!({"details":{"unknown":true}})).is_err());
     }
 }

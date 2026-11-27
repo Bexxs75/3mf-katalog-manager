@@ -240,7 +240,9 @@ function General({ printer, state, header, deleteAction }: { printer: Printer; s
     if (!canEditMetadata() || !editing || busy) return;
     const numeric = (s: string) => s.trim() === '' ? null : parseDecimalInput(s);
     const details: PrinterDetails = { manufacturer: draft.manufacturer.trim() || null, model: draft.model.trim() || null,
-      nozzleMm: numeric(draft.nozzleMm), bedXMm: numeric(draft.bedXMm), bedYMm: numeric(draft.bedYMm), bedZMm: numeric(draft.bedZMm) };
+      nozzleMm: numeric(draft.nozzleMm), bedXMm: numeric(draft.bedXMm), bedYMm: numeric(draft.bedYMm), bedZMm: numeric(draft.bedZMm),
+      // Carry the bed shape and keep-out zones through so saving the other fields never resets them.
+      ...(printer.bedShape ? { bedShape: printer.bedShape } : {}), ...(printer.keepOuts ? { keepOuts: printer.keepOuts.map(({ name, outline }) => ({ name, outline })) } : {}) };
     const invalid = (n: number | null, min: number, max: number) => n !== null && (!Number.isFinite(n) || n < min || n > max);
     const errors: Partial<Record<NumericField, string>> = {};
     if (printer.kind === 'filament' && invalid(details.nozzleMm, 0.1, 2)) errors.nozzleMm = t('pmInvalidNozzle');

@@ -173,7 +173,7 @@ async fn restore_http_preview_permissions_tokens_delete_and_lease() {
     assert_eq!(response.status(), 200, "{}", value(response).await);
     let preview = value(f.upload(f.archive("")).await).await;
     assert_eq!(preview["settings_ignored"], true);
-    assert_eq!(preview["report"]["schema_version"], 66);
+    assert_eq!(preview["report"]["schema_version"], db::migrations_current_version());
     assert_eq!(preview["report"]["model_count"], 1);
     let token = preview["token"].as_str().unwrap();
     assert!(valid_token(token));
@@ -252,13 +252,14 @@ async fn restore_http_preview_permissions_tokens_delete_and_lease() {
 #[tokio::test]
 async fn restore_http_rejects_prepared_databases_and_preserves_active_catalog() {
     let _guard = crate::password::PASSWORD_TEST_LOCK.lock().await;
+    let newer = format!("PRAGMA user_version = {}", db::migrations_current_version() + 1);
     for sql in [
         "CREATE TRIGGER injected AFTER INSERT ON files BEGIN DELETE FROM files; END; PRAGMA user_version = 40",
         "CREATE VIEW injected AS SELECT * FROM files",
         "CREATE VIRTUAL TABLE injected USING fts5(content)",
         "UPDATE files SET file_size_bytes = 'wrong'",
         "PRAGMA foreign_keys = OFF; UPDATE files SET folder_id = 999",
-        "PRAGMA user_version = 67",
+        newer.as_str(),
     ] {
         let f = Fixture::new(true);
         let active = std::fs::read(&f.app.config.db_path).unwrap();

@@ -222,6 +222,13 @@ error_codes! {
     PrinterNozzleOutOfRange => "printerNozzleOutOfRange",
     /// params: axis (X, Y or Z), lowest and highest value in mm.
     PrinterBedOutOfRange => "printerBedOutOfRange",
+    PrinterBedShapeInvalid => "printerBedShapeInvalid",
+    PrinterCircleDimensionsInvalid => "printerCircleDimensionsInvalid",
+    PrinterKeepOutLimit => "printerKeepOutLimit",
+    PrinterKeepOutPointCount => "printerKeepOutPointCount",
+    PrinterKeepOutNonFinite => "printerKeepOutNonFinite",
+    PrinterKeepOutOutsideBed => "printerKeepOutOutsideBed",
+    PrinterKeepOutNotSimple => "printerKeepOutNotSimple",
     SpoolTemplateNotFound => "spoolTemplateNotFound",
     BottleNotFound => "bottleNotFound",
     /// params: lowest and highest count.
@@ -380,7 +387,6 @@ error_codes! {
     BgcodeCompressionUnsupported => "bgcodeCompressionUnsupported",
     BgcodeTooLarge => "bgcodeTooLarge",
 }
-
 
 #[cfg(test)]
 #[path = "error_code_tests.rs"]

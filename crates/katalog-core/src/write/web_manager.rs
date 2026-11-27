@@ -258,7 +258,8 @@ pub fn update_printer_details(
     transaction(c, |c| {
         exists(c, "printers", id)?;
         desktop::update_details(c, id, details).map_err(business)?;
-        Ok(outcome((), c.changes()))
+        // Count the updated printer, not the final keep-out INSERT/DELETE.
+        Ok(outcome((), 1))
     })
 }
 pub fn reorder_printers(c: &mut Connection, ids: &[i64]) -> WriteResult<Outcome<()>> {

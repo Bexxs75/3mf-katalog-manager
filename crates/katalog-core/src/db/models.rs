@@ -446,6 +446,14 @@ pub struct NewFilamentSpool {
     pub kind: String,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepOutDto {
+    pub id: String,
+    pub name: Option<String>,
+    pub outline: Vec<[f64; 2]>,
+}
+
 #[derive(Debug, Clone)]
 pub struct PrinterRecord {
     pub id: i64,
@@ -458,6 +466,8 @@ pub struct PrinterRecord {
     pub bed_x_mm: Option<f64>,
     pub bed_y_mm: Option<f64>,
     pub bed_z_mm: Option<f64>,
+    pub bed_shape: String,
+    pub keep_outs: Vec<KeepOutDto>,
 }
 
 #[derive(Debug, Clone)]
