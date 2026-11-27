@@ -1,6 +1,6 @@
 //! Tauri commands for the model splitter engine that ships inside the app: whether it is there,
-//! and a first conversation with it. The container and the web build have no engine; there the
-//! commands refuse with `addonUnavailable`.
+//! and a first conversation with it. The desktop container carries the engine like the desktop
+//! app; the web build has none and refuses with `addonUnavailable`.
 use super::runtime_environment::RuntimeEnvironment;
 use super::*;
 use crate::addons::{self, AddonError, AddonState};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddonStatusDto {
-    /// False where add-ons do not exist (container, unsupported platform).
+    /// False where there is no engine (unsupported platform).
     pub available: bool,
     pub state: AddonState,
     pub installed_version: Option<String>,
@@ -50,10 +50,7 @@ impl From<AddonError> for CmdError {
     }
 }
 
-pub(super) fn platform(environment: &RuntimeEnvironment) -> Result<&'static str, AddonError> {
-    if environment.container {
-        return Err(AddonError::Unavailable);
-    }
+pub(super) fn platform(_environment: &RuntimeEnvironment) -> Result<&'static str, AddonError> {
     addons::platform_key().ok_or(AddonError::Unavailable)
 }
 
@@ -209,12 +206,10 @@ mod tests {
     }
 
     #[test]
-    fn the_container_has_no_engine() {
+    fn the_container_asks_for_the_engine_like_the_desktop() {
         let container = RuntimeEnvironment { container: true };
-        assert_eq!(platform(&container), Err(AddonError::Unavailable));
-        let dto = status_dto(&container);
-        assert!(!dto.available);
-        let json = serde_json::to_value(&dto).unwrap();
+        assert_eq!(platform(&container), platform(&RuntimeEnvironment { container: false }));
+        let json = serde_json::to_value(status_dto(&container)).unwrap();
         for key in [
             "available",
             "state",
@@ -225,6 +220,5 @@ mod tests {
         ] {
             assert!(json.get(key).is_some(), "{key}");
         }
-        assert_eq!(json["state"], "notInstalled");
     }
 }

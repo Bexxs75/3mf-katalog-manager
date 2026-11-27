@@ -65,10 +65,11 @@ describe('useAddonStatus', () => {
     expect(api.getAddonStatus).not.toHaveBeenCalled();
   });
 
-  it('never asks in a container and reports "unavailable"', () => {
+  it('asks the backend in a container like on the desktop', async () => {
+    vi.mocked(api.getAddonStatus).mockResolvedValue(status({ available: true, state: 'installed' }));
     const wrapper = ({ children }: { children: ReactNode }) => <RuntimeEnvironmentProvider value={{ container: true }}>{children}</RuntimeEnvironmentProvider>;
     const { result } = renderHook(() => useAddonStatus(), { wrapper });
-    expect(result.current.status).toMatchObject({ available: false });
-    expect(api.getAddonStatus).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.status).toMatchObject({ available: true, state: 'installed' }));
+    expect(api.getAddonStatus).toHaveBeenCalledTimes(1);
   });
 });

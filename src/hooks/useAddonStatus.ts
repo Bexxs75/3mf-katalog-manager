@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { getAddonStatus, UNAVAILABLE_ADDON_STATUS, type AddonStatus } from '../lib/api/addons';
 import { toAppError, type AppError } from '../lib/errors';
-import { useRuntimeEnvironment } from './useRuntimeEnvironment';
 
 interface Snapshot {
   status: AddonStatus | null;
@@ -51,12 +50,11 @@ const read = () => snapshot;
 
 /**
  * Status of the optional add-on packages. Nothing is asked at app start: the first component that uses this
- * hook triggers the read. In the web build and in a container there is no add-on support, so the backend is
- * never asked and the status is a fixed "unavailable".
+ * hook triggers the read. The web build has no engine, so the backend is never asked there and the status is a
+ * fixed "unavailable". The desktop container carries the engine like the desktop app.
  */
 export function useAddonStatus() {
-  const { container } = useRuntimeEnvironment();
-  const supported = import.meta.env.VITE_TARGET !== 'web' && !container;
+  const supported = import.meta.env.VITE_TARGET !== 'web';
   const current = useSyncExternalStore(subscribe, read);
   const needsLoad = supported && current.status === null && !current.loading && current.error === null;
   useEffect(() => { if (needsLoad) void refreshAddonStatus(); }, [needsLoad]);
