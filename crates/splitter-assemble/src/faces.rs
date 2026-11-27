@@ -502,8 +502,7 @@ fn merge_fragments(
     };
     for (i, r) in regions.iter().enumerate() {
         for &t in &r.0 {
-            for k in 0..3 {
-                let nb = g.p.adj[t as usize][k];
+            for &nb in &g.p.adj[t as usize] {
                 if nb == NONE {
                     continue;
                 }
