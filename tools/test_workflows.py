@@ -28,28 +28,17 @@ class DockerWebPublish(unittest.TestCase):
         self.assertLess(job.index("HIGHEST="), job.index("docker push"))
 
 class SplitterEngine(unittest.TestCase):
-    def test_release_builds_and_signs_the_add_on(self):
-        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        self.assertRegex(text, r"(?m)^  splitter-engine:\n\s+needs: verify\n\s+uses: \./\.github/workflows/build-splitter-engine\.yml")
-        needs = re.search(r"(?ms)^  assemble:\n\s+needs: \[([^\]]*)\]", text).group(1)
-        self.assertIn("splitter-engine", [n.strip() for n in needs.split(",")])
-        loop = re.search(r"for f in (.*); do", text).group(1)
-        self.assertIn("dist/mf-splitter-engine-*.zip", loop)
-        # The manifest needs the signatures and must be part of the checksums.
-        self.assertLess(text.index("signer sign"), text.index("splitter-manifest"))
-        self.assertLess(text.index("splitter-manifest"), text.index("sha256sum"))
+    """The engine ships inside the app as a sidecar (E2): every build stages it, no add-on download."""
 
-    def test_build_workflow_platforms_and_timeouts(self):
-        text = (ROOT / ".github/workflows/build-splitter-engine.yml").read_text(encoding="utf-8")
-        for key in ("linux-x86_64", "windows-x86_64", "macos-universal"):
-            self.assertIn(key, text)
-        jobs = text[text.index("\njobs:"):]
-        blocks = re.split(r"(?m)^  (?=[a-z][a-z0-9-]*:\s*$)", jobs)[1:]
-        self.assertGreaterEqual(len(blocks), 4)
-        for block in blocks:
-            self.assertIn("timeout-minutes:", block, block.splitlines()[0])
-        mac = next(b for b in blocks if b.startswith("build-macos"))
-        self.assertLessEqual(int(re.search(r"timeout-minutes:\s*(\d+)", mac).group(1)), 35)
+    def test_every_build_stages_the_engine_next_to_the_app(self):
+        for name in ("build-linux", "build-windows-step", "build-macos-step"):
+            text = (ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8")
+            self.assertIn("stage-splitter-engine", text, name)
+
+    def test_release_has_no_separate_add_on_job(self):
+        text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertNotIn("build-splitter-engine", text)
+        self.assertFalse((ROOT / ".github/workflows/build-splitter-engine.yml").exists())
 
 if __name__ == "__main__":
     unittest.main()
