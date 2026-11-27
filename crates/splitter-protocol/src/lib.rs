@@ -25,11 +25,19 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 
+pub mod check_mesh;
 pub mod client;
 pub mod colorsplit;
 pub mod smooth_paint;
+pub use check_mesh::*;
 pub use colorsplit::*;
 pub use smooth_paint::*;
+pub mod repair_mesh;
+pub use repair_mesh::*;
+pub mod simplify_mesh;
+pub use simplify_mesh::*;
+pub mod add_connectors;
+pub use add_connectors::*;
 
 /// Newest protocol version this crate speaks.
 pub const PROTOCOL_VERSION: u32 = 2;
@@ -53,6 +61,11 @@ pub use fit_to_printer::*;
 pub mod cmd {
     pub const FIT_TO_PRINTER: &str = "fit_to_printer";
     pub const PLAN_FIT: &str = "plan_fit";
+    pub const CHECK_MESH: &str = "check_mesh";
+    pub const REPAIR_MESH: &str = "repair_mesh";
+    pub const SIMPLIFY_MESH: &str = "simplify_mesh";
+    pub const ADD_CONNECTORS: &str = "add_connectors";
+
     pub const HELLO: &str = "hello";
     pub const VERSION: &str = "version";
     pub const CAPABILITIES: &str = "capabilities";

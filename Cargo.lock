@@ -4816,12 +4816,14 @@ dependencies = [
  "splitter-3mf",
  "splitter-adapters",
  "splitter-colorsplit",
+ "splitter-connectors",
  "splitter-fit",
  "splitter-kernel",
  "splitter-mesh",
  "splitter-paint",
  "splitter-paintops",
  "splitter-protocol",
+ "splitter-repair",
  "splitter-testkit",
 ]
 

@@ -24,11 +24,13 @@ splitter-paint = { path = "../splitter-paint" }
 splitter-colorsplit = { path = "../splitter-colorsplit" }
 splitter-paintops = { path = "../splitter-paintops" }
 splitter-fit = { path = "../splitter-fit" }
-splitter-adapters = { path = "../splitter-adapters", optional = true }
+splitter-repair = { path = "../splitter-repair", features = ["serde"] }
+splitter-connectors = { path = "../splitter-connectors" }
+splitter-adapters = { path = "../splitter-adapters" }
 
 [features]
 default = []
-manifold = ["splitter-kernel/manifold", "dep:splitter-adapters", "splitter-adapters/manifold"]
+manifold = ["splitter-kernel/manifold", "splitter-adapters/manifold"]
 
 [dev-dependencies]
 splitter-testkit = { path = "../splitter-testkit" }

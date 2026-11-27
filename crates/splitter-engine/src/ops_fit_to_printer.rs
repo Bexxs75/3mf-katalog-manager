@@ -607,7 +607,7 @@ mod manifold_tests {
             search_orientation: false,
             ..Default::default()
         };
-        let mut plan = splitter_fit::plan_fit(
+        let plan = splitter_fit::plan_fit(
             &mesh,
             &printer,
             &options,
