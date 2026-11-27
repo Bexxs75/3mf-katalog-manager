@@ -21,3 +21,13 @@ splitter-kernel = { path = "../splitter-kernel" }
 splitter-mesh = { path = "../splitter-mesh" }
 splitter-3mf = { path = "../splitter-3mf" }
 splitter-paint = { path = "../splitter-paint" }
+
+splitter-repair = { path = "../splitter-repair", features = ["serde"] }
+splitter-connectors = { path = "../splitter-connectors" }
+splitter-adapters = { path = "../splitter-adapters" }
+
+[features]
+manifold = ["splitter-kernel/manifold", "splitter-adapters/manifold"]
+
+[dev-dependencies]
+splitter-testkit = { path = "../splitter-testkit" }

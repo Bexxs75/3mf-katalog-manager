@@ -25,7 +25,15 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 
+pub mod check_mesh;
 pub mod client;
+pub use check_mesh::*;
+pub mod repair_mesh;
+pub use repair_mesh::*;
+pub mod simplify_mesh;
+pub use simplify_mesh::*;
+pub mod add_connectors;
+pub use add_connectors::*;
 
 /// Newest protocol version this crate speaks.
 pub const PROTOCOL_VERSION: u32 = 2;
@@ -44,6 +52,11 @@ pub const DEFAULT_MAX_FILE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// was started with [`DEBUG_ENV`] set; tests use them to provoke slow, crashing
 /// or misbehaving engines.
 pub mod cmd {
+    pub const CHECK_MESH: &str = "check_mesh";
+    pub const REPAIR_MESH: &str = "repair_mesh";
+    pub const SIMPLIFY_MESH: &str = "simplify_mesh";
+    pub const ADD_CONNECTORS: &str = "add_connectors";
+
     pub const HELLO: &str = "hello";
     pub const VERSION: &str = "version";
     pub const CAPABILITIES: &str = "capabilities";

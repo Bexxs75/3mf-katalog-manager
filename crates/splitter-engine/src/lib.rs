@@ -22,6 +22,11 @@ mod caps;
 pub mod geometry;
 mod jobs;
 pub mod mesh_io;
+mod ops_add_connectors;
+mod ops_check_mesh;
+mod ops_mesh;
+mod ops_repair_mesh;
+mod ops_simplify_mesh;
 mod project;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -256,6 +261,62 @@ impl Session {
                     Err(e) => self.out.error(Some(id), e),
                 };
             }
+            cmd::CHECK_MESH => {
+                return match args::<splitter_protocol::CheckMeshArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_check_mesh::run(args, max, cancel, progress)
+                        })
+                    }
+                    Err(_) => self.out.error(
+                        Some(id),
+                        EngineError::new(ErrorKind::BadRequest).detail("invalid_arguments"),
+                    ),
+                };
+            }
+            cmd::REPAIR_MESH => {
+                return match args::<splitter_protocol::RepairMeshArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_repair_mesh::run(args, max, cancel, progress)
+                        })
+                    }
+                    Err(_) => self.out.error(
+                        Some(id),
+                        EngineError::new(ErrorKind::BadRequest).detail("invalid_arguments"),
+                    ),
+                };
+            }
+            cmd::SIMPLIFY_MESH => {
+                return match args::<splitter_protocol::SimplifyMeshArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_simplify_mesh::run(args, max, cancel, progress)
+                        })
+                    }
+                    Err(_) => self.out.error(
+                        Some(id),
+                        EngineError::new(ErrorKind::BadRequest).detail("invalid_arguments"),
+                    ),
+                };
+            }
+            cmd::ADD_CONNECTORS => {
+                return match args::<splitter_protocol::AddConnectorsArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_add_connectors::run(args, max, cancel, progress)
+                        })
+                    }
+                    Err(_) => self.out.error(
+                        Some(id),
+                        EngineError::new(ErrorKind::BadRequest).detail("invalid_arguments"),
+                    ),
+                };
+            }
             cmd::CUT_PLANE => {
                 let Some(backend) =
                     geometry::backend().filter(|b| b.offers(splitter_protocol::OP_PLANE_CUT))
@@ -327,6 +388,10 @@ impl Session {
             cmd::SHUTDOWN,
             cmd::CANCEL,
             cmd::CHECKSUM,
+            cmd::CHECK_MESH,
+            cmd::REPAIR_MESH,
+            cmd::SIMPLIFY_MESH,
+            cmd::ADD_CONNECTORS,
         ]
         .iter()
         .map(|c| c.to_string())

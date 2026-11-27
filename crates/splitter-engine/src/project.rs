@@ -144,11 +144,9 @@ pub(crate) fn split_part(
     part.plate = object.plate;
     // Core documents have no automatic paint writer; explicit columns also preserve the dialect.
     let dialect = paint_dialect(doc);
-    let codes = part
-        .mesh
-        .tri_attr
-        .iter()
-        .map(|&state| {
+    let codes = (0..part.mesh.triangles.len())
+        .map(|i| {
+            let state = part.mesh.attr(i);
             let state = u16::try_from(state).map_err(|_| unsupported("paint_state_range"))?;
             if state == 0 {
                 return Ok(None);

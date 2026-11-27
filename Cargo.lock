@@ -4814,10 +4814,14 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "splitter-3mf",
+ "splitter-adapters",
+ "splitter-connectors",
  "splitter-kernel",
  "splitter-mesh",
  "splitter-paint",
  "splitter-protocol",
+ "splitter-repair",
+ "splitter-testkit",
 ]
 
 [[package]]

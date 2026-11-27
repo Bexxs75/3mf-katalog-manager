@@ -400,9 +400,8 @@ fn apply_one(
     //    neighbours wherever the patch outline would touch itself.
     let mut edge_owner: HashMap<(u32, u32), usize> = HashMap::new();
     let mut vertex_tris: HashMap<u32, Vec<usize>> = HashMap::new();
-    for t in 0..a.triangles.len() {
+    for (t, tri) in a.triangles.iter().enumerate() {
         if on_plane(t) {
-            let tri = a.triangles[t];
             for k in 0..3 {
                 edge_owner.insert((tri[k], tri[(k + 1) % 3]), t);
                 vertex_tris.entry(tri[k]).or_default().push(t);

@@ -244,3 +244,35 @@ fn v2_additions_keep_v1_results_readable() {
         Some(OutputFormat::ThreeMf)
     );
 }
+
+#[test]
+fn mesh_operations_wire_defaults_and_strict_options() {
+    let repair: RepairMeshArgs =
+        serde_json::from_value(json!({"input":"/a.stl", "output_dir":"/out", "object_id":7}))
+            .unwrap();
+    assert_eq!(repair.object_id, Some(7));
+    assert!(matches!(repair.hole_fill, HoleFill::All));
+    assert!(matches!(
+        repair.intersections,
+        Intersections::UnionThenVoxel
+    ));
+    assert!(serde_json::from_value::<RepairMeshArgs>(
+        json!({"input":"/a", "outputDir":"/o", "hole_fill":"unknown"})
+    )
+    .is_err());
+    assert!(serde_json::from_value::<SimplifyMeshArgs>(
+        json!({"input":"/a", "outputDir":"/o", "keepPercent":50, "maxEror":1})
+    )
+    .is_err());
+    let simplify: SimplifyMeshArgs = serde_json::from_value(
+        json!({"input":"/a", "outputDir":"/o", "keep_percent":50, "max_error":0.1}),
+    )
+    .unwrap();
+    let wire = serde_json::to_value(simplify).unwrap();
+    assert_eq!(wire["keepPercent"], 50.0);
+    assert_eq!(wire["maxError"], 0.1);
+    assert!(serde_json::from_value::<AddConnectorsArgs>(
+        json!({"parts":[], "pairs":[], "outputDir":"/o"})
+    )
+    .is_err());
+}

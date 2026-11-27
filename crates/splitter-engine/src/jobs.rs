@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-fn io_error(e: &io::Error) -> EngineError {
+pub(crate) fn io_error(e: &io::Error) -> EngineError {
     match e.kind() {
         io::ErrorKind::NotFound => EngineError::new(ErrorKind::FileNotFound),
         io::ErrorKind::PermissionDenied => EngineError::new(ErrorKind::PermissionDenied),
@@ -119,7 +119,7 @@ impl crate::geometry::Job for ProtocolJob<'_, '_> {
 
 /// The output folder must exist, be a folder and be empty: the engine only adds
 /// files there, so it can never replace something the user owns.
-fn check_output_dir(path: &str) -> Result<std::path::PathBuf, EngineError> {
+pub(crate) fn check_output_dir(path: &str) -> Result<std::path::PathBuf, EngineError> {
     let path = Path::new(path);
     if !path.is_absolute() {
         return Err(EngineError::new(ErrorKind::PathNotAbsolute));
@@ -469,7 +469,7 @@ pub(crate) fn cut_plane(
     result
 }
 
-fn check_cancel(cancel: &AtomicBool) -> Result<(), EngineError> {
+pub(crate) fn check_cancel(cancel: &AtomicBool) -> Result<(), EngineError> {
     if cancel.load(Ordering::Relaxed) {
         Err(EngineError::new(ErrorKind::Cancelled))
     } else {
@@ -477,7 +477,7 @@ fn check_cancel(cancel: &AtomicBool) -> Result<(), EngineError> {
     }
 }
 
-fn new_run_id() -> String {
+pub(crate) fn new_run_id() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let time = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

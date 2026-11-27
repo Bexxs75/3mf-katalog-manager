@@ -141,3 +141,137 @@ Crate: MIT. Neue direkte Abhängigkeiten: ausschließlich Workspace-Crates
 `splitter-3mf` (MIT) und `splitter-paint` (MIT). Vorhanden: `splitter-protocol`,
 `splitter-kernel`, `splitter-mesh` (MIT), `serde`/`serde_json`/`sha2` (MIT/Apache-2.0).
 Die Abhängigkeiten des 3MF-/Kernel-Crates dokumentieren deren eigene READMEs.
+
+## I2d: Prüfen, Reparieren, Vereinfachen
+
+Alle drei Befehle lesen STL/3MF über dieselbe Projekt-/Bemalungspipeline wie
+`cut_plane`. `objectId` (Alias `object_id`) wählt ein Build-Objekt; ohne Angabe
+werden alle bearbeitet. Bei STL ist die Objekt-Id 1. Ein unbekanntes Objekt wird
+abgelehnt. Fehlerdetails sind Schlüssel, keine Pfade oder Bibliotheksfehlermeldungen.
+
+```json
+{"id":10,"cmd":"check_mesh","args":{"input":"/tmp/source.3mf"}}
+{"id":11,"cmd":"repair_mesh","args":{"input":"/tmp/source.3mf","outputDir":"/tmp/repair","hole_fill":"all","min_part_volume":0.1,"intersections":"union_then_voxel"}}
+{"id":12,"cmd":"simplify_mesh","args":{"input":"/tmp/source.3mf","outputDir":"/tmp/simple","keepPercent":50,"max_error":0.05,"object_id":1}}
+```
+
+- `check_mesh` schreibt keine Dateien. `objects: [{objectId, report}]` enthält den
+  vollständigen `splitter_repair::CheckReport` mit dessen **snake_case**-Schlüsseln:
+  `holes`, `duplicate_faces`, `nonmanifold_edges`, `nonmanifold_vertices`,
+  `flipped_faces`, `orientation_conflicts`, `parts`, `self_intersections`,
+  `watertight` usw. Findings enthalten Anzahl und begrenzte Positionslisten.
+- `repair_mesh` verwendet `repair_with` und `ManifoldAdapter`. `holeFill` / `hole_fill`:
+  `none`, `small` (bis 100 Kanten), `all` (Default). `minPartVolume` /
+  `min_part_volume`: nichtnegative mm³ oder null. `intersections`: `keep`, `union`,
+  `voxel`, `union_then_voxel` (Default). Voxelparameter entsprechen den Defaults des
+  Repair-Crates. Ohne Feature wird ein benötigter Union-Kernel als
+  `unsupported` / `manifold_unavailable` gemeldet, nicht durch Voxel versteckt.
+- `simplify_mesh`: `keepPercent` / `keep_percent` in (0,100], optional `maxError` /
+  `max_error` in mm, nichtnegativ. Farbgrenzen bleiben geschützt. Prozent ist ein
+  Ziel: Topologie, Farbgrenzen oder Fehlergrenze können eine stärkere Reduktion
+  verhindern (`report.simplification.stopped_early`). Ein vorher wasserdichtes Netz
+  darf nicht offen zurückgegeben werden.
+
+Reparatur und Vereinfachung schreiben **eine `part-01.3mf` mit dem vollständigen
+Projekt**, auch für STL-Eingaben (gemäß dem konkreten I2d-Auftrag). Nicht ausgewählte
+Objekte bleiben enthalten. Ergebnis: `{files, objects: [{objectId, assessment,
+report}]}`. Reparatur liefert die originale `Assessment`, Vor-/Nachprüfung und
+Schritte. Vereinfachung liefert Volumina, prozentuale Änderung, Dreieckszahlen,
+`watertight_after`, `risky` (offen oder >5 % Volumenänderung), Hinweise sowie den
+originalen SimplifyReport und die Nachprüfung. Berichtsfelder der Bibliothek sind
+snake_case; die Protokollhülle ist camelCase. Reparatur kann unvollständig bleiben:
+`watertight_after`, `risky`, `notes` und die Nachprüfung müssen ausgewertet werden.
+
+Die Schreib-API erzeugt neue numerische Objekt-Ids. `objectId` nennt die Quell-Id.
+Vorhandene `splitter:origin`-Identitäten (`model`, `part`, Transformation) bleiben
+bei Eins-zu-eins-Änderungen erhalten; der Geometrie-Fingerabdruck wird aktualisiert,
+einschließlich Modell-/Slicer-Metadaten und Herkunftssammlung. Für zuvor ungeteilte
+Objekte erzeugt die Bibliothek Herkunftseinträge. Projektdaten, Transformationen und
+Farb-Bemalung folgen den oben beschriebenen I2a-Konventionen; veraltete Slice-Daten
+werden entfernt.
+
+## I2d: Verbinder auf zwei Schnittteilen
+
+`add_connectors` erwartet exakt zwei 3MF-Dateien und je Teil `partId` plus `caps`
+aus dem **zugehörigen `cut_plane`-Ergebnis**. Falls eine Datei mehrere Build-Objekte
+enthält, ist `objectId` erforderlich (die aktuelle Id in der Ergebnisdatei, nicht
+die Quell-Id des früheren Schnitts). `pairs` benennt Gegenflächen wechselseitig.
+Die Metadaten werden gegen die tatsächlichen ebenen, zusammenhängenden Flächen
+geprüft: Fläche, Schwerpunkt, Normale und Umriss einschließlich Löchern.
+
+Beispielargumente (die `caps`-Arrays vollständig aus `cut_plane` übernehmen):
+
+```json
+{
+  "parts": [
+    {"input":"/tmp/cut/part-01.3mf","partId":"RUN/1/leaf-0","caps":[]},
+    {"input":"/tmp/cut/part-02.3mf","partId":"RUN/1/leaf-1","caps":[]}
+  ],
+  "outputDir":"/tmp/connected",
+  "pairs":[{"capA":"CAP-A","capB":"CAP-B"}],
+  "spec":{"shape":"cylinder","peg":"partial","sizeMm":5,"lengthMm":5,
+          "clearanceMm":0.2,"chamferMm":0.5,"segments":32,"aspect":1},
+  "count":{"kind":"area","cm2":4},
+  "minWallMm":1.2,"minSpacingMm":2
+}
+```
+
+Die leeren `caps` im Schema-Beispiel sind Platzhalter und werden als Eingabe
+abgelehnt. Formen: `triangular_prism`, `cylinder`, `cuboid`; Zapfen:
+`partial`, `body`. `sizeMm`, `lengthMm`, `clearanceMm` sind Pflicht,
+`aspect` ist standardmäßig 1, `chamferMm` 0, `segments` 32. Größenbereiche validiert
+`splitter-connectors::ConnectorSpec`. Das Spiel ist hier gleichmäßig in allen
+Richtungen. Anzahl: `{"kind":"fixed","count":2}`, `{"kind":"area","cm2":4}`
+(Default) oder `{"kind":"coverage","percent":10}`. Maximal 64 Verbinder pro
+Flächenpaar und insgesamt maximal 256 Ausgabeteile.
+
+Ohne `positions` wird automatisch nach Fläche platziert. Manuell:
+`{"capA":"CAP-A","capB":"CAP-B","positions":[{"pos":[0,0],"rotation":0}]}`.
+Koordinaten sind mm im deterministischen `Frame::from_normal` von Teil A:
+Ursprung = Deckelschwerpunkt, n = äußere Deckelnormale; Hilfsachse = Weltachse mit
+kleinstem Betrag der Normalkomponente, u = normiert(Hilfsachse × n), v = n × u.
+Drehung in Radiant. Leere manuelle Listen, doppelte Cap-Paare und Kollisionen sind
+Fehler. Die automatische Platzierung darf die angefragte Anzahl nicht still
+unterschreiten. Tiefenprüfung erfolgt bei der Anwendung gegen die aktuellen Teile.
+
+Anwendung ausschließlich über `ManifoldAdapter`/`BooleanOps`. Ergebnis:
+`parts: [{file, objectId, dowel, watertight, volumeMm3}]`.
+`part-01.3mf` = A, `part-02.3mf` = B, bei `body` je Verbinder eine zusätzliche
+`part-NN.3mf` mit losem Dübel. Dübel bilden eine eigene Herkunftsgruppe, erben
+Projekt/Farbpalette/Transformation von A und bleiben in Zusammenbaulage. Beide
+Teile und alle Dübel werden vor dem Schreiben topologisch geprüft.
+
+Fehler: `cap_pairs_required`, `cap_not_found`, `cap_pair_mismatch`,
+`cap_geometry_mismatch`, `connector_object_ambiguous`, `connector_face_too_small`,
+`connector_collision`, `connector_boolean_failed`,
+`connector_input_not_watertight`, `connector_result_not_watertight`; ohne Backend
+`unsupported` / `manifold_unavailable`. Fehlende/unbekannte Argumente liefern
+`bad_request` mit `invalid_arguments`.
+
+**Datenformat-Grenze:** Die vorhandenen `splitter:origin`-Records enthalten keine
+Deckelgeometrie und keine `cap_id`-Paarungen. Eine Rekonstruktion nur daraus ist
+nicht implementierbar. Deshalb ist der Weg mit expliziten I2a-`caps` Pflicht.
+Vorschlag für die Integration: I2a speichert zusätzlich die vollständigen
+Deckelmetadaten. Geometrisch nicht eindeutig rekonstruierbare Deckel (z.B. mit
+angrenzenden koplanaren Außenflächen verschmolzen) werden abgelehnt. Nach einer
+Verbinderoperation sind die alten Cap-Daten nicht mehr gültig.
+
+Ein Spiel >0 entfernt mehr Sockelvolumen als das hinzugefügte Zapfenvolumen.
+Eine exakt ausgeglichene Volumenbilanz ist deshalb nur bei Spiel 0 zu erwarten;
+die Manifold-Abnahme prüft diesen Fall analytisch.
+
+Fortschritt: `read`, `check` bzw. `process`/`connectors`, `write`.
+Abbruch wird an Bibliotheksgrenzen und während des Schreibens geprüft. Alle neuen
+Dateien werden bei Fehler/Abbruch entfernt; fremde Dateien bleiben erhalten.
+Bibliotheksaufrufe selbst sind synchron und nicht unterbrechbar. Die geometrische
+Selbstdurchdringungsprüfung des Repair-Crates ist grob (koplanare Überlappung kann
+unentdeckt bleiben); `watertight` bedeutet topologisch geschlossen, nicht frei von
+jeder Selbstdurchdringung. Voxel können Details und Farbgrenzen verschieben.
+
+Zusätzliche direkte Abhängigkeiten: `splitter-repair` (Serde-Berichte),
+`splitter-connectors`, `splitter-adapters`; Testabhängigkeit `splitter-testkit`.
+Alle MIT, bestehende Workspace-Crates, keine neue externe Version.
+Feature `splitter-engine/manifold` aktiviert `splitter-kernel/manifold` und
+`splitter-adapters/manifold`; für Release-Pakete Pflicht. Die neuen Feature-Tests
+stehen in `src/ops_tests.rs`; lokal fehlt `manifold-csg 0.4.2`, daher muss der
+Koordinator sie mit `--features splitter-engine/manifold` auf ObiWan ausführen.
