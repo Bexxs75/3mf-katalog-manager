@@ -341,6 +341,36 @@ pub struct SplitRunDto {
     pub result: serde_json::Value,
     /// Plain names of the output files, in the order the save and export commands index them.
     pub files: Vec<String>,
+    /// What the interface lists per output file (same order as `files`).
+    pub file_info: Vec<RunFileInfo>,
+}
+
+/// Measured from the written file itself, so every operation lists its results alike.
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunFileInfo {
+    pub file: String,
+    pub triangles: u64,
+    pub size_mm: [f64; 3],
+}
+
+pub(crate) fn run_file_info(dir: &Path, file: &str) -> RunFileInfo {
+    let mut info = RunFileInfo { file: file.to_string(), ..Default::default() };
+    let Ok(meshes) = katalog_core::read::load_render_meshes(&dir.join("out").join(file)) else { return info };
+    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for mesh in meshes.iter().filter(|m| !m.indices.is_empty()) {
+        info.triangles += mesh.indices.len() as u64;
+        for p in &mesh.positions {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+    }
+    if info.triangles > 0 {
+        info.size_mm = [0, 1, 2].map(|k| f64::from(hi[k] - lo[k]));
+    }
+    info
 }
 
 /// Runs one engine operation on the model `file_id` (colour split, fit to printer,
@@ -413,15 +443,17 @@ pub async fn splitter_run(
     };
     if files.is_empty() {
         let _ = std::fs::remove_dir_all(&dir);
-        return Ok(SplitRunDto { session_id: None, result: answer, files });
+        return Ok(SplitRunDto { session_id: None, result: answer, files, file_info: Vec::new() });
     }
     let parts = files
         .iter()
         .map(|file| CutPartInfo { part_id: None, object_id: None, caps: Vec::new(), file: file.clone(), triangles: 0, volume_mm3: 0.0, bbox_min: [0.0; 3], bbox_max: [0.0; 3], sides: Vec::new(), watertight: false })
         .collect();
     log::info!(target: "splitter", "{op}: {} Dateien", files.len());
+    let dir_for_info = dir.clone();
     splitter.store(session_id.clone(), Session { dir, file_id: id, parts });
-    Ok(SplitRunDto { session_id: Some(session_id), result: answer, files })
+    let file_info = files.iter().map(|f| run_file_info(&dir_for_info, f)).collect();
+    Ok(SplitRunDto { session_id: Some(session_id), result: answer, files, file_info })
 }
 
 #[tauri::command]
@@ -430,6 +462,20 @@ pub fn splitter_cancel(splitter: State<'_, SplitterState>) {
 }
 
 /// Deletes the files of a session the user closed without saving.
+/// Geometry of one file of a session, in the format of `get_model_geometry`, so the window can
+/// show what a run produced before anything is saved. Only files the session itself lists.
+#[tauri::command]
+pub async fn splitter_session_geometry(splitter: State<'_, SplitterState>, session_id: String, file: String) -> CmdResult<tauri::ipc::Response> {
+    let path = splitter.with_session(&session_id, |s| {
+        if !s.parts.iter().any(|p| p.file == file) {
+            return Err(CmdError::coded(ErrorCode::ReqInvalidArguments));
+        }
+        Ok(s.dir.join("out").join(&file))
+    })?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || super::files::geometry_bytes_for_path(&path)).await.map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 pub fn splitter_discard(splitter: State<'_, SplitterState>, session_id: String) {
     splitter.discard(&session_id);

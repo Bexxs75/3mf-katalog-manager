@@ -202,6 +202,16 @@ fn a_full_bundle_is_noticed_before_anything_is_saved() {
     assert_eq!(check_bundle_capacity(&conn, original, 2).unwrap_err().message, "bundleTooManyFiles");
 }
 
+#[test]
+fn a_run_lists_what_each_written_file_holds() {
+    let dir = TempDir::new("info");
+    std::fs::create_dir_all(dir.0.join("out")).unwrap();
+    cube_stl(&dir.0.join("out").join("cube.stl"));
+    let info = crate::commands::splitter::run_file_info(&dir.0, "cube.stl");
+    assert_eq!((info.triangles, info.size_mm), (12, [10.0, 10.0, 10.0]));
+    assert_eq!(crate::commands::splitter::run_file_info(&dir.0, "missing.3mf").triangles, 0);
+}
+
 /// The generic operations against a real engine: analysis, repair and connectors on a real cut.
 #[test]
 fn a_real_engine_runs_the_generic_operations() {
