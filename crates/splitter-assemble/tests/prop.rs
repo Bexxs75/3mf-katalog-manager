@@ -193,3 +193,100 @@ proptest! {
         prop_assert!((dot(d, u) - sx).abs() < 1e-9 && (dot(d, v) - sy).abs() < 1e-9);
     }
 }
+
+/// Seed that failed on the Windows runner (CI 27.11.2026): vertex noise, same input everywhere.
+#[test]
+fn face_matching_noise_windows_regression() {
+    let (n, o1, gap, amp, seed) = (
+        [0.692641442261808, 0.5853368026403194, 0.4214601522520132],
+        -6.20332310674301,
+        6.061129322547691,
+        0.00628001267502512,
+        2115720307670285930u64,
+    );
+    let mesh = models::blob(25.0, 3);
+    let pieces = slabs(&mesh, [0.2, -0.1, 0.3], n, &[o1, o1 + gap]);
+    assert!(pieces.len() == 3 && pieces.iter().all(watertight));
+    let mut rng = Rng(seed);
+    let mut sc = scatter(&pieces, &mut rng, false);
+    for p in &mut sc.parts {
+        for v in &mut p.mesh.positions {
+            for x in v.iter_mut() {
+                *x += rng.range(-amp, amp);
+            }
+        }
+    }
+    let opts = MatchOptions {
+        faces: FaceOptions {
+            dist_tol: 0.05,
+            angle_tol_deg: 10.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let prop = propose_arrangement(&sc.parts, None, &opts);
+    assert!(
+        prop.unplaced.is_empty(),
+        "unplaced {:?} conflicts {:?}",
+        prop.unplaced,
+        prop.conflicts
+    );
+    let err = placement_error(&pieces, &sc, &prop.transforms, 0);
+    assert!(
+        err < 0.02 + 15.0 * amp,
+        "placement error {} at noise {}",
+        err,
+        amp
+    );
+}
+
+/// Found by a 4000-case noise sweep: a seed on large triangles (5-triangle core) got a slab
+/// thinner than the noise and split the cut face of part 0 into four pieces.
+#[test]
+fn face_matching_noise_split_face_regression() {
+    let (n, o1, gap, amp, seed) = (
+        [
+            -0.9557312921134544,
+            -0.1482920456820693,
+            -0.25414005284994723,
+        ],
+        -3.240248153455875,
+        5.651016346541934,
+        0.009076032785673406,
+        940094704603582u64,
+    );
+    let mesh = models::blob(25.0, 3);
+    let pieces = slabs(&mesh, [0.2, -0.1, 0.3], n, &[o1, o1 + gap]);
+    assert!(pieces.len() == 3 && pieces.iter().all(watertight));
+    let mut rng = Rng(seed);
+    let mut sc = scatter(&pieces, &mut rng, false);
+    for p in &mut sc.parts {
+        for v in &mut p.mesh.positions {
+            for x in v.iter_mut() {
+                *x += rng.range(-amp, amp);
+            }
+        }
+    }
+    let opts = MatchOptions {
+        faces: FaceOptions {
+            dist_tol: 0.05,
+            angle_tol_deg: 10.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let prop = propose_arrangement(&sc.parts, None, &opts);
+    assert!(
+        prop.unplaced.is_empty(),
+        "unplaced {:?} conflicts {:?}",
+        prop.unplaced,
+        prop.conflicts
+    );
+    let err = placement_error(&pieces, &sc, &prop.transforms, 0);
+    assert!(
+        err < 0.02 + 15.0 * amp,
+        "placement error {} at noise {}",
+        err,
+        amp
+    );
+}

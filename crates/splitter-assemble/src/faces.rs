@@ -441,19 +441,23 @@ pub fn extract_planar_faces(mesh: &Mesh, opts: &FaceOptions) -> Vec<PlanarFace> 
         .collect();
     order.sort_unstable_by(|&a, &b| p.area[b as usize].total_cmp(&p.area[a as usize]));
     let mut taken = vec![false; p.tris.len()];
-    let mut faces = Vec::new();
     let min_area = opts
         .min_area
         .max(opts.min_rel_area * p.area.iter().sum::<f64>());
+    let mut regions: Vec<(Vec<u32>, V3, V3, f64)> = Vec::new();
     for &seed in &order {
         let seed = seed as usize;
         if taken[seed] {
             continue;
         }
-        let (region, n, c, a) = g.face_region(seed, &taken);
-        for &t in &region {
+        let region = g.face_region(seed, &taken);
+        for &t in &region.0 {
             taken[t as usize] = true;
         }
+        regions.push(region);
+    }
+    let mut faces = Vec::new();
+    for (region, n, c, a) in merge_fragments(&g, regions, opts) {
         if a >= min_area {
             let f = build_face(&p, region, n, c, a);
             if f.outer().is_some() {
@@ -466,6 +470,76 @@ pub fn extract_planar_faces(mesh: &Mesh, opts: &FaceOptions) -> Vec<PlanarFace> 
     faces.retain(|f| f.area >= opts.min_rel_largest * largest);
     faces.truncate(opts.max_faces);
     faces
+}
+
+/// Joins neighbouring regions that lie in the same plane. On noisy data an early seed can get a
+/// slab that is too thin for the noise (its core was a few large triangles that happen to fit a
+/// plane almost exactly), claim only part of the face and cut the rest into several pieces; the
+/// pieces still touch each other and agree in plane, so they are one face.
+fn merge_fragments(
+    g: &Grower,
+    regions: Vec<(Vec<u32>, V3, V3, f64)>,
+    opts: &FaceOptions,
+) -> Vec<(Vec<u32>, V3, V3, f64)> {
+    let mut owner = vec![usize::MAX; g.p.tris.len()];
+    for (i, r) in regions.iter().enumerate() {
+        for &t in &r.0 {
+            owner[t as usize] = i;
+        }
+    }
+    let mut root: Vec<usize> = (0..regions.len()).collect();
+    fn find(root: &mut [usize], mut i: usize) -> usize {
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    }
+    let same_plane = |a: &(Vec<u32>, V3, V3, f64), b: &(Vec<u32>, V3, V3, f64)| {
+        dot(a.1, b.1) >= g.cos_tol
+            && dot(sub(b.2, a.2), a.1).abs() <= opts.dist_tol
+            && dot(sub(a.2, b.2), b.1).abs() <= opts.dist_tol
+    };
+    for (i, r) in regions.iter().enumerate() {
+        for &t in &r.0 {
+            for k in 0..3 {
+                let nb = g.p.adj[t as usize][k];
+                if nb == NONE {
+                    continue;
+                }
+                let j = owner[nb as usize];
+                if j == usize::MAX || j == i {
+                    continue;
+                }
+                let (ri, rj) = (find(&mut root, i), find(&mut root, j));
+                if ri != rj && same_plane(&regions[i], &regions[j]) {
+                    root[ri.max(rj)] = ri.min(rj);
+                }
+            }
+        }
+    }
+    let mut groups: HashMap<usize, Vec<u32>> = HashMap::new();
+    let mut singles = Vec::new();
+    for (i, r) in regions.into_iter().enumerate() {
+        let k = find(&mut root, i);
+        if k == i {
+            singles.push((i, r));
+        } else {
+            groups.entry(k).or_default().extend(r.0);
+        }
+    }
+    singles
+        .into_iter()
+        .map(|(i, r)| match groups.remove(&i) {
+            Some(more) => {
+                let mut tris = r.0;
+                tris.extend(more);
+                let (n, c, a) = g.plane_of(&tris);
+                (tris, n, c, a)
+            }
+            None => r,
+        })
+        .collect()
 }
 
 /// The planar face that contains triangle `tri` (for picking in a viewer); no minimum area.
