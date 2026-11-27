@@ -21,3 +21,14 @@ splitter-kernel = { path = "../splitter-kernel" }
 splitter-mesh = { path = "../splitter-mesh" }
 splitter-3mf = { path = "../splitter-3mf" }
 splitter-paint = { path = "../splitter-paint" }
+
+splitter-colorsplit = { path = "../splitter-colorsplit" }
+splitter-paintops = { path = "../splitter-paintops" }
+splitter-adapters = { path = "../splitter-adapters", optional = true }
+
+[features]
+default = []
+manifold = ["splitter-kernel/manifold", "dep:splitter-adapters", "splitter-adapters/manifold"]
+
+[dev-dependencies]
+splitter-testkit = { path = "../splitter-testkit" }

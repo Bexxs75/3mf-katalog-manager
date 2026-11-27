@@ -1,0 +1,437 @@
+//! Colour jobs share I2a's decoded world-space paint and project writer.
+use crate::{jobs, mesh_io, project, ProgressSink};
+use serde_json::Value;
+use splitter_3mf::{document::BuildObject, Document};
+use splitter_colorsplit as cs;
+use splitter_protocol::*;
+use std::{
+    collections::BTreeSet,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
+
+pub(crate) fn read(
+    input: &str,
+    max: u64,
+    cancel: &AtomicBool,
+    progress: &mut ProgressSink<'_>,
+) -> Result<(Document, Vec<BuildObject>), EngineError> {
+    jobs::check_cancel(cancel)?;
+    if !Path::new(input)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
+    {
+        return Err(project::unsupported("requires_3mf"));
+    }
+    let (file, _) = jobs::open_input(input, max)?;
+    progress.set_stage("read");
+    progress.report(0, None);
+    let limits = splitter_3mf::Limits {
+        max_archive_bytes: max,
+        max_triangles: mesh_io::MAX_TRIANGLES,
+        max_resolved_triangles: mesh_io::MAX_TRIANGLES,
+        ..Default::default()
+    };
+    let doc = Document::read_from(file, &limits).map_err(project::invalid)?;
+    let objects = doc.build_objects().map_err(project::invalid)?;
+    let mut seen = BTreeSet::new();
+    for object in &objects {
+        if !seen.insert(object.object_id) {
+            return Err(project::unsupported("multiple_object_instances"));
+        }
+        if object.transform.inverse().is_none() {
+            return Err(project::unsupported("singular_transform"));
+        }
+    }
+    if objects.is_empty() {
+        return Err(failed("empty_project"));
+    }
+    jobs::check_cancel(cancel)?;
+    Ok((doc, objects))
+}
+
+pub(crate) fn mesh(
+    doc: &Document,
+    object: &BuildObject,
+) -> Result<splitter_mesh::Mesh, EngineError> {
+    let mut mesh = project::to_shared(&project::painted_mesh(doc, object)?);
+    cs::resolve_unpainted(&mut mesh, object.extruder.unwrap_or(1));
+    if mesh.triangles.is_empty()
+        || !mesh.is_valid_indexing()
+        || mesh.positions.iter().flatten().any(|v| !v.is_finite())
+    {
+        return Err(failed("invalid_mesh"));
+    }
+    Ok(mesh)
+}
+
+fn islands(mesh: &splitter_mesh::Mesh) -> cs::Islands {
+    // Preserve every painted area, including tiny islands; never silently recolour crumbs.
+    cs::find_islands(
+        mesh,
+        &cs::IslandConfig {
+            merge_crumbs: false,
+            ..Default::default()
+        },
+    )
+}
+pub(crate) fn failed(key: &str) -> EngineError {
+    EngineError::new(ErrorKind::GeometryFailed).detail(key)
+}
+
+fn verified(mesh: &splitter_mesh::Mesh, islands: &cs::Islands, split: &cs::SplitResult) -> bool {
+    cs::check_partition(mesh, islands, split).is_exact()
+        && split.parts.iter().all(|p| {
+            p.watertight && !p.unsplit && !p.inverted && p.volume.is_finite() && p.volume > 0.0
+        })
+}
+fn split_config() -> cs::SplitConfig {
+    cs::SplitConfig {
+        inlay_depth: 0.8,
+        ..Default::default()
+    }
+}
+fn warnings(result: &cs::SplitResult) -> Vec<String> {
+    let mut out = Vec::new();
+    if result.parts.iter().any(|p| p.mixed) {
+        out.push("mixed_parts".into());
+    }
+    if !result.report.merged_islands.is_empty() {
+        out.push("merged_inverted_islands".into());
+    }
+    if result.report.inlay_refused > 0 {
+        out.push("inlay_refused".into());
+    }
+    if result.report.unverified_cuts > 0 {
+        out.push("unverified_cuts".into());
+    }
+    if result.report.nonplanar_cuts > 0 {
+        out.push("nonplanar_cuts".into());
+    }
+    if result.report.folded_fans > 0 {
+        out.push("folded_fans".into());
+    }
+    for w in &result.report.warnings {
+        out.push(
+            match w {
+                cs::SplitWarning::UnsplitComponent { .. } => "unsplit_component",
+                cs::SplitWarning::NestedLoopsCappedSeparately { .. } => {
+                    "nested_loops_capped_separately"
+                }
+                cs::SplitWarning::LooseCavity { .. } => "loose_cavity",
+                cs::SplitWarning::FlatParts { .. } => "flat_parts",
+                cs::SplitWarning::InvertedParts { .. } => "inverted_parts",
+            }
+            .into(),
+        );
+    }
+    out
+}
+fn estimate(p: &cs::PrintEstimate) -> PrintEstimateInfo {
+    PrintEstimateInfo {
+        changes: p.filament_changes,
+        time_seconds: p.print_time,
+        filament_grams: p.total_filament(),
+        waste_grams: p.waste_filament,
+        cost: p.cost,
+    }
+}
+
+pub(crate) fn analyze(
+    args: AnalyzeColorsArgs,
+    max: u64,
+    cancel: &AtomicBool,
+    progress: &mut ProgressSink<'_>,
+) -> Result<Value, EngineError> {
+    let (doc, objects) = read(&args.input, max, cancel, progress)?;
+    let mut result = Vec::new();
+    progress.set_stage("analyze_colors");
+    for (index, object) in objects.iter().enumerate() {
+        jobs::check_cancel(cancel)?;
+        let mesh = mesh(&doc, object)?;
+        let islands = islands(&mesh);
+        let suitability = cs::assess(&mesh, &islands, &Default::default());
+        let split = cs::split_by_color(&mesh, &islands, &split_config())
+            .map_err(|_| failed("color_split_failed"))?;
+        let mut warnings = warnings(&split);
+        let savings = if verified(&mesh, &islands, &split) && !split.parts.iter().any(|p| p.mixed) {
+            let s = cs::estimate_savings(&mesh, &islands.colors, &split.parts, &Default::default());
+            Some(ColorSavings {
+                before: estimate(&s.before),
+                after: estimate(&s.after),
+                plates: s.plates,
+                saved_time_seconds: s.saved_time,
+                saved_filament_grams: s.saved_filament,
+                saved_cost: s.saved_cost,
+            })
+        } else {
+            warnings.push("savings_unavailable".into());
+            None
+        };
+        result.push(ColorObjectAnalysis {
+            object_id: object.object_id,
+            island_count: islands.islands.len(),
+            islands: islands
+                .islands
+                .iter()
+                .map(|i| ColorIslandInfo {
+                    island_id: i.id,
+                    filament: i.color,
+                    triangles: i.triangles,
+                    area_mm2: i.area,
+                    z_range_mm: i.z_range,
+                })
+                .collect(),
+            rating: match suitability.rating {
+                cs::Rating::Green => "green",
+                cs::Rating::Yellow => "yellow",
+                cs::Rating::Red => "red",
+            }
+            .into(),
+            reasons: suitability
+                .reasons
+                .iter()
+                .map(|r| {
+                    match r {
+                        cs::Reason::SingleColor => "single_color",
+                        cs::Reason::NotClosed { .. } => "not_closed",
+                        cs::Reason::ManyIslands { .. } => "many_islands",
+                        cs::Reason::SmallIslands { .. } => "small_islands",
+                        cs::Reason::DetailArea { .. } => "detail_area",
+                        cs::Reason::LongBorders { .. } => "long_borders",
+                        cs::Reason::JaggedBorders { .. } => "jagged_borders",
+                        cs::Reason::CrumbsMerged { .. } => "crumbs_merged",
+                    }
+                    .into()
+                })
+                .collect(),
+            savings,
+            warnings,
+        });
+        progress.report(index as u64 + 1, Some(objects.len() as u64));
+    }
+    jobs::check_cancel(cancel)?;
+    response(&AnalyzeColorsResult { objects: result })
+}
+
+pub(crate) fn response(value: &impl serde::Serialize) -> Result<Value, EngineError> {
+    let value = serde_json::to_value(value).map_err(|_| failed("result_serialization"))?;
+    // Leave space for the line protocol envelope.
+    if serde_json::to_vec(&value)
+        .map_err(|_| failed("result_serialization"))?
+        .len()
+        > MAX_LINE_BYTES - 128
+    {
+        return Err(failed("result_too_large"));
+    }
+    Ok(value)
+}
+
+pub(crate) fn split(
+    args: ColorSplitArgs,
+    max: u64,
+    cancel: &AtomicBool,
+    progress: &mut ProgressSink<'_>,
+) -> Result<Value, EngineError> {
+    if args.method != "patch" {
+        return Err(project::unsupported("color_split_method"));
+    }
+    if !args.inlay_depth_mm.is_finite() || args.inlay_depth_mm < 0.0 {
+        return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_inlay_depth"));
+    }
+    let dir = jobs::check_output_dir(&args.output_dir)?;
+    let (doc, objects) = read(&args.input, max, cancel, progress)?;
+    let refs = match &args.selection {
+        ColorSelection::Island { island } => vec![island.clone()],
+        ColorSelection::Islands { islands } => islands.clone(),
+        _ => Vec::new(),
+    };
+    if matches!(&args.selection, ColorSelection::Islands { islands } if islands.is_empty())
+        || refs
+            .iter()
+            .any(|r| !objects.iter().any(|o| o.object_id == r.object_id))
+    {
+        return Err(EngineError::new(ErrorKind::BadRequest).detail("unknown_island"));
+    }
+    let run_id = jobs::new_run_id();
+    let mut result = ColorSplitResult {
+        run_id: run_id.clone(),
+        parts: Vec::new(),
+        cuts: Vec::new(),
+        warnings: Vec::new(),
+    };
+    let mut output_parts = Vec::new();
+    let mut matched = matches!(args.selection, ColorSelection::All);
+    progress.set_stage("color_split");
+    for (index, object) in objects.iter().enumerate() {
+        jobs::check_cancel(cancel)?;
+        let mesh = mesh(&doc, object)?;
+        let islands = islands(&mesh);
+        let selected = match &args.selection {
+            ColorSelection::All => None,
+            ColorSelection::Color { filament } => Some(islands.islands_of_color(*filament)),
+            _ => Some(
+                refs.iter()
+                    .filter(|r| r.object_id == object.object_id)
+                    .map(|r| r.island_id)
+                    .collect(),
+            ),
+        };
+        if let Some(ids) = &selected {
+            if ids
+                .iter()
+                .any(|id| !islands.islands.iter().any(|i| i.id == *id))
+            {
+                return Err(EngineError::new(ErrorKind::BadRequest).detail("unknown_island"));
+            }
+            matched |= !ids.is_empty();
+        }
+        let config = cs::SplitConfig {
+            grouping: selected.map_or(cs::Grouping::ByColor, cs::Grouping::Selected),
+            inlay_depth: args.inlay_depth_mm,
+            merge_inverted: args.merge_inverted,
+            ..Default::default()
+        };
+        let split = cs::split_by_color(&mesh, &islands, &config)
+            .map_err(|_| failed("color_split_failed"))?;
+        jobs::check_cancel(cancel)?;
+        if !verified(&mesh, &islands, &split) {
+            return Err(failed("invalid_color_partition"));
+        }
+        result.warnings.extend(warnings(&split));
+        let part_id = |i| format!("{run_id}/{}/p{i}", object.object_id);
+        let cut_id = |i| format!("{run_id}/{}/c{i}", object.object_id);
+        for c in &split.cuts {
+            result.cuts.push(ColorCutInfo {
+                cut_id: cut_id(c.id),
+                part_a: part_id(c.part_a),
+                parts_b: c.parts_b.iter().map(|&i| part_id(i)).collect(),
+                kind: match c.kind {
+                    cs::CapKind::Planar => "planar",
+                    cs::CapKind::Fan => "fan",
+                    cs::CapKind::Inlay => "inlay",
+                    cs::CapKind::Interlock => "interlock",
+                }
+                .into(),
+                planarity: c.planarity,
+                folded: c.folded,
+            });
+        }
+        for (i, p) in split.parts.into_iter().enumerate() {
+            let mut out = project::split_part(&doc, object, &project::from_shared(p.mesh.clone()))?;
+            out.filament = Some(p.color);
+            output_parts.push(out);
+            result.parts.push(ColorPartInfo {
+                file: format!("part-{:02}.3mf", result.parts.len() + 1),
+                part_id: part_id(i),
+                object_id: object.object_id,
+                filament: p.color,
+                mixed: p.mixed,
+                island_ids: p.island_ids,
+                cut_ids: p
+                    .cut_ids
+                    .into_iter()
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .map(cut_id)
+                    .collect(),
+                triangles: p.mesh.triangles.len(),
+                volume_mm3: p.volume,
+                outer_area_mm2: p.outer_area,
+                watertight: p.watertight,
+            });
+        }
+        if result.parts.len() > MAX_PARTS {
+            return Err(EngineError::new(ErrorKind::TooManyParts).param("max", MAX_PARTS));
+        }
+        progress.report(index as u64 + 1, Some(objects.len() as u64));
+    }
+    if !matched {
+        return Err(EngineError::new(ErrorKind::BadRequest).detail("unknown_color"));
+    }
+    if result.parts.len() < 2 {
+        return Err(EngineError::new(ErrorKind::NothingToCut));
+    }
+    result.warnings.sort();
+    result.warnings.dedup();
+    let answer = response(&result)?;
+    jobs::check_cancel(cancel)?;
+    let (doc, report) = splitter_3mf::split::apply_split(
+        doc,
+        &output_parts,
+        &splitter_3mf::SplitOptions {
+            run_id: Some(run_id),
+            drop_to_bed: Some(false),
+            ..Default::default()
+        },
+    )
+    .map_err(|_| failed("project_split_failed"))?;
+    let generated = report.parts.iter().map(|p| p.object_id).collect();
+    progress.set_stage("write");
+    let mut created = Vec::new();
+    let outcome = (|| {
+        for (index, part) in result.parts.iter().enumerate() {
+            jobs::check_cancel(cancel)?;
+            let keep = report
+                .parts
+                .iter()
+                .filter(|p| p.part == index)
+                .map(|p| p.object_id)
+                .collect();
+            let bytes = project::select(&doc, &keep, &generated)?;
+            write_new(&dir.join(&part.file), &bytes, cancel, &mut created)?;
+            progress.report(index as u64 + 1, Some(result.parts.len() as u64));
+        }
+        jobs::check_cancel(cancel)?;
+        Ok(answer)
+    })();
+    cleanup(outcome, created)
+}
+
+pub(crate) fn write_new(
+    path: &Path,
+    bytes: &[u8],
+    cancel: &AtomicBool,
+    created: &mut Vec<PathBuf>,
+) -> Result<(), EngineError> {
+    jobs::check_cancel(cancel)?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| jobs::io_error(&e))?;
+    created.push(path.to_owned());
+    for chunk in bytes.chunks(256 * 1024) {
+        jobs::check_cancel(cancel)?;
+        file.write_all(chunk).map_err(|e| jobs::io_error(&e))?;
+    }
+    file.flush().map_err(|e| jobs::io_error(&e))?;
+    jobs::check_cancel(cancel)
+}
+pub(crate) fn cleanup(
+    result: Result<Value, EngineError>,
+    created: Vec<PathBuf>,
+) -> Result<Value, EngineError> {
+    if result.is_err() {
+        let mut leftovers = Vec::new();
+        for p in created {
+            if let Err(e) = std::fs::remove_file(&p) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    leftovers.push(
+                        p.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned(),
+                    );
+                }
+            }
+        }
+        if !leftovers.is_empty() {
+            return Err(EngineError::new(ErrorKind::Io)
+                .detail("output_cleanup_failed")
+                .param("files", leftovers.join(",")));
+        }
+    }
+    result
+}

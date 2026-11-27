@@ -26,6 +26,10 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 
 pub mod client;
+pub mod colorsplit;
+pub mod smooth_paint;
+pub use colorsplit::*;
+pub use smooth_paint::*;
 
 /// Newest protocol version this crate speaks.
 pub const PROTOCOL_VERSION: u32 = 2;
@@ -58,6 +62,9 @@ pub mod cmd {
     /// as its own file into a folder the catalog provides ([`super::CutPlaneArgs`]).
     /// Offered only when the plugged-in geometry module lists the operation
     /// [`super::OP_PLANE_CUT`].
+    pub const ANALYZE_COLORS: &str = "analyze_colors";
+    pub const COLOR_SPLIT: &str = "color_split";
+    pub const SMOOTH_PAINT: &str = "smooth_paint";
     pub const CUT_PLANE: &str = "cut_plane";
     pub const DEBUG_WAIT: &str = "debug.wait";
     pub const DEBUG_CRASH: &str = "debug.crash";
