@@ -549,6 +549,8 @@ pub async fn splitter_save_to_catalog(
     .await
     .map_err(|e| e.to_string())??;
     // A drop without target folder catalogues the files where they are: next to the original.
+    // The app wrote these files itself: register them like a drop so the import accepts them.
+    state.import_jobs.observe_drop(&written);
     let imported = super::legacy_models(app.clone(), ImportSource::Dropped, Some(written.clone()), None).await?;
     let file_ids: Vec<String> = imported.imported.iter().map(|m| m.id.clone()).collect();
     let (bundle_id, bundle_error) = if link_original.unwrap_or(true) && !file_ids.is_empty() {

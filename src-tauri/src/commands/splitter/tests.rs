@@ -213,7 +213,7 @@ fn a_real_engine_runs_the_generic_operations() {
     let model = dir.0.join("cube.stl");
     cube_stl(&model);
     let cancel = AtomicBool::new(false);
-    let mut run = |command: &str, args: serde_json::Value| run_request(program, command, args, &cancel, &mut |_| {});
+    let run = |command: &str, args: serde_json::Value| run_request(program, command, args, &cancel, &mut |_| {});
     let check = run("check_mesh", json!({"input": model})).unwrap();
     println!("check_mesh: {check}");
     let repaired_dir = dir.0.join("repaired");
