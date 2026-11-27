@@ -140,8 +140,9 @@ fn message_key_list_json() -> String {
 
 #[test]
 fn message_key_list_matches_the_error_kinds() {
+    // A Windows checkout may turn the file's line ends into CRLF.
     assert_eq!(
-        MESSAGE_KEY_LIST,
+        MESSAGE_KEY_LIST.replace("\r\n", "\n"),
         message_key_list_json(),
         "src/lib/splitterErrorKeys.json is out of date; run `cargo test -p splitter-protocol regenerate_message_key_list -- --ignored`"
     );
