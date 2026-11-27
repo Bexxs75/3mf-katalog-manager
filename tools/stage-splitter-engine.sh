@@ -8,7 +8,15 @@ cd "$(dirname "$0")/.."
 TARGET="${1:?target triple}"
 OUT=src-tauri/binaries
 mkdir -p "$OUT"
-build() { cargo build --release --locked -p splitter-engine --features manifold --target "$1"; }
+# CMake builds Manifold for the host architecture unless told otherwise; on an arm64 Mac the x86_64 half
+# would link an arm64 library. The CMake environment variable seeds CMAKE_OSX_ARCHITECTURES.
+build() {
+  case "$1" in
+    aarch64-apple-darwin) export CMAKE_OSX_ARCHITECTURES=arm64 ;;
+    x86_64-apple-darwin) export CMAKE_OSX_ARCHITECTURES=x86_64 ;;
+  esac
+  cargo build --release --locked -p splitter-engine --features manifold --target "$1"
+}
 bin() { echo "src-tauri/target/$1/release/mf-splitter-engine$2"; }
 case "$TARGET" in
   universal-apple-darwin)
