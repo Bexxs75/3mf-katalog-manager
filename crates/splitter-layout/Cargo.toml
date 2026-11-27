@@ -1,0 +1,18 @@
+[package]
+name = "splitter-layout"
+description = "Size, position, lay-flat and bed packing for the model splitter"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+splitter-mesh = { path = "../splitter-mesh" }
+rayon = "1.10"
+
+[dev-dependencies]
+proptest = "1.5"
+splitter-testkit = { path = "../splitter-testkit" }

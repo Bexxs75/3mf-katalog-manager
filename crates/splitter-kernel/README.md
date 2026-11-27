@@ -4,17 +4,13 @@ Geometrie-Kern des Splitters: Ebenenschnitt mit Deckeln, nummerierte Schnittflä
 Partnerzuordnung, Schnittbaum für mehrere Ebenen, Booleans (nur mit Manifold).
 Reines Rust per Voreinstellung; Manifold (C++) nur hinter dem Feature `manifold`.
 
-> Herkunft: Crate `splitter-engine` des Splitter-Workspaces (Forgejo `3mf-katalog-splitter`,
-> Stand `f07a595`), im Katalog-Repo umbenannt in `splitter-kernel`, weil hier `splitter-engine`
-> das Sidecar-Programm (Protokoll, Prozess) ist. Das Programm bindet diesen Kernel über
-> `geometry::Backend` ein (`crates/splitter-engine/src/geometry.rs`, Modul `kernel`).
-> Das Feature `manifold` ist hier noch nicht verdrahtet (siehe `Cargo.toml`); der Katalog nutzt
-> den eigenen Ebenenschnitt.
+> Name vorläufig: im Katalog-Repo gibt es bereits ein anderes `splitter-kernel`
+> (Protokoll/Binary). Beim Zusammenführen wird dieses Crate umbenannt.
 
 ```toml
 [dependencies]
 splitter-kernel = { path = "../splitter-kernel" }                          # nur eigener Kernel
-# splitter-kernel = { path = "../splitter-engine", features = ["manifold"] } # + Manifold
+# splitter-kernel = { path = "../splitter-kernel", features = ["manifold"] } # + Manifold
 ```
 
 ## API in Kürze

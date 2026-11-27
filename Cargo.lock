@@ -88,6 +88,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+dependencies = [
+ "derive_arbitrary",
+]
+
+[[package]]
 name = "argon2"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -366,7 +375,16 @@ version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08807e080ed7f9d5433fa9b275196cfc35414f66a0c79d864dc51a0d825231a3"
 dependencies = [
- "bit-vec",
+ "bit-vec 0.8.0",
+]
+
+[[package]]
+name = "bit-set"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56d87354e4229f54a44f7bf2435906a4656dba36026ab6eaca629a2c436a691c"
+dependencies = [
+ "bit-vec 0.10.2",
 ]
 
 [[package]]
@@ -374,6 +392,16 @@ name = "bit-vec"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7"
+
+[[package]]
+name = "bit-vec"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72503af1e72be411d74ca45cd6b309878fcb35354e252fc2a3a8bda3a97082a0"
+dependencies = [
+ "borsh",
+ "serde",
+]
 
 [[package]]
 name = "bitflags"
@@ -447,6 +475,30 @@ dependencies = [
  "futures-io",
  "futures-lite",
  "piper",
+]
+
+[[package]]
+name = "borsh"
+version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "553c5d846a6ba5150c65e3b1b8ec073bcf1abc20f9b7220de384a4443ea4e20a"
+dependencies = [
+ "borsh-derive",
+ "bytes",
+ "cfg_aliases",
+]
+
+[[package]]
+name = "borsh-derive"
+version = "1.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12cdfe656708a01f89b451a7d36466e6fe6c414de0aa18fc54f864f6f9ca9f56"
+dependencies = [
+ "once_cell",
+ "proc-macro-crate 3.5.0",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.5",
 ]
 
 [[package]]
@@ -884,6 +936,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "crossbeam-deque"
+version = "0.8.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a"
+dependencies = [
+ "crossbeam-epoch",
+ "crossbeam-utils",
+]
+
+[[package]]
+name = "crossbeam-epoch"
+version = "0.9.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d"
+dependencies = [
+ "crossbeam-utils",
+]
+
+[[package]]
 name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1100,6 +1171,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "derive_arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.5",
+]
+
+[[package]]
 name = "derive_more"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1226,7 +1308,7 @@ version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fac5fca71e65e94cc718a6e2af65d6e0f9c6027751c2aa562fbb5087fda639bc"
 dependencies = [
- "bit-set",
+ "bit-set 0.8.0",
  "cssparser",
  "foldhash",
  "html5ever",
@@ -1295,6 +1377,21 @@ name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
+name = "earcut"
+version = "0.4.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beecb4bee051769371e9fd229b2168782e484bd50fc5f48e9ccce4172a0037d7"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "either"
+version = "1.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "embed-resource"
@@ -2524,7 +2621,7 @@ dependencies = [
  "unicode-normalization",
  "unrar",
  "xattr",
- "zip",
+ "zip 9.0.5",
 ]
 
 [[package]]
@@ -2553,7 +2650,7 @@ dependencies = [
  "tower",
  "tower-http",
  "unicode-normalization",
- "zip",
+ "zip 9.0.5",
 ]
 
 [[package]]
@@ -2702,6 +2799,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "manifold-csg"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6fa2f409d0894a2e2dabf29c65c81702fc8a5b05965fe30470d7c77ff606829d"
+dependencies = [
+ "log",
+ "manifold-csg-sys",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "manifold-csg-sys"
+version = "3.5.106"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "618f8490ed92c759f14256b6fb58b33b74828a348318057196d083c8ef65ea9c"
+dependencies = [
+ "cmake",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2763,7 +2880,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "unicode-normalization",
- "zip",
+ "zip 9.0.5",
 ]
 
 [[package]]
@@ -3556,6 +3673,8 @@ version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8530004ccb15eae51c7e40009fbe317f341f804db54dc033eec1c50be28cfa0"
 dependencies = [
+ "bit-set 0.11.1",
+ "bit-vec 0.10.2",
  "bitflags 2.13.1",
  "chacha20",
  "core_detect",
@@ -3563,7 +3682,24 @@ dependencies = [
  "rand 0.10.2",
  "rand_xorshift",
  "regex-syntax",
+ "rusty-fork",
+ "tempfile",
  "unarray",
+]
+
+[[package]]
+name = "quick-error"
+version = "1.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1d01941d82fa2ab50be1e79e6714289dd7cde78eba4c074bc5a4374f650dfe0"
+
+[[package]]
+name = "quick-xml"
+version = "0.37.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "331e97a1af0bf59823e6eadffe373d7b27f485be8748f71471c662c1f269b7fb"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
@@ -3736,6 +3872,26 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
+
+[[package]]
+name = "rayon"
+version = "1.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d"
+dependencies = [
+ "either",
+ "rayon-core",
+]
+
+[[package]]
+name = "rayon-core"
+version = "1.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91"
+dependencies = [
+ "crossbeam-deque",
+ "crossbeam-utils",
+]
 
 [[package]]
 name = "redox_syscall"
@@ -4061,6 +4217,18 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "rusty-fork"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc6bf79ff24e648f6da1f8d1f011e9cac26491b619e6b9280f2b47f1774e6ee2"
+dependencies = [
+ "fnv",
+ "quick-error",
+ "tempfile",
+ "wait-timeout",
+]
 
 [[package]]
 name = "ruzstd"
@@ -4585,6 +4753,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "splitter-3mf"
+version = "0.19.0"
+dependencies = [
+ "flate2",
+ "proptest",
+ "splitter-mesh",
+ "zip 9.0.5",
+]
+
+[[package]]
+name = "splitter-adapters"
+version = "0.19.0"
+dependencies = [
+ "splitter-connectors",
+ "splitter-kernel",
+ "splitter-mesh",
+ "splitter-repair",
+ "splitter-testkit",
+]
+
+[[package]]
+name = "splitter-assemble"
+version = "0.19.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "splitter-fit",
+ "splitter-mesh",
+ "splitter-testkit",
+]
+
+[[package]]
+name = "splitter-colorsplit"
+version = "0.19.0"
+dependencies = [
+ "earcut",
+ "proptest",
+ "splitter-mesh",
+ "splitter-paint",
+ "splitter-testkit",
+ "zip 9.0.5",
+]
+
+[[package]]
+name = "splitter-connectors"
+version = "0.19.0"
+dependencies = [
+ "proptest",
+ "splitter-mesh",
+ "splitter-testkit",
+]
+
+[[package]]
 name = "splitter-engine"
 version = "0.19.0"
 dependencies = [
@@ -4597,12 +4819,34 @@ dependencies = [
 ]
 
 [[package]]
-name = "splitter-kernel"
+name = "splitter-fit"
 version = "0.19.0"
 dependencies = [
  "proptest",
+ "serde",
+ "serde_json",
+ "splitter-mesh",
+ "splitter-testkit",
+]
+
+[[package]]
+name = "splitter-kernel"
+version = "0.19.0"
+dependencies = [
+ "manifold-csg",
+ "proptest",
  "robust",
  "spade",
+ "splitter-mesh",
+ "splitter-testkit",
+]
+
+[[package]]
+name = "splitter-layout"
+version = "0.19.0"
+dependencies = [
+ "proptest",
+ "rayon",
  "splitter-mesh",
  "splitter-testkit",
 ]
@@ -4616,11 +4860,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "splitter-paint"
+version = "0.19.0"
+dependencies = [
+ "splitter-mesh",
+ "zip 9.0.5",
+]
+
+[[package]]
+name = "splitter-paintops"
+version = "0.19.0"
+dependencies = [
+ "proptest",
+ "splitter-mesh",
+ "splitter-testkit",
+]
+
+[[package]]
 name = "splitter-protocol"
 version = "0.19.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "splitter-repair"
+version = "0.19.0"
+dependencies = [
+ "proptest",
+ "quick-xml 0.37.5",
+ "rayon",
+ "serde",
+ "splitter-mesh",
+ "splitter-testkit",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -5089,7 +5363,7 @@ dependencies = [
  "tokio",
  "url",
  "windows-sys 0.61.2",
- "zip",
+ "zip 9.0.5",
 ]
 
 [[package]]
@@ -5769,6 +6043,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fb067e4cbd1ff067d1df46c9194b5de0e98efd2810bbc95c5d5e5f25a3231150"
 dependencies = [
  "cc",
+ "libc",
+]
+
+[[package]]
+name = "wait-timeout"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09ac3b126d3914f9849036f826e054cbabdc8519970b8998ddaf3b5bd3c65f11"
+dependencies = [
  "libc",
 ]
 
@@ -6860,6 +7143,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.5",
+]
+
+[[package]]
+name = "zip"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1dcb24d0152526ae49b9b96c1dcf71850ca1e0b882e4e28ed898a93c41334744"
+dependencies = [
+ "arbitrary",
+ "crc32fast",
+ "crossbeam-utils",
+ "flate2",
+ "indexmap 2.14.2",
+ "memchr",
+ "zopfli",
 ]
 
 [[package]]

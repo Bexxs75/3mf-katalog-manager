@@ -1,5 +1,5 @@
 [workspace]
-members = ["src-tauri", "crates/katalog-core", "crates/katalog-server", "crates/splitter-protocol", "crates/splitter-engine", "crates/splitter-mesh", "crates/splitter-kernel", "crates/splitter-testkit"]
+members = ["src-tauri", "crates/katalog-core", "crates/katalog-server", "crates/splitter-protocol", "crates/splitter-engine", "crates/splitter-mesh", "crates/splitter-kernel", "crates/splitter-testkit", "crates/splitter-layout", "crates/splitter-fit", "crates/splitter-connectors", "crates/splitter-colorsplit", "crates/splitter-paint", "crates/splitter-3mf", "crates/splitter-repair", "crates/splitter-assemble", "crates/splitter-paintops", "crates/splitter-adapters"]
 resolver = "2"
 
 # The patch replaces the crates.io version with the forked copy in

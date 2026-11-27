@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc eca3f4374a8157be3633623ef690736d9632a94f3e4480a0e65992ac4bd69633 # shrinks to model = Mesh { positions: [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.5, 0.5, 1.0]], triangles: [[0, 2, 1], [0, 3, 2], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]], tri_attr: [0, 0, 0, 0, 0, 0] }, ratio = 0.05
+cc 8210945adfc4b37a113f6aeccedab59145a893d428e60605b6342926cd0b6a73 # shrinks to model = Mesh { positions: [[0.0, 0.0, 0.0], [32.50661587515291, 0.0, 0.0], [32.50661587515291, 32.50661587515291, 0.0], [0.0, 32.50661587515291, 0.0], [16.253307937576455, 16.253307937576455, 1.0]], triangles: [[0, 2, 1], [0, 3, 2], [0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4]], tri_attr: [1, 0, 0, 2, 1, 0] }, ratio = 0.05

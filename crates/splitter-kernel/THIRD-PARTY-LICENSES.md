@@ -1,6 +1,6 @@
 # Third-party licences (draft)
 
-Draft for distributing binaries that contain `splitter-engine`. Before a release, regenerate
+Draft for distributing binaries that contain `splitter-kernel`. Before a release, regenerate
 the list from `Cargo.lock` (e.g. with `cargo about` or `cargo deny list`) and attach the full
 licence texts listed below.
 

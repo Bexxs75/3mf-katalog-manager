@@ -1,0 +1,17 @@
+[package]
+name = "splitter-connectors"
+description = "Parametric peg/socket connectors, placement on cut faces and application through a narrow boolean trait"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+splitter-mesh = { path = "../splitter-mesh" }
+
+[dev-dependencies]
+proptest = "1"
+splitter-testkit = { path = "../splitter-testkit" }

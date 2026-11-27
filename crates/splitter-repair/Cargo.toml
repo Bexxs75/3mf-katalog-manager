@@ -1,0 +1,25 @@
+[package]
+name = "splitter-repair"
+description = "Mesh check, repair, simplification and voxel remeshing for the model splitter"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+splitter-mesh = { path = "../splitter-mesh" }
+rayon = "1"
+serde = { version = "1", features = ["derive"], optional = true }
+
+[features]
+serde = ["dep:serde"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dev-dependencies]
+splitter-testkit = { path = "../splitter-testkit" }
+proptest = { version = "1", default-features = false, features = ["std"] }
+quick-xml = "0.37"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+

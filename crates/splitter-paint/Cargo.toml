@@ -1,0 +1,17 @@
+[package]
+name = "splitter-paint"
+description = "Decode, subdivide, group and re-encode per-triangle slicer paint of 3MF projects (Bambu Studio, OrcaSlicer, PrusaSlicer)"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+splitter-mesh = { path = "../splitter-mesh" }
+
+# Reading the zip container is only needed by the examples and the tests against real files.
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }
