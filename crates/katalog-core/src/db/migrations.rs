@@ -194,6 +194,20 @@ const MIGRATIONS: &[MigrationStep] = &[
         )?;
         Ok(())
     }),
+    MigrationStep::Simple(|c| {
+        exec(c, "ALTER TABLE printers ADD COLUMN bed_shape TEXT NOT NULL DEFAULT 'rect' CHECK (bed_shape IN ('rect','circle'))")?;
+        c.execute_batch(
+            "CREATE TABLE IF NOT EXISTS printer_keep_outs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    printer_id INTEGER NOT NULL REFERENCES printers(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL DEFAULT 0,
+    name TEXT,
+    outline_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_printer_keep_outs_printer_id ON printer_keep_outs(printer_id);",
+        )?;
+        Ok(())
+    }),
 ];
 
 /// Derived from [`MIGRATIONS`] so the two can never drift apart.
@@ -3057,7 +3071,7 @@ mod print_temperature_tests {
             ALTER TABLE filament_spools DROP COLUMN bed_temp_max;
             INSERT INTO filament_spools (material, diameter_mm, original_weight_g, remaining_weight_g, created_at)
             VALUES ('PLA', 1.75, 1000, 800, '2026-01-01');").unwrap();
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)
+        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 2)
             .unwrap();
         run_migrations(&mut conn).unwrap();
         let spools = crate::db::list_filament_spools(&conn).unwrap();
@@ -3074,5 +3088,53 @@ mod print_temperature_tests {
         );
         assert_eq!(spool.remaining_weight_g, 800.0);
         run_migrations(&mut conn).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod bed_geometry_tests {
+    use super::*;
+    #[test]
+    fn previous_schema_defaults_and_fresh_schema_parity() {
+        let mut old = crate::db::connect_in_memory().unwrap();
+        old.execute_batch("DROP TABLE printer_keep_outs; ALTER TABLE printers DROP COLUMN bed_shape; INSERT INTO printers (name) VALUES ('Existing');").unwrap();
+        old.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)
+            .unwrap();
+        run_migrations(&mut old).unwrap();
+        let printer = crate::db::printers::list_printers(&old).unwrap().remove(0);
+        assert_eq!(printer.bed_shape, "rect");
+        assert!(printer.keep_outs.is_empty());
+        let fresh = crate::db::connect_in_memory().unwrap();
+        for table in ["printers", "printer_keep_outs"] {
+            let columns = |c: &Connection| {
+                let mut s = c.prepare(&format!("PRAGMA table_info({table})")).unwrap();
+                let mut result = s
+                    .query_map([], |r| {
+                        Ok((
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, i64>(3)?,
+                            r.get::<_, Option<String>>(4)?,
+                            r.get::<_, i64>(5)?,
+                        ))
+                    })
+                    .unwrap()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap();
+                result.sort();
+                result
+            };
+            assert_eq!(columns(&old), columns(&fresh));
+        }
+        for c in [&old, &fresh] {
+            assert!(c
+                .execute(
+                    "INSERT INTO printers(name,bed_shape) VALUES ('bad','oval')",
+                    []
+                )
+                .is_err());
+            assert_eq!(c.query_row("SELECT COUNT(*) FROM pragma_index_list('printer_keep_outs') WHERE name='idx_printer_keep_outs_printer_id'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+        }
+        run_migrations(&mut old).unwrap();
     }
 }
