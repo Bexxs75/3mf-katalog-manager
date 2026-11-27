@@ -50,7 +50,8 @@ const isWeb = () => import.meta.env.VITE_TARGET === 'web';
 const unavailable = () => Promise.reject({ message: 'addonUnavailable', expected: true });
 
 export function cutPlane(fileId: string, planes: CutPlane[], cap: boolean, onProgress: (p: SplitProgress) => void): Promise<SplitResult> {
-  if (isWeb()) return unavailable();
+  // Inline comparison: the build removes the Channel use from the web bundle only when it can fold the condition.
+  if (import.meta.env.VITE_TARGET === 'web') return unavailable();
   const channel = new Channel<SplitProgress>();
   channel.onmessage = onProgress;
   return invoke<SplitResult>('splitter_cut_plane', { fileId, planes, cap, onProgress: channel });
@@ -149,7 +150,8 @@ export interface SplitFileInfo { file: string; triangles: number; sizeMm: [numbe
 export interface SplitOpResponse<T> { sessionId: string | null; result: T; files: string[]; fileInfo?: SplitFileInfo[] }
 
 export function runSplitOp<O extends SplitOp>(fileId: string, op: O, args: SplitOpArgs[O], onProgress: (p: SplitProgress) => void): Promise<SplitOpResponse<SplitOpResults[O]>> {
-  if (isWeb()) return unavailable();
+  // Inline comparison: the build removes the Channel use from the web bundle only when it can fold the condition.
+  if (import.meta.env.VITE_TARGET === 'web') return unavailable();
   const channel = new Channel<SplitProgress>();
   channel.onmessage = onProgress;
   return invoke('splitter_run', { fileId, op, args, onProgress: channel });
