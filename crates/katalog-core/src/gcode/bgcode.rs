@@ -48,7 +48,11 @@ const MAX_METADATA_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(super) fn read<R: Read + Seek>(source: &mut R, len: u64) -> Result<Raw, GcodeError> {
     if len < FILE_HEADER_BYTES {
-        return Err(if len >= 4 { GcodeError::BgcodeTruncated } else { GcodeError::NotBgcode });
+        return Err(if len >= 4 {
+            GcodeError::BgcodeTruncated
+        } else {
+            GcodeError::NotBgcode
+        });
     }
     source.seek(SeekFrom::Start(0))?;
     let mut header = [0u8; FILE_HEADER_BYTES as usize];
@@ -93,7 +97,11 @@ pub(super) fn read<R: Read + Seek>(source: &mut R, len: u64) -> Result<Raw, Gcod
         let block_type = u16::from_le_bytes([head[0], head[1]]);
         let compression = u16::from_le_bytes([head[2], head[3]]);
         let uncompressed = u64::from(u32::from_le_bytes([head[4], head[5], head[6], head[7]]));
-        let header_bytes = if compression == COMPRESSION_NONE { 8u64 } else { 12 };
+        let header_bytes = if compression == COMPRESSION_NONE {
+            8u64
+        } else {
+            12
+        };
         if remaining < header_bytes {
             return Err(GcodeError::BgcodeTruncated);
         }
@@ -174,7 +182,10 @@ pub(super) fn read<R: Read + Seek>(source: &mut R, len: u64) -> Result<Raw, Gcod
         if !checksum_ok {
             return Err(GcodeError::BgcodeChecksum);
         }
-        let encoding = u16::from_le_bytes([block[header_bytes as usize], block[header_bytes as usize + 1]]);
+        let encoding = u16::from_le_bytes([
+            block[header_bytes as usize],
+            block[header_bytes as usize + 1],
+        ]);
         if encoding != ENCODING_INI {
             return Err(GcodeError::BgcodeCorrupt);
         }
@@ -224,7 +235,9 @@ pub(super) fn read<R: Read + Seek>(source: &mut R, len: u64) -> Result<Raw, Gcod
 fn inflate_bounded(data: &[u8], expected: u64) -> Result<Vec<u8>, GcodeError> {
     let mut out = Vec::with_capacity(expected.min(MAX_METADATA_BYTES) as usize);
     let mut decoder = ZlibDecoder::new(data).take(expected.min(MAX_METADATA_BYTES) + 1);
-    decoder.read_to_end(&mut out).map_err(|_| GcodeError::BgcodeCorrupt)?;
+    decoder
+        .read_to_end(&mut out)
+        .map_err(|_| GcodeError::BgcodeCorrupt)?;
     if out.len() as u64 > expected {
         return Err(GcodeError::BgcodeTooLarge);
     }

@@ -1010,7 +1010,10 @@ thread_local! {
 /// Returns true when the operation must stop here as if the process had died.
 pub(super) fn at_point(name: &str, k: usize) -> bool {
     POINT.with(|p| {
-        let hit = p.borrow().as_ref().is_some_and(|(n, i, _)| *n == name && *i == k);
+        let hit = p
+            .borrow()
+            .as_ref()
+            .is_some_and(|(n, i, _)| *n == name && *i == k);
         if !hit {
             return false;
         }
@@ -1210,12 +1213,21 @@ fn folder_removal_keeps_a_bundle_with_one_member_and_dissolves_an_emptied_one() 
         )
         .unwrap();
     f.ops.remove_folder_from_catalog(a).unwrap();
-    let rows = |f: &Fixture, sql: &str| f.ops.db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
-    assert_eq!(rows(&f, "SELECT COUNT(*) FROM bundles"), 2, "the pair keeps its survivor, the other bundle stays");
+    let rows =
+        |f: &Fixture, sql: &str| f.ops.db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(
+        rows(&f, "SELECT COUNT(*) FROM bundles"),
+        2,
+        "the pair keeps its survivor, the other bundle stays"
+    );
     assert_eq!(rows(&f, "SELECT COUNT(*) FROM bundle_members"), 3);
     assert_eq!(rows(&f, "SELECT COUNT(*) FROM files"), 3);
     f.ops.remove_folder_from_catalog(c).unwrap();
-    assert_eq!(rows(&f, "SELECT COUNT(*) FROM bundles"), 0, "bundles without members are gone");
+    assert_eq!(
+        rows(&f, "SELECT COUNT(*) FROM bundles"),
+        0,
+        "bundles without members are gone"
+    );
     assert_eq!(rows(&f, "SELECT COUNT(*) FROM files"), 0);
 }
 
@@ -1930,13 +1942,21 @@ fn stale_journal_temp_files_are_removed_but_fresh_and_foreign_names_stay() {
     }
     let old = SystemTime::now() - Duration::from_secs(2 * 3600);
     for path in [&old_part, &foreign] {
-        fs::File::options().write(true).open(path).unwrap().set_modified(old).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
     }
     // A symlink with a matching name must not be followed or removed.
     let link = dir.join(format!(".fsops-{}.part", "c".repeat(32)));
     symlink(&journal_like, &link).unwrap();
     let journal = Journal::open(&dir).unwrap();
-    assert_eq!(journal.remove_stale_temp_files(Duration::from_secs(3600)), 1);
+    assert_eq!(
+        journal.remove_stale_temp_files(Duration::from_secs(3600)),
+        1
+    );
     assert!(!old_part.exists());
     assert!(fresh_part.exists() && foreign.exists() && journal_like.exists());
     assert!(link.symlink_metadata().is_ok());
@@ -1995,10 +2015,19 @@ mod missing_removal {
             path
         }
         fn row(&self, id: i64) -> (Option<String>, Option<String>) {
-            self.ops.db.query_row("SELECT deleted_at,trash_path FROM files WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+            self.ops
+                .db
+                .query_row(
+                    "SELECT deleted_at,trash_path FROM files WHERE id=?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap()
         }
         fn trash_entries(&self) -> usize {
-            fs::read_dir(self.dir.join("root").join(TRASH)).map(|d| d.count()).unwrap_or(0)
+            fs::read_dir(self.dir.join("root").join(TRASH))
+                .map(|d| d.count())
+                .unwrap_or(0)
         }
     }
     fn at(name: &'static str, action: PointAction) {
@@ -2010,7 +2039,9 @@ mod missing_removal {
         let mut f = Rec::new();
         let p = f.add(1, "a.stl");
         fs::remove_file(&p).unwrap();
-        f.ops.remove_missing_entry(1, MissingRemoval::Trash).unwrap();
+        f.ops
+            .remove_missing_entry(1, MissingRemoval::Trash)
+            .unwrap();
         let (deleted, trash) = f.row(1);
         assert!(deleted.is_some() && trash.is_none());
         assert!(f.ops.journal.is_empty());
@@ -2024,7 +2055,9 @@ mod missing_removal {
         let mut a = Rec::new();
         let p = a.add(1, "a.stl");
         fs::remove_file(&p).unwrap();
-        a.ops.remove_missing_entry(1, MissingRemoval::Trash).unwrap();
+        a.ops
+            .remove_missing_entry(1, MissingRemoval::Trash)
+            .unwrap();
         let mut b = Rec::new();
         let p = b.add(1, "a.stl");
         fs::remove_file(&p).unwrap();
@@ -2038,7 +2071,9 @@ mod missing_removal {
         let mut f = Rec::new();
         let p = f.add(1, "a.stl");
         fs::remove_file(&p).unwrap();
-        f.ops.remove_missing_entry(1, MissingRemoval::Delete).unwrap();
+        f.ops
+            .remove_missing_entry(1, MissingRemoval::Delete)
+            .unwrap();
         assert_eq!(f.ops.state(1), Err(Error::NotFound));
         assert!(f.ops.journal.is_empty());
         assert_eq!(*f.calls.borrow(), (vec![1], vec![]));
@@ -2066,11 +2101,17 @@ mod missing_removal {
         let p = f.add(1, "a.stl");
         fs::remove_file(&p).unwrap();
         symlink(f.dir.join("journal"), &p).unwrap();
-        assert!(f.ops.remove_missing_entry(1, MissingRemoval::Trash).is_err());
+        assert!(f
+            .ops
+            .remove_missing_entry(1, MissingRemoval::Trash)
+            .is_err());
         assert!(fs::symlink_metadata(&p).unwrap().file_type().is_symlink());
         fs::remove_file(&p).unwrap();
         fs::create_dir(&p).unwrap();
-        assert!(f.ops.remove_missing_entry(1, MissingRemoval::Trash).is_err());
+        assert!(f
+            .ops
+            .remove_missing_entry(1, MissingRemoval::Trash)
+            .is_err());
         assert!(p.is_dir());
         assert_eq!(f.row(1), (None, None));
         assert_eq!(f.trash_entries(), 0);
@@ -2083,8 +2124,14 @@ mod missing_removal {
         let p = f.add(1, "a.stl");
         fs::remove_file(&p).unwrap();
         let q = p.clone();
-        at("remove_missing_before_db_only", PointAction::Run(Box::new(move || fs::write(&q, b"back").unwrap())));
-        assert_eq!(f.ops.remove_missing_entry(1, MissingRemoval::Trash), Err(Error::Changed));
+        at(
+            "remove_missing_before_db_only",
+            PointAction::Run(Box::new(move || fs::write(&q, b"back").unwrap())),
+        );
+        assert_eq!(
+            f.ops.remove_missing_entry(1, MissingRemoval::Trash),
+            Err(Error::Changed)
+        );
         assert_eq!(fs::read(&p).unwrap(), b"back");
         assert_eq!(f.row(1), (None, None));
         assert_eq!(f.trash_entries(), 0);
@@ -2097,8 +2144,11 @@ mod missing_removal {
         let p = f.add(1, "a.stl");
         fs::remove_file(&p).unwrap();
         let q = p.clone();
-        BEFORE_MUTATION.with(|h| *h.borrow_mut() = Some(Box::new(move || fs::write(&q, b"back").unwrap())));
-        f.ops.remove_missing_entry(1, MissingRemoval::Trash).unwrap();
+        BEFORE_MUTATION
+            .with(|h| *h.borrow_mut() = Some(Box::new(move || fs::write(&q, b"back").unwrap())));
+        f.ops
+            .remove_missing_entry(1, MissingRemoval::Trash)
+            .unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"back");
         assert_eq!(f.trash_entries(), 0, "nothing moved into the trash folder");
         assert!(f.row(1).0.is_some());
@@ -2110,9 +2160,17 @@ mod missing_removal {
         let mut f = Rec::new();
         let p = f.add(1, "a.stl");
         fs::remove_file(&p).unwrap();
-        f.ops.remove_missing_entry(1, MissingRemoval::Trash).unwrap();
-        assert_eq!(f.ops.remove_missing_entry(1, MissingRemoval::Trash), Err(Error::Conflict));
-        assert_eq!(f.ops.remove_missing_entry(9, MissingRemoval::Trash), Err(Error::NotFound));
+        f.ops
+            .remove_missing_entry(1, MissingRemoval::Trash)
+            .unwrap();
+        assert_eq!(
+            f.ops.remove_missing_entry(1, MissingRemoval::Trash),
+            Err(Error::Conflict)
+        );
+        assert_eq!(
+            f.ops.remove_missing_entry(9, MissingRemoval::Trash),
+            Err(Error::NotFound)
+        );
     }
 
     #[test]
@@ -2121,7 +2179,10 @@ mod missing_removal {
         let p = f.add(1, "a.stl");
         fs::remove_file(&p).unwrap();
         f.ops.journal.crash_at = Some(Phase::Prepared);
-        assert_eq!(f.ops.remove_missing_entry(1, MissingRemoval::Trash), Err(Error::RestartRequired));
+        assert_eq!(
+            f.ops.remove_missing_entry(1, MissingRemoval::Trash),
+            Err(Error::RestartRequired)
+        );
         f.ops.journal = Journal::open(&f.dir.join("journal")).unwrap();
         let report = f.ops.recover().unwrap();
         assert!(report.manual.is_empty());
@@ -2138,7 +2199,15 @@ mod missing_removal {
         let mut f = standard();
         fs::remove_file(f.p("Foo_extras/pic.png")).unwrap();
         f.ops.remove_missing_companion(1).unwrap();
-        let (deleted, trash): (Option<String>, Option<String>) = f.ops.db.query_row("SELECT deleted_at,trash_path FROM companion_files WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let (deleted, trash): (Option<String>, Option<String>) = f
+            .ops
+            .db
+            .query_row(
+                "SELECT deleted_at,trash_path FROM companion_files WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
         assert!(deleted.is_some() && trash.is_none());
         assert!(f.p("Foo_extras/zzz.png").is_file() && f.p("Foo.3mf").is_file());
         assert!(!f.p(TRASH).exists() || fs::read_dir(f.p(TRASH)).unwrap().count() == 0);
@@ -2146,7 +2215,15 @@ mod missing_removal {
     }
 
     fn companion_untouched(f: &Fx) {
-        let deleted: Option<String> = f.ops.db.query_row("SELECT deleted_at FROM companion_files WHERE id=1", [], |r| r.get(0)).unwrap();
+        let deleted: Option<String> = f
+            .ops
+            .db
+            .query_row(
+                "SELECT deleted_at FROM companion_files WHERE id=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert!(deleted.is_none());
         assert!(f.ops.journal.is_empty());
         assert!(!f.p(TRASH).exists() || fs::read_dir(f.p(TRASH)).unwrap().count() == 0);
@@ -2167,7 +2244,10 @@ mod missing_removal {
         let p = f.p("Foo_extras/pic.png");
         fs::remove_file(&p).unwrap();
         let q = p.clone();
-        at("remove_missing_before_db_only", PointAction::Run(Box::new(move || fs::write(&q, b"back").unwrap())));
+        at(
+            "remove_missing_before_db_only",
+            PointAction::Run(Box::new(move || fs::write(&q, b"back").unwrap())),
+        );
         assert_eq!(f.ops.remove_missing_companion(1), Err(Error::Changed));
         assert_eq!(fs::read(&p).unwrap(), b"back");
         companion_untouched(&f);
@@ -2179,7 +2259,8 @@ mod missing_removal {
         let p = f.p("Foo_extras/pic.png");
         fs::remove_file(&p).unwrap();
         let q = p.clone();
-        BEFORE_MUTATION.with(|h| *h.borrow_mut() = Some(Box::new(move || fs::write(&q, b"back").unwrap())));
+        BEFORE_MUTATION
+            .with(|h| *h.borrow_mut() = Some(Box::new(move || fs::write(&q, b"back").unwrap())));
         f.ops.remove_missing_companion(1).unwrap();
         assert_eq!(fs::read(&p).unwrap(), b"back");
         assert!(!f.p(TRASH).exists() || fs::read_dir(f.p(TRASH)).unwrap().count() == 0);
@@ -2190,7 +2271,10 @@ mod missing_removal {
     fn companion_checks_state_and_link() {
         let mut f = standard();
         assert_eq!(f.ops.remove_missing_companion(404), Err(Error::NotFound));
-        assert_eq!(f.ops.remove_missing_companion(0), Err(Error::InvalidArguments));
+        assert_eq!(
+            f.ops.remove_missing_companion(0),
+            Err(Error::InvalidArguments)
+        );
         let p = f.p("Foo_extras/pic.png");
         fs::remove_file(&p).unwrap();
         symlink(f.p("Foo.3mf"), &p).unwrap();

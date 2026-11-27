@@ -155,7 +155,10 @@ pub fn estimate_material_cost(
 ) -> CostEstimateDto {
     // Lengths without weights (CuraEngine) cannot be priced; the zeros stored for them are not a weight.
     if slice_info.weight_unknown() {
-        return CostEstimateDto { total_cost: None, has_unpriced_filaments: true };
+        return CostEstimateDto {
+            total_cost: None,
+            has_unpriced_filaments: true,
+        };
     }
     let mut total_cost = 0.0;
     let mut priced_any = false;
@@ -288,7 +291,10 @@ pub fn to_dto(file: FileRecord, spools: &[db::models::FilamentSpoolRecord]) -> M
         origin: file.origin,
         sync: file.sync_status,
         dimensions_mm: file.dimensions_mm,
-        plate_dimensions: file.plate_dimensions_json.as_deref().and_then(|s| serde_json::from_str(s).ok()),
+        plate_dimensions: file
+            .plate_dimensions_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok()),
         volume_cm3: file.volume_cm3,
         object_count: file.object_count,
         materials: file
@@ -324,7 +330,10 @@ pub fn to_dto(file: FileRecord, spools: &[db::models::FilamentSpoolRecord]) -> M
         deleted_at: file.deleted_at,
         print_info: file.print_info.map(|record| {
             let current = file.file_type.expected_reader_version() == Some(record.reader_version);
-            PrintInfoDto { reader_current: current, ..PrintInfoDto::from(record) }
+            PrintInfoDto {
+                reader_current: current,
+                ..PrintInfoDto::from(record)
+            }
         }),
     }
 }
@@ -603,9 +612,18 @@ mod tests {
         assert_eq!(p["printerModel"], "Test Printer");
         assert_eq!(p["bedType"], "Test Plate");
         assert_eq!(p["layerHeightMm"], 0.2);
-        assert_eq!(p["nozzleMm"], serde_json::json!({"value": 0.4, "mixed": false}));
-        assert_eq!(p["bedTempC"], serde_json::json!({"value": null, "mixed": false}));
-        assert_eq!(p["nozzleTempC"], serde_json::json!({"value": null, "mixed": true}));
+        assert_eq!(
+            p["nozzleMm"],
+            serde_json::json!({"value": 0.4, "mixed": false})
+        );
+        assert_eq!(
+            p["bedTempC"],
+            serde_json::json!({"value": null, "mixed": false})
+        );
+        assert_eq!(
+            p["nozzleTempC"],
+            serde_json::json!({"value": null, "mixed": true})
+        );
         assert_eq!(p["plates"][0]["plateIndex"], 1);
         assert_eq!(p["plates"][0]["name"], "Plate 1");
         assert_eq!(p["plates"][0]["printSeconds"], 600);
@@ -618,7 +636,10 @@ mod tests {
         info.reader_version = 99;
         let mut stale = sample_file_record(6, None, "2026-09-13T00:00:00Z");
         stale.print_info = Some(info);
-        assert_eq!(serde_json::to_value(to_dto(stale, &[])).unwrap()["printInfo"]["readerCurrent"], false);
+        assert_eq!(
+            serde_json::to_value(to_dto(stale, &[])).unwrap()["printInfo"]["readerCurrent"],
+            false
+        );
 
         // No row: null, not an empty object.
         let none = sample_file_record(7, None, "2026-09-13T00:00:00Z");

@@ -26,7 +26,8 @@ impl Fixture {
         let path = self.0.join("archive.zip");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
         for (name, bytes) in entries {
-            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
             zip.write_all(bytes).unwrap();
         }
         zip.finish().unwrap();
@@ -43,7 +44,20 @@ fn stl(seed: u32) -> Vec<u8> {
     let mut bytes = vec![0u8; 80];
     bytes.extend_from_slice(&1u32.to_le_bytes());
     let s = seed as f32;
-    for value in [0.0f32, 0.0, 1.0, 0.0, 0.0, s, 10.0, 0.0, s, 0.0, 10.0, s + 1.0] {
+    for value in [
+        0.0f32,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        s,
+        10.0,
+        0.0,
+        s,
+        0.0,
+        10.0,
+        s + 1.0,
+    ] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes.extend_from_slice(&0u16.to_le_bytes());
@@ -62,7 +76,11 @@ fn request(path: &Path) -> ArchiveRequest {
 }
 
 /// Extracts and imports with the companion assignment wired in, like the import job does.
-fn run(fixture: &Fixture, conn: &RefCell<Connection>, entries: &[(&str, Vec<u8>)]) -> ArchiveOutcomeDto {
+fn run(
+    fixture: &Fixture,
+    conn: &RefCell<Connection>,
+    entries: &[(&str, Vec<u8>)],
+) -> ArchiveOutcomeDto {
     let archive = fixture.zip(entries);
     let mut result = extract_archives_controlled(
         &[],
@@ -70,7 +88,9 @@ fn run(fixture: &Fixture, conn: &RefCell<Connection>, entries: &[(&str, Vec<u8>)
         vec![request(&archive)],
         false,
         CatalogSteps {
-            import_dir: |dir: &Path, created: &[PathBuf]| import_extracted_dir(&mut conn.borrow_mut(), dir, created),
+            import_dir: |dir: &Path, created: &[PathBuf]| {
+                import_extracted_dir(&mut conn.borrow_mut(), dir, created)
+            },
             assign_companions: |_: &Path, written: &[PathBuf], imported: &[ModelFileDto]| {
                 companions::assign_from_archive(&conn.borrow(), written, imported, &[])
             },
@@ -79,20 +99,32 @@ fn run(fixture: &Fixture, conn: &RefCell<Connection>, entries: &[(&str, Vec<u8>)
         None,
     )
     .unwrap();
-    assert!(result.archives[0].error.is_none(), "{:?}", result.archives[0].error);
+    assert!(
+        result.archives[0].error.is_none(),
+        "{:?}",
+        result.archives[0].error
+    );
     result.archives.remove(0)
 }
 
 fn companions_of(conn: &RefCell<Connection>, name: &str) -> Vec<String> {
     let conn = conn.borrow();
-    let id: i64 = conn.query_row("SELECT id FROM files WHERE name = ?1", [name], |r| r.get(0)).unwrap();
-    let mut names: Vec<String> = db::companions::list_companions(&conn, id).unwrap().into_iter().map(|c| c.name).collect();
+    let id: i64 = conn
+        .query_row("SELECT id FROM files WHERE name = ?1", [name], |r| r.get(0))
+        .unwrap();
+    let mut names: Vec<String> = db::companions::list_companions(&conn, id)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
     names.sort();
     names
 }
 
 fn total_companions(conn: &RefCell<Connection>) -> i64 {
-    conn.borrow().query_row("SELECT COUNT(*) FROM companion_files", [], |r| r.get(0)).unwrap()
+    conn.borrow()
+        .query_row("SELECT COUNT(*) FROM companion_files", [], |r| r.get(0))
+        .unwrap()
 }
 
 #[test]
@@ -112,17 +144,32 @@ fn with_one_model_all_allowed_files_belong_to_it_and_the_rest_stays() {
             ("fake.png", b"this is not a png".to_vec()),
         ],
     );
-    assert_eq!((outcome.companions_assigned, outcome.companions_ignored), (3, 3));
-    assert_eq!(companions_of(&conn, "Model.stl"), vec!["front.png", "license.txt", "manual.pdf"]);
+    assert_eq!(
+        (outcome.companions_assigned, outcome.companions_ignored),
+        (3, 3)
+    );
+    assert_eq!(
+        companions_of(&conn, "Model.stl"),
+        vec!["front.png", "license.txt", "manual.pdf"]
+    );
     let dest = fixture.target().join("pack");
     for name in ["front.png", "license.txt", "manual.pdf"] {
         assert!(dest.join("Model_extras").join(name).is_file(), "{name}");
     }
-    assert!(!dest.join("images").join("front.png").exists(), "assigned files are moved, not copied");
+    assert!(
+        !dest.join("images").join("front.png").exists(),
+        "assigned files are moved, not copied"
+    );
     for left in ["drawing.svg", "data.bin", "fake.png"] {
-        assert!(dest.join(left).is_file(), "{left} stays where it was extracted");
+        assert!(
+            dest.join(left).is_file(),
+            "{left} stays where it was extracted"
+        );
     }
-    assert_eq!(outcome.other_files_extracted, 3, "the summary only counts what is left over");
+    assert_eq!(
+        outcome.other_files_extracted, 3,
+        "the summary only counts what is left over"
+    );
 }
 
 #[test]
@@ -144,17 +191,31 @@ fn cad_sources_and_documents_in_an_archive_join_the_model_when_their_content_fit
             ("macro.docm", b"PK\x03\x04".to_vec()),
         ],
     );
-    assert_eq!((outcome.companions_assigned, outcome.companions_ignored), (3, 2));
-    assert_eq!(companions_of(&conn, "Model.stl"), vec!["Model.fcstd", "part.scad", "spec.docx"]);
+    assert_eq!(
+        (outcome.companions_assigned, outcome.companions_ignored),
+        (3, 2)
+    );
+    assert_eq!(
+        companions_of(&conn, "Model.stl"),
+        vec!["Model.fcstd", "part.scad", "spec.docx"]
+    );
     let kinds: Vec<String> = {
         let conn = conn.borrow();
-        let mut stmt = conn.prepare("SELECT DISTINCT kind FROM companion_files").unwrap();
-        stmt.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT kind FROM companion_files")
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
     };
     assert_eq!(kinds, vec!["other"]);
     let dest = fixture.target().join("pack");
     for left in ["broken.fcstd", "macro.docm"] {
-        assert!(dest.join(left).is_file(), "{left} stays where it was extracted");
+        assert!(
+            dest.join(left).is_file(),
+            "{left} stays where it was extracted"
+        );
     }
 }
 
@@ -167,7 +228,11 @@ fn a_gcode_file_in_the_archive_is_no_model_and_does_not_change_who_gets_the_pict
     let outcome = run(
         &fixture,
         &conn,
-        &[("Model.stl", stl(1)), ("front.png", PNG.to_vec()), ("Model_PLA_0.2_1h10m.gcode", b"; generated\nG28\n".to_vec())],
+        &[
+            ("Model.stl", stl(1)),
+            ("front.png", PNG.to_vec()),
+            ("Model_PLA_0.2_1h10m.gcode", b"; generated\nG28\n".to_vec()),
+        ],
     );
     assert_eq!(outcome.companions_assigned, 1);
     assert_eq!(companions_of(&conn, "Model.stl"), vec!["front.png"]);
@@ -179,8 +244,19 @@ fn a_gcode_file_in_the_archive_is_no_model_and_does_not_change_who_gets_the_pict
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert_eq!(types, vec!["stl"], "the archive run does not take the sliced file into the catalog");
-    assert!(fixture.target().join("pack").join("Model_PLA_0.2_1h10m.gcode").is_file(), "it stays where it was extracted");
+    assert_eq!(
+        types,
+        vec!["stl"],
+        "the archive run does not take the sliced file into the catalog"
+    );
+    assert!(
+        fixture
+            .target()
+            .join("pack")
+            .join("Model_PLA_0.2_1h10m.gcode")
+            .is_file(),
+        "it stays where it was extracted"
+    );
 }
 
 #[test]
@@ -198,10 +274,16 @@ fn with_several_models_a_file_belongs_to_the_model_in_its_own_folder() {
             ("readme.txt", b"general".to_vec()),
         ],
     );
-    assert_eq!((outcome.companions_assigned, outcome.companions_ignored), (2, 0));
+    assert_eq!(
+        (outcome.companions_assigned, outcome.companions_ignored),
+        (2, 0)
+    );
     assert_eq!(companions_of(&conn, "First.stl"), vec!["first.png"]);
     assert_eq!(companions_of(&conn, "Second.stl"), vec!["second.txt"]);
-    assert!(fixture.target().join("pack").join("readme.txt").is_file(), "no model in that folder: no assignment");
+    assert!(
+        fixture.target().join("pack").join("readme.txt").is_file(),
+        "no model in that folder: no assignment"
+    );
     assert_eq!(outcome.other_files_extracted, 1);
 }
 
@@ -212,9 +294,18 @@ fn two_models_in_one_folder_leave_ambiguous_files_alone() {
     let outcome = run(
         &fixture,
         &conn,
-        &[("One.stl", stl(1)), ("Two.stl", stl(2)), ("shared.png", PNG.to_vec()), ("sub/Three.stl", stl(3)), ("sub/three.txt", b"x".to_vec())],
+        &[
+            ("One.stl", stl(1)),
+            ("Two.stl", stl(2)),
+            ("shared.png", PNG.to_vec()),
+            ("sub/Three.stl", stl(3)),
+            ("sub/three.txt", b"x".to_vec()),
+        ],
     );
-    assert_eq!(outcome.companions_assigned, 1, "only the file in the folder with a single model");
+    assert_eq!(
+        outcome.companions_assigned, 1,
+        "only the file in the folder with a single model"
+    );
     assert_eq!(companions_of(&conn, "Three.stl"), vec!["three.txt"]);
     assert_eq!(total_companions(&conn), 1);
     assert!(fixture.target().join("pack").join("shared.png").is_file());
@@ -232,7 +323,9 @@ fn without_the_assignment_nothing_is_attached() {
         vec![request(&archive)],
         false,
         CatalogSteps {
-            import_dir: |dir: &Path, created: &[PathBuf]| import_extracted_dir(&mut conn.borrow_mut(), dir, created),
+            import_dir: |dir: &Path, created: &[PathBuf]| {
+                import_extracted_dir(&mut conn.borrow_mut(), dir, created)
+            },
             assign_companions: |_: &Path, _: &[PathBuf], _: &[ModelFileDto]| (0, 0),
         },
         |_, _| {},
@@ -246,7 +339,11 @@ fn without_the_assignment_nothing_is_attached() {
 
 #[test]
 fn the_outcome_reports_the_counters_to_the_ui() {
-    let outcome = ArchiveOutcomeDto { companions_assigned: 2, companions_ignored: 1, ..Default::default() };
+    let outcome = ArchiveOutcomeDto {
+        companions_assigned: 2,
+        companions_ignored: 1,
+        ..Default::default()
+    };
     let json = serde_json::to_value(&outcome).unwrap();
     assert_eq!(json["companionsAssigned"], 2);
     assert_eq!(json["companionsIgnored"], 1);

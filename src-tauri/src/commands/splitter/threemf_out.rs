@@ -42,7 +42,11 @@ pub(crate) fn model_xml(meshes: &[RenderMesh], name: &str) -> String {
             let next = index.len();
             let id = *index.entry(key).or_insert(next);
             if id == next {
-                let _ = writeln!(vertices, "<vertex x=\"{}\" y=\"{}\" z=\"{}\"/>", p[0], p[1], p[2]);
+                let _ = writeln!(
+                    vertices,
+                    "<vertex x=\"{}\" y=\"{}\" z=\"{}\"/>",
+                    p[0], p[1], p[2]
+                );
             }
             ids.push(id);
         }
@@ -61,12 +65,21 @@ pub(crate) fn model_xml(meshes: &[RenderMesh], name: &str) -> String {
 
 /// Reads the part STL `source` and writes it as a new 3MF `target` (never replaces a file).
 pub(crate) fn write_part_3mf(source: &Path, target: &Path, name: &str) -> io::Result<()> {
-    let meshes = katalog_core::read::load_render_meshes(source).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?;
+    let meshes = katalog_core::read::load_render_meshes(source)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.message))?;
     let xml = model_xml(&meshes, name);
-    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(target)?;
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)?;
     let mut zip = zip::ZipWriter::new(io::BufWriter::new(file));
-    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    for (entry, content) in [("[Content_Types].xml", CONTENT_TYPES), ("_rels/.rels", RELS), ("3D/3dmodel.model", xml.as_str())] {
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (entry, content) in [
+        ("[Content_Types].xml", CONTENT_TYPES),
+        ("_rels/.rels", RELS),
+        ("3D/3dmodel.model", xml.as_str()),
+    ] {
         zip.start_file(entry, options).map_err(io::Error::other)?;
         zip.write_all(content.as_bytes())?;
     }

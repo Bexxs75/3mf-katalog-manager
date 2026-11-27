@@ -2818,6 +2818,7 @@ export const en: Translations = {
   splitFirstCut: "Split first: connectors need the result of a previous cut.",
   splitPartA: "Part A",
   splitPartB: "Part B",
+  splitConnAfterFit: "After “Fit to printer” the parts lie one by one on the print bed and no longer touch at their cut faces. Connectors can therefore only be placed after a plane cut.",
   splitCapsMissing: "Matching cut-face data is missing for these parts. Connectors cannot be placed yet.",
   splitUniformClearance: "The same clearance applies laterally and axially. Separate values are not supported yet.",
   splitConnResultScope: "The new result contains the two edited parts and any loose dowels.",

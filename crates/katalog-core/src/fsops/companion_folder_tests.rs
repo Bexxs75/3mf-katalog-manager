@@ -28,7 +28,11 @@ fn db_paths(f: &Fx) -> Vec<String> {
 fn deep_companion(f: &Fx) -> String {
     f.ops
         .db
-        .query_row("SELECT path FROM companion_files WHERE file_id=3", [], |r| r.get(0))
+        .query_row(
+            "SELECT path FROM companion_files WHERE file_id=3",
+            [],
+            |r| r.get(0),
+        )
         .unwrap()
 }
 
@@ -53,7 +57,10 @@ fn reopen_and_recover(f: &mut Fx) -> RecoveryReport {
 fn rename_rewrites_files_and_companions_in_one_go_and_keeps_the_disk_file() {
     let mut f = nested();
     f.ops.rename_folder(2, "neu").unwrap();
-    assert_eq!(fs::read(f.root().join("neu/b/Deep_extras/pic.png")).unwrap(), PNG);
+    assert_eq!(
+        fs::read(f.root().join("neu/b/Deep_extras/pic.png")).unwrap(),
+        PNG
+    );
     assert!(!exists(&f.root().join("a")));
     assert_eq!(deep_companion(&f), p(&f, "neu/b/Deep_extras/pic.png"));
     assert!(f.ops.journal.is_empty());
@@ -88,13 +95,33 @@ fn move_rewrites_companions_of_every_level() {
     assert!(exists(&f.root().join("sub/a/Up_extras/x.png")));
     assert!(exists(&f.root().join("sub/a/b/Deep_extras/pic.png")));
     let rows: Vec<String> = {
-        let mut s = f.ops.db.prepare("SELECT path FROM companion_files WHERE file_id IN (3,4) ORDER BY id").unwrap();
-        s.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+        let mut s = f
+            .ops
+            .db
+            .prepare("SELECT path FROM companion_files WHERE file_id IN (3,4) ORDER BY id")
+            .unwrap();
+        s.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
     };
-    assert_eq!(rows, vec![p(&f, "sub/a/b/Deep_extras/pic.png"), p(&f, "sub/a/Up_extras/x.png")]);
+    assert_eq!(
+        rows,
+        vec![
+            p(&f, "sub/a/b/Deep_extras/pic.png"),
+            p(&f, "sub/a/Up_extras/x.png")
+        ]
+    );
     // The unrelated model Foo keeps its companion.
     assert_eq!(
-        f.ops.db.query_row::<String, _, _>("SELECT path FROM companion_files WHERE file_id=1", [], |r| r.get(0)).unwrap(),
+        f.ops
+            .db
+            .query_row::<String, _, _>(
+                "SELECT path FROM companion_files WHERE file_id=1",
+                [],
+                |r| r.get(0)
+            )
+            .unwrap(),
         p(&f, "Foo_extras/pic.png")
     );
 }
@@ -127,7 +154,14 @@ fn models_sharing_one_extras_folder_are_both_rewritten() {
     let n: i64 = f
         .ops
         .db
-        .query_row("SELECT COUNT(*) FROM companion_files WHERE path LIKE ?1", [format!("{}/neu/b/Deep_extras/%", f.root().to_str().unwrap())], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM companion_files WHERE path LIKE ?1",
+            [format!(
+                "{}/neu/b/Deep_extras/%",
+                f.root().to_str().unwrap()
+            )],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(n, 2);
 }
@@ -141,7 +175,10 @@ fn a_folder_whose_name_is_a_prefix_of_a_sibling_leaves_the_sibling_alone() {
     fs::write(ab.join("S_extras/s.png"), PNG).unwrap();
     f.ops
         .db
-        .execute("INSERT INTO folders(id,name,path) VALUES (7,'ab',?1)", [ab.to_str().unwrap()])
+        .execute(
+            "INSERT INTO folders(id,name,path) VALUES (7,'ab',?1)",
+            [ab.to_str().unwrap()],
+        )
         .unwrap();
     f.ops
         .db
@@ -150,10 +187,26 @@ fn a_folder_whose_name_is_a_prefix_of_a_sibling_leaves_the_sibling_alone() {
             [ab.join("S.3mf").to_str().unwrap()],
         )
         .unwrap();
-    crate::db::companions::insert_companion(&f.ops.db, 7, "s.png", ab.join("S_extras/s.png").to_str().unwrap(), "image", Some(1), "2026-01-01T00:00:00Z").unwrap();
+    crate::db::companions::insert_companion(
+        &f.ops.db,
+        7,
+        "s.png",
+        ab.join("S_extras/s.png").to_str().unwrap(),
+        "image",
+        Some(1),
+        "2026-01-01T00:00:00Z",
+    )
+    .unwrap();
     f.ops.rename_folder(2, "neu").unwrap();
     assert_eq!(
-        f.ops.db.query_row::<String, _, _>("SELECT path FROM companion_files WHERE file_id=7", [], |r| r.get(0)).unwrap(),
+        f.ops
+            .db
+            .query_row::<String, _, _>(
+                "SELECT path FROM companion_files WHERE file_id=7",
+                [],
+                |r| r.get(0)
+            )
+            .unwrap(),
         ab.join("S_extras/s.png").to_str().unwrap()
     );
     assert!(exists(&ab.join("S_extras/s.png")));
@@ -189,7 +242,10 @@ fn case_only_rename_and_conflicts_still_work() {
     let held = p(&f, "neu/b/Deep_extras/pic.png");
     f.ops
         .db
-        .execute("UPDATE companion_files SET path=?1 WHERE file_id=1", [&held])
+        .execute(
+            "UPDATE companion_files SET path=?1 WHERE file_id=1",
+            [&held],
+        )
         .unwrap();
     let before = db_paths(&f);
     // The pre-check refuses it before anything moves; the unique column is only the last net.
@@ -206,16 +262,27 @@ fn web_trashed_model_in_the_tree_keeps_its_companions_and_restores_to_the_new_pl
     let (trash, deleted): (String, String) = f
         .ops
         .db
-        .query_row("SELECT trash_path,deleted_at FROM companion_files WHERE file_id=3", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row(
+            "SELECT trash_path,deleted_at FROM companion_files WHERE file_id=3",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
         .unwrap();
     f.ops.rename_folder(2, "neu").unwrap();
     let (path, trash_after, deleted_after): (String, String, String) = f
         .ops
         .db
-        .query_row("SELECT path,trash_path,deleted_at FROM companion_files WHERE file_id=3", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .query_row(
+            "SELECT path,trash_path,deleted_at FROM companion_files WHERE file_id=3",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
         .unwrap();
     assert_eq!(path, p(&f, "neu/b/Deep_extras/pic.png"));
-    assert_eq!((trash_after.as_str(), deleted_after.as_str()), (trash.as_str(), deleted.as_str()));
+    assert_eq!(
+        (trash_after.as_str(), deleted_after.as_str()),
+        (trash.as_str(), deleted.as_str())
+    );
     f.ops.restore_file(3).unwrap();
     assert!(exists(&f.root().join("neu/b/Deep.3mf")));
     assert!(exists(&f.root().join("neu/b/Deep_extras/pic.png")));
@@ -229,7 +296,11 @@ fn assert_blocked(f: &mut Fx) {
     assert_eq!(f.ops.rename_folder(2, "neu"), Err(Error::HasCompanions));
     assert_eq!(f.ops.move_folder(2, Some(1)), Err(Error::HasCompanions));
     assert_eq!(db_paths(f), before, "database untouched");
-    assert!(exists(&f.root().join("a")) && !exists(&f.root().join("neu")) && !exists(&f.root().join("sub/a")));
+    assert!(
+        exists(&f.root().join("a"))
+            && !exists(&f.root().join("neu"))
+            && !exists(&f.root().join("sub/a"))
+    );
     assert!(f.ops.journal.is_empty());
 }
 
@@ -261,7 +332,11 @@ fn symlinked_or_hardlinked_companion_file_blocks() {
     assert_blocked(&mut f);
 
     let mut f = nested();
-    fs::hard_link(f.root().join(DEEP_OLD), f.root().join("a/b/Deep_extras/second-name")).unwrap();
+    fs::hard_link(
+        f.root().join(DEEP_OLD),
+        f.root().join("a/b/Deep_extras/second-name"),
+    )
+    .unwrap();
     assert_blocked(&mut f);
 }
 
@@ -270,13 +345,25 @@ fn row_outside_the_folder_or_of_a_foreign_model_blocks() {
     // The tree's model has a row whose path is elsewhere.
     let mut f = nested();
     let outside = p(&f, "Foo_extras/other.png");
-    f.ops.db.execute("UPDATE companion_files SET path=?1 WHERE file_id=3", [&outside]).unwrap();
+    f.ops
+        .db
+        .execute(
+            "UPDATE companion_files SET path=?1 WHERE file_id=3",
+            [&outside],
+        )
+        .unwrap();
     assert_blocked(&mut f);
 
     // A model outside the tree has a row whose path is inside it.
     let mut f = nested();
     let inside = p(&f, "a/b/Deep_extras/foreign.png");
-    f.ops.db.execute("UPDATE companion_files SET path=?1 WHERE file_id=1", [&inside]).unwrap();
+    f.ops
+        .db
+        .execute(
+            "UPDATE companion_files SET path=?1 WHERE file_id=1",
+            [&inside],
+        )
+        .unwrap();
     assert_blocked(&mut f);
 }
 
@@ -294,7 +381,13 @@ fn desktop_trash_row_blocks_but_a_row_without_file_does_not() {
 
     // Removed on the desktop without a file in the trash: only a restore path is stored.
     let mut f = nested();
-    f.ops.db.execute("UPDATE companion_files SET deleted_at='2026-01-02T00:00:00Z' WHERE file_id=3", []).unwrap();
+    f.ops
+        .db
+        .execute(
+            "UPDATE companion_files SET deleted_at='2026-01-02T00:00:00Z' WHERE file_id=3",
+            [],
+        )
+        .unwrap();
     f.ops.rename_folder(2, "neu").unwrap();
     assert_eq!(deep_companion(&f), p(&f, "neu/b/Deep_extras/pic.png"));
 }
@@ -303,10 +396,24 @@ fn desktop_trash_row_blocks_but_a_row_without_file_does_not() {
 fn trash_file_of_another_row_id_blocks() {
     let mut f = nested();
     f.ops.delete_file(3).unwrap();
-    let trash: String = f.ops.db.query_row("SELECT trash_path FROM companion_files WHERE file_id=3", [], |r| r.get(0)).unwrap();
+    let trash: String = f
+        .ops
+        .db
+        .query_row(
+            "SELECT trash_path FROM companion_files WHERE file_id=3",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     let other = Path::new(&trash).with_file_name("companion-99-pic.png");
     fs::rename(&trash, &other).unwrap();
-    f.ops.db.execute("UPDATE companion_files SET trash_path=?1 WHERE file_id=3", [other.to_str().unwrap()]).unwrap();
+    f.ops
+        .db
+        .execute(
+            "UPDATE companion_files SET trash_path=?1 WHERE file_id=3",
+            [other.to_str().unwrap()],
+        )
+        .unwrap();
     let before = db_paths(&f);
     assert_eq!(f.ops.rename_folder(2, "neu"), Err(Error::HasCompanions));
     assert_eq!(db_paths(&f), before);
@@ -321,7 +428,9 @@ fn row_added_after_the_pre_check_rolls_the_folder_back() {
     let extra = f.root().join("a/b/Deep_extras/late.png");
     fs::write(&extra, PNG).unwrap();
     super::tests::BEFORE_MUTATION.with(|h| {
-        *h.borrow_mut() = Some(Box::new(move || insert_companion_via_second_connection(&db_path, 3, &extra)));
+        *h.borrow_mut() = Some(Box::new(move || {
+            insert_companion_via_second_connection(&db_path, 3, &extra)
+        }));
     });
     // The folder is renamed on disk first, then the commit sees the new row and fails.
     let before: Vec<String> = db_paths(&f);
@@ -330,7 +439,13 @@ fn row_added_after_the_pre_check_rolls_the_folder_back() {
     assert!(exists(&f.root().join(DEEP_OLD)) && !exists(&f.root().join("neu")));
     let after = db_paths(&f);
     assert_eq!(after.len(), before.len() + 1);
-    assert!(after.iter().filter(|s| s.starts_with("c:")).all(|s| s.contains("/a/b/")), "{after:?}");
+    assert!(
+        after
+            .iter()
+            .filter(|s| s.starts_with("c:"))
+            .all(|s| s.contains("/a/b/")),
+        "{after:?}"
+    );
     assert!(f.ops.journal.is_empty());
 }
 
@@ -358,13 +473,32 @@ fn crash_at_every_durable_phase_recovers_to_all_old_or_all_new() {
     for phase in [Phase::Prepared, Phase::Renamed, Phase::Committed] {
         let mut f = nested();
         f.ops.journal.crash_at = Some(phase);
-        assert_eq!(f.ops.rename_folder(2, "neu"), Err(Error::RestartRequired), "{phase:?}");
+        assert_eq!(
+            f.ops.rename_folder(2, "neu"),
+            Err(Error::RestartRequired),
+            "{phase:?}"
+        );
         let report = reopen_and_recover(&mut f);
         assert!(report.manual.is_empty(), "{phase:?}");
-        let (dir, ok) = if phase == Phase::Prepared { ("a", "old") } else { ("neu", "new") };
-        assert!(exists(&f.root().join(dir).join("b/Deep_extras/pic.png")), "{phase:?} {ok}");
-        assert_eq!(deep_companion(&f), p(&f, &format!("{dir}/b/Deep_extras/pic.png")), "{phase:?}");
-        let file: String = f.ops.db.query_row("SELECT path FROM files WHERE id=3", [], |r| r.get(0)).unwrap();
+        let (dir, ok) = if phase == Phase::Prepared {
+            ("a", "old")
+        } else {
+            ("neu", "new")
+        };
+        assert!(
+            exists(&f.root().join(dir).join("b/Deep_extras/pic.png")),
+            "{phase:?} {ok}"
+        );
+        assert_eq!(
+            deep_companion(&f),
+            p(&f, &format!("{dir}/b/Deep_extras/pic.png")),
+            "{phase:?}"
+        );
+        let file: String = f
+            .ops
+            .db
+            .query_row("SELECT path FROM files WHERE id=3", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(file, p(&f, &format!("{dir}/b/Deep.3mf")), "{phase:?}");
         assert!(f.ops.journal.is_empty(), "{phase:?}");
     }
@@ -378,8 +512,16 @@ fn crash_during_move_recovers_forward_and_backward() {
         assert_eq!(f.ops.move_folder(2, Some(1)), Err(Error::RestartRequired));
         let report = reopen_and_recover(&mut f);
         assert!(report.manual.is_empty());
-        let dir = if phase == Phase::Prepared { "a" } else { "sub/a" };
-        assert_eq!(deep_companion(&f), p(&f, &format!("{dir}/b/Deep_extras/pic.png")), "{phase:?}");
+        let dir = if phase == Phase::Prepared {
+            "a"
+        } else {
+            "sub/a"
+        };
+        assert_eq!(
+            deep_companion(&f),
+            p(&f, &format!("{dir}/b/Deep_extras/pic.png")),
+            "{phase:?}"
+        );
         assert!(exists(&f.root().join(dir).join("b/Deep_extras/pic.png")));
     }
 }
@@ -404,7 +546,10 @@ fn journal_with_folder_companions_is_version_two_and_older_readers_refuse_it() {
     f.ops.journal.crash_at = Some(Phase::Prepared);
     let _ = f.ops.rename_folder(2, "neu");
     let text = fs::read_to_string(f.dir.join("journal/web-fsops.json")).unwrap();
-    assert!(text.contains("\"version\":1") && !text.contains("companions"), "{text}");
+    assert!(
+        text.contains("\"version\":1") && !text.contains("companions"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -425,13 +570,22 @@ fn recovery_refuses_when_the_rows_changed_during_the_crash() {
     .unwrap();
     let report = reopen_and_recover(&mut f);
     assert_eq!(report.manual.len(), 1);
-    assert!(exists(&f.root().join("neu/b/Deep_extras/pic.png")), "disk left alone");
+    assert!(
+        exists(&f.root().join("neu/b/Deep_extras/pic.png")),
+        "disk left alone"
+    );
 
     // A row's path was edited to something that is neither the old nor the new state.
     let mut f = nested();
     f.ops.journal.crash_at = Some(Phase::Renamed);
     let _ = f.ops.rename_folder(2, "neu");
-    f.ops.db.execute("UPDATE companion_files SET path=?1 WHERE file_id=3", [p(&f, "somewhere/else.png")]).unwrap();
+    f.ops
+        .db
+        .execute(
+            "UPDATE companion_files SET path=?1 WHERE file_id=3",
+            [p(&f, "somewhere/else.png")],
+        )
+        .unwrap();
     let report = reopen_and_recover(&mut f);
     assert_eq!(report.manual.len(), 1);
 }
@@ -458,9 +612,12 @@ fn recovery_refuses_a_journal_that_lists_one_companion_row_twice() {
     f.ops.journal.crash_at = Some(Phase::Prepared);
     let _ = f.ops.rename_folder(2, "neu");
     let file = f.dir.join("journal/web-fsops.json");
-    let mut doc: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    let mut doc: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     for side in ["before", "after"] {
-        let rows = doc["folders"][0][side]["companions"].as_array_mut().unwrap();
+        let rows = doc["folders"][0][side]["companions"]
+            .as_array_mut()
+            .unwrap();
         let first = rows[0].clone();
         rows.push(first);
     }
@@ -494,7 +651,10 @@ fn orphan_companion_row_leaves_everything_in_place() {
     let orphan = p(&f, "neu/x_extras/pic.png");
     f.ops
         .db
-        .execute("UPDATE companion_files SET path=?1 WHERE file_id=1", [&orphan])
+        .execute(
+            "UPDATE companion_files SET path=?1 WHERE file_id=1",
+            [&orphan],
+        )
         .unwrap();
     let before = db_paths(&f);
     assert_eq!(f.ops.rename_folder(2, "neu"), Err(Error::Conflict));
@@ -511,15 +671,28 @@ fn trash_file_in_another_roots_trash_blocks() {
     fs::create_dir(&root2).unwrap();
     f.ops.context = FsContext::new(&[f.dir.join("root"), root2.clone()], &[]).unwrap();
     let trash2 = root2.join(".katalog-papierkorb");
-    assert!(trash2.is_dir(), "the context prepared the second root's trash");
+    assert!(
+        trash2.is_dir(),
+        "the context prepared the second root's trash"
+    );
     let (id, old): (i64, String) = f
         .ops
         .db
-        .query_row("SELECT id,trash_path FROM companion_files WHERE file_id=3", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row(
+            "SELECT id,trash_path FROM companion_files WHERE file_id=3",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
         .unwrap();
     let moved = trash2.join(format!("companion-{id}-pic.png"));
     fs::copy(&old, &moved).unwrap();
-    f.ops.db.execute("UPDATE companion_files SET trash_path=?1 WHERE id=?2", rusqlite::params![moved.to_str().unwrap(), id]).unwrap();
+    f.ops
+        .db
+        .execute(
+            "UPDATE companion_files SET trash_path=?1 WHERE id=?2",
+            rusqlite::params![moved.to_str().unwrap(), id],
+        )
+        .unwrap();
     let before = db_paths(&f);
     assert_eq!(f.ops.rename_folder(2, "neu"), Err(Error::HasCompanions));
     assert_eq!(db_paths(&f), before);

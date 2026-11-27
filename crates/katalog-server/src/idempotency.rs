@@ -29,7 +29,10 @@ pub(crate) const MAX_BODY_BYTES: usize = 64 * 1024;
 pub(crate) const HEADER: &str = "x-request-id";
 
 pub(crate) fn valid_key(key: &str) -> bool {
-    (16..=64).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    (16..=64).contains(&key.len())
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 // Keyed per process so neither session tokens nor argument digests can be
@@ -88,7 +91,8 @@ impl Stored {
         if let Some(ct) = &self.content_type {
             r.headers_mut().insert(header::CONTENT_TYPE, ct.clone());
         }
-        r.headers_mut().insert("x-idempotent-replay", HeaderValue::from_static("1"));
+        r.headers_mut()
+            .insert("x-idempotent-replay", HeaderValue::from_static("1"));
         Some(r)
     }
 }
@@ -125,7 +129,14 @@ pub(crate) enum Begin {
 }
 
 impl Store {
-    pub fn begin(self: &Arc<Self>, session: u64, key: &str, command: &'static str, args: u64, now: u64) -> Begin {
+    pub fn begin(
+        self: &Arc<Self>,
+        session: u64,
+        key: &str,
+        command: &'static str,
+        args: u64,
+        now: u64,
+    ) -> Begin {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.map.retain(|_, e| match e.state {
             State::InFlight(_) => true,
@@ -152,9 +163,20 @@ impl Store {
         let (tx, rx) = watch::channel(());
         inner.map.insert(
             (session, key.to_owned()),
-            Entry { command, args, at: now, seq, state: State::InFlight(rx) },
+            Entry {
+                command,
+                args,
+                at: now,
+                seq,
+                state: State::InFlight(rx),
+            },
         );
-        Begin::Run(Guard { store: self.clone(), key: (session, key.to_owned()), done: false, _tx: tx })
+        Begin::Run(Guard {
+            store: self.clone(),
+            key: (session, key.to_owned()),
+            done: false,
+            _tx: tx,
+        })
     }
     #[cfg(test)]
     pub fn len(&self) -> usize {
@@ -163,7 +185,10 @@ impl Store {
 }
 impl Inner {
     fn done_count(&self, session: Option<u64>) -> usize {
-        self.map.iter().filter(|(k, e)| matches!(e.state, State::Done(_)) && session.is_none_or(|s| k.0 == s)).count()
+        self.map
+            .iter()
+            .filter(|(k, e)| matches!(e.state, State::Done(_)) && session.is_none_or(|s| k.0 == s))
+            .count()
     }
     fn body_bytes(&self) -> usize {
         self.map
@@ -215,14 +240,21 @@ impl Guard {
             }));
         }
         // The new entry has the highest sequence number, so it is evicted last.
-        while inner.done_count(Some(self.key.0)) > MAX_DONE_PER_SESSION && inner.evict_oldest(Some(self.key.0)) {}
+        while inner.done_count(Some(self.key.0)) > MAX_DONE_PER_SESSION
+            && inner.evict_oldest(Some(self.key.0))
+        {}
         while inner.body_bytes() > MAX_TOTAL_BODY_BYTES && inner.evict_oldest(None) {}
     }
 }
 impl Drop for Guard {
     fn drop(&mut self) {
         if !self.done {
-            self.store.inner.lock().unwrap_or_else(|e| e.into_inner()).map.remove(&self.key);
+            self.store
+                .inner
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .map
+                .remove(&self.key);
         }
     }
 }
@@ -253,25 +285,43 @@ mod tests {
     fn done_entry_replays_until_ttl_then_runs_again() {
         let s = Arc::new(Store::default());
         ok(run(&s, 1, "k", 100), 100);
-        assert!(matches!(s.begin(1, "k", "add_printer", 7, 100 + TTL_SECONDS - 1), Begin::Replay(_)));
-        assert!(matches!(s.begin(1, "k", "add_printer", 7, 100 + TTL_SECONDS), Begin::Run(_)));
+        assert!(matches!(
+            s.begin(1, "k", "add_printer", 7, 100 + TTL_SECONDS - 1),
+            Begin::Replay(_)
+        ));
+        assert!(matches!(
+            s.begin(1, "k", "add_printer", 7, 100 + TTL_SECONDS),
+            Begin::Run(_)
+        ));
     }
     #[test]
     fn same_key_with_other_command_or_arguments_is_reuse_and_other_session_is_separate() {
         let s = Arc::new(Store::default());
         ok(run(&s, 1, "k", 0), 0);
-        assert!(matches!(s.begin(1, "k", "add_printer", 8, 1), Begin::Reused));
+        assert!(matches!(
+            s.begin(1, "k", "add_printer", 8, 1),
+            Begin::Reused
+        ));
         assert!(matches!(s.begin(1, "k", "add_unit", 7, 1), Begin::Reused));
-        assert!(matches!(s.begin(2, "k", "add_printer", 7, 1), Begin::Run(_)));
+        assert!(matches!(
+            s.begin(2, "k", "add_printer", 7, 1),
+            Begin::Run(_)
+        ));
     }
     #[test]
     fn in_flight_entry_is_joined_and_removed_when_owner_gives_up() {
         let s = Arc::new(Store::default());
         let g = run(&s, 1, "k", 0);
-        assert!(matches!(s.begin(1, "k", "add_printer", 7, 1), Begin::Wait(_)));
+        assert!(matches!(
+            s.begin(1, "k", "add_printer", 7, 1),
+            Begin::Wait(_)
+        ));
         drop(g);
         assert_eq!(s.len(), 0);
-        assert!(matches!(s.begin(1, "k", "add_printer", 7, 2), Begin::Run(_)));
+        assert!(matches!(
+            s.begin(1, "k", "add_printer", 7, 2),
+            Begin::Run(_)
+        ));
     }
     #[test]
     fn server_errors_and_overload_are_not_kept() {
@@ -281,7 +331,12 @@ mod tests {
             assert_eq!(s.len(), 0, "{status}");
         }
         let s = Arc::new(Store::default());
-        run(&s, 1, "k", 0).finish(409, None, Bytes::from_static(br#"{"kind":"not_started"}"#), 0);
+        run(&s, 1, "k", 0).finish(
+            409,
+            None,
+            Bytes::from_static(br#"{"kind":"not_started"}"#),
+            0,
+        );
         assert_eq!(s.len(), 0);
         run(&s, 1, "j", 0).finish(422, None, Bytes::from_static(b"{}"), 0);
         assert_eq!(s.len(), 1);
@@ -290,10 +345,14 @@ mod tests {
     fn oversized_answer_is_kept_without_body_and_reports_unavailable() {
         let s = Arc::new(Store::default());
         run(&s, 1, "k", 0).finish(200, None, Bytes::from(vec![b'x'; MAX_BODY_BYTES + 1]), 0);
-        let Begin::Replay(r) = s.begin(1, "k", "add_printer", 7, 1) else { panic!() };
+        let Begin::Replay(r) = s.begin(1, "k", "add_printer", 7, 1) else {
+            panic!()
+        };
         assert!(r.to_response().is_none());
         run(&s, 1, "small", 0).finish(200, None, Bytes::from(vec![b'x'; MAX_BODY_BYTES]), 0);
-        let Begin::Replay(r) = s.begin(1, "small", "add_printer", 7, 1) else { panic!() };
+        let Begin::Replay(r) = s.begin(1, "small", "add_printer", 7, 1) else {
+            panic!()
+        };
         let r = r.to_response().unwrap();
         assert_eq!(r.status(), 200);
         assert_eq!(r.headers()["x-idempotent-replay"], "1");
@@ -306,17 +365,31 @@ mod tests {
         }
         ok(run(&s, 1, "extra", 0), 0);
         assert_eq!(s.len(), MAX_DONE_PER_SESSION);
-        assert!(matches!(s.begin(1, "k0", "add_printer", 7, 0), Begin::Run(_)));
+        assert!(matches!(
+            s.begin(1, "k0", "add_printer", 7, 0),
+            Begin::Run(_)
+        ));
         let s = Arc::new(Store::default());
-        let _flying: Vec<_> = (0..MAX_PER_SESSION).map(|i| run(&s, 1, &format!("f{i}"), 0)).collect();
-        assert!(matches!(s.begin(1, "one-more", "add_printer", 7, 0), Begin::Full));
+        let _flying: Vec<_> = (0..MAX_PER_SESSION)
+            .map(|i| run(&s, 1, &format!("f{i}"), 0))
+            .collect();
+        assert!(matches!(
+            s.begin(1, "one-more", "add_printer", 7, 0),
+            Begin::Full
+        ));
         let s = Arc::new(Store::default());
         for i in 0..MAX_ENTRIES {
-            ok(run(&s, (i / MAX_DONE_PER_SESSION) as u64, &format!("k{i}"), 0), 0);
+            ok(
+                run(&s, (i / MAX_DONE_PER_SESSION) as u64, &format!("k{i}"), 0),
+                0,
+            );
         }
         ok(run(&s, 999, "new", 0), 0);
         assert_eq!(s.len(), MAX_ENTRIES);
-        assert!(matches!(s.begin(0, "k0", "add_printer", 7, 0), Begin::Run(_)));
+        assert!(matches!(
+            s.begin(0, "k0", "add_printer", 7, 0),
+            Begin::Run(_)
+        ));
     }
     #[test]
     fn finished_entries_per_session_are_capped_at_the_oldest_first() {
@@ -326,9 +399,24 @@ mod tests {
         }
         ok(run(&s, 2, "other", 0), 0);
         assert_eq!(s.len(), MAX_DONE_PER_SESSION + 1);
-        assert!(matches!(s.begin(2, "other", "add_printer", 7, 0), Begin::Replay(_)));
-        assert!(matches!(s.begin(1, &format!("k{}", MAX_DONE_PER_SESSION + 4), "add_printer", 7, 0), Begin::Replay(_)));
-        assert!(matches!(s.begin(1, "k0", "add_printer", 7, 0), Begin::Run(_)));
+        assert!(matches!(
+            s.begin(2, "other", "add_printer", 7, 0),
+            Begin::Replay(_)
+        ));
+        assert!(matches!(
+            s.begin(
+                1,
+                &format!("k{}", MAX_DONE_PER_SESSION + 4),
+                "add_printer",
+                7,
+                0
+            ),
+            Begin::Replay(_)
+        ));
+        assert!(matches!(
+            s.begin(1, "k0", "add_printer", 7, 0),
+            Begin::Run(_)
+        ));
     }
     #[test]
     fn stored_bytes_are_capped_over_all_sessions_oldest_first() {
@@ -341,7 +429,19 @@ mod tests {
         }
         assert_eq!(s.len(), fits);
         assert!(s.inner.lock().unwrap().body_bytes() <= MAX_TOTAL_BODY_BYTES);
-        assert!(matches!(s.begin(((fits + 2) / 40) as u64, &format!("k{}", fits + 2), "add_printer", 7, 0), Begin::Replay(_)));
-        assert!(matches!(s.begin(0, "k0", "add_printer", 7, 0), Begin::Run(_)));
+        assert!(matches!(
+            s.begin(
+                ((fits + 2) / 40) as u64,
+                &format!("k{}", fits + 2),
+                "add_printer",
+                7,
+                0
+            ),
+            Begin::Replay(_)
+        ));
+        assert!(matches!(
+            s.begin(0, "k0", "add_printer", 7, 0),
+            Begin::Run(_)
+        ));
     }
 }

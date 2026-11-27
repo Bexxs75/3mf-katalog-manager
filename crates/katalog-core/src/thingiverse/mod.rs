@@ -44,16 +44,25 @@ pub struct TvError {
 
 impl TvError {
     pub fn new(code: ErrorCode) -> Self {
-        TvError { code, retry_after_s: None }
+        TvError {
+            code,
+            retry_after_s: None,
+        }
     }
 
     pub fn rate_limited(seconds: u64) -> Self {
-        TvError { code: ErrorCode::ThingiverseRateLimited, retry_after_s: Some(seconds) }
+        TvError {
+            code: ErrorCode::ThingiverseRateLimited,
+            retry_after_s: Some(seconds),
+        }
     }
 
     /// The `params` of the coded error: the seconds to wait for a rate limit.
     pub fn params(&self) -> Vec<String> {
-        self.retry_after_s.map(|s| s.to_string()).into_iter().collect()
+        self.retry_after_s
+            .map(|s| s.to_string())
+            .into_iter()
+            .collect()
     }
 }
 
@@ -156,13 +165,26 @@ pub struct Service {
 impl Service {
     pub fn new() -> Self {
         let start = std::time::Instant::now();
-        Self::with_config(Config::production(), Arc::new(move || start.elapsed().as_secs_f64()))
+        Self::with_config(
+            Config::production(),
+            Arc::new(move || start.elapsed().as_secs_f64()),
+        )
     }
 
     pub fn with_config(cfg: Config, clock: Clock) -> Self {
         let limiter = Limiter::new(cfg.limits);
         let image_limiter = Limiter::new(cfg.image_limits);
-        Service { cfg, clock, state: Mutex::new(State { limiter, image_limiter, cache: Cache::new() }), http: Mutex::new(None), key_generation: Default::default() }
+        Service {
+            cfg,
+            clock,
+            state: Mutex::new(State {
+                limiter,
+                image_limiter,
+                cache: Cache::new(),
+            }),
+            http: Mutex::new(None),
+            key_generation: Default::default(),
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -175,18 +197,21 @@ impl Service {
         if slot.is_none() {
             *slot = Some(Arc::new(Http::new(self.cfg.timeout, self.cfg.local_test)?));
         }
-        slot.clone().ok_or_else(|| TvError::new(ErrorCode::ThingiverseOffline))
+        slot.clone()
+            .ok_or_else(|| TvError::new(ErrorCode::ThingiverseOffline))
     }
 
     /// The current key generation (see [`Service::invalidate_key_tests`]).
     pub fn key_generation(&self) -> u64 {
-        self.key_generation.load(std::sync::atomic::Ordering::SeqCst)
+        self.key_generation
+            .load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Makes every running key test stale: the key was removed or the area switched off.
     /// Callers hold the database lock, the same lock the test takes before it stores.
     pub fn invalidate_key_tests(&self) {
-        self.key_generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.key_generation
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Drops every cached result and image and the request history. Called when the
@@ -214,22 +239,40 @@ impl Service {
     }
 
     fn remember_refs(&self, id: u64, refs: ThingRefs) {
-        let bytes = 64 + [&refs.thumb, &refs.large, &refs.page].iter().filter_map(|r| r.as_ref()).map(String::len).sum::<usize>();
+        let bytes = 64
+            + [&refs.thumb, &refs.large, &refs.page]
+                .iter()
+                .filter_map(|r| r.as_ref())
+                .map(String::len)
+                .sum::<usize>();
         self.store(Key::Refs(id), Cached::Refs(refs), bytes);
     }
 
     /// One request through limiter and gate. The limiter may delay it (never past
     /// a few seconds for a single call) or refuse it without any network use. An image
     /// (`gate` is `None`) uses the image limiter and is not counted for the day.
-    fn send(&self, url: reqwest::Url, token: Option<&Token>, limit: u64, kind: &'static str, gate: Option<Gate>) -> Result<Reply, TvError> {
+    fn send(
+        &self,
+        url: reqwest::Url,
+        token: Option<&Token>,
+        limit: u64,
+        kind: &'static str,
+        gate: Option<Gate>,
+    ) -> Result<Reply, TvError> {
         let slot = {
             let now = (self.clock)();
             let mut st = self.lock();
-            if gate.is_some() { st.limiter.reserve(now) } else { st.image_limiter.reserve(now) }
+            if gate.is_some() {
+                st.limiter.reserve(now)
+            } else {
+                st.image_limiter.reserve(now)
+            }
         };
         let wait = match slot {
             Slot::After(w) => w,
-            Slot::Full { retry_after_s } => return Err(TvError::rate_limited(retry_after_s.ceil() as u64)),
+            Slot::Full { retry_after_s } => {
+                return Err(TvError::rate_limited(retry_after_s.ceil() as u64))
+            }
         };
         if let Some(gate) = gate {
             gate()?;
@@ -240,10 +283,17 @@ impl Service {
         self.http()?.get(url, token, limit, kind)
     }
 
-    fn get_json(&self, url: reqwest::Url, token: &Token, kind: &'static str, gate: Gate) -> Result<Value, TvError> {
+    fn get_json(
+        &self,
+        url: reqwest::Url,
+        token: &Token,
+        kind: &'static str,
+        gate: Gate,
+    ) -> Result<Value, TvError> {
         let reply = self.send(url, Some(token), MAX_JSON_BYTES, kind, Some(gate))?;
         classify(&reply, true)?;
-        serde_json::from_slice(&reply.body).map_err(|_| TvError::new(ErrorCode::ThingiverseBadResponse))
+        serde_json::from_slice(&reply.body)
+            .map_err(|_| TvError::new(ErrorCode::ThingiverseBadResponse))
     }
 
     /// Checks a key against the service and returns the user name. Not cached.
@@ -252,21 +302,39 @@ impl Service {
         parse::parse_user_name(&body)
     }
 
-    pub fn search(&self, token: &Token, query: &str, page: u32, gate: Gate) -> Result<ThingiverseSearchDto, TvError> {
+    pub fn search(
+        &self,
+        token: &Token,
+        query: &str,
+        page: u32,
+        gate: Gate,
+    ) -> Result<ThingiverseSearchDto, TvError> {
         let query = parse::validate_query(query)?;
         let page = page.max(1);
-        let key = Key::Search { query: query.clone(), page };
+        let key = Key::Search {
+            query: query.clone(),
+            page,
+        };
         if let Some(Cached::Search(hit)) = self.cached(&key) {
             return Ok(hit);
         }
-        let body = self.get_json(parse::search_url(&self.cfg.base_url, &query, page)?, token, "search", gate)?;
+        let body = self.get_json(
+            parse::search_url(&self.cfg.base_url, &query, page)?,
+            token,
+            "search",
+            gate,
+        )?;
         let parsed = parse::parse_search(&body, page)?;
         let mut items = Vec::with_capacity(parsed.things.len());
         for t in parsed.things {
             self.remember_refs(t.summary.id, t.refs);
             items.push(t.summary);
         }
-        let dto = ThingiverseSearchDto { items, has_more: parsed.has_more, page };
+        let dto = ThingiverseSearchDto {
+            items,
+            has_more: parsed.has_more,
+            page,
+        };
         let bytes = serde_json::to_string(&dto).map_or(4096, |s| s.len());
         self.store(key, Cached::Search(dto.clone()), bytes);
         Ok(dto)
@@ -277,7 +345,12 @@ impl Service {
         if let Some(Cached::Thing(hit)) = self.cached(&key) {
             return Ok(hit);
         }
-        let body = self.get_json(parse::thing_url(&self.cfg.base_url, id)?, token, "thing", gate)?;
+        let body = self.get_json(
+            parse::thing_url(&self.cfg.base_url, id)?,
+            token,
+            "thing",
+            gate,
+        )?;
         let parsed = parse::parse_detail(&body)?;
         if parsed.detail.id != id {
             return Err(TvError::new(ErrorCode::ThingiverseBadResponse));
@@ -293,30 +366,43 @@ impl Service {
     /// interface passes only the number, never an address. The key is not sent: the
     /// image host has no use for it. Not counted in the daily counter (see above).
     pub fn image(&self, id: u64, size: ImageSize) -> Result<Option<String>, TvError> {
-        let key = Key::Image { id, large: size == ImageSize::Large };
+        let key = Key::Image {
+            id,
+            large: size == ImageSize::Large,
+        };
         if let Some(Cached::Image(hit)) = self.cached(&key) {
             return Ok(Some(hit));
         }
-        let Some(Cached::Refs(refs)) = self.cached(&Key::Refs(id)) else { return Ok(None) };
+        let Some(Cached::Refs(refs)) = self.cached(&Key::Refs(id)) else {
+            return Ok(None);
+        };
         let address = match size {
             ImageSize::Thumb => refs.thumb,
             ImageSize::Large => refs.large.or(refs.thumb),
         };
-        let Some(address) = address else { return Ok(None) };
-        let url = reqwest::Url::parse(&address).map_err(|_| TvError::new(ErrorCode::ThingiverseBadResponse))?;
+        let Some(address) = address else {
+            return Ok(None);
+        };
+        let url = reqwest::Url::parse(&address)
+            .map_err(|_| TvError::new(ErrorCode::ThingiverseBadResponse))?;
         if !self.image_host_ok(&url) {
             return Err(TvError::new(ErrorCode::ThingiverseBadResponse));
         }
         let reply = self.send(url, None, MAX_IMAGE_BYTES, "image", None)?;
         classify(&reply, false)?;
-        let mime = parse::sniff_image(&reply.body).ok_or_else(|| TvError::new(ErrorCode::ThingiverseBadResponse))?;
-        let data = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&reply.body));
+        let mime = parse::sniff_image(&reply.body)
+            .ok_or_else(|| TvError::new(ErrorCode::ThingiverseBadResponse))?;
+        let data = format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&reply.body)
+        );
         self.store(key, Cached::Image(data.clone()), data.len());
         Ok(Some(data))
     }
 
     fn image_host_ok(&self, url: &reqwest::Url) -> bool {
-        parse::image_host_allowed(url) || (self.cfg.local_test && url.host_str() == Some("127.0.0.1"))
+        parse::image_host_allowed(url)
+            || (self.cfg.local_test && url.host_str() == Some("127.0.0.1"))
     }
 
     /// The address to open in the browser for a thing seen in this session: the one

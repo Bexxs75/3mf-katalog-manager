@@ -64,7 +64,10 @@ fn has_control_char(text: &str) -> bool {
 pub fn validate_bundle_name(name: &str) -> Result<String, DbError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_BUNDLE_NAME_CHARS || has_control_char(name) {
-        return Err(DbError::coded_with(ErrorCode::BundleNameInvalid, [MAX_BUNDLE_NAME_CHARS]));
+        return Err(DbError::coded_with(
+            ErrorCode::BundleNameInvalid,
+            [MAX_BUNDLE_NAME_CHARS],
+        ));
     }
     Ok(name.to_string())
 }
@@ -73,23 +76,34 @@ pub fn validate_bundle_name(name: &str) -> Result<String, DbError> {
 pub fn validate_bundle_label(label: &str) -> Result<Option<String>, DbError> {
     let label = label.trim();
     if label.chars().count() > MAX_BUNDLE_LABEL_CHARS || has_control_char(label) {
-        return Err(DbError::coded_with(ErrorCode::BundleLabelInvalid, [MAX_BUNDLE_LABEL_CHARS]));
+        return Err(DbError::coded_with(
+            ErrorCode::BundleLabelInvalid,
+            [MAX_BUNDLE_LABEL_CHARS],
+        ));
     }
     Ok((!label.is_empty()).then(|| label.to_string()))
 }
 
 fn bundle_exists(conn: &Connection, bundle_id: i64) -> Result<(), DbError> {
     let found: Option<i64> = conn
-        .query_row("SELECT 1 FROM bundles WHERE id = ?1", [bundle_id], |r| r.get(0))
+        .query_row("SELECT 1 FROM bundles WHERE id = ?1", [bundle_id], |r| {
+            r.get(0)
+        })
         .optional()?;
-    found.map(|_| ()).ok_or_else(|| DbError::coded(ErrorCode::BundleNotFound))
+    found
+        .map(|_| ())
+        .ok_or_else(|| DbError::coded(ErrorCode::BundleNotFound))
 }
 
 /// Only files that are in the catalog and not in the trash can join a bundle.
 fn require_living_files(conn: &Connection, file_ids: &[i64]) -> Result<(), DbError> {
     let mut stmt = conn.prepare("SELECT 1 FROM files WHERE id = ?1 AND deleted_at IS NULL")?;
     for id in file_ids {
-        if stmt.query_row([id], |r| r.get::<_, i64>(0)).optional()?.is_none() {
+        if stmt
+            .query_row([id], |r| r.get::<_, i64>(0))
+            .optional()?
+            .is_none()
+        {
             return Err(DbError::coded(ErrorCode::EntryNotFound));
         }
     }
@@ -108,10 +122,16 @@ fn require_distinct(file_ids: &[i64]) -> Result<(), DbError> {
 
 fn require_member_count(count: usize) -> Result<(), DbError> {
     if count < MIN_BUNDLE_MEMBERS {
-        return Err(DbError::coded_with(ErrorCode::BundleTooFewFiles, [MIN_BUNDLE_MEMBERS]));
+        return Err(DbError::coded_with(
+            ErrorCode::BundleTooFewFiles,
+            [MIN_BUNDLE_MEMBERS],
+        ));
     }
     if count > MAX_BUNDLE_MEMBERS {
-        return Err(DbError::coded_with(ErrorCode::BundleTooManyFiles, [MAX_BUNDLE_MEMBERS]));
+        return Err(DbError::coded_with(
+            ErrorCode::BundleTooManyFiles,
+            [MAX_BUNDLE_MEMBERS],
+        ));
     }
     Ok(())
 }
@@ -152,7 +172,8 @@ pub fn create_bundle(
         params![name, kind.as_str(), created_at],
     )?;
     let bundle_id = conn.last_insert_rowid();
-    let mut join = conn.prepare("INSERT INTO bundle_members (file_id, bundle_id, position) VALUES (?1, ?2, ?3)")?;
+    let mut join = conn
+        .prepare("INSERT INTO bundle_members (file_id, bundle_id, position) VALUES (?1, ?2, ?3)")?;
     for (position, id) in file_ids.iter().enumerate() {
         join.execute(params![id, bundle_id, position as i64])?;
     }
@@ -175,7 +196,10 @@ pub fn restore_bundle(
 ) -> Result<(i64, usize), DbError> {
     let name = validate_bundle_name(name)?;
     if members.len() > MAX_BUNDLE_MEMBERS {
-        return Err(DbError::coded_with(ErrorCode::BundleTooManyFiles, [MAX_BUNDLE_MEMBERS]));
+        return Err(DbError::coded_with(
+            ErrorCode::BundleTooManyFiles,
+            [MAX_BUNDLE_MEMBERS],
+        ));
     }
     let ids: Vec<i64> = members.iter().map(|(id, _)| *id).collect();
     require_distinct(&ids)?;
@@ -188,8 +212,16 @@ pub fn restore_bundle(
     let mut taken = conn.prepare("SELECT 1 FROM bundle_members WHERE file_id = ?1")?;
     let mut back: Vec<(i64, Option<String>)> = Vec::new();
     for (id, label) in ids.iter().zip(labels) {
-        let present = exists.query_row([id], |r| r.get::<_, i64>(0)).optional()?.is_some();
-        if present && taken.query_row([id], |r| r.get::<_, i64>(0)).optional()?.is_none() {
+        let present = exists
+            .query_row([id], |r| r.get::<_, i64>(0))
+            .optional()?
+            .is_some();
+        if present
+            && taken
+                .query_row([id], |r| r.get::<_, i64>(0))
+                .optional()?
+                .is_none()
+        {
             back.push((*id, label));
         }
     }
@@ -201,7 +233,9 @@ pub fn restore_bundle(
         params![name, kind.as_str(), created_at],
     )?;
     let bundle_id = conn.last_insert_rowid();
-    let mut join = conn.prepare("INSERT INTO bundle_members (file_id, bundle_id, position, label) VALUES (?1, ?2, ?3, ?4)")?;
+    let mut join = conn.prepare(
+        "INSERT INTO bundle_members (file_id, bundle_id, position, label) VALUES (?1, ?2, ?3, ?4)",
+    )?;
     for (position, (id, label)) in back.iter().enumerate() {
         join.execute(params![id, bundle_id, position as i64, label])?;
     }
@@ -209,13 +243,20 @@ pub fn restore_bundle(
 }
 
 /// Sets the label of each file (same order as `file_ids`; an empty text leaves none).
-pub fn label_members(conn: &Connection, file_ids: &[i64], labels: &[String]) -> Result<(), DbError> {
+pub fn label_members(
+    conn: &Connection,
+    file_ids: &[i64],
+    labels: &[String],
+) -> Result<(), DbError> {
     if file_ids.len() != labels.len() {
         return Err(DbError::coded(ErrorCode::ReqInvalidArguments));
     }
     for (id, label) in file_ids.iter().zip(labels) {
         if let Some(label) = validate_bundle_label(label)? {
-            conn.execute("UPDATE bundle_members SET label = ?1 WHERE file_id = ?2", params![label, id])?;
+            conn.execute(
+                "UPDATE bundle_members SET label = ?1 WHERE file_id = ?2",
+                params![label, id],
+            )?;
         }
     }
     Ok(())
@@ -223,7 +264,11 @@ pub fn label_members(conn: &Connection, file_ids: &[i64], labels: &[String]) -> 
 
 /// Appends files at the end of a bundle. A file already in this bundle stays where it is; a file
 /// of another bundle moves over. The bundle never exceeds 200 members.
-pub fn add_files_to_bundle(conn: &Connection, bundle_id: i64, file_ids: &[i64]) -> Result<(), DbError> {
+pub fn add_files_to_bundle(
+    conn: &Connection,
+    bundle_id: i64,
+    file_ids: &[i64],
+) -> Result<(), DbError> {
     bundle_exists(conn, bundle_id)?;
     require_distinct(file_ids)?;
     require_living_files(conn, file_ids)?;
@@ -235,9 +280,16 @@ pub fn add_files_to_bundle(conn: &Connection, bundle_id: i64, file_ids: &[i64]) 
             here.insert(row?);
         }
     }
-    let new_ids: Vec<i64> = file_ids.iter().copied().filter(|id| !here.contains(id)).collect();
+    let new_ids: Vec<i64> = file_ids
+        .iter()
+        .copied()
+        .filter(|id| !here.contains(id))
+        .collect();
     if here.len() + new_ids.len() > MAX_BUNDLE_MEMBERS {
-        return Err(DbError::coded_with(ErrorCode::BundleTooManyFiles, [MAX_BUNDLE_MEMBERS]));
+        return Err(DbError::coded_with(
+            ErrorCode::BundleTooManyFiles,
+            [MAX_BUNDLE_MEMBERS],
+        ));
     }
     let mut next: i64 = conn.query_row(
         "SELECT COALESCE(MAX(position), -1) FROM bundle_members WHERE bundle_id = ?1",
@@ -245,7 +297,8 @@ pub fn add_files_to_bundle(conn: &Connection, bundle_id: i64, file_ids: &[i64]) 
         |r| r.get(0),
     )?;
     let mut leave = conn.prepare("DELETE FROM bundle_members WHERE file_id = ?1")?;
-    let mut join = conn.prepare("INSERT INTO bundle_members (file_id, bundle_id, position) VALUES (?1, ?2, ?3)")?;
+    let mut join = conn
+        .prepare("INSERT INTO bundle_members (file_id, bundle_id, position) VALUES (?1, ?2, ?3)")?;
     for id in new_ids {
         leave.execute([id])?;
         next += 1;
@@ -282,14 +335,25 @@ pub fn clear_bundles(conn: &Connection) -> Result<(), DbError> {
     Ok(())
 }
 
-pub fn update_bundle(conn: &Connection, bundle_id: i64, name: Option<&str>, kind: Option<BundleKind>) -> Result<(), DbError> {
+pub fn update_bundle(
+    conn: &Connection,
+    bundle_id: i64,
+    name: Option<&str>,
+    kind: Option<BundleKind>,
+) -> Result<(), DbError> {
     let name = name.map(validate_bundle_name).transpose()?;
     bundle_exists(conn, bundle_id)?;
     if let Some(name) = name {
-        conn.execute("UPDATE bundles SET name = ?1 WHERE id = ?2", params![name, bundle_id])?;
+        conn.execute(
+            "UPDATE bundles SET name = ?1 WHERE id = ?2",
+            params![name, bundle_id],
+        )?;
     }
     if let Some(kind) = kind {
-        conn.execute("UPDATE bundles SET kind = ?1 WHERE id = ?2", params![kind.as_str(), bundle_id])?;
+        conn.execute(
+            "UPDATE bundles SET kind = ?1 WHERE id = ?2",
+            params![kind.as_str(), bundle_id],
+        )?;
     }
     Ok(())
 }
@@ -314,7 +378,10 @@ pub fn update_bundle_member(
         return Err(DbError::coded(ErrorCode::EntryNotFound));
     };
     if let Some(label) = label {
-        conn.execute("UPDATE bundle_members SET label = ?1 WHERE file_id = ?2", params![label, file_id])?;
+        conn.execute(
+            "UPDATE bundle_members SET label = ?1 WHERE file_id = ?2",
+            params![label, file_id],
+        )?;
     }
     if make_title {
         let (title_id, title_position): (i64, i64) = conn.query_row(
@@ -323,8 +390,14 @@ pub fn update_bundle_member(
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         if title_id != file_id {
-            conn.execute("UPDATE bundle_members SET position = ?1 WHERE file_id = ?2", params![position, title_id])?;
-            conn.execute("UPDATE bundle_members SET position = ?1 WHERE file_id = ?2", params![title_position, file_id])?;
+            conn.execute(
+                "UPDATE bundle_members SET position = ?1 WHERE file_id = ?2",
+                params![position, title_id],
+            )?;
+            conn.execute(
+                "UPDATE bundle_members SET position = ?1 WHERE file_id = ?2",
+                params![title_position, file_id],
+            )?;
         }
     }
     Ok(())
@@ -349,7 +422,8 @@ fn load_bundles(conn: &Connection, only: Option<i64>) -> Result<Vec<BundleRecord
             bundles.push(BundleRecord {
                 id,
                 name: row.get(1)?,
-                kind: BundleKind::parse(&kind).ok_or_else(|| DbError::Other(format!("unknown bundle kind {kind}")))?,
+                kind: BundleKind::parse(&kind)
+                    .ok_or_else(|| DbError::Other(format!("unknown bundle kind {kind}")))?,
                 created_at: row.get(3)?,
                 members: Vec::new(),
             });

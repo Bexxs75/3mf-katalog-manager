@@ -26,8 +26,16 @@ pub struct KnownCopyList {
 /// Top-level catalog folders: the roots a remembered path is shown relative to.
 fn catalog_roots(conn: &Connection) -> CmdResult<Vec<PathBuf>> {
     let folders = db::list_folders(conn).map_err(|e| e.to_string())?;
-    let all: HashSet<PathBuf> = folders.iter().filter(|f| !f.path.is_empty()).map(|f| PathBuf::from(&f.path)).collect();
-    Ok(all.iter().filter(|p| !p.ancestors().skip(1).any(|a| all.contains(a))).cloned().collect())
+    let all: HashSet<PathBuf> = folders
+        .iter()
+        .filter(|f| !f.path.is_empty())
+        .map(|f| PathBuf::from(&f.path))
+        .collect();
+    Ok(all
+        .iter()
+        .filter(|p| !p.ancestors().skip(1).any(|a| all.contains(a)))
+        .cloned()
+        .collect())
 }
 
 pub(super) fn list_known_copies_with_conn(conn: &Connection) -> CmdResult<KnownCopyList> {
@@ -37,7 +45,9 @@ pub(super) fn list_known_copies_with_conn(conn: &Connection) -> CmdResult<KnownC
         .prepare("SELECT name FROM files WHERE deleted_at IS NULL AND content_hash = ?1 ORDER BY id LIMIT 1")
         .map_err(|e| e.to_string())?;
     let mut items = Vec::new();
-    for row in db::known_copies::list_known_copies_limited(conn, LIST_LIMIT).map_err(|e| e.to_string())? {
+    for row in
+        db::known_copies::list_known_copies_limited(conn, LIST_LIMIT).map_err(|e| e.to_string())?
+    {
         let path = Path::new(&row.path);
         let relative_path = roots
             .iter()
@@ -45,8 +55,15 @@ pub(super) fn list_known_copies_with_conn(conn: &Connection) -> CmdResult<KnownC
             .unwrap_or(path)
             .to_string_lossy()
             .into_owned();
-        let copy_of_name = original.query_row([&row.content_hash], |r| r.get::<_, String>(0)).optional().map_err(|e| e.to_string())?;
-        items.push(KnownCopyEntry { path: row.path, relative_path, copy_of_name });
+        let copy_of_name = original
+            .query_row([&row.content_hash], |r| r.get::<_, String>(0))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        items.push(KnownCopyEntry {
+            path: row.path,
+            relative_path,
+            copy_of_name,
+        });
     }
     Ok(KnownCopyList { total, items })
 }

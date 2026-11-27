@@ -6,8 +6,10 @@ impl Tree {
     fn new() -> Self {
         let mut random = [0; 16];
         getrandom::fill(&mut random).unwrap();
-        let dir = std::env::temp_dir()
-            .join(format!("hash-backfill-{:032x}", u128::from_ne_bytes(random)));
+        let dir = std::env::temp_dir().join(format!(
+            "hash-backfill-{:032x}",
+            u128::from_ne_bytes(random)
+        ));
         for sub in ["models/sub", "outside"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
         }
@@ -61,11 +63,16 @@ fn paths_outside_the_roots_are_refused_without_reading() {
 fn links_are_refused_whether_they_are_the_file_or_a_folder_on_the_way() {
     let t = Tree::new();
     let roots = t.roots();
-    std::os::unix::fs::symlink(t.0.join("outside/secret.stl"), t.0.join("models/link.stl")).unwrap();
+    std::os::unix::fs::symlink(t.0.join("outside/secret.stl"), t.0.join("models/link.stl"))
+        .unwrap();
     std::os::unix::fs::symlink(t.0.join("outside"), t.0.join("models/away")).unwrap();
     // Even a link that stays inside the roots is no catalog file.
     std::os::unix::fs::symlink(t.0.join("models/sub/a.stl"), t.0.join("models/inner.stl")).unwrap();
-    for name in ["models/link.stl", "models/away/secret.stl", "models/inner.stl"] {
+    for name in [
+        "models/link.stl",
+        "models/away/secret.stl",
+        "models/inner.stl",
+    ] {
         assert!(open_admitted(&roots, &t.0.join(name)).is_none(), "{name}");
     }
 }
@@ -76,7 +83,9 @@ fn a_root_reached_through_a_link_still_admits_its_own_files_only() {
     let t = Tree::new();
     std::os::unix::fs::symlink(t.0.join("models"), t.0.join("catalog")).unwrap();
     let roots = vec![t.0.join("catalog")];
-    assert!(open_admitted(&roots, &t.0.join("catalog/sub/a.stl")).expect("admitted").is_ok());
+    assert!(open_admitted(&roots, &t.0.join("catalog/sub/a.stl"))
+        .expect("admitted")
+        .is_ok());
     assert!(open_admitted(&roots, &t.0.join("outside/secret.stl")).is_none());
 }
 
@@ -85,7 +94,12 @@ fn missing_files_and_folders_are_failures_not_refusals() {
     let t = Tree::new();
     let roots = t.roots();
     for name in ["models/gone.stl", "models/sub"] {
-        assert!(open_admitted(&roots, &t.0.join(name)).expect("admitted").is_err(), "{name}");
+        assert!(
+            open_admitted(&roots, &t.0.join(name))
+                .expect("admitted")
+                .is_err(),
+            "{name}"
+        );
     }
 }
 

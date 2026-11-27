@@ -82,7 +82,9 @@ pub struct TrashSnapshot {
     loose_offset: usize,
 }
 impl TrashSnapshot {
-    pub fn ids(&self) -> &[i64] { &self.ids }
+    pub fn ids(&self) -> &[i64] {
+        &self.ids
+    }
     /// Model ids of the next block; empty once every model is done.
     pub fn next_block_ids(&self) -> &[i64] {
         let end = self.offset.saturating_add(200).min(self.ids.len());
@@ -104,7 +106,8 @@ impl TrashSnapshot {
         self.loose.len()
     }
     pub fn remaining(&self) -> usize {
-        self.ids.len().saturating_sub(self.offset) + self.loose.len().saturating_sub(self.loose_offset)
+        self.ids.len().saturating_sub(self.offset)
+            + self.loose.len().saturating_sub(self.loose_offset)
     }
 }
 #[derive(Debug, Serialize)]
@@ -179,7 +182,9 @@ pub(super) fn commit(c: &mut Connection, intent: &Intent) -> Result<()> {
     // A row that appeared, vanished or changed since then would be stranded or
     // overwritten, so the whole operation is undone instead. Recovery runs the same
     // check: it is cheap and the disk side is already settled by then.
-    if touches_companions(intent) && read_companion_rows(&tx, intent.before.id)? != intent.companion_rows {
+    if touches_companions(intent)
+        && read_companion_rows(&tx, intent.before.id)? != intent.companion_rows
+    {
         return Err(Error::CompanionsChanged);
     }
     if let Some(s) = &intent.after {
@@ -202,7 +207,10 @@ pub(super) fn commit(c: &mut Connection, intent: &Intent) -> Result<()> {
         apply_steps(&tx, &intent.companions)?;
     } else {
         // Explicit, so the rows do not depend on a connection having foreign keys on.
-        tx.execute("DELETE FROM companion_files WHERE file_id=?1", [intent.before.id])?;
+        tx.execute(
+            "DELETE FROM companion_files WHERE file_id=?1",
+            [intent.before.id],
+        )?;
         crate::db::delete_file(&tx, intent.before.id).map_err(|_| Error::Internal)?;
     }
     tx.commit()?;
@@ -285,13 +293,18 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     }
     /// Changes the database only. Companion files that still exist on disk cannot be
     /// handled without the model's own move, so such a plan is refused.
-    fn db_only(&mut self, before: FileState, after: Option<FileState>, carry: CarryPlan) -> Result<()> {
+    fn db_only(
+        &mut self,
+        before: FileState,
+        after: Option<FileState>,
+        carry: CarryPlan,
+    ) -> Result<()> {
         if carry.steps.iter().any(|s| s.source.is_some()) {
             return Err(Error::HasCompanions);
         }
         let restore = (before.deleted_at.is_some()
             && after.as_ref().is_some_and(|a| a.deleted_at.is_none()))
-            .then(RestoreParents::default);
+        .then(RestoreParents::default);
         let intent = Intent {
             op_id: journal::op_id()?,
             operation: Operation::DbOnly,
@@ -337,11 +350,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         if operation == Operation::Trash {
             let name = trash_name(before.id, &op_id, &source.name)?;
             let trash_entry = RelPath::parse(TRASH)?.child(&name)?;
-            target = self.context.resolve_relative(
-                source.root,
-                trash_entry.as_str(),
-                Access::Trash,
-            )?;
+            target =
+                self.context
+                    .resolve_relative(source.root, trash_entry.as_str(), Access::Trash)?;
             after.trash_path = Some(self.context.absolute(&target));
             self.name_trash_steps(&mut carry.steps, source.root, &op_id)?;
         }
@@ -350,7 +361,12 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 == crate::fs_portable::nfc(&target.name.to_lowercase());
         let temporary = if case_only {
             let name = format!(".fsops-{op_id}.tmp");
-            Some(RelPath::parse(&source.relative)?.with_file_name(&name)?.as_str().to_owned())
+            Some(
+                RelPath::parse(&source.relative)?
+                    .with_file_name(&name)?
+                    .as_str()
+                    .to_owned(),
+            )
         } else {
             None
         };
@@ -507,11 +523,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         }
         // transfer derives the final trash name and intent from one operation ID.
         let pending = RelPath::parse(TRASH)?.child("pending")?;
-        let target = self.context.resolve_relative(
-            source.root,
-            pending.as_str(),
-            Access::Trash,
-        )?;
+        let target = self
+            .context
+            .resolve_relative(source.root, pending.as_str(), Access::Trash)?;
         self.outcome.moved = carry.steps.len();
         self.transfer(before, after, source, target, Operation::Trash, carry)
     }
@@ -632,7 +646,15 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             Err(Error::TrashMissing) if !carry.steps.is_empty() => {
                 let r = self.missing_trash_place(&before)?;
                 let dev = self.context.roots[r.root].identity.dev;
-                (r, FileIdentity { dev, ino: 0, size: 0 }, false)
+                (
+                    r,
+                    FileIdentity {
+                        dev,
+                        ino: 0,
+                        size: 0,
+                    },
+                    false,
+                )
             }
             Err(e @ (Error::TrashForeign | Error::TrashMissing)) => {
                 self.db_only(before, None, carry)?;
@@ -738,17 +760,30 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     }
     /// Where a trashed model's file would be, for a model whose file is gone.
     fn missing_trash_place(&self, s: &FileState) -> Result<Resolved> {
-        let (root, _) = self.context.locate(&s.path).map_err(|_| Error::TrashForeign)?;
+        let (root, _) = self
+            .context
+            .locate(&s.path)
+            .map_err(|_| Error::TrashForeign)?;
         let path = s.trash_path.as_ref().ok_or(Error::TrashForeign)?;
-        let place = self.context.resolve(path, Access::Trash).map_err(|_| Error::TrashForeign)?;
+        let place = self
+            .context
+            .resolve(path, Access::Trash)
+            .map_err(|_| Error::TrashForeign)?;
         if place.root != root || !place.name.starts_with(&format!("{}-", s.id)) {
             return Err(Error::TrashForeign);
         }
         Ok(place)
     }
     /// Removes one companion from the trash, but only the very inode the journal names.
-    pub(super) fn unlink_companion(&mut self, root: usize, relative: &str, identity: FileIdentity) -> Result<()> {
-        let r = self.context.resolve_relative(root, relative, Access::Trash)?;
+    pub(super) fn unlink_companion(
+        &mut self,
+        root: usize,
+        relative: &str,
+        identity: FileIdentity,
+    ) -> Result<()> {
+        let r = self
+            .context
+            .resolve_relative(root, relative, Access::Trash)?;
         if FileIdentity::read(&r) != Ok(identity) {
             return Err(Error::Changed);
         }
@@ -930,7 +965,11 @@ fn batch_budget() -> Duration {
 }
 // File handles pin parents, but a local writer may concurrently relocate an ancestor.
 // File operations accept this residual risk; directory operations recheck parent chains.
-pub(super) fn rename_checked(source: &Resolved, target: &Resolved, identity: FileIdentity) -> Result<()> {
+pub(super) fn rename_checked(
+    source: &Resolved,
+    target: &Resolved,
+    identity: FileIdentity,
+) -> Result<()> {
     if FileIdentity::read(source)? != identity {
         return Err(Error::Changed);
     }
@@ -1002,7 +1041,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         }
         let current = self.db.with_conn(|c| read_state(c, i.before.id))?;
         let db_before = current.as_ref() == Some(&i.before);
-        let db_after = self.db.with_conn(|c| super::restore::matches_after(c, i, current.as_ref()))?;
+        let db_after = self
+            .db
+            .with_conn(|c| super::restore::matches_after(c, i, current.as_ref()))?;
         if i.after.as_ref().is_some_and(|a| a.id != i.before.id) {
             return Err(Error::Changed);
         }
@@ -1193,7 +1234,13 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     /// Removes what is left of an interrupted permanent delete: every companion still
     /// in the trash under its journalled identity, then the model. Anything else at
     /// those places is not ours and stops recovery.
-    fn finish_unlink(&mut self, i: &Intent, root: usize, model: &Resolved, identity: FileIdentity) -> Result<()> {
+    fn finish_unlink(
+        &mut self,
+        i: &Intent,
+        root: usize,
+        model: &Resolved,
+        identity: FileIdentity,
+    ) -> Result<()> {
         for (step_index, step) in i.companions.iter().enumerate() {
             let (Some(relative), Some(file)) = (&step.source, step.identity) else {
                 continue;
@@ -1240,7 +1287,13 @@ mod snapshot_accessor_tests {
     use super::*;
     #[test]
     fn snapshot_blocks_come_only_from_its_own_ids_and_never_underflow() {
-        let mut s = TrashSnapshot { ids: (0..450).collect(), offset: 0, cutoff: None, loose: Vec::new(), loose_offset: 0 };
+        let mut s = TrashSnapshot {
+            ids: (0..450).collect(),
+            offset: 0,
+            cutoff: None,
+            loose: Vec::new(),
+            loose_offset: 0,
+        };
         assert_eq!(s.next_block_ids().len(), 200);
         assert_eq!(s.remaining(), 450);
         s.offset = 400;

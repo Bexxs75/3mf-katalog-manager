@@ -42,12 +42,16 @@ fn percent_decode(text: &str) -> Option<String> {
 
 /// `file:///a%20b/c.3mf` -> `/a b/c.3mf`; `file:///C:/x.stl` -> `C:/x.stl`. Other schemes: `None`.
 fn path_from_file_uri(arg: &str) -> Option<PathBuf> {
-    let rest = arg.get(..7).filter(|s| s.eq_ignore_ascii_case("file://")).map(|_| &arg[7..])?;
+    let rest = arg
+        .get(..7)
+        .filter(|s| s.eq_ignore_ascii_case("file://"))
+        .map(|_| &arg[7..])?;
     // Empty host or "localhost"; any other host is a network share we don't open.
     let path = if rest.starts_with('/') {
         rest
     } else {
-        rest.strip_prefix("localhost").filter(|p| p.starts_with('/'))?
+        rest.strip_prefix("localhost")
+            .filter(|p| p.starts_with('/'))?
     };
     let decoded = percent_decode(path)?;
     let bytes = decoded.as_bytes();
@@ -84,7 +88,11 @@ pub(crate) fn open_requests_from_args(args: &[String], cwd: &Path) -> Vec<PathBu
             None if arg.contains("://") => continue,
             None => PathBuf::from(arg),
         };
-        let path = if path.is_absolute() { path } else { cwd.join(path) };
+        let path = if path.is_absolute() {
+            path
+        } else {
+            cwd.join(path)
+        };
         if !is_model_extension(&path) || !path.is_file() || paths.contains(&path) {
             continue;
         }
@@ -129,7 +137,12 @@ fn random_source_id() -> String {
     use std::hash::{BuildHasher, Hasher};
     // RandomState is seeded randomly per instance, which is all the id needs.
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    hasher.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+    );
     format!("ext-{:016x}", hasher.finish())
 }
 
@@ -163,7 +176,10 @@ impl ExternalSources {
     }
 
     pub(crate) fn release(&self, id: &str) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).retain(|(known, _)| known != id);
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(known, _)| known != id);
     }
 }
 
@@ -176,7 +192,12 @@ pub enum OpenRequest {
     Catalog { file_id: String },
     /// Not cataloged: view only, `source_id` stands for the path from now on.
     #[serde(rename_all = "camelCase")]
-    External { source_id: String, name: String, size_bytes: u64, extension: String },
+    External {
+        source_id: String,
+        name: String,
+        size_bytes: u64,
+        extension: String,
+    },
 }
 
 /// Exactly one live catalog entry counts as a hit; two or more are ambiguous and the file
@@ -189,7 +210,11 @@ fn single_hit(found: Vec<db::ExistingFileRef>) -> Option<i64> {
 }
 
 /// Catalog lookup by path (as given and resolved), then by content hash.
-pub(crate) fn find_in_catalog(conn: &Connection, path: &Path, hash: impl FnOnce() -> Option<String>) -> Option<i64> {
+pub(crate) fn find_in_catalog(
+    conn: &Connection,
+    path: &Path,
+    hash: impl FnOnce() -> Option<String>,
+) -> Option<i64> {
     let mut spellings = vec![path.to_string_lossy().into_owned()];
     if let Ok(resolved) = std::fs::canonicalize(path) {
         let resolved = resolved.to_string_lossy().into_owned();
@@ -198,18 +223,29 @@ pub(crate) fn find_in_catalog(conn: &Connection, path: &Path, hash: impl FnOnce(
         }
     }
     for spelling in &spellings {
-        if let Some(id) = db::find_existing_by_path(conn, spelling).ok().and_then(single_hit) {
+        if let Some(id) = db::find_existing_by_path(conn, spelling)
+            .ok()
+            .and_then(single_hit)
+        {
             return Some(id);
         }
     }
-    db::find_existing_by_hash(conn, &hash()?).ok().and_then(single_hit)
+    db::find_existing_by_hash(conn, &hash()?)
+        .ok()
+        .and_then(single_hit)
 }
 
 /// Turns paths into requests; unreadable or vanished files drop out.
-pub(crate) fn resolve_open_requests(conn: &Connection, sources: &ExternalSources, paths: Vec<PathBuf>) -> Vec<OpenRequest> {
+pub(crate) fn resolve_open_requests(
+    conn: &Connection,
+    sources: &ExternalSources,
+    paths: Vec<PathBuf>,
+) -> Vec<OpenRequest> {
     let mut requests = Vec::new();
     for path in paths {
-        let Ok(meta) = std::fs::metadata(&path) else { continue };
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
         if !meta.is_file() || !is_model_extension(&path) {
             continue;
         }
@@ -259,7 +295,11 @@ pub async fn take_open_requests(app: tauri::AppHandle) -> CmdResult<Vec<OpenRequ
         }
         let state = app.state::<AppState>();
         let conn = lock_db(&state)?;
-        Ok(resolve_open_requests(&conn, &app.state::<ExternalSources>(), paths))
+        Ok(resolve_open_requests(
+            &conn,
+            &app.state::<ExternalSources>(),
+            paths,
+        ))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -268,7 +308,10 @@ pub async fn take_open_requests(app: tauri::AppHandle) -> CmdResult<Vec<OpenRequ
 /// The geometry of an external source for the view-only dialog (binary like `get_model_geometry`).
 /// The id is the only input; the file may have changed or vanished since it was handed over.
 #[tauri::command]
-pub async fn get_external_geometry(app: tauri::AppHandle, source_id: String) -> CmdResult<tauri::ipc::Response> {
+pub async fn get_external_geometry(
+    app: tauri::AppHandle,
+    source_id: String,
+) -> CmdResult<tauri::ipc::Response> {
     use tauri::Manager;
     let path = app.state::<ExternalSources>().resolve(&source_id)?;
     let bytes = tauri::async_runtime::spawn_blocking(move || geometry_bytes_for_path(&path))
@@ -287,7 +330,11 @@ pub fn release_external_source(app: tauri::AppHandle, source_id: String) {
 /// Resolves a source and hands its path to the import service as "the user dropped this":
 /// the backend itself vouches for the path, the frontend never names one. A file that
 /// vanished since the hand-over is refused before any proof exists.
-pub(crate) fn prove_external_source(sources: &ExternalSources, jobs: &ImportJobs, source_id: &str) -> CmdResult<PathBuf> {
+pub(crate) fn prove_external_source(
+    sources: &ExternalSources,
+    jobs: &ImportJobs,
+    source_id: &str,
+) -> CmdResult<PathBuf> {
     let path = sources.resolve(source_id)?;
     if !path.is_file() {
         return Err(CmdError::coded(ErrorCode::FileNotFound));
@@ -307,9 +354,15 @@ pub async fn add_external_to_catalog(
 ) -> CmdResult<StartedImport> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::Manager;
-        let path = prove_external_source(&app.state::<ExternalSources>(), &app.state::<AppState>().import_jobs, &source_id)?;
+        let path = prove_external_source(
+            &app.state::<ExternalSources>(),
+            &app.state::<AppState>().import_jobs,
+            &source_id,
+        )?;
         let job = submit_models(&app, ImportSource::Dropped, vec![path], folder_id, false)?;
-        Ok(StartedImport { job_id: Some(job.id.clone()) })
+        Ok(StartedImport {
+            job_id: Some(job.id.clone()),
+        })
     })
     .await
     .map_err(|e| e.to_string())?

@@ -271,7 +271,10 @@ fn imported_paths_have_a_length_limit() {
             conn.execute(
                 "INSERT INTO folders (name, path) VALUES ('root', ?1)",
                 // The drive Windows needs counts toward the length like any other character.
-                [n(&format!("/{}", "a".repeat(length - if cfg!(windows) { 3 } else { 1 })))],
+                [n(&format!(
+                    "/{}",
+                    "a".repeat(length - if cfg!(windows) { 3 } else { 1 })
+                ))],
             )
             .unwrap();
         });
@@ -1193,7 +1196,8 @@ fn validate_catalog_db_bytes_accepts_a_full_catalog_with_data_in_every_table() {
         let mut conn = crate::db::connect(&tmp_path).unwrap();
 
         let folder_id =
-            crate::db::insert_folder_with_parent(&conn, "Projekte", None, &n("/tmp/Projekte")).unwrap();
+            crate::db::insert_folder_with_parent(&conn, "Projekte", None, &n("/tmp/Projekte"))
+                .unwrap();
 
         let mut metadata = BTreeMap::new();
         metadata.insert("Slicer".to_string(), "Bambu Studio".to_string());
@@ -1329,7 +1333,8 @@ fn validate_catalog_db_bytes_accepts_harmless_file_rows() {
         &dir.join("modell.3mf").to_string_lossy(),
         Some(&dir.join("1-modell.3mf").to_string_lossy()),
     );
-    let result = validate_catalog_db_bytes(&bytes, &[std::path::PathBuf::from(n("/etc"))], &dir, &[]);
+    let result =
+        validate_catalog_db_bytes(&bytes, &[std::path::PathBuf::from(n("/etc"))], &dir, &[]);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         result.is_ok(),
@@ -3113,10 +3118,13 @@ fn a_companion_row_in_a_protected_folder_is_rejected() {
             None,
         )
     });
-    assert!(
-        validate_catalog_db_bytes(&bytes, &[PathBuf::from(n("/home/user/.config"))], &trash, &[])
-            .is_err()
-    );
+    assert!(validate_catalog_db_bytes(
+        &bytes,
+        &[PathBuf::from(n("/home/user/.config"))],
+        &trash,
+        &[]
+    )
+    .is_err());
     assert!(
         validate(&bytes, &trash).is_ok(),
         "counter-check: allowed when nothing is protected there"
@@ -3593,7 +3601,9 @@ fn trash_policy_rejects_symlink_escapes() {
         desktop_trash: Some(&desktop),
         catalog_roots: &[],
     };
-    assert!(validate_trash_path(&fs, &desktop.join("1-a.3mf"), 1, false, &policy, &[], None).is_err());
+    assert!(
+        validate_trash_path(&fs, &desktop.join("1-a.3mf"), 1, false, &policy, &[], None).is_err()
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

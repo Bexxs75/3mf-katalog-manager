@@ -411,11 +411,12 @@ fn object_missed_by_plane_occurs_only_in_its_own_side_file() {
     let whole = result
         .parts
         .iter()
-        .find(|p| p.object_id == Some(2))
+        .find(|p| p.caps.is_empty())
         .unwrap();
-    assert!(whole.caps.is_empty());
+    // `object_id` is the id inside the written file, not the source's.
+    assert!(whole.object_id.is_some());
     assert_eq!(whole.sides, [1]);
-    for part in result.parts.iter().filter(|p| p.object_id == Some(1)) {
+    for part in result.parts.iter().filter(|p| !p.caps.is_empty()) {
         let doc =
             Document::read(&std::fs::read(dir.0.join("out").join(&part.file)).unwrap()).unwrap();
         assert_eq!(

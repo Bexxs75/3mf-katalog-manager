@@ -44,8 +44,7 @@ pub fn signed_volume(vertices: &[[f64; 3]], triangles: &[[u32; 3]]) -> f64 {
         let v1 = vertices[tri[0] as usize];
         let v2 = vertices[tri[1] as usize];
         let v3 = vertices[tri[2] as usize];
-        sum += v1[0] * (v2[1] * v3[2] - v2[2] * v3[1])
-            - v1[1] * (v2[0] * v3[2] - v2[2] * v3[0])
+        sum += v1[0] * (v2[1] * v3[2] - v2[2] * v3[1]) - v1[1] * (v2[0] * v3[2] - v2[2] * v3[0])
             + v1[2] * (v2[0] * v3[1] - v2[1] * v3[0]);
     }
     sum / 6.0

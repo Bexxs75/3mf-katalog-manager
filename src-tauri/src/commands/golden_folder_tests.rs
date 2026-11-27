@@ -22,12 +22,16 @@ fn scrub(text: &str) -> String {
     while let Some(at) = rest.find(TMP_MARK) {
         out.push_str(&rest[..at + TMP_MARK.len()]);
         let after = &rest[at + TMP_MARK.len()..];
-        let digits = after.find(|c: char| !c.is_ascii_digit()).unwrap_or(after.len());
+        let digits = after
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(after.len());
         let (pid, tail) = after.split_at(digits);
         let tail = tail.strip_prefix('-').filter(|_| !pid.is_empty());
         match tail {
             Some(tail) => {
-                let counter = tail.find(|c: char| !c.is_ascii_digit()).unwrap_or(tail.len());
+                let counter = tail
+                    .find(|c: char| !c.is_ascii_digit())
+                    .unwrap_or(tail.len());
                 out.push_str("<PID>-<N>");
                 rest = &tail[counter..];
             }
@@ -58,15 +62,32 @@ fn ok<T>(value: T) -> CmdResult<T> {
 fn calls(fs: &FaultFs) -> Vec<String> {
     fs.calls()
         .iter()
-        .map(|(op, a, b)| scrub(&format!("{op:?} {}{}", a.display(), b.as_ref().map(|b| format!(" -> {}", b.display())).unwrap_or_default())))
+        .map(|(op, a, b)| {
+            scrub(&format!(
+                "{op:?} {}{}",
+                a.display(),
+                b.as_ref()
+                    .map(|b| format!(" -> {}", b.display()))
+                    .unwrap_or_default()
+            ))
+        })
         .collect()
 }
 
 fn listing(dir: &Path, base: &Path, out: &mut Vec<String>) {
-    let mut entries: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
     entries.sort();
     for path in entries {
-        let rel = scrub(&path.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/"));
+        let rel = scrub(
+            &path
+                .strip_prefix(base)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/"),
+        );
         if std::fs::symlink_metadata(&path).unwrap().is_dir() {
             out.push(format!("{rel}/"));
             listing(&path, base, out);
@@ -102,7 +123,9 @@ fn state(w: &mut World, label: &str) {
 
 fn companion(w: &World, model: i64, name: &str) -> i64 {
     let source = put(w, &format!("outside/{name}"), PNG);
-    companions::add_companion_with_conn(&w.conn, model, &source, &[]).unwrap().id
+    companions::add_companion_with_conn(&w.conn, model, &source, &[])
+        .unwrap()
+        .id
 }
 
 /// The tree every scenario starts from (all below `cat`, the catalog base directory):
@@ -126,7 +149,12 @@ fn model(w: &World, rel: &str, folder: i64) -> i64 {
 }
 
 fn fixture(w: &World) -> Fx {
-    db::printer_link::set_setting(&w.conn, folders::SETTING_CATALOG_BASE_DIR, &w.root.join("cat").to_string_lossy()).unwrap();
+    db::printer_link::set_setting(
+        &w.conn,
+        folders::SETTING_CATALOG_BASE_DIR,
+        &w.root.join("cat").to_string_lossy(),
+    )
+    .unwrap();
     let cat = folder(w, "cat", None, "cat");
     let deko = folder(w, "Deko", Some(cat), "cat/Deko");
     let sub = folder(w, "sub", Some(deko), "cat/Deko/sub");
@@ -145,17 +173,31 @@ fn fixture(w: &World) -> Fx {
     db::soft_delete_file(&w.conn, t, Some(&trashed.to_string_lossy()), STAMP).unwrap();
     let c = model(w, "cat/Deko2/c.3mf", deko2);
     companion(w, c, "c.png");
-    Fx { cat, deko, sub, deko2, target }
+    Fx {
+        cat,
+        deko,
+        sub,
+        deko2,
+        target,
+    }
 }
 
 fn rename(w: &mut World, label: &str, fs: &FaultFs, id: i64, name: &str, sensitive: &[PathBuf]) {
-    let result = rename_folder_with_conn_fs(fs, &w.conn, id, name.into(), sensitive).map_err(scrub_err);
+    let result =
+        rename_folder_with_conn_fs(fs, &w.conn, id, name.into(), sensitive).map_err(scrub_err);
     w.step(label, result);
     w.step(&format!("{label}: disk calls"), ok(calls(fs)));
     state(w, label);
 }
 
-fn mv(w: &mut World, label: &str, fs: &FaultFs, id: i64, target: Option<i64>, sensitive: &[PathBuf]) {
+fn mv(
+    w: &mut World,
+    label: &str,
+    fs: &FaultFs,
+    id: i64,
+    target: Option<i64>,
+    sensitive: &[PathBuf],
+) {
     let result = move_folder_with_conn_fs(fs, &w.conn, id, target, sensitive).map_err(scrub_err);
     w.step(label, result);
     w.step(&format!("{label}: disk calls"), ok(calls(fs)));
@@ -186,27 +228,136 @@ fn golden_folder_rename_rules() {
             rename(w, label, &FaultFs::new(), fx.deko, name, &[]);
         }
         rename(w, "unknown folder", &FaultFs::new(), 9999, "Neu", &[]);
-        rename(w, "same name is a no-op", &FaultFs::new(), fx.deko, "Deko", &[]);
-        rename(w, "the catalog base folder cannot be renamed", &FaultFs::new(), fx.cat, "cat2", &[]);
-        db::printer_link::set_setting(&w.conn, folders::SETTING_CATALOG_BASE_DIR, &w.root.join(crate::commands::golden_harness::nat("cat/Deko/sub")).to_string_lossy()).unwrap();
-        rename(w, "an ancestor of the catalog base folder cannot be renamed", &FaultFs::new(), fx.deko, "Neu", &[]);
-        db::printer_link::set_setting(&w.conn, folders::SETTING_CATALOG_BASE_DIR, &w.root.join("cat").to_string_lossy()).unwrap();
-        rename(w, "new path is protected", &FaultFs::new(), fx.deko, "Neu", &[w.root.join(crate::commands::golden_harness::nat("cat/Neu"))]);
-        rename(w, "folder contains a protected directory", &FaultFs::new(), fx.deko, "Neu", &[w.root.join(crate::commands::golden_harness::nat("cat/Deko/sub"))]);
-        rename(w, "name taken by a folder on disk", &FaultFs::new(), fx.deko, "Target", &[]);
+        rename(
+            w,
+            "same name is a no-op",
+            &FaultFs::new(),
+            fx.deko,
+            "Deko",
+            &[],
+        );
+        rename(
+            w,
+            "the catalog base folder cannot be renamed",
+            &FaultFs::new(),
+            fx.cat,
+            "cat2",
+            &[],
+        );
+        db::printer_link::set_setting(
+            &w.conn,
+            folders::SETTING_CATALOG_BASE_DIR,
+            &w.root
+                .join(crate::commands::golden_harness::nat("cat/Deko/sub"))
+                .to_string_lossy(),
+        )
+        .unwrap();
+        rename(
+            w,
+            "an ancestor of the catalog base folder cannot be renamed",
+            &FaultFs::new(),
+            fx.deko,
+            "Neu",
+            &[],
+        );
+        db::printer_link::set_setting(
+            &w.conn,
+            folders::SETTING_CATALOG_BASE_DIR,
+            &w.root.join("cat").to_string_lossy(),
+        )
+        .unwrap();
+        rename(
+            w,
+            "new path is protected",
+            &FaultFs::new(),
+            fx.deko,
+            "Neu",
+            &[w.root.join(crate::commands::golden_harness::nat("cat/Neu"))],
+        );
+        rename(
+            w,
+            "folder contains a protected directory",
+            &FaultFs::new(),
+            fx.deko,
+            "Neu",
+            &[w.root
+                .join(crate::commands::golden_harness::nat("cat/Deko/sub"))],
+        );
+        rename(
+            w,
+            "name taken by a folder on disk",
+            &FaultFs::new(),
+            fx.deko,
+            "Target",
+            &[],
+        );
         put(w, "cat/Datei", b"x");
-        rename(w, "name taken by a file on disk", &FaultFs::new(), fx.deko, "Datei", &[]);
+        rename(
+            w,
+            "name taken by a file on disk",
+            &FaultFs::new(),
+            fx.deko,
+            "Datei",
+            &[],
+        );
         // The catalog knows a folder with the new path, the disk does not: the DB refuses (UNIQUE
         // path) after the rename, which is undone.
         folder(w, "Phantom", Some(fx.cat), "elsewhere");
-        w.conn.execute("UPDATE folders SET path = ?1 WHERE name = 'Phantom'", [w.root.join(crate::commands::golden_harness::nat("cat/Phantom")).to_string_lossy().to_string()]).unwrap();
-        rename(w, "name taken only in the catalog (disk rename undone)", &FaultFs::new(), fx.deko2, "Phantom", &[]);
+        w.conn
+            .execute(
+                "UPDATE folders SET path = ?1 WHERE name = 'Phantom'",
+                [w.root
+                    .join(crate::commands::golden_harness::nat("cat/Phantom"))
+                    .to_string_lossy()
+                    .to_string()],
+            )
+            .unwrap();
+        rename(
+            w,
+            "name taken only in the catalog (disk rename undone)",
+            &FaultFs::new(),
+            fx.deko2,
+            "Phantom",
+            &[],
+        );
         // The folder is gone from the disk.
-        std::fs::remove_dir_all(w.root.join(crate::commands::golden_harness::nat("cat/Target"))).unwrap();
-        rename(w, "source missing on disk", &FaultFs::new(), fx.target, "Ziel", &[]);
-        rename(w, "success: nested folders, models and companion files", &FaultFs::new(), fx.deko, "Decor", &[]);
-        rename(w, "success: name with non-ASCII characters", &FaultFs::new(), fx.sub, "Übersicht", &[]);
-        rename(w, "the renamed folder again under its old name", &FaultFs::new(), fx.deko, "Deko", &[]);
+        std::fs::remove_dir_all(
+            w.root
+                .join(crate::commands::golden_harness::nat("cat/Target")),
+        )
+        .unwrap();
+        rename(
+            w,
+            "source missing on disk",
+            &FaultFs::new(),
+            fx.target,
+            "Ziel",
+            &[],
+        );
+        rename(
+            w,
+            "success: nested folders, models and companion files",
+            &FaultFs::new(),
+            fx.deko,
+            "Decor",
+            &[],
+        );
+        rename(
+            w,
+            "success: name with non-ASCII characters",
+            &FaultFs::new(),
+            fx.sub,
+            "Übersicht",
+            &[],
+        );
+        rename(
+            w,
+            "the renamed folder again under its old name",
+            &FaultFs::new(),
+            fx.deko,
+            "Deko",
+            &[],
+        );
     });
 }
 
@@ -214,12 +365,47 @@ fn golden_folder_rename_rules() {
 fn golden_folder_rename_faults() {
     run_golden("folder_rename_faults", |w| {
         let fx = fixture(w);
-        rename(w, "rename refused by the disk", &FaultFs::new().fail(Op::Rename, 1, PermissionDenied), fx.deko, "Decor", &[]);
-        rename(w, "rename refused (other drive)", &FaultFs::new().fail(Op::Rename, 1, Unsupported), fx.deko, "Decor", &[]);
-        rename(w, "target check fails", &FaultFs::new().fail(Op::SymlinkMetadata, 1, PermissionDenied), fx.deko, "Decor", &[]);
-        rename(w, "target appears after the check", &FaultFs::new().fail(Op::Rename, 1, AlreadyExists), fx.deko, "Decor", &[]);
+        rename(
+            w,
+            "rename refused by the disk",
+            &FaultFs::new().fail(Op::Rename, 1, PermissionDenied),
+            fx.deko,
+            "Decor",
+            &[],
+        );
+        rename(
+            w,
+            "rename refused (other drive)",
+            &FaultFs::new().fail(Op::Rename, 1, Unsupported),
+            fx.deko,
+            "Decor",
+            &[],
+        );
+        rename(
+            w,
+            "target check fails",
+            &FaultFs::new().fail(Op::SymlinkMetadata, 1, PermissionDenied),
+            fx.deko,
+            "Decor",
+            &[],
+        );
+        rename(
+            w,
+            "target appears after the check",
+            &FaultFs::new().fail(Op::Rename, 1, AlreadyExists),
+            fx.deko,
+            "Decor",
+            &[],
+        );
         block_companion_update(w);
-        rename(w, "catalog update fails (folder renamed back)", &FaultFs::new(), fx.deko, "Decor", &[]);
+        rename(
+            w,
+            "catalog update fails (folder renamed back)",
+            &FaultFs::new(),
+            fx.deko,
+            "Decor",
+            &[],
+        );
         rename(
             w,
             "catalog update fails and the roll-back is refused",
@@ -229,7 +415,14 @@ fn golden_folder_rename_faults() {
             &[],
         );
         // The folder now lies under the new name on disk, the catalog still has the old one.
-        rename(w, "next try finds the folder missing", &FaultFs::new(), fx.deko, "Decor2", &[]);
+        rename(
+            w,
+            "next try finds the folder missing",
+            &FaultFs::new(),
+            fx.deko,
+            "Decor2",
+            &[],
+        );
     });
 }
 
@@ -256,14 +449,39 @@ fn golden_folder_rename_case_only() {
         let part = put(w, "cat/Models/part.stl", b"original");
         db::test_insert_minimal_file(&w.conn, &part.to_string_lossy(), Some(models)).unwrap();
         let insensitive = || FaultFs::new().case_insensitive();
-        rename(w, "case-only rename through the intermediate name", &insensitive(), models, "models", &[]);
+        rename(
+            w,
+            "case-only rename through the intermediate name",
+            &insensitive(),
+            models,
+            "models",
+            &[],
+        );
         rename(w, "and back", &insensitive(), models, "Models", &[]);
-        rename(w, "first step refused", &insensitive().fail(Op::Rename, 1, PermissionDenied), models, "models", &[]);
-        rename(w, "second step refused (put back)", &insensitive().fail(Op::Rename, 2, PermissionDenied), models, "models", &[]);
+        rename(
+            w,
+            "first step refused",
+            &insensitive().fail(Op::Rename, 1, PermissionDenied),
+            models,
+            "models",
+            &[],
+        );
+        rename(
+            w,
+            "second step refused (put back)",
+            &insensitive().fail(Op::Rename, 2, PermissionDenied),
+            models,
+            "models",
+            &[],
+        );
         rename(
             w,
             "second step and put-back refused (data stays under the intermediate name)",
-            &insensitive().fail(Op::Rename, 2, PermissionDenied).fail(Op::Rename, 3, PermissionDenied),
+            &insensitive().fail(Op::Rename, 2, PermissionDenied).fail(
+                Op::Rename,
+                3,
+                PermissionDenied,
+            ),
             models,
             "models",
             &[],
@@ -272,11 +490,22 @@ fn golden_folder_rename_case_only() {
         put_back_intermediate(w, "Models");
         block_companion_update(w);
         // No companion below Models: the update goes through, so use the other folder for the DB fault.
-        rename(w, "catalog update fails after a case-only rename (back through the intermediate name)", &insensitive(), fx.deko2, "deko2", &[]);
+        rename(
+            w,
+            "catalog update fails after a case-only rename (back through the intermediate name)",
+            &insensitive(),
+            fx.deko2,
+            "deko2",
+            &[],
+        );
         rename(
             w,
             "catalog update fails, the way back fails in its second step",
-            &insensitive().fail(Op::Rename, 4, PermissionDenied).fail(Op::Rename, 5, PermissionDenied),
+            &insensitive().fail(Op::Rename, 4, PermissionDenied).fail(
+                Op::Rename,
+                5,
+                PermissionDenied,
+            ),
             fx.deko2,
             "deko2",
             &[],
@@ -292,39 +521,213 @@ fn golden_folder_move_rules() {
         let fx = fixture(w);
         state(w, "start");
         mv(w, "no target folder", &FaultFs::new(), fx.deko, None, &[]);
-        mv(w, "unknown folder", &FaultFs::new(), 9999, Some(fx.target), &[]);
-        mv(w, "unknown target folder", &FaultFs::new(), fx.deko, Some(9999), &[]);
-        mv(w, "into itself", &FaultFs::new(), fx.deko, Some(fx.deko), &[]);
-        mv(w, "into a descendant", &FaultFs::new(), fx.deko, Some(fx.sub), &[]);
-        mv(w, "the catalog base folder cannot be moved", &FaultFs::new(), fx.cat, Some(fx.target), &[]);
+        mv(
+            w,
+            "unknown folder",
+            &FaultFs::new(),
+            9999,
+            Some(fx.target),
+            &[],
+        );
+        mv(
+            w,
+            "unknown target folder",
+            &FaultFs::new(),
+            fx.deko,
+            Some(9999),
+            &[],
+        );
+        mv(
+            w,
+            "into itself",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.deko),
+            &[],
+        );
+        mv(
+            w,
+            "into a descendant",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.sub),
+            &[],
+        );
+        mv(
+            w,
+            "the catalog base folder cannot be moved",
+            &FaultFs::new(),
+            fx.cat,
+            Some(fx.target),
+            &[],
+        );
         // The base folder lies below Deko: moving Deko would move the base folder with it.
-        let base = |w: &World, rel: &str| db::printer_link::set_setting(&w.conn, folders::SETTING_CATALOG_BASE_DIR, &w.root.join(crate::commands::golden_harness::nat(rel)).to_string_lossy()).unwrap();
+        let base = |w: &World, rel: &str| {
+            db::printer_link::set_setting(
+                &w.conn,
+                folders::SETTING_CATALOG_BASE_DIR,
+                &w.root
+                    .join(crate::commands::golden_harness::nat(rel))
+                    .to_string_lossy(),
+            )
+            .unwrap()
+        };
         base(w, "cat/Deko/sub");
-        mv(w, "an ancestor of the catalog base folder cannot be moved", &FaultFs::new(), fx.deko, Some(fx.target), &[]);
-        w.conn.execute("DELETE FROM app_settings WHERE key = ?1", [folders::SETTING_CATALOG_BASE_DIR]).unwrap();
-        let nameless = db::insert_folder_with_parent(&w.conn, "nameless", Some(fx.cat), "/").unwrap();
-        mv(w, "stored path has no folder name (no base folder configured)", &FaultFs::new(), nameless, Some(fx.target), &[]);
+        mv(
+            w,
+            "an ancestor of the catalog base folder cannot be moved",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.target),
+            &[],
+        );
+        w.conn
+            .execute(
+                "DELETE FROM app_settings WHERE key = ?1",
+                [folders::SETTING_CATALOG_BASE_DIR],
+            )
+            .unwrap();
+        let nameless =
+            db::insert_folder_with_parent(&w.conn, "nameless", Some(fx.cat), "/").unwrap();
+        mv(
+            w,
+            "stored path has no folder name (no base folder configured)",
+            &FaultFs::new(),
+            nameless,
+            Some(fx.target),
+            &[],
+        );
         base(w, "cat");
-        mv(w, "new path is protected", &FaultFs::new(), fx.deko, Some(fx.target), &[w.root.join(crate::commands::golden_harness::nat("cat/Target/Deko"))]);
-        mv(w, "folder contains a protected directory", &FaultFs::new(), fx.deko, Some(fx.target), &[w.root.join(crate::commands::golden_harness::nat("cat/Deko/sub"))]);
-        mv(w, "already below that parent", &FaultFs::new(), fx.deko, Some(fx.cat), &[]);
+        mv(
+            w,
+            "new path is protected",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.target),
+            &[w.root
+                .join(crate::commands::golden_harness::nat("cat/Target/Deko"))],
+        );
+        mv(
+            w,
+            "folder contains a protected directory",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.target),
+            &[w.root
+                .join(crate::commands::golden_harness::nat("cat/Deko/sub"))],
+        );
+        mv(
+            w,
+            "already below that parent",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.cat),
+            &[],
+        );
         w.dir("cat/Target/Deko");
-        mv(w, "name taken by a folder in the target", &FaultFs::new(), fx.deko, Some(fx.target), &[]);
-        std::fs::remove_dir(w.root.join(crate::commands::golden_harness::nat("cat/Target/Deko"))).unwrap();
+        mv(
+            w,
+            "name taken by a folder in the target",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.target),
+            &[],
+        );
+        std::fs::remove_dir(
+            w.root
+                .join(crate::commands::golden_harness::nat("cat/Target/Deko")),
+        )
+        .unwrap();
         put(w, "cat/Target/Deko", b"file");
-        mv(w, "name taken by a file in the target", &FaultFs::new(), fx.deko, Some(fx.target), &[]);
-        std::fs::remove_file(w.root.join(crate::commands::golden_harness::nat("cat/Target/Deko"))).unwrap();
+        mv(
+            w,
+            "name taken by a file in the target",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.target),
+            &[],
+        );
+        std::fs::remove_file(
+            w.root
+                .join(crate::commands::golden_harness::nat("cat/Target/Deko")),
+        )
+        .unwrap();
         // The catalog lists `Inner` as a sibling of `Deko2`, but it really lies inside it.
         let inner = folder(w, "Inner", Some(fx.cat), "cat/Deko2/Inner");
-        mv(w, "stale catalog nesting (real locations compared)", &FaultFs::new(), fx.deko2, Some(inner), &[]);
-        mv(w, "real parent equals the target", &FaultFs::new(), fx.sub, Some(fx.deko), &[]);
-        let ghost = db::insert_folder_with_parent(&w.conn, "ghost", Some(fx.cat), &w.root.join(crate::commands::golden_harness::nat("cat/ghost")).to_string_lossy()).unwrap();
-        mv(w, "target missing on disk", &FaultFs::new(), fx.deko, Some(ghost), &[]);
-        let vanished = db::insert_folder_with_parent(&w.conn, "vanished", Some(fx.cat), &w.root.join(crate::commands::golden_harness::nat("cat/vanished")).to_string_lossy()).unwrap();
-        mv(w, "source missing on disk", &FaultFs::new(), vanished, Some(fx.target), &[]);
-        mv(w, "success: nested folders, models and companion files", &FaultFs::new(), fx.deko, Some(fx.target), &[]);
-        mv(w, "success: back to the parent", &FaultFs::new(), fx.deko, Some(fx.cat), &[]);
-        mv(w, "success: a child folder to another parent", &FaultFs::new(), fx.sub, Some(fx.deko2), &[]);
+        mv(
+            w,
+            "stale catalog nesting (real locations compared)",
+            &FaultFs::new(),
+            fx.deko2,
+            Some(inner),
+            &[],
+        );
+        mv(
+            w,
+            "real parent equals the target",
+            &FaultFs::new(),
+            fx.sub,
+            Some(fx.deko),
+            &[],
+        );
+        let ghost = db::insert_folder_with_parent(
+            &w.conn,
+            "ghost",
+            Some(fx.cat),
+            &w.root
+                .join(crate::commands::golden_harness::nat("cat/ghost"))
+                .to_string_lossy(),
+        )
+        .unwrap();
+        mv(
+            w,
+            "target missing on disk",
+            &FaultFs::new(),
+            fx.deko,
+            Some(ghost),
+            &[],
+        );
+        let vanished = db::insert_folder_with_parent(
+            &w.conn,
+            "vanished",
+            Some(fx.cat),
+            &w.root
+                .join(crate::commands::golden_harness::nat("cat/vanished"))
+                .to_string_lossy(),
+        )
+        .unwrap();
+        mv(
+            w,
+            "source missing on disk",
+            &FaultFs::new(),
+            vanished,
+            Some(fx.target),
+            &[],
+        );
+        mv(
+            w,
+            "success: nested folders, models and companion files",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.target),
+            &[],
+        );
+        mv(
+            w,
+            "success: back to the parent",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.cat),
+            &[],
+        );
+        mv(
+            w,
+            "success: a child folder to another parent",
+            &FaultFs::new(),
+            fx.sub,
+            Some(fx.deko2),
+            &[],
+        );
     });
 }
 
@@ -332,12 +735,47 @@ fn golden_folder_move_rules() {
 fn golden_folder_move_faults() {
     run_golden("folder_move_faults", |w| {
         let fx = fixture(w);
-        mv(w, "move refused by the disk", &FaultFs::new().fail(Op::Rename, 1, PermissionDenied), fx.deko, Some(fx.target), &[]);
-        mv(w, "move refused (other drive)", &FaultFs::new().fail(Op::Rename, 1, Unsupported), fx.deko, Some(fx.target), &[]);
-        mv(w, "reading the source folder is refused", &FaultFs::new().fail(Op::Metadata, 1, PermissionDenied), fx.deko, Some(fx.target), &[]);
-        mv(w, "reading the target folder is refused", &FaultFs::new().fail(Op::Metadata, 2, PermissionDenied), fx.deko, Some(fx.target), &[]);
+        mv(
+            w,
+            "move refused by the disk",
+            &FaultFs::new().fail(Op::Rename, 1, PermissionDenied),
+            fx.deko,
+            Some(fx.target),
+            &[],
+        );
+        mv(
+            w,
+            "move refused (other drive)",
+            &FaultFs::new().fail(Op::Rename, 1, Unsupported),
+            fx.deko,
+            Some(fx.target),
+            &[],
+        );
+        mv(
+            w,
+            "reading the source folder is refused",
+            &FaultFs::new().fail(Op::Metadata, 1, PermissionDenied),
+            fx.deko,
+            Some(fx.target),
+            &[],
+        );
+        mv(
+            w,
+            "reading the target folder is refused",
+            &FaultFs::new().fail(Op::Metadata, 2, PermissionDenied),
+            fx.deko,
+            Some(fx.target),
+            &[],
+        );
         block_companion_update(w);
-        mv(w, "catalog update fails (folder moved back)", &FaultFs::new(), fx.deko, Some(fx.target), &[]);
+        mv(
+            w,
+            "catalog update fails (folder moved back)",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.target),
+            &[],
+        );
         mv(
             w,
             "catalog update fails and the roll-back is refused",
@@ -346,7 +784,14 @@ fn golden_folder_move_faults() {
             Some(fx.target),
             &[],
         );
-        mv(w, "next try finds the folder missing", &FaultFs::new(), fx.deko, Some(fx.deko2), &[]);
+        mv(
+            w,
+            "next try finds the folder missing",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.deko2),
+            &[],
+        );
     });
 }
 
@@ -359,12 +804,40 @@ fn golden_folder_move_faults_resolving() {
         let fx = fixture(w);
         // A folder that cannot be resolved skips the comparison of the real locations: the move
         // goes ahead (and, for a stale nesting, would not be caught).
-        mv(w, "resolving the source fails (real locations not compared)", &FaultFs::new().fail(Op::Canonicalize, 1, PermissionDenied), fx.sub, Some(fx.deko2), &[]);
-        mv(w, "resolving the target fails (real locations not compared)", &FaultFs::new().fail(Op::Canonicalize, 2, PermissionDenied), fx.sub, Some(fx.target), &[]);
+        mv(
+            w,
+            "resolving the source fails (real locations not compared)",
+            &FaultFs::new().fail(Op::Canonicalize, 1, PermissionDenied),
+            fx.sub,
+            Some(fx.deko2),
+            &[],
+        );
+        mv(
+            w,
+            "resolving the target fails (real locations not compared)",
+            &FaultFs::new().fail(Op::Canonicalize, 2, PermissionDenied),
+            fx.sub,
+            Some(fx.target),
+            &[],
+        );
         let inner = folder(w, "Inner", Some(fx.cat), "cat/Deko2/Inner");
-        mv(w, "stale nesting not caught when resolving the target fails", &FaultFs::new().fail(Op::Canonicalize, 2, PermissionDenied), fx.deko2, Some(inner), &[]);
+        mv(
+            w,
+            "stale nesting not caught when resolving the target fails",
+            &FaultFs::new().fail(Op::Canonicalize, 2, PermissionDenied),
+            fx.deko2,
+            Some(inner),
+            &[],
+        );
         // The current parent cannot be resolved: the "already there" check is skipped.
-        mv(w, "resolving the current parent fails", &FaultFs::new().fail(Op::Canonicalize, 3, PermissionDenied), fx.target, Some(fx.cat), &[]);
+        mv(
+            w,
+            "resolving the current parent fails",
+            &FaultFs::new().fail(Op::Canonicalize, 3, PermissionDenied),
+            fx.target,
+            Some(fx.cat),
+            &[],
+        );
     });
 }
 
@@ -377,12 +850,34 @@ fn golden_folder_paths_trashed_companions_r5() {
     run_golden("folder_paths_trashed_companions_r5", |w| {
         let fx = fixture(w);
         state(w, "start (companion gone.png of b is in the trash)");
-        rename(w, "rename Deko to Decor", &FaultFs::new(), fx.deko, "Decor", &[]);
-        mv(w, "move Decor into Target", &FaultFs::new(), fx.deko, Some(fx.target), &[]);
+        rename(
+            w,
+            "rename Deko to Decor",
+            &FaultFs::new(),
+            fx.deko,
+            "Decor",
+            &[],
+        );
+        mv(
+            w,
+            "move Decor into Target",
+            &FaultFs::new(),
+            fx.deko,
+            Some(fx.target),
+            &[],
+        );
         // Restoring the trashed companion puts it where the folder is now.
-        let gone = rows(&w.conn, "SELECT CAST(id AS TEXT) FROM companion_files WHERE deleted_at IS NOT NULL")[0].parse::<i64>().unwrap();
+        let gone = rows(
+            &w.conn,
+            "SELECT CAST(id AS TEXT) FROM companion_files WHERE deleted_at IS NOT NULL",
+        )[0]
+        .parse::<i64>()
+        .unwrap();
         let r = companions::restore_companion_with_conn(&w.conn, gone, &[]);
-        w.step("restore the trashed companion after the move", r.map(|c| c.path));
+        w.step(
+            "restore the trashed companion after the move",
+            r.map(|c| c.path),
+        );
         state(w, "restore");
     });
 }
@@ -394,20 +889,80 @@ fn golden_folder_move_symlinks() {
         let fx = fixture(w);
         // A folder that is a symlink to a directory outside the catalog.
         let real = w.dir("outside/real");
-        let link = w.root.join(crate::commands::golden_harness::nat("cat/Linked"));
+        let link = w
+            .root
+            .join(crate::commands::golden_harness::nat("cat/Linked"));
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let linked = db::insert_folder_with_parent(&w.conn, "Linked", Some(fx.cat), &link.to_string_lossy()).unwrap();
-        mv(w, "move the symlinked folder", &FaultFs::new(), linked, Some(fx.target), &[]);
-        rename(w, "rename the symlinked folder", &FaultFs::new(), linked, "Verlinkt", &[]);
+        let linked =
+            db::insert_folder_with_parent(&w.conn, "Linked", Some(fx.cat), &link.to_string_lossy())
+                .unwrap();
+        mv(
+            w,
+            "move the symlinked folder",
+            &FaultFs::new(),
+            linked,
+            Some(fx.target),
+            &[],
+        );
+        rename(
+            w,
+            "rename the symlinked folder",
+            &FaultFs::new(),
+            linked,
+            "Verlinkt",
+            &[],
+        );
         // A catalog folder whose path is a symlink to its own parent.
-        let loop_link = w.root.join(crate::commands::golden_harness::nat("cat/Target/Up"));
+        let loop_link = w
+            .root
+            .join(crate::commands::golden_harness::nat("cat/Target/Up"));
         std::os::unix::fs::symlink(w.root.join("cat"), &loop_link).unwrap();
-        let up = db::insert_folder_with_parent(&w.conn, "Up", Some(fx.target), &loop_link.to_string_lossy()).unwrap();
-        mv(w, "move a folder into a symlink that leads back to its parent", &FaultFs::new(), fx.deko, Some(up), &[]);
-        let dangling = w.root.join(crate::commands::golden_harness::nat("cat/Dangling"));
-        std::os::unix::fs::symlink(w.root.join(crate::commands::golden_harness::nat("outside/nothing")), &dangling).unwrap();
-        let dang = db::insert_folder_with_parent(&w.conn, "Dangling", Some(fx.cat), &dangling.to_string_lossy()).unwrap();
-        mv(w, "move a dangling symlink (source is no folder)", &FaultFs::new(), dang, Some(fx.target), &[]);
-        rename(w, "rename a dangling symlink", &FaultFs::new(), dang, "Kaputt", &[]);
+        let up = db::insert_folder_with_parent(
+            &w.conn,
+            "Up",
+            Some(fx.target),
+            &loop_link.to_string_lossy(),
+        )
+        .unwrap();
+        mv(
+            w,
+            "move a folder into a symlink that leads back to its parent",
+            &FaultFs::new(),
+            fx.deko,
+            Some(up),
+            &[],
+        );
+        let dangling = w
+            .root
+            .join(crate::commands::golden_harness::nat("cat/Dangling"));
+        std::os::unix::fs::symlink(
+            w.root
+                .join(crate::commands::golden_harness::nat("outside/nothing")),
+            &dangling,
+        )
+        .unwrap();
+        let dang = db::insert_folder_with_parent(
+            &w.conn,
+            "Dangling",
+            Some(fx.cat),
+            &dangling.to_string_lossy(),
+        )
+        .unwrap();
+        mv(
+            w,
+            "move a dangling symlink (source is no folder)",
+            &FaultFs::new(),
+            dang,
+            Some(fx.target),
+            &[],
+        );
+        rename(
+            w,
+            "rename a dangling symlink",
+            &FaultFs::new(),
+            dang,
+            "Kaputt",
+            &[],
+        );
     });
 }

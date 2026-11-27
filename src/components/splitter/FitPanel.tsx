@@ -34,7 +34,7 @@ export function FitPanel({ fileId, onResult, onBusy }: ToolProps) {
     if (!response) return;
     setPlan(response.result);
     const result = fileResult(response);
-    if (result) onResult({ ...result, connectorParts: response.result.files });
+    if (result) onResult({ ...result, connectorParts: [], placedOnBed: true });
   }
   return <div className="space-y-3 text-small">
     <p className="text-[var(--ink-2)]">{t('splitFitIntro')}</p>

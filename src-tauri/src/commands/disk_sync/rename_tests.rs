@@ -19,11 +19,13 @@ impl Drop for Fixture {
 impl Fixture {
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!(
-            "disk-rename-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        let base = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!(
+                "disk-rename-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
         std::fs::create_dir(&base).unwrap();
         let root = base.join("models");
         std::fs::create_dir(&root).unwrap();
@@ -41,7 +43,11 @@ impl Fixture {
     }
     fn id_of(&self, path: &Path) -> i64 {
         self.conn
-            .query_row("SELECT id FROM files WHERE path = ?1", [path.to_string_lossy()], |r| r.get(0))
+            .query_row(
+                "SELECT id FROM files WHERE path = ?1",
+                [path.to_string_lossy()],
+                |r| r.get(0),
+            )
             .unwrap()
     }
     fn selection(&self, include_duplicates: bool) -> DiskSelection {
@@ -60,7 +66,10 @@ impl Fixture {
             renames: preview
                 .renamed_files
                 .iter()
-                .map(|r| RenameChoice { id: r.id.clone(), new_path: r.new_path.clone() })
+                .map(|r| RenameChoice {
+                    id: r.id.clone(),
+                    new_path: r.new_path.clone(),
+                })
                 .collect(),
             ..Default::default()
         }
@@ -73,7 +82,10 @@ impl Fixture {
         scan(&self.conn).unwrap()
     }
     fn folder(&self, path: &Path) -> Option<db::models::FolderRecord> {
-        db::list_folders(&self.conn).unwrap().into_iter().find(|f| Path::new(&f.path) == path)
+        db::list_folders(&self.conn)
+            .unwrap()
+            .into_iter()
+            .find(|f| Path::new(&f.path) == path)
     }
 }
 fn s(path: &Path) -> String {
@@ -112,7 +124,10 @@ fn file_moved_to_another_folder_is_paired_and_the_new_folder_is_not_offered() {
     assert_eq!(preview.renamed_files.len(), 1);
     assert_eq!(preview.renamed_files[0].new_path, s(&new));
     assert!(preview.new_files.is_empty() && preview.missing_files.is_empty());
-    assert!(preview.new_folders.is_empty(), "a folder that only holds a moved file is not new");
+    assert!(
+        preview.new_folders.is_empty(),
+        "a folder that only holds a moved file is not new"
+    );
 }
 
 #[test]
@@ -123,7 +138,11 @@ fn renamed_folder_pairs_every_file() {
     std::fs::rename(f.root.join("Drucker-Teile"), f.root.join("Druckerteile")).unwrap();
     let preview = f.scan();
     assert_eq!(preview.renamed_files.len(), 2);
-    assert!(preview.new_files.is_empty() && preview.missing_files.is_empty() && preview.new_folders.is_empty());
+    assert!(
+        preview.new_files.is_empty()
+            && preview.missing_files.is_empty()
+            && preview.new_folders.is_empty()
+    );
 }
 
 #[test]
@@ -155,7 +174,9 @@ fn two_missing_files_with_the_same_content_are_not_paired() {
 fn missing_file_without_stored_hash_is_never_paired() {
     let mut f = Fixture::new();
     let old = f.add("Vase.obj", OBJ_A);
-    f.conn.execute("UPDATE files SET content_hash = NULL", []).unwrap();
+    f.conn
+        .execute("UPDATE files SET content_hash = NULL", [])
+        .unwrap();
     std::fs::rename(&old, f.root.join("Vase2.obj")).unwrap();
     let preview = f.scan();
     assert!(preview.renamed_files.is_empty());
@@ -224,7 +245,8 @@ fn scan_does_not_hash_when_nothing_could_match() {
 #[test]
 fn selections_from_before_renames_existed_still_deserialize() {
     let old: DiskSelection =
-        serde_json::from_str(r#"{"newPaths":["/a"],"missingIds":["1"],"removeMissing":true}"#).unwrap();
+        serde_json::from_str(r#"{"newPaths":["/a"],"missingIds":["1"],"removeMissing":true}"#)
+            .unwrap();
     assert!(old.renames.is_empty());
     assert_eq!(old.new_paths, vec!["/a".to_string()]);
 }
@@ -250,9 +272,19 @@ fn apply_moves_the_existing_row_and_keeps_everything_attached_to_it() {
     .unwrap();
     let collection = db::create_collection(&f.conn, "Favoriten", "2026-01-01").unwrap();
     db::add_file_to_collection(&f.conn, collection, id, 0).unwrap();
-    let tags_before: i64 = f.conn.query_row("SELECT count(*) FROM file_tags WHERE file_id = ?1", [id], |r| r.get(0)).unwrap();
+    let tags_before: i64 = f
+        .conn
+        .query_row(
+            "SELECT count(*) FROM file_tags WHERE file_id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert!(tags_before >= 1);
-    let files_before: i64 = f.conn.query_row("SELECT count(*) FROM files", [], |r| r.get(0)).unwrap();
+    let files_before: i64 = f
+        .conn
+        .query_row("SELECT count(*) FROM files", [], |r| r.get(0))
+        .unwrap();
 
     std::fs::create_dir(f.root.join("Neu")).unwrap();
     let new = f.root.join("Neu/Vase_v2.obj");
@@ -262,24 +294,42 @@ fn apply_moves_the_existing_row_and_keeps_everything_attached_to_it() {
     assert_eq!(applied.renamed_ids, vec![id.to_string()]);
     assert!(applied.file_ids.is_empty() && applied.failed_paths.is_empty());
 
-    let files_after: i64 = f.conn.query_row("SELECT count(*) FROM files", [], |r| r.get(0)).unwrap();
+    let files_after: i64 = f
+        .conn
+        .query_row("SELECT count(*) FROM files", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(files_before, files_after, "no second entry");
     let (path, name, folder_id, favorite): (String, String, i64, bool) = f
         .conn
-        .query_row("SELECT path, name, folder_id, favorite FROM files WHERE id = ?1", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-        })
+        .query_row(
+            "SELECT path, name, folder_id, favorite FROM files WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
         .unwrap();
     assert_eq!(path, s(&new));
     assert_eq!(name, "Vase_v2.obj");
     assert_eq!(f.folder(&f.root.join("Neu")).unwrap().id, folder_id);
     assert!(favorite);
     let count = |sql: &str| -> i64 { f.conn.query_row(sql, [id], |r| r.get(0)).unwrap() };
-    assert_eq!(count("SELECT count(*) FROM file_tags WHERE file_id = ?1"), tags_before);
-    assert_eq!(count("SELECT count(*) FROM print_log WHERE file_id = ?1 AND note = 'gut geworden'"), 1);
-    assert_eq!(count("SELECT count(*) FROM collection_files WHERE file_id = ?1"), 1);
+    assert_eq!(
+        count("SELECT count(*) FROM file_tags WHERE file_id = ?1"),
+        tags_before
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM print_log WHERE file_id = ?1 AND note = 'gut geworden'"),
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM collection_files WHERE file_id = ?1"),
+        1
+    );
     let again = f.scan();
-    assert!(again.renamed_files.is_empty() && again.new_files.is_empty() && again.missing_files.is_empty());
+    assert!(
+        again.renamed_files.is_empty()
+            && again.new_files.is_empty()
+            && again.missing_files.is_empty()
+    );
 }
 
 #[test]
@@ -292,7 +342,12 @@ fn deselected_rename_changes_nothing() {
     selection.new_paths.clear();
     let applied = apply(&mut f.conn, selection).unwrap();
     assert_eq!(applied.renamed_count, 0);
-    assert_eq!(f.conn.query_row("SELECT path FROM files", [], |r| r.get::<_, String>(0)).unwrap(), s(&old));
+    assert_eq!(
+        f.conn
+            .query_row("SELECT path FROM files", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        s(&old)
+    );
 }
 
 #[test]
@@ -307,7 +362,12 @@ fn content_changed_before_apply_prevents_the_pairing() {
     std::fs::write(&new, OBJ_C).unwrap();
     let error = apply(&mut f.conn, selection).err().unwrap();
     assert_eq!(error.code, "diskSyncStale");
-    assert_eq!(f.conn.query_row("SELECT path FROM files", [], |r| r.get::<_, String>(0)).unwrap(), s(&old));
+    assert_eq!(
+        f.conn
+            .query_row("SELECT path FROM files", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        s(&old)
+    );
 }
 
 #[test]
@@ -346,10 +406,16 @@ fn target_replaced_while_other_models_are_read_leaves_the_row_untouched() {
     assert_eq!(applied.renamed_count, 0);
     assert_eq!(applied.failed_paths.len(), 1);
     assert_eq!(applied.failed_paths[0].path, s(&new));
-    assert_eq!(applied.file_ids.len(), 1, "the other chosen model is still imported");
+    assert_eq!(
+        applied.file_ids.len(),
+        1,
+        "the other chosen model is still imported"
+    );
     let row: String = f
         .conn
-        .query_row("SELECT path FROM files WHERE path = ?1", [s(&old)], |r| r.get(0))
+        .query_row("SELECT path FROM files WHERE path = ?1", [s(&old)], |r| {
+            r.get(0)
+        })
         .unwrap();
     assert_eq!(row, s(&old));
 }
@@ -364,7 +430,10 @@ fn rename_to_an_unlisted_target_is_rejected() {
     std::fs::write(outside.join("Vase.obj"), OBJ_A).unwrap();
     let mut selection = f.selection(false);
     selection.renames[0].new_path = s(&outside.join("Vase.obj"));
-    assert_eq!(apply(&mut f.conn, selection).err().unwrap().code, "diskSyncStale");
+    assert_eq!(
+        apply(&mut f.conn, selection).err().unwrap().code,
+        "diskSyncStale"
+    );
 }
 
 #[test]
@@ -381,9 +450,16 @@ fn target_in_a_sensitive_directory_fails_only_that_pairing() {
     assert_eq!(applied.renamed_count, 1);
     assert_eq!(applied.failed_paths.len(), 1);
     assert!(Path::new(&applied.failed_paths[0].path).ends_with("secret/B.obj"));
-    let paths: Vec<String> = db::list_files(&f.conn).unwrap().into_iter().map(|file| file.path).collect();
+    let paths: Vec<String> = db::list_files(&f.conn)
+        .unwrap()
+        .into_iter()
+        .map(|file| file.path)
+        .collect();
     assert!(paths.contains(&s(&f.root.join("ok/A2.obj"))));
-    assert!(paths.contains(&s(&blocked)), "the blocked row keeps its old path");
+    assert!(
+        paths.contains(&s(&blocked)),
+        "the blocked row keeps its old path"
+    );
 }
 
 #[test]
@@ -404,7 +480,9 @@ fn a_taken_target_path_fails_that_pairing_and_leaves_the_row_untouched() {
     tx.execute_batch("SAVEPOINT t").unwrap();
     assert!(apply_rename(&tx, &preview, &rename, &mut known, &key, false).is_err());
     tx.execute_batch("ROLLBACK TO t; RELEASE t").unwrap();
-    let path: String = tx.query_row("SELECT path FROM files WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+    let path: String = tx
+        .query_row("SELECT path FROM files WHERE id = ?1", [id], |r| r.get(0))
+        .unwrap();
     assert_eq!(path, s(&old));
 }
 
@@ -428,16 +506,32 @@ fn renamed_folder_keeps_its_row_when_every_file_moved() {
     let applied = f.apply_all();
     assert_eq!(applied.renamed_count, 3);
     assert!(applied.failed_paths.is_empty());
-    assert_eq!(folder_count(&f), folders_before, "no second folder row beside an empty old one");
+    assert_eq!(
+        folder_count(&f),
+        folders_before,
+        "no second folder row beside an empty old one"
+    );
     let moved = f.folder(&f.root.join("Druckerteile")).unwrap();
     assert_eq!(moved.id, folder.id);
     assert_eq!(moved.name, "Druckerteile");
-    assert_eq!(f.folder(&f.root.join("Druckerteile/Unter")).unwrap().id, sub.id);
+    assert_eq!(
+        f.folder(&f.root.join("Druckerteile/Unter")).unwrap().id,
+        sub.id
+    );
     assert!(f.folder(&f.root.join("Drucker-Teile")).is_none());
-    let folder_id: i64 = f.conn.query_row("SELECT folder_id FROM files WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+    let folder_id: i64 = f
+        .conn
+        .query_row("SELECT folder_id FROM files WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .unwrap();
     assert_eq!(folder_id, folder.id);
     let again = f.scan();
-    assert!(again.new_files.is_empty() && again.missing_files.is_empty() && again.new_folders.is_empty());
+    assert!(
+        again.new_files.is_empty()
+            && again.missing_files.is_empty()
+            && again.new_folders.is_empty()
+    );
 }
 
 #[test]
@@ -467,7 +561,11 @@ fn partly_moved_folder_is_left_alone() {
     assert_ne!(new_folder.id, old_folder.id);
     let folder_id: i64 = f
         .conn
-        .query_row("SELECT folder_id FROM files WHERE path = ?1", [s(&f.root.join("Neu/wandert.obj"))], |r| r.get(0))
+        .query_row(
+            "SELECT folder_id FROM files WHERE path = ?1",
+            [s(&f.root.join("Neu/wandert.obj"))],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(folder_id, new_folder.id);
 }
@@ -505,7 +603,10 @@ fn folder_with_a_renamed_file_inside_is_not_renamed_as_a_folder() {
     // Folder and file name both changed: the pairing is applied per file and the old
     // folder row stays as it is instead of being guessed at.
     assert_eq!(f.folder(&f.root.join("Alt")).unwrap().id, folder.id);
-    assert_eq!(db::list_files(&f.conn).unwrap()[0].path, s(&f.root.join("Neu/b.obj")));
+    assert_eq!(
+        db::list_files(&f.conn).unwrap()[0].path,
+        s(&f.root.join("Neu/b.obj"))
+    );
 }
 
 #[test]

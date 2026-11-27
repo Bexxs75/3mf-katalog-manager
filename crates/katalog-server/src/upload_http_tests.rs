@@ -41,9 +41,10 @@ impl Fixture {
     fn open(dir: std::path::PathBuf, enabled: bool, extra: &[(&str, &str)]) -> Self {
         let path = dir.join("config/catalog.db");
         let config = Config::from_lookup(|key| match key {
-            _ if extra.iter().any(|(k, _)| *k == key) => {
-                extra.iter().find(|(k, _)| *k == key).map(|(_, v)| (*v).to_owned())
-            }
+            _ if extra.iter().any(|(k, _)| *k == key) => extra
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| (*v).to_owned()),
             "KATALOG_DB" => Some(path.to_string_lossy().into_owned()),
             "KATALOG_ROOTS" => Some(dir.join("models").to_string_lossy().into_owned()),
             "KATALOG_STATIC_DIR" => Some(dir.join("static").to_string_lossy().into_owned()),
@@ -72,9 +73,13 @@ impl Fixture {
         let uploads = uploads::initialize(&config).unwrap();
         let writer = WriteGate::new(db::open_read_write(&path).unwrap());
         // Only a fixture given KATALOG_FILE_OPS has the file operations (none otherwise).
-        let fileops = crate::fileops_startup::prepare(&config, writer.conn.clone(), uploads.as_ref().map(|u| u.store.clone()))
-            .unwrap()
-            .map(|o| Arc::new(fileops::Runtime::new(o)));
+        let fileops = crate::fileops_startup::prepare(
+            &config,
+            writer.conn.clone(),
+            uploads.as_ref().map(|u| u.store.clone()),
+        )
+        .unwrap()
+        .map(|o| Arc::new(fileops::Runtime::new(o)));
         let app = Arc::new(App {
             restore: restore_upload::Runtime::default(),
             events: uploads.as_ref().map(|r| r.hub.clone()).unwrap_or_default(),
@@ -211,7 +216,10 @@ async fn upload_length_signature_and_size_failures_leave_no_files() {
             .status(),
         400
     );
-    assert_eq!(f.send(f.upload_request("x.3mf.exe", MODEL)).await.status(), 415);
+    assert_eq!(
+        f.send(f.upload_request("x.3mf.exe", MODEL)).await.status(),
+        415
+    );
     // Archives are accepted by name, but only with the matching signature.
     for name in ["x.zip", "x.7z"] {
         assert_eq!(f.send(f.upload_request(name, MODEL)).await.status(), 400);
@@ -866,13 +874,15 @@ async fn committed_import_with_failed_journal_remains_failed_and_cannot_be_disca
 
 #[test]
 fn upload_startup_resolves_relative_database_and_auth_locations() {
-    let fixture=Fixture::new(true);
-    let mut config=fixture.app.config.clone();
-    let cwd=std::env::current_dir().unwrap();
-    let mut root=std::path::PathBuf::new();
-    for _ in cwd.components().skip(1){root.push("..");}
-    config.db_path=root.join(config.db_path.strip_prefix("/").unwrap());
-    config.auth_file=root.join(config.auth_file.strip_prefix("/").unwrap());
+    let fixture = Fixture::new(true);
+    let mut config = fixture.app.config.clone();
+    let cwd = std::env::current_dir().unwrap();
+    let mut root = std::path::PathBuf::new();
+    for _ in cwd.components().skip(1) {
+        root.push("..");
+    }
+    config.db_path = root.join(config.db_path.strip_prefix("/").unwrap());
+    config.auth_file = root.join(config.auth_file.strip_prefix("/").unwrap());
     assert!(uploads::initialize(&config).unwrap().is_some());
 }
 
@@ -1093,78 +1103,143 @@ async fn round3_cancelled_http_keeps_final_registration_serialized_with_logout()
 
 #[tokio::test]
 async fn catalog_removal_reopens_upload_then_reimports_and_discards_only_owned_file() {
-    let f=Fixture::new(true);
-    let foreign=f.dir.join("models/foreign.obj");
-    std::fs::write(&foreign,MODEL).unwrap();
-    let upload=f.upload("remove.obj",MODEL).await;
+    let f = Fixture::new(true);
+    let foreign = f.dir.join("models/foreign.obj");
+    std::fs::write(&foreign, MODEL).unwrap();
+    let upload = f.upload("remove.obj", MODEL).await;
     for _ in 0..2 {
-        let start=f.invoke("start_upload_import",json!({"uploadIds":[upload["uploadId"]]})).await;
-        assert_eq!(start.status(),200);
-        let job=value(start).await;
-        let result=wait_result(&f,&job["jobId"]).await;
-        assert_eq!(result["files"][0]["state"],"imported");
-        let r=f.invoke("remove_files_from_catalog",json!({"fileIds":[result["files"][0]["fileId"]]})).await;
-        assert_eq!(r.status(),200);
-        let entries=f.app.uploads.as_ref().unwrap().store.pending_list().unwrap();
-        assert_eq!(entries.len(),1);
-        assert_eq!(entries[0].state,crate::upload_store::UploadState::Uploaded);
+        let start = f
+            .invoke(
+                "start_upload_import",
+                json!({"uploadIds":[upload["uploadId"]]}),
+            )
+            .await;
+        assert_eq!(start.status(), 200);
+        let job = value(start).await;
+        let result = wait_result(&f, &job["jobId"]).await;
+        assert_eq!(result["files"][0]["state"], "imported");
+        let r = f
+            .invoke(
+                "remove_files_from_catalog",
+                json!({"fileIds":[result["files"][0]["fileId"]]}),
+            )
+            .await;
+        assert_eq!(r.status(), 200);
+        let entries = f
+            .app
+            .uploads
+            .as_ref()
+            .unwrap()
+            .store
+            .pending_list()
+            .unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].state, crate::upload_store::UploadState::Uploaded);
         assert!(entries[0].result.is_none());
-        assert_eq!(std::fs::read(f.dir.join("models/uploads/remove.obj")).unwrap(),MODEL);
+        assert_eq!(
+            std::fs::read(f.dir.join("models/uploads/remove.obj")).unwrap(),
+            MODEL
+        );
     }
-    assert_eq!(f.invoke("discard_upload",json!({"uploadId":upload["uploadId"]})).await.status(),200);
+    assert_eq!(
+        f.invoke("discard_upload", json!({"uploadId":upload["uploadId"]}))
+            .await
+            .status(),
+        200
+    );
     assert!(!f.dir.join("models/uploads/remove.obj").exists());
-    assert_eq!(std::fs::read(foreign).unwrap(),MODEL);
+    assert_eq!(std::fs::read(foreign).unwrap(), MODEL);
 }
 
 #[tokio::test]
 async fn catalog_removal_rejects_importing_journal_entry() {
-    let f=Fixture::new(true);
-    let upload=f.upload("busy.obj",MODEL).await;
-    let store=&f.app.uploads.as_ref().unwrap().store;
-    store.begin_import(&[upload["uploadId"].as_str().unwrap().to_owned()],"busy").unwrap();
-    let r=f.invoke("remove_files_from_catalog",json!({"fileIds":[]})).await;
-    assert_eq!(r.status(),503);
-    assert_eq!(r.headers()["retry-after"],"1");
+    let f = Fixture::new(true);
+    let upload = f.upload("busy.obj", MODEL).await;
+    let store = &f.app.uploads.as_ref().unwrap().store;
+    store
+        .begin_import(&[upload["uploadId"].as_str().unwrap().to_owned()], "busy")
+        .unwrap();
+    let r = f
+        .invoke("remove_files_from_catalog", json!({"fileIds":[]}))
+        .await;
+    assert_eq!(r.status(), 503);
+    assert_eq!(r.headers()["retry-after"], "1");
 }
 
 #[tokio::test]
 async fn catalog_removal_rejects_active_import_permit_even_without_importing_entries() {
-    let f=Fixture::new(true);
-    let rt=f.app.uploads.as_ref().unwrap();
-    let _permit=rt.active.clone().try_acquire_owned().unwrap();
-    let r=f.invoke("remove_files_from_catalog",json!({"fileIds":[]})).await;
-    assert_eq!(r.status(),503);
-    assert_eq!(r.headers()["retry-after"],"1");
+    let f = Fixture::new(true);
+    let rt = f.app.uploads.as_ref().unwrap();
+    let _permit = rt.active.clone().try_acquire_owned().unwrap();
+    let r = f
+        .invoke("remove_files_from_catalog", json!({"fileIds":[]}))
+        .await;
+    assert_eq!(r.status(), 503);
+    assert_eq!(r.headers()["retry-after"], "1");
 }
 
 #[tokio::test]
 async fn catalog_removal_committed_with_journal_failure_is_healed_on_restart() {
-    let f=Fixture::new(true);
-    let upload=f.upload("recovery.obj",MODEL).await;
-    let job=value(f.invoke("start_upload_import",json!({"uploadIds":[upload["uploadId"]]})).await).await;
-    let result=wait_result(&f,&job["jobId"]).await;
-    let journal=f.app.config.auth_file.parent().unwrap().join("web-uploads.json");
-    let backup=journal.with_extension("backup");
-    std::fs::rename(&journal,&backup).unwrap();
+    let f = Fixture::new(true);
+    let upload = f.upload("recovery.obj", MODEL).await;
+    let job = value(
+        f.invoke(
+            "start_upload_import",
+            json!({"uploadIds":[upload["uploadId"]]}),
+        )
+        .await,
+    )
+    .await;
+    let result = wait_result(&f, &job["jobId"]).await;
+    let journal = f
+        .app
+        .config
+        .auth_file
+        .parent()
+        .unwrap()
+        .join("web-uploads.json");
+    let backup = journal.with_extension("backup");
+    std::fs::rename(&journal, &backup).unwrap();
     std::fs::create_dir(&journal).unwrap();
-    let r=f.invoke("remove_files_from_catalog",json!({"fileIds":[result["files"][0]["fileId"]]})).await;
-    assert_eq!(r.status(),200);
-    assert_eq!(f.app.uploads.as_ref().unwrap().store.ensure_importable().unwrap_err().kind,"restart_required");
+    let r = f
+        .invoke(
+            "remove_files_from_catalog",
+            json!({"fileIds":[result["files"][0]["fileId"]]}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        f.app
+            .uploads
+            .as_ref()
+            .unwrap()
+            .store
+            .ensure_importable()
+            .unwrap_err()
+            .kind,
+        "restart_required"
+    );
     std::fs::remove_dir(&journal).unwrap();
-    std::fs::rename(backup,journal).unwrap();
-    let recovered=uploads::initialize(&f.app.config).unwrap().unwrap();
-    uploads::reconcile(&f.app.config,Some(&recovered)).unwrap();
-    let entries=recovered.store.pending_list().unwrap();
-    assert_eq!(entries.len(),1);
-    assert_eq!(entries[0].state,crate::upload_store::UploadState::Uploaded);
+    std::fs::rename(backup, journal).unwrap();
+    let recovered = uploads::initialize(&f.app.config).unwrap().unwrap();
+    uploads::reconcile(&f.app.config, Some(&recovered)).unwrap();
+    let entries = recovered.store.pending_list().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].state, crate::upload_store::UploadState::Uploaded);
     assert!(entries[0].result.is_none());
-    assert_eq!(std::fs::read(f.dir.join("models/uploads/recovery.obj")).unwrap(),MODEL);
+    assert_eq!(
+        std::fs::read(f.dir.join("models/uploads/recovery.obj")).unwrap(),
+        MODEL
+    );
 }
 
 async fn import_upload(f: &Fixture, name: &str, bytes: &[u8]) -> Value {
     let upload = f.upload(name, bytes).await;
     let start = f
-        .invoke("start_upload_import", json!({"uploadIds":[upload["uploadId"]]}))
+        .invoke(
+            "start_upload_import",
+            json!({"uploadIds":[upload["uploadId"]]}),
+        )
         .await;
     assert_eq!(start.status(), 200);
     let job = value(start).await["jobId"].clone();
@@ -1175,7 +1250,18 @@ async fn import_upload(f: &Fixture, name: &str, bytes: &[u8]) -> Value {
 async fn tag_names(f: &Fixture) -> Vec<String> {
     let r = f.invoke("list_all_file_tags", json!({})).await;
     assert_eq!(r.status(), 200);
-    value(r).await.as_object().unwrap().values().flat_map(|tags| tags.as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_owned())).collect()
+    value(r)
+        .await
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|tags| {
+            tags.as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t.as_str().unwrap().to_owned())
+        })
+        .collect()
 }
 
 #[tokio::test]
@@ -1186,23 +1272,52 @@ async fn upload_import_assigns_automatic_tags_only_while_the_switch_is_on() {
     let r = f.invoke("get_auto_tagging", json!({})).await;
     assert_eq!(value(r).await, json!(true));
     import_upload(&f, "kabelhalter.obj", MODEL).await;
-    assert!(tag_names(&f).await.iter().any(|t| on(t)), "automatic tag expected while on");
+    assert!(
+        tag_names(&f).await.iter().any(|t| on(t)),
+        "automatic tag expected while on"
+    );
     // Switched off through the web command: the next upload gets no automatic tags,
     // the tag that already exists stays.
     let r = f.invoke("set_auto_tagging", json!({"enabled":false})).await;
     assert_eq!(r.status(), 200);
     let r = f.invoke("get_auto_tagging", json!({})).await;
     assert_eq!(value(r).await, json!(false));
-    import_upload(&f, "schraubenschluessel.obj", b"v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n").await;
+    import_upload(
+        &f,
+        "schraubenschluessel.obj",
+        b"v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n",
+    )
+    .await;
     let tags = tag_names(&f).await;
-    assert!(tags.iter().any(|t| on(t)), "existing tags are never removed");
-    assert!(!tags.iter().any(|t| t == "schraubenschluessel"), "no automatic tag while off: {tags:?}");
+    assert!(
+        tags.iter().any(|t| on(t)),
+        "existing tags are never removed"
+    );
+    assert!(
+        !tags.iter().any(|t| t == "schraubenschluessel"),
+        "no automatic tag while off: {tags:?}"
+    );
     // Back on: automatic tags again.
-    assert_eq!(f.invoke("set_auto_tagging", json!({"enabled":true})).await.status(), 200);
-    import_upload(&f, "werkzeughalter.obj", b"v 0 0 0\nv 3 0 0\nv 0 3 0\nf 1 2 3\n").await;
+    assert_eq!(
+        f.invoke("set_auto_tagging", json!({"enabled":true}))
+            .await
+            .status(),
+        200
+    );
+    import_upload(
+        &f,
+        "werkzeughalter.obj",
+        b"v 0 0 0\nv 3 0 0\nv 0 3 0\nf 1 2 3\n",
+    )
+    .await;
     assert!(tag_names(&f).await.iter().any(|t| t == "werkzeughalter"));
     // Strict argument: anything but a boolean is refused and changes nothing.
-    assert_eq!(f.invoke("set_auto_tagging", json!({"enabled":"0"})).await.status(), 400);
+    assert_eq!(
+        f.invoke("set_auto_tagging", json!({"enabled":"0"}))
+            .await
+            .status(),
+        400
+    );
     assert_eq!(f.invoke("set_auto_tagging", json!({})).await.status(), 400);
     let r = f.invoke("get_auto_tagging", json!({})).await;
     assert_eq!(value(r).await, json!(true));
@@ -1226,7 +1341,10 @@ fn zip_bytes(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
 /// One solid block, like the 7-Zip default.
 fn sevenz_bytes(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
-    let headers = entries.iter().map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n)).collect();
+    let headers = entries
+        .iter()
+        .map(|(n, _)| sevenz_rust2::ArchiveEntry::new_file(n))
+        .collect();
     let readers = entries
         .iter()
         .map(|(_, d)| sevenz_rust2::SourceReader::new(std::io::Cursor::new(d.clone())))
@@ -1266,7 +1384,11 @@ fn gzip_stored(data: &[u8]) -> Vec<u8> {
     for b in data {
         crc ^= u32::from(*b);
         for _ in 0..8 {
-            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
@@ -1292,7 +1414,10 @@ fn upload_names(f: &Fixture) -> Vec<String> {
 async fn run_archive(f: &Fixture, name: &str, bytes: &[u8]) -> (Value, Value) {
     let upload = f.upload(name, bytes).await;
     let start = f
-        .invoke("start_upload_import", json!({"uploadIds":[upload["uploadId"]]}))
+        .invoke(
+            "start_upload_import",
+            json!({"uploadIds":[upload["uploadId"]]}),
+        )
         .await;
     assert_eq!(start.status(), 200);
     let job = value(start).await["jobId"].clone();
@@ -1300,16 +1425,30 @@ async fn run_archive(f: &Fixture, name: &str, bytes: &[u8]) -> (Value, Value) {
     (upload, result)
 }
 fn archive_row(result: &Value) -> &Value {
-    result["files"].as_array().unwrap().iter().find(|file| file["kind"] == "archive").expect("archive row")
+    result["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|file| file["kind"] == "archive")
+        .expect("archive row")
 }
 fn states(result: &Value, state: &str) -> usize {
-    result["files"].as_array().unwrap().iter().filter(|file| file["state"] == state && file["kind"] != "archive").count()
+    result["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|file| file["state"] == state && file["kind"] != "archive")
+        .count()
 }
 
 #[tokio::test]
 async fn zip_with_two_models_and_a_picture_imports_two_and_reports_one_skipped() {
     let f = Fixture::new(true);
-    let bytes = zip_bytes(&[("Modell/a.obj", obj(1)), ("Modell/b.obj", obj(2)), ("Modell/vorschau.png", b"\x89PNG....".to_vec())]);
+    let bytes = zip_bytes(&[
+        ("Modell/a.obj", obj(1)),
+        ("Modell/b.obj", obj(2)),
+        ("Modell/vorschau.png", b"\x89PNG....".to_vec()),
+    ]);
     let (_, result) = run_archive(&f, "paket.zip", &bytes).await;
     assert_eq!(result["state"], "completed", "{result}");
     assert_eq!(archive_row(&result)["models"], 2);
@@ -1317,11 +1456,23 @@ async fn zip_with_two_models_and_a_picture_imports_two_and_reports_one_skipped()
     assert_eq!(states(&result, "imported"), 2);
     // The archive stays; the models are ordinary files next to it. No staging folder is left.
     assert_eq!(upload_names(&f), ["a.obj", "b.obj", "paket.zip"]);
-    assert!(!result.to_string().contains(&f.dir.to_string_lossy().to_string()));
+    assert!(!result
+        .to_string()
+        .contains(&f.dir.to_string_lossy().to_string()));
     let mode = std::fs::metadata(f.dir.join("models/uploads/a.obj")).unwrap();
-    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777, 0o644);
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777,
+        0o644
+    );
     // The archive is no longer importable but stays listed (and discardable) as handled.
-    let pending = f.app.uploads.as_ref().unwrap().store.pending_list().unwrap();
+    let pending = f
+        .app
+        .uploads
+        .as_ref()
+        .unwrap()
+        .store
+        .pending_list()
+        .unwrap();
     assert_eq!(pending.len(), 1, "{pending:?}");
     assert!(pending[0].archive && pending[0].state == crate::upload_store::UploadState::Imported);
 }
@@ -1330,25 +1481,40 @@ async fn zip_with_two_models_and_a_picture_imports_two_and_reports_one_skipped()
 async fn solid_7z_with_two_models_and_a_picture_imports_two_and_reports_one_skipped() {
     let f = Fixture::new(true);
     // The picture sits between the models inside one compressed block.
-    let bytes = sevenz_bytes(&[("a.obj", obj(1)), ("bild.png", b"\x89PNG....".to_vec()), ("b.obj", obj(2))]);
+    let bytes = sevenz_bytes(&[
+        ("a.obj", obj(1)),
+        ("bild.png", b"\x89PNG....".to_vec()),
+        ("b.obj", obj(2)),
+    ]);
     let (_, result) = run_archive(&f, "paket.7z", &bytes).await;
     assert_eq!(result["state"], "completed", "{result}");
     assert_eq!(archive_row(&result)["models"], 2);
     assert_eq!(archive_row(&result)["skipped"], 1);
     assert_eq!(states(&result, "imported"), 2, "{result}");
-    assert_eq!(std::fs::read(f.dir.join("models/uploads/b.obj")).unwrap(), obj(2));
+    assert_eq!(
+        std::fs::read(f.dir.join("models/uploads/b.obj")).unwrap(),
+        obj(2)
+    );
 }
 
 #[tokio::test]
 async fn tar_with_two_models_and_a_picture_imports_two_and_reports_one_skipped() {
     let f = Fixture::new(true);
-    let bytes = tar_bytes(&[("Modell/", b'5', b"", ""), ("Modell/a.obj", b'0', &obj(1), ""), ("Modell/b.obj", b'0', &obj(2), ""), ("Modell/vorschau.png", b'0', b"\x89PNG....", "")]);
+    let bytes = tar_bytes(&[
+        ("Modell/", b'5', b"", ""),
+        ("Modell/a.obj", b'0', &obj(1), ""),
+        ("Modell/b.obj", b'0', &obj(2), ""),
+        ("Modell/vorschau.png", b'0', b"\x89PNG....", ""),
+    ]);
     let (_, result) = run_archive(&f, "paket.tar", &bytes).await;
     assert_eq!(result["state"], "completed", "{result}");
     assert_eq!(archive_row(&result)["models"], 2, "{result}");
     assert_eq!(archive_row(&result)["skipped"], 1, "{result}");
     assert_eq!(states(&result, "imported"), 2, "{result}");
-    assert_eq!(std::fs::read(f.dir.join("models/uploads/b.obj")).unwrap(), obj(2));
+    assert_eq!(
+        std::fs::read(f.dir.join("models/uploads/b.obj")).unwrap(),
+        obj(2)
+    );
 }
 
 #[tokio::test]
@@ -1358,7 +1524,11 @@ async fn a_gzipped_tar_is_unpacked_and_its_signature_is_checked() {
     let (_, result) = run_archive(&f, "paket.tar.gz", &gzip_stored(&tar)).await;
     assert_eq!(states(&result, "imported"), 1, "{result}");
     // A renamed text file or a plain tar under a gzip name never reaches the unpacker.
-    for (name, body) in [("falsch.tar.gz", tar.clone()), ("falsch.tar", b"just text".to_vec()), ("falsch.tgz", b"just text".to_vec())] {
+    for (name, body) in [
+        ("falsch.tar.gz", tar.clone()),
+        ("falsch.tar", b"just text".to_vec()),
+        ("falsch.tgz", b"just text".to_vec()),
+    ] {
         let r = f.send(f.upload_request(name, &body)).await;
         assert_eq!(r.status(), 400, "{name}");
         assert_eq!(value(r).await["kind"], "invalid_signature", "{name}");
@@ -1384,7 +1554,11 @@ async fn tar_paths_that_leave_the_target_and_links_never_end_up_on_disk() {
     assert_eq!(upload_names(&f), ["echt.obj", "falle.tar"]);
     for outside in ["entkommen.obj", "absolut.obj", "tief.obj"] {
         for base in [f.dir.join("models"), f.dir.clone()] {
-            assert!(!base.join(outside).exists(), "{outside} written to {}", base.display());
+            assert!(
+                !base.join(outside).exists(),
+                "{outside} written to {}",
+                base.display()
+            );
         }
     }
     assert!(!std::path::Path::new("/abs/absolut.obj").exists());
@@ -1393,8 +1567,17 @@ async fn tar_paths_that_leave_the_target_and_links_never_end_up_on_disk() {
 #[tokio::test]
 async fn a_tar_that_unpacks_beyond_the_limit_is_refused() {
     // The tar itself is not compressed, so the upload limit has to admit it.
-    let f = Fixture::with_env(true, &[("KATALOG_ARCHIVE_MAX_MB", "1"), ("KATALOG_UPLOAD_MAX_MB", "8")]);
-    let bomb = tar_bytes(&[("a.obj", b'0', &obj(1), ""), ("nullen.bin", b'0', &vec![0u8; 3 * 1024 * 1024], "")]);
+    let f = Fixture::with_env(
+        true,
+        &[
+            ("KATALOG_ARCHIVE_MAX_MB", "1"),
+            ("KATALOG_UPLOAD_MAX_MB", "8"),
+        ],
+    );
+    let bomb = tar_bytes(&[
+        ("a.obj", b'0', &obj(1), ""),
+        ("nullen.bin", b'0', &vec![0u8; 3 * 1024 * 1024], ""),
+    ]);
     let (_, result) = run_archive(&f, "bombe.tar", &bomb).await;
     assert_eq!(result["files"][0]["kind"], "archive_too_large", "{result}");
     assert_eq!(upload_names(&f), ["bombe.tar"]);
@@ -1406,7 +1589,11 @@ async fn rar_names_are_refused_with_their_own_code() {
     for name in ["x.rar", "X.RAR"] {
         let r = f.send(f.upload_request(name, b"Rar!\x1a\x07\x00")).await;
         assert_eq!(r.status(), 415, "{name}");
-        assert_eq!(value(r).await["kind"], "archive_format_unsupported", "{name}");
+        assert_eq!(
+            value(r).await["kind"],
+            "archive_format_unsupported",
+            "{name}"
+        );
     }
     assert!(upload_names(&f).is_empty());
 }
@@ -1416,14 +1603,22 @@ async fn archive_extension_needs_the_matching_signature() {
     let f = Fixture::new(true);
     let zip = zip_bytes(&[("a.obj", obj(1))]);
     let seven = sevenz_bytes(&[("a.obj", obj(1))]);
-    for (name, bytes) in [("text.zip", b"hello, not an archive".to_vec()), ("nicht.7z", zip.clone()), ("nicht.zip", seven), ("exe.zip", b"MZ\x90\x00".to_vec())] {
+    for (name, bytes) in [
+        ("text.zip", b"hello, not an archive".to_vec()),
+        ("nicht.7z", zip.clone()),
+        ("nicht.zip", seven),
+        ("exe.zip", b"MZ\x90\x00".to_vec()),
+    ] {
         let r = f.send(f.upload_request(name, &bytes)).await;
         assert_eq!(r.status(), 400, "{name}");
         assert_eq!(value(r).await["kind"], "invalid_signature");
     }
     // An empty zip is just the end-of-central-directory record.
     let empty = zip_bytes(&[]);
-    assert_eq!(f.send(f.upload_request("leer.zip", &empty)).await.status(), 200);
+    assert_eq!(
+        f.send(f.upload_request("leer.zip", &empty)).await.status(),
+        200
+    );
     assert_eq!(upload_names(&f), ["leer.zip"]);
 }
 
@@ -1434,16 +1629,26 @@ async fn gcode_uploads_need_text_or_the_bgcode_magic_and_never_come_out_of_an_ar
     let mut binary = b"GCDE".to_vec();
     binary.extend_from_slice(&[1, 0, 0, 0, 1, 0, 7, 7, 7]);
     for (name, bytes) in [("box.gcode", text.clone()), ("box.BGCODE", binary.clone())] {
-        assert_eq!(f.send(f.upload_request(name, &bytes)).await.status(), 200, "{name}");
+        assert_eq!(
+            f.send(f.upload_request(name, &bytes)).await.status(),
+            200,
+            "{name}"
+        );
     }
     // Executables, renamed binaries, a bgcode without its magic and NUL bytes are refused.
     let mut nul = text.clone();
     nul.extend_from_slice(&[0u8; 64]);
     for (name, bytes) in [
-        ("exe.gcode", b"MZ\x90\x00; looks like text afterwards\n".to_vec()),
+        (
+            "exe.gcode",
+            b"MZ\x90\x00; looks like text afterwards\n".to_vec(),
+        ),
         ("elf.gcode", b"\x7fELF\x02\x01\x01".to_vec()),
         ("script.gcode", b"#!/bin/sh\necho x\n".to_vec()),
-        ("binary.gcode", (0u8..=255).cycle().take(8000).collect::<Vec<u8>>()),
+        (
+            "binary.gcode",
+            (0u8..=255).cycle().take(8000).collect::<Vec<u8>>(),
+        ),
         ("zeros.gcode", nul),
         ("text.bgcode", text.clone()),
     ] {
@@ -1451,28 +1656,45 @@ async fn gcode_uploads_need_text_or_the_bgcode_magic_and_never_come_out_of_an_ar
         assert_eq!(r.status(), 400, "{name}");
         assert_eq!(value(r).await["kind"], "invalid_signature", "{name}");
     }
-    assert_eq!(upload_names(&f).len(), 2, "only the two good files were stored");
+    assert_eq!(
+        upload_names(&f).len(),
+        2,
+        "only the two good files were stored"
+    );
     // Inside an archive only models count: the archive holds no model.
     let (_, result) = run_archive(&f, "pack.zip", &zip_bytes(&[("print.gcode", text)])).await;
     assert_eq!(result["files"][0]["kind"], "archive_no_models", "{result}");
 }
 
 #[tokio::test]
-async fn resin_uploads_refuse_executables_and_an_sl1_must_be_a_zip_and_none_comes_out_of_an_archive() {
+async fn resin_uploads_refuse_executables_and_an_sl1_must_be_a_zip_and_none_comes_out_of_an_archive(
+) {
     let f = Fixture::new(true);
     // Formats without a known signature only pass the generic rule; SL1 is a ZIP container.
     let opaque = (1u8..=255).cycle().take(2000).collect::<Vec<u8>>();
     let mut sl1 = b"PK\x03\x04".to_vec();
     sl1.extend_from_slice(&[20, 0, 0, 0, 0, 0]);
-    for (name, bytes) in [("a.ctb", opaque.clone()), ("b.GOO", opaque.clone()), ("c.pwmx", opaque.clone()), ("d.sl1", sl1.clone())] {
-        assert_eq!(f.send(f.upload_request(name, &bytes)).await.status(), 200, "{name}");
+    for (name, bytes) in [
+        ("a.ctb", opaque.clone()),
+        ("b.GOO", opaque.clone()),
+        ("c.pwmx", opaque.clone()),
+        ("d.sl1", sl1.clone()),
+    ] {
+        assert_eq!(
+            f.send(f.upload_request(name, &bytes)).await.status(),
+            200,
+            "{name}"
+        );
     }
     for (name, bytes) in [
         ("exe.ctb", b"MZ\x90\x00rest".to_vec()),
         ("elf.cbddlp", b"\x7fELF\x02\x01\x01".to_vec()),
         ("script.pwms", b"#!/bin/sh\necho x\n".to_vec()),
         ("text.sl1", b"not a zip at all".to_vec()),
-        ("emptyzip.sl1", b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0".to_vec()),
+        (
+            "emptyzip.sl1",
+            b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0".to_vec(),
+        ),
     ] {
         let r = f.send(f.upload_request(name, &bytes)).await;
         assert_eq!(r.status(), 400, "{name}");
@@ -1480,9 +1702,17 @@ async fn resin_uploads_refuse_executables_and_an_sl1_must_be_a_zip_and_none_come
     }
     // Project files of resin slicers are not print output and stay refused by name.
     for name in ["x.lys", "x.chitubox", "x.voxl"] {
-        assert_eq!(f.send(f.upload_request(name, &opaque)).await.status(), 415, "{name}");
+        assert_eq!(
+            f.send(f.upload_request(name, &opaque)).await.status(),
+            415,
+            "{name}"
+        );
     }
-    assert_eq!(upload_names(&f).len(), 4, "only the four good files were stored");
+    assert_eq!(
+        upload_names(&f).len(),
+        4,
+        "only the four good files were stored"
+    );
     let (_, result) = run_archive(&f, "pack.zip", &zip_bytes(&[("layers.ctb", opaque)])).await;
     assert_eq!(result["files"][0]["kind"], "archive_no_models", "{result}");
 }
@@ -1518,11 +1748,26 @@ async fn hostile_paths_never_write_outside_the_upload_folder() {
     assert!(names.contains(&"ctl_name.obj".to_owned()), "{names:?}");
     assert!(names.contains(&"tief.obj".to_owned()), "{names:?}");
     // Names that differ only in case never collide on a case-insensitive volume.
-    assert!(names.contains(&"gleich.obj".to_owned()) && names.contains(&"Gleich (2).obj".to_owned()) || names.contains(&"Gleich.obj".to_owned()) && names.contains(&"gleich (2).obj".to_owned()), "{names:?}");
-    assert!(names.iter().all(|n| !n.starts_with(".archive-staging-") && !n.ends_with(".exe") && !n.ends_with(".sh")), "{names:?}");
+    assert!(
+        names.contains(&"gleich.obj".to_owned()) && names.contains(&"Gleich (2).obj".to_owned())
+            || names.contains(&"Gleich.obj".to_owned())
+                && names.contains(&"gleich (2).obj".to_owned()),
+        "{names:?}"
+    );
+    assert!(
+        names.iter().all(|n| !n.starts_with(".archive-staging-")
+            && !n.ends_with(".exe")
+            && !n.ends_with(".sh")),
+        "{names:?}"
+    );
     // A path no file system accepts makes the whole archive unusable, without residue.
     let f = Fixture::new(true);
-    let (_, result) = run_archive(&f, "tief.zip", &zip_bytes(&[("x.obj", obj(1)), (too_deep.as_str(), obj(2))])).await;
+    let (_, result) = run_archive(
+        &f,
+        "tief.zip",
+        &zip_bytes(&[("x.obj", obj(1)), (too_deep.as_str(), obj(2))]),
+    )
+    .await;
     assert_eq!(result["files"][0]["state"], "invalid", "{result}");
     assert_eq!(result["files"][0]["kind"], "archive_unreadable");
     assert_eq!(upload_names(&f), ["tief.zip"]);
@@ -1534,7 +1779,8 @@ async fn symlink_entries_are_skipped() {
     let f = Fixture::new(true);
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
-    zip.add_symlink("passwd.obj", "/etc/passwd", options).unwrap();
+    zip.add_symlink("passwd.obj", "/etc/passwd", options)
+        .unwrap();
     zip.start_file("echt.obj", options).unwrap();
     zip.write_all(&obj(1)).unwrap();
     let bytes = zip.finish().unwrap().into_inner();
@@ -1547,7 +1793,9 @@ async fn symlink_entries_are_skipped() {
 async fn archives_beyond_the_entry_or_size_limits_are_refused_before_unpacking() {
     // More than 10,000 entries.
     let f = Fixture::new(true);
-    let many: Vec<(String, Vec<u8>)> = (0..=10_000).map(|i| (format!("n{i}.txt"), Vec::new())).collect();
+    let many: Vec<(String, Vec<u8>)> = (0..=10_000)
+        .map(|i| (format!("n{i}.txt"), Vec::new()))
+        .collect();
     let refs: Vec<(&str, Vec<u8>)> = many.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
     let bytes = zip_bytes(&refs);
     assert!(bytes.len() < 1024 * 1024);
@@ -1557,7 +1805,10 @@ async fn archives_beyond_the_entry_or_size_limits_are_refused_before_unpacking()
     assert_eq!(upload_names(&f), ["viele.zip"]);
     // A small archive that claims 3 MiB while the limit is 1 MiB (zip bomb shape).
     let f = Fixture::with_env(true, &[("KATALOG_ARCHIVE_MAX_MB", "1")]);
-    let bomb = zip_bytes(&[("a.obj", obj(1)), ("nullen.bin", vec![0u8; 3 * 1024 * 1024])]);
+    let bomb = zip_bytes(&[
+        ("a.obj", obj(1)),
+        ("nullen.bin", vec![0u8; 3 * 1024 * 1024]),
+    ]);
     assert!(bomb.len() < 100 * 1024, "compresses to almost nothing");
     let (_, result) = run_archive(&f, "bombe.zip", &bomb).await;
     assert_eq!(result["files"][0]["kind"], "archive_too_large", "{result}");
@@ -1569,16 +1820,27 @@ async fn encrypted_and_empty_archives_fail_with_their_own_codes() {
     use std::io::Write;
     let f = Fixture::new(true);
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default().with_aes_encryption(zip::AesMode::Aes256, "pw");
+    let options =
+        zip::write::SimpleFileOptions::default().with_aes_encryption(zip::AesMode::Aes256, "pw");
     zip.start_file("geheim.obj", options).unwrap();
     zip.write_all(&obj(1)).unwrap();
     let (upload, result) = run_archive(&f, "geheim.zip", &zip.finish().unwrap().into_inner()).await;
     assert_eq!(result["files"][0]["kind"], "archive_encrypted", "{result}");
     // The failed archive stays an open, discardable upload.
-    assert_eq!(f.invoke("discard_upload", json!({"uploadId":upload["uploadId"]})).await.status(), 200);
+    assert_eq!(
+        f.invoke("discard_upload", json!({"uploadId":upload["uploadId"]}))
+            .await
+            .status(),
+        200
+    );
     assert!(upload_names(&f).is_empty());
 
-    let (_, result) = run_archive(&f, "nur-bilder.zip", &zip_bytes(&[("a.png", b"x".to_vec())])).await;
+    let (_, result) = run_archive(
+        &f,
+        "nur-bilder.zip",
+        &zip_bytes(&[("a.png", b"x".to_vec())]),
+    )
+    .await;
     assert_eq!(result["files"][0]["kind"], "archive_no_models", "{result}");
 }
 
@@ -1595,10 +1857,19 @@ async fn a_name_conflict_never_overwrites_or_merges() {
     assert_eq!(states(&result, "imported"), 2, "{result}");
     let names = upload_names(&f);
     for expected in ["a (2).obj", "a (3).obj", "paket", "paket.zip"] {
-        assert!(names.contains(&expected.to_owned()), "{expected} in {names:?}");
+        assert!(
+            names.contains(&expected.to_owned()),
+            "{expected} in {names:?}"
+        );
     }
-    assert_eq!(std::fs::read(f.dir.join("models/uploads/a.obj")).unwrap(), existing);
-    assert_eq!(std::fs::read(f.dir.join("models/uploads/paket/keep.txt")).unwrap(), b"mein");
+    assert_eq!(
+        std::fs::read(f.dir.join("models/uploads/a.obj")).unwrap(),
+        existing
+    );
+    assert_eq!(
+        std::fs::read(f.dir.join("models/uploads/paket/keep.txt")).unwrap(),
+        b"mein"
+    );
 }
 
 #[tokio::test]
@@ -1608,7 +1879,12 @@ async fn repeating_the_import_start_is_refused_and_leaves_nothing_behind() {
     assert_eq!(archive_row(&result)["models"], 1);
     let before = upload_names(&f);
     for _ in 0..2 {
-        let again = f.invoke("start_upload_import", json!({"uploadIds":[upload["uploadId"]]})).await;
+        let again = f
+            .invoke(
+                "start_upload_import",
+                json!({"uploadIds":[upload["uploadId"]]}),
+            )
+            .await;
         assert_eq!(again.status(), 409);
     }
     assert_eq!(upload_names(&f), before);
@@ -1617,9 +1893,18 @@ async fn repeating_the_import_start_is_refused_and_leaves_nothing_behind() {
 #[tokio::test]
 async fn an_archive_and_a_plain_upload_can_share_one_job() {
     let f = Fixture::new(true);
-    let archive = f.upload("paket.zip", &zip_bytes(&[("a.obj", obj(1))])).await;
+    let archive = f
+        .upload("paket.zip", &zip_bytes(&[("a.obj", obj(1))]))
+        .await;
     let single = f.upload("einzeln.obj", &obj(2)).await;
-    let job = value(f.invoke("start_upload_import", json!({"uploadIds":[archive["uploadId"], single["uploadId"]]})).await).await;
+    let job = value(
+        f.invoke(
+            "start_upload_import",
+            json!({"uploadIds":[archive["uploadId"], single["uploadId"]]}),
+        )
+        .await,
+    )
+    .await;
     let result = wait_result(&f, &job["jobId"]).await;
     assert_eq!(result["state"], "completed", "{result}");
     assert_eq!(states(&result, "imported"), 2);
@@ -1630,42 +1915,90 @@ async fn an_archive_and_a_plain_upload_can_share_one_job() {
 #[tokio::test]
 async fn cancelling_after_unpacking_removes_the_staging_folder_and_reopens_the_archive() {
     let f = Fixture::new(true);
-    let upload = f.upload("paket.zip", &zip_bytes(&[("a.obj", obj(1))])).await;
+    let upload = f
+        .upload("paket.zip", &zip_bytes(&[("a.obj", obj(1))]))
+        .await;
     let rt = f.app.uploads.as_ref().unwrap();
     let id = upload["uploadId"].as_str().unwrap().to_owned();
-    let entry = rt.store.begin_import(std::slice::from_ref(&id), "job").unwrap().remove(0);
+    let entry = rt
+        .store
+        .begin_import(std::slice::from_ref(&id), "job")
+        .unwrap()
+        .remove(0);
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let upload_cfg = f.app.config.upload.as_ref().unwrap();
-    let context = crate::upload_archive::Context { store: &rt.store, upload: upload_cfg, db_path: &f.app.config.db_path, cancel: &cancel, job_id: "job", timeout: crate::upload_archive::ARCHIVE_TIMEOUT };
+    let context = crate::upload_archive::Context {
+        store: &rt.store,
+        upload: upload_cfg,
+        db_path: &f.app.config.db_path,
+        cancel: &cancel,
+        job_id: "job",
+        timeout: crate::upload_archive::ARCHIVE_TIMEOUT,
+    };
     let seen_staging = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let probe = seen_staging.clone();
     let raise = cancel.clone();
     let dir = f.dir.join("models/uploads");
     crate::upload_archive::AFTER_EXTRACT.with(|hook| {
         *hook.borrow_mut() = Some(Box::new(move || {
-            let staged = std::fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(".archive-staging-"));
+            let staged = std::fs::read_dir(&dir).unwrap().any(|e| {
+                e.unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".archive-staging-")
+            });
             probe.store(staged, std::sync::atomic::Ordering::SeqCst);
             raise.store(true, std::sync::atomic::Ordering::SeqCst);
         }));
     });
     let outcome = crate::upload_archive::expand(&context, &entry, &|_, _| json!({}));
     crate::upload_archive::AFTER_EXTRACT.with(|hook| *hook.borrow_mut() = None);
-    assert!(matches!(outcome, Err(crate::upload_archive::Failure::Cancelled)));
-    assert!(seen_staging.load(std::sync::atomic::Ordering::SeqCst), "the models were unpacked into staging");
+    assert!(matches!(
+        outcome,
+        Err(crate::upload_archive::Failure::Cancelled)
+    ));
+    assert!(
+        seen_staging.load(std::sync::atomic::Ordering::SeqCst),
+        "the models were unpacked into staging"
+    );
     assert_eq!(upload_names(&f), ["paket.zip"]);
     rt.store.reset_importing("job").unwrap();
-    assert_eq!(rt.store.pending_list().unwrap()[0].state, crate::upload_store::UploadState::Uploaded);
+    assert_eq!(
+        rt.store.pending_list().unwrap()[0].state,
+        crate::upload_store::UploadState::Uploaded
+    );
 }
 
 #[tokio::test]
 async fn after_a_restart_an_unpacked_archive_stays_handled_and_its_models_are_open_uploads() {
     let f = Fixture::new(true);
     let rt = f.app.uploads.as_ref().unwrap();
-    let upload = f.upload("paket.zip", &zip_bytes(&[("a.obj", obj(1)), ("b.obj", obj(2))])).await;
-    let entry = rt.store.begin_import(&[upload["uploadId"].as_str().unwrap().to_owned()], "job").unwrap().remove(0);
+    let upload = f
+        .upload(
+            "paket.zip",
+            &zip_bytes(&[("a.obj", obj(1)), ("b.obj", obj(2))]),
+        )
+        .await;
+    let entry = rt
+        .store
+        .begin_import(&[upload["uploadId"].as_str().unwrap().to_owned()], "job")
+        .unwrap()
+        .remove(0);
     let cancel = std::sync::atomic::AtomicBool::new(false);
-    let context = crate::upload_archive::Context { store: &rt.store, upload: f.app.config.upload.as_ref().unwrap(), db_path: &f.app.config.db_path, cancel: &cancel, job_id: "job", timeout: crate::upload_archive::ARCHIVE_TIMEOUT };
-    let done = crate::upload_archive::expand(&context, &entry, &|_, _| json!({"state":"imported","kind":"archive"})).unwrap();
+    let context = crate::upload_archive::Context {
+        store: &rt.store,
+        upload: f.app.config.upload.as_ref().unwrap(),
+        db_path: &f.app.config.db_path,
+        cancel: &cancel,
+        job_id: "job",
+        timeout: crate::upload_archive::ARCHIVE_TIMEOUT,
+    };
+    let done = crate::upload_archive::expand(
+        &context,
+        &entry,
+        &|_, _| json!({"state":"imported","kind":"archive"}),
+    )
+    .unwrap();
     assert_eq!(done.models, 2);
     // The process dies here: the models are journalled as importing, no catalog row exists.
     let restarted = uploads::initialize(&f.app.config).unwrap().unwrap();
@@ -1673,7 +2006,13 @@ async fn after_a_restart_an_unpacked_archive_stays_handled_and_its_models_are_op
     let pending = restarted.store.pending_list().unwrap();
     // Two open models plus the handled archive.
     assert_eq!(pending.len(), 3, "{pending:?}");
-    assert_eq!(pending.iter().filter(|e| e.state == crate::upload_store::UploadState::Uploaded).count(), 2);
+    assert_eq!(
+        pending
+            .iter()
+            .filter(|e| e.state == crate::upload_store::UploadState::Uploaded)
+            .count(),
+        2
+    );
     let all = restarted.store.list().unwrap();
     let archive = all.iter().find(|e| e.name == "paket.zip").unwrap();
     assert_eq!(archive.state, crate::upload_store::UploadState::Imported);
@@ -1688,12 +2027,18 @@ fn set_hook(name: &str, hook: crate::upload_archive::Hook) {
     hooks.push((name.to_owned(), hook));
 }
 fn clear_hook(name: &str) {
-    crate::upload_archive::HOOKS.lock().unwrap().retain(|(n, _)| n != name);
+    crate::upload_archive::HOOKS
+        .lock()
+        .unwrap()
+        .retain(|(n, _)| n != name);
 }
 async fn wait_long(f: &Fixture, job: &Value) -> Value {
     for _ in 0..1000 {
         let result = value(f.invoke("get_import_result", json!({"jobId":job})).await).await;
-        if matches!(result["state"].as_str(), Some("completed" | "failed" | "cancelled")) {
+        if matches!(
+            result["state"].as_str(),
+            Some("completed" | "failed" | "cancelled")
+        ) {
             return result;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -1701,7 +2046,11 @@ async fn wait_long(f: &Fixture, job: &Value) -> Value {
     panic!("import job did not complete");
 }
 async fn open_uploads(f: &Fixture) -> Value {
-    value(f.send(f.request("GET", "/api/uploads", Body::empty())).await).await
+    value(
+        f.send(f.request("GET", "/api/uploads", Body::empty()))
+            .await,
+    )
+    .await
 }
 
 #[tokio::test]
@@ -1719,14 +2068,25 @@ async fn more_models_than_the_open_upload_limit_get_their_own_code() {
 async fn a_transient_store_failure_hands_the_archive_back_and_the_import_can_be_repeated() {
     let f = Fixture::new(true);
     let name = "knapp.zip";
-    set_hook(name, crate::upload_archive::Hook { fail_before_adopt: Some(crate::upload_store::StoreError::new(507, "no_space")), ..Default::default() });
+    set_hook(
+        name,
+        crate::upload_archive::Hook {
+            fail_before_adopt: Some(crate::upload_store::StoreError::new(507, "no_space")),
+            ..Default::default()
+        },
+    );
     let (upload, result) = run_archive(&f, name, &zip_bytes(&[("a.obj", obj(1))])).await;
     assert_eq!(result["files"][0]["state"], "uploaded", "{result}");
     assert_eq!(result["files"][0]["kind"], "no_space");
     assert_eq!(upload_names(&f), [name], "staging removed, no model left");
     assert_eq!(open_uploads(&f).await[0]["state"], "uploaded");
     clear_hook(name);
-    let start = f.invoke("start_upload_import", json!({"uploadIds":[upload["uploadId"]]})).await;
+    let start = f
+        .invoke(
+            "start_upload_import",
+            json!({"uploadIds":[upload["uploadId"]]}),
+        )
+        .await;
     assert_eq!(start.status(), 200);
     let job = value(start).await["jobId"].clone();
     let again = wait_long(&f, &job).await;
@@ -1738,7 +2098,8 @@ async fn a_checksum_error_while_unpacking_means_a_damaged_archive() {
     use std::io::Write;
     let f = Fixture::new(true);
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     zip.start_file("a.obj", options).unwrap();
     zip.write_all(&obj(1)).unwrap();
     let mut bytes = zip.finish().unwrap().into_inner();
@@ -1754,8 +2115,20 @@ async fn a_checksum_error_while_unpacking_means_a_damaged_archive() {
 async fn unpacking_that_takes_too_long_is_stopped_and_cleaned_up() {
     let f = Fixture::new(true);
     let name = "langsam.zip";
-    set_hook(name, crate::upload_archive::Hook { delay_per_entry: Some(std::time::Duration::from_millis(300)), timeout: Some(std::time::Duration::from_millis(500)), ..Default::default() });
-    let bytes = zip_bytes(&[("a.obj", obj(1)), ("b.obj", obj(2)), ("c.obj", obj(3)), ("d.obj", obj(4))]);
+    set_hook(
+        name,
+        crate::upload_archive::Hook {
+            delay_per_entry: Some(std::time::Duration::from_millis(300)),
+            timeout: Some(std::time::Duration::from_millis(500)),
+            ..Default::default()
+        },
+    );
+    let bytes = zip_bytes(&[
+        ("a.obj", obj(1)),
+        ("b.obj", obj(2)),
+        ("c.obj", obj(3)),
+        ("d.obj", obj(4)),
+    ]);
     let (_, result) = run_archive(&f, name, &bytes).await;
     clear_hook(name);
     assert_eq!(result["files"][0]["kind"], "archive_timeout", "{result}");
@@ -1766,19 +2139,52 @@ async fn unpacking_that_takes_too_long_is_stopped_and_cleaned_up() {
 async fn cancelling_over_http_in_the_middle_of_unpacking_leaves_nothing_behind() {
     let f = Fixture::new(true);
     let name = "abbruch.zip";
-    set_hook(name, crate::upload_archive::Hook { delay_per_entry: Some(std::time::Duration::from_millis(400)), ..Default::default() });
-    let bytes = zip_bytes(&[("a.obj", obj(1)), ("b.obj", obj(2)), ("c.obj", obj(3)), ("d.obj", obj(4)), ("e.obj", obj(5))]);
+    set_hook(
+        name,
+        crate::upload_archive::Hook {
+            delay_per_entry: Some(std::time::Duration::from_millis(400)),
+            ..Default::default()
+        },
+    );
+    let bytes = zip_bytes(&[
+        ("a.obj", obj(1)),
+        ("b.obj", obj(2)),
+        ("c.obj", obj(3)),
+        ("d.obj", obj(4)),
+        ("e.obj", obj(5)),
+    ]);
     let upload = f.upload(name, &bytes).await;
-    let job = value(f.invoke("start_upload_import", json!({"uploadIds":[upload["uploadId"]]})).await).await["jobId"].clone();
+    let job = value(
+        f.invoke(
+            "start_upload_import",
+            json!({"uploadIds":[upload["uploadId"]]}),
+        )
+        .await,
+    )
+    .await["jobId"]
+        .clone();
     // Wait until the staging folder shows that unpacking is under way.
     for _ in 0..500 {
-        if upload_names(&f).iter().any(|n| n.starts_with(".archive-staging-")) {
+        if upload_names(&f)
+            .iter()
+            .any(|n| n.starts_with(".archive-staging-"))
+        {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    assert!(upload_names(&f).iter().any(|n| n.starts_with(".archive-staging-")), "unpacking started");
-    assert_eq!(f.invoke("cancel_import", json!({"jobId":job})).await.status(), 200);
+    assert!(
+        upload_names(&f)
+            .iter()
+            .any(|n| n.starts_with(".archive-staging-")),
+        "unpacking started"
+    );
+    assert_eq!(
+        f.invoke("cancel_import", json!({"jobId":job}))
+            .await
+            .status(),
+        200
+    );
     let result = wait_long(&f, &job).await;
     clear_hook(name);
     assert_eq!(result["state"], "cancelled", "{result}");
@@ -1789,7 +2195,15 @@ async fn cancelling_over_http_in_the_middle_of_unpacking_leaves_nothing_behind()
     assert_eq!(archive_row(&again)["models"], 5, "{again}");
 }
 async fn run_archive_again(f: &Fixture, upload: &Value) -> ((), Value) {
-    let job = value(f.invoke("start_upload_import", json!({"uploadIds":[upload["uploadId"]]})).await).await["jobId"].clone();
+    let job = value(
+        f.invoke(
+            "start_upload_import",
+            json!({"uploadIds":[upload["uploadId"]]}),
+        )
+        .await,
+    )
+    .await["jobId"]
+        .clone();
     ((), wait_long(f, &job).await)
 }
 
@@ -1799,17 +2213,45 @@ async fn a_handled_archive_stays_listed_and_can_be_discarded_without_touching_it
     let (upload, result) = run_archive(&f, "paket.zip", &zip_bytes(&[("a.obj", obj(1))])).await;
     assert_eq!(states(&result, "imported"), 1);
     let listed = open_uploads(&f).await;
-    let row = listed.as_array().unwrap().iter().find(|e| e["name"] == "paket.zip").expect("archive listed");
+    let row = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "paket.zip")
+        .expect("archive listed");
     assert_eq!(row["state"], "imported");
     assert_eq!(row["archive"], true);
     // It cannot be imported again, but it can be discarded.
-    assert_eq!(f.invoke("start_upload_import", json!({"uploadIds":[upload["uploadId"]]})).await.status(), 409);
-    assert_eq!(f.invoke("discard_upload", json!({"uploadId":upload["uploadId"]})).await.status(), 200);
+    assert_eq!(
+        f.invoke(
+            "start_upload_import",
+            json!({"uploadIds":[upload["uploadId"]]})
+        )
+        .await
+        .status(),
+        409
+    );
+    assert_eq!(
+        f.invoke("discard_upload", json!({"uploadId":upload["uploadId"]}))
+            .await
+            .status(),
+        200
+    );
     assert_eq!(upload_names(&f), ["a.obj"]);
     let listed = open_uploads(&f).await;
-    assert!(listed.as_array().unwrap().iter().all(|e| e["name"] != "paket.zip"));
+    assert!(listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|e| e["name"] != "paket.zip"));
     // The imported model keeps working in the catalog.
-    let file_id = result["files"].as_array().unwrap().iter().find(|x| x["name"] == "a.obj").unwrap()["fileId"].clone();
+    let file_id = result["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["name"] == "a.obj")
+        .unwrap()["fileId"]
+        .clone();
     assert!(file_id.is_string());
 }
 
@@ -1817,14 +2259,37 @@ async fn a_handled_archive_stays_listed_and_can_be_discarded_without_touching_it
 async fn maintenance_upload_import_and_upload_readers_use_shared_barrier() {
     let f = Fixture::new(true);
     let barrier = &f.app.geometry.barrier;
-    let window = barrier.enter_draining(std::time::Duration::from_secs(1)).await.unwrap();
-    let response = f.invoke("start_upload_import", json!({"uploadIds":["unused"]})).await;
+    let window = barrier
+        .enter_draining(std::time::Duration::from_secs(1))
+        .await
+        .unwrap();
+    let response = f
+        .invoke("start_upload_import", json!({"uploadIds":["unused"]}))
+        .await;
     assert_eq!(response.status(), 503);
-    let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
-    assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap()["message"], "maintenance");
-    assert_eq!(f.send(f.request("GET", "/api/uploads", Body::empty())).await.status(), 200);
-    let window = window.enter_exclusive(std::time::Duration::from_secs(1)).await.unwrap();
-    assert_eq!(f.send(f.request("GET", "/api/uploads", Body::empty())).await.status(), 503);
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["message"],
+        "maintenance"
+    );
+    assert_eq!(
+        f.send(f.request("GET", "/api/uploads", Body::empty()))
+            .await
+            .status(),
+        200
+    );
+    let window = window
+        .enter_exclusive(std::time::Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(
+        f.send(f.request("GET", "/api/uploads", Body::empty()))
+            .await
+            .status(),
+        503
+    );
     window.release();
 }
 
@@ -1841,30 +2306,49 @@ async fn maintenance_drains_import_worker_through_cancellation_and_reconciliatio
         released.recv().unwrap();
     });
     ready.await.unwrap();
-    let response = f.invoke("start_upload_import", json!({"uploadIds":[upload["uploadId"]]})).await;
+    let response = f
+        .invoke(
+            "start_upload_import",
+            json!({"uploadIds":[upload["uploadId"]]}),
+        )
+        .await;
     assert_eq!(response.status(), 200);
     let job = value(response).await;
     let barrier = &f.app.geometry.barrier;
     assert_eq!(barrier.snapshot().writers, 1);
-    let window = barrier.enter_draining(std::time::Duration::from_secs(2)).await.unwrap();
+    let window = barrier
+        .enter_draining(std::time::Duration::from_secs(2))
+        .await
+        .unwrap();
     assert_eq!(barrier.snapshot().writers, 0);
     unlock.send(()).unwrap();
     holder.join().unwrap();
-    let result = value(f.invoke("get_import_state", json!({"jobId":job["jobId"]})).await).await;
+    let result = value(
+        f.invoke("get_import_state", json!({"jobId":job["jobId"]}))
+            .await,
+    )
+    .await;
     assert_eq!(result["state"], "cancelled");
     let conn = db::open_read_only(&f.app.config.db_path).unwrap();
-    assert_eq!(conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
     window.release();
 }
 
 fn source_catalog_count(f: &Fixture) -> i64 {
     let conn = db::open_read_only(&f.app.config.db_path).unwrap();
-    conn.query_row("SELECT count(*) FROM files", [], |row| row.get(0)).unwrap()
+    conn.query_row("SELECT count(*) FROM files", [], |row| row.get(0))
+        .unwrap()
 }
 
 fn source_fixture(in_place: bool) -> Fixture {
     let mut f = Fixture::new(true);
-    let root = f.dir.join(if in_place { "models/source" } else { "source" });
+    let root = f
+        .dir
+        .join(if in_place { "models/source" } else { "source" });
     std::fs::create_dir(&root).unwrap();
     std::fs::write(root.join("source.obj"), MODEL).unwrap();
     Arc::get_mut(&mut f.app).unwrap().config.source_roots = vec![root];
@@ -1876,7 +2360,9 @@ async fn source_import_http_copies_byte_equal_and_imports_in_place() {
     for in_place in [false, true] {
         let f = source_fixture(in_place);
         let source = f.app.config.source_roots[0].join("source.obj");
-        let response = f.invoke("start_source_import", json!({"rootIdx":0,"rel":""})).await;
+        let response = f
+            .invoke("start_source_import", json!({"rootIdx":0,"rel":""}))
+            .await;
         assert_eq!(response.status(), 200);
         let id = value(response).await["jobId"].clone();
         let result = wait_result(&f, &id).await;
@@ -1885,7 +2371,9 @@ async fn source_import_http_copies_byte_equal_and_imports_in_place() {
         assert_eq!(std::fs::read(&source).unwrap(), MODEL);
         assert_eq!(source_catalog_count(&f), 1);
         assert_eq!(f.dir.join("models/source.obj").exists(), !in_place);
-        assert!(!result.to_string().contains(&f.dir.to_string_lossy().to_string()));
+        assert!(!result
+            .to_string()
+            .contains(&f.dir.to_string_lossy().to_string()));
     }
 }
 
@@ -1896,13 +2384,19 @@ async fn source_import_http_rejects_paths_links_and_replaced_root() {
     std::os::unix::fs::symlink("/proc", root.join("proc")).unwrap();
     std::os::unix::fs::symlink(f.dir.join("models"), root.join("outside")).unwrap();
     for (idx, rel) in [(0, ".."), (0, "/etc"), (7, "")] {
-        let response = f.invoke("start_source_import", json!({"rootIdx":idx,"rel":rel})).await;
+        let response = f
+            .invoke("start_source_import", json!({"rootIdx":idx,"rel":rel}))
+            .await;
         assert_eq!(response.status(), 400, "{rel}");
         assert_eq!(value(response).await["message"], "sourceRootNotAllowed");
         assert_eq!(source_catalog_count(&f), 0);
     }
     for rel in ["proc", "outside"] {
-        let start = value(f.invoke("start_source_import", json!({"rootIdx":0,"rel":rel})).await).await;
+        let start = value(
+            f.invoke("start_source_import", json!({"rootIdx":0,"rel":rel}))
+                .await,
+        )
+        .await;
         let result = wait_result(&f, &start["jobId"]).await;
         assert_eq!(result["state"], "failed");
         assert_eq!(source_catalog_count(&f), 0);
@@ -1911,18 +2405,45 @@ async fn source_import_http_rejects_paths_links_and_replaced_root() {
     std::os::unix::fs::symlink(f.dir.join("old-source"), root).unwrap();
     let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
     assert_eq!(wait_result(&f, &start["jobId"]).await["state"], "failed");
-    assert_eq!(std::fs::read(f.dir.join("old-source/source.obj")).unwrap(), MODEL);
+    assert_eq!(
+        std::fs::read(f.dir.join("old-source/source.obj")).unwrap(),
+        MODEL
+    );
 }
 
 #[tokio::test]
 async fn source_import_http_obeys_import_gate_and_authentication() {
     let f = source_fixture(false);
-    let permit = f.app.uploads.as_ref().unwrap().active.clone().try_acquire_owned().unwrap();
-    assert_eq!(f.invoke("start_source_import", json!({"rootIdx":0})).await.status(), 503);
+    let permit = f
+        .app
+        .uploads
+        .as_ref()
+        .unwrap()
+        .active
+        .clone()
+        .try_acquire_owned()
+        .unwrap();
+    assert_eq!(
+        f.invoke("start_source_import", json!({"rootIdx":0}))
+            .await
+            .status(),
+        503
+    );
     drop(permit);
-    let mut request = f.request("POST", "/api/invoke/start_source_import", Body::from(r#"{"rootIdx":0}"#));
+    let mut request = f.request(
+        "POST",
+        "/api/invoke/start_source_import",
+        Body::from(r#"{"rootIdx":0}"#),
+    );
     request.headers_mut().remove("cookie");
-    assert_eq!(router(f.app.clone()).oneshot(request).await.unwrap().status(), 401);
+    assert_eq!(
+        router(f.app.clone())
+            .oneshot(request)
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
     assert_eq!(source_catalog_count(&f), 0);
 }
 
@@ -1932,12 +2453,22 @@ async fn source_import_http_rejects_start_during_streaming_upload() {
     let (tx, rx) = tokio::sync::mpsc::channel(2);
     let waiting = Arc::new(AtomicU64::new(0));
     let mut request = f.upload_request("stream.obj", MODEL);
-    *request.body_mut() = Body::new(ObservedBody { rx, waiting: waiting.clone() });
+    *request.body_mut() = Body::new(ObservedBody {
+        rx,
+        waiting: waiting.clone(),
+    });
     let app = f.app.clone();
     let task = tokio::spawn(async move { router(app).oneshot(request).await.unwrap() });
     wait_for_body_poll(&waiting, 0).await;
-    assert_eq!(f.invoke("start_source_import", json!({"rootIdx":0})).await.status(), 503);
-    tx.send(Ok(axum::body::Bytes::from_static(MODEL))).await.unwrap();
+    assert_eq!(
+        f.invoke("start_source_import", json!({"rootIdx":0}))
+            .await
+            .status(),
+        503
+    );
+    tx.send(Ok(axum::body::Bytes::from_static(MODEL)))
+        .await
+        .unwrap();
     drop(tx);
     assert_eq!(task.await.unwrap().status(), 200);
     let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
@@ -1959,18 +2490,33 @@ async fn source_import_http_cancel_keeps_source_and_releases_worker_guard() {
     let start = value(f.invoke("start_source_import", json!({"rootIdx":0})).await).await;
     let target = f.dir.join("models/source.obj");
     for _ in 0..100 {
-        if target.exists() { break; }
+        if target.exists() {
+            break;
+        }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert!(target.exists());
     assert!(f.app.geometry.barrier.snapshot().writers > 0);
-    assert_eq!(f.send(f.upload_request("blocked.obj", MODEL)).await.status(), 503);
-    assert_eq!(f.invoke("cancel_import", json!({"jobId":start["jobId"]})).await.status(), 200);
+    assert_eq!(
+        f.send(f.upload_request("blocked.obj", MODEL))
+            .await
+            .status(),
+        503
+    );
+    assert_eq!(
+        f.invoke("cancel_import", json!({"jobId":start["jobId"]}))
+            .await
+            .status(),
+        200
+    );
     release_tx.send(()).unwrap();
     holder.join().unwrap();
     assert_eq!(wait_result(&f, &start["jobId"]).await["state"], "cancelled");
     assert!(!target.exists());
-    assert_eq!(std::fs::read(f.dir.join("source/source.obj")).unwrap(), MODEL);
+    assert_eq!(
+        std::fs::read(f.dir.join("source/source.obj")).unwrap(),
+        MODEL
+    );
     assert_eq!(source_catalog_count(&f), 0);
     assert_eq!(f.app.geometry.barrier.snapshot().writers, 0);
 }
@@ -1985,12 +2531,22 @@ async fn source_import_http_target_folder_and_collision_preserve_existing_bytes(
         let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
         db::ensure_folder_path(&conn, &f.dir.join("models"), &target).unwrap()
     };
-    let start = value(f.invoke("start_source_import", json!({
-        "rootIdx":0,"targetFolderId":folder_id.to_string()
-    })).await).await;
+    let start = value(
+        f.invoke(
+            "start_source_import",
+            json!({
+                "rootIdx":0,"targetFolderId":folder_id.to_string()
+            }),
+        )
+        .await,
+    )
+    .await;
     let result = wait_result(&f, &start["jobId"]).await;
     assert_eq!(result["state"], "completed", "{result}");
-    assert_eq!(std::fs::read(target.join("source.obj")).unwrap(), b"existing");
+    assert_eq!(
+        std::fs::read(target.join("source.obj")).unwrap(),
+        b"existing"
+    );
     assert_eq!(std::fs::read(target.join("source (1).obj")).unwrap(), MODEL);
     assert_eq!(source_catalog_count(&f), 1);
 }

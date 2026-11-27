@@ -9,7 +9,11 @@ fn main() {
 /// (tests, `tauri dev`) gets an empty placeholder, which the app treats as "engine missing".
 fn ensure_engine_placeholder() {
     let target = std::env::var("TARGET").unwrap_or_default();
-    let exe = if target.contains("windows") { ".exe" } else { "" };
+    let exe = if target.contains("windows") {
+        ".exe"
+    } else {
+        ""
+    };
     let dir = std::path::Path::new("binaries");
     let path = dir.join(format!("mf-splitter-engine-{target}{exe}"));
     if !path.exists() {

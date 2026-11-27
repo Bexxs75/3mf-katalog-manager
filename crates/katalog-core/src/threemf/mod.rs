@@ -13,11 +13,11 @@ pub mod source;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-pub use error::ThreeMfError;
-pub use slice_info::SliceInfo;
-use crate::geometry::{BoundingBox, RenderMesh, RenderColor, RenderGroup};
+use crate::geometry::{BoundingBox, RenderColor, RenderGroup, RenderMesh};
 use container::PackageParts;
+pub use error::ThreeMfError;
 use geometry::Matrix3x4;
+pub use slice_info::SliceInfo;
 
 #[derive(Debug, Clone)]
 pub struct ThreeMfMaterial {
@@ -64,7 +64,10 @@ pub fn extract_render_meshes_from_path(path: &Path) -> Result<Vec<RenderMesh>, T
 }
 
 /// Same as above, but under the web budgets (unpacked bytes, vertices, triangles).
-pub fn extract_render_meshes_from_path_web(path: &Path, limits: crate::import::files::WebImportLimits) -> Result<Vec<RenderMesh>, ThreeMfError> {
+pub fn extract_render_meshes_from_path_web(
+    path: &Path,
+    limits: crate::import::files::WebImportLimits,
+) -> Result<Vec<RenderMesh>, ThreeMfError> {
     let file = crate::safe_file::open_regular(path)?;
     let package = container::read_web_geometry_package(file, limits)?;
     extract_render_meshes(&package)
@@ -91,26 +94,37 @@ struct WorkBudget {
 
 impl WorkBudget {
     fn new() -> Self {
-        Self { visits_left: MAX_OBJECT_VISITS, vertices_left: MAX_INSTANCED_VERTICES, triangles_left: MAX_INSTANCED_TRIANGLES, preview_triangles: 0 }
+        Self {
+            visits_left: MAX_OBJECT_VISITS,
+            vertices_left: MAX_INSTANCED_VERTICES,
+            triangles_left: MAX_INSTANCED_TRIANGLES,
+            preview_triangles: 0,
+        }
     }
 
     fn visit(&mut self) -> Result<(), ThreeMfError> {
         self.visits_left = self.visits_left.checked_sub(1).ok_or_else(|| {
-            ThreeMfError::ResourceLimitExceeded(format!("more than {MAX_OBJECT_VISITS} object instances"))
+            ThreeMfError::ResourceLimitExceeded(format!(
+                "more than {MAX_OBJECT_VISITS} object instances"
+            ))
         })?;
         Ok(())
     }
 
     fn triangles(&mut self, count: usize) -> Result<(), ThreeMfError> {
         self.triangles_left = self.triangles_left.checked_sub(count).ok_or_else(|| {
-            ThreeMfError::ResourceLimitExceeded(format!("more than {MAX_INSTANCED_TRIANGLES} instanced triangles"))
+            ThreeMfError::ResourceLimitExceeded(format!(
+                "more than {MAX_INSTANCED_TRIANGLES} instanced triangles"
+            ))
         })?;
         Ok(())
     }
 
     fn vertices(&mut self, count: usize) -> Result<(), ThreeMfError> {
         self.vertices_left = self.vertices_left.checked_sub(count).ok_or_else(|| {
-            ThreeMfError::ResourceLimitExceeded(format!("more than {MAX_INSTANCED_VERTICES} instanced vertices"))
+            ThreeMfError::ResourceLimitExceeded(format!(
+                "more than {MAX_INSTANCED_VERTICES} instanced vertices"
+            ))
         })?;
         Ok(())
     }
@@ -165,7 +179,12 @@ pub fn extract_render_meshes(package: &PackageParts) -> Result<Vec<RenderMesh>, 
         if let Some(number) = package.plate_assignments.objects.get(&item.object_id) {
             for mesh in &mut collected.meshes[start..] {
                 mesh.plate = Some(*number);
-                mesh.plate_name = package.plate_assignments.plates.get(number).and_then(Option::as_deref).map(display_name);
+                mesh.plate_name = package
+                    .plate_assignments
+                    .plates
+                    .get(number)
+                    .and_then(Option::as_deref)
+                    .map(display_name);
             }
         }
     }
@@ -224,14 +243,22 @@ fn slicer_indices(
             Some((_, areas)) => paint::dominant(areas, extruder),
             None => mesh.paint.get(i).copied().unwrap_or(0),
         };
-        let filament = if state == 0 { source.extruder } else { u32::from(state) } as usize;
+        let filament = if state == 0 {
+            source.extruder
+        } else {
+            u32::from(state)
+        } as usize;
         let color_index = match resolved.get_mut(filament) {
             Some(Some(index)) => *index,
             Some(slot) => {
-                let index = filaments.get(filament.wrapping_sub(1)).cloned().flatten().map(|color| {
-                    palette.push(color);
-                    palette.len() - 1
-                });
+                let index = filaments
+                    .get(filament.wrapping_sub(1))
+                    .cloned()
+                    .flatten()
+                    .map(|color| {
+                        palette.push(color);
+                        palette.len() - 1
+                    });
                 *slot = Some(index);
                 index
             }
@@ -243,7 +270,11 @@ fn slicer_indices(
     let mut indices = Vec::with_capacity(mesh.triangles.len());
     let mut groups = Vec::new();
     for (color_index, triangles) in buckets {
-        groups.push(RenderGroup { start: indices.len() * 3, count: triangles.len() * 3, color_index });
+        groups.push(RenderGroup {
+            start: indices.len() * 3,
+            count: triangles.len() * 3,
+            color_index,
+        });
         indices.extend(triangles);
     }
     (indices, groups, palette, missing)
@@ -280,10 +311,13 @@ fn collect_render_meshes<'a>(
     if is_model_geometry {
         if let Some(mesh) = &object.mesh {
             if !mesh.triangles.is_empty() {
-                budget.preview_triangles = budget.preview_triangles.saturating_add(mesh.triangles.len());
+                budget.preview_triangles = budget
+                    .preview_triangles
+                    .saturating_add(mesh.triangles.len());
                 if budget.preview_triangles > model_xml::MAX_PREVIEW_TRIANGLES {
                     return Err(ThreeMfError::ResourceLimitExceeded(format!(
-                        "model too large for 3D preview ({} triangles)", budget.preview_triangles
+                        "model too large for 3D preview ({} triangles)",
+                        budget.preview_triangles
                     )));
                 }
                 budget.vertices(mesh.vertices.len())?;
@@ -301,16 +335,24 @@ fn collect_render_meshes<'a>(
                 };
                 let (indices, groups, palette) = material_indices(model, object, mesh);
                 out.meshes.push(RenderMesh {
-                    positions, indices, groups, palette,
+                    positions,
+                    indices,
+                    groups,
+                    palette,
                     object_name: object.name.as_deref().map(display_name),
                     ..Default::default()
                 });
-                let in_group = |pid: Option<&str>| pid.is_some_and(|pid| model.color_groups.contains(pid));
+                let in_group =
+                    |pid: Option<&str>| pid.is_some_and(|pid| model.color_groups.contains(pid));
                 out.sources.push(SlicerSource {
                     mesh,
                     extruder: package.slicer_colors.extruder(scope.object, scope.part),
-                    unread_group: !model.color_groups.is_empty() && (in_group(object.pid.as_deref())
-                        || mesh.properties.iter().any(|(pid, _)| in_group(pid.as_deref()))),
+                    unread_group: !model.color_groups.is_empty()
+                        && (in_group(object.pid.as_deref())
+                            || mesh
+                                .properties
+                                .iter()
+                                .any(|(pid, _)| in_group(pid.as_deref()))),
                 });
             }
         }
@@ -321,7 +363,11 @@ fn collect_render_meshes<'a>(
             transform.compose(&component.transform.unwrap_or_else(Matrix3x4::identity));
         let child_file = component.path.as_deref().or(file);
         let child_scope = SlicerScope {
-            part: if scope.at_build_object { Some(component.object_id.as_str()) } else { scope.part },
+            part: if scope.at_build_object {
+                Some(component.object_id.as_str())
+            } else {
+                scope.part
+            },
             at_build_object: false,
             ..scope
         };
@@ -355,7 +401,10 @@ fn display_name(name: &str) -> String {
 
 /// `#RRGGBB` or `#RRGGBBAA` as lowercase `#rrggbb`; the preview ignores alpha.
 fn normalize_color(c: &str) -> Option<String> {
-    if !matches!(c.len(), 7 | 9) || !c.starts_with('#') || !c[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !matches!(c.len(), 7 | 9)
+        || !c.starts_with('#')
+        || !c[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    {
         return None;
     }
     Some(c[..7].to_ascii_lowercase())
@@ -373,15 +422,24 @@ fn material_indices(
     for (i, tri) in mesh.triangles.iter().enumerate() {
         let property = mesh.properties.get(i);
         // A triangle can inherit the property group while overriding its index.
-        let pid = property.and_then(|p| p.0.as_deref()).or(object.pid.as_deref());
+        let pid = property
+            .and_then(|p| p.0.as_deref())
+            .or(object.pid.as_deref());
         let index = property.and_then(|p| p.1).or(object.pindex);
         // Resolve each property once, rather than allocating a color per triangle.
         let color_index = *resolved.entry((pid, index)).or_insert_with(|| {
-            let material = pid.zip(index)
+            let material = pid
+                .zip(index)
                 .and_then(|(pid, index)| model.material_groups.get(pid)?.get(index))?;
             let color = normalize_color(material.display_color.as_deref()?)?;
-            let color = RenderColor { name: display_name(&material.name), color, filament: None };
-            if let Some(index) = palette_indices.get(&color) { return Some(*index); }
+            let color = RenderColor {
+                name: display_name(&material.name),
+                color,
+                filament: None,
+            };
+            if let Some(index) = palette_indices.get(&color) {
+                return Some(*index);
+            }
             let index = palette.len();
             palette_indices.insert(color.clone(), index);
             palette.push(color);
@@ -389,11 +447,17 @@ fn material_indices(
         });
         buckets.entry(color_index).or_default().push(*tri);
     }
-    if palette.is_empty() { return (mesh.triangles.clone(), Vec::new(), palette); }
+    if palette.is_empty() {
+        return (mesh.triangles.clone(), Vec::new(), palette);
+    }
     let mut indices = Vec::with_capacity(mesh.triangles.len());
     let mut groups = Vec::new();
     for (color_index, triangles) in buckets {
-        groups.push(RenderGroup { start: indices.len() * 3, count: triangles.len() * 3, color_index });
+        groups.push(RenderGroup {
+            start: indices.len() * 3,
+            count: triangles.len() * 3,
+            color_index,
+        });
         indices.extend(triangles);
     }
     (indices, groups, palette)
@@ -405,7 +469,10 @@ fn parse_3mf_reader<R: std::io::Read + std::io::Seek>(
     document_from_package(container::read_package(reader)?)
 }
 
-pub(crate) fn parse_web_reader<R: std::io::Read + std::io::Seek>(reader: R, limits: crate::import::files::WebImportLimits) -> Result<ThreeMfDocument, ThreeMfError> {
+pub(crate) fn parse_web_reader<R: std::io::Read + std::io::Seek>(
+    reader: R,
+    limits: crate::import::files::WebImportLimits,
+) -> Result<ThreeMfDocument, ThreeMfError> {
     document_from_package(container::read_web_package(reader, limits)?)
 }
 
@@ -418,7 +485,6 @@ pub struct PlateDimensions {
 }
 
 fn document_from_package(package: PackageParts) -> Result<ThreeMfDocument, ThreeMfError> {
-
     let (bbox, volume_mm3, tagging_extent_mm, plate_dimensions) = resolve_geometry(&package)?;
 
     let dimensions_mm = bbox.is_valid().then(|| bbox.size());
@@ -457,7 +523,10 @@ fn resolve_geometry(package: &PackageParts) -> Result<ResolvedGeometry, ThreeMfE
 
     let mut budget = WorkBudget::new();
     for item in &package.root_model.build_items {
-        complete_assignments &= package.plate_assignments.objects.contains_key(&item.object_id);
+        complete_assignments &= package
+            .plate_assignments
+            .objects
+            .contains_key(&item.object_id);
         let transform = item.transform.unwrap_or_else(Matrix3x4::identity);
         let mut path = Vec::new();
         let mut item_box = BoundingBox::empty();
@@ -485,15 +554,28 @@ fn resolve_geometry(package: &PackageParts) -> Result<ResolvedGeometry, ThreeMfE
     }
 
     // Incomplete optional metadata must not silently exclude unassigned geometry.
-    let tagging_extent_mm = complete_assignments.then(|| plate_boxes.values()
-        .flat_map(|bbox: &BoundingBox| bbox.size()).fold(0.0_f64, f64::max))
+    let tagging_extent_mm = complete_assignments
+        .then(|| {
+            plate_boxes
+                .values()
+                .flat_map(|bbox: &BoundingBox| bbox.size())
+                .fold(0.0_f64, f64::max)
+        })
         .filter(|_| !plate_boxes.is_empty());
     let plate_dimensions = (complete_assignments && !plate_boxes.is_empty()).then(|| {
-        plate_boxes.into_iter().map(|(number, bbox)| PlateDimensions {
-            number,
-            name: package.plate_assignments.plates.get(&number).cloned().flatten(),
-            dimensions_mm: bbox.size(),
-        }).collect()
+        plate_boxes
+            .into_iter()
+            .map(|(number, bbox)| PlateDimensions {
+                number,
+                name: package
+                    .plate_assignments
+                    .plates
+                    .get(&number)
+                    .cloned()
+                    .flatten(),
+                dimensions_mm: bbox.size(),
+            })
+            .collect()
     });
     Ok((bbox, volume_mm3, tagging_extent_mm, plate_dimensions))
 }
@@ -575,7 +657,10 @@ mod tests {
     fn size_tags(doc: &ThreeMfDocument) -> Vec<String> {
         crate::tagging::suggest_tags(&crate::tagging::TaggingContext {
             file_name: "test.3mf",
-            dimensions_mm: doc.tagging_extent_mm.map(|extent| [extent; 3]).or(doc.dimensions_mm),
+            dimensions_mm: doc
+                .tagging_extent_mm
+                .map(|extent| [extent; 3])
+                .or(doc.dimensions_mm),
             object_count: Some(doc.object_count as i64),
             materials: &[],
         })
@@ -583,28 +668,40 @@ mod tests {
 
     #[test]
     fn plate_dimensions_preserve_sizes_names_and_workspace_extent() {
-        let sizes = [[144.0, 108.0, 2.5], [28.5, 126.0, 162.0], [108.0, 150.0, 1.4]];
+        let sizes = [
+            [144.0, 108.0, 2.5],
+            [28.5, 126.0, 162.0],
+            [108.0, 150.0, 1.4],
+        ];
         let names = ["lithophane", "photo frame", "light guide plate"];
         let mut objects = String::new();
         let mut settings = String::from("<config>");
         for (index, [x, y, z]) in sizes.iter().enumerate() {
             let id = index + 1;
-            objects.push_str(&format!(r#"<object id="{id}"><mesh><vertices>
+            objects.push_str(&format!(
+                r#"<object id="{id}"><mesh><vertices>
                 <vertex x="0" y="0" z="0"/><vertex x="{x}" y="{y}" z="0"/>
                 <vertex x="0" y="0" z="{z}"/></vertices><triangles>
-                <triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>"#));
+                <triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>"#
+            ));
             settings.push_str(&format!(r#"<plate><metadata key="plater_id" value="{id}"/>
                 <metadata key="plater_name" value="{}"/><model_instance object_id="{id}"/></plate>"#, names[index]));
         }
         settings.push_str("</config>");
-        let model = format!(r#"<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+        let model = format!(
+            r#"<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
             <resources>{objects}</resources><build><item objectid="1"/>
             <item objectid="2" transform="1 0 0 0 1 0 0 0 1 295.9 261 0"/>
-            <item objectid="3" transform="1 0 0 0 1 0 0 0 1 4 -379.2 0"/></build></model>"#);
+            <item objectid="3" transform="1 0 0 0 1 0 0 0 1 4 -379.2 0"/></build></model>"#
+        );
         let mut bytes = build_zip_with_model_xml(&model);
         {
             let mut zip = ZipWriter::new_append(std::io::Cursor::new(&mut bytes)).unwrap();
-            zip.start_file("Metadata/model_settings.config", SimpleFileOptions::default()).unwrap();
+            zip.start_file(
+                "Metadata/model_settings.config",
+                SimpleFileOptions::default(),
+            )
+            .unwrap();
             zip.write_all(settings.as_bytes()).unwrap();
             zip.finish().unwrap();
         }
@@ -614,7 +711,9 @@ mod tests {
         for (i, plate) in plates.iter().enumerate() {
             assert_eq!(plate.number, i as u32 + 1);
             assert_eq!(plate.name.as_deref(), Some(names[i]));
-            for (actual, expected) in plate.dimensions_mm.iter().zip(sizes[i]) { assert!((actual - expected).abs() < 1e-6); }
+            for (actual, expected) in plate.dimensions_mm.iter().zip(sizes[i]) {
+                assert!((actual - expected).abs() < 1e-6);
+            }
         }
         for (actual, expected) in doc.dimensions_mm.unwrap().iter().zip([324.4, 766.2, 162.0]) {
             assert!((actual - expected).abs() < 1e-6);
@@ -624,26 +723,48 @@ mod tests {
     #[test]
     fn plate_dimensions_single_and_absent_assignments() {
         let doc = parse_3mf_bytes(&plate_size_fixture(80.0, false, true)).unwrap();
-        assert_eq!(doc.plate_dimensions.unwrap()[0].dimensions_mm, doc.dimensions_mm.unwrap());
+        assert_eq!(
+            doc.plate_dimensions.unwrap()[0].dimensions_mm,
+            doc.dimensions_mm.unwrap()
+        );
         let doc = parse_3mf_bytes(&plate_size_fixture(80.0, true, false)).unwrap();
         assert!(doc.plate_dimensions.is_none());
     }
 
     fn plate_size_fixture(length: f64, second: bool, assignments: bool) -> Vec<u8> {
-        let object = |id| format!(r#"<object id="{id}"><mesh><vertices>
+        let object = |id| {
+            format!(
+                r#"<object id="{id}"><mesh><vertices>
             <vertex x="0" y="0" z="0"/><vertex x="{length}" y="0" z="0"/>
             <vertex x="0" y="10" z="10"/></vertices><triangles>
-            <triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>"#);
-        let model = format!(r#"<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+            <triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>"#
+            )
+        };
+        let model = format!(
+            r#"<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
             <resources>{}{}</resources><build><item objectid="1"/>{}</build></model>"#,
-            object(1), object(2), if second { r#"<item objectid="2" transform="1 0 0 0 1 0 0 0 1 1000 500 0"/>"# } else { "" });
+            object(1),
+            object(2),
+            if second {
+                r#"<item objectid="2" transform="1 0 0 0 1 0 0 0 1 1000 500 0"/>"#
+            } else {
+                ""
+            }
+        );
         let mut bytes = build_zip_with_model_xml(&model);
         if assignments {
             let mut zip = ZipWriter::new_append(std::io::Cursor::new(&mut bytes)).unwrap();
-            zip.start_file("Metadata/model_settings.config", SimpleFileOptions::default()).unwrap();
-            zip.write_all(br#"<config><plate><metadata key="plater_id" value="1"/>
+            zip.start_file(
+                "Metadata/model_settings.config",
+                SimpleFileOptions::default(),
+            )
+            .unwrap();
+            zip.write_all(
+                br#"<config><plate><metadata key="plater_id" value="1"/>
                 <model_instance object_id="1"/></plate><plate><metadata key="plater_id" value="2"/>
-                <model_instance object_id="2"/></plate></config>"#).unwrap();
+                <model_instance object_id="2"/></plate></config>"#,
+            )
+            .unwrap();
             zip.finish().unwrap();
         }
         bytes
@@ -680,8 +801,9 @@ mod tests {
 
     #[test]
     fn tagging_extent_combines_all_objects_assigned_to_one_plate() {
-        let mut package = container::read_package(std::io::Cursor::new(
-            plate_size_fixture(20.0, true, true))).unwrap();
+        let mut package =
+            container::read_package(std::io::Cursor::new(plate_size_fixture(20.0, true, true)))
+                .unwrap();
         package.plate_assignments.objects.insert("2".into(), 1);
         let (_, _, extent, _) = resolve_geometry(&package).unwrap();
         assert_eq!(extent, Some(1020.0));
@@ -689,8 +811,9 @@ mod tests {
 
     #[test]
     fn tagging_extent_incomplete_assignments_falls_back_to_overall_box() {
-        let mut package = container::read_package(std::io::Cursor::new(
-            plate_size_fixture(20.0, true, true))).unwrap();
+        let mut package =
+            container::read_package(std::io::Cursor::new(plate_size_fixture(20.0, true, true)))
+                .unwrap();
         package.plate_assignments.objects.remove("2");
         let (bbox, _, extent, plates) = resolve_geometry(&package).unwrap();
         assert_eq!(extent, None);
@@ -701,30 +824,43 @@ mod tests {
     #[test]
     fn the_document_carries_print_data_for_the_synthetic_bambu_style_project() {
         // SYNTHETIC package, see tests/fixtures/README.md.
-        let doc = parse_3mf_bytes(include_bytes!("../../tests/fixtures/synthetic-bambu-project.3mf")).unwrap();
+        let doc = parse_3mf_bytes(include_bytes!(
+            "../../tests/fixtures/synthetic-bambu-project.3mf"
+        ))
+        .unwrap();
         let info = doc.print_info.expect("print data");
         assert_eq!(info.slice_state, print_info::SliceState::NoSliceData);
         assert_eq!(info.printer_model.as_deref(), Some("Bambu Lab X1 Carbon"));
         assert_eq!(info.plates.len(), 4);
         assert_eq!(info.plates[0].first_layer_seconds, Some(123.5));
-        assert!(doc.slice_info.is_none(), "no print data in slice_info.config: nothing stored there");
+        assert!(
+            doc.slice_info.is_none(),
+            "no print data in slice_info.config: nothing stored there"
+        );
         assert_eq!(doc.plate_count, Some(4));
     }
 
     #[test]
     fn the_document_carries_the_settings_of_the_synthetic_prusa_project() {
         // SYNTHETIC package, see tests/fixtures/README.md.
-        let doc = parse_3mf_bytes(include_bytes!("../../tests/fixtures/synthetic-prusa-project.3mf")).unwrap();
+        let doc = parse_3mf_bytes(include_bytes!(
+            "../../tests/fixtures/synthetic-prusa-project.3mf"
+        ))
+        .unwrap();
         let info = doc.print_info.expect("print data");
         assert_eq!(info.slice_state, print_info::SliceState::NoSliceData);
         assert_eq!(info.printer_model.as_deref(), Some("MK4S"));
         assert!(info.plates.is_empty());
-        assert!(doc.slice_info.is_none(), "no slicer result: nothing stored in slice_info");
+        assert!(
+            doc.slice_info.is_none(),
+            "no slicer result: nothing stored in slice_info"
+        );
     }
 
     #[test]
     fn the_creality_fixture_document_has_print_data_without_a_slice_result() {
-        let doc = parse_3mf_bytes(include_bytes!("../../tests/fixtures/creality-3plates.3mf")).unwrap();
+        let doc =
+            parse_3mf_bytes(include_bytes!("../../tests/fixtures/creality-3plates.3mf")).unwrap();
         let info = doc.print_info.expect("print data");
         assert_eq!(info.slice_state, print_info::SliceState::NoSliceData);
         assert_eq!(info.layer_height_mm, Some(0.2));
@@ -735,7 +871,8 @@ mod tests {
     #[test]
     fn the_file_name_does_not_change_the_slice_state() {
         let bytes = include_bytes!("../../tests/fixtures/synthetic-bambu-project.3mf");
-        let dir = std::env::temp_dir().join(format!("katalog-print-info-name-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("katalog-print-info-name-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut states = Vec::new();
         for name in ["x SLICED.3mf", "plain.3mf"] {
@@ -755,7 +892,8 @@ mod tests {
         {
             let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut entries));
             let options = zip::write::SimpleFileOptions::default();
-            zip.start_file("Metadata/slice_info.config", options).unwrap();
+            zip.start_file("Metadata/slice_info.config", options)
+                .unwrap();
             std::io::Write::write_all(&mut zip, br##"<config><plate><metadata key="index" value="1"/><metadata key="weight" value="2.5"/><filament id="1" type="PLA" color="#FFFFFF" used_m="1" used_g="2.5"/></plate></config>"##).unwrap();
             zip.finish().unwrap();
         }
@@ -770,7 +908,8 @@ mod tests {
 
     #[test]
     fn tagging_extent_creality_fixture() {
-        let doc = parse_3mf_bytes(include_bytes!("../../tests/fixtures/creality-3plates.3mf")).unwrap();
+        let doc =
+            parse_3mf_bytes(include_bytes!("../../tests/fixtures/creality-3plates.3mf")).unwrap();
         assert!((doc.dimensions_mm.unwrap()[0] - 334.0).abs() < 0.01);
         assert_eq!(doc.tagging_extent_mm, Some(120.0));
         assert!(!size_tags(&doc).iter().any(|tag| tag == "grossformat"));
@@ -862,35 +1001,86 @@ mod tests {
     fn large_grid_imports_three_hundred_megabytes_of_xml() {
         struct TempDir(std::path::PathBuf);
         impl Drop for TempDir {
-            fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
         }
-        let temp = TempDir(std::env::temp_dir().join(format!("large-3mf-{}-{}", std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos())));
+        let temp = TempDir(std::env::temp_dir().join(
+            format!("large-3mf-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()),
+        ));
         std::fs::create_dir(&temp.0).unwrap();
         let path = temp.0.join("large-grid.3mf");
         let mut zip = ZipWriter::new(std::fs::File::create(&path).unwrap());
-        zip.start_file("3D/3dmodel.model", SimpleFileOptions::default()).unwrap();
-        zip.write_all(b"<model><resources><object id='1'><mesh><vertices>").unwrap();
-        let corners = [[0,0,0], [10,0,0], [10,10,0], [0,10,0], [0,0,10], [10,0,10], [10,10,10], [0,10,10]];
-        let faces = [[0,2,1], [0,3,2], [4,5,6], [4,6,7], [0,1,5], [0,5,4], [3,6,2], [3,7,6], [0,7,3], [0,4,7], [1,2,6], [1,6,5]];
+        zip.start_file("3D/3dmodel.model", SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"<model><resources><object id='1'><mesh><vertices>")
+            .unwrap();
+        let corners = [
+            [0, 0, 0],
+            [10, 0, 0],
+            [10, 10, 0],
+            [0, 10, 0],
+            [0, 0, 10],
+            [10, 0, 10],
+            [10, 10, 10],
+            [0, 10, 10],
+        ];
+        let faces = [
+            [0, 2, 1],
+            [0, 3, 2],
+            [4, 5, 6],
+            [4, 6, 7],
+            [0, 1, 5],
+            [0, 5, 4],
+            [3, 6, 2],
+            [3, 7, 6],
+            [0, 7, 3],
+            [0, 4, 7],
+            [1, 2, 6],
+            [1, 6, 5],
+        ];
         let write_record = |zip: &mut ZipWriter<std::fs::File>, mut record: String| {
             record.extend(std::iter::repeat_n(' ', 148 - record.len()));
             record.push_str("/>");
             zip.write_all(record.as_bytes()).unwrap();
         };
         for cube in 0..100_000 {
-            let offset = [(cube % 100) * 10, ((cube / 100) % 100) * 10, (cube / 10_000) * 10];
-            for [x,y,z] in corners {
-                write_record(&mut zip, format!("<vertex x='{}' y='{}' z='{}'", x + offset[0], y + offset[1], z + offset[2]));
+            let offset = [
+                (cube % 100) * 10,
+                ((cube / 100) % 100) * 10,
+                (cube / 10_000) * 10,
+            ];
+            for [x, y, z] in corners {
+                write_record(
+                    &mut zip,
+                    format!(
+                        "<vertex x='{}' y='{}' z='{}'",
+                        x + offset[0],
+                        y + offset[1],
+                        z + offset[2]
+                    ),
+                );
             }
         }
         zip.write_all(b"</vertices><triangles>").unwrap();
         for cube in 0..100_000 {
-            for [a,b,c] in faces {
-                write_record(&mut zip, format!("<triangle v1='{}' v2='{}' v3='{}'", cube * 8 + a, cube * 8 + b, cube * 8 + c));
+            for [a, b, c] in faces {
+                write_record(
+                    &mut zip,
+                    format!(
+                        "<triangle v1='{}' v2='{}' v3='{}'",
+                        cube * 8 + a,
+                        cube * 8 + b,
+                        cube * 8 + c
+                    ),
+                );
             }
         }
-        zip.write_all(b"</triangles></mesh></object></resources><build><item objectid='1'/></build></model>").unwrap();
+        zip.write_all(
+            b"</triangles></mesh></object></resources><build><item objectid='1'/></build></model>",
+        )
+        .unwrap();
         zip.finish().unwrap();
         let package = container::read_package(std::fs::File::open(&path).unwrap()).unwrap();
         let (bbox, volume, _, _) = resolve_geometry(&package).unwrap();
@@ -901,11 +1091,24 @@ mod tests {
     #[test]
     fn preview_triangle_budget_counts_repeated_instances_but_import_is_unchanged() {
         let mut package = container::read_package(std::io::Cursor::new(build_test_3mf())).unwrap();
-        let mesh = package.root_model.objects.get_mut("1").unwrap().mesh.as_mut().unwrap();
+        let mesh = package
+            .root_model
+            .objects
+            .get_mut("1")
+            .unwrap()
+            .mesh
+            .as_mut()
+            .unwrap();
         mesh.triangles = vec![[0, 1, 2]; model_xml::MAX_PREVIEW_TRIANGLES / 2 + 1];
-        package.root_model.build_items.push(package.root_model.build_items[0].clone());
+        package
+            .root_model
+            .build_items
+            .push(package.root_model.build_items[0].clone());
         assert!(resolve_geometry(&package).is_ok());
-        assert!(matches!(extract_render_meshes(&package), Err(ThreeMfError::ResourceLimitExceeded(_))));
+        assert!(matches!(
+            extract_render_meshes(&package),
+            Err(ThreeMfError::ResourceLimitExceeded(_))
+        ));
     }
 
     #[test]
@@ -1079,9 +1282,21 @@ mod tests {
 
         assert_eq!(doc.object_count, 2);
         let dims = doc.dimensions_mm.expect("dimensions present");
-        assert!((dims[0] - 30.0).abs() < 1e-6, "unexpected x size: {}", dims[0]);
-        assert!((dims[1] - 10.0).abs() < 1e-6, "unexpected y size: {}", dims[1]);
-        assert!((dims[2] - 10.0).abs() < 1e-6, "unexpected z size: {}", dims[2]);
+        assert!(
+            (dims[0] - 30.0).abs() < 1e-6,
+            "unexpected x size: {}",
+            dims[0]
+        );
+        assert!(
+            (dims[1] - 10.0).abs() < 1e-6,
+            "unexpected y size: {}",
+            dims[1]
+        );
+        assert!(
+            (dims[2] - 10.0).abs() < 1e-6,
+            "unexpected z size: {}",
+            dims[2]
+        );
 
         let volume = doc.volume_cm3.expect("volume present");
         assert!((volume - 2.0).abs() < 1e-6, "unexpected volume: {volume}");
@@ -1144,7 +1359,8 @@ mod tests {
             zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rel1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/3dmodel.model"/></Relationships>"#).unwrap();
             zip.start_file("3D/3dmodel.model", options).unwrap();
             zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources></resources><build></build></model>"#).unwrap();
-            zip.start_file("Metadata/slice_info.config", options).unwrap();
+            zip.start_file("Metadata/slice_info.config", options)
+                .unwrap();
             zip.write_all(slice_info_xml.as_bytes()).unwrap();
             zip.finish().unwrap();
         }
@@ -1169,7 +1385,9 @@ mod tests {
     /// object/component structure.
     /// Every level references the level below twice: tiny file, 2^depth leaves.
     fn doubling_graph_model(depth: u32) -> String {
-        let mut objects = String::from(r#"<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>"#);
+        let mut objects = String::from(
+            r#"<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>"#,
+        );
         for id in 2..=depth + 1 {
             objects.push_str(&format!(
                 r#"<object id="{id}" type="model"><components><component objectid="{c}"/><component objectid="{c}"/></components></object>"#,
@@ -1186,10 +1404,20 @@ mod tests {
     fn exponential_component_graph_hits_the_work_budget_quickly() {
         let bytes = build_zip_with_model_xml(&doubling_graph_model(30));
         let started = std::time::Instant::now();
-        assert!(matches!(parse_3mf_bytes(&bytes), Err(ThreeMfError::ResourceLimitExceeded(_))));
+        assert!(matches!(
+            parse_3mf_bytes(&bytes),
+            Err(ThreeMfError::ResourceLimitExceeded(_))
+        ));
         let package = container::read_package(std::io::Cursor::new(bytes)).unwrap();
-        assert!(matches!(extract_render_meshes(&package), Err(ThreeMfError::ResourceLimitExceeded(_))));
-        assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
+        assert!(matches!(
+            extract_render_meshes(&package),
+            Err(ThreeMfError::ResourceLimitExceeded(_))
+        ));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
@@ -1204,7 +1432,10 @@ mod tests {
     fn invalid_triangle_index_is_an_error_not_a_crash() {
         let model = r#"<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="0"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#;
         let bytes = build_zip_with_model_xml(model);
-        assert!(matches!(parse_3mf_bytes(&bytes), Err(ThreeMfError::InvalidGeometry(_))));
+        assert!(matches!(
+            parse_3mf_bytes(&bytes),
+            Err(ThreeMfError::InvalidGeometry(_))
+        ));
         let package = container::read_package(std::io::Cursor::new(bytes));
         assert!(package.is_err() || extract_render_meshes(&package.unwrap()).is_err());
     }
@@ -1392,7 +1623,8 @@ mod render_material_tests {
     use super::*;
 
     fn render(properties: &str, triangles: &str) -> Vec<RenderMesh> {
-        let xml = format!(r##"<model><resources>
+        let xml = format!(
+            r##"<model><resources>
         <basematerials id="1"><base name="Red" displaycolor="#FF000080"/>
         <base name="Blue" displaycolor="#0000FF"/><base name="Bad" displaycolor="oops"/>
         <base name="Missing"/></basematerials>
@@ -1400,41 +1632,94 @@ mod render_material_tests {
         <object id="3" name="Body" {properties}><mesh><vertices>
         <vertex x="0"/><vertex x="1"/><vertex y="1"/><vertex z="1"/>
         </vertices><triangles>{triangles}</triangles></mesh></object></resources>
-        <build><item objectid="3"/></build></model>"##);
-        let package = PackageParts { root_model: model_xml::parse_model_xml(&xml).unwrap(),
-            referenced_models: Default::default(), thumbnail: None, plate_count: None, plate_assignments: Default::default(), slice_info: None, print_info: None,
-            slicer_colors: Default::default() };
+        <build><item objectid="3"/></build></model>"##
+        );
+        let package = PackageParts {
+            root_model: model_xml::parse_model_xml(&xml).unwrap(),
+            referenced_models: Default::default(),
+            thumbnail: None,
+            plate_count: None,
+            plate_assignments: Default::default(),
+            slice_info: None,
+            print_info: None,
+            slicer_colors: Default::default(),
+        };
         extract_render_meshes(&package).unwrap()
     }
 
     #[test]
     fn resolves_object_color_ignoring_alpha() {
-        let meshes = render(r#"pid="1" pindex="0""#, r#"<triangle v1="0" v2="1" v3="2"/>"#);
-        assert_eq!(meshes[0].palette, vec![RenderColor { name: "Red".into(), color: "#ff0000".into(), filament: None }]);
-        assert_eq!(meshes[0].groups, vec![RenderGroup { start: 0, count: 3, color_index: Some(0) }]);
+        let meshes = render(
+            r#"pid="1" pindex="0""#,
+            r#"<triangle v1="0" v2="1" v3="2"/>"#,
+        );
+        assert_eq!(
+            meshes[0].palette,
+            vec![RenderColor {
+                name: "Red".into(),
+                color: "#ff0000".into(),
+                filament: None
+            }]
+        );
+        assert_eq!(
+            meshes[0].groups,
+            vec![RenderGroup {
+                start: 0,
+                count: 3,
+                color_index: Some(0)
+            }]
+        );
         assert_eq!(meshes[0].object_name.as_deref(), Some("Body"));
     }
 
     #[test]
     fn triangle_override_buckets_indices_without_duplicating_vertices() {
-        let meshes = render(r#"pid="1" pindex="0""#, r#"
+        let meshes = render(
+            r#"pid="1" pindex="0""#,
+            r#"
             <triangle v1="0" v2="1" v3="2"/>
             <triangle v1="0" v2="2" v3="3" p1="1"/>
             <triangle v1="0" v2="3" v3="1"/>
-            <triangle v1="1" v2="2" v3="3" pid="2" p1="0"/>"#);
+            <triangle v1="1" v2="2" v3="3" pid="2" p1="0"/>"#,
+        );
         let mesh = &meshes[0];
         assert_eq!(mesh.positions.len(), 4);
         assert_eq!(mesh.palette[1].color, "#0000ff");
-        assert_eq!(mesh.groups, vec![RenderGroup { start: 0, count: 3, color_index: None },
-            RenderGroup { start: 3, count: 6, color_index: Some(0) },
-            RenderGroup { start: 9, count: 3, color_index: Some(1) }]);
-        assert_eq!(mesh.indices, vec![[1,2,3], [0,1,2], [0,3,1], [0,2,3]]);
+        assert_eq!(
+            mesh.groups,
+            vec![
+                RenderGroup {
+                    start: 0,
+                    count: 3,
+                    color_index: None
+                },
+                RenderGroup {
+                    start: 3,
+                    count: 6,
+                    color_index: Some(0)
+                },
+                RenderGroup {
+                    start: 9,
+                    count: 3,
+                    color_index: Some(1)
+                }
+            ]
+        );
+        assert_eq!(
+            mesh.indices,
+            vec![[1, 2, 3], [0, 1, 2], [0, 3, 1], [0, 2, 3]]
+        );
     }
 
     #[test]
     fn invalid_missing_and_unknown_property_groups_have_no_color() {
-        for properties in ["", r#"pid="1" pindex="2""#, r#"pid="1" pindex="3""#,
-            r#"pid="1" pindex="99""#, r#"pid="2" pindex="0""#] {
+        for properties in [
+            "",
+            r#"pid="1" pindex="2""#,
+            r#"pid="1" pindex="3""#,
+            r#"pid="1" pindex="99""#,
+            r#"pid="2" pindex="0""#,
+        ] {
             let meshes = render(properties, r#"<triangle v1="0" v2="1" v3="2"/>"#);
             assert!(meshes[0].palette.is_empty(), "{properties}");
             assert!(meshes[0].groups.is_empty());
@@ -1450,28 +1735,54 @@ mod instanced_triangle_tests {
     fn import_limits_triangles_across_component_instances() {
         let triangles = "<triangle v1=\"0\" v2=\"0\" v3=\"0\"/>".repeat(10);
         let components = "<component objectid=\"1\"/>".repeat(3);
-        let xml = format!(r#"<model><resources>
+        let xml = format!(
+            r#"<model><resources>
             <object id="1"><mesh><vertices><vertex x="1" y="2" z="3"/>
             </vertices><triangles>{triangles}</triangles></mesh></object>
             <object id="2"><components>{components}</components></object>
-            </resources><build><item objectid="2"/></build></model>"#);
+            </resources><build><item objectid="2"/></build></model>"#
+        );
         let package = PackageParts {
             root_model: model_xml::parse_model_xml(&xml).unwrap(),
-            referenced_models: Default::default(), thumbnail: None, plate_count: None,
-            plate_assignments: Default::default(), slice_info: None, print_info: None,
+            referenced_models: Default::default(),
+            thumbnail: None,
+            plate_count: None,
+            plate_assignments: Default::default(),
+            slice_info: None,
+            print_info: None,
             slicer_colors: Default::default(),
         };
         let mut budget = WorkBudget::new();
         // Two complete instances fit; the third must fail before volume work.
         budget.triangles_left = 20;
-        let result = accumulate_object(&package, None, "2", &Matrix3x4::identity(),
-            &mut BoundingBox::empty(), &mut 0.0, &mut Vec::new(), &mut budget);
-        assert!(matches!(result, Err(ThreeMfError::ResourceLimitExceeded(_))));
+        let result = accumulate_object(
+            &package,
+            None,
+            "2",
+            &Matrix3x4::identity(),
+            &mut BoundingBox::empty(),
+            &mut 0.0,
+            &mut Vec::new(),
+            &mut budget,
+        );
+        assert!(matches!(
+            result,
+            Err(ThreeMfError::ResourceLimitExceeded(_))
+        ));
         assert_eq!(budget.triangles_left, 0);
         let mut budget = WorkBudget::new();
         budget.triangles_left = 30;
-        accumulate_object(&package, None, "2", &Matrix3x4::identity(),
-            &mut BoundingBox::empty(), &mut 0.0, &mut Vec::new(), &mut budget).unwrap();
+        accumulate_object(
+            &package,
+            None,
+            "2",
+            &Matrix3x4::identity(),
+            &mut BoundingBox::empty(),
+            &mut 0.0,
+            &mut Vec::new(),
+            &mut budget,
+        )
+        .unwrap();
         assert_eq!(budget.triangles_left, 0);
     }
 }
@@ -1487,8 +1798,13 @@ mod slicer_color_tests {
     const FILAMENTS: &str = r##"{"filament_colour": ["#FF9016", "#FFFFFF", "#000000", "#00AE42"], "filament_type": ["PLA", "PLA", "PETG", "PLA"]}"##;
 
     fn mesh(triangles: &[&str]) -> String {
-        let triangles: String = triangles.iter().map(|attrs| format!(r#"<triangle v1="0" v2="1" v3="2" {attrs}/>"#)).collect();
-        format!(r#"<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles>{triangles}</triangles></mesh>"#)
+        let triangles: String = triangles
+            .iter()
+            .map(|attrs| format!(r#"<triangle v1="0" v2="1" v3="2" {attrs}/>"#))
+            .collect();
+        format!(
+            r#"<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles>{triangles}</triangles></mesh>"#
+        )
     }
 
     fn package(entries: &[(&str, &str)]) -> PackageParts {
@@ -1510,28 +1826,47 @@ mod slicer_color_tests {
 
     /// (color, triangle count) per group, so tests read like the legend.
     fn colors(mesh: &RenderMesh) -> Vec<(Option<&str>, usize)> {
-        mesh.groups.iter().map(|g| (g.color_index.map(|i| mesh.palette[i].color.as_str()), g.count / 3)).collect()
+        mesh.groups
+            .iter()
+            .map(|g| {
+                (
+                    g.color_index.map(|i| mesh.palette[i].color.as_str()),
+                    g.count / 3,
+                )
+            })
+            .collect()
     }
 
     /// Bambu Studio keeps the parts of an object in a separate model file and
     /// names each part by the object id of its component there.
     fn parts_in_object_file(settings: &str, filaments: Option<&str>) -> Vec<RenderMesh> {
-        let root = format!(r#"<model {NS}><resources>
+        let root = format!(
+            r#"<model {NS}><resources>
             <object id="5" type="model"><components>
               <component p:path="/3D/Objects/object_1.model" objectid="1"/>
               <component p:path="/3D/Objects/object_1.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 5 0 0"/>
               <component p:path="/3D/Objects/object_1.model" objectid="3"/></components></object>
             <object id="6" type="model"><components>
               <component p:path="/3D/Objects/object_1.model" objectid="1"/></components></object>
-            </resources><build><item objectid="5"/><item objectid="6" transform="1 0 0 0 1 0 0 0 1 20 0 0"/></build></model>"#);
-        let parts = format!(r#"<model {NS}><resources>
+            </resources><build><item objectid="5"/><item objectid="6" transform="1 0 0 0 1 0 0 0 1 20 0 0"/></build></model>"#
+        );
+        let parts = format!(
+            r#"<model {NS}><resources>
             <object id="1" type="model" name="Beak">{}</object>
             <object id="2" type="model" name="Body">{}</object>
             <object id="3" type="model" name="Eye">{}</object></resources><build/></model>"#,
-            mesh(&[""]), mesh(&["", ""]), mesh(&[""]));
-        let mut entries = vec![("3D/3dmodel.model", root.as_str()), ("3D/Objects/object_1.model", parts.as_str()),
-            ("Metadata/model_settings.config", settings)];
-        if let Some(filaments) = filaments { entries.push(("Metadata/project_settings.config", filaments)); }
+            mesh(&[""]),
+            mesh(&["", ""]),
+            mesh(&[""])
+        );
+        let mut entries = vec![
+            ("3D/3dmodel.model", root.as_str()),
+            ("3D/Objects/object_1.model", parts.as_str()),
+            ("Metadata/model_settings.config", settings),
+        ];
+        if let Some(filaments) = filaments {
+            entries.push(("Metadata/project_settings.config", filaments));
+        }
         render(&entries)
     }
 
@@ -1548,29 +1883,55 @@ mod slicer_color_tests {
     #[test]
     fn part_extruders_pick_filament_colors() {
         let meshes = parts_in_object_file(DUCK_SETTINGS, Some(FILAMENTS));
-        let found: Vec<_> = meshes.iter().map(|m| (m.object_name.as_deref().unwrap(), colors(m))).collect();
-        assert_eq!(found, vec![
-            ("Beak", vec![(Some("#ff9016"), 1)]),
-            ("Body", vec![(Some("#ffffff"), 2)]),
-            ("Eye", vec![(Some("#000000"), 1)]),
-            // Part extruder 0 inherits the object's extruder.
-            ("Beak", vec![(Some("#00ae42"), 1)]),
-        ]);
-        assert_eq!(meshes[2].palette[0], RenderColor { name: "PETG".into(), color: "#000000".into(), filament: Some(3) });
-        assert!(meshes.iter().all(|m| !m.colors_unresolved && !m.paint_simplified));
+        let found: Vec<_> = meshes
+            .iter()
+            .map(|m| (m.object_name.as_deref().unwrap(), colors(m)))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                ("Beak", vec![(Some("#ff9016"), 1)]),
+                ("Body", vec![(Some("#ffffff"), 2)]),
+                ("Eye", vec![(Some("#000000"), 1)]),
+                // Part extruder 0 inherits the object's extruder.
+                ("Beak", vec![(Some("#00ae42"), 1)]),
+            ]
+        );
+        assert_eq!(
+            meshes[2].palette[0],
+            RenderColor {
+                name: "PETG".into(),
+                color: "#000000".into(),
+                filament: Some(3)
+            }
+        );
+        assert!(meshes
+            .iter()
+            .all(|m| !m.colors_unresolved && !m.paint_simplified));
         assert_eq!(meshes[1].positions[0], [5.0, 0.0, 0.0]);
     }
 
     #[test]
     fn extruders_without_filament_colors_raise_the_note() {
         let meshes = parts_in_object_file(DUCK_SETTINGS, None);
-        assert!(meshes.iter().all(|m| m.palette.is_empty() && m.groups.is_empty()));
-        assert_eq!(meshes.iter().map(|m| m.colors_unresolved).collect::<Vec<_>>(), vec![false, true, true, true]);
+        assert!(meshes
+            .iter()
+            .all(|m| m.palette.is_empty() && m.groups.is_empty()));
+        assert_eq!(
+            meshes
+                .iter()
+                .map(|m| m.colors_unresolved)
+                .collect::<Vec<_>>(),
+            vec![false, true, true, true]
+        );
     }
 
     #[test]
     fn extruder_beyond_the_color_list_stays_uncolored_with_the_note() {
-        let meshes = parts_in_object_file(DUCK_SETTINGS, Some(r##"{"filament_colour": ["#FF9016", "#FFFFFF"]}"##));
+        let meshes = parts_in_object_file(
+            DUCK_SETTINGS,
+            Some(r##"{"filament_colour": ["#FF9016", "#FFFFFF"]}"##),
+        );
         assert!(meshes[2].palette.is_empty() && meshes[2].groups.is_empty());
         assert!(meshes[2].colors_unresolved && meshes[3].colors_unresolved);
         assert_eq!(colors(&meshes[1]), vec![(Some("#ffffff"), 2)]);
@@ -1580,40 +1941,71 @@ mod slicer_color_tests {
     /// Painted project as Bambu Studio writes it: inline part meshes, paint
     /// states on triangles, a support blocker part that is not rendered.
     fn painted(triangles: &[&str], filaments: Option<&str>) -> Vec<RenderMesh> {
-        let root = format!(r#"<model {NS}><resources>
+        let root = format!(
+            r#"<model {NS}><resources>
             <object id="1" type="model">{}</object>
             <object id="2" type="model">{}</object>
             <object id="3" type="other">{}</object>
             <object id="4" type="model"><components><component objectid="1"/><component objectid="2"/><component objectid="3"/></components></object>
             </resources><build><item objectid="4"/></build></model>"#,
-            mesh(&["", ""]), mesh(triangles), mesh(&[r#"paint_color="8""#]));
+            mesh(&["", ""]),
+            mesh(triangles),
+            mesh(&[r#"paint_color="8""#])
+        );
         let settings = r#"<config><object id="4"><metadata key="extruder" value="1"/>
             <part id="1"><metadata key="extruder" value="1"/></part><part id="2"><metadata key="extruder" value="2"/></part>
             <part id="3" subtype="support_blocker"><metadata key="extruder" value="1"/></part></object></config>"#;
-        let mut entries = vec![("3D/3dmodel.model", root.as_str()), ("Metadata/model_settings.config", settings)];
-        if let Some(filaments) = filaments { entries.push(("Metadata/project_settings.config", filaments)); }
+        let mut entries = vec![
+            ("3D/3dmodel.model", root.as_str()),
+            ("Metadata/model_settings.config", settings),
+        ];
+        if let Some(filaments) = filaments {
+            entries.push(("Metadata/project_settings.config", filaments));
+        }
         render(&entries)
     }
 
     #[test]
     fn paint_states_override_the_part_extruder_per_triangle() {
-        let meshes = painted(&[r#"paint_color="0C""#, "", r#"paint_color="1C""#, r#"paint_color="8""#, r#"paint_color="4""#,
-            r#"paint_color="0C""#], Some(FILAMENTS));
+        let meshes = painted(
+            &[
+                r#"paint_color="0C""#,
+                "",
+                r#"paint_color="1C""#,
+                r#"paint_color="8""#,
+                r#"paint_color="4""#,
+                r#"paint_color="0C""#,
+            ],
+            Some(FILAMENTS),
+        );
         assert_eq!(meshes.len(), 2);
         assert_eq!(colors(&meshes[0]), vec![(Some("#ff9016"), 2)]);
         // Unpainted and state 2 both use filament 2, the part's extruder.
         let mut found = colors(&meshes[1]);
         found.sort();
-        assert_eq!(found, vec![(Some("#000000"), 2), (Some("#00ae42"), 1), (Some("#ff9016"), 1), (Some("#ffffff"), 2)]);
+        assert_eq!(
+            found,
+            vec![
+                (Some("#000000"), 2),
+                (Some("#00ae42"), 1),
+                (Some("#ff9016"), 1),
+                (Some("#ffffff"), 2)
+            ]
+        );
         assert_eq!(meshes[1].indices.len(), 6);
-        assert!(meshes.iter().all(|m| !m.colors_unresolved && !m.paint_simplified));
+        assert!(meshes
+            .iter()
+            .all(|m| !m.colors_unresolved && !m.paint_simplified));
     }
 
     #[test]
     fn subdivided_paint_shows_the_main_color_and_says_so() {
         // Three-side split: three quarters state 4, one quarter unpainted.
         let meshes = painted(&[r#"paint_color="1C1C1C03""#, ""], Some(FILAMENTS));
-        assert_eq!(colors(&meshes[1]), vec![(Some("#00ae42"), 1), (Some("#ffffff"), 1)]);
+        assert_eq!(
+            colors(&meshes[1]),
+            vec![(Some("#00ae42"), 1), (Some("#ffffff"), 1)]
+        );
         assert!(meshes[1].paint_simplified && !meshes[0].paint_simplified);
         assert!(!meshes[1].colors_unresolved);
     }
@@ -1622,21 +2014,31 @@ mod slicer_color_tests {
     fn unpainted_part_of_a_subdivided_triangle_counts_for_each_instance_extruder() {
         // Shares: state 2 = 3/8, state 3 = 3/8, unpainted = 1/4. The same
         // mesh is used by two objects whose parts have different extruders.
-        let root = format!(r#"<model {NS}><resources>
+        let root = format!(
+            r#"<model {NS}><resources>
             <object id="1" type="model">{}</object>
             <object id="5" type="model"><components><component objectid="1"/></components></object>
             <object id="6" type="model"><components><component objectid="1"/></components></object>
             </resources><build><item objectid="5"/><item objectid="6"/></build></model>"#,
-            mesh(&[r#"paint_color="0C8100C83""#, ""]));
+            mesh(&[r#"paint_color="0C8100C83""#, ""])
+        );
         let settings = r#"<config><object id="5"><part id="1"><metadata key="extruder" value="3"/></part></object>
             <object id="6"><part id="1"><metadata key="extruder" value="1"/></part></object></config>"#;
-        let meshes = render(&[("3D/3dmodel.model", &root), ("Metadata/model_settings.config", settings),
-            ("Metadata/project_settings.config", FILAMENTS)]);
+        let meshes = render(&[
+            ("3D/3dmodel.model", &root),
+            ("Metadata/model_settings.config", settings),
+            ("Metadata/project_settings.config", FILAMENTS),
+        ]);
         // Extruder 3: filament 3 covers 5/8 of the painted triangle.
         assert_eq!(colors(&meshes[0]), vec![(Some("#000000"), 2)]);
         // Extruder 1: filaments 2 and 3 tie at 3/8, the lower number wins.
-        assert_eq!(colors(&meshes[1]), vec![(Some("#ffffff"), 1), (Some("#ff9016"), 1)]);
-        assert!(meshes.iter().all(|m| m.paint_simplified && !m.colors_unresolved));
+        assert_eq!(
+            colors(&meshes[1]),
+            vec![(Some("#ffffff"), 1), (Some("#ff9016"), 1)]
+        );
+        assert!(meshes
+            .iter()
+            .all(|m| m.paint_simplified && !m.colors_unresolved));
     }
 
     #[test]
@@ -1644,26 +2046,47 @@ mod slicer_color_tests {
         // Half a MiB per name stays below the model parser's per-tag byte limit.
         let long = "Ä".repeat(1 << 18);
         let components = r#"<component objectid="1"/>"#.repeat(1000);
-        let root = format!(r##"<model {NS}><resources>
+        let root = format!(
+            r##"<model {NS}><resources>
             <basematerials id="9"><base name="{long}" displaycolor="#112233"/></basematerials>
             <object id="1" type="model" name="{long}">{}</object>
             <object id="2" type="model" pid="9" pindex="0">{}</object>
             <object id="5" type="model"><components>{components}</components></object>
-            </resources><build><item objectid="5"/><item objectid="2"/></build></model>"##, mesh(&[""]), mesh(&[""]));
-        let filaments = format!(r##"{{"filament_colour": ["#FF9016"], "filament_type": ["{long}"]}}"##);
-        let plates = format!(r#"<config><plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value="{long}"/>
-            <model_instance><metadata key="object_id" value="5"/></model_instance></plate></config>"#);
-        let meshes = render(&[("3D/3dmodel.model", &root), ("Metadata/project_settings.config", &filaments),
-            ("Metadata/model_settings.config", &plates)]);
+            </resources><build><item objectid="5"/><item objectid="2"/></build></model>"##,
+            mesh(&[""]),
+            mesh(&[""])
+        );
+        let filaments =
+            format!(r##"{{"filament_colour": ["#FF9016"], "filament_type": ["{long}"]}}"##);
+        let plates = format!(
+            r#"<config><plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value="{long}"/>
+            <model_instance><metadata key="object_id" value="5"/></model_instance></plate></config>"#
+        );
+        let meshes = render(&[
+            ("3D/3dmodel.model", &root),
+            ("Metadata/project_settings.config", &filaments),
+            ("Metadata/model_settings.config", &plates),
+        ]);
         assert_eq!(meshes.len(), 1001);
-        assert!(meshes[..1000].iter().all(|m| m.plate_name.as_deref() == Some(&*"Ä".repeat(MAX_DISPLAY_NAME_CHARS))));
+        assert!(meshes[..1000]
+            .iter()
+            .all(|m| m.plate_name.as_deref() == Some(&*"Ä".repeat(MAX_DISPLAY_NAME_CHARS))));
         let expected = "Ä".repeat(MAX_DISPLAY_NAME_CHARS);
         // Standard basematerials win, so the slicer name is checked separately below.
-        assert!(meshes.iter().all(|m| m.object_name.as_deref().is_none_or(|n| n == expected)));
+        assert!(meshes
+            .iter()
+            .all(|m| m.object_name.as_deref().is_none_or(|n| n == expected)));
         assert_eq!(meshes[1000].palette[0].name, expected);
-        let slicer = render(&[("3D/3dmodel.model", &root.replace(r#" pid="9" pindex="0""#, "")),
-            ("Metadata/project_settings.config", &filaments)]);
-        assert!(slicer.iter().all(|m| m.palette.len() == 1 && m.palette[0].name == expected));
+        let slicer = render(&[
+            (
+                "3D/3dmodel.model",
+                &root.replace(r#" pid="9" pindex="0""#, ""),
+            ),
+            ("Metadata/project_settings.config", &filaments),
+        ]);
+        assert!(slicer
+            .iter()
+            .all(|m| m.palette.len() == 1 && m.palette[0].name == expected));
         assert_eq!(display_name("PLA"), "PLA");
     }
 
@@ -1678,8 +2101,17 @@ mod slicer_color_tests {
 
     #[test]
     fn single_filament_projects_get_their_color_without_the_note() {
-        let root = format!(r#"<model {NS}><resources><object id="1" type="model">{}</object></resources><build><item objectid="1"/></build></model>"#, mesh(&[""]));
-        let meshes = render(&[("3D/3dmodel.model", &root), ("Metadata/project_settings.config", r##"{"filament_colour": ["#1E90FF"]}"##)]);
+        let root = format!(
+            r#"<model {NS}><resources><object id="1" type="model">{}</object></resources><build><item objectid="1"/></build></model>"#,
+            mesh(&[""])
+        );
+        let meshes = render(&[
+            ("3D/3dmodel.model", &root),
+            (
+                "Metadata/project_settings.config",
+                r##"{"filament_colour": ["#1E90FF"]}"##,
+            ),
+        ]);
         assert_eq!(colors(&meshes[0]), vec![(Some("#1e90ff"), 1)]);
         assert!(!meshes[0].colors_unresolved);
         let meshes = render(&[("3D/3dmodel.model", &root)]);
@@ -1688,46 +2120,72 @@ mod slicer_color_tests {
 
     #[test]
     fn standard_basematerials_win_over_slicer_colors_unchanged() {
-        let root = format!(r##"<model {NS}><resources>
+        let root = format!(
+            r##"<model {NS}><resources>
             <basematerials id="10"><base name="Orange" displaycolor="#FF6A13FF"/><base name="Blau" displaycolor="#1E90FFFF"/></basematerials>
             <object id="1" type="model" pid="10" pindex="0">{}</object>
             <object id="2" type="model">{}</object></resources>
             <build><item objectid="1"/><item objectid="2"/></build></model>"##,
-            mesh(&["", r#"pid="10" p1="1" paint_color="8""#]), mesh(&[r#"paint_color="0C""#]));
+            mesh(&["", r#"pid="10" p1="1" paint_color="8""#]),
+            mesh(&[r#"paint_color="0C""#])
+        );
         let settings = r#"<config><object id="1"><metadata key="extruder" value="2"/></object><object id="2"><metadata key="extruder" value="3"/></object></config>"#;
         let plain = render(&[("3D/3dmodel.model", &root)]);
-        let with_slicer = render(&[("3D/3dmodel.model", &root), ("Metadata/model_settings.config", settings),
-            ("Metadata/project_settings.config", FILAMENTS)]);
+        let with_slicer = render(&[
+            ("3D/3dmodel.model", &root),
+            ("Metadata/model_settings.config", settings),
+            ("Metadata/project_settings.config", FILAMENTS),
+        ]);
         assert_eq!(plain, with_slicer);
-        assert_eq!(colors(&plain[0]), vec![(Some("#ff6a13"), 1), (Some("#1e90ff"), 1)]);
+        assert_eq!(
+            colors(&plain[0]),
+            vec![(Some("#ff6a13"), 1), (Some("#1e90ff"), 1)]
+        );
         assert!(plain[1].palette.is_empty() && plain.iter().all(|m| !m.colors_unresolved));
     }
 
     #[test]
     fn color_groups_raise_the_note_without_a_palette() {
-        let root = format!(r##"<model {NS} xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02"><resources>
+        let root = format!(
+            r##"<model {NS} xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02"><resources>
             <m:colorgroup id="20"><m:color color="#FF0000FF"/></m:colorgroup>
             <object id="1" type="model">{}</object><object id="2" type="model">{}</object></resources>
             <build><item objectid="1"/><item objectid="2"/></build></model>"##,
-            mesh(&[r#"pid="20" p1="0""#]), mesh(&[""]));
+            mesh(&[r#"pid="20" p1="0""#]),
+            mesh(&[""])
+        );
         let meshes = render(&[("3D/3dmodel.model", &root)]);
         assert!(meshes.iter().all(|m| m.palette.is_empty()));
-        assert_eq!(meshes.iter().map(|m| m.colors_unresolved).collect::<Vec<_>>(), vec![true, false]);
+        assert_eq!(
+            meshes
+                .iter()
+                .map(|m| m.colors_unresolved)
+                .collect::<Vec<_>>(),
+            vec![true, false]
+        );
     }
 
     #[test]
     fn import_skips_paint_strings() {
-        let root = format!(r#"<model {NS}><resources><object id="1" type="model">{}</object></resources><build><item objectid="1"/></build></model>"#,
-            mesh(&[r#"paint_color="8""#]));
+        let root = format!(
+            r#"<model {NS}><resources><object id="1" type="model">{}</object></resources><build><item objectid="1"/></build></model>"#,
+            mesh(&[r#"paint_color="8""#])
+        );
         let mut bytes = Vec::new();
         {
             let mut zip = ZipWriter::new(std::io::Cursor::new(&mut bytes));
-            zip.start_file("3D/3dmodel.model", SimpleFileOptions::default()).unwrap();
+            zip.start_file("3D/3dmodel.model", SimpleFileOptions::default())
+                .unwrap();
             zip.write_all(root.as_bytes()).unwrap();
             zip.finish().unwrap();
         }
         let imported = container::read_package(std::io::Cursor::new(bytes)).unwrap();
-        assert!(imported.root_model.objects["1"].mesh.as_ref().unwrap().paint.is_empty());
+        assert!(imported.root_model.objects["1"]
+            .mesh
+            .as_ref()
+            .unwrap()
+            .paint
+            .is_empty());
         assert!(!imported.slicer_colors.has_colors());
     }
 
@@ -1737,7 +2195,9 @@ mod slicer_color_tests {
     #[test]
     #[ignore]
     fn real_slicer_projects_report_their_colors() {
-        let Ok(files) = std::env::var("THREEMF_COLOR_FILES") else { return };
+        let Ok(files) = std::env::var("THREEMF_COLOR_FILES") else {
+            return;
+        };
         for file in files.split(':').filter(|f| !f.is_empty()) {
             let started = std::time::Instant::now();
             let meshes = extract_render_meshes_from_path(std::path::Path::new(file)).unwrap();
@@ -1751,13 +2211,26 @@ mod slicer_color_tests {
                     });
                     *per_color.entry(key).or_default() += group.count / 3;
                 }
-                if mesh.groups.is_empty() { *per_color.entry("(no palette)".into()).or_default() += mesh.indices.len(); }
+                if mesh.groups.is_empty() {
+                    *per_color.entry("(no palette)".into()).or_default() += mesh.indices.len();
+                }
             }
-            let peak = std::fs::read_to_string("/proc/self/status").ok()
-                .and_then(|s| s.lines().find(|l| l.starts_with("VmHWM")).map(str::to_string));
-            println!("{file}: {} meshes in {elapsed:?}, {peak:?}, unresolved={}, simplified={}",
-                meshes.len(), meshes.iter().any(|m| m.colors_unresolved), meshes.iter().any(|m| m.paint_simplified));
-            for (color, triangles) in per_color { println!("  {color}: {triangles} triangles"); }
+            let peak = std::fs::read_to_string("/proc/self/status")
+                .ok()
+                .and_then(|s| {
+                    s.lines()
+                        .find(|l| l.starts_with("VmHWM"))
+                        .map(str::to_string)
+                });
+            println!(
+                "{file}: {} meshes in {elapsed:?}, {peak:?}, unresolved={}, simplified={}",
+                meshes.len(),
+                meshes.iter().any(|m| m.colors_unresolved),
+                meshes.iter().any(|m| m.paint_simplified)
+            );
+            for (color, triangles) in per_color {
+                println!("  {color}: {triangles} triangles");
+            }
         }
     }
 }

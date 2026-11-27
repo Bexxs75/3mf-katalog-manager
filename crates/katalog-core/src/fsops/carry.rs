@@ -135,12 +135,24 @@ pub(super) fn step_access(op: Operation) -> (Access, Access) {
 fn step_places(op: Operation, step: &CompanionStep) -> Result<(&str, Option<&str>)> {
     let after = step.after.as_ref();
     match op {
-        Operation::Trash | Operation::CompanionTrash => Ok((&step.before.path, Some(after.ok_or(Error::Changed)?.trash_path.as_deref().ok_or(Error::Changed)?))),
+        Operation::Trash | Operation::CompanionTrash => Ok((
+            &step.before.path,
+            Some(
+                after
+                    .ok_or(Error::Changed)?
+                    .trash_path
+                    .as_deref()
+                    .ok_or(Error::Changed)?,
+            ),
+        )),
         Operation::Restore | Operation::CompanionRestore => Ok((
             step.before.trash_path.as_deref().ok_or(Error::Changed)?,
             Some(&after.ok_or(Error::Changed)?.path),
         )),
-        Operation::Unlink | Operation::CompanionPurge => Ok((step.before.trash_path.as_deref().ok_or(Error::Changed)?, None)),
+        Operation::Unlink | Operation::CompanionPurge => Ok((
+            step.before.trash_path.as_deref().ok_or(Error::Changed)?,
+            None,
+        )),
         _ => Ok((&step.before.path, Some(&after.ok_or(Error::Changed)?.path))),
     }
 }
@@ -205,7 +217,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 match self.context.resolve(&row.path, Access::Source) {
                     Ok(r) => {
                         if Some(Identity::of(&r.parent)?) != dir.identity
-                            || Path::new(&row.path).file_name().and_then(|n| n.to_str()) != Some(&row.name)
+                            || Path::new(&row.path).file_name().and_then(|n| n.to_str())
+                                != Some(&row.name)
                             || r.name != row.name
                         {
                             *unsafe_files += 1;
@@ -255,7 +268,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             Vec::new()
         } else {
             rows.iter()
-                .filter(|r| r.deleted_at.is_none() && Path::new(&r.path).parent() == Some(old_dir.as_path()))
+                .filter(|r| {
+                    r.deleted_at.is_none() && Path::new(&r.path).parent() == Some(old_dir.as_path())
+                })
                 .collect()
         };
         let mut facts = CompanionFacts {
@@ -308,7 +323,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 // Also for rows whose file is gone: a loose file already at that name would
                 // wrongly become the model's companion.
                 for row in &travelling {
-                    if !matches!(handle.entry_identity(&row.name), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+                    if !matches!(handle.entry_identity(&row.name), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                    {
                         facts.names_taken += 1;
                     }
                 }
@@ -419,7 +435,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         }
         let (from, to) = step_access(i.operation);
         for (k, step) in i.companions.iter().enumerate() {
-            let (Some(s), Some(t), Some(identity)) = (&step.source, &step.target, step.identity) else {
+            let (Some(s), Some(t), Some(identity)) = (&step.source, &step.target, step.identity)
+            else {
                 continue;
             };
             let moved = self
@@ -478,7 +495,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     pub(super) fn rollback_carry(&mut self, i: &Intent, root: usize) -> Result<()> {
         let (from, to) = step_access(i.operation);
         for (step_index, step) in i.companions.iter().enumerate().rev() {
-            let (Some(s), Some(t), Some(identity)) = (&step.source, &step.target, step.identity) else {
+            let (Some(s), Some(t), Some(identity)) = (&step.source, &step.target, step.identity)
+            else {
                 continue;
             };
             let at_source = self.observe_rel(root, s, from, identity)?;
@@ -534,8 +552,10 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     /// empty. Removing it is best effort and not journalled: at worst an empty folder
     /// stays. A restore fills the folder instead, so it never gets here.
     pub(super) fn cleanup_old_extras(&mut self, i: &Intent) {
-        if !matches!(i.operation, Operation::Rename | Operation::Move | Operation::Trash | Operation::CompanionTrash)
-            || !i.companions.iter().any(|s| s.source.is_some())
+        if !matches!(
+            i.operation,
+            Operation::Rename | Operation::Move | Operation::Trash | Operation::CompanionTrash
+        ) || !i.companions.iter().any(|s| s.source.is_some())
         {
             return;
         }
@@ -578,7 +598,11 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             .iter()
             .filter_map(|s| s.after.as_ref())
             .all(|a| rows.iter().find(|r| r.id == a.id) == Some(a));
-        let root_path = self.context.roots.get(root).map(|r| r.native.as_str().to_owned());
+        let root_path = self
+            .context
+            .roots
+            .get(root)
+            .map(|r| r.native.as_str().to_owned());
         let unlink = matches!(i.operation, Operation::Unlink | Operation::CompanionPurge);
         let (from, to) = step_access(i.operation);
         let (mut at_source, mut at_target, mut invalid) = (0usize, 0usize, false);
@@ -587,7 +611,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             // The same rule as for the model: after a delete the row is gone, otherwise it keeps its id.
             if step.before.file_id != i.before.id
                 || step.after.as_ref().is_some_and(|a| a.id != step.before.id)
-                || step.after.is_none() != (unlink || i.operation == Operation::DbOnly && i.after.is_none())
+                || step.after.is_none()
+                    != (unlink || i.operation == Operation::DbOnly && i.after.is_none())
                 || !seen.insert(step.before.id)
             {
                 return Err(Error::Changed);
@@ -597,7 +622,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             };
             let (source_abs, target_abs) = step_places(i.operation, step)?;
             let root_path = root_path.as_ref().ok_or(Error::Changed)?;
-            if !paths::join(root_path, s).is_some_and(|joined| paths::same_place(&joined, source_abs)) {
+            if !paths::join(root_path, s)
+                .is_some_and(|joined| paths::same_place(&joined, source_abs))
+            {
                 return Err(Error::Changed);
             }
             if unlink {
@@ -615,7 +642,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             let (Some(t), Some(target_abs)) = (&step.target, target_abs) else {
                 continue;
             };
-            if !paths::join(root_path, t).is_some_and(|joined| paths::same_place(&joined, target_abs)) {
+            if !paths::join(root_path, t)
+                .is_some_and(|joined| paths::same_place(&joined, target_abs))
+            {
                 return Err(Error::Changed);
             }
             let so = self.observe_rel(root, s, from, identity)?;
@@ -623,7 +652,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             obs.any = true;
             match (so, to) {
                 // A source that changed in place but did not move is untouched, as in the rollback.
-                (Observed::Matches | Observed::Foreign, Observed::Absent) | (Observed::Matches, Observed::Foreign) => at_source += 1,
+                (Observed::Matches | Observed::Foreign, Observed::Absent)
+                | (Observed::Matches, Observed::Foreign) => at_source += 1,
                 (Observed::Absent, Observed::Matches) => at_target += 1,
                 _ => invalid = true,
             }

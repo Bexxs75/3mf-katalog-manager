@@ -42,7 +42,9 @@ impl Fx {
         let id = self.companion_id;
         self.ops
             .db
-            .query_row("SELECT path FROM companion_files WHERE id=?1", [id], |r| r.get(0))
+            .query_row("SELECT path FROM companion_files WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
             .unwrap()
     }
     pub(super) fn companion_rows(&mut self) -> i64 {
@@ -69,7 +71,11 @@ pub(super) fn fixture_on_file() -> (Fx, PathBuf) {
     (build(dir, db, false), path)
 }
 
-pub(super) fn insert_companion_via_second_connection(db_path: &std::path::Path, file_id: i64, pic: &std::path::Path) {
+pub(super) fn insert_companion_via_second_connection(
+    db_path: &std::path::Path,
+    file_id: i64,
+    pic: &std::path::Path,
+) {
     let other = crate::db::connect(db_path).unwrap();
     crate::db::companions::insert_companion(
         &other,
@@ -142,7 +148,11 @@ fn soll_rename_zieht_extras_mit() {
     let name: String = f
         .ops
         .db
-        .query_row("SELECT name FROM companion_files WHERE id=?1", [f.companion_id], |r| r.get(0))
+        .query_row(
+            "SELECT name FROM companion_files WHERE id=?1",
+            [f.companion_id],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(name, "pic.png", "der Name der Begleitdatei bleibt");
     assert!(f.ops.journal.is_empty());
@@ -168,7 +178,10 @@ fn soll_trash_nimmt_extras_aus_dem_katalogordner() {
     let mut f = fixture();
     let old = f.companion_path();
     f.ops.delete_file(1).unwrap();
-    assert!(!exists(&f.extras()), "Foo_extras darf nicht verwaist liegen bleiben");
+    assert!(
+        !exists(&f.extras()),
+        "Foo_extras darf nicht verwaist liegen bleiben"
+    );
     let (deleted, trash_path, path): (Option<String>, Option<String>, String) = f
         .ops
         .db
@@ -184,7 +197,10 @@ fn soll_trash_nimmt_extras_aus_dem_katalogordner() {
         .query_row("SELECT deleted_at FROM files WHERE id=1", [], |r| r.get(0))
         .unwrap();
     assert!(deleted.is_some(), "Begleitdatei als gelöscht markiert");
-    assert_eq!(deleted, model_deleted, "gleicher Zeitstempel wie das Modell");
+    assert_eq!(
+        deleted, model_deleted,
+        "gleicher Zeitstempel wie das Modell"
+    );
     assert_eq!(path, old, "der alte Pfad bleibt für die Wiederherstellung");
     let trash_path = trash_path.expect("Papierkorbpfad");
     let expected_dir = f.root().join(TRASH);
@@ -219,7 +235,11 @@ fn sperre_delete_permanently_mit_begleitdatei() {
     assert!(exists(&f.extras().join("pic.png")));
     assert_eq!(f.companion_rows(), 1);
     assert_eq!(f.companion_path(), old);
-    let still: i64 = f.ops.db.query_row("SELECT COUNT(*) FROM files WHERE id=1", [], |r| r.get(0)).unwrap();
+    let still: i64 = f
+        .ops
+        .db
+        .query_row("SELECT COUNT(*) FROM files WHERE id=1", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(still, 1);
 }
 
@@ -228,9 +248,15 @@ fn soll_delete_permanently_raeumt_extras_auf() {
     let mut f = fixture();
     f.ops.delete_file(1).unwrap();
     f.ops.delete_file_permanently(1).unwrap();
-    assert!(!exists(&f.extras()), "Foo_extras darf nicht verwaist bleiben");
+    assert!(
+        !exists(&f.extras()),
+        "Foo_extras darf nicht verwaist bleiben"
+    );
     assert_eq!(f.companion_rows(), 0);
-    assert!(!contains_file_named(&f.root(), "pic.png"), "auch im Papierkorb darf pic.png nicht liegen");
+    assert!(
+        !contains_file_named(&f.root(), "pic.png"),
+        "auch im Papierkorb darf pic.png nicht liegen"
+    );
     assert!(f.ops.journal.is_empty());
 }
 
@@ -259,7 +285,11 @@ fn modell_ohne_begleitdatei_bleibt_bedienbar() {
     assert!(exists(&f.root().join("sub/Neu.3mf")));
     f.ops.delete_file(2).unwrap();
     f.ops.delete_file_permanently(2).unwrap();
-    let n: i64 = f.ops.db.query_row("SELECT COUNT(*) FROM files WHERE id=2", [], |r| r.get(0)).unwrap();
+    let n: i64 = f
+        .ops
+        .db
+        .query_row("SELECT COUNT(*) FROM files WHERE id=2", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(n, 0);
 }
 
@@ -279,7 +309,10 @@ fn stapel_loeschen_nimmt_die_begleitdateien_mit() {
 fn stapel_verschieben_zieht_nur_das_betroffene_modell_samt_begleitdateien() {
     let mut f = fixture();
     add_free(&mut f);
-    let r = f.ops.move_files_to_folder(&[1, 2], Some(1), || true).unwrap();
+    let r = f
+        .ops
+        .move_files_to_folder(&[1, 2], Some(1), || true)
+        .unwrap();
     assert!(r[0].ok && r[1].ok);
     assert!(exists(&f.root().join("sub/Foo.3mf")));
     assert!(exists(&f.root().join("sub/Foo_extras/pic.png")));
@@ -300,7 +333,10 @@ fn papierkorb_leeren_laesst_gesperrtes_modell_unberuehrt() {
             [],
         )
         .unwrap();
-    let mut snap = f.ops.empty_trash_snapshot(1, Some("2030-01-01T00:00:00Z")).unwrap();
+    let mut snap = f
+        .ops
+        .empty_trash_snapshot(1, Some("2030-01-01T00:00:00Z"))
+        .unwrap();
     let r = f.ops.empty_trash(&mut snap, || true).unwrap();
     assert_eq!(r.len(), 1);
     assert!(r[0].ok);
@@ -310,9 +346,16 @@ fn papierkorb_leeren_laesst_gesperrtes_modell_unberuehrt() {
 #[test]
 fn verschieben_nur_in_der_datenbank_bleibt_erlaubt() {
     let mut f = fixture();
-    f.ops.db.execute("UPDATE files SET folder_id=1 WHERE id=1", []).unwrap();
+    f.ops
+        .db
+        .execute("UPDATE files SET folder_id=1 WHERE id=1", [])
+        .unwrap();
     f.ops.move_file_to_folder(1, None).unwrap();
-    let fid: Option<i64> = f.ops.db.query_row("SELECT folder_id FROM files WHERE id=1", [], |r| r.get(0)).unwrap();
+    let fid: Option<i64> = f
+        .ops
+        .db
+        .query_row("SELECT folder_id FROM files WHERE id=1", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(fid, None);
     assert!(exists(&f.root().join("Foo.3mf")));
 }
@@ -371,12 +414,28 @@ fn ordner_umbenennen_und_verschieben_zieht_begleitdatei_im_unterordner_mit() {
     f.ops.rename_folder(2, "neu").unwrap();
     let renamed = f.root().join("neu/b/Deep_extras/pic.png");
     assert!(exists(&renamed));
-    let row: String = f.ops.db.query_row("SELECT path FROM companion_files WHERE file_id=3", [], |r| r.get(0)).unwrap();
+    let row: String = f
+        .ops
+        .db
+        .query_row(
+            "SELECT path FROM companion_files WHERE file_id=3",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(row, renamed.to_str().unwrap());
     f.ops.move_folder(2, Some(1)).unwrap();
     let moved = f.root().join("sub/neu/b/Deep_extras/pic.png");
     assert!(exists(&moved));
-    let row: String = f.ops.db.query_row("SELECT path FROM companion_files WHERE file_id=3", [], |r| r.get(0)).unwrap();
+    let row: String = f
+        .ops
+        .db
+        .query_row(
+            "SELECT path FROM companion_files WHERE file_id=3",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(row, moved.to_str().unwrap());
     assert!(f.ops.journal.is_empty());
 }
@@ -419,13 +478,23 @@ fn getrennt_entfernte_begleitdatei_sperrt_weder_umbenennen_noch_den_papierkorb()
     let id = f.companion_id;
     f.ops
         .db
-        .execute("UPDATE companion_files SET deleted_at='2026-01-02T00:00:00Z' WHERE id=?1", [id])
+        .execute(
+            "UPDATE companion_files SET deleted_at='2026-01-02T00:00:00Z' WHERE id=?1",
+            [id],
+        )
         .unwrap();
     let old = f.companion_path();
     f.ops.rename_file(1, "Bar").unwrap();
     assert!(exists(&f.root().join("Bar.3mf")));
-    assert_eq!(f.companion_path(), old, "die entfernte Zeile bleibt unveraendert");
-    assert!(exists(&f.extras().join("pic.png")), "ihre Datei wird nicht angefasst");
+    assert_eq!(
+        f.companion_path(),
+        old,
+        "die entfernte Zeile bleibt unveraendert"
+    );
+    assert!(
+        exists(&f.extras().join("pic.png")),
+        "ihre Datei wird nicht angefasst"
+    );
     // Auch der Papierkorb lässt sie liegen und wird von ihr nicht gesperrt.
     f.ops.delete_file(1).unwrap();
     assert_eq!(f.companion_path(), old);
@@ -464,13 +533,18 @@ fn begleitdatei_nach_vorpruefung_rollt_umbenennen_zurueck() {
         }));
     });
     assert_eq!(f.ops.rename_file(1, "Bar"), Err(Error::CompanionsChanged));
-    assert!(exists(&f.root().join("Foo.3mf")), "Modell zurueck am alten Ort");
+    assert!(
+        exists(&f.root().join("Foo.3mf")),
+        "Modell zurueck am alten Ort"
+    );
     assert!(!exists(&f.root().join("Bar.3mf")));
     assert!(exists(&f.extras().join("pic.png")));
     let (name, path): (String, String) = f
         .ops
         .db
-        .query_row("SELECT name,path FROM files WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row("SELECT name,path FROM files WHERE id=1", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .unwrap();
     assert_eq!(name, "Foo.3mf");
     assert_eq!(path, f.root().join("Foo.3mf").to_str().unwrap());
@@ -489,9 +563,16 @@ fn begleitdatei_nach_vorpruefung_rollt_ordner_umbenennen_zurueck() {
         }));
     });
     assert_eq!(f.ops.rename_folder(2, "neu"), Err(Error::Changed));
-    assert!(exists(&f.root().join("a/b/Deep.3mf")), "Ordner zurueck am alten Ort");
+    assert!(
+        exists(&f.root().join("a/b/Deep.3mf")),
+        "Ordner zurueck am alten Ort"
+    );
     assert!(!exists(&f.root().join("neu")));
-    let p: String = f.ops.db.query_row("SELECT path FROM folders WHERE id=2", [], |r| r.get(0)).unwrap();
+    let p: String = f
+        .ops
+        .db
+        .query_row("SELECT path FROM folders WHERE id=2", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(p, f.root().join("a").to_str().unwrap());
 }
 
@@ -501,7 +582,10 @@ fn papierkorb_zaehlung_und_snapshot_lassen_gesperrte_eintraege_aus() {
     add_free(&mut f);
     f.ops
         .db
-        .execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path=NULL", [])
+        .execute(
+            "UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path=NULL",
+            [],
+        )
         .unwrap();
     let s = f.ops.empty_trash_summary().unwrap();
     assert_eq!((s.count, s.blocked_by_companions), (1, 1));
@@ -521,7 +605,10 @@ fn papierkorb_zaehlung_zaehlt_web_papierkorb_begleitdateien_mit() {
     f.ops.delete_file(1).unwrap();
     f.ops.delete_file(2).unwrap();
     let s = f.ops.empty_trash_summary().unwrap();
-    assert_eq!((s.count, s.blocked_by_companions, s.companion_count), (2, 0, 1));
+    assert_eq!(
+        (s.count, s.blocked_by_companions, s.companion_count),
+        (2, 0, 1)
+    );
     let snap = f
         .ops
         .empty_trash_snapshot(2, Some("2030-01-01T00:00:00Z"))

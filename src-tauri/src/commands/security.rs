@@ -1,5 +1,5 @@
-use super::*;
 use super::runtime_environment::DesktopFeature;
+use super::*;
 
 const GITHUB_REPO_URL_PREFIX: &str = "https://github.com/Bexxs75/3mf-katalog-manager/";
 const DISCORD_INVITE_URL: &str = "https://discord.gg/abfVNfFqu3";
@@ -9,7 +9,9 @@ const DISCORD_INVITE_URL: &str = "https://discord.gg/abfVNfFqu3";
 // command is concerned. Restricting it to our own repo keeps "open external URL"
 // from becoming an arbitrary-URL opener for whatever the renderer ends up holding.
 fn validate_release_url(url: &str) -> Result<(), String> {
-    if url == GITHUB_REPO_URL_PREFIX.trim_end_matches('/') || url.starts_with(GITHUB_REPO_URL_PREFIX) {
+    if url == GITHUB_REPO_URL_PREFIX.trim_end_matches('/')
+        || url.starts_with(GITHUB_REPO_URL_PREFIX)
+    {
         Ok(())
     } else {
         Err("URL zeigt nicht auf das erwartete GitHub-Repository".to_string())
@@ -37,7 +39,10 @@ pub(crate) fn open_external(target: &str, environment: RuntimeEnvironment) -> Cm
 /// shell's normal "open this link" path and takes the URL as one argument.
 fn url_opener(os: &str, url: &str) -> (&'static str, Vec<String>) {
     match os {
-        "windows" => ("rundll32", vec!["url.dll,FileProtocolHandler".to_string(), url.to_string()]),
+        "windows" => (
+            "rundll32",
+            vec!["url.dll,FileProtocolHandler".to_string(), url.to_string()],
+        ),
         "macos" => ("open", vec![url.to_string()]),
         _ => ("xdg-open", vec![url.to_string()]),
     }
@@ -102,10 +107,7 @@ mod update_command_tests {
 
     #[test]
     fn rejects_a_non_https_scheme() {
-        assert!(validate_release_url(
-            "javascript:alert(1)"
-        )
-        .is_err());
+        assert!(validate_release_url("javascript:alert(1)").is_err());
     }
 
     #[test]
@@ -129,25 +131,35 @@ mod update_command_tests {
 mod url_opener_tests {
     use super::*;
 
-    const FORM: &str = "https://3mfkatalog.de/fehler-melden.html?version=0.15.0-10&os=windows&log=1";
+    const FORM: &str =
+        "https://3mfkatalog.de/fehler-melden.html?version=0.15.0-10&os=windows&log=1";
 
     #[test]
     fn windows_uses_the_url_protocol_handler_not_explorer() {
         let (program, args) = url_opener("windows", FORM);
         assert_eq!(program, "rundll32");
-        assert_eq!(args, vec!["url.dll,FileProtocolHandler".to_string(), FORM.to_string()]);
+        assert_eq!(
+            args,
+            vec!["url.dll,FileProtocolHandler".to_string(), FORM.to_string()]
+        );
     }
 
     #[test]
     fn macos_and_linux_pass_the_url_unchanged() {
         assert_eq!(url_opener("macos", FORM), ("open", vec![FORM.to_string()]));
-        assert_eq!(url_opener("linux", FORM), ("xdg-open", vec![FORM.to_string()]));
+        assert_eq!(
+            url_opener("linux", FORM),
+            ("xdg-open", vec![FORM.to_string()])
+        );
     }
 
     #[test]
     fn only_web_addresses_are_opened_as_urls() {
-        assert!(open_url("file:///C:/Windows", RuntimeEnvironment { container: false }).is_err());
+        assert!(open_url(
+            "file:///C:/Windows",
+            RuntimeEnvironment { container: false }
+        )
+        .is_err());
         assert!(open_url("C:\\Users", RuntimeEnvironment { container: false }).is_err());
     }
 }
-

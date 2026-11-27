@@ -209,8 +209,10 @@ mod tests {
     #[test]
     fn face_limit_aborts_before_tessellation() {
         let shape = super::super::reader::read_shape(&fixture("wuerfel-10mm.step")).expect("read");
-        assert!(matches!(raw_triangles_limited(&shape, 0.01, 5),
-            Err(StepError::TooManyFaces { faces: 6, limit: 5 })));
+        assert!(matches!(
+            raw_triangles_limited(&shape, 0.01, 5),
+            Err(StepError::TooManyFaces { faces: 6, limit: 5 })
+        ));
     }
 
     #[test]

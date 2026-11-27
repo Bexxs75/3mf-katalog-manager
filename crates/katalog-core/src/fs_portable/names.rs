@@ -11,7 +11,10 @@ pub fn validate_name(value: &str) -> Result<String> {
         || n.starts_with(['.', ' '])
         || n.ends_with(['.', ' '])
         || n.chars().any(|c| forbidden(c) || "/\\<>:\"|?*".contains(c))
-        || matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || matches!(
+            base.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
         || ((base.starts_with("COM") || base.starts_with("LPT"))
             && matches!(
                 &base[3..],
@@ -79,11 +82,15 @@ fn trash_entry_name(label: &str, op: &str, disk: &str) -> Result<String> {
 
 /// Desktop trash names contain a row id followed by one nonempty filename.
 pub fn desktop_trash_name_matches(name: &str, id: i64, companion: bool) -> bool {
-    let prefix = if companion { format!("companion-{id}-") } else { format!("{id}-") };
-    id > 0 && name.strip_prefix(&prefix).is_some_and(|tail| {
-        !tail.is_empty() && tail != "." && tail != ".."
-            && !tail.contains(['/', '\\', '\0'])
-    })
+    let prefix = if companion {
+        format!("companion-{id}-")
+    } else {
+        format!("{id}-")
+    };
+    id > 0
+        && name.strip_prefix(&prefix).is_some_and(|tail| {
+            !tail.is_empty() && tail != "." && tail != ".." && !tail.contains(['/', '\\', '\0'])
+        })
 }
 
 #[cfg(test)]
@@ -92,7 +99,13 @@ mod tests {
 
     #[test]
     fn console_device_names_are_rejected_with_extensions_and_in_any_case() {
-        for name in ["CONIN$", "conout$", "ConIn$.3mf", "CONOUT$.gcode.3mf", "conin$ .stl"] {
+        for name in [
+            "CONIN$",
+            "conout$",
+            "ConIn$.3mf",
+            "CONOUT$.gcode.3mf",
+            "conin$ .stl",
+        ] {
             assert_eq!(validate_name(name), Err(Error::InvalidName), "{name}");
         }
         for name in ["CONIN", "CONOUT", "CONIN$x.3mf", "xCONOUT$.stl"] {

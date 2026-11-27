@@ -56,7 +56,10 @@ fn image_room(c: &Connection, except: Option<i64>, added: i64) -> WriteResult<()
         |r| r.get(0),
     )?;
     if used.saturating_add(added) > MAX_SPOOL_IMAGE_TOTAL_BYTES {
-        return Err(invalid_with(ErrorCode::WebImageQuotaReached, [MAX_SPOOL_IMAGE_TOTAL_BYTES / (1024 * 1024)]));
+        return Err(invalid_with(
+            ErrorCode::WebImageQuotaReached,
+            [MAX_SPOOL_IMAGE_TOTAL_BYTES / (1024 * 1024)],
+        ));
     }
     Ok(())
 }
@@ -198,7 +201,9 @@ pub fn consume_resin(
     transaction(c, |c| {
         exists(c, "filament_spools", id)?;
         let kind: String =
-            c.query_row("SELECT kind FROM filament_spools WHERE id=?1", [id], |r| r.get(0))?;
+            c.query_row("SELECT kind FROM filament_spools WHERE id=?1", [id], |r| {
+                r.get(0)
+            })?;
         if kind != db::models::SPOOL_KIND_RESIN {
             return Err(invalid(ErrorCode::ConsumeOnlyResin));
         }

@@ -7,8 +7,9 @@ pub(crate) use katalog_core::write::MAX_CUSTOM_IMAGE_BYTES;
 // Base64 inflates by 4/3: limit for the still encoded string in `set_render_snapshot`.
 const MAX_RENDER_SNAPSHOT_BASE64_BYTES: usize = MAX_CUSTOM_IMAGE_BYTES / 3 * 4 + 4;
 
+#[cfg(test)]
+pub(super) use katalog_core::import::files::SkipReason;
 pub use katalog_core::import::files::{ImportResultDto, SkippedFileDto};
-#[cfg(test)] pub(super) use katalog_core::import::files::SkipReason;
 #[tauri::command]
 pub fn list_file_summaries(state: State<AppState>) -> CmdResult<Vec<FileSummaryDto>> {
     let conn = lock_db(&state)?;
@@ -16,12 +17,19 @@ pub fn list_file_summaries(state: State<AppState>) -> CmdResult<Vec<FileSummaryD
 }
 
 #[tauri::command]
-pub async fn list_file_images(app: tauri::AppHandle, ids: Vec<String>) -> CmdResult<Vec<FileImagesDto>> {
+pub async fn list_file_images(
+    app: tauri::AppHandle,
+    ids: Vec<String>,
+) -> CmdResult<Vec<FileImagesDto>> {
     if ids.len() > 200 {
         return Err("at most 200 image IDs per batch".into());
     }
-    let parsed = ids.iter()
-        .map(|id| id.parse::<i64>().map_err(|_| format!("invalid file id: {id}")))
+    let parsed = ids
+        .iter()
+        .map(|id| {
+            id.parse::<i64>()
+                .map_err(|_| format!("invalid file id: {id}"))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || -> CmdResult<Vec<FileImagesDto>> {
@@ -72,13 +80,16 @@ pub fn add_print_log_entry(
     note: Option<String>,
     photo_base64: Option<String>,
 ) -> CmdResult<PrintLogEntryDto> {
-    let entry = katalog_core::write::prepare_print_log_entry(file_id, printed_at, note, photo_base64)?;
+    let entry =
+        katalog_core::write::prepare_print_log_entry(file_id, printed_at, note, photo_base64)?;
     let conn = lock_db(&state)?;
     katalog_core::write::insert_prepared_print_log_entry(&conn, entry).map_err(Into::into)
 }
 #[tauri::command]
 pub fn delete_print_log_entry(state: State<AppState>, entry_id: String) -> CmdResult<()> {
-    let _: i64 = entry_id.parse().map_err(|_| "invalid entry id".to_string())?;
+    let _: i64 = entry_id
+        .parse()
+        .map_err(|_| "invalid entry id".to_string())?;
     let conn = lock_db(&state)?;
     katalog_core::write::delete_print_log_entry(&conn, entry_id).map_err(Into::into)
 }
@@ -92,7 +103,8 @@ pub(crate) fn validate_image_format(bytes: &[u8]) -> CmdResult<()> {
 /// holds even if the file grows meanwhile.
 pub(crate) fn read_image_bounded(path: &std::path::Path, max_bytes: u64) -> CmdResult<Vec<u8>> {
     use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|_| CmdError::expected("imageUploadUnreadable"))?;
+    let file =
+        std::fs::File::open(path).map_err(|_| CmdError::expected("imageUploadUnreadable"))?;
     let mut limited = file.take(max_bytes + 1);
     let mut buffer = Vec::new();
     limited
@@ -144,12 +156,16 @@ pub fn remove_tag(state: State<AppState>, file_id: String, tag: String) -> CmdRe
 #[tauri::command]
 pub fn rename_tag(state: State<AppState>, source: String, name: String) -> CmdResult<u64> {
     let mut conn = lock_db(&state)?;
-    katalog_core::write::web::rename_tag(&mut conn, &source, &name).map(|r| r.value).map_err(Into::into)
+    katalog_core::write::web::rename_tag(&mut conn, &source, &name)
+        .map(|r| r.value)
+        .map_err(Into::into)
 }
 #[tauri::command]
 pub fn merge_tags(state: State<AppState>, source: String, target: String) -> CmdResult<u64> {
     let mut conn = lock_db(&state)?;
-    katalog_core::write::web::merge_tags(&mut conn, &source, &target).map(|r| r.value).map_err(Into::into)
+    katalog_core::write::web::merge_tags(&mut conn, &source, &target)
+        .map(|r| r.value)
+        .map_err(Into::into)
 }
 fn blocked_tag_error(e: db::error::DbError) -> CmdError {
     match e {
@@ -159,7 +175,10 @@ fn blocked_tag_error(e: db::error::DbError) -> CmdError {
 }
 
 /// Thin desktop wrapper; the logic lives in `katalog_core::read`.
-pub(super) fn suggested_auto_tags_with_conn(conn: &Connection, file_id: i64) -> CmdResult<Vec<String>> {
+pub(super) fn suggested_auto_tags_with_conn(
+    conn: &Connection,
+    file_id: i64,
+) -> CmdResult<Vec<String>> {
     katalog_core::read::suggested_auto_tags_with_conn(conn, file_id).map_err(Into::into)
 }
 
@@ -173,7 +192,9 @@ pub fn list_suggested_auto_tags(state: State<AppState>, file_id: String) -> CmdR
 #[tauri::command]
 pub fn block_auto_tag(state: State<AppState>, tag: String) -> CmdResult<()> {
     let conn = lock_db(&state)?;
-    db::blocked_tags::block_auto_tag(&conn, &tag).map(|_| ()).map_err(blocked_tag_error)
+    db::blocked_tags::block_auto_tag(&conn, &tag)
+        .map(|_| ())
+        .map_err(blocked_tag_error)
 }
 
 #[tauri::command]
@@ -233,9 +254,16 @@ pub(super) fn move_file_to_folder_with_conn_fs(
     folder_id: Option<i64>,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<()> {
-    moving::move_file(&super::companions::CompanionFsAdapter(fs), conn, file_id, folder_id, sensitive_dirs, CASE_INSENSITIVE_PATHS)
-        .map(|_| ())
-        .map_err(refusal_error)
+    moving::move_file(
+        &super::companions::CompanionFsAdapter(fs),
+        conn,
+        file_id,
+        folder_id,
+        sensitive_dirs,
+        CASE_INSENSITIVE_PATHS,
+    )
+    .map(|_| ())
+    .map_err(refusal_error)
 }
 
 /// The outcome of the move as JSON, with the refusal code the batch reports
@@ -248,9 +276,19 @@ pub(super) fn move_file_outcome_fs(
     folder_id: Option<i64>,
     sensitive_dirs: &[PathBuf],
 ) -> serde_json::Value {
-    let outcome = moving::move_file(&super::companions::CompanionFsAdapter(fs), conn, file_id, folder_id, sensitive_dirs, CASE_INSENSITIVE_PATHS);
+    let outcome = moving::move_file(
+        &super::companions::CompanionFsAdapter(fs),
+        conn,
+        file_id,
+        folder_id,
+        sensitive_dirs,
+        CASE_INSENSITIVE_PATHS,
+    );
     match outcome {
-        Ok(moving::MoveOutcome::Moved { from_folder_id, from_path }) => {
+        Ok(moving::MoveOutcome::Moved {
+            from_folder_id,
+            from_path,
+        }) => {
             serde_json::json!({ "moved": { "fromFolderId": from_folder_id, "fromPath": from_path } })
         }
         Ok(moving::MoveOutcome::AlreadyThere) => serde_json::json!("alreadyThere"),
@@ -268,9 +306,16 @@ pub(super) fn move_file_to_folder_with_conn(
     folder_id: Option<i64>,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<()> {
-    moving::move_file(&super::companions::CompanionFsAdapter(&RealFs), conn, file_id, folder_id, sensitive_dirs, CASE_INSENSITIVE_PATHS)
-        .map(|_| ())
-        .map_err(refusal_error)
+    moving::move_file(
+        &super::companions::CompanionFsAdapter(&RealFs),
+        conn,
+        file_id,
+        folder_id,
+        sensitive_dirs,
+        CASE_INSENSITIVE_PATHS,
+    )
+    .map(|_| ())
+    .map_err(refusal_error)
 }
 /// Moves a file into a target folder's directory and updates `folder_id`/`path`.
 /// `folder_id: None` leaves it where it is.
@@ -295,9 +340,9 @@ pub fn move_file_to_folder(
 }
 
 // Only the tests next to this file name the limit; the flow itself lives in the core.
+pub use moving::MoveFileResult;
 #[cfg(test)]
 pub(crate) use moving::MAX_BATCH_MOVE_FILES;
-pub use moving::MoveFileResult;
 
 /// Core of `move_files_to_folder`, without `State`. `lock` hands out the DB
 /// connection per file, so the lock is not held across the whole batch (moves
@@ -312,7 +357,14 @@ where
     G: FnMut() -> CmdResult<C>,
     C: std::ops::Deref<Target = Connection>,
 {
-    moving::move_files(&super::companions::CompanionFsAdapter(&RealFs), lock, file_ids, folder_id, sensitive_dirs, CASE_INSENSITIVE_PATHS)
+    moving::move_files(
+        &super::companions::CompanionFsAdapter(&RealFs),
+        lock,
+        file_ids,
+        folder_id,
+        sensitive_dirs,
+        CASE_INSENSITIVE_PATHS,
+    )
 }
 
 /// Moves several files into one catalog folder. Every file is moved on its own
@@ -326,7 +378,9 @@ pub fn move_files_to_folder(
     folder_id: String,
 ) -> CmdResult<Vec<MoveFileResult>> {
     let _catalog_share = state.import_jobs.gate.exclusive()?;
-    let target_id: i64 = folder_id.parse().map_err(|_| "invalid folder id".to_string())?;
+    let target_id: i64 = folder_id
+        .parse()
+        .map_err(|_| "invalid folder id".to_string())?;
     let sensitive_dirs = state.sensitive_dirs.clone();
     move_files_to_folder_with(|| lock_db(&state), &file_ids, target_id, &sensitive_dirs)
 }
@@ -356,7 +410,14 @@ pub(super) fn rename_file_with_conn_fs(
     new_name: String,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<()> {
-    rename_file_with_conn_fs_case(fs, conn, id, new_name, sensitive_dirs, rename::CASE_INSENSITIVE_PATHS)
+    rename_file_with_conn_fs_case(
+        fs,
+        conn,
+        id,
+        new_name,
+        sensitive_dirs,
+        rename::CASE_INSENSITIVE_PATHS,
+    )
 }
 
 /// `rename_file_with_conn_fs` with the case rule as a parameter (macOS/Windows: two names that
@@ -564,7 +625,12 @@ fn backfill_hashes_with_reader(
             log::warn!(target: "startup", "content_hash backfill übersprungen: {path}: {error}");
         }
     }
-    hash_backfill::backfill_content_hashes(&mut Desktop { state, hash_file, known_folders: Vec::new() }).map(|_| ())
+    hash_backfill::backfill_content_hashes(&mut Desktop {
+        state,
+        hash_file,
+        known_folders: Vec::new(),
+    })
+    .map(|_| ())
 }
 /// Recursively collects all supported files under `path`; unreadable
 /// directories are skipped. Deliberately follows NO symlinks, neither to
@@ -582,13 +648,19 @@ pub(crate) fn step_geometry(path: &Path) -> CmdResult<Vec<RenderMesh>> {
     crate::step::parse_step_geometry(path).map_err(|e| {
         use super::error::GeometryErrorCode as Code;
         let code = match &e {
-            crate::step::StepError::TooLarge { .. } | crate::step::StepError::TooComplex { .. } => Code::TooLarge,
-            crate::step::StepError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => Code::NotFound,
+            crate::step::StepError::TooLarge { .. } | crate::step::StepError::TooComplex { .. } => {
+                Code::TooLarge
+            }
+            crate::step::StepError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Code::NotFound
+            }
             _ => Code::Unreadable,
         };
         if matches!(code, Code::TooLarge | Code::NotFound) {
             CmdError::expected(e.to_string()).with_code(code)
-        } else { CmdError::from(e.to_string()).with_code(code) }
+        } else {
+            CmdError::from(e.to_string()).with_code(code)
+        }
     })
 }
 
@@ -596,7 +668,10 @@ pub(crate) fn step_geometry(path: &Path) -> CmdResult<Vec<RenderMesh>> {
 pub(crate) fn step_geometry(_path: &Path) -> CmdResult<Vec<RenderMesh>> {
     // Not a bug: this build was made without STEP support (only possible for
     // source builds). The viewer shows the typed "unsupported" error as an explanation.
-    Err(CmdError::expected("STEP-Vorschau ist in diesem Build nicht enthalten").with_code(super::error::GeometryErrorCode::Unsupported))
+    Err(
+        CmdError::expected("STEP-Vorschau ist in diesem Build nicht enthalten")
+            .with_code(super::error::GeometryErrorCode::Unsupported),
+    )
 }
 
 pub(crate) use katalog_core::import::files::disk_modified_at;
@@ -620,10 +695,19 @@ pub(crate) fn import_one(
 /// parsed), so batch imports run it without holding the database lock.
 #[cfg(test)]
 pub(super) fn read_model_file(path: &Path, display_name: Option<&str>) -> CmdResult<NewFile> {
-    read_model_file_inner(path, display_name).map_err(|message| if message == "nicht unterstütztes Dateiformat" { CmdError::expected(message) } else { CmdError::from(message) })
+    read_model_file_inner(path, display_name).map_err(|message| {
+        if message == "nicht unterstütztes Dateiformat" {
+            CmdError::expected(message)
+        } else {
+            CmdError::from(message)
+        }
+    })
 }
 
-pub(super) fn read_import_model_file(path: &Path, display_name: Option<&str>) -> CmdResult<NewFile> {
+pub(super) fn read_import_model_file(
+    path: &Path,
+    display_name: Option<&str>,
+) -> CmdResult<NewFile> {
     read_model_file_inner(path, display_name).map_err(CmdError::import_input)
 }
 
@@ -680,16 +764,21 @@ fn rescan_in_phases(
     between: &dyn Fn(&katalog_core::rescan::PreparedRescan),
 ) -> CmdResult<(ModelFileDto, std::time::Duration)> {
     let target = {
-        let conn = db.lock().map_err(|_| "database lock poisoned".to_string())?;
+        let conn = db
+            .lock()
+            .map_err(|_| "database lock poisoned".to_string())?;
         katalog_core::rescan::begin_rescan(&conn, id).map_err(rescan_cmd_error)?
     };
     let prepared = katalog_core::rescan::read_rescan_target(&target).map_err(rescan_cmd_error)?;
     between(&prepared);
     let _catalog_share = gate.exclusive()?;
     let (mut dto, held) = {
-        let mut conn = db.lock().map_err(|_| "database lock poisoned".to_string())?;
+        let mut conn = db
+            .lock()
+            .map_err(|_| "database lock poisoned".to_string())?;
         let started = std::time::Instant::now();
-        let dto = katalog_core::rescan::apply_rescan(&mut conn, prepared).map_err(rescan_cmd_error)?;
+        let dto =
+            katalog_core::rescan::apply_rescan(&mut conn, prepared).map_err(rescan_cmd_error)?;
         (dto, started.elapsed())
     };
     if lean {
@@ -703,15 +792,25 @@ fn rescan_in_phases(
 /// `lean` (desktop only, default false) leaves the three image fields of the answer empty, for
 /// the bulk re-read of many files.
 #[tauri::command]
-pub async fn rescan_file_metadata(app: tauri::AppHandle, file_id: String, lean: Option<bool>) -> CmdResult<ModelFileDto> {
+pub async fn rescan_file_metadata(
+    app: tauri::AppHandle,
+    file_id: String,
+    lean: Option<bool>,
+) -> CmdResult<ModelFileDto> {
     let id: i64 = file_id
         .parse()
         .map_err(|_| "ungueltige Datei-ID".to_string())?;
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        rescan_in_phases(&state.db, &state.import_jobs.gate, id, lean.unwrap_or(false), &|_| {})
-            .map(|(dto, _held)| dto)
+        rescan_in_phases(
+            &state.db,
+            &state.import_jobs.gate,
+            id,
+            lean.unwrap_or(false),
+            &|_| {},
+        )
+        .map(|(dto, _held)| dto)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -741,14 +840,18 @@ pub(crate) fn import_many_with_conn_atomic(
     import_many_in_batches(&mut db, roots, ImportMode::Atomic).map_err(Into::into)
 }
 
-pub(crate) use katalog_core::import::files::{ImportDb, ImportMode, empty_import_result};
+pub(crate) use katalog_core::import::files::{empty_import_result, ImportDb, ImportMode};
 #[cfg(test)]
 use katalog_core::import::files::{import_many_in_batches, IMPORT_BATCH_SIZE};
 pub(super) fn import_many_selected(
-    database: &mut impl ImportDb, roots: Vec<PathBuf>, mode: ImportMode,
-    cancel: Option<&std::sync::atomic::AtomicBool>, selected: Option<&[PathBuf]>,
+    database: &mut impl ImportDb,
+    roots: Vec<PathBuf>,
+    mode: ImportMode,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    selected: Option<&[PathBuf]>,
 ) -> CmdResult<ImportResultDto> {
-    katalog_core::import::files::import_many_selected(database, roots, mode, cancel, selected).map_err(Into::into)
+    katalog_core::import::files::import_many_selected(database, roots, mode, cancel, selected)
+        .map_err(Into::into)
 }
 /// Formats the legacy result shape to test its pending-archive accounting.
 #[cfg(test)]
@@ -778,7 +881,10 @@ fn split_archives(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<String>) {
     )
 }
 #[tauri::command]
-pub async fn import_files(app: tauri::AppHandle, target_folder_id: Option<String>) -> CmdResult<ImportResultDto> {
+pub async fn import_files(
+    app: tauri::AppHandle,
+    target_folder_id: Option<String>,
+) -> CmdResult<ImportResultDto> {
     super::import_jobs::legacy_models(app, ImportSource::Files, None, target_folder_id).await
 }
 #[tauri::command]
@@ -787,7 +893,9 @@ pub async fn import_folder(app: tauri::AppHandle) -> CmdResult<ImportResultDto> 
 }
 #[cfg(test)]
 fn import_dropped_paths(
-    paths: Vec<PathBuf>, service: &ImportJobs, sensitive: &[PathBuf],
+    paths: Vec<PathBuf>,
+    service: &ImportJobs,
+    sensitive: &[PathBuf],
     import: impl FnOnce(Vec<PathBuf>) -> CmdResult<ImportResultDto>,
 ) -> CmdResult<ImportResultDto> {
     service.authorize_models(ImportSource::Dropped, &paths, true, sensitive)?;
@@ -798,35 +906,75 @@ fn import_dropped_paths(
 /// hold thousands of files. `async` + `spawn_blocking`: a synchronous command
 /// runs on the UI thread and would freeze the window for the whole import.
 #[tauri::command]
-pub async fn import_dropped(app: tauri::AppHandle, paths: Vec<String>) -> CmdResult<ImportResultDto> {
-    super::import_jobs::legacy_models(app, ImportSource::Dropped, Some(paths.into_iter().map(PathBuf::from).collect()), None).await
+pub async fn import_dropped(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+) -> CmdResult<ImportResultDto> {
+    super::import_jobs::legacy_models(
+        app,
+        ImportSource::Dropped,
+        Some(paths.into_iter().map(PathBuf::from).collect()),
+        None,
+    )
+    .await
 }
 /// Pure command construction keeps platform quoting independent of the host OS.
 #[derive(Debug, PartialEq)]
-enum RevealArgs { Standard(Vec<String>), WindowsRaw(String) }
+enum RevealArgs {
+    Standard(Vec<String>),
+    WindowsRaw(String),
+}
 
 fn reveal_command(os: &str, path: &str) -> CmdResult<(String, RevealArgs)> {
     Ok(match os {
         "windows" => {
-            if path.contains('"') { return Err(CmdError::expected("Ungültiger Windows-Pfad")); }
+            if path.contains('"') {
+                return Err(CmdError::expected("Ungültiger Windows-Pfad"));
+            }
             let normalized = path.replace('/', "\\");
             let normalized = if let Some(unc) = normalized.strip_prefix(r"\\?\UNC\") {
                 format!(r"\\{unc}")
-            } else { normalized.strip_prefix(r"\\?\").unwrap_or(&normalized).to_string() };
-            ("explorer".into(), RevealArgs::WindowsRaw(format!("/select,\"{normalized}\"")))
-        },
-        "macos" => ("open".into(), RevealArgs::Standard(vec!["-R".into(), "--".into(), path.into()])),
+            } else {
+                normalized
+                    .strip_prefix(r"\\?\")
+                    .unwrap_or(&normalized)
+                    .to_string()
+            };
+            (
+                "explorer".into(),
+                RevealArgs::WindowsRaw(format!("/select,\"{normalized}\"")),
+            )
+        }
+        "macos" => (
+            "open".into(),
+            RevealArgs::Standard(vec!["-R".into(), "--".into(), path.into()]),
+        ),
         _ => {
             let mut uri = String::from("file://");
             for byte in path.bytes() {
                 if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
                     uri.push(byte as char);
-                } else { uri.push_str(&format!("%{byte:02X}")); }
+                } else {
+                    uri.push_str(&format!("%{byte:02X}"));
+                }
             }
-            ("gdbus".into(), RevealArgs::Standard(vec!["call".into(), "--session".into(), "--timeout".into(), "3".into(),
-                "--dest".into(), "org.freedesktop.FileManager1".into(), "--object-path".into(),
-                "/org/freedesktop/FileManager1".into(), "--method".into(),
-                "org.freedesktop.FileManager1.ShowItems".into(), format!("['{uri}']"), String::new()]))
+            (
+                "gdbus".into(),
+                RevealArgs::Standard(vec![
+                    "call".into(),
+                    "--session".into(),
+                    "--timeout".into(),
+                    "3".into(),
+                    "--dest".into(),
+                    "org.freedesktop.FileManager1".into(),
+                    "--object-path".into(),
+                    "/org/freedesktop/FileManager1".into(),
+                    "--method".into(),
+                    "org.freedesktop.FileManager1.ShowItems".into(),
+                    format!("['{uri}']"),
+                    String::new(),
+                ]),
+            )
         }
     })
 }
@@ -835,60 +983,96 @@ fn reveal_target(path: &Path) -> CmdResult<(PathBuf, bool)> {
     // Preserve the catalog's directory entry (including symlinks), while
     // ensuring even a relative dash-prefixed filename cannot become an option.
     let absolute = std::path::absolute(path).map_err(katalog_core::read::geometry_io_error)?;
-    if absolute.is_file() { return Ok((absolute, true)); }
-    let parent = absolute.parent().filter(|p| p.is_dir()).ok_or_else(||
-        CmdError::expected("Datei nicht gefunden").with_code(super::error::GeometryErrorCode::NotFound))?;
+    if absolute.is_file() {
+        return Ok((absolute, true));
+    }
+    let parent = absolute.parent().filter(|p| p.is_dir()).ok_or_else(|| {
+        CmdError::expected("Datei nicht gefunden")
+            .with_code(super::error::GeometryErrorCode::NotFound)
+    })?;
     Ok((parent.to_path_buf(), false))
 }
 
 pub(super) fn reveal_catalog_path(path: &Path) -> CmdResult<()> {
     let (absolute, is_file) = reveal_target(path)?;
-    if !is_file { return open_directory_in_file_manager(absolute.to_string_lossy().into_owned()); }
+    if !is_file {
+        return open_directory_in_file_manager(absolute.to_string_lossy().into_owned());
+    }
     let (program, args) = reveal_command(std::env::consts::OS, &absolute.to_string_lossy())?;
     let mut command = std::process::Command::new(program);
     super::external_env::sanitize_external_command(&mut command);
     match args {
-        RevealArgs::Standard(args) => { command.args(args); }
+        RevealArgs::Standard(args) => {
+            command.args(args);
+        }
         RevealArgs::WindowsRaw(raw) => {
             #[cfg(target_os = "windows")]
-            { use std::os::windows::process::CommandExt; command.raw_arg(raw); }
+            {
+                use std::os::windows::process::CommandExt;
+                command.raw_arg(raw);
+            }
             #[cfg(not(target_os = "windows"))]
-            { let _ = raw; unreachable!("Windows arguments on another platform"); }
+            {
+                let _ = raw;
+                unreachable!("Windows arguments on another platform");
+            }
         }
     }
     #[cfg(target_os = "linux")]
     {
         // Only the DBus response is awaited on this blocking worker. A failed
         // service must trigger the folder fallback; the file manager is not waited on.
-        let success = command.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-            .status().is_ok_and(|s| s.success());
+        let success = command
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
         if !success {
-            let parent = absolute.parent().filter(|p| p.is_dir()).ok_or_else(||
-                CmdError::expected("Datei nicht gefunden").with_code(super::error::GeometryErrorCode::NotFound))?;
+            let parent = absolute.parent().filter(|p| p.is_dir()).ok_or_else(|| {
+                CmdError::expected("Datei nicht gefunden")
+                    .with_code(super::error::GeometryErrorCode::NotFound)
+            })?;
             return open_directory_in_file_manager(parent.to_string_lossy().into_owned());
         }
     }
     #[cfg(not(target_os = "linux"))]
-    command.spawn().map_err(|e| CmdError::expected(e.to_string()))?;
+    command
+        .spawn()
+        .map_err(|e| CmdError::expected(e.to_string()))?;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn reveal_in_file_manager(state: State<'_, AppState>, file_id: String, environment: State<'_, RuntimeEnvironment>) -> CmdResult<()> {
+pub async fn reveal_in_file_manager(
+    state: State<'_, AppState>,
+    file_id: String,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<()> {
     environment.require_desktop(DesktopFeature::FileManager)?;
-    let id: i64 = file_id.parse().map_err(|_| CmdError::expected("invalid file id"))?;
+    let id: i64 = file_id
+        .parse()
+        .map_err(|_| CmdError::expected("invalid file id"))?;
     let path = {
         let conn = lock_db(&state)?;
-        let file = db::get_file(&conn, id).map_err(|e| e.to_string())?
-            .ok_or_else(|| CmdError::expected("Datei nicht gefunden").with_code(super::error::GeometryErrorCode::NotFound))?;
+        let file = db::get_file(&conn, id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| {
+                CmdError::expected("Datei nicht gefunden")
+                    .with_code(super::error::GeometryErrorCode::NotFound)
+            })?;
         PathBuf::from(file.current_path())
     };
-    tauri::async_runtime::spawn_blocking(move || reveal_catalog_path(&path)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || reveal_catalog_path(&path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Opens a path in the system file manager.
 #[tauri::command]
-pub fn open_in_file_manager(path: String, environment: State<'_, RuntimeEnvironment>) -> CmdResult<()> {
+pub fn open_in_file_manager(
+    path: String,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<()> {
     environment.require_desktop(DesktopFeature::FileManager)?;
     open_directory_in_file_manager(path)
 }
@@ -897,7 +1081,9 @@ pub(super) fn open_directory_in_file_manager(path: String) -> CmdResult<()> {
     // Only existing directories: a path starting with "-" could otherwise be read
     // as an option by xdg-open/open/explorer.
     if !std::path::Path::new(&path).is_dir() {
-        return Err(CmdError::expected("Pfad ist kein existierendes Verzeichnis"));
+        return Err(CmdError::expected(
+            "Pfad ist kein existierendes Verzeichnis",
+        ));
     }
 
     #[cfg(target_os = "linux")]
@@ -911,18 +1097,29 @@ pub(super) fn open_directory_in_file_manager(path: String) -> CmdResult<()> {
     let absolute = std::path::absolute(&path).map_err(|e| CmdError::expected(e.to_string()))?;
     #[cfg(target_os = "macos")]
     cmd.arg("--");
-    cmd.arg(&absolute).spawn().map_err(|e| CmdError::expected(e.to_string()))?;
+    cmd.arg(&absolute)
+        .spawn()
+        .map_err(|e| CmdError::expected(e.to_string()))?;
     Ok(())
 }
 /// The encoded preview geometry of a model file on disk (see the wire format above).
 /// Shared by the catalog preview and the view of a file opened from outside the catalog.
 pub(crate) fn geometry_bytes_for_path(path: &Path) -> CmdResult<Vec<u8>> {
     // STEP remains a desktop-only path, including its existing feature gate.
-    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let extension = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
     if matches!(extension.as_str(), "stp" | "step") {
         let meshes = step_geometry(path)?;
-        if meshes.iter().all(|m| m.indices.is_empty() || m.positions.is_empty()) {
-            return Err(CmdError::coded(ErrorCode::GeometryEmpty).with_code(GeometryErrorCode::Unreadable));
+        if meshes
+            .iter()
+            .all(|m| m.indices.is_empty() || m.positions.is_empty())
+        {
+            return Err(
+                CmdError::coded(ErrorCode::GeometryEmpty).with_code(GeometryErrorCode::Unreadable)
+            );
         }
         Ok(katalog_core::read::encode_render_meshes(&meshes))
     } else {
@@ -938,7 +1135,8 @@ pub(crate) fn geometry_bytes_for_path(path: &Path) -> CmdResult<Vec<u8>> {
 // needed (see also the wire format description in src/lib/parseModelGeometry.ts).
 #[tauri::command]
 pub async fn get_model_geometry(
-    state: State<'_, AppState>, file_id: String,
+    state: State<'_, AppState>,
+    file_id: String,
 ) -> CmdResult<tauri::ipc::Response> {
     let source = {
         let conn = lock_db(&state)?;
@@ -954,7 +1152,9 @@ pub async fn get_model_geometry(
 /// demand; the database lock is only held to find the path.
 #[tauri::command]
 pub async fn read_plate_overview(
-    state: State<'_, AppState>, file_id: String, with_previews: bool,
+    state: State<'_, AppState>,
+    file_id: String,
+    with_previews: bool,
 ) -> CmdResult<katalog_core::read::PlateOverviewDto> {
     let source = {
         let conn = lock_db(&state)?;
@@ -963,7 +1163,9 @@ pub async fn read_plate_overview(
     tauri::async_runtime::spawn_blocking(move || {
         katalog_core::read::read_plate_overview(&source.path, source.file_type, None, with_previews)
             .map_err(CmdError::from)
-    }).await.map_err(|e| e.to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -974,15 +1176,21 @@ mod tests {
             .join("../crates/katalog-core/tests/fixtures/creality-3plates.3mf");
         let model = super::read_import_model_file(&path, None).unwrap();
         assert_eq!(model.dimensions_mm, Some([334.0, 326.586525, 83.0]));
-        assert!(!model.tags.iter().any(|tag| tag == "grossformat" || tag == "miniatur"));
+        assert!(!model
+            .tags
+            .iter()
+            .any(|tag| tag == "grossformat" || tag == "miniatur"));
     }
 
     use super::*;
 
     fn hash_backfill_state(conn: Connection) -> AppState {
         AppState {
-            import_jobs: ImportJobs::default(), db: Mutex::new(conn),
-            trash_dir: PathBuf::new(), db_path: PathBuf::new(), sensitive_dirs: Vec::new(),
+            import_jobs: ImportJobs::default(),
+            db: Mutex::new(conn),
+            trash_dir: PathBuf::new(),
+            db_path: PathBuf::new(),
+            sensitive_dirs: Vec::new(),
         }
     }
 
@@ -999,17 +1207,43 @@ mod tests {
             reads += 1;
             let _gate = state.import_jobs.gate.exclusive().unwrap();
             let conn = state.db.try_lock().unwrap();
-            conn.execute("UPDATE files SET content_hash = 'new' WHERE id = 2", []).unwrap();
-            conn.execute("UPDATE files SET path = ?1 WHERE id = 3", [crate::commands::native_test_path("/tmp/renamed.stl")]).unwrap();
+            conn.execute("UPDATE files SET content_hash = 'new' WHERE id = 2", [])
+                .unwrap();
+            conn.execute(
+                "UPDATE files SET path = ?1 WHERE id = 3",
+                [crate::commands::native_test_path("/tmp/renamed.stl")],
+            )
+            .unwrap();
             Ok("computed".into())
-        }).unwrap();
+        })
+        .unwrap();
         // The renamed row is read once more, at its new path; the hash read from the old one is dropped.
         assert_eq!(reads, 4);
         let conn = state.db.lock().unwrap();
-        assert_eq!(db::get_file(&conn, 1).unwrap().unwrap().content_hash.as_deref(), Some("computed"));
-        assert_eq!(db::get_file(&conn, 2).unwrap().unwrap().content_hash.as_deref(), Some("new"));
+        assert_eq!(
+            db::get_file(&conn, 1)
+                .unwrap()
+                .unwrap()
+                .content_hash
+                .as_deref(),
+            Some("computed")
+        );
+        assert_eq!(
+            db::get_file(&conn, 2)
+                .unwrap()
+                .unwrap()
+                .content_hash
+                .as_deref(),
+            Some("new")
+        );
         let renamed = db::get_file(&conn, 3).unwrap().unwrap();
-        assert_eq!((renamed.path.as_str(), renamed.content_hash.as_deref()), (crate::commands::native_test_path("/tmp/renamed.stl").as_str(), Some("computed")));
+        assert_eq!(
+            (renamed.path.as_str(), renamed.content_hash.as_deref()),
+            (
+                crate::commands::native_test_path("/tmp/renamed.stl").as_str(),
+                Some("computed")
+            )
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1020,7 +1254,14 @@ mod tests {
         let id = db::test_insert_minimal_file(&conn, r"\\nas\share\x.stl", None).unwrap();
         let state = hash_backfill_state(conn);
         backfill_hashes_with_reader(&state, |_| Ok("hash".into())).unwrap();
-        assert_eq!(db::get_file(&state.db.lock().unwrap(), id).unwrap().unwrap().content_hash.as_deref(), Some("hash"));
+        assert_eq!(
+            db::get_file(&state.db.lock().unwrap(), id)
+                .unwrap()
+                .unwrap()
+                .content_hash
+                .as_deref(),
+            Some("hash")
+        );
     }
 
     #[test]
@@ -1029,19 +1270,38 @@ mod tests {
         let id = db::test_insert_minimal_file(&conn, r"\\192.0.2.10\probe\x", None).unwrap();
         let state = hash_backfill_state(conn);
         backfill_hashes_with_reader(&state, |_| panic!("unknown UNC reached reader")).unwrap();
-        assert!(db::get_file(&state.db.lock().unwrap(), id).unwrap().unwrap().content_hash.is_none());
+        assert!(db::get_file(&state.db.lock().unwrap(), id)
+            .unwrap()
+            .unwrap()
+            .content_hash
+            .is_none());
     }
 
     #[test]
     fn file_names_reject_windows_devices_and_non_components() {
-        for name in ["C:x", "CON.3mf", "LPT¹.stl", "x.", "x ", "x\n.stl", "sub/x", "sub\\x"] {
+        for name in [
+            "C:x",
+            "CON.3mf",
+            "LPT¹.stl",
+            "x.",
+            "x ",
+            "x\n.stl",
+            "sub/x",
+            "sub\\x",
+        ] {
             assert!(validate_file_name(name).is_err(), "{name:?}");
         }
         assert!(validate_file_name("normal..stl").is_ok());
         // Files get their own codes: the wording must not borrow words from the folder text.
-        assert!(validate_file_name("a:b").unwrap_err().is(ErrorCode::FileNameForbiddenChar, &[":"]));
-        assert!(validate_file_name("").unwrap_err().is(ErrorCode::FileNameEmpty, &[]));
-        assert!(validate_file_name("CON.3mf").unwrap_err().is(ErrorCode::FileNameWindowsReserved, &[]));
+        assert!(validate_file_name("a:b")
+            .unwrap_err()
+            .is(ErrorCode::FileNameForbiddenChar, &[":"]));
+        assert!(validate_file_name("")
+            .unwrap_err()
+            .is(ErrorCode::FileNameEmpty, &[]));
+        assert!(validate_file_name("CON.3mf")
+            .unwrap_err()
+            .is(ErrorCode::FileNameWindowsReserved, &[]));
     }
 
     #[test]
@@ -1053,8 +1313,10 @@ mod tests {
         std::fs::write(&source, b"model").unwrap();
         let conn = db::connect_in_memory().unwrap();
         let id = db::test_insert_minimal_file(&conn, source.to_str().unwrap(), None).unwrap();
-        conn.execute("UPDATE files SET name = 'C:fake.stl'", []).unwrap();
-        let folder = db::insert_folder_with_parent(&conn, "target", None, target.to_str().unwrap()).unwrap();
+        conn.execute("UPDATE files SET name = 'C:fake.stl'", [])
+            .unwrap();
+        let folder =
+            db::insert_folder_with_parent(&conn, "target", None, target.to_str().unwrap()).unwrap();
         move_file_to_folder_with_conn(&conn, id, Some(folder), &[]).unwrap();
         assert!(target.join("actual.stl").exists());
         db::soft_delete_file(&conn, id, Some("existing-trash"), "now").unwrap();
@@ -1067,27 +1329,54 @@ mod tests {
     #[test]
     fn reveal_arguments_do_not_interpret_filenames_as_options() {
         for (path, normalized) in [
-            ("C:/Druck/Grüße hier (2).3mf", r"C:\Druck\Grüße hier (2).3mf"),
+            (
+                "C:/Druck/Grüße hier (2).3mf",
+                r"C:\Druck\Grüße hier (2).3mf",
+            ),
             ("-name.3mf", "-name.3mf"),
             (r"\\?\C:\Druck\file.3mf", r"C:\Druck\file.3mf"),
             (r"\\?\UNC\server\share\file.3mf", r"\\server\share\file.3mf"),
-            (r"\\server\share\Grüße hier (2).3mf", r"\\server\share\Grüße hier (2).3mf"),
+            (
+                r"\\server\share\Grüße hier (2).3mf",
+                r"\\server\share\Grüße hier (2).3mf",
+            ),
         ] {
-            assert_eq!(reveal_command("windows", path).unwrap(),
-                ("explorer".into(), RevealArgs::WindowsRaw(format!("/select,\"{normalized}\""))));
+            assert_eq!(
+                reveal_command("windows", path).unwrap(),
+                (
+                    "explorer".into(),
+                    RevealArgs::WindowsRaw(format!("/select,\"{normalized}\""))
+                )
+            );
         }
         assert!(reveal_command("windows", "C:/bad\"name.3mf").is_err());
-        assert_eq!(reveal_command("macos", "-Grüße hier.3mf").unwrap().1,
-            RevealArgs::Standard(vec!["-R".into(), "--".into(), "-Grüße hier.3mf".into()]));
-        let RevealArgs::Standard(args) = reveal_command("linux", "/Druck/-Grüße #'% hier.3mf").unwrap().1 else { panic!() };
-        assert_eq!(args[args.len() - 2], "['file:///Druck/-Gr%C3%BC%C3%9Fe%20%23%27%25%20hier.3mf']");
+        assert_eq!(
+            reveal_command("macos", "-Grüße hier.3mf").unwrap().1,
+            RevealArgs::Standard(vec!["-R".into(), "--".into(), "-Grüße hier.3mf".into()])
+        );
+        let RevealArgs::Standard(args) = reveal_command("linux", "/Druck/-Grüße #'% hier.3mf")
+            .unwrap()
+            .1
+        else {
+            panic!()
+        };
+        assert_eq!(
+            args[args.len() - 2],
+            "['file:///Druck/-Gr%C3%BC%C3%9Fe%20%23%27%25%20hier.3mf']"
+        );
         assert_eq!(args.last().unwrap(), "");
     }
 
     #[test]
     fn vanished_catalog_file_uses_its_existing_parent() {
         let parent = std::env::temp_dir();
-        let missing = parent.join(format!("p22-missing-{}.3mf", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let missing = parent.join(format!(
+            "p22-missing-{}.3mf",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         assert_eq!(reveal_target(&missing).unwrap(), (parent, false));
         let (target, _) = reveal_target(Path::new("-missing.3mf")).unwrap();
         assert!(target.is_absolute());
@@ -1095,7 +1384,13 @@ mod tests {
 
     #[test]
     fn reveal_missing_parent_is_an_expected_not_found() {
-        let missing = std::env::temp_dir().join(format!("p22-nonexistent-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let missing = std::env::temp_dir().join(format!(
+            "p22-nonexistent-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         let error = reveal_catalog_path(&missing.join("missing/file.3mf")).unwrap_err();
         let value = serde_json::to_value(error).unwrap();
         assert_eq!(value["expected"], true);
@@ -1108,20 +1403,47 @@ mod tests {
         let path = dir.join("model.stp");
         std::fs::write(&path, b"ISO-10303-21;").unwrap();
         let first = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-        std::fs::File::options().write(true).open(&path).unwrap().set_modified(first).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(first)
+            .unwrap();
         let mut conn = db::connect_in_memory().unwrap();
         let dto = import_one(&conn, &path, None, None, None).unwrap();
         let id = dto.id.parse().unwrap();
-        assert_eq!(db::get_file(&conn, id).unwrap().unwrap().file_modified_at,
-            Some(chrono::DateTime::<chrono::Utc>::from(first).to_rfc3339()));
+        assert_eq!(
+            db::get_file(&conn, id).unwrap().unwrap().file_modified_at,
+            Some(chrono::DateTime::<chrono::Utc>::from(first).to_rfc3339())
+        );
         let second = first + std::time::Duration::from_secs(3600);
-        std::fs::File::options().write(true).open(&path).unwrap().set_modified(second).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(second)
+            .unwrap();
         rescan_file(&mut conn, id).unwrap();
         let expected = chrono::DateTime::<chrono::Utc>::from(second).to_rfc3339();
-        assert_eq!(db::get_file(&conn, id).unwrap().unwrap().file_modified_at.as_deref(), Some(expected.as_str()));
-        assert_eq!(db::list_file_summaries(&conn).unwrap()[0].file_modified_at.as_deref(), Some(expected.as_str()));
+        assert_eq!(
+            db::get_file(&conn, id)
+                .unwrap()
+                .unwrap()
+                .file_modified_at
+                .as_deref(),
+            Some(expected.as_str())
+        );
+        assert_eq!(
+            db::list_file_summaries(&conn).unwrap()[0]
+                .file_modified_at
+                .as_deref(),
+            Some(expected.as_str())
+        );
         let full = to_dto(db::get_file(&conn, id).unwrap().unwrap(), &[]);
-        assert_eq!(serde_json::to_value(full).unwrap()["fileModifiedAt"], expected);
+        assert_eq!(
+            serde_json::to_value(full).unwrap()["fileModifiedAt"],
+            expected
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1132,7 +1454,10 @@ mod tests {
             imported: Vec::new(),
             duplicate_count: 3,
             pending_archives: vec!["a.zip".to_string(), "b.zip".to_string()],
-            skipped: vec![SkippedFileDto { path: "x.stl".to_string(), reason: SkipReason::Empty }],
+            skipped: vec![SkippedFileDto {
+                path: "x.stl".to_string(),
+                reason: SkipReason::Empty,
+            }],
         };
         assert_eq!(
             import_summary(&result, 1.34),
@@ -1199,11 +1524,20 @@ mod tests {
             let path = dir.join(name);
             std::fs::write(&path, bytes).unwrap();
             let dto = import_one(&conn, &path, None, None, None).expect("import should succeed");
-            crate::db::get_file(&conn, dto.id.parse().unwrap()).unwrap().unwrap()
+            crate::db::get_file(&conn, dto.id.parse().unwrap())
+                .unwrap()
+                .unwrap()
         };
 
         // No plate in slice_info.config: a project without print data, four plate rows from the settings.
-        let unsliced = import("project.3mf", include_bytes!("../../../crates/katalog-core/tests/fixtures/synthetic-bambu-project.3mf")).print_info.expect("print data row");
+        let unsliced = import(
+            "project.3mf",
+            include_bytes!(
+                "../../../crates/katalog-core/tests/fixtures/synthetic-bambu-project.3mf"
+            ),
+        )
+        .print_info
+        .expect("print data row");
         assert_eq!(unsliced.slice_state.as_str(), "no_slice_data");
         assert_eq!(unsliced.plates.len(), 4);
 
@@ -1211,10 +1545,17 @@ mod tests {
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default();
         zip.start_file("3D/3dmodel.model", options).unwrap();
-        zip.write_all(br#"<model unit="millimeter"><resources></resources><build></build></model>"#).unwrap();
-        zip.start_file("Metadata/slice_info.config", options).unwrap();
-        zip.write_all(br#"<config><plate><metadata key="index" value="1"/></plate></config>"#).unwrap();
-        let sliced = import("sliced.3mf", &zip.finish().unwrap().into_inner()).print_info.expect("print data row");
+        zip.write_all(
+            br#"<model unit="millimeter"><resources></resources><build></build></model>"#,
+        )
+        .unwrap();
+        zip.start_file("Metadata/slice_info.config", options)
+            .unwrap();
+        zip.write_all(br#"<config><plate><metadata key="index" value="1"/></plate></config>"#)
+            .unwrap();
+        let sliced = import("sliced.3mf", &zip.finish().unwrap().into_inner())
+            .print_info
+            .expect("print data row");
         assert_eq!(sliced.slice_state.as_str(), "sliced");
         assert_eq!(sliced.plates.len(), 1);
     }
@@ -1408,14 +1749,27 @@ mod tests {
                 if fail_db {
                     conn.execute_batch("CREATE TRIGGER block_case_rename BEFORE UPDATE ON files BEGIN SELECT RAISE(ABORT, 'blocked'); END;").unwrap();
                 }
-                assert_eq!(rename_file_with_conn(&conn, id, new_name.into(), &[]).is_err(), fail_db);
+                assert_eq!(
+                    rename_file_with_conn(&conn, id, new_name.into(), &[]).is_err(),
+                    fail_db
+                );
                 let expected = if fail_db { &old } else { &new };
-                let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+                let entries: Vec<_> = std::fs::read_dir(&dir)
+                    .unwrap()
+                    .map(|e| e.unwrap().file_name())
+                    .collect();
                 assert_eq!(entries, vec![expected.file_name().unwrap()]);
                 assert_eq!(std::fs::read(expected).unwrap(), b"original");
                 let after = db::get_file(&conn, id).unwrap().unwrap();
                 assert_eq!(after.path, expected.to_string_lossy());
-                assert_eq!(after.name, if fail_db { before.name.as_str() } else { new_name });
+                assert_eq!(
+                    after.name,
+                    if fail_db {
+                        before.name.as_str()
+                    } else {
+                        new_name
+                    }
+                );
                 std::fs::remove_dir_all(dir).unwrap();
             }
         }
@@ -1465,8 +1819,16 @@ mod tests {
             db::test_insert_minimal_file(&conn, &old_path.to_string_lossy(), None).unwrap();
 
         let result = rename_file_with_conn(&conn, file_id, "existiert-schon.3mf".to_string(), &[]);
-        let refusal = result.expect_err("rename_file_with_conn must reject a name that collides with an existing file");
-        assert!(refusal.is(ErrorCode::FileTargetExists, &[&existing_path.display().to_string()]), "{refusal:?}");
+        let refusal = result.expect_err(
+            "rename_file_with_conn must reject a name that collides with an existing file",
+        );
+        assert!(
+            refusal.is(
+                ErrorCode::FileTargetExists,
+                &[&existing_path.display().to_string()]
+            ),
+            "{refusal:?}"
+        );
         assert!(
             old_path.exists(),
             "original file must be untouched after a rejected rename"
@@ -1572,7 +1934,8 @@ mod tests {
         let target = tmp.join("neu.3mf");
         std::fs::write(&old_path, b"original").unwrap();
         let conn = crate::db::connect_in_memory().expect("connect");
-        let file_id = db::test_insert_minimal_file(&conn, &old_path.to_string_lossy(), None).unwrap();
+        let file_id =
+            db::test_insert_minimal_file(&conn, &old_path.to_string_lossy(), None).unwrap();
         let racer = target.clone();
         import_rename::set_race_hook(Some(Box::new(move |stage, _| {
             if stage == "before-file-rename" && !racer.exists() {
@@ -1584,7 +1947,10 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"created meanwhile");
         assert_eq!(std::fs::read(&old_path).unwrap(), b"original");
-        assert_eq!(db::get_file(&conn, file_id).unwrap().unwrap().name, "alt.3mf");
+        assert_eq!(
+            db::get_file(&conn, file_id).unwrap().unwrap().name,
+            "alt.3mf"
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
     #[test]
@@ -1594,7 +1960,8 @@ mod tests {
         let old_path = tmp.join("alt.3mf");
         std::fs::write(&old_path, b"original").unwrap();
         let conn = crate::db::connect_in_memory().expect("connect");
-        let file_id = db::test_insert_minimal_file(&conn, &old_path.to_string_lossy(), None).unwrap();
+        let file_id =
+            db::test_insert_minimal_file(&conn, &old_path.to_string_lossy(), None).unwrap();
         conn.execute_batch(&format!(
             "CREATE TRIGGER block_rename BEFORE UPDATE ON files WHEN NEW.id = {file_id}
              BEGIN SELECT RAISE(ABORT, 'simulierter Fehler bei rename_file'); END;"
@@ -1782,7 +2149,9 @@ mod tests {
             }
             let state = hash_backfill_state(conn);
             backfill_content_hashes(&state);
-            let still_missing = db::list_files_missing_content_hash(&state.db.lock().unwrap()).unwrap().len();
+            let still_missing = db::list_files_missing_content_hash(&state.db.lock().unwrap())
+                .unwrap()
+                .len();
             let _ = done_tx.send(still_missing);
         });
         let still_missing = done_rx
@@ -1885,11 +2254,21 @@ mod tests {
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::create_dir_all(dir.join("dst")).unwrap();
         let conn = db::connect_in_memory().unwrap();
-        let src = db::insert_folder_with_parent(&conn, "src", None, &dir.join("src").to_string_lossy()).unwrap();
-        let dst = db::insert_folder_with_parent(&conn, "dst", None, &dir.join("dst").to_string_lossy()).unwrap();
+        let src =
+            db::insert_folder_with_parent(&conn, "src", None, &dir.join("src").to_string_lossy())
+                .unwrap();
+        let dst =
+            db::insert_folder_with_parent(&conn, "dst", None, &dir.join("dst").to_string_lossy())
+                .unwrap();
         (conn, dir, src, dst)
     }
-    fn batch_add_file(conn: &Connection, dir: &std::path::Path, sub: &str, name: &str, folder: i64) -> i64 {
+    fn batch_add_file(
+        conn: &Connection,
+        dir: &std::path::Path,
+        sub: &str,
+        name: &str,
+        folder: i64,
+    ) -> i64 {
         let path = dir.join(sub).join(name);
         std::fs::write(&path, format!("content of {sub}/{name}")).unwrap();
         db::test_insert_minimal_file(conn, &path.to_string_lossy(), Some(folder)).unwrap()
@@ -1915,7 +2294,10 @@ mod tests {
             assert_eq!(r.id, id.to_string());
             assert_eq!(r.reason, None);
             assert_eq!(r.from_folder_id.as_deref(), Some(src.to_string().as_str()));
-            assert_eq!(r.from_path.as_deref(), Some(dir.join("src").join(name).to_string_lossy().as_ref()));
+            assert_eq!(
+                r.from_path.as_deref(),
+                Some(dir.join("src").join(name).to_string_lossy().as_ref())
+            );
             let rec = db::get_file(&conn, id).unwrap().unwrap();
             assert_eq!(rec.folder_id, Some(dst));
             assert_eq!(rec.path, dir.join("dst").join(name).to_string_lossy());
@@ -1936,7 +2318,12 @@ mod tests {
         let clash = batch_add_file(&conn, &dir, "src", "clash.3mf", src);
         // Same name already in the target, on disk and in the catalog.
         std::fs::write(dir.join("dst/clash.3mf"), b"TARGET").unwrap();
-        db::test_insert_minimal_file(&conn, &dir.join("dst").join("clash.3mf").to_string_lossy(), Some(dst)).unwrap();
+        db::test_insert_minimal_file(
+            &conn,
+            &dir.join("dst").join("clash.3mf").to_string_lossy(),
+            Some(dst),
+        )
+        .unwrap();
         let there = batch_add_file(&conn, &dir, "dst", "there.3mf", dst);
         let trashed = batch_add_file(&conn, &dir, "src", "trash.3mf", src);
         db::soft_delete_file(&conn, trashed, None, "2026-01-01T00:00:00Z").unwrap();
@@ -1965,18 +2352,35 @@ mod tests {
         );
         // The ok file is moved ...
         assert!(dir.join("dst/ok.3mf").is_file() && !dir.join("src/ok.3mf").exists());
-        assert_eq!(db::get_file(&conn, ok).unwrap().unwrap().folder_id, Some(dst));
+        assert_eq!(
+            db::get_file(&conn, ok).unwrap().unwrap().folder_id,
+            Some(dst)
+        );
         // ... and nothing else changed; the existing target was not overwritten.
         assert_eq!(std::fs::read(dir.join("dst/clash.3mf")).unwrap(), b"TARGET");
-        assert_eq!(std::fs::read(dir.join("src/clash.3mf")).unwrap(), b"content of src/clash.3mf");
-        for (id, name) in [(clash, "clash.3mf"), (trashed, "trash.3mf"), (vanished, "vanished.3mf")] {
+        assert_eq!(
+            std::fs::read(dir.join("src/clash.3mf")).unwrap(),
+            b"content of src/clash.3mf"
+        );
+        for (id, name) in [
+            (clash, "clash.3mf"),
+            (trashed, "trash.3mf"),
+            (vanished, "vanished.3mf"),
+        ] {
             let rec = db::get_file(&conn, id).unwrap().unwrap();
             assert_eq!(rec.folder_id, Some(src), "{name}");
-            assert_eq!(rec.path, dir.join("src").join(name).to_string_lossy(), "{name}");
+            assert_eq!(
+                rec.path,
+                dir.join("src").join(name).to_string_lossy(),
+                "{name}"
+            );
         }
         assert!(dir.join("src/trash.3mf").is_file());
         let there_rec = db::get_file(&conn, there).unwrap().unwrap();
-        assert_eq!(there_rec.path, dir.join("dst").join("there.3mf").to_string_lossy());
+        assert_eq!(
+            there_rec.path,
+            dir.join("dst").join("there.3mf").to_string_lossy()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1985,19 +2389,36 @@ mod tests {
         let (conn, dir, src, dst) = batch_move_fixture("batch_move_catalog_clash");
         let f = batch_add_file(&conn, &dir, "src", "m.3mf", src);
         // Catalog row owns the target path although the file is gone from disk.
-        db::test_insert_minimal_file(&conn, &dir.join("dst").join("m.3mf").to_string_lossy(), Some(dst)).unwrap();
+        db::test_insert_minimal_file(
+            &conn,
+            &dir.join("dst").join("m.3mf").to_string_lossy(),
+            Some(dst),
+        )
+        .unwrap();
 
         let res = run_batch(&conn, &ids(&[f]), dst).unwrap();
 
-        assert_eq!((res[0].status, res[0].reason.as_deref()), ("skipped", Some("name_exists")));
+        assert_eq!(
+            (res[0].status, res[0].reason.as_deref()),
+            ("skipped", Some("name_exists"))
+        );
         assert!(dir.join("src/m.3mf").is_file());
         assert!(!dir.join("dst/m.3mf").exists());
-        assert_eq!(db::get_file(&conn, f).unwrap().unwrap().folder_id, Some(src));
+        assert_eq!(
+            db::get_file(&conn, f).unwrap().unwrap().folder_id,
+            Some(src)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn bundle_members(conn: &Connection, bundle_id: i64) -> Vec<i64> {
-        db::bundles::get_bundle(conn, bundle_id).unwrap().unwrap().members.iter().map(|m| m.file_id).collect()
+        db::bundles::get_bundle(conn, bundle_id)
+            .unwrap()
+            .unwrap()
+            .members
+            .iter()
+            .map(|m| m.file_id)
+            .collect()
     }
 
     #[test]
@@ -2006,14 +2427,24 @@ mod tests {
         let a = batch_add_file(&conn, &dir, "src", "a.3mf", src);
         let b = batch_add_file(&conn, &dir, "src", "b.3mf", src);
         let c = batch_add_file(&conn, &dir, "src", "c.3mf", src);
-        let bundle = db::bundles::create_bundle(&conn, "Set", db::bundles::BundleKind::Parts, &[b, a, c], "2026-01-01T00:00:00Z").unwrap();
+        let bundle = db::bundles::create_bundle(
+            &conn,
+            "Set",
+            db::bundles::BundleKind::Parts,
+            &[b, a, c],
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap();
 
         let res = run_batch(&conn, &ids(&[b, a, c]), dst).unwrap();
 
         assert!(res.iter().all(|r| r.status == "moved"));
         assert_eq!(bundle_members(&conn, bundle), vec![b, a, c]);
         for id in [a, b, c] {
-            assert_eq!(db::get_file(&conn, id).unwrap().unwrap().folder_id, Some(dst));
+            assert_eq!(
+                db::get_file(&conn, id).unwrap().unwrap().folder_id,
+                Some(dst)
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2023,17 +2454,33 @@ mod tests {
         let (conn, dir, src, dst) = batch_move_fixture("batch_move_bundle_single");
         let a = batch_add_file(&conn, &dir, "src", "a.3mf", src);
         let b = batch_add_file(&conn, &dir, "src", "b.3mf", src);
-        let bundle = db::bundles::create_bundle(&conn, "Set", db::bundles::BundleKind::Parts, &[a, b], "2026-01-01T00:00:00Z").unwrap();
+        let bundle = db::bundles::create_bundle(
+            &conn,
+            "Set",
+            db::bundles::BundleKind::Parts,
+            &[a, b],
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap();
 
         let res = run_batch(&conn, &ids(&[a]), dst).unwrap();
 
         assert_eq!(res[0].status, "moved");
         assert_eq!(bundle_members(&conn, bundle), vec![a, b]);
-        assert_eq!(db::get_file(&conn, a).unwrap().unwrap().folder_id, Some(dst));
-        assert_eq!(db::get_file(&conn, b).unwrap().unwrap().folder_id, Some(src));
+        assert_eq!(
+            db::get_file(&conn, a).unwrap().unwrap().folder_id,
+            Some(dst)
+        );
+        assert_eq!(
+            db::get_file(&conn, b).unwrap().unwrap().folder_id,
+            Some(src)
+        );
         // Members that sit in different folders move together; the one already there is only skipped.
         let res = run_batch(&conn, &ids(&[a, b]), dst).unwrap();
-        assert_eq!(res.iter().map(|r| r.status).collect::<Vec<_>>(), vec!["skipped", "moved"]);
+        assert_eq!(
+            res.iter().map(|r| r.status).collect::<Vec<_>>(),
+            vec!["skipped", "moved"]
+        );
         assert_eq!(bundle_members(&conn, bundle), vec![a, b]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2044,14 +2491,34 @@ mod tests {
         let a = batch_add_file(&conn, &dir, "src", "a.3mf", src);
         let b = batch_add_file(&conn, &dir, "src", "b.3mf", src);
         std::fs::write(dir.join("dst/b.3mf"), b"TARGET").unwrap();
-        db::test_insert_minimal_file(&conn, &dir.join("dst").join("b.3mf").to_string_lossy(), Some(dst)).unwrap();
-        let bundle = db::bundles::create_bundle(&conn, "Set", db::bundles::BundleKind::Parts, &[a, b], "2026-01-01T00:00:00Z").unwrap();
+        db::test_insert_minimal_file(
+            &conn,
+            &dir.join("dst").join("b.3mf").to_string_lossy(),
+            Some(dst),
+        )
+        .unwrap();
+        let bundle = db::bundles::create_bundle(
+            &conn,
+            "Set",
+            db::bundles::BundleKind::Parts,
+            &[a, b],
+            "2026-01-01T00:00:00Z",
+        )
+        .unwrap();
 
         let res = run_batch(&conn, &ids(&[a, b]), dst).unwrap();
 
         // Nothing is half done silently: every member has its own status, and the undo data covers the moved one.
-        assert_eq!(res.iter().map(|r| (r.status, r.reason.as_deref())).collect::<Vec<_>>(), vec![("moved", None), ("skipped", Some("name_exists"))]);
-        assert_eq!(res[0].from_folder_id.as_deref(), Some(src.to_string().as_str()));
+        assert_eq!(
+            res.iter()
+                .map(|r| (r.status, r.reason.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![("moved", None), ("skipped", Some("name_exists"))]
+        );
+        assert_eq!(
+            res[0].from_folder_id.as_deref(),
+            Some(src.to_string().as_str())
+        );
         assert_eq!(std::fs::read(dir.join("dst/b.3mf")).unwrap(), b"TARGET");
         assert!(dir.join("src/b.3mf").is_file());
         assert_eq!(bundle_members(&conn, bundle), vec![a, b]);
@@ -2069,12 +2536,18 @@ mod tests {
         let at_limit: Vec<String> = (900_000..905_000).map(|i| i.to_string()).collect();
         assert_eq!(run_batch(&conn, &at_limit, dst).unwrap().len(), 5000);
 
-        assert!(run_batch(&conn, &ids(&[f]), 424242).is_err(), "target must be a catalog folder");
+        assert!(
+            run_batch(&conn, &ids(&[f]), 424242).is_err(),
+            "target must be a catalog folder"
+        );
         let sensitive = [dir.join("dst")];
         let err = move_files_to_folder_with(|| Ok(&conn), &ids(&[f]), dst, &sensitive);
         assert!(err.is_err(), "sensitive target must be refused");
         assert!(dir.join("src/m.3mf").is_file());
-        assert_eq!(db::get_file(&conn, f).unwrap().unwrap().folder_id, Some(src));
+        assert_eq!(
+            db::get_file(&conn, f).unwrap().unwrap().folder_id,
+            Some(src)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2087,7 +2560,10 @@ mod tests {
         let res = run_batch(&conn, &ids(&[f]), dst).unwrap();
 
         assert_eq!(res[0].status, "moved");
-        assert_eq!(db::get_file(&conn, f).unwrap().unwrap().folder_id, Some(dst));
+        assert_eq!(
+            db::get_file(&conn, f).unwrap().unwrap().folder_id,
+            Some(dst)
+        );
         assert!(dir.join("dst/m.3mf").is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2114,21 +2590,45 @@ mod tests {
         std::fs::write(&src_path, b"CONTENT").unwrap();
 
         let conn = db::connect_in_memory().unwrap();
-        let folder_id = db::insert_folder_with_parent(&conn, "gone", None, &dir.join("gone").to_string_lossy()).unwrap();
-        let file_id = db::test_insert_minimal_file(&conn, &src_path.to_string_lossy(), None).unwrap();
+        let folder_id =
+            db::insert_folder_with_parent(&conn, "gone", None, &dir.join("gone").to_string_lossy())
+                .unwrap();
+        let file_id =
+            db::test_insert_minimal_file(&conn, &src_path.to_string_lossy(), None).unwrap();
 
         let err = move_file_to_folder_with_conn(&conn, file_id, Some(folder_id), &[]).unwrap_err();
 
         assert!(err.expected, "a vanished folder is feedback, not a fault");
-        assert!(err.is(ErrorCode::TargetFolderMissingOnDisk, &[&dir.join("gone").display().to_string()]), "{err:?}");
+        assert!(
+            err.is(
+                ErrorCode::TargetFolderMissingOnDisk,
+                &[&dir.join("gone").display().to_string()]
+            ),
+            "{err:?}"
+        );
         assert!(src_path.exists(), "the file must stay where it was");
-        assert_eq!(db::get_file(&conn, file_id).unwrap().unwrap().path, src_path.to_string_lossy());
+        assert_eq!(
+            db::get_file(&conn, file_id).unwrap().unwrap().path,
+            src_path.to_string_lossy()
+        );
     }
     #[test]
     fn a_batch_over_the_limit_is_refused_with_the_numbers_as_params() {
         let ids: Vec<String> = (0..=MAX_BATCH_MOVE_FILES).map(|i| i.to_string()).collect();
-        let err = move_files_to_folder_with(|| -> CmdResult<Box<Connection>> { unreachable!("refused before the first lock") }, &ids, 1, &[]).unwrap_err();
-        assert!(err.is(ErrorCode::MoveTooManyFiles, &[&ids.len().to_string(), &MAX_BATCH_MOVE_FILES.to_string()]), "{err:?}");
+        let err = move_files_to_folder_with(
+            || -> CmdResult<Box<Connection>> { unreachable!("refused before the first lock") },
+            &ids,
+            1,
+            &[],
+        )
+        .unwrap_err();
+        assert!(
+            err.is(
+                ErrorCode::MoveTooManyFiles,
+                &[&ids.len().to_string(), &MAX_BATCH_MOVE_FILES.to_string()]
+            ),
+            "{err:?}"
+        );
     }
     #[test]
     fn move_file_to_folder_explains_a_source_file_missing_on_disk() {
@@ -2137,14 +2637,30 @@ mod tests {
         let src_path = dir.join("source/model.3mf");
 
         let conn = db::connect_in_memory().unwrap();
-        let folder_id = db::insert_folder_with_parent(&conn, "target", None, &dir.join("target").to_string_lossy()).unwrap();
-        let file_id = db::test_insert_minimal_file(&conn, &src_path.to_string_lossy(), None).unwrap();
+        let folder_id = db::insert_folder_with_parent(
+            &conn,
+            "target",
+            None,
+            &dir.join("target").to_string_lossy(),
+        )
+        .unwrap();
+        let file_id =
+            db::test_insert_minimal_file(&conn, &src_path.to_string_lossy(), None).unwrap();
 
         let err = move_file_to_folder_with_conn(&conn, file_id, Some(folder_id), &[]).unwrap_err();
 
         assert!(err.expected);
-        assert!(err.is(ErrorCode::FileMissingOnDisk, &[&src_path.display().to_string()]), "{err:?}");
-        assert!(!dir.join("target/model.3mf").exists(), "no empty file may be left behind");
+        assert!(
+            err.is(
+                ErrorCode::FileMissingOnDisk,
+                &[&src_path.display().to_string()]
+            ),
+            "{err:?}"
+        );
+        assert!(
+            !dir.join("target/model.3mf").exists(),
+            "no empty file may be left behind"
+        );
     }
     #[test]
     fn collect_supported_files_does_not_follow_a_self_referential_symlink() {
@@ -2343,7 +2859,11 @@ mod tests {
     }
     #[test]
     fn image_format_is_checked_by_content_not_extension() {
-        for bytes in [&b"\x89PNG\r\n\x1a\n"[..], &b"\xff\xd8\xff"[..], &b"RIFF\x04\0\0\0WEBP"[..]] {
+        for bytes in [
+            &b"\x89PNG\r\n\x1a\n"[..],
+            &b"\xff\xd8\xff"[..],
+            &b"RIFF\x04\0\0\0WEBP"[..],
+        ] {
             assert!(validate_image_format(bytes).is_ok());
         }
         for bytes in [&b"GIF89a"[..], &b"not an image"[..], &b""[..]] {
@@ -2412,16 +2932,25 @@ mod tests {
         std::fs::write(&path, b"ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;").unwrap();
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let first = import_one(&conn, &path, None, None, None).expect("first import should succeed");
-        db::soft_delete_file(&conn, first.id.parse().unwrap(), None, "2026-01-01T00:00:00Z")
-            .expect("soft delete");
+        let first =
+            import_one(&conn, &path, None, None, None).expect("first import should succeed");
+        db::soft_delete_file(
+            &conn,
+            first.id.parse().unwrap(),
+            None,
+            "2026-01-01T00:00:00Z",
+        )
+        .expect("soft delete");
 
         // file_exists_by_path ignores soft-deleted rows, so import_one reaches the
         // INSERT, which then fails on the UNIQUE(path) constraint.
         let result = import_one(&conn, &path, None, None, None);
 
         let err = result.expect_err("path still occupied by a trash row must fail");
-        assert!(err.expected, "a normal duplicate must be an expected error, not an unexpected fault");
+        assert!(
+            err.expected,
+            "a normal duplicate must be an expected error, not an unexpected fault"
+        );
     }
     #[test]
     fn import_one_catalogs_an_empty_stp_file_without_metadata() {
@@ -2430,8 +2959,7 @@ mod tests {
         std::fs::write(&path, b"ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;").unwrap();
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let dto =
-            import_one(&conn, &path, None, None, None).expect("stp import should succeed");
+        let dto = import_one(&conn, &path, None, None, None).expect("stp import should succeed");
 
         let stored = crate::db::get_file(&conn, dto.id.parse().unwrap())
             .expect("query")
@@ -2449,8 +2977,7 @@ mod tests {
         std::fs::write(&path, b"ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;").unwrap();
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let dto =
-            import_one(&conn, &path, None, None, None).expect(".step import should succeed");
+        let dto = import_one(&conn, &path, None, None, None).expect(".step import should succeed");
 
         let stored = crate::db::get_file(&conn, dto.id.parse().unwrap())
             .expect("query")
@@ -2485,8 +3012,7 @@ mod tests {
         .unwrap();
 
         let conn = crate::db::connect_in_memory().expect("connect");
-        let dto =
-            import_one(&conn, &path, None, None, None).expect("obj import should succeed");
+        let dto = import_one(&conn, &path, None, None, None).expect("obj import should succeed");
 
         let stored = crate::db::get_file(&conn, dto.id.parse().unwrap())
             .expect("query")
@@ -2502,14 +3028,25 @@ mod tests {
         use katalog_core::import::files::{is_catalog_extension, is_sliced_extension};
         for name in ["a.gcode", "a.GCODE", "a.bgcode"] {
             assert!(is_sliced_extension(Path::new(name)), "{name}");
-            assert!(!is_model_extension(Path::new(name)), "{name}: sliced output is never a model");
+            assert!(
+                !is_model_extension(Path::new(name)),
+                "{name}: sliced output is never a model"
+            );
             assert!(is_catalog_extension(Path::new(name)), "{name}");
-            assert!(!is_sliceable_extension(Path::new(name)), "{name}: nothing to open in a slicer");
+            assert!(
+                !is_sliceable_extension(Path::new(name)),
+                "{name}: nothing to open in a slicer"
+            );
         }
         for name in ["a.3mf", "a.stl", "a.stp", "a.step", "a.obj"] {
-            assert!(is_model_extension(Path::new(name)) && !is_sliced_extension(Path::new(name)), "{name}");
+            assert!(
+                is_model_extension(Path::new(name)) && !is_sliced_extension(Path::new(name)),
+                "{name}"
+            );
         }
-        assert!(!is_catalog_extension(Path::new("a.txt")) && !is_catalog_extension(Path::new("a.zip")));
+        assert!(
+            !is_catalog_extension(Path::new("a.txt")) && !is_catalog_extension(Path::new("a.zip"))
+        );
 
         let dir = unique_test_dir("import_gcode");
         std::fs::create_dir_all(&dir).unwrap();
@@ -2517,13 +3054,22 @@ mod tests {
             let path = dir.join(name);
             std::fs::write(&path, b"; generated by test\nG28\n").unwrap();
             let conn = crate::db::connect_in_memory().expect("connect");
-            let dto = import_one(&conn, &path, None, None, None).expect("a G-Code file is catalogued");
-            let stored = crate::db::get_file(&conn, dto.id.parse().unwrap()).unwrap().unwrap();
+            let dto =
+                import_one(&conn, &path, None, None, None).expect("a G-Code file is catalogued");
+            let stored = crate::db::get_file(&conn, dto.id.parse().unwrap())
+                .unwrap()
+                .unwrap();
             assert_eq!(stored.file_type.as_str(), expected);
             assert_eq!(stored.file_type, FileType::Gcode);
-            assert!(stored.dimensions_mm.is_none() && stored.thumbnail_png.is_none(), "no model and no preview in this file");
+            assert!(
+                stored.dimensions_mm.is_none() && stored.thumbnail_png.is_none(),
+                "no model and no preview in this file"
+            );
             let info = stored.print_info.expect("the G-Code reader stored its row");
-            assert_eq!(info.reader_version, katalog_core::gcode::GCODE_READER_VERSION);
+            assert_eq!(
+                info.reader_version,
+                katalog_core::gcode::GCODE_READER_VERSION
+            );
             let listed = crate::db::list_files(&conn).unwrap();
             assert_eq!(listed.len(), 1);
         }
@@ -2531,15 +3077,29 @@ mod tests {
         let path = dir.join("web.gcode");
         std::fs::write(&path, b"; generated by test\nG28\n").unwrap();
         let file = std::fs::File::open(&path).unwrap();
-        let record = katalog_core::import::files::read_web_model(file, &path, "web.gcode", Default::default()).expect("web read");
+        let record = katalog_core::import::files::read_web_model(
+            file,
+            &path,
+            "web.gcode",
+            Default::default(),
+        )
+        .expect("web read");
         assert_eq!(record.file_type, FileType::Gcode);
     }
     #[test]
     fn resin_files_are_catalogued_without_reading_them_and_behave_like_other_files() {
         use katalog_core::import::files::{is_catalog_extension, is_sliced_extension};
-        for name in ["a.ctb", "a.CTB", "a.cbddlp", "a.goo", "a.pwmx", "a.pwms", "a.sl1"] {
-            assert!(is_sliced_extension(Path::new(name)) && is_catalog_extension(Path::new(name)), "{name}");
-            assert!(!is_model_extension(Path::new(name)) && !is_sliceable_extension(Path::new(name)), "{name}: no model, nothing to open in a slicer");
+        for name in [
+            "a.ctb", "a.CTB", "a.cbddlp", "a.goo", "a.pwmx", "a.pwms", "a.sl1",
+        ] {
+            assert!(
+                is_sliced_extension(Path::new(name)) && is_catalog_extension(Path::new(name)),
+                "{name}"
+            );
+            assert!(
+                !is_model_extension(Path::new(name)) && !is_sliceable_extension(Path::new(name)),
+                "{name}: no model, nothing to open in a slicer"
+            );
         }
         // Project files of resin slicers are no print output.
         for name in ["a.lys", "a.chitubox", "a.voxl", "a.ctbx"] {
@@ -2556,36 +3116,53 @@ mod tests {
         let mut conn = crate::db::connect_in_memory().expect("connect");
         // The way the dialog and drag and drop import: one file at a time.
         for name in ["a.ctb", "b.goo", "c.ctb"] {
-            import_one(&conn, &dir.join(name), None, None, None).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            import_one(&conn, &dir.join(name), None, None, None)
+                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
         }
-        let again = import_one(&conn, &dir.join("a.ctb"), None, None, None).expect_err("the same path twice");
+        let again = import_one(&conn, &dir.join("a.ctb"), None, None, None)
+            .expect_err("the same path twice");
         assert!(again.expected, "a known path is an expected duplicate");
         let files = crate::db::list_files(&conn).unwrap();
         assert_eq!(files.len(), 3);
         // The same content under another name carries the same hash, which is what duplicate detection compares.
-        let hash_of = |name: &str| katalog_core::import::files::compute_content_hash(&dir.join(name)).unwrap();
+        let hash_of = |name: &str| {
+            katalog_core::import::files::compute_content_hash(&dir.join(name)).unwrap()
+        };
         assert_eq!(hash_of("a.ctb"), hash_of("c.ctb"));
         assert_ne!(hash_of("a.ctb"), hash_of("b.goo"));
         for file in &files {
             assert_eq!(file.file_type, FileType::Resin);
-            assert!(file.dimensions_mm.is_none() && file.volume_cm3.is_none() && file.thumbnail_png.is_none());
+            assert!(
+                file.dimensions_mm.is_none()
+                    && file.volume_cm3.is_none()
+                    && file.thumbnail_png.is_none()
+            );
             assert!(file.print_info.is_none(), "no reader: no print data");
             assert!(file.file_size_bytes > 0);
         }
         let id = files.iter().find(|f| f.name == "a.ctb").unwrap().id;
-        let size = files.iter().find(|f| f.name == "a.ctb").unwrap().file_size_bytes;
+        let size = files
+            .iter()
+            .find(|f| f.name == "a.ctb")
+            .unwrap()
+            .file_size_bytes;
         assert_eq!(size, 5000);
 
         // Tags and the trash work as for any file.
         db::add_tag_to_file(&conn, id, "Harz").unwrap();
-        assert!(crate::db::list_all_file_tags(&conn).unwrap().contains(&(id, "Harz".to_string())));
+        assert!(crate::db::list_all_file_tags(&conn)
+            .unwrap()
+            .contains(&(id, "Harz".to_string())));
         db::soft_delete_file(&conn, id, None, "2026-01-01T00:00:00Z").unwrap();
         assert_eq!(crate::db::list_files(&conn).unwrap().len(), 2);
         db::restore_file(&conn, id, None).unwrap();
         assert_eq!(crate::db::list_files(&conn).unwrap().len(), 3);
 
         // A rescan refreshes size and hash only and keeps the type.
-        let before = crate::db::get_file(&conn, id).unwrap().unwrap().content_hash;
+        let before = crate::db::get_file(&conn, id)
+            .unwrap()
+            .unwrap()
+            .content_hash;
         std::fs::write(dir.join("a.ctb"), b"changed after slicing again").unwrap();
         let rescanned = rescan_file(&mut conn, id).expect("rescan of a resin file");
         let after = crate::db::get_file(&conn, id).unwrap().unwrap();
@@ -2598,7 +3175,13 @@ mod tests {
         let path = dir.join("web.pwmx");
         std::fs::write(&path, b"resin from the web").unwrap();
         let file = std::fs::File::open(&path).unwrap();
-        let record = katalog_core::import::files::read_web_model(file, &path, "web.pwmx", Default::default()).expect("web read");
+        let record = katalog_core::import::files::read_web_model(
+            file,
+            &path,
+            "web.pwmx",
+            Default::default(),
+        )
+        .expect("web read");
         assert_eq!(record.file_type, FileType::Resin);
         assert!(record.print_info.is_none() && record.thumbnail_png.is_none());
         let _ = std::fs::remove_dir_all(&dir);
@@ -2641,7 +3224,9 @@ mod tests {
         let imported = import_one(&conn, &path, None, None, None).unwrap();
         let id: i64 = imported.id.parse().unwrap();
         assert!(db::get_file(&conn, id).is_ok());
-        assert!(db::list_all_file_tags(&conn).unwrap().iter()
+        assert!(db::list_all_file_tags(&conn)
+            .unwrap()
+            .iter()
             .all(|(_, tag)| tag.encode_utf16().count() <= 100));
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -2649,7 +3234,8 @@ mod tests {
     #[test]
     fn add_tag_maps_a_translated_auto_tag_name_to_its_canonical_tag() {
         let conn = crate::db::connect_in_memory().expect("connect");
-        let id = crate::db::test_insert_minimal_file(&conn, "/tmp/add_tag_alias.3mf", None).expect("insert");
+        let id = crate::db::test_insert_minimal_file(&conn, "/tmp/add_tag_alias.3mf", None)
+            .expect("insert");
 
         add_tag_with_conn(&conn, id, "Multipart").expect("add");
         add_tag_with_conn(&conn, id, "Zierde").expect("add");
@@ -2669,7 +3255,8 @@ mod tests {
         // automatic sources (file names/material) - typed in manually via add_tag,
         // "mini" stays an alias for "miniatur".
         let conn = crate::db::connect_in_memory().expect("connect");
-        let id = crate::db::test_insert_minimal_file(&conn, "/tmp/add_tag_mini.3mf", None).expect("insert");
+        let id = crate::db::test_insert_minimal_file(&conn, "/tmp/add_tag_mini.3mf", None)
+            .expect("insert");
 
         add_tag_with_conn(&conn, id, "mini").expect("add");
 
@@ -2703,7 +3290,10 @@ mod tests {
         assert_eq!(models, vec![stl, folder_named_like_zip]);
         assert_eq!(
             archives,
-            vec![zip.to_string_lossy().to_string(), tgz.to_string_lossy().to_string()]
+            vec![
+                zip.to_string_lossy().to_string(),
+                tgz.to_string_lossy().to_string()
+            ]
         );
     }
 
@@ -2712,7 +3302,20 @@ mod tests {
         let mut bytes = vec![0u8; 80];
         bytes.extend_from_slice(&1u32.to_le_bytes());
         let s = seed as f32;
-        for v in [0.0f32, 0.0, 1.0, 0.0, 0.0, s, 10.0, 0.0, s, 0.0, 10.0, s + 1.0] {
+        for v in [
+            0.0f32,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            s,
+            10.0,
+            0.0,
+            s,
+            0.0,
+            10.0,
+            s + 1.0,
+        ] {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
         bytes.extend_from_slice(&0u16.to_le_bytes());
@@ -2724,8 +3327,10 @@ mod tests {
         let dir = unique_test_dir("drop_unapproved_directory");
         write_binary_stl(&dir.join("model.stl"), 1);
         let mut conn = db::connect_in_memory().unwrap();
-        let error = import_dropped_paths(vec![dir.clone()], &ImportJobs::default(), &[],
-            |paths| import_many_with_conn(&mut conn, paths)).unwrap_err();
+        let error = import_dropped_paths(vec![dir.clone()], &ImportJobs::default(), &[], |paths| {
+            import_many_with_conn(&mut conn, paths)
+        })
+        .unwrap_err();
         assert_eq!(error.message, "unauthorized");
         assert!(db::list_files(&conn).unwrap().is_empty());
         assert!(db::list_folders(&conn).unwrap().is_empty());
@@ -2735,13 +3340,20 @@ mod tests {
     fn dropped_directory_observation_is_consumed_by_import() {
         let dir = unique_test_dir("drop_observed_directory");
         write_binary_stl(&dir.join("model.stl"), 1);
-        let service = ImportJobs::default(); service.observe_drop(std::slice::from_ref(&dir));
+        let service = ImportJobs::default();
+        service.observe_drop(std::slice::from_ref(&dir));
         let mut conn = db::connect_in_memory().unwrap();
-        let first = import_dropped_paths(vec![dir.clone()], &service, &[], |paths| import_many_with_conn(&mut conn, paths)).unwrap();
+        let first = import_dropped_paths(vec![dir.clone()], &service, &[], |paths| {
+            import_many_with_conn(&mut conn, paths)
+        })
+        .unwrap();
         assert_eq!(first.imported.len(), 1);
         assert_eq!(db::list_folders(&conn).unwrap().len(), 1);
         let mut second_conn = db::connect_in_memory().unwrap();
-        let error = import_dropped_paths(vec![dir.clone()], &service, &[], |paths| import_many_with_conn(&mut second_conn, paths)).unwrap_err();
+        let error = import_dropped_paths(vec![dir.clone()], &service, &[], |paths| {
+            import_many_with_conn(&mut second_conn, paths)
+        })
+        .unwrap_err();
         assert_eq!(error.message, "unauthorized");
         assert!(db::list_folders(&second_conn).unwrap().is_empty());
         std::fs::remove_dir_all(dir).unwrap();
@@ -2750,10 +3362,15 @@ mod tests {
     fn dropped_directory_from_picker_is_imported() {
         let dir = unique_test_dir("drop_picked_directory");
         write_binary_stl(&dir.join("model.stl"), 1);
-        let service = ImportJobs::default(); service.observe_picker(&dir);
+        let service = ImportJobs::default();
+        service.observe_picker(&dir);
         let mut conn = db::connect_in_memory().unwrap();
-        let result = import_dropped_paths(vec![dir.clone()], &service, &[], |paths| import_many_with_conn(&mut conn, paths)).unwrap();
-        assert_eq!(result.imported.len(), 1); assert!(result.skipped.is_empty());
+        let result = import_dropped_paths(vec![dir.clone()], &service, &[], |paths| {
+            import_many_with_conn(&mut conn, paths)
+        })
+        .unwrap();
+        assert_eq!(result.imported.len(), 1);
+        assert!(result.skipped.is_empty());
         assert_eq!(db::list_folders(&conn).unwrap().len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -2761,22 +3378,43 @@ mod tests {
     fn dropped_directory_sensitive_path_is_rejected_even_when_observed_and_approved() {
         let dir = unique_test_dir("drop_sensitive_directory");
         write_binary_stl(&dir.join("model.stl"), 1);
-        let service = ImportJobs::default(); service.observe_drop(std::slice::from_ref(&dir)); service.observe_picker(&dir);
+        let service = ImportJobs::default();
+        service.observe_drop(std::slice::from_ref(&dir));
+        service.observe_picker(&dir);
         let mut conn = db::connect_in_memory().unwrap();
-        let error = import_dropped_paths(vec![dir.clone()], &service, std::slice::from_ref(&dir), |paths| import_many_with_conn(&mut conn, paths)).unwrap_err();
+        let error = import_dropped_paths(
+            vec![dir.clone()],
+            &service,
+            std::slice::from_ref(&dir),
+            |paths| import_many_with_conn(&mut conn, paths),
+        )
+        .unwrap_err();
         assert_eq!(error.message, "unauthorized");
-        assert!(db::list_files(&conn).unwrap().is_empty()); assert!(db::list_folders(&conn).unwrap().is_empty());
+        assert!(db::list_files(&conn).unwrap().is_empty());
+        assert!(db::list_folders(&conn).unwrap().is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn dropped_individual_model_requires_backend_observation() {
-        let dir = unique_test_dir("drop_individual_model"); let model = dir.join("model.stl"); write_binary_stl(&model, 1);
-        let mut conn = db::connect_in_memory().unwrap(); let service = ImportJobs::default();
-        let error = import_dropped_paths(vec![model.clone()], &service, &[], |paths| import_many_with_conn(&mut conn, paths)).unwrap_err();
-        assert_eq!(error.message, "unauthorized"); assert!(db::list_files(&conn).unwrap().is_empty());
+        let dir = unique_test_dir("drop_individual_model");
+        let model = dir.join("model.stl");
+        write_binary_stl(&model, 1);
+        let mut conn = db::connect_in_memory().unwrap();
+        let service = ImportJobs::default();
+        let error = import_dropped_paths(vec![model.clone()], &service, &[], |paths| {
+            import_many_with_conn(&mut conn, paths)
+        })
+        .unwrap_err();
+        assert_eq!(error.message, "unauthorized");
+        assert!(db::list_files(&conn).unwrap().is_empty());
         service.observe_drop(std::slice::from_ref(&model));
-        let result = import_dropped_paths(vec![model], &service, &[], |paths| import_many_with_conn(&mut conn, paths)).unwrap();
-        assert_eq!(result.imported.len(), 1); assert!(result.skipped.is_empty()); assert!(db::list_folders(&conn).unwrap().is_empty());
+        let result = import_dropped_paths(vec![model], &service, &[], |paths| {
+            import_many_with_conn(&mut conn, paths)
+        })
+        .unwrap();
+        assert_eq!(result.imported.len(), 1);
+        assert!(result.skipped.is_empty());
+        assert!(db::list_folders(&conn).unwrap().is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -2834,7 +3472,10 @@ mod tests {
         accesses: usize,
     }
     impl ImportDb for CountingDb<'_> {
-        fn with_conn<R>(&mut self, f: impl FnOnce(&mut Connection) -> core::ImportResult<R>) -> core::ImportResult<R> {
+        fn with_conn<R>(
+            &mut self,
+            f: impl FnOnce(&mut Connection) -> core::ImportResult<R>,
+        ) -> core::ImportResult<R> {
             self.accesses += 1;
             let mut conn = self.db.lock().expect("lock");
             f(&mut conn)
@@ -2849,14 +3490,22 @@ mod tests {
             write_binary_stl(&tmp.join(format!("part_{i}.stl")), i as u32);
         }
         let db = Mutex::new(crate::db::connect_in_memory().expect("connect"));
-        let mut counting = CountingDb { db: &db, accesses: 0 };
+        let mut counting = CountingDb {
+            db: &db,
+            accesses: 0,
+        };
 
-        let result = import_many_in_batches(&mut counting, vec![tmp.clone()], ImportMode::Batched).expect("import");
+        let result = import_many_in_batches(&mut counting, vec![tmp.clone()], ImportMode::Batched)
+            .expect("import");
 
         assert_eq!(result.imported.len(), count);
         // Three stored batches plus the short per-file duplicate checks: the lock
         // is taken many times instead of once for the whole import.
-        assert!(counting.accesses > count, "only {} database accesses", counting.accesses);
+        assert!(
+            counting.accesses > count,
+            "only {} database accesses",
+            counting.accesses
+        );
         assert_eq!(db::list_files(&db.lock().unwrap()).unwrap().len(), count);
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -2885,12 +3534,19 @@ mod tests {
         // Wait until the import has stored its first batch, then another caller
         // (like the UI thread) must get the lock before the import is finished.
         while !done.load(Ordering::SeqCst) {
-            if db.lock().map(|c| db::list_files(&c).map(|f| !f.is_empty()).unwrap_or(false)).unwrap_or(false) {
+            if db
+                .lock()
+                .map(|c| db::list_files(&c).map(|f| !f.is_empty()).unwrap_or(false))
+                .unwrap_or(false)
+            {
                 break;
             }
             std::thread::yield_now();
         }
-        assert!(!done.load(Ordering::SeqCst), "the import held the database until it was finished");
+        assert!(
+            !done.load(Ordering::SeqCst),
+            "the import held the database until it was finished"
+        );
 
         let result = worker.join().expect("worker").expect("import");
         assert_eq!(result.imported.len(), 400);
@@ -2926,7 +3582,16 @@ mod tests {
         let mut skipped: Vec<(String, SkipReason)> = result
             .skipped
             .iter()
-            .map(|s| (Path::new(&s.path).file_name().unwrap().to_string_lossy().to_string(), s.reason))
+            .map(|s| {
+                (
+                    Path::new(&s.path)
+                        .file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .to_string(),
+                    s.reason,
+                )
+            })
             .collect();
         skipped.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(
@@ -2957,12 +3622,15 @@ mod tests {
     }
 }
 
-
-
-
 #[tauri::command]
-pub fn set_license(state: State<AppState>, file_ids: Vec<String>, license: Option<String>) -> CmdResult<()> {
-    for id in &file_ids { let _: i64 = id.parse().map_err(|_| "invalid file id".to_string())?; }
+pub fn set_license(
+    state: State<AppState>,
+    file_ids: Vec<String>,
+    license: Option<String>,
+) -> CmdResult<()> {
+    for id in &file_ids {
+        let _: i64 = id.parse().map_err(|_| "invalid file id".to_string())?;
+    }
     let mut conn = lock_db(&state)?;
     katalog_core::write::set_license(&mut conn, file_ids, license).map_err(Into::into)
 }
@@ -2997,14 +3665,27 @@ mod tag_command_tests {
             .manage(AppState {
                 import_jobs: ImportJobs::default(),
                 db: std::sync::Mutex::new(conn),
-                trash_dir: Default::default(), db_path: Default::default(), sensitive_dirs: vec![],
+                trash_dir: Default::default(),
+                db_path: Default::default(),
+                sensitive_dirs: vec![],
             })
-            .build(tauri::test::mock_context(tauri::test::noop_assets())).unwrap();
-        assert_eq!(rename_tag(app.state(), "source".into(), "new".into()).unwrap(), 1);
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        assert_eq!(
+            rename_tag(app.state(), "source".into(), "new".into()).unwrap(),
+            1
+        );
         let error = rename_tag(app.state(), "new".into(), "target".into()).unwrap_err();
         assert!(error.expected);
         assert_eq!(error.message, "tagNameExists");
-        assert_eq!(merge_tags(app.state(), "new".into(), "target".into()).unwrap(), 1);
-        assert!(merge_tags(app.state(), "target".into(), "target".into()).unwrap_err().expected);
+        assert_eq!(
+            merge_tags(app.state(), "new".into(), "target".into()).unwrap(),
+            1
+        );
+        assert!(
+            merge_tags(app.state(), "target".into(), "target".into())
+                .unwrap_err()
+                .expected
+        );
     }
 }

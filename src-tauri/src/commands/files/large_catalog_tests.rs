@@ -13,7 +13,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 fn load() -> String {
-    std::fs::read_to_string("/proc/loadavg").unwrap_or_default().trim().to_string()
+    std::fs::read_to_string("/proc/loadavg")
+        .unwrap_or_default()
+        .trim()
+        .to_string()
 }
 
 fn stats(label: &str, mut v: Vec<Duration>) -> String {
@@ -58,8 +61,20 @@ struct RunOutcome {
 }
 
 /// The run as the frontend does it: one file at a time, `importActive` is a pause.
-fn run_all(db: &Arc<Mutex<Connection>>, gate: &Arc<CatalogGate>, ids: &[i64], progress: &AtomicUsize) -> RunOutcome {
-    let mut out = RunOutcome { holds: vec![], per_file: vec![], ok: 0, errors: vec![], paused: 0, total: Duration::ZERO };
+fn run_all(
+    db: &Arc<Mutex<Connection>>,
+    gate: &Arc<CatalogGate>,
+    ids: &[i64],
+    progress: &AtomicUsize,
+) -> RunOutcome {
+    let mut out = RunOutcome {
+        holds: vec![],
+        per_file: vec![],
+        ok: 0,
+        errors: vec![],
+        paused: 0,
+        total: Duration::ZERO,
+    };
     let started = Instant::now();
     for (position, &id) in ids.iter().enumerate() {
         loop {
@@ -88,13 +103,19 @@ fn run_all(db: &Arc<Mutex<Connection>>, gate: &Arc<CatalogGate>, ids: &[i64], pr
 }
 
 /// Another command answering during the run, timed including the wait for the lock.
-fn spawn_probe(db: Arc<Mutex<Connection>>, done: Arc<AtomicBool>, expected_rows: usize) -> std::thread::JoinHandle<Vec<Duration>> {
+fn spawn_probe(
+    db: Arc<Mutex<Connection>>,
+    done: Arc<AtomicBool>,
+    expected_rows: usize,
+) -> std::thread::JoinHandle<Vec<Duration>> {
     std::thread::spawn(move || {
         let mut durations = Vec::new();
         while !done.load(Ordering::SeqCst) {
             let started = Instant::now();
             let conn = db.lock().unwrap();
-            let n = katalog_core::read::list_file_summaries(&conn).unwrap().len();
+            let n = katalog_core::read::list_file_summaries(&conn)
+                .unwrap()
+                .len();
             drop(conn);
             durations.push(started.elapsed());
             assert_eq!(n, expected_rows);
@@ -122,16 +143,32 @@ fn write_catalog_files(dir: &Path, count: usize, triangles: usize) -> (Vec<PathB
 #[ignore = "measurement, minutes: cargo test ... large_catalog -- --ignored --nocapture --test-threads=1"]
 fn large_catalog_5000_files_stay_responsive_and_consistent() {
     const FILES: usize = 5000;
-    let triangles: usize = std::env::var("MI_TRIS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
+    let triangles: usize = std::env::var("MI_TRIS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300);
     let dir = unique_test_dir("large_catalog_5000");
     let t = Instant::now();
     let (paths, kinds) = write_catalog_files(&dir, FILES, triangles);
-    let total_bytes: u64 = paths.iter().map(|p| std::fs::metadata(p).unwrap().len()).sum();
-    eprintln!("generated {FILES} files ({} MiB, {triangles} triangles each) in {:?}, load {}", total_bytes >> 20, t.elapsed(), load());
+    let total_bytes: u64 = paths
+        .iter()
+        .map(|p| std::fs::metadata(p).unwrap().len())
+        .sum();
+    eprintln!(
+        "generated {FILES} files ({} MiB, {triangles} triangles each) in {:?}, load {}",
+        total_bytes >> 20,
+        t.elapsed(),
+        load()
+    );
     let count = |k: Kind| kinds.iter().filter(|x| **x == k).count();
     eprintln!(
         "mix: sliced {} no-print-data {} prusa {} plain {} broken {} empty {}",
-        count(Kind::Sliced), count(Kind::NoPrintData), count(Kind::Prusa), count(Kind::Plain), count(Kind::Broken), count(Kind::Empty)
+        count(Kind::Sliced),
+        count(Kind::NoPrintData),
+        count(Kind::Prusa),
+        count(Kind::Plain),
+        count(Kind::Broken),
+        count(Kind::Empty)
     );
     let expected_ok = FILES - count(Kind::Broken) - count(Kind::Empty);
 
@@ -163,7 +200,11 @@ fn large_catalog_5000_files_stay_responsive_and_consistent() {
             s.elapsed()
         })
         .collect();
-    eprintln!("{} (idle, load {})", stats("list_file_summaries", idle), load());
+    eprintln!(
+        "{} (idle, load {})",
+        stats("list_file_summaries", idle),
+        load()
+    );
 
     let probe = spawn_probe(db.clone(), done.clone(), FILES);
     let progress = Arc::new(AtomicUsize::new(0));
@@ -190,13 +231,27 @@ fn large_catalog_5000_files_stay_responsive_and_consistent() {
     let mut sorted = latencies.clone();
     sorted.sort();
     let p95 = sorted[(sorted.len() * 95 / 100).min(sorted.len() - 1)];
-    eprintln!("RUN total {:?} for {FILES} files, {} ok, {} errors, paused {} times, load now {}", out.total, out.ok, out.errors.len(), out.paused, load());
-    eprintln!("{}", stats("per file, all phases (rescan_in_phases)", out.per_file));
+    eprintln!(
+        "RUN total {:?} for {FILES} files, {} ok, {} errors, paused {} times, load now {}",
+        out.total,
+        out.ok,
+        out.errors.len(),
+        out.paused,
+        load()
+    );
+    eprintln!(
+        "{}",
+        stats("per file, all phases (rescan_in_phases)", out.per_file)
+    );
     eprintln!("{}", stats("write step lock hold", out.holds.clone()));
     {
         let mut indexed: Vec<(usize, Duration)> = out.holds.iter().copied().enumerate().collect();
         indexed.sort_by_key(|(_, d)| std::cmp::Reverse(*d));
-        let over = out.holds.iter().filter(|d| **d >= Duration::from_millis(50)).count();
+        let over = out
+            .holds
+            .iter()
+            .filter(|d| **d >= Duration::from_millis(50))
+            .count();
         let mut s = out.holds.clone();
         s.sort();
         eprintln!(
@@ -207,13 +262,19 @@ fn large_catalog_5000_files_stay_responsive_and_consistent() {
             &indexed[..5.min(indexed.len())]
         );
         let c = db.lock().unwrap();
-        let mode: String = c.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+        let mode: String = c
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
         let sync: i64 = c.query_row("PRAGMA synchronous", [], |r| r.get(0)).unwrap();
-        let ckpt: i64 = c.query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0)).unwrap();
+        let ckpt: i64 = c
+            .query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0))
+            .unwrap();
         eprintln!("database: journal_mode {mode}, synchronous {sync}, wal_autocheckpoint {ckpt}");
     }
     eprintln!("{}", stats("list_file_summaries during the run", latencies));
-    eprintln!("import share: rows at start of hold {rows_at_import}, after 500 ms {rows_after_wait}");
+    eprintln!(
+        "import share: rows at start of hold {rows_at_import}, after 500 ms {rows_after_wait}"
+    );
     let mut messages: std::collections::BTreeMap<String, usize> = Default::default();
     for (_, m) in &out.errors {
         *messages.entry(m.chars().take(60).collect()).or_default() += 1;
@@ -221,13 +282,22 @@ fn large_catalog_5000_files_stay_responsive_and_consistent() {
     eprintln!("error kinds: {messages:?}");
 
     let conn = db.lock().unwrap();
-    let integrity: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+    let integrity: String = conn
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
     let info_rows = rows(&conn, "SELECT COUNT(*) FROM file_print_info");
     let plate_rows = rows(&conn, "SELECT COUNT(*) FROM file_print_plates");
     eprintln!("integrity_check: {integrity}, file_print_info rows {info_rows} (successfully read: {}), file_print_plates rows {plate_rows}", out.ok);
     let mut stmt = conn.prepare("SELECT slice_state, settings_state, COUNT(*) FROM file_print_info GROUP BY 1, 2 ORDER BY 1, 2").unwrap();
     let states: Vec<String> = stmt
-        .query_map([], |r| Ok(format!("{}/{}={}", r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+        .query_map([], |r| {
+            Ok(format!(
+                "{}/{}={}",
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?
+            ))
+        })
         .unwrap()
         .map(|r| r.unwrap())
         .collect();
@@ -239,12 +309,25 @@ fn large_catalog_5000_files_stay_responsive_and_consistent() {
     let mut sorted_holds = out.holds.clone();
     sorted_holds.sort();
     let p99_hold = sorted_holds[sorted_holds.len() * 99 / 100];
-    assert!(p95 < Duration::from_millis(200), "p95 of the other command was {p95:?}");
-    assert!(p99_hold < Duration::from_millis(50), "p99 of the write step lock hold was {p99_hold:?}");
-    assert_eq!(rows_after_wait, rows_at_import, "no print data may be written while an import holds the gate");
+    assert!(
+        p95 < Duration::from_millis(200),
+        "p95 of the other command was {p95:?}"
+    );
+    assert!(
+        p99_hold < Duration::from_millis(50),
+        "p99 of the write step lock hold was {p99_hold:?}"
+    );
+    assert_eq!(
+        rows_after_wait, rows_at_import,
+        "no print data may be written while an import holds the gate"
+    );
     assert!(out.paused > 0, "the import share must have paused the run");
     assert_eq!(out.ok, expected_ok);
-    assert_eq!(out.errors.len(), FILES - expected_ok, "every broken or empty file is an error, the run goes on");
+    assert_eq!(
+        out.errors.len(),
+        FILES - expected_ok,
+        "every broken or empty file is an error, the run goes on"
+    );
     assert_eq!(integrity, "ok");
     assert_eq!(info_rows, out.ok as i64);
 }
@@ -256,11 +339,20 @@ fn large_catalog_5000_files_stay_responsive_and_consistent() {
 fn large_catalog_diagnose_write_step() {
     let dir = unique_test_dir("large_catalog_diag");
     let (paths, _) = write_catalog_files(&dir, 5000, 300);
-    for (label, rows_in_catalog, in_memory) in [("file db, 5000 rows", 5000usize, false), ("memory db, 5000 rows", 5000, true), ("file db, 200 rows", 200, false)] {
+    for (label, rows_in_catalog, in_memory) in [
+        ("file db, 5000 rows", 5000usize, false),
+        ("memory db, 5000 rows", 5000, true),
+        ("file db, 200 rows", 200, false),
+    ] {
         let sub: Vec<PathBuf> = paths.iter().take(rows_in_catalog).cloned().collect();
         let (db, ids) = if in_memory {
             let conn = crate::db::connect_in_memory().unwrap();
-            let ids: Vec<i64> = sub.iter().map(|p| crate::db::test_insert_minimal_file(&conn, p.to_str().unwrap(), None).unwrap()).collect();
+            let ids: Vec<i64> = sub
+                .iter()
+                .map(|p| {
+                    crate::db::test_insert_minimal_file(&conn, p.to_str().unwrap(), None).unwrap()
+                })
+                .collect();
             (Arc::new(Mutex::new(conn)), ids)
         } else {
             let d = unique_test_dir("large_catalog_diag_db");
@@ -268,7 +360,13 @@ fn large_catalog_diagnose_write_step() {
         };
         let gate = Arc::new(CatalogGate::default());
         let (mut holds, mut gets, mut spools) = (vec![], vec![], vec![]);
-        for &id in ids.iter().filter(|id| gen::kind_for_position((**id as usize - ids[0] as usize) % 100) == Kind::Sliced).take(100) {
+        for &id in ids
+            .iter()
+            .filter(|id| {
+                gen::kind_for_position((**id as usize - ids[0] as usize) % 100) == Kind::Sliced
+            })
+            .take(100)
+        {
             let (_, held) = rescan_in_phases(&db, &gate, id, true, &|_| {}).unwrap();
             holds.push(held);
             let conn = db.lock().unwrap();
@@ -316,8 +414,15 @@ fn large_catalog_control_old_locking_is_not_responsive() {
     let mut latencies = probe.join().unwrap();
     latencies.sort();
     let p95 = latencies[(latencies.len() * 95 / 100).min(latencies.len() - 1)];
-    eprintln!("CONTROL old locking, {FILES} files in {total:?}: {} (load {})", stats("list_file_summaries", latencies), load());
-    assert!(p95 > Duration::from_millis(200), "the old locking should not pass the 200 ms criterion, p95 {p95:?}");
+    eprintln!(
+        "CONTROL old locking, {FILES} files in {total:?}: {} (load {})",
+        stats("list_file_summaries", latencies),
+        load()
+    );
+    assert!(
+        p95 > Duration::from_millis(200),
+        "the old locking should not pass the 200 ms criterion, p95 {p95:?}"
+    );
 }
 
 /// Failure cases of a bulk run: damaged archives, a 0-byte file, an oversized project settings
@@ -335,11 +440,19 @@ fn a_bulk_run_survives_damaged_empty_huge_and_vanishing_files() {
     add("a_good.3mf", &|p| gen::write_file(p, Kind::Sliced, 1, 20));
     add("b_broken.3mf", &|p| gen::write_file(p, Kind::Broken, 2, 20));
     add("c_empty.3mf", &|p| gen::write_file(p, Kind::Empty, 3, 20));
-    add("d_garbage.3mf", &|p| std::fs::write(p, b"PK\x03\x04 this is not an archive at all").unwrap());
+    add("d_garbage.3mf", &|p| {
+        std::fs::write(p, b"PK\x03\x04 this is not an archive at all").unwrap()
+    });
     // 16 MiB + 1 byte of padding inside one entry: over the limit of a config entry.
-    add("e_huge_settings.3mf", &|p| gen::write_with_huge_settings(p, 16 * 1024 * 1024 + 1));
-    add("f_vanishes.3mf", &|p| gen::write_file(p, Kind::Sliced, 6, 20));
-    add("g_good.3mf", &|p| gen::write_file(p, Kind::NoPrintData, 7, 20));
+    add("e_huge_settings.3mf", &|p| {
+        gen::write_with_huge_settings(p, 16 * 1024 * 1024 + 1)
+    });
+    add("f_vanishes.3mf", &|p| {
+        gen::write_file(p, Kind::Sliced, 6, 20)
+    });
+    add("g_good.3mf", &|p| {
+        gen::write_file(p, Kind::NoPrintData, 7, 20)
+    });
     add("h_good.3mf", &|p| gen::write_file(p, Kind::Prusa, 8, 20));
     let (db, ids) = open_catalog(&dir, &paths);
     let gate = Arc::new(CatalogGate::default());
@@ -350,11 +463,27 @@ fn a_bulk_run_survives_damaged_empty_huge_and_vanishing_files() {
             // The file removed after the run has begun, before its turn.
             std::fs::remove_file(&paths[5]).unwrap();
         }
-        outcomes.push(rescan_in_phases(&db, &gate, id, true, &|_| {}).map(|_| ()).map_err(|e| e.message));
+        outcomes.push(
+            rescan_in_phases(&db, &gate, id, true, &|_| {})
+                .map(|_| ())
+                .map_err(|e| e.message),
+        );
     }
-    let failed: Vec<usize> = outcomes.iter().enumerate().filter(|(_, o)| o.is_err()).map(|(i, _)| i).collect();
-    assert_eq!(failed, vec![1, 2, 3, 5], "broken, empty, garbage and the removed file fail: {outcomes:?}");
-    assert!(outcomes[5].as_ref().unwrap_err().starts_with("Datei nicht gefunden"));
+    let failed: Vec<usize> = outcomes
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.is_err())
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(
+        failed,
+        vec![1, 2, 3, 5],
+        "broken, empty, garbage and the removed file fail: {outcomes:?}"
+    );
+    assert!(outcomes[5]
+        .as_ref()
+        .unwrap_err()
+        .starts_with("Datei nicht gefunden"));
 
     let conn = db.lock().unwrap();
     // The oversized entry does not fail the file: it is read, its settings are unreadable.
@@ -370,7 +499,9 @@ fn a_bulk_run_survives_damaged_empty_huge_and_vanishing_files() {
     assert_eq!(state(0).0, "sliced");
     assert_eq!(state(6).0, "no_slice_data");
     assert_eq!(rows(&conn, "SELECT COUNT(*) FROM file_print_info"), 4);
-    let integrity: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+    let integrity: String = conn
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(integrity, "ok");
 }
 
@@ -388,11 +519,21 @@ fn large_catalog_build_measurement_db() {
     let gate = Arc::new(CatalogGate::default());
     let out = run_all(&db, &gate, &ids, &AtomicUsize::new(0));
     let count = |k: Kind| kinds.iter().filter(|x| **x == k).count();
-    eprintln!("BUILD {FILES} files in {:?}, {} ok, {} errors, load {}", out.total, out.ok, out.errors.len(), load());
+    eprintln!(
+        "BUILD {FILES} files in {:?}, {} ok, {} errors, load {}",
+        out.total,
+        out.ok,
+        out.errors.len(),
+        load()
+    );
     {
         let conn = db.lock().unwrap();
-        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-        let colored = rows(&conn, "SELECT COUNT(*) FROM file_print_info WHERE filament_colors IS NOT NULL");
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .unwrap();
+        let colored = rows(
+            &conn,
+            "SELECT COUNT(*) FROM file_print_info WHERE filament_colors IS NOT NULL",
+        );
         let plates = rows(&conn, "SELECT COUNT(*) FROM file_print_plates");
         eprintln!(
             "BUILD rows: print info {}, with colors {colored}, plate rows {plates}; mix sliced {} no-print-data {} prusa {} plain {} broken {} empty {}",
@@ -426,7 +567,11 @@ fn large_catalog_list_with_print_data() {
             t
         })
         .collect();
-    eprintln!("LIST {} (idle, with print data, load {})", stats("list_file_summaries", samples), load());
+    eprintln!(
+        "LIST {} (idle, with print data, load {})",
+        stats("list_file_summaries", samples),
+        load()
+    );
 
     let list = katalog_core::read::list_file_summaries(&conn).unwrap();
     let with_facts = list.iter().filter(|s| s.print_facts.is_some()).count();

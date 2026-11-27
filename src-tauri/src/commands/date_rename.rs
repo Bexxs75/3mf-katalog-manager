@@ -3,12 +3,12 @@ use super::*;
 #[cfg(test)]
 use chrono::{DateTime, Local};
 use katalog_core::date_rename::{self as core, DateRenameEffect, StdDateRenameFs};
-use katalog_core::file_rename as core_rename;
 #[cfg(test)]
 use katalog_core::date_rename::{ApplyStatus, PreviewStatus};
 pub use katalog_core::date_rename::{
     DateRenameItem, DateRenamePreview, DateRenameResult, DateSource,
 };
+use katalog_core::file_rename as core_rename;
 
 #[cfg(test)]
 const MAX_ITEMS: usize = 5000;
@@ -166,7 +166,9 @@ mod tests {
         )
         .unwrap();
         let long = add(&conn, &dir, &format!("{}.3mf", "a".repeat(246)));
-        let outside = unique_test_dir("date_rename_outside").canonicalize().unwrap();
+        let outside = unique_test_dir("date_rename_outside")
+            .canonicalize()
+            .unwrap();
         let external = add(&conn, &outside, "external.3mf");
         // A catalog entry owning the target path although its file is gone.
         let _ghost = add(&conn, &dir, &format!("{prefix}ghost.3mf"));
@@ -174,7 +176,15 @@ mod tests {
         let ghost_owner = add(&conn, &dir, "ghost.3mf");
 
         let ids = [
-            &plain, &prefixed, &taken, &upper, &lower, &missing, &trashed, &long, &external,
+            &plain,
+            &prefixed,
+            &taken,
+            &upper,
+            &lower,
+            &missing,
+            &trashed,
+            &long,
+            &external,
             &ghost_owner,
         ];
         let preview = run_preview(&conn, &ids);
@@ -191,13 +201,19 @@ mod tests {
         assert_eq!(status_of(&preview, &trashed), PreviewStatus::SkipTrash);
         assert_eq!(status_of(&preview, &long), PreviewStatus::SkipTooLong);
         assert_eq!(status_of(&preview, &external), PreviewStatus::SkipExternal);
-        assert_eq!(status_of(&preview, &ghost_owner), PreviewStatus::SkipConflict);
+        assert_eq!(
+            status_of(&preview, &ghost_owner),
+            PreviewStatus::SkipConflict
+        );
         let unknown = run_preview(&conn, &[&"99999".to_string()]);
         assert_eq!(unknown[0].status, PreviewStatus::SkipMissing);
         // Planning writes nothing.
         assert!(dir.join("plain.3mf").exists());
         assert_eq!(
-            db::get_file(&conn, plain.parse().unwrap()).unwrap().unwrap().name,
+            db::get_file(&conn, plain.parse().unwrap())
+                .unwrap()
+                .unwrap()
+                .name,
             "plain.3mf"
         );
         let _ = std::fs::remove_dir_all(dir);
@@ -216,7 +232,10 @@ mod tests {
         let ids = [id.clone()];
         let modified_name = &preview_with_conn(&conn, &ids, DateSource::Modified, &[]).unwrap()[0];
         let imported_name = &preview_with_conn(&conn, &ids, DateSource::Imported, &[]).unwrap()[0];
-        assert_eq!(modified_name.new_name, format!("{}model.3mf", modified_prefix()));
+        assert_eq!(
+            modified_name.new_name,
+            format!("{}model.3mf", modified_prefix())
+        );
         let imported = DateTime::parse_from_rfc3339("2025-03-04T05:06:07Z")
             .unwrap()
             .with_timezone(&Local);
@@ -225,8 +244,11 @@ mod tests {
             format!("{}model.3mf", import_rename::date_prefix(imported))
         );
         assert_ne!(modified_name.new_name, imported_name.new_name);
-        conn.execute("UPDATE files SET imported_at = 'garbage' WHERE id = ?1", [&id])
-            .unwrap();
+        conn.execute(
+            "UPDATE files SET imported_at = 'garbage' WHERE id = ?1",
+            [&id],
+        )
+        .unwrap();
         let broken = &preview_with_conn(&conn, &ids, DateSource::Imported, &[]).unwrap()[0];
         assert_eq!(broken.status, PreviewStatus::SkipNoDate);
         let _ = std::fs::remove_dir_all(dir);
@@ -240,11 +262,19 @@ mod tests {
         let new_name = format!("{prefix}model.3mf");
         let results = apply_with_conn(
             &conn,
-            vec![DateRenameItem { id: id.clone(), new_name: new_name.clone() }],
+            vec![DateRenameItem {
+                id: id.clone(),
+                new_name: new_name.clone(),
+            }],
             &[],
         )
         .unwrap();
-        assert_eq!(results[0].status, ApplyStatus::Renamed, "{:?}", results[0].reason);
+        assert_eq!(
+            results[0].status,
+            ApplyStatus::Renamed,
+            "{:?}",
+            results[0].reason
+        );
         assert!(dir.join(&new_name).exists());
         assert!(!dir.join("model.3mf").exists());
         let row = db::get_file(&conn, id.parse().unwrap()).unwrap().unwrap();
@@ -265,12 +295,23 @@ mod tests {
                 std::fs::write(&racer, b"created meanwhile").unwrap();
             }
         })));
-        let results = apply_with_conn(&conn, vec![DateRenameItem { id: id.clone(), new_name }], &[]).unwrap();
+        let results = apply_with_conn(
+            &conn,
+            vec![DateRenameItem {
+                id: id.clone(),
+                new_name,
+            }],
+            &[],
+        )
+        .unwrap();
         import_rename::set_race_hook(None);
         assert_eq!(results[0].status, ApplyStatus::Failed);
         assert_eq!(results[0].reason.as_deref(), Some("targetTaken"));
         assert_eq!(std::fs::read(&target).unwrap(), b"created meanwhile");
-        assert!(dir.join("model.3mf").exists(), "the original stays where it was");
+        assert!(
+            dir.join("model.3mf").exists(),
+            "the original stays where it was"
+        );
         let row = db::get_file(&conn, id.parse().unwrap()).unwrap().unwrap();
         assert_eq!(row.name, "model.3mf");
         let _ = std::fs::remove_dir_all(dir);
@@ -291,7 +332,10 @@ mod tests {
         for new_name in bad {
             let results = apply_with_conn(
                 &conn,
-                vec![DateRenameItem { id: id.clone(), new_name: new_name.clone() }],
+                vec![DateRenameItem {
+                    id: id.clone(),
+                    new_name: new_name.clone(),
+                }],
                 &[],
             )
             .unwrap();
@@ -312,7 +356,9 @@ mod tests {
         std::fs::write(dir.join(format!("{prefix}taken.3mf")), b"x").unwrap();
         let gone = add(&conn, &dir, "gone.3mf");
         std::fs::remove_file(dir.join("gone.3mf")).unwrap();
-        let outside = unique_test_dir("date_rename_apply_outside").canonicalize().unwrap();
+        let outside = unique_test_dir("date_rename_apply_outside")
+            .canonicalize()
+            .unwrap();
         let external = add(&conn, &outside, "external.3mf");
         let item = |id: &String, name: &str| DateRenameItem {
             id: id.clone(),
@@ -358,7 +404,10 @@ mod tests {
         .unwrap();
         let results = apply_with_conn(
             &conn,
-            vec![DateRenameItem { id, new_name: format!("{prefix}model.3mf") }],
+            vec![DateRenameItem {
+                id,
+                new_name: format!("{prefix}model.3mf"),
+            }],
             &[],
         )
         .unwrap();
@@ -375,14 +424,20 @@ mod tests {
         let id = add(&conn, &dir, "model.3mf");
         let results = apply_with_conn(
             &conn,
-            vec![DateRenameItem { id: id.clone(), new_name: format!("{prefix}model.3mf") }],
+            vec![DateRenameItem {
+                id: id.clone(),
+                new_name: format!("{prefix}model.3mf"),
+            }],
             std::slice::from_ref(&dir),
         )
         .unwrap();
         assert_eq!(results[0].status, ApplyStatus::Failed);
         assert!(dir.join("model.3mf").exists());
         let many: Vec<DateRenameItem> = (0..=MAX_ITEMS)
-            .map(|n| DateRenameItem { id: n.to_string(), new_name: String::new() })
+            .map(|n| DateRenameItem {
+                id: n.to_string(),
+                new_name: String::new(),
+            })
             .collect();
         assert!(apply_with_conn(&conn, many, &[]).is_err());
         let ids: Vec<String> = (0..=MAX_ITEMS).map(|n| n.to_string()).collect();
@@ -398,7 +453,10 @@ mod tests {
         assert_eq!(first[0].status, PreviewStatus::Rename);
         let results = apply_with_conn(
             &conn,
-            vec![DateRenameItem { id: id.clone(), new_name: first[0].new_name.clone() }],
+            vec![DateRenameItem {
+                id: id.clone(),
+                new_name: first[0].new_name.clone(),
+            }],
             &[],
         )
         .unwrap();
@@ -409,7 +467,10 @@ mod tests {
         // Replaying the old request must not stack a second prefix.
         let replay = apply_with_conn(
             &conn,
-            vec![DateRenameItem { id, new_name: first[0].new_name.clone() }],
+            vec![DateRenameItem {
+                id,
+                new_name: first[0].new_name.clone(),
+            }],
             &[],
         )
         .unwrap();

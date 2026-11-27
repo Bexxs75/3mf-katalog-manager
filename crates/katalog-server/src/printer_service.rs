@@ -28,7 +28,10 @@ pub(super) const TEST_WINDOW_SECONDS: u64 = 60;
 
 /// Sliding window over the start times (clock seconds) of a session's recent tests.
 pub(super) fn allow_test(starts: &mut std::collections::VecDeque<u64>, now: u64) -> bool {
-    while starts.front().is_some_and(|t| now.saturating_sub(*t) >= TEST_WINDOW_SECONDS) {
+    while starts
+        .front()
+        .is_some_and(|t| now.saturating_sub(*t) >= TEST_WINDOW_SECONDS)
+    {
         starts.pop_front();
     }
     if starts.len() >= TESTS_PER_WINDOW {
@@ -435,10 +438,24 @@ mod tests {
 
     #[test]
     fn network_failure_classes_are_not_distinguishable_to_the_client() {
-        for code in ["timeout", "connection_refused", "connection_reset", "server_busy", "bad_response", "unreachable", "something_new"] {
+        for code in [
+            "timeout",
+            "connection_refused",
+            "connection_reset",
+            "server_busy",
+            "bad_response",
+            "unreachable",
+            "something_new",
+        ] {
             assert_eq!(public_error(code), "unreachable", "{code}");
         }
-        for code in ["auth_required", "auth_rejected", "api_key_invalid", "address_not_allowed", "name_resolution_failed"] {
+        for code in [
+            "auth_required",
+            "auth_rejected",
+            "api_key_invalid",
+            "address_not_allowed",
+            "name_resolution_failed",
+        ] {
             assert_eq!(public_error(code), code);
         }
     }

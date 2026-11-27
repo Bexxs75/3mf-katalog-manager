@@ -537,9 +537,17 @@ fn folder_contents_moves_nested_files_flat_and_keeps_source_directory() {
     std::fs::rename(fixture.stl(1), &first).unwrap();
     std::fs::rename(fixture.stl(2), &second).unwrap();
     let mut conn = db::connect_in_memory().unwrap();
-    let target_id = db::insert_folder_with_parent(&conn, "catalog", None, &target.to_string_lossy()).unwrap();
+    let target_id =
+        db::insert_folder_with_parent(&conn, "catalog", None, &target.to_string_lossy()).unwrap();
     let service = ImportJobs::default();
-    let job = service.enqueue(ImportSource::FolderContents, Some(target_id.to_string()), true, None).unwrap();
+    let job = service
+        .enqueue(
+            ImportSource::FolderContents,
+            Some(target_id.to_string()),
+            true,
+            None,
+        )
+        .unwrap();
     service.next().unwrap();
     finish_models(&service, &job, &mut conn, std::slice::from_ref(&source));
     let result = job.result().unwrap();
@@ -563,7 +571,9 @@ fn folder_contents_without_placement_does_not_mirror_or_duplicate_existing_paths
     let mut conn = db::connect_in_memory().unwrap();
     let service = ImportJobs::default();
     for expected_duplicates in [0, 1] {
-        let job = service.enqueue(ImportSource::FolderContents, None, false, None).unwrap();
+        let job = service
+            .enqueue(ImportSource::FolderContents, None, false, None)
+            .unwrap();
         service.next().unwrap();
         finish_models(&service, &job, &mut conn, std::slice::from_ref(&fixture.0));
         assert_eq!(job.result().unwrap().counts.duplicate, expected_duplicates);
@@ -576,7 +586,14 @@ fn folder_contents_without_placement_does_not_mirror_or_duplicate_existing_paths
 fn folder_contents_rejects_sensitive_roots() {
     let fixture = Fixture::new();
     let service = ImportJobs::default();
-    assert!(service.authorize_models(ImportSource::FolderContents, std::slice::from_ref(&fixture.0), false, std::slice::from_ref(&fixture.0)).is_err());
+    assert!(service
+        .authorize_models(
+            ImportSource::FolderContents,
+            std::slice::from_ref(&fixture.0),
+            false,
+            std::slice::from_ref(&fixture.0)
+        )
+        .is_err());
 }
 
 #[test]
@@ -591,7 +608,9 @@ fn folder_contents_accepts_ignored_names_for_selected_roots_only() {
         std::fs::rename(fixture.stl(3), source.join("nested.part/model.stl")).unwrap();
         let mut conn = db::connect_in_memory().unwrap();
         let service = ImportJobs::default();
-        let job = service.enqueue(ImportSource::FolderContents, None, false, None).unwrap();
+        let job = service
+            .enqueue(ImportSource::FolderContents, None, false, None)
+            .unwrap();
         service.next().unwrap();
         finish_models(&service, &job, &mut conn, std::slice::from_ref(&source));
         assert_eq!(job.result().unwrap().counts.imported, 1, "{name}");
@@ -616,9 +635,17 @@ fn folder_contents_name_collision_preserves_both_files_and_catalog_paths() {
         originals.push((path.clone(), std::fs::read(path).unwrap()));
     }
     let mut conn = db::connect_in_memory().unwrap();
-    let target_id = db::insert_folder_with_parent(&conn, "catalog", None, &target.to_string_lossy()).unwrap();
+    let target_id =
+        db::insert_folder_with_parent(&conn, "catalog", None, &target.to_string_lossy()).unwrap();
     let service = ImportJobs::default();
-    let job = service.enqueue(ImportSource::FolderContents, Some(target_id.to_string()), true, None).unwrap();
+    let job = service
+        .enqueue(
+            ImportSource::FolderContents,
+            Some(target_id.to_string()),
+            true,
+            None,
+        )
+        .unwrap();
     service.next().unwrap();
     finish_models(&service, &job, &mut conn, &[source]);
     let result = job.result().unwrap();
@@ -629,7 +656,10 @@ fn folder_contents_name_collision_preserves_both_files_and_catalog_paths() {
     assert_eq!(failed.reason, "moveFailed");
     let files = db::list_files(&conn).unwrap();
     assert_eq!(files.len(), 2);
-    let retained = files.iter().find(|file| file.id.to_string() == failed.file_id).unwrap();
+    let retained = files
+        .iter()
+        .find(|file| file.id.to_string() == failed.file_id)
+        .unwrap();
     assert_eq!(retained.path, failed.path);
     let destination = target.join("model.stl");
     for (path, bytes) in originals {
@@ -638,18 +668,27 @@ fn folder_contents_name_collision_preserves_both_files_and_catalog_paths() {
         } else {
             assert!(!path.exists());
             assert_eq!(std::fs::read(&destination).unwrap(), bytes);
-            assert!(files.iter().any(|file| Path::new(&file.path) == destination));
+            assert!(files
+                .iter()
+                .any(|file| Path::new(&file.path) == destination));
         }
     }
 }
 
 #[test]
 fn folder_scans_report_archives_without_importing_them() {
-    for source in [ImportSource::FolderContents, ImportSource::Folder, ImportSource::Dropped, ImportSource::SetupAdopt] {
+    for source in [
+        ImportSource::FolderContents,
+        ImportSource::Folder,
+        ImportSource::Dropped,
+        ImportSource::SetupAdopt,
+    ] {
         for with_model in [false, true] {
             let fixture = Fixture::new();
             std::fs::write(fixture.0.join("models.zip"), b"archive").unwrap();
-            if with_model { fixture.stl(1); }
+            if with_model {
+                fixture.stl(1);
+            }
             let service = ImportJobs::default();
             let job = service.enqueue(source, None, false, None).unwrap();
             let mut conn = db::connect_in_memory().unwrap();
@@ -658,7 +697,10 @@ fn folder_scans_report_archives_without_importing_them() {
             assert_eq!(result.state, ImportState::Finished);
             assert_eq!(result.counts.imported, usize::from(with_model));
             assert_eq!(serde_json::to_value(&result).unwrap()["archivesSkipped"], 1);
-            assert_eq!(serde_json::to_value(job.progress()).unwrap()["archivesSkipped"], 1);
+            assert_eq!(
+                serde_json::to_value(job.progress()).unwrap()["archivesSkipped"],
+                1
+            );
             assert_partition(&result, usize::from(with_model));
             assert!(fixture.0.join("models.zip").is_file());
         }
@@ -692,7 +734,12 @@ fn import_rename_setting_preserves_placement_and_only_changes_new_models() {
             .unwrap();
             let existing = catalog.join("existing.stl");
             std::fs::rename(fixture.stl(3), &existing).unwrap();
-            files::import_many_in_batches(&mut &mut conn, vec![existing.clone()], files::ImportMode::Batched).unwrap();
+            files::import_many_in_batches(
+                &mut &mut conn,
+                vec![existing.clone()],
+                files::ImportMode::Batched,
+            )
+            .unwrap();
             let service = ImportJobs::default();
             let job = service
                 .enqueue(
@@ -749,7 +796,9 @@ fn archive_named_directory_is_scanned() {
     std::fs::create_dir(fixture.0.join("x.zip")).unwrap();
     std::fs::rename(fixture.stl(1), fixture.0.join("x.zip/model.stl")).unwrap();
     let service = ImportJobs::default();
-    let job = service.enqueue(ImportSource::FolderContents, None, false, None).unwrap();
+    let job = service
+        .enqueue(ImportSource::FolderContents, None, false, None)
+        .unwrap();
     let mut conn = db::connect_in_memory().unwrap();
     finish_models(&service, &job, &mut conn, std::slice::from_ref(&fixture.0));
     let result = job.result().unwrap();
@@ -816,7 +865,10 @@ fn import_dir_as(source: ImportSource, conn: &mut Connection, dir: &Path) -> usi
 }
 
 fn folder_row(conn: &Connection, path: &Path) -> Option<crate::db::models::FolderRecord> {
-    db::list_folders(conn).unwrap().into_iter().find(|f| f.path == path.to_string_lossy())
+    db::list_folders(conn)
+        .unwrap()
+        .into_iter()
+        .find(|f| f.path == path.to_string_lossy())
 }
 
 #[test]
@@ -833,7 +885,11 @@ fn imported_folder_is_attached_below_its_catalogued_parent() {
         assert_eq!(import_dir_as(source, &mut conn, &child), 1);
 
         let row = folder_row(&conn, &child).expect("imported folder row");
-        assert_eq!(row.parent_id, Some(parent_id), "{source:?}: folder must sit below A, not at the top level");
+        assert_eq!(
+            row.parent_id,
+            Some(parent_id),
+            "{source:?}: folder must sit below A, not at the top level"
+        );
     }
 }
 
@@ -848,7 +904,12 @@ fn imported_folder_without_catalogued_parent_stays_a_root() {
 
         assert_eq!(import_dir_as(source, &mut conn, &child), 1);
 
-        assert_eq!(folder_row(&conn, &child).expect("imported folder row").parent_id, None);
+        assert_eq!(
+            folder_row(&conn, &child)
+                .expect("imported folder row")
+                .parent_id,
+            None
+        );
         assert!(folder_row(&conn, child.parent().unwrap()).is_none());
     }
 }
@@ -866,7 +927,11 @@ fn importing_the_same_folder_again_leaves_the_folder_tree_unchanged() {
 
         assert_eq!(import_dir_as(source, &mut conn, &child), 1);
         let tree = |conn: &Connection| -> Vec<_> {
-            db::list_folders(conn).unwrap().into_iter().map(|f| (f.id, f.parent_id, f.path)).collect()
+            db::list_folders(conn)
+                .unwrap()
+                .into_iter()
+                .map(|f| (f.id, f.parent_id, f.path))
+                .collect()
         };
         let before = tree(&conn);
         assert_eq!(import_dir_as(source, &mut conn, &child), 0);
@@ -914,7 +979,14 @@ fn rename_internal_in_place_preserves_folder_and_reports_protected_root() {
         } else {
             vec![]
         };
-        run_models(&service, &job, &mut &mut conn, std::slice::from_ref(&path), &sensitive).unwrap();
+        run_models(
+            &service,
+            &job,
+            &mut &mut conn,
+            std::slice::from_ref(&path),
+            &sensitive,
+        )
+        .unwrap();
         job.finish(None);
         let result = job.result().unwrap();
         assert_partition(&result, 1);
@@ -938,7 +1010,9 @@ fn archive_symlink_is_not_counted() {
     std::fs::write(fixture.0.join("target.txt"), b"archive").unwrap();
     std::os::unix::fs::symlink(fixture.0.join("target.txt"), fixture.0.join("linked.zip")).unwrap();
     let service = ImportJobs::default();
-    let job = service.enqueue(ImportSource::FolderContents, None, false, None).unwrap();
+    let job = service
+        .enqueue(ImportSource::FolderContents, None, false, None)
+        .unwrap();
     let mut conn = db::connect_in_memory().unwrap();
     finish_models(&service, &job, &mut conn, std::slice::from_ref(&fixture.0));
     let result = job.result().unwrap();
@@ -953,10 +1027,18 @@ fn imports_files_already_in_placement_target_without_moving_them() {
         let path = fixture.stl(1);
         let bytes = std::fs::read(&path).unwrap();
         let mut conn = db::connect_in_memory().unwrap();
-        let target = db::insert_folder_with_parent(&conn, "catalog", None, fixture.0.to_str().unwrap()).unwrap();
+        let target =
+            db::insert_folder_with_parent(&conn, "catalog", None, fixture.0.to_str().unwrap())
+                .unwrap();
         let service = ImportJobs::default();
-        let input = if matches!(source, ImportSource::Files) { path.clone() } else { fixture.0.clone() };
-        let job = service.enqueue(source, Some(target.to_string()), true, None).unwrap();
+        let input = if matches!(source, ImportSource::Files) {
+            path.clone()
+        } else {
+            fixture.0.clone()
+        };
+        let job = service
+            .enqueue(source, Some(target.to_string()), true, None)
+            .unwrap();
         service.next().unwrap();
         finish_models(&service, &job, &mut conn, &[input]);
         let result = job.result().unwrap();
@@ -1049,7 +1131,12 @@ fn rename_database_failure_rolls_back_and_fails_job() {
 
 fn dropped_job(service: &ImportJobs, target: Option<i64>) -> Arc<ImportJob> {
     let job = service
-        .enqueue(ImportSource::Dropped, target.map(|t| t.to_string()), target.is_some(), None)
+        .enqueue(
+            ImportSource::Dropped,
+            target.map(|t| t.to_string()),
+            target.is_some(),
+            None,
+        )
         .unwrap();
     service.next().unwrap();
     job
@@ -1068,7 +1155,10 @@ fn drop_without_target_imports_in_place_and_with_target_moves_the_file() {
     assert!(!result.placement_required);
     assert_eq!(result.groups.imported.len(), 1);
     let row = &db::list_files(&conn).unwrap()[0];
-    assert_eq!((Path::new(&row.path), row.folder_id), (path.as_path(), None));
+    assert_eq!(
+        (Path::new(&row.path), row.folder_id),
+        (path.as_path(), None)
+    );
     assert!(path.exists());
 
     // With a target the file moves and carries the folder.
@@ -1077,7 +1167,8 @@ fn drop_without_target_imports_in_place_and_with_target_moves_the_file() {
     let target = fixture.0.join("target");
     std::fs::create_dir(&target).unwrap();
     let mut conn = db::connect_in_memory().unwrap();
-    let id = db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
+    let id =
+        db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
     let job = dropped_job(&service, Some(id));
     finish_models(&service, &job, &mut conn, std::slice::from_ref(&path));
     let result = job.result().unwrap();
@@ -1096,9 +1187,13 @@ fn drop_target_missing_on_disk_or_protected_moves_nothing() {
     let target = fixture.0.join("target");
     std::fs::create_dir(&target).unwrap();
     let mut conn = db::connect_in_memory().unwrap();
-    let id = db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
+    let id =
+        db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
     // Not on disk.
-    let service = ImportJobs { target: Arc::new(MissingTarget), ..ImportJobs::default() };
+    let service = ImportJobs {
+        target: Arc::new(MissingTarget),
+        ..ImportJobs::default()
+    };
     let job = dropped_job(&service, Some(id));
     finish_models(&service, &job, &mut conn, std::slice::from_ref(&path));
     let result = job.result().unwrap();
@@ -1110,11 +1205,19 @@ fn drop_target_missing_on_disk_or_protected_moves_nothing() {
     let target = fixture.0.join("target");
     std::fs::create_dir(&target).unwrap();
     let mut conn = db::connect_in_memory().unwrap();
-    let id = db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
+    let id =
+        db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
     let service = ImportJobs::default();
     let job = dropped_job(&service, Some(id));
     let sensitive = vec![target.clone()];
-    run_models(&service, &job, &mut &mut conn, std::slice::from_ref(&path), &sensitive).unwrap();
+    run_models(
+        &service,
+        &job,
+        &mut &mut conn,
+        std::slice::from_ref(&path),
+        &sensitive,
+    )
+    .unwrap();
     job.finish(None);
     let result = job.result().unwrap();
     assert_eq!(result.groups.imported_not_placed[0].reason, "protected");
@@ -1129,7 +1232,8 @@ fn drop_with_a_name_collision_in_the_target_keeps_the_source() {
     std::fs::create_dir(&target).unwrap();
     std::fs::write(target.join("model_1.stl"), b"other").unwrap();
     let mut conn = db::connect_in_memory().unwrap();
-    let id = db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
+    let id =
+        db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
     let service = ImportJobs::default();
     let job = dropped_job(&service, Some(id));
     finish_models(&service, &job, &mut conn, std::slice::from_ref(&path));
@@ -1150,12 +1254,16 @@ fn dropped_folder_becomes_a_subfolder_with_its_structure() {
     let target = fixture.0.join("target");
     std::fs::create_dir(&target).unwrap();
     let mut conn = db::connect_in_memory().unwrap();
-    let id = db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
+    let id =
+        db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
     let service = ImportJobs::default();
     let job = dropped_job(&service, Some(id));
     finish_models(&service, &job, &mut conn, std::slice::from_ref(&drop));
     let result = job.result().unwrap();
-    assert_eq!((result.counts.imported, result.counts.imported_not_placed), (3, 0));
+    assert_eq!(
+        (result.counts.imported, result.counts.imported_not_placed),
+        (3, 0)
+    );
     let folders = db::list_folders(&conn).unwrap();
     let find = |path: &Path| folders.iter().find(|f| Path::new(&f.path) == path).unwrap();
     let d = find(&target.join("drop"));
@@ -1165,7 +1273,9 @@ fn dropped_folder_becomes_a_subfolder_with_its_structure() {
     let b = find(&target.join("drop/a/b"));
     assert_eq!(b.parent_id, Some(a.id));
     // The old place got no folder rows of its own.
-    assert!(folders.iter().all(|f| !Path::new(&f.path).starts_with(&drop)));
+    assert!(folders
+        .iter()
+        .all(|f| !Path::new(&f.path).starts_with(&drop)));
     for (rel, folder) in [("y.stl", d.id), ("a/x.stl", a.id), ("a/b/z.stl", b.id)] {
         let row = db::list_files(&conn)
             .unwrap()
@@ -1190,20 +1300,39 @@ fn dropped_folder_with_a_protected_subfolder_leaves_those_files_where_they_are()
     let target = fixture.0.join("target");
     std::fs::create_dir(&target).unwrap();
     let mut conn = db::connect_in_memory().unwrap();
-    let id = db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
+    let id =
+        db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
     let service = ImportJobs::default();
     let job = dropped_job(&service, Some(id));
     let sensitive = vec![target.join("drop/a")];
-    run_models(&service, &job, &mut &mut conn, std::slice::from_ref(&drop), &sensitive).unwrap();
+    run_models(
+        &service,
+        &job,
+        &mut &mut conn,
+        std::slice::from_ref(&drop),
+        &sensitive,
+    )
+    .unwrap();
     job.finish(None);
     let result = job.result().unwrap();
-    assert_eq!((result.counts.imported, result.counts.imported_not_placed), (1, 1));
+    assert_eq!(
+        (result.counts.imported, result.counts.imported_not_placed),
+        (1, 1)
+    );
     assert_eq!(result.groups.imported_not_placed[0].reason, "protected");
-    assert!(drop.join("a/x.stl").exists(), "the refused file stays at its source");
-    assert!(!target.join("drop/a").exists(), "no protected folder is created");
+    assert!(
+        drop.join("a/x.stl").exists(),
+        "the refused file stays at its source"
+    );
+    assert!(
+        !target.join("drop/a").exists(),
+        "no protected folder is created"
+    );
     assert!(target.join("drop/y.stl").exists() && !drop.join("y.stl").exists());
     let folders = db::list_folders(&conn).unwrap();
-    assert!(folders.iter().all(|f| Path::new(&f.path) != target.join("drop/a")));
+    assert!(folders
+        .iter()
+        .all(|f| Path::new(&f.path) != target.join("drop/a")));
 }
 
 #[test]
@@ -1212,9 +1341,15 @@ fn dropping_another_folder_of_the_same_name_reuses_the_subfolder() {
     let target = fixture.0.join("target");
     std::fs::create_dir_all(target.join("drop")).unwrap();
     let mut conn = db::connect_in_memory().unwrap();
-    let id = db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
+    let id =
+        db::insert_folder_with_parent(&conn, "target", None, &target.to_string_lossy()).unwrap();
     let existing = db::insert_folder_with_parent(
-        &conn, "drop", Some(id), &target.join("drop").to_string_lossy()).unwrap();
+        &conn,
+        "drop",
+        Some(id),
+        &target.join("drop").to_string_lossy(),
+    )
+    .unwrap();
     let source = fixture.0.join("src");
     std::fs::create_dir_all(source.join("drop")).unwrap();
     std::fs::rename(fixture.stl(1), source.join("drop/m.stl")).unwrap();
@@ -1222,7 +1357,11 @@ fn dropping_another_folder_of_the_same_name_reuses_the_subfolder() {
     let job = dropped_job(&service, Some(id));
     finish_models(&service, &job, &mut conn, &[source.join("drop")]);
     assert_eq!(job.result().unwrap().counts.imported, 1);
-    let drops: Vec<_> = db::list_folders(&conn).unwrap().into_iter().filter(|f| f.name == "drop").collect();
+    let drops: Vec<_> = db::list_folders(&conn)
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.name == "drop")
+        .collect();
     assert_eq!(drops.len(), 1);
     assert_eq!(db::list_files(&conn).unwrap()[0].folder_id, Some(existing));
 }

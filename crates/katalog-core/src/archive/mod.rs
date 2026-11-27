@@ -34,10 +34,48 @@ pub const MAX_ENTRIES: usize = 10_000;
 /// with a UNC icon path -> NTLM hash leak), disk images and Linux/macOS
 /// launchers. Model downloads need none of these.
 pub(crate) const BLOCKED_EXTENSIONS: &[&str] = &[
-    "exe", "dll", "com", "scr", "pif", "cpl", "msi", "msp", "msc", "bat", "cmd", "ps1", "psm1",
-    "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "reg", "inf", "lnk", "url", "scf",
-    "library-ms", "searchconnector-ms", "appref-ms", "application", "xll", "jar", "iso", "img",
-    "vhd", "vhdx", "sh", "bash", "zsh", "fish", "command", "desktop", "app",
+    "exe",
+    "dll",
+    "com",
+    "scr",
+    "pif",
+    "cpl",
+    "msi",
+    "msp",
+    "msc",
+    "bat",
+    "cmd",
+    "ps1",
+    "psm1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "hta",
+    "reg",
+    "inf",
+    "lnk",
+    "url",
+    "scf",
+    "library-ms",
+    "searchconnector-ms",
+    "appref-ms",
+    "application",
+    "xll",
+    "jar",
+    "iso",
+    "img",
+    "vhd",
+    "vhdx",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "command",
+    "desktop",
+    "app",
 ];
 /// Files the file manager evaluates just by opening the folder (icon/autostart settings).
 const BLOCKED_FILE_NAMES: &[&str] = &["desktop.ini", "autorun.inf", ".directory"];
@@ -204,7 +242,9 @@ impl fmt::Display for ArchiveError {
         match self {
             ArchiveError::Encrypted => write!(f, "Archiv ist verschluesselt"),
             ArchiveError::Unsupported(msg) => write!(f, "Archiv wird nicht unterstuetzt: {msg}"),
-            ArchiveError::Unreadable(msg) => write!(f, "Archiv ist beschaedigt oder unlesbar: {msg}"),
+            ArchiveError::Unreadable(msg) => {
+                write!(f, "Archiv ist beschaedigt oder unlesbar: {msg}")
+            }
             ArchiveError::LimitExceeded => write!(
                 f,
                 "Archiv ueberschreitet die Grenze von {} GB entpackt",
@@ -215,7 +255,10 @@ impl fmt::Display for ArchiveError {
             }
             ArchiveError::Cancelled => write!(f, "Entpacken abgebrochen"),
             ArchiveError::TimedOut => write!(f, "Entpacken dauert zu lange"),
-            ArchiveError::MemoryLimit => write!(f, "Archiv braucht mehr Arbeitsspeicher beim Entpacken als erlaubt"),
+            ArchiveError::MemoryLimit => write!(
+                f,
+                "Archiv braucht mehr Arbeitsspeicher beim Entpacken als erlaubt"
+            ),
             ArchiveError::Io(e) => write!(f, "Schreibfehler: {e}"),
         }
     }
@@ -301,14 +344,19 @@ pub fn inspect_with(
         Err(_) => return empty(InspectStatus::Unreadable),
     };
 
-    let files: Vec<&EntryMeta> = entries.iter().filter(|e| e.kind == EntryKind::File).collect();
+    let files: Vec<&EntryMeta> = entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::File)
+        .collect();
     let unpacked_size = files.iter().fold(0u64, |sum, e| sum.saturating_add(e.size));
     let models: Vec<&&EntryMeta> = files
         .iter()
         .filter(|e| safe_relative_path(&e.name).is_some_and(|p| is_model(&p)))
         .collect();
     let model_count = models.len() as u32;
-    let model_bytes = models.iter().fold(0u64, |sum, e| sum.saturating_add(e.size));
+    let model_bytes = models
+        .iter()
+        .fold(0u64, |sum, e| sum.saturating_add(e.size));
     let summary = |status| InspectSummary {
         status,
         model_count,

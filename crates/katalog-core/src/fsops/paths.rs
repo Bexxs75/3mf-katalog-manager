@@ -44,7 +44,13 @@ pub(super) fn under(path: &str, base: &str) -> bool {
 }
 /// `path` with the leading `old` replaced by `new` (the same place becomes `new`).
 pub(super) fn rebase(path: &str, old: &str, new: &str) -> Option<String> {
-    Some(parse(path)?.rebase(&parse(old)?, &parse(new)?).ok()?.as_str().to_owned())
+    Some(
+        parse(path)?
+            .rebase(&parse(old)?, &parse(new)?)
+            .ok()?
+            .as_str()
+            .to_owned(),
+    )
 }
 #[cfg(test)]
 mod tests {

@@ -102,7 +102,9 @@ fn stays_below(path: &Path, roots: &[PathBuf]) -> bool {
         return true;
     }
     roots.iter().any(|root| {
-        let Ok(relative) = path.strip_prefix(root) else { return false };
+        let Ok(relative) = path.strip_prefix(root) else {
+            return false;
+        };
         let mut current = root.clone();
         for component in relative.components() {
             if !matches!(component, std::path::Component::Normal(_)) {
@@ -175,19 +177,27 @@ pub fn run_models<A: ArchiveTypes>(
     roots: &[PathBuf],
     sensitive: &[PathBuf],
 ) -> CmdResult<()> {
-    let mut configured = files::ConfiguredDb { db: database, options: job.options.clone() };
+    let mut configured = files::ConfiguredDb {
+        db: database,
+        options: job.options.clone(),
+    };
     let database = &mut configured;
     let candidates = if job.options.fixed_folder.is_some() {
         let mut data = job.data.lock().unwrap();
         data.known = roots.len();
-        data.candidates = roots.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        data.candidates = roots
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
         data.scan_complete = true;
         roots.iter().map(|p| (p.clone(), None)).collect()
-    } else { scan_candidates(job, roots, service.scan_limit) };
+    } else {
+        scan_candidates(job, roots, service.scan_limit)
+    };
     // In-place imports (web uploads) keep their file names: the upload journal tracks
     // them by path.
-    let rename_enabled = job.options.fixed_folder.is_none()
-        && database.with_conn(|conn| rename::enabled(conn))?;
+    let rename_enabled =
+        job.options.fixed_folder.is_none() && database.with_conn(|conn| rename::enabled(conn))?;
     let prefix = rename_enabled.then(|| rename::date_prefix(chrono::Local::now()));
     let rename_paths = if rename_enabled {
         database.with_conn(|conn| {
@@ -230,7 +240,11 @@ pub fn run_models<A: ArchiveTypes>(
                 continue;
             }
         }
-        if job.options.fixed_folder.is_none() && path.is_file() && crate::archive::is_archive_path(path) && root.is_none() {
+        if job.options.fixed_folder.is_none()
+            && path.is_file()
+            && crate::archive::is_archive_path(path)
+            && root.is_none()
+        {
             let grant_id = format!(
                 "{}-{}",
                 job.id,
@@ -265,27 +279,29 @@ pub fn run_models<A: ArchiveTypes>(
         }
         let path_string = path.to_string_lossy().into_owned();
         if job.options.fixed_folder.is_none() {
-        match database.with_conn(|conn| {
-            db::find_existing_by_path(conn, &path_string).map_err(|e| format!("database: {e}").into())
-        }) {
-            Ok(found) if !found.is_empty() => {
-                job.data
-                    .lock()
-                    .unwrap()
-                    .groups
-                    .duplicate
-                    .push(DuplicateEntry::new(path_string, "path", &found));
-                continue;
+            match database.with_conn(|conn| {
+                db::find_existing_by_path(conn, &path_string)
+                    .map_err(|e| format!("database: {e}").into())
+            }) {
+                Ok(found) if !found.is_empty() => {
+                    job.data
+                        .lock()
+                        .unwrap()
+                        .groups
+                        .duplicate
+                        .push(DuplicateEntry::new(path_string, "path", &found));
+                    continue;
+                }
+                Err(e) => {
+                    skip(job, path, "notStarted");
+                    error = Some(e);
+                    continue;
+                }
+                _ => {}
             }
-            Err(e) => {
-                skip(job, path, "notStarted");
-                error = Some(e);
-                continue;
-            }
-            _ => {}
         }
-        }
-        if job.options.fixed_folder.is_none() && std::fs::metadata(path).is_ok_and(|m| m.len() == 0) {
+        if job.options.fixed_folder.is_none() && std::fs::metadata(path).is_ok_and(|m| m.len() == 0)
+        {
             skip(job, path, "empty");
             continue;
         }
@@ -303,12 +319,24 @@ pub fn run_models<A: ArchiveTypes>(
                 new_file.path = path.to_string_lossy().into_owned();
                 batch.push(files::PendingImport {
                     path: path.clone(),
-                    folder_root: if job.placement_required { None } else { root.clone() },
+                    folder_root: if job.placement_required {
+                        None
+                    } else {
+                        root.clone()
+                    },
                     new_file,
                 });
                 job.data.lock().unwrap().in_flight = batch.len();
             }
-            Err(_) => skip(job, path, if job.options.fixed_folder.is_some() || path.exists() { "invalid" } else { "failed" }),
+            Err(_) => skip(
+                job,
+                path,
+                if job.options.fixed_folder.is_some() || path.exists() {
+                    "invalid"
+                } else {
+                    "failed"
+                },
+            ),
         }
         job.data.lock().unwrap().current = None;
         if batch.len() >= 25 {
@@ -610,12 +638,16 @@ mod folder_contents_tests {
         std::fs::write(dir.join("after/b.7z"), b"archive").unwrap();
         let roots = [dir.join("before"), dir.join("model.stl"), dir.join("after")];
         let service = ImportJobs::default();
-        let job = service.enqueue(ImportSource::FolderContents, None, false, None).unwrap();
+        let job = service
+            .enqueue(ImportSource::FolderContents, None, false, None)
+            .unwrap();
         assert_eq!(scan_candidates(&job, &roots, 1).len(), 1);
         assert_eq!(job.progress().archives_skipped, 1);
         assert!(!job.progress().scan_complete);
         assert!(job.cancel.load(Ordering::Acquire));
-        let cancelled = service.enqueue(ImportSource::FolderContents, None, false, None).unwrap();
+        let cancelled = service
+            .enqueue(ImportSource::FolderContents, None, false, None)
+            .unwrap();
         cancelled.cancel.store(true, Ordering::Release);
         assert!(scan_candidates(&cancelled, &roots, usize::MAX).is_empty());
         assert_eq!(cancelled.progress().archives_skipped, 0);
@@ -633,17 +665,40 @@ mod folder_contents_tests {
         for source in [ImportSource::Folder, ImportSource::FolderContents] {
             let job = service.enqueue(source, None, false, None).unwrap();
             let found = scan_candidates(&job, std::slice::from_ref(&dir), usize::MAX);
-            let names: Vec<_> = found.iter().map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
-            assert_eq!(names, vec!["model.stl"], "{source:?}: a folder run takes models only");
+            let names: Vec<_> = found
+                .iter()
+                .map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(
+                names,
+                vec!["model.stl"],
+                "{source:?}: a folder run takes models only"
+            );
         }
-        let job = service.enqueue(ImportSource::Files, None, false, None).unwrap();
+        let job = service
+            .enqueue(ImportSource::Files, None, false, None)
+            .unwrap();
         let named = [dir.join("print.gcode"), dir.join("print.BGCODE")];
-        assert_eq!(scan_candidates(&job, &named, usize::MAX).len(), 2, "single files are always handed on");
+        assert_eq!(
+            scan_candidates(&job, &named, usize::MAX).len(),
+            2,
+            "single files are always handed on"
+        );
         assert!(files::is_catalog_extension(&named[0]) && files::is_catalog_extension(&named[1]));
         let resin = [dir.join("layer.ctb")];
-        assert!(files::is_catalog_extension(&resin[0]), "a resin file is catalogued like G-code");
-        assert_eq!(scan_candidates(&job, &resin, usize::MAX).len(), 1, "a single resin file is handed on");
-        assert!(!files::is_catalog_extension(&dir.join("layer.lys")), "project files of resin slicers are not print output");
+        assert!(
+            files::is_catalog_extension(&resin[0]),
+            "a resin file is catalogued like G-code"
+        );
+        assert_eq!(
+            scan_candidates(&job, &resin, usize::MAX).len(),
+            1,
+            "a single resin file is handed on"
+        );
+        assert!(
+            !files::is_catalog_extension(&dir.join("layer.lys")),
+            "project files of resin slicers are not print output"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -652,7 +707,19 @@ mod folder_contents_tests {
         let dir = std::env::temp_dir().join(format!("folder_contents_scan_{}", std::process::id()));
         std::fs::create_dir_all(dir.join("nested")).unwrap();
         std::fs::create_dir_all(dir.join(".hidden")).unwrap();
-        for name in ["model.3mf", "nested/model.STL", "model.stp", "model.step", "model.obj", ".hidden/model.stl", ".hidden.stl", "~$temp.stl", "archive.zip", "partial.stl.part", "readme.txt"] {
+        for name in [
+            "model.3mf",
+            "nested/model.STL",
+            "model.stp",
+            "model.step",
+            "model.obj",
+            ".hidden/model.stl",
+            ".hidden.stl",
+            "~$temp.stl",
+            "archive.zip",
+            "partial.stl.part",
+            "readme.txt",
+        ] {
             std::fs::write(dir.join(name), b"test").unwrap();
         }
         #[cfg(unix)]
@@ -661,16 +728,25 @@ mod folder_contents_tests {
             std::os::unix::fs::symlink(dir.join("model.obj"), dir.join("linked.obj")).unwrap();
         }
         let service = ImportJobs::default();
-        let job = service.enqueue(ImportSource::FolderContents, None, false, None).unwrap();
+        let job = service
+            .enqueue(ImportSource::FolderContents, None, false, None)
+            .unwrap();
         let candidates = scan_candidates(&job, std::slice::from_ref(&dir), usize::MAX);
         assert_eq!(candidates.len(), 5);
         assert!(candidates.iter().all(|(_, root)| root.is_none()));
         assert!(job.data.lock().unwrap().scan_complete);
-        let limited = service.enqueue(ImportSource::FolderContents, None, false, None).unwrap();
-        assert_eq!(scan_candidates(&limited, std::slice::from_ref(&dir), 2).len(), 2);
+        let limited = service
+            .enqueue(ImportSource::FolderContents, None, false, None)
+            .unwrap();
+        assert_eq!(
+            scan_candidates(&limited, std::slice::from_ref(&dir), 2).len(),
+            2
+        );
         assert!(!limited.data.lock().unwrap().scan_complete);
         assert!(limited.cancel.load(Ordering::Acquire));
-        let cancelled = service.enqueue(ImportSource::FolderContents, None, false, None).unwrap();
+        let cancelled = service
+            .enqueue(ImportSource::FolderContents, None, false, None)
+            .unwrap();
         cancelled.cancel.store(true, Ordering::Release);
         assert!(scan_candidates(&cancelled, std::slice::from_ref(&dir), usize::MAX).is_empty());
         std::fs::remove_dir_all(dir).unwrap();

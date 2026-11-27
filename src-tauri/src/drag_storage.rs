@@ -25,7 +25,11 @@ pub(crate) struct DragSession {
 
 impl Drop for DragSession {
     fn drop(&mut self) {
-        self.storage.active_sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.path);
+        self.storage
+            .active_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.path);
     }
 }
 
@@ -40,9 +44,16 @@ fn private_dir(path: &Path) -> io::Result<()> {
 }
 
 fn unique_dir(parent: &Path, prefix: &str) -> io::Result<PathBuf> {
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
     loop {
-        let path = parent.join(format!("{prefix}-{}-{stamp}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let path = parent.join(format!(
+            "{prefix}-{}-{stamp}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         match private_dir(&path) {
             Ok(()) => return Ok(path),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -72,9 +83,18 @@ impl DragStorage {
         }
         Self::collect(&parent, SystemTime::now());
         let root = unique_dir(&parent, "instance")?;
-        let lease = OpenOptions::new().read(true).write(true).create_new(true).open(root.join("lease"))?;
+        let lease = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(root.join("lease"))?;
         lease.try_lock().map_err(io::Error::other)?;
-        Ok(Self { parent, root, _lease: lease, active_sessions: Mutex::new(HashSet::new()) })
+        Ok(Self {
+            parent,
+            root,
+            _lease: lease,
+            active_sessions: Mutex::new(HashSet::new()),
+        })
     }
 
     #[cfg(test)]
@@ -84,17 +104,25 @@ impl DragStorage {
 
     pub(crate) fn active_session(self: &Arc<Self>) -> io::Result<Arc<DragSession>> {
         // Serialize creation and sweeping so even staging is protected from collection.
-        let mut active = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
+        let mut active = self
+            .active_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let path = unique_dir(&self.root, "drag")?;
         active.insert(path.clone());
-        Ok(Arc::new(DragSession { path, storage: Arc::clone(self) }))
+        Ok(Arc::new(DragSession {
+            path,
+            storage: Arc::clone(self),
+        }))
     }
 
     pub(crate) fn start_timer(self: &Arc<Self>) {
         let storage = Arc::downgrade(self);
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(60 * 60));
-            let Some(storage) = storage.upgrade() else { break };
+            let Some(storage) = storage.upgrade() else {
+                break;
+            };
             storage.sweep_sessions(SystemTime::now());
         });
     }
@@ -102,15 +130,32 @@ impl DragStorage {
     fn sweep_sessions(&self, now: SystemTime) {
         // Hold the lock through deletion; a drag cannot become active mid-sweep.
         // This guard is independent of the 60-second UI self-drop timeout.
-        let active = self.active_sessions.lock().unwrap_or_else(|e| e.into_inner());
-        let Ok(entries) = fs::read_dir(&self.root) else { return };
+        let active = self
+            .active_sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Ok(entries) = fs::read_dir(&self.root) else {
+            return;
+        };
         for entry in entries.flatten() {
-            if !entry.file_name().to_string_lossy().starts_with("drag-") { continue; }
+            if !entry.file_name().to_string_lossy().starts_with("drag-") {
+                continue;
+            }
             let path = entry.path();
-            if active.contains(&path) { continue; }
-            let Ok(meta) = fs::symlink_metadata(&path) else { continue };
-            if !meta.is_dir() || meta.file_type().is_symlink() { continue; }
-            let old = meta.modified().ok().and_then(|time| now.duration_since(time).ok()).is_some_and(|age| age > RETENTION);
+            if active.contains(&path) {
+                continue;
+            }
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !meta.is_dir() || meta.file_type().is_symlink() {
+                continue;
+            }
+            let old = meta
+                .modified()
+                .ok()
+                .and_then(|time| now.duration_since(time).ok())
+                .is_some_and(|age| age > RETENTION);
             if old {
                 if let Err(e) = fs::remove_dir_all(&path) {
                     log::warn!(target: "drag", "expired drag session not removed: {e}");
@@ -120,19 +165,41 @@ impl DragStorage {
     }
 
     fn collect(parent: &Path, now: SystemTime) {
-        let Ok(entries) = fs::read_dir(parent) else { return };
+        let Ok(entries) = fs::read_dir(parent) else {
+            return;
+        };
         for entry in entries.flatten() {
-            if !entry.file_name().to_string_lossy().starts_with("instance-") { continue; }
+            if !entry.file_name().to_string_lossy().starts_with("instance-") {
+                continue;
+            }
             let path = entry.path();
-            let Ok(meta) = fs::symlink_metadata(&path) else { continue };
-            if !meta.is_dir() || meta.file_type().is_symlink() { continue; }
-            let old = meta.modified().ok().and_then(|time| now.duration_since(time).ok()).is_some_and(|age| age > RETENTION);
-            if !old { continue; }
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !meta.is_dir() || meta.file_type().is_symlink() {
+                continue;
+            }
+            let old = meta
+                .modified()
+                .ok()
+                .and_then(|time| now.duration_since(time).ok())
+                .is_some_and(|age| age > RETENTION);
+            if !old {
+                continue;
+            }
             let lease_path = path.join("lease");
-            let Ok(meta) = fs::symlink_metadata(&lease_path) else { continue };
-            if !meta.is_file() || meta.file_type().is_symlink() { continue; }
-            let Ok(lease) = OpenOptions::new().read(true).write(true).open(&lease_path) else { continue };
-            if lease.try_lock().is_err() { continue; }
+            let Ok(meta) = fs::symlink_metadata(&lease_path) else {
+                continue;
+            };
+            if !meta.is_file() || meta.file_type().is_symlink() {
+                continue;
+            }
+            let Ok(lease) = OpenOptions::new().read(true).write(true).open(&lease_path) else {
+                continue;
+            };
+            if lease.try_lock().is_err() {
+                continue;
+            }
             // No process reuses an instance directory. Close before removal for Windows.
             drop(lease);
             if let Err(e) = fs::remove_dir_all(&path) {
@@ -172,13 +239,22 @@ mod tests {
         let later = now + RETENTION + Duration::from_secs(10);
         storage.sweep_sessions(later);
         assert!(!old.exists());
-        assert!(active_path.exists(), "active copies survive even beyond retention");
+        assert!(
+            active_path.exists(),
+            "active copies survive even beyond retention"
+        );
         drop(active);
         storage.sweep_sessions(later);
-        assert!(active_path.exists(), "the native callback still holds its guard");
+        assert!(
+            active_path.exists(),
+            "the native callback still holds its guard"
+        );
         drop(callback_guard);
         storage.sweep_sessions(later);
-        assert!(!active_path.exists(), "completed old sessions can be collected");
+        assert!(
+            !active_path.exists(),
+            "completed old sessions can be collected"
+        );
         assert!(other_session.exists(), "another instance is never swept");
         assert!(unknown.exists());
         #[cfg(unix)]
@@ -211,8 +287,14 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(fs::metadata(&first.root).unwrap().permissions().mode() & 0o777, 0o700);
-            assert_eq!(fs::metadata(&first.parent).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(
+                fs::metadata(&first.root).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            assert_eq!(
+                fs::metadata(&first.parent).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
         }
         let a = first.session().unwrap().join("a.stl");
         fs::write(&a, b"first").unwrap();
@@ -231,7 +313,10 @@ mod tests {
         DragStorage::collect(&second.parent, SystemTime::now());
         assert!(old_root.exists(), "recent inactive copies survive exit");
         DragStorage::collect(&second.parent, later);
-        assert!(!old_root.exists(), "only old, unlocked own instances are collected");
+        assert!(
+            !old_root.exists(),
+            "only old, unlocked own instances are collected"
+        );
         assert!(second.root.exists());
         assert!(preview.root.exists());
         drop(second);
@@ -247,7 +332,10 @@ mod tests {
         fs::create_dir(&unknown).unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(&unknown, storage.parent.join("instance-link")).unwrap();
-        DragStorage::collect(&storage.parent, SystemTime::now() + RETENTION + Duration::from_secs(10));
+        DragStorage::collect(
+            &storage.parent,
+            SystemTime::now() + RETENTION + Duration::from_secs(10),
+        );
         assert!(unknown.exists());
         #[cfg(unix)]
         assert!(storage.parent.join("instance-link").is_symlink());

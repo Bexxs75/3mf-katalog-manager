@@ -475,7 +475,16 @@ pub(crate) fn run(
                 part: FitPartGeometry {
                     file: name,
                     part_id: Some(piece.part_id.clone()),
-                    object_id: is_project.then_some(ids[i]),
+                    // The id the written part file uses, so later steps (connectors) find the object again.
+                    object_id: is_project
+                        .then(|| {
+                            report
+                                .parts
+                                .iter()
+                                .find(|p| p.part == i)
+                                .map(|p| p.object_id)
+                        })
+                        .flatten(),
                     triangles: placed.triangles.len() as u64,
                     volume_mm3: measures.volume,
                     bbox_min: measures.bbox_min,

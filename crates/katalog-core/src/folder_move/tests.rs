@@ -14,7 +14,12 @@ struct FakeFs {
 
 impl FakeFs {
     fn new(fail: Option<(&'static str, usize, io::ErrorKind)>) -> Self {
-        Self { fail, seen: Cell::new(0), calls: RefCell::new(Vec::new()), no_dirs: false }
+        Self {
+            fail,
+            seen: Cell::new(0),
+            calls: RefCell::new(Vec::new()),
+            no_dirs: false,
+        }
     }
     fn step(&self, op: &'static str) -> io::Result<()> {
         self.calls.borrow_mut().push(op);
@@ -90,9 +95,18 @@ fn world(name: &str) -> World {
     let conn = db::connect_in_memory().unwrap();
     std::fs::create_dir_all(dir.join("Alt/sub")).unwrap();
     std::fs::create_dir_all(dir.join("Ziel")).unwrap();
-    let alt = db::insert_folder_with_parent(&conn, "Alt", None, &dir.join("Alt").to_string_lossy()).unwrap();
-    let sub = db::insert_folder_with_parent(&conn, "sub", Some(alt), &dir.join("Alt/sub").to_string_lossy()).unwrap();
-    let ziel = db::insert_folder_with_parent(&conn, "Ziel", None, &dir.join("Ziel").to_string_lossy()).unwrap();
+    let alt = db::insert_folder_with_parent(&conn, "Alt", None, &dir.join("Alt").to_string_lossy())
+        .unwrap();
+    let sub = db::insert_folder_with_parent(
+        &conn,
+        "sub",
+        Some(alt),
+        &dir.join("Alt/sub").to_string_lossy(),
+    )
+    .unwrap();
+    let ziel =
+        db::insert_folder_with_parent(&conn, "Ziel", None, &dir.join("Ziel").to_string_lossy())
+            .unwrap();
     let model = dir.join("Alt/sub/a.3mf");
     std::fs::write(&model, b"model").unwrap();
     let file = db::test_insert_minimal_file(&conn, &model.to_string_lossy(), Some(sub)).unwrap();
@@ -101,19 +115,33 @@ fn world(name: &str) -> World {
         rusqlite::params![file, dir.join("Alt/sub/a_extras/g.png").to_string_lossy()],
     )
     .unwrap();
-    World { conn, dir, alt, sub, ziel, file }
+    World {
+        conn,
+        dir,
+        alt,
+        sub,
+        ziel,
+        file,
+    }
 }
 
 impl World {
     fn path_of(&self, id: i64) -> String {
-        db::list_folders(&self.conn).unwrap().into_iter().find(|f| f.id == id).unwrap().path
+        db::list_folders(&self.conn)
+            .unwrap()
+            .into_iter()
+            .find(|f| f.id == id)
+            .unwrap()
+            .path
     }
     fn file_path(&self) -> String {
         db::get_file(&self.conn, self.file).unwrap().unwrap().path
     }
     fn companion(&self) -> (String, String) {
         self.conn
-            .query_row("SELECT path, trash_path FROM companion_files", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row("SELECT path, trash_path FROM companion_files", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .unwrap()
     }
     fn block_updates(&self) {
@@ -134,7 +162,16 @@ fn rename_carries_every_path_below_it_but_not_the_trash_path() {
     assert_eq!(w.path_of(w.sub), w.dir.join("Neu/sub").to_string_lossy());
     assert_eq!(w.file_path(), w.dir.join("Neu/sub/a.3mf").to_string_lossy());
     // The trashed companion's restore path follows, the place it lies in does not.
-    assert_eq!(w.companion(), (w.dir.join("Neu/sub/a_extras/g.png").to_string_lossy().into_owned(), "/trash/companion-1-g.png".into()));
+    assert_eq!(
+        w.companion(),
+        (
+            w.dir
+                .join("Neu/sub/a_extras/g.png")
+                .to_string_lossy()
+                .into_owned(),
+            "/trash/companion-1-g.png".into()
+        )
+    );
     assert!(w.dir.join("Neu/sub/a.3mf").is_file());
     w.finish();
 }
@@ -153,7 +190,10 @@ fn rename_refuses_a_taken_name_before_any_rename() {
     let w = world("p6_core_rename_taken");
     let fs = FakeFs::new(None);
     let err = rename_folder(&w.conn, &fs, w.alt, "Ziel".into(), &[]).unwrap_err();
-    assert!(err.expected && err.message == "renameTargetFolderExists", "{err:?}");
+    assert!(
+        err.expected && err.message == "renameTargetFolderExists",
+        "{err:?}"
+    );
     assert_eq!(err.params, vec![w.dir.join("Ziel").display().to_string()]);
     assert_eq!(fs.count("rename"), 0);
     w.finish();
@@ -208,8 +248,16 @@ fn move_changes_parent_and_paths() {
     let w = world("p6_core_move");
     move_folder(&w.conn, &StdFolderMoveFs, w.alt, Some(w.ziel), &[]).unwrap();
     assert_eq!(w.path_of(w.alt), w.dir.join("Ziel/Alt").to_string_lossy());
-    assert_eq!(w.file_path(), w.dir.join("Ziel/Alt/sub/a.3mf").to_string_lossy());
-    let parent = db::list_folders(&w.conn).unwrap().into_iter().find(|f| f.id == w.alt).unwrap().parent_id;
+    assert_eq!(
+        w.file_path(),
+        w.dir.join("Ziel/Alt/sub/a.3mf").to_string_lossy()
+    );
+    let parent = db::list_folders(&w.conn)
+        .unwrap()
+        .into_iter()
+        .find(|f| f.id == w.alt)
+        .unwrap()
+        .parent_id;
     assert_eq!(parent, Some(w.ziel));
     assert!(w.dir.join("Ziel/Alt/sub/a.3mf").is_file());
     w.finish();
@@ -222,7 +270,10 @@ fn move_refuses_cycles_by_id_and_a_missing_target() {
     let refusal = |target| move_folder(&w.conn, &fs, w.alt, target, &[]).unwrap_err();
     assert!(refusal(Some(w.alt)).is_coded(ErrorCode::FolderMoveIntoSelf));
     assert!(refusal(Some(w.sub)).is_coded(ErrorCode::FolderMoveIntoDescendant));
-    assert_eq!(refusal(None).message, "Ein Ordner kann nicht ohne Zielordner verschoben werden");
+    assert_eq!(
+        refusal(None).message,
+        "Ein Ordner kann nicht ohne Zielordner verschoben werden"
+    );
     assert_eq!(refusal(Some(999)).message, "target folder not found");
     assert_eq!(fs.count("rename"), 0);
     w.finish();
@@ -233,10 +284,19 @@ fn move_checks_the_real_locations_and_the_disk_before_renaming() {
     let w = world("p6_core_move_real");
     // `Ziel` lies inside `Alt` on disk although the catalog says they are siblings.
     std::fs::create_dir_all(w.dir.join("Alt/inner")).unwrap();
-    let inner = db::insert_folder_with_parent(&w.conn, "inner", None, &w.dir.join("Alt/inner").to_string_lossy()).unwrap();
+    let inner = db::insert_folder_with_parent(
+        &w.conn,
+        "inner",
+        None,
+        &w.dir.join("Alt/inner").to_string_lossy(),
+    )
+    .unwrap();
     let fs = FakeFs::new(None);
     let err = move_folder(&w.conn, &fs, w.alt, Some(inner), &[]).unwrap_err();
-    assert!(err.is_coded(ErrorCode::FolderMoveIntoSelfOrDescendant), "{err:?}");
+    assert!(
+        err.is_coded(ErrorCode::FolderMoveIntoSelfOrDescendant),
+        "{err:?}"
+    );
     let mut missing = FakeFs::new(None);
     missing.no_dirs = true;
     let err = move_folder(&w.conn, &missing, w.alt, Some(w.ziel), &[]).unwrap_err();
@@ -280,7 +340,10 @@ fn managed_location_rejects_protected_paths_and_their_ancestors() {
     let secret = w.dir.join("Ziel");
     let expanded = expand_sensitive_dirs(std::slice::from_ref(&secret));
     assert!(check_managed_location(&secret.join("x"), &expanded).is_err());
-    assert!(check_managed_location(&w.dir, &expanded).unwrap_err().message.contains("enthaelt ein geschuetztes Verzeichnis"));
+    assert!(check_managed_location(&w.dir, &expanded)
+        .unwrap_err()
+        .message
+        .contains("enthaelt ein geschuetztes Verzeichnis"));
     assert!(check_managed_location(&w.dir.join("Alt"), &expanded).is_ok());
     w.finish();
 }

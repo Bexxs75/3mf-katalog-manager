@@ -22,21 +22,29 @@ impl Drop for Fixture {
 impl Fixture {
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!(
-            "disk-companions-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        let base = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!(
+                "disk-companions-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
         let root = base.join("models");
         std::fs::create_dir_all(&root).unwrap();
         let conn = db::connect_in_memory().unwrap();
         let folder = db::ensure_folder_path(&conn, &root, &root).unwrap();
-        Self { base, conn, root, folder }
+        Self {
+            base,
+            conn,
+            root,
+            folder,
+        }
     }
     fn model(&self, name: &str, content: &str) -> i64 {
         let path = self.root.join(name);
         std::fs::write(&path, content).unwrap();
-        db::test_insert_minimal_file(&self.conn, &path.to_string_lossy(), Some(self.folder)).unwrap()
+        db::test_insert_minimal_file(&self.conn, &path.to_string_lossy(), Some(self.folder))
+            .unwrap()
     }
     fn companion(&self, model: i64, model_name: &str, name: &str) -> PathBuf {
         let stem = model_name.rsplit_once('.').unwrap().0;
@@ -44,7 +52,16 @@ impl Fixture {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
         std::fs::write(&path, PNG).unwrap();
-        db::companions::insert_companion(&self.conn, model, name, &path.to_string_lossy(), "image", None, "now").unwrap();
+        db::companions::insert_companion(
+            &self.conn,
+            model,
+            name,
+            &path.to_string_lossy(),
+            "image",
+            None,
+            "now",
+        )
+        .unwrap();
         path
     }
 }
@@ -76,11 +93,21 @@ fn the_same_stray_file_elsewhere_is_still_offered() {
 
     let scan = scan(&f.conn).unwrap();
 
-    let mut files: Vec<_> = scan.new_files.iter().map(|e| e.relative_path.clone()).collect();
+    let mut files: Vec<_> = scan
+        .new_files
+        .iter()
+        .map(|e| e.relative_path.clone())
+        .collect();
     files.sort();
     // The path below the root is shown in the spelling of the system.
-    let expected: Vec<String> = ["Orphan_extras/unrelated.obj", "Other/stray.obj"].iter().map(|p| p.replace('/', std::path::MAIN_SEPARATOR_STR)).collect();
-    assert_eq!(files, expected, "an _extras folder without a catalog model is a normal folder");
+    let expected: Vec<String> = ["Orphan_extras/unrelated.obj", "Other/stray.obj"]
+        .iter()
+        .map(|p| p.replace('/', std::path::MAIN_SEPARATOR_STR))
+        .collect();
+    assert_eq!(
+        files, expected,
+        "an _extras folder without a catalog model is a normal folder"
+    );
     assert_eq!(scan.new_folders.len(), 2);
 }
 
@@ -94,10 +121,17 @@ fn a_missing_companion_file_is_no_catalog_change() {
 
     let scan = scan(&f.conn).unwrap();
 
-    assert!(scan.missing_files.is_empty() && scan.new_files.is_empty() && scan.missing_folders.is_empty());
+    assert!(
+        scan.missing_files.is_empty()
+            && scan.new_files.is_empty()
+            && scan.missing_folders.is_empty()
+    );
     assert!(scan.unreachable_roots.is_empty());
     let row = &db::companions::list_companions(&f.conn, id).unwrap()[0];
-    assert!(!Path::new(&row.path).exists(), "the entry stays; it is only reported as missing by the companion list");
+    assert!(
+        !Path::new(&row.path).exists(),
+        "the entry stays; it is only reported as missing by the companion list"
+    );
 }
 
 #[test]
@@ -110,7 +144,12 @@ fn applying_the_comparison_leaves_companions_and_their_rows_alone() {
     let conn = &mut f.conn;
     let preview = scan(conn).unwrap();
     let selection = DiskSelection {
-        new_paths: preview.new_folders.iter().chain(&preview.new_files).map(|e| e.path.clone()).collect(),
+        new_paths: preview
+            .new_folders
+            .iter()
+            .chain(&preview.new_files)
+            .map(|e| e.path.clone())
+            .collect(),
         ..Default::default()
     };
     apply(conn, selection).unwrap();

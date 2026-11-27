@@ -7,7 +7,11 @@ fn record(id: i64, hash: Option<&str>, imported_at: &str, path: &str) -> FileRec
     let mut file = new_file(path, hash, imported_at);
     file.name = format!("file-{id}.3mf");
     let row = db::insert_file(&mut conn, &file).unwrap();
-    let mut rec = db::list_files(&conn).unwrap().into_iter().find(|f| f.id == row).unwrap();
+    let mut rec = db::list_files(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|f| f.id == row)
+        .unwrap();
     rec.id = id;
     rec
 }
@@ -50,14 +54,20 @@ fn new_file(path: &str, hash: Option<&str>, imported_at: &str) -> NewFile {
 }
 
 fn ids(groups: &[Vec<FileRecord>]) -> Vec<Vec<i64>> {
-    groups.iter().map(|g| g.iter().map(|f| f.id).collect()).collect()
+    groups
+        .iter()
+        .map(|g| g.iter().map(|f| f.id).collect())
+        .collect()
 }
 
 #[test]
 fn identical_hashes_form_a_group_oldest_first() {
     let a = record(1, Some("h"), "2026-01-02", "/x/a.3mf");
     let b = record(2, Some("h"), "2026-01-01", "/x/b.3mf");
-    assert_eq!(ids(&group_duplicates(vec![a, b], &HashSet::new())), vec![vec![2, 1]]);
+    assert_eq!(
+        ids(&group_duplicates(vec![a, b], &HashSet::new())),
+        vec![vec![2, 1]]
+    );
 }
 
 #[test]
@@ -83,7 +93,10 @@ fn groups_are_sorted_by_their_oldest_member() {
         record(3, Some("early"), "2026-01-01", "/x/3"),
         record(4, Some("early"), "2026-01-02", "/x/4"),
     ];
-    assert_eq!(ids(&group_duplicates(files, &HashSet::new())), vec![vec![3, 4], vec![1, 2]]);
+    assert_eq!(
+        ids(&group_duplicates(files, &HashSet::new())),
+        vec![vec![3, 4], vec![1, 2]]
+    );
 }
 
 fn catalog_with(dir: &Path, names: &[(&str, bool, Option<&str>)]) -> Connection {
@@ -102,7 +115,14 @@ fn catalog_with(dir: &Path, names: &[(&str, bool, Option<&str>)]) -> Connection 
 #[test]
 fn scan_reports_missing_files_and_duplicates_among_present_ones() {
     let dir = crate::unique_test_dir("ci-scan");
-    let conn = catalog_with(&dir, &[("a.3mf", true, Some("h")), ("b.3mf", true, Some("h")), ("gone.3mf", false, Some("h"))]);
+    let conn = catalog_with(
+        &dir,
+        &[
+            ("a.3mf", true, Some("h")),
+            ("b.3mf", true, Some("h")),
+            ("gone.3mf", false, Some("h")),
+        ],
+    );
     let issues = scan(&conn, &StdMissingProbe, IssueLimits::UNLIMITED).unwrap();
     assert_eq!(issues.orphaned.len(), 1);
     assert_eq!(issues.duplicate_groups.len(), 1);
@@ -114,19 +134,43 @@ fn scan_reports_missing_files_and_duplicates_among_present_ones() {
 #[test]
 fn limits_cut_the_lists_and_set_truncated() {
     let dir = crate::unique_test_dir("ci-limits");
-    let conn = catalog_with(&dir, &[("g1", false, None), ("g2", false, None), ("g3", false, None)]);
-    let limits = IssueLimits { max_orphaned: 2, ..IssueLimits::UNLIMITED };
+    let conn = catalog_with(
+        &dir,
+        &[
+            ("g1", false, None),
+            ("g2", false, None),
+            ("g3", false, None),
+        ],
+    );
+    let limits = IssueLimits {
+        max_orphaned: 2,
+        ..IssueLimits::UNLIMITED
+    };
     let issues = scan(&conn, &StdMissingProbe, limits).unwrap();
     assert_eq!(issues.orphaned.len(), 2);
     assert!(issues.truncated);
 
-    let conn = catalog_with(&dir, &[("p1", true, Some("a")), ("p2", true, Some("a")), ("p3", true, Some("b")), ("p4", true, Some("b"))]);
-    let limits = IssueLimits { max_groups: 1, ..IssueLimits::UNLIMITED };
+    let conn = catalog_with(
+        &dir,
+        &[
+            ("p1", true, Some("a")),
+            ("p2", true, Some("a")),
+            ("p3", true, Some("b")),
+            ("p4", true, Some("b")),
+        ],
+    );
+    let limits = IssueLimits {
+        max_groups: 1,
+        ..IssueLimits::UNLIMITED
+    };
     let issues = scan(&conn, &StdMissingProbe, limits).unwrap();
     assert_eq!(issues.duplicate_groups.len(), 1);
     assert!(issues.truncated);
 
-    let limits = IssueLimits { max_duration: Duration::ZERO, ..IssueLimits::UNLIMITED };
+    let limits = IssueLimits {
+        max_duration: Duration::ZERO,
+        ..IssueLimits::UNLIMITED
+    };
     assert!(scan(&conn, &StdMissingProbe, limits).unwrap().truncated);
 }
 
@@ -140,7 +184,10 @@ fn a_probe_error_is_unclear_and_never_missing() {
     }
     let dir = crate::unique_test_dir("ci-denied");
     let conn = catalog_with(&dir, &[("gone.3mf", false, None)]);
-    assert!(scan(&conn, &Denied, IssueLimits::UNLIMITED).unwrap().orphaned.is_empty());
+    assert!(scan(&conn, &Denied, IssueLimits::UNLIMITED)
+        .unwrap()
+        .orphaned
+        .is_empty());
 }
 
 #[cfg(unix)]
@@ -172,9 +219,13 @@ fn roots_probe_only_decides_below_a_root() {
     assert!(!probe.is_missing(&root.join("a/m.3mf")).unwrap());
     assert!(probe.is_missing(&root.join("a/gone.3mf")).unwrap());
     assert!(probe.is_missing(&root.join("nodir/gone.3mf")).unwrap());
-    assert!(probe.is_missing(Path::new("/definitely/elsewhere/m.3mf")).is_err());
+    assert!(probe
+        .is_missing(Path::new("/definitely/elsewhere/m.3mf"))
+        .is_err());
     assert!(probe.is_missing(&root).is_err());
-    assert!(probe.is_missing(&crate::join_unresolved(&root, "a/../a/m.3mf")).is_err());
+    assert!(probe
+        .is_missing(&crate::join_unresolved(&root, "a/../a/m.3mf"))
+        .is_err());
 }
 
 #[cfg(unix)]
@@ -212,13 +263,23 @@ fn the_orphan_limit_overflow_row_never_anchors_a_duplicate_group() {
     // "a" lives (newer), "b" is missing (fills the limit), "c" is missing and OLDER with the same hash.
     let conn = catalog_dated(
         &dir,
-        &[("a-alive.3mf", true, Some("h"), "2026-02-01"), ("b-gone.3mf", false, None, "2026-01-05"), ("c-gone.3mf", false, Some("h"), "2026-01-01")],
+        &[
+            ("a-alive.3mf", true, Some("h"), "2026-02-01"),
+            ("b-gone.3mf", false, None, "2026-01-05"),
+            ("c-gone.3mf", false, Some("h"), "2026-01-01"),
+        ],
     );
-    let limits = IssueLimits { max_orphaned: 1, ..IssueLimits::UNLIMITED };
+    let limits = IssueLimits {
+        max_orphaned: 1,
+        ..IssueLimits::UNLIMITED
+    };
     let issues = scan(&conn, &StdMissingProbe, limits).unwrap();
     assert!(issues.truncated);
     assert_eq!(issues.orphaned.len(), 1);
-    assert!(issues.duplicate_groups.is_empty(), "the unchecked overflow row must not become the anchor: {issues:?}");
+    assert!(
+        issues.duplicate_groups.is_empty(),
+        "the unchecked overflow row must not become the anchor: {issues:?}"
+    );
     // Unbounded, the missing copy is an orphan and leaves no group.
     let full = scan(&conn, &StdMissingProbe, IssueLimits::UNLIMITED).unwrap();
     assert_eq!(full.orphaned.len(), 2);
@@ -236,13 +297,25 @@ fn after_a_timeout_unchecked_rows_never_form_duplicate_groups() {
         }
     }
     let dir = crate::unique_test_dir("ci-timeout");
-    let conn = catalog_dated(&dir, &[("a-alive.3mf", true, Some("h"), "2026-02-01"), ("b-gone.3mf", false, Some("h"), "2026-01-01")]);
+    let conn = catalog_dated(
+        &dir,
+        &[
+            ("a-alive.3mf", true, Some("h"), "2026-02-01"),
+            ("b-gone.3mf", false, Some("h"), "2026-01-01"),
+        ],
+    );
     let slow = Slow(Default::default());
-    let limits = IssueLimits { max_duration: Duration::from_millis(10), ..IssueLimits::UNLIMITED };
+    let limits = IssueLimits {
+        max_duration: Duration::from_millis(10),
+        ..IssueLimits::UNLIMITED
+    };
     let issues = scan(&conn, &slow, limits).unwrap();
     assert_eq!(slow.0.get(), 1, "only the first row was looked at");
     assert!(issues.truncated);
-    assert!(issues.duplicate_groups.is_empty(), "the unchecked older missing copy must not anchor a group: {issues:?}");
+    assert!(
+        issues.duplicate_groups.is_empty(),
+        "the unchecked older missing copy must not anchor a group: {issues:?}"
+    );
 }
 
 /// Unclear (`Err`) for one name, present for everything else.
@@ -263,11 +336,17 @@ fn an_unclear_row_never_anchors_a_web_duplicate_group() {
     // The OLDER copy cannot be judged (outside the roots, unreadable); the newer one is reachable.
     let conn = catalog_dated(
         &dir,
-        &[("old-unclear.3mf", true, Some("h"), "2026-01-01"), ("new-reachable.3mf", true, Some("h"), "2026-02-01")],
+        &[
+            ("old-unclear.3mf", true, Some("h"), "2026-01-01"),
+            ("new-reachable.3mf", true, Some("h"), "2026-02-01"),
+        ],
     );
     let issues = scan(&conn, &UnclearFor("old-unclear"), IssueLimits::UNLIMITED).unwrap();
     assert!(issues.orphaned.is_empty());
-    assert!(issues.duplicate_groups.is_empty(), "an unclear row must not anchor a group: {issues:?}");
+    assert!(
+        issues.duplicate_groups.is_empty(),
+        "an unclear row must not anchor a group: {issues:?}"
+    );
     // Two positively present rows still form a group, even next to an unclear one.
     let conn = catalog_dated(
         &dir,
@@ -279,7 +358,12 @@ fn an_unclear_row_never_anchors_a_web_duplicate_group() {
     );
     let issues = scan(&conn, &UnclearFor("old-unclear"), IssueLimits::UNLIMITED).unwrap();
     assert_eq!(issues.duplicate_groups.len(), 1);
-    let unclear = db::list_files(&conn).unwrap().into_iter().find(|f| f.path.contains("old-unclear")).unwrap().id;
+    let unclear = db::list_files(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|f| f.path.contains("old-unclear"))
+        .unwrap()
+        .id;
     assert_eq!(issues.duplicate_groups[0].len(), 2);
     assert!(!issues.duplicate_groups[0].contains(&unclear));
     // The desktop keeps its behaviour: the unclear row is still grouped there.
@@ -303,7 +387,10 @@ fn light_scan_matches_the_record_scan() {
         ],
     );
     let files = db::list_files(&conn).unwrap();
-    assert_eq!(scan(&conn, &StdMissingProbe, IssueLimits::UNLIMITED).unwrap(), scan_records(&files, &StdMissingProbe, IssueLimits::UNLIMITED));
+    assert_eq!(
+        scan(&conn, &StdMissingProbe, IssueLimits::UNLIMITED).unwrap(),
+        scan_records(&files, &StdMissingProbe, IssueLimits::UNLIMITED)
+    );
 }
 
 #[cfg(unix)]
@@ -338,7 +425,10 @@ mod roots_probe_races {
             }
         });
         assert!(swapped);
-        assert!(result.is_err(), "a link met on the way is unclear, got {result:?}");
+        assert!(
+            result.is_err(),
+            "a link met on the way is unclear, got {result:?}"
+        );
     }
 
     #[test]
@@ -375,8 +465,13 @@ mod roots_probe_races {
         symlink(outside.join("b"), root.join("a/link")).unwrap();
         let roots = vec![root.clone()];
         let probe = RootsMissingProbe::new(&roots);
-        assert!(probe.is_missing(&root.join("a/removed/deeper/m.3mf")).unwrap());
-        assert!(probe.is_missing(&root.join("a/file/m.3mf")).is_err(), "ENOTDIR is unclear");
+        assert!(probe
+            .is_missing(&root.join("a/removed/deeper/m.3mf"))
+            .unwrap());
+        assert!(
+            probe.is_missing(&root.join("a/file/m.3mf")).is_err(),
+            "ENOTDIR is unclear"
+        );
         assert!(probe.is_missing(&root.join("a/link/m.3mf")).is_err());
         assert!(probe.is_missing(&root.join("a/link")).is_err());
     }
@@ -396,12 +491,18 @@ mod unclear_and_gone_folders {
         conn
     }
     fn reasons(issues: &Issues) -> Vec<(usize, String, UnclearReason)> {
-        issues.unclear.iter().map(|u| (u.place.root, u.place.relative.clone(), u.reason)).collect()
+        issues
+            .unclear
+            .iter()
+            .map(|u| (u.place.root, u.place.relative.clone(), u.reason))
+            .collect()
     }
 
     #[test]
     fn a_deleted_folder_with_several_models_is_one_missing_folder_and_a_lone_file_is_not() {
-        let root = crate::unique_test_dir("ci-gone-folder").canonicalize().unwrap();
+        let root = crate::unique_test_dir("ci-gone-folder")
+            .canonicalize()
+            .unwrap();
         fs::create_dir_all(root.join("keep")).unwrap();
         fs::write(root.join("keep/here.3mf"), b"x").unwrap();
         let conn = catalog_at(&[
@@ -415,36 +516,67 @@ mod unclear_and_gone_folders {
         assert_eq!(issues.orphaned.len(), 3);
         assert_eq!(issues.missing_folders.len(), 1);
         let folder = &issues.missing_folders[0];
-        assert_eq!((folder.place.root, folder.place.relative.as_str()), (0, "old"));
+        assert_eq!(
+            (folder.place.root, folder.place.relative.as_str()),
+            (0, "old")
+        );
         assert_eq!(folder.models.len(), 2);
         assert!(issues.unclear.is_empty());
     }
 
     #[test]
     fn a_file_where_a_folder_should_be_is_unclear_with_reason_link_and_never_missing() {
-        let root = crate::unique_test_dir("ci-file-for-folder").canonicalize().unwrap();
+        let root = crate::unique_test_dir("ci-file-for-folder")
+            .canonicalize()
+            .unwrap();
         fs::write(root.join("notafolder"), b"x").unwrap();
         fs::write(root.join("other.3mf"), b"x").unwrap();
         let conn = catalog_at(&[&root.join("notafolder/m.3mf"), &root.join("other.3mf")]);
         let probe = RootsMissingProbe::new(std::slice::from_ref(&root));
         let issues = scan(&conn, &probe, IssueLimits::UNLIMITED).unwrap();
         assert!(issues.orphaned.is_empty() && issues.missing_folders.is_empty());
-        assert_eq!(reasons(&issues), vec![(0, "notafolder/m.3mf".to_string(), UnclearReason::Link)]);
+        assert_eq!(
+            reasons(&issues),
+            vec![(0, "notafolder/m.3mf".to_string(), UnclearReason::Link)]
+        );
     }
 
     #[test]
     fn a_link_on_the_way_is_unclear_and_does_not_anchor_a_duplicate_group() {
-        let root = crate::unique_test_dir("ci-link-way").canonicalize().unwrap();
-        let outside = crate::unique_test_dir("ci-link-way-out").canonicalize().unwrap();
+        let root = crate::unique_test_dir("ci-link-way")
+            .canonicalize()
+            .unwrap();
+        let outside = crate::unique_test_dir("ci-link-way-out")
+            .canonicalize()
+            .unwrap();
         fs::write(outside.join("m.3mf"), b"x").unwrap();
         fs::write(root.join("real.3mf"), b"x").unwrap();
         symlink(&outside, root.join("link")).unwrap();
         let mut conn = db::connect_in_memory().unwrap();
-        db::insert_file(&mut conn, &new_file(root.join("link/m.3mf").to_str().unwrap(), Some("h"), "2026-01-01")).unwrap();
-        db::insert_file(&mut conn, &new_file(root.join("real.3mf").to_str().unwrap(), Some("h"), "2026-01-02")).unwrap();
+        db::insert_file(
+            &mut conn,
+            &new_file(
+                root.join("link/m.3mf").to_str().unwrap(),
+                Some("h"),
+                "2026-01-01",
+            ),
+        )
+        .unwrap();
+        db::insert_file(
+            &mut conn,
+            &new_file(
+                root.join("real.3mf").to_str().unwrap(),
+                Some("h"),
+                "2026-01-02",
+            ),
+        )
+        .unwrap();
         let probe = RootsMissingProbe::new(std::slice::from_ref(&root));
         let issues = scan(&conn, &probe, IssueLimits::UNLIMITED).unwrap();
-        assert_eq!(reasons(&issues), vec![(0, "link/m.3mf".to_string(), UnclearReason::Link)]);
+        assert_eq!(
+            reasons(&issues),
+            vec![(0, "link/m.3mf".to_string(), UnclearReason::Link)]
+        );
         assert!(issues.duplicate_groups.is_empty());
         assert!(issues.orphaned.is_empty());
     }
@@ -463,40 +595,60 @@ mod unclear_and_gone_folders {
         let issues = scan(&conn, &probe, IssueLimits::UNLIMITED).unwrap();
         fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o755)).unwrap();
         if denied {
-            assert_eq!(reasons(&issues), vec![(0, "locked/m.3mf".to_string(), UnclearReason::Read)]);
+            assert_eq!(
+                reasons(&issues),
+                vec![(0, "locked/m.3mf".to_string(), UnclearReason::Read)]
+            );
             assert!(issues.orphaned.is_empty());
         }
     }
 
     #[test]
     fn an_empty_root_and_a_replaced_root_are_unreachable_not_missing() {
-        let empty = crate::unique_test_dir("ci-empty-root").canonicalize().unwrap();
+        let empty = crate::unique_test_dir("ci-empty-root")
+            .canonicalize()
+            .unwrap();
         let conn = catalog_at(&[&empty.join("a.3mf")]);
         let probe = RootsMissingProbe::new(std::slice::from_ref(&empty));
         let issues = scan(&conn, &probe, IssueLimits::UNLIMITED).unwrap();
         assert!(issues.orphaned.is_empty());
-        assert_eq!(reasons(&issues), vec![(0, "a.3mf".to_string(), UnclearReason::Unreachable)]);
+        assert_eq!(
+            reasons(&issues),
+            vec![(0, "a.3mf".to_string(), UnclearReason::Unreachable)]
+        );
 
         // Only the server's trash folder in the root: still an empty (unmounted) root.
-        let trashed = crate::unique_test_dir("ci-trash-only").canonicalize().unwrap();
+        let trashed = crate::unique_test_dir("ci-trash-only")
+            .canonicalize()
+            .unwrap();
         fs::create_dir(trashed.join(crate::fs_portable::names::TRASH)).unwrap();
         let conn = catalog_at(&[&trashed.join("a.3mf")]);
         let probe = RootsMissingProbe::new(std::slice::from_ref(&trashed));
         let issues = scan(&conn, &probe, IssueLimits::UNLIMITED).unwrap();
         assert!(issues.orphaned.is_empty());
-        assert_eq!(reasons(&issues), vec![(0, "a.3mf".to_string(), UnclearReason::Unreachable)]);
+        assert_eq!(
+            reasons(&issues),
+            vec![(0, "a.3mf".to_string(), UnclearReason::Unreachable)]
+        );
 
-        let root = crate::unique_test_dir("ci-replaced-root").canonicalize().unwrap();
+        let root = crate::unique_test_dir("ci-replaced-root")
+            .canonicalize()
+            .unwrap();
         fs::write(root.join("a.3mf"), b"x").unwrap();
         let conn = catalog_at(&[&root.join("a.3mf")]);
         let probe = RootsMissingProbe::new(std::slice::from_ref(&root));
-        let moved = crate::unique_test_dir("ci-replaced-root-old").canonicalize().unwrap();
+        let moved = crate::unique_test_dir("ci-replaced-root-old")
+            .canonicalize()
+            .unwrap();
         fs::remove_dir(&moved).unwrap();
         fs::rename(&root, &moved).unwrap();
         fs::create_dir_all(&root).unwrap();
         let issues = scan(&conn, &probe, IssueLimits::UNLIMITED).unwrap();
         assert!(issues.orphaned.is_empty());
-        assert_eq!(reasons(&issues), vec![(0, "a.3mf".to_string(), UnclearReason::Unreachable)]);
+        assert_eq!(
+            reasons(&issues),
+            vec![(0, "a.3mf".to_string(), UnclearReason::Unreachable)]
+        );
         let _ = fs::remove_dir_all(&moved);
     }
 
@@ -504,7 +656,10 @@ mod unclear_and_gone_folders {
     fn rows_outside_every_root_stay_unlisted_and_no_path_leaves_the_roots() {
         let root = crate::unique_test_dir("ci-outside").canonicalize().unwrap();
         fs::write(root.join("x.3mf"), b"x").unwrap();
-        let conn = catalog_at(&[Path::new("/definitely/elsewhere/m.3mf"), &root.join("x.3mf")]);
+        let conn = catalog_at(&[
+            Path::new("/definitely/elsewhere/m.3mf"),
+            &root.join("x.3mf"),
+        ]);
         let probe = RootsMissingProbe::new(std::slice::from_ref(&root));
         let issues = scan(&conn, &probe, IssueLimits::UNLIMITED).unwrap();
         assert!(issues.orphaned.is_empty() && issues.unclear.is_empty());
@@ -512,7 +667,9 @@ mod unclear_and_gone_folders {
 
     #[test]
     fn the_desktop_scan_collects_nothing_extra() {
-        let root = crate::unique_test_dir("ci-desktop-same").canonicalize().unwrap();
+        let root = crate::unique_test_dir("ci-desktop-same")
+            .canonicalize()
+            .unwrap();
         let conn = catalog_at(&[&root.join("old/a.3mf"), &root.join("old/b.3mf")]);
         let files = db::list_files(&conn).unwrap();
         let issues = scan_records(&files, &StdMissingProbe, IssueLimits::UNLIMITED);

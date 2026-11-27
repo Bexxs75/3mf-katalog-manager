@@ -1,8 +1,8 @@
 //! Tauri commands for updating the app from within itself: check the manifest,
 //! download the signed package with progress, discard it, or back up the
 //! catalog and install it.
-use super::*;
 use super::runtime_environment::{DesktopFeature, RuntimeEnvironment};
+use super::*;
 use std::future::Future;
 use std::time::Duration;
 use tauri::ipc::Channel;
@@ -51,11 +51,17 @@ fn effective_update_endpoint(channel: UpdateChannel) -> String {
 
 // Kept as the plugin's own error type (not stringified) so callers can tell a
 // transport hiccup apart from a broken manifest - see `is_transport_error` below.
-async fn fetch_update<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &str) -> Result<Option<tauri_plugin_updater::Update>, tauri_plugin_updater::Error> {
+async fn fetch_update<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    url: &str,
+) -> Result<Option<tauri_plugin_updater::Update>, tauri_plugin_updater::Error> {
     let url = url.parse()?;
     let mut builder = app.updater_builder();
     if cfg!(debug_assertions) {
-        if let Some(key) = std::env::var(updater::PUBKEY_ENV).ok().filter(|k| !k.trim().is_empty()) {
+        if let Some(key) = std::env::var(updater::PUBKEY_ENV)
+            .ok()
+            .filter(|k| !k.trim().is_empty())
+        {
             builder = builder.pubkey(key);
         }
     }
@@ -116,7 +122,10 @@ fn error_chain(e: &dyn std::error::Error) -> String {
 /// point - an unparsable body, a missing platform entry, a malformed endpoint URL -
 /// means our own release process shipped something broken and deserves a warning.
 fn is_transport_error(e: &tauri_plugin_updater::Error) -> bool {
-    matches!(e, tauri_plugin_updater::Error::Reqwest(_) | tauri_plugin_updater::Error::Network(_))
+    matches!(
+        e,
+        tauri_plugin_updater::Error::Reqwest(_) | tauri_plugin_updater::Error::Network(_)
+    )
 }
 
 fn current_os() -> &'static str {
@@ -214,7 +223,11 @@ fn update_check_result(
 }
 
 #[tauri::command]
-pub async fn check_app_update<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_, AppState>, environment: State<'_, RuntimeEnvironment>) -> CmdResult<UpdateInfoDto> {
+pub async fn check_app_update<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, AppState>,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<UpdateInfoDto> {
     environment.require_desktop(DesktopFeature::Updater)?;
     let channel = read_channel(&state)?;
     let current = env!("CARGO_PKG_VERSION");
@@ -232,18 +245,27 @@ pub async fn check_app_update<R: tauri::Runtime>(app: tauri::AppHandle<R>, state
     let probe = if channel == UpdateChannel::Rc
         && matches!(&result, Err(tauri_plugin_updater::Error::ReleaseNotFound))
     {
-        Some(tauri::async_runtime::spawn_blocking(move || {
-            probe_rc_endpoint(&url, Duration::from_secs(5))
-        }).await.unwrap_or_else(|e| Err(error_chain(&e))))
+        Some(
+            tauri::async_runtime::spawn_blocking(move || {
+                probe_rc_endpoint(&url, Duration::from_secs(5))
+            })
+            .await
+            .unwrap_or_else(|e| Err(error_chain(&e))),
+        )
     } else {
         None
     };
     let (available, check_failed) = update_check_result(current, channel, result, probe);
     Ok(UpdateInfoDto {
         current_version: current.to_string(),
-        release_url: available.as_deref().map(|v| updater::release_page(v, cfg!(feature = "preview"), channel)),
+        release_url: available
+            .as_deref()
+            .map(|v| updater::release_page(v, cfg!(feature = "preview"), channel)),
         available_version: available,
-        can_install: updater::can_self_install(current_os(), std::env::var("APPIMAGE").ok().as_deref()),
+        can_install: updater::can_self_install(
+            current_os(),
+            std::env::var("APPIMAGE").ok().as_deref(),
+        ),
         last_update: updater::visible_last_update(stored, current),
         check_failed,
     })
@@ -277,13 +299,19 @@ pub async fn download_app_update<R: tauri::Runtime>(
         .map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
     log::info!(target: "update", "Download von {} fertig ({} Bytes, Signatur geprüft)", update.version, bytes.len());
     let version = update.version.clone();
-    *pending.pending.lock().map_err(|_| "update lock poisoned".to_string())? = Some((update, bytes));
+    *pending
+        .pending
+        .lock()
+        .map_err(|_| "update lock poisoned".to_string())? = Some((update, bytes));
     Ok(version)
 }
 
 #[tauri::command]
 pub fn discard_app_update(pending: State<UpdaterState>) -> CmdResult<()> {
-    *pending.pending.lock().map_err(|_| "update lock poisoned".to_string())? = None;
+    *pending
+        .pending
+        .lock()
+        .map_err(|_| "update lock poisoned".to_string())? = None;
     log::info!(target: "update", "Heruntergeladenes Update verworfen");
     Ok(())
 }
@@ -292,17 +320,33 @@ pub fn discard_app_update(pending: State<UpdaterState>) -> CmdResult<()> {
 /// consume the pending slot, so a failure leaves the download in place for the next
 /// "restart and install" click to retry without fetching it again.
 fn take_pending_if_backup_ok<T>(pending: &mut Option<T>, backup_succeeded: bool) -> Option<T> {
-    if backup_succeeded { pending.take() } else { None }
+    if backup_succeeded {
+        pending.take()
+    } else {
+        None
+    }
 }
 
 // `async`: the backup below holds the catalog lock and, however briefly, does file and
 // SQLite work that must not run on the main/UI thread, which is where a plain
 // `#[tauri::command]` executes.
 #[tauri::command(async)]
-pub fn install_app_update<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<AppState>, pending: State<UpdaterState>, environment: State<'_, RuntimeEnvironment>) -> CmdResult<()> {
+pub fn install_app_update<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<AppState>,
+    pending: State<UpdaterState>,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<()> {
     environment.require_desktop(DesktopFeature::Updater)?;
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("update-backups");
-    let mut guard = pending.pending.lock().map_err(|_| "update lock poisoned".to_string())?;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("update-backups");
+    let mut guard = pending
+        .pending
+        .lock()
+        .map_err(|_| "update lock poisoned".to_string())?;
     let version = guard
         .as_ref()
         .map(|(update, _)| update.version.clone())
@@ -323,12 +367,17 @@ pub fn install_app_update<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: St
     };
     let taken = take_pending_if_backup_ok(&mut guard, backup_result.is_ok());
     drop(guard);
-    let path = backup_result.map_err(|e| format!("Sicherung fehlgeschlagen, das Update wurde nicht installiert: {e}"))?;
-    let (update, bytes) =
-        taken.expect("pending update is still present: the backup succeeded and the lock was held throughout");
+    let path = backup_result.map_err(|e| {
+        format!("Sicherung fehlgeschlagen, das Update wurde nicht installiert: {e}")
+    })?;
+    let (update, bytes) = taken.expect(
+        "pending update is still present: the backup succeeded and the lock was held throughout",
+    );
     log::info!(target: "update", "Katalog gesichert: {}", path.display());
     log::info!(target: "update", "Installation von {} gestartet", update.version);
-    update.install(bytes).map_err(|e| format!("Installation fehlgeschlagen: {e}"))?;
+    update
+        .install(bytes)
+        .map_err(|e| format!("Installation fehlgeschlagen: {e}"))?;
     // Windows exits inside install() and the installer restarts the app; on macOS
     // and Linux the new bundle is in place and we restart into it. Off the main
     // thread (see the `async` attribute above), this still restarts reliably.
@@ -338,7 +387,9 @@ pub fn install_app_update<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: St
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if crate::single_instance::single_instance_enabled(
         cfg!(debug_assertions),
-        std::env::var(crate::single_instance::ALLOW_MULTIPLE_ENV).ok().as_deref(),
+        std::env::var(crate::single_instance::ALLOW_MULTIPLE_ENV)
+            .ok()
+            .as_deref(),
     ) {
         release_single_instance(&app);
     }
@@ -378,7 +429,12 @@ mod tests {
     #[test]
     fn rc_release_not_found_is_up_to_date() {
         assert_eq!(
-            update_check_result("0.16.0-2", UpdateChannel::Rc, Err(tauri_plugin_updater::Error::ReleaseNotFound), Some(Ok(404))),
+            update_check_result(
+                "0.16.0-2",
+                UpdateChannel::Rc,
+                Err(tauri_plugin_updater::Error::ReleaseNotFound),
+                Some(Ok(404))
+            ),
             (None, false),
         );
     }
@@ -386,7 +442,12 @@ mod tests {
     #[test]
     fn rc_transport_error_still_fails() {
         assert_eq!(
-            update_check_result("0.16.0-2", UpdateChannel::Rc, Err(tauri_plugin_updater::Error::Network("offline".into())), None),
+            update_check_result(
+                "0.16.0-2",
+                UpdateChannel::Rc,
+                Err(tauri_plugin_updater::Error::Network("offline".into())),
+                None
+            ),
             (None, true),
         );
     }
@@ -394,7 +455,12 @@ mod tests {
     #[test]
     fn stable_release_not_found_still_fails() {
         assert_eq!(
-            update_check_result("0.16.0", UpdateChannel::Stable, Err(tauri_plugin_updater::Error::ReleaseNotFound), Some(Ok(404))),
+            update_check_result(
+                "0.16.0",
+                UpdateChannel::Stable,
+                Err(tauri_plugin_updater::Error::ReleaseNotFound),
+                Some(Ok(404))
+            ),
             (None, true),
         );
     }
@@ -403,7 +469,12 @@ mod tests {
     fn rc_invalid_manifest_still_fails() {
         let error = serde_json::from_str::<serde_json::Value>("invalid JSON").unwrap_err();
         assert_eq!(
-            update_check_result("0.16.0-2", UpdateChannel::Rc, Err(error.into()), Some(Ok(404))),
+            update_check_result(
+                "0.16.0-2",
+                UpdateChannel::Rc,
+                Err(error.into()),
+                Some(Ok(404))
+            ),
             (None, true),
         );
     }
@@ -413,13 +484,27 @@ mod tests {
         assert!(probe_outcome(&Ok(404)));
         for status in [403, 429, 500, 503, 200, 302] {
             assert!(!probe_outcome(&Ok(status)), "status {status}");
-            assert_eq!(update_check_result("0.16.0-2", UpdateChannel::Rc,
-                Err(tauri_plugin_updater::Error::ReleaseNotFound), Some(Ok(status))), (None, true));
+            assert_eq!(
+                update_check_result(
+                    "0.16.0-2",
+                    UpdateChannel::Rc,
+                    Err(tauri_plugin_updater::Error::ReleaseNotFound),
+                    Some(Ok(status))
+                ),
+                (None, true)
+            );
         }
         assert!(!probe_outcome(&Err("TLS/transport failure".into())));
         for probe in [None, Some(Err("timeout".into()))] {
-            assert_eq!(update_check_result("0.16.0-2", UpdateChannel::Rc,
-                Err(tauri_plugin_updater::Error::ReleaseNotFound), probe), (None, true));
+            assert_eq!(
+                update_check_result(
+                    "0.16.0-2",
+                    UpdateChannel::Rc,
+                    Err(tauri_plugin_updater::Error::ReleaseNotFound),
+                    probe
+                ),
+                (None, true)
+            );
         }
     }
 
@@ -429,7 +514,9 @@ mod tests {
         let url = format!("http://{}/custom-rc.json", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
             let mut request = Vec::new();
             let mut byte = [0];
             while !request.ends_with(b"\r\n\r\n") {
@@ -438,11 +525,17 @@ mod tests {
             }
             let request = String::from_utf8(request).unwrap();
             assert!(request.starts_with("GET /custom-rc.json HTTP/1.1\r\n"));
-            assert!(request.to_lowercase().contains(concat!("user-agent: 3mf-katalog-manager/", env!("CARGO_PKG_VERSION"))));
+            assert!(request.to_lowercase().contains(concat!(
+                "user-agent: 3mf-katalog-manager/",
+                env!("CARGO_PKG_VERSION")
+            )));
             assert!(!request.to_lowercase().contains("authorization:"));
             std::thread::sleep(delay);
             // Deliberately omit the advertised body: probing must finish at headers.
-            let _ = write!(stream, "HTTP/1.1 {status} Test\r\nContent-Length: 100\r\nConnection: close\r\n\r\n");
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} Test\r\nContent-Length: 100\r\nConnection: close\r\n\r\n"
+            );
         });
         let result = probe_rc_endpoint(&url, timeout);
         server.join().unwrap();
@@ -513,8 +606,12 @@ mod tests {
 
     #[test]
     fn retry_once_does_not_retry_non_transport_error() {
-        let (result, calls, notifications) = run_retry(vec![Err(tauri_plugin_updater::Error::ReleaseNotFound)]);
-        assert!(matches!(result, Err(tauri_plugin_updater::Error::ReleaseNotFound)));
+        let (result, calls, notifications) =
+            run_retry(vec![Err(tauri_plugin_updater::Error::ReleaseNotFound)]);
+        assert!(matches!(
+            result,
+            Err(tauri_plugin_updater::Error::ReleaseNotFound)
+        ));
         assert_eq!(calls, 1);
         assert!(notifications.is_empty());
     }
@@ -527,7 +624,9 @@ mod tests {
             Err(first),
             Err(tauri_plugin_updater::Error::Network("second".into())),
         ]);
-        assert!(matches!(result, Err(tauri_plugin_updater::Error::Network(message)) if message == "second"));
+        assert!(
+            matches!(result, Err(tauri_plugin_updater::Error::Network(message)) if message == "second")
+        );
         assert_eq!(calls, 2);
         assert_eq!(notifications, vec![message]);
     }
@@ -556,10 +655,16 @@ mod tests {
             message: "request failed",
             source: Some(Box::new(NestedError {
                 message: "connection failed",
-                source: Some(Box::new(NestedError { message: "DNS failure", source: None })),
+                source: Some(Box::new(NestedError {
+                    message: "DNS failure",
+                    source: None,
+                })),
             })),
         };
-        assert_eq!(error_chain(&error), "request failed: connection failed: DNS failure");
+        assert_eq!(
+            error_chain(&error),
+            "request failed: connection failed: DNS failure"
+        );
     }
 
     #[test]
@@ -568,7 +673,10 @@ mod tests {
             message: "request failed",
             source: Some(Box::new(NestedError {
                 message: "request failed",
-                source: Some(Box::new(NestedError { message: "DNS failure", source: None })),
+                source: Some(Box::new(NestedError {
+                    message: "DNS failure",
+                    source: None,
+                })),
             })),
         };
         assert_eq!(error_chain(&error), "request failed: DNS failure");
@@ -596,8 +704,14 @@ mod tests {
 
     #[test]
     fn download_progress_is_camel_case() {
-        let progress = DownloadProgress { downloaded: 5, total: Some(10) };
-        assert_eq!(serde_json::to_string(&progress).unwrap(), r#"{"downloaded":5,"total":10}"#);
+        let progress = DownloadProgress {
+            downloaded: 5,
+            total: Some(10),
+        };
+        assert_eq!(
+            serde_json::to_string(&progress).unwrap(),
+            r#"{"downloaded":5,"total":10}"#
+        );
     }
 
     #[test]
@@ -616,13 +730,19 @@ mod tests {
 
     #[test]
     fn network_errors_are_transport_errors() {
-        assert!(is_transport_error(&tauri_plugin_updater::Error::Network("offline".into())));
+        assert!(is_transport_error(&tauri_plugin_updater::Error::Network(
+            "offline".into()
+        )));
     }
 
     #[test]
     fn a_broken_manifest_is_not_a_transport_error() {
-        assert!(!is_transport_error(&tauri_plugin_updater::Error::ReleaseNotFound));
-        assert!(!is_transport_error(&tauri_plugin_updater::Error::EmptyEndpoints));
+        assert!(!is_transport_error(
+            &tauri_plugin_updater::Error::ReleaseNotFound
+        ));
+        assert!(!is_transport_error(
+            &tauri_plugin_updater::Error::EmptyEndpoints
+        ));
     }
 
     // Mirrors the restart path: the install command runs as a tokio task and the
@@ -630,10 +750,22 @@ mod tests {
     #[test]
     fn blocking_on_a_runtime_works_off_the_async_worker() {
         let blocking_call = || tauri::async_runtime::block_on(async { 7 });
-        let inline = tauri::async_runtime::block_on(tauri::async_runtime::spawn(async move { blocking_call() }));
-        assert!(inline.is_err(), "a nested block_on on a worker must fail, otherwise this test proves nothing");
-        let off_worker =
-            tauri::async_runtime::block_on(tauri::async_runtime::spawn(async move { run_off_async_worker(blocking_call) }));
-        assert_eq!(off_worker.expect("task must not panic").expect("thread must not panic"), 7);
+        let inline =
+            tauri::async_runtime::block_on(tauri::async_runtime::spawn(
+                async move { blocking_call() },
+            ));
+        assert!(
+            inline.is_err(),
+            "a nested block_on on a worker must fail, otherwise this test proves nothing"
+        );
+        let off_worker = tauri::async_runtime::block_on(tauri::async_runtime::spawn(async move {
+            run_off_async_worker(blocking_call)
+        }));
+        assert_eq!(
+            off_worker
+                .expect("task must not panic")
+                .expect("thread must not panic"),
+            7
+        );
     }
 }

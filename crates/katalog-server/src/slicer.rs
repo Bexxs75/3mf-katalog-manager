@@ -80,8 +80,15 @@ fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
         inner_pad[i] ^= byte;
         outer_pad[i] ^= byte;
     }
-    let inner = Sha256::new().chain_update(inner_pad).chain_update(message).finalize();
-    Sha256::new().chain_update(outer_pad).chain_update(inner).finalize().into()
+    let inner = Sha256::new()
+        .chain_update(inner_pad)
+        .chain_update(message)
+        .finalize();
+    Sha256::new()
+        .chain_update(outer_pad)
+        .chain_update(inner)
+        .finalize()
+        .into()
 }
 
 /// Counts events per key in a fixed window. `Err` carries the seconds until the
@@ -91,7 +98,9 @@ fn hit(windows: &Windows, key: &str, now: u64, limit: u32) -> Result<(), u64> {
     let mut state = windows.lock().unwrap();
     if state.counts.len() >= MAX_TRACKED && state.swept != now {
         state.swept = now;
-        state.counts.retain(|_, (start, _)| now.saturating_sub(*start) < WINDOW_SECONDS);
+        state
+            .counts
+            .retain(|_, (start, _)| now.saturating_sub(*start) < WINDOW_SECONDS);
     }
     if !state.counts.contains_key(key) && state.counts.len() >= MAX_TRACKED {
         return Ok(());
@@ -109,7 +118,9 @@ fn hit(windows: &Windows, key: &str, now: u64, limit: u32) -> Result<(), u64> {
 
 fn limited(seconds: u64) -> Response {
     let mut response = crate::web::error_coded(429, ErrorCode::WebTooManyRequests, &[]);
-    response.headers_mut().insert("retry-after", seconds.to_string().parse().unwrap());
+    response
+        .headers_mut()
+        .insert("retry-after", seconds.to_string().parse().unwrap());
     response
 }
 
@@ -139,7 +150,11 @@ fn revision(meta: &Metadata, content_hash: Option<&str>) -> String {
         meta.len(),
         content_hash.unwrap_or("")
     ));
-    digest.iter().take(REVISION_HEX / 2).map(|b| format!("{b:02x}")).collect()
+    digest
+        .iter()
+        .take(REVISION_HEX / 2)
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Opens a catalog file under the same admission rules as the normal download:
@@ -147,9 +162,10 @@ fn revision(meta: &Metadata, content_hash: Option<&str>) -> String {
 /// file that was admitted (no swap for a symlink in between).
 fn open_admitted(roots: &[PathBuf], path: &str) -> Option<(File, Metadata)> {
     let canonical = PathBuf::from(path).canonicalize().ok()?;
-    let inside = roots
-        .iter()
-        .any(|root| root.canonicalize().is_ok_and(|root| canonical.starts_with(root)));
+    let inside = roots.iter().any(|root| {
+        root.canonicalize()
+            .is_ok_and(|root| canonical.starts_with(root))
+    });
     if !inside {
         return None;
     }
@@ -197,7 +213,11 @@ pub(crate) fn url_name(name: &str, file_type: &str) -> String {
             .collect();
         let mut out = String::new();
         for c in mapped.nfkd().filter(|c| !is_combining_mark(*c)) {
-            let c = if c.is_ascii_alphanumeric() || SAFE.contains(c) { c } else { '_' };
+            let c = if c.is_ascii_alphanumeric() || SAFE.contains(c) {
+                c
+            } else {
+                '_'
+            };
             if c == '_' && out.ends_with('_') {
                 continue;
             }
@@ -218,9 +238,16 @@ pub(crate) fn url_name(name: &str, file_type: &str) -> String {
         .collect();
     let stem = stem.trim_end_matches(['_', '.']);
     let ext = clean(ext);
-    let is_model = matches!(ext.to_ascii_lowercase().as_str(), ".3mf" | ".stl" | ".stp" | ".step" | ".obj");
+    let is_model = matches!(
+        ext.to_ascii_lowercase().as_str(),
+        ".3mf" | ".stl" | ".stp" | ".step" | ".obj"
+    );
     // A name without a model extension still has to look like one to the slicer.
-    let ext = if is_model { ext } else { format!("{ext}.{file_type}") };
+    let ext = if is_model {
+        ext
+    } else {
+        format!("{ext}.{file_type}")
+    };
     format!("{}{ext}", if stem.is_empty() { "model" } else { stem })
 }
 
@@ -230,12 +257,19 @@ fn all_digits(text: &str) -> bool {
 
 /// A file id as logged: only plain numbers, never attacker-controlled text.
 fn loggable(id: &str) -> &str {
-    if all_digits(id) { id } else { "-" }
+    if all_digits(id) {
+        id
+    } else {
+        "-"
+    }
 }
 
 /// One line per request. It carries no link, signature or path.
 fn audit_line(now: u64, id: &str, status: u16, size: u64) -> String {
-    format!("slicer_dl time={now} file_id={} status={status} size={size}", loggable(id))
+    format!(
+        "slicer_dl time={now} file_id={} status={status} size={size}",
+        loggable(id)
+    )
 }
 
 fn audit(now: u64, id: &str, status: u16, size: u64) {
@@ -274,7 +308,10 @@ impl Slicer {
 
     fn sign(&self, id: i64, revision: &str, expires: u64) -> String {
         let message = format!("v1|{id}|{revision}|{expires}|{PURPOSE}");
-        URL_SAFE_NO_PAD.encode(hmac_sha256(&{ *self.key.lock().unwrap() }, message.as_bytes()))
+        URL_SAFE_NO_PAD.encode(hmac_sha256(
+            &{ *self.key.lock().unwrap() },
+            message.as_bytes(),
+        ))
     }
 
     /// `<expiry>.<revision>.<signature>`: only characters that are valid in a
@@ -291,20 +328,25 @@ impl Slicer {
         if parts.next().is_some()
             || !all_digits(expires)
             || revision.len() != REVISION_HEX
-            || !revision.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || !revision
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             || signature.len() != SIGNATURE_LEN
         {
             return None;
         }
         let expires: u64 = expires.parse().ok()?;
         let expected = self.sign(id, revision, expires);
-        bool::from(expected.as_bytes().ct_eq(signature.as_bytes())).then(|| (expires, revision.to_owned()))
+        bool::from(expected.as_bytes().ct_eq(signature.as_bytes()))
+            .then(|| (expires, revision.to_owned()))
     }
 }
 
 fn plain(status: u16, code: ErrorCode) -> Response {
     let mut response = crate::web::error_coded(status, code, &[]);
-    response.headers_mut().insert("cache-control", "no-store".parse().unwrap());
+    response
+        .headers_mut()
+        .insert("cache-control", "no-store".parse().unwrap());
     response
 }
 
@@ -320,7 +362,11 @@ fn numeric_id(args: &Value) -> Option<i64> {
 /// Session command: mints a link for one file in the catalog.
 pub(crate) async fn mint(
     slicer: &Slicer,
-    Catalog { barrier, db_path, roots }: Catalog,
+    Catalog {
+        barrier,
+        db_path,
+        roots,
+    }: Catalog,
     rate_key: &str,
     now: u64,
     args: &Value,
@@ -331,7 +377,10 @@ pub(crate) async fn mint(
     if let Err(seconds) = hit(&slicer.mints, rate_key, now, LINKS_PER_MINUTE) {
         return limited(seconds);
     }
-    let catalog_guard = match barrier.reader() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+    let catalog_guard = match barrier.reader() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     let found = tokio::task::spawn_blocking(move || {
         let _catalog_guard = catalog_guard;
         let conn = db::open_read_only(&db_path).ok()?;
@@ -350,11 +399,17 @@ pub(crate) async fn mint(
     };
     let expires = now + slicer.ttl;
     let name = url_name(&file.name, file.file_type.as_str());
-    let path = format!("{PREFIX}{id}/{}/{name}", slicer.token(id, &revision, expires));
+    let path = format!(
+        "{PREFIX}{id}/{}/{name}",
+        slicer.token(id, &revision, expires)
+    );
     log::info!(target: "slicer", "Slicer-Link erstellt");
     eprintln!("slicer_link time={now} file_id={id} status=200");
-    let mut response = Json(json!({"path": path, "expiresAt": expires, "name": file.name})).into_response();
-    response.headers_mut().insert("cache-control", "no-store".parse().unwrap());
+    let mut response =
+        Json(json!({"path": path, "expiresAt": expires, "name": file.name})).into_response();
+    response
+        .headers_mut()
+        .insert("cache-control", "no-store".parse().unwrap());
     response
 }
 
@@ -362,7 +417,11 @@ pub(crate) async fn mint(
 /// guesser look the same; only a correctly signed but outdated link learns more.
 pub(crate) async fn download(
     slicer: &Slicer,
-    Catalog { barrier, db_path, roots }: Catalog,
+    Catalog {
+        barrier,
+        db_path,
+        roots,
+    }: Catalog,
     path: &str,
     method: &Method,
     headers: &HeaderMap,
@@ -383,31 +442,48 @@ pub(crate) async fn download(
             plain(404, ErrorCode::WebNotFound)
         }
     };
-    let [id_text, token, name] = segments[..] else { return refuse("-") };
-    let Some(id) = all_digits(id_text).then(|| id_text.parse::<i64>().ok()).flatten().filter(|id| id.to_string() == id_text)
+    let [id_text, token, name] = segments[..] else {
+        return refuse("-");
+    };
+    let Some(id) = all_digits(id_text)
+        .then(|| id_text.parse::<i64>().ok())
+        .flatten()
+        .filter(|id| id.to_string() == id_text)
     else {
         return refuse("-");
     };
     if name.is_empty() {
         return refuse(id_text);
     }
-    let Some((expires, wanted_revision)) = slicer.verify(id, token) else { return refuse(id_text) };
+    let Some((expires, wanted_revision)) = slicer.verify(id, token) else {
+        return refuse(id_text);
+    };
     // `now` is wall-clock time: setting the server clock back extends links that exist at that moment.
     if expires <= now {
         audit(now, id_text, 410, 0);
         return plain(410, ErrorCode::SlicerLinkExpired);
     }
-    let permit = match tokio::time::timeout(Duration::from_millis(250), slicer.slots.clone().acquire_owned()).await {
+    let permit = match tokio::time::timeout(
+        Duration::from_millis(250),
+        slicer.slots.clone().acquire_owned(),
+    )
+    .await
+    {
         Ok(Ok(permit)) => permit,
         _ => {
             let mut response = plain(503, ErrorCode::DlTooManyDownloads);
-            response.headers_mut().insert("retry-after", "1".parse().unwrap());
+            response
+                .headers_mut()
+                .insert("retry-after", "1".parse().unwrap());
             return response;
         }
     };
     // The permit also covers the blocking open, so a dropped request cannot
     // free a slot while its file is still being opened.
-    let catalog_guard = match barrier.reader() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+    let catalog_guard = match barrier.reader() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     let opened = tokio::task::spawn_blocking(move || {
         let conn = db::open_read_only(&db_path).ok()?;
         let file = db::get_file(&conn, id).ok()??;
@@ -417,7 +493,13 @@ pub(crate) async fn download(
         }
         let (handle, meta) = open_admitted(&roots, file.current_path())?;
         let current = revision(&meta, file.content_hash.as_deref());
-        bool::from(current.as_bytes().ct_eq(wanted_revision.as_bytes())).then_some((handle, meta, file.name, permit, catalog_guard))
+        bool::from(current.as_bytes().ct_eq(wanted_revision.as_bytes())).then_some((
+            handle,
+            meta,
+            file.name,
+            permit,
+            catalog_guard,
+        ))
     })
     .await;
     let Ok(Some((mut file, meta, stored_name, permit, catalog_guard))) = opened else {
@@ -428,18 +510,26 @@ pub(crate) async fn download(
     let modified = meta.modified().ok().and_then(http_date);
     let if_range_matches = headers.get_all("if-range").iter().count() <= 1
         && headers.get("if-range").is_none_or(|value| {
-            value.to_str().ok().zip(modified.as_deref()).is_some_and(|(a, b)| a == b)
+            value
+                .to_str()
+                .ok()
+                .zip(modified.as_deref())
+                .is_some_and(|(a, b)| a == b)
         });
     let range = if !if_range_matches || headers.get_all("range").iter().count() > 1 {
         Ok(None)
     } else {
-        headers.get("range").map_or(Ok(None), |v| v.to_str().ok().map_or(Ok(None), |s| byte_range(s, len)))
+        headers.get("range").map_or(Ok(None), |v| {
+            v.to_str().ok().map_or(Ok(None), |s| byte_range(s, len))
+        })
     };
     let range = match range {
         Ok(range) => range,
         Err(()) => {
             let mut response = plain(416, ErrorCode::DlRangeInvalid);
-            response.headers_mut().insert("content-range", format!("bytes */{len}").parse().unwrap());
+            response
+                .headers_mut()
+                .insert("content-range", format!("bytes */{len}").parse().unwrap());
             return response;
         }
     };
@@ -452,13 +542,21 @@ pub(crate) async fn download(
         drop((file, permit));
         Body::empty().into_response()
     } else {
-        Body::new(GuardedBody::new(DownloadBody::new(tokio::fs::File::from_std(file), count, permit).with_guard(catalog_guard), slicer.body_limits)).into_response()
+        Body::new(GuardedBody::new(
+            DownloadBody::new(tokio::fs::File::from_std(file), count, permit)
+                .with_guard(catalog_guard),
+            slicer.body_limits,
+        ))
+        .into_response()
     };
     if range.is_some() {
         *response.status_mut() = StatusCode::PARTIAL_CONTENT;
-        response
-            .headers_mut()
-            .insert("content-range", format!("bytes {start}-{}/{len}", start + count - 1).parse().unwrap());
+        response.headers_mut().insert(
+            "content-range",
+            format!("bytes {start}-{}/{len}", start + count - 1)
+                .parse()
+                .unwrap(),
+        );
     }
     for (key, value) in [
         ("content-type", "application/octet-stream".to_owned()),
@@ -471,7 +569,9 @@ pub(crate) async fn download(
         response.headers_mut().insert(key, value.parse().unwrap());
     }
     if let Some(modified) = modified {
-        response.headers_mut().insert("last-modified", modified.parse().unwrap());
+        response
+            .headers_mut()
+            .insert("last-modified", modified.parse().unwrap());
     }
     log::info!(target: "slicer", "Slicer-Download bedient");
     audit(now, id_text, response.status().as_u16(), count);
@@ -488,7 +588,10 @@ pub(crate) struct BodyLimits {
 }
 impl Default for BodyLimits {
     fn default() -> Self {
-        Self { total: Duration::from_secs(2 * 3600), idle: Duration::from_secs(120) }
+        Self {
+            total: Duration::from_secs(2 * 3600),
+            idle: Duration::from_secs(120),
+        }
     }
 }
 
@@ -508,18 +611,27 @@ struct GuardedBody {
 impl GuardedBody {
     fn new(inner: DownloadBody, limits: BodyLimits) -> Self {
         let started = std::time::Instant::now();
-        let shared = Arc::new(Mutex::new(Guarded { inner: Some(inner), timed_out: false, last_progress: started }));
+        let shared = Arc::new(Mutex::new(Guarded {
+            inner: Some(inner),
+            timed_out: false,
+            last_progress: started,
+        }));
         let watched = Arc::downgrade(&shared);
-        let tick = (limits.idle.min(limits.total) / 4).clamp(Duration::from_millis(10), Duration::from_secs(5));
+        let tick = (limits.idle.min(limits.total) / 4)
+            .clamp(Duration::from_millis(10), Duration::from_secs(5));
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(tick).await;
-                let Some(shared) = watched.upgrade() else { return };
+                let Some(shared) = watched.upgrade() else {
+                    return;
+                };
                 let mut guarded = shared.lock().unwrap();
                 if guarded.inner.is_none() {
                     return;
                 }
-                if started.elapsed() >= limits.total || guarded.last_progress.elapsed() >= limits.idle {
+                if started.elapsed() >= limits.total
+                    || guarded.last_progress.elapsed() >= limits.idle
+                {
                     guarded.inner = None;
                     guarded.timed_out = true;
                     return;
@@ -540,7 +652,10 @@ impl hyper::body::Body for GuardedBody {
         let mut guarded = self.shared.lock().unwrap();
         let Some(inner) = guarded.inner.as_mut() else {
             return Poll::Ready(guarded.timed_out.then(|| {
-                Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "Zeitlimit für den Download überschritten"))
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "Zeitlimit für den Download überschritten",
+                ))
             }));
         };
         let polled = std::pin::Pin::new(inner).poll_frame(cx);
@@ -552,15 +667,18 @@ impl hyper::body::Body for GuardedBody {
         polled
     }
     fn is_end_stream(&self) -> bool {
-        self.shared.lock().unwrap().inner.as_ref().is_none_or(hyper::body::Body::is_end_stream)
-    }
-    fn size_hint(&self) -> hyper::body::SizeHint {
         self.shared
             .lock()
             .unwrap()
             .inner
             .as_ref()
-            .map_or_else(|| hyper::body::SizeHint::with_exact(0), hyper::body::Body::size_hint)
+            .is_none_or(hyper::body::Body::is_end_stream)
+    }
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.shared.lock().unwrap().inner.as_ref().map_or_else(
+            || hyper::body::SizeHint::with_exact(0),
+            hyper::body::Body::size_hint,
+        )
     }
 }
 
@@ -603,7 +721,9 @@ mod tests {
     #[test]
     fn token_uses_only_path_safe_characters() {
         let token = Slicer::with_key([1; 32], 60).token(1, "0123456789abcdef", 9);
-        assert!(token.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)));
+        assert!(token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)));
     }
 
     #[test]
@@ -616,8 +736,15 @@ mod tests {
         assert_eq!(url_name("report.pdf", "stl"), "report.pdf.stl");
         let long = url_name(&format!("{}.stl", "x".repeat(300)), "stl");
         assert_eq!(long.len(), 104);
-        for name in [url_name("a/b\\c%d?e#f.stl", "stl"), url_name("日本語.stl", "stl")] {
-            assert!(name.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~()".contains(&b)), "{name}");
+        for name in [
+            url_name("a/b\\c%d?e#f.stl", "stl"),
+            url_name("日本語.stl", "stl"),
+        ] {
+            assert!(
+                name.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-._~()".contains(&b)),
+                "{name}"
+            );
         }
     }
 
@@ -658,21 +785,34 @@ mod tests {
         assert!(s.verify(5, &s.token(5, "0123456789abcdef", 2000)).is_some());
     }
 
-    async fn body_over(len: usize, slots: &Arc<Semaphore>, limits: BodyLimits) -> (GuardedBody, std::path::PathBuf) {
+    async fn body_over(
+        len: usize,
+        slots: &Arc<Semaphore>,
+        limits: BodyLimits,
+    ) -> (GuardedBody, std::path::PathBuf) {
         let path = std::env::temp_dir().join(format!("guarded-{}-{}", std::process::id(), len));
         std::fs::write(&path, vec![7u8; len]).unwrap();
         let permit = slots.clone().acquire_owned().await.unwrap();
         let file = tokio::fs::File::from_std(std::fs::File::open(&path).unwrap());
-        (GuardedBody::new(DownloadBody::new(file, len as u64, permit), limits), path)
+        (
+            GuardedBody::new(DownloadBody::new(file, len as u64, permit), limits),
+            path,
+        )
     }
 
     #[tokio::test]
     async fn a_reader_that_stops_reading_loses_the_slot() {
         use http_body_util::BodyExt;
         let slots = Arc::new(Semaphore::new(1));
-        let limits = BodyLimits { total: Duration::from_secs(60), idle: Duration::from_millis(150) };
+        let limits = BodyLimits {
+            total: Duration::from_secs(60),
+            idle: Duration::from_millis(150),
+        };
         let (mut body, path) = body_over(200_000, &slots, limits).await;
-        assert!(body.frame().await.unwrap().is_ok(), "first frame is delivered");
+        assert!(
+            body.frame().await.unwrap().is_ok(),
+            "first frame is delivered"
+        );
         assert_eq!(slots.available_permits(), 0);
         // The connection no longer polls the body; the watchdog frees the slot anyway.
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -686,7 +826,10 @@ mod tests {
     async fn the_whole_transfer_has_a_deadline_even_with_steady_progress() {
         use http_body_util::BodyExt;
         let slots = Arc::new(Semaphore::new(1));
-        let limits = BodyLimits { total: Duration::from_millis(200), idle: Duration::from_secs(60) };
+        let limits = BodyLimits {
+            total: Duration::from_millis(200),
+            idle: Duration::from_secs(60),
+        };
         let (mut body, path) = body_over(64 * 1024 * 40, &slots, limits).await;
         let mut failed = false;
         for _ in 0..40 {
@@ -719,7 +862,10 @@ mod tests {
     fn audit_line_has_no_token_or_path() {
         let line = audit_line(5, "42", 200, 4096);
         assert_eq!(line, "slicer_dl time=5 file_id=42 status=200 size=4096");
-        assert_eq!(audit_line(5, "../etc/passwd", 404, 0), "slicer_dl time=5 file_id=- status=404 size=0");
+        assert_eq!(
+            audit_line(5, "../etc/passwd", 404, 0),
+            "slicer_dl time=5 file_id=- status=404 size=0"
+        );
     }
 
     #[test]

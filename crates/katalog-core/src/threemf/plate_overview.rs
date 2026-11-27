@@ -29,13 +29,20 @@ pub struct PlateOverviewRow {
 
 /// One row per plate of `Metadata/model_settings.config`, ordered by plate number. No such entry,
 /// an oversized or broken one: no rows.
-pub fn read_plate_overview<R: Read + Seek>(archive: &mut ZipArchive<R>, with_previews: bool) -> Vec<PlateOverviewRow> {
+pub fn read_plate_overview<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    with_previews: bool,
+) -> Vec<PlateOverviewRow> {
     let Ok(xml) = read_entry_to_string(archive, MODEL_SETTINGS_PATH, MAX_CONFIG_XML_BYTES) else {
         return Vec::new();
     };
     let mut rows: Vec<PlateOverviewRow> = count_instances(&xml)
         .into_iter()
-        .map(|(plate_index, count)| PlateOverviewRow { plate_index, object_count: Some(count), preview: None })
+        .map(|(plate_index, count)| PlateOverviewRow {
+            plate_index,
+            object_count: Some(count),
+            preview: None,
+        })
         .collect();
     if with_previews {
         let mut budget = MAX_PREVIEW_TOTAL_BYTES;
@@ -44,7 +51,9 @@ pub fn read_plate_overview<R: Read + Seek>(archive: &mut ZipArchive<R>, with_pre
             // The small picture comes first, the full-size one only stands in when it is missing.
             let small = format!("Metadata/plate_{}_small.png", row.plate_index);
             let full = format!("Metadata/plate_{}.png", row.plate_index);
-            if let Some(bytes) = read_png(archive, &small, budget).or_else(|| read_png(archive, &full, budget)) {
+            if let Some(bytes) =
+                read_png(archive, &small, budget).or_else(|| read_png(archive, &full, budget))
+            {
                 budget -= bytes.len() as u64;
                 row.preview = Some(bytes);
             }
@@ -84,14 +93,21 @@ fn count_instances(xml: &str) -> Vec<(u32, u32)> {
                     b"metadata" if !in_instance => {
                         let (mut key, mut value) = (None, None);
                         for attr in element.attributes().flatten() {
-                            let Ok(text) = attr.decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, reader.decoder()) else { continue };
+                            let Ok(text) = attr.decoded_and_normalized_value(
+                                quick_xml::XmlVersion::Implicit1_0,
+                                reader.decoder(),
+                            ) else {
+                                continue;
+                            };
                             match attr.key.as_ref() {
                                 b"key" => key = Some(text.into_owned()),
                                 b"value" => value = Some(text.into_owned()),
                                 _ => {}
                             }
                         }
-                        if let (Some((number, _)), Some("plater_id"), Some(value)) = (&mut open, key.as_deref(), value) {
+                        if let (Some((number, _)), Some("plater_id"), Some(value)) =
+                            (&mut open, key.as_deref(), value)
+                        {
                             *number = value.parse::<u32>().ok().filter(|n| *n > 0);
                         }
                     }
@@ -120,7 +136,11 @@ fn count_instances(xml: &str) -> Vec<(u32, u32)> {
 }
 
 /// The entry's bytes when it starts with the PNG signature and fits both limits; nothing is decoded.
-fn read_png<R: Read + Seek>(archive: &mut ZipArchive<R>, path: &str, budget: u64) -> Option<Vec<u8>> {
+fn read_png<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    path: &str,
+    budget: u64,
+) -> Option<Vec<u8>> {
     let limit = MAX_PREVIEW_BYTES.min(budget);
     let file = archive.by_name(path).ok()?;
     if file.size() > limit {
@@ -150,7 +170,8 @@ mod tests {
         {
             let mut writer = ZipWriter::new(Cursor::new(&mut buf));
             // Stored: the sizes in the test are the sizes on disk.
-            let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+            let options =
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
             for (name, data) in entries {
                 writer.start_file(*name, options).unwrap();
                 writer.write_all(data).unwrap();
@@ -163,9 +184,13 @@ mod tests {
     fn config(plates: &[(u32, usize)]) -> Vec<u8> {
         let mut xml = String::from("<config>");
         for (number, instances) in plates {
-            xml.push_str(&format!(r#"<plate><metadata key="plater_id" value="{number}"/>"#));
+            xml.push_str(&format!(
+                r#"<plate><metadata key="plater_id" value="{number}"/>"#
+            ));
             for _ in 0..*instances {
-                xml.push_str(r#"<model_instance><metadata key="object_id" value="1"/></model_instance>"#);
+                xml.push_str(
+                    r#"<model_instance><metadata key="object_id" value="1"/></model_instance>"#,
+                );
             }
             xml.push_str("</plate>");
         }
@@ -174,13 +199,22 @@ mod tests {
     }
 
     fn summary(rows: &[PlateOverviewRow]) -> Vec<(u32, Option<u32>, bool)> {
-        rows.iter().map(|r| (r.plate_index, r.object_count, r.preview.is_some())).collect()
+        rows.iter()
+            .map(|r| (r.plate_index, r.object_count, r.preview.is_some()))
+            .collect()
     }
 
     #[test]
     fn counts_the_instances_of_each_plate_and_orders_by_number() {
         let mut a = archive(&[(MODEL_SETTINGS_PATH, config(&[(3, 1), (1, 2), (2, 0)]))]);
-        assert_eq!(summary(&read_plate_overview(&mut a, false)), [(1, Some(2), false), (2, Some(0), false), (3, Some(1), false)]);
+        assert_eq!(
+            summary(&read_plate_overview(&mut a, false)),
+            [
+                (1, Some(2), false),
+                (2, Some(0), false),
+                (3, Some(1), false)
+            ]
+        );
     }
 
     #[test]
@@ -193,7 +227,10 @@ mod tests {
           <plate><model_instance object_id="9"/></plate>
         </config>"#;
         let mut a = archive(&[(MODEL_SETTINGS_PATH, xml.to_vec())]);
-        assert_eq!(summary(&read_plate_overview(&mut a, false)), [(1, Some(2), false)]);
+        assert_eq!(
+            summary(&read_plate_overview(&mut a, false)),
+            [(1, Some(2), false)]
+        );
     }
 
     #[test]
@@ -201,32 +238,52 @@ mod tests {
         let xml = br#"<config><plate><metadata key="plater_id" value="2"/>
           <model_instance><metadata key="plater_id" value="9"/></model_instance></plate></config>"#;
         let mut a = archive(&[(MODEL_SETTINGS_PATH, xml.to_vec())]);
-        assert_eq!(summary(&read_plate_overview(&mut a, false)), [(2, Some(1), false)]);
+        assert_eq!(
+            summary(&read_plate_overview(&mut a, false)),
+            [(2, Some(1), false)]
+        );
     }
 
     #[test]
     fn no_settings_entry_or_broken_xml_gives_no_rows() {
         assert!(read_plate_overview(&mut archive(&[("other.txt", vec![1])]), true).is_empty());
         let broken = br#"<config><plate><metadata key="plater_id" value="1"/></config>"#.to_vec();
-        assert!(read_plate_overview(&mut archive(&[(MODEL_SETTINGS_PATH, broken)]), true).is_empty());
+        assert!(
+            read_plate_overview(&mut archive(&[(MODEL_SETTINGS_PATH, broken)]), true).is_empty()
+        );
     }
 
     #[test]
     fn an_oversized_settings_entry_is_refused_instead_of_read() {
         let oversized = vec![b'A'; (MAX_CONFIG_XML_BYTES + 1) as usize];
-        assert!(read_plate_overview(&mut archive(&[(MODEL_SETTINGS_PATH, oversized)]), true).is_empty());
+        assert!(
+            read_plate_overview(&mut archive(&[(MODEL_SETTINGS_PATH, oversized)]), true).is_empty()
+        );
     }
 
     #[test]
     fn previews_are_only_read_when_asked_for() {
-        let entries = [(MODEL_SETTINGS_PATH, config(&[(1, 1)])), ("Metadata/plate_1_small.png", png(10))];
-        assert!(read_plate_overview(&mut archive(&entries), false)[0].preview.is_none());
-        assert_eq!(read_plate_overview(&mut archive(&entries), true)[0].preview, Some(png(10)));
+        let entries = [
+            (MODEL_SETTINGS_PATH, config(&[(1, 1)])),
+            ("Metadata/plate_1_small.png", png(10)),
+        ];
+        assert!(read_plate_overview(&mut archive(&entries), false)[0]
+            .preview
+            .is_none());
+        assert_eq!(
+            read_plate_overview(&mut archive(&entries), true)[0].preview,
+            Some(png(10))
+        );
     }
 
     #[test]
     fn the_full_size_picture_stands_in_for_a_missing_small_one() {
-        let entries = [(MODEL_SETTINGS_PATH, config(&[(1, 1), (2, 1)])), ("Metadata/plate_1.png", png(4)), ("Metadata/plate_2_small.png", png(5)), ("Metadata/plate_2.png", png(6))];
+        let entries = [
+            (MODEL_SETTINGS_PATH, config(&[(1, 1), (2, 1)])),
+            ("Metadata/plate_1.png", png(4)),
+            ("Metadata/plate_2_small.png", png(5)),
+            ("Metadata/plate_2.png", png(6)),
+        ];
         let rows = read_plate_overview(&mut archive(&entries), true);
         assert_eq!(rows[0].preview, Some(png(4)));
         assert_eq!(rows[1].preview, Some(png(5)));
@@ -243,8 +300,15 @@ mod tests {
             ("Metadata/plate_3_small.png", exact.clone()),
         ];
         let rows = read_plate_overview(&mut archive(&entries), true);
-        assert_eq!(summary(&rows), [(1, Some(1), false), (2, Some(1), false), (3, Some(1), true)]);
-        assert_eq!(rows[2].preview, Some(exact), "a picture of exactly the limit still passes");
+        assert_eq!(
+            summary(&rows),
+            [(1, Some(1), false), (2, Some(1), false), (3, Some(1), true)]
+        );
+        assert_eq!(
+            rows[2].preview,
+            Some(exact),
+            "a picture of exactly the limit still passes"
+        );
     }
 
     #[test]
@@ -252,7 +316,11 @@ mod tests {
         // The plate names a picture elsewhere in the archive; only the name built from the number counts.
         let xml = br#"<config><plate><metadata key="plater_id" value="1"/>
           <metadata key="thumbnail_file" value="../x.png"/><model_instance object_id="1"/></plate></config>"#;
-        let entries = [(MODEL_SETTINGS_PATH, xml.to_vec()), ("../x.png", png(3)), ("Metadata/evil.png", png(3))];
+        let entries = [
+            (MODEL_SETTINGS_PATH, xml.to_vec()),
+            ("../x.png", png(3)),
+            ("Metadata/evil.png", png(3)),
+        ];
         let rows = read_plate_overview(&mut archive(&entries), true);
         assert_eq!(summary(&rows), [(1, Some(1), false)]);
     }
@@ -264,30 +332,56 @@ mod tests {
         for n in 1..=70 {
             entries.push((format!("Metadata/plate_{n}_small.png"), png(100)));
         }
-        let refs: Vec<(&str, Vec<u8>)> = entries.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+        let refs: Vec<(&str, Vec<u8>)> = entries
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.clone()))
+            .collect();
         let rows = read_plate_overview(&mut archive(&refs), true);
         assert_eq!(rows.len(), 70);
-        assert_eq!(rows.iter().filter(|r| r.preview.is_some()).count(), MAX_PREVIEW_PLATES);
+        assert_eq!(
+            rows.iter().filter(|r| r.preview.is_some()).count(),
+            MAX_PREVIEW_PLATES
+        );
         assert!(rows[MAX_PREVIEW_PLATES].preview.is_none());
 
         // 20 pictures of the largest allowed size: only as many as fit into the total.
         let full = png(MAX_PREVIEW_BYTES as usize - PNG_SIGNATURE.len());
-        let mut entries = vec![(MODEL_SETTINGS_PATH.to_string(), config(&(1..=20).map(|n| (n, 1)).collect::<Vec<_>>()))];
+        let mut entries = vec![(
+            MODEL_SETTINGS_PATH.to_string(),
+            config(&(1..=20).map(|n| (n, 1)).collect::<Vec<_>>()),
+        )];
         for n in 1..=20 {
             entries.push((format!("Metadata/plate_{n}_small.png"), full.clone()));
         }
-        let refs: Vec<(&str, Vec<u8>)> = entries.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+        let refs: Vec<(&str, Vec<u8>)> = entries
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.clone()))
+            .collect();
         let rows = read_plate_overview(&mut archive(&refs), true);
-        let delivered: u64 = rows.iter().filter_map(|r| r.preview.as_ref()).map(|p| p.len() as u64).sum();
-        assert_eq!(rows.iter().filter(|r| r.preview.is_some()).count() as u64, MAX_PREVIEW_TOTAL_BYTES / MAX_PREVIEW_BYTES);
+        let delivered: u64 = rows
+            .iter()
+            .filter_map(|r| r.preview.as_ref())
+            .map(|p| p.len() as u64)
+            .sum();
+        assert_eq!(
+            rows.iter().filter(|r| r.preview.is_some()).count() as u64,
+            MAX_PREVIEW_TOTAL_BYTES / MAX_PREVIEW_BYTES
+        );
         assert!(delivered <= MAX_PREVIEW_TOTAL_BYTES);
-        assert_eq!(rows.len(), 20, "the rows themselves are never dropped for the picture budget");
+        assert_eq!(
+            rows.len(),
+            20,
+            "the rows themselves are never dropped for the picture budget"
+        );
     }
 
     #[test]
     fn the_plate_count_is_bounded() {
         let numbers: Vec<(u32, usize)> = (1..=(MAX_PLATES as u32 + 5)).map(|n| (n, 1)).collect();
-        let rows = read_plate_overview(&mut archive(&[(MODEL_SETTINGS_PATH, config(&numbers))]), false);
+        let rows = read_plate_overview(
+            &mut archive(&[(MODEL_SETTINGS_PATH, config(&numbers))]),
+            false,
+        );
         assert_eq!(rows.len(), MAX_PLATES);
     }
 }

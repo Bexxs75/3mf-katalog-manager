@@ -47,7 +47,12 @@ pub(crate) enum CloseDecision {
 }
 
 /// What a close request on `label` does. `Hide` only with a built tray, outside a container.
-pub(crate) fn close_decision(action: CloseAction, tray_ok: bool, container: bool, label: &str) -> CloseDecision {
+pub(crate) fn close_decision(
+    action: CloseAction,
+    tray_ok: bool,
+    container: bool,
+    label: &str,
+) -> CloseDecision {
     if action == CloseAction::Tray && tray_ok && !container && label == MAIN_WINDOW {
         CloseDecision::Hide
     } else {
@@ -64,7 +69,10 @@ pub(crate) struct TrayLabels {
 
 impl Default for TrayLabels {
     fn default() -> Self {
-        Self { open: "Open".into(), quit: "Quit".into() }
+        Self {
+            open: "Open".into(),
+            quit: "Quit".into(),
+        }
     }
 }
 
@@ -101,14 +109,23 @@ pub(crate) struct CloseBehavior {
 impl CloseBehavior {
     /// Start state: the stored wish only; no icon exists yet.
     pub(crate) fn from_db(conn: &Connection) -> Self {
-        let stored = crate::db::printer_link::get_setting(conn, CLOSE_ACTION_KEY).ok().flatten();
+        let stored = crate::db::printer_link::get_setting(conn, CLOSE_ACTION_KEY)
+            .ok()
+            .flatten();
         let behavior = Self::default();
-        behavior.tray.store(CloseAction::parse(stored.as_deref()) == CloseAction::Tray, Ordering::SeqCst);
+        behavior.tray.store(
+            CloseAction::parse(stored.as_deref()) == CloseAction::Tray,
+            Ordering::SeqCst,
+        );
         behavior
     }
 
     pub(crate) fn action(&self) -> CloseAction {
-        if self.tray.load(Ordering::SeqCst) { CloseAction::Tray } else { CloseAction::Exit }
+        if self.tray.load(Ordering::SeqCst) {
+            CloseAction::Tray
+        } else {
+            CloseAction::Exit
+        }
     }
 
     pub(crate) fn tray_ok(&self) -> bool {
@@ -120,7 +137,11 @@ impl CloseBehavior {
     }
 
     fn labels(&self) -> TrayLabels {
-        self.labels.lock().ok().and_then(|labels| labels.clone()).unwrap_or_default()
+        self.labels
+            .lock()
+            .ok()
+            .and_then(|labels| labels.clone())
+            .unwrap_or_default()
     }
 
     /// Remembers new menu texts; returns whether an icon exists whose menu must be rebuilt.
@@ -147,11 +168,17 @@ impl CloseBehavior {
     /// Brings the icon in line with `action`. Returns whether the tray is available afterwards.
     /// A failed preflight (Linux without libayatana-appindicator) or build counts as a failed build;
     /// the close behavior then stays "quit".
-    pub(crate) fn apply(&self, action: CloseAction, container: bool, host: &impl TrayHost) -> Result<bool, TrayError> {
+    pub(crate) fn apply(
+        &self,
+        action: CloseAction,
+        container: bool,
+        host: &impl TrayHost,
+    ) -> Result<bool, TrayError> {
         if action == CloseAction::Tray && container {
             return Err(TrayError::Unsupported);
         }
-        self.tray.store(action == CloseAction::Tray, Ordering::SeqCst);
+        self.tray
+            .store(action == CloseAction::Tray, Ordering::SeqCst);
         match action {
             CloseAction::Exit => {
                 if self.tray_ok.swap(false, Ordering::SeqCst) {
@@ -195,10 +222,15 @@ const MACOS_TEMPLATE_ICON: &[u8] = include_bytes!("../icons/tray-template.rgba")
 #[cfg(target_os = "macos")]
 const MACOS_TEMPLATE_SIZE: u32 = 44;
 
-fn tray_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>, labels: &TrayLabels) -> Result<tauri::menu::Menu<R>, String> {
+fn tray_menu<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    labels: &TrayLabels,
+) -> Result<tauri::menu::Menu<R>, String> {
     use tauri::menu::{Menu, MenuItem};
-    let open = MenuItem::with_id(app, MENU_OPEN, &labels.open, true, None::<&str>).map_err(|e| e.to_string())?;
-    let quit = MenuItem::with_id(app, MENU_QUIT, &labels.quit, true, None::<&str>).map_err(|e| e.to_string())?;
+    let open = MenuItem::with_id(app, MENU_OPEN, &labels.open, true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let quit = MenuItem::with_id(app, MENU_QUIT, &labels.quit, true, None::<&str>)
+        .map_err(|e| e.to_string())?;
     Menu::with_items(app, &[&open, &quit]).map_err(|e| e.to_string())
 }
 
@@ -259,14 +291,25 @@ impl<R: tauri::Runtime> TrayHost for AppTray<R> {
                 _ => {}
             })
             .on_tray_icon_event(|tray, event| {
-                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
                     show_main_window(tray.app_handle());
                 }
             });
         // macOS shows a single-color template image in the menu bar; the colored app icon would look wrong there.
         #[cfg(target_os = "macos")]
         {
-            builder = builder.icon(tauri::image::Image::new(MACOS_TEMPLATE_ICON, MACOS_TEMPLATE_SIZE, MACOS_TEMPLATE_SIZE)).icon_as_template(true);
+            builder = builder
+                .icon(tauri::image::Image::new(
+                    MACOS_TEMPLATE_ICON,
+                    MACOS_TEMPLATE_SIZE,
+                    MACOS_TEMPLATE_SIZE,
+                ))
+                .icon_as_template(true);
         }
         #[cfg(not(target_os = "macos"))]
         if let Some(icon) = app.default_window_icon() {
@@ -276,8 +319,11 @@ impl<R: tauri::Runtime> TrayHost for AppTray<R> {
     }
 
     fn update_labels(&self, labels: &TrayLabels) -> Result<(), String> {
-        let Some(tray) = self.0.tray_by_id(TRAY_ID) else { return Ok(()) };
-        tray.set_menu(Some(tray_menu(&self.0, labels)?)).map_err(|e| e.to_string())
+        let Some(tray) = self.0.tray_by_id(TRAY_ID) else {
+            return Ok(());
+        };
+        tray.set_menu(Some(tray_menu(&self.0, labels)?))
+            .map_err(|e| e.to_string())
     }
 
     fn remove(&self) {
@@ -317,7 +363,11 @@ mod tests {
 
     impl TrayHost for FakeHost {
         fn preflight(&self) -> Result<(), String> {
-            if self.mode == "preflight" { Err("library missing".into()) } else { Ok(()) }
+            if self.mode == "preflight" {
+                Err("library missing".into())
+            } else {
+                Ok(())
+            }
         }
         fn build(&self, labels: &TrayLabels) -> Result<(), String> {
             self.builds.set(self.builds.get() + 1);
@@ -345,15 +395,28 @@ mod tests {
                 for container in [false, true] {
                     for label in ["main", "other"] {
                         let expected = action == Tray && tray_ok && !container && label == "main";
-                        let got = close_decision(action, tray_ok, container, label) == CloseDecision::Hide;
-                        assert_eq!(got, expected, "{action:?} ok={tray_ok} container={container} {label}");
+                        let got = close_decision(action, tray_ok, container, label)
+                            == CloseDecision::Hide;
+                        assert_eq!(
+                            got, expected,
+                            "{action:?} ok={tray_ok} container={container} {label}"
+                        );
                     }
                 }
             }
         }
-        assert_eq!(close_decision(Tray, true, false, "main"), CloseDecision::Hide);
-        assert_eq!(close_decision(Tray, false, false, "main"), CloseDecision::Close);
-        assert_eq!(close_decision(Exit, true, false, "main"), CloseDecision::Close);
+        assert_eq!(
+            close_decision(Tray, true, false, "main"),
+            CloseDecision::Hide
+        );
+        assert_eq!(
+            close_decision(Tray, false, false, "main"),
+            CloseDecision::Close
+        );
+        assert_eq!(
+            close_decision(Exit, true, false, "main"),
+            CloseDecision::Close
+        );
     }
 
     #[test]
@@ -397,11 +460,22 @@ mod tests {
     fn failed_or_panicking_build_falls_back_to_exit() {
         for mode in ["err", "panic"] {
             let behavior = CloseBehavior::default();
-            let host = FakeHost { mode, ..Default::default() };
-            assert_eq!(behavior.apply(CloseAction::Tray, false, &host), Ok(false), "{mode}");
+            let host = FakeHost {
+                mode,
+                ..Default::default()
+            };
+            assert_eq!(
+                behavior.apply(CloseAction::Tray, false, &host),
+                Ok(false),
+                "{mode}"
+            );
             assert_eq!(host.builds.get(), 1);
             assert!(!behavior.tray_ok());
-            assert_eq!(behavior.decide(false, "main"), CloseDecision::Close, "{mode}");
+            assert_eq!(
+                behavior.decide(false, "main"),
+                CloseDecision::Close,
+                "{mode}"
+            );
         }
     }
 
@@ -409,7 +483,10 @@ mod tests {
     fn missing_library_is_refused_before_any_build() {
         // With `panic = "abort"` a build attempt would end the process: it must not even start.
         let behavior = CloseBehavior::default();
-        let host = FakeHost { mode: "preflight", ..Default::default() };
+        let host = FakeHost {
+            mode: "preflight",
+            ..Default::default()
+        };
         assert_eq!(behavior.apply(CloseAction::Tray, false, &host), Ok(false));
         assert_eq!(host.builds.get(), 0);
         assert!(behavior.tray_failed());
@@ -420,10 +497,17 @@ mod tests {
     fn a_failed_build_is_not_retried_until_restart() {
         for mode in ["err", "panic"] {
             let behavior = CloseBehavior::default();
-            let host = FakeHost { mode, ..Default::default() };
+            let host = FakeHost {
+                mode,
+                ..Default::default()
+            };
             assert_eq!(behavior.apply(CloseAction::Tray, false, &host), Ok(false));
             assert!(behavior.tray_failed());
-            assert_eq!(behavior.apply(CloseAction::Tray, false, &host), Ok(false), "{mode}");
+            assert_eq!(
+                behavior.apply(CloseAction::Tray, false, &host),
+                Ok(false),
+                "{mode}"
+            );
             assert_eq!(host.builds.get(), 1, "{mode}: no second attempt");
             assert_eq!(behavior.decide(false, "main"), CloseDecision::Close);
             // Choosing "quit" and then "tray" again still does not try again.
@@ -433,7 +517,9 @@ mod tests {
         }
         let working = CloseBehavior::default();
         assert!(!working.tray_failed());
-        working.apply(CloseAction::Tray, false, &FakeHost::default()).unwrap();
+        working
+            .apply(CloseAction::Tray, false, &FakeHost::default())
+            .unwrap();
         assert!(!working.tray_failed());
     }
 
@@ -441,12 +527,25 @@ mod tests {
     fn new_labels_refresh_only_an_existing_icon() {
         let behavior = CloseBehavior::default();
         let host = FakeHost::default();
-        let labels = TrayLabels { open: "Abrir".into(), quit: "Salir".into() };
+        let labels = TrayLabels {
+            open: "Abrir".into(),
+            quit: "Salir".into(),
+        };
         behavior.apply_labels(labels.clone(), &host);
-        assert!(host.updates.borrow().is_empty(), "no icon yet, nothing to update");
+        assert!(
+            host.updates.borrow().is_empty(),
+            "no icon yet, nothing to update"
+        );
         behavior.apply(CloseAction::Tray, false, &host).unwrap();
-        assert_eq!(host.seen_labels.borrow()[0], labels, "the stored texts are used for the build");
-        let next = TrayLabels { open: "Ouvrir".into(), quit: "Quitter".into() };
+        assert_eq!(
+            host.seen_labels.borrow()[0],
+            labels,
+            "the stored texts are used for the build"
+        );
+        let next = TrayLabels {
+            open: "Ouvrir".into(),
+            quit: "Quitter".into(),
+        };
         behavior.apply_labels(next.clone(), &host);
         assert_eq!(*host.updates.borrow(), vec![next]);
     }
@@ -455,7 +554,10 @@ mod tests {
     fn container_refuses_the_tray_without_building() {
         let behavior = CloseBehavior::default();
         let host = FakeHost::default();
-        assert_eq!(behavior.apply(CloseAction::Tray, true, &host), Err(TrayError::Unsupported));
+        assert_eq!(
+            behavior.apply(CloseAction::Tray, true, &host),
+            Err(TrayError::Unsupported)
+        );
         assert_eq!(host.builds.get(), 0);
         assert_eq!(behavior.action(), CloseAction::Exit);
         assert_eq!(behavior.decide(true, "main"), CloseDecision::Close);
@@ -466,11 +568,17 @@ mod tests {
     #[test]
     fn menu_labels_are_used_for_the_build_with_english_fallback() {
         let behavior = CloseBehavior::default();
-        assert!(!behavior.set_labels(TrayLabels { open: "Öffnen".into(), quit: "Beenden".into() }));
+        assert!(!behavior.set_labels(TrayLabels {
+            open: "Öffnen".into(),
+            quit: "Beenden".into()
+        }));
         let host = FakeHost::default();
         behavior.apply(CloseAction::Tray, false, &host).unwrap();
         assert_eq!(host.seen_labels.borrow()[0].open, "Öffnen");
-        assert!(behavior.set_labels(TrayLabels::default()), "an existing icon needs a menu rebuild");
+        assert!(
+            behavior.set_labels(TrayLabels::default()),
+            "an existing icon needs a menu rebuild"
+        );
 
         let fresh = CloseBehavior::default();
         let host = FakeHost::default();
@@ -495,7 +603,10 @@ mod tests {
     fn the_macos_template_image_is_a_44_pixel_rgba_square() {
         let bytes = include_bytes!("../icons/tray-template.rgba");
         assert_eq!(bytes.len(), 44 * 44 * 4);
-        assert!(bytes.chunks(4).all(|px| px[..3] == [0, 0, 0]), "template images carry the shape in alpha only");
+        assert!(
+            bytes.chunks(4).all(|px| px[..3] == [0, 0, 0]),
+            "template images carry the shape in alpha only"
+        );
         assert!(bytes.chunks(4).any(|px| px[3] == 255) && bytes.chunks(4).any(|px| px[3] == 0));
     }
 

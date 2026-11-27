@@ -14,23 +14,25 @@ const LARGE_MIN_DIM_MM: f64 = 200.0;
 
 const LEGACY_FILENAME_STOPWORDS: &[&str] = &[
     "kopie", "copy", "neu", "new", "final", "fertig", "export", "test", "scan", "model", "modell",
-    "copia", "nuevo", "nueva", "modelo", "prueba", "copie", "nouveau", "nouvelle", "modèle", "essai",
-    "untitled", "sans", "titre",
+    "copia", "nuevo", "nueva", "modelo", "prueba", "copie", "nouveau", "nouvelle", "modèle",
+    "essai", "untitled", "sans", "titre",
 ];
 
 // Function words do not describe a model; keep technical terms such as top/base/lid.
 const FILENAME_STOPWORDS: &[&str] = &[
     "für", "mit", "und", "ohne", "der", "die", "das", "von", "zu", "im", "am", "ein", "eine",
-    "auf", "aus", "bei", "nach", "vor",
-    "for", "and", "with", "the", "of", "to", "in", "on", "a", "an", "or", "by",
-    "para", "con", "sin", "el", "la", "los", "las", "de", "del", "un", "una", "y", "o", "en",
-    "pour", "avec", "sans", "le", "les", "des", "du", "une", "et", "ou", "sur",
+    "auf", "aus", "bei", "nach", "vor", "for", "and", "with", "the", "of", "to", "in", "on", "a",
+    "an", "or", "by", "para", "con", "sin", "el", "la", "los", "las", "de", "del", "un", "una",
+    "y", "o", "en", "pour", "avec", "sans", "le", "les", "des", "du", "une", "et", "ou", "sur",
 ];
 
 // Name table of the automatic tags, shared with the frontend
 // (src/lib/autoTags.json). The key is the German name and is what the database
 // stores; the frontend only translates the display.
-const AUTO_TAGS_JSON: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib/autoTags.json"));
+const AUTO_TAGS_JSON: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../src/lib/autoTags.json"
+));
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,7 +51,9 @@ impl AutoTagNames {
 
 fn auto_tags() -> &'static BTreeMap<String, AutoTagNames> {
     static TABLE: OnceLock<BTreeMap<String, AutoTagNames>> = OnceLock::new();
-    TABLE.get_or_init(|| serde_json::from_str(AUTO_TAGS_JSON).expect("src/lib/autoTags.json ist ungueltig"))
+    TABLE.get_or_init(|| {
+        serde_json::from_str(AUTO_TAGS_JSON).expect("src/lib/autoTags.json ist ungueltig")
+    })
 }
 
 fn alias_key(name: &str) -> String {
@@ -101,7 +105,10 @@ pub struct TaggingContext<'a> {
 pub fn suggest_tags(ctx: &TaggingContext) -> Vec<String> {
     let mut tags = Vec::new();
     add_unique(&mut tags, filename_tags(ctx.file_name));
-    add_unique(&mut tags, geometry_tags(ctx.dimensions_mm, ctx.object_count));
+    add_unique(
+        &mut tags,
+        geometry_tags(ctx.dimensions_mm, ctx.object_count),
+    );
     add_unique(&mut tags, material_tags(ctx.materials));
     tags
 }
@@ -136,11 +143,17 @@ fn tokenize_filename_stem(stem: &str, stopwords: &[&str]) -> Vec<String> {
 
 /// Reconstruct the old decomposed-name output using the same token limits and aliases.
 pub(crate) fn filename_tag_fragments(file_name: &str) -> (Vec<String>, Vec<String>) {
-    let stem = Path::new(file_name).file_stem().and_then(|s| s.to_str()).unwrap_or(file_name);
+    let stem = Path::new(file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(file_name);
     let old = tokenize_filename_stem(&stem.nfd().collect::<String>(), &[]);
     // The existing-catalog repair must retain its original token selection.
     let correct = tokenize_filename_stem(&stem.nfc().collect::<String>(), &[]);
-    let fragments = old.into_iter().filter(|tag| !correct.contains(tag)).collect();
+    let fragments = old
+        .into_iter()
+        .filter(|tag| !correct.contains(tag))
+        .collect();
     (fragments, correct)
 }
 
@@ -161,7 +174,9 @@ fn is_meaningful_token(token: &str, stopwords: &[&str]) -> bool {
 /// carry no descriptive meaning as a catalog tag.
 fn is_version_token(token: &str) -> bool {
     let mut chars = token.chars();
-    matches!(chars.next(), Some('v')) && chars.clone().count() > 0 && chars.all(|c| c.is_ascii_digit())
+    matches!(chars.next(), Some('v'))
+        && chars.clone().count() > 0
+        && chars.all(|c| c.is_ascii_digit())
 }
 
 fn geometry_tags(dimensions_mm: Option<[f64; 3]>, object_count: Option<i64>) -> Vec<String> {
@@ -230,10 +245,22 @@ mod tests {
     #[test]
     fn filename_filler_words_are_filtered_in_all_four_languages() {
         for (name, expected) in [
-            ("Halter FÜR Kamera mit Fuß und Deckel.3mf", vec!["halter", "kamera", "fuß", "deckel"]),
-            ("Holder FOR camera WITH foot AND lid.3mf", vec!["holder", "camera", "foot", "deckel"]),
-            ("Soporte PARA cámara CON pie SIN tapa.3mf", vec!["soporte", "cámara", "pie", "deckel"]),
-            ("Support POUR caméra AVEC pied SUR socle.3mf", vec!["support", "caméra", "pied", "socle"]),
+            (
+                "Halter FÜR Kamera mit Fuß und Deckel.3mf",
+                vec!["halter", "kamera", "fuß", "deckel"],
+            ),
+            (
+                "Holder FOR camera WITH foot AND lid.3mf",
+                vec!["holder", "camera", "foot", "deckel"],
+            ),
+            (
+                "Soporte PARA cámara CON pie SIN tapa.3mf",
+                vec!["soporte", "cámara", "pie", "deckel"],
+            ),
+            (
+                "Support POUR caméra AVEC pied SUR socle.3mf",
+                vec!["support", "caméra", "pied", "socle"],
+            ),
             ("top base lid.3mf", vec!["top", "base", "deckel"]),
             ("Halter fu\u{308}r Kamera.3mf", vec!["halter", "kamera"]),
         ] {
@@ -257,9 +284,21 @@ mod tests {
     #[test]
     fn decomposed_filename_umlauts_match_composed_tags() {
         for (nfd, nfc, expected) in [
-            ("Zahnrad 20 Za\u{308}hne.3mf", "Zahnrad 20 Zähne.3mf", "zähne"),
-            ("Einplatinen-Geha\u{308}use.3mf", "Einplatinen-Gehäuse.3mf", "gehäuse"),
-            ("Handysta\u{308}nder.3mf", "Handyständer.3mf", "handyständer"),
+            (
+                "Zahnrad 20 Za\u{308}hne.3mf",
+                "Zahnrad 20 Zähne.3mf",
+                "zähne",
+            ),
+            (
+                "Einplatinen-Geha\u{308}use.3mf",
+                "Einplatinen-Gehäuse.3mf",
+                "gehäuse",
+            ),
+            (
+                "Handysta\u{308}nder.3mf",
+                "Handyständer.3mf",
+                "handyständer",
+            ),
         ] {
             let tags = filename_tags(nfd);
             assert_eq!(tags, filename_tags(nfc));
@@ -381,10 +420,21 @@ mod tests {
     #[test]
     fn canonical_tag_maps_every_alias_in_every_language() {
         for (alias, expected) in [
-            ("mehrteilig", "mehrteilig"), ("multipart", "mehrteilig"), ("multipieza", "mehrteilig"), ("multipièce", "mehrteilig"),
-            ("miniatur", "miniatur"), ("mini", "miniatur"), ("miniatura", "miniatur"), ("miniature", "miniatur"),
-            ("grossformat", "grossformat"), ("large", "grossformat"), ("grande", "grossformat"), ("grand format", "grossformat"),
-            ("mehrfarbig", "mehrfarbig"), ("multicolor", "mehrfarbig"), ("multicolore", "mehrfarbig"),
+            ("mehrteilig", "mehrteilig"),
+            ("multipart", "mehrteilig"),
+            ("multipieza", "mehrteilig"),
+            ("multipièce", "mehrteilig"),
+            ("miniatur", "miniatur"),
+            ("mini", "miniatur"),
+            ("miniatura", "miniatur"),
+            ("miniature", "miniatur"),
+            ("grossformat", "grossformat"),
+            ("large", "grossformat"),
+            ("grande", "grossformat"),
+            ("grand format", "grossformat"),
+            ("mehrfarbig", "mehrfarbig"),
+            ("multicolor", "mehrfarbig"),
+            ("multicolore", "mehrfarbig"),
         ] {
             assert_eq!(canonical_tag(alias), expected, "Alias {alias}");
         }
@@ -398,7 +448,10 @@ mod tests {
             ("haken", ["hook", "gancho", "crochet"]),
             ("vase", ["Vase", "jarrón", "VASE"]),
             ("box", ["Box", "caja", "boîte"]),
-            ("wandhalterung", ["wall mount", "soporte de pared", "support mural"]),
+            (
+                "wandhalterung",
+                ["wall mount", "soporte de pared", "support mural"],
+            ),
             ("schlüsselanhänger", ["keychain", "llavero", "porte-clés"]),
             ("ersatzteil", ["spare part", "repuesto", "pièce détachée"]),
             ("klein", ["small", "pequeño", "petit"]),
@@ -453,7 +506,12 @@ mod tests {
 
     #[test]
     fn drops_spanish_french_and_english_filler_words() {
-        let tags = suggest_tags(&ctx("vase_copia_nuevo_modèle_untitled.stl", None, None, &[]));
+        let tags = suggest_tags(&ctx(
+            "vase_copia_nuevo_modèle_untitled.stl",
+            None,
+            None,
+            &[],
+        ));
         assert_eq!(tags, vec!["vase".to_string()]);
     }
 

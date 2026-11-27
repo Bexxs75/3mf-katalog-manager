@@ -12,7 +12,8 @@ fn kick(app: tauri::AppHandle) {
             let result =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match job.input() {
                     JobInput::Models(roots) => {
-                        run_models(service, &job, &mut &state.db, roots, &state.sensitive_dirs).map_err(CmdError::from)
+                        run_models(service, &job, &mut &state.db, roots, &state.sensitive_dirs)
+                            .map_err(CmdError::from)
                     }
                     JobInput::Archives {
                         target,
@@ -151,12 +152,22 @@ pub(crate) fn submit_models_confined(
 }
 pub(super) async fn wait_legacy(job: Arc<ImportJob>) -> CmdResult<ImportResultDto> {
     tauri::async_runtime::spawn_blocking(move || {
-        while job.result().is_none() { std::thread::sleep(Duration::from_millis(10)); }
+        while job.result().is_none() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let result = job.result().unwrap();
-        if let Some(error) = result.job_error { return Err(if matches!(error.kind.as_str(), "database" | "internal") { error.message.into() } else { CmdError::expected(error.message) }); }
+        if let Some(error) = result.job_error {
+            return Err(if matches!(error.kind.as_str(), "database" | "internal") {
+                error.message.into()
+            } else {
+                CmdError::expected(error.message)
+            });
+        }
         let legacy = job.take_legacy().unwrap_or_else(files::empty_import_result);
         Ok(legacy)
-    }).await.map_err(|e| e.to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 pub(super) fn pick_models(
     app: &tauri::AppHandle,
@@ -196,7 +207,10 @@ pub async fn start_import(
     target_folder_id: Option<String>,
 ) -> CmdResult<StartedImport> {
     tauri::async_runtime::spawn_blocking(move || {
-        if !matches!(source, ImportSource::Files | ImportSource::Folder | ImportSource::FolderContents) {
+        if !matches!(
+            source,
+            ImportSource::Files | ImportSource::Folder | ImportSource::FolderContents
+        ) {
             use tauri::Manager;
             let state = app.state::<AppState>();
             let job = state.import_jobs.enqueue_checked(
@@ -439,7 +453,9 @@ pub(crate) async fn legacy_archives(
 #[tauri::command]
 pub fn discard_archive_imports(state: State<AppState>, paths: Vec<String>) {
     let paths: HashSet<_> = paths.into_iter().map(PathBuf::from).collect();
-    state.import_jobs.discard_archives(&paths.into_iter().collect::<Vec<_>>());
+    state
+        .import_jobs
+        .discard_archives(&paths.into_iter().collect::<Vec<_>>());
 }
 
 #[cfg(test)]
@@ -448,7 +464,12 @@ mod drop_target_tests {
     use db::models::FolderRecord;
 
     fn folder(id: i64, path: &str) -> FolderRecord {
-        FolderRecord { id, name: path.into(), parent_id: None, path: path.into() }
+        FolderRecord {
+            id,
+            name: path.into(),
+            parent_id: None,
+            path: path.into(),
+        }
     }
 
     #[test]
@@ -464,10 +485,17 @@ mod drop_target_tests {
         let folders = [folder(1, "/a"), folder(2, "/b")];
         let (target, placement, missing) =
             resolve_target(ImportSource::Dropped, Some("2".into()), None, &folders);
-        assert_eq!((target.as_deref(), placement, missing), (Some("2"), true, false));
+        assert_eq!(
+            (target.as_deref(), placement, missing),
+            (Some("2"), true, false)
+        );
         // The catalog root does not replace the named folder.
-        let (target, _, _) =
-            resolve_target(ImportSource::Dropped, Some("2".into()), Some("/a"), &folders);
+        let (target, _, _) = resolve_target(
+            ImportSource::Dropped,
+            Some("2".into()),
+            Some("/a"),
+            &folders,
+        );
         assert_eq!(target.as_deref(), Some("2"));
     }
 
@@ -486,7 +514,10 @@ mod drop_target_tests {
         let folders = [folder(7, "/root")];
         let (target, placement, missing) =
             resolve_target(ImportSource::Files, None, Some("/root"), &folders);
-        assert_eq!((target.as_deref(), placement, missing), (Some("7"), true, false));
+        assert_eq!(
+            (target.as_deref(), placement, missing),
+            (Some("7"), true, false)
+        );
         let (target, placement, missing) =
             resolve_target(ImportSource::Files, None, None, &folders);
         assert_eq!((target, placement, missing), (None, false, false));

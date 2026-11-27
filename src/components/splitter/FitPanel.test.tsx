@@ -25,7 +25,7 @@ it('loads catalog printers, displays bed details and plans numbered faces with p
   expect(screen.getByText(de.splitAllFit)).toBeInTheDocument();
   expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'plan_fit', args: { printerId: '91', marginMm: 7, options: { orientation: 'fixed' } } }));
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
-  await waitFor(() => expect(p.onResult).toHaveBeenCalledWith({ sessionId: 'fit', files: source.files, connectorParts: source.connectorParts }));
+  await waitFor(() => expect(p.onResult).toHaveBeenCalledWith({ sessionId: 'fit', files: source.files, connectorParts: [], placedOnBed: true }));
   expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'fit_to_printer', args: { printerId: '91', marginMm: 7, options: { orientation: 'fixed' } } }));
 });
 

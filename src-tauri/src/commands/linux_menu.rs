@@ -33,14 +33,26 @@ struct Context {
 
 fn context() -> Option<Context> {
     let appimage_env = std::env::var("APPIMAGE").ok();
-    let appimage = menu::appimage_path(cfg!(target_os = "linux"), appimage_env.as_deref())?.to_string();
-    let home = std::env::var("HOME").ok().or_else(|| dirs::home_dir().map(|h| h.to_string_lossy().into_owned()));
-    let data_home = menu::data_home(std::env::var("XDG_DATA_HOME").ok().as_deref(), home.as_deref())?;
-    Some(Context { variant: Variant::current(cfg!(feature = "preview")), appimage, data_home })
+    let appimage =
+        menu::appimage_path(cfg!(target_os = "linux"), appimage_env.as_deref())?.to_string();
+    let home = std::env::var("HOME")
+        .ok()
+        .or_else(|| dirs::home_dir().map(|h| h.to_string_lossy().into_owned()));
+    let data_home = menu::data_home(
+        std::env::var("XDG_DATA_HOME").ok().as_deref(),
+        home.as_deref(),
+    )?;
+    Some(Context {
+        variant: Variant::current(cfg!(feature = "preview")),
+        appimage,
+        data_home,
+    })
 }
 
 fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn to_cmd_error(e: MenuError) -> CmdError {
@@ -53,7 +65,11 @@ fn to_cmd_error(e: MenuError) -> CmdError {
 
 fn read_decision(state: &State<'_, AppState>) -> CmdResult<Option<Decision>> {
     let conn = lock_db(state)?;
-    Ok(Decision::parse(get_setting(&conn, DECISION_KEY).map_err(|e| e.to_string())?.as_deref()))
+    Ok(Decision::parse(
+        get_setting(&conn, DECISION_KEY)
+            .map_err(|e| e.to_string())?
+            .as_deref(),
+    ))
 }
 
 fn write_decision(state: &State<'_, AppState>, decision: Decision) -> CmdResult<()> {
@@ -63,11 +79,14 @@ fn write_decision(state: &State<'_, AppState>, decision: Decision) -> CmdResult<
 }
 
 fn status(state: &State<'_, AppState>) -> CmdResult<LinuxMenuStatus> {
-    let Some(ctx) = context() else { return Ok(LinuxMenuStatus::default()) };
+    let Some(ctx) = context() else {
+        return Ok(LinuxMenuStatus::default());
+    };
     let p = menu::paths(ctx.variant, &ctx.data_home);
     let icon = menu::icon_value(&p.launcher_icon).map_err(to_cmd_error)?;
     let entry = menu::entry_state(&p.desktop_file, &ctx.appimage, &icon).map_err(to_cmd_error)?;
-    let third_party = menu::third_party_entry_exists(ctx.variant, &p.applications_dir, &ctx.appimage);
+    let third_party =
+        menu::third_party_entry_exists(ctx.variant, &p.applications_dir, &ctx.appimage);
     let installed = matches!(entry, menu::EntryState::Managed { .. });
     let conflict = entry == menu::EntryState::Foreign;
     let should_prompt = menu::should_prompt(&PromptInput {
@@ -79,7 +98,14 @@ fn status(state: &State<'_, AppState>) -> CmdResult<LinuxMenuStatus> {
         now_secs: now_secs(),
     });
     let conflict_path = conflict.then(|| p.desktop_file.to_string_lossy().into_owned());
-    Ok(LinuxMenuStatus { available: true, installed, third_party, conflict, conflict_path, should_prompt })
+    Ok(LinuxMenuStatus {
+        available: true,
+        installed,
+        third_party,
+        conflict,
+        conflict_path,
+        should_prompt,
+    })
 }
 
 /// Best effort: menus and icon themes pick up changes on their own at the
@@ -105,7 +131,10 @@ fn refresh_desktop_caches(ctx: &Context) {
     // Only refresh a cache that already exists: creating one would hide icons
     // that other programs later add to this folder without updating it.
     if p.hicolor_dir.join("icon-theme.cache").exists() {
-        run("gtk-update-icon-cache", &["-f".as_ref(), "-t".as_ref(), p.hicolor_dir.as_os_str()]);
+        run(
+            "gtk-update-icon-cache",
+            &["-f".as_ref(), "-t".as_ref(), p.hicolor_dir.as_os_str()],
+        );
     }
 }
 
@@ -129,8 +158,13 @@ pub fn get_linux_menu_status(state: State<'_, AppState>) -> CmdResult<LinuxMenuS
 }
 
 #[tauri::command]
-pub fn set_linux_menu_enabled(enabled: bool, state: State<'_, AppState>) -> CmdResult<LinuxMenuStatus> {
-    let Some(ctx) = context() else { return Ok(LinuxMenuStatus::default()) };
+pub fn set_linux_menu_enabled(
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> CmdResult<LinuxMenuStatus> {
+    let Some(ctx) = context() else {
+        return Ok(LinuxMenuStatus::default());
+    };
     if enabled {
         menu::install(ctx.variant, &ctx.appimage, &ctx.data_home).map_err(to_cmd_error)?;
         write_decision(&state, Decision::Enabled)?;
@@ -145,7 +179,10 @@ pub fn set_linux_menu_enabled(enabled: bool, state: State<'_, AppState>) -> CmdR
 
 /// Answer to the first-run question: "yes", "not_now" or "never".
 #[tauri::command]
-pub fn answer_linux_menu_prompt(answer: String, state: State<'_, AppState>) -> CmdResult<LinuxMenuStatus> {
+pub fn answer_linux_menu_prompt(
+    answer: String,
+    state: State<'_, AppState>,
+) -> CmdResult<LinuxMenuStatus> {
     match answer.as_str() {
         "yes" => return set_linux_menu_enabled(true, state),
         "not_now" => write_decision(&state, Decision::NotNow(now_secs()))?,

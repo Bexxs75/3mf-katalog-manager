@@ -14,15 +14,18 @@ use super::*;
 use crate::db::models::CompanionRecord;
 
 use katalog_core::companion_actions::{self as actions, CompanionFs};
-pub(crate) use katalog_core::companions::{CompanionKind, MAX_COMPANION_BYTES_CONFIGURABLE};
+pub(super) use katalog_core::companion_read::MAX_PREVIEW_BYTES;
+use katalog_core::companion_read::{self, RowError};
 #[cfg(test)]
 pub(crate) use katalog_core::companions::extras_dir_for;
-use katalog_core::companion_read::{self, RowError};
-pub(super) use katalog_core::companion_read::MAX_PREVIEW_BYTES;
 use katalog_core::companions::ALLOWED_EXTENSIONS;
+pub(crate) use katalog_core::companions::{CompanionKind, MAX_COMPANION_BYTES_CONFIGURABLE};
 // Used by the tests next to this file (`use super::*`).
 #[cfg(test)]
-use katalog_core::companions::{classify, validate_stored_fields, Refusal, CONTENT_CHECK_BYTES, MAX_COMPANIONS_PER_MODEL, MAX_COMPANION_BYTES};
+use katalog_core::companions::{
+    classify, validate_stored_fields, Refusal, CONTENT_CHECK_BYTES, MAX_COMPANIONS_PER_MODEL,
+    MAX_COMPANION_BYTES,
+};
 
 /// The companion actions' disk access (core trait) on top of the desktop's `Fs` boundary.
 /// Every call goes to the same `Fs` method the code used before the actions moved into the
@@ -52,7 +55,10 @@ impl CompanionFs for CompanionFsAdapter<'_> {
         self.0.rename(from, to)
     }
     fn create_new(&self, path: &Path) -> std::io::Result<std::fs::File> {
-        std::fs::OpenOptions::new().write(true).create_new(true).open(path)
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
     }
     fn move_file(&self, from: &Path, to: &Path) -> std::io::Result<()> {
         move_file_with(self.0, from, to)
@@ -77,11 +83,17 @@ fn ensure_row_folder_genuine(conn: &Connection, row: &CompanionRecord) -> CmdRes
 /// Opens a stored companion for reading after all checks: structure, not trashed, a
 /// regular file (never a symlink), size, protected folders, and the content check.
 /// The returned handle is the one that was checked.
-fn open_checked(conn: &Connection, row: &CompanionRecord, sensitive_dirs: &[PathBuf], max_bytes: u64) -> CmdResult<(CompanionKind, std::fs::File, Vec<u8>)> {
+fn open_checked(
+    conn: &Connection,
+    row: &CompanionRecord,
+    sensitive_dirs: &[PathBuf],
+    max_bytes: u64,
+) -> CmdResult<(CompanionKind, std::fs::File, Vec<u8>)> {
     let kind = companion_read::check_row_state(row).map_err(row_error)?;
     reject_if_sensitive_path(Path::new(&row.path), sensitive_dirs)?;
     ensure_row_folder_genuine(conn, row)?;
-    let (file, head) = companion_read::open_row_file(row, kind, max_bytes, false, None).map_err(row_error)?;
+    let (file, head) =
+        companion_read::open_row_file(row, kind, max_bytes, false, None).map_err(row_error)?;
     Ok((kind, file, head))
 }
 
@@ -103,7 +115,11 @@ pub struct CompanionDto {
 }
 
 fn to_dto(row: CompanionRecord) -> CompanionDto {
-    let location = row.trash_path.as_deref().filter(|_| row.deleted_at.is_some()).unwrap_or(&row.path);
+    let location = row
+        .trash_path
+        .as_deref()
+        .filter(|_| row.deleted_at.is_some())
+        .unwrap_or(&row.path);
     let missing = !is_real_file(&RealFs, Path::new(location));
     CompanionDto {
         id: row.id.to_string(),
@@ -132,14 +148,18 @@ fn parse_companion_id(id: &str) -> CmdResult<i64> {
 }
 
 fn load_row(conn: &Connection, id: i64) -> CmdResult<CompanionRecord> {
-    db::companions::get_companion(conn, id)?.ok_or_else(|| CmdError::expected("Begleitdatei nicht gefunden."))
+    db::companions::get_companion(conn, id)?
+        .ok_or_else(|| CmdError::expected("Begleitdatei nicht gefunden."))
 }
 
 fn load_model(conn: &Connection, file_id: i64) -> CmdResult<db::models::FileRecord> {
     db::get_file(conn, file_id)?.ok_or_else(|| CmdError::expected("Modell nicht gefunden."))
 }
 
-pub(super) fn list_companions_with_conn(conn: &Connection, file_id: i64) -> CmdResult<Vec<CompanionRecord>> {
+pub(super) fn list_companions_with_conn(
+    conn: &Connection,
+    file_id: i64,
+) -> CmdResult<Vec<CompanionRecord>> {
     load_model(conn, file_id)?;
     Ok(db::companions::list_companions(conn, file_id)?)
 }
@@ -151,10 +171,21 @@ pub(super) fn add_companion_with_conn(
     source: &Path,
     sensitive_dirs: &[PathBuf],
 ) -> CmdResult<CompanionRecord> {
-    actions::add_companion(conn, &CompanionFsAdapter(&RealFs), file_id, source, sensitive_dirs).map_err(Into::into)
+    actions::add_companion(
+        conn,
+        &CompanionFsAdapter(&RealFs),
+        file_id,
+        source,
+        sensitive_dirs,
+    )
+    .map_err(Into::into)
 }
 
-pub(super) fn remove_companion_with_conn(conn: &Connection, id: i64, trash_dir: &Path) -> CmdResult<()> {
+pub(super) fn remove_companion_with_conn(
+    conn: &Connection,
+    id: i64,
+    trash_dir: &Path,
+) -> CmdResult<()> {
     actions::remove_companion(conn, &CompanionFsAdapter(&RealFs), id, trash_dir).map_err(Into::into)
 }
 
@@ -162,25 +193,57 @@ pub(super) fn remove_companion_with_conn(conn: &Connection, id: i64, trash_dir: 
 /// the model's `deleted_at` so a restore of the model finds exactly these. A companion
 /// that cannot be moved stays where it is and active; the model's removal never fails
 /// because of it.
-pub(super) fn trash_with_model_fs(fs: &dyn Fs, conn: &Connection, file_id: i64, trash_dir: &Path, deleted_at: &str) {
-    actions::trash_with_model(&CompanionFsAdapter(fs), conn, file_id, trash_dir, deleted_at)
+pub(super) fn trash_with_model_fs(
+    fs: &dyn Fs,
+    conn: &Connection,
+    file_id: i64,
+    trash_dir: &Path,
+    deleted_at: &str,
+) {
+    actions::trash_with_model(
+        &CompanionFsAdapter(fs),
+        conn,
+        file_id,
+        trash_dir,
+        deleted_at,
+    )
 }
 
-pub(super) fn restore_companion_with_conn(conn: &Connection, id: i64, sensitive_dirs: &[PathBuf]) -> CmdResult<CompanionRecord> {
-    actions::restore_companion(conn, &CompanionFsAdapter(&RealFs), id, sensitive_dirs).map_err(Into::into)
+pub(super) fn restore_companion_with_conn(
+    conn: &Connection,
+    id: i64,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<CompanionRecord> {
+    actions::restore_companion(conn, &CompanionFsAdapter(&RealFs), id, sensitive_dirs)
+        .map_err(Into::into)
 }
 
 /// Brings back the companions that went to the trash with `model_deleted_at`, after the
 /// model itself was restored (its path may have changed). Failures are logged; the file
 /// stays in the trash and can be restored on its own.
-pub(super) fn restore_with_model(conn: &Connection, file_id: i64, model_deleted_at: &str, sensitive_dirs: &[PathBuf]) {
-    actions::restore_with_model(&CompanionFsAdapter(&RealFs), conn, file_id, model_deleted_at, sensitive_dirs)
+pub(super) fn restore_with_model(
+    conn: &Connection,
+    file_id: i64,
+    model_deleted_at: &str,
+    sensitive_dirs: &[PathBuf],
+) {
+    actions::restore_with_model(
+        &CompanionFsAdapter(&RealFs),
+        conn,
+        file_id,
+        model_deleted_at,
+        sensitive_dirs,
+    )
 }
 
 /// Removes the trash files of all companions of a model that is about to be deleted for
 /// good (its rows follow by cascade). An error means a file could not be removed; the
 /// caller then keeps the model entry, like for the model file itself.
-pub(super) fn purge_trash_files_of_model(conn: &Connection, file_id: i64, trash_dir: &Path) -> Result<(), String> {
+pub(super) fn purge_trash_files_of_model(
+    conn: &Connection,
+    file_id: i64,
+    trash_dir: &Path,
+) -> Result<(), String> {
     actions::purge_trash_files_of_model(&CompanionFsAdapter(&RealFs), conn, file_id, trash_dir)
 }
 
@@ -203,7 +266,13 @@ pub(super) fn assign_from_archive(
     imported: &[ModelFileDto],
     sensitive_dirs: &[PathBuf],
 ) -> (u32, u32) {
-    actions::assign_from_archive(&CompanionFsAdapter(&RealFs), conn, written, imported, sensitive_dirs)
+    actions::assign_from_archive(
+        &CompanionFsAdapter(&RealFs),
+        conn,
+        written,
+        imported,
+        sensitive_dirs,
+    )
 }
 
 /// Companion files that were moved along with their model, so the move can be undone.
@@ -239,36 +308,88 @@ impl Carried {
 /// failure everything done here is undone and an error returned, so the caller can undo
 /// the model move.
 #[allow(dead_code)] // P4: the rename calls the core flow; kept for the tests
-pub(super) fn carry(conn: &Connection, file_id: i64, old_model: &Path, new_model: &Path) -> CmdResult<Carried> {
+pub(super) fn carry(
+    conn: &Connection,
+    file_id: i64,
+    old_model: &Path,
+    new_model: &Path,
+) -> CmdResult<Carried> {
     carry_with(conn, file_id, old_model, new_model, CASE_INSENSITIVE_PATHS)
 }
 
 #[allow(dead_code)] // P4: the rename calls the core flow; kept for the tests
-pub(super) fn carry_with(conn: &Connection, file_id: i64, old_model: &Path, new_model: &Path, case_insensitive: bool) -> CmdResult<Carried> {
-    carry_with_fs(&RealFs, conn, file_id, old_model, new_model, case_insensitive)
+pub(super) fn carry_with(
+    conn: &Connection,
+    file_id: i64,
+    old_model: &Path,
+    new_model: &Path,
+    case_insensitive: bool,
+) -> CmdResult<Carried> {
+    carry_with_fs(
+        &RealFs,
+        conn,
+        file_id,
+        old_model,
+        new_model,
+        case_insensitive,
+    )
 }
 
 /// `carry` on an injected file system; the `Carried` it returns must be finished or undone
 /// with the same one (`finish_with` / `undo_with`).
 // Kept for the old signature; the move and rename paths now call the core directly (issue #20, P5).
 #[allow(dead_code)]
-pub(super) fn carry_fs(fs: &dyn Fs, conn: &Connection, file_id: i64, old_model: &Path, new_model: &Path) -> CmdResult<Carried> {
-    carry_with_fs(fs, conn, file_id, old_model, new_model, CASE_INSENSITIVE_PATHS)
+pub(super) fn carry_fs(
+    fs: &dyn Fs,
+    conn: &Connection,
+    file_id: i64,
+    old_model: &Path,
+    new_model: &Path,
+) -> CmdResult<Carried> {
+    carry_with_fs(
+        fs,
+        conn,
+        file_id,
+        old_model,
+        new_model,
+        CASE_INSENSITIVE_PATHS,
+    )
 }
 
-pub(super) fn carry_with_fs(fs: &dyn Fs, conn: &Connection, file_id: i64, old_model: &Path, new_model: &Path, case_insensitive: bool) -> CmdResult<Carried> {
-    actions::carry(&CompanionFsAdapter(fs), conn, file_id, old_model, new_model, case_insensitive).map(Carried).map_err(Into::into)
+pub(super) fn carry_with_fs(
+    fs: &dyn Fs,
+    conn: &Connection,
+    file_id: i64,
+    old_model: &Path,
+    new_model: &Path,
+    case_insensitive: bool,
+) -> CmdResult<Carried> {
+    actions::carry(
+        &CompanionFsAdapter(fs),
+        conn,
+        file_id,
+        old_model,
+        new_model,
+        case_insensitive,
+    )
+    .map(Carried)
+    .map_err(Into::into)
 }
 
 async fn blocking<T: Send + 'static>(
     app: tauri::AppHandle,
     work: impl FnOnce(&tauri::AppHandle) -> CmdResult<T> + Send + 'static,
 ) -> CmdResult<T> {
-    tauri::async_runtime::spawn_blocking(move || work(&app)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || work(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub async fn list_companions(app: tauri::AppHandle, file_id: String) -> CmdResult<Vec<CompanionDto>> {
+pub async fn list_companions(
+    app: tauri::AppHandle,
+    file_id: String,
+) -> CmdResult<Vec<CompanionDto>> {
     blocking(app, move |app| {
         use tauri::Manager;
         let id = parse_companion_id(&file_id)?;
@@ -289,20 +410,35 @@ pub async fn list_companions(app: tauri::AppHandle, file_id: String) -> CmdResul
 pub async fn pick_companion_files(app: tauri::AppHandle) -> CmdResult<Vec<String>> {
     blocking(app, |app| {
         use tauri::Manager;
-        let picked = app.dialog().file().add_filter("Bilder, PDF, Text, weitere Formate", ALLOWED_EXTENSIONS).blocking_pick_files();
-        let paths: Vec<PathBuf> = picked.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).collect();
+        let picked = app
+            .dialog()
+            .file()
+            .add_filter("Bilder, PDF, Text, weitere Formate", ALLOWED_EXTENSIONS)
+            .blocking_pick_files();
+        let paths: Vec<PathBuf> = picked
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| p.into_path().ok())
+            .collect();
         let state = app.state::<AppState>();
         for path in &paths {
             state.import_jobs.observe_picker(path);
         }
-        Ok(paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect())
+        Ok(paths
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect())
     })
     .await
 }
 
 /// Copies a file the user picked (or dropped on the window) into the model's extras folder.
 #[tauri::command]
-pub async fn add_companion(app: tauri::AppHandle, file_id: String, source_path: String) -> CmdResult<CompanionDto> {
+pub async fn add_companion(
+    app: tauri::AppHandle,
+    file_id: String,
+    source_path: String,
+) -> CmdResult<CompanionDto> {
     blocking(app, move |app| {
         use tauri::Manager;
         let state = app.state::<AppState>();
@@ -310,7 +446,9 @@ pub async fn add_companion(app: tauri::AppHandle, file_id: String, source_path: 
         let id = parse_companion_id(&file_id)?;
         let source = PathBuf::from(&source_path);
         if !state.import_jobs.claim_user_selected(&source) {
-            return Err(CmdError::expected("Die Datei wurde nicht in der App ausgewählt."));
+            return Err(CmdError::expected(
+                "Die Datei wurde nicht in der App ausgewählt.",
+            ));
         }
         let conn = lock_db(&state)?;
         add_companion_with_conn(&conn, id, &source, &state.sensitive_dirs).map(to_dto)
@@ -332,7 +470,10 @@ pub async fn remove_companion(app: tauri::AppHandle, companion_id: String) -> Cm
 }
 
 #[tauri::command]
-pub async fn restore_companion(app: tauri::AppHandle, companion_id: String) -> CmdResult<CompanionDto> {
+pub async fn restore_companion(
+    app: tauri::AppHandle,
+    companion_id: String,
+) -> CmdResult<CompanionDto> {
     blocking(app, move |app| {
         use tauri::Manager;
         let state = app.state::<AppState>();
@@ -349,14 +490,26 @@ pub async fn restore_companion(app: tauri::AppHandle, companion_id: String) -> C
 const MAX_OPEN_BYTES: u64 = MAX_COMPANION_BYTES_CONFIGURABLE;
 
 /// Path and kind of a companion, only if it still passes every check for an allowed type.
-pub(super) fn open_info_with_conn(conn: &Connection, id: i64, sensitive_dirs: &[PathBuf]) -> CmdResult<CompanionOpenInfoDto> {
+pub(super) fn open_info_with_conn(
+    conn: &Connection,
+    id: i64,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<CompanionOpenInfoDto> {
     let row = load_row(conn, id)?;
     let (kind, _, _) = open_checked(conn, &row, sensitive_dirs, MAX_OPEN_BYTES)?;
-    Ok(CompanionOpenInfoDto { id: row.id.to_string(), name: row.name, path: row.path, kind: kind.as_str().to_string() })
+    Ok(CompanionOpenInfoDto {
+        id: row.id.to_string(),
+        name: row.name,
+        path: row.path,
+        kind: kind.as_str().to_string(),
+    })
 }
 
 #[tauri::command]
-pub async fn companion_open_info(app: tauri::AppHandle, companion_id: String) -> CmdResult<CompanionOpenInfoDto> {
+pub async fn companion_open_info(
+    app: tauri::AppHandle,
+    companion_id: String,
+) -> CmdResult<CompanionOpenInfoDto> {
     blocking(app, move |app| {
         use tauri::Manager;
         let state = app.state::<AppState>();
@@ -371,7 +524,9 @@ pub async fn companion_open_info(app: tauri::AppHandle, companion_id: String) ->
 /// CAD source may run active content (macros, scripts).
 fn refuse_unopenable(info: &CompanionOpenInfoDto) -> CmdResult<()> {
     if CompanionKind::parse(&info.kind) == Some(CompanionKind::Other) {
-        return Err(CmdError::expected("Dieses Format wird nicht geöffnet. Die Datei kann im Ordner angezeigt werden."));
+        return Err(CmdError::expected(
+            "Dieses Format wird nicht geöffnet. Die Datei kann im Ordner angezeigt werden.",
+        ));
     }
     Ok(())
 }
@@ -419,7 +574,11 @@ pub async fn reveal_companion(app: tauri::AppHandle, companion_id: String) -> Cm
 
 /// The picture as a data URI for the preview. Only images, with a size cap; anything
 /// else (or a file whose content is not the claimed picture) is refused.
-pub(super) fn image_data_with_conn(conn: &Connection, id: i64, sensitive_dirs: &[PathBuf]) -> CmdResult<String> {
+pub(super) fn image_data_with_conn(
+    conn: &Connection,
+    id: i64,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<String> {
     let row = load_row(conn, id)?;
     if CompanionKind::parse(&row.kind) != Some(CompanionKind::Image) {
         return Err(CmdError::expected("Diese Begleitdatei ist kein Bild."));
@@ -432,7 +591,10 @@ pub(super) fn image_data_with_conn(conn: &Connection, id: i64, sensitive_dirs: &
 }
 
 #[tauri::command]
-pub async fn companion_image_data(app: tauri::AppHandle, companion_id: String) -> CmdResult<String> {
+pub async fn companion_image_data(
+    app: tauri::AppHandle,
+    companion_id: String,
+) -> CmdResult<String> {
     blocking(app, move |app| {
         use tauri::Manager;
         let state = app.state::<AppState>();

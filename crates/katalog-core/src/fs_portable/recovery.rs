@@ -97,7 +97,11 @@ pub fn recovery_decision(f: RecoveryFacts) -> RecoveryDecision {
             };
         }
         // Moving only the model back would strand companions at the target.
-        return if f.companions_any { Manual } else { RollbackTemporary };
+        return if f.companions_any {
+            Manual
+        } else {
+            RollbackTemporary
+        };
     }
     if !f.db_before {
         return Manual;
@@ -108,13 +112,19 @@ pub fn recovery_decision(f: RecoveryFacts) -> RecoveryDecision {
     if f.unlink && f.companions_any {
         // A companion that is already unlinked cannot come back, so a delete never
         // goes backwards once the first file is gone.
-        if !f.companions_db_before || !(f.companions_all_source || f.companions_all_target || f.companions_mixed) {
+        if !f.companions_db_before
+            || !(f.companions_all_source || f.companions_all_target || f.companions_mixed)
+        {
             return Manual;
         }
         if f.source_matches && f.companions_all_source {
             return Discard;
         }
-        return if f.source_matches || f.source_absent { FinishUnlink } else { Manual };
+        return if f.source_matches || f.source_absent {
+            FinishUnlink
+        } else {
+            Manual
+        };
     }
     if f.source_matches && !f.target_matches {
         if f.companions_all_source {

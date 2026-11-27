@@ -38,20 +38,36 @@ fn an_unsliced_bambu_project_imports_with_its_settings_and_plate_rows() {
 
     let mut conn = db::connect_in_memory().unwrap();
     let id = import(&mut conn, &file);
-    let stored = db::get_file(&conn, id).unwrap().unwrap().print_info.unwrap();
+    let stored = db::get_file(&conn, id)
+        .unwrap()
+        .unwrap()
+        .print_info
+        .unwrap();
     assert_eq!(stored, record);
     assert_eq!(stored.plates[0].first_layer_seconds, Some(123.5));
-    assert_eq!(stored.plates[2].first_layer_seconds, None, "plate 3 has no plate_3.json");
+    assert_eq!(
+        stored.plates[2].first_layer_seconds, None,
+        "plate 3 has no plate_3.json"
+    );
 }
 
 #[test]
 fn the_file_name_never_decides_the_state() {
     let dir = crate::unique_test_dir("print_info_name");
-    let plain = read_model_file(&write(&dir, "project.3mf", BAMBU), None).unwrap().print_info.unwrap();
-    let named = read_model_file(&write(&dir, "x SLICED.3mf", BAMBU), None).unwrap().print_info.unwrap();
+    let plain = read_model_file(&write(&dir, "project.3mf", BAMBU), None)
+        .unwrap()
+        .print_info
+        .unwrap();
+    let named = read_model_file(&write(&dir, "x SLICED.3mf", BAMBU), None)
+        .unwrap()
+        .print_info
+        .unwrap();
     assert_eq!(named.slice_state, SliceState::NoSliceData);
     assert_eq!(named.plates, plain.plates);
-    assert_eq!((named.slice_state, named.settings_state), (plain.slice_state, plain.settings_state));
+    assert_eq!(
+        (named.slice_state, named.settings_state),
+        (plain.slice_state, plain.settings_state)
+    );
 }
 
 #[test]
@@ -62,13 +78,23 @@ fn the_creality_project_and_other_types_import_correctly() {
     assert_eq!(record.slice_state, SliceState::NoSliceData);
     assert_eq!(record.printer_model.as_deref(), Some("Creality K1C"));
     assert_eq!(record.plates.len(), 3);
-    assert!(record.plates.iter().all(|p| p.print_seconds.is_none() && p.first_layer_seconds.is_none()));
+    assert!(record
+        .plates
+        .iter()
+        .all(|p| p.print_seconds.is_none() && p.first_layer_seconds.is_none()));
 
     let stl = write(&dir, "t.stl", b"solid x\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 20 0\nendloop\nendfacet\nendsolid x\n");
-    assert!(read_model_file(&stl, None).unwrap().print_info.is_none(), "non-3MF files have no print data");
+    assert!(
+        read_model_file(&stl, None).unwrap().print_info.is_none(),
+        "non-3MF files have no print data"
+    );
     let mut conn = db::connect_in_memory().unwrap();
     let id = import(&mut conn, &read_model_file(&stl, None).unwrap());
-    assert!(db::get_file(&conn, id).unwrap().unwrap().print_info.is_none());
+    assert!(db::get_file(&conn, id)
+        .unwrap()
+        .unwrap()
+        .print_info
+        .is_none());
 }
 
 #[test]
@@ -77,9 +103,15 @@ fn the_web_reader_delivers_the_same_print_data() {
     let path = write(&dir, "project.3mf", BAMBU);
     let desktop = read_model_file(&path, None).unwrap().print_info.unwrap();
     let handle = std::fs::File::open(&path).unwrap();
-    let web = read_web_model(handle, &path, "project.3mf", WebImportLimits::default()).unwrap().print_info.unwrap();
+    let web = read_web_model(handle, &path, "project.3mf", WebImportLimits::default())
+        .unwrap()
+        .print_info
+        .unwrap();
     assert_eq!(web.plates, desktop.plates);
-    assert_eq!((web.slice_state, web.printer_model.clone()), (desktop.slice_state, desktop.printer_model.clone()));
+    assert_eq!(
+        (web.slice_state, web.printer_model.clone()),
+        (desktop.slice_state, desktop.printer_model.clone())
+    );
 }
 
 #[test]
@@ -99,7 +131,16 @@ fn odd_plate_indexes_in_the_slice_info_never_block_the_import() {
     assert_eq!(indexes(&record), vec![2, 4]);
     let mut conn = db::connect_in_memory().unwrap();
     let id = import(&mut conn, &file);
-    assert_eq!(db::get_file(&conn, id).unwrap().unwrap().print_info.unwrap().plates.len(), 2);
+    assert_eq!(
+        db::get_file(&conn, id)
+            .unwrap()
+            .unwrap()
+            .print_info
+            .unwrap()
+            .plates
+            .len(),
+        2
+    );
 
     // 5000 plates: the import succeeds and keeps at most MAX_PLATES rows.
     let mut many = String::from("<config>");
@@ -110,7 +151,11 @@ fn odd_plate_indexes_in_the_slice_info_never_block_the_import() {
     let bytes = three_mf_with(&[("Metadata/slice_info.config", &many)]);
     let file = read_model_file(&write(&dir, "many.3mf", &bytes), None).unwrap();
     let id = import(&mut conn, &file);
-    let stored = db::get_file(&conn, id).unwrap().unwrap().print_info.unwrap();
+    let stored = db::get_file(&conn, id)
+        .unwrap()
+        .unwrap()
+        .print_info
+        .unwrap();
     assert_eq!(stored.plates.len(), MAX_PLATES);
 }
 
@@ -152,12 +197,29 @@ fn a_prusa_project_imports_with_its_settings_and_without_plates_or_temperatures(
     // The row is stored (SAVEPOINT path of the import) and read back unchanged.
     let mut conn = db::connect_in_memory().unwrap();
     let id = import(&mut conn, &file);
-    assert_eq!(db::get_file(&conn, id).unwrap().unwrap().print_info.unwrap(), record);
+    assert_eq!(
+        db::get_file(&conn, id)
+            .unwrap()
+            .unwrap()
+            .print_info
+            .unwrap(),
+        record
+    );
 
     // The web reader delivers the same.
     let handle = std::fs::File::open(&path).unwrap();
-    let web = read_web_model(handle, &path, "prusa.3mf", WebImportLimits::default()).unwrap().print_info.unwrap();
-    assert_eq!(PrintInfoRecord { read_at: record.read_at.clone(), ..web }, record, "same data, only the read time differs");
+    let web = read_web_model(handle, &path, "prusa.3mf", WebImportLimits::default())
+        .unwrap()
+        .print_info
+        .unwrap();
+    assert_eq!(
+        PrintInfoRecord {
+            read_at: record.read_at.clone(),
+            ..web
+        },
+        record,
+        "same data, only the read time differs"
+    );
 }
 
 #[test]
@@ -166,8 +228,18 @@ fn a_damaged_prusa_config_still_imports_the_file() {
     let bytes = three_mf_with(&[("Metadata/Slic3r_PE.config", "not a config at all")]);
     let file = read_model_file(&write(&dir, "bad.3mf", &bytes), None).unwrap();
     let record = file.print_info.clone().unwrap();
-    assert_eq!((record.slice_state, record.settings_state), (SliceState::NoSliceData, SettingsState::Unreadable));
+    assert_eq!(
+        (record.slice_state, record.settings_state),
+        (SliceState::NoSliceData, SettingsState::Unreadable)
+    );
     let mut conn = db::connect_in_memory().unwrap();
     let id = import(&mut conn, &file);
-    assert_eq!(db::get_file(&conn, id).unwrap().unwrap().print_info.unwrap(), record);
+    assert_eq!(
+        db::get_file(&conn, id)
+            .unwrap()
+            .unwrap()
+            .print_info
+            .unwrap(),
+        record
+    );
 }

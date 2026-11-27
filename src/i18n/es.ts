@@ -2818,6 +2818,7 @@ export const es: Translations = {
   splitFirstCut: "Primero divide el modelo: los conectores necesitan el resultado de un corte previo.",
   splitPartA: "Pieza A",
   splitPartB: "Pieza B",
+  splitConnAfterFit: "Tras «Adaptar a la impresora», las piezas están una a una sobre la cama y ya no se tocan en sus caras de corte. Por eso los conectores solo se pueden colocar tras un corte por plano.",
   splitCapsMissing: "Faltan datos de superficies coincidentes para estas piezas. Aún no se pueden colocar conectores.",
   splitUniformClearance: "La misma holgura se aplica lateral y axialmente. Aún no se admiten valores distintos.",
   splitConnResultScope: "El nuevo resultado contiene las dos piezas editadas y las espigas sueltas, si las hay.",

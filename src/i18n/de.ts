@@ -2818,6 +2818,7 @@ export const de: Translations = {
   splitFirstCut: "Erst teilen: Verbinder benötigen das Ergebnis eines vorherigen Schnitts.",
   splitPartA: "Teil A",
   splitPartB: "Teil B",
+  splitConnAfterFit: "Nach „An Drucker anpassen“ liegen die Teile einzeln auf dem Druckbett und berühren sich nicht mehr an den Schnittflächen. Verbinder lassen sich daher nur nach einem Ebenenschnitt setzen.",
   splitCapsMissing: "Für diese Teile fehlen passende Schnittflächendaten. Verbinder können deshalb noch nicht gesetzt werden.",
   splitUniformClearance: "Das Spiel gilt seitlich und axial gleichermaßen. Getrennte Werte werden noch nicht unterstützt.",
   splitConnResultScope: "Das neue Ergebnis enthält die beiden bearbeiteten Teile und gegebenenfalls lose Dübel.",

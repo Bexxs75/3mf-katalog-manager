@@ -10,11 +10,11 @@
 //! local files into the catalog. In test mode UnRAR creates no files, links or
 //! copies at all; such reference entries simply deliver no data and are skipped.
 
-use std::fs::File;
 use std::cell::Cell;
+use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
-use std::rc::Rc;
 use std::path::Path;
+use std::rc::Rc;
 
 use super::extract::Extractor;
 use super::{ArchiveError, ArchiveFormat, EntryKind, EntryMeta, MAX_ENTRIES, MAX_UNPACKED_BYTES};
@@ -45,7 +45,11 @@ pub(super) fn list(
     }
 }
 
-pub(super) fn extract(path: &Path, format: ArchiveFormat, ex: &mut Extractor<'_>) -> Result<(), ArchiveError> {
+pub(super) fn extract(
+    path: &Path,
+    format: ArchiveFormat,
+    ex: &mut Extractor<'_>,
+) -> Result<(), ArchiveError> {
     match format {
         ArchiveFormat::Zip => extract_zip(path, ex),
         ArchiveFormat::SevenZ => extract_7z(path, ex),
@@ -86,7 +90,9 @@ fn zip_method_allowed<R: std::io::Read>(file: &zip::read::ZipFile<'_, R>) -> boo
     )
 }
 
-fn check_zip_method<R: std::io::Read>(file: &zip::read::ZipFile<'_, R>) -> Result<(), ArchiveError> {
+fn check_zip_method<R: std::io::Read>(
+    file: &zip::read::ZipFile<'_, R>,
+) -> Result<(), ArchiveError> {
     if file.is_file() && !file.encrypted() && !zip_method_allowed(file) {
         return Err(ArchiveError::Unsupported(format!(
             "Kompressionsverfahren {:?}",
@@ -224,11 +230,15 @@ impl<R: Read> Read for LimitedReader<R> {
                 0 => Ok(0),
                 _ => {
                     self.exceeded.exceeded.set(true);
-                    Err(std::io::Error::other("tar-Datenstrom ueberschreitet das Limit"))
+                    Err(std::io::Error::other(
+                        "tar-Datenstrom ueberschreitet das Limit",
+                    ))
                 }
             };
         }
-        let max = buf.len().min(self.remaining.min(usize::MAX as u64) as usize);
+        let max = buf
+            .len()
+            .min(self.remaining.min(usize::MAX as u64) as usize);
         let n = self.inner.read(&mut buf[..max])?;
         self.remaining -= n as u64;
         Ok(n)
@@ -289,7 +299,11 @@ enum GuardState {
     /// Collecting a 512-byte header block (`filled` bytes so far).
     Header { filled: usize },
     /// Handing the checked header block to the caller (`sent` bytes so far).
-    Emit { sent: usize, len: usize, after: After },
+    Emit {
+        sent: usize,
+        len: usize,
+        after: After,
+    },
     /// Handing the buffered PAX block to the caller (`sent` bytes so far).
     EmitPax { sent: usize, complete: bool },
     /// Passing through `remaining` data bytes (incl. padding).
@@ -348,7 +362,9 @@ impl<R: Read> HeaderGuard<R> {
                 self.ext_chain += size;
                 if self.ext_chain > TAR_MAX_EXT_CHAIN {
                     self.flags.big_header.set(true);
-                    return Err(std::io::Error::other("tar-Erweiterungskoepfe zusammen zu gross"));
+                    return Err(std::io::Error::other(
+                        "tar-Erweiterungskoepfe zusammen zu gross",
+                    ));
                 }
             }
         }
@@ -389,7 +405,9 @@ impl<R: Read> HeaderGuard<R> {
         let got = read_up_to(&mut self.inner, &mut self.pax)?;
         self.pax.truncate(got);
         self.pending_pax_size = pax_size(&self.pax[..got.min(size as usize)]);
-        Ok(After::Pax { complete: got == padded as usize })
+        Ok(After::Pax {
+            complete: got == padded as usize,
+        })
     }
 }
 
@@ -411,7 +429,9 @@ impl<R: Read> Read for HeaderGuard<R> {
                     if n == 0 {
                         self.state = GuardState::Passthrough;
                     } else {
-                        self.state = GuardState::Data { remaining: remaining - n as u64 };
+                        self.state = GuardState::Data {
+                            remaining: remaining - n as u64,
+                        };
                     }
                     return Ok(n);
                 }
@@ -419,7 +439,11 @@ impl<R: Read> Read for HeaderGuard<R> {
                     let n = self.inner.read(&mut self.block[filled..])?;
                     if n == 0 {
                         // Truncated or finished: hand over what we hold, then pass through.
-                        self.state = GuardState::Emit { sent: 0, len: filled, after: After::End };
+                        self.state = GuardState::Emit {
+                            sent: 0,
+                            len: filled,
+                            after: After::End,
+                        };
                         continue;
                     }
                     let filled = filled + n;
@@ -434,7 +458,11 @@ impl<R: Read> Read for HeaderGuard<R> {
                     } else {
                         self.check_header()?
                     };
-                    self.state = GuardState::Emit { sent: 0, len: 512, after };
+                    self.state = GuardState::Emit {
+                        sent: 0,
+                        len: 512,
+                        after,
+                    };
                 }
                 GuardState::Emit { sent, len, after } => {
                     if sent >= len {
@@ -447,17 +475,28 @@ impl<R: Read> Read for HeaderGuard<R> {
                     }
                     let n = (len - sent).min(buf.len());
                     buf[..n].copy_from_slice(&self.block[sent..sent + n]);
-                    self.state = GuardState::Emit { sent: sent + n, len, after };
+                    self.state = GuardState::Emit {
+                        sent: sent + n,
+                        len,
+                        after,
+                    };
                     return Ok(n);
                 }
                 GuardState::EmitPax { sent, complete } => {
                     if sent >= self.pax.len() {
-                        self.state = if complete { GuardState::Header { filled: 0 } } else { GuardState::Passthrough };
+                        self.state = if complete {
+                            GuardState::Header { filled: 0 }
+                        } else {
+                            GuardState::Passthrough
+                        };
                         continue;
                     }
                     let n = (self.pax.len() - sent).min(buf.len());
                     buf[..n].copy_from_slice(&self.pax[sent..sent + n]);
-                    self.state = GuardState::EmitPax { sent: sent + n, complete };
+                    self.state = GuardState::EmitPax {
+                        sent: sent + n,
+                        complete,
+                    };
                     return Ok(n);
                 }
             }
@@ -479,17 +518,29 @@ fn tar_error(flags: &TarFlags, e: impl std::fmt::Display) -> ArchiveError {
     }
 }
 
-fn tar_stream(path: &Path, format: ArchiveFormat, flags: Rc<TarFlags>) -> Result<Box<dyn Read>, ArchiveError> {
+fn tar_stream(
+    path: &Path,
+    format: ArchiveFormat,
+    flags: Rc<TarFlags>,
+) -> Result<Box<dyn Read>, ArchiveError> {
     let file = BufReader::new(File::open(path)?);
     let decoded: Box<dyn Read> = match format {
         ArchiveFormat::Tar => Box::new(file),
         ArchiveFormat::TarGz => Box::new(flate2::read::MultiGzDecoder::new(file)),
         ArchiveFormat::TarBz2 => Box::new(bzip2::read::MultiBzDecoder::new(file)),
-        ArchiveFormat::TarXz => Box::new(lzma_rust2::XzReader::new_mem_limit(file, true, XZ_MEM_LIMIT_KIB)),
+        ArchiveFormat::TarXz => Box::new(lzma_rust2::XzReader::new_mem_limit(
+            file,
+            true,
+            XZ_MEM_LIMIT_KIB,
+        )),
         ArchiveFormat::TarZst => {
             Box::new(ruzstd::decoding::StreamingDecoder::new(file).map_err(unreadable)?)
         }
-        other => return Err(ArchiveError::Unsupported(format!("kein tar-Format: {other:?}"))),
+        other => {
+            return Err(ArchiveError::Unsupported(format!(
+                "kein tar-Format: {other:?}"
+            )))
+        }
     };
     let limited = LimitedReader {
         inner: decoded,
@@ -531,7 +582,11 @@ fn list_tar(path: &Path, format: ArchiveFormat) -> Result<Vec<EntryMeta>, Archiv
     Ok(out)
 }
 
-fn extract_tar(path: &Path, format: ArchiveFormat, ex: &mut Extractor<'_>) -> Result<(), ArchiveError> {
+fn extract_tar(
+    path: &Path,
+    format: ArchiveFormat,
+    ex: &mut Extractor<'_>,
+) -> Result<(), ArchiveError> {
     let exceeded = Rc::new(TarFlags::default());
     let mut archive = tar::Archive::new(tar_stream(path, format, exceeded.clone())?);
     for entry in archive.entries().map_err(|e| tar_error(&exceeded, e))? {
@@ -600,12 +655,18 @@ struct SevenZHeader<'a> {
 
 impl SevenZHeader<'_> {
     fn skip(&mut self, count: usize) -> Result<(), ArchiveError> {
-        self.bytes = self.bytes.get(count..).ok_or_else(|| unreadable("truncated 7z header"))?;
+        self.bytes = self
+            .bytes
+            .get(count..)
+            .ok_or_else(|| unreadable("truncated 7z header"))?;
         Ok(())
     }
 
     fn byte(&mut self) -> Result<u8, ArchiveError> {
-        let byte = *self.bytes.first().ok_or_else(|| unreadable("truncated 7z header"))?;
+        let byte = *self
+            .bytes
+            .first()
+            .ok_or_else(|| unreadable("truncated 7z header"))?;
         self.skip(1)?;
         Ok(byte)
     }
@@ -670,8 +731,12 @@ impl SevenZHeader<'_> {
             } else {
                 (self.count()?, self.count()?)
             };
-            inputs = inputs.checked_add(coder_inputs).ok_or(ArchiveError::LimitExceeded)?;
-            outputs = outputs.checked_add(coder_outputs).ok_or(ArchiveError::LimitExceeded)?;
+            inputs = inputs
+                .checked_add(coder_inputs)
+                .ok_or(ArchiveError::LimitExceeded)?;
+            outputs = outputs
+                .checked_add(coder_outputs)
+                .ok_or(ArchiveError::LimitExceeded)?;
             if inputs > MAX_7Z_HEADER_BYTES as usize || outputs > MAX_7Z_HEADER_BYTES as usize {
                 return Err(ArchiveError::LimitExceeded);
             }
@@ -680,8 +745,12 @@ impl SevenZHeader<'_> {
                 self.skip(properties)?;
             }
         }
-        let pairs = outputs.checked_sub(1).ok_or_else(|| unreadable("7z coder has no output"))?;
-        let packed = inputs.checked_sub(pairs).ok_or_else(|| unreadable("invalid 7z stream counts"))?;
+        let pairs = outputs
+            .checked_sub(1)
+            .ok_or_else(|| unreadable("7z coder has no output"))?;
+        let packed = inputs
+            .checked_sub(pairs)
+            .ok_or_else(|| unreadable("invalid 7z stream counts"))?;
         for _ in 0..pairs {
             if self.number()? >= inputs as u64 || self.number()? >= outputs as u64 {
                 return Err(unreadable("invalid 7z bind pair"));
@@ -707,34 +776,49 @@ fn check_7z_encoded_header_with(bytes: &[u8], max_bytes: u64) -> Result<(), Arch
     let mut header = SevenZHeader { bytes };
     header.expect(0x17)?; // kEncodedHeader
     let mut section = header.byte()?;
-    if section == 0x06 { // kPackInfo
+    if section == 0x06 {
+        // kPackInfo
         header.number()?; // pack position
         let streams = header.count()?;
         section = header.byte()?;
-        if section == 0x09 { // kSize
-            for _ in 0..streams { header.number()?; }
+        if section == 0x09 {
+            // kSize
+            for _ in 0..streams {
+                header.number()?;
+            }
             section = header.byte()?;
         }
-        if section == 0x0a { // kCRC
+        if section == 0x0a {
+            // kCRC
             header.digests(streams)?;
             section = header.byte()?;
         }
-        if section != 0 { return Err(unreadable("invalid 7z PackInfo")); }
+        if section != 0 {
+            return Err(unreadable("invalid 7z PackInfo"));
+        }
         section = header.byte()?;
     }
-    if section != 0x07 { return Err(unreadable("missing 7z UnpackInfo")); }
+    if section != 0x07 {
+        return Err(unreadable("missing 7z UnpackInfo"));
+    }
     header.expect(0x0b)?; // kFolder
     let folders = header.count()?;
     header.expect(0)?; // external folder definitions cannot be checked here
     let mut outputs = 0usize;
     for _ in 0..folders {
-        outputs = outputs.checked_add(header.folder_outputs()?).ok_or(ArchiveError::LimitExceeded)?;
+        outputs = outputs
+            .checked_add(header.folder_outputs()?)
+            .ok_or(ArchiveError::LimitExceeded)?;
     }
     header.expect(0x0c)?; // kCodersUnpackSize
     let mut unpacked = 0u64;
     for _ in 0..outputs {
-        unpacked = unpacked.checked_add(header.number()?).ok_or(ArchiveError::LimitExceeded)?;
-        if unpacked > max_bytes { return Err(ArchiveError::LimitExceeded); }
+        unpacked = unpacked
+            .checked_add(header.number()?)
+            .ok_or(ArchiveError::LimitExceeded)?;
+        if unpacked > max_bytes {
+            return Err(ArchiveError::LimitExceeded);
+        }
     }
     // The remaining CRC/substream metadata cannot increase coder output sizes;
     // let the library validate it, including ordinary solid-header layouts.
@@ -746,7 +830,10 @@ fn check_7z_header<R: Read + Seek>(reader: &mut R) -> Result<(), ArchiveError> {
     check_7z_header_with(reader, MAX_7Z_HEADER_BYTES)
 }
 
-fn check_7z_header_with<R: Read + Seek>(reader: &mut R, max_bytes: u64) -> Result<(), ArchiveError> {
+fn check_7z_header_with<R: Read + Seek>(
+    reader: &mut R,
+    max_bytes: u64,
+) -> Result<(), ArchiveError> {
     let mut signature = [0u8; 32];
     reader.read_exact(&mut signature)?;
     if &signature[..6] != b"7z\xbc\xaf\x27\x1c" || signature[6] != 0 {
@@ -754,11 +841,17 @@ fn check_7z_header_with<R: Read + Seek>(reader: &mut R, max_bytes: u64) -> Resul
     }
     let offset = u64::from_le_bytes(signature[12..20].try_into().unwrap());
     let size = u64::from_le_bytes(signature[20..28].try_into().unwrap());
-    if size > max_bytes { return Err(ArchiveError::LimitExceeded); }
+    if size > max_bytes {
+        return Err(ArchiveError::LimitExceeded);
+    }
     // A missing start header enables the library's recovery scan, whose guessed
     // header would not have passed this check.
-    if size == 0 { return Err(unreadable("missing 7z next header")); }
-    let start = 32u64.checked_add(offset).ok_or(ArchiveError::LimitExceeded)?;
+    if size == 0 {
+        return Err(unreadable("missing 7z next header"));
+    }
+    let start = 32u64
+        .checked_add(offset)
+        .ok_or(ArchiveError::LimitExceeded)?;
     let end = start.checked_add(size).ok_or(ArchiveError::LimitExceeded)?;
     if end > reader.seek(SeekFrom::End(0))? {
         return Err(unreadable("7z header outside archive"));
@@ -766,7 +859,9 @@ fn check_7z_header_with<R: Read + Seek>(reader: &mut R, max_bytes: u64) -> Resul
     reader.seek(SeekFrom::Start(start))?;
     let mut header = vec![0; size as usize];
     reader.read_exact(&mut header)?;
-    if header[0] == 0x17 { check_7z_encoded_header_with(&header, max_bytes)?; }
+    if header[0] == 0x17 {
+        check_7z_encoded_header_with(&header, max_bytes)?;
+    }
     reader.rewind()?;
     Ok(())
 }
@@ -803,10 +898,14 @@ fn open_7z(
     memory_limit: Option<u64>,
 ) -> Result<(sevenz_rust2::ArchiveReader<BufReader<File>>, bool), ArchiveError> {
     let mut file = BufReader::new(File::open(path)?);
-    let header_bytes = if memory_limit.is_some() { MAX_7Z_HEADER_BYTES_RESTRICTED } else { MAX_7Z_HEADER_BYTES };
+    let header_bytes = if memory_limit.is_some() {
+        MAX_7Z_HEADER_BYTES_RESTRICTED
+    } else {
+        MAX_7Z_HEADER_BYTES
+    };
     check_7z_header_with(&mut file, header_bytes)?;
-    let mut reader =
-        sevenz_rust2::ArchiveReader::new(file, sevenz_rust2::Password::empty()).map_err(sevenz_error)?;
+    let mut reader = sevenz_rust2::ArchiveReader::new(file, sevenz_rust2::Password::empty())
+        .map_err(sevenz_error)?;
     // The library defaults to one worker per CPU for LZMA2. Each worker decodes a
     // whole packet into its own buffer, so a few KiB of zeros can cost hundreds of
     // MiB of resident memory. A single thread streams through the dictionary only.
@@ -931,7 +1030,9 @@ fn reject_multipart(path: &Path) -> Result<(), ArchiveError> {
 
 fn list_rar(path: &Path) -> Result<Vec<EntryMeta>, ArchiveError> {
     reject_multipart(path)?;
-    let archive = unrar::Archive::new(path).open_for_listing().map_err(rar_error)?;
+    let archive = unrar::Archive::new(path)
+        .open_for_listing()
+        .map_err(rar_error)?;
     let mut out = Vec::new();
     for header in archive {
         out.push(rar_meta(&header.map_err(rar_error)?));
@@ -954,7 +1055,10 @@ enum RarEntryDecision {
 }
 
 /// `actual == None`: check BEFORE reading, `Some(len)`: after.
-fn rar_entry_decision(declared: u64, actual: Option<usize>) -> Result<RarEntryDecision, ArchiveError> {
+fn rar_entry_decision(
+    declared: u64,
+    actual: Option<usize>,
+) -> Result<RarEntryDecision, ArchiveError> {
     match actual {
         None if declared > MAX_RAR_ENTRY_BYTES => Err(ArchiveError::LimitExceeded),
         None => Ok(RarEntryDecision::Read),
@@ -967,7 +1071,9 @@ fn rar_entry_decision(declared: u64, actual: Option<usize>) -> Result<RarEntryDe
 /// it through the extractor. Budget and entry size are checked BEFORE reading.
 fn extract_rar(path: &Path, ex: &mut Extractor<'_>) -> Result<(), ArchiveError> {
     reject_multipart(path)?;
-    let mut archive = unrar::Archive::new(path).open_for_processing().map_err(rar_error)?;
+    let mut archive = unrar::Archive::new(path)
+        .open_for_processing()
+        .map_err(rar_error)?;
     while let Some(header) = archive.read_header().map_err(rar_error)? {
         let meta = rar_meta(header.entry());
         archive = match ex.prepare(&meta)? {
@@ -1000,13 +1106,19 @@ mod tests {
         number(&mut header, 0);
         number(&mut header, sizes.len() as u64);
         header.push(0x09);
-        for _ in sizes { number(&mut header, 0); }
+        for _ in sizes {
+            number(&mut header, 0);
+        }
         header.extend_from_slice(&[0, 0x07, 0x0b]);
         number(&mut header, sizes.len() as u64);
         header.push(0);
-        for _ in sizes { header.extend_from_slice(&[1, 0x21, 0x21, 1, 16]); }
+        for _ in sizes {
+            header.extend_from_slice(&[1, 0x21, 0x21, 1, 16]);
+        }
         header.push(0x0c);
-        for size in sizes { number(&mut header, *size); }
+        for size in sizes {
+            number(&mut header, *size);
+        }
         header.extend_from_slice(&[0, 0]);
         let mut signature = b"7z\xbc\xaf\x27\x1c\x00\x04".to_vec();
         signature.extend_from_slice(&[0; 4]);
@@ -1019,7 +1131,13 @@ mod tests {
 
     #[test]
     fn sevenz_rejects_large_encoded_header_before_decoder() {
-        let dir = std::env::temp_dir().join(format!("encoded-header-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let dir = std::env::temp_dir().join(format!(
+            "encoded-header-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("header.7z");
         // No compressed payload or valid CRC: reaching the decoder would return
@@ -1032,14 +1150,20 @@ mod tests {
 
     #[test]
     fn sevenz_header_limits_total_output_and_accepts_boundary() {
-        for sizes in [&[MAX_7Z_HEADER_BYTES][..], &[MAX_7Z_HEADER_BYTES / 2; 2][..]] {
+        for sizes in [
+            &[MAX_7Z_HEADER_BYTES][..],
+            &[MAX_7Z_HEADER_BYTES / 2; 2][..],
+        ] {
             let bytes = encoded_header_fixture(sizes);
             let mut reader = std::io::Cursor::new(bytes);
             check_7z_header(&mut reader).unwrap();
             assert_eq!(reader.position(), 0);
         }
         let bytes = encoded_header_fixture(&[MAX_7Z_HEADER_BYTES / 2, MAX_7Z_HEADER_BYTES / 2 + 1]);
-        assert!(matches!(check_7z_header(&mut std::io::Cursor::new(bytes)), Err(ArchiveError::LimitExceeded)));
+        assert!(matches!(
+            check_7z_header(&mut std::io::Cursor::new(bytes)),
+            Err(ArchiveError::LimitExceeded)
+        ));
     }
 
     #[test]
@@ -1047,7 +1171,10 @@ mod tests {
         let bytes = encoded_header_fixture(&[32]);
         let header = &bytes[32..];
         for end in 0..header.len() - 2 {
-            assert!(check_7z_encoded_header(&header[..end]).is_err(), "prefix {end}");
+            assert!(
+                check_7z_encoded_header(&header[..end]).is_err(),
+                "prefix {end}"
+            );
         }
         let mut external = header.to_vec();
         let folder_marker = external.windows(2).position(|w| w == [0x07, 0x0b]).unwrap();
@@ -1055,7 +1182,10 @@ mod tests {
         assert!(check_7z_encoded_header(&external).is_err());
         let mut overflow = bytes.clone();
         overflow[12..20].copy_from_slice(&u64::MAX.to_le_bytes());
-        assert!(matches!(check_7z_header(&mut std::io::Cursor::new(overflow)), Err(ArchiveError::LimitExceeded)));
+        assert!(matches!(
+            check_7z_header(&mut std::io::Cursor::new(overflow)),
+            Err(ArchiveError::LimitExceeded)
+        ));
         let mut missing = bytes;
         missing[8..32].fill(0);
         assert!(check_7z_header(&mut std::io::Cursor::new(missing)).is_err());
@@ -1066,13 +1196,21 @@ mod tests {
     #[test]
     fn limited_reader_passes_data_up_to_the_limit_and_flags_more() {
         let exceeded = Rc::new(TarFlags::default());
-        let mut exact = LimitedReader { inner: &b"abcd"[..], remaining: 4, exceeded: exceeded.clone() };
+        let mut exact = LimitedReader {
+            inner: &b"abcd"[..],
+            remaining: 4,
+            exceeded: exceeded.clone(),
+        };
         let mut out = Vec::new();
         exact.read_to_end(&mut out).unwrap();
         assert_eq!(out, b"abcd");
         assert!(!exceeded.exceeded.get());
 
-        let mut too_much = LimitedReader { inner: &b"abcdef"[..], remaining: 4, exceeded: exceeded.clone() };
+        let mut too_much = LimitedReader {
+            inner: &b"abcdef"[..],
+            remaining: 4,
+            exceeded: exceeded.clone(),
+        };
         let mut out = Vec::new();
         assert!(too_much.read_to_end(&mut out).is_err());
         assert!(exceeded.exceeded.get());
@@ -1085,12 +1223,27 @@ mod tests {
             rar_entry_decision(MAX_RAR_ENTRY_BYTES + 1, None),
             Err(ArchiveError::LimitExceeded)
         ));
-        assert!(matches!(rar_entry_decision(MAX_RAR_ENTRY_BYTES, None), Ok(RarEntryDecision::Read)));
+        assert!(matches!(
+            rar_entry_decision(MAX_RAR_ENTRY_BYTES, None),
+            Ok(RarEntryDecision::Read)
+        ));
         // After reading: file copy/hardlink entries have a header size but no data.
-        assert!(matches!(rar_entry_decision(18, Some(0)), Ok(RarEntryDecision::Skip)));
-        assert!(matches!(rar_entry_decision(18, Some(17)), Ok(RarEntryDecision::Skip)));
-        assert!(matches!(rar_entry_decision(18, Some(18)), Ok(RarEntryDecision::Write)));
-        assert!(matches!(rar_entry_decision(0, Some(0)), Ok(RarEntryDecision::Write)));
+        assert!(matches!(
+            rar_entry_decision(18, Some(0)),
+            Ok(RarEntryDecision::Skip)
+        ));
+        assert!(matches!(
+            rar_entry_decision(18, Some(17)),
+            Ok(RarEntryDecision::Skip)
+        ));
+        assert!(matches!(
+            rar_entry_decision(18, Some(18)),
+            Ok(RarEntryDecision::Write)
+        ));
+        assert!(matches!(
+            rar_entry_decision(0, Some(0)),
+            Ok(RarEntryDecision::Write)
+        ));
     }
 
     #[test]
@@ -1099,18 +1252,30 @@ mod tests {
         let mut entry = sevenz_rust2::ArchiveEntry::new_file("link.stl");
         entry.has_windows_attributes = true;
         entry.windows_attributes = SEVENZ_UNIX_EXTENSION | (0o120777 << 16);
-        assert_eq!(sevenz_meta(&entry, false).kind, EntryKind::Other, "Unix symlink");
+        assert_eq!(
+            sevenz_meta(&entry, false).kind,
+            EntryKind::Other,
+            "Unix symlink"
+        );
 
         // Windows reparse point (symlink/junction)
         let mut entry = sevenz_rust2::ArchiveEntry::new_file("link.stl");
         entry.has_windows_attributes = true;
         entry.windows_attributes = WIN_REPARSE_POINT;
-        assert_eq!(sevenz_meta(&entry, false).kind, EntryKind::Other, "Windows reparse");
+        assert_eq!(
+            sevenz_meta(&entry, false).kind,
+            EntryKind::Other,
+            "Windows reparse"
+        );
 
         // Regular file (not a link)
         let mut entry = sevenz_rust2::ArchiveEntry::new_file("teil.stl");
         entry.has_windows_attributes = true;
         entry.windows_attributes = SEVENZ_UNIX_EXTENSION | (0o100644 << 16);
-        assert_eq!(sevenz_meta(&entry, false).kind, EntryKind::File, "Regular file");
+        assert_eq!(
+            sevenz_meta(&entry, false).kind,
+            EntryKind::File,
+            "Regular file"
+        );
     }
 }

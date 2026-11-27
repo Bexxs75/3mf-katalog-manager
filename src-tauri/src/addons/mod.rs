@@ -20,14 +20,21 @@ pub fn platform_key() -> Option<&'static str> {
 }
 
 pub fn binary_name(platform: &str) -> &'static str {
-    if platform.starts_with("windows") { "mf-splitter-engine.exe" } else { "mf-splitter-engine" }
+    if platform.starts_with("windows") {
+        "mf-splitter-engine.exe"
+    } else {
+        "mf-splitter-engine"
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AddonError {
     /// No engine for this platform or this kind of installation.
     Unavailable,
-    VersionMismatch { found: String, expected: String },
+    VersionMismatch {
+        found: String,
+        expected: String,
+    },
     /// The program did not start or did not answer as expected.
     EngineCheck(String),
     NotInstalled,

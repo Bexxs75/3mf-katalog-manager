@@ -48,7 +48,12 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         Ok(relative)
     }
 
-    pub(super) fn classify_trash_file(&self, root: usize, row: &CompanionState, trash_path: &str) -> Result<TrashFile> {
+    pub(super) fn classify_trash_file(
+        &self,
+        root: usize,
+        row: &CompanionState,
+        trash_path: &str,
+    ) -> Result<TrashFile> {
         let r = match self.context.resolve(trash_path, Access::Trash) {
             Ok(r) => r,
             Err(Error::Internal) => return Err(Error::Internal),
@@ -58,7 +63,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             return Ok(TrashFile::Outside);
         }
         match FileIdentity::read(&r) {
-            Ok(i) if i.dev == self.context.roots[root].identity.dev => Ok(TrashFile::Present(r.relative, i)),
+            Ok(i) if i.dev == self.context.roots[root].identity.dev => {
+                Ok(TrashFile::Present(r.relative, i))
+            }
             Err(Error::NotFound) => Ok(TrashFile::Gone),
             Err(e @ (Error::Internal | Error::Changed)) => Err(e),
             _ => Ok(TrashFile::Unsafe),
@@ -140,11 +147,18 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
 
     /// Gives every file that really moves its place in the trash and records it in
     /// the row's new state.
-    pub(super) fn name_trash_steps(&self, steps: &mut [CompanionStep], root: usize, op_id: &str) -> Result<()> {
+    pub(super) fn name_trash_steps(
+        &self,
+        steps: &mut [CompanionStep],
+        root: usize,
+        op_id: &str,
+    ) -> Result<()> {
         for step in steps.iter_mut().filter(|s| s.source.is_some()) {
             let name = companion_trash_name(step.before.id, op_id, &step.before.name)?;
             let relative = RelPath::parse(TRASH)?.child(&name)?.as_str().to_owned();
-            let place = self.context.resolve_relative(root, &relative, Access::Trash)?;
+            let place = self
+                .context
+                .resolve_relative(root, &relative, Access::Trash)?;
             if let Some(after) = &mut step.after {
                 after.trash_path = Some(self.context.absolute(&place));
             }
@@ -182,7 +196,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         for row in mine {
             // The stored name decides the new file name, so it has to be harmless.
             let harmless = validate_name(&row.name).is_ok_and(|n| n == row.name)
-                && lowercase_extension(&row.name).and_then(|e| kind_for_extension(&e)).is_some();
+                && lowercase_extension(&row.name)
+                    .and_then(|e| kind_for_extension(&e))
+                    .is_some();
             if !harmless {
                 kept += 1;
                 continue;
@@ -222,7 +238,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             let (name, path) = self.free_name(&new, &new_dir, row, &taken)?;
             taken.insert(path.clone());
             let (source, target) = match file {
-                Some((relative, _)) => (Some(relative.clone()), Some(self.relative_in(root, &path)?)),
+                Some((relative, _)) => {
+                    (Some(relative.clone()), Some(self.relative_in(root, &path)?))
+                }
                 None => (None, None),
             };
             steps.push(CompanionStep {
@@ -239,14 +257,15 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 identity: file.as_ref().map(|(_, i)| *i),
             });
         }
-        let extras_dir = if steps.iter().any(|s| s.source.is_some()) && new.state == DirState::Absent {
-            Some(ExtrasDir {
-                relative: self.relative_in(root, new_str)?,
-                identity: None,
-            })
-        } else {
-            None
-        };
+        let extras_dir =
+            if steps.iter().any(|s| s.source.is_some()) && new.state == DirState::Absent {
+                Some(ExtrasDir {
+                    relative: self.relative_in(root, new_str)?,
+                    identity: None,
+                })
+            } else {
+                None
+            };
         Ok(CarryPlan {
             rows,
             steps,
@@ -276,7 +295,10 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 .handle
                 .as_ref()
                 .is_some_and(|h| !matches!(h.entry_identity(&name), Err(e) if e.kind() == std::io::ErrorKind::NotFound));
-            if on_disk || taken.contains(&path) || self.db.with_conn(|c| path_held(c, &path, row.id))? {
+            if on_disk
+                || taken.contains(&path)
+                || self.db.with_conn(|c| path_held(c, &path, row.id))?
+            {
                 continue;
             }
             return Ok((name, path));
@@ -304,7 +326,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 continue;
             }
             // A trashed row without a trash path has nothing left to remove.
-            let Some(path) = row.trash_path.as_deref() else { continue };
+            let Some(path) = row.trash_path.as_deref() else {
+                continue;
+            };
             let found = match root {
                 Some(root) => self.classify_trash_file(root, row, path)?,
                 None => TrashFile::Outside,

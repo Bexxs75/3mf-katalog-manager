@@ -37,7 +37,10 @@ pub fn list_collections(conn: &Connection) -> Result<Vec<CollectionRecord>, DbEr
 }
 
 pub fn rename_collection(conn: &Connection, id: i64, name: &str) -> Result<(), DbError> {
-    conn.execute("UPDATE collections SET name = ?1 WHERE id = ?2", params![name, id])?;
+    conn.execute(
+        "UPDATE collections SET name = ?1 WHERE id = ?2",
+        params![name, id],
+    )?;
     Ok(())
 }
 
@@ -46,7 +49,10 @@ pub fn delete_collection(conn: &Connection, id: i64) -> Result<(), DbError> {
     Ok(())
 }
 
-pub fn max_collection_position(conn: &Connection, collection_id: i64) -> Result<Option<i64>, DbError> {
+pub fn max_collection_position(
+    conn: &Connection,
+    collection_id: i64,
+) -> Result<Option<i64>, DbError> {
     Ok(conn.query_row(
         "SELECT MAX(position) FROM collection_files WHERE collection_id = ?1",
         params![collection_id],
@@ -70,7 +76,11 @@ pub fn add_file_to_collection(
     Ok(())
 }
 
-pub fn remove_file_from_collection(conn: &Connection, collection_id: i64, file_id: i64) -> Result<(), DbError> {
+pub fn remove_file_from_collection(
+    conn: &Connection,
+    collection_id: i64,
+    file_id: i64,
+) -> Result<(), DbError> {
     conn.execute(
         "DELETE FROM collection_files WHERE collection_id = ?1 AND file_id = ?2",
         params![collection_id, file_id],
@@ -91,7 +101,10 @@ pub fn set_collection_position(
     Ok(())
 }
 
-pub fn list_collection_file_ids(conn: &Connection, collection_id: i64) -> Result<Vec<i64>, DbError> {
+pub fn list_collection_file_ids(
+    conn: &Connection,
+    collection_id: i64,
+) -> Result<Vec<i64>, DbError> {
     let mut stmt = conn.prepare(
         "SELECT cf.file_id FROM collection_files cf
          JOIN files f ON f.id = cf.file_id
@@ -108,7 +121,10 @@ pub fn list_collection_file_ids(conn: &Connection, collection_id: i64) -> Result
 mod tests {
     use super::*;
     use crate::db::repository::connect_in_memory;
-    use crate::db::{insert_file, models::{FileType, NewFile}};
+    use crate::db::{
+        insert_file,
+        models::{FileType, NewFile},
+    };
     use std::collections::BTreeMap;
 
     fn sample_file(path: &str) -> NewFile {
@@ -157,7 +173,10 @@ mod tests {
         create_collection(&conn, "banana", "2026-09-09T10:00:00Z").unwrap();
 
         let collections = list_collections(&conn).unwrap();
-        let names: Vec<_> = collections.iter().map(|collection| collection.name.as_str()).collect();
+        let names: Vec<_> = collections
+            .iter()
+            .map(|collection| collection.name.as_str())
+            .collect();
         assert_eq!(names, vec!["Apple", "apple", "banana", "Zebra"]);
         assert_eq!(collections[0].id, earlier);
         assert_eq!(collections[1].id, later);
@@ -167,7 +186,8 @@ mod tests {
     fn add_file_to_collection_appends_at_given_position_and_ignores_duplicates() {
         let mut conn = connect_in_memory().unwrap();
         let file_id = insert_file(&mut conn, &sample_file("/tmp/a.3mf")).unwrap();
-        let collection_id = create_collection(&conn, "Bauvorhaben X", "2026-09-12T10:00:00Z").unwrap();
+        let collection_id =
+            create_collection(&conn, "Bauvorhaben X", "2026-09-12T10:00:00Z").unwrap();
 
         add_file_to_collection(&conn, collection_id, file_id, 0).unwrap();
         add_file_to_collection(&conn, collection_id, file_id, 5).unwrap(); // duplicate, ignored
@@ -181,7 +201,8 @@ mod tests {
         let mut conn = connect_in_memory().unwrap();
         let a = insert_file(&mut conn, &sample_file("/tmp/a.3mf")).unwrap();
         let b = insert_file(&mut conn, &sample_file("/tmp/b.3mf")).unwrap();
-        let collection_id = create_collection(&conn, "Bauvorhaben X", "2026-09-12T10:00:00Z").unwrap();
+        let collection_id =
+            create_collection(&conn, "Bauvorhaben X", "2026-09-12T10:00:00Z").unwrap();
         add_file_to_collection(&conn, collection_id, a, 0).unwrap();
         add_file_to_collection(&conn, collection_id, b, 1).unwrap();
 
@@ -196,7 +217,8 @@ mod tests {
     fn delete_collection_removes_only_the_mapping_not_the_file() {
         let mut conn = connect_in_memory().unwrap();
         let file_id = insert_file(&mut conn, &sample_file("/tmp/a.3mf")).unwrap();
-        let collection_id = create_collection(&conn, "Bauvorhaben X", "2026-09-12T10:00:00Z").unwrap();
+        let collection_id =
+            create_collection(&conn, "Bauvorhaben X", "2026-09-12T10:00:00Z").unwrap();
         add_file_to_collection(&conn, collection_id, file_id, 0).unwrap();
 
         delete_collection(&conn, collection_id).unwrap();
@@ -204,7 +226,11 @@ mod tests {
         let ids = list_collection_file_ids(&conn, collection_id).unwrap();
         assert!(ids.is_empty());
         let file_still_exists: i64 = conn
-            .query_row("SELECT COUNT(*) FROM files WHERE id = ?1", params![file_id], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM files WHERE id = ?1",
+                params![file_id],
+                |row| row.get(0),
+            )
             .unwrap();
         assert_eq!(file_still_exists, 1);
     }
@@ -214,7 +240,8 @@ mod tests {
         let mut conn = connect_in_memory().unwrap();
         let a = insert_file(&mut conn, &sample_file("/tmp/a.3mf")).unwrap();
         let b = insert_file(&mut conn, &sample_file("/tmp/b.3mf")).unwrap();
-        let collection_id = create_collection(&conn, "Bauvorhaben X", "2026-09-12T10:00:00Z").unwrap();
+        let collection_id =
+            create_collection(&conn, "Bauvorhaben X", "2026-09-12T10:00:00Z").unwrap();
         add_file_to_collection(&conn, collection_id, a, 0).unwrap();
         add_file_to_collection(&conn, collection_id, b, 1).unwrap();
 
@@ -228,7 +255,8 @@ mod tests {
         let mut conn = connect_in_memory().unwrap();
         let a = insert_file(&mut conn, &sample_file("/tmp/a.3mf")).unwrap();
         let b = insert_file(&mut conn, &sample_file("/tmp/b.3mf")).unwrap();
-        let collection_id = create_collection(&conn, "Bauvorhaben X", "2026-09-12T10:00:00Z").unwrap();
+        let collection_id =
+            create_collection(&conn, "Bauvorhaben X", "2026-09-12T10:00:00Z").unwrap();
         add_file_to_collection(&conn, collection_id, a, 0).unwrap();
         add_file_to_collection(&conn, collection_id, b, 1).unwrap();
 

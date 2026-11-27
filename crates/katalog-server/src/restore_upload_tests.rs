@@ -173,7 +173,10 @@ async fn restore_http_preview_permissions_tokens_delete_and_lease() {
     assert_eq!(response.status(), 200, "{}", value(response).await);
     let preview = value(f.upload(f.archive("")).await).await;
     assert_eq!(preview["settings_ignored"], true);
-    assert_eq!(preview["report"]["schema_version"], db::migrations_current_version());
+    assert_eq!(
+        preview["report"]["schema_version"],
+        db::migrations_current_version()
+    );
     assert_eq!(preview["report"]["model_count"], 1);
     let token = preview["token"].as_str().unwrap();
     assert!(valid_token(token));
@@ -252,7 +255,10 @@ async fn restore_http_preview_permissions_tokens_delete_and_lease() {
 #[tokio::test]
 async fn restore_http_rejects_prepared_databases_and_preserves_active_catalog() {
     let _guard = crate::password::PASSWORD_TEST_LOCK.lock().await;
-    let newer = format!("PRAGMA user_version = {}", db::migrations_current_version() + 1);
+    let newer = format!(
+        "PRAGMA user_version = {}",
+        db::migrations_current_version() + 1
+    );
     for sql in [
         "CREATE TRIGGER injected AFTER INSERT ON files BEGIN DELETE FROM files; END; PRAGMA user_version = 40",
         "CREATE VIEW injected AS SELECT * FROM files",
@@ -320,12 +326,7 @@ async fn restore_http_rejects_zip_paths_duplicates_oversize_and_bomb() {
     ]);
     for bytes in [traversal, duplicate, huge, bomb] {
         assert_eq!(f.upload(bytes).await.status(), 400);
-        assert_eq!(
-            std::fs::read_dir(f.staging())
-                .unwrap()
-                .count(),
-            0
-        );
+        assert_eq!(std::fs::read_dir(f.staging()).unwrap().count(), 0);
     }
 }
 
@@ -377,7 +378,11 @@ async fn startup_of_a_second_catalog_keeps_the_first_catalogs_staging() {
     let (root_a, _) = staging_root(&a).unwrap();
     let token = "a".repeat(64);
     root_a.mkdir(&token, 0o700).unwrap();
-    root_a.open_dir(&token).unwrap().create("catalog.db").unwrap();
+    root_a
+        .open_dir(&token)
+        .unwrap()
+        .create("catalog.db")
+        .unwrap();
     // Startup of the other catalog: its own leftovers go, the neighbour's stay.
     let (root_b, _) = staging_root(&b).unwrap();
     let own = "b".repeat(64);

@@ -424,7 +424,13 @@ pub(crate) fn cut_plane(
                 parts.push(CutPartInfo {
                     file: name.clone(),
                     part_id: Some(piece.part_id.clone()),
-                    object_id: is_project.then_some(object_ids[i]),
+                    // The id the written file uses, so later steps (connectors) find the object again.
+                    object_id: is_project.then(|| {
+                        split_doc
+                            .as_ref()
+                            .and_then(|(_, report)| report.parts.iter().find(|p| p.part == i))
+                            .map_or(object_ids[i], |p| p.object_id)
+                    }),
                     caps: piece.caps.clone(),
                     triangles: piece.mesh.triangles.len() as u64,
                     volume_mm3: measures.volume,

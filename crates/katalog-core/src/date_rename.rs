@@ -434,8 +434,7 @@ pub fn verify_item(
     if target_taken(fs, conn, id, &new_path).map_err(|e| e.message)? {
         return Err("targetTaken".into());
     }
-    folders::validate_name(&item.new_name, true, folders::NameKind::File)
-        .map_err(|e| e.message)?;
+    folders::validate_name(&item.new_name, true, folders::NameKind::File).map_err(|e| e.message)?;
     reject_if_sensitive_path(fs, &old_path, sensitive).map_err(|e| e.message)?;
     reject_if_sensitive_path(fs, &new_path, sensitive).map_err(|e| e.message)?;
     let stem = item

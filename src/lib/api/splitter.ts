@@ -161,6 +161,8 @@ export interface FileSplitResult {
   connectorParts: ConnectorSourcePart[];
   fileInfo?: SplitFileInfo[];
   withConnectors?: boolean;
+  /** Parts lie one by one on the print bed (after fitting); they no longer touch at their cut faces. */
+  placedOnBed?: boolean;
 }
 export type SplitOutput = SplitResult | FileSplitResult;
 

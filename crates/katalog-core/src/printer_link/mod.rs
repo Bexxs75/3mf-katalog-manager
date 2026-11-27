@@ -6,13 +6,13 @@ pub mod address;
 pub mod api_key;
 pub mod booking;
 pub mod failure;
+#[cfg(test)]
+pub(crate) mod fake_moonraker;
 pub mod matching;
 pub mod moonraker;
 pub mod status;
 pub mod sync;
 pub mod views;
-#[cfg(test)]
-pub(crate) mod fake_moonraker;
 
 /// Result of "Test connection".
 #[derive(Debug, Clone, PartialEq)]
@@ -123,12 +123,20 @@ pub trait PrinterLink: Send {
     fn test(&self) -> Result<ConnectionInfo, LinkError>;
     /// Finished prints with `ended_at > since`, both in local Unix seconds: the
     /// adapter converts with `info.clock_offset_s` in both directions.
-    fn jobs_ended_since(&self, info: &ConnectionInfo, since: f64) -> Result<Vec<RemoteJob>, LinkError>;
+    fn jobs_ended_since(
+        &self,
+        info: &ConnectionInfo,
+        since: f64,
+    ) -> Result<Vec<RemoteJob>, LinkError>;
     /// Thumbnail (PNG) for a path from `RemoteJob::thumbnail_path`.
     fn thumbnail(&self, base_url: &str, path: &str) -> Result<Vec<u8>, LinkError>;
     /// Finished prints that ended at or before `before` (local Unix seconds), newest first, as many
     /// as the paging limit allows. Adapters that cannot look back return nothing.
-    fn jobs_ended_before(&self, _info: &ConnectionInfo, _before: f64) -> Result<Vec<RemoteJob>, LinkError> {
+    fn jobs_ended_before(
+        &self,
+        _info: &ConnectionInfo,
+        _before: f64,
+    ) -> Result<Vec<RemoteJob>, LinkError> {
         Ok(Vec::new())
     }
     /// Hard end of everything this link still does (all printers together get one budget per pass).
@@ -143,7 +151,13 @@ pub fn make_link(
     policy: address::AddressPolicy,
 ) -> Result<Box<dyn PrinterLink>, LinkError> {
     match kind {
-        KIND_MOONRAKER => Ok(Box::new(moonraker::MoonrakerLink::try_new(address, api_key.cloned(), policy)?)),
-        other => Err(LinkError::BadResponse(format!("unbekannter Druckertyp {other}"))),
+        KIND_MOONRAKER => Ok(Box::new(moonraker::MoonrakerLink::try_new(
+            address,
+            api_key.cloned(),
+            policy,
+        )?)),
+        other => Err(LinkError::BadResponse(format!(
+            "unbekannter Druckertyp {other}"
+        ))),
     }
 }

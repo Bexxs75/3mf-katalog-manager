@@ -1513,8 +1513,14 @@ fn validate_connection(
         for (name, path) in paths {
             validate_file_name(&name).map_err(|e| e.message)?;
             validate_imported_path_length(&path, known_folders)?;
-            reject_sensitive_bounded(fs, Path::new(&path), &expanded_dirs, sensitive_dirs, boundary)
-                .map_err(|e| format!("Ordner-Eintrag im Archiv abgelehnt: {}", e.message))?;
+            reject_sensitive_bounded(
+                fs,
+                Path::new(&path),
+                &expanded_dirs,
+                sensitive_dirs,
+                boundary,
+            )
+            .map_err(|e| format!("Ordner-Eintrag im Archiv abgelehnt: {}", e.message))?;
         }
 
         // Cycles in folders.parent_id would send every path reconstruction into an endless loop.
@@ -1567,8 +1573,14 @@ fn validate_connection(
             }
             validate_file_name(&name)
                 .map_err(|e| format!("Datei-Eintrag im Archiv abgelehnt: {}", e.message))?;
-            reject_sensitive_bounded(fs, Path::new(&path), &expanded_dirs, sensitive_dirs, boundary)
-                .map_err(|e| format!("Datei-Eintrag im Archiv abgelehnt: {}", e.message))?;
+            reject_sensitive_bounded(
+                fs,
+                Path::new(&path),
+                &expanded_dirs,
+                sensitive_dirs,
+                boundary,
+            )
+            .map_err(|e| format!("Datei-Eintrag im Archiv abgelehnt: {}", e.message))?;
             if let Some(trash_path) = trash_path.filter(|p| !p.trim().is_empty()) {
                 validate_trash_path(
                     fs,
@@ -1608,8 +1620,14 @@ fn validate_connection(
             }
             companions::validate_stored_fields(&name, &path, &kind)
                 .map_err(|why| format!("Begleitdatei-Eintrag im Archiv abgelehnt ({why})"))?;
-            reject_sensitive_bounded(fs, Path::new(&path), &expanded_dirs, sensitive_dirs, boundary)
-                .map_err(|e| format!("Begleitdatei-Eintrag im Archiv abgelehnt: {}", e.message))?;
+            reject_sensitive_bounded(
+                fs,
+                Path::new(&path),
+                &expanded_dirs,
+                sensitive_dirs,
+                boundary,
+            )
+            .map_err(|e| format!("Begleitdatei-Eintrag im Archiv abgelehnt: {}", e.message))?;
             if let Some(trash_path) = trash_path.filter(|p| !p.trim().is_empty()) {
                 validate_trash_path(
                     fs,
@@ -1620,7 +1638,7 @@ fn validate_connection(
                     &expanded_dirs,
                     boundary,
                 )
-                    .map_err(|e| e.message)?;
+                .map_err(|e| e.message)?;
             }
         }
         drop(stmt);
@@ -1652,7 +1670,14 @@ fn validate_connection(
             crate::db::known_copies::validate_stored_fields(&path, size_bytes, &content_hash)
                 .map_err(|why| format!("Eintrag gemerkter Kopien im Archiv abgelehnt ({why})"))?;
             validate_imported_path_length(&path, known_folders)?;
-            reject_sensitive_bounded(fs, Path::new(&path), &expanded_dirs, sensitive_dirs, boundary).map_err(|e| {
+            reject_sensitive_bounded(
+                fs,
+                Path::new(&path),
+                &expanded_dirs,
+                sensitive_dirs,
+                boundary,
+            )
+            .map_err(|e| {
                 format!(
                     "Eintrag gemerkter Kopien im Archiv abgelehnt: {}",
                     e.message

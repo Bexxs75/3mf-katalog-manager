@@ -16,9 +16,15 @@ pub fn startup_line(version: &str, step: bool, os: &str, schema: i64, models: i6
 }
 
 pub fn log_startup(conn: &Connection) {
-    let schema: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap_or(-1);
+    let schema: i64 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap_or(-1);
     let models: i64 = conn
-        .query_row("SELECT COUNT(*) FROM files WHERE deleted_at IS NULL", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM files WHERE deleted_at IS NULL",
+            [],
+            |r| r.get(0),
+        )
         .unwrap_or(-1);
     let os = os_info::get().to_string();
     log::info!(
@@ -27,7 +33,11 @@ pub fn log_startup(conn: &Connection) {
         startup_line(env!("CARGO_PKG_VERSION"), cfg!(feature = "step-preview"), &os, schema, models)
     );
     if let Ok(folders) = crate::db::list_folders(conn) {
-        let roots: Vec<&str> = folders.iter().filter(|f| f.parent_id.is_none()).map(|f| f.path.as_str()).collect();
+        let roots: Vec<&str> = folders
+            .iter()
+            .filter(|f| f.parent_id.is_none())
+            .map(|f| f.path.as_str())
+            .collect();
         log::info!(target: "start", "Katalog: {}", roots.join(", "));
     }
 }
@@ -46,7 +56,10 @@ mod tests {
 
     #[test]
     fn a_logged_startup_line_contains_the_header_mark() {
-        let line = format!("2026-10-03 14:02:11 INFO  [start] {}", startup_line("0.15.0", true, "x", 1, 2));
+        let line = format!(
+            "2026-10-03 14:02:11 INFO  [start] {}",
+            startup_line("0.15.0", true, "x", 1, 2)
+        );
         assert!(line.contains(HEADER_MARK));
     }
 }

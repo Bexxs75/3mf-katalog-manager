@@ -2860,6 +2860,7 @@ export interface Translations {
   splitFirstCut: string;
   splitPartA: string;
   splitPartB: string;
+  splitConnAfterFit: string;
   splitCapsMissing: string;
   splitUniformClearance: string;
   splitConnResultScope: string;

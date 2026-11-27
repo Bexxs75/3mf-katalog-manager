@@ -144,7 +144,11 @@ pub fn read_gcode<R: Read + Seek>(source: &mut R) -> Result<GcodeRead, GcodeErro
     let mut magic = [0u8; 4];
     let got = read_up_to(source, &mut magic)?;
     source.seek(SeekFrom::Start(0))?;
-    let raw = if got == 4 && &magic == bgcode::MAGIC { bgcode::read(source, len)? } else { text::read(source, len)? };
+    let raw = if got == 4 && &magic == bgcode::MAGIC {
+        bgcode::read(source, len)?
+    } else {
+        text::read(source, len)?
+    };
     Ok(interpret::interpret(raw))
 }
 
@@ -211,7 +215,10 @@ pub fn import_gcode<R: Read + Seek>(source: &mut R) -> GcodeImport {
             };
             let mut record = PrintInfoRecord::from_print_info(&info, read_at);
             record.reader_version = GCODE_READER_VERSION;
-            GcodeImport { print_info: Some(record.validated()), ..GcodeImport::default() }
+            GcodeImport {
+                print_info: Some(record.validated()),
+                ..GcodeImport::default()
+            }
         }
         Err(error) => {
             log::warn!(target: "gcode", "G-code file could not be read: {}", error.code().as_str());
@@ -263,7 +270,10 @@ impl Raw {
     pub fn put(&mut self, key: &str, value: &str) {
         let key = key.trim();
         let value = value.trim();
-        if key.is_empty() || key.chars().count() > MAX_KEY_CHARS || value.chars().count() > MAX_VALUE_CHARS {
+        if key.is_empty()
+            || key.chars().count() > MAX_KEY_CHARS
+            || value.chars().count() > MAX_VALUE_CHARS
+        {
             return;
         }
         if self.kv.len() >= MAX_KEYS && !self.kv.contains_key(key) {
@@ -294,7 +304,16 @@ impl Raw {
         .replace('_', " ");
         let version = version
             .map(|v| v.split('+').next().unwrap_or(v))
-            .map(|v| if v.len() > 1 && v.starts_with('V') && v[1..].starts_with(|c: char| c.is_ascii_digit()) { &v[1..] } else { v })
+            .map(|v| {
+                if v.len() > 1
+                    && v.starts_with('V')
+                    && v[1..].starts_with(|c: char| c.is_ascii_digit())
+                {
+                    &v[1..]
+                } else {
+                    v
+                }
+            })
             .filter(|v| !v.is_empty());
         let label = match version {
             Some(v) => format!("{name} {v}"),

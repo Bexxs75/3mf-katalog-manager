@@ -55,7 +55,7 @@ impl Fixture {
             _instance_lock: None,
             fileops: None,
             fileops_safety: Mutex::new(crate::fileops_safety::FileOpsSafety::new(2000)),
-            uploads:None,
+            uploads: None,
             writer: write.then(|| WriteGate::new(db::open_read_write(&path).unwrap())),
             config,
             clock: time.clone(),
@@ -142,18 +142,48 @@ async fn all_disabled_commands_leave_catalog_hash_and_sidecar_names_unchanged() 
         n
     };
     let before = names();
-    assert_eq!(WRITE_COMMANDS.iter().collect::<std::collections::HashSet<_>>().len(), WRITE_COMMANDS.len());
-    assert_eq!(crate::write::ROUTE_WRITES, &["add_companion", "backup_upload", "backup_discard", "backup_restore"]);
-    assert!(!WRITE_COMMANDS.contains(&"add_companion"), "the upload is a route, not an invoke command");
+    assert_eq!(
+        WRITE_COMMANDS
+            .iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        WRITE_COMMANDS.len()
+    );
+    assert_eq!(
+        crate::write::ROUTE_WRITES,
+        &[
+            "add_companion",
+            "backup_upload",
+            "backup_discard",
+            "backup_restore"
+        ]
+    );
+    assert!(
+        !WRITE_COMMANDS.contains(&"add_companion"),
+        "the upload is a route, not an invoke command"
+    );
     assert_eq!(crate::READ_COMMANDS.len(), 48);
     for cmd in WRITE_COMMANDS {
         assert_eq!(f.send(cmd, json!({})).await.status(), 404, "{cmd}");
     }
-    for (method, path) in [(Method::POST, "/api/backup/upload"), (Method::DELETE, "/api/backup/staging/unknown")] {
-        let mut req = f.request("", Body::empty(), Some(&f.session), Some("http://localhost:8080"), true);
+    for (method, path) in [
+        (Method::POST, "/api/backup/upload"),
+        (Method::DELETE, "/api/backup/staging/unknown"),
+    ] {
+        let mut req = f.request(
+            "",
+            Body::empty(),
+            Some(&f.session),
+            Some("http://localhost:8080"),
+            true,
+        );
         *req.method_mut() = method;
         *req.uri_mut() = path.parse().unwrap();
-        assert_eq!(router(f.app.clone()).oneshot(req).await.unwrap().status(), 404, "{path}");
+        assert_eq!(
+            router(f.app.clone()).oneshot(req).await.unwrap().status(),
+            404,
+            "{path}"
+        );
     }
     assert_eq!(
         Sha256::digest(std::fs::read(&f.app.config.db_path).unwrap()),
@@ -1063,7 +1093,15 @@ async fn manager_http_all_writes_round_trip_and_rejected_commands_stay_closed() 
         "set_printer_job_failure",
         "pick_and_read_image",
     ] {
-        assert_eq!(f.send(cmd, json!({})).await.status(), if printer_service::command(cmd) { 403 } else { 404 }, "{cmd}");
+        assert_eq!(
+            f.send(cmd, json!({})).await.status(),
+            if printer_service::command(cmd) {
+                403
+            } else {
+                404
+            },
+            "{cmd}"
+        );
     }
 }
 #[tokio::test]
@@ -1071,8 +1109,20 @@ async fn manager_http_auth_csrf_and_nonimage_body_limits_cover_every_write() {
     let f = Fixture::new(true);
     // Selected by name, not by position: file operations and the commands named here are
     // exercised with their own bodies elsewhere.
-    let own_tests = ["remove_files_from_catalog", "start_source_import", "start_upload_import", "discard_upload", "cancel_import", "set_favorite", "set_print_status", "add_tag"];
-    for cmd in WRITE_COMMANDS.iter().filter(|c| !crate::write::FILE_OPS_COMMANDS.contains(c) && !own_tests.contains(c)) {
+    let own_tests = [
+        "remove_files_from_catalog",
+        "start_source_import",
+        "start_upload_import",
+        "discard_upload",
+        "cancel_import",
+        "set_favorite",
+        "set_print_status",
+        "add_tag",
+    ];
+    for cmd in WRITE_COMMANDS
+        .iter()
+        .filter(|c| !crate::write::FILE_OPS_COMMANDS.contains(c) && !own_tests.contains(c))
+    {
         for (session, csrf, status) in [(None, false, 401), (Some(&f.session), false, 403)] {
             let request = f.request(
                 cmd,
@@ -1209,7 +1259,12 @@ async fn manager_http_images_large_bodies_chunked_overflow_and_strict_nested_dto
 }
 #[tokio::test(start_paused = true)]
 async fn manager_image_admission_rate_and_logout_during_body_wait() {
-    for cmd in ["add_filament_spool", "update_filament_spool", "set_render_snapshot", "set_custom_image"] {
+    for cmd in [
+        "add_filament_spool",
+        "update_filament_spool",
+        "set_render_snapshot",
+        "set_custom_image",
+    ] {
         let f = Fixture::new(true);
         let gate = f.app.writer.as_ref().unwrap();
         let permits = gate.admission.clone().acquire_many_owned(33).await.unwrap();
@@ -1350,19 +1405,29 @@ async fn manager_http_image_patch_preserves_replaces_clears_and_rejects_invalid(
     input["id"] = created["id"].clone();
     input.as_object_mut().unwrap().remove("imagePng");
     input["material"] = json!("PETG");
-    let response = f.send("update_filament_spool", json!({"spool":input})).await;
+    let response = f
+        .send("update_filament_spool", json!({"spool":input}))
+        .await;
     assert_eq!(response.status(), 200);
     assert_eq!(value(response).await["material"], "PETG");
     let c = db::connect(&f.dir.join("catalog.db")).unwrap();
     let id = created["id"].as_str().unwrap().parse().unwrap();
-    assert_eq!(db::get_filament_spool(&c, id).unwrap().image_png, Some(vec![137,80,78,71,13,10,26,10]));
+    assert_eq!(
+        db::get_filament_spool(&c, id).unwrap().image_png,
+        Some(vec![137, 80, 78, 71, 13, 10, 26, 10])
+    );
     for (image, status, expected) in [
-        (json!("/9j/"), 200, Some(vec![255,216,255])),
-        (json!("R0lGODlh"), 422, Some(vec![255,216,255])),
+        (json!("/9j/"), 200, Some(vec![255, 216, 255])),
+        (json!("R0lGODlh"), 422, Some(vec![255, 216, 255])),
         (Value::Null, 200, None),
     ] {
         input["imagePng"] = image;
-        assert_eq!(f.send("update_filament_spool", json!({"spool":input})).await.status(), status);
+        assert_eq!(
+            f.send("update_filament_spool", json!({"spool":input}))
+                .await
+                .status(),
+            status
+        );
         assert_eq!(db::get_filament_spool(&c, id).unwrap().image_png, expected);
     }
 }
@@ -1370,19 +1435,38 @@ async fn manager_http_image_patch_preserves_replaces_clears_and_rejects_invalid(
 #[tokio::test]
 async fn manager_http_printer_details_reject_unknown_keys_without_changes() {
     let f = Fixture::new(true);
-    let p = value(f.send("add_printer", json!({"name":"P","holderName":"H"})).await).await;
-    assert_eq!(f.send("update_printer_details", json!({"id":p["id"],"details":{"manufacturer":"Changed","nozzleMM":0.4}})).await.status(), 422);
+    let p = value(
+        f.send("add_printer", json!({"name":"P","holderName":"H"}))
+            .await,
+    )
+    .await;
+    assert_eq!(
+        f.send(
+            "update_printer_details",
+            json!({"id":p["id"],"details":{"manufacturer":"Changed","nozzleMM":0.4}})
+        )
+        .await
+        .status(),
+        422
+    );
     assert_eq!(value(f.send("list_printers", json!({})).await).await[0], p);
 }
 
 #[tokio::test]
 async fn session_explicitly_reports_upload_disabled() {
     let fixture = Fixture::new(true);
-    let request = Request::builder().uri("/api/session").header("host", "localhost:8080")
-        .header("cookie", format!("katalog_session={}", fixture.session.token))
-        .body(Body::empty()).unwrap();
+    let request = Request::builder()
+        .uri("/api/session")
+        .header("host", "localhost:8080")
+        .header(
+            "cookie",
+            format!("katalog_session={}", fixture.session.token),
+        )
+        .body(Body::empty())
+        .unwrap();
     let response = router(fixture.app.clone()).oneshot(request).await.unwrap();
-    let value: Value = serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
+    let value: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
     assert_eq!(value["uploadable"], false);
 }
 
@@ -1475,69 +1559,137 @@ async fn catalog_removal_is_atomic_strict_and_preserves_disk() {
     std::fs::write(&disk, b"unchanged").unwrap();
     {
         let c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        c.execute("UPDATE files SET path=?1 WHERE id=?2", [disk.to_str().unwrap(), f.id.as_str()]).unwrap();
+        c.execute(
+            "UPDATE files SET path=?1 WHERE id=?2",
+            [disk.to_str().unwrap(), f.id.as_str()],
+        )
+        .unwrap();
         c.execute_batch("INSERT INTO tags VALUES(1,'keep',1); INSERT INTO file_tags VALUES(1,1); INSERT INTO collections VALUES(1,'keep','today'); INSERT INTO collection_files VALUES(1,1,0);").unwrap();
     }
-    for args in [json!({"fileIds":[f.id,"9999"]}), json!({"fileIds":["9999",f.id]})] {
-        assert_eq!(f.send("remove_files_from_catalog",args).await.status(),404);
+    for args in [
+        json!({"fileIds":[f.id,"9999"]}),
+        json!({"fileIds":["9999",f.id]}),
+    ] {
+        assert_eq!(
+            f.send("remove_files_from_catalog", args).await.status(),
+            404
+        );
         assert!(!f.favorite());
     }
-    for args in [json!({"fileIds":vec![f.id.clone();201]}),json!({"fileIds":[f.id],"extra":true}),json!({"fileIds":["0"]}),json!({"fileIds":["-1"]}),json!({"fileIds":["1.5"]})] {
-        assert_eq!(f.send("remove_files_from_catalog",args).await.status(),422);
+    for args in [
+        json!({"fileIds":vec![f.id.clone();201]}),
+        json!({"fileIds":[f.id],"extra":true}),
+        json!({"fileIds":["0"]}),
+        json!({"fileIds":["-1"]}),
+        json!({"fileIds":["1.5"]}),
+    ] {
+        assert_eq!(
+            f.send("remove_files_from_catalog", args).await.status(),
+            422
+        );
         assert!(!f.favorite());
     }
-    let r=f.send("remove_files_from_catalog",json!({"fileIds":[f.id,f.id]})).await;
-    assert_eq!(r.status(),200);
-    assert_eq!(value(r).await,json!(1));
-    let c=db::open_read_only(&f.app.config.db_path).unwrap();
-    for table in ["files","file_tags","collection_files"] {
-        assert_eq!(c.query_row(&format!("SELECT COUNT(*) FROM {table}"),[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    let r = f
+        .send("remove_files_from_catalog", json!({"fileIds":[f.id,f.id]}))
+        .await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(value(r).await, json!(1));
+    let c = db::open_read_only(&f.app.config.db_path).unwrap();
+    for table in ["files", "file_tags", "collection_files"] {
+        assert_eq!(
+            c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
     }
-    for table in ["tags","collections"] {
-        assert_eq!(c.query_row(&format!("SELECT COUNT(*) FROM {table}"),[],|r|r.get::<_,i64>(0)).unwrap(),1);
+    for table in ["tags", "collections"] {
+        assert_eq!(
+            c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
     }
-    assert_eq!(std::fs::read(disk).unwrap(),b"unchanged");
+    assert_eq!(std::fs::read(disk).unwrap(), b"unchanged");
 }
 
 #[tokio::test]
 async fn catalog_removal_requires_write_session_csrf_and_active_model() {
-    let disabled=Fixture::new(false);
-    assert_eq!(disabled.send("remove_files_from_catalog",json!({"fileIds":[disabled.id]})).await.status(),404);
-    let f=Fixture::new(true);
-    for (session,csrf,status) in [(None,false,401),(Some(&f.session),false,403)] {
-        let r=router(f.app.clone()).oneshot(f.request("remove_files_from_catalog",Body::from(json!({"fileIds":[f.id]}).to_string()),session,Some("http://localhost:8080"),csrf)).await.unwrap();
-        assert_eq!(r.status(),status);
+    let disabled = Fixture::new(false);
+    assert_eq!(
+        disabled
+            .send(
+                "remove_files_from_catalog",
+                json!({"fileIds":[disabled.id]})
+            )
+            .await
+            .status(),
+        404
+    );
+    let f = Fixture::new(true);
+    for (session, csrf, status) in [(None, false, 401), (Some(&f.session), false, 403)] {
+        let r = router(f.app.clone())
+            .oneshot(f.request(
+                "remove_files_from_catalog",
+                Body::from(json!({"fileIds":[f.id]}).to_string()),
+                session,
+                Some("http://localhost:8080"),
+                csrf,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), status);
     }
     {
-        let c=f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        db::soft_delete_file(&c,f.id.parse().unwrap(),Some("/trash/keep.stl"),"today").unwrap();
+        let c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        db::soft_delete_file(&c, f.id.parse().unwrap(), Some("/trash/keep.stl"), "today").unwrap();
     }
-    assert_eq!(f.send("remove_files_from_catalog",json!({"fileIds":[f.id]})).await.status(),404);
-    assert!(db::get_file(&db::open_read_only(&f.app.config.db_path).unwrap(),f.id.parse().unwrap()).unwrap().is_some());
+    assert_eq!(
+        f.send("remove_files_from_catalog", json!({"fileIds":[f.id]}))
+            .await
+            .status(),
+        404
+    );
+    assert!(db::get_file(
+        &db::open_read_only(&f.app.config.db_path).unwrap(),
+        f.id.parse().unwrap()
+    )
+    .unwrap()
+    .is_some());
 }
 
 #[tokio::test]
 async fn catalog_removal_rolls_back_delete_failure_and_counts_only_main_rows() {
-    let f=Fixture::new(true);
+    let f = Fixture::new(true);
     {
-        let c=f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        db::test_insert_minimal_file(&c,"/second.stl",None).unwrap();
+        let c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        db::test_insert_minimal_file(&c, "/second.stl", None).unwrap();
         c.execute_batch("CREATE TRIGGER reject_remove BEFORE DELETE ON files WHEN OLD.id=2 BEGIN SELECT RAISE(ABORT,'failure'); END;").unwrap();
     }
-    assert_eq!(f.send("remove_files_from_catalog",json!({"fileIds":["1","2"]})).await.status(),500);
-    let mut c=f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-    assert!(db::get_file(&c,1).unwrap().is_some());
-    assert!(db::get_file(&c,2).unwrap().is_some());
+    assert_eq!(
+        f.send("remove_files_from_catalog", json!({"fileIds":["1","2"]}))
+            .await
+            .status(),
+        500
+    );
+    let mut c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+    assert!(db::get_file(&c, 1).unwrap().is_some());
+    assert!(db::get_file(&c, 2).unwrap().is_some());
     c.execute_batch("DROP TRIGGER reject_remove; INSERT INTO tags VALUES(1,'keep',1); INSERT INTO file_tags VALUES(1,1);").unwrap();
-    let result=katalog_core::write::web::remove_files_from_catalog(&mut c,&[1,1,2]).unwrap();
-    assert_eq!(result.value,2);
-    assert_eq!(result.changes,2);
+    let result = katalog_core::write::web::remove_files_from_catalog(&mut c, &[1, 1, 2]).unwrap();
+    assert_eq!(result.value, 2);
+    assert_eq!(result.changes, 2);
 }
 
 #[tokio::test]
 async fn restock_and_consume_resin_http_round_trip_and_strict_errors() {
     let f = Fixture::new(true);
-    let filament = value(f.send("add_filament_spool", json!({"spool":manager_spool()})).await).await;
+    let filament = value(
+        f.send("add_filament_spool", json!({"spool":manager_spool()}))
+            .await,
+    )
+    .await;
     let mut resin = manager_spool();
     resin["kind"] = json!("resin");
     resin["diameterMm"] = json!(0);
@@ -1550,34 +1702,117 @@ async fn restock_and_consume_resin_http_round_trip_and_strict_errors() {
     assert_eq!(created.as_array().unwrap().len(), 2);
     assert_eq!(created[0]["originalWeightG"], json!(750.0));
     assert_eq!(created[0]["location"], json!("Shelf B"));
-    assert_eq!(value(f.send("list_filament_spools", json!({})).await).await.as_array().unwrap().len(), 4);
+    assert_eq!(
+        value(f.send("list_filament_spools", json!({})).await)
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
 
-    let r = f.send("consume_resin", json!({"spoolId":bottle["id"],"amountMl":25.44})).await;
+    let r = f
+        .send(
+            "consume_resin",
+            json!({"spoolId":bottle["id"],"amountMl":25.44}),
+        )
+        .await;
     assert_eq!(r.status(), 200);
     assert_eq!(value(r).await["remainingWeightG"], json!(74.6));
 
     for (cmd, args, status) in [
-        ("restock_filament_spool", json!({"templateId":filament["id"],"count":21,"weight":1}), 422),
-        ("restock_filament_spool", json!({"templateId":filament["id"],"count":0,"weight":1}), 422),
-        ("restock_filament_spool", json!({"templateId":filament["id"],"count":1,"weight":0}), 422),
-        ("restock_filament_spool", json!({"templateId":filament["id"],"count":1,"weight":1,"price":-1}), 422),
-        ("restock_filament_spool", json!({"templateId":"999999","count":1,"weight":1}), 404),
-        ("restock_filament_spool", json!({"templateId":filament["id"],"count":1.5,"weight":1}), 400),
-        ("restock_filament_spool", json!({"templateId":filament["id"],"count":"1","weight":1}), 400),
-        ("restock_filament_spool", json!({"templateId":filament["id"],"count":1,"weight":"1"}), 400),
-        ("restock_filament_spool", json!({"templateId":1,"count":1,"weight":1}), 400),
-        ("restock_filament_spool", json!({"templateId":filament["id"],"count":1}), 400),
-        ("consume_resin", json!({"spoolId":bottle["id"],"amountMl":0}), 422),
-        ("consume_resin", json!({"spoolId":bottle["id"],"amountMl":-3}), 422),
-        ("consume_resin", json!({"spoolId":bottle["id"],"amountMl":"3"}), 400),
-        ("consume_resin", json!({"spoolId":filament["id"],"amountMl":3}), 422),
-        ("consume_resin", json!({"spoolId":"999999","amountMl":3}), 404),
+        (
+            "restock_filament_spool",
+            json!({"templateId":filament["id"],"count":21,"weight":1}),
+            422,
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":filament["id"],"count":0,"weight":1}),
+            422,
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":filament["id"],"count":1,"weight":0}),
+            422,
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":filament["id"],"count":1,"weight":1,"price":-1}),
+            422,
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":"999999","count":1,"weight":1}),
+            404,
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":filament["id"],"count":1.5,"weight":1}),
+            400,
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":filament["id"],"count":"1","weight":1}),
+            400,
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":filament["id"],"count":1,"weight":"1"}),
+            400,
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":1,"count":1,"weight":1}),
+            400,
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":filament["id"],"count":1}),
+            400,
+        ),
+        (
+            "consume_resin",
+            json!({"spoolId":bottle["id"],"amountMl":0}),
+            422,
+        ),
+        (
+            "consume_resin",
+            json!({"spoolId":bottle["id"],"amountMl":-3}),
+            422,
+        ),
+        (
+            "consume_resin",
+            json!({"spoolId":bottle["id"],"amountMl":"3"}),
+            400,
+        ),
+        (
+            "consume_resin",
+            json!({"spoolId":filament["id"],"amountMl":3}),
+            422,
+        ),
+        (
+            "consume_resin",
+            json!({"spoolId":"999999","amountMl":3}),
+            404,
+        ),
         ("consume_resin", json!({"spoolId":"abc","amountMl":3}), 400),
         ("consume_resin", json!({"amountMl":3}), 400),
     ] {
-        assert_eq!(f.send(cmd, args.clone()).await.status(), status, "{cmd} {args}");
+        assert_eq!(
+            f.send(cmd, args.clone()).await.status(),
+            status,
+            "{cmd} {args}"
+        );
     }
-    assert_eq!(value(f.send("list_filament_spools", json!({})).await).await.as_array().unwrap().len(), 4);
+    assert_eq!(
+        value(f.send("list_filament_spools", json!({})).await)
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
 }
 
 #[tokio::test]
@@ -1589,7 +1824,13 @@ async fn restock_and_consume_resin_need_write_mode_and_a_session() {
     let f = Fixture::new(true);
     for cmd in ["restock_filament_spool", "consume_resin"] {
         let r = router(f.app.clone())
-            .oneshot(f.request(cmd, Body::from("{}"), None, Some("http://localhost:8080"), true))
+            .oneshot(f.request(
+                cmd,
+                Body::from("{}"),
+                None,
+                Some("http://localhost:8080"),
+                true,
+            ))
             .await
             .unwrap();
         assert_eq!(r.status(), 401, "{cmd}");
@@ -1604,14 +1845,33 @@ async fn auto_tag_block_list_http_round_trip_and_strict_errors() {
 
     // Blocking twice, in another language and case, ends in one entry (idempotent).
     for tag in ["Multicolor", "MEHRFARBIG", "  multicolore "] {
-        assert_eq!(f.send("block_auto_tag", json!({"tag":tag})).await.status(), 200, "{tag}");
+        assert_eq!(
+            f.send("block_auto_tag", json!({"tag":tag})).await.status(),
+            200,
+            "{tag}"
+        );
     }
-    assert_eq!(f.send("block_auto_tag", json!({"tag":"Zahnrad"})).await.status(), 200);
+    assert_eq!(
+        f.send("block_auto_tag", json!({"tag":"Zahnrad"}))
+            .await
+            .status(),
+        200
+    );
     assert_eq!(list().await, json!(["mehrfarbig", "zahnrad"]));
 
     // Lifting a block that is not there is fine too.
-    assert_eq!(f.send("unblock_auto_tag", json!({"tag":"zahnrad"})).await.status(), 200);
-    assert_eq!(f.send("unblock_auto_tag", json!({"tag":"zahnrad"})).await.status(), 200);
+    assert_eq!(
+        f.send("unblock_auto_tag", json!({"tag":"zahnrad"}))
+            .await
+            .status(),
+        200
+    );
+    assert_eq!(
+        f.send("unblock_auto_tag", json!({"tag":"zahnrad"}))
+            .await
+            .status(),
+        200
+    );
     assert_eq!(list().await, json!(["mehrfarbig"]));
 
     let long = "x".repeat(101);
@@ -1628,7 +1888,11 @@ async fn auto_tag_block_list_http_round_trip_and_strict_errors() {
         ("unblock_auto_tag", json!({"tag":["a"]}), 400),
         ("unblock_auto_tag", json!({}), 400),
     ] {
-        assert_eq!(f.send(cmd, args.clone()).await.status(), status, "{cmd} {args}");
+        assert_eq!(
+            f.send(cmd, args.clone()).await.status(),
+            status,
+            "{cmd} {args}"
+        );
     }
     assert_eq!(list().await, json!(["mehrfarbig"]));
 }
@@ -1639,7 +1903,9 @@ async fn suggested_auto_tags_http_reads_one_model_and_rejects_bad_ids() {
     let c = katalog_core::db::connect(&f.app.config.db_path).unwrap();
     let id = katalog_core::db::test_insert_minimal_file(&c, "/Kabelhalter_v3.3mf", None).unwrap();
     drop(c);
-    let r = f.send("list_suggested_auto_tags", json!({"fileId":id.to_string()})).await;
+    let r = f
+        .send("list_suggested_auto_tags", json!({"fileId":id.to_string()}))
+        .await;
     assert_eq!(r.status(), 200);
     assert_eq!(value(r).await, json!(["kabelhalter"]));
     for (args, status) in [
@@ -1648,7 +1914,13 @@ async fn suggested_auto_tags_http_reads_one_model_and_rejects_bad_ids() {
         (json!({"fileId":1}), 400),
         (json!({}), 400),
     ] {
-        assert_eq!(f.send("list_suggested_auto_tags", args.clone()).await.status(), status, "{args}");
+        assert_eq!(
+            f.send("list_suggested_auto_tags", args.clone())
+                .await
+                .status(),
+            status,
+            "{args}"
+        );
     }
 }
 
@@ -1661,12 +1933,21 @@ async fn auto_tag_block_commands_need_write_mode_and_a_session() {
     let f = Fixture::new(true);
     for cmd in ["block_auto_tag", "unblock_auto_tag"] {
         let r = router(f.app.clone())
-            .oneshot(f.request(cmd, Body::from(r#"{"tag":"x"}"#), None, Some("http://localhost:8080"), true))
+            .oneshot(f.request(
+                cmd,
+                Body::from(r#"{"tag":"x"}"#),
+                None,
+                Some("http://localhost:8080"),
+                true,
+            ))
             .await
             .unwrap();
         assert_eq!(r.status(), 401, "{cmd}");
     }
-    assert_eq!(value(f.send("list_blocked_auto_tags", json!({})).await).await, json!([]));
+    assert_eq!(
+        value(f.send("list_blocked_auto_tags", json!({})).await).await,
+        json!([])
+    );
 }
 
 mod request_id_tests {
@@ -1674,31 +1955,50 @@ mod request_id_tests {
     const KEY: &str = "0123456789abcdef-key-one";
     impl Fixture {
         fn keyed(&self, cmd: &str, args: &Value, key: Option<&str>, session: &Session) -> Request {
-            let mut r = self.request(cmd, Body::from(args.to_string()), Some(session), Some("http://localhost:8080"), true);
+            let mut r = self.request(
+                cmd,
+                Body::from(args.to_string()),
+                Some(session),
+                Some("http://localhost:8080"),
+                true,
+            );
             if let Some(key) = key {
                 r.headers_mut().insert("x-request-id", key.parse().unwrap());
             }
             r
         }
         async fn send_keyed(&self, cmd: &str, args: Value, key: Option<&str>) -> Response {
-            router(self.app.clone()).oneshot(self.keyed(cmd, &args, key, &self.session)).await.unwrap()
+            router(self.app.clone())
+                .oneshot(self.keyed(cmd, &args, key, &self.session))
+                .await
+                .unwrap()
         }
         async fn collections(&self) -> usize {
-            value(self.send("list_collections", json!({})).await).await.as_array().unwrap().len()
+            value(self.send("list_collections", json!({})).await)
+                .await
+                .as_array()
+                .unwrap()
+                .len()
         }
     }
     fn replayed(r: &Response) -> bool {
-        r.headers().get("x-idempotent-replay").is_some_and(|v| v == "1")
+        r.headers()
+            .get("x-idempotent-replay")
+            .is_some_and(|v| v == "1")
     }
 
     #[tokio::test]
     async fn same_key_twice_creates_once_and_replays_identical_answer() {
         let f = Fixture::new(true);
-        let first = f.send_keyed("create_collection", json!({"name":"one"}), Some(KEY)).await;
+        let first = f
+            .send_keyed("create_collection", json!({"name":"one"}), Some(KEY))
+            .await;
         assert_eq!(first.status(), 200);
         assert!(!replayed(&first));
         let first = value(first).await;
-        let second = f.send_keyed("create_collection", json!({"name":"one"}), Some(KEY)).await;
+        let second = f
+            .send_keyed("create_collection", json!({"name":"one"}), Some(KEY))
+            .await;
         assert_eq!(second.status(), 200);
         assert!(replayed(&second));
         assert_eq!(value(second).await, first);
@@ -1707,32 +2007,65 @@ mod request_id_tests {
     #[tokio::test]
     async fn counting_command_is_not_applied_twice() {
         let f = Fixture::new(true);
-        let filament = value(f.send("add_filament_spool", json!({"spool":manager_spool()})).await).await;
+        let filament = value(
+            f.send("add_filament_spool", json!({"spool":manager_spool()}))
+                .await,
+        )
+        .await;
         let args = json!({"templateId":filament["id"],"count":2,"weight":750.0});
         for _ in 0..2 {
-            assert_eq!(f.send_keyed("restock_filament_spool", args.clone(), Some(KEY)).await.status(), 200);
+            assert_eq!(
+                f.send_keyed("restock_filament_spool", args.clone(), Some(KEY))
+                    .await
+                    .status(),
+                200
+            );
         }
-        assert_eq!(value(f.send("list_filament_spools", json!({})).await).await.as_array().unwrap().len(), 3);
+        assert_eq!(
+            value(f.send("list_filament_spools", json!({})).await)
+                .await
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
     }
     #[tokio::test]
     async fn same_key_with_other_arguments_or_command_is_rejected() {
         let f = Fixture::new(true);
-        f.send_keyed("create_collection", json!({"name":"one"}), Some(KEY)).await;
-        let r = f.send_keyed("create_collection", json!({"name":"two"}), Some(KEY)).await;
+        f.send_keyed("create_collection", json!({"name":"one"}), Some(KEY))
+            .await;
+        let r = f
+            .send_keyed("create_collection", json!({"name":"two"}), Some(KEY))
+            .await;
         assert_eq!(r.status(), 422);
         assert_eq!(value(r).await["kind"], "request_id_reused");
-        let r = f.send_keyed("add_printer", json!({"name":"one","holderName":"H"}), Some(KEY)).await;
+        let r = f
+            .send_keyed(
+                "add_printer",
+                json!({"name":"one","holderName":"H"}),
+                Some(KEY),
+            )
+            .await;
         assert_eq!(r.status(), 422);
         assert_eq!(f.collections().await, 1);
     }
     #[tokio::test]
     async fn different_keys_or_no_key_execute_each_time() {
         let f = Fixture::new(true);
-        f.send_keyed("create_collection", json!({"name":"one"}), Some(KEY)).await;
-        f.send_keyed("create_collection", json!({"name":"one"}), Some("0123456789abcdef-key-two")).await;
+        f.send_keyed("create_collection", json!({"name":"one"}), Some(KEY))
+            .await;
+        f.send_keyed(
+            "create_collection",
+            json!({"name":"one"}),
+            Some("0123456789abcdef-key-two"),
+        )
+        .await;
         assert_eq!(f.collections().await, 2);
         for _ in 0..2 {
-            let r = f.send_keyed("create_collection", json!({"name":"one"}), None).await;
+            let r = f
+                .send_keyed("create_collection", json!({"name":"one"}), None)
+                .await;
             assert_eq!(r.status(), 200);
             assert!(!replayed(&r));
         }
@@ -1742,21 +2075,39 @@ mod request_id_tests {
     async fn malformed_or_repeated_header_is_rejected_before_any_work() {
         let f = Fixture::new(true);
         for key in ["short", "0123456789abcdef!!!!", &"a".repeat(65)] {
-            let r = f.send_keyed("create_collection", json!({"name":"one"}), Some(key)).await;
+            let r = f
+                .send_keyed("create_collection", json!({"name":"one"}), Some(key))
+                .await;
             assert_eq!(r.status(), 400, "{key}");
             assert_eq!(value(r).await["kind"], "request_id_invalid");
         }
-        let mut req = f.keyed("create_collection", &json!({"name":"one"}), Some(KEY), &f.session);
-        req.headers_mut().append("x-request-id", "0123456789abcdef-key-two".parse().unwrap());
-        assert_eq!(router(f.app.clone()).oneshot(req).await.unwrap().status(), 400);
+        let mut req = f.keyed(
+            "create_collection",
+            &json!({"name":"one"}),
+            Some(KEY),
+            &f.session,
+        );
+        req.headers_mut()
+            .append("x-request-id", "0123456789abcdef-key-two".parse().unwrap());
+        assert_eq!(
+            router(f.app.clone()).oneshot(req).await.unwrap().status(),
+            400
+        );
         assert_eq!(f.collections().await, 0);
     }
     #[tokio::test]
     async fn access_checks_run_before_the_key_is_looked_at() {
         let f = Fixture::new(true);
-        f.send_keyed("create_collection", json!({"name":"one"}), Some(KEY)).await;
-        let mut req = f.keyed("create_collection", &json!({"name":"one"}), Some(KEY), &f.session);
-        req.headers_mut().insert("x-csrf-token", "wrong".parse().unwrap());
+        f.send_keyed("create_collection", json!({"name":"one"}), Some(KEY))
+            .await;
+        let mut req = f.keyed(
+            "create_collection",
+            &json!({"name":"one"}),
+            Some(KEY),
+            &f.session,
+        );
+        req.headers_mut()
+            .insert("x-csrf-token", "wrong".parse().unwrap());
         let r = router(f.app.clone()).oneshot(req).await.unwrap();
         assert_eq!(r.status(), 403);
         assert!(!replayed(&r));
@@ -1764,10 +2115,19 @@ mod request_id_tests {
     #[tokio::test]
     async fn other_session_cannot_read_or_collide_with_a_foreign_key() {
         let f = Fixture::new(true);
-        let first = value(f.send_keyed("create_collection", json!({"name":"one"}), Some(KEY)).await).await;
+        let first = value(
+            f.send_keyed("create_collection", json!({"name":"one"}), Some(KEY))
+                .await,
+        )
+        .await;
         let second = new_session(&mut f.app.data.lock().unwrap(), "second", 100).unwrap();
         let r = router(f.app.clone())
-            .oneshot(f.keyed("create_collection", &json!({"name":"one"}), Some(KEY), &second))
+            .oneshot(f.keyed(
+                "create_collection",
+                &json!({"name":"one"}),
+                Some(KEY),
+                &second,
+            ))
             .await
             .unwrap();
         assert_eq!(r.status(), 200);
@@ -1786,11 +2146,21 @@ mod request_id_tests {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         let abandoned = tokio::time::timeout(
             std::time::Duration::from_millis(200),
-            router(f.app.clone()).oneshot(f.keyed("create_collection", &json!({"name":"slow"}), Some(KEY), &f.session)),
+            router(f.app.clone()).oneshot(f.keyed(
+                "create_collection",
+                &json!({"name":"slow"}),
+                Some(KEY),
+                &f.session,
+            )),
         )
         .await;
-        assert!(abandoned.is_err(), "request must be cancelled while the database is busy");
-        let retry = f.send_keyed("create_collection", json!({"name":"slow"}), Some(KEY)).await;
+        assert!(
+            abandoned.is_err(),
+            "request must be cancelled while the database is busy"
+        );
+        let retry = f
+            .send_keyed("create_collection", json!({"name":"slow"}), Some(KEY))
+            .await;
         assert_eq!(retry.status(), 200);
         assert!(replayed(&retry));
         holder.join().unwrap();
@@ -1805,10 +2175,14 @@ mod request_id_tests {
             std::thread::sleep(std::time::Duration::from_millis(5600));
         });
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        let busy = f.send_keyed("create_collection", json!({"name":"later"}), Some(KEY)).await;
+        let busy = f
+            .send_keyed("create_collection", json!({"name":"later"}), Some(KEY))
+            .await;
         assert_eq!(busy.status(), 503);
         holder.join().unwrap();
-        let retry = f.send_keyed("create_collection", json!({"name":"later"}), Some(KEY)).await;
+        let retry = f
+            .send_keyed("create_collection", json!({"name":"later"}), Some(KEY))
+            .await;
         assert_eq!(retry.status(), 200);
         assert!(!replayed(&retry));
         assert_eq!(f.collections().await, 1);
@@ -1853,7 +2227,10 @@ mod request_id_tests {
             f.send_keyed("create_collection", args.clone(), Some(KEY)),
         );
         hold.join().unwrap();
-        let mut outcomes: Vec<_> = [&a, &b, &c].iter().map(|r| (r.status().as_u16(), replayed(r))).collect();
+        let mut outcomes: Vec<_> = [&a, &b, &c]
+            .iter()
+            .map(|r| (r.status().as_u16(), replayed(r)))
+            .collect();
         outcomes.sort();
         assert_eq!(outcomes, [(200, false), (200, true), (503, false)]);
         assert_eq!(f.collections().await, 1);
@@ -1867,14 +2244,27 @@ mod request_id_tests {
             bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
             bytes
         });
-        let args = json!({"fileId":f.id,"printedAt":"2026-10-16T00:00:00.000Z","photoBase64":photo});
-        let first = f.send_keyed("add_print_log_entry", args.clone(), Some(KEY)).await;
+        let args =
+            json!({"fileId":f.id,"printedAt":"2026-10-16T00:00:00.000Z","photoBase64":photo});
+        let first = f
+            .send_keyed("add_print_log_entry", args.clone(), Some(KEY))
+            .await;
         assert_eq!(first.status(), 200);
-        assert!(to_bytes(first.into_body(), 10 * 1024 * 1024).await.unwrap().len() > crate::idempotency::MAX_BODY_BYTES);
+        assert!(
+            to_bytes(first.into_body(), 10 * 1024 * 1024)
+                .await
+                .unwrap()
+                .len()
+                > crate::idempotency::MAX_BODY_BYTES
+        );
         let second = f.send_keyed("add_print_log_entry", args, Some(KEY)).await;
         assert_eq!(second.status(), 409);
         assert_eq!(value(second).await["kind"], "request_id_result_unavailable");
-        let entries = value(f.send("list_print_log_entries", json!({"fileId":f.id})).await).await;
+        let entries = value(
+            f.send("list_print_log_entries", json!({"fileId":f.id}))
+                .await,
+        )
+        .await;
         assert_eq!(entries.as_array().unwrap().len(), 1);
     }
 }
@@ -1892,38 +2282,82 @@ mod custom_image_and_rescan_tests {
     }
     impl Fixture {
         fn catalog_path(&self, path: &std::path::Path) {
-            self.app.writer.as_ref().unwrap().conn.lock().unwrap()
-                .execute("UPDATE files SET path=?1 WHERE id=?2", [path.to_str().unwrap(), self.id.as_str()]).unwrap();
+            self.app
+                .writer
+                .as_ref()
+                .unwrap()
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE files SET path=?1 WHERE id=?2",
+                    [path.to_str().unwrap(), self.id.as_str()],
+                )
+                .unwrap();
         }
         fn stored_image(&self) -> Option<Vec<u8>> {
-            db::get_file(&db::open_read_only(&self.app.config.db_path).unwrap(), self.id.parse().unwrap())
-                .unwrap().unwrap().custom_image_png
+            db::get_file(
+                &db::open_read_only(&self.app.config.db_path).unwrap(),
+                self.id.parse().unwrap(),
+            )
+            .unwrap()
+            .unwrap()
+            .custom_image_png
         }
         fn stored_hash(&self) -> Option<String> {
-            db::get_file(&db::open_read_only(&self.app.config.db_path).unwrap(), self.id.parse().unwrap())
-                .unwrap().unwrap().content_hash
+            db::get_file(
+                &db::open_read_only(&self.app.config.db_path).unwrap(),
+                self.id.parse().unwrap(),
+            )
+            .unwrap()
+            .unwrap()
+            .content_hash
         }
         async fn send_raw(&self, cmd: &str, body: String, key: Option<&str>) -> Response {
-            let mut r = self.request(cmd, Body::from(body), Some(&self.session), Some("http://localhost:8080"), true);
-            if let Some(key) = key { r.headers_mut().insert("x-request-id", key.parse().unwrap()); }
+            let mut r = self.request(
+                cmd,
+                Body::from(body),
+                Some(&self.session),
+                Some("http://localhost:8080"),
+                true,
+            );
+            if let Some(key) = key {
+                r.headers_mut().insert("x-request-id", key.parse().unwrap());
+            }
             router(self.app.clone()).oneshot(r).await.unwrap()
         }
     }
     fn replayed(r: &Response) -> bool {
-        r.headers().get("x-idempotent-replay").is_some_and(|v| v == "1")
+        r.headers()
+            .get("x-idempotent-replay")
+            .is_some_and(|v| v == "1")
     }
 
     #[tokio::test]
     async fn both_commands_need_write_mode_and_a_session() {
         let off = Fixture::new(false);
         for cmd in ["set_custom_image", "rescan_file_metadata"] {
-            assert_eq!(off.send(cmd, json!({"fileId":off.id})).await.status(), 404, "{cmd}");
+            assert_eq!(
+                off.send(cmd, json!({"fileId":off.id})).await.status(),
+                404,
+                "{cmd}"
+            );
         }
         let f = Fixture::new(true);
         for cmd in ["set_custom_image", "rescan_file_metadata"] {
             for (session, csrf, status) in [(None, true, 401), (Some(&f.session), false, 403)] {
-                let req = f.request(cmd, Body::from(json!({"fileId":f.id,"imageBase64":png(0)}).to_string()), session, Some("http://localhost:8080"), csrf);
-                assert_eq!(router(f.app.clone()).oneshot(req).await.unwrap().status(), status, "{cmd}");
+                let req = f.request(
+                    cmd,
+                    Body::from(json!({"fileId":f.id,"imageBase64":png(0)}).to_string()),
+                    session,
+                    Some("http://localhost:8080"),
+                    csrf,
+                );
+                assert_eq!(
+                    router(f.app.clone()).oneshot(req).await.unwrap().status(),
+                    status,
+                    "{cmd}"
+                );
             }
         }
         assert_eq!(f.stored_image(), None);
@@ -1932,26 +2366,43 @@ mod custom_image_and_rescan_tests {
     #[tokio::test]
     async fn custom_image_is_stored_served_by_the_image_listing_and_validated() {
         let f = Fixture::new(true);
-        let ok = f.send("set_custom_image", json!({"fileId":f.id,"imageBase64":png(0)})).await;
+        let ok = f
+            .send(
+                "set_custom_image",
+                json!({"fileId":f.id,"imageBase64":png(0)}),
+            )
+            .await;
         assert_eq!(ok.status(), 200);
         // The answer stays small; the UI reloads the picture through the image listing.
         assert_eq!(value(ok).await, Value::Null);
         assert_eq!(f.stored_image().as_deref(), Some(&b"\x89PNG\r\n\x1a\n"[..]));
         let images = value(f.send("list_file_images", json!({"ids":[f.id]})).await).await;
-        assert!(images[0]["customImage"].as_str().unwrap().starts_with("data:image/"));
+        assert!(images[0]["customImage"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/"));
         for (args, status) in [
             (json!({"fileId":"999","imageBase64":png(0)}), 404),
             (json!({"fileId":f.id,"imageBase64":"!!"}), 422),
             (json!({"fileId":f.id,"imageBase64":""}), 422),
-            (json!({"fileId":f.id,"imageBase64":base64::engine::general_purpose::STANDARD.encode(b"GIF89a")}), 422),
+            (
+                json!({"fileId":f.id,"imageBase64":base64::engine::general_purpose::STANDARD.encode(b"GIF89a")}),
+                422,
+            ),
             (json!({"fileId":f.id,"imageBase64":png(0),"extra":1}), 422),
             (json!({"fileId":f.id}), 422),
             (json!({"fileId":7,"imageBase64":png(0)}), 422),
             (json!({"fileId":"abc","imageBase64":png(0)}), 400),
         ] {
-            assert_eq!(f.send("set_custom_image", args.clone()).await.status(), status, "{args}");
+            assert_eq!(
+                f.send("set_custom_image", args.clone()).await.status(),
+                status,
+                "{args}"
+            );
         }
-        let r = f.send("set_custom_image", json!({"fileId":f.id,"imageBase64":""})).await;
+        let r = f
+            .send("set_custom_image", json!({"fileId":f.id,"imageBase64":""}))
+            .await;
         assert_eq!(value(r).await["message"], "imageUploadUnsupported");
         assert_eq!(f.stored_image().as_deref(), Some(&b"\x89PNG\r\n\x1a\n"[..]));
     }
@@ -1961,11 +2412,22 @@ mod custom_image_and_rescan_tests {
         let f = Fixture::new(true);
         let base = crate::write::body_limit("set_favorite");
         assert_eq!(base, 16 * 1024);
-        assert_eq!(crate::write::body_limit("set_custom_image"), crate::write::body_limit("set_render_snapshot"));
+        assert_eq!(
+            crate::write::body_limit("set_custom_image"),
+            crate::write::body_limit("set_render_snapshot")
+        );
         assert!(crate::write::body_limit("set_custom_image") > 5 * 1024 * 1024);
         assert_eq!(crate::write::body_limit("rescan_file_metadata"), base);
         // 200 KB of picture is far beyond the normal write limit but fine for a cover image.
-        assert_eq!(f.send("set_custom_image", json!({"fileId":f.id,"imageBase64":png(150_000)})).await.status(), 200);
+        assert_eq!(
+            f.send(
+                "set_custom_image",
+                json!({"fileId":f.id,"imageBase64":png(150_000)})
+            )
+            .await
+            .status(),
+            200
+        );
         for cmd in ["set_favorite", "rescan_file_metadata", "add_tag"] {
             let padded = json!({"fileId":f.id,"padding":"x".repeat(base)}).to_string();
             assert_eq!(f.send_raw(cmd, padded, None).await.status(), 413, "{cmd}");
@@ -1974,14 +2436,30 @@ mod custom_image_and_rescan_tests {
         let mut max = vec![0; katalog_core::write::MAX_CUSTOM_IMAGE_BYTES];
         max[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
         let encoded = base64::engine::general_purpose::STANDARD.encode(&max);
-        assert_eq!(f.send("set_custom_image", json!({"fileId":f.id,"imageBase64":encoded})).await.status(), 200);
+        assert_eq!(
+            f.send(
+                "set_custom_image",
+                json!({"fileId":f.id,"imageBase64":encoded})
+            )
+            .await
+            .status(),
+            200
+        );
         assert_eq!(f.stored_image().unwrap().len(), max.len());
         let too_big = base64::engine::general_purpose::STANDARD.encode(vec![0; max.len() + 1]);
-        let r = f.send("set_custom_image", json!({"fileId":f.id,"imageBase64":too_big})).await;
+        let r = f
+            .send(
+                "set_custom_image",
+                json!({"fileId":f.id,"imageBase64":too_big}),
+            )
+            .await;
         assert_eq!(r.status(), 422);
         assert_eq!(value(r).await["message"], "imageUploadTooLarge");
         let body = " ".repeat(crate::write::body_limit("set_custom_image") + 1);
-        assert_eq!(f.send_raw("set_custom_image", body, None).await.status(), 413);
+        assert_eq!(
+            f.send_raw("set_custom_image", body, None).await.status(),
+            413
+        );
         assert_eq!(f.stored_image().unwrap().len(), max.len());
     }
 
@@ -1989,18 +2467,32 @@ mod custom_image_and_rescan_tests {
     async fn repeating_the_image_request_with_the_same_key_applies_it_once() {
         let f = Fixture::new(true);
         let args = json!({"fileId":f.id,"imageBase64":png(0)}).to_string();
-        let first = f.send_raw("set_custom_image", args.clone(), Some(KEY)).await;
+        let first = f
+            .send_raw("set_custom_image", args.clone(), Some(KEY))
+            .await;
         assert_eq!(first.status(), 200);
         assert!(!replayed(&first));
         // Out-of-band change: a second execution would overwrite it again.
-        f.app.writer.as_ref().unwrap().conn.lock().unwrap()
-            .execute("UPDATE files SET custom_image_png=x'ffd8ff'", []).unwrap();
+        f.app
+            .writer
+            .as_ref()
+            .unwrap()
+            .conn
+            .lock()
+            .unwrap()
+            .execute("UPDATE files SET custom_image_png=x'ffd8ff'", [])
+            .unwrap();
         let second = f.send_raw("set_custom_image", args, Some(KEY)).await;
         assert_eq!(second.status(), 200);
         assert!(replayed(&second));
         assert_eq!(f.stored_image().as_deref(), Some(&b"\xff\xd8\xff"[..]));
         let other = json!({"fileId":f.id,"imageBase64":png(5)}).to_string();
-        assert_eq!(f.send_raw("set_custom_image", other, Some(KEY)).await.status(), 422);
+        assert_eq!(
+            f.send_raw("set_custom_image", other, Some(KEY))
+                .await
+                .status(),
+            422
+        );
     }
 
     #[tokio::test]
@@ -2025,7 +2517,11 @@ mod custom_image_and_rescan_tests {
     async fn rescan_of_a_3mf_returns_and_stores_its_print_info() {
         let f = Fixture::new(true);
         let path = f.dir.join("project.3mf");
-        std::fs::write(&path, include_bytes!("../../katalog-core/tests/fixtures/synthetic-bambu-project.3mf")).unwrap();
+        std::fs::write(
+            &path,
+            include_bytes!("../../katalog-core/tests/fixtures/synthetic-bambu-project.3mf"),
+        )
+        .unwrap();
         f.catalog_path(&path);
         let before = value(f.send("list_files_by_ids", json!({"ids":[f.id]})).await).await;
         assert!(before[0]["printInfo"].is_null(), "not read yet");
@@ -2054,15 +2550,25 @@ mod custom_image_and_rescan_tests {
         assert_eq!(r.status(), 404);
         let text = value(r).await.to_string();
         assert!(text.contains("rescan_file_unavailable"), "{text}");
-        assert!(!text.contains("secret-name") && !text.contains(f.dir.to_str().unwrap()), "{text}");
+        assert!(
+            !text.contains("secret-name") && !text.contains(f.dir.to_str().unwrap()),
+            "{text}"
+        );
         let outside = std::env::temp_dir().join(format!("outside-{}.obj", f.id));
         std::fs::write(&outside, OBJ).unwrap();
         f.catalog_path(&outside);
         let r = f.send("rescan_file_metadata", json!({"fileId":f.id})).await;
         assert_eq!(r.status(), 404);
         let text = value(r).await.to_string();
-        assert!(text.contains("rescan_file_unavailable") && !text.contains("outside-"), "{text}");
-        assert_eq!(f.stored_hash(), None, "a refused rescan must not touch the record");
+        assert!(
+            text.contains("rescan_file_unavailable") && !text.contains("outside-"),
+            "{text}"
+        );
+        assert_eq!(
+            f.stored_hash(),
+            None,
+            "a refused rescan must not touch the record"
+        );
         let _ = std::fs::remove_file(&outside);
         let step = f.dir.join("part.step");
         std::fs::write(&step, b"ISO-10303-21;").unwrap();
@@ -2071,10 +2577,24 @@ mod custom_image_and_rescan_tests {
         assert_eq!(r.status(), 422);
         assert_eq!(value(r).await["message"], "rescan_step_unavailable");
         // Only the id is accepted from the client: a path argument is refused outright.
-        for args in [json!({"fileId":f.id,"path":"/etc/passwd"}), json!({}), json!({"fileId":"0"}), json!({"fileId":"x"})] {
-            assert_eq!(f.send("rescan_file_metadata", args.clone()).await.status(), 400, "{args}");
+        for args in [
+            json!({"fileId":f.id,"path":"/etc/passwd"}),
+            json!({}),
+            json!({"fileId":"0"}),
+            json!({"fileId":"x"}),
+        ] {
+            assert_eq!(
+                f.send("rescan_file_metadata", args.clone()).await.status(),
+                400,
+                "{args}"
+            );
         }
-        assert_eq!(f.send("rescan_file_metadata", json!({"fileId":"9999"})).await.status(), 404);
+        assert_eq!(
+            f.send("rescan_file_metadata", json!({"fileId":"9999"}))
+                .await
+                .status(),
+            404
+        );
     }
 
     #[tokio::test]
@@ -2084,14 +2604,24 @@ mod custom_image_and_rescan_tests {
         std::fs::write(&path, OBJ).unwrap();
         f.catalog_path(&path);
         let args = json!({"fileId":f.id}).to_string();
-        let first = f.send_raw("rescan_file_metadata", args.clone(), Some(KEY)).await;
+        let first = f
+            .send_raw("rescan_file_metadata", args.clone(), Some(KEY))
+            .await;
         assert_eq!(first.status(), 200);
         let first_hash = f.stored_hash();
         std::fs::write(&path, [OBJ, b"v 5 5 5\n"].concat()).unwrap();
-        let replay = f.send_raw("rescan_file_metadata", args.clone(), Some(KEY)).await;
+        let replay = f
+            .send_raw("rescan_file_metadata", args.clone(), Some(KEY))
+            .await;
         assert!(replayed(&replay));
         assert_eq!(f.stored_hash(), first_hash);
-        let fresh = f.send_raw("rescan_file_metadata", args, Some("0123456789abcdef-image-other")).await;
+        let fresh = f
+            .send_raw(
+                "rescan_file_metadata",
+                args,
+                Some("0123456789abcdef-image-other"),
+            )
+            .await;
         assert_eq!(fresh.status(), 200);
         assert_ne!(f.stored_hash(), first_hash);
     }
@@ -2106,15 +2636,28 @@ mod custom_image_and_rescan_tests {
         f.catalog_path(&path);
         REACHED.store(false, SeqCst);
         HOLD.store(true, SeqCst);
-        let request = f.request("rescan_file_metadata", Body::from(json!({"fileId":f.id}).to_string()), Some(&f.session), Some("http://localhost:8080"), true);
+        let request = f.request(
+            "rescan_file_metadata",
+            Body::from(json!({"fileId":f.id}).to_string()),
+            Some(&f.session),
+            Some("http://localhost:8080"),
+            true,
+        );
         let scan = tokio::spawn(router(f.app.clone()).oneshot(request));
         for _ in 0..1000 {
-            if REACHED.load(SeqCst) { break; }
+            if REACHED.load(SeqCst) {
+                break;
+            }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         assert!(REACHED.load(SeqCst), "scan never reached the parsed state");
         // The file is parsed but the write connection is free: another write goes straight through.
-        assert_eq!(f.send("set_favorite", json!({"fileId":f.id,"favorite":true})).await.status(), 200);
+        assert_eq!(
+            f.send("set_favorite", json!({"fileId":f.id,"favorite":true}))
+                .await
+                .status(),
+            200
+        );
         assert!(f.favorite());
         // Only one scan at a time; the waiting one is told to retry instead of queueing for ever.
         let second = f.send("rescan_file_metadata", json!({"fileId":f.id})).await;
@@ -2152,9 +2695,20 @@ mod custom_image_and_rescan_tests {
     #[tokio::test]
     async fn jpeg_and_webp_covers_are_accepted_over_http() {
         let f = Fixture::new(true);
-        for bytes in [&b"\xff\xd8\xff\xe0\x00\x10JFIF"[..], &b"RIFF\x04\x00\x00\x00WEBPVP8 "[..]] {
+        for bytes in [
+            &b"\xff\xd8\xff\xe0\x00\x10JFIF"[..],
+            &b"RIFF\x04\x00\x00\x00WEBPVP8 "[..],
+        ] {
             let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-            assert_eq!(f.send("set_custom_image", json!({"fileId":f.id,"imageBase64":encoded})).await.status(), 200);
+            assert_eq!(
+                f.send(
+                    "set_custom_image",
+                    json!({"fileId":f.id,"imageBase64":encoded})
+                )
+                .await
+                .status(),
+                200
+            );
             assert_eq!(f.stored_image().as_deref(), Some(bytes));
         }
     }
@@ -2163,15 +2717,40 @@ mod custom_image_and_rescan_tests {
     fn audit_records_both_commands_with_status_and_without_contents() {
         const CHILD: &str = "KATALOG_TEST_IMAGE_AUDIT_CHILD";
         if std::env::var_os(CHILD).is_some() {
-            tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-                let f = Fixture::new(true);
-                let path = f.dir.join("audit-secret.obj");
-                std::fs::write(&path, OBJ).unwrap();
-                f.catalog_path(&path);
-                assert_eq!(f.send("set_custom_image", json!({"fileId":f.id,"imageBase64":png(0)})).await.status(), 200);
-                assert_eq!(f.send("rescan_file_metadata", json!({"fileId":f.id})).await.status(), 200);
-                assert_eq!(f.send("set_custom_image", json!({"fileId":f.id,"imageBase64":"!!"})).await.status(), 422);
-            });
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    let f = Fixture::new(true);
+                    let path = f.dir.join("audit-secret.obj");
+                    std::fs::write(&path, OBJ).unwrap();
+                    f.catalog_path(&path);
+                    assert_eq!(
+                        f.send(
+                            "set_custom_image",
+                            json!({"fileId":f.id,"imageBase64":png(0)})
+                        )
+                        .await
+                        .status(),
+                        200
+                    );
+                    assert_eq!(
+                        f.send("rescan_file_metadata", json!({"fileId":f.id}))
+                            .await
+                            .status(),
+                        200
+                    );
+                    assert_eq!(
+                        f.send(
+                            "set_custom_image",
+                            json!({"fileId":f.id,"imageBase64":"!!"})
+                        )
+                        .await
+                        .status(),
+                        422
+                    );
+                });
             return;
         }
         let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -2179,12 +2758,33 @@ mod custom_image_and_rescan_tests {
             .env(CHILD, "1").output().unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(output.status.success(), "{stderr}");
-        let lines: Vec<_> = stderr.lines().filter(|l| l.starts_with("write time=")).collect();
+        let lines: Vec<_> = stderr
+            .lines()
+            .filter(|l| l.starts_with("write time="))
+            .collect();
         assert_eq!(lines.len(), 3, "{stderr}");
-        assert!(lines.iter().any(|l| l.contains("command=set_custom_image status=200")), "{stderr}");
-        assert!(lines.iter().any(|l| l.contains("command=rescan_file_metadata status=200")), "{stderr}");
-        assert!(lines.iter().any(|l| l.contains("command=set_custom_image status=422")), "{stderr}");
-        assert!(!stderr.contains("audit-secret") && !stderr.contains("iVBOR"), "{stderr}");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("command=set_custom_image status=200")),
+            "{stderr}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("command=rescan_file_metadata status=200")),
+            "{stderr}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("command=set_custom_image status=422")),
+            "{stderr}"
+        );
+        assert!(
+            !stderr.contains("audit-secret") && !stderr.contains("iVBOR"),
+            "{stderr}"
+        );
     }
 }
 
@@ -2193,32 +2793,130 @@ mod custom_image_and_rescan_tests {
 #[tokio::test]
 async fn write_rejections_answer_with_registered_codes() {
     let f = Fixture::new(true);
-    let p = value(f.send("add_printer", json!({"name":"P","holderName":"H"})).await).await;
-    let filament = value(f.send("add_filament_spool", json!({"spool":manager_spool()})).await).await;
+    let p = value(
+        f.send("add_printer", json!({"name":"P","holderName":"H"}))
+            .await,
+    )
+    .await;
+    let filament = value(
+        f.send("add_filament_spool", json!({"spool":manager_spool()}))
+            .await,
+    )
+    .await;
     let mut color = manager_spool();
     color["colorHex"] = json!("not-a-color");
     let mut kind = manager_spool();
     kind["kind"] = json!("plastic");
     let long_tag = "x".repeat(101);
     let cases = [
-        ("add_filament_spool", json!({"spool":color}), 422, json!({"message":"invalidColor","expected":true})),
-        ("add_filament_spool", json!({"spool":kind}), 422, json!({"message":"invalidMaterialKind","expected":true})),
-        ("restock_filament_spool", json!({"templateId":filament["id"],"count":21,"weight":1}), 422, json!({"message":"invalidCount","expected":true})),
-        ("restock_filament_spool", json!({"templateId":filament["id"],"count":1,"weight":0}), 422, json!({"message":"invalidAmount","expected":true})),
-        ("restock_filament_spool", json!({"templateId":"999999","count":1,"weight":1}), 404, json!({"message":"entryNotFound","expected":true})),
-        ("consume_resin", json!({"spoolId":filament["id"],"amountMl":3}), 422, json!({"message":"consumeOnlyResin","expected":true})),
-        ("update_printer_details", json!({"id":p["id"],"details":{"nozzleMm":5.0}}), 422, json!({"message":"printerNozzleOutOfRange","expected":true,"params":["0.1","2"]})),
-        ("update_printer_details", json!({"id":p["id"],"details":{"bedXMm":5000.0}}), 422, json!({"message":"printerBedOutOfRange","expected":true,"params":["X","1","2000"]})),
-        ("update_printer_details", json!({"id":p["id"],"details":{"model":"m".repeat(121)}}), 422, json!({"message":"printerModelTooLong","expected":true,"params":["120"]})),
-        ("add_printer", json!({"name":"  ","holderName":"H"}), 422, json!({"message":"printerNameEmpty","expected":true})),
-        ("add_tag", json!({"fileId":f.id,"tag":long_tag}), 422, json!({"message":"tagNameTooLong","expected":true,"params":["100"]})),
-        ("block_auto_tag", json!({"tag":""}), 422, json!({"message":"tagNameEmpty","expected":true})),
-        ("block_auto_tag", json!({"tag":"a\nb"}), 422, json!({"message":"tagNameInvalid","expected":true})),
-        ("set_print_status", json!({"fileId":f.id,"status":"burnt"}), 422, json!({"message":"invalidPrintStatus","expected":true})),
-        ("set_source_url", json!({"fileId":f.id,"url":"ftp://x"}), 422, json!({"message":"invalidSourceUrl","expected":true})),
-        ("remove_files_from_catalog", json!({"fileIds":["0"]}), 422, json!({"message":"invalidCatalogId","expected":true})),
-        ("remove_files_from_catalog", json!({"fileIds":["999999"]}), 404, json!({"message":"modelNotFoundOrTrashed","expected":true})),
-        ("set_custom_image", json!({"fileId":f.id,"imageBase64":"bad"}), 422, json!({"message":"imageUploadUnreadable","expected":true})),
+        (
+            "add_filament_spool",
+            json!({"spool":color}),
+            422,
+            json!({"message":"invalidColor","expected":true}),
+        ),
+        (
+            "add_filament_spool",
+            json!({"spool":kind}),
+            422,
+            json!({"message":"invalidMaterialKind","expected":true}),
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":filament["id"],"count":21,"weight":1}),
+            422,
+            json!({"message":"invalidCount","expected":true}),
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":filament["id"],"count":1,"weight":0}),
+            422,
+            json!({"message":"invalidAmount","expected":true}),
+        ),
+        (
+            "restock_filament_spool",
+            json!({"templateId":"999999","count":1,"weight":1}),
+            404,
+            json!({"message":"entryNotFound","expected":true}),
+        ),
+        (
+            "consume_resin",
+            json!({"spoolId":filament["id"],"amountMl":3}),
+            422,
+            json!({"message":"consumeOnlyResin","expected":true}),
+        ),
+        (
+            "update_printer_details",
+            json!({"id":p["id"],"details":{"nozzleMm":5.0}}),
+            422,
+            json!({"message":"printerNozzleOutOfRange","expected":true,"params":["0.1","2"]}),
+        ),
+        (
+            "update_printer_details",
+            json!({"id":p["id"],"details":{"bedXMm":5000.0}}),
+            422,
+            json!({"message":"printerBedOutOfRange","expected":true,"params":["X","1","2000"]}),
+        ),
+        (
+            "update_printer_details",
+            json!({"id":p["id"],"details":{"model":"m".repeat(121)}}),
+            422,
+            json!({"message":"printerModelTooLong","expected":true,"params":["120"]}),
+        ),
+        (
+            "add_printer",
+            json!({"name":"  ","holderName":"H"}),
+            422,
+            json!({"message":"printerNameEmpty","expected":true}),
+        ),
+        (
+            "add_tag",
+            json!({"fileId":f.id,"tag":long_tag}),
+            422,
+            json!({"message":"tagNameTooLong","expected":true,"params":["100"]}),
+        ),
+        (
+            "block_auto_tag",
+            json!({"tag":""}),
+            422,
+            json!({"message":"tagNameEmpty","expected":true}),
+        ),
+        (
+            "block_auto_tag",
+            json!({"tag":"a\nb"}),
+            422,
+            json!({"message":"tagNameInvalid","expected":true}),
+        ),
+        (
+            "set_print_status",
+            json!({"fileId":f.id,"status":"burnt"}),
+            422,
+            json!({"message":"invalidPrintStatus","expected":true}),
+        ),
+        (
+            "set_source_url",
+            json!({"fileId":f.id,"url":"ftp://x"}),
+            422,
+            json!({"message":"invalidSourceUrl","expected":true}),
+        ),
+        (
+            "remove_files_from_catalog",
+            json!({"fileIds":["0"]}),
+            422,
+            json!({"message":"invalidCatalogId","expected":true}),
+        ),
+        (
+            "remove_files_from_catalog",
+            json!({"fileIds":["999999"]}),
+            404,
+            json!({"message":"modelNotFoundOrTrashed","expected":true}),
+        ),
+        (
+            "set_custom_image",
+            json!({"fileId":f.id,"imageBase64":"bad"}),
+            422,
+            json!({"message":"imageUploadUnreadable","expected":true}),
+        ),
     ];
     for (cmd, args, status, expected) in cases {
         let r = f.send(cmd, args.clone()).await;
@@ -2228,9 +2926,17 @@ async fn write_rejections_answer_with_registered_codes() {
     }
     // A business rule of a database helper has German text of its own; the web
     // answers with the generic refusal instead of passing it on.
-    let r = f.send("add_unit", json!({"printerId":p["id"],"kind":"resin_vat","name":"Vat"})).await;
+    let r = f
+        .send(
+            "add_unit",
+            json!({"printerId":p["id"],"kind":"resin_vat","name":"Vat"}),
+        )
+        .await;
     assert_eq!(r.status(), 422);
-    assert_eq!(value(r).await, json!({"message":"reqInvalidArguments","expected":true}));
+    assert_eq!(
+        value(r).await,
+        json!({"message":"reqInvalidArguments","expected":true})
+    );
 }
 
 #[tokio::test]
@@ -2239,46 +2945,92 @@ async fn bundle_commands_work_over_http_and_leave_the_files_alone() {
     let (second, third) = {
         let c = db::connect(&f.app.config.db_path).unwrap();
         (
-            db::test_insert_minimal_file(&c, "/second.3mf", None).unwrap().to_string(),
-            db::test_insert_minimal_file(&c, "/third.3mf", None).unwrap().to_string(),
+            db::test_insert_minimal_file(&c, "/second.3mf", None)
+                .unwrap()
+                .to_string(),
+            db::test_insert_minimal_file(&c, "/third.3mf", None)
+                .unwrap()
+                .to_string(),
         )
     };
     let files_before = {
         let c = db::open_read_only(&f.app.config.db_path).unwrap();
-        c.query_row("SELECT group_concat(id || path, ',') FROM (SELECT * FROM files ORDER BY id)", [], |r| r.get::<_, String>(0)).unwrap()
+        c.query_row(
+            "SELECT group_concat(id || path, ',') FROM (SELECT * FROM files ORDER BY id)",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
     };
-    let r = f.send("create_bundle", json!({"name":"Vase","kind":"parts","fileIds":[f.id, second]})).await;
+    let r = f
+        .send(
+            "create_bundle",
+            json!({"name":"Vase","kind":"parts","fileIds":[f.id, second]}),
+        )
+        .await;
     assert_eq!(r.status(), 200);
     let bundle = value(r).await;
-    assert_eq!((bundle["name"].as_str(), bundle["kind"].as_str()), (Some("Vase"), Some("parts")));
+    assert_eq!(
+        (bundle["name"].as_str(), bundle["kind"].as_str()),
+        (Some("Vase"), Some("parts"))
+    );
     assert_eq!(bundle["members"].as_array().unwrap().len(), 2);
-    assert_eq!(bundle["members"][0], json!({"fileId":f.id,"position":0,"label":null,"inTrash":false}));
+    assert_eq!(
+        bundle["members"][0],
+        json!({"fileId":f.id,"position":0,"label":null,"inTrash":false})
+    );
     let bid = bundle["id"].clone();
 
     let listed = value(f.send("list_bundles", json!({})).await).await;
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["id"], bid);
 
-    let r = f.send("add_files_to_bundle", json!({"bundleId":bid,"fileIds":[third]})).await;
+    let r = f
+        .send(
+            "add_files_to_bundle",
+            json!({"bundleId":bid,"fileIds":[third]}),
+        )
+        .await;
     assert_eq!(r.status(), 200);
     assert_eq!(value(r).await["members"].as_array().unwrap().len(), 3);
     for (cmd, args) in [
-        ("update_bundle", json!({"bundleId":bid,"name":"Vase 2","kind":"variants"})),
-        ("update_bundle_member", json!({"fileId":second,"label":"Lid","makeTitle":true})),
+        (
+            "update_bundle",
+            json!({"bundleId":bid,"name":"Vase 2","kind":"variants"}),
+        ),
+        (
+            "update_bundle_member",
+            json!({"fileId":second,"label":"Lid","makeTitle":true}),
+        ),
         ("remove_files_from_bundle", json!({"fileIds":[third]})),
     ] {
         assert_eq!(f.send(cmd, args).await.status(), 200, "{cmd}");
     }
     let listed = value(f.send("list_bundles", json!({})).await).await;
-    assert_eq!((listed[0]["name"].as_str(), listed[0]["kind"].as_str()), (Some("Vase 2"), Some("variants")));
+    assert_eq!(
+        (listed[0]["name"].as_str(), listed[0]["kind"].as_str()),
+        (Some("Vase 2"), Some("variants"))
+    );
     assert_eq!(listed[0]["members"][0]["fileId"], json!(second));
     assert_eq!(listed[0]["members"][0]["label"], json!("Lid"));
-    assert_eq!(f.send("dissolve_bundle", json!({"bundleId":bid})).await.status(), 200);
-    assert_eq!(value(f.send("list_bundles", json!({})).await).await, json!([]));
+    assert_eq!(
+        f.send("dissolve_bundle", json!({"bundleId":bid}))
+            .await
+            .status(),
+        200
+    );
+    assert_eq!(
+        value(f.send("list_bundles", json!({})).await).await,
+        json!([])
+    );
 
     let c = db::open_read_only(&f.app.config.db_path).unwrap();
     let files_after: String = c
-        .query_row("SELECT group_concat(id || path, ',') FROM (SELECT * FROM files ORDER BY id)", [], |r| r.get(0))
+        .query_row(
+            "SELECT group_concat(id || path, ',') FROM (SELECT * FROM files ORDER BY id)",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(files_after, files_before, "no file was touched");
 }
@@ -2288,26 +3040,110 @@ async fn bundle_commands_refuse_what_is_invalid_with_registered_codes() {
     let f = Fixture::new(true);
     let second = {
         let c = db::connect(&f.app.config.db_path).unwrap();
-        db::test_insert_minimal_file(&c, "/second.3mf", None).unwrap().to_string()
+        db::test_insert_minimal_file(&c, "/second.3mf", None)
+            .unwrap()
+            .to_string()
     };
     let too_many: Vec<String> = (1..=501).map(|i| i.to_string()).collect();
-    let bundle = value(f.send("create_bundle", json!({"name":"Vase","kind":"parts","fileIds":[f.id, second]})).await).await;
+    let bundle = value(
+        f.send(
+            "create_bundle",
+            json!({"name":"Vase","kind":"parts","fileIds":[f.id, second]}),
+        )
+        .await,
+    )
+    .await;
     let cases = [
-        ("create_bundle", json!({"name":"A","kind":"other","fileIds":[f.id, second]}), 422, json!({"message":"bundleKindInvalid","expected":true})),
-        ("create_bundle", json!({"name":"A","kind":"parts","fileIds":[]}), 422, json!({"message":"bundleTooFewFiles","expected":true,"params":["1"]})),
-        ("create_bundle", json!({"name":"A","kind":"parts","fileIds":[f.id, f.id]}), 422, json!({"message":"bundleDuplicateFiles","expected":true})),
-        ("create_bundle", json!({"name":" ","kind":"parts","fileIds":[f.id, second]}), 422, json!({"message":"bundleNameInvalid","expected":true,"params":["120"]})),
-        ("create_bundle", json!({"name":"A","kind":"parts","fileIds":["999998","999999"]}), 422, json!({"message":"entryNotFound","expected":true})),
-        ("create_bundle", json!({"name":"A","kind":"parts","fileIds":too_many}), 422, json!({"message":"reqIdsTooMany","expected":true,"params":["500"]})),
-        ("create_bundle", json!({"name":"A","kind":"parts","fileIds":["0","1"]}), 400, json!({"message":"reqInvalidArguments","expected":true})),
-        ("create_bundle", json!({"name":"A","kind":"parts"}), 400, json!({"message":"reqInvalidArguments","expected":true})),
-        ("update_bundle", json!({"bundleId":"999999","name":"B"}), 404, json!({"message":"bundleNotFound","expected":true})),
-        ("update_bundle", json!({"bundleId":bundle["id"],"kind":"x"}), 422, json!({"message":"bundleKindInvalid","expected":true})),
-        ("add_files_to_bundle", json!({"bundleId":"999999","fileIds":[f.id]}), 404, json!({"message":"bundleNotFound","expected":true})),
-        ("dissolve_bundle", json!({"bundleId":"999999"}), 404, json!({"message":"bundleNotFound","expected":true})),
-        ("update_bundle_member", json!({"fileId":"999999","label":"x"}), 404, json!({"message":"entryNotFound","expected":true})),
-        ("update_bundle_member", json!({"fileId":f.id,"label":"l".repeat(61)}), 422, json!({"message":"bundleLabelInvalid","expected":true,"params":["60"]})),
-        ("update_bundle_member", json!({"fileId":f.id,"makeTitle":"yes"}), 400, json!({"message":"reqInvalidArguments","expected":true})),
+        (
+            "create_bundle",
+            json!({"name":"A","kind":"other","fileIds":[f.id, second]}),
+            422,
+            json!({"message":"bundleKindInvalid","expected":true}),
+        ),
+        (
+            "create_bundle",
+            json!({"name":"A","kind":"parts","fileIds":[]}),
+            422,
+            json!({"message":"bundleTooFewFiles","expected":true,"params":["1"]}),
+        ),
+        (
+            "create_bundle",
+            json!({"name":"A","kind":"parts","fileIds":[f.id, f.id]}),
+            422,
+            json!({"message":"bundleDuplicateFiles","expected":true}),
+        ),
+        (
+            "create_bundle",
+            json!({"name":" ","kind":"parts","fileIds":[f.id, second]}),
+            422,
+            json!({"message":"bundleNameInvalid","expected":true,"params":["120"]}),
+        ),
+        (
+            "create_bundle",
+            json!({"name":"A","kind":"parts","fileIds":["999998","999999"]}),
+            422,
+            json!({"message":"entryNotFound","expected":true}),
+        ),
+        (
+            "create_bundle",
+            json!({"name":"A","kind":"parts","fileIds":too_many}),
+            422,
+            json!({"message":"reqIdsTooMany","expected":true,"params":["500"]}),
+        ),
+        (
+            "create_bundle",
+            json!({"name":"A","kind":"parts","fileIds":["0","1"]}),
+            400,
+            json!({"message":"reqInvalidArguments","expected":true}),
+        ),
+        (
+            "create_bundle",
+            json!({"name":"A","kind":"parts"}),
+            400,
+            json!({"message":"reqInvalidArguments","expected":true}),
+        ),
+        (
+            "update_bundle",
+            json!({"bundleId":"999999","name":"B"}),
+            404,
+            json!({"message":"bundleNotFound","expected":true}),
+        ),
+        (
+            "update_bundle",
+            json!({"bundleId":bundle["id"],"kind":"x"}),
+            422,
+            json!({"message":"bundleKindInvalid","expected":true}),
+        ),
+        (
+            "add_files_to_bundle",
+            json!({"bundleId":"999999","fileIds":[f.id]}),
+            404,
+            json!({"message":"bundleNotFound","expected":true}),
+        ),
+        (
+            "dissolve_bundle",
+            json!({"bundleId":"999999"}),
+            404,
+            json!({"message":"bundleNotFound","expected":true}),
+        ),
+        (
+            "update_bundle_member",
+            json!({"fileId":"999999","label":"x"}),
+            404,
+            json!({"message":"entryNotFound","expected":true}),
+        ),
+        (
+            "update_bundle_member",
+            json!({"fileId":f.id,"label":"l".repeat(61)}),
+            422,
+            json!({"message":"bundleLabelInvalid","expected":true,"params":["60"]}),
+        ),
+        (
+            "update_bundle_member",
+            json!({"fileId":f.id,"makeTitle":"yes"}),
+            400,
+            json!({"message":"reqInvalidArguments","expected":true}),
+        ),
     ];
     for (cmd, args, status, expected) in cases {
         let r = f.send(cmd, args.clone()).await;
@@ -2315,7 +3151,11 @@ async fn bundle_commands_refuse_what_is_invalid_with_registered_codes() {
         assert_eq!(value(r).await, expected, "{cmd} {args}");
     }
     let listed = value(f.send("list_bundles", json!({})).await).await;
-    assert_eq!(listed.as_array().unwrap().len(), 1, "the rejected calls changed nothing");
+    assert_eq!(
+        listed.as_array().unwrap().len(),
+        1,
+        "the rejected calls changed nothing"
+    );
     assert_eq!(listed[0]["members"].as_array().unwrap().len(), 2);
 }
 
@@ -2329,15 +3169,30 @@ async fn create_bundle_restores_trashed_members_with_labels_over_http() {
         db::soft_delete_file(&c, third, Some("/trash/third.3mf"), "today").unwrap();
         (second.to_string(), third.to_string())
     };
-    let plain = f.send("create_bundle", json!({"name":"Vase","kind":"parts","fileIds":[f.id, second, third]})).await;
-    assert_eq!(plain.status(), 422, "a plain create still refuses a file in the trash");
+    let plain = f
+        .send(
+            "create_bundle",
+            json!({"name":"Vase","kind":"parts","fileIds":[f.id, second, third]}),
+        )
+        .await;
+    assert_eq!(
+        plain.status(),
+        422,
+        "a plain create still refuses a file in the trash"
+    );
     let r = f
         .send("create_bundle", json!({"name":"Vase","kind":"parts","fileIds":[f.id, second, third],"labels":["","Lid","Base"],"restore":true}))
         .await;
     assert_eq!(r.status(), 200);
     let bundle = value(r).await;
-    assert_eq!(bundle["members"][1], json!({"fileId":second,"position":1,"label":"Lid","inTrash":false}));
-    assert_eq!(bundle["members"][2], json!({"fileId":third,"position":2,"label":"Base","inTrash":true}));
+    assert_eq!(
+        bundle["members"][1],
+        json!({"fileId":second,"position":1,"label":"Lid","inTrash":false})
+    );
+    assert_eq!(
+        bundle["members"][2],
+        json!({"fileId":third,"position":2,"label":"Base","inTrash":true})
+    );
     let r = f.send("create_bundle", json!({"name":"V","kind":"parts","fileIds":[f.id, second],"labels":["a"],"restore":true})).await;
     assert_eq!(r.status(), 422, "one label for two files");
     for args in [
@@ -2390,20 +3245,42 @@ async fn manager_http_spool_print_temperatures_pass_the_field_list_and_are_check
     }
 }
 
-
 #[tokio::test]
 async fn group_temperatures_http_validation_permissions_and_update() {
     let f = Fixture::new(true);
-    let created = value(f.send("add_filament_spool", json!({"spool":manager_spool()})).await).await;
+    let created = value(
+        f.send("add_filament_spool", json!({"spool":manager_spool()}))
+            .await,
+    )
+    .await;
     let id: i64 = created["id"].as_str().unwrap().parse().unwrap();
     let args = json!({"ids":[id], "nozzleTempMin":205, "nozzleTempMax":230, "bedTempMin":null, "bedTempMax":60});
-    assert_eq!(f.send("set_spool_print_temperatures", args.clone()).await.status(), 200);
+    assert_eq!(
+        f.send("set_spool_print_temperatures", args.clone())
+            .await
+            .status(),
+        200
+    );
     let c = db::open_read_only(&f.app.config.db_path).unwrap();
-    assert_eq!(db::get_filament_spool(&c, id).unwrap().nozzle_temp_min, Some(205));
-    for (patch, status) in [(json!({"ids":[id,999999]}), 404), (json!({"nozzleTempMin":501}), 422), (json!({"nozzleTempMin":1.5}), 400)] {
+    assert_eq!(
+        db::get_filament_spool(&c, id).unwrap().nozzle_temp_min,
+        Some(205)
+    );
+    for (patch, status) in [
+        (json!({"ids":[id,999999]}), 404),
+        (json!({"nozzleTempMin":501}), 422),
+        (json!({"nozzleTempMin":1.5}), 400),
+    ] {
         let mut invalid = args.clone();
-        for (key, value) in patch.as_object().unwrap() { invalid[key] = value.clone(); }
-        assert_eq!(f.send("set_spool_print_temperatures", invalid).await.status(), status);
+        for (key, value) in patch.as_object().unwrap() {
+            invalid[key] = value.clone();
+        }
+        assert_eq!(
+            f.send("set_spool_print_temperatures", invalid)
+                .await
+                .status(),
+            status
+        );
     }
     let mut too_many = args.clone();
     too_many["ids"] = json!(vec![id; 501]);
@@ -2413,46 +3290,127 @@ async fn group_temperatures_http_validation_permissions_and_update() {
     // Repeated ids are harmless and count as one change.
     let mut repeated = args.clone();
     repeated["ids"] = json!([id, id, id]);
-    assert_eq!(f.send("set_spool_print_temperatures", repeated).await.status(), 200);
-    let request = f.request("set_spool_print_temperatures", Body::from(args.to_string()), Some(&f.session), Some("http://localhost:8080"), false);
-    assert_eq!(router(f.app.clone()).oneshot(request).await.unwrap().status(), 403);
+    assert_eq!(
+        f.send("set_spool_print_temperatures", repeated)
+            .await
+            .status(),
+        200
+    );
+    let request = f.request(
+        "set_spool_print_temperatures",
+        Body::from(args.to_string()),
+        Some(&f.session),
+        Some("http://localhost:8080"),
+        false,
+    );
+    assert_eq!(
+        router(f.app.clone())
+            .oneshot(request)
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
     let read_only = Fixture::new(false);
-    assert_eq!(read_only.send("set_spool_print_temperatures", args).await.status(), 404);
+    assert_eq!(
+        read_only
+            .send("set_spool_print_temperatures", args)
+            .await
+            .status(),
+        404
+    );
 }
 
 #[tokio::test]
 async fn catalog_start_refreshes_snapshots_only_in_write_mode_and_tolerates_failure() {
     let f = Fixture::new(false);
     let c = db::open_read_write(&f.app.config.db_path).unwrap();
-    c.execute("DELETE FROM app_settings WHERE key='render_lighting_version'", []).unwrap();
-    c.execute("UPDATE files SET render_snapshot_png=X'01', custom_image_png=X'02', thumbnail_png=X'03'", []).unwrap();
+    c.execute(
+        "DELETE FROM app_settings WHERE key='render_lighting_version'",
+        [],
+    )
+    .unwrap();
+    c.execute(
+        "UPDATE files SET render_snapshot_png=X'01', custom_image_png=X'02', thumbnail_png=X'03'",
+        [],
+    )
+    .unwrap();
     assert!(open_catalog(&f.app.config).await.unwrap().is_none());
-    assert_eq!(c.query_row("SELECT render_snapshot_png FROM files", [], |r| r.get::<_, Vec<u8>>(0)).unwrap(), vec![1]);
-    assert_eq!(c.query_row("SELECT count(*) FROM app_settings WHERE key='render_lighting_version'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    assert_eq!(
+        c.query_row("SELECT render_snapshot_png FROM files", [], |r| r
+            .get::<_, Vec<u8>>(0))
+            .unwrap(),
+        vec![1]
+    );
+    assert_eq!(
+        c.query_row(
+            "SELECT count(*) FROM app_settings WHERE key='render_lighting_version'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
     let mut config = f.app.config.clone();
     config.write = true;
     c.execute_batch("CREATE TRIGGER fail_marker BEFORE INSERT ON app_settings BEGIN SELECT RAISE(ABORT,'test'); END").unwrap();
     assert!(open_catalog(&config).await.unwrap().is_some());
-    assert_eq!(c.query_row("SELECT render_snapshot_png FROM files", [], |r| r.get::<_, Vec<u8>>(0)).unwrap(), vec![1]);
+    assert_eq!(
+        c.query_row("SELECT render_snapshot_png FROM files", [], |r| r
+            .get::<_, Vec<u8>>(0))
+            .unwrap(),
+        vec![1]
+    );
     c.execute_batch("DROP TRIGGER fail_marker").unwrap();
     assert!(open_catalog(&config).await.unwrap().is_some());
-    let images = c.query_row("SELECT render_snapshot_png,custom_image_png,thumbnail_png FROM files", [], |r| Ok((r.get::<_, Option<Vec<u8>>>(0)?,r.get::<_, Vec<u8>>(1)?,r.get::<_, Vec<u8>>(2)?))).unwrap();
-    assert_eq!(images, (None,vec![2],vec![3]));
-    assert_eq!(c.query_row("SELECT value FROM app_settings WHERE key='render_lighting_version'", [], |r| r.get::<_, String>(0)).unwrap(), db::RENDER_LIGHTING_VERSION.to_string());
+    let images = c
+        .query_row(
+            "SELECT render_snapshot_png,custom_image_png,thumbnail_png FROM files",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, Option<Vec<u8>>>(0)?,
+                    r.get::<_, Vec<u8>>(1)?,
+                    r.get::<_, Vec<u8>>(2)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(images, (None, vec![2], vec![3]));
+    assert_eq!(
+        c.query_row(
+            "SELECT value FROM app_settings WHERE key='render_lighting_version'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        db::RENDER_LIGHTING_VERSION.to_string()
+    );
 }
 
 #[tokio::test]
 async fn tag_rename_and_merge_routes_return_affected_models() {
     let f = Fixture::new(true);
     for tag in ["source", "target"] {
-        assert_eq!(f.send("add_tag", json!({"fileId": f.id, "tag": tag})).await.status(), StatusCode::OK);
+        assert_eq!(
+            f.send("add_tag", json!({"fileId": f.id, "tag": tag}))
+                .await
+                .status(),
+            StatusCode::OK
+        );
     }
-    let renamed = f.send("rename_tag", json!({"source":"source", "name":"renamed"})).await;
+    let renamed = f
+        .send("rename_tag", json!({"source":"source", "name":"renamed"}))
+        .await;
     assert_eq!(renamed.status(), StatusCode::OK);
     assert_eq!(value(renamed).await, json!(1));
-    let collision = f.send("rename_tag", json!({"source":"renamed", "name":"target"})).await;
+    let collision = f
+        .send("rename_tag", json!({"source":"renamed", "name":"target"}))
+        .await;
     assert_eq!(collision.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    let merged = f.send("merge_tags", json!({"source":"renamed", "target":"target"})).await;
+    let merged = f
+        .send("merge_tags", json!({"source":"renamed", "target":"target"}))
+        .await;
     assert_eq!(merged.status(), StatusCode::OK);
     assert_eq!(value(merged).await, json!(1));
 }
@@ -2473,7 +3431,10 @@ async fn startup_lock_precedes_auth_and_lives_with_router_clones() {
     let app = initialize(config.clone()).await.unwrap();
     let clone = app.clone();
     drop(app);
-    assert!(matches!(InstanceLock::acquire(&config.db_path, "desktop"), Err(LockError::InUse)));
+    assert!(matches!(
+        InstanceLock::acquire(&config.db_path, "desktop"),
+        Err(LockError::InUse)
+    ));
     drop(clone);
     drop(InstanceLock::acquire(&config.db_path, "desktop").unwrap());
 }
@@ -2483,7 +3444,9 @@ async fn wait_for_barrier_writer(app: &App) {
         while app.geometry.barrier.snapshot().writers != 1 {
             tokio::task::yield_now().await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -2491,18 +3454,39 @@ async fn maintenance_http_write_is_503_and_readers_obey_both_phases() {
     let f = Fixture::new(true);
     let barrier = &f.app.geometry.barrier;
     let before = std::fs::read(&f.app.config.db_path).unwrap();
-    let window = barrier.enter_draining(std::time::Duration::from_secs(1)).await.unwrap();
-    let response = f.send("set_favorite", json!({"fileId":f.id,"favorite":true})).await;
+    let window = barrier
+        .enter_draining(std::time::Duration::from_secs(1))
+        .await
+        .unwrap();
+    let response = f
+        .send("set_favorite", json!({"fileId":f.id,"favorite":true}))
+        .await;
     assert_eq!(response.status(), 503);
-    let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
-    assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap()["message"], "maintenance");
-    let (a, b) = tokio::join!(f.send("list_folders", json!({})), f.send("list_folders", json!({})));
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["message"],
+        "maintenance"
+    );
+    let (a, b) = tokio::join!(
+        f.send("list_folders", json!({})),
+        f.send("list_folders", json!({}))
+    );
     assert_eq!((a.status().as_u16(), b.status().as_u16()), (200, 200));
-    let window = window.enter_exclusive(std::time::Duration::from_secs(1)).await.unwrap();
+    let window = window
+        .enter_exclusive(std::time::Duration::from_secs(1))
+        .await
+        .unwrap();
     assert_eq!(f.send("list_folders", json!({})).await.status(), 503);
     assert_eq!(std::fs::read(&f.app.config.db_path).unwrap(), before);
     window.release();
-    assert_eq!(f.send("set_favorite", json!({"fileId":f.id,"favorite":true})).await.status(), 200);
+    assert_eq!(
+        f.send("set_favorite", json!({"fileId":f.id,"favorite":true}))
+            .await
+            .status(),
+        200
+    );
 }
 
 #[tokio::test]
@@ -2510,14 +3494,27 @@ async fn maintenance_waits_for_write_queued_on_worker() {
     let f = Fixture::new(true);
     let gate = f.app.writer.as_ref().unwrap();
     let worker = gate.worker.clone().acquire_owned().await.unwrap();
-    let request = f.request("set_favorite", Body::from(json!({"fileId":f.id,"favorite":true}).to_string()), Some(&f.session), Some("http://localhost:8080"), true);
+    let request = f.request(
+        "set_favorite",
+        Body::from(json!({"fileId":f.id,"favorite":true}).to_string()),
+        Some(&f.session),
+        Some("http://localhost:8080"),
+        true,
+    );
     let app = f.app.clone();
     let request = tokio::spawn(async move { router(app).oneshot(request).await.unwrap() });
     wait_for_barrier_writer(&f.app).await;
     let barrier = f.app.geometry.barrier.clone();
-    let drain = tokio::spawn(async move { barrier.enter_draining(std::time::Duration::from_secs(2)).await });
+    let drain = tokio::spawn(async move {
+        barrier
+            .enter_draining(std::time::Duration::from_secs(2))
+            .await
+    });
     tokio::task::yield_now().await;
-    assert_eq!(f.app.geometry.barrier.snapshot().state, crate::barrier::State::Draining);
+    assert_eq!(
+        f.app.geometry.barrier.snapshot().state,
+        crate::barrier::State::Draining
+    );
     assert!(!drain.is_finished());
     drop(worker);
     assert_eq!(request.await.unwrap().status(), 200);
@@ -2539,7 +3536,13 @@ async fn maintenance_http_abort_keeps_blocking_writer_counted() {
         released.recv().unwrap();
     });
     ready.await.unwrap();
-    let request = f.request("set_favorite", Body::from(json!({"fileId":f.id,"favorite":true}).to_string()), Some(&f.session), Some("http://localhost:8080"), true);
+    let request = f.request(
+        "set_favorite",
+        Body::from(json!({"fileId":f.id,"favorite":true}).to_string()),
+        Some(&f.session),
+        Some("http://localhost:8080"),
+        true,
+    );
     let app = f.app.clone();
     let request = tokio::spawn(async move { router(app).oneshot(request).await.unwrap() });
     wait_for_barrier_writer(&f.app).await;
@@ -2548,12 +3551,21 @@ async fn maintenance_http_abort_keeps_blocking_writer_counted() {
     let barrier = &f.app.geometry.barrier;
     assert_eq!(barrier.snapshot().writers, 1);
     let before = std::fs::read(&f.app.config.db_path).unwrap();
-    assert_eq!(barrier.enter_draining(std::time::Duration::from_millis(10)).await.unwrap_err(), crate::barrier::BarrierError::Timeout);
+    assert_eq!(
+        barrier
+            .enter_draining(std::time::Duration::from_millis(10))
+            .await
+            .unwrap_err(),
+        crate::barrier::BarrierError::Timeout
+    );
     assert_eq!(barrier.snapshot().state, crate::barrier::State::Open);
     assert_eq!(std::fs::read(&f.app.config.db_path).unwrap(), before);
     unlock.send(()).unwrap();
     holder.join().unwrap();
-    let window = barrier.enter_draining(std::time::Duration::from_secs(2)).await.unwrap();
+    let window = barrier
+        .enter_draining(std::time::Duration::from_secs(2))
+        .await
+        .unwrap();
     assert_eq!(barrier.snapshot().writers, 0);
     assert!(f.favorite());
     drop(window);
@@ -2565,26 +3577,71 @@ async fn maintenance_download_holds_reader_until_body_end_and_timeout_aborts_str
     let path = f.dir.join("download.stl");
     let content = vec![42u8; 128 * 1024];
     std::fs::write(&path, &content).unwrap();
-    f.app.writer.as_ref().unwrap().conn.lock().unwrap().execute(
-        "UPDATE files SET path=?1 WHERE id=?2", rusqlite::params![path.to_str().unwrap(), f.id],
-    ).unwrap();
+    f.app
+        .writer
+        .as_ref()
+        .unwrap()
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE files SET path=?1 WHERE id=?2",
+            rusqlite::params![path.to_str().unwrap(), f.id],
+        )
+        .unwrap();
     // Construct headers outside the future so their borrow lives through the await.
     let headers = HeaderMap::new();
-    let response = crate::download::download(f.app.config.db_path.clone(), vec![f.dir.clone()], &f.id, &headers, f.app.downloads.clone(), &f.app.geometry.barrier).await;
+    let response = crate::download::download(
+        f.app.config.db_path.clone(),
+        vec![f.dir.clone()],
+        &f.id,
+        &headers,
+        f.app.downloads.clone(),
+        &f.app.geometry.barrier,
+    )
+    .await;
     assert_eq!(response.status(), 200);
     let barrier = &f.app.geometry.barrier;
     assert_eq!(barrier.snapshot().readers, 1);
-    let window = barrier.enter_draining(std::time::Duration::from_secs(1)).await.unwrap();
-    let bytes = axum::body::to_bytes(response.into_body(), content.len()).await.unwrap();
+    let window = barrier
+        .enter_draining(std::time::Duration::from_secs(1))
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), content.len())
+        .await
+        .unwrap();
     assert_eq!(Sha256::digest(&bytes), Sha256::digest(&content));
-    window.enter_exclusive(std::time::Duration::from_secs(1)).await.unwrap().release();
+    window
+        .enter_exclusive(std::time::Duration::from_secs(1))
+        .await
+        .unwrap()
+        .release();
     assert_eq!(barrier.snapshot().readers, 0);
-    let response = crate::download::download(f.app.config.db_path.clone(), vec![f.dir.clone()], &f.id, &headers, f.app.downloads.clone(), barrier).await;
-    let window = barrier.enter_draining(std::time::Duration::from_secs(1)).await.unwrap();
-    assert_eq!(window.enter_exclusive(std::time::Duration::from_millis(1)).await.unwrap_err(), crate::barrier::BarrierError::Timeout);
+    let response = crate::download::download(
+        f.app.config.db_path.clone(),
+        vec![f.dir.clone()],
+        &f.id,
+        &headers,
+        f.app.downloads.clone(),
+        barrier,
+    )
+    .await;
+    let window = barrier
+        .enter_draining(std::time::Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert_eq!(
+        window
+            .enter_exclusive(std::time::Duration::from_millis(1))
+            .await
+            .unwrap_err(),
+        crate::barrier::BarrierError::Timeout
+    );
     // An unpolled body still owns its guard; a timeout must not fake a drained catalog.
     assert_eq!(barrier.snapshot().readers, 1);
-    assert!(axum::body::to_bytes(response.into_body(), content.len()).await.is_err());
+    assert!(axum::body::to_bytes(response.into_body(), content.len())
+        .await
+        .is_err());
     assert_eq!(barrier.snapshot().readers, 0);
     assert_eq!(std::fs::read(path).unwrap(), content);
 }
@@ -2592,11 +3649,19 @@ async fn maintenance_download_holds_reader_until_body_end_and_timeout_aborts_str
 #[tokio::test]
 async fn printer_service_empty_allowlist_and_readonly_fail_closed() {
     let f = Fixture::new(true);
-    for command in ["get_printer_link_enabled", "sync_printers_now", "test_printer_connection"] {
+    for command in [
+        "get_printer_link_enabled",
+        "sync_printers_now",
+        "test_printer_connection",
+    ] {
         let response = f.send(command, json!({})).await;
         assert_eq!(response.status(), 403);
-        let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
-        assert!(std::str::from_utf8(&body).unwrap().contains("printerAddressNotAllowed"));
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        assert!(std::str::from_utf8(&body)
+            .unwrap()
+            .contains("printerAddressNotAllowed"));
     }
     let f = Fixture::new(false);
     assert_eq!(f.send("sync_printers_now", json!({})).await.status(), 404);
@@ -2605,17 +3670,31 @@ async fn printer_service_empty_allowlist_and_readonly_fail_closed() {
 #[tokio::test]
 async fn printer_service_rejects_non_allowlisted_public_loopback_and_metadata_addresses() {
     let mut f = Fixture::new(true);
-    Arc::get_mut(&mut f.app).unwrap().config.printer_allow =
-        crate::config::PrinterAllow::parse("192.168.1.60,8.8.8.8,127.0.0.1,169.254.169.254,fd00:ec2::254").unwrap();
+    Arc::get_mut(&mut f.app).unwrap().config.printer_allow = crate::config::PrinterAllow::parse(
+        "192.168.1.60,8.8.8.8,127.0.0.1,169.254.169.254,fd00:ec2::254",
+    )
+    .unwrap();
     {
         let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        conn.execute("INSERT INTO printers(id,name,position) VALUES(1,'Test',0)", []).unwrap();
+        conn.execute(
+            "INSERT INTO printers(id,name,position) VALUES(1,'Test',0)",
+            [],
+        )
+        .unwrap();
         katalog_core::db::printer_link::set_printer_link_enabled(&conn, true).unwrap();
     }
-    for address in ["192.168.1.61", "8.8.8.8", "127.0.0.1", "169.254.169.254", "fd00:ec2::254"] {
+    for address in [
+        "192.168.1.61",
+        "8.8.8.8",
+        "127.0.0.1",
+        "169.254.169.254",
+        "fd00:ec2::254",
+    ] {
         let response = f.send("test_printer_connection", json!({"printerId":"1","kind":"moonraker","address":address,"apiKey":"secret-do-not-return"})).await;
         assert_eq!(response.status(), 200);
-        let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
         let body = std::str::from_utf8(&body).unwrap();
         assert!(body.contains("address_not_allowed"), "{body}");
         assert!(!body.contains("secret-do-not-return"));
@@ -2629,18 +3708,29 @@ async fn printer_connection_test_is_limited_per_session() {
         crate::config::PrinterAllow::parse("192.168.1.60").unwrap();
     {
         let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        conn.execute("INSERT INTO printers(id,name,position) VALUES(1,'Test',0)", []).unwrap();
+        conn.execute(
+            "INSERT INTO printers(id,name,position) VALUES(1,'Test',0)",
+            [],
+        )
+        .unwrap();
         katalog_core::db::printer_link::set_printer_link_enabled(&conn, true).unwrap();
     }
     let args = json!({"printerId":"1","kind":"moonraker","address":"8.8.8.8"});
     for _ in 0..10 {
-        assert_eq!(f.send("test_printer_connection", args.clone()).await.status(), 200);
+        assert_eq!(
+            f.send("test_printer_connection", args.clone())
+                .await
+                .status(),
+            200
+        );
     }
     let r = f.send("test_printer_connection", args.clone()).await;
     assert_eq!(r.status(), 429);
     assert_eq!(r.headers()["retry-after"], "60");
     let body = axum::body::to_bytes(r.into_body(), 4096).await.unwrap();
-    assert!(std::str::from_utf8(&body).unwrap().contains("webTooManyRequests"));
+    assert!(std::str::from_utf8(&body)
+        .unwrap()
+        .contains("webTooManyRequests"));
     f.time.0.fetch_add(60, Ordering::SeqCst);
     assert_eq!(f.send("test_printer_connection", args).await.status(), 200);
 }
@@ -2652,17 +3742,45 @@ async fn printer_service_commands_use_core_and_hide_stored_keys() {
         crate::config::PrinterAllow::parse("192.168.1.60").unwrap();
     {
         let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        conn.execute("INSERT INTO printers(id,name,position) VALUES(1,'Test',0)", []).unwrap();
-        katalog_core::db::printer_link::save_connection_after_test(&conn, 1, "moonraker", "192.168.1.60",
-            Some(&katalog_core::printer_link::api_key::ApiKey::parse("secret-do-not-return").unwrap()), "", "v1", 1.0).unwrap();
+        conn.execute(
+            "INSERT INTO printers(id,name,position) VALUES(1,'Test',0)",
+            [],
+        )
+        .unwrap();
+        katalog_core::db::printer_link::save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            Some(
+                &katalog_core::printer_link::api_key::ApiKey::parse("secret-do-not-return")
+                    .unwrap(),
+            ),
+            "",
+            "v1",
+            1.0,
+        )
+        .unwrap();
     }
     let response = f.send("list_printer_connections", json!({})).await;
-    let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+    let body = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
     let body = std::str::from_utf8(&body).unwrap();
     assert!(body.contains("\"hasApiKey\":true"));
     assert!(!body.contains("secret-do-not-return"));
-    assert_eq!(f.send("clear_printer_api_key", json!({"printerId":"1"})).await.status(), 200);
-    assert_eq!(f.send("remove_printer_connection", json!({"printerId":"1"})).await.status(), 200);
+    assert_eq!(
+        f.send("clear_printer_api_key", json!({"printerId":"1"}))
+            .await
+            .status(),
+        200
+    );
+    assert_eq!(
+        f.send("remove_printer_connection", json!({"printerId":"1"}))
+            .await
+            .status(),
+        200
+    );
 }
 
 /// Printer reads share the manager-read limit: callers over it are turned away with a
@@ -2672,14 +3790,23 @@ async fn printer_reads_over_the_manager_limit_are_rejected() {
     let mut f = Fixture::new(true);
     Arc::get_mut(&mut f.app).unwrap().config.printer_allow =
         crate::config::PrinterAllow::parse("192.168.1.60").unwrap();
-    let held: Vec<_> = (0..4).map(|_| f.app.geometry.manager_read().unwrap()).collect();
-    for command in ["list_open_printer_jobs", "list_printer_connections", "get_printer_link_enabled"] {
+    let held: Vec<_> = (0..4)
+        .map(|_| f.app.geometry.manager_read().unwrap())
+        .collect();
+    for command in [
+        "list_open_printer_jobs",
+        "list_printer_connections",
+        "get_printer_link_enabled",
+    ] {
         let response = f.send(command, json!({})).await;
         assert_eq!(response.status(), 503, "{command}");
         assert_eq!(response.headers()["retry-after"], "1", "{command}");
     }
     drop(held);
-    assert_eq!(f.send("list_open_printer_jobs", json!({})).await.status(), 200);
+    assert_eq!(
+        f.send("list_open_printer_jobs", json!({})).await.status(),
+        200
+    );
     assert!(f.app.geometry.manager_read().is_ok());
 }
 
@@ -2732,26 +3859,40 @@ async fn printer_service_events_work_without_uploads_and_barrier_blocks_writes()
     let mut f = Fixture::new(true);
     Arc::get_mut(&mut f.app).unwrap().config.printer_allow =
         crate::config::PrinterAllow::parse("192.168.1.60").unwrap();
-    let request = Request::builder().uri("/api/events")
+    let request = Request::builder()
+        .uri("/api/events")
         .header("host", "localhost:8080")
         .header("cookie", format!("katalog_session={}", f.session.token))
-        .body(Body::empty()).unwrap();
+        .body(Body::empty())
+        .unwrap();
     let response = router(f.app.clone()).oneshot(request).await.unwrap();
     assert_eq!(response.status(), 200);
     let mut body = response.into_body();
     let initial = body.frame().await.unwrap().unwrap().into_data().unwrap();
-    assert!(std::str::from_utf8(&initial).unwrap().contains("import-progress"));
+    assert!(std::str::from_utf8(&initial)
+        .unwrap()
+        .contains("import-progress"));
     assert_eq!(f.send("sync_printers_now", json!({})).await.status(), 200);
     let frame = body.frame().await.unwrap().unwrap().into_data().unwrap();
-    assert!(std::str::from_utf8(&frame).unwrap().contains("printer-jobs-changed"));
-    let window = f.app.geometry.barrier.enter_draining(std::time::Duration::from_secs(1)).await.unwrap();
+    assert!(std::str::from_utf8(&frame)
+        .unwrap()
+        .contains("printer-jobs-changed"));
+    let window = f
+        .app
+        .geometry
+        .barrier
+        .enter_draining(std::time::Duration::from_secs(1))
+        .await
+        .unwrap();
     assert_eq!(f.send("sync_printers_now", json!({})).await.status(), 503);
     drop(window);
 }
 
 struct PrinterLogCapture(Mutex<Vec<String>>);
 impl log::Log for PrinterLogCapture {
-    fn enabled(&self, _: &log::Metadata<'_>) -> bool { true }
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
     fn log(&self, record: &log::Record<'_>) {
         self.0.lock().unwrap().push(format!("{}", record.args()));
     }
@@ -2769,17 +3910,35 @@ async fn printer_service_api_key_never_appears_in_sync_logs_or_response() {
     let key = "printer-capture-secret-123";
     {
         let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        conn.execute("INSERT INTO printers(id,name,position) VALUES(1,'Test',0)", []).unwrap();
+        conn.execute(
+            "INSERT INTO printers(id,name,position) VALUES(1,'Test',0)",
+            [],
+        )
+        .unwrap();
         katalog_core::db::printer_link::set_printer_link_enabled(&conn, true).unwrap();
-        katalog_core::db::printer_link::save_connection_after_test(&conn, 1, "moonraker", "192.168.1.61",
-            Some(&katalog_core::printer_link::api_key::ApiKey::parse(key).unwrap()), "", "v1", 1.0).unwrap();
+        katalog_core::db::printer_link::save_connection_after_test(
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.61",
+            Some(&katalog_core::printer_link::api_key::ApiKey::parse(key).unwrap()),
+            "",
+            "v1",
+            1.0,
+        )
+        .unwrap();
     }
     let response = f.send("sync_printers_now", json!({})).await;
     assert_eq!(response.status(), 200);
-    let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+    let body = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
     assert!(!std::str::from_utf8(&body).unwrap().contains(key));
     let logs = PRINTER_LOG.0.lock().unwrap().join("\n");
-    assert!(logs.contains("address_not_allowed"), "the sync must actually produce captured diagnostics");
+    assert!(
+        logs.contains("address_not_allowed"),
+        "the sync must actually produce captured diagnostics"
+    );
     assert!(!logs.contains(key));
 }
 
@@ -2791,22 +3950,37 @@ async fn printer_service_refuses_link_local_and_own_port_without_network_use() {
         crate::config::PrinterAllow::parse("169.254.0.0/16,192.168.1.60").unwrap();
     {
         let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        conn.execute("INSERT INTO printers(id,name,position) VALUES(1,'Test',0)", []).unwrap();
+        conn.execute(
+            "INSERT INTO printers(id,name,position) VALUES(1,'Test',0)",
+            [],
+        )
+        .unwrap();
         katalog_core::db::printer_link::set_printer_link_enabled(&conn, true).unwrap();
     }
     let secret = "dummy-key-0123456789abcdef0123456789";
-    let addresses = ["169.254.10.10", "169.254.169.254", "[::ffff:169.254.10.10]", "192.168.1.60:0"].map(str::to_string);
+    let addresses = [
+        "169.254.10.10",
+        "169.254.169.254",
+        "[::ffff:169.254.10.10]",
+        "192.168.1.60:0",
+    ]
+    .map(str::to_string);
     for address in addresses.into_iter().chain([format!("192.168.1.60:{own}")]) {
         let started = std::time::Instant::now();
         let response = f
             .send("test_printer_connection", json!({"printerId": "1", "kind": "moonraker", "address": address, "apiKey": secret}))
             .await;
         assert_eq!(response.status(), 200, "{address}");
-        let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
         let text = std::str::from_utf8(&body).unwrap();
         assert!(text.contains("address_not_allowed"), "{address}: {text}");
         assert!(!text.contains(secret), "{address}: key in answer");
-        assert!(started.elapsed() < std::time::Duration::from_secs(3), "{address} went to the network");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(3),
+            "{address} went to the network"
+        );
     }
 }
 
@@ -2816,21 +3990,41 @@ async fn printer_service_background_waits_then_publishes_and_respects_write_gate
     let mut f = Fixture::new(true);
     Arc::get_mut(&mut f.app).unwrap().config.printer_allow =
         crate::config::PrinterAllow::parse("192.168.1.60").unwrap();
-    let request = Request::builder().uri("/api/events")
+    let request = Request::builder()
+        .uri("/api/events")
         .header("host", "localhost:8080")
         .header("cookie", format!("katalog_session={}", f.session.token))
-        .body(Body::empty()).unwrap();
-    let mut body = router(f.app.clone()).oneshot(request).await.unwrap().into_body();
+        .body(Body::empty())
+        .unwrap();
+    let mut body = router(f.app.clone())
+        .oneshot(request)
+        .await
+        .unwrap()
+        .into_body();
     body.frame().await.unwrap().unwrap();
     printer_service::start(&f.app);
-    assert!(tokio::time::timeout(std::time::Duration::from_millis(100), body.frame()).await.is_err());
-    let frame = tokio::time::timeout(std::time::Duration::from_secs(12), body.frame()).await.unwrap().unwrap().unwrap().into_data().unwrap();
-    assert!(std::str::from_utf8(&frame).unwrap().contains("printer-jobs-changed"));
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(100), body.frame())
+            .await
+            .is_err()
+    );
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(12), body.frame())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .into_data()
+        .unwrap();
+    assert!(std::str::from_utf8(&frame)
+        .unwrap()
+        .contains("printer-jobs-changed"));
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
         while f.app.geometry.barrier.snapshot().writers != 0
             || f.app.writer.as_ref().unwrap().worker.available_permits() != 1
         {
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
 }

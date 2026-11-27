@@ -39,8 +39,12 @@ impl From<AddonError> for CmdError {
     fn from(error: AddonError) -> Self {
         match error {
             AddonError::Unavailable => CmdError::coded(ErrorCode::AddonUnavailable),
-            AddonError::VersionMismatch { found, expected } => CmdError::coded_with(ErrorCode::AddonVersionMismatch, [found, expected]),
-            AddonError::EngineCheck(code) => CmdError::coded_with(ErrorCode::AddonEngineFailed, [code]),
+            AddonError::VersionMismatch { found, expected } => {
+                CmdError::coded_with(ErrorCode::AddonVersionMismatch, [found, expected])
+            }
+            AddonError::EngineCheck(code) => {
+                CmdError::coded_with(ErrorCode::AddonEngineFailed, [code])
+            }
             AddonError::NotInstalled => CmdError::coded(ErrorCode::AddonNotInstalled),
         }
     }
@@ -55,7 +59,10 @@ pub(super) fn platform(environment: &RuntimeEnvironment) -> Result<&'static str,
 
 pub(super) fn engine_error(error: &ClientError) -> AddonError {
     match error {
-        ClientError::Incompatible { .. } => AddonError::VersionMismatch { found: String::new(), expected: APP_VERSION.into() },
+        ClientError::Incompatible { .. } => AddonError::VersionMismatch {
+            found: String::new(),
+            expected: APP_VERSION.into(),
+        },
         other => AddonError::EngineCheck(other.code().to_string()),
     }
 }
@@ -71,7 +78,10 @@ pub(super) fn log_engine_failure(client_error: &ClientError, stderr: &[String]) 
 /// one the app ships next to its own executable.
 pub(super) fn engine_program(environment: &RuntimeEnvironment) -> CmdResult<PathBuf> {
     let platform = platform(environment)?;
-    if let Some(path) = std::env::var_os(addons::ENGINE_ENV).map(PathBuf::from).filter(|p| p.is_file()) {
+    if let Some(path) = std::env::var_os(addons::ENGINE_ENV)
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+    {
         return Ok(path);
     }
     let exe = std::env::current_exe().map_err(|_| AddonError::NotInstalled)?;
@@ -124,7 +134,9 @@ pub fn get_addon_status(environment: State<'_, RuntimeEnvironment>) -> CmdResult
 
 /// Starts the engine, asks who it is and what it can do, and stops it again.
 #[tauri::command(async)]
-pub fn splitter_engine_info(environment: State<'_, RuntimeEnvironment>) -> CmdResult<EngineInfoDto> {
+pub fn splitter_engine_info(
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<EngineInfoDto> {
     let program = engine_program(&environment)?;
     let mut client = EngineClient::spawn(&program, &client_options()).map_err(|e| {
         log_engine_failure(&e, &[]);
@@ -134,14 +146,22 @@ pub fn splitter_engine_info(environment: State<'_, RuntimeEnvironment>) -> CmdRe
         log_engine_failure(&e, &client.stderr_tail());
         CmdError::from(engine_error(&e))
     };
-    let capabilities = match client.request(splitter_protocol::cmd::CAPABILITIES, serde_json::Value::Null, RequestOptions::timeout(ENGINE_TIMEOUT)) {
+    let capabilities = match client.request(
+        splitter_protocol::cmd::CAPABILITIES,
+        serde_json::Value::Null,
+        RequestOptions::timeout(ENGINE_TIMEOUT),
+    ) {
         Ok(value) => value,
         Err(e) => return Err(fail(&client, e)),
     };
     let capabilities: splitter_protocol::Capabilities = serde_json::from_value(capabilities)
         .map_err(|_| fail(&client, ClientError::Protocol("capabilities".into())))?;
     let started = Instant::now();
-    if let Err(e) = client.request(splitter_protocol::cmd::PING, serde_json::Value::Null, RequestOptions::timeout(ENGINE_TIMEOUT)) {
+    if let Err(e) = client.request(
+        splitter_protocol::cmd::PING,
+        serde_json::Value::Null,
+        RequestOptions::timeout(ENGINE_TIMEOUT),
+    ) {
         return Err(fail(&client, e));
     }
     let ping_ms = started.elapsed().as_millis() as u64;
@@ -153,7 +173,9 @@ pub fn splitter_engine_info(environment: State<'_, RuntimeEnvironment>) -> CmdRe
         version: hello.version,
         protocol: hello.protocol,
         commands: capabilities.commands,
-        geometry: capabilities.geometry.map(|g| format!("{} {}", g.name, g.version)),
+        geometry: capabilities
+            .geometry
+            .map(|g| format!("{} {}", g.name, g.version)),
         ping_ms,
     })
 }
@@ -166,8 +188,17 @@ mod tests {
     fn every_addon_error_has_a_registered_code() {
         let cases = [
             (AddonError::Unavailable, "addonUnavailable"),
-            (AddonError::VersionMismatch { found: "1".into(), expected: "2".into() }, "addonVersionMismatch"),
-            (AddonError::EngineCheck("timeout".into()), "addonEngineFailed"),
+            (
+                AddonError::VersionMismatch {
+                    found: "1".into(),
+                    expected: "2".into(),
+                },
+                "addonVersionMismatch",
+            ),
+            (
+                AddonError::EngineCheck("timeout".into()),
+                "addonEngineFailed",
+            ),
             (AddonError::NotInstalled, "addonNotInstalled"),
         ];
         for (error, code) in cases {
@@ -184,7 +215,14 @@ mod tests {
         let dto = status_dto(&container);
         assert!(!dto.available);
         let json = serde_json::to_value(&dto).unwrap();
-        for key in ["available", "state", "installedVersion", "appVersion", "sizeBytes", "installing"] {
+        for key in [
+            "available",
+            "state",
+            "installedVersion",
+            "appVersion",
+            "sizeBytes",
+            "installing",
+        ] {
             assert!(json.get(key).is_some(), "{key}");
         }
         assert_eq!(json["state"], "notInstalled");

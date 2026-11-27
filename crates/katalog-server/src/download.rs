@@ -1,10 +1,10 @@
 //! Original files: bounded concurrency and memory, no parser or size ceiling.
+use crate::web::error_coded;
 use axum::{
     body::{Body, Bytes},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use crate::web::error_coded;
 use katalog_core::{
     db,
     error_code::ErrorCode,
@@ -45,7 +45,11 @@ fn download_failure(e: ReadError) -> Response {
     }
     eprintln!(
         "Interner Lesefehler: {}",
-        e.message.chars().take(1024).flat_map(char::escape_default).collect::<String>()
+        e.message
+            .chars()
+            .take(1024)
+            .flat_map(char::escape_default)
+            .collect::<String>()
     );
     error_coded(500, ErrorCode::WebServerInternal, &[])
 }
@@ -58,7 +62,10 @@ pub async fn download(
     slots: Arc<Semaphore>,
     barrier: &crate::barrier::CatalogBarrier,
 ) -> Response {
-    let catalog_guard = match barrier.reader() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+    let catalog_guard = match barrier.reader() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     let Ok(numeric_id) = id.parse::<i64>() else {
         return error_coded(400, ErrorCode::ReqInvalidIds, &[]);
     };
@@ -80,14 +87,12 @@ pub async fn download(
         let name = db::get_file(&conn, numeric_id)
             .map_err(ReadError::from)?
             .ok_or_else(|| {
-                ReadError::coded(ErrorCode::FileNotFound).with_code(read::GeometryErrorCode::NotFound)
+                ReadError::coded(ErrorCode::FileNotFound)
+                    .with_code(read::GeometryErrorCode::NotFound)
             })?
             .name;
         drop(conn);
-        let canonical = source
-            .path
-            .canonicalize()
-            .map_err(io_failure)?;
+        let canonical = source.path.canonicalize().map_err(io_failure)?;
         let mut allowed = false;
         for root in roots {
             if root
@@ -137,7 +142,16 @@ pub async fn download(
         Ok(Err(e)) => return download_failure(e),
         Err(_) => return error_coded(500, ErrorCode::WebServerInternal, &[]),
     };
-    serve(file, len, modified, &name, "application/octet-stream", permit, catalog_guard, headers)
+    serve(
+        file,
+        len,
+        modified,
+        &name,
+        "application/octet-stream",
+        permit,
+        catalog_guard,
+        headers,
+    )
 }
 
 /// Streams an opened regular file with range support. The type is chosen by the caller,
@@ -184,7 +198,8 @@ fn serve(
     if start != 0 && file.seek(SeekFrom::Start(start)).is_err() {
         return error_coded(500, ErrorCode::WebServerInternal, &[]);
     }
-    let body = DownloadBody::new(tokio::fs::File::from_std(file), count, permit).with_guard(catalog_guard);
+    let body =
+        DownloadBody::new(tokio::fs::File::from_std(file), count, permit).with_guard(catalog_guard);
     let mut response = Body::new(body).into_response();
     if range.is_some() {
         *response.status_mut() = StatusCode::PARTIAL_CONTENT;
@@ -221,19 +236,38 @@ fn stl_failure(error: katalog_core::stl::StlWriteError) -> Response {
     match error {
         E::NothingToExport => error_coded(422, ErrorCode::StlNothingToExport, &[]),
         E::PartOutOfRange { .. } => error_coded(400, ErrorCode::ReqInvalidArguments, &[]),
-        E::TooManyTriangles { count, max } => error_coded(413, ErrorCode::StlTooLarge, &[count.to_string(), max.to_string()]),
+        E::TooManyTriangles { count, max } => error_coded(
+            413,
+            ErrorCode::StlTooLarge,
+            &[count.to_string(), max.to_string()],
+        ),
         E::SourceChanged => error_coded(409, ErrorCode::StlSourceChanged, &[]),
         E::InvalidIndex | E::NonFinite => error_coded(422, ErrorCode::StlSourceUnreadable, &[]),
-        E::TargetIsSource | E::TargetExists | E::Io(_) => error_coded(500, ErrorCode::WebServerInternal, &[]),
+        E::TargetIsSource | E::TargetExists | E::Io(_) => {
+            error_coded(500, ErrorCode::WebServerInternal, &[])
+        }
     }
 }
 
 /// "Save as STL" for a 3MF or OBJ of the catalog: the same core writer as the desktop app
 /// (binary STL, or ASCII on request), built in memory under the parser gate and sent as an attachment. `plate`
 /// limits the result to one plate of a 3MF. STEP is not offered (no CAD kernel in the web build).
-pub async fn stl(gate: &Arc<crate::invoke::GeometryGate>, db_path: PathBuf, roots: Vec<PathBuf>, id: &str, plate: Option<u32>, format: katalog_core::stl::StlFormat) -> Response {
-    use katalog_core::{db::models::FileType, stl::{self, SourceStamp, StlScope}};
-    let catalog_guard = match gate.barrier.reader() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+pub async fn stl(
+    gate: &Arc<crate::invoke::GeometryGate>,
+    db_path: PathBuf,
+    roots: Vec<PathBuf>,
+    id: &str,
+    plate: Option<u32>,
+    format: katalog_core::stl::StlFormat,
+) -> Response {
+    use katalog_core::{
+        db::models::FileType,
+        stl::{self, SourceStamp, StlScope},
+    };
+    let catalog_guard = match gate.barrier.reader() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     let Ok(numeric_id) = id.parse::<i64>() else {
         return error_coded(400, ErrorCode::ReqInvalidIds, &[]);
     };
@@ -241,44 +275,72 @@ pub async fn stl(gate: &Arc<crate::invoke::GeometryGate>, db_path: PathBuf, root
         Ok(p) => p,
         Err(e) => return *e,
     };
-    let result = tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, String), Box<Response>> {
-        // The permits and the barrier guard belong to this closure: cancelling the request does not
-        // release them while the parser is still running.
-        let _held = (permits, catalog_guard);
-        let conn = db::open_read_only(&db_path).map_err(|e| Box::new(download_failure(ReadError::from(e))))?;
-        let file = db::get_file(&conn, numeric_id)
-            .map_err(|e| Box::new(download_failure(ReadError::from(e))))?
-            .ok_or_else(|| Box::new(error_coded(404, ErrorCode::FileNotFound, &[])))?;
-        drop(conn);
-        match file.file_type {
-            FileType::ThreeMf | FileType::Obj => {}
-            FileType::Stl => return Err(Box::new(error_coded(422, ErrorCode::StlSourceIsStl, &[]))),
-            FileType::Stp => return Err(Box::new(error_coded(422, ErrorCode::StlStepUnavailable, &[]))),
-            _ => return Err(Box::new(error_coded(422, ErrorCode::StlSourceUnreadable, &[]))),
-        }
-        let source = PathBuf::from(file.current_path());
-        let stamp = SourceStamp::of(&source).map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => Box::new(error_coded(404, ErrorCode::FileNotFound, &[])),
-            _ => Box::new(error_coded(422, ErrorCode::StlSourceUnreadable, &[])),
-        })?;
-        let meshes = read::load_render_meshes_with_limits(&source, Some(&roots), Some(katalog_core::import::files::WebImportLimits::default()))
+    let result =
+        tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, String), Box<Response>> {
+            // The permits and the barrier guard belong to this closure: cancelling the request does not
+            // release them while the parser is still running.
+            let _held = (permits, catalog_guard);
+            let conn = db::open_read_only(&db_path)
+                .map_err(|e| Box::new(download_failure(ReadError::from(e))))?;
+            let file = db::get_file(&conn, numeric_id)
+                .map_err(|e| Box::new(download_failure(ReadError::from(e))))?
+                .ok_or_else(|| Box::new(error_coded(404, ErrorCode::FileNotFound, &[])))?;
+            drop(conn);
+            match file.file_type {
+                FileType::ThreeMf | FileType::Obj => {}
+                FileType::Stl => {
+                    return Err(Box::new(error_coded(422, ErrorCode::StlSourceIsStl, &[])))
+                }
+                FileType::Stp => {
+                    return Err(Box::new(error_coded(
+                        422,
+                        ErrorCode::StlStepUnavailable,
+                        &[],
+                    )))
+                }
+                _ => {
+                    return Err(Box::new(error_coded(
+                        422,
+                        ErrorCode::StlSourceUnreadable,
+                        &[],
+                    )))
+                }
+            }
+            let source = PathBuf::from(file.current_path());
+            let stamp = SourceStamp::of(&source).map_err(|e| match e.kind() {
+                io::ErrorKind::NotFound => Box::new(error_coded(404, ErrorCode::FileNotFound, &[])),
+                _ => Box::new(error_coded(422, ErrorCode::StlSourceUnreadable, &[])),
+            })?;
+            let meshes = read::load_render_meshes_with_limits(
+                &source,
+                Some(&roots),
+                Some(katalog_core::import::files::WebImportLimits::default()),
+            )
             .map_err(|e| Box::new(download_failure(e)))?;
-        stamp.ensure_unchanged(&source).map_err(|e| Box::new(stl_failure(e)))?;
-        let selected = stl::select_meshes(&meshes, plate.map_or(StlScope::All, StlScope::Plate)).map_err(|e| Box::new(stl_failure(e)))?;
-        let mut bytes = Vec::new();
-        let limit = match format {
-            stl::StlFormat::Binary => WEB_STL_MAX_TRIANGLES,
-            stl::StlFormat::Ascii => WEB_STL_ASCII_MAX_TRIANGLES,
-        };
-        stl::write_stl_as(&mut bytes, &selected, format, limit).map_err(|e| Box::new(stl_failure(e)))?;
-        let stem = std::path::Path::new(&file.name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "model".into());
-        let name = match plate {
-            Some(number) => format!("{stem}_Platte{number}.stl"),
-            None => format!("{stem}.stl"),
-        };
-        Ok((bytes, name))
-    })
-    .await;
+            stamp
+                .ensure_unchanged(&source)
+                .map_err(|e| Box::new(stl_failure(e)))?;
+            let selected =
+                stl::select_meshes(&meshes, plate.map_or(StlScope::All, StlScope::Plate))
+                    .map_err(|e| Box::new(stl_failure(e)))?;
+            let mut bytes = Vec::new();
+            let limit = match format {
+                stl::StlFormat::Binary => WEB_STL_MAX_TRIANGLES,
+                stl::StlFormat::Ascii => WEB_STL_ASCII_MAX_TRIANGLES,
+            };
+            stl::write_stl_as(&mut bytes, &selected, format, limit)
+                .map_err(|e| Box::new(stl_failure(e)))?;
+            let stem = std::path::Path::new(&file.name)
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "model".into());
+            let name = match plate {
+                Some(number) => format!("{stem}_Platte{number}.stl"),
+                None => format!("{stem}.stl"),
+            };
+            Ok((bytes, name))
+        })
+        .await;
     match result {
         Ok(Ok((bytes, name))) => {
             let length = bytes.len().to_string();
@@ -309,11 +371,15 @@ pub async fn companion(
     slots: Arc<Semaphore>,
     barrier: &crate::barrier::CatalogBarrier,
 ) -> Response {
-    let catalog_guard = match barrier.reader() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+    let catalog_guard = match barrier.reader() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     let Ok(numeric_id) = id.parse::<i64>() else {
         return error_coded(400, ErrorCode::ReqInvalidIds, &[]);
     };
-    let permit = match tokio::time::timeout(Duration::from_millis(250), slots.acquire_owned()).await {
+    let permit = match tokio::time::timeout(Duration::from_millis(250), slots.acquire_owned()).await
+    {
         Ok(Ok(p)) => p,
         _ => {
             let mut r = error_coded(503, ErrorCode::DlTooManyDownloads, &[]);
@@ -325,19 +391,23 @@ pub async fn companion(
     // release a slot while the file is still being opened in the blocking pool.
     let opened = tokio::task::spawn_blocking(move || {
         let conn = db::open_read_only(&db_path).map_err(ReadError::from)?;
-        let opened = katalog_core::companion_read::open_for_web(
-            &conn,
-            numeric_id,
-            &roots,
-            max_bytes,
-        );
+        let opened =
+            katalog_core::companion_read::open_for_web(&conn, numeric_id, &roots, max_bytes);
         drop(conn);
         let (row, kind, mut file, _) = opened.map_err(crate::invoke::companion_error)?;
         // The content check read the start of the file; the answer begins there again.
         file.seek(SeekFrom::Start(0)).map_err(io_failure)?;
         let meta = file.metadata().map_err(io_failure)?;
         let content_type = katalog_core::companion_read::download_content_type(kind, &row.name);
-        Ok::<_, ReadError>((file, meta.len(), meta.modified().ok().and_then(http_date), row.name, content_type, permit, catalog_guard))
+        Ok::<_, ReadError>((
+            file,
+            meta.len(),
+            meta.modified().ok().and_then(http_date),
+            row.name,
+            content_type,
+            permit,
+            catalog_guard,
+        ))
     })
     .await;
     let (file, len, modified, name, content_type, permit, catalog_guard) = match opened {
@@ -345,7 +415,16 @@ pub async fn companion(
         Ok(Err(e)) => return download_failure(e),
         Err(_) => return error_coded(500, ErrorCode::WebServerInternal, &[]),
     };
-    serve(file, len, modified, &name, content_type, permit, catalog_guard, headers)
+    serve(
+        file,
+        len,
+        modified,
+        &name,
+        content_type,
+        permit,
+        catalog_guard,
+        headers,
+    )
 }
 
 pub(crate) fn byte_range(value: &str, len: u64) -> Result<Option<(u64, u64)>, ()> {
@@ -513,7 +592,13 @@ impl DownloadBody {
     }
     /// Streams exactly `remaining` bytes and keeps `permit` until the stream ends or is dropped.
     pub(crate) fn new(file: tokio::fs::File, remaining: u64, permit: OwnedSemaphorePermit) -> Self {
-        Self { file: Some(file), remaining, permit: Some(permit), catalog_guard: None, cancellation: None }
+        Self {
+            file: Some(file),
+            remaining,
+            permit: Some(permit),
+            catalog_guard: None,
+            cancellation: None,
+        }
     }
 }
 impl hyper::body::Body for DownloadBody {
@@ -523,13 +608,20 @@ impl hyper::body::Body for DownloadBody {
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<hyper::body::Frame<Bytes>, io::Error>>> {
-        if self.cancellation.as_mut().is_some_and(|cancel| cancel.as_mut().poll(cx).is_ready()) {
+        if self
+            .cancellation
+            .as_mut()
+            .is_some_and(|cancel| cancel.as_mut().poll(cx).is_ready())
+        {
             self.remaining = 0;
             self.file.take();
             self.cancellation = None;
             self.permit.take();
             self.catalog_guard.take();
-            return Poll::Ready(Some(Err(io::Error::new(io::ErrorKind::TimedOut, "Catalog maintenance stream deadline"))));
+            return Poll::Ready(Some(Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Catalog maintenance stream deadline",
+            ))));
         }
         if self.remaining == 0 {
             self.file.take();
@@ -541,7 +633,9 @@ impl hyper::body::Body for DownloadBody {
         let mut buffer = [0; 64 * 1024];
         let limit = self.remaining.min(buffer.len() as u64) as usize;
         let mut read = ReadBuf::new(&mut buffer[..limit]);
-        match Pin::new(self.file.as_mut().expect("active stream has a file")).poll_read(cx, &mut read) {
+        match Pin::new(self.file.as_mut().expect("active stream has a file"))
+            .poll_read(cx, &mut read)
+        {
             Poll::Pending => Poll::Pending,
             Poll::Ready(result) => {
                 let result = result.and_then(|()| {
@@ -639,7 +733,10 @@ mod tests {
     /// which names the path, is dropped.
     #[test]
     fn a_missing_file_becomes_a_code_without_the_system_text() {
-        let os_error = io::Error::new(io::ErrorKind::NotFound, "No such file or directory (os error 2) at /srv/models/a.3mf");
+        let os_error = io::Error::new(
+            io::ErrorKind::NotFound,
+            "No such file or directory (os error 2) at /srv/models/a.3mf",
+        );
         let mapped = io_failure(os_error);
         assert_eq!(mapped.message, "fileNotFound");
         assert!(mapped.expected);
@@ -649,12 +746,23 @@ mod tests {
     /// Any other failure is logged, never sent: the answer is the fixed code.
     #[tokio::test]
     async fn other_failures_answer_with_the_fixed_internal_code_only() {
-        let cause = io::Error::new(io::ErrorKind::PermissionDenied, "Permission denied (os error 13) at /srv/models/secret.3mf");
+        let cause = io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Permission denied (os error 13) at /srv/models/secret.3mf",
+        );
         let response = download_failure(io_failure(cause));
         assert_eq!(response.status(), 500);
-        let bytes = axum::body::to_bytes(response.into_body(), 1 << 16).await.unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 16)
+            .await
+            .unwrap();
         let text = String::from_utf8(bytes.to_vec()).unwrap();
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap(), serde_json::json!({"message": "webServerInternal", "expected": false}));
-        assert!(!text.contains("/srv") && !text.contains("os error"), "{text}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&text).unwrap(),
+            serde_json::json!({"message": "webServerInternal", "expected": false})
+        );
+        assert!(
+            !text.contains("/srv") && !text.contains("os error"),
+            "{text}"
+        );
     }
 }

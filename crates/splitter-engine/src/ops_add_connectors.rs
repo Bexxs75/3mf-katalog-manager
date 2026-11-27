@@ -12,6 +12,12 @@ use splitter_mesh::{
 use splitter_protocol::{add_connectors as wire, CapInfo, EngineError};
 use std::{collections::BTreeSet, sync::atomic::AtomicBool};
 
+/// Cap data is measured in double precision, the part files store single precision, so the same
+/// face differs by a few 1e-6 mm after writing. Looser than that would confuse neighbouring faces.
+fn cap_tolerance(area_mm2: f64) -> f64 {
+    1e-4 * area_mm2.sqrt().max(1.0)
+}
+
 fn spec(s: &wire::ConnectorSpec) -> Result<c::ConnectorSpec, EngineError> {
     let axial = s.axial_clearance_mm.unwrap_or(s.clearance_mm);
     if !s.clearance_mm.is_finite() || s.clearance_mm < 0.0 || !axial.is_finite() || axial < 0.0 {
@@ -52,7 +58,7 @@ fn region(mesh: &Mesh, cap: &CapInfo, frame: &c::Frame) -> Result<c::Region2, En
     {
         return Err(ops_mesh::bad("invalid_cap"));
     }
-    let tol = 1e-7 * cap.area_mm2.sqrt().max(1.0);
+    let tol = cap_tolerance(cap.area_mm2);
     let tris: Vec<_> = (0..mesh.triangles.len())
         .filter(|&i| {
             dot(mesh.triangle_normal(i), cap.normal) > 1.0 - 1e-7
@@ -67,7 +73,7 @@ fn region(mesh: &Mesh, cap: &CapInfo, frame: &c::Frame) -> Result<c::Region2, En
     let mut matches: Vec<_> = splitter_mesh::split_components(&surface)
         .into_iter()
         .filter(|m| {
-            (m.surface_area() - cap.area_mm2).abs() <= 1e-7 * cap.area_mm2.max(1.0)
+            (m.surface_area() - cap.area_mm2).abs() <= 1e-5 * cap.area_mm2.max(1.0)
                 && m.surface_centroid()
                     .is_some_and(|p| dist(p, cap.centroid) <= tol)
         })
@@ -201,7 +207,7 @@ pub(crate) fn run(
             .ok_or_else(|| ops_mesh::bad("invalid_cap"))?;
         let ra = region(&ma, ca, &frame)?;
         let rb = region(&mb, cb, &frame)?;
-        let tol = 1e-7 * ca.area_mm2.sqrt().max(1.0);
+        let tol = cap_tolerance(ca.area_mm2);
         if (ra.area() - rb.area()).abs() > tol * tol.max(1.0)
             || ra.loops().flatten().any(|&p| rb.boundary_distance(p) > tol)
             || rb.loops().flatten().any(|&p| ra.boundary_distance(p) > tol)

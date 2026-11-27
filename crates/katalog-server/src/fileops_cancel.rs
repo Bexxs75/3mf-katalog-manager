@@ -17,7 +17,9 @@ impl Cancellation {
             interrupted: Arc::new(AtomicBool::new(false)),
         }
     }
-    pub(crate) fn allowed(&self) -> bool { (self.valid)() }
+    pub(crate) fn allowed(&self) -> bool {
+        (self.valid)()
+    }
     pub(crate) fn interrupted(&self) -> bool {
         self.interrupted.load(Ordering::Acquire)
     }

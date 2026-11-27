@@ -8,11 +8,7 @@ pub(super) use imported_paths::validate_path as validate_imported_local_path;
 /// Uses SQLite's online backup API instead of copying the raw file: the live
 /// connection may be in WAL mode, and fs::copy could catch an inconsistent state.
 #[tauri::command]
-pub async fn export_catalog(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> CmdResult<bool> {
-
+pub async fn export_catalog(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<bool> {
     let picked = app
         .dialog()
         .file()
@@ -41,7 +37,11 @@ pub async fn export_catalog(
 
 /// Writes the backup ZIP (consistent snapshot of the catalog DB plus the
 /// frontend settings) to `dest`. The DB is locked only for the snapshot.
-fn write_catalog_backup(db: &std::sync::Mutex<Connection>, dest: &Path, settings_json: &str) -> CmdResult<()> {
+fn write_catalog_backup(
+    db: &std::sync::Mutex<Connection>,
+    dest: &Path,
+    settings_json: &str,
+) -> CmdResult<()> {
     // Exclusive and private from the start (symlink race, readable copy of the
     // catalog), under a fresh name per export, see `safe_file::create_private_temp`.
     let (backup_db_path, backup_db_file) =
@@ -54,7 +54,9 @@ fn write_catalog_backup(db: &std::sync::Mutex<Connection>, dest: &Path, settings
         {
             crate::safe_file::harden_permissions(&backup_db_path);
 
-            let conn = db.lock().map_err(|_| CmdError::from("database lock poisoned"))?;
+            let conn = db
+                .lock()
+                .map_err(|_| CmdError::from("database lock poisoned"))?;
             // One step for the whole database, scrubbed of API keys: the ZIP is meant to be
             // kept and passed on (see `katalog_core::catalog_export::snapshot`).
             katalog_core::catalog_export::snapshot(&conn, &backup_db_path)?;
@@ -80,7 +82,9 @@ fn write_temp_file_exclusive(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     crate::safe_file::harden_permissions(path);
     Ok(())
 }
-fn read_catalog_archive<R: std::io::Read + std::io::Seek>(reader: R) -> CmdResult<(Vec<u8>, String)> {
+fn read_catalog_archive<R: std::io::Read + std::io::Seek>(
+    reader: R,
+) -> CmdResult<(Vec<u8>, String)> {
     catalog_restore::read_catalog_archive(reader).map_err(Into::into)
 }
 
@@ -146,7 +150,12 @@ fn validate_catalog_db_bytes(
 /// (which would mark it a fault and log it at ERROR via `From<String>`).
 /// Extracted so this conversion is exercised by a test instead of only living
 /// inline in the `#[tauri::command]`.
-fn validate_backup_for_import(bytes: &[u8], sensitive_dirs: &[PathBuf], trash_dir: &Path, known_folders: &[String]) -> CmdResult<()> {
+fn validate_backup_for_import(
+    bytes: &[u8],
+    sensitive_dirs: &[PathBuf],
+    trash_dir: &Path,
+    known_folders: &[String],
+) -> CmdResult<()> {
     validate_catalog_db_bytes(bytes, sensitive_dirs, trash_dir, known_folders)
 }
 #[derive(Debug, Serialize)]
@@ -166,9 +175,17 @@ pub async fn import_catalog(
     state: State<'_, AppState>,
 ) -> CmdResult<ImportCatalogResultDto> {
     let _catalog_share = state.import_jobs.gate.exclusive()?;
-    let picked = app.dialog().file().add_filter("ZIP-Archiv", &["zip"]).blocking_pick_file();
+    let picked = app
+        .dialog()
+        .file()
+        .add_filter("ZIP-Archiv", &["zip"])
+        .blocking_pick_file();
     let Some(picked) = picked else {
-        return Ok(ImportCatalogResultDto { imported: false, settings_json: None, settings_error: None });
+        return Ok(ImportCatalogResultDto {
+            imported: false,
+            settings_json: None,
+            settings_error: None,
+        });
     };
     let archive_path = picked.into_path().map_err(|e| e.to_string())?;
 
@@ -176,10 +193,18 @@ pub async fn import_catalog(
     let (db_bytes, settings_json) = read_catalog_archive(file)?;
 
     let known_folders = {
-        let conn = state.db.lock().map_err(|_| CmdError::from("database lock poisoned"))?;
+        let conn = state
+            .db
+            .lock()
+            .map_err(|_| CmdError::from("database lock poisoned"))?;
         imported_paths::folder_paths(&conn)?
     };
-    validate_backup_for_import(&db_bytes, &state.sensitive_dirs, &state.trash_dir, &known_folders)?;
+    validate_backup_for_import(
+        &db_bytes,
+        &state.sensitive_dirs,
+        &state.trash_dir,
+        &known_folders,
+    )?;
 
     let tmp_db_path =
         std::env::temp_dir().join(format!("3mf-katalog-import-{}.db", std::process::id()));
@@ -193,11 +218,20 @@ pub async fn import_catalog(
     let restore_json = settings_json.clone();
     // The catalog has already been replaced; settings failure is a warning, never import failure.
     let settings_error = tauri::async_runtime::spawn_blocking(move || {
-        settings_dir.ok_or(ErrorCode::UiSettingsUnavailable)
+        settings_dir
+            .ok_or(ErrorCode::UiSettingsUnavailable)
             .and_then(|dir| katalog_core::ui_settings::restore(&dir, &restore_json))
-    }).await.unwrap_or(Err(ErrorCode::UiSettingsUnavailable)).err().map(CmdError::coded);
+    })
+    .await
+    .unwrap_or(Err(ErrorCode::UiSettingsUnavailable))
+    .err()
+    .map(CmdError::coded);
     log::info!(target: "backup", "Sicherung wiederhergestellt");
-    Ok(ImportCatalogResultDto { imported: true, settings_json: Some(settings_json), settings_error })
+    Ok(ImportCatalogResultDto {
+        imported: true,
+        settings_json: Some(settings_json),
+        settings_error,
+    })
 }
 /// Replaces the running `catalog.db` with `new_db_path`.
 ///
@@ -227,20 +261,29 @@ fn replace_catalog_db_with_copy_fn(
 ) -> CmdResult<()> {
     // Save the local slicers from the running DB before anything changes.
     let local_slicers = {
-        let guard = state.db.lock().map_err(|_| "database lock poisoned".to_string())?;
+        let guard = state
+            .db
+            .lock()
+            .map_err(|_| "database lock poisoned".to_string())?;
         db::list_registered_slicers(&guard).map_err(|e| e.to_string())?
     };
     // The Thingiverse key belongs to this computer: a backup never holds it, so the
     // working database's key (and switch) is put back into the incoming one below.
     let local_thingiverse = {
-        let guard = state.db.lock().map_err(|_| "database lock poisoned".to_string())?;
+        let guard = state
+            .db
+            .lock()
+            .map_err(|_| "database lock poisoned".to_string())?;
         db::thingiverse::local_settings(&guard).map_err(|e| e.to_string())?
     };
 
     // Prepare through the platform adapter before touching the active connection.
     {
         let known_folders = {
-            let guard = state.db.lock().map_err(|_| "database lock poisoned".to_string())?;
+            let guard = state
+                .db
+                .lock()
+                .map_err(|_| "database lock poisoned".to_string())?;
             imported_paths::folder_paths(&guard)?
         };
         let roots: Vec<PathBuf> = known_folders.iter().map(PathBuf::from).collect();
@@ -263,13 +306,17 @@ fn replace_catalog_db_with_copy_fn(
         let mut incoming = Connection::open(new_db_path).map_err(|e| e.to_string())?;
         let backup = rusqlite::backup::Backup::new(prepared.connection(), &mut incoming)
             .map_err(|e| e.to_string())?;
-        backup.run_to_completion(100, std::time::Duration::from_millis(10), None)
+        backup
+            .run_to_completion(100, std::time::Duration::from_millis(10), None)
             .map_err(|e| e.to_string())?;
     }
 
     // Only now swap the active DB; new_db_path is already sanitized.
     {
-        let mut guard = state.db.lock().map_err(|_| "database lock poisoned".to_string())?;
+        let mut guard = state
+            .db
+            .lock()
+            .map_err(|_| "database lock poisoned".to_string())?;
         let placeholder = Connection::open_in_memory().map_err(|e| e.to_string())?;
         *guard = placeholder; // old connection drops here -> OS handle on catalog.db is closed
     }
@@ -318,7 +365,10 @@ fn replace_catalog_db_with_copy_fn(
 
     // db::connect instead of Connection::open: sets foreign_keys and migrates,
     // otherwise older exports would miss columns until restart.
-    let mut guard = state.db.lock().map_err(|_| "database lock poisoned".to_string())?;
+    let mut guard = state
+        .db
+        .lock()
+        .map_err(|_| "database lock poisoned".to_string())?;
     *guard = db::connect(&state.db_path).map_err(|e| e.to_string())?;
     drop(guard);
 
@@ -363,10 +413,16 @@ pub fn scan_catalog_issues(state: State<AppState>) -> CmdResult<CatalogIssuesDto
     let by_id: HashMap<i64, &FileRecord> = files.iter().map(|f| (f.id, f)).collect();
     let dto = |id: &i64| to_dto(by_id[id].clone(), &spools);
     let orphaned: Vec<ModelFileDto> = issues.orphaned.iter().map(dto).collect();
-    let duplicate_groups: Vec<Vec<ModelFileDto>> =
-        issues.duplicate_groups.iter().map(|group| group.iter().map(dto).collect()).collect();
+    let duplicate_groups: Vec<Vec<ModelFileDto>> = issues
+        .duplicate_groups
+        .iter()
+        .map(|group| group.iter().map(dto).collect())
+        .collect();
 
-    Ok(CatalogIssuesDto { orphaned, duplicate_groups })
+    Ok(CatalogIssuesDto {
+        orphaned,
+        duplicate_groups,
+    })
 }
 
 #[cfg(test)]
@@ -379,9 +435,19 @@ mod tests {
     #[test]
     fn imported_names_preserve_native_characters_and_trailing_spaces() {
         let dir = unique_test_dir("native_import_names");
-        for name in ["Benchy: v2.stl", "what?.stl", "a*b|c\"<d>", "model.", "model "] {
-            let bytes = catalog_db_bytes_with_file_row(name, dir.join(name).to_str().unwrap(), None);
-            assert!(validate_catalog_db_bytes(&bytes, &[], &dir, &[]).is_ok(), "{name}");
+        for name in [
+            "Benchy: v2.stl",
+            "what?.stl",
+            "a*b|c\"<d>",
+            "model.",
+            "model ",
+        ] {
+            let bytes =
+                catalog_db_bytes_with_file_row(name, dir.join(name).to_str().unwrap(), None);
+            assert!(
+                validate_catalog_db_bytes(&bytes, &[], &dir, &[]).is_ok(),
+                "{name}"
+            );
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -390,15 +456,30 @@ mod tests {
     fn imported_empty_trash_paths_are_ignored() {
         let dir = unique_test_dir("empty_import_trash");
         for trash in ["", "   ", "\t\n", "\u{2003}"] {
-            let bytes = catalog_db_bytes_with_file_row("x.stl", dir.join("x.stl").to_str().unwrap(), Some(trash));
-            assert!(validate_catalog_db_bytes(&bytes, &[], &dir, &[]).is_ok(), "{trash:?}");
+            let bytes = catalog_db_bytes_with_file_row(
+                "x.stl",
+                dir.join("x.stl").to_str().unwrap(),
+                Some(trash),
+            );
+            assert!(
+                validate_catalog_db_bytes(&bytes, &[], &dir, &[]).is_ok(),
+                "{trash:?}"
+            );
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn imported_paths_reject_network_and_relative_strings_without_io() {
-        for path in [r"\\192.0.2.10\probe\x", r"\\?\UNC\host\share\x", r"\\host@SSL\share\x", r"\\.\device", "//host/share/x", "relative/x", r"C:x"] {
+        for path in [
+            r"\\192.0.2.10\probe\x",
+            r"\\?\UNC\host\share\x",
+            r"\\host@SSL\share\x",
+            r"\\.\device",
+            "//host/share/x",
+            "relative/x",
+            r"C:x",
+        ] {
             assert!(validate_imported_local_path(path, &[]).is_err(), "{path}");
         }
         assert!(validate_imported_local_path(std::env::temp_dir().to_str().unwrap(), &[]).is_ok());
@@ -423,7 +504,10 @@ mod tests {
             let conn = db::connect(&path).unwrap();
             db::insert_folder_with_parent(&conn, "CON", None, dir.to_str().unwrap()).unwrap();
         }
-        assert_eq!(validate_catalog_db_bytes(&std::fs::read(&path).unwrap(), &[], &dir, &[]).is_err(), cfg!(windows));
+        assert_eq!(
+            validate_catalog_db_bytes(&std::fs::read(&path).unwrap(), &[], &dir, &[]).is_err(),
+            cfg!(windows)
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -469,24 +553,40 @@ mod tests {
     fn catalog_license_validation_accepts_old_exports_and_validates_new_values() {
         let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
             crate::db::test_insert_minimal_file(conn, &n("/model.3mf"), None).unwrap();
-            conn.execute_batch("ALTER TABLE files DROP COLUMN license").unwrap();
+            conn.execute_batch("ALTER TABLE files DROP COLUMN license")
+                .unwrap();
             // The license step is the one before the source-column step.
-            conn.pragma_update(None, "user_version", crate::db::SOURCE_COLUMNS_MIGRATION_VERSION - 2).unwrap();
+            conn.pragma_update(
+                None,
+                "user_version",
+                crate::db::SOURCE_COLUMNS_MIGRATION_VERSION - 2,
+            )
+            .unwrap();
         });
         assert!(validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_ok());
-        for (value, valid) in [(None, true), (Some("cc-by".to_string()), true),
-            (Some(" Free license ".to_string()), true), (Some("é".repeat(200)), true),
-            (Some("a".repeat(201)), false), (Some("bad\0text".to_string()), false)] {
+        for (value, valid) in [
+            (None, true),
+            (Some("cc-by".to_string()), true),
+            (Some(" Free license ".to_string()), true),
+            (Some("é".repeat(200)), true),
+            (Some("a".repeat(201)), false),
+            (Some("bad\0text".to_string()), false),
+        ] {
             let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
                 let id = crate::db::test_insert_minimal_file(conn, &n("/model.3mf"), None).unwrap();
-                conn.execute("UPDATE files SET license = ?1 WHERE id = ?2", rusqlite::params![value, id]).unwrap();
+                conn.execute(
+                    "UPDATE files SET license = ?1 WHERE id = ?2",
+                    rusqlite::params![value, id],
+                )
+                .unwrap();
             });
             let result = validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]);
             assert_eq!(result.is_ok(), valid, "{result:?}");
         }
         let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
             let id = crate::db::test_insert_minimal_file(conn, &n("/model.3mf"), None).unwrap();
-            conn.execute("UPDATE files SET license = X'1234' WHERE id = ?1", [id]).unwrap();
+            conn.execute("UPDATE files SET license = X'1234' WHERE id = ?1", [id])
+                .unwrap();
         });
         assert!(validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err());
     }
@@ -506,8 +606,11 @@ mod tests {
 
     fn stored_source(state: &AppState) -> Vec<(Option<String>, Option<String>, Option<String>)> {
         let conn = state.db.lock().unwrap();
-        db::list_files(&conn).unwrap().into_iter()
-            .map(|f| (f.source_platform, f.source_model_id, f.source_profile_id)).collect()
+        db::list_files(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.source_platform, f.source_model_id, f.source_profile_id))
+            .collect()
     }
 
     #[test]
@@ -530,7 +633,8 @@ mod tests {
         write_catalog_backup(&source.db, &zip_path, "{}").unwrap();
 
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
-        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[]).expect("a current export must validate");
+        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[])
+            .expect("a current export must validate");
         let incoming = dir.join("incoming.db");
         std::fs::write(&incoming, &db_bytes).unwrap();
         let (target, _target_dir) = state_with_catalog("backup_source_roundtrip_b");
@@ -539,10 +643,17 @@ mod tests {
 
         let mut restored = stored_source(&target);
         restored.sort();
-        assert_eq!(restored, vec![
-            (None, None, None),
-            (Some("makerworld".into()), Some("USfa963547e39de4".into()), Some("1067399466".into())),
-        ]);
+        assert_eq!(
+            restored,
+            vec![
+                (None, None, None),
+                (
+                    Some("makerworld".into()),
+                    Some("USfa963547e39de4".into()),
+                    Some("1067399466".into())
+                ),
+            ]
+        );
     }
 
     #[test]
@@ -554,16 +665,28 @@ mod tests {
             file.creator = Some("Jane".into());
             db::insert_file(&mut conn, &file).unwrap();
             conn.execute_batch("ALTER TABLE files DROP COLUMN source_platform; ALTER TABLE files DROP COLUMN source_model_id; ALTER TABLE files DROP COLUMN source_profile_id").unwrap();
-            conn.pragma_update(None, "user_version", crate::db::SOURCE_COLUMNS_MIGRATION_VERSION - 1).unwrap();
+            conn.pragma_update(
+                None,
+                "user_version",
+                crate::db::SOURCE_COLUMNS_MIGRATION_VERSION - 1,
+            )
+            .unwrap();
         }
         let zip_path = dir.join("old-backup.zip");
         write_catalog_backup(&old.db, &zip_path, "{}").unwrap();
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
         let probe = dir.join("probe.db");
         std::fs::write(&probe, &db_bytes).unwrap();
-        assert!(Connection::open(&probe).unwrap().prepare("SELECT source_platform FROM files").is_err(), "precondition: the backup has no such column");
+        assert!(
+            Connection::open(&probe)
+                .unwrap()
+                .prepare("SELECT source_platform FROM files")
+                .is_err(),
+            "precondition: the backup has no such column"
+        );
 
-        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[]).expect("an older backup must validate");
+        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[])
+            .expect("an older backup must validate");
         let incoming = dir.join("old-incoming.db");
         std::fs::write(&incoming, &db_bytes).unwrap();
         let (target, _target_dir) = state_with_catalog("backup_source_old_b");
@@ -571,12 +694,19 @@ mod tests {
 
         assert_eq!(stored_source(&target), vec![(None, None, None)]);
         let conn = target.db.lock().unwrap();
-        assert_eq!(db::list_files(&conn).unwrap()[0].creator.as_deref(), Some("Jane"));
+        assert_eq!(
+            db::list_files(&conn).unwrap()[0].creator.as_deref(),
+            Some("Jane")
+        );
     }
 
     fn spool_colors(state: &AppState) -> Vec<(Option<String>, Vec<String>)> {
         let conn = state.db.lock().unwrap();
-        db::list_filament_spools(&conn).unwrap().into_iter().map(|s| (s.color_hex, s.color_hexes)).collect()
+        db::list_filament_spools(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.color_hex, s.color_hexes))
+            .collect()
     }
 
     fn colour_spool(colors: &[&str]) -> db::models::NewFilamentSpool {
@@ -605,14 +735,16 @@ mod tests {
         let (source, dir) = state_with_catalog("backup_colors_roundtrip_a");
         {
             let conn = source.db.lock().unwrap();
-            db::insert_filament_spool(&conn, &colour_spool(&["#ff0000", "#00ff00", "#ff0000"])).unwrap();
+            db::insert_filament_spool(&conn, &colour_spool(&["#ff0000", "#00ff00", "#ff0000"]))
+                .unwrap();
             db::insert_filament_spool(&conn, &colour_spool(&[])).unwrap();
             conn.execute("UPDATE filament_spools SET nozzle_temp_min = 200, nozzle_temp_max = 240, bed_temp_min = 50, bed_temp_max = 65", []).unwrap();
         }
         let zip_path = dir.join("backup.zip");
         write_catalog_backup(&source.db, &zip_path, "{}").unwrap();
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
-        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[]).expect("a current export must validate");
+        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[])
+            .expect("a current export must validate");
         let incoming = dir.join("incoming.db");
         std::fs::write(&incoming, &db_bytes).unwrap();
         let (target, _target_dir) = state_with_catalog("backup_colors_roundtrip_b");
@@ -631,10 +763,16 @@ mod tests {
         }
         let mut restored = spool_colors(&target);
         restored.sort();
-        assert_eq!(restored, vec![
-            (None, vec![]),
-            (Some("#ff0000".into()), vec!["#ff0000".into(), "#00ff00".into(), "#ff0000".into()]),
-        ]);
+        assert_eq!(
+            restored,
+            vec![
+                (None, vec![]),
+                (
+                    Some("#ff0000".into()),
+                    vec!["#ff0000".into(), "#00ff00".into(), "#ff0000".into()]
+                ),
+            ]
+        );
     }
 
     #[test]
@@ -656,21 +794,36 @@ mod tests {
             conn.execute_batch("ALTER TABLE filament_spools DROP COLUMN bed_temp_max")
                 .unwrap();
 
-            conn.pragma_update(None, "user_version", crate::db::SPOOL_COLOR_LIST_MIGRATION_VERSION - 1).unwrap();
+            conn.pragma_update(
+                None,
+                "user_version",
+                crate::db::SPOOL_COLOR_LIST_MIGRATION_VERSION - 1,
+            )
+            .unwrap();
         }
         let zip_path = dir.join("old-backup.zip");
         write_catalog_backup(&old.db, &zip_path, "{}").unwrap();
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
         let probe = dir.join("probe.db");
         std::fs::write(&probe, &db_bytes).unwrap();
-        assert!(Connection::open(&probe).unwrap().prepare("SELECT color_hexes FROM filament_spools").is_err(), "precondition: the backup has no such column");
-        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[]).expect("an older backup must validate");
+        assert!(
+            Connection::open(&probe)
+                .unwrap()
+                .prepare("SELECT color_hexes FROM filament_spools")
+                .is_err(),
+            "precondition: the backup has no such column"
+        );
+        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[])
+            .expect("an older backup must validate");
         let incoming = dir.join("old-incoming.db");
         std::fs::write(&incoming, &db_bytes).unwrap();
         let (target, _target_dir) = state_with_catalog("backup_colors_old_b");
         replace_catalog_db(&target, &incoming).unwrap();
 
-        assert_eq!(spool_colors(&target), vec![(Some("#b03020".into()), vec![])]);
+        assert_eq!(
+            spool_colors(&target),
+            vec![(Some("#b03020".into()), vec![])]
+        );
         let conn = target.db.lock().unwrap();
         let spools = db::list_filament_spools(&conn).unwrap();
         assert_eq!(
@@ -755,7 +908,10 @@ mod tests {
         for (value, valid) in [
             (r##"["#ff0000","#00ff00","#0000ff","#ffffff"]"##, true),
             (r##"["#ff0000","#ff0000"]"##, true),
-            (r##"["#ff0000","#00ff00","#0000ff","#ffffff","#000000"]"##, false),
+            (
+                r##"["#ff0000","#00ff00","#0000ff","#ffffff","#000000"]"##,
+                false,
+            ),
             (r##"["#ff0000","red"]"##, false),
             (r##"["#ff00001"]"##, false),
             (r##"{"a":1}"##, false),
@@ -763,7 +919,11 @@ mod tests {
         ] {
             let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
                 db::insert_filament_spool(conn, &colour_spool(&[])).unwrap();
-                conn.execute("UPDATE filament_spools SET color_hexes = ?1, color_hex = '#ff0000'", [value]).unwrap();
+                conn.execute(
+                    "UPDATE filament_spools SET color_hexes = ?1, color_hex = '#ff0000'",
+                    [value],
+                )
+                .unwrap();
             });
             let result = validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]);
             assert_eq!(result.is_ok(), valid, "{value}: {result:?}");
@@ -772,7 +932,12 @@ mod tests {
 
     #[test]
     fn an_imported_color_list_must_start_with_the_single_color() {
-        for (single, valid) in [(Some("#ff0000"), true), (Some("#FF0000"), true), (Some("#0000ff"), false), (None, false)] {
+        for (single, valid) in [
+            (Some("#ff0000"), true),
+            (Some("#FF0000"), true),
+            (Some("#0000ff"), false),
+            (None, false),
+        ] {
             let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
                 db::insert_filament_spool(conn, &colour_spool(&[])).unwrap();
                 conn.execute(
@@ -797,16 +962,27 @@ mod tests {
         ] {
             let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
                 let id = crate::db::test_insert_minimal_file(conn, &n("/model.3mf"), None).unwrap();
-                conn.execute(&format!("UPDATE files SET {column} = ?1 WHERE id = ?2"), rusqlite::params![value, id]).unwrap();
+                conn.execute(
+                    &format!("UPDATE files SET {column} = ?1 WHERE id = ?2"),
+                    rusqlite::params![value, id],
+                )
+                .unwrap();
             });
             let result = validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]);
             assert_eq!(result.is_ok(), valid, "{column}: {result:?}");
         }
         let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
             let id = crate::db::test_insert_minimal_file(conn, &n("/model.3mf"), None).unwrap();
-            conn.execute("UPDATE files SET source_model_id = X'1234' WHERE id = ?1", [id]).unwrap();
+            conn.execute(
+                "UPDATE files SET source_model_id = X'1234' WHERE id = ?1",
+                [id],
+            )
+            .unwrap();
         });
-        assert!(validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err(), "a BLOB is the wrong storage class");
+        assert!(
+            validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err(),
+            "a BLOB is the wrong storage class"
+        );
     }
 
     #[test]
@@ -816,9 +992,19 @@ mod tests {
                 let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
                     let value = "a".repeat(length);
                     if column == "tag" {
-                        conn.execute("INSERT INTO tags (name, color_hue) VALUES (?1, 0)", [&value]).unwrap();
+                        conn.execute(
+                            "INSERT INTO tags (name, color_hue) VALUES (?1, 0)",
+                            [&value],
+                        )
+                        .unwrap();
                     } else {
-                        conn.execute(&format!("INSERT INTO printers (name, {column}) VALUES ('Printer', ?1)"), [&value]).unwrap();
+                        conn.execute(
+                            &format!(
+                                "INSERT INTO printers (name, {column}) VALUES ('Printer', ?1)"
+                            ),
+                            [&value],
+                        )
+                        .unwrap();
                     }
                 });
                 let result = validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]);
@@ -831,7 +1017,14 @@ mod tests {
     fn imported_paths_have_a_length_limit() {
         for length in [4096, 4097] {
             let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
-                conn.execute("INSERT INTO folders (name, path) VALUES ('root', ?1)", [n(&format!("/{}", "a".repeat(length - if cfg!(windows) { 3 } else { 1 })))]).unwrap();
+                conn.execute(
+                    "INSERT INTO folders (name, path) VALUES ('root', ?1)",
+                    [n(&format!(
+                        "/{}",
+                        "a".repeat(length - if cfg!(windows) { 3 } else { 1 })
+                    ))],
+                )
+                .unwrap();
             });
             let result = validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]);
             assert_eq!(result.is_ok(), length == 4096, "{result:?}");
@@ -841,7 +1034,10 @@ mod tests {
     fn validate_catalog_db_bytes_accepts_a_real_sqlite_database_with_files_table() {
         let tmp_path = std::env::temp_dir().join(format!(
             "validate_catalog_db_test_{}.db",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         {
             let conn = crate::db::connect(&tmp_path).expect("connect creates a valid schema");
@@ -852,13 +1048,19 @@ mod tests {
         let result = validate_catalog_db_bytes(&bytes, &[], &std::env::temp_dir(), &[]);
 
         let _ = std::fs::remove_file(&tmp_path);
-        assert!(result.is_ok(), "expected valid catalog db to pass validation: {result:?}");
+        assert!(
+            result.is_ok(),
+            "expected valid catalog db to pass validation: {result:?}"
+        );
     }
     /// Freshly migrated catalog DB; `setup` can insert rows first.
     fn backup_test_db_with(setup: impl FnOnce(&Connection)) -> (Vec<u8>, Vec<PathBuf>, PathBuf) {
         let tmp_path = std::env::temp_dir().join(format!(
             "backup_test_db_with_{}.db",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         {
             let conn = crate::db::connect(&tmp_path).expect("connect creates a valid schema");
@@ -909,7 +1111,12 @@ mod tests {
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_garbage_bytes() {
-        let result = validate_catalog_db_bytes(b"this is not a sqlite database", &[], &std::env::temp_dir(), &[]);
+        let result = validate_catalog_db_bytes(
+            b"this is not a sqlite database",
+            &[],
+            &std::env::temp_dir(),
+            &[],
+        );
         assert!(result.is_err());
     }
     #[test]
@@ -918,15 +1125,26 @@ mod tests {
         // conversion: a bad backup file is the user's problem, not a fault, so it
         // must come out `expected`, not the default `expected: false` of a plain
         // String, and it is reported by its code.
-        let err = validate_backup_for_import(b"this is not a sqlite database", &[], &std::env::temp_dir(), &[])
-            .unwrap_err();
-        assert!(err.expected, "a rejected backup file must be reported as expected, not a fault");
+        let err = validate_backup_for_import(
+            b"this is not a sqlite database",
+            &[],
+            &std::env::temp_dir(),
+            &[],
+        )
+        .unwrap_err();
+        assert!(
+            err.expected,
+            "a rejected backup file must be reported as expected, not a fault"
+        );
         assert!(err.is(ErrorCode::BackupInvalidDatabase, &[]), "{err:?}");
     }
     fn unique_test_db_path(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
             "{name}_{}.db",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ))
     }
     #[test]
@@ -958,12 +1176,28 @@ mod tests {
         let tmp_path = unique_test_db_path("validate_db_folder_cycle");
         {
             let conn = crate::db::connect(&tmp_path).unwrap();
-            conn.execute("INSERT INTO folders (name, path) VALUES ('A', '/tmp/A')", []).unwrap();
+            conn.execute(
+                "INSERT INTO folders (name, path) VALUES ('A', '/tmp/A')",
+                [],
+            )
+            .unwrap();
             let a_id = conn.last_insert_rowid();
-            conn.execute("INSERT INTO folders (name, path) VALUES ('B', '/tmp/B')", []).unwrap();
+            conn.execute(
+                "INSERT INTO folders (name, path) VALUES ('B', '/tmp/B')",
+                [],
+            )
+            .unwrap();
             let b_id = conn.last_insert_rowid();
-            conn.execute("UPDATE folders SET parent_id = ?1 WHERE id = ?2", params![b_id, a_id]).unwrap();
-            conn.execute("UPDATE folders SET parent_id = ?1 WHERE id = ?2", params![a_id, b_id]).unwrap();
+            conn.execute(
+                "UPDATE folders SET parent_id = ?1 WHERE id = ?2",
+                params![b_id, a_id],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE folders SET parent_id = ?1 WHERE id = ?2",
+                params![a_id, b_id],
+            )
+            .unwrap();
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
@@ -1004,25 +1238,37 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine importierte Datenbank mit einem eingeschleusten Trigger muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine importierte Datenbank mit einem eingeschleusten Trigger muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_a_database_with_an_injected_view() {
         let tmp_path = unique_test_db_path("validate_db_injected_view");
         {
             let conn = crate::db::connect(&tmp_path).unwrap();
-            conn.execute_batch("CREATE VIEW evil_view AS SELECT * FROM folders;").unwrap();
+            conn.execute_batch("CREATE VIEW evil_view AS SELECT * FROM folders;")
+                .unwrap();
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine importierte Datenbank mit einer eingeschleusten View muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine importierte Datenbank mit einer eingeschleusten View muss abgelehnt werden"
+        );
     }
     /// Runs the validation on a thread; a query that never ends fails the test
     /// instead of hanging it.
     fn validate_with_timeout(bytes: Vec<u8>) -> CmdResult<()> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]));
+            let _ = tx.send(validate_catalog_db_bytes(
+                &bytes,
+                &[],
+                &unique_test_dir("trash"),
+                &[],
+            ));
         });
         rx.recv_timeout(std::time::Duration::from_secs(5))
             .expect("the validation must reject the database before running its SQL")
@@ -1036,7 +1282,8 @@ mod tests {
         conn.execute_batch("CREATE TABLE blobs(b BLOB);").unwrap();
         let blob = vec![7u8; 60 * 1024];
         for _ in 0..20 {
-            conn.execute("INSERT INTO blobs(b) VALUES (?1)", [&blob]).unwrap();
+            conn.execute("INSERT INTO blobs(b) VALUES (?1)", [&blob])
+                .unwrap();
         }
         let db = std::sync::Mutex::new(conn);
         let dest = unique_test_dir("backup_one_step").join("backup.zip");
@@ -1044,15 +1291,22 @@ mod tests {
         let started = std::time::Instant::now();
         write_catalog_backup(&db, &dest, "{}").unwrap();
 
-        assert!(started.elapsed() < std::time::Duration::from_secs(2), "export took {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "export took {:?}",
+            started.elapsed()
+        );
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&dest).unwrap()).unwrap();
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut zip.by_name("catalog.db").unwrap(), &mut bytes).unwrap();
         let copy = dest.with_file_name("copy.db");
         std::fs::write(&copy, bytes).unwrap();
         let copied = Connection::open(&copy).unwrap();
-        let (rows, total): (i64, i64) =
-            copied.query_row("SELECT count(*), sum(length(b)) FROM blobs", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let (rows, total): (i64, i64) = copied
+            .query_row("SELECT count(*), sum(length(b)) FROM blobs", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
         assert_eq!((rows, total), (20, 20 * 60 * 1024));
     }
 
@@ -1060,7 +1314,8 @@ mod tests {
     fn catalog_backup_works_when_an_old_temp_db_with_the_same_name_exists() {
         // A leftover or a second export in the same process must not make the
         // export fail with "File exists".
-        let stale = std::env::temp_dir().join(format!("3mf-katalog-export-{}.db", std::process::id()));
+        let stale =
+            std::env::temp_dir().join(format!("3mf-katalog-export-{}.db", std::process::id()));
         std::fs::write(&stale, b"leftover").unwrap();
         let db = std::sync::Mutex::new(crate::db::connect_in_memory().unwrap());
         let dest = unique_test_dir("backup_stale_temp").join("backup.zip");
@@ -1085,10 +1340,13 @@ mod tests {
         write_catalog_backup(&db, &dest, settings).unwrap();
 
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&dest).unwrap()).unwrap();
-        let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        let names: Vec<String> = (0..zip.len())
+            .map(|i| zip.by_index(i).unwrap().name().unwrap().to_string())
+            .collect();
         assert_eq!(names, ["catalog.db", "settings.json"]);
         let mut stored = String::new();
-        std::io::Read::read_to_string(&mut zip.by_name("settings.json").unwrap(), &mut stored).unwrap();
+        std::io::Read::read_to_string(&mut zip.by_name("settings.json").unwrap(), &mut stored)
+            .unwrap();
         assert_eq!(stored, settings);
     }
 
@@ -1099,14 +1357,29 @@ mod tests {
         crate::db::test_insert_minimal_file(&conn, "/m/a.stl", None).unwrap();
         crate::db::test_insert_minimal_file(&conn, "/m/b.stl", None).unwrap();
         crate::db::thingiverse::set_enabled(&conn, true).unwrap();
-        crate::db::thingiverse::set_token(&conn, &katalog_core::thingiverse::Token::parse(KEY).unwrap()).unwrap();
+        crate::db::thingiverse::set_token(
+            &conn,
+            &katalog_core::thingiverse::Token::parse(KEY).unwrap(),
+        )
+        .unwrap();
         let tables: Vec<String> = conn
             .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").unwrap()
             .query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
         let counts = |c: &Connection| -> Vec<(String, i64)> {
-            tables.iter().map(|t| (t.clone(), c.query_row(&format!("SELECT COUNT(*) FROM \"{t}\""), [], |r| r.get(0)).unwrap())).collect()
+            tables
+                .iter()
+                .map(|t| {
+                    (
+                        t.clone(),
+                        c.query_row(&format!("SELECT COUNT(*) FROM \"{t}\""), [], |r| r.get(0))
+                            .unwrap(),
+                    )
+                })
+                .collect()
         };
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
         let before = counts(&conn);
         let db = std::sync::Mutex::new(conn);
         let dest = unique_test_dir("backup_parity").join("backup.zip");
@@ -1114,26 +1387,46 @@ mod tests {
         write_catalog_backup(&db, &dest, settings).unwrap();
 
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&dest).unwrap()).unwrap();
-        let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        let names: Vec<String> = (0..zip.len())
+            .map(|i| zip.by_index(i).unwrap().name().unwrap().to_string())
+            .collect();
         assert_eq!(names, ["catalog.db", "settings.json"]);
         let mut stored = String::new();
-        std::io::Read::read_to_string(&mut zip.by_name("settings.json").unwrap(), &mut stored).unwrap();
+        std::io::Read::read_to_string(&mut zip.by_name("settings.json").unwrap(), &mut stored)
+            .unwrap();
         assert_eq!(stored, settings);
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(&mut zip.by_name("catalog.db").unwrap(), &mut bytes).unwrap();
-        assert!(!bytes.windows(KEY.len()).any(|w| w == KEY.as_bytes()), "no API key in the copy");
+        assert!(
+            !bytes.windows(KEY.len()).any(|w| w == KEY.as_bytes()),
+            "no API key in the copy"
+        );
         let copy_path = dest.with_file_name("copy.db");
         std::fs::write(&copy_path, bytes).unwrap();
         let copy = Connection::open(&copy_path).unwrap();
         // Everything but the scrubbed secret: the key row is the only difference.
         let mut expected = before.clone();
-        expected.iter_mut().find(|(t, _)| t == "app_settings").unwrap().1 -= 1;
+        expected
+            .iter_mut()
+            .find(|(t, _)| t == "app_settings")
+            .unwrap()
+            .1 -= 1;
         assert_eq!(counts(&copy), expected);
         assert!(crate::db::thingiverse::get_enabled(&copy).unwrap());
-        assert_eq!(copy.query_row::<i64, _, _>("PRAGMA user_version", [], |r| r.get(0)).unwrap(), version);
-        assert_eq!(copy.query_row::<String, _, _>("PRAGMA integrity_check", [], |r| r.get(0)).unwrap(), "ok");
+        assert_eq!(
+            copy.query_row::<i64, _, _>("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap(),
+            version
+        );
+        assert_eq!(
+            copy.query_row::<String, _, _>("PRAGMA integrity_check", [], |r| r.get(0))
+                .unwrap(),
+            "ok"
+        );
         // The live catalog keeps its key.
-        assert!(crate::db::thingiverse::get_token(&db.lock().unwrap()).unwrap().is_some());
+        assert!(crate::db::thingiverse::get_token(&db.lock().unwrap())
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -1156,7 +1449,10 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let path = unique_test_dir("temp_exclusive").join("check.db");
         write_temp_file_exclusive(&path, b"x").unwrap();
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_an_endless_view_named_files_without_running_it() {
@@ -1176,10 +1472,16 @@ mod tests {
         let tmp_path = unique_test_db_path("validate_db_virtual_table");
         {
             let conn = crate::db::connect(&tmp_path).unwrap();
-            conn.execute_batch("CREATE VIRTUAL TABLE evil USING json_each('[1,2]');").ok();
-            conn.execute_batch("CREATE VIRTUAL TABLE evil2 USING fts5(x);").ok();
+            conn.execute_batch("CREATE VIRTUAL TABLE evil USING json_each('[1,2]');")
+                .ok();
+            conn.execute_batch("CREATE VIRTUAL TABLE evil2 USING fts5(x);")
+                .ok();
             let virtual_tables: i64 = conn
-                .query_row("SELECT COUNT(*) FROM sqlite_schema WHERE sql LIKE 'CREATE VIRTUAL TABLE%'", [], |r| r.get(0))
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_schema WHERE sql LIKE 'CREATE VIRTUAL TABLE%'",
+                    [],
+                    |r| r.get(0),
+                )
                 .unwrap();
             if virtual_tables == 0 {
                 return; // this SQLite build offers no virtual table module to test with
@@ -1196,7 +1498,8 @@ mod tests {
         {
             let conn = crate::db::connect(&tmp_path).unwrap();
             // 'imported_at', because DROP COLUMN won't remove columns with UNIQUE or an index.
-            conn.execute_batch("ALTER TABLE files DROP COLUMN imported_at;").unwrap();
+            conn.execute_batch("ALTER TABLE files DROP COLUMN imported_at;")
+                .unwrap();
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
@@ -1206,7 +1509,8 @@ mod tests {
     /// invalid rows via raw SQL, the API would reject them.
     fn printer_with_one_ams_unit(conn: &Connection) -> (i64, i64) {
         let printer_id = crate::db::printers::insert_printer(conn, "X1C").unwrap();
-        let unit_id = crate::db::printers::insert_unit(conn, printer_id, "bambu_ams", "AMS A", None).unwrap();
+        let unit_id =
+            crate::db::printers::insert_unit(conn, printer_id, "bambu_ams", "AMS A", None).unwrap();
         (printer_id, unit_id)
     }
     #[test]
@@ -1215,7 +1519,8 @@ mod tests {
         {
             let conn = crate::db::connect(&tmp_path).unwrap();
             let (printer_id, _) = printer_with_one_ams_unit(&conn);
-            conn.execute("PRAGMA ignore_check_constraints = ON", []).unwrap();
+            conn.execute("PRAGMA ignore_check_constraints = ON", [])
+                .unwrap();
             conn.execute(
                 "INSERT INTO material_units (printer_id, name, kind, slot_count, bambu_ams_index, position)
                  VALUES (?1, 'Toaster', 'toaster', 4, NULL, 1)",
@@ -1225,16 +1530,23 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Einheit mit unbekanntem 'kind' muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Einheit mit unbekanntem 'kind' muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_accepts_an_ams_2_pro_unit() {
         let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
             let (printer, _) = printer_with_one_ams_unit(conn);
-            crate::db::printers::insert_unit(conn, printer, "bambu_ams_2_pro", "AMS 2 Pro", None).unwrap();
+            crate::db::printers::insert_unit(conn, printer, "bambu_ams_2_pro", "AMS 2 Pro", None)
+                .unwrap();
         });
         let result = validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]);
-        assert!(result.is_ok(), "ein Katalog mit AMS-2-Pro-Einheit muss gehen: {result:?}");
+        assert!(
+            result.is_ok(),
+            "ein Katalog mit AMS-2-Pro-Einheit muss gehen: {result:?}"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_a_material_unit_with_slot_count_out_of_range() {
@@ -1242,7 +1554,8 @@ mod tests {
         {
             let conn = crate::db::connect(&tmp_path).unwrap();
             let (printer_id, _) = printer_with_one_ams_unit(&conn);
-            conn.execute("PRAGMA ignore_check_constraints = ON", []).unwrap();
+            conn.execute("PRAGMA ignore_check_constraints = ON", [])
+                .unwrap();
             conn.execute(
                 "INSERT INTO material_units (printer_id, name, kind, slot_count, bambu_ams_index, position)
                  VALUES (?1, 'Riesig', 'custom', 1000000000, NULL, 1)",
@@ -1263,7 +1576,8 @@ mod tests {
         {
             let conn = crate::db::connect(&tmp_path).unwrap();
             let (printer_id, _) = printer_with_one_ams_unit(&conn);
-            conn.execute("PRAGMA ignore_check_constraints = ON", []).unwrap();
+            conn.execute("PRAGMA ignore_check_constraints = ON", [])
+                .unwrap();
             conn.execute(
                 "INSERT INTO material_units (printer_id, name, kind, slot_count, bambu_ams_index, position)
                  VALUES (?1, 'AMS X', 'bambu_ams', 4, 99, 1)",
@@ -1273,7 +1587,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Einheit mit 'bambu_ams_index' ausserhalb 0..=3 muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Einheit mit 'bambu_ams_index' ausserhalb 0..=3 muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_a_material_unit_with_a_dangling_printer_id() {
@@ -1290,7 +1607,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Einheit mit nicht existierendem 'printer_id' muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Einheit mit nicht existierendem 'printer_id' muss abgelehnt werden"
+        );
     }
     /// Recreate `material_units` without NOT NULL and CHECK, as in a crafted DB;
     /// otherwise the INSERT itself would reject the test data.
@@ -1326,7 +1646,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Einheit mit NULL 'kind' muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Einheit mit NULL 'kind' muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_a_material_unit_with_a_null_slot_count() {
@@ -1344,7 +1667,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Einheit mit NULL 'slot_count' muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Einheit mit NULL 'slot_count' muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_a_material_unit_with_a_null_printer_id() {
@@ -1361,7 +1687,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Einheit mit NULL 'printer_id' muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Einheit mit NULL 'printer_id' muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_a_printer_with_a_null_name() {
@@ -1377,11 +1706,15 @@ mod tests {
                  );",
             )
             .unwrap();
-            conn.execute("INSERT INTO printers (name, position) VALUES (NULL, 0)", []).unwrap();
+            conn.execute("INSERT INTO printers (name, position) VALUES (NULL, 0)", [])
+                .unwrap();
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "ein Drucker mit NULL 'name' muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "ein Drucker mit NULL 'name' muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_a_spool_in_a_slot_of_a_unit_with_a_null_slot_count() {
@@ -1443,7 +1776,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Spule mit nicht existierender 'unit_id' muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Spule mit nicht existierender 'unit_id' muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_a_spool_with_slot_index_outside_the_units_range() {
@@ -1460,7 +1796,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Spule mit 'slot_index' >= der Fachanzahl ihrer Einheit muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Spule mit 'slot_index' >= der Fachanzahl ihrer Einheit muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_two_spools_in_the_same_slot() {
@@ -1469,7 +1808,8 @@ mod tests {
             let conn = crate::db::connect(&tmp_path).unwrap();
             let (_, unit_id) = printer_with_one_ams_unit(&conn);
             // Drop the unique index, as it may be missing in a crafted DB.
-            conn.execute("DROP INDEX idx_filament_spools_slot", []).unwrap();
+            conn.execute("DROP INDEX idx_filament_spools_slot", [])
+                .unwrap();
             conn.execute(
                 "INSERT INTO filament_spools (material, diameter_mm, original_weight_g, remaining_weight_g, created_at, unit_id, slot_index)
                  VALUES ('PLA', 1.75, 1000, 1000, '2026-01-01T00:00:00Z', ?1, 0)",
@@ -1485,7 +1825,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "zwei Spulen im selben Fach muessen abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "zwei Spulen im selben Fach muessen abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_an_invalid_color_hex() {
@@ -1501,7 +1844,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "ein 'color_hex' ausserhalb des #rrggbb-Formats muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "ein 'color_hex' ausserhalb des #rrggbb-Formats muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_accepts_a_valid_backup_with_loaded_spools() {
@@ -1535,7 +1881,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_ok(), "ein gueltiges Backup mit belegten Faechern muss akzeptiert werden: {result:?}");
+        assert!(
+            result.is_ok(),
+            "ein gueltiges Backup mit belegten Faechern muss akzeptiert werden: {result:?}"
+        );
     }
     // ---- Storage classes ----
     // Values can look valid and still have the wrong storage class (e.g.
@@ -1556,7 +1905,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Einheit mit 'slot_count' als REAL-Speicherklasse muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Einheit mit 'slot_count' als REAL-Speicherklasse muss abgelehnt werden"
+        );
     }
     /// Recreate `printers` with an untyped `name`: without affinity an INTEGER value
     /// stays INTEGER instead of becoming TEXT.
@@ -1578,11 +1930,18 @@ mod tests {
         {
             let conn = crate::db::connect(&tmp_path).unwrap();
             drop_printers_constraints(&conn);
-            conn.execute("INSERT INTO printers (name, position, kind) VALUES (12345, 0, 'filament')", []).unwrap();
+            conn.execute(
+                "INSERT INTO printers (name, position, kind) VALUES (12345, 0, 'filament')",
+                [],
+            )
+            .unwrap();
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "ein Drucker mit 'name' als INTEGER-Speicherklasse muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "ein Drucker mit 'name' als INTEGER-Speicherklasse muss abgelehnt werden"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_a_filament_spool_with_remaining_weight_g_stored_as_text() {
@@ -1600,7 +1959,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Spule mit 'remaining_weight_g' als TEXT-Speicherklasse muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Spule mit 'remaining_weight_g' als TEXT-Speicherklasse muss abgelehnt werden"
+        );
     }
     /// Recreate `filament_spools` without NOT NULL (see `drop_material_units_constraints`).
     fn drop_filament_spools_constraints(conn: &Connection) {
@@ -1632,7 +1994,10 @@ mod tests {
         }
         let bytes = std::fs::read(&tmp_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
-        assert!(result.is_err(), "eine Spule mit NULL 'material' muss abgelehnt werden");
+        assert!(
+            result.is_err(),
+            "eine Spule mit NULL 'material' muss abgelehnt werden"
+        );
     }
 
     #[test]
@@ -1643,7 +2008,8 @@ mod tests {
             let mut conn = crate::db::connect(&tmp_path).unwrap();
 
             let folder_id =
-                crate::db::insert_folder_with_parent(&conn, "Projekte", None, &n("/tmp/Projekte")).unwrap();
+                crate::db::insert_folder_with_parent(&conn, "Projekte", None, &n("/tmp/Projekte"))
+                    .unwrap();
 
             let mut metadata = BTreeMap::new();
             metadata.insert("Slicer".to_string(), "Bambu Studio".to_string());
@@ -1664,7 +2030,10 @@ mod tests {
                 thumbnail_png: Some(vec![1, 2, 3]),
                 imported_at: "2026-09-23T00:00:00Z".to_string(),
                 file_modified_at: Some("2026-09-23T00:00:00Z".to_string()),
-                materials: vec![MaterialRecord { name: "PLA".to_string(), display_color: Some("#ff0000".to_string()) }],
+                materials: vec![MaterialRecord {
+                    name: "PLA".to_string(),
+                    display_color: Some("#ff0000".to_string()),
+                }],
                 metadata,
                 tags: vec!["Prototyp".to_string()],
                 print_status: "printed".to_string(),
@@ -1684,11 +2053,16 @@ mod tests {
             let file_id = crate::db::insert_file(&mut conn, &new_file).unwrap();
 
             let created_at = chrono::Utc::now().to_rfc3339();
-            let collection_id = crate::db::create_collection(&conn, "Sammlung", &created_at).unwrap();
+            let collection_id =
+                crate::db::create_collection(&conn, "Sammlung", &created_at).unwrap();
             crate::db::add_file_to_collection(&conn, collection_id, file_id, 0).unwrap();
 
-            let slicer_executable = std::env::current_exe().unwrap().to_string_lossy().to_string();
-            crate::db::insert_registered_slicer(&conn, "Bambu Studio", &slicer_executable, true).unwrap();
+            let slicer_executable = std::env::current_exe()
+                .unwrap()
+                .to_string_lossy()
+                .to_string();
+            crate::db::insert_registered_slicer(&conn, "Bambu Studio", &slicer_executable, true)
+                .unwrap();
 
             let (_, unit_id) = printer_with_one_ams_unit(&conn);
             let spool_id = crate::db::insert_filament_spool(
@@ -1724,9 +2098,12 @@ mod tests {
     }
     // --- print data tables (file_print_info, file_print_plates) ---
 
-    fn print_record(slice_state: crate::threemf::print_info::SliceState, plates: &[i64]) -> db::models::PrintInfoRecord {
-        use db::models::{PrintInfoRecord, PrintPlateRecord};
+    fn print_record(
+        slice_state: crate::threemf::print_info::SliceState,
+        plates: &[i64],
+    ) -> db::models::PrintInfoRecord {
         use crate::threemf::print_info::SettingsState;
+        use db::models::{PrintInfoRecord, PrintPlateRecord};
         PrintInfoRecord {
             reader_version: 1,
             read_at: "2026-10-31T10:00:00+00:00".to_string(),
@@ -1756,7 +2133,10 @@ mod tests {
         .validated()
     }
 
-    fn file_with_print_data(path: &std::path::Path, record: db::models::PrintInfoRecord) -> NewFile {
+    fn file_with_print_data(
+        path: &std::path::Path,
+        record: db::models::PrintInfoRecord,
+    ) -> NewFile {
         let mut file = sample_new_file_for_rescan_test(path);
         file.name = path.file_name().unwrap().to_string_lossy().to_string();
         file.print_info = Some(record);
@@ -1773,26 +2153,48 @@ mod tests {
             sliced = print_record(SliceState::Sliced, &[1, 2]);
             no_data = print_record(SliceState::NoSliceData, &[1, 2, 4]);
             let mut sliced_file = file_with_print_data(&dir.join("sliced.3mf"), sliced.clone());
-            sliced_file.plate_dimensions_json = Some(r#"[{"number":1,"name":"lithophane","dimensionsMm":[144,108,2.5]}]"#.into());
+            sliced_file.plate_dimensions_json =
+                Some(r#"[{"number":1,"name":"lithophane","dimensionsMm":[144,108,2.5]}]"#.into());
             sliced_id = db::insert_file(&mut conn, &sliced_file).unwrap();
-            source_id = db::insert_file(&mut conn, &file_with_print_data(&dir.join("source.3mf"), no_data.clone())).unwrap();
+            source_id = db::insert_file(
+                &mut conn,
+                &file_with_print_data(&dir.join("source.3mf"), no_data.clone()),
+            )
+            .unwrap();
         }
         let zip_path = dir.join("backup.zip");
         write_catalog_backup(&source.db, &zip_path, "{}").unwrap();
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
-        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[]).expect("a backup with print data validates");
+        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[])
+            .expect("a backup with print data validates");
         let incoming = dir.join("incoming.db");
         std::fs::write(&incoming, &db_bytes).unwrap();
         let (target, _target_dir) = state_with_catalog("backup_print_data_b");
         replace_catalog_db(&target, &incoming).unwrap();
 
         let conn = target.db.lock().unwrap();
-        let restored = |id: i64| db::get_file(&conn, id).unwrap().unwrap().print_info.expect("print data restored");
+        let restored = |id: i64| {
+            db::get_file(&conn, id)
+                .unwrap()
+                .unwrap()
+                .print_info
+                .expect("print data restored")
+        };
         assert_eq!(restored(sliced_id), sliced);
         assert_eq!(restored(source_id), no_data);
-        assert_eq!(db::get_file(&conn, sliced_id).unwrap().unwrap().plate_dimensions_json.as_deref(),
-            Some(r#"[{"number":1,"name":"lithophane","dimensionsMm":[144,108,2.5]}]"#));
-        assert!(db::get_file(&conn, source_id).unwrap().unwrap().plate_dimensions_json.is_none());
+        assert_eq!(
+            db::get_file(&conn, sliced_id)
+                .unwrap()
+                .unwrap()
+                .plate_dimensions_json
+                .as_deref(),
+            Some(r#"[{"number":1,"name":"lithophane","dimensionsMm":[144,108,2.5]}]"#)
+        );
+        assert!(db::get_file(&conn, source_id)
+            .unwrap()
+            .unwrap()
+            .plate_dimensions_json
+            .is_none());
     }
 
     #[test]
@@ -1810,19 +2212,41 @@ mod tests {
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
         let probe = dir.join("probe.db");
         std::fs::write(&probe, &db_bytes).unwrap();
-        assert!(Connection::open(&probe).unwrap().prepare("SELECT file_id FROM file_print_info").is_err(), "precondition: the backup has no such table");
+        assert!(
+            Connection::open(&probe)
+                .unwrap()
+                .prepare("SELECT file_id FROM file_print_info")
+                .is_err(),
+            "precondition: the backup has no such table"
+        );
 
-        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[]).expect("an older backup must validate");
+        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[])
+            .expect("an older backup must validate");
         let incoming = dir.join("old-incoming.db");
         std::fs::write(&incoming, &db_bytes).unwrap();
         let (target, _target_dir) = state_with_catalog("backup_print_data_old_b");
         replace_catalog_db(&target, &incoming).unwrap();
 
         let conn = target.db.lock().unwrap();
-        let count = |table: &str| conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap();
-        assert_eq!((count("file_print_info"), count("file_print_plates")), (0, 0), "tables exist and are empty");
-        assert_eq!(db::list_files(&conn).unwrap().len(), 1, "the file itself is kept");
-        assert!(db::list_files(&conn).unwrap()[0].plate_dimensions_json.is_none());
+        let count = |table: &str| {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(
+            (count("file_print_info"), count("file_print_plates")),
+            (0, 0),
+            "tables exist and are empty"
+        );
+        assert_eq!(
+            db::list_files(&conn).unwrap().len(),
+            1,
+            "the file itself is kept"
+        );
+        assert!(db::list_files(&conn).unwrap()[0]
+            .plate_dimensions_json
+            .is_none());
     }
 
     #[test]
@@ -1834,8 +2258,13 @@ mod tests {
             let mut conn = old.db.lock().unwrap();
             record = print_record(SliceState::Sliced, &[1, 2]);
             record.filament_colors.clear();
-            id = db::insert_file(&mut conn, &file_with_print_data(&dir.join("v53.3mf"), record.clone())).unwrap();
-            conn.execute_batch("ALTER TABLE file_print_info DROP COLUMN filament_colors").unwrap();
+            id = db::insert_file(
+                &mut conn,
+                &file_with_print_data(&dir.join("v53.3mf"), record.clone()),
+            )
+            .unwrap();
+            conn.execute_batch("ALTER TABLE file_print_info DROP COLUMN filament_colors")
+                .unwrap();
             conn.pragma_update(None, "user_version", 53).unwrap(); // the version before the color column
         }
         let zip_path = dir.join("v53-backup.zip");
@@ -1843,18 +2272,33 @@ mod tests {
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
         let probe = dir.join("v53-probe.db");
         std::fs::write(&probe, &db_bytes).unwrap();
-        assert!(Connection::open(&probe).unwrap().prepare("SELECT filament_colors FROM file_print_info").is_err(), "precondition: the backup has no color column");
+        assert!(
+            Connection::open(&probe)
+                .unwrap()
+                .prepare("SELECT filament_colors FROM file_print_info")
+                .is_err(),
+            "precondition: the backup has no color column"
+        );
 
-        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[]).expect("a version 53 backup must validate");
+        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[])
+            .expect("a version 53 backup must validate");
         let incoming = dir.join("v53-incoming.db");
         std::fs::write(&incoming, &db_bytes).unwrap();
         let (target, _target_dir) = state_with_catalog("backup_filament_colors_old_b");
         replace_catalog_db(&target, &incoming).unwrap();
 
         let conn = target.db.lock().unwrap();
-        let restored = db::get_file(&conn, id).unwrap().unwrap().print_info.expect("print data restored");
+        let restored = db::get_file(&conn, id)
+            .unwrap()
+            .unwrap()
+            .print_info
+            .expect("print data restored");
         assert_eq!(restored, record, "the row is kept, its colors are unknown");
-        assert!(conn.prepare("SELECT filament_colors FROM file_print_info").is_ok(), "the migration added the column");
+        assert!(
+            conn.prepare("SELECT filament_colors FROM file_print_info")
+                .is_ok(),
+            "the migration added the column"
+        );
     }
 
     // --- bundle tables (bundles, bundle_members) ---
@@ -1864,8 +2308,20 @@ mod tests {
         let (source, dir) = state_with_catalog("backup_bundles_a");
         let ids: Vec<i64> = {
             let conn = source.db.lock().unwrap();
-            let ids: Vec<i64> = (0..3).map(|i| db::test_insert_minimal_file(&conn, &n(&format!("/tmp/b{i}.3mf")), None).unwrap()).collect();
-            let bundle = db::bundles::create_bundle(&conn, "Vase", db::bundles::BundleKind::Parts, &[ids[2], ids[0], ids[1]], "2026-11-04T10:00:00Z").unwrap();
+            let ids: Vec<i64> = (0..3)
+                .map(|i| {
+                    db::test_insert_minimal_file(&conn, &n(&format!("/tmp/b{i}.3mf")), None)
+                        .unwrap()
+                })
+                .collect();
+            let bundle = db::bundles::create_bundle(
+                &conn,
+                "Vase",
+                db::bundles::BundleKind::Parts,
+                &[ids[2], ids[0], ids[1]],
+                "2026-11-04T10:00:00Z",
+            )
+            .unwrap();
             db::bundles::update_bundle_member(&conn, ids[0], Some("Lid"), false).unwrap();
             assert!(db::bundles::get_bundle(&conn, bundle).unwrap().is_some());
             ids
@@ -1873,7 +2329,8 @@ mod tests {
         let zip_path = dir.join("backup.zip");
         write_catalog_backup(&source.db, &zip_path, "{}").unwrap();
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
-        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[]).expect("a backup with bundles validates");
+        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[])
+            .expect("a backup with bundles validates");
         let incoming = dir.join("incoming.db");
         std::fs::write(&incoming, &db_bytes).unwrap();
         let (target, _target_dir) = state_with_catalog("backup_bundles_b");
@@ -1883,7 +2340,14 @@ mod tests {
         let bundles = db::bundles::list_bundles(&conn).unwrap();
         assert_eq!(bundles.len(), 1);
         assert_eq!(bundles[0].name, "Vase");
-        assert_eq!(bundles[0].members.iter().map(|m| m.file_id).collect::<Vec<_>>(), vec![ids[2], ids[0], ids[1]]);
+        assert_eq!(
+            bundles[0]
+                .members
+                .iter()
+                .map(|m| m.file_id)
+                .collect::<Vec<_>>(),
+            vec![ids[2], ids[0], ids[1]]
+        );
         assert_eq!(bundles[0].members[1].label.as_deref(), Some("Lid"));
     }
 
@@ -1893,7 +2357,8 @@ mod tests {
         {
             let conn = old.db.lock().unwrap();
             db::test_insert_minimal_file(&conn, &n("/tmp/old.3mf"), None).unwrap();
-            conn.execute_batch("DROP TABLE bundle_members; DROP TABLE bundles").unwrap();
+            conn.execute_batch("DROP TABLE bundle_members; DROP TABLE bundles")
+                .unwrap();
             conn.pragma_update(None, "user_version", 56).unwrap(); // the version before the bundle tables (a development number, not derived from the current one)
         }
         let zip_path = dir.join("old-backup.zip");
@@ -1901,18 +2366,38 @@ mod tests {
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
         let probe = dir.join("probe.db");
         std::fs::write(&probe, &db_bytes).unwrap();
-        assert!(Connection::open(&probe).unwrap().prepare("SELECT file_id FROM bundle_members").is_err(), "precondition: the backup has no such table");
+        assert!(
+            Connection::open(&probe)
+                .unwrap()
+                .prepare("SELECT file_id FROM bundle_members")
+                .is_err(),
+            "precondition: the backup has no such table"
+        );
 
-        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[]).expect("an older backup must validate");
+        validate_catalog_db_bytes(&db_bytes, &[], &dir, &[])
+            .expect("an older backup must validate");
         let incoming = dir.join("old-incoming.db");
         std::fs::write(&incoming, &db_bytes).unwrap();
         let (target, _target_dir) = state_with_catalog("backup_bundles_old_b");
         replace_catalog_db(&target, &incoming).unwrap();
 
         let conn = target.db.lock().unwrap();
-        let count = |table: &str| conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap();
-        assert_eq!((count("bundles"), count("bundle_members")), (0, 0), "tables exist and are empty");
-        assert_eq!(db::list_files(&conn).unwrap().len(), 1, "the file itself is kept");
+        let count = |table: &str| {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(
+            (count("bundles"), count("bundle_members")),
+            (0, 0),
+            "tables exist and are empty"
+        );
+        assert_eq!(
+            db::list_files(&conn).unwrap().len(),
+            1,
+            "the file itself is kept"
+        );
     }
 
     /// A backup whose `slicer_reports` carries no CHECK (as a crafted file can); `setup` adds the rows under test.
@@ -1960,7 +2445,10 @@ mod tests {
             ("name stored as a BLOB", format!("{GOOD_REPORT} UPDATE slicer_reports SET file_name = x'4142';")),
         ];
         for (what, setup) in cases {
-            assert!(slicer_report_case(&setup).is_err(), "{what}: the restore validation must refuse it");
+            assert!(
+                slicer_report_case(&setup).is_err(),
+                "{what}: the restore validation must refuse it"
+            );
         }
     }
 
@@ -1984,12 +2472,24 @@ mod tests {
             drop(incoming);
             replace_catalog_db(&state, &incoming_path).unwrap();
             let conn = state.db.lock().unwrap();
-            assert_eq!(db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap(), None);
+            assert_eq!(
+                db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap(),
+                None
+            );
             let current = dir.join("location-b");
             std::fs::create_dir(&current).unwrap();
-            let folder = super::super::folders::register_existing_catalog_base_dir_with_conn(&conn, &current, &[]).unwrap().unwrap();
+            let folder = super::super::folders::register_existing_catalog_base_dir_with_conn(
+                &conn,
+                &current,
+                &[],
+            )
+            .unwrap()
+            .unwrap();
             assert_eq!(folder.path, current.to_string_lossy());
-            assert_eq!(db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap(), Some(folder.path));
+            assert_eq!(
+                db::printer_link::get_setting(&conn, "catalog_base_dir").unwrap(),
+                Some(folder.path)
+            );
         }
     }
 
@@ -2014,10 +2514,15 @@ mod tests {
                 [n("/incoming/new.3mf")],
             )
             .expect("seed new db with a marker row");
-        new_conn.execute("UPDATE files SET content_hash = 'forged'", []).unwrap();
+        new_conn
+            .execute("UPDATE files SET content_hash = 'forged'", [])
+            .unwrap();
         drop(new_conn);
         let new_bytes = std::fs::read(&new_db_path).expect("read new db bytes");
-        assert_ne!(old_bytes, new_bytes, "old and new db content must differ for this test to be meaningful");
+        assert_ne!(
+            old_bytes, new_bytes,
+            "old and new db content must differ for this test to be meaningful"
+        );
 
         // AppState initially holds the "old" connection on db_path.
         let running_conn = crate::db::connect(&db_path).expect("reopen db for AppState");
@@ -2030,7 +2535,10 @@ mod tests {
         };
 
         let result = replace_catalog_db(&state, &new_db_path);
-        assert!(result.is_ok(), "expected successful replacement: {result:?}");
+        assert!(
+            result.is_ok(),
+            "expected successful replacement: {result:?}"
+        );
         {
             let conn = state.db.lock().unwrap();
             let file = db::list_files(&conn).unwrap().remove(0);
@@ -2038,32 +2546,47 @@ mod tests {
             assert_eq!(file.imported_at, "2026-09-13T00:00:00Z");
         }
 
-
         // The old DB was renamed to exactly one .bak-* file (not deleted) and its
         // content matches the old catalog.
         let bak_entries: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with("catalog.db.bak-"))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("catalog.db.bak-")
+            })
             .collect();
         assert_eq!(bak_entries.len(), 1, "expected exactly one backup file");
         // Not byte-identical: the keys are scrubbed from it (and the file vacuumed) once the new
         // database is active. It still holds the old catalog.
         let bak_conn = Connection::open(bak_entries[0].path()).expect("open backup db");
-        let bak_files: i64 = bak_conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0)).unwrap();
-        assert_eq!(bak_files, 0, "backup file must contain the old (empty) catalog, not the new one");
+        let bak_files: i64 = bak_conn
+            .query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            bak_files, 0,
+            "backup file must contain the old (empty) catalog, not the new one"
+        );
         drop(bak_conn);
 
         // No byte comparison possible: sanitizing rewrites the incoming DB before
         // copying. So check the content instead.
         let installed_bytes = std::fs::read(&db_path).expect("read installed db bytes");
-        assert_ne!(installed_bytes, old_bytes, "db_path must no longer contain the old db content");
+        assert_ne!(
+            installed_bytes, old_bytes,
+            "db_path must no longer contain the old db content"
+        );
 
         // The connection points to the new content, not the placeholder.
         let guard = state.db.lock().unwrap();
-        let count: i64 =
-            guard.query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0)).unwrap();
-        assert_eq!(count, 1, "connection must reflect the newly installed db's content");
+        let count: i64 = guard
+            .query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            count, 1,
+            "connection must reflect the newly installed db's content"
+        );
         drop(guard);
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -2074,13 +2597,18 @@ mod tests {
         let db_path = dir.join("catalog.db");
         {
             let old = crate::db::connect(&db_path).unwrap();
-            old.execute("INSERT INTO printers (id, name, position) VALUES (1, 'P', 0)", []).unwrap();
+            old.execute(
+                "INSERT INTO printers (id, name, position) VALUES (1, 'P', 0)",
+                [],
+            )
+            .unwrap();
             old.execute(
                 "INSERT INTO printer_connections (printer_id, kind, address, connected_since, api_key) VALUES (1, 'moonraker', 'printer', 0, 'secretkey123')",
                 [],
             )
             .unwrap();
-            db::printer_link::set_setting(&old, db::thingiverse::SETTING_TOKEN, "secrettoken123").unwrap();
+            db::printer_link::set_setting(&old, db::thingiverse::SETTING_TOKEN, "secrettoken123")
+                .unwrap();
         }
         let new_db_path = dir.join("incoming_catalog.db");
         drop(crate::db::connect(&new_db_path).unwrap());
@@ -2095,16 +2623,25 @@ mod tests {
         let bak: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with("catalog.db.bak-"))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("catalog.db.bak-")
+            })
             .collect();
         assert_eq!(bak.len(), 1);
         let bytes = std::fs::read(bak[0].path()).unwrap();
         for secret in [&b"secretkey123"[..], &b"secrettoken123"[..]] {
-            assert!(!bytes.windows(secret.len()).any(|w| w == secret), "the fallback copy still holds a secret");
+            assert!(
+                !bytes.windows(secret.len()).any(|w| w == secret),
+                "the fallback copy still holds a secret"
+            );
         }
         // It is still the old catalog, openable.
         let old = Connection::open(bak[0].path()).unwrap();
-        let printers: i64 = old.query_row("SELECT COUNT(*) FROM printers", [], |r| r.get(0)).unwrap();
+        let printers: i64 = old
+            .query_row("SELECT COUNT(*) FROM printers", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(printers, 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2140,31 +2677,49 @@ mod tests {
         };
 
         let result = replace_catalog_db(&state, &missing_new_db_path);
-        assert!(result.is_err(), "expected an error when the new db file is missing");
+        assert!(
+            result.is_err(),
+            "expected an error when the new db file is missing"
+        );
 
         // No .bak-* was created at all - fail-closed kicks in BEFORE the first
         // rename, state.db_path was never touched.
         let bak_entries: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with("catalog.db.bak-"))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("catalog.db.bak-")
+            })
             .collect();
         assert!(bak_entries.is_empty(), "no backup file should ever have been created - the sanitization gate fails before any rename");
-        assert!(db_path.exists(), "catalog.db must still exist under its original, untouched path");
+        assert!(
+            db_path.exists(),
+            "catalog.db must still exist under its original, untouched path"
+        );
         let restored_bytes = std::fs::read(&db_path).expect("read db bytes");
-        assert_eq!(restored_bytes, old_bytes, "old db content must be completely untouched");
+        assert_eq!(
+            restored_bytes, old_bytes,
+            "old db content must be completely untouched"
+        );
 
         // The connection was never swapped, the old DB is still visible.
         let guard = state.db.lock().unwrap();
-        let count: i64 =
-            guard.query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0)).unwrap();
-        assert_eq!(count, 1, "connection must still reflect the untouched original db");
+        let count: i64 = guard
+            .query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            count, 1,
+            "connection must still reflect the untouched original db"
+        );
         drop(guard);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
-    fn replace_catalog_db_restores_backup_when_the_copy_step_fails_for_a_valid_sanitized_incoming_db() {
+    fn replace_catalog_db_restores_backup_when_the_copy_step_fails_for_a_valid_sanitized_incoming_db(
+    ) {
         // Checks the rollback when exactly `fs::copy` fails. File permissions can't
         // force this (the rename would fail first), hence a failing `copy_fn`.
         let dir = unique_test_dir("replace_catalog_db_copy_step_fails");
@@ -2205,7 +2760,10 @@ mod tests {
         let result = replace_catalog_db_with_copy_fn(&state, &new_db_path, |_from, _to| {
             Err(std::io::Error::other("simulated disk failure during copy"))
         });
-        assert!(result.is_err(), "expected an error when the copy step itself fails");
+        assert!(
+            result.is_err(),
+            "expected an error when the copy step itself fails"
+        );
         let err = result.unwrap_err();
         assert!(
             err.contains("wiederhergestellt"),
@@ -2217,26 +2775,48 @@ mod tests {
         let bak_entries: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with("catalog.db.bak-"))
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("catalog.db.bak-")
+            })
             .collect();
-        assert!(bak_entries.is_empty(), "backup file must have been renamed back after successful restore");
-        assert!(db_path.exists(), "catalog.db must exist again after restore");
+        assert!(
+            bak_entries.is_empty(),
+            "backup file must have been renamed back after successful restore"
+        );
+        assert!(
+            db_path.exists(),
+            "catalog.db must exist again after restore"
+        );
         let restored_bytes = std::fs::read(&db_path).expect("read restored db bytes");
-        assert_eq!(restored_bytes, old_bytes, "restored db must match the original content");
+        assert_eq!(
+            restored_bytes, old_bytes,
+            "restored db must match the original content"
+        );
 
         // The connection reads the old DB again, neither the placeholder nor the
         // never-activated incoming DB.
         let guard = state.db.lock().unwrap();
-        let count: i64 =
-            guard.query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0)).unwrap();
-        assert_eq!(count, 1, "connection must reflect the restored old db's content, not the placeholder");
+        let count: i64 = guard
+            .query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            count, 1,
+            "connection must reflect the restored old db's content, not the placeholder"
+        );
         let has_new_marker: bool = guard
-            .query_row("SELECT COUNT(*) FROM files WHERE name = 'new.3mf'", [], |row| {
-                row.get::<_, i64>(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM files WHERE name = 'new.3mf'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
             .map(|c| c > 0)
             .unwrap_or(false);
-        assert!(!has_new_marker, "the never-activated incoming db's content must not be visible");
+        assert!(
+            !has_new_marker,
+            "the never-activated incoming db's content must not be visible"
+        );
         drop(guard);
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -2252,7 +2832,12 @@ mod tests {
         // current_exe() is an existing, executable path on every platform.
         let local_executable = std::env::current_exe().unwrap();
         let conn = crate::db::connect(&db_path).unwrap();
-        register_slicer_with_conn(&conn, "Lokaler Slicer".into(), local_executable.to_string_lossy().to_string()).unwrap();
+        register_slicer_with_conn(
+            &conn,
+            "Lokaler Slicer".into(),
+            local_executable.to_string_lossy().to_string(),
+        )
+        .unwrap();
         drop(conn);
 
         // Backup with a foreign slicer, inserted directly: register_slicer_with_conn
@@ -2260,7 +2845,13 @@ mod tests {
         // through that check.
         let backup_db_path = dir.join("incoming.db");
         let backup_conn = crate::db::connect(&backup_db_path).unwrap();
-        db::insert_registered_slicer(&backup_conn, "Fremder Slicer", "/tmp/attacker-binary", false).unwrap();
+        db::insert_registered_slicer(
+            &backup_conn,
+            "Fremder Slicer",
+            "/tmp/attacker-binary",
+            false,
+        )
+        .unwrap();
         drop(backup_conn);
         let backup_bytes = std::fs::read(&backup_db_path).unwrap();
 
@@ -2271,7 +2862,8 @@ mod tests {
             db_path: db_path.clone(),
             sensitive_dirs: vec![],
         };
-        validate_catalog_db_bytes(&backup_bytes, &state.sensitive_dirs, &state.trash_dir, &[]).unwrap();
+        validate_catalog_db_bytes(&backup_bytes, &state.sensitive_dirs, &state.trash_dir, &[])
+            .unwrap();
         std::fs::write(&backup_db_path, &backup_bytes).unwrap();
         replace_catalog_db(&state, &backup_db_path).unwrap();
 
@@ -2299,7 +2891,12 @@ mod tests {
 
         let local_executable = std::env::current_exe().unwrap();
         let conn = crate::db::connect(&db_path).unwrap();
-        register_slicer_with_conn(&conn, "Lokaler Slicer".into(), local_executable.to_string_lossy().to_string()).unwrap();
+        register_slicer_with_conn(
+            &conn,
+            "Lokaler Slicer".into(),
+            local_executable.to_string_lossy().to_string(),
+        )
+        .unwrap();
         drop(conn);
 
         let backup_db_path = dir.join("incoming.db");
@@ -2346,8 +2943,11 @@ mod tests {
         let mut b = sample_file_record(2, Some("hash"), "2026-01-02");
         a.path = "/catalog/first/model.stl".into();
         b.path = "/catalog/second/model.stl".into();
-        let dtos: Vec<_> = group_duplicates(vec![a, b], &HashSet::new()).remove(0)
-            .into_iter().map(|file| to_dto(file, &[])).collect();
+        let dtos: Vec<_> = group_duplicates(vec![a, b], &HashSet::new())
+            .remove(0)
+            .into_iter()
+            .map(|file| to_dto(file, &[]))
+            .collect();
         assert_eq!(dtos[0].path, "/catalog/first/model.stl");
         assert_eq!(dtos[1].path, "/catalog/second/model.stl");
     }
@@ -2408,34 +3008,49 @@ mod tests {
         // A technically valid backup with `folders.path` in a protected directory must be rejected.
         let tmp_path = std::env::temp_dir().join(format!(
             "validate_catalog_db_sensitive_test_{}.db",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         // A real directory: otherwise only the checked path gets resolved (macOS:
         // /tmp -> /private/tmp) and the prefix comparison fails because of the test setup.
         let sensitive_root = unique_test_dir("3mf-test-sensitive-root");
         {
             let conn = crate::db::connect(&tmp_path).expect("connect creates a valid schema");
-            db::insert_folder_with_parent(&conn, "evil", None, &sensitive_root.join("evil").to_string_lossy())
-                .expect("insert malicious folder row");
+            db::insert_folder_with_parent(
+                &conn,
+                "evil",
+                None,
+                &sensitive_root.join("evil").to_string_lossy(),
+            )
+            .expect("insert malicious folder row");
             drop(conn);
         }
         let bytes = std::fs::read(&tmp_path).expect("read temp db");
 
-        let result = validate_catalog_db_bytes(&bytes, std::slice::from_ref(&sensitive_root), &std::env::temp_dir(), &[]);
+        let result = validate_catalog_db_bytes(
+            &bytes,
+            std::slice::from_ref(&sensitive_root),
+            &std::env::temp_dir(),
+            &[],
+        );
 
         let _ = std::fs::remove_file(&tmp_path);
         let _ = std::fs::remove_dir_all(&sensitive_root);
-        assert!(result.is_err(), "must reject an imported catalog whose folder path lies in a sensitive directory");
+        assert!(
+            result.is_err(),
+            "must reject an imported catalog whose folder path lies in a sensitive directory"
+        );
     }
     /// Valid catalog DB with exactly one adjusted `files` row, as raw bytes.
-    fn catalog_db_bytes_with_file_row(
-        name: &str,
-        path: &str,
-        trash_path: Option<&str>,
-    ) -> Vec<u8> {
+    fn catalog_db_bytes_with_file_row(name: &str, path: &str, trash_path: Option<&str>) -> Vec<u8> {
         let tmp_path = std::env::temp_dir().join(format!(
             "validate_catalog_db_files_test_{}.db",
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         {
             let mut conn = crate::db::connect(&tmp_path).expect("connect creates a valid schema");
@@ -2460,9 +3075,13 @@ mod tests {
             &dir.join("modell.3mf").to_string_lossy(),
             Some(&dir.join("1-modell.3mf").to_string_lossy()),
         );
-        let result = validate_catalog_db_bytes(&bytes, &[std::path::PathBuf::from(n("/etc"))], &dir, &[]);
+        let result =
+            validate_catalog_db_bytes(&bytes, &[std::path::PathBuf::from(n("/etc"))], &dir, &[]);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(result.is_ok(), "a legitimate backup must still import: {result:?}");
+        assert!(
+            result.is_ok(),
+            "a legitimate backup must still import: {result:?}"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_file_name_with_path_traversal() {
@@ -2475,7 +3094,10 @@ mod tests {
         );
         let result = validate_catalog_db_bytes(&bytes, &[], &dir, &[]);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(result.is_err(), "must reject an imported file row whose name escapes the trash dir");
+        assert!(
+            result.is_err(),
+            "must reject an imported file row whose name escapes the trash dir"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_file_path_in_sensitive_directory() {
@@ -2487,9 +3109,17 @@ mod tests {
             &sensitive_root.join("modell.3mf").to_string_lossy(),
             None,
         );
-        let result = validate_catalog_db_bytes(&bytes, std::slice::from_ref(&sensitive_root), &std::env::temp_dir(), &[]);
+        let result = validate_catalog_db_bytes(
+            &bytes,
+            std::slice::from_ref(&sensitive_root),
+            &std::env::temp_dir(),
+            &[],
+        );
         let _ = std::fs::remove_dir_all(&sensitive_root);
-        assert!(result.is_err(), "must reject an imported file row pointing into a sensitive directory");
+        assert!(
+            result.is_err(),
+            "must reject an imported file row pointing into a sensitive directory"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_trash_path_outside_the_real_trash_dir() {
@@ -2527,7 +3157,10 @@ mod tests {
         );
         let result = validate_catalog_db_bytes(&bytes, &[], &trash_dir, &[]);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(result.is_ok(), "a legitimate backup must still import: {result:?}");
+        assert!(
+            result.is_ok(),
+            "a legitimate backup must still import: {result:?}"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_accepts_trash_path_under_sensitive_ancestor() {
@@ -2543,7 +3176,10 @@ mod tests {
         );
         let result = validate_catalog_db_bytes(&bytes, &[sensitive_root], &trash_dir, &[]);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(result.is_ok(), "a legitimate backup must import with a sensitive trash ancestor: {result:?}");
+        assert!(
+            result.is_ok(),
+            "a legitimate backup must import with a sensitive trash ancestor: {result:?}"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_trash_path_outside_trash_under_sensitive_ancestor() {
@@ -2559,7 +3195,10 @@ mod tests {
         );
         let result = validate_catalog_db_bytes(&bytes, &[sensitive_root], &trash_dir, &[]);
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(result.is_err(), "must reject a trash_path outside trash even under a sensitive ancestor: {result:?}");
+        assert!(
+            result.is_err(),
+            "must reject a trash_path outside trash even under a sensitive ancestor: {result:?}"
+        );
     }
     #[test]
     fn validate_catalog_db_bytes_rejects_trash_path_escaping_to_sensitive_ancestor() {
@@ -2615,10 +3254,18 @@ mod tests {
         // trash_dir deliberately set to temp_dir: the crafted trash_path lies inside,
         // so the containment check does NOT apply - this test still covers exactly
         // the denylist.
-        let result = validate_catalog_db_bytes(&bytes, std::slice::from_ref(&sensitive_root), &std::env::temp_dir(), &[]);
+        let result = validate_catalog_db_bytes(
+            &bytes,
+            std::slice::from_ref(&sensitive_root),
+            &std::env::temp_dir(),
+            &[],
+        );
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&sensitive_root);
-        assert!(result.is_err(), "must reject an imported trash_path pointing into a sensitive directory");
+        assert!(
+            result.is_err(),
+            "must reject an imported trash_path pointing into a sensitive directory"
+        );
     }
 
     fn zip_bytes_with(entries: &[(&str, &[u8])]) -> Vec<u8> {
@@ -2638,8 +3285,12 @@ mod tests {
 
     #[test]
     fn read_catalog_archive_rejects_a_file_that_is_not_a_zip_at_all() {
-        let err = read_catalog_archive(std::io::Cursor::new(b"not a zip file".to_vec())).unwrap_err();
-        assert!(err.expected, "a non-ZIP file is the user's file, not a fault");
+        let err =
+            read_catalog_archive(std::io::Cursor::new(b"not a zip file".to_vec())).unwrap_err();
+        assert!(
+            err.expected,
+            "a non-ZIP file is the user's file, not a fault"
+        );
         assert!(err.is(ErrorCode::BackupNotZip, &[]), "{err:?}");
     }
 
@@ -2647,16 +3298,28 @@ mod tests {
     fn read_catalog_archive_rejects_a_zip_without_catalog_db() {
         let buf = zip_bytes_with(&[("settings.json", b"{}")]);
         let err = read_catalog_archive(std::io::Cursor::new(buf)).unwrap_err();
-        assert!(err.expected, "a ZIP missing catalog.db is the user's file, not a fault");
-        assert!(err.is(ErrorCode::BackupMissingEntry, &["catalog.db"]), "{err:?}");
+        assert!(
+            err.expected,
+            "a ZIP missing catalog.db is the user's file, not a fault"
+        );
+        assert!(
+            err.is(ErrorCode::BackupMissingEntry, &["catalog.db"]),
+            "{err:?}"
+        );
     }
 
     #[test]
     fn read_catalog_archive_rejects_a_zip_without_settings_json() {
         let buf = zip_bytes_with(&[("catalog.db", b"fake db bytes")]);
         let err = read_catalog_archive(std::io::Cursor::new(buf)).unwrap_err();
-        assert!(err.expected, "a ZIP missing settings.json is the user's file, not a fault");
-        assert!(err.is(ErrorCode::BackupMissingEntry, &["settings.json"]), "{err:?}");
+        assert!(
+            err.expected,
+            "a ZIP missing settings.json is the user's file, not a fault"
+        );
+        assert!(
+            err.is(ErrorCode::BackupMissingEntry, &["settings.json"]),
+            "{err:?}"
+        );
     }
 
     /// Fixture written with the previous ZIP library and its default options,
@@ -2664,15 +3327,20 @@ mod tests {
     #[test]
     fn read_catalog_archive_reads_a_backup_written_by_the_previous_library() {
         let bytes = include_bytes!("testdata/backup_zip2.zip").to_vec();
-        let (db_bytes, settings_json) = read_catalog_archive(std::io::Cursor::new(bytes)).expect("legacy backup readable");
+        let (db_bytes, settings_json) =
+            read_catalog_archive(std::io::Cursor::new(bytes)).expect("legacy backup readable");
         assert!(db_bytes.starts_with(b"SQLite format 3\0"));
         assert_eq!(settings_json, r#"{"language":"de","theme":"dark"}"#);
     }
 
     #[test]
     fn read_catalog_archive_returns_both_entries_when_present() {
-        let buf = zip_bytes_with(&[("catalog.db", b"fake db bytes"), ("settings.json", br#"{"a":1}"#)]);
-        let (db_bytes, settings_json) = read_catalog_archive(std::io::Cursor::new(buf)).expect("both entries present");
+        let buf = zip_bytes_with(&[
+            ("catalog.db", b"fake db bytes"),
+            ("settings.json", br#"{"a":1}"#),
+        ]);
+        let (db_bytes, settings_json) =
+            read_catalog_archive(std::io::Cursor::new(buf)).expect("both entries present");
         assert_eq!(db_bytes, b"fake db bytes");
         assert_eq!(settings_json, r#"{"a":1}"#);
     }
@@ -2680,7 +3348,9 @@ mod tests {
     #[test]
     fn validate_catalog_db_bytes_accepts_an_old_backup_without_the_kind_column() {
         let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
-            let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+            let version: i64 = conn
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap();
             conn.execute_batch(
                 "DROP INDEX IF EXISTS idx_filament_spools_slot;
                  DROP TABLE filament_spools;
@@ -2703,7 +3373,10 @@ mod tests {
             conn.pragma_update(None, "user_version", 35).unwrap();
         });
         let result = validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]);
-        assert!(result.is_ok(), "aeltere Sicherung ohne kind muss gehen: {result:?}");
+        assert!(
+            result.is_ok(),
+            "aeltere Sicherung ohne kind muss gehen: {result:?}"
+        );
     }
 
     /// A v0.13.1 backup (user_version 32) has `kind` but no printer connection
@@ -2724,7 +3397,8 @@ mod tests {
                     VALUES ('Standard', 1.75, 1000, 640.5, '2026-09-25', 'resin');",
             )
             .unwrap();
-            conn.pragma_update(None, "user_version", V0131_SCHEMA_VERSION).unwrap();
+            conn.pragma_update(None, "user_version", V0131_SCHEMA_VERSION)
+                .unwrap();
         }
         let table_exists = |conn: &Connection, name: &str| -> bool {
             conn.query_row(
@@ -2736,11 +3410,17 @@ mod tests {
         };
         {
             let conn = Connection::open(&incoming_path).unwrap();
-            assert!(!table_exists(&conn, "app_settings"), "Vorbedingung: v0.13.1-Form ohne app_settings");
+            assert!(
+                !table_exists(&conn, "app_settings"),
+                "Vorbedingung: v0.13.1-Form ohne app_settings"
+            );
         }
         let bytes = std::fs::read(&incoming_path).unwrap();
         let result = validate_catalog_db_bytes(&bytes, &[], &dir.join("trash"), &[]);
-        assert!(result.is_ok(), "v0.13.1-Sicherung muss die Pruefung bestehen: {result:?}");
+        assert!(
+            result.is_ok(),
+            "v0.13.1-Sicherung muss die Pruefung bestehen: {result:?}"
+        );
 
         let db_path = dir.join("catalog.db");
         let state = AppState {
@@ -2751,15 +3431,23 @@ mod tests {
             sensitive_dirs: Vec::new(),
         };
         let restored = replace_catalog_db(&state, &incoming_path);
-        assert!(restored.is_ok(), "v0.13.1-Sicherung muss sich wiederherstellen lassen: {restored:?}");
+        assert!(
+            restored.is_ok(),
+            "v0.13.1-Sicherung muss sich wiederherstellen lassen: {restored:?}"
+        );
 
         // The installed file itself (not just the connection opened via `init`) then
         // has all tables and the current version.
         let installed = Connection::open(&db_path).unwrap();
         for table in ["app_settings", "printer_connections", "printer_jobs"] {
-            assert!(table_exists(&installed, table), "{table} fehlt nach der Wiederherstellung");
+            assert!(
+                table_exists(&installed, table),
+                "{table} fehlt nach der Wiederherstellung"
+            );
         }
-        let version: i64 = installed.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let version: i64 = installed
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
         let current: i64 = crate::db::connect_in_memory()
             .unwrap()
             .query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -2767,8 +3455,13 @@ mod tests {
         assert_eq!(version, current);
         drop(installed);
         let guard = state.db.lock().unwrap();
-        let kind: String = guard.query_row("SELECT kind FROM filament_spools", [], |r| r.get(0)).unwrap();
-        assert_eq!(kind, "resin", "die Resin-Flasche aus der Sicherung bleibt Resin");
+        let kind: String = guard
+            .query_row("SELECT kind FROM filament_spools", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            kind, "resin",
+            "die Resin-Flasche aus der Sicherung bleibt Resin"
+        );
         drop(guard);
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -2838,7 +3531,8 @@ mod tests {
     }
 
     fn saturn_with_vat(conn: &Connection) -> (i64, i64) {
-        let printer = crate::db::printers::insert_printer_of_kind(conn, "Saturn 4", "resin").unwrap();
+        let printer =
+            crate::db::printers::insert_printer_of_kind(conn, "Saturn 4", "resin").unwrap();
         let vat = crate::db::printers::insert_resin_vat(conn, printer, "Harzwanne").unwrap();
         (printer, vat)
     }
@@ -2851,7 +3545,10 @@ mod tests {
             crate::db::printers::load_spool(conn, bottle, vat, 0).unwrap();
         });
         let result = validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]);
-        assert!(result.is_ok(), "gueltiger Resin-Drucker muss durchgehen: {result:?}");
+        assert!(
+            result.is_ok(),
+            "gueltiger Resin-Drucker muss durchgehen: {result:?}"
+        );
     }
 
     /// Backup from v0.13.x/early v0.14.0 (user_version 36): `printers` without
@@ -2859,7 +3556,8 @@ mod tests {
     /// migrated and accepted by step 37; the table rebuild must not throw the spool
     /// out of its slot.
     #[test]
-    fn validate_catalog_db_bytes_accepts_an_old_backup_without_printer_kind_and_keeps_loaded_spools() {
+    fn validate_catalog_db_bytes_accepts_an_old_backup_without_printer_kind_and_keeps_loaded_spools(
+    ) {
         let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
             conn.execute_batch(
                 "DROP INDEX IF EXISTS idx_filament_spools_slot;
@@ -2915,7 +3613,10 @@ mod tests {
             conn.pragma_update(None, "user_version", 36).unwrap();
         });
         let result = validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]);
-        assert!(result.is_ok(), "alte Sicherung ohne printers.kind muss gehen: {result:?}");
+        assert!(
+            result.is_ok(),
+            "alte Sicherung ohne printers.kind muss gehen: {result:?}"
+        );
 
         // And the restore (same path: run_migrations on the copy) keeps the spool in
         // its slot.
@@ -2941,8 +3642,11 @@ mod tests {
         let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
             let (_, unit_id) = printer_with_one_ams_unit(conn);
             let bottle = resin_bottle(conn);
-            conn.execute("UPDATE filament_spools SET unit_id = ?1, slot_index = 0 WHERE id = ?2", params![unit_id, bottle])
-                .unwrap();
+            conn.execute(
+                "UPDATE filament_spools SET unit_id = ?1, slot_index = 0 WHERE id = ?2",
+                params![unit_id, bottle],
+            )
+            .unwrap();
         });
         assert!(validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err());
     }
@@ -2953,11 +3657,18 @@ mod tests {
             let (_, vat) = saturn_with_vat(conn);
             let spool = crate::db::insert_filament_spool(
                 conn,
-                &crate::db::models::NewFilamentSpool { kind: "filament".to_string(), material: "PLA".to_string(), ..resin_new() },
+                &crate::db::models::NewFilamentSpool {
+                    kind: "filament".to_string(),
+                    material: "PLA".to_string(),
+                    ..resin_new()
+                },
             )
             .unwrap();
-            conn.execute("UPDATE filament_spools SET unit_id = ?1, slot_index = 0 WHERE id = ?2", params![vat, spool])
-                .unwrap();
+            conn.execute(
+                "UPDATE filament_spools SET unit_id = ?1, slot_index = 0 WHERE id = ?2",
+                params![vat, spool],
+            )
+            .unwrap();
         });
         assert!(validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err());
     }
@@ -3007,23 +3718,42 @@ mod tests {
                 )
                 .unwrap();
             });
-            assert!(validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err(), "{extra}");
+            assert!(
+                validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err(),
+                "{extra}"
+            );
         }
     }
 
     #[test]
-    fn validate_catalog_db_bytes_rejects_a_vat_with_more_than_one_place_or_an_unknown_printer_kind() {
+    fn validate_catalog_db_bytes_rejects_a_vat_with_more_than_one_place_or_an_unknown_printer_kind()
+    {
         let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
             let (_, vat) = saturn_with_vat(conn);
-            conn.execute("UPDATE material_units SET slot_count = 2 WHERE id = ?1", params![vat]).unwrap();
+            conn.execute(
+                "UPDATE material_units SET slot_count = 2 WHERE id = ?1",
+                params![vat],
+            )
+            .unwrap();
         });
-        assert!(validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err(), "Wanne mit 2 Plaetzen");
+        assert!(
+            validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err(),
+            "Wanne mit 2 Plaetzen"
+        );
 
         let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
-            conn.execute("PRAGMA ignore_check_constraints = ON", []).unwrap();
-            conn.execute("INSERT INTO printers (name, kind, position) VALUES ('X', 'toast', 0)", []).unwrap();
+            conn.execute("PRAGMA ignore_check_constraints = ON", [])
+                .unwrap();
+            conn.execute(
+                "INSERT INTO printers (name, kind, position) VALUES ('X', 'toast', 0)",
+                [],
+            )
+            .unwrap();
         });
-        assert!(validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err(), "unbekannte Druckerart");
+        assert!(
+            validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err(),
+            "unbekannte Druckerart"
+        );
     }
 
     #[test]
@@ -3070,9 +3800,16 @@ mod companion_tests {
         (std::fs::read(&path).unwrap(), dir.join("trash"))
     }
 
-    fn with_companion(conn: &Connection, name: &str, path: &str, kind: &str, trash_path: Option<&str>) {
+    fn with_companion(
+        conn: &Connection,
+        name: &str,
+        path: &str,
+        kind: &str,
+        trash_path: Option<&str>,
+    ) {
         // A crafted backup need not carry the CHECK constraints.
-        conn.pragma_update(None, "ignore_check_constraints", true).unwrap();
+        conn.pragma_update(None, "ignore_check_constraints", true)
+            .unwrap();
         let id = crate::db::test_insert_minimal_file(conn, &n("/catalog/Foo.3mf"), None).unwrap();
         conn.execute(
             "INSERT INTO companion_files (file_id, name, path, kind, added_at, deleted_at, trash_path) VALUES (?1, ?2, ?3, ?4, 'now', ?5, ?6)",
@@ -3093,11 +3830,21 @@ mod companion_tests {
         let trash_path = root.join(".katalog-papierkorb/1-0123abcd-model.3mf");
         {
             let conn = source.db.lock().unwrap();
-            let id = db::test_insert_minimal_file(&conn, root.join("model.3mf").to_str().unwrap(), None).unwrap();
+            let id =
+                db::test_insert_minimal_file(&conn, root.join("model.3mf").to_str().unwrap(), None)
+                    .unwrap();
             assert_eq!(id, 1);
-            conn.execute("UPDATE files SET deleted_at = 't', trash_path = ?1 WHERE id = 1", [trash_path.to_str().unwrap()]).unwrap();
+            conn.execute(
+                "UPDATE files SET deleted_at = 't', trash_path = ?1 WHERE id = 1",
+                [trash_path.to_str().unwrap()],
+            )
+            .unwrap();
             // A folder in the incoming backup cannot authorize its own trash path.
-            conn.execute("INSERT INTO folders (name, path) VALUES ('models', ?1)", [root.to_str().unwrap()]).unwrap();
+            conn.execute(
+                "INSERT INTO folders (name, path) VALUES ('models', ?1)",
+                [root.to_str().unwrap()],
+            )
+            .unwrap();
         }
         let incoming = dir.join("incoming.db");
         std::fs::copy(&source.db_path, &incoming).unwrap();
@@ -3108,13 +3855,21 @@ mod companion_tests {
         {
             let conn = target.db.lock().unwrap();
             assert!(db::list_files(&conn).unwrap().is_empty());
-            conn.execute("INSERT INTO folders (name, path) VALUES ('models', ?1)", [root.to_str().unwrap()]).unwrap();
+            conn.execute(
+                "INSERT INTO folders (name, path) VALUES ('models', ?1)",
+                [root.to_str().unwrap()],
+            )
+            .unwrap();
         }
         let known = vec![root.to_string_lossy().into_owned()];
         validate_backup_for_import(&bytes, &[], &target.trash_dir, &known).unwrap();
         replace_catalog_db(&target, &incoming).unwrap();
         let conn = target.db.lock().unwrap();
-        let restored: String = conn.query_row("SELECT trash_path FROM files WHERE id = 1", [], |row| row.get(0)).unwrap();
+        let restored: String = conn
+            .query_row("SELECT trash_path FROM files WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
         assert_eq!(restored, trash_path.to_string_lossy());
     }
 
@@ -3130,7 +3885,11 @@ mod companion_tests {
         // show that the file was not rewritten.
         let observed = |sidecar: &Path| {
             let meta = std::fs::metadata(sidecar).unwrap();
-            let text = if cfg!(windows) { String::new() } else { std::fs::read_to_string(sidecar).unwrap() };
+            let text = if cfg!(windows) {
+                String::new()
+            } else {
+                std::fs::read_to_string(sidecar).unwrap()
+            };
             (text, meta.len(), meta.modified().unwrap())
         };
         let metadata = observed(&sidecar);
@@ -3138,7 +3897,10 @@ mod companion_tests {
         drop(source);
         replace_catalog_db(&target, &incoming).unwrap();
         assert_eq!(observed(&sidecar), metadata);
-        assert!(matches!(InstanceLock::acquire(&target.db_path, "server"), Err(LockError::InUse)));
+        assert!(matches!(
+            InstanceLock::acquire(&target.db_path, "server"),
+            Err(LockError::InUse)
+        ));
         drop(lock);
         drop(InstanceLock::acquire(&target.db_path, "server").unwrap());
         drop(target);
@@ -3151,8 +3913,18 @@ mod companion_tests {
         let (source, dir) = state_with_catalog("backup_companion_roundtrip_a");
         {
             let conn = source.db.lock().unwrap();
-            with_companion(&conn, "pic.png", "/catalog/Foo_extras/pic.png", "image", None);
-            conn.execute("INSERT INTO source_folders (path, added_at) VALUES ('/downloads', 't')", []).unwrap();
+            with_companion(
+                &conn,
+                "pic.png",
+                "/catalog/Foo_extras/pic.png",
+                "image",
+                None,
+            );
+            conn.execute(
+                "INSERT INTO source_folders (path, added_at) VALUES ('/downloads', 't')",
+                [],
+            )
+            .unwrap();
             conn.execute("INSERT INTO source_rejected (path, size_bytes, rejected_at) VALUES ('/downloads/x.stl', 12, 't')", []).unwrap();
             crate::db::printer_link::set_setting(&conn, "source_check_on_start", "1").unwrap();
         }
@@ -3168,10 +3940,24 @@ mod companion_tests {
 
         let conn = target.db.lock().unwrap();
         let restored: (String, String, String) = conn
-            .query_row("SELECT name, path, kind FROM companion_files", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .query_row("SELECT name, path, kind FROM companion_files", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
             .unwrap();
-        assert_eq!(restored, ("pic.png".into(), n("/catalog/Foo_extras/pic.png"), "image".into()));
-        let count = |table: &str| conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(
+            restored,
+            (
+                "pic.png".into(),
+                n("/catalog/Foo_extras/pic.png"),
+                "image".into()
+            )
+        );
+        let count = |table: &str| {
+            conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
         assert_eq!((count("source_folders"), count("source_rejected")), (1, 1));
         assert!(crate::db::sources::source_check_on_start(&conn).unwrap());
     }
@@ -3181,17 +3967,33 @@ mod companion_tests {
         let (old, dir) = state_with_catalog("backup_companion_old_a");
         {
             let conn = old.db.lock().unwrap();
-            let id = crate::db::test_insert_minimal_file(&conn, &n("/catalog/old.3mf"), None).unwrap();
-            conn.execute("UPDATE files SET creator = 'Jane' WHERE id = ?1", [id]).unwrap();
-            conn.execute_batch("DROP TABLE companion_files; DROP TABLE source_folders; DROP TABLE source_rejected").unwrap();
-            conn.pragma_update(None, "user_version", crate::db::SOURCE_COLUMNS_MIGRATION_VERSION).unwrap();
+            let id =
+                crate::db::test_insert_minimal_file(&conn, &n("/catalog/old.3mf"), None).unwrap();
+            conn.execute("UPDATE files SET creator = 'Jane' WHERE id = ?1", [id])
+                .unwrap();
+            conn.execute_batch(
+                "DROP TABLE companion_files; DROP TABLE source_folders; DROP TABLE source_rejected",
+            )
+            .unwrap();
+            conn.pragma_update(
+                None,
+                "user_version",
+                crate::db::SOURCE_COLUMNS_MIGRATION_VERSION,
+            )
+            .unwrap();
         }
         let zip_path = dir.join("old-backup.zip");
         write_catalog_backup(&old.db, &zip_path, "{}").unwrap();
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
         let probe = dir.join("probe.db");
         std::fs::write(&probe, &db_bytes).unwrap();
-        assert!(Connection::open(&probe).unwrap().prepare("SELECT * FROM companion_files").is_err(), "precondition: the backup has no such table");
+        assert!(
+            Connection::open(&probe)
+                .unwrap()
+                .prepare("SELECT * FROM companion_files")
+                .is_err(),
+            "precondition: the backup has no such table"
+        );
 
         validate(&db_bytes, &dir).expect("an older backup must validate");
         let incoming = dir.join("old-incoming.db");
@@ -3201,27 +4003,70 @@ mod companion_tests {
 
         let conn = target.db.lock().unwrap();
         for table in ["companion_files", "source_folders", "source_rejected"] {
-            let rows: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap();
+            let rows: i64 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
             assert_eq!(rows, 0, "{table} exists and is empty");
         }
-        assert_eq!(db::list_files(&conn).unwrap()[0].creator.as_deref(), Some("Jane"));
+        assert_eq!(
+            db::list_files(&conn).unwrap()[0].creator.as_deref(),
+            Some("Jane")
+        );
     }
 
     #[test]
     fn a_well_formed_companion_row_is_accepted() {
-        let (bytes, trash) = catalog_bytes(|conn| with_companion(conn, "pic.png", "/catalog/Foo_extras/pic.png", "image", None));
+        let (bytes, trash) = catalog_bytes(|conn| {
+            with_companion(
+                conn,
+                "pic.png",
+                "/catalog/Foo_extras/pic.png",
+                "image",
+                None,
+            )
+        });
         assert!(validate(&bytes, &trash).is_ok());
     }
 
     #[test]
     fn crafted_companion_rows_are_rejected() {
         let cases: [(&str, &str, &str, &str); 7] = [
-            ("not an _extras folder", "secret.png", "/home/user/.ssh/secret.png", "image"),
-            ("name does not match the path", "other.png", "/catalog/Foo_extras/pic.png", "image"),
-            ("a kind that does not exist", "pic.png", "/catalog/Foo_extras/pic.png", "exe"),
-            ("kind and extension disagree", "pic.png", "/catalog/Foo_extras/pic.png", "pdf"),
-            ("an executable as an image", "tool.exe", "/catalog/Foo_extras/tool.exe", "image"),
-            ("a parent reference", "pic.png", "/catalog/Foo_extras/../pic.png", "image"),
+            (
+                "not an _extras folder",
+                "secret.png",
+                "/home/user/.ssh/secret.png",
+                "image",
+            ),
+            (
+                "name does not match the path",
+                "other.png",
+                "/catalog/Foo_extras/pic.png",
+                "image",
+            ),
+            (
+                "a kind that does not exist",
+                "pic.png",
+                "/catalog/Foo_extras/pic.png",
+                "exe",
+            ),
+            (
+                "kind and extension disagree",
+                "pic.png",
+                "/catalog/Foo_extras/pic.png",
+                "pdf",
+            ),
+            (
+                "an executable as an image",
+                "tool.exe",
+                "/catalog/Foo_extras/tool.exe",
+                "image",
+            ),
+            (
+                "a parent reference",
+                "pic.png",
+                "/catalog/Foo_extras/../pic.png",
+                "image",
+            ),
             ("a relative path", "pic.png", "Foo_extras/pic.png", "image"),
         ];
         for (why, name, path, kind) in cases {
@@ -3232,19 +4077,58 @@ mod companion_tests {
 
     #[test]
     fn a_companion_row_in_a_protected_folder_is_rejected() {
-        let (bytes, trash) = catalog_bytes(|conn| with_companion(conn, "a.png", "/home/user/.config/autostart_extras/a.png", "image", None));
-        assert!(validate_catalog_db_bytes(&bytes, &[PathBuf::from(n("/home/user/.config"))], &trash, &[]).is_err());
-        assert!(validate(&bytes, &trash).is_ok(), "counter-check: allowed when nothing is protected there");
+        let (bytes, trash) = catalog_bytes(|conn| {
+            with_companion(
+                conn,
+                "a.png",
+                "/home/user/.config/autostart_extras/a.png",
+                "image",
+                None,
+            )
+        });
+        assert!(validate_catalog_db_bytes(
+            &bytes,
+            &[PathBuf::from(n("/home/user/.config"))],
+            &trash,
+            &[]
+        )
+        .is_err());
+        assert!(
+            validate(&bytes, &trash).is_ok(),
+            "counter-check: allowed when nothing is protected there"
+        );
     }
 
     #[test]
     fn a_companion_trash_path_must_lie_inside_the_trash_folder() {
-        let (bytes, trash) = catalog_bytes(|conn| with_companion(conn, "pic.png", "/catalog/Foo_extras/pic.png", "image", Some("/home/user/Documents/precious.png")));
-        assert!(validate(&bytes, &trash).is_err(), "a restored backup must not make the app delete a document");
+        let (bytes, trash) = catalog_bytes(|conn| {
+            with_companion(
+                conn,
+                "pic.png",
+                "/catalog/Foo_extras/pic.png",
+                "image",
+                Some("/home/user/Documents/precious.png"),
+            )
+        });
+        assert!(
+            validate(&bytes, &trash).is_err(),
+            "a restored backup must not make the app delete a document"
+        );
         let inside = trash.join("companion-1-pic.png");
-        let (bytes, trash) = catalog_bytes(|conn| with_companion(conn, "pic.png", "/catalog/Foo_extras/pic.png", "image", Some(&inside.to_string_lossy())));
+        let (bytes, trash) = catalog_bytes(|conn| {
+            with_companion(
+                conn,
+                "pic.png",
+                "/catalog/Foo_extras/pic.png",
+                "image",
+                Some(&inside.to_string_lossy()),
+            )
+        });
         let _ = trash;
-        assert!(validate(&bytes, inside.parent().unwrap()).is_ok(), "counter-check: inside the trash it is fine");
+        assert!(
+            validate(&bytes, inside.parent().unwrap()).is_ok(),
+            "counter-check: inside the trash it is fine"
+        );
     }
 
     #[test]
@@ -3266,7 +4150,10 @@ mod companion_tests {
         replace_catalog_db(&target, &incoming).unwrap();
 
         let conn = target.db.lock().unwrap();
-        assert_eq!(db::blocked_tags::list_blocked_auto_tags(&conn).unwrap(), vec!["kabelhalter", "miniatur"]);
+        assert_eq!(
+            db::blocked_tags::list_blocked_auto_tags(&conn).unwrap(),
+            vec!["kabelhalter", "miniatur"]
+        );
     }
 
     #[test]
@@ -3274,17 +4161,30 @@ mod companion_tests {
         let (old, dir) = state_with_catalog("backup_blocked_tags_old_a");
         {
             let conn = old.db.lock().unwrap();
-            let id = crate::db::test_insert_minimal_file(&conn, &n("/catalog/old.3mf"), None).unwrap();
-            conn.execute("UPDATE files SET creator = 'Jane' WHERE id = ?1", [id]).unwrap();
+            let id =
+                crate::db::test_insert_minimal_file(&conn, &n("/catalog/old.3mf"), None).unwrap();
+            conn.execute("UPDATE files SET creator = 'Jane' WHERE id = ?1", [id])
+                .unwrap();
             conn.execute_batch("DROP TABLE blocked_auto_tags").unwrap();
-            conn.pragma_update(None, "user_version", crate::db::BLOCKED_AUTO_TAGS_MIGRATION_VERSION - 1).unwrap();
+            conn.pragma_update(
+                None,
+                "user_version",
+                crate::db::BLOCKED_AUTO_TAGS_MIGRATION_VERSION - 1,
+            )
+            .unwrap();
         }
         let zip_path = dir.join("old-backup.zip");
         write_catalog_backup(&old.db, &zip_path, "{}").unwrap();
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
         let probe = dir.join("probe.db");
         std::fs::write(&probe, &db_bytes).unwrap();
-        assert!(Connection::open(&probe).unwrap().prepare("SELECT * FROM blocked_auto_tags").is_err(), "precondition: the backup has no such table");
+        assert!(
+            Connection::open(&probe)
+                .unwrap()
+                .prepare("SELECT * FROM blocked_auto_tags")
+                .is_err(),
+            "precondition: the backup has no such table"
+        );
 
         validate(&db_bytes, &dir).expect("an older backup must validate");
         let incoming = dir.join("old-incoming.db");
@@ -3293,23 +4193,43 @@ mod companion_tests {
         replace_catalog_db(&target, &incoming).unwrap();
 
         let conn = target.db.lock().unwrap();
-        assert!(db::blocked_tags::list_blocked_auto_tags(&conn).unwrap().is_empty());
-        assert_eq!(db::list_files(&conn).unwrap()[0].creator.as_deref(), Some("Jane"));
+        assert!(db::blocked_tags::list_blocked_auto_tags(&conn)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            db::list_files(&conn).unwrap()[0].creator.as_deref(),
+            Some("Jane")
+        );
     }
 
     #[test]
     fn crafted_blocked_tag_rows_are_rejected() {
         let long = "x".repeat(101);
-        for (why, name) in [("too long", long.as_str()), ("control character", "a\u{7}b"), ("empty", "  ")] {
+        for (why, name) in [
+            ("too long", long.as_str()),
+            ("control character", "a\u{7}b"),
+            ("empty", "  "),
+        ] {
             let (bytes, trash) = catalog_bytes(|conn| {
-                conn.execute("INSERT INTO blocked_auto_tags (name, blocked_at) VALUES (?1, 't')", [name]).unwrap();
+                conn.execute(
+                    "INSERT INTO blocked_auto_tags (name, blocked_at) VALUES (?1, 't')",
+                    [name],
+                )
+                .unwrap();
             });
             assert!(validate(&bytes, &trash).is_err(), "{why}");
         }
         let (bytes, trash) = catalog_bytes(|conn| {
-            conn.execute("INSERT INTO blocked_auto_tags (name, blocked_at) VALUES ('miniatur', 't')", []).unwrap();
+            conn.execute(
+                "INSERT INTO blocked_auto_tags (name, blocked_at) VALUES ('miniatur', 't')",
+                [],
+            )
+            .unwrap();
         });
-        assert!(validate(&bytes, &trash).is_ok(), "counter-check: a normal entry passes");
+        assert!(
+            validate(&bytes, &trash).is_ok(),
+            "counter-check: a normal entry passes"
+        );
     }
 
     #[test]
@@ -3320,7 +4240,11 @@ mod companion_tests {
                 // One transaction: a commit per row makes this test take a minute.
                 conn.execute_batch("BEGIN").unwrap();
                 for i in 0..rows {
-                    conn.execute("INSERT INTO blocked_auto_tags (name, blocked_at) VALUES (?1, 't')", [format!("tag{i}")]).unwrap();
+                    conn.execute(
+                        "INSERT INTO blocked_auto_tags (name, blocked_at) VALUES (?1, 't')",
+                        [format!("tag{i}")],
+                    )
+                    .unwrap();
                 }
                 conn.execute_batch("COMMIT").unwrap();
             });
@@ -3331,7 +4255,11 @@ mod companion_tests {
     #[test]
     fn wrong_storage_classes_in_blocked_auto_tags_are_rejected() {
         let (bytes, trash) = catalog_bytes(|conn| {
-            conn.execute("INSERT INTO blocked_auto_tags (name, blocked_at) VALUES (X'1234', 't')", []).unwrap();
+            conn.execute(
+                "INSERT INTO blocked_auto_tags (name, blocked_at) VALUES (X'1234', 't')",
+                [],
+            )
+            .unwrap();
         });
         assert!(validate(&bytes, &trash).is_err());
     }
@@ -3343,7 +4271,11 @@ mod companion_tests {
         });
         assert!(validate(&bytes, &trash).is_err());
         let (bytes, trash) = catalog_bytes(|conn| {
-            conn.execute("INSERT INTO source_folders (path, added_at) VALUES (X'1234', 't')", []).unwrap();
+            conn.execute(
+                "INSERT INTO source_folders (path, added_at) VALUES (X'1234', 't')",
+                [],
+            )
+            .unwrap();
         });
         assert!(validate(&bytes, &trash).is_err());
     }
@@ -3363,7 +4295,14 @@ mod companion_tests {
         let (source, dir) = state_with_catalog("backup_known_copies_a");
         {
             let conn = source.db.lock().unwrap();
-            db::known_copies::note_known_copy(&conn, &n("/models/copy.3mf"), 42, COPY_HASH, "2026-11-01T10:00:00Z").unwrap();
+            db::known_copies::note_known_copy(
+                &conn,
+                &n("/models/copy.3mf"),
+                42,
+                COPY_HASH,
+                "2026-11-01T10:00:00Z",
+            )
+            .unwrap();
         }
         let zip_path = dir.join("backup.zip");
         write_catalog_backup(&source.db, &zip_path, "{}").unwrap();
@@ -3378,7 +4317,14 @@ mod companion_tests {
         let conn = target.db.lock().unwrap();
         let rows = db::known_copies::list_known_copies(&conn).unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!((rows[0].path.as_str(), rows[0].size_bytes, rows[0].content_hash.as_str()), (n("/models/copy.3mf").as_str(), 42, COPY_HASH));
+        assert_eq!(
+            (
+                rows[0].path.as_str(),
+                rows[0].size_bytes,
+                rows[0].content_hash.as_str()
+            ),
+            (n("/models/copy.3mf").as_str(), 42, COPY_HASH)
+        );
     }
 
     #[test]
@@ -3386,9 +4332,12 @@ mod companion_tests {
         let (old, dir) = state_with_catalog("backup_known_copies_old_a");
         {
             let conn = old.db.lock().unwrap();
-            let id = crate::db::test_insert_minimal_file(&conn, &n("/catalog/old.3mf"), None).unwrap();
-            conn.execute("UPDATE files SET creator = 'Jane' WHERE id = ?1", [id]).unwrap();
-            conn.execute_batch("DROP TABLE disk_sync_known_copies").unwrap();
+            let id =
+                crate::db::test_insert_minimal_file(&conn, &n("/catalog/old.3mf"), None).unwrap();
+            conn.execute("UPDATE files SET creator = 'Jane' WHERE id = ?1", [id])
+                .unwrap();
+            conn.execute_batch("DROP TABLE disk_sync_known_copies")
+                .unwrap();
             conn.pragma_update(None, "user_version", 54).unwrap();
         }
         let zip_path = dir.join("old-backup.zip");
@@ -3396,7 +4345,13 @@ mod companion_tests {
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
         let probe = dir.join("probe.db");
         std::fs::write(&probe, &db_bytes).unwrap();
-        assert!(Connection::open(&probe).unwrap().prepare("SELECT * FROM disk_sync_known_copies").is_err(), "precondition: the backup has no such table");
+        assert!(
+            Connection::open(&probe)
+                .unwrap()
+                .prepare("SELECT * FROM disk_sync_known_copies")
+                .is_err(),
+            "precondition: the backup has no such table"
+        );
 
         validate(&db_bytes, &dir).expect("an older backup must validate");
         let incoming = dir.join("old-incoming.db");
@@ -3405,8 +4360,15 @@ mod companion_tests {
         replace_catalog_db(&target, &incoming).unwrap();
 
         let conn = target.db.lock().unwrap();
-        assert_eq!(db::known_copies::count_known_copies(&conn).unwrap(), 0, "the table exists and is empty");
-        assert_eq!(db::list_files(&conn).unwrap()[0].creator.as_deref(), Some("Jane"));
+        assert_eq!(
+            db::known_copies::count_known_copies(&conn).unwrap(),
+            0,
+            "the table exists and is empty"
+        );
+        assert_eq!(
+            db::list_files(&conn).unwrap()[0].creator.as_deref(),
+            Some("Jane")
+        );
     }
 
     #[test]
@@ -3418,7 +4380,12 @@ mod companion_tests {
             ("relative path", "models/a.3mf", 1, COPY_HASH),
             ("negative size", "/models/a.3mf", -1, COPY_HASH),
             ("short hash", "/models/a.3mf", 1, "abcd"),
-            ("non-hex hash", "/models/a.3mf", 1, "zz23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+            (
+                "non-hex hash",
+                "/models/a.3mf",
+                1,
+                "zz23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            ),
             ("empty path", "", 1, COPY_HASH),
             ("endless path", long.as_str(), 1, COPY_HASH),
         ];
@@ -3426,16 +4393,24 @@ mod companion_tests {
             let (bytes, trash) = catalog_bytes(|conn| insert_known_copy(conn, path, size, hash));
             assert!(validate(&bytes, &trash).is_err(), "{why}");
         }
-        let (bytes, trash) = catalog_bytes(|conn| insert_known_copy(conn, "/models/a.3mf", 1, COPY_HASH));
-        assert!(validate(&bytes, &trash).is_ok(), "counter-check: a normal row passes");
+        let (bytes, trash) =
+            catalog_bytes(|conn| insert_known_copy(conn, "/models/a.3mf", 1, COPY_HASH));
+        assert!(
+            validate(&bytes, &trash).is_ok(),
+            "counter-check: a normal row passes"
+        );
     }
 
     #[test]
     fn a_known_copy_in_a_protected_location_is_rejected() {
-        let (bytes, trash) = catalog_bytes(|conn| insert_known_copy(conn, "/protected/dir/a.3mf", 1, COPY_HASH));
+        let (bytes, trash) =
+            catalog_bytes(|conn| insert_known_copy(conn, "/protected/dir/a.3mf", 1, COPY_HASH));
         let sensitive = [PathBuf::from(n("/protected"))];
         assert!(validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err());
-        assert!(validate_catalog_db_bytes(&bytes, &[], &trash, &[]).is_ok(), "counter-check: without the protection the row is fine");
+        assert!(
+            validate_catalog_db_bytes(&bytes, &[], &trash, &[]).is_ok(),
+            "counter-check: without the protection the row is fine"
+        );
     }
 
     #[test]
@@ -3474,7 +4449,11 @@ mod companion_tests {
     fn set_thingiverse(state: &AppState) {
         let conn = state.db.lock().unwrap();
         db::thingiverse::set_enabled(&conn, true).unwrap();
-        db::thingiverse::set_token(&conn, &katalog_core::thingiverse::Token::parse(TV_KEY).unwrap()).unwrap();
+        db::thingiverse::set_token(
+            &conn,
+            &katalog_core::thingiverse::Token::parse(TV_KEY).unwrap(),
+        )
+        .unwrap();
     }
 
     #[test]
@@ -3484,13 +4463,22 @@ mod companion_tests {
         let zip_path = dir.join("backup.zip");
         write_catalog_backup(&source.db, &zip_path, "{}").unwrap();
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
-        assert!(!contains(&db_bytes, TV_KEY.as_bytes()), "the key is in the bytes of the backup database");
-        assert!(!contains(&std::fs::read(&zip_path).unwrap(), TV_KEY.as_bytes()));
+        assert!(
+            !contains(&db_bytes, TV_KEY.as_bytes()),
+            "the key is in the bytes of the backup database"
+        );
+        assert!(!contains(
+            &std::fs::read(&zip_path).unwrap(),
+            TV_KEY.as_bytes()
+        ));
         let probe = dir.join("probe.db");
         std::fs::write(&probe, &db_bytes).unwrap();
         let copy = Connection::open(&probe).unwrap();
         assert!(db::thingiverse::get_token(&copy).unwrap().is_none());
-        assert!(db::thingiverse::get_enabled(&copy).unwrap(), "the switch is not a secret");
+        assert!(
+            db::thingiverse::get_enabled(&copy).unwrap(),
+            "the switch is not a secret"
+        );
         // The working database keeps its key.
         let conn = source.db.lock().unwrap();
         assert!(db::thingiverse::get_token(&conn).unwrap().is_some());
@@ -3503,16 +4491,28 @@ mod companion_tests {
         // A file somebody handed over: the working database as it is, key included.
         let incoming = dir.join("incoming.db");
         std::fs::copy(&source.db_path, &incoming).unwrap();
-        assert!(contains(&std::fs::read(&incoming).unwrap(), TV_KEY.as_bytes()), "precondition: the incoming file holds the key");
+        assert!(
+            contains(&std::fs::read(&incoming).unwrap(), TV_KEY.as_bytes()),
+            "precondition: the incoming file holds the key"
+        );
 
         let (target, target_dir) = state_with_catalog("backup_thingiverse_key_c");
         replace_catalog_db(&target, &incoming).unwrap();
         {
             let conn = target.db.lock().unwrap();
             assert!(db::thingiverse::get_token(&conn).unwrap().is_none());
-            assert!(db::thingiverse::get_enabled(&conn).unwrap(), "the switch comes along");
+            assert!(
+                db::thingiverse::get_enabled(&conn).unwrap(),
+                "the switch comes along"
+            );
         }
-        assert!(!contains(&std::fs::read(target_dir.join("catalog.db")).unwrap(), TV_KEY.as_bytes()), "the key is still in the restored file");
+        assert!(
+            !contains(
+                &std::fs::read(target_dir.join("catalog.db")).unwrap(),
+                TV_KEY.as_bytes()
+            ),
+            "the key is still in the restored file"
+        );
     }
 
     const TV_KEY_LOCAL: &str = "LOCALKEY-9876543210-zyxwvutsrq";
@@ -3533,34 +4533,62 @@ mod companion_tests {
         {
             let conn = target.db.lock().unwrap();
             db::thingiverse::set_enabled(&conn, true).unwrap();
-            db::thingiverse::set_token(&conn, &katalog_core::thingiverse::Token::parse(TV_KEY_LOCAL).unwrap()).unwrap();
+            db::thingiverse::set_token(
+                &conn,
+                &katalog_core::thingiverse::Token::parse(TV_KEY_LOCAL).unwrap(),
+            )
+            .unwrap();
         }
         replace_catalog_db(&target, &incoming).unwrap();
         {
             let conn = target.db.lock().unwrap();
-            assert!(db::thingiverse::get_token(&conn).unwrap().is_some(), "the local key survives the restore");
-            assert!(db::thingiverse::get_enabled(&conn).unwrap(), "the switch survives the restore");
+            assert!(
+                db::thingiverse::get_token(&conn).unwrap().is_some(),
+                "the local key survives the restore"
+            );
+            assert!(
+                db::thingiverse::get_enabled(&conn).unwrap(),
+                "the switch survives the restore"
+            );
         }
-        assert!(contains(&std::fs::read(target_dir.join("catalog.db")).unwrap(), TV_KEY_LOCAL.as_bytes()), "the key is in the restored working file");
+        assert!(
+            contains(
+                &std::fs::read(target_dir.join("catalog.db")).unwrap(),
+                TV_KEY_LOCAL.as_bytes()
+            ),
+            "the key is in the restored working file"
+        );
 
         // The same with a file that carries a foreign key: the local one wins, the foreign one is gone.
         set_thingiverse(&source);
         let foreign = dir.join("foreign.db");
         std::fs::copy(&source.db_path, &foreign).unwrap();
-        assert!(contains(&std::fs::read(&foreign).unwrap(), TV_KEY.as_bytes()), "precondition: the incoming file holds a foreign key");
+        assert!(
+            contains(&std::fs::read(&foreign).unwrap(), TV_KEY.as_bytes()),
+            "precondition: the incoming file holds a foreign key"
+        );
         replace_catalog_db(&target, &foreign).unwrap();
         {
             let conn = target.db.lock().unwrap();
             assert!(db::thingiverse::get_token(&conn).unwrap().is_some());
         }
         let bytes = std::fs::read(target_dir.join("catalog.db")).unwrap();
-        assert!(contains(&bytes, TV_KEY_LOCAL.as_bytes()), "the local key, not the foreign one, is in the restored file");
-        assert!(!contains(&bytes, TV_KEY.as_bytes()), "the foreign key is still in the restored file");
+        assert!(
+            contains(&bytes, TV_KEY_LOCAL.as_bytes()),
+            "the local key, not the foreign one, is in the restored file"
+        );
+        assert!(
+            !contains(&bytes, TV_KEY.as_bytes()),
+            "the foreign key is still in the restored file"
+        );
 
         // The next backup of this computer still does not carry the key.
         let zip_path = dir.join("after.zip");
         write_catalog_backup(&target.db, &zip_path, "{}").unwrap();
-        assert!(!contains(&std::fs::read(&zip_path).unwrap(), TV_KEY_LOCAL.as_bytes()));
+        assert!(!contains(
+            &std::fs::read(&zip_path).unwrap(),
+            TV_KEY_LOCAL.as_bytes()
+        ));
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
         assert!(!contains(&db_bytes, TV_KEY_LOCAL.as_bytes()));
     }
@@ -3569,10 +4597,20 @@ mod companion_tests {
 
     fn set_printer_key(state: &AppState) {
         let conn = state.db.lock().unwrap();
-        conn.execute("INSERT INTO printers (id, name, position) VALUES (1, 'Sovol SV08', 0)", []).unwrap();
+        conn.execute(
+            "INSERT INTO printers (id, name, position) VALUES (1, 'Sovol SV08', 0)",
+            [],
+        )
+        .unwrap();
         db::printer_link::save_connection_after_test(
-            &conn, 1, "moonraker", "192.168.1.60",
-            Some(&katalog_core::printer_link::api_key::ApiKey::parse(PRINTER_KEY).unwrap()), "http://192.168.1.60", "v0.8.0", 1000.0,
+            &conn,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            Some(&katalog_core::printer_link::api_key::ApiKey::parse(PRINTER_KEY).unwrap()),
+            "http://192.168.1.60",
+            "v0.8.0",
+            1000.0,
         )
         .unwrap();
     }
@@ -3581,17 +4619,32 @@ mod companion_tests {
     fn a_user_backup_keeps_the_printer_connection_but_never_its_api_key() {
         let (source, dir) = state_with_catalog("backup_printer_key_a");
         set_printer_key(&source);
-        assert!(contains(&std::fs::read(&source.db_path).unwrap(), PRINTER_KEY.as_bytes()), "precondition: the working file holds the key");
+        assert!(
+            contains(
+                &std::fs::read(&source.db_path).unwrap(),
+                PRINTER_KEY.as_bytes()
+            ),
+            "precondition: the working file holds the key"
+        );
         let zip_path = dir.join("backup.zip");
         write_catalog_backup(&source.db, &zip_path, "{}").unwrap();
         let (db_bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
-        assert!(!contains(&db_bytes, PRINTER_KEY.as_bytes()), "the key is in the bytes of the backup database");
-        assert!(!contains(&std::fs::read(&zip_path).unwrap(), PRINTER_KEY.as_bytes()));
+        assert!(
+            !contains(&db_bytes, PRINTER_KEY.as_bytes()),
+            "the key is in the bytes of the backup database"
+        );
+        assert!(!contains(
+            &std::fs::read(&zip_path).unwrap(),
+            PRINTER_KEY.as_bytes()
+        ));
         let probe = dir.join("probe.db");
         std::fs::write(&probe, &db_bytes).unwrap();
         let copy = Connection::open(&probe).unwrap();
         let connection = db::printer_link::get_connection(&copy, 1).unwrap().unwrap();
-        assert_eq!(connection.address, "192.168.1.60", "the connection itself is in the backup");
+        assert_eq!(
+            connection.address, "192.168.1.60",
+            "the connection itself is in the backup"
+        );
         assert!(!connection.has_api_key);
         // The working database keeps its key.
         let conn = source.db.lock().unwrap();
@@ -3604,7 +4657,10 @@ mod companion_tests {
         set_printer_key(&source);
         let incoming = dir.join("incoming.db");
         std::fs::copy(&source.db_path, &incoming).unwrap();
-        assert!(contains(&std::fs::read(&incoming).unwrap(), PRINTER_KEY.as_bytes()), "precondition: the incoming file holds the key");
+        assert!(
+            contains(&std::fs::read(&incoming).unwrap(), PRINTER_KEY.as_bytes()),
+            "precondition: the incoming file holds the key"
+        );
 
         let (target, target_dir) = state_with_catalog("backup_printer_key_c");
         replace_catalog_db(&target, &incoming).unwrap();
@@ -3612,8 +4668,17 @@ mod companion_tests {
             let conn = target.db.lock().unwrap();
             let connection = db::printer_link::get_connection(&conn, 1).unwrap().unwrap();
             assert!(!connection.has_api_key);
-            assert!(connection.paused, "a restored connection waits for a new test");
+            assert!(
+                connection.paused,
+                "a restored connection waits for a new test"
+            );
         }
-        assert!(!contains(&std::fs::read(target_dir.join("catalog.db")).unwrap(), PRINTER_KEY.as_bytes()), "the key is still in the restored file");
+        assert!(
+            !contains(
+                &std::fs::read(target_dir.join("catalog.db")).unwrap(),
+                PRINTER_KEY.as_bytes()
+            ),
+            "the key is still in the restored file"
+        );
     }
 }

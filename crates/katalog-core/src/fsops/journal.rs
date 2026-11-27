@@ -39,7 +39,13 @@ pub enum Operation {
 impl Operation {
     /// Operations of format version 3: they act on a single companion, not on a model.
     pub fn is_companion_edit(self) -> bool {
-        matches!(self, Self::CompanionTrash | Self::CompanionRestore | Self::CompanionPurge | Self::CompanionAdd)
+        matches!(
+            self,
+            Self::CompanionTrash
+                | Self::CompanionRestore
+                | Self::CompanionPurge
+                | Self::CompanionAdd
+        )
     }
 }
 /// One `companion_files` row as the journal remembers it, so recovery can tell
@@ -173,9 +179,15 @@ impl Intent {
 /// Single-companion edits, desktop purges and restore parents use the third format.
 /// Unknown operation variants fail closed when an older binary reads the document.
 fn document_version(intents: &[Intent], folders: &[FolderIntent]) -> u32 {
-    if intents.iter().any(|i| i.operation.is_companion_edit() || i.operation == Operation::PurgeDesktopTrash || i.restore.is_some()) {
+    if intents.iter().any(|i| {
+        i.operation.is_companion_edit()
+            || i.operation == Operation::PurgeDesktopTrash
+            || i.restore.is_some()
+    }) {
         3
-    } else if intents.iter().any(Intent::has_companion_data) || folders.iter().any(FolderIntent::has_companion_data) {
+    } else if intents.iter().any(Intent::has_companion_data)
+        || folders.iter().any(FolderIntent::has_companion_data)
+    {
         2
     } else {
         1
@@ -218,56 +230,61 @@ pub(crate) fn op_id() -> Result<String> {
 impl Journal {
     pub fn open(path: &Path) -> Result<Self> {
         let dir = Directory::open(path)?;
-        let (intents, folders) = match dir.read(NAME) {
-            Ok(file) => {
-                let m = file.metadata()?;
-                if m.nlink() != 1
-                    || m.uid() != unsafe { libc::geteuid() }
-                    || m.mode() & 0o777 != 0o600
-                    || m.len() > 16 * 1024 * 1024
-                {
-                    return Err(Error::RestartRequired);
+        let (intents, folders) =
+            match dir.read(NAME) {
+                Ok(file) => {
+                    let m = file.metadata()?;
+                    if m.nlink() != 1
+                        || m.uid() != unsafe { libc::geteuid() }
+                        || m.mode() & 0o777 != 0o600
+                        || m.len() > 16 * 1024 * 1024
+                    {
+                        return Err(Error::RestartRequired);
+                    }
+                    let doc: Document =
+                        serde_json::from_reader(file).map_err(|_| Error::RestartRequired)?;
+                    // A file never carries data of a newer format than its version says, and a
+                    // third-format file exists only while it holds an operation requiring it.
+                    let needed = document_version(&doc.intents, &doc.folders);
+                    if !matches!(doc.version, 1..=3)
+                        || (doc.version == 1 && needed != 1)
+                        || (doc.version == 2 && needed > 2)
+                        || (doc.version == 3 && needed != 3)
+                    {
+                        return Err(Error::RestartRequired);
+                    }
+                    // The add-specific record belongs to exactly the add operation.
+                    if doc.intents.iter().any(|i| {
+                        (i.operation == Operation::CompanionAdd) != i.companion_add.is_some()
+                    }) {
+                        return Err(Error::RestartRequired);
+                    }
+                    if doc.intents.iter().any(|i| {
+                        i.restore.is_some()
+                            && !matches!(i.operation, Operation::Restore | Operation::DbOnly)
+                    }) {
+                        return Err(Error::RestartRequired);
+                    }
+                    let mut ids = std::collections::HashSet::new();
+                    if doc.intents.iter().any(|i| {
+                        i.op_id.len() != 32
+                            || !i.op_id.bytes().all(|b| b.is_ascii_hexdigit())
+                            || !ids.insert(i.op_id.clone())
+                    }) {
+                        return Err(Error::RestartRequired);
+                    }
+                    if doc.folders.iter().any(|i| {
+                        i.op_id.len() != 32
+                            || !i.op_id.bytes().all(|b| b.is_ascii_hexdigit())
+                            || !ids.insert(i.op_id.clone())
+                    }) {
+                        return Err(Error::RestartRequired);
+                    }
+                    (doc.intents, doc.folders)
                 }
-                let doc: Document =
-                    serde_json::from_reader(file).map_err(|_| Error::RestartRequired)?;
-                // A file never carries data of a newer format than its version says, and a
-                // third-format file exists only while it holds an operation requiring it.
-                let needed = document_version(&doc.intents, &doc.folders);
-                if !matches!(doc.version, 1..=3)
-                    || (doc.version == 1 && needed != 1)
-                    || (doc.version == 2 && needed > 2)
-                    || (doc.version == 3 && needed != 3)
-                {
-                    return Err(Error::RestartRequired);
-                }
-                // The add-specific record belongs to exactly the add operation.
-                if doc.intents.iter().any(|i| (i.operation == Operation::CompanionAdd) != i.companion_add.is_some()) {
-                    return Err(Error::RestartRequired);
-                }
-                if doc.intents.iter().any(|i| i.restore.is_some()
-                    && !matches!(i.operation, Operation::Restore | Operation::DbOnly)) {
-                    return Err(Error::RestartRequired);
-                }
-                let mut ids = std::collections::HashSet::new();
-                if doc.intents.iter().any(|i| {
-                    i.op_id.len() != 32
-                        || !i.op_id.bytes().all(|b| b.is_ascii_hexdigit())
-                        || !ids.insert(i.op_id.clone())
-                }) {
-                    return Err(Error::RestartRequired);
-                }
-                if doc.folders.iter().any(|i| {
-                    i.op_id.len() != 32
-                        || !i.op_id.bytes().all(|b| b.is_ascii_hexdigit())
-                        || !ids.insert(i.op_id.clone())
-                }) {
-                    return Err(Error::RestartRequired);
-                }
-                (doc.intents, doc.folders)
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), Vec::new()),
-            Err(_) => return Err(Error::RestartRequired),
-        };
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Vec::new(), Vec::new()),
+                Err(_) => return Err(Error::RestartRequired),
+            };
         let blocked = !intents.is_empty() || !folders.is_empty();
         Ok(Self {
             dir,
@@ -285,7 +302,9 @@ impl Journal {
     /// qualify, so a concurrent writer's fresh temp file is never taken. Returns
     /// the number of removed files. Not for read-only startup (it writes).
     pub fn remove_stale_temp_files(&self, max_age: std::time::Duration) -> usize {
-        let Ok(names) = self.dir.names() else { return 0 };
+        let Ok(names) = self.dir.names() else {
+            return 0;
+        };
         let mut removed = 0;
         for name in names {
             let is_temp = name
@@ -296,14 +315,19 @@ impl Journal {
                 continue;
             }
             // `read` refuses symlinks and anything but regular files.
-            let Ok(file) = self.dir.read(&name) else { continue };
+            let Ok(file) = self.dir.read(&name) else {
+                continue;
+            };
             let Ok(meta) = file.metadata() else { continue };
             let old_enough = meta
                 .modified()
                 .ok()
                 .and_then(|m| m.elapsed().ok())
                 .is_some_and(|age| age >= max_age);
-            if meta.uid() == unsafe { libc::geteuid() } && old_enough && self.dir.unlink(&name).is_ok() {
+            if meta.uid() == unsafe { libc::geteuid() }
+                && old_enough
+                && self.dir.unlink(&name).is_ok()
+            {
                 removed += 1;
             }
         }
@@ -330,7 +354,12 @@ impl Journal {
             .iter()
             .filter(|i| i.phase == Phase::Manual)
             .map(|i| i.op_id.clone())
-            .chain(self.folders.iter().filter(|i| i.phase == Phase::Manual).map(|i| i.op_id.clone()))
+            .chain(
+                self.folders
+                    .iter()
+                    .filter(|i| i.phase == Phase::Manual)
+                    .map(|i| i.op_id.clone()),
+            )
             .collect()
     }
     /// Read-only startup must reject any pending intent, even when fileops is disabled.

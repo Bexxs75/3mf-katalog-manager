@@ -14,7 +14,13 @@ impl log::Log for Logger {
         true
     }
     fn log(&self, record: &log::Record<'_>) {
-        RECORDS.with(|r| r.borrow_mut().push((record.level(), record.target().to_string(), record.args().to_string())));
+        RECORDS.with(|r| {
+            r.borrow_mut().push((
+                record.level(),
+                record.target().to_string(),
+                record.args().to_string(),
+            ))
+        });
     }
     fn flush(&self) {}
 }

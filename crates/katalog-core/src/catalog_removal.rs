@@ -55,7 +55,9 @@ pub fn remove_files(conn: &Connection, ids: &[i64]) -> Result<usize, DbError> {
 
 pub fn folder_summary(conn: &Connection, folder_id: i64) -> Result<FolderRemovalSummary, DbError> {
     let name = conn
-        .query_row("SELECT name FROM folders WHERE id = ?1", [folder_id], |r| r.get(0))
+        .query_row("SELECT name FROM folders WHERE id = ?1", [folder_id], |r| {
+            r.get(0)
+        })
         .optional()?
         .ok_or_else(|| DbError::coded(ErrorCode::FolderNotFound))?;
     let subfolder_count = conn.query_row(
@@ -68,7 +70,11 @@ pub fn folder_summary(conn: &Connection, folder_id: i64) -> Result<FolderRemoval
         [folder_id],
         |r| r.get(0),
     )?;
-    Ok(FolderRemovalSummary { name, subfolder_count, model_count })
+    Ok(FolderRemovalSummary {
+        name,
+        subfolder_count,
+        model_count,
+    })
 }
 
 /// Removes a folder, its subfolders and their active models from the catalog. Refused when the
@@ -92,7 +98,10 @@ pub fn remove_folder(conn: &Connection, folder_id: i64) -> Result<CatalogRemoval
     db::bundles::prune_bundles(&tx)?;
     tx.execute("DELETE FROM folders WHERE id = ?1", [folder_id])?;
     tx.commit()?;
-    Ok(CatalogRemovalCount { model_count: summary.model_count, folder_count: summary.subfolder_count + 1 })
+    Ok(CatalogRemovalCount {
+        model_count: summary.model_count,
+        folder_count: summary.subfolder_count + 1,
+    })
 }
 
 /// Empties the catalog: models, folders, tags, collections, bundles and the base directory setting.
@@ -106,7 +115,13 @@ pub fn reset(conn: &Connection) -> Result<CatalogRemovalCount, DbError> {
     tx.execute("DELETE FROM tags", [])?;
     tx.execute("DELETE FROM collections", [])?;
     db::bundles::clear_bundles(&tx)?;
-    tx.execute("DELETE FROM app_settings WHERE key = ?1", [SETTING_CATALOG_BASE_DIR])?;
+    tx.execute(
+        "DELETE FROM app_settings WHERE key = ?1",
+        [SETTING_CATALOG_BASE_DIR],
+    )?;
     tx.commit()?;
-    Ok(CatalogRemovalCount { model_count, folder_count })
+    Ok(CatalogRemovalCount {
+        model_count,
+        folder_count,
+    })
 }

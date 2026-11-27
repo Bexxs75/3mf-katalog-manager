@@ -7,8 +7,8 @@ use std::collections::HashSet;
 use rusqlite::{params, Connection};
 
 use super::error::{validate_text_length, DbError};
-use crate::error_code::ErrorCode;
 use super::printer_link::{get_setting, set_setting};
+use crate::error_code::ErrorCode;
 
 /// Longest tag name the catalog accepts (UTF-16 units, like the tag input).
 pub const MAX_TAG_NAME_LEN: usize = 100;
@@ -44,7 +44,10 @@ pub fn block_auto_tag(conn: &Connection, name: &str) -> Result<String, DbError> 
     }
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM blocked_auto_tags", [], |r| r.get(0))?;
     if count as usize >= MAX_BLOCKED_TAGS {
-        return Err(DbError::coded_with(ErrorCode::BlockedTagsLimit, [MAX_BLOCKED_TAGS]));
+        return Err(DbError::coded_with(
+            ErrorCode::BlockedTagsLimit,
+            [MAX_BLOCKED_TAGS],
+        ));
     }
     conn.execute(
         "INSERT OR IGNORE INTO blocked_auto_tags (name, blocked_at) VALUES (?1, ?2)",
@@ -58,7 +61,10 @@ pub fn unblock_auto_tag(conn: &Connection, name: &str) -> Result<(), DbError> {
     let key = normalize_blocked_name(name)?;
     for stored in list_blocked_auto_tags(conn)? {
         if comparison_key(&stored) == key {
-            conn.execute("DELETE FROM blocked_auto_tags WHERE name = ?1", params![stored])?;
+            conn.execute(
+                "DELETE FROM blocked_auto_tags WHERE name = ?1",
+                params![stored],
+            )?;
         }
     }
     Ok(())
@@ -66,12 +72,17 @@ pub fn unblock_auto_tag(conn: &Connection, name: &str) -> Result<(), DbError> {
 
 pub fn list_blocked_auto_tags(conn: &Connection) -> Result<Vec<String>, DbError> {
     let mut stmt = conn.prepare("SELECT name FROM blocked_auto_tags ORDER BY name")?;
-    let rows = stmt.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+    let rows = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
     Ok(rows)
 }
 
 fn blocked_set(conn: &Connection) -> Result<HashSet<String>, DbError> {
-    Ok(list_blocked_auto_tags(conn)?.iter().map(|n| comparison_key(n)).collect())
+    Ok(list_blocked_auto_tags(conn)?
+        .iter()
+        .map(|n| comparison_key(n))
+        .collect())
 }
 
 /// `app_settings` key of the "assign tags automatically" switch. Only the value
@@ -165,7 +176,11 @@ mod tests {
     fn an_entry_written_under_an_older_name_table_still_matches_and_unblocks() {
         let conn = conn();
         // Stored as typed before "multipart" was known as an alias of "mehrteilig".
-        conn.execute("INSERT INTO blocked_auto_tags (name, blocked_at) VALUES ('Multipart', 'x')", []).unwrap();
+        conn.execute(
+            "INSERT INTO blocked_auto_tags (name, blocked_at) VALUES ('Multipart', 'x')",
+            [],
+        )
+        .unwrap();
         let mut tags = vec!["mehrteilig".to_string(), "pla".to_string()];
         retain_unblocked(&conn, &mut tags).unwrap();
         assert_eq!(tags, vec!["pla"]);
@@ -176,11 +191,21 @@ mod tests {
     #[test]
     fn invalid_names_are_rejected() {
         let conn = conn();
-        for bad in ["", "   ", "a\u{0}b", "line\nbreak", "tab\there", &"x".repeat(101)] {
+        for bad in [
+            "",
+            "   ",
+            "a\u{0}b",
+            "line\nbreak",
+            "tab\there",
+            &"x".repeat(101),
+        ] {
             assert!(block_auto_tag(&conn, bad).is_err(), "{bad:?}");
             assert!(unblock_auto_tag(&conn, bad).is_err(), "{bad:?}");
         }
-        assert!(block_auto_tag(&conn, &"x".repeat(100)).is_ok(), "counter-check: 100 characters are fine");
+        assert!(
+            block_auto_tag(&conn, &"x".repeat(100)).is_ok(),
+            "counter-check: 100 characters are fine"
+        );
     }
 
     #[test]
@@ -190,7 +215,10 @@ mod tests {
             block_auto_tag(&conn, &format!("tag{i}")).unwrap();
         }
         assert!(block_auto_tag(&conn, "one-too-many").is_err());
-        assert!(block_auto_tag(&conn, "tag0").is_ok(), "blocking a known tag again is not an addition");
+        assert!(
+            block_auto_tag(&conn, "tag0").is_ok(),
+            "blocking a known tag again is not an addition"
+        );
     }
 
     #[test]
@@ -199,7 +227,11 @@ mod tests {
         block_auto_tag(&conn, "miniatur").unwrap();
         let id = test_insert_minimal_file(&conn, "/tmp/hand.3mf", None).unwrap();
         add_tag_to_file(&conn, id, "miniatur").unwrap();
-        let tags: Vec<String> = crate::db::list_all_file_tags(&conn).unwrap().into_iter().map(|(_, t)| t).collect();
+        let tags: Vec<String> = crate::db::list_all_file_tags(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|(_, t)| t)
+            .collect();
         assert_eq!(tags, vec!["miniatur"]);
     }
 
@@ -207,11 +239,20 @@ mod tests {
     fn the_startup_repair_does_not_bring_a_blocked_tag_back() {
         use unicode_normalization::UnicodeNormalization;
         let mut conn = conn();
-        let id = test_insert_minimal_file(&conn, &format!("/tmp/{}", "Zahnrad 20 Zähne.3mf".nfd().collect::<String>()), None).unwrap();
+        let id = test_insert_minimal_file(
+            &conn,
+            &format!("/tmp/{}", "Zahnrad 20 Zähne.3mf".nfd().collect::<String>()),
+            None,
+        )
+        .unwrap();
         add_tag_to_file(&conn, id, "hne").unwrap();
         block_auto_tag(&conn, "zähne").unwrap();
         crate::db::cleanup_tag_fragments(&mut conn).unwrap();
-        let tags: Vec<String> = crate::db::list_all_file_tags(&conn).unwrap().into_iter().map(|(_, t)| t).collect();
+        let tags: Vec<String> = crate::db::list_all_file_tags(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|(_, t)| t)
+            .collect();
         assert_eq!(tags, vec!["zahnrad"]);
     }
 }

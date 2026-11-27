@@ -19,7 +19,10 @@ pub fn collect_tail(logs_oldest_first: &[String], limit: usize) -> String {
     while !all.is_char_boundary(cut) {
         cut += 1;
     }
-    let start = all[cut..].find('\n').map(|i| cut + i + 1).unwrap_or(all.len());
+    let start = all[cut..]
+        .find('\n')
+        .map(|i| cut + i + 1)
+        .unwrap_or(all.len());
     let tail = &all[start..];
     if tail.contains(HEADER_MARK) {
         return tail.to_string();
@@ -43,7 +46,8 @@ pub fn contains_debug(text: &str) -> bool {
 /// current file the exact same mtime.
 fn is_current_log_file(name: &str) -> bool {
     static ROTATED_SUFFIX: OnceLock<Regex> = OnceLock::new();
-    let re = ROTATED_SUFFIX.get_or_init(|| Regex::new(r"_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.log$").unwrap());
+    let re = ROTATED_SUFFIX
+        .get_or_init(|| Regex::new(r"_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.log$").unwrap());
     !re.is_match(name)
 }
 
@@ -84,7 +88,11 @@ pub fn write_new_export(dir: &Path, date: &str, contents: &str) -> std::io::Resu
         } else {
             dir.join(format!("3mf-katalog-log-{date}-{}.txt", n + 1))
         };
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
             Ok(mut file) => {
                 file.write_all(contents.as_bytes())?;
                 return Ok(path);
@@ -93,7 +101,10 @@ pub fn write_new_export(dir: &Path, date: &str, contents: &str) -> std::io::Resu
             Err(e) => return Err(e),
         }
     }
-    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free export file name found"))
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no free export file name found",
+    ))
 }
 
 #[cfg(test)]
@@ -147,9 +158,18 @@ mod tests {
         // fresh current file land on the exact same mtime; force that tie here
         // instead of relying on timing.
         let same_instant = std::time::SystemTime::now();
-        std::fs::File::open(&rotated).unwrap().set_modified(same_instant).unwrap();
-        std::fs::File::open(&current).unwrap().set_modified(same_instant).unwrap();
-        assert_eq!(read_logs(&dir), vec!["OLD\n".to_string(), "NEW\n".to_string()]);
+        std::fs::File::open(&rotated)
+            .unwrap()
+            .set_modified(same_instant)
+            .unwrap();
+        std::fs::File::open(&current)
+            .unwrap()
+            .set_modified(same_instant)
+            .unwrap();
+        assert_eq!(
+            read_logs(&dir),
+            vec!["OLD\n".to_string(), "NEW\n".to_string()]
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -160,7 +180,10 @@ mod tests {
         let first = write_new_export(&dir, "2026-10-03", "first").unwrap();
         let second = write_new_export(&dir, "2026-10-03", "second").unwrap();
         assert_eq!(first.file_name().unwrap(), "3mf-katalog-log-2026-10-03.txt");
-        assert_eq!(second.file_name().unwrap(), "3mf-katalog-log-2026-10-03-2.txt");
+        assert_eq!(
+            second.file_name().unwrap(),
+            "3mf-katalog-log-2026-10-03-2.txt"
+        );
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "first");
         assert_eq!(std::fs::read_to_string(&second).unwrap(), "second");
         std::fs::remove_dir_all(&dir).unwrap();

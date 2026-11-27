@@ -24,14 +24,24 @@ pub(crate) fn log_dir_usable(dir: &Path) -> bool {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_PROBE: AtomicU64 = AtomicU64::new(0);
     let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let probe = dir.join(format!(".write-probe-{}-{timestamp}-{}", std::process::id(), NEXT_PROBE.fetch_add(1, Ordering::Relaxed)));
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let probe = dir.join(format!(
+        ".write-probe-{}-{timestamp}-{}",
+        std::process::id(),
+        NEXT_PROBE.fetch_add(1, Ordering::Relaxed)
+    ));
     create_probe(&probe)
 }
 
 fn create_probe(path: &Path) -> bool {
     // Exclusive creation never truncates a pre-existing file or follows a symlink.
-    let Ok(file) = std::fs::OpenOptions::new().write(true).create_new(true).open(path) else {
+    let Ok(file) = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    else {
         return false;
     };
     drop(file);
@@ -48,8 +58,10 @@ fn log_file_usable(dir: &Path, app_name: &str) -> bool {
     let path = dir.join(app_name).with_extension("log");
     match std::fs::symlink_metadata(&path) {
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-        Ok(_) => std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_file())
-            && std::fs::OpenOptions::new().append(true).open(&path).is_ok(),
+        Ok(_) => {
+            std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_file())
+                && std::fs::OpenOptions::new().append(true).open(&path).is_ok()
+        }
     }
 }
 
@@ -79,7 +91,9 @@ mod tests {
     use super::*;
 
     fn has_file_target(targets: &[TargetKind]) -> bool {
-        targets.iter().any(|t| matches!(t, TargetKind::LogDir { .. }))
+        targets
+            .iter()
+            .any(|t| matches!(t, TargetKind::LogDir { .. }))
     }
 
     #[test]
@@ -123,11 +137,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("catalog.log");
         std::fs::write(&path, b"previous log").unwrap();
-        assert!(has_file_target(&log_targets(log_file_usable(&dir, "catalog"))));
+        assert!(has_file_target(&log_targets(log_file_usable(
+            &dir, "catalog"
+        ))));
         assert_eq!(std::fs::read(&path).unwrap(), b"previous log");
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
-        assert!(!has_file_target(&log_targets(log_file_usable(&dir, "catalog"))));
+        assert!(!has_file_target(&log_targets(log_file_usable(
+            &dir, "catalog"
+        ))));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -142,7 +160,10 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
         // Elevated users may legitimately append despite the read-only mode.
         let can_append = std::fs::OpenOptions::new().append(true).open(&path).is_ok();
-        assert_eq!(has_file_target(&log_targets(log_file_usable(&dir, "catalog"))), can_append);
+        assert_eq!(
+            has_file_target(&log_targets(log_file_usable(&dir, "catalog"))),
+            can_append
+        );
         assert_eq!(std::fs::read(&path).unwrap(), b"previous log");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         std::fs::remove_dir_all(dir).unwrap();

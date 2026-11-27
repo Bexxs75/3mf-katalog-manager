@@ -95,7 +95,9 @@ thread_local! {
 
 fn mesh_limits() -> (usize, usize) {
     #[cfg(test)]
-    if let Some(limits) = TEST_MESH_LIMITS.with(|c| c.get()) { return limits; }
+    if let Some(limits) = TEST_MESH_LIMITS.with(|c| c.get()) {
+        return limits;
+    }
     (MAX_VERTICES, MAX_TRIANGLES)
 }
 
@@ -171,17 +173,31 @@ fn local_name(qname: &[u8]) -> &str {
 /// Paint strings are only needed by the preview, so the import skips them.
 fn record_paint(mesh: &mut Mesh, e: &BytesStart) {
     let code = e.attributes().flatten().find_map(|a| {
-        matches!(local_name(a.key.as_ref()), "paint_color" | "mmu_segmentation")
-            .then(|| a.normalized_value(XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()))
-            .flatten()
+        matches!(
+            local_name(a.key.as_ref()),
+            "paint_color" | "mmu_segmentation"
+        )
+        .then(|| {
+            a.normalized_value(XmlVersion::Implicit1_0)
+                .ok()
+                .map(|v| v.into_owned())
+        })
+        .flatten()
     });
-    let state = match code.as_deref().map(str::trim).filter(|code| !code.is_empty()) {
+    let state = match code
+        .as_deref()
+        .map(str::trim)
+        .filter(|code| !code.is_empty())
+    {
         None => 0,
         Some(code) => match super::paint::decode(code) {
             Some(paint) if paint.split => {
                 mesh.paint_split = true;
                 let state = super::paint::dominant(&paint.areas, 0);
-                mesh.paint_areas.push(((mesh.triangles.len() - 1) as u32, paint.areas.into_boxed_slice()));
+                mesh.paint_areas.push((
+                    (mesh.triangles.len() - 1) as u32,
+                    paint.areas.into_boxed_slice(),
+                ));
                 state
             }
             Some(paint) => paint.areas.first().map_or(0, |(state, _)| *state),
@@ -202,7 +218,9 @@ fn record_paint(mesh: &mut Mesh, e: &BytesStart) {
 fn get_attr(e: &BytesStart, name: &str) -> Option<String> {
     e.attributes().flatten().find_map(|a| {
         if local_name(a.key.as_ref()) == name {
-            a.normalized_value(XmlVersion::Implicit1_0).ok().map(|v| v.into_owned())
+            a.normalized_value(XmlVersion::Implicit1_0)
+                .ok()
+                .map(|v| v.into_owned())
         } else {
             None
         }
@@ -262,7 +280,10 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
             if ctx.in_vertices {
                 if let Some(mesh) = ctx.current_mesh.as_mut() {
                     if ctx.vertices >= ctx.limits.0 {
-                        return Err(ThreeMfError::ResourceLimitExceeded(format!("more than {} vertices in model file", ctx.limits.0)));
+                        return Err(ThreeMfError::ResourceLimitExceeded(format!(
+                            "more than {} vertices in model file",
+                            ctx.limits.0
+                        )));
                     }
                     ctx.vertices += 1;
                     let x = get_attr(e, "x").and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -277,17 +298,28 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
             if ctx.in_triangles {
                 if let Some(mesh) = ctx.current_mesh.as_mut() {
                     if ctx.triangles >= ctx.limits.1 {
-                        return Err(ThreeMfError::ResourceLimitExceeded(format!("more than {} triangles in model file", ctx.limits.1)));
+                        return Err(ThreeMfError::ResourceLimitExceeded(format!(
+                            "more than {} triangles in model file",
+                            ctx.limits.1
+                        )));
                     }
                     ctx.triangles += 1;
                     // A missing or unreadable index must not silently become vertex 0.
                     let index = |name: &str| {
-                        get_attr(e, name).and_then(|v| v.trim().parse::<u32>().ok()).ok_or_else(|| {
-                            ThreeMfError::InvalidGeometry(format!("triangle without a valid {name}"))
-                        })
+                        get_attr(e, name)
+                            .and_then(|v| v.trim().parse::<u32>().ok())
+                            .ok_or_else(|| {
+                                ThreeMfError::InvalidGeometry(format!(
+                                    "triangle without a valid {name}"
+                                ))
+                            })
                     };
-                    mesh.triangles.push([index("v1")?, index("v2")?, index("v3")?]);
-                    mesh.properties.push((get_attr(e, "pid"), get_attr(e, "p1").and_then(|v| v.parse().ok())));
+                    mesh.triangles
+                        .push([index("v1")?, index("v2")?, index("v3")?]);
+                    mesh.properties.push((
+                        get_attr(e, "pid"),
+                        get_attr(e, "p1").and_then(|v| v.parse().ok()),
+                    ));
                     if ctx.paint {
                         record_paint(mesh, e);
                     }
@@ -332,7 +364,9 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
             ctx.current_basematerials = Some(Vec::new());
         }
         "colorgroup" => {
-            ctx.model.color_groups.insert(get_attr(e, "id").unwrap_or_default());
+            ctx.model
+                .color_groups
+                .insert(get_attr(e, "id").unwrap_or_default());
         }
         "base" => {
             if ctx.materials >= MAX_MATERIALS {
@@ -378,7 +412,9 @@ fn handle_end(ctx: &mut ParseCtx, name: &str) {
         "basematerials" => {
             if let Some(materials) = ctx.current_basematerials.take() {
                 ctx.model.materials.extend(materials.clone());
-                ctx.model.material_groups.insert(ctx.basematerials_id.clone(), materials);
+                ctx.model
+                    .material_groups
+                    .insert(ctx.basematerials_id.clone(), materials);
             }
         }
         "metadata" => {
@@ -402,23 +438,42 @@ pub fn parse_model_xml_reader<R: BufRead>(source: R) -> Result<ParsedModel, Thre
     parse_model_xml_reader_with_preview(source, false)
 }
 
-pub(super) fn parse_model_xml_reader_with_preview<R: BufRead>(source: R, preview: bool) -> Result<ParsedModel, ThreeMfError> {
+pub(super) fn parse_model_xml_reader_with_preview<R: BufRead>(
+    source: R,
+    preview: bool,
+) -> Result<ParsedModel, ThreeMfError> {
     let mut limits = mesh_limits();
-    if preview { limits.1 = limits.1.min(MAX_PREVIEW_TRIANGLES); }
+    if preview {
+        limits.1 = limits.1.min(MAX_PREVIEW_TRIANGLES);
+    }
     parse_model_xml_reader_with_limits(source, limits, preview)
 }
 
 /// `paint` keeps per-triangle paint strings, which only the preview needs.
-pub(super) fn parse_model_xml_reader_with_limits<R: BufRead>(source: R, limits: (usize, usize), paint: bool) -> Result<ParsedModel, ThreeMfError> {
+pub(super) fn parse_model_xml_reader_with_limits<R: BufRead>(
+    source: R,
+    limits: (usize, usize),
+    paint: bool,
+) -> Result<ParsedModel, ThreeMfError> {
     let tripped = std::rc::Rc::new(std::cell::Cell::new(false));
-    let mut reader = Reader::from_reader(EventLimitReader { inner: source, run: 0, tripped: tripped.clone() });
-    let mut ctx = ParseCtx { limits, paint, ..ParseCtx::default() };
+    let mut reader = Reader::from_reader(EventLimitReader {
+        inner: source,
+        run: 0,
+        tripped: tripped.clone(),
+    });
+    let mut ctx = ParseCtx {
+        limits,
+        paint,
+        ..ParseCtx::default()
+    };
     let mut buf = Vec::new();
 
     loop {
         let event = match reader.read_event_into(&mut buf) {
             Ok(event) => event,
-            Err(_) if tripped.get() => return Err(limit_error("bytes in one XML event", MAX_EVENT_BYTES)),
+            Err(_) if tripped.get() => {
+                return Err(limit_error("bytes in one XML event", MAX_EVENT_BYTES))
+            }
             Err(e) => return Err(e.into()),
         };
         match event {
@@ -464,10 +519,17 @@ pub(super) fn parse_model_xml_reader_with_limits<R: BufRead>(source: R, limits: 
 /// the triangle indices, so a model from an untrusted file is checked once here.
 fn validate_mesh(object_id: &str, mesh: &Mesh) -> Result<(), ThreeMfError> {
     if mesh.vertices.iter().flatten().any(|c| !c.is_finite()) {
-        return Err(ThreeMfError::InvalidGeometry(format!("object {object_id}: non-finite coordinate")));
+        return Err(ThreeMfError::InvalidGeometry(format!(
+            "object {object_id}: non-finite coordinate"
+        )));
     }
     let vertex_count = mesh.vertices.len();
-    if let Some(bad) = mesh.triangles.iter().flatten().find(|&&i| i as usize >= vertex_count) {
+    if let Some(bad) = mesh
+        .triangles
+        .iter()
+        .flatten()
+        .find(|&&i| i as usize >= vertex_count)
+    {
         return Err(ThreeMfError::InvalidGeometry(format!(
             "object {object_id}: vertex index {bad} with {vertex_count} vertices"
         )));
@@ -500,10 +562,7 @@ mod tests {
 
         let component = &model.objects.get("1").expect("object 1 present").components[0];
         assert_eq!(component.object_id, "2");
-        assert_eq!(
-            component.path.as_deref(),
-            Some("3D/Objects/object_2.model")
-        );
+        assert_eq!(component.path.as_deref(), Some("3D/Objects/object_2.model"));
 
         assert_eq!(
             model.build_items[0].path.as_deref(),
@@ -518,36 +577,61 @@ mod tests {
         )
     }
 
-    const THREE_VERTICES: &str = r#"<vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>"#;
+    const THREE_VERTICES: &str =
+        r#"<vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>"#;
 
     #[test]
     fn valid_triangle_is_accepted() {
-        let model = parse_model_xml(&mesh_model(THREE_VERTICES, r#"<triangle v1="0" v2="1" v3="2"/>"#))
-            .expect("valid mesh");
-        assert_eq!(model.objects["1"].mesh.as_ref().unwrap().triangles, vec![[0, 1, 2]]);
+        let model = parse_model_xml(&mesh_model(
+            THREE_VERTICES,
+            r#"<triangle v1="0" v2="1" v3="2"/>"#,
+        ))
+        .expect("valid mesh");
+        assert_eq!(
+            model.objects["1"].mesh.as_ref().unwrap().triangles,
+            vec![[0, 1, 2]]
+        );
     }
 
     #[test]
     fn triangle_index_past_the_last_vertex_is_rejected() {
-        let xml = mesh_model(r#"<vertex x="0" y="0" z="0"/>"#, r#"<triangle v1="0" v2="1" v3="0"/>"#);
-        assert!(matches!(parse_model_xml(&xml), Err(ThreeMfError::InvalidGeometry(_))));
+        let xml = mesh_model(
+            r#"<vertex x="0" y="0" z="0"/>"#,
+            r#"<triangle v1="0" v2="1" v3="0"/>"#,
+        );
+        assert!(matches!(
+            parse_model_xml(&xml),
+            Err(ThreeMfError::InvalidGeometry(_))
+        ));
     }
 
     #[test]
     fn triangle_with_huge_index_is_rejected() {
-        let xml = mesh_model(THREE_VERTICES, r#"<triangle v1="0" v2="1" v3="4294967295"/>"#);
-        assert!(matches!(parse_model_xml(&xml), Err(ThreeMfError::InvalidGeometry(_))));
+        let xml = mesh_model(
+            THREE_VERTICES,
+            r#"<triangle v1="0" v2="1" v3="4294967295"/>"#,
+        );
+        assert!(matches!(
+            parse_model_xml(&xml),
+            Err(ThreeMfError::InvalidGeometry(_))
+        ));
     }
 
     #[test]
     fn triangle_without_vertices_is_rejected() {
         let xml = mesh_model("", r#"<triangle v1="0" v2="0" v3="0"/>"#);
-        assert!(matches!(parse_model_xml(&xml), Err(ThreeMfError::InvalidGeometry(_))));
+        assert!(matches!(
+            parse_model_xml(&xml),
+            Err(ThreeMfError::InvalidGeometry(_))
+        ));
     }
 
     #[test]
     fn missing_or_negative_index_is_rejected_instead_of_becoming_zero() {
-        for triangle in [r#"<triangle v1="0" v3="2"/>"#, r#"<triangle v1="0" v2="-1" v3="2"/>"#] {
+        for triangle in [
+            r#"<triangle v1="0" v3="2"/>"#,
+            r#"<triangle v1="0" v2="-1" v3="2"/>"#,
+        ] {
             let xml = mesh_model(THREE_VERTICES, triangle);
             assert!(
                 matches!(parse_model_xml(&xml), Err(ThreeMfError::InvalidGeometry(_))),
@@ -560,7 +644,10 @@ mod tests {
     fn non_finite_coordinate_is_rejected() {
         let vertices = r#"<vertex x="0" y="0" z="0"/><vertex x="NaN" y="0" z="0"/><vertex x="0" y="inf" z="0"/>"#;
         let xml = mesh_model(vertices, r#"<triangle v1="0" v2="1" v3="2"/>"#);
-        assert!(matches!(parse_model_xml(&xml), Err(ThreeMfError::InvalidGeometry(_))));
+        assert!(matches!(
+            parse_model_xml(&xml),
+            Err(ThreeMfError::InvalidGeometry(_))
+        ));
     }
 }
 
@@ -570,18 +657,27 @@ mod material_tests {
 
     #[test]
     fn records_object_and_triangle_properties_and_group_ids() {
-        let model = parse_model_xml(r##"<model><resources>
+        let model = parse_model_xml(
+            r##"<model><resources>
           <basematerials id="7"><base name="Red" displaycolor="#FF000080"/></basematerials>
           <object id="1" name="Body" pid="7" pindex="0"><mesh><vertices>
           <vertex x="0"/><vertex x="1"/><vertex y="1"/>
           </vertices><triangles><triangle v1="0" v2="1" v3="2" pid="8" p1="1"/>
-          </triangles></mesh></object></resources></model>"##).unwrap();
+          </triangles></mesh></object></resources></model>"##,
+        )
+        .unwrap();
         let obj = &model.objects["1"];
         assert_eq!(obj.name.as_deref(), Some("Body"));
         assert_eq!(obj.pid.as_deref(), Some("7"));
         assert_eq!(obj.pindex, Some(0));
-        assert_eq!(obj.mesh.as_ref().unwrap().properties, vec![(Some("8".into()), Some(1))]);
-        assert_eq!(model.material_groups["7"][0].display_color.as_deref(), Some("#FF000080"));
+        assert_eq!(
+            obj.mesh.as_ref().unwrap().properties,
+            vec![(Some("8".into()), Some(1))]
+        );
+        assert_eq!(
+            model.material_groups["7"][0].display_color.as_deref(),
+            Some("#FF000080")
+        );
     }
 }
 
@@ -600,13 +696,22 @@ mod streaming_tests {
             let b = parse_model_xml_reader(BufReader::with_capacity(7, xml.as_bytes())).unwrap();
             assert_eq!(format!("{a:?}"), format!("{b:?}"));
         }
-        assert!(parse_model_xml_reader(BufReader::with_capacity(3, &b"<model><resources></model>"[..])).is_err());
+        assert!(parse_model_xml_reader(BufReader::with_capacity(
+            3,
+            &b"<model><resources></model>"[..]
+        ))
+        .is_err());
     }
 
     #[test]
     fn twenty_megabyte_stream_is_read_in_blocks() {
         use std::io::{Read, Result};
-        struct Blocks { remaining: usize, offset: usize, largest: usize, total: usize }
+        struct Blocks {
+            remaining: usize,
+            offset: usize,
+            largest: usize,
+            total: usize,
+        }
         impl Read for Blocks {
             fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
                 self.largest = self.largest.max(buf.len());
@@ -622,10 +727,19 @@ mod streaming_tests {
             }
         }
         let size = b"<!-- bounded XML event -->".len() * 850_000;
-        let mut source = Blocks { remaining: size, offset: 0, largest: 0, total: 0 };
+        let mut source = Blocks {
+            remaining: size,
+            offset: 0,
+            largest: 0,
+            total: 0,
+        };
         parse_model_xml_reader(BufReader::new(&mut source)).unwrap();
         assert!(source.total >= 20 * 1024 * 1024);
-        assert!(source.largest <= 8192, "requested {} bytes at once", source.largest);
+        assert!(
+            source.largest <= 8192,
+            "requested {} bytes at once",
+            source.largest
+        );
     }
 
     #[test]
@@ -634,7 +748,10 @@ mod streaming_tests {
         TEST_MESH_LIMITS.with(|c| c.set(Some((1, 10))));
         let result = parse_model_xml(xml);
         TEST_MESH_LIMITS.with(|c| c.set(None));
-        assert!(matches!(result, Err(ThreeMfError::ResourceLimitExceeded(_))));
+        assert!(matches!(
+            result,
+            Err(ThreeMfError::ResourceLimitExceeded(_))
+        ));
     }
 
     #[test]
@@ -643,30 +760,52 @@ mod streaming_tests {
         TEST_MESH_LIMITS.with(|c| c.set(Some((10, 1))));
         let result = parse_model_xml(&format!("<model>{object}{object}</model>"));
         TEST_MESH_LIMITS.with(|c| c.set(None));
-        assert!(matches!(result, Err(ThreeMfError::ResourceLimitExceeded(_))));
+        assert!(matches!(
+            result,
+            Err(ThreeMfError::ResourceLimitExceeded(_))
+        ));
     }
 
     fn assert_limit(result: Result<ParsedModel, ThreeMfError>) {
-        assert!(matches!(result, Err(ThreeMfError::ResourceLimitExceeded(_))), "{:?}", result.map(|_| ()));
+        assert!(
+            matches!(result, Err(ThreeMfError::ResourceLimitExceeded(_))),
+            "{:?}",
+            result.map(|_| ())
+        );
     }
 
     #[test]
     fn rejects_more_build_items_than_the_limit() {
-        let xml = format!("<model><build>{}</build></model>", "<item objectid='1'/>".repeat(MAX_BUILD_ITEMS + 1));
+        let xml = format!(
+            "<model><build>{}</build></model>",
+            "<item objectid='1'/>".repeat(MAX_BUILD_ITEMS + 1)
+        );
         assert_limit(parse_model_xml(&xml));
-        let ok = format!("<model><build>{}</build></model>", "<item objectid='1'/>".repeat(1000));
+        let ok = format!(
+            "<model><build>{}</build></model>",
+            "<item objectid='1'/>".repeat(1000)
+        );
         assert_eq!(parse_model_xml(&ok).unwrap().build_items.len(), 1000);
     }
 
     #[test]
     fn rejects_more_objects_components_materials_and_metadata_than_the_limit() {
-        let objects = format!("<model><resources>{}</resources></model>", "<object id='1'/>".repeat(MAX_OBJECTS + 1));
+        let objects = format!(
+            "<model><resources>{}</resources></model>",
+            "<object id='1'/>".repeat(MAX_OBJECTS + 1)
+        );
         assert_limit(parse_model_xml(&objects));
         let components = format!("<model><resources><object id='1'><components>{}</components></object></resources></model>", "<component objectid='2'/>".repeat(MAX_COMPONENTS + 1));
         assert_limit(parse_model_xml(&components));
-        let bases = format!("<model><resources><basematerials id='1'>{}</basematerials></resources></model>", "<base name='a'/>".repeat(MAX_MATERIALS + 1));
+        let bases = format!(
+            "<model><resources><basematerials id='1'>{}</basematerials></resources></model>",
+            "<base name='a'/>".repeat(MAX_MATERIALS + 1)
+        );
         assert_limit(parse_model_xml(&bases));
-        let metadata = format!("<model>{}</model>", "<metadata name='k'>v</metadata>".repeat(MAX_METADATA_ENTRIES + 1));
+        let metadata = format!(
+            "<model>{}</model>",
+            "<metadata name='k'>v</metadata>".repeat(MAX_METADATA_ENTRIES + 1)
+        );
         assert_limit(parse_model_xml(&metadata));
     }
 
@@ -683,11 +822,20 @@ mod streaming_tests {
 
     #[test]
     fn rejects_oversized_tag_and_oversized_xml_event() {
-        let tag = format!("<model><item objectid='{}'/></model>", "1".repeat(MAX_TAG_BYTES + 1));
+        let tag = format!(
+            "<model><item objectid='{}'/></model>",
+            "1".repeat(MAX_TAG_BYTES + 1)
+        );
         assert_limit(parse_model_xml(&tag));
-        let text = format!("<model><metadata name='k'>{}</metadata></model>", "x".repeat(MAX_EVENT_BYTES + 1));
+        let text = format!(
+            "<model><metadata name='k'>{}</metadata></model>",
+            "x".repeat(MAX_EVENT_BYTES + 1)
+        );
         assert_limit(parse_model_xml(&text));
-        let fits = format!("<model><metadata name='k'>{}</metadata></model>", "x".repeat(MAX_EVENT_BYTES / 2));
+        let fits = format!(
+            "<model><metadata name='k'>{}</metadata></model>",
+            "x".repeat(MAX_EVENT_BYTES / 2)
+        );
         assert!(parse_model_xml(&fits).is_ok());
     }
 }

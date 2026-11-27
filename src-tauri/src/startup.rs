@@ -1,6 +1,6 @@
-use tauri::{Manager, Theme, WebviewWindow};
-use tauri::window::Color;
 use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::window::Color;
+use tauri::{Manager, Theme, WebviewWindow};
 
 #[derive(Default)]
 struct StartupShown(AtomicBool);
@@ -9,15 +9,24 @@ struct StartupShown(AtomicBool);
 struct WantMaximized(bool);
 
 fn show_once(window: &WebviewWindow) -> tauri::Result<()> {
-    if !window.state::<StartupShown>().0.swap(true, Ordering::SeqCst) {
+    if !window
+        .state::<StartupShown>()
+        .0
+        .swap(true, Ordering::SeqCst)
+    {
         if let Err(error) = window.show() {
-            window.state::<StartupShown>().0.store(false, Ordering::SeqCst);
+            window
+                .state::<StartupShown>()
+                .0
+                .store(false, Ordering::SeqCst);
             return Err(error);
         }
         // GTK under Wayland (GNOME) ignores maximizing a window that is not mapped yet; ask again now that it is
         // shown and, because the compositor answers late, check once more shortly afterwards.
         if window.state::<WantMaximized>().0 {
-            if let Err(error) = window.maximize() { log::warn!(target: "startup", "maximizing after show failed: {error}"); }
+            if let Err(error) = window.maximize() {
+                log::warn!(target: "startup", "maximizing after show failed: {error}");
+            }
             let late = window.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(500));
@@ -29,7 +38,9 @@ fn show_once(window: &WebviewWindow) -> tauri::Result<()> {
                     && !late.is_minimized().unwrap_or(false)
                     && !late.is_fullscreen().unwrap_or(false);
                 if !maximized && untouched {
-                    if let Err(error) = late.maximize() { log::warn!(target: "startup", "late maximize failed: {error}"); }
+                    if let Err(error) = late.maximize() {
+                        log::warn!(target: "startup", "late maximize failed: {error}");
+                    }
                 }
             });
         }
@@ -39,7 +50,11 @@ fn show_once(window: &WebviewWindow) -> tauri::Result<()> {
 
 /// The "maximized" flag of the main window in the file written by tauri-plugin-window-state.
 fn saved_maximized(json: &str) -> Option<bool> {
-    serde_json::from_str::<serde_json::Value>(json).ok()?.get("main")?.get("maximized")?.as_bool()
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()?
+        .get("main")?
+        .get("maximized")?
+        .as_bool()
 }
 
 const MARKER: &str = "window-theme";
@@ -55,32 +70,49 @@ fn background(marker: &str, system: Option<Theme>) -> Color {
         "slate" => return SLATE,
         "dark" => true,
         "light" => false,
-        "system:dark" | "system:light" => system.map(|theme| theme == Theme::Dark)
+        "system:dark" | "system:light" => system
+            .map(|theme| theme == Theme::Dark)
             .unwrap_or(marker.trim() == "system:dark"),
         _ => system == Some(Theme::Dark),
     };
     // sRGB equivalents of the first-frame colors in public/theme-boot.css.
-    if dark { DARK } else { SAND }
+    if dark {
+        DARK
+    } else {
+        SAND
+    }
 }
 
 pub fn create_window(app: &tauri::App) -> tauri::Result<()> {
     app.manage(StartupShown::default());
-    let marker = app.path().app_data_dir().ok()
-        .and_then(|dir| std::fs::read_to_string(dir.join(MARKER)).ok()).unwrap_or_default();
+    let marker = app
+        .path()
+        .app_data_dir()
+        .ok()
+        .and_then(|dir| std::fs::read_to_string(dir.join(MARKER)).ok())
+        .unwrap_or_default();
     let config = &app.config().app.windows[0];
-    let saved = app.path().app_config_dir().ok()
+    let saved = app
+        .path()
+        .app_config_dir()
+        .ok()
         .and_then(|dir| std::fs::read_to_string(dir.join(".window-state.json")).ok())
         .and_then(|json| saved_maximized(&json));
     let maximized = saved.unwrap_or(config.maximized);
     app.manage(WantMaximized(maximized));
     let window = tauri::WebviewWindowBuilder::from_config(app, config)?
-        .maximized(maximized).visible(false).background_color(background(&marker, None)).build()?;
+        .maximized(maximized)
+        .visible(false)
+        .background_color(background(&marker, None))
+        .build()?;
     // Query the platform only after the native window exists, while it is hidden.
     window.set_background_color(Some(background(&marker, window.theme().ok())))?;
     let reserve = window.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
-        if let Err(error) = show_once(&reserve) { log::warn!(target: "startup", "showing startup reserve failed: {error}"); }
+        if let Err(error) = show_once(&reserve) {
+            log::warn!(target: "startup", "showing startup reserve failed: {error}");
+        }
     });
     Ok(())
 }
@@ -97,18 +129,38 @@ fn valid_theme_pair(setting: &str, resolved: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn save_window_theme(window: WebviewWindow, setting: String, resolved: String) -> Result<(), String> {
+pub fn save_window_theme(
+    window: WebviewWindow,
+    setting: String,
+    resolved: String,
+) -> Result<(), String> {
     if !valid_theme_pair(&setting, &resolved) {
         return Err("Ungültiges Design".into());
     }
-    let marker = if setting == "system" { format!("system:{resolved}") } else { setting };
-    let dir = window.app_handle().path().app_data_dir().map_err(|e| e.to_string())?;
+    let marker = if setting == "system" {
+        format!("system:{resolved}")
+    } else {
+        setting
+    };
+    let dir = window
+        .app_handle()
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(MARKER);
     std::fs::write(&path, &marker).map_err(|e| e.to_string())?;
     crate::safe_file::harden_permissions(&path);
     // The frontend's media query is authoritative if the platform cannot report it.
-    window.set_background_color(Some(background(&marker, Some(if matches!(resolved.as_str(), "white" | "light") { Theme::Light } else { Theme::Dark }))))
+    window
+        .set_background_color(Some(background(
+            &marker,
+            Some(if matches!(resolved.as_str(), "white" | "light") {
+                Theme::Light
+            } else {
+                Theme::Dark
+            }),
+        )))
         .map_err(|e| e.to_string())
 }
 
@@ -138,8 +190,14 @@ mod tests {
 
     #[test]
     fn reads_the_saved_maximized_flag() {
-        assert_eq!(saved_maximized(r#"{"main":{"width":1100,"maximized":true}}"#), Some(true));
-        assert_eq!(saved_maximized(r#"{"main":{"maximized":false}}"#), Some(false));
+        assert_eq!(
+            saved_maximized(r#"{"main":{"width":1100,"maximized":true}}"#),
+            Some(true)
+        );
+        assert_eq!(
+            saved_maximized(r#"{"main":{"maximized":false}}"#),
+            Some(false)
+        );
         assert_eq!(saved_maximized(r#"{"other":{"maximized":true}}"#), None);
         assert_eq!(saved_maximized("not json"), None);
         assert_eq!(saved_maximized(""), None);

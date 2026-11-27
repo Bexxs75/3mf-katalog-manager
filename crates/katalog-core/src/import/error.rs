@@ -27,7 +27,12 @@ impl ImportError {
     }
 
     pub fn expected(message: impl Into<String>) -> Self {
-        Self { message: message.into(), expected: true, code: None, params: Vec::new() }
+        Self {
+            message: message.into(),
+            expected: true,
+            code: None,
+            params: Vec::new(),
+        }
     }
 
     /// An expected error identified by a registered code; the frontend turns it
@@ -52,7 +57,12 @@ impl ImportError {
 impl From<String> for ImportError {
     #[track_caller]
     fn from(message: String) -> Self {
-        Self { message, expected: false, code: None, params: Vec::new() }
+        Self {
+            message,
+            expected: false,
+            code: None,
+            params: Vec::new(),
+        }
     }
 }
 
@@ -105,7 +115,6 @@ impl PartialEq<String> for ImportError {
     }
 }
 
-
 impl std::error::Error for ImportError {}
 
 #[cfg(test)]
@@ -115,7 +124,11 @@ mod tests {
     #[test]
     fn coded_error_carries_code_and_params_on_the_wire() {
         assert_eq!(
-            serde_json::to_value(ImportError::coded_with(ErrorCode::FileNameForbiddenChar, [":"])).unwrap(),
+            serde_json::to_value(ImportError::coded_with(
+                ErrorCode::FileNameForbiddenChar,
+                [":"]
+            ))
+            .unwrap(),
             serde_json::json!({"message": "fileNameForbiddenChar", "expected": true, "params": [":"]})
         );
         assert_eq!(
@@ -131,7 +144,10 @@ mod tests {
     #[test]
     fn a_coded_database_error_stays_a_code() {
         let error = ImportError::from(DbError::coded_with(ErrorCode::InvalidCatalogId, ["x"]));
-        assert_eq!(error, ImportError::coded_with(ErrorCode::InvalidCatalogId, ["x"]));
+        assert_eq!(
+            error,
+            ImportError::coded_with(ErrorCode::InvalidCatalogId, ["x"])
+        );
         assert!(error.expected);
     }
 }

@@ -17,7 +17,9 @@ use super::*;
 pub fn move_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     // A link to a symlink would link the symlink itself (on Linux) instead of
     // the file it points to, which is not what a copy-based move did before.
-    let is_symlink = std::fs::symlink_metadata(from).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+    let is_symlink = std::fs::symlink_metadata(from)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
     if !is_symlink {
         match std::fs::hard_link(from, to) {
             Ok(()) => {
@@ -60,9 +62,18 @@ fn has_extended_acl(path: &std::path::Path) -> bool {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::ffi::OsStrExt;
-        let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return false };
+        let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+            return false;
+        };
         // SAFETY: both strings are NUL-terminated; a null buffer with size 0 only asks for the size.
-        let size = unsafe { libc::getxattr(path.as_ptr(), c"system.posix_acl_access".as_ptr(), std::ptr::null_mut(), 0) };
+        let size = unsafe {
+            libc::getxattr(
+                path.as_ptr(),
+                c"system.posix_acl_access".as_ptr(),
+                std::ptr::null_mut(),
+                0,
+            )
+        };
         size >= 0
     }
     #[cfg(not(target_os = "linux"))]
@@ -173,9 +184,7 @@ pub fn resolve_path_for_sensitivity_check(path: &Path) -> CmdResult<PathBuf> {
         .components()
         .any(|c| matches!(c, std::path::Component::ParentDir))
     {
-        return Err(
-            "Pfad enthaelt \"..\"-Komponenten und wird abgelehnt".into(),
-        );
+        return Err("Pfad enthaelt \"..\"-Komponenten und wird abgelehnt".into());
     }
 
     let mut trailing: Vec<std::ffi::OsString> = Vec::new();
@@ -196,9 +205,13 @@ pub fn resolve_path_for_sensitivity_check(path: &Path) -> CmdResult<PathBuf> {
 pub fn comparison_path(path: &Path) -> PathBuf {
     // Windows Path components already recognize both separator spellings.
     #[cfg(windows)]
-    { PathBuf::from(path.to_string_lossy().to_lowercase()) }
+    {
+        PathBuf::from(path.to_string_lossy().to_lowercase())
+    }
     #[cfg(not(windows))]
-    { path.to_path_buf() }
+    {
+        path.to_path_buf()
+    }
 }
 /// Folder below `parent_id` that mirrors the directory of `file` inside the dropped
 /// folder `root`, including the dropped folder itself (`root/a/x.3mf` ends in
@@ -228,7 +241,8 @@ pub fn ensure_subfolders(
             .find(|f| f.id == current)
             .ok_or_else(|| CmdError::expected("targetMissing"))?;
         let path = Path::new(&parent.path).join(name);
-        reject_if_sensitive_path(&path, sensitive_dirs).map_err(|_| CmdError::expected("protected"))?;
+        reject_if_sensitive_path(&path, sensitive_dirs)
+            .map_err(|_| CmdError::expected("protected"))?;
         let path_text = path.to_string_lossy().into_owned();
         if let Some(existing) = folders.iter().find(|f| f.path == path_text) {
             current = existing.id;
@@ -239,13 +253,9 @@ pub fn ensure_subfolders(
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => {}
             Err(_) => return Err(CmdError::expected("moveFailed")),
         }
-        current = db::insert_folder_with_parent(
-            conn,
-            &name.to_string_lossy(),
-            Some(current),
-            &path_text,
-        )
-        .map_err(|e| format!("database: {e}"))?;
+        current =
+            db::insert_folder_with_parent(conn, &name.to_string_lossy(), Some(current), &path_text)
+                .map_err(|e| format!("database: {e}"))?;
     }
     Ok(current)
 }
@@ -280,7 +290,9 @@ pub fn move_file_to_folder_with_conn(
     reject_if_sensitive_path(&target_dir, sensitive_dirs)?;
 
     let old_path = std::path::PathBuf::from(&file.path);
-    let name = old_path.file_name().ok_or_else(|| "invalid file path".to_string())?;
+    let name = old_path
+        .file_name()
+        .ok_or_else(|| "invalid file path".to_string())?;
     let new_path = target_dir.join(name);
     reject_if_sensitive_path(&old_path, sensitive_dirs)?;
     reject_if_sensitive_path(&new_path, sensitive_dirs)?;
@@ -330,7 +342,12 @@ mod move_tests {
         use std::os::unix::fs::PermissionsExt;
         let from = dir.join("source.3mf");
         std::fs::write(&from, b"model data").unwrap();
-        std::fs::File::options().write(true).open(&from).unwrap().set_modified(old_time()).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&from)
+            .unwrap()
+            .set_modified(old_time())
+            .unwrap();
         std::fs::set_permissions(&from, std::fs::Permissions::from_mode(mode)).unwrap();
         from
     }
@@ -345,8 +362,15 @@ mod move_tests {
             let inode = std::fs::metadata(&from).unwrap().ino();
             move_file(&from, &to).unwrap();
             assert_eq!(mode_of(&to), mode, "mode {mode:o} must be kept");
-            assert_eq!(std::fs::metadata(&to).unwrap().modified().unwrap(), old_time());
-            assert_eq!(std::fs::metadata(&to).unwrap().ino(), inode, "same-device move must keep the inode");
+            assert_eq!(
+                std::fs::metadata(&to).unwrap().modified().unwrap(),
+                old_time()
+            );
+            assert_eq!(
+                std::fs::metadata(&to).unwrap().ino(),
+                inode,
+                "same-device move must keep the inode"
+            );
             assert_eq!(std::fs::read(&to).unwrap(), b"model data");
             assert!(!from.exists());
             std::fs::remove_dir_all(dir).unwrap();
@@ -362,9 +386,20 @@ mod move_tests {
             let to = dir.join("target.3mf");
             let inode = std::fs::metadata(&from).unwrap().ino();
             move_file_by_copy(&from, &to).unwrap();
-            assert_eq!(mode_of(&to), mode & 0o777, "mode {mode:o}: permissions kept, setuid/setgid dropped");
-            assert_eq!(std::fs::metadata(&to).unwrap().modified().unwrap(), old_time());
-            assert_ne!(std::fs::metadata(&to).unwrap().ino(), inode, "the copy path creates a new file");
+            assert_eq!(
+                mode_of(&to),
+                mode & 0o777,
+                "mode {mode:o}: permissions kept, setuid/setgid dropped"
+            );
+            assert_eq!(
+                std::fs::metadata(&to).unwrap().modified().unwrap(),
+                old_time()
+            );
+            assert_ne!(
+                std::fs::metadata(&to).unwrap().ino(),
+                inode,
+                "the copy path creates a new file"
+            );
             assert_eq!(std::fs::read(&to).unwrap(), b"model data");
             assert!(!from.exists());
             std::fs::remove_dir_all(dir).unwrap();
@@ -374,11 +409,23 @@ mod move_tests {
     #[test]
     fn copied_mode_is_never_more_open_than_the_source() {
         assert_eq!(copied_mode(0o644, false), 0o644);
-        assert_eq!(copied_mode(0o664, false), 0o664, "a group-writable file stays group-writable");
+        assert_eq!(
+            copied_mode(0o664, false),
+            0o664,
+            "a group-writable file stays group-writable"
+        );
         assert_eq!(copied_mode(0o604, false), 0o604);
-        assert_eq!(copied_mode(0o464, false), 0o444, "group and other never exceed the owner");
+        assert_eq!(
+            copied_mode(0o464, false),
+            0o444,
+            "group and other never exceed the owner"
+        );
         assert_eq!(copied_mode(0o2755, false), 0o755, "special bits dropped");
-        assert_eq!(copied_mode(0o660, true), 0o600, "with an ACL the group bits are only the mask");
+        assert_eq!(
+            copied_mode(0o660, true),
+            0o600,
+            "with an ACL the group bits are only the mask"
+        );
     }
     // The ACL is set through the Linux-only "system.posix_acl_access" xattr (libc::setxattr has six
     // arguments on macOS), so the test is Linux-only like the production code it covers.
@@ -390,22 +437,44 @@ mod move_tests {
         let from = make_source(&dir, 0o600);
         // Entries: owner rw-, named user 12345 r--, group ---, mask rw-, other ---.
         let mut acl: Vec<u8> = 2u32.to_le_bytes().to_vec();
-        for (tag, perm, id) in [(1u16, 6u16, u32::MAX), (2, 4, 12345), (4, 0, u32::MAX), (0x10, 6, u32::MAX), (0x20, 0, u32::MAX)] {
+        for (tag, perm, id) in [
+            (1u16, 6u16, u32::MAX),
+            (2, 4, 12345),
+            (4, 0, u32::MAX),
+            (0x10, 6, u32::MAX),
+            (0x20, 0, u32::MAX),
+        ] {
             acl.extend(tag.to_le_bytes());
             acl.extend(perm.to_le_bytes());
             acl.extend(id.to_le_bytes());
         }
         let path = std::ffi::CString::new(from.as_os_str().as_bytes()).unwrap();
-        let set = unsafe { libc::setxattr(path.as_ptr(), c"system.posix_acl_access".as_ptr(), acl.as_ptr().cast(), acl.len(), 0) };
+        let set = unsafe {
+            libc::setxattr(
+                path.as_ptr(),
+                c"system.posix_acl_access".as_ptr(),
+                acl.as_ptr().cast(),
+                acl.len(),
+                0,
+            )
+        };
         if set != 0 {
             // This file system has no ACL support; the pure mode rules are covered above.
             std::fs::remove_dir_all(dir).unwrap();
             return;
         }
-        assert_eq!(mode_of(&from) & 0o070, 0o060, "precondition: the group bits show the mask");
+        assert_eq!(
+            mode_of(&from) & 0o070,
+            0o060,
+            "precondition: the group bits show the mask"
+        );
         let to = dir.join("target.3mf");
         move_file_by_copy(&from, &to).unwrap();
-        assert_eq!(mode_of(&to) & 0o077, 0, "the copy is closed to group and others");
+        assert_eq!(
+            mode_of(&to) & 0o077,
+            0,
+            "the copy is closed to group and others"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[cfg(unix)]
@@ -426,7 +495,10 @@ mod move_tests {
         let result = move_file(&from, &to);
         std::fs::set_permissions(&src_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(result.is_err());
-        assert!(!to.exists(), "target must be removed when the source cannot be deleted");
+        assert!(
+            !to.exists(),
+            "target must be removed when the source cannot be deleted"
+        );
         assert_eq!(std::fs::read(&from).unwrap(), b"keep me");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -452,7 +524,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_protected_folder_that_does_not_exist_yet_is_matched_through_a_linked_parent() {
-        let base = crate::unique_test_dir("placement-alias").canonicalize().unwrap();
+        let base = crate::unique_test_dir("placement-alias")
+            .canonicalize()
+            .unwrap();
         std::fs::create_dir(base.join("real")).unwrap();
         std::os::unix::fs::symlink(base.join("real"), base.join("alias")).unwrap();
         // Protected by the linked spelling, reached by the real one and by the link itself.

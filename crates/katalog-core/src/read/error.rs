@@ -85,9 +85,7 @@ impl From<crate::db::error::DbError> for ReadError {
         let busy = matches!(&error, crate::db::error::DbError::Sqlite(rusqlite::Error::SqliteFailure(code, _))
             if matches!(code.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked));
         match error {
-            crate::db::error::DbError::Coded { code, params } => {
-                Self::coded_with(code, params)
-            }
+            crate::db::error::DbError::Coded { code, params } => Self::coded_with(code, params),
             other => Self {
                 message: other.to_string(),
                 expected: false,
@@ -140,7 +138,13 @@ mod tests {
 
     #[test]
     fn a_coded_database_error_stays_a_code() {
-        let error = ReadError::from(crate::db::error::DbError::coded_with(ErrorCode::InvalidCatalogId, ["x"]));
-        assert_eq!(error, ReadError::coded_with(ErrorCode::InvalidCatalogId, ["x"]));
+        let error = ReadError::from(crate::db::error::DbError::coded_with(
+            ErrorCode::InvalidCatalogId,
+            ["x"],
+        ));
+        assert_eq!(
+            error,
+            ReadError::coded_with(ErrorCode::InvalidCatalogId, ["x"])
+        );
     }
 }

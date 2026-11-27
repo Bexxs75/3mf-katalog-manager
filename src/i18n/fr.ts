@@ -2818,6 +2818,7 @@ export const fr: Translations = {
   splitFirstCut: "Découpez d’abord : les connecteurs nécessitent le résultat d’une découpe précédente.",
   splitPartA: "Pièce A",
   splitPartB: "Pièce B",
+  splitConnAfterFit: "Après « Adapter à l’imprimante », les pièces sont posées une à une sur le plateau et ne se touchent plus par leurs faces de coupe. Les connecteurs ne peuvent donc être placés qu’après une coupe par plan.",
   splitCapsMissing: "Les données des faces correspondantes manquent pour ces pièces. Les connecteurs ne peuvent pas encore être placés.",
   splitUniformClearance: "Le même jeu s’applique latéralement et axialement. Les valeurs distinctes ne sont pas encore prises en charge.",
   splitConnResultScope: "Le nouveau résultat contient les deux pièces modifiées et les éventuels tourillons séparés.",

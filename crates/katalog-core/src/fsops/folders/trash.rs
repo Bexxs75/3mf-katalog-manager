@@ -68,7 +68,11 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             )?;
             Ok(())
         })?;
-        Ok(FolderTrashSnapshot { folder_id, ids, offset: 0 })
+        Ok(FolderTrashSnapshot {
+            folder_id,
+            ids,
+            offset: 0,
+        })
     }
 
     /// Moves the next block of models to the trash. The marker is written before the move so

@@ -88,8 +88,12 @@ impl IpNetwork {
     fn contains(&self, ip: IpAddr) -> bool {
         match self.address {
             IpAddr::V4(network) => {
-                let IpAddr::V4(ip) = canonical_ip(ip) else { return false };
-                let mask = u32::MAX.checked_shl(u32::from(32 - self.prefix)).unwrap_or(0);
+                let IpAddr::V4(ip) = canonical_ip(ip) else {
+                    return false;
+                };
+                let mask = u32::MAX
+                    .checked_shl(u32::from(32 - self.prefix))
+                    .unwrap_or(0);
                 u32::from(network) & mask == u32::from(ip) & mask
             }
             IpAddr::V6(network) => {
@@ -98,7 +102,9 @@ impl IpNetwork {
                     IpAddr::V4(ip) => ip.to_ipv6_mapped(),
                     IpAddr::V6(ip) => ip,
                 };
-                let mask = u128::MAX.checked_shl(u32::from(128 - self.prefix)).unwrap_or(0);
+                let mask = u128::MAX
+                    .checked_shl(u32::from(128 - self.prefix))
+                    .unwrap_or(0);
                 u128::from(network) & mask == u128::from(ip) & mask
             }
         }
@@ -121,10 +127,19 @@ impl AddressAllowlist {
     {
         // All host lookups together get one budget, so a hanging system resolver cannot hold the caller for long.
         let end = Instant::now() + ALLOWLIST_DNS_BUDGET;
-        Self::from_strings_with_resolver(entries, |host| lookup_ips(host, end.saturating_duration_since(Instant::now()).min(DNS_TIMEOUT)))
+        Self::from_strings_with_resolver(entries, |host| {
+            lookup_ips(
+                host,
+                end.saturating_duration_since(Instant::now())
+                    .min(DNS_TIMEOUT),
+            )
+        })
     }
 
-    fn from_strings_with_resolver<I, S>(entries: I, mut resolver: impl FnMut(&str) -> Result<Vec<IpAddr>, LinkError>) -> Result<Self, LinkError>
+    fn from_strings_with_resolver<I, S>(
+        entries: I,
+        mut resolver: impl FnMut(&str) -> Result<Vec<IpAddr>, LinkError>,
+    ) -> Result<Self, LinkError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
@@ -133,11 +148,15 @@ impl AddressAllowlist {
         for entry in entries {
             let entry = entry.as_ref().trim();
             if let Some((address, prefix)) = entry.split_once('/') {
-                let address = address.parse::<IpAddr>().map_err(|_| LinkError::AddressNotAllowed)?;
+                let address = address
+                    .parse::<IpAddr>()
+                    .map_err(|_| LinkError::AddressNotAllowed)?;
                 if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_digit()) {
                     return Err(LinkError::AddressNotAllowed);
                 }
-                let prefix = prefix.parse::<u8>().map_err(|_| LinkError::AddressNotAllowed)?;
+                let prefix = prefix
+                    .parse::<u8>()
+                    .map_err(|_| LinkError::AddressNotAllowed)?;
                 networks.push(IpNetwork::new(address, prefix)?);
             } else {
                 let (host, port) = split_host_port(entry)?;
@@ -177,7 +196,9 @@ fn valid_allowlist_host(host: &str) -> bool {
                 && label.len() <= 63
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
         })
 }
 
@@ -188,7 +209,10 @@ const ALLOWLIST_DNS_BUDGET: Duration = Duration::from_secs(15);
 /// At most this many such threads exist at once; further lookups fail fast instead of adding more.
 const MAX_LOOKUP_THREADS: usize = 8;
 
-static LOOKUPS: LookupGate = LookupGate { running: AtomicUsize::new(0), max: MAX_LOOKUP_THREADS };
+static LOOKUPS: LookupGate = LookupGate {
+    running: AtomicUsize::new(0),
+    max: MAX_LOOKUP_THREADS,
+};
 
 struct LookupGate {
     running: AtomicUsize,
@@ -211,7 +235,12 @@ impl LookupGate {
             if current >= self.max {
                 return None;
             }
-            match self.running.compare_exchange_weak(current, current + 1, Ordering::SeqCst, Ordering::SeqCst) {
+            match self.running.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
                 Ok(_) => return Some(LookupSlot(self)),
                 Err(seen) => current = seen,
             }
@@ -263,7 +292,9 @@ pub struct Target {
 
 fn valid_host_chars(host: &str) -> bool {
     !host.is_empty()
-        && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':')
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':')
 }
 
 fn parse_port(s: &str) -> Result<u16, LinkError> {
@@ -281,7 +312,12 @@ fn parse_port(s: &str) -> Result<u16, LinkError> {
 /// No scheme, no path, no credentials.
 pub fn split_host_port(input: &str) -> Result<(String, Option<u16>), LinkError> {
     let s = input.trim();
-    if s.is_empty() || s.contains("://") || s.contains('/') || s.contains('@') || s.contains(char::is_whitespace) {
+    if s.is_empty()
+        || s.contains("://")
+        || s.contains('/')
+        || s.contains('@')
+        || s.contains(char::is_whitespace)
+    {
         return Err(LinkError::AddressNotAllowed);
     }
     let (host, port) = if let Some(rest) = s.strip_prefix('[') {
@@ -289,7 +325,9 @@ pub fn split_host_port(input: &str) -> Result<(String, Option<u16>), LinkError> 
         match after {
             "" => (host.to_string(), None),
             _ => {
-                let p = after.strip_prefix(':').ok_or(LinkError::AddressNotAllowed)?;
+                let p = after
+                    .strip_prefix(':')
+                    .ok_or(LinkError::AddressNotAllowed)?;
                 (host.to_string(), Some(parse_port(p)?))
             }
         }
@@ -309,7 +347,12 @@ pub fn split_host_port(input: &str) -> Result<(String, Option<u16>), LinkError> 
 /// Container-specific guidance without a DNS lookup or a change to IP policy.
 pub fn check_container_address(input: &str, container: bool) -> Result<(), LinkError> {
     let (host, _) = split_host_port(input)?;
-    if container && host.trim_end_matches('.').to_ascii_lowercase().ends_with(".local") {
+    if container
+        && host
+            .trim_end_matches('.')
+            .to_ascii_lowercase()
+            .ends_with(".local")
+    {
         return Err(LinkError::ContainerLocalName);
     }
     Ok(())
@@ -321,7 +364,9 @@ pub fn explain_address_error(input: &str, container: bool, error: LinkError) -> 
             let loopback = host.trim_end_matches('.').eq_ignore_ascii_case("localhost")
                 || host.parse::<IpAddr>().is_ok_and(|ip| match ip {
                     IpAddr::V4(ip) => ip.is_loopback(),
-                    IpAddr::V6(ip) => ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|ip| ip.is_loopback()),
+                    IpAddr::V6(ip) => {
+                        ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|ip| ip.is_loopback())
+                    }
                 });
             if loopback {
                 return LinkError::ContainerLoopback;
@@ -366,7 +411,11 @@ fn policy_allows_ip(ip: IpAddr, policy: &AddressPolicy) -> bool {
             }
         }
     };
-    home_network && policy.allowlist.as_ref().is_none_or(|list| list.contains(ip))
+    home_network
+        && policy
+            .allowlist
+            .as_ref()
+            .is_none_or(|list| list.contains(ip))
 }
 
 /// Resolves the address and checks EVERY resolved IP. Prefers IPv4.
@@ -375,11 +424,21 @@ pub fn resolve(input: &str, policy: AddressPolicy) -> Result<Target, LinkError> 
 }
 
 /// Like `resolve`, but a name lookup waits at most `limit` (callers pass the time left in their budget).
-pub fn resolve_within(input: &str, policy: AddressPolicy, limit: Duration) -> Result<Target, LinkError> {
-    resolve_with_resolver(input, policy, |host| lookup_ips(host, limit.min(DNS_TIMEOUT)))
+pub fn resolve_within(
+    input: &str,
+    policy: AddressPolicy,
+    limit: Duration,
+) -> Result<Target, LinkError> {
+    resolve_with_resolver(input, policy, |host| {
+        lookup_ips(host, limit.min(DNS_TIMEOUT))
+    })
 }
 
-fn resolve_with_resolver(input: &str, policy: AddressPolicy, resolver: impl FnOnce(&str) -> Result<Vec<IpAddr>, LinkError>) -> Result<Target, LinkError> {
+fn resolve_with_resolver(
+    input: &str,
+    policy: AddressPolicy,
+    resolver: impl FnOnce(&str) -> Result<Vec<IpAddr>, LinkError>,
+) -> Result<Target, LinkError> {
     let (host, port) = split_host_port(input)?;
     if port.is_some_and(|p| policy.denies_port(p)) {
         return Err(LinkError::AddressNotAllowed);
@@ -420,7 +479,11 @@ pub fn base_url(ip: IpAddr, port: u16) -> String {
         IpAddr::V4(v4) => v4.to_string(),
         IpAddr::V6(v6) => format!("[{v6}]"),
     };
-    if port == 80 { format!("http://{host}") } else { format!("http://{host}:{port}") }
+    if port == 80 {
+        format!("http://{host}")
+    } else {
+        format!("http://{host}:{port}")
+    }
 }
 
 #[cfg(test)]
@@ -450,10 +513,19 @@ mod tests {
     fn allowlist_loopback_requires_test_policy_and_membership() {
         let list = AddressAllowlist::from_strings(["127.0.0.1", "::1"]).unwrap();
         for address in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
-            assert!(!is_allowed_ip(ip(address), AddressPolicy::HOME_NETWORK.with_allowlist(list.clone())));
-            assert!(is_allowed_ip(ip(address), AddressPolicy::TEST.with_allowlist(list.clone())));
+            assert!(!is_allowed_ip(
+                ip(address),
+                AddressPolicy::HOME_NETWORK.with_allowlist(list.clone())
+            ));
+            assert!(is_allowed_ip(
+                ip(address),
+                AddressPolicy::TEST.with_allowlist(list.clone())
+            ));
         }
-        assert!(!is_allowed_ip(ip("127.0.0.2"), AddressPolicy::TEST.with_allowlist(list)));
+        assert!(!is_allowed_ip(
+            ip("127.0.0.2"),
+            AddressPolicy::TEST.with_allowlist(list)
+        ));
     }
 
     #[test]
@@ -463,7 +535,8 @@ mod tests {
                 AddressPolicy::HOME_NETWORK,
                 AddressPolicy::TEST,
                 policy(&["169.254.0.0/16", "fd00::/8"]),
-                AddressPolicy::TEST.with_allowlist(AddressAllowlist::from_strings(["0.0.0.0/0", "::/0"]).unwrap()),
+                AddressPolicy::TEST
+                    .with_allowlist(AddressAllowlist::from_strings(["0.0.0.0/0", "::/0"]).unwrap()),
             ] {
                 assert!(!is_allowed_ip(ip(address), p), "{address}");
             }
@@ -500,10 +573,20 @@ mod tests {
         assert!(is_allowed_ip(ip("10.0.0.1"), mapped.clone()));
         assert!(!is_allowed_ip(ip("fd12::1"), mapped));
         let p = policy(&["192.168.1.129/25", "fd12:3456:789a:8000::1/49"]);
-        for address in ["192.168.1.128", "192.168.1.255", "fd12:3456:789a:8000::", "fd12:3456:789a:ffff::1"] {
+        for address in [
+            "192.168.1.128",
+            "192.168.1.255",
+            "fd12:3456:789a:8000::",
+            "fd12:3456:789a:ffff::1",
+        ] {
             assert!(is_allowed_ip(ip(address), p.clone()), "{address}");
         }
-        for address in ["192.168.1.127", "192.168.2.0", "fd12:3456:789a:7fff::1", "fd12:3456:789b:8000::1"] {
+        for address in [
+            "192.168.1.127",
+            "192.168.2.0",
+            "fd12:3456:789a:7fff::1",
+            "fd12:3456:789b:8000::1",
+        ] {
             assert!(!is_allowed_ip(ip(address), p.clone()), "{address}");
         }
     }
@@ -528,7 +611,11 @@ mod tests {
             "999.999.1.1",
             "[fd00::1]:80",
         ] {
-            assert_eq!(AddressAllowlist::from_strings([entry]), Err(LinkError::AddressNotAllowed), "{entry}");
+            assert_eq!(
+                AddressAllowlist::from_strings([entry]),
+                Err(LinkError::AddressNotAllowed),
+                "{entry}"
+            );
         }
     }
 
@@ -548,24 +635,35 @@ mod tests {
     #[test]
     fn blocked_lookup_times_out_and_frees_its_slot() {
         use std::sync::{mpsc, Mutex};
-        static GATE: LookupGate = LookupGate { running: AtomicUsize::new(0), max: 2 };
+        static GATE: LookupGate = LookupGate {
+            running: AtomicUsize::new(0),
+            max: 2,
+        };
         let (release, wait) = mpsc::channel::<()>();
         let wait = Arc::new(Mutex::new(wait));
         let started = Instant::now();
         // Two lookups hang: both time out near the limit and keep their slots.
         for _ in 0..2 {
             let wait = wait.clone();
-            let r = bounded_lookup(&GATE, "blocked.invalid", Duration::from_millis(100), move |_| {
-                let _ = wait.lock().unwrap().recv();
-                Ok(vec![])
-            });
+            let r = bounded_lookup(
+                &GATE,
+                "blocked.invalid",
+                Duration::from_millis(100),
+                move |_| {
+                    let _ = wait.lock().unwrap().recv();
+                    Ok(vec![])
+                },
+            );
             assert_eq!(r, Err(LinkError::Timeout));
         }
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(GATE.running.load(Ordering::SeqCst), 2);
         // Cap reached: the next lookup fails at once and starts no thread.
         let t = Instant::now();
-        assert_eq!(bounded_lookup(&GATE, "x.invalid", Duration::from_secs(5), |_| Ok(vec![])), Err(LinkError::Timeout));
+        assert_eq!(
+            bounded_lookup(&GATE, "x.invalid", Duration::from_secs(5), |_| Ok(vec![])),
+            Err(LinkError::Timeout)
+        );
         assert!(t.elapsed() < Duration::from_millis(500));
         // Released lookups end their threads; the slots return and lookups work again.
         drop(release);
@@ -574,8 +672,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(GATE.running.load(Ordering::SeqCst), 0);
-        assert_eq!(bounded_lookup(&GATE, "ok.invalid", Duration::from_secs(5), |_| Ok(vec![ip("192.168.1.2")])), Ok(vec![ip("192.168.1.2")]));
-        assert_eq!(bounded_lookup(&GATE, "ok.invalid", Duration::ZERO, |_| Ok(vec![])), Err(LinkError::Timeout));
+        assert_eq!(
+            bounded_lookup(&GATE, "ok.invalid", Duration::from_secs(5), |_| Ok(vec![
+                ip("192.168.1.2")
+            ])),
+            Ok(vec![ip("192.168.1.2")])
+        );
+        assert_eq!(
+            bounded_lookup(&GATE, "ok.invalid", Duration::ZERO, |_| Ok(vec![])),
+            Err(LinkError::Timeout)
+        );
     }
 
     #[test]
@@ -585,7 +691,9 @@ mod tests {
             Err(LinkError::NameResolutionFailed)
         );
         assert_eq!(
-            AddressAllowlist::from_strings_with_resolver(["printer.local"], |_| Err(LinkError::NameResolutionFailed)),
+            AddressAllowlist::from_strings_with_resolver(["printer.local"], |_| Err(
+                LinkError::NameResolutionFailed
+            )),
             Err(LinkError::NameResolutionFailed)
         );
     }
@@ -595,7 +703,11 @@ mod tests {
         let mut calls = 0;
         let mut resolver = |_: &str| {
             calls += 1;
-            Ok(vec![if calls == 1 { ip("192.168.1.60") } else { ip("127.0.0.1") }])
+            Ok(vec![if calls == 1 {
+                ip("192.168.1.60")
+            } else {
+                ip("127.0.0.1")
+            }])
         };
         let p = policy(&["192.168.1.0/24", "127.0.0.0/8"]);
         let target = resolve_with_resolver("printer.local:7125", p.clone(), &mut resolver).unwrap();
@@ -606,16 +718,31 @@ mod tests {
                 port: Some(7125)
             }
         );
-        assert_eq!(base_url(target.ip, target.port.unwrap()), "http://192.168.1.60:7125");
-        assert_eq!(resolve_with_resolver("printer.local:7125", p, &mut resolver), Err(LinkError::AddressNotAllowed));
+        assert_eq!(
+            base_url(target.ip, target.port.unwrap()),
+            "http://192.168.1.60:7125"
+        );
+        assert_eq!(
+            resolve_with_resolver("printer.local:7125", p, &mut resolver),
+            Err(LinkError::AddressNotAllowed)
+        );
         assert_eq!(calls, 2);
     }
 
     #[test]
     fn resolver_rejects_any_forbidden_answer_and_prefers_ipv4() {
         let p = policy(&["192.168.1.60", "fd12::1"]);
-        for forbidden in ["192.168.1.61", "8.8.8.8", "127.0.0.1", "169.254.169.254", "fd00:ec2::254"] {
-            for answers in [vec![ip("192.168.1.60"), ip(forbidden)], vec![ip(forbidden), ip("192.168.1.60")]] {
+        for forbidden in [
+            "192.168.1.61",
+            "8.8.8.8",
+            "127.0.0.1",
+            "169.254.169.254",
+            "fd00:ec2::254",
+        ] {
+            for answers in [
+                vec![ip("192.168.1.60"), ip(forbidden)],
+                vec![ip(forbidden), ip("192.168.1.60")],
+            ] {
                 assert_eq!(
                     resolve_with_resolver("printer.local", p.clone(), |_| Ok(answers)),
                     Err(LinkError::AddressNotAllowed)
@@ -623,9 +750,12 @@ mod tests {
             }
         }
         assert_eq!(
-            resolve_with_resolver("printer.local", p, |_| Ok(vec![ip("fd12::1"), ip("192.168.1.60")]))
-                .unwrap()
-                .ip,
+            resolve_with_resolver("printer.local", p, |_| Ok(vec![
+                ip("fd12::1"),
+                ip("192.168.1.60")
+            ]))
+            .unwrap()
+            .ip,
             ip("192.168.1.60")
         );
     }
@@ -633,12 +763,17 @@ mod tests {
     #[test]
     fn allowlist_literal_resolution_does_not_use_dns() {
         assert_eq!(
-            resolve_with_resolver("192.168.1.60", policy(&["192.168.1.60"]), |_| panic!("literal must not resolve"))
-                .unwrap()
-                .ip,
+            resolve_with_resolver("192.168.1.60", policy(&["192.168.1.60"]), |_| panic!(
+                "literal must not resolve"
+            ))
+            .unwrap()
+            .ip,
             ip("192.168.1.60")
         );
-        assert_eq!(resolve("192.168.1.61", policy(&["192.168.1.60"])), Err(LinkError::AddressNotAllowed));
+        assert_eq!(
+            resolve("192.168.1.61", policy(&["192.168.1.60"])),
+            Err(LinkError::AddressNotAllowed)
+        );
     }
 
     #[test]
@@ -648,9 +783,18 @@ mod tests {
             resolve("printer.invalid", AddressPolicy::HOME_NETWORK),
             Err(LinkError::NameResolutionFailed | LinkError::AddressNotAllowed)
         ));
-        assert_eq!(LinkError::NameResolutionFailed.code(), "name_resolution_failed");
-        assert_eq!(resolve("8.8.8.8", AddressPolicy::HOME_NETWORK), Err(LinkError::AddressNotAllowed));
-        assert_eq!(resolve("http://printer.invalid", AddressPolicy::HOME_NETWORK), Err(LinkError::AddressNotAllowed));
+        assert_eq!(
+            LinkError::NameResolutionFailed.code(),
+            "name_resolution_failed"
+        );
+        assert_eq!(
+            resolve("8.8.8.8", AddressPolicy::HOME_NETWORK),
+            Err(LinkError::AddressNotAllowed)
+        );
+        assert_eq!(
+            resolve("http://printer.invalid", AddressPolicy::HOME_NETWORK),
+            Err(LinkError::AddressNotAllowed)
+        );
         assert_eq!(LinkError::Unreachable.code(), "unreachable");
         assert_eq!(LinkError::AuthRequired.code(), "auth_required");
         assert_eq!(LinkError::AuthRejected.code(), "auth_rejected");
@@ -660,42 +804,96 @@ mod tests {
 
     #[test]
     fn home_network_addresses_are_allowed() {
-        for a in ["192.168.1.60", "10.0.0.5", "172.20.1.1", "169.254.1.1", "fd00::1", "fe80::1"] {
+        for a in [
+            "192.168.1.60",
+            "10.0.0.5",
+            "172.20.1.1",
+            "169.254.1.1",
+            "fd00::1",
+            "fe80::1",
+        ] {
             assert!(is_allowed_ip(ip(a), AddressPolicy::HOME_NETWORK), "{a}");
         }
     }
 
     #[test]
     fn everything_else_is_rejected() {
-        for a in ["8.8.8.8", "127.0.0.1", "::1", "0.0.0.0", "224.0.0.1", "255.255.255.255", "2001:db8::1", "172.32.0.1"] {
+        for a in [
+            "8.8.8.8",
+            "127.0.0.1",
+            "::1",
+            "0.0.0.0",
+            "224.0.0.1",
+            "255.255.255.255",
+            "2001:db8::1",
+            "172.32.0.1",
+        ] {
             assert!(!is_allowed_ip(ip(a), AddressPolicy::HOME_NETWORK), "{a}");
         }
     }
 
     #[test]
     fn ipv4_mapped_ipv6_uses_the_ipv4_rules() {
-        assert!(is_allowed_ip(IpAddr::V6(Ipv4Addr::new(192, 168, 1, 2).to_ipv6_mapped()), AddressPolicy::HOME_NETWORK));
-        assert!(!is_allowed_ip(IpAddr::V6(Ipv4Addr::new(8, 8, 8, 8).to_ipv6_mapped()), AddressPolicy::HOME_NETWORK));
+        assert!(is_allowed_ip(
+            IpAddr::V6(Ipv4Addr::new(192, 168, 1, 2).to_ipv6_mapped()),
+            AddressPolicy::HOME_NETWORK
+        ));
+        assert!(!is_allowed_ip(
+            IpAddr::V6(Ipv4Addr::new(8, 8, 8, 8).to_ipv6_mapped()),
+            AddressPolicy::HOME_NETWORK
+        ));
     }
 
     #[test]
     fn loopback_only_with_test_policy() {
-        assert!(is_allowed_ip(IpAddr::V4(Ipv4Addr::LOCALHOST), AddressPolicy::TEST));
-        assert!(is_allowed_ip(IpAddr::V6(Ipv6Addr::LOCALHOST), AddressPolicy::TEST));
+        assert!(is_allowed_ip(
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            AddressPolicy::TEST
+        ));
+        assert!(is_allowed_ip(
+            IpAddr::V6(Ipv6Addr::LOCALHOST),
+            AddressPolicy::TEST
+        ));
     }
 
     #[test]
     fn host_and_port_are_split() {
-        assert_eq!(split_host_port("192.168.1.60").unwrap(), ("192.168.1.60".into(), None));
-        assert_eq!(split_host_port(" 192.168.1.60:7125 ").unwrap(), ("192.168.1.60".into(), Some(7125)));
-        assert_eq!(split_host_port("sv08.local").unwrap(), ("sv08.local".into(), None));
-        assert_eq!(split_host_port("[fd00::1]:7125").unwrap(), ("fd00::1".into(), Some(7125)));
-        assert_eq!(split_host_port("fd00::1").unwrap(), ("fd00::1".into(), None));
+        assert_eq!(
+            split_host_port("192.168.1.60").unwrap(),
+            ("192.168.1.60".into(), None)
+        );
+        assert_eq!(
+            split_host_port(" 192.168.1.60:7125 ").unwrap(),
+            ("192.168.1.60".into(), Some(7125))
+        );
+        assert_eq!(
+            split_host_port("sv08.local").unwrap(),
+            ("sv08.local".into(), None)
+        );
+        assert_eq!(
+            split_host_port("[fd00::1]:7125").unwrap(),
+            ("fd00::1".into(), Some(7125))
+        );
+        assert_eq!(
+            split_host_port("fd00::1").unwrap(),
+            ("fd00::1".into(), None)
+        );
     }
 
     #[test]
     fn malformed_input_is_rejected() {
-        for a in ["", "http://192.168.1.60", "192.168.1.60/x", "a b", "user@host", "host:0", "host:70000", "host:abc", "[fd00::1", "ho%st"] {
+        for a in [
+            "",
+            "http://192.168.1.60",
+            "192.168.1.60/x",
+            "a b",
+            "user@host",
+            "host:0",
+            "host:70000",
+            "host:abc",
+            "[fd00::1",
+            "ho%st",
+        ] {
             assert!(split_host_port(a).is_err(), "{a}");
         }
     }
@@ -704,20 +902,32 @@ mod tests {
     fn resolve_checks_literal_ips_without_dns() {
         assert_eq!(
             resolve("192.168.1.60:7125", AddressPolicy::HOME_NETWORK).unwrap(),
-            Target { ip: ip("192.168.1.60"), port: Some(7125) }
+            Target {
+                ip: ip("192.168.1.60"),
+                port: Some(7125)
+            }
         );
-        assert_eq!(resolve("8.8.8.8", AddressPolicy::HOME_NETWORK), Err(LinkError::AddressNotAllowed));
+        assert_eq!(
+            resolve("8.8.8.8", AddressPolicy::HOME_NETWORK),
+            Err(LinkError::AddressNotAllowed)
+        );
     }
 
     #[test]
     fn names_resolving_to_loopback_are_rejected() {
-        assert_eq!(resolve("localhost", AddressPolicy::HOME_NETWORK), Err(LinkError::AddressNotAllowed));
+        assert_eq!(
+            resolve("localhost", AddressPolicy::HOME_NETWORK),
+            Err(LinkError::AddressNotAllowed)
+        );
     }
 
     #[test]
     fn base_url_omits_port_80_and_brackets_ipv6() {
         assert_eq!(base_url(ip("192.168.1.60"), 80), "http://192.168.1.60");
-        assert_eq!(base_url(ip("192.168.1.60"), 7125), "http://192.168.1.60:7125");
+        assert_eq!(
+            base_url(ip("192.168.1.60"), 7125),
+            "http://192.168.1.60:7125"
+        );
         assert_eq!(base_url(ip("fd00::1"), 7125), "http://[fd00::1]:7125");
     }
 
@@ -731,41 +941,90 @@ mod tests {
 
     #[test]
     fn whole_link_local_range_is_blocked_only_when_asked() {
-        let addrs = ["169.254.0.1", "169.254.1.1", "169.254.255.254", "::ffff:169.254.1.1", "fe80::1", "febf::1"];
+        let addrs = [
+            "169.254.0.1",
+            "169.254.1.1",
+            "169.254.255.254",
+            "::ffff:169.254.1.1",
+            "fe80::1",
+            "febf::1",
+        ];
         let strict = AddressPolicy::HOME_NETWORK.blocking_link_local();
-        let covering = strict.clone().with_allowlist(AddressAllowlist::from_strings(["169.254.0.0/16", "fe80::/10", "::/0", "0.0.0.0/0"]).unwrap());
+        let covering = strict.clone().with_allowlist(
+            AddressAllowlist::from_strings(["169.254.0.0/16", "fe80::/10", "::/0", "0.0.0.0/0"])
+                .unwrap(),
+        );
         for a in addrs {
             assert!(!is_allowed_ip(ip(a), strict.clone()), "{a}");
-            assert!(!is_allowed_ip(ip(a), covering.clone()), "{a} with allowlist");
+            assert!(
+                !is_allowed_ip(ip(a), covering.clone()),
+                "{a} with allowlist"
+            );
             // Default (desktop) behavior is unchanged.
-            assert!(is_allowed_ip(ip(a), AddressPolicy::HOME_NETWORK), "{a} default");
+            assert!(
+                is_allowed_ip(ip(a), AddressPolicy::HOME_NETWORK),
+                "{a} default"
+            );
         }
         // Neighbours of the range and normal LAN addresses stay allowed.
         for a in ["169.253.255.255", "169.255.0.1"] {
             assert!(!is_allowed_ip(ip(a), strict.clone()), "{a} is public");
         }
-        for a in ["192.168.1.60", "10.0.0.5", "fd00::1", "::ffff:192.168.1.60", "fec0::1"] {
+        for a in [
+            "192.168.1.60",
+            "10.0.0.5",
+            "fd00::1",
+            "::ffff:192.168.1.60",
+            "fec0::1",
+        ] {
             let expected = a != "fec0::1";
             assert_eq!(is_allowed_ip(ip(a), strict.clone()), expected, "{a}");
         }
-        assert_eq!(resolve("169.254.10.10", strict), Err(LinkError::AddressNotAllowed));
+        assert_eq!(
+            resolve("169.254.10.10", strict),
+            Err(LinkError::AddressNotAllowed)
+        );
     }
 
     #[test]
     fn own_service_port_is_refused() {
         let p = AddressPolicy::HOME_NETWORK.denying_port(8080);
-        assert_eq!(resolve("192.168.1.60:8080", p.clone()), Err(LinkError::AddressNotAllowed));
-        assert_eq!(resolve("[fd00::1]:8080", p.clone()), Err(LinkError::AddressNotAllowed));
-        assert_eq!(resolve("192.168.1.60:7125", p.clone()).unwrap().port, Some(7125));
+        assert_eq!(
+            resolve("192.168.1.60:8080", p.clone()),
+            Err(LinkError::AddressNotAllowed)
+        );
+        assert_eq!(
+            resolve("[fd00::1]:8080", p.clone()),
+            Err(LinkError::AddressNotAllowed)
+        );
+        assert_eq!(
+            resolve("192.168.1.60:7125", p.clone()).unwrap().port,
+            Some(7125)
+        );
         assert_eq!(resolve("192.168.1.60", p.clone()).unwrap().port, None);
         assert!(p.denies_port(8080) && !p.denies_port(7125));
         // Without the setting every valid port stays possible.
-        assert_eq!(resolve("192.168.1.60:8080", AddressPolicy::HOME_NETWORK).unwrap().port, Some(8080));
+        assert_eq!(
+            resolve("192.168.1.60:8080", AddressPolicy::HOME_NETWORK)
+                .unwrap()
+                .port,
+            Some(8080)
+        );
     }
 
     #[test]
     fn port_range_is_one_to_65535() {
-        for bad in ["host:0", "host:00", "host:65536", "host:-1", "host:+80", "host:", "[fd00::1]:0", "[fd00::1]:65536", "host:8 0"] {
+        for bad in [
+            "host:0",
+            "host:00",
+            "host:65536",
+            "host:-1",
+            "host:+80",
+            "host:",
+            "[fd00::1]:0",
+            "[fd00::1]:65536",
+            "host:8 0",
+        ] {
             assert!(split_host_port(bad).is_err(), "{bad}");
         }
         assert_eq!(split_host_port("host:1").unwrap().1, Some(1));

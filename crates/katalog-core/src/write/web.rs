@@ -15,7 +15,10 @@ pub(super) fn invalid(code: ErrorCode) -> WriteError {
     WriteError::coded(code)
 }
 /// Like `invalid`, with the values the translated text needs (numbers, never words).
-pub(super) fn invalid_with(code: ErrorCode, params: impl IntoIterator<Item = impl ToString>) -> WriteError {
+pub(super) fn invalid_with(
+    code: ErrorCode,
+    params: impl IntoIterator<Item = impl ToString>,
+) -> WriteError {
     WriteError::coded_with(code, params)
 }
 fn missing() -> WriteError {
@@ -146,8 +149,17 @@ pub fn add_tag(c: &mut Connection, id: i64, tag: &str) -> WriteResult<Outcome<()
             |r| r.get(0),
         )?;
         if !on_file {
-            below(c, "SELECT COUNT(*) FROM file_tags WHERE file_id=?1", [id], MAX_TAGS_PER_FILE)?;
-            let known: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM tags WHERE name=?1)", [&name], |r| r.get(0))?;
+            below(
+                c,
+                "SELECT COUNT(*) FROM file_tags WHERE file_id=?1",
+                [id],
+                MAX_TAGS_PER_FILE,
+            )?;
+            let known: bool = c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM tags WHERE name=?1)",
+                [&name],
+                |r| r.get(0),
+            )?;
             if !known {
                 below(c, "SELECT COUNT(*) FROM tags", [], MAX_TAGS)?;
             }
@@ -172,20 +184,34 @@ pub fn remove_tag(c: &mut Connection, id: i64, tag: &str) -> WriteResult<Outcome
 // Resolve stored names exactly, like remove_tag (including old ambiguous aliases).
 fn tag_id(c: &Connection, name: &str) -> WriteResult<i64> {
     c.query_row("SELECT id FROM tags WHERE name=?1", [name], |r| r.get(0))
-        .optional()?.ok_or_else(missing)
+        .optional()?
+        .ok_or_else(missing)
 }
 fn tag_model_count(c: &Connection, id: i64) -> WriteResult<u64> {
-    Ok(c.query_row("SELECT COUNT(*) FROM file_tags WHERE tag_id=?1", [id], |r| r.get::<_, i64>(0))? as u64)
+    Ok(c.query_row(
+        "SELECT COUNT(*) FROM file_tags WHERE tag_id=?1",
+        [id],
+        |r| r.get::<_, i64>(0),
+    )? as u64)
 }
 
 pub fn rename_tag(c: &mut Connection, source: &str, name: &str) -> WriteResult<Outcome<u64>> {
-    if name.trim().is_empty() { return Err(invalid(ErrorCode::TagNameEmpty)); }
+    if name.trim().is_empty() {
+        return Err(invalid(ErrorCode::TagNameEmpty));
+    }
     db::error::validate_text_length(name, 100, ErrorCode::TagNameTooLong)?;
     let name = crate::tagging::canonical_tag(name);
     transaction(c, |c| {
         let source_id = tag_id(c, source)?;
-        if source == name { return Err(invalid(ErrorCode::TagNameUnchanged)); }
-        if c.query_row("SELECT id FROM tags WHERE name=?1", [&name], |r| r.get::<_, i64>(0)).optional()?.is_some() {
+        if source == name {
+            return Err(invalid(ErrorCode::TagNameUnchanged));
+        }
+        if c.query_row("SELECT id FROM tags WHERE name=?1", [&name], |r| {
+            r.get::<_, i64>(0)
+        })
+        .optional()?
+        .is_some()
+        {
             return Err(invalid(ErrorCode::TagNameExists));
         }
         let count = tag_model_count(c, source_id)?;
@@ -200,7 +226,9 @@ pub fn merge_tags(c: &mut Connection, source: &str, target: &str) -> WriteResult
     transaction(c, |c| {
         let source_id = tag_id(c, source)?;
         let target_id = tag_id(c, target)?;
-        if source_id == target_id { return Err(invalid(ErrorCode::TagNameUnchanged)); }
+        if source_id == target_id {
+            return Err(invalid(ErrorCode::TagNameUnchanged));
+        }
         let count = tag_model_count(c, source_id)?;
         db::merge_tags(c, source_id, target_id)?;
         Ok(outcome(count, count))
@@ -393,9 +421,16 @@ pub fn add_files_to_collection(
             )?;
             fresh += i64::from(!member);
         }
-        let members: i64 = c.query_row("SELECT COUNT(*) FROM collection_files WHERE collection_id=?1", [cid], |r| r.get(0))?;
+        let members: i64 = c.query_row(
+            "SELECT COUNT(*) FROM collection_files WHERE collection_id=?1",
+            [cid],
+            |r| r.get(0),
+        )?;
         if members + fresh > MAX_COLLECTION_FILES {
-            return Err(invalid_with(ErrorCode::WebLimitReached, [MAX_COLLECTION_FILES]));
+            return Err(invalid_with(
+                ErrorCode::WebLimitReached,
+                [MAX_COLLECTION_FILES],
+            ));
         }
         let mut next = db::max_collection_position(c, cid)?.unwrap_or(-1);
         let mut changes = 0;
@@ -475,7 +510,10 @@ pub fn update_bundle(
     transaction(c, |c| {
         exists(c, "bundles", id)?;
         db::bundles::update_bundle(c, id, name, kind)?;
-        Ok(outcome((), u64::from(name.is_some()) + u64::from(kind.is_some())))
+        Ok(outcome(
+            (),
+            u64::from(name.is_some()) + u64::from(kind.is_some()),
+        ))
     })
 }
 pub fn add_files_to_bundle(
@@ -513,7 +551,10 @@ pub fn update_bundle_member(
     transaction(c, |c| {
         exists(c, "all_files", file_id)?;
         db::bundles::update_bundle_member(c, file_id, label, make_title.unwrap_or(false))?;
-        Ok(outcome((), u64::from(label.is_some()) + u64::from(make_title == Some(true))))
+        Ok(outcome(
+            (),
+            u64::from(label.is_some()) + u64::from(make_title == Some(true)),
+        ))
     })
 }
 fn reorder(
@@ -627,7 +668,10 @@ pub fn remove_files_from_catalog(c: &mut Connection, ids: &[i64]) -> WriteResult
     transaction(c, |c| {
         let removed = crate::catalog_removal::remove_files_in(c, ids).map_err(|e| match e {
             // The server answers a missing model with 404, not 422.
-            db::error::DbError::Coded { code: ErrorCode::ModelNotFoundOrTrashed, .. } => WriteError::coded_not_found(ErrorCode::ModelNotFoundOrTrashed),
+            db::error::DbError::Coded {
+                code: ErrorCode::ModelNotFoundOrTrashed,
+                ..
+            } => WriteError::coded_not_found(ErrorCode::ModelNotFoundOrTrashed),
             // Database failures keep the plain wording this API always used.
             db::error::DbError::Sqlite(e) => e.into(),
             other => other.into(),
@@ -638,9 +682,13 @@ pub fn remove_files_from_catalog(c: &mut Connection, ids: &[i64]) -> WriteResult
 
 // Web file operations use short DB callbacks, unlike the DB-only commands above.
 #[cfg(target_os = "linux")]
-pub use crate::fsops::{fs_rename_file, fs_move_files_to_folder, fs_delete_files,
-    fs_restore_file, fs_delete_file_permanently, fs_empty_trash};
+pub use crate::fsops::{
+    fs_delete_file_permanently, fs_delete_files, fs_empty_trash, fs_move_files_to_folder,
+    fs_rename_file, fs_restore_file,
+};
 
 #[cfg(target_os = "linux")]
-pub use crate::fsops::{fs_create_folder, fs_rename_folder, fs_move_folder,
-    fs_remove_folder_from_catalog, fs_folder_removal_summary};
+pub use crate::fsops::{
+    fs_create_folder, fs_folder_removal_summary, fs_move_folder, fs_remove_folder_from_catalog,
+    fs_rename_folder,
+};

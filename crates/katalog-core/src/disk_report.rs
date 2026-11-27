@@ -34,7 +34,12 @@ pub struct Limits {
 }
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_items: 500, max_entries: 200_000, max_duration: Duration::from_secs(20), walk_hook: None }
+        Self {
+            max_items: 500,
+            max_entries: 200_000,
+            max_duration: Duration::from_secs(20),
+            walk_hook: None,
+        }
     }
 }
 
@@ -70,8 +75,14 @@ pub fn snapshot(conn: &Connection) -> Result<Snapshot, String> {
     let models = conn
         .prepare("SELECT id, path, deleted_at IS NULL FROM files")
         .and_then(|mut s| {
-            s.query_map([], |r| Ok(ModelRow { id: r.get(0)?, path: r.get(1)?, active: r.get(2)? }))?
-                .collect::<Result<Vec<_>, _>>()
+            s.query_map([], |r| {
+                Ok(ModelRow {
+                    id: r.get(0)?,
+                    path: r.get(1)?,
+                    active: r.get(2)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()
         })
         .map_err(fail)?;
     let companions = conn
@@ -80,8 +91,15 @@ pub fn snapshot(conn: &Connection) -> Result<Snapshot, String> {
              JOIN files f ON f.id = c.file_id WHERE c.deleted_at IS NULL AND f.deleted_at IS NULL",
         )
         .and_then(|mut s| {
-            s.query_map([], |r| Ok(CompanionRow { id: r.get(0)?, file_id: r.get(1)?, name: r.get(2)?, path: r.get(3)? }))?
-                .collect::<Result<Vec<_>, _>>()
+            s.query_map([], |r| {
+                Ok(CompanionRow {
+                    id: r.get(0)?,
+                    file_id: r.get(1)?,
+                    name: r.get(2)?,
+                    path: r.get(3)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()
         })
         .map_err(fail)?;
     Ok(Snapshot { models, companions })
@@ -195,8 +213,15 @@ pub(crate) struct Root {
 impl Root {
     /// Path relative to this root when `path` lies below it, spelled either way.
     pub(crate) fn relative(&self, path: &Path) -> Option<PathBuf> {
-        let relative = path.strip_prefix(&self.stored).or_else(|_| path.strip_prefix(&self.canonical)).ok()?;
-        if relative.as_os_str().is_empty() || relative.components().any(|c| !matches!(c, Component::Normal(_))) {
+        let relative = path
+            .strip_prefix(&self.stored)
+            .or_else(|_| path.strip_prefix(&self.canonical))
+            .ok()?;
+        if relative.as_os_str().is_empty()
+            || relative
+                .components()
+                .any(|c| !matches!(c, Component::Normal(_)))
+        {
             return None;
         }
         Some(relative.to_path_buf())
@@ -211,7 +236,11 @@ fn key(path: &Path) -> PathBuf {
     }
 }
 pub(crate) fn shown(relative: &Path) -> String {
-    relative.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+    relative
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -228,7 +257,9 @@ pub(crate) enum Presence {
 pub(crate) enum Found {
     /// Nothing at the path. `absent` is the index of the first component that does not exist;
     /// everything before it is a real directory.
-    Missing { absent: usize },
+    Missing {
+        absent: usize,
+    },
     File,
     /// A folder, a final link or a special file.
     Other,
@@ -247,8 +278,16 @@ pub(crate) fn inspect(root: &Path, relative: &Path) -> Result<Found, UnclearReas
                     return Err(UnclearReason::Link);
                 }
             }
-            Ok(meta) => return Ok(if meta.is_file() { Found::File } else { Found::Other }),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Found::Missing { absent: index }),
+            Ok(meta) => {
+                return Ok(if meta.is_file() {
+                    Found::File
+                } else {
+                    Found::Other
+                })
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Found::Missing { absent: index })
+            }
             Err(e) => return Err(classify(&e)),
         }
     }
@@ -296,8 +335,18 @@ pub(crate) fn open_roots(configured: &[PathBuf]) -> Vec<Root> {
     let mut roots: Vec<Root> = configured
         .iter()
         .map(|stored| match std::fs::canonicalize(stored) {
-            Ok(canonical) if canonical.is_dir() => Root { stored: stored.clone(), canonical, status: RootStatus::Ok, covered: false },
-            _ => Root { stored: stored.clone(), canonical: stored.clone(), status: RootStatus::Unreachable, covered: false },
+            Ok(canonical) if canonical.is_dir() => Root {
+                stored: stored.clone(),
+                canonical,
+                status: RootStatus::Ok,
+                covered: false,
+            },
+            _ => Root {
+                stored: stored.clone(),
+                canonical: stored.clone(),
+                status: RootStatus::Unreachable,
+                covered: false,
+            },
         })
         .collect();
     // Shallow roots first, so a nested or duplicate root is attributed to the one above it.
@@ -309,7 +358,10 @@ pub(crate) fn open_roots(configured: &[PathBuf]) -> Vec<Root> {
 /// [`DiskReport`]): shallow roots first. Report and apply must index roots the same way, so both
 /// go through here.
 pub fn ordered_roots(configured: &[PathBuf]) -> Vec<PathBuf> {
-    open_roots(configured).into_iter().map(|r| r.stored).collect()
+    open_roots(configured)
+        .into_iter()
+        .map(|r| r.stored)
+        .collect()
 }
 
 /// Display names of the roots, indexed like [`ordered_roots`] (what `root` means in every list):
@@ -319,14 +371,19 @@ pub fn root_names(ordered: &[PathBuf]) -> Vec<String> {
 }
 
 fn root_name(stored: &Path) -> String {
-    stored.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    stored
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Whether an earlier, usable root already walks each root. Run after the status checks:
 /// a root that turned out empty or unreachable covers nothing.
 pub(crate) fn mark_covered(roots: &mut [Root]) {
     for index in 0..roots.len() {
-        let covered = roots[..index].iter().any(|r| r.status == RootStatus::Ok && roots[index].canonical.starts_with(&r.canonical));
+        let covered = roots[..index].iter().any(|r| {
+            r.status == RootStatus::Ok && roots[index].canonical.starts_with(&r.canonical)
+        });
         roots[index].covered = covered && roots[index].status == RootStatus::Ok;
     }
 }
@@ -337,7 +394,11 @@ pub(crate) fn locate(roots: &[Root], path: &str) -> Option<(usize, PathBuf)> {
     // A usable root wins; a row that lies only below an unreachable root still belongs to it
     // (so it is not mistaken for a row outside every root) and is skipped by the callers.
     let find = |usable: bool| {
-        roots.iter().enumerate().filter(|(_, r)| (r.status != RootStatus::Unreachable) == usable).find_map(|(i, r)| r.relative(path).map(|rel| (i, rel)))
+        roots
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| (r.status != RootStatus::Unreachable) == usable)
+            .find_map(|(i, r)| r.relative(path).map(|rel| (i, rel)))
     };
     find(true).or_else(|| find(false))
 }
@@ -347,11 +408,21 @@ pub(crate) fn locate(roots: &[Root], path: &str) -> Option<(usize, PathBuf)> {
 /// or one that is empty although folders are cataloged below it (an unmounted volume) leave
 /// the folder out. The second value tells that a limit ended the check early; folders not
 /// reached are not reported.
-pub fn missing_folder_ids(folders: &[(i64, String)], configured: &[PathBuf], limits: Limits) -> (HashSet<i64>, bool) {
-    let mut budget = Budget { started: Instant::now(), limits, truncated: Vec::new() };
+pub fn missing_folder_ids(
+    folders: &[(i64, String)],
+    configured: &[PathBuf],
+    limits: Limits,
+) -> (HashSet<i64>, bool) {
+    let mut budget = Budget {
+        started: Instant::now(),
+        limits,
+        truncated: Vec::new(),
+    };
     let mut roots = open_roots(configured);
     for root in roots.iter_mut().filter(|r| r.status == RootStatus::Ok) {
-        let holds_folders = folders.iter().any(|(_, p)| root.relative(Path::new(p)).is_some());
+        let holds_folders = folders
+            .iter()
+            .any(|(_, p)| root.relative(Path::new(p)).is_some());
         match std::fs::read_dir(&root.canonical) {
             Err(_) => root.status = RootStatus::Unreachable,
             Ok(mut entries) => {
@@ -370,7 +441,9 @@ pub fn missing_folder_ids(folders: &[(i64, String)], configured: &[PathBuf], lim
         if budget.out_of_time() {
             break;
         }
-        let Some((index, relative)) = locate(&roots, path) else { continue };
+        let Some((index, relative)) = locate(&roots, path) else {
+            continue;
+        };
         if roots[index].status != RootStatus::Ok {
             continue;
         }
@@ -384,7 +457,14 @@ pub fn missing_folder_ids(folders: &[(i64, String)], configured: &[PathBuf], lim
 /// Compares the snapshot with the disk below `configured`. Never fails: whatever cannot
 /// be judged is left out and, where a limit caused it, `truncated` says so.
 pub fn build_report(snapshot: &Snapshot, configured: &[PathBuf], limits: Limits) -> DiskReport {
-    build_report_with(snapshot, configured, ReportOptions { limits, excluded: &[] })
+    build_report_with(
+        snapshot,
+        configured,
+        ReportOptions {
+            limits,
+            excluded: &[],
+        },
+    )
 }
 
 /// [`build_report`] with folders the walk must not enter (for the web: the upload folder).
@@ -394,10 +474,21 @@ pub struct ReportOptions<'a> {
     pub excluded: &'a [PathBuf],
 }
 
-pub fn build_report_with(snapshot: &Snapshot, configured: &[PathBuf], options: ReportOptions<'_>) -> DiskReport {
+pub fn build_report_with(
+    snapshot: &Snapshot,
+    configured: &[PathBuf],
+    options: ReportOptions<'_>,
+) -> DiskReport {
     let ReportOptions { limits, excluded } = options;
-    let excluded: Vec<PathBuf> = excluded.iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect();
-    let mut budget = Budget { started: Instant::now(), limits, truncated: Vec::new() };
+    let excluded: Vec<PathBuf> = excluded
+        .iter()
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .collect();
+    let mut budget = Budget {
+        started: Instant::now(),
+        limits,
+        truncated: Vec::new(),
+    };
     let mut roots = open_roots(configured);
     let mut report = DiskReport::default();
 
@@ -406,12 +497,18 @@ pub fn build_report_with(snapshot: &Snapshot, configured: &[PathBuf], options: R
         if root.status != RootStatus::Ok {
             continue;
         }
-        let holds_models = snapshot.models.iter().any(|m| m.active && root.relative(Path::new(&m.path)).is_some());
+        let holds_models = snapshot
+            .models
+            .iter()
+            .any(|m| m.active && root.relative(Path::new(&m.path)).is_some());
         match std::fs::read_dir(&root.canonical) {
             Err(_) => root.status = RootStatus::Unreachable,
             Ok(mut entries) => {
                 let has_content = entries.any(|e| match e {
-                    Ok(e) => e.file_name().to_str().is_none_or(crate::fs_portable::names::is_root_content),
+                    Ok(e) => e
+                        .file_name()
+                        .to_str()
+                        .is_none_or(crate::fs_portable::names::is_root_content),
                     Err(_) => true,
                 });
                 if holds_models && !has_content {
@@ -467,10 +564,15 @@ pub fn build_report_with(snapshot: &Snapshot, configured: &[PathBuf], options: R
     // Rows below a root that is gone, empty or unreadable: shown as unclear, nothing more.
     for (index, relative) in not_judged {
         if budget.room(report.unclear.len()) {
-            report.unclear.push(UnclearEntry { root: index, relative_path: shown(&relative), reason: UnclearReason::Unreachable });
+            report.unclear.push(UnclearEntry {
+                root: index,
+                relative_path: shown(&relative),
+                reason: UnclearReason::Unreachable,
+            });
         }
     }
-    let mut folders: std::collections::BTreeMap<(usize, String), Vec<String>> = std::collections::BTreeMap::new();
+    let mut folders: std::collections::BTreeMap<(usize, String), Vec<String>> =
+        std::collections::BTreeMap::new();
     for (id, index, relative) in model_checks {
         if budget.out_of_time() {
             all_checked = false;
@@ -481,25 +583,43 @@ pub fn build_report_with(snapshot: &Snapshot, configured: &[PathBuf], options: R
             Ok(Found::Missing { absent }) => {
                 gone[index] += 1;
                 if budget.room(report.missing_models.len()) {
-                    report.missing_models.push(MissingModel { id: id.to_string(), root: index, relative_path: shown(&relative) });
+                    report.missing_models.push(MissingModel {
+                        id: id.to_string(),
+                        root: index,
+                        relative_path: shown(&relative),
+                    });
                     if absent + 1 < relative.components().count() {
                         let folder: PathBuf = relative.components().take(absent + 1).collect();
-                        folders.entry((index, shown(&folder))).or_default().push(id.to_string());
+                        folders
+                            .entry((index, shown(&folder)))
+                            .or_default()
+                            .push(id.to_string());
                     }
                 }
             }
             Ok(_) => {}
             Err(reason) => {
                 if budget.room(report.unclear.len()) {
-                    report.unclear.push(UnclearEntry { root: index, relative_path: shown(&relative), reason });
+                    report.unclear.push(UnclearEntry {
+                        root: index,
+                        relative_path: shown(&relative),
+                        reason,
+                    });
                 }
             }
         }
     }
-    report.missing_folders =
-        folders.into_iter().map(|((root, relative_path), models)| MissingFolder { root, relative_path, models }).collect();
-    let mostly_missing: Vec<bool> =
-        (0..roots.len()).map(|i| all_checked && checked[i] >= MOSTLY_MISSING_MIN_MODELS && gone[i] * 2 > checked[i]).collect();
+    report.missing_folders = folders
+        .into_iter()
+        .map(|((root, relative_path), models)| MissingFolder {
+            root,
+            relative_path,
+            models,
+        })
+        .collect();
+    let mostly_missing: Vec<bool> = (0..roots.len())
+        .map(|i| all_checked && checked[i] >= MOSTLY_MISSING_MIN_MODELS && gone[i] * 2 > checked[i])
+        .collect();
     report.roots = roots
         .iter()
         .enumerate()
@@ -520,7 +640,11 @@ pub fn build_report_with(snapshot: &Snapshot, configured: &[PathBuf], options: R
             Ok(Found::File) => continue,
             Err(why) => {
                 if budget.room(report.unclear.len()) {
-                    report.unclear.push(UnclearEntry { root: index, relative_path: shown(&relative), reason: why });
+                    report.unclear.push(UnclearEntry {
+                        root: index,
+                        relative_path: shown(&relative),
+                        reason: why,
+                    });
                 }
                 continue;
             }
@@ -543,15 +667,31 @@ pub fn build_report_with(snapshot: &Snapshot, configured: &[PathBuf], options: R
         if root.status != RootStatus::Ok || root.covered {
             continue;
         }
-        if !walk(index, root, &known, &companion_dirs, &excluded, &mut budget, &mut report) {
+        if !walk(
+            index,
+            root,
+            &known,
+            &companion_dirs,
+            &excluded,
+            &mut budget,
+            &mut report,
+        ) {
             break;
         }
     }
 
-    report.missing_models.sort_by(|a, b| (a.root, &a.relative_path).cmp(&(b.root, &b.relative_path)));
-    report.new_files.sort_by(|a, b| (a.root, &a.relative_path).cmp(&(b.root, &b.relative_path)));
-    report.dangling_companions.sort_by(|a, b| (a.root, &a.relative_path).cmp(&(b.root, &b.relative_path)));
-    report.unclear.sort_by(|a, b| (a.root, &a.relative_path).cmp(&(b.root, &b.relative_path)));
+    report
+        .missing_models
+        .sort_by(|a, b| (a.root, &a.relative_path).cmp(&(b.root, &b.relative_path)));
+    report
+        .new_files
+        .sort_by(|a, b| (a.root, &a.relative_path).cmp(&(b.root, &b.relative_path)));
+    report
+        .dangling_companions
+        .sort_by(|a, b| (a.root, &a.relative_path).cmp(&(b.root, &b.relative_path)));
+    report
+        .unclear
+        .sort_by(|a, b| (a.root, &a.relative_path).cmp(&(b.root, &b.relative_path)));
     report.truncated = !budget.truncated.is_empty();
     report.truncated_by = budget.truncated;
     report
@@ -576,10 +716,18 @@ fn walk(
         if let Some(hook) = budget.limits.walk_hook {
             hook(&dir);
         }
-        let Ok(read) = std::fs::read_dir(&dir) else { continue };
+        let Ok(read) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         // Never hold more than the remaining entry budget plus one (which trips the limit below).
-        let room = budget.limits.max_entries.saturating_sub(report.scanned_entries);
-        let mut entries: Vec<_> = read.filter_map(Result::ok).take(room.saturating_add(1)).collect();
+        let room = budget
+            .limits
+            .max_entries
+            .saturating_sub(report.scanned_entries);
+        let mut entries: Vec<_> = read
+            .filter_map(Result::ok)
+            .take(room.saturating_add(1))
+            .collect();
         entries.sort_by_key(|e| e.file_name());
         let mut subdirs = Vec::new();
         for entry in entries {
@@ -595,7 +743,9 @@ fn walk(
             if is_ignored_import_path(&path) {
                 continue;
             }
-            let Ok(kind) = entry.file_type() else { continue };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
             if kind.is_symlink() {
                 continue;
             }
@@ -612,7 +762,10 @@ fn walk(
                     return false;
                 }
                 if let Ok(relative) = path.strip_prefix(&root.canonical) {
-                    report.new_files.push(NewFile { root: index, relative_path: shown(relative) });
+                    report.new_files.push(NewFile {
+                        root: index,
+                        relative_path: shown(relative),
+                    });
                 }
             }
         }

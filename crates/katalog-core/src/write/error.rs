@@ -9,14 +9,27 @@ pub enum CodedKind {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WriteError {
-    Invalid { message: String },
-    NotFound { message: String },
-    Busy { message: String },
-    Other { message: String, kind: &'static str },
+    Invalid {
+        message: String,
+    },
+    NotFound {
+        message: String,
+    },
+    Busy {
+        message: String,
+    },
+    Other {
+        message: String,
+        kind: &'static str,
+    },
     /// A rejection identified by a registered code; the interface turns it into
     /// text. `params` hold data only (names, numbers), never wording and never
     /// server paths.
-    Coded { kind: CodedKind, code: ErrorCode, params: Vec<String> },
+    Coded {
+        kind: CodedKind,
+        code: ErrorCode,
+        params: Vec<String>,
+    },
 }
 impl WriteError {
     pub fn expected(message: impl Into<String>) -> Self {
@@ -41,7 +54,11 @@ impl WriteError {
     }
     /// A missing entry identified by a registered code (HTTP 404 on the server).
     pub fn coded_not_found(code: ErrorCode) -> Self {
-        Self::Coded { kind: CodedKind::NotFound, code, params: Vec::new() }
+        Self::Coded {
+            kind: CodedKind::NotFound,
+            code,
+            params: Vec::new(),
+        }
     }
 }
 impl std::fmt::Display for WriteError {

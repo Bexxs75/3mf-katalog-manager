@@ -50,9 +50,15 @@ impl ModelTrash for DesktopModelTrash<'_> {
         conn: &Connection,
         file: &db::models::FileRecord,
     ) -> katalog_core::write::WriteResult<()> {
-        katalog_core::model_trash::delete_file(&trash::ModelTrashFsAdapter::new(&RealFs), conn, file, file.id, self.0)
-            .map_err(CmdError::from)
-            .map_err(|error| error.to_string().into())
+        katalog_core::model_trash::delete_file(
+            &trash::ModelTrashFsAdapter::new(&RealFs),
+            conn,
+            file,
+            file.id,
+            self.0,
+        )
+        .map_err(CmdError::from)
+        .map_err(|error| error.to_string().into())
     }
 }
 
@@ -105,17 +111,28 @@ fn trash_folder_with_conn(
 /// Test helper for the restore tests: trashes a folder tree and returns how many models moved.
 #[cfg(test)]
 pub(super) fn trash_folder_for_test(conn: &Connection, folder_id: i64, trash_dir: &Path) -> i64 {
-    trash_folder_with_conn(conn, &folder_id.to_string(), trash_dir, &[]).unwrap().trashed_model_count
+    trash_folder_with_conn(conn, &folder_id.to_string(), trash_dir, &[])
+        .unwrap()
+        .trashed_model_count
 }
 
 /// Test helper for the golden scenarios: the whole result of the folder trash as JSON.
 #[cfg(test)]
-pub(super) fn trash_folder_result_for_test(conn: &Connection, folder_id: i64, trash_dir: &Path, sensitive_dirs: &[PathBuf]) -> CmdResult<serde_json::Value> {
-    trash_folder_with_conn(conn, &folder_id.to_string(), trash_dir, sensitive_dirs).map(|result| serde_json::to_value(result).unwrap())
+pub(super) fn trash_folder_result_for_test(
+    conn: &Connection,
+    folder_id: i64,
+    trash_dir: &Path,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<serde_json::Value> {
+    trash_folder_with_conn(conn, &folder_id.to_string(), trash_dir, sensitive_dirs)
+        .map(|result| serde_json::to_value(result).unwrap())
 }
 
 #[tauri::command]
-pub async fn folder_trash_summary(app: tauri::AppHandle, folder_id: String) -> CmdResult<FolderTrashSummary> {
+pub async fn folder_trash_summary(
+    app: tauri::AppHandle,
+    folder_id: String,
+) -> CmdResult<FolderTrashSummary> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let conn = lock_db(&state)?;
@@ -126,7 +143,10 @@ pub async fn folder_trash_summary(app: tauri::AppHandle, folder_id: String) -> C
 }
 
 #[tauri::command]
-pub async fn trash_folder(app: tauri::AppHandle, folder_id: String) -> CmdResult<FolderTrashResult> {
+pub async fn trash_folder(
+    app: tauri::AppHandle,
+    folder_id: String,
+) -> CmdResult<FolderTrashResult> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let _catalog_share = state.import_jobs.gate.exclusive()?;
@@ -154,16 +174,27 @@ mod tests {
         let tmp = unique_test_dir(name);
         let root = tmp.join("catalog");
         let trash = tmp.join("trash");
-        for dir in [root.join("A").join("B"), root.join("A").join("C"), trash.clone()] {
+        for dir in [
+            root.join("A").join("B"),
+            root.join("A").join("C"),
+            trash.clone(),
+        ] {
             std::fs::create_dir_all(dir).unwrap();
         }
         let conn = db::connect_in_memory().unwrap();
-        db::printer_link::set_setting(&conn, folders::SETTING_CATALOG_BASE_DIR, &root.to_string_lossy()).unwrap();
-        let root_id = db::insert_folder_with_parent(&conn, "catalog", None, &root.to_string_lossy()).unwrap();
+        db::printer_link::set_setting(
+            &conn,
+            folders::SETTING_CATALOG_BASE_DIR,
+            &root.to_string_lossy(),
+        )
+        .unwrap();
+        let root_id =
+            db::insert_folder_with_parent(&conn, "catalog", None, &root.to_string_lossy()).unwrap();
         let mk = |parent: i64, rel: &str| {
             let path = root.join(rel);
             let name = path.file_name().unwrap().to_string_lossy().to_string();
-            db::insert_folder_with_parent(&conn, &name, Some(parent), &path.to_string_lossy()).unwrap()
+            db::insert_folder_with_parent(&conn, &name, Some(parent), &path.to_string_lossy())
+                .unwrap()
         };
         let a = mk(root_id, "A");
         let b = mk(a, "A/B");
@@ -173,31 +204,54 @@ mod tests {
             std::fs::write(&path, rel.as_bytes()).unwrap();
             db::test_insert_minimal_file(&conn, &path.to_string_lossy(), Some(folder)).unwrap();
         }
-        Fixture { conn, root, trash, a, sensitive: vec![tmp.join("sensitive")] }
+        Fixture {
+            conn,
+            root,
+            trash,
+            a,
+            sensitive: vec![tmp.join("sensitive")],
+        }
     }
 
     fn folder_rows(conn: &Connection) -> i64 {
-        conn.query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0)).unwrap()
+        conn.query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0))
+            .unwrap()
     }
 
     fn active_files(conn: &Connection) -> i64 {
-        conn.query_row("SELECT COUNT(*) FROM files WHERE deleted_at IS NULL", [], |r| r.get(0)).unwrap()
+        conn.query_row(
+            "SELECT COUNT(*) FROM files WHERE deleted_at IS NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
     }
 
     #[test]
     fn trashes_models_drops_rows_and_removes_empty_directories() {
         let f = fixture("folder_trash_full");
-        let result = trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
+        let result =
+            trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
         assert_eq!(result.trashed_model_count, 3);
-        assert!(result.failed.is_empty() && result.kept_on_disk.is_empty(), "{result:?}");
+        assert!(
+            result.failed.is_empty() && result.kept_on_disk.is_empty(),
+            "{result:?}"
+        );
         assert_eq!(result.removed_folder_count, 3);
         assert_eq!(active_files(&f.conn), 0);
         assert_eq!(db::list_trash(&f.conn).unwrap().len(), 3);
         // Only the base folder row is left.
         assert_eq!(folder_rows(&f.conn), 1);
-        assert!(!f.root.join("A").exists(), "empty directories must be removed");
+        assert!(
+            !f.root.join("A").exists(),
+            "empty directories must be removed"
+        );
         assert!(f.root.exists(), "the catalog base folder must stay");
-        assert_eq!(std::fs::read_dir(&f.trash).unwrap().count(), 3, "models must sit in the app trash");
+        assert_eq!(
+            std::fs::read_dir(&f.trash).unwrap().count(),
+            3,
+            "models must sit in the app trash"
+        );
     }
 
     #[test]
@@ -205,12 +259,16 @@ mod tests {
         let f = fixture("folder_trash_other_file");
         let note = f.root.join("A").join("B").join("notes.txt");
         std::fs::write(&note, b"keep me").unwrap();
-        let result = trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
+        let result =
+            trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
         assert_eq!(result.trashed_model_count, 3);
         assert_eq!(std::fs::read(&note).unwrap(), b"keep me");
         let kept: Vec<_> = result.kept_on_disk.iter().map(PathBuf::from).collect();
         assert_eq!(kept, vec![f.root.join("A"), f.root.join("A").join("B")]);
-        assert!(!f.root.join("A").join("C").exists(), "the sibling that is really empty goes");
+        assert!(
+            !f.root.join("A").join("C").exists(),
+            "the sibling that is really empty goes"
+        );
         // Catalog rows are gone because no models are left, even though the directory stays.
         assert_eq!(folder_rows(&f.conn), 1);
     }
@@ -220,9 +278,13 @@ mod tests {
         let f = fixture("folder_trash_unknown_dir");
         let unknown = f.root.join("A").join("B").join("not-in-catalog");
         std::fs::create_dir(&unknown).unwrap();
-        let result = trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
+        let result =
+            trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
         assert!(unknown.is_dir());
-        assert!(result.kept_on_disk.iter().any(|p| Path::new(p) == f.root.join("A").join("B")));
+        assert!(result
+            .kept_on_disk
+            .iter()
+            .any(|p| Path::new(p) == f.root.join("A").join("B")));
     }
 
     #[test]
@@ -230,18 +292,29 @@ mod tests {
         let f = fixture("folder_trash_outside_dir");
         let outside = f.root.parent().unwrap().join("elsewhere");
         std::fs::create_dir(&outside).unwrap();
-        db::insert_folder_with_parent(&f.conn, "elsewhere", Some(f.a), &outside.to_string_lossy()).unwrap();
-        let result = trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
+        db::insert_folder_with_parent(&f.conn, "elsewhere", Some(f.a), &outside.to_string_lossy())
+            .unwrap();
+        let result =
+            trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
         assert!(outside.is_dir(), "a directory outside the folder stays");
         assert!(result.kept_on_disk.iter().any(|p| Path::new(p) == outside));
-        assert!(!f.root.join("A").exists(), "counter-check: the folder's own empty directories still go");
+        assert!(
+            !f.root.join("A").exists(),
+            "counter-check: the folder's own empty directories still go"
+        );
     }
 
     #[test]
     fn catalog_root_and_its_ancestors_are_refused() {
         let f = fixture("folder_trash_root");
-        let root_id: i64 = f.conn.query_row("SELECT id FROM folders WHERE parent_id IS NULL", [], |r| r.get(0)).unwrap();
-        let err = trash_folder_with_conn(&f.conn, &root_id.to_string(), &f.trash, &f.sensitive).unwrap_err();
+        let root_id: i64 = f
+            .conn
+            .query_row("SELECT id FROM folders WHERE parent_id IS NULL", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let err = trash_folder_with_conn(&f.conn, &root_id.to_string(), &f.trash, &f.sensitive)
+            .unwrap_err();
         assert!(err.is(ROOT_ERROR, &[]), "{err:?}");
         assert_eq!(active_files(&f.conn), 3);
         assert!(f.root.join("A").join("a.3mf").exists());
@@ -250,9 +323,13 @@ mod tests {
 
         // An ancestor folder of the base (base lives one level deeper).
         let parent = f.root.parent().unwrap();
-        let parent_id = db::insert_folder_with_parent(&f.conn, "tmp", None, &parent.to_string_lossy()).unwrap();
+        let parent_id =
+            db::insert_folder_with_parent(&f.conn, "tmp", None, &parent.to_string_lossy()).unwrap();
         assert!(folder_summary(&f, parent_id).is_catalog_root_or_ancestor);
-        assert!(trash_folder_with_conn(&f.conn, &parent_id.to_string(), &f.trash, &f.sensitive).is_err());
+        assert!(
+            trash_folder_with_conn(&f.conn, &parent_id.to_string(), &f.trash, &f.sensitive)
+                .is_err()
+        );
         assert_eq!(active_files(&f.conn), 3);
     }
 
@@ -265,7 +342,10 @@ mod tests {
         let f = fixture("folder_trash_sensitive");
         let sensitive = vec![f.root.join("A").join("B")];
         let err = trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &sensitive);
-        assert!(err.is_err(), "a sensitive subfolder must stop the whole operation");
+        assert!(
+            err.is_err(),
+            "a sensitive subfolder must stop the whole operation"
+        );
         assert_eq!(active_files(&f.conn), 3);
         assert!(f.root.join("A").join("B").join("b.3mf").exists());
     }
@@ -278,10 +358,20 @@ mod tests {
         std::fs::write(outside.join("precious.txt"), b"outside").unwrap();
         let link = f.root.join("A").join("C").join("link");
         std::os::unix::fs::symlink(&outside, &link).unwrap();
-        let result = trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
-        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
-        assert_eq!(std::fs::read(outside.join("precious.txt")).unwrap(), b"outside");
-        assert!(result.kept_on_disk.iter().any(|p| Path::new(p) == f.root.join("A").join("C")));
+        let result =
+            trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
+        assert!(std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(
+            std::fs::read(outside.join("precious.txt")).unwrap(),
+            b"outside"
+        );
+        assert!(result
+            .kept_on_disk
+            .iter()
+            .any(|p| Path::new(p) == f.root.join("A").join("C")));
         // The summary counts the link as one other file and does not enter it.
         let f2 = fixture("folder_trash_symlink_summary");
         std::os::unix::fs::symlink(&outside, f2.root.join("A").join("link")).unwrap();
@@ -296,10 +386,13 @@ mod tests {
         // The trash target already exists, so exactly this file cannot be moved.
         let blocked_id: i64 = f
             .conn
-            .query_row("SELECT id FROM files WHERE name = 'b.3mf'", [], |r| r.get(0))
+            .query_row("SELECT id FROM files WHERE name = 'b.3mf'", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         std::fs::write(f.trash.join(format!("{blocked_id}-b.3mf")), b"squatter").unwrap();
-        let result = trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
+        let result =
+            trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
         assert_eq!(result.trashed_model_count, 2);
         assert_eq!(result.failed.len(), 1);
         assert_eq!(result.failed[0].file_id, blocked_id.to_string());
@@ -310,7 +403,10 @@ mod tests {
         assert_eq!(folder_rows(&f.conn), 3);
         assert!(f.root.join("A").join("B").is_dir() && f.root.join("A").is_dir());
         assert!(!f.root.join("A").join("C").exists());
-        assert!(result.kept_on_disk.iter().any(|p| Path::new(p) == f.root.join("A").join("B")));
+        assert!(result
+            .kept_on_disk
+            .iter()
+            .any(|p| Path::new(p) == f.root.join("A").join("B")));
     }
 
     /// Adds catalog rows to folder A that a crafted backup could contain, and returns
@@ -329,7 +425,12 @@ mod tests {
         let p = outside.join("other.3mf");
         add_row(p.clone(), p, "outside_folder", b"outside model");
         // `..` keeps the textual prefix of the folder but leaves it.
-        add_row(f.root.join("A").join("..").join("escaped.3mf"), f.root.join("escaped.3mf"), "outside_folder", b"escaped");
+        add_row(
+            f.root.join("A").join("..").join("escaped.3mf"),
+            f.root.join("escaped.3mf"),
+            "outside_folder",
+            b"escaped",
+        );
         // Inside the folder, but not a model.
         let p = f.root.join("A").join("notes.txt");
         add_row(p.clone(), p, "not_a_model", b"notes");
@@ -353,22 +454,52 @@ mod tests {
     fn manipulated_rows_never_move_files_outside_the_folder_or_non_models() {
         let f = fixture("folder_trash_manipulated");
         let planted = plant_manipulated_rows(&f);
-        let result = trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
-        assert_eq!(result.trashed_model_count, 3, "only the three real models move: {result:?}");
+        let result =
+            trash_folder_with_conn(&f.conn, &f.a.to_string(), &f.trash, &f.sensitive).unwrap();
+        assert_eq!(
+            result.trashed_model_count, 3,
+            "only the three real models move: {result:?}"
+        );
         for (path, reason, content) in &planted {
-            assert!(std::fs::symlink_metadata(path).is_ok(), "{} must stay", path.display());
+            assert!(
+                std::fs::symlink_metadata(path).is_ok(),
+                "{} must stay",
+                path.display()
+            );
             if *reason != "symlink" {
-                assert_eq!(&std::fs::read(path).unwrap(), content, "{} must be unchanged", path.display());
+                assert_eq!(
+                    &std::fs::read(path).unwrap(),
+                    content,
+                    "{} must be unchanged",
+                    path.display()
+                );
             } else {
                 assert_eq!(std::fs::read(path).unwrap(), b"link target");
             }
-            let failure = result.failed.iter().find(|x| Path::new(&x.path) == path.as_path() || (path.ends_with("escaped.3mf") && x.path.ends_with("escaped.3mf")));
-            assert_eq!(failure.map(|x| x.reason.as_str()), Some(*reason), "{}", path.display());
+            let failure = result.failed.iter().find(|x| {
+                Path::new(&x.path) == path.as_path()
+                    || (path.ends_with("escaped.3mf") && x.path.ends_with("escaped.3mf"))
+            });
+            assert_eq!(
+                failure.map(|x| x.reason.as_str()),
+                Some(*reason),
+                "{}",
+                path.display()
+            );
         }
-        assert_eq!(std::fs::read_dir(&f.trash).unwrap().count(), 3, "nothing but the models in the trash");
+        assert_eq!(
+            std::fs::read_dir(&f.trash).unwrap().count(),
+            3,
+            "nothing but the models in the trash"
+        );
         // The folder that still holds refused rows keeps its row and directory.
         assert!(f.root.join("A").is_dir());
-        let rows: i64 = f.conn.query_row("SELECT COUNT(*) FROM folders WHERE id = ?1", [f.a], |r| r.get(0)).unwrap();
+        let rows: i64 = f
+            .conn
+            .query_row("SELECT COUNT(*) FROM folders WHERE id = ?1", [f.a], |r| {
+                r.get(0)
+            })
+            .unwrap();
         assert_eq!(rows, 1);
     }
 
@@ -385,11 +516,16 @@ mod tests {
         let f = fixture("folder_trash_summary");
         std::fs::write(f.root.join("A").join("readme.txt"), b"x").unwrap();
         std::fs::create_dir(f.root.join("A").join("B").join("unknown")).unwrap();
-        std::fs::write(f.root.join("A").join("B").join("unknown").join("y.bin"), b"y").unwrap();
+        std::fs::write(
+            f.root.join("A").join("B").join("unknown").join("y.bin"),
+            b"y",
+        )
+        .unwrap();
         // A trashed model is not a model any more.
         let extra = f.root.join("A").join("gone.3mf");
         std::fs::write(&extra, b"z").unwrap();
-        let gone = db::test_insert_minimal_file(&f.conn, &extra.to_string_lossy(), Some(f.a)).unwrap();
+        let gone =
+            db::test_insert_minimal_file(&f.conn, &extra.to_string_lossy(), Some(f.a)).unwrap();
         db::soft_delete_file(&f.conn, gone, Some("/t"), "now").unwrap();
         let summary = folder_summary(&f, f.a);
         assert_eq!(summary.name, "A");

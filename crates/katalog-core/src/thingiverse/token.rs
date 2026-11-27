@@ -37,7 +37,10 @@ impl Token {
     /// Never the key itself.
     pub fn mask(&self) -> String {
         if self.0.len() >= 16 {
-            format!("\u{2022}\u{2022}\u{2022}\u{2022}{}", &self.0[self.0.len() - 4..])
+            format!(
+                "\u{2022}\u{2022}\u{2022}\u{2022}{}",
+                &self.0[self.0.len() - 4..]
+            )
         } else {
             "\u{2022}".repeat(8)
         }

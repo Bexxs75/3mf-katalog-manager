@@ -3,8 +3,8 @@
 //! suggestions, preview, confirmation, thumbnail plan). No framework types:
 //! errors are plain strings, the caller maps them to its own error type.
 
-use rusqlite::Connection;
 use crate::printer_link::sync::unix_now;
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::db::printer_link as store;
@@ -98,7 +98,9 @@ pub fn parse_id(value: &str, what: &str) -> Result<i64, String> {
 }
 
 pub fn connection_dto(c: store::PrinterConnectionRecord) -> PrinterConnectionDto {
-    let status = crate::printer_link::status::connection_status(&c, unix_now()).as_str().to_string();
+    let status = crate::printer_link::status::connection_status(&c, unix_now())
+        .as_str()
+        .to_string();
     PrinterConnectionDto {
         printer_id: c.printer_id.to_string(),
         kind: c.kind,
@@ -118,7 +120,11 @@ pub fn connection_dto(c: store::PrinterConnectionRecord) -> PrinterConnectionDto
 }
 
 pub fn list_printer_connections(conn: &Connection) -> Result<Vec<PrinterConnectionDto>, String> {
-    Ok(store::list_connections(conn).map_err(|e| e.to_string())?.into_iter().map(connection_dto).collect())
+    Ok(store::list_connections(conn)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(connection_dto)
+        .collect())
 }
 
 pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto>, String> {
@@ -128,11 +134,16 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
     }
     // Models only: a G-code or resin entry of the catalog would win by name and take the print away
     // from the model.
-    let candidates: Vec<Candidate> = crate::slicer_report::model_candidates(conn).map_err(|e| e.to_string())?;
+    let candidates: Vec<Candidate> =
+        crate::slicer_report::model_candidates(conn).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(jobs.len());
     for j in jobs {
         let printer_name: String = conn
-            .query_row("SELECT name FROM printers WHERE id = ?1", [j.printer_id], |r| r.get(0))
+            .query_row(
+                "SELECT name FROM printers WHERE id = ?1",
+                [j.printer_id],
+                |r| r.get(0),
+            )
             .map_err(|e| e.to_string())?;
         let suggested = booking::suggest_spool(conn, j.printer_id).map_err(|e| e.to_string())?;
         let spool = match suggested {
@@ -140,15 +151,26 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
             None => None,
         };
         let grams = spool.as_ref().map(|s| {
-            booking::grams(j.used_mm, j.slicer_total_mm, j.slicer_weight_g, s.diameter_mm, &s.material)
+            booking::grams(
+                j.used_mm,
+                j.slicer_total_mm,
+                j.slicer_weight_g,
+                s.diameter_mm,
+                &s.material,
+            )
         });
         let material_mismatch = spool
             .as_ref()
             .is_some_and(|s| !booking::materials_match(j.material.as_deref(), &s.material));
         // A report the user confirmed names the model by the sliced file, no guessing from the name.
-        let confirmed = crate::db::slicer_reports::confirmed_model_for_name(conn, &j.file_name).map_err(|e| e.to_string())?;
+        let confirmed = crate::db::slicer_reports::confirmed_model_for_name(conn, &j.file_name)
+            .map_err(|e| e.to_string())?;
         let model_match = match confirmed {
-            Some((file_id, file_name)) => Some(ModelMatchDto { file_id: file_id.to_string(), file_name, sure: true }),
+            Some((file_id, file_name)) => Some(ModelMatchDto {
+                file_id: file_id.to_string(),
+                file_name,
+                sure: true,
+            }),
             None => best_match(&j.file_name, &candidates).map(|m| ModelMatchDto {
                 file_id: m.file_id.to_string(),
                 file_name: m.file_name,
@@ -159,7 +181,11 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
             id: j.id.to_string(),
             printer_id: j.printer_id.to_string(),
             printer_name,
-            partial_percent: if j.outcome == "partial" { booking::partial_percent(j.used_mm, j.slicer_total_mm) } else { None },
+            partial_percent: if j.outcome == "partial" {
+                booking::partial_percent(j.used_mm, j.slicer_total_mm)
+            } else {
+                None
+            },
             file_name: j.file_name,
             outcome: j.outcome,
             raw_status: j.raw_status,
@@ -177,7 +203,11 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
     Ok(out)
 }
 
-pub fn preview_printer_job(conn: &Connection, job_id: &str, spool_id: &str) -> Result<JobPreviewDto, String> {
+pub fn preview_printer_job(
+    conn: &Connection,
+    job_id: &str,
+    spool_id: &str,
+) -> Result<JobPreviewDto, String> {
     let job = store::get_job(conn, parse_id(job_id, "Druck")?)
         .map_err(|e| e.to_string())?
         .ok_or("Druck nicht gefunden")?;
@@ -187,7 +217,13 @@ pub fn preview_printer_job(conn: &Connection, job_id: &str, spool_id: &str) -> R
         .map_err(|e| e.to_string())?
         .ok_or("Spule nicht gefunden")?;
     Ok(JobPreviewDto {
-        grams: booking::grams(job.used_mm, job.slicer_total_mm, job.slicer_weight_g, spool.diameter_mm, &spool.material),
+        grams: booking::grams(
+            job.used_mm,
+            job.slicer_total_mm,
+            job.slicer_weight_g,
+            spool.diameter_mm,
+            &spool.material,
+        ),
         material_mismatch: !booking::materials_match(job.material.as_deref(), &spool.material),
     })
 }
@@ -196,24 +232,39 @@ pub fn preview_printer_job(conn: &Connection, job_id: &str, spool_id: &str) -> R
 /// single packet goes to a printer, not even for the test. `Some(...)` = return the
 /// result directly, `None` = continue. Resin printers and unknown IDs give an
 /// error before anything goes to the network.
-pub fn test_printer_connection_gate(conn: &Connection, printer_id: i64) -> Result<Option<TestResultDto>, String> {
+pub fn test_printer_connection_gate(
+    conn: &Connection,
+    printer_id: i64,
+) -> Result<Option<TestResultDto>, String> {
     crate::db::printers::ensure_filament_printer(conn, printer_id).map_err(|e| e.to_string())?;
     if store::printer_link_enabled(conn).map_err(|e| e.to_string())? {
         Ok(None)
     } else {
-        Ok(Some(TestResultDto { ok: false, error: Some("disabled".into()), connection: None }))
+        Ok(Some(TestResultDto {
+            ok: false,
+            error: Some("disabled".into()),
+            connection: None,
+        }))
     }
 }
 
 /// `decided_at` is the timestamp (RFC 3339) stored with every decision.
-pub fn confirm_printer_jobs(conn: &mut Connection, decisions: Vec<JobDecisionDto>, decided_at: &str) -> Result<ConfirmResultDto, String> {
+pub fn confirm_printer_jobs(
+    conn: &mut Connection,
+    decisions: Vec<JobDecisionDto>,
+    decided_at: &str,
+) -> Result<ConfirmResultDto, String> {
     let parsed = decisions
         .iter()
         .map(|d| {
             Ok(Decision {
                 job_id: parse_id(&d.job_id, "Druck")?,
                 spool_id: parse_id(&d.spool_id, "Spulen")?,
-                file_id: d.file_id.as_deref().map(|f| parse_id(f, "Modell")).transpose()?,
+                file_id: d
+                    .file_id
+                    .as_deref()
+                    .map(|f| parse_id(f, "Modell"))
+                    .transpose()?,
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -232,9 +283,15 @@ pub fn thumbnail_fetch_plan(
     if !store::printer_link_enabled(conn).map_err(|e| e.to_string())? {
         return Ok(None);
     }
-    let Some(job) = store::get_job(conn, jid).map_err(|e| e.to_string())? else { return Ok(None) };
-    let Some(path) = job.thumbnail_path else { return Ok(None) };
-    let Some(c) = store::get_connection(conn, job.printer_id).map_err(|e| e.to_string())? else { return Ok(None) };
+    let Some(job) = store::get_job(conn, jid).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let Some(path) = job.thumbnail_path else {
+        return Ok(None);
+    };
+    let Some(c) = store::get_connection(conn, job.printer_id).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
     if c.paused {
         return Ok(None);
     }
@@ -258,7 +315,11 @@ pub struct FetchSlot<'a>(&'a FetchLimiter);
 
 impl FetchLimiter {
     pub const fn new(max: usize) -> Self {
-        FetchLimiter { running: std::sync::Mutex::new(0), freed: std::sync::Condvar::new(), max }
+        FetchLimiter {
+            running: std::sync::Mutex::new(0),
+            freed: std::sync::Condvar::new(),
+            max,
+        }
     }
 
     /// Blocks until a slot is free. Only call from a blocking thread.
@@ -296,7 +357,8 @@ mod tests {
         let peak = Arc::new(AtomicUsize::new(0));
         let (tx, rx) = std::sync::mpsc::channel();
         for i in 0..12 {
-            let (limiter, current, peak, tx) = (limiter.clone(), current.clone(), peak.clone(), tx.clone());
+            let (limiter, current, peak, tx) =
+                (limiter.clone(), current.clone(), peak.clone(), tx.clone());
             std::thread::spawn(move || {
                 let result = std::panic::catch_unwind(|| {
                     let _slot = limiter.acquire();
@@ -316,28 +378,61 @@ mod tests {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut panics = 0;
         for _ in 0..12 {
-            let result = rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
-            assert!(result.is_ok(), "slots were not released: workers did not finish within 5 seconds");
+            let result =
+                rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+            assert!(
+                result.is_ok(),
+                "slots were not released: workers did not finish within 5 seconds"
+            );
             panics += usize::from(result.unwrap());
         }
         assert_eq!(panics, 3);
-        assert!(peak.load(Ordering::SeqCst) <= 3, "peak {}", peak.load(Ordering::SeqCst));
-        assert_eq!(*limiter.running.lock().unwrap_or_else(|e| e.into_inner()), 0);
+        assert!(
+            peak.load(Ordering::SeqCst) <= 3,
+            "peak {}",
+            peak.load(Ordering::SeqCst)
+        );
+        assert_eq!(
+            *limiter.running.lock().unwrap_or_else(|e| e.into_inner()),
+            0
+        );
     }
 
     #[test]
     fn dto_json_keys_are_camel_case() {
-        let value = serde_json::to_value(ConfirmResultDto { confirmed: 1, failed: 2 }).unwrap();
+        let value = serde_json::to_value(ConfirmResultDto {
+            confirmed: 1,
+            failed: 2,
+        })
+        .unwrap();
         assert_eq!(value, serde_json::json!({"confirmed": 1, "failed": 2}));
-        let value = serde_json::to_value(JobPreviewDto { grams: 1.5, material_mismatch: true }).unwrap();
-        assert_eq!(value, serde_json::json!({"grams": 1.5, "materialMismatch": true}));
-        let decision: JobDecisionDto = serde_json::from_str(r#"{"jobId":"1","spoolId":"2","fileId":null}"#).unwrap();
-        assert_eq!((decision.job_id.as_str(), decision.spool_id.as_str(), decision.file_id), ("1", "2", None));
+        let value = serde_json::to_value(JobPreviewDto {
+            grams: 1.5,
+            material_mismatch: true,
+        })
+        .unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"grams": 1.5, "materialMismatch": true})
+        );
+        let decision: JobDecisionDto =
+            serde_json::from_str(r#"{"jobId":"1","spoolId":"2","fileId":null}"#).unwrap();
+        assert_eq!(
+            (
+                decision.job_id.as_str(),
+                decision.spool_id.as_str(),
+                decision.file_id
+            ),
+            ("1", "2", None)
+        );
     }
 
     #[test]
     fn invalid_ids_give_the_known_message() {
-        assert_eq!(parse_id("x", "Druck"), Err("ungueltige Druck-ID".to_string()));
+        assert_eq!(
+            parse_id("x", "Druck"),
+            Err("ungueltige Druck-ID".to_string())
+        );
         assert_eq!(parse_id("12", "Druck"), Ok(12));
     }
 }

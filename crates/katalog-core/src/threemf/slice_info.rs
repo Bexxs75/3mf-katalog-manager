@@ -54,7 +54,9 @@ fn local_name(qname: &[u8]) -> &str {
 fn get_attr(e: &BytesStart, name: &str) -> Option<String> {
     e.attributes().flatten().find_map(|a| {
         if local_name(a.key.as_ref()) == name {
-            a.normalized_value(XmlVersion::Implicit1_0).ok().map(|v| v.into_owned())
+            a.normalized_value(XmlVersion::Implicit1_0)
+                .ok()
+                .map(|v| v.into_owned())
         } else {
             None
         }
@@ -122,7 +124,11 @@ pub struct SliceDetection {
 }
 
 fn detection(state: SliceState) -> SliceDetection {
-    SliceDetection { state, info: None, plate_extras: Vec::new() }
+    SliceDetection {
+        state,
+        info: None,
+        plate_extras: Vec::new(),
+    }
 }
 
 /// Reads `Metadata/slice_info.config` (Bambu Studio/OrcaSlicer, not part of the
@@ -138,7 +144,9 @@ pub fn parse_slice_info<R: Read + Seek>(archive: &mut ZipArchive<R>) -> (Option<
 
 /// Like [`parse_slice_info`], but tells the four cases apart and also returns the
 /// per-plate extras. Print time keys come from the (currently empty) shipped table.
-pub fn read_slice_info_detailed<R: Read + Seek>(archive: &mut ZipArchive<R>) -> (SliceDetection, u64) {
+pub fn read_slice_info_detailed<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+) -> (SliceDetection, u64) {
     read_slice_info_detailed_with(archive, super::print_info::PRINT_TIME_SOURCES)
 }
 
@@ -261,7 +269,10 @@ fn scan_slice_info<R: Read + Seek>(
                                 current_index = value.and_then(|v| v.parse().ok());
                             }
                             Some("weight") => current_weight = value.and_then(|v| v.parse().ok()),
-                            Some(other) if current_seconds.is_none() && print_time_keys.contains(&other) => {
+                            Some(other)
+                                if current_seconds.is_none()
+                                    && print_time_keys.contains(&other) =>
+                            {
                                 current_seconds = value.and_then(|v| v.trim().parse().ok());
                             }
                             _ => {}
@@ -275,8 +286,12 @@ fn scan_slice_info<R: Read + Seek>(
                         current_filaments.push(FilamentUsage {
                             filament_type: get_attr(&e, "type").unwrap_or_default(),
                             color: get_attr(&e, "color"),
-                            used_g: get_attr(&e, "used_g").and_then(|v| v.parse().ok()).unwrap_or(0.0),
-                            used_m: get_attr(&e, "used_m").and_then(|v| v.parse().ok()).unwrap_or(0.0),
+                            used_g: get_attr(&e, "used_g")
+                                .and_then(|v| v.parse().ok())
+                                .unwrap_or(0.0),
+                            used_m: get_attr(&e, "used_m")
+                                .and_then(|v| v.parse().ok())
+                                .unwrap_or(0.0),
                         });
                     }
                     _ => {}
@@ -296,15 +311,26 @@ fn scan_slice_info<R: Read + Seek>(
         if incomplete {
             return (detection(SliceState::Unreadable), bytes_read);
         }
-        let state = if strict && empty_plates > 0 { SliceState::Sliced } else { SliceState::NoSliceData };
+        let state = if strict && empty_plates > 0 {
+            SliceState::Sliced
+        } else {
+            SliceState::NoSliceData
+        };
         return (detection(state), bytes_read);
     }
 
     let total_weight_g = plates.iter().map(|p| p.weight_g).sum();
     (
         SliceDetection {
-            state: if incomplete { SliceState::Unreadable } else { SliceState::Sliced },
-            info: Some(SliceInfo { total_weight_g, plates }),
+            state: if incomplete {
+                SliceState::Unreadable
+            } else {
+                SliceState::Sliced
+            },
+            info: Some(SliceInfo {
+                total_weight_g,
+                plates,
+            }),
             plate_extras: extras,
         },
         bytes_read,
@@ -322,7 +348,12 @@ mod tests {
                 weight_g: total,
                 filaments: filaments
                     .iter()
-                    .map(|&(used_g, used_m)| FilamentUsage { filament_type: "PLA".into(), color: None, used_g, used_m })
+                    .map(|&(used_g, used_m)| FilamentUsage {
+                        filament_type: "PLA".into(),
+                        color: None,
+                        used_g,
+                        used_m,
+                    })
                     .collect(),
             }],
         }
@@ -333,10 +364,23 @@ mod tests {
         assert!(usage(0.0, &[(0.0, 1.5)]).weight_unknown());
         assert!(usage(0.0, &[(0.0, 1.5), (0.0, 0.2)]).weight_unknown());
         assert!(!usage(4.0, &[(4.0, 1.5)]).weight_unknown(), "a real weight");
-        assert!(!usage(1.0, &[(0.0, 1.5), (1.0, 0.2)]).weight_unknown(), "one filament has a weight");
-        assert!(!usage(0.0, &[(0.0, 0.0)]).weight_unknown(), "no length either: nothing known, nothing to say");
-        assert!(!usage(0.0, &[]).weight_unknown(), "an empty usage is not a length-only one");
-        assert!(!SliceInfo { total_weight_g: 0.0, plates: vec![] }.weight_unknown());
+        assert!(
+            !usage(1.0, &[(0.0, 1.5), (1.0, 0.2)]).weight_unknown(),
+            "one filament has a weight"
+        );
+        assert!(
+            !usage(0.0, &[(0.0, 0.0)]).weight_unknown(),
+            "no length either: nothing known, nothing to say"
+        );
+        assert!(
+            !usage(0.0, &[]).weight_unknown(),
+            "an empty usage is not a length-only one"
+        );
+        assert!(!SliceInfo {
+            total_weight_g: 0.0,
+            plates: vec![]
+        }
+        .weight_unknown());
     }
     use super::*;
     use std::io::{Cursor, Write};
@@ -373,7 +417,9 @@ mod tests {
         let mut buf = Vec::new();
         {
             let mut writer = ZipWriter::new(Cursor::new(&mut buf));
-            writer.start_file(name, SimpleFileOptions::default()).unwrap();
+            writer
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
             writer.write_all(&vec![b'A'; oversized]).unwrap();
             writer.finish().unwrap();
         }
@@ -391,8 +437,11 @@ mod tests {
 
     #[test]
     fn parses_single_plate_single_filament() {
-        let mut archive = build_zip(&[("Metadata/slice_info.config", SINGLE_PLATE_SINGLE_FILAMENT)]);
-        let info = parse_slice_info(&mut archive).0.expect("slice info present");
+        let mut archive =
+            build_zip(&[("Metadata/slice_info.config", SINGLE_PLATE_SINGLE_FILAMENT)]);
+        let info = parse_slice_info(&mut archive)
+            .0
+            .expect("slice info present");
 
         assert!((info.total_weight_g - 15.83).abs() < 1e-6);
         assert_eq!(info.plates.len(), 1);
@@ -400,7 +449,10 @@ mod tests {
         assert!((info.plates[0].weight_g - 15.83).abs() < 1e-6);
         assert_eq!(info.plates[0].filaments.len(), 1);
         assert_eq!(info.plates[0].filaments[0].filament_type, "PLA");
-        assert_eq!(info.plates[0].filaments[0].color.as_deref(), Some("#FFFFFFFF"));
+        assert_eq!(
+            info.plates[0].filaments[0].color.as_deref(),
+            Some("#FFFFFFFF")
+        );
         assert!((info.plates[0].filaments[0].used_g - 43.24).abs() < 1e-6);
         assert!((info.plates[0].filaments[0].used_m - 14.5).abs() < 1e-6);
     }
@@ -418,10 +470,15 @@ mod tests {
     #[test]
     fn parses_multicolor_plate_with_multiple_filaments() {
         let mut archive = build_zip(&[("Metadata/slice_info.config", MULTICOLOR_PLATE)]);
-        let info = parse_slice_info(&mut archive).0.expect("slice info present");
+        let info = parse_slice_info(&mut archive)
+            .0
+            .expect("slice info present");
 
         assert_eq!(info.plates[0].filaments.len(), 2);
-        assert_eq!(info.plates[0].filaments[1].color.as_deref(), Some("#000000FF"));
+        assert_eq!(
+            info.plates[0].filaments[1].color.as_deref(),
+            Some("#000000FF")
+        );
     }
 
     const TWO_PLATES: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
@@ -441,7 +498,9 @@ mod tests {
     #[test]
     fn parses_multiple_plates_and_sums_total_weight() {
         let mut archive = build_zip(&[("Metadata/slice_info.config", TWO_PLATES)]);
-        let info = parse_slice_info(&mut archive).0.expect("slice info present");
+        let info = parse_slice_info(&mut archive)
+            .0
+            .expect("slice info present");
 
         assert_eq!(info.plates.len(), 2);
         assert!((info.total_weight_g - 15.00).abs() < 1e-6);
@@ -459,7 +518,9 @@ mod tests {
   </plate>
 </config>"##;
         let mut archive = build_zip(&[("Metadata/slice_info.config", xml)]);
-        let info = parse_slice_info(&mut archive).0.expect("slice info present");
+        let info = parse_slice_info(&mut archive)
+            .0
+            .expect("slice info present");
 
         assert!((info.plates[0].weight_g - 12.5).abs() < 1e-6);
     }
@@ -489,7 +550,9 @@ mod tests {
           <p:filament type="PLA" used_g="1.5" used_m="0.5"/>
         </p:plate></config>"#;
         let mut archive = build_zip(&[("Metadata/slice_info.config", xml)]);
-        let info = parse_slice_info(&mut archive).0.expect("slice info present");
+        let info = parse_slice_info(&mut archive)
+            .0
+            .expect("slice info present");
         assert_eq!(info.plates.len(), 1);
     }
 }

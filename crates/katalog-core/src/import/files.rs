@@ -1,8 +1,12 @@
 //! Parsing and batch persistence shared by transport adapters.
 use super::*;
-use crate::{obj, stl, threemf, tagging::{self, TaggingContext}};
 use crate::db::models::{FileType, MaterialRecord};
 use crate::read::to_dto;
+use crate::{
+    obj, stl,
+    tagging::{self, TaggingContext},
+    threemf,
+};
 use std::collections::BTreeMap;
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,7 +64,9 @@ pub const RESIN_EXTENSIONS: &[&str] = &["ctb", "cbddlp", "goo", "pwmx", "pwms", 
 
 /// True for an ending (any case, no dot) of a resin slicer file.
 pub fn is_resin_extension(extension: &str) -> bool {
-    RESIN_EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(extension))
+    RESIN_EXTENSIONS
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(extension))
 }
 
 /// Sliced output (G-Code, bgcode, resin files). Catalogable, but never a model: a folder or
@@ -98,7 +104,9 @@ pub fn compute_reader_hash(mut reader: impl std::io::Read) -> CmdResult<String> 
     Ok(format!("{:x}", hasher.finalize()))
 }
 pub fn collect_supported_files(path: &Path, out: &mut Vec<PathBuf>) {
-    if path.is_symlink() || (path.is_dir() && path.file_name().is_some_and(|n| n == ".katalog-papierkorb")) {
+    if path.is_symlink()
+        || (path.is_dir() && path.file_name().is_some_and(|n| n == ".katalog-papierkorb"))
+    {
         return;
     }
     if path.is_dir() {
@@ -136,7 +144,10 @@ pub fn step_metadata(_path: &Path) -> (Option<[f64; 3]>, Option<f64>, Option<i64
 
 /// A missing or unsupported filesystem timestamp never prevents import.
 pub fn disk_modified_at(path: &Path) -> Option<String> {
-    std::fs::metadata(path).ok()?.modified().ok()
+    std::fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()
         .map(|time| chrono::DateTime::<chrono::Utc>::from(time).to_rfc3339())
 }
 
@@ -169,7 +180,10 @@ pub fn read_model_file(path: &Path, display_name: Option<&str>) -> Result<NewFil
     ) = match extension.as_deref() {
         Some("3mf") => {
             let doc = threemf::parse_3mf_file(path).map_err(|e| e.to_string())?;
-            plate_dimensions_json = doc.plate_dimensions.as_ref().and_then(|p| serde_json::to_string(p).ok());
+            plate_dimensions_json = doc
+                .plate_dimensions
+                .as_ref()
+                .and_then(|p| serde_json::to_string(p).ok());
             tagging_extent_mm = doc.tagging_extent_mm;
             print_info = print_info_record(doc.print_info.as_ref());
             (
@@ -266,7 +280,9 @@ pub fn read_model_file(path: &Path, display_name: Option<&str>) -> Result<NewFil
 
     let tags = tagging::suggest_tags(&TaggingContext {
         file_name: &file_name,
-        dimensions_mm: tagging_extent_mm.map(|extent| [extent; 3]).or(dimensions_mm),
+        dimensions_mm: tagging_extent_mm
+            .map(|extent| [extent; 3])
+            .or(dimensions_mm),
         object_count,
         materials: &materials,
     });
@@ -309,8 +325,12 @@ pub fn read_model_file(path: &Path, display_name: Option<&str>) -> Result<NewFil
 }
 
 /// The print data of a read 3MF as the record the catalog stores (stamped with the read time).
-fn print_info_record(info: Option<&threemf::print_info::PrintInfo>) -> Option<crate::db::models::PrintInfoRecord> {
-    info.map(|info| crate::db::models::PrintInfoRecord::from_print_info(info, chrono::Utc::now().to_rfc3339()))
+fn print_info_record(
+    info: Option<&threemf::print_info::PrintInfo>,
+) -> Option<crate::db::models::PrintInfoRecord> {
+    info.map(|info| {
+        crate::db::models::PrintInfoRecord::from_print_info(info, chrono::Utc::now().to_rfc3339())
+    })
 }
 
 /// Explicit web budgets; desktop parser defaults are unaffected.
@@ -328,40 +348,75 @@ pub struct WebImportLimits {
 
 impl Default for WebImportLimits {
     fn default() -> Self {
-        Self { max_file_bytes: 1024 * 1024 * 1024, max_mesh_file_bytes: 512 * 1024 * 1024,
-            max_unpacked_bytes: 1024 * 1024 * 1024, max_vertices: 2_000_000, max_triangles: 3_000_000 }
+        Self {
+            max_file_bytes: 1024 * 1024 * 1024,
+            max_mesh_file_bytes: 512 * 1024 * 1024,
+            max_unpacked_bytes: 1024 * 1024 * 1024,
+            max_vertices: 2_000_000,
+            max_triangles: 3_000_000,
+        }
     }
 }
 
 /// Parse only the supplied descriptor. `path` is a logical DB path, never opened.
 /// The caller verifies O_NOFOLLOW, journal identity and link count before calling.
 /// Errors are stable kinds and contain no filesystem paths or parser input.
-pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: WebImportLimits) -> Result<NewFile, String> {
-    use std::io::{Read, Seek, SeekFrom};
+pub fn read_web_model(
+    mut file: std::fs::File,
+    path: &Path,
+    name: &str,
+    limits: WebImportLimits,
+) -> Result<NewFile, String> {
     use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek, SeekFrom};
     let stat = file.metadata().map_err(|_| "read_failed")?;
-    if !stat.is_file() || stat.len() == 0 { return Err("invalid".into()); }
-    let is_mesh = path.extension().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("obj") || s.eq_ignore_ascii_case("stl"));
-    let max_bytes = if is_mesh { limits.max_file_bytes.min(limits.max_mesh_file_bytes).min(512 * 1024 * 1024) } else { limits.max_file_bytes };
-    if stat.len() > max_bytes { return Err("resource_limit".into()); }
+    if !stat.is_file() || stat.len() == 0 {
+        return Err("invalid".into());
+    }
+    let is_mesh = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case("obj") || s.eq_ignore_ascii_case("stl"));
+    let max_bytes = if is_mesh {
+        limits
+            .max_file_bytes
+            .min(limits.max_mesh_file_bytes)
+            .min(512 * 1024 * 1024)
+    } else {
+        limits.max_file_bytes
+    };
+    if stat.len() > max_bytes {
+        return Err("resource_limit".into());
+    }
     file.seek(SeekFrom::Start(0)).map_err(|_| "read_failed")?;
     let mut hasher = Sha256::new();
     let mut count = 0u64;
     let mut buffer = [0u8; 65536];
     loop {
         let n = file.read(&mut buffer).map_err(|_| "read_failed")?;
-        if n == 0 { break; }
+        if n == 0 {
+            break;
+        }
         count += n as u64;
-        if count > max_bytes { return Err("resource_limit".into()); }
+        if count > max_bytes {
+            return Err("resource_limit".into());
+        }
         hasher.update(&buffer[..n]);
     }
-    if count != stat.len() { return Err("changed".into()); }
+    if count != stat.len() {
+        return Err("changed".into());
+    }
     let hash = format!("{:x}", hasher.finalize());
     file.seek(SeekFrom::Start(0)).map_err(|_| "read_failed")?;
     let mut bytes = Vec::new();
     if is_mesh {
-        (&mut file).take(max_bytes.saturating_add(1)).read_to_end(&mut bytes).map_err(|_| "read_failed")?;
-        if bytes.len() as u64 != count || format!("{:x}", Sha256::digest(&bytes)) != hash { return Err("changed".into()); }
+        (&mut file)
+            .take(max_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map_err(|_| "read_failed")?;
+        if bytes.len() as u64 != count || format!("{:x}", Sha256::digest(&bytes)) != hash {
+            return Err("changed".into());
+        }
     }
     let display_name = Some(name);
     let file_name = display_name.map(|n| n.to_string()).unwrap_or_else(|| {
@@ -391,8 +446,18 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
         slice_info_json,
     ) = match extension.as_deref() {
         Some("3mf") => {
-            let doc = threemf::parse_web_reader(&mut file, WebImportLimits { max_unpacked_bytes: limits.max_unpacked_bytes.min(1024 * 1024 * 1024), ..limits }).map_err(|_| "invalid")?;
-            plate_dimensions_json = doc.plate_dimensions.as_ref().and_then(|p| serde_json::to_string(p).ok());
+            let doc = threemf::parse_web_reader(
+                &mut file,
+                WebImportLimits {
+                    max_unpacked_bytes: limits.max_unpacked_bytes.min(1024 * 1024 * 1024),
+                    ..limits
+                },
+            )
+            .map_err(|_| "invalid")?;
+            plate_dimensions_json = doc
+                .plate_dimensions
+                .as_ref()
+                .and_then(|p| serde_json::to_string(p).ok());
             tagging_extent_mm = doc.tagging_extent_mm;
             print_info = print_info_record(doc.print_info.as_ref());
             (
@@ -414,7 +479,9 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
             )
         }
         Some("stl") => {
-            let doc = stl::parse_stl_bytes_limited(&bytes, limits.max_vertices, limits.max_triangles).map_err(|_| "invalid")?;
+            let doc =
+                stl::parse_stl_bytes_limited(&bytes, limits.max_vertices, limits.max_triangles)
+                    .map_err(|_| "invalid")?;
             (
                 FileType::Stl,
                 doc.dimensions_mm,
@@ -442,7 +509,12 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
             )
         }
         Some("obj") => {
-            let doc = obj::parse_obj_bytes_limited(&bytes, limits.max_vertices, Some(limits.max_triangles as u64)).map_err(|_| "invalid")?;
+            let doc = obj::parse_obj_bytes_limited(
+                &bytes,
+                limits.max_vertices,
+                Some(limits.max_triangles as u64),
+            )
+            .map_err(|_| "invalid")?;
             (
                 FileType::Obj,
                 doc.dimensions_mm,
@@ -493,17 +565,25 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
         let mut final_count = 0u64;
         loop {
             let n = file.read(&mut buffer).map_err(|_| "read_failed")?;
-            if n == 0 { break; }
+            if n == 0 {
+                break;
+            }
             final_count += n as u64;
-            if final_count > max_bytes { return Err("resource_limit".into()); }
+            if final_count > max_bytes {
+                return Err("resource_limit".into());
+            }
             final_hasher.update(&buffer[..n]);
         }
-        if final_count != count || format!("{:x}", final_hasher.finalize()) != hash { return Err("changed".into()); }
+        if final_count != count || format!("{:x}", final_hasher.finalize()) != hash {
+            return Err("changed".into());
+        }
     }
 
     let tags = tagging::suggest_tags(&TaggingContext {
         file_name: &file_name,
-        dimensions_mm: tagging_extent_mm.map(|extent| [extent; 3]).or(dimensions_mm),
+        dimensions_mm: tagging_extent_mm
+            .map(|extent| [extent; 3])
+            .or(dimensions_mm),
         object_count,
         materials: &materials,
     });
@@ -523,7 +603,10 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
         object_count,
         thumbnail_png,
         imported_at: chrono::Utc::now().to_rfc3339(),
-        file_modified_at: stat.modified().ok().map(|time| chrono::DateTime::<chrono::Utc>::from(time).to_rfc3339()),
+        file_modified_at: stat
+            .modified()
+            .ok()
+            .map(|time| chrono::DateTime::<chrono::Utc>::from(time).to_rfc3339()),
         materials,
         metadata: metadata.clone(),
         tags,
@@ -565,7 +648,9 @@ pub trait ImportDb {
     fn hash(&mut self, path: &Path) -> CmdResult<String> {
         compute_content_hash(path)
     }
-    fn batch_options(&self) -> BatchOptions { BatchOptions::default() }
+    fn batch_options(&self) -> BatchOptions {
+        BatchOptions::default()
+    }
     fn read_file(&mut self, path: &Path) -> CmdResult<NewFile> {
         read_model_file(path, None).map_err(Into::into)
     }
@@ -656,9 +741,11 @@ pub fn import_many_selected(
                 }) {
                     Ok(found) if !found.is_empty() => {
                         result.duplicate_count += 1;
-                        result
-                            .duplicate_entries
-                            .push(DuplicateEntry::new(path_str.clone(), "path", &found));
+                        result.duplicate_entries.push(DuplicateEntry::new(
+                            path_str.clone(),
+                            "path",
+                            &found,
+                        ));
                         continue;
                     }
                     Ok(_) => {}
@@ -691,9 +778,11 @@ pub fn import_many_selected(
                 }) {
                     Ok(found) if !found.is_empty() => {
                         result.duplicate_count += 1;
-                        result
-                            .duplicate_entries
-                            .push(DuplicateEntry::new(path_str.clone(), "hash", &found));
+                        result.duplicate_entries.push(DuplicateEntry::new(
+                            path_str.clone(),
+                            "hash",
+                            &found,
+                        ));
                         continue;
                     }
                     Ok(_) => {}
@@ -820,10 +909,7 @@ fn store_transaction(
     db: &mut impl ImportDb,
     pending: &mut [PendingImport],
     mode: ImportMode,
-) -> (
-    CmdResult<(ImportResultDto, Vec<DuplicateEntry>)>,
-    bool,
-) {
+) -> (CmdResult<(ImportResultDto, Vec<DuplicateEntry>)>, bool) {
     store_transaction_controlled(db, pending, mode, None)
 }
 fn store_transaction_controlled(
@@ -831,10 +917,7 @@ fn store_transaction_controlled(
     pending: &mut [PendingImport],
     mode: ImportMode,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> (
-    CmdResult<(ImportResultDto, Vec<DuplicateEntry>)>,
-    bool,
-) {
+) -> (CmdResult<(ImportResultDto, Vec<DuplicateEntry>)>, bool) {
     let control = db.savepoint_control();
     let options = db.batch_options();
     let mut commit_failed = false;
@@ -913,13 +996,21 @@ fn store_transaction_controlled(
     (result, commit_failed)
 }
 
-
 /// Applies per-job transaction/assignment options without retaining a connection lock.
-pub(crate) struct ConfiguredDb<'a, D> { pub db: &'a mut D, pub options: BatchOptions }
+pub(crate) struct ConfiguredDb<'a, D> {
+    pub db: &'a mut D,
+    pub options: BatchOptions,
+}
 impl<D: ImportDb> ImportDb for ConfiguredDb<'_, D> {
-    fn batch_options(&self) -> BatchOptions { self.options.clone() }
-    fn with_conn<R>(&mut self, f: impl FnOnce(&mut Connection) -> CmdResult<R>) -> CmdResult<R> { self.db.with_conn(f) }
-    fn savepoint_control(&self) -> fn(&Connection, &str) -> rusqlite::Result<()> { self.db.savepoint_control() }
+    fn batch_options(&self) -> BatchOptions {
+        self.options.clone()
+    }
+    fn with_conn<R>(&mut self, f: impl FnOnce(&mut Connection) -> CmdResult<R>) -> CmdResult<R> {
+        self.db.with_conn(f)
+    }
+    fn savepoint_control(&self) -> fn(&Connection, &str) -> rusqlite::Result<()> {
+        self.db.savepoint_control()
+    }
 }
 
 #[cfg(test)]
@@ -936,8 +1027,20 @@ mod web_reader_tests {
     use std::io::Write;
 
     fn fixture(bytes: &[u8]) -> std::fs::File {
-        let path = std::env::temp_dir().join(format!("web-reader-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
-        let mut file = std::fs::OpenOptions::new().create_new(true).read(true).write(true).open(&path).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "web-reader-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
         std::fs::remove_file(path).unwrap();
         file.write_all(bytes).unwrap();
         file
@@ -947,8 +1050,17 @@ mod web_reader_tests {
     fn web_reader_uses_handle_not_logical_path_and_hashes_same_bytes() {
         use sha2::{Digest, Sha256};
         let bytes = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
-        let doc = read_web_model(fixture(bytes), Path::new("/does/not/exist.obj"), "triangle.obj", WebImportLimits::default()).unwrap();
-        assert_eq!(doc.content_hash, Some(format!("{:x}", Sha256::digest(bytes))));
+        let doc = read_web_model(
+            fixture(bytes),
+            Path::new("/does/not/exist.obj"),
+            "triangle.obj",
+            WebImportLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            doc.content_hash,
+            Some(format!("{:x}", Sha256::digest(bytes)))
+        );
         assert_eq!(doc.name, "triangle.obj");
         assert!(doc.dimensions_mm.is_some());
     }
@@ -956,25 +1068,66 @@ mod web_reader_tests {
     #[test]
     fn web_reader_rejects_small_byte_and_vertex_budgets() {
         let bytes = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
-        for limits in [WebImportLimits { max_mesh_file_bytes: 8, ..WebImportLimits::default() }, WebImportLimits { max_vertices: 2, ..WebImportLimits::default() }, WebImportLimits { max_triangles: 0, ..WebImportLimits::default() }] {
+        for limits in [
+            WebImportLimits {
+                max_mesh_file_bytes: 8,
+                ..WebImportLimits::default()
+            },
+            WebImportLimits {
+                max_vertices: 2,
+                ..WebImportLimits::default()
+            },
+            WebImportLimits {
+                max_triangles: 0,
+                ..WebImportLimits::default()
+            },
+        ] {
             assert!(read_web_model(fixture(bytes), Path::new("x.obj"), "x.obj", limits).is_err());
         }
     }
     #[test]
     fn web_reader_bounds_stl_and_zip_unpack_and_mesh() {
         let stl = b"solid x\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendsolid x\n";
-        assert!(read_web_model(fixture(stl), Path::new("x.stl"), "x.stl", WebImportLimits { max_vertices: 2, ..WebImportLimits::default() }).is_err());
+        assert!(read_web_model(
+            fixture(stl),
+            Path::new("x.stl"),
+            "x.stl",
+            WebImportLimits {
+                max_vertices: 2,
+                ..WebImportLimits::default()
+            }
+        )
+        .is_err());
         let xml = br#"<model unit="millimeter"><resources><object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#;
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default())
+            .unwrap();
         zip.write_all(xml).unwrap();
         let bytes = zip.finish().unwrap().into_inner();
-        assert!(read_web_model(fixture(&bytes), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).is_ok());
-        for limits in [WebImportLimits { max_unpacked_bytes: 10, ..WebImportLimits::default() }, WebImportLimits { max_vertices: 2, ..WebImportLimits::default() }, WebImportLimits { max_triangles: 0, ..WebImportLimits::default() }] {
+        assert!(read_web_model(
+            fixture(&bytes),
+            Path::new("x.3mf"),
+            "x.3mf",
+            WebImportLimits::default()
+        )
+        .is_ok());
+        for limits in [
+            WebImportLimits {
+                max_unpacked_bytes: 10,
+                ..WebImportLimits::default()
+            },
+            WebImportLimits {
+                max_vertices: 2,
+                ..WebImportLimits::default()
+            },
+            WebImportLimits {
+                max_triangles: 0,
+                ..WebImportLimits::default()
+            },
+        ] {
             assert!(read_web_model(fixture(&bytes), Path::new("x.3mf"), "x.3mf", limits).is_err());
         }
     }
-
 }
 
 #[cfg(test)]

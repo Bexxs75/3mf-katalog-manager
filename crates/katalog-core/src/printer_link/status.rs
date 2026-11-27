@@ -15,7 +15,10 @@ const BACKOFF_LONG_S: f64 = 30.0 * 60.0;
 /// Error codes that usually pass by themselves. Everything else (login, missing history, address,
 /// wrong device, name, container) needs the user and is an error right away.
 pub fn is_transient_code(code: &str) -> bool {
-    matches!(code, "timeout" | "connection_refused" | "connection_reset" | "server_busy" | "unreachable")
+    matches!(
+        code,
+        "timeout" | "connection_refused" | "connection_reset" | "server_busy" | "unreachable"
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,8 +69,14 @@ pub fn should_attempt(failures: i64, last_attempt_at: Option<f64>, now: f64, for
     if force || failures < RECONNECT_FAILURES {
         return true;
     }
-    let Some(last) = last_attempt_at else { return true };
-    let wait = if failures < SLOW_BACKOFF_FAILURES { BACKOFF_SHORT_S } else { BACKOFF_LONG_S };
+    let Some(last) = last_attempt_at else {
+        return true;
+    };
+    let wait = if failures < SLOW_BACKOFF_FAILURES {
+        BACKOFF_SHORT_S
+    } else {
+        BACKOFF_LONG_S
+    };
     // A clock that went backwards must not silence a printer for good.
     now - last >= wait || now < last
 }
@@ -83,7 +92,12 @@ pub fn is_due(c: &PrinterConnectionRecord, now: f64, force: bool) -> bool {
 mod tests {
     use super::*;
 
-    fn record(last_error: Option<&str>, failures: i64, error_since: Option<f64>, paused: bool) -> PrinterConnectionRecord {
+    fn record(
+        last_error: Option<&str>,
+        failures: i64,
+        error_since: Option<f64>,
+        paused: bool,
+    ) -> PrinterConnectionRecord {
         PrinterConnectionRecord {
             printer_id: 1,
             kind: "moonraker".into(),
@@ -108,31 +122,94 @@ mod tests {
         let day = OFFLINE_ERROR_AFTER_S;
         let cases: Vec<(PrinterConnectionRecord, ConnectionStatus)> = vec![
             (record(None, 0, None, false), ConnectionStatus::Ok),
-            (record(Some("auth_required"), 1, Some(now), true), ConnectionStatus::Paused),
+            (
+                record(Some("auth_required"), 1, Some(now), true),
+                ConnectionStatus::Paused,
+            ),
             (record(None, 0, None, true), ConnectionStatus::Paused),
             // transient: first failure is "connecting again", from the second on "not reachable"
-            (record(Some("timeout"), 1, Some(now), false), ConnectionStatus::Reconnecting),
-            (record(Some("timeout"), 0, Some(now), false), ConnectionStatus::Reconnecting),
-            (record(Some("timeout"), 2, Some(now), false), ConnectionStatus::Offline),
-            (record(Some("connection_refused"), 9, Some(now - 3600.0), false), ConnectionStatus::Offline),
-            (record(Some("server_busy"), 3, Some(now - 3600.0), false), ConnectionStatus::Offline),
-            (record(Some("connection_reset"), 3, Some(now - 3600.0), false), ConnectionStatus::Offline),
-            (record(Some("unreachable"), 3, Some(now - 3600.0), false), ConnectionStatus::Offline),
+            (
+                record(Some("timeout"), 1, Some(now), false),
+                ConnectionStatus::Reconnecting,
+            ),
+            (
+                record(Some("timeout"), 0, Some(now), false),
+                ConnectionStatus::Reconnecting,
+            ),
+            (
+                record(Some("timeout"), 2, Some(now), false),
+                ConnectionStatus::Offline,
+            ),
+            (
+                record(Some("connection_refused"), 9, Some(now - 3600.0), false),
+                ConnectionStatus::Offline,
+            ),
+            (
+                record(Some("server_busy"), 3, Some(now - 3600.0), false),
+                ConnectionStatus::Offline,
+            ),
+            (
+                record(Some("connection_reset"), 3, Some(now - 3600.0), false),
+                ConnectionStatus::Offline,
+            ),
+            (
+                record(Some("unreachable"), 3, Some(now - 3600.0), false),
+                ConnectionStatus::Offline,
+            ),
             // exactly 24 hours is already an error, a second less is not
-            (record(Some("timeout"), 5, Some(now - day + 1.0), false), ConnectionStatus::Offline),
-            (record(Some("timeout"), 5, Some(now - day), false), ConnectionStatus::Error),
-            (record(Some("timeout"), 5, None, false), ConnectionStatus::Error),
+            (
+                record(Some("timeout"), 5, Some(now - day + 1.0), false),
+                ConnectionStatus::Offline,
+            ),
+            (
+                record(Some("timeout"), 5, Some(now - day), false),
+                ConnectionStatus::Error,
+            ),
+            (
+                record(Some("timeout"), 5, None, false),
+                ConnectionStatus::Error,
+            ),
             // permanent: error at once, whatever the counter says
-            (record(Some("auth_required"), 0, Some(now), false), ConnectionStatus::Error),
-            (record(Some("auth_rejected"), 0, Some(now), false), ConnectionStatus::Error),
-            (record(Some("auth_rejected"), 1, Some(now), true), ConnectionStatus::Paused),
-            (record(Some("history_missing"), 0, Some(now), false), ConnectionStatus::Error),
-            (record(Some("address_not_allowed"), 0, Some(now), false), ConnectionStatus::Error),
-            (record(Some("bad_response"), 1, Some(now), false), ConnectionStatus::Error),
-            (record(Some("too_many_open_jobs"), 1, Some(now), false), ConnectionStatus::Error),
-            (record(Some("name_resolution_failed"), 1, Some(now), false), ConnectionStatus::Error),
-            (record(Some("container_loopback"), 1, Some(now), false), ConnectionStatus::Error),
-            (record(Some("a_code_from_the_future"), 1, Some(now), false), ConnectionStatus::Error),
+            (
+                record(Some("auth_required"), 0, Some(now), false),
+                ConnectionStatus::Error,
+            ),
+            (
+                record(Some("auth_rejected"), 0, Some(now), false),
+                ConnectionStatus::Error,
+            ),
+            (
+                record(Some("auth_rejected"), 1, Some(now), true),
+                ConnectionStatus::Paused,
+            ),
+            (
+                record(Some("history_missing"), 0, Some(now), false),
+                ConnectionStatus::Error,
+            ),
+            (
+                record(Some("address_not_allowed"), 0, Some(now), false),
+                ConnectionStatus::Error,
+            ),
+            (
+                record(Some("bad_response"), 1, Some(now), false),
+                ConnectionStatus::Error,
+            ),
+            (
+                record(Some("too_many_open_jobs"), 1, Some(now), false),
+                ConnectionStatus::Error,
+            ),
+            (
+                record(Some("name_resolution_failed"), 1, Some(now), false),
+                ConnectionStatus::Error,
+            ),
+            (
+                record(Some("container_loopback"), 1, Some(now), false),
+                ConnectionStatus::Error,
+            ),
+            (
+                record(Some("a_code_from_the_future"), 1, Some(now), false),
+                ConnectionStatus::Error,
+            ),
         ];
         for (rec, expected) in cases {
             assert_eq!(connection_status(&rec, now), expected, "{:?}", rec);
@@ -182,20 +259,32 @@ mod tests {
         let now = 100_000.0;
         let mut c = record(Some("timeout"), 5, Some(now - 5000.0), false);
         c.last_attempt_at = Some(now - 60.0);
-        assert!(!is_due(&c, now, false), "a printer that has been off for a while is left alone");
+        assert!(
+            !is_due(&c, now, false),
+            "a printer that has been off for a while is left alone"
+        );
         assert!(is_due(&c, now, true), "Connect now ignores the wait");
         c.last_attempt_at = Some(now - 1800.0);
         assert!(is_due(&c, now, false));
         let mut open_jobs = record(Some("too_many_open_jobs"), 9, Some(now - 5000.0), false);
         open_jobs.last_attempt_at = Some(now - 60.0);
-        assert!(is_due(&open_jobs, now, false), "an error the user must fix is checked at every pass");
+        assert!(
+            is_due(&open_jobs, now, false),
+            "an error the user must fix is checked at every pass"
+        );
         assert!(is_due(&record(None, 0, None, false), now, false));
     }
 
     #[test]
     fn link_errors_know_whether_they_pass() {
         use crate::printer_link::LinkError;
-        for e in [LinkError::Timeout, LinkError::ConnectionRefused, LinkError::ConnectionReset, LinkError::ServerBusy, LinkError::Unreachable] {
+        for e in [
+            LinkError::Timeout,
+            LinkError::ConnectionRefused,
+            LinkError::ConnectionReset,
+            LinkError::ServerBusy,
+            LinkError::Unreachable,
+        ] {
             assert!(e.is_transient(), "{e:?}");
         }
         for e in [

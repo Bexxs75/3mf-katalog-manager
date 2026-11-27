@@ -31,7 +31,9 @@ impl TrustedProxies {
         let mut nets = Vec::new();
         for entry in list.split(',') {
             let entry = entry.trim();
-            let bad = || format!("KATALOG_TRUSTED_PROXIES: ungültiger Eintrag \"{entry}\" (erwartet IP oder IP/Präfix, kommagetrennt)");
+            let bad = || {
+                format!("KATALOG_TRUSTED_PROXIES: ungültiger Eintrag \"{entry}\" (erwartet IP oder IP/Präfix, kommagetrennt)")
+            };
             let (addr, prefix) = match entry.split_once('/') {
                 Some((a, p)) => (a, Some(p)),
                 None => (entry, None),
@@ -44,12 +46,18 @@ impl TrustedProxies {
                 Some(p) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => {
                     let p: u8 = p.parse().map_err(|_| bad())?;
                     // A mapped IPv6 prefix counts from the v6 start; shorten it to the v4 part.
-                    if was_mapped { p.checked_sub(96).ok_or_else(bad)? } else { p }
+                    if was_mapped {
+                        p.checked_sub(96).ok_or_else(bad)?
+                    } else {
+                        p
+                    }
                 }
                 Some(_) => return Err(bad()),
             };
             if prefix == 0 || prefix > max {
-                return Err(format!("KATALOG_TRUSTED_PROXIES: Präfix von \"{entry}\" außerhalb 1..={max}"));
+                return Err(format!(
+                    "KATALOG_TRUSTED_PROXIES: Präfix von \"{entry}\" außerhalb 1..={max}"
+                ));
             }
             nets.push((ip, prefix));
         }
@@ -132,7 +140,11 @@ impl Config {
             mode.push_str(" mit Upload");
         }
         if self.file_ops {
-            mode.push_str(if self.upload.is_some() { " und Dateiverwaltung" } else { " mit Dateiverwaltung" });
+            mode.push_str(if self.upload.is_some() {
+                " und Dateiverwaltung"
+            } else {
+                " mit Dateiverwaltung"
+            });
         }
         mode
     }
@@ -277,10 +289,19 @@ impl Config {
         });
         let companion_mb = positive_limit(&lookup, "KATALOG_COMPANION_MAX_MB", 1024, 4096)?;
         let file_ops = lookup("KATALOG_FILE_OPS").as_deref() == Some("1");
-        let file_ops_daily_limit = positive_limit(&lookup, "KATALOG_FILE_OPS_DAILY_LIMIT", 2000, u64::MAX)?;
-        let file_ops_ack = lookup("KATALOG_FILE_OPS_ACK").map(|v| v.split(',').map(str::to_owned).collect()).unwrap_or_default();
-        if file_ops && (!write || allow_no_auth || lookup("KATALOG_ALLOWED_HOSTS").is_none_or(|v| v.trim().is_empty())) {
-            return Err("Dateiverwaltung erfordert Schreibmodus, Anmeldung und explizite Hostliste".into());
+        let file_ops_daily_limit =
+            positive_limit(&lookup, "KATALOG_FILE_OPS_DAILY_LIMIT", 2000, u64::MAX)?;
+        let file_ops_ack = lookup("KATALOG_FILE_OPS_ACK")
+            .map(|v| v.split(',').map(str::to_owned).collect())
+            .unwrap_or_default();
+        if file_ops
+            && (!write
+                || allow_no_auth
+                || lookup("KATALOG_ALLOWED_HOSTS").is_none_or(|v| v.trim().is_empty()))
+        {
+            return Err(
+                "Dateiverwaltung erfordert Schreibmodus, Anmeldung und explizite Hostliste".into(),
+            );
         }
         let slicer_links = match lookup("KATALOG_SLICER_LINKS").as_deref() {
             None | Some("0") => None,
@@ -297,12 +318,17 @@ impl Config {
             .filter(|v| !v.is_empty())
             .map(|value| std::env::split_paths(&value).collect())
             .unwrap_or_default();
-        let printer_allow = PrinterAllow::parse(&lookup("KATALOG_PRINTER_ALLOW").unwrap_or_default())?;
+        let printer_allow =
+            PrinterAllow::parse(&lookup("KATALOG_PRINTER_ALLOW").unwrap_or_default())?;
         let mut config = Self {
             source_roots,
             printer_allow,
             slicer_links,
-            file_ops, file_ops_daily_limit, companion_max_bytes: companion_mb * 1024 * 1024, file_ops_ack, file_roots,
+            file_ops,
+            file_ops_daily_limit,
+            companion_max_bytes: companion_mb * 1024 * 1024,
+            file_ops_ack,
+            file_roots,
             static_dir,
             db_path,
             roots,
@@ -529,8 +555,8 @@ pub fn validate_upload_config(config: &mut Config) -> Result<(), String> {
             "Uploads erfordern KATALOG_WRITE=1, Anmeldung und KATALOG_ALLOWED_HOSTS".into(),
         );
     }
-    let journal=config.auth_file.with_file_name("web-uploads.json");
-    if journal==config.auth_file || validate_auth_path(&config.db_path,&journal).is_err(){
+    let journal = config.auth_file.with_file_name("web-uploads.json");
+    if journal == config.auth_file || validate_auth_path(&config.db_path, &journal).is_err() {
         return Err("Upload-Journal kollidiert mit Auth-Datei oder Katalog".into());
     }
     if upload.max_bytes == 0
@@ -626,15 +652,18 @@ pub fn validate_upload_config(config: &mut Config) -> Result<(), String> {
     // A real create/write/fsync/remove probe catches read-only mounts and ACLs.
     let mut nonce = [0u8; 16];
     getrandom::fill(&mut nonce).map_err(|_| "Upload-Schreibprüfung fehlgeschlagen".to_string())?;
-    let probe = format!(".upload-probe-{:032x}.part",u128::from_ne_bytes(nonce));
-    let directory=katalog_core::upload_fs::Directory::open(&upload.dir)
-        .map_err(|_|"KATALOG_UPLOAD_DIR ist nicht schreibbar".to_string())?;
-    let mut file=directory.create(&probe)
-        .map_err(|_|"KATALOG_UPLOAD_DIR ist nicht schreibbar".to_string())?;
+    let probe = format!(".upload-probe-{:032x}.part", u128::from_ne_bytes(nonce));
+    let directory = katalog_core::upload_fs::Directory::open(&upload.dir)
+        .map_err(|_| "KATALOG_UPLOAD_DIR ist nicht schreibbar".to_string())?;
+    let mut file = directory
+        .create(&probe)
+        .map_err(|_| "KATALOG_UPLOAD_DIR ist nicht schreibbar".to_string())?;
     use std::io::Write;
-    let result=file.write_all(b"upload probe").and_then(|_|file.sync_all());
+    let result = file
+        .write_all(b"upload probe")
+        .and_then(|_| file.sync_all());
     drop(file);
-    let removed=directory.unlink(&probe).and_then(|_|directory.sync());
+    let removed = directory.unlink(&probe).and_then(|_| directory.sync());
     result
         .and(removed)
         .map_err(|_| "KATALOG_UPLOAD_DIR ist nicht schreibbar".to_string())
@@ -644,8 +673,12 @@ pub fn validate_upload_config(config: &mut Config) -> Result<(), String> {
 /// The last name is not a journal but the file with a generated start password
 /// (`password::initial_password_path`); it is reserved the same way so that nothing else
 /// configured can be overwritten or deleted by it.
-pub const RESERVED_JOURNAL_NAMES: [&str; 4] =
-    ["web-fsops.json", "web-uploads.json", "web-restore.json", "web-initial-password.txt"];
+pub const RESERVED_JOURNAL_NAMES: [&str; 4] = [
+    "web-fsops.json",
+    "web-uploads.json",
+    "web-restore.json",
+    "web-initial-password.txt",
+];
 
 pub fn validate_auth_journal_name(path: &Path) -> Result<(), String> {
     for path in [path.to_path_buf(), resolved(path)?] {
@@ -715,10 +748,25 @@ fn checked_journal_path(db: Option<&Path>, auth: &Path, name: &str) -> Result<Pa
 
 pub(crate) fn validate_fileops_config(config: &Config) -> Result<(), String> {
     validate_password_path(Some(&config.db_path), &config.auth_file)?;
-    if config.file_ops && (!config.write || config.allow_no_auth || config.file_ops_daily_limit == 0 || config.allowed_hosts.as_ref().is_none_or(|h|h.is_empty() || h.iter().any(|v|parse_host(v).is_err()))) {
-        return Err("Dateiverwaltung erfordert Schreibmodus, Anmeldung, Hostliste und positive Tagesgrenze".into());
+    if config.file_ops
+        && (!config.write
+            || config.allow_no_auth
+            || config.file_ops_daily_limit == 0
+            || config
+                .allowed_hosts
+                .as_ref()
+                .is_none_or(|h| h.is_empty() || h.iter().any(|v| parse_host(v).is_err())))
+    {
+        return Err(
+            "Dateiverwaltung erfordert Schreibmodus, Anmeldung, Hostliste und positive Tagesgrenze"
+                .into(),
+        );
     }
-    if config.file_ops_ack.iter().any(|id|id.len()!=32 || !id.bytes().all(|b|b.is_ascii_hexdigit())) {
+    if config
+        .file_ops_ack
+        .iter()
+        .any(|id| id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
         return Err("KATALOG_FILE_OPS_ACK erwartet kommagetrennte Operations-IDs".into());
     }
     Ok(())
@@ -850,10 +898,33 @@ mod tests {
     #[test]
     fn the_companion_limit_defaults_to_1024_mib_and_is_validated() {
         assert_eq!(config(&[]).unwrap().companion_max_bytes, 1024 * 1024 * 1024);
-        assert_eq!(config(&[("KATALOG_COMPANION_MAX_MB", "1")]).unwrap().companion_max_bytes, 1024 * 1024);
-        assert_eq!(config(&[("KATALOG_COMPANION_MAX_MB", "4096")]).unwrap().companion_max_bytes, 4096 * 1024 * 1024);
-        for bad in ["", "0", "-1", "+1", " 1", "1.5", "4097", "abc", "999999999999999999999999"] {
-            assert!(config(&[("KATALOG_COMPANION_MAX_MB", bad)]).is_err(), "{bad}");
+        assert_eq!(
+            config(&[("KATALOG_COMPANION_MAX_MB", "1")])
+                .unwrap()
+                .companion_max_bytes,
+            1024 * 1024
+        );
+        assert_eq!(
+            config(&[("KATALOG_COMPANION_MAX_MB", "4096")])
+                .unwrap()
+                .companion_max_bytes,
+            4096 * 1024 * 1024
+        );
+        for bad in [
+            "",
+            "0",
+            "-1",
+            "+1",
+            " 1",
+            "1.5",
+            "4097",
+            "abc",
+            "999999999999999999999999",
+        ] {
+            assert!(
+                config(&[("KATALOG_COMPANION_MAX_MB", bad)]).is_err(),
+                "{bad}"
+            );
         }
     }
 
@@ -953,8 +1024,25 @@ mod tests {
         let base = [("KATALOG_TRUST_PROXY", "1")];
         let with = |list: &'static str| config(&[base[0], ("KATALOG_TRUSTED_PROXIES", list)]);
         // Missing, empty or broken lists stop the start; "everything" is not a proxy list.
-        assert!(config(&base).err().unwrap().contains("KATALOG_TRUSTED_PROXIES"));
-        for bad in ["", " ", ",", "10.0.0.1,", "nope", "10.0.0.0/33", "::1/129", "10.0.0.0/", "10.0.0.0/-1", "0.0.0.0/0", "::/0", "10.0.0.0/8/9", "10.0.0.1:80"] {
+        assert!(config(&base)
+            .err()
+            .unwrap()
+            .contains("KATALOG_TRUSTED_PROXIES"));
+        for bad in [
+            "",
+            " ",
+            ",",
+            "10.0.0.1,",
+            "nope",
+            "10.0.0.0/33",
+            "::1/129",
+            "10.0.0.0/",
+            "10.0.0.0/-1",
+            "0.0.0.0/0",
+            "::/0",
+            "10.0.0.0/8/9",
+            "10.0.0.1:80",
+        ] {
             assert!(with(bad).is_err(), "{bad:?} must be rejected");
         }
         let c = with("127.0.0.1, 10.0.0.0/8 ,fd00::/8,::1").unwrap();
@@ -980,11 +1068,28 @@ mod tests {
     }
     #[test]
     fn trusted_proxy_matching_covers_ipv4_ipv6_and_mapped_addresses() {
-        let t = TrustedProxies::parse("10.0.0.0/8,192.0.2.7,2001:db8::/32,::ffff:198.51.100.0/120").unwrap();
-        let yes = ["10.1.2.3", "192.0.2.7", "2001:db8:ffff::1", "::ffff:10.1.2.3", "198.51.100.9"];
-        let no = ["11.0.0.1", "192.0.2.8", "2001:db9::1", "::1", "198.51.101.9"];
-        for a in yes { assert!(t.contains(a.parse().unwrap()), "{a}"); }
-        for a in no { assert!(!t.contains(a.parse().unwrap()), "{a}"); }
+        let t = TrustedProxies::parse("10.0.0.0/8,192.0.2.7,2001:db8::/32,::ffff:198.51.100.0/120")
+            .unwrap();
+        let yes = [
+            "10.1.2.3",
+            "192.0.2.7",
+            "2001:db8:ffff::1",
+            "::ffff:10.1.2.3",
+            "198.51.100.9",
+        ];
+        let no = [
+            "11.0.0.1",
+            "192.0.2.8",
+            "2001:db9::1",
+            "::1",
+            "198.51.101.9",
+        ];
+        for a in yes {
+            assert!(t.contains(a.parse().unwrap()), "{a}");
+        }
+        for a in no {
+            assert!(!t.contains(a.parse().unwrap()), "{a}");
+        }
     }
     #[test]
     fn defaults_and_bootstrap_inputs() {
@@ -1033,19 +1138,26 @@ mod tests {
                 max_triangles: 1,
             },
         });
-        assert_eq!(c.mode_description(), "Schreibmodus mit Upload und Dateiverwaltung");
+        assert_eq!(
+            c.mode_description(),
+            "Schreibmodus mit Upload und Dateiverwaltung"
+        );
         c.file_ops = false;
         assert_eq!(c.mode_description(), "Schreibmodus mit Upload");
     }
     #[test]
     fn bind_port_zero_is_rejected() {
-        let Err(err) = config(&[("KATALOG_BIND", "127.0.0.1:0")]) else { panic!("port 0") };
+        let Err(err) = config(&[("KATALOG_BIND", "127.0.0.1:0")]) else {
+            panic!("port 0")
+        };
         assert!(err.contains("festen Port"), "{err}");
     }
     #[test]
     fn non_loopback_bind_without_allowed_hosts_is_rejected() {
         for bind in ["0.0.0.0:8080", "192.168.1.5:8080", "[::]:8080"] {
-            let Err(err) = config(&[("KATALOG_BIND", bind)]) else { panic!("{bind}") };
+            let Err(err) = config(&[("KATALOG_BIND", bind)]) else {
+                panic!("{bind}")
+            };
             assert!(err.contains("KATALOG_ALLOWED_HOSTS"), "{bind}: {err}");
         }
         assert!(config(&[
@@ -1139,14 +1251,28 @@ mod upload_journal_tests {
     #[test]
     fn journal_cannot_replace_auth_or_catalog() {
         for key in ["KATALOG_AUTH_FILE", "KATALOG_DB"] {
-            let result=Config::from_lookup(|name|match name {
-                "KATALOG_DB"=>Some(if key==name{"/tmp/web-uploads.json"}else{"/tmp/catalog.db"}.into()),
-                "KATALOG_AUTH_FILE"=>Some(if key==name{"/tmp/web-uploads.json"}else{"/tmp/web-auth.json"}.into()),
-                "KATALOG_ROOTS"=>Some("/models".into()),
-                "KATALOG_UPLOAD_DIR"=>Some("/models/uploads".into()),
-                "KATALOG_WRITE"=>Some("1".into()),
-                "KATALOG_ALLOWED_HOSTS"=>Some("localhost:8080".into()),
-                _=>None,
+            let result = Config::from_lookup(|name| match name {
+                "KATALOG_DB" => Some(
+                    if key == name {
+                        "/tmp/web-uploads.json"
+                    } else {
+                        "/tmp/catalog.db"
+                    }
+                    .into(),
+                ),
+                "KATALOG_AUTH_FILE" => Some(
+                    if key == name {
+                        "/tmp/web-uploads.json"
+                    } else {
+                        "/tmp/web-auth.json"
+                    }
+                    .into(),
+                ),
+                "KATALOG_ROOTS" => Some("/models".into()),
+                "KATALOG_UPLOAD_DIR" => Some("/models/uploads".into()),
+                "KATALOG_WRITE" => Some("1".into()),
+                "KATALOG_ALLOWED_HOSTS" => Some("localhost:8080".into()),
+                _ => None,
             });
             assert!(matches!(result,Err(message) if message.contains("kollidiert")));
         }

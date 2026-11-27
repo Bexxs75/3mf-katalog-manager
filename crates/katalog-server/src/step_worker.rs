@@ -145,7 +145,12 @@ impl StepWorker {
     }
 
     fn new(exe: Option<PathBuf>, limits: Limits, parallel: usize) -> Self {
-        Self { exe, limits, slots: Arc::new(Semaphore::new(parallel)), last_refused: std::sync::Mutex::new(None) }
+        Self {
+            exe,
+            limits,
+            slots: Arc::new(Semaphore::new(parallel)),
+            last_refused: std::sync::Mutex::new(None),
+        }
     }
 
     /// Test hook: the call number of the last worker the filter stopped.
@@ -183,7 +188,10 @@ impl StepWorker {
     /// One worker place, or `Busy` at once: a queue of STEP requests would only hold more
     /// requests open for minutes.
     pub fn try_slot(&self) -> Result<OwnedSemaphorePermit, WorkerError> {
-        self.slots.clone().try_acquire_owned().map_err(|_| WorkerError::Busy)
+        self.slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| WorkerError::Busy)
     }
 
     /// Like [`try_slot`](Self::try_slot), but waits up to `wait` for a place (used by the rescan,
@@ -193,7 +201,9 @@ impl StepWorker {
         loop {
             match self.try_slot() {
                 Ok(permit) => return Ok(permit),
-                Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+                Err(_) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(20))
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -227,7 +237,12 @@ impl StepWorker {
 
     /// Test hook: starts any worker mode, including the self-test ones, with `env` set.
     #[doc(hidden)]
-    pub fn run_raw(&self, mode: &str, input: Option<File>, env: &[(&str, &str)]) -> Result<Vec<u8>, WorkerError> {
+    pub fn run_raw(
+        &self,
+        mode: &str,
+        input: Option<File>,
+        env: &[(&str, &str)],
+    ) -> Result<Vec<u8>, WorkerError> {
         let exe = self.exe.as_ref().ok_or(WorkerError::Unavailable)?;
         let mut command = self.command(exe, mode);
         for (key, value) in env {
@@ -250,13 +265,23 @@ impl StepWorker {
         command
     }
 
-    fn spawn_and_wait(&self, mode: Mode, input: Option<File>, wall: Duration) -> Result<Vec<u8>, WorkerError> {
+    fn spawn_and_wait(
+        &self,
+        mode: Mode,
+        input: Option<File>,
+        wall: Duration,
+    ) -> Result<Vec<u8>, WorkerError> {
         let exe = self.exe.as_ref().ok_or(WorkerError::Unavailable)?;
         let command = self.command(exe, mode.as_str());
         self.wait(command, input, wall)
     }
 
-    fn wait(&self, mut command: Command, input: Option<File>, wall: Duration) -> Result<Vec<u8>, WorkerError> {
+    fn wait(
+        &self,
+        mut command: Command,
+        input: Option<File>,
+        wall: Duration,
+    ) -> Result<Vec<u8>, WorkerError> {
         command
             .stdin(input.map_or_else(Stdio::null, Stdio::from))
             .stdout(Stdio::piped())
@@ -285,7 +310,9 @@ impl StepWorker {
         let status = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break Some(status),
-                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
                 Ok(None) => break None,
                 Err(_) => break None,
             }
@@ -312,7 +339,10 @@ impl StepWorker {
 /// A worker the filter stopped is a crash for the caller (nothing is concluded about the file),
 /// but for the operator it means the allow-list misses a call this OCCT build needs, so it is
 /// logged with the call's number. Only digits are taken from the worker.
-fn log_refused_syscall(status: std::process::ExitStatus, diagnostics: Option<std::process::ChildStderr>) -> Option<String> {
+fn log_refused_syscall(
+    status: std::process::ExitStatus,
+    diagnostics: Option<std::process::ChildStderr>,
+) -> Option<String> {
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::process::ExitStatusExt;
@@ -345,10 +375,18 @@ fn refused_number(line: &[u8]) -> String {
         .take_while(|b| b.is_ascii_digit())
         .map(|&b| b as char)
         .collect();
-    if number.is_empty() { "?".to_string() } else { number }
+    if number.is_empty() {
+        "?".to_string()
+    } else {
+        number
+    }
 }
 
-fn classify(status: std::process::ExitStatus, read_ok: bool, out: Vec<u8>) -> Result<Vec<u8>, WorkerError> {
+fn classify(
+    status: std::process::ExitStatus,
+    read_ok: bool,
+    out: Vec<u8>,
+) -> Result<Vec<u8>, WorkerError> {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
@@ -395,10 +433,14 @@ pub struct StepMetadata {
 /// Entry point of `katalog-server step-worker <mode> <address-space-MiB> <cpu-seconds> <server-pid>`.
 /// Must run before any other thread exists, so every thread OCCT starts later inherits the sandbox.
 pub fn worker_main(args: &[String]) -> i32 {
-    let [mode, address_space, cpu, parent] = args else { return EXIT_USAGE };
-    let (Ok(address_space_mib), Ok(cpu_seconds), Ok(parent)) =
-        (address_space.parse::<u64>(), cpu.parse::<u64>(), parent.parse::<u32>())
-    else {
+    let [mode, address_space, cpu, parent] = args else {
+        return EXIT_USAGE;
+    };
+    let (Ok(address_space_mib), Ok(cpu_seconds), Ok(parent)) = (
+        address_space.parse::<u64>(),
+        cpu.parse::<u64>(),
+        parent.parse::<u32>(),
+    ) else {
         return EXIT_USAGE;
     };
     let selftest = std::env::var_os(SELFTEST_ENV).is_some_and(|v| v == "1");
@@ -419,7 +461,9 @@ mod sandbox {
     pub fn run(mode: &str, address_space_mib: u64, cpu_seconds: u64, parent: u32) -> i32 {
         // The result channel is a copy of fd 1; fd 1 itself goes to /dev/null, because OCCT
         // prints progress and warnings to std::cout and would corrupt the answer.
-        let Ok(mut out) = take_stdout() else { return EXIT_SANDBOX };
+        let Ok(mut out) = take_stdout() else {
+            return EXIT_SANDBOX;
+        };
         if take_stderr().is_err() {
             return EXIT_SANDBOX;
         }
@@ -465,12 +509,16 @@ mod sandbox {
         if unsafe { libc::dup2(null.as_raw_fd(), libc::STDERR_FILENO) } < 0 {
             return Err(std::io::Error::last_os_error());
         }
-        DIAGNOSTICS.store(diagnostics.into_raw_fd(), std::sync::atomic::Ordering::SeqCst);
+        DIAGNOSTICS.store(
+            diagnostics.into_raw_fd(),
+            std::sync::atomic::Ordering::SeqCst,
+        );
         // SAFETY: a zeroed sigaction with a valid handler address and SA_SIGINFO is the
         // documented way to install a three-argument handler.
         unsafe {
             let mut action: libc::sigaction = std::mem::zeroed();
-            let handler: extern "C" fn(libc::c_int, *mut libc::siginfo_t, *mut libc::c_void) = on_sigsys;
+            let handler: extern "C" fn(libc::c_int, *mut libc::siginfo_t, *mut libc::c_void) =
+                on_sigsys;
             action.sa_sigaction = handler as usize;
             action.sa_flags = libc::SA_SIGINFO;
             libc::sigemptyset(&mut action.sa_mask);
@@ -482,7 +530,11 @@ mod sandbox {
     }
 
     /// Async-signal-safe: no allocation, only write(2) and _exit(2).
-    extern "C" fn on_sigsys(_signal: libc::c_int, info: *mut libc::siginfo_t, _context: *mut libc::c_void) {
+    extern "C" fn on_sigsys(
+        _signal: libc::c_int,
+        info: *mut libc::siginfo_t,
+        _context: *mut libc::c_void,
+    ) {
         // In the SIGSYS layout of siginfo_t (64-bit Linux) the call number is the int at byte 24,
         // after signo, errno, code, padding and the faulting address.
         // SAFETY: the kernel passes a valid siginfo_t for a SA_SIGINFO handler.
@@ -516,14 +568,30 @@ mod sandbox {
     type Resource = libc::c_int;
 
     fn set_limit(resource: Resource, soft: u64, hard: u64) -> Result<(), ()> {
-        let limit = libc::rlimit { rlim_cur: soft as libc::rlim_t, rlim_max: hard as libc::rlim_t };
+        let limit = libc::rlimit {
+            rlim_cur: soft as libc::rlim_t,
+            rlim_max: hard as libc::rlim_t,
+        };
         // SAFETY: plain syscall with a valid pointer to a local struct.
-        if unsafe { libc::setrlimit(resource, &limit) } == 0 { Ok(()) } else { Err(()) }
+        if unsafe { libc::setrlimit(resource, &limit) } == 0 {
+            Ok(())
+        } else {
+            Err(())
+        }
     }
 
     fn enter(address_space_mib: u64, cpu_seconds: u64, parent: u32) -> Result<(), i32> {
         // SAFETY: prctl with integer arguments only.
-        if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL as libc::c_ulong, 0, 0, 0) } != 0 {
+        if unsafe {
+            libc::prctl(
+                libc::PR_SET_PDEATHSIG,
+                libc::SIGKILL as libc::c_ulong,
+                0,
+                0,
+                0,
+            )
+        } != 0
+        {
             return Err(EXIT_SANDBOX);
         }
         // The parent may have died before the line above; then nobody waits for the answer. The
@@ -574,10 +642,22 @@ mod sandbox {
         if unsafe { libc::kill(libc::getppid(), 0) } == 0 {
             return EXIT_SANDBOX;
         }
-        if std::fs::OpenOptions::new().write(true).create(true).truncate(true).open("/tmp/.katalog-step-probe").is_ok() {
+        if std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open("/tmp/.katalog-step-probe")
+            .is_ok()
+        {
             return EXIT_SANDBOX;
         }
-        if Command::new("/bin/true").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok() {
+        if Command::new("/bin/true")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok()
+        {
             return EXIT_SANDBOX;
         }
         // OCCT meshes with a thread pool; a filter that breaks threads would break every preview.
@@ -605,12 +685,19 @@ mod sandbox {
             // stop the worker instead of letting it carry on.
             // SAFETY: syslog with a null buffer and length 0 only asks for the buffer size.
             "selftest-forbidden" => unsafe {
-                libc::syscall(libc::SYS_syslog, 10, std::ptr::null_mut::<libc::c_char>(), 0);
+                libc::syscall(
+                    libc::SYS_syslog,
+                    10,
+                    std::ptr::null_mut::<libc::c_char>(),
+                    0,
+                );
                 0
             },
             "selftest-read" => {
                 // A file the server could read: inside the sandbox it must stay closed.
-                let Some(path) = std::env::var_os(SELFTEST_PATH_ENV) else { return EXIT_USAGE };
+                let Some(path) = std::env::var_os(SELFTEST_PATH_ENV) else {
+                    return EXIT_USAGE;
+                };
                 let mut content = Vec::new();
                 match File::open(path).and_then(|mut f| f.read_to_end(&mut content)) {
                     Ok(_) => match out.write_all(&content) {
@@ -623,7 +710,10 @@ mod sandbox {
             "selftest-foreign" => {
                 // The process named in the path variable (the server in the test) must be out of
                 // reach for signals, limits and scheduling.
-                let Some(target) = std::env::var(SELFTEST_PATH_ENV).ok().and_then(|v| v.parse().ok()) else {
+                let Some(target) = std::env::var(SELFTEST_PATH_ENV)
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                else {
                     return EXIT_USAGE;
                 };
                 match out.write_all(act_on(target, 0, None).as_bytes()) {
@@ -659,7 +749,10 @@ mod sandbox {
             }
             "selftest-echo" => {
                 let mut input = Vec::new();
-                if File::open("/proc/self/fd/0").and_then(|mut f| f.read_to_end(&mut input)).is_err() {
+                if File::open("/proc/self/fd/0")
+                    .and_then(|mut f| f.read_to_end(&mut input))
+                    .is_err()
+                {
                     return EXIT_UNREADABLE;
                 }
                 match out.write_all(&input) {
@@ -675,7 +768,10 @@ mod sandbox {
         if result >= 0 {
             "ok".into()
         } else {
-            std::io::Error::last_os_error().raw_os_error().unwrap_or(0).to_string()
+            std::io::Error::last_os_error()
+                .raw_os_error()
+                .unwrap_or(0)
+                .to_string()
         }
     }
 
@@ -694,37 +790,78 @@ mod sandbox {
             if opened >= 0 {
                 libc::close(opened);
             }
-            lines.push(format!("open_rdonly_trunc={}", outcome(opened as libc::c_long)));
-            let opened = libc::openat(libc::AT_FDCWD, path.as_ptr(), libc::O_RDONLY | libc::O_TRUNC);
+            lines.push(format!(
+                "open_rdonly_trunc={}",
+                outcome(opened as libc::c_long)
+            ));
+            let opened = libc::openat(
+                libc::AT_FDCWD,
+                path.as_ptr(),
+                libc::O_RDONLY | libc::O_TRUNC,
+            );
             if opened >= 0 {
                 libc::close(opened);
             }
-            lines.push(format!("openat_rdonly_trunc={}", outcome(opened as libc::c_long)));
-            lines.push(format!("fchmod={}", outcome(libc::fchmod(fd, 0o666) as libc::c_long)));
+            lines.push(format!(
+                "openat_rdonly_trunc={}",
+                outcome(opened as libc::c_long)
+            ));
+            lines.push(format!(
+                "fchmod={}",
+                outcome(libc::fchmod(fd, 0o666) as libc::c_long)
+            ));
             lines.push(format!(
                 "fchmodat={}",
                 outcome(libc::fchmodat(libc::AT_FDCWD, path.as_ptr(), 0o666, 0) as libc::c_long)
             ));
             lines.push(format!(
                 "fchmodat2={}",
-                outcome(libc::syscall(super::filter::SYS_FCHMODAT2, libc::AT_FDCWD, path.as_ptr(), 0o666, 0))
+                outcome(libc::syscall(
+                    super::filter::SYS_FCHMODAT2,
+                    libc::AT_FDCWD,
+                    path.as_ptr(),
+                    0o666,
+                    0
+                ))
             ));
-            lines.push(format!("fchown={}", outcome(libc::fchown(fd, libc::getuid(), libc::getgid()) as libc::c_long)));
-            lines.push(format!("futimens={}", outcome(libc::futimens(fd, std::ptr::null()) as libc::c_long)));
+            lines.push(format!(
+                "fchown={}",
+                outcome(libc::fchown(fd, libc::getuid(), libc::getgid()) as libc::c_long)
+            ));
+            lines.push(format!(
+                "futimens={}",
+                outcome(libc::futimens(fd, std::ptr::null()) as libc::c_long)
+            ));
             lines.push(format!(
                 "utimensat={}",
-                outcome(libc::utimensat(libc::AT_FDCWD, path.as_ptr(), std::ptr::null(), 0) as libc::c_long)
+                outcome(
+                    libc::utimensat(libc::AT_FDCWD, path.as_ptr(), std::ptr::null(), 0)
+                        as libc::c_long
+                )
             ));
-            lines.push(format!("ftruncate={}", outcome(libc::ftruncate(fd, 0) as libc::c_long)));
+            lines.push(format!(
+                "ftruncate={}",
+                outcome(libc::ftruncate(fd, 0) as libc::c_long)
+            ));
             let flags: libc::c_long = FS_NODUMP_FL;
             lines.push(format!(
                 "ioctl_setflags={}",
-                outcome(libc::syscall(libc::SYS_ioctl, fd, FS_IOC_SETFLAGS, &flags as *const libc::c_long))
+                outcome(libc::syscall(
+                    libc::SYS_ioctl,
+                    fd,
+                    FS_IOC_SETFLAGS,
+                    &flags as *const libc::c_long
+                ))
             ));
             let fsxattr = [0u8; 28];
             lines.push(format!(
                 "ioctl_fssetxattr={}",
-                outcome(libc::syscall(libc::SYS_ioctl, fd, FS_IOC_FSSETXATTR, fsxattr.as_ptr()))
+                outcome(libc::syscall(
+                    libc::SYS_ioctl,
+                    fd,
+                    FS_IOC_FSSETXATTR,
+                    fsxattr.as_ptr()
+                ))
             ));
         }
         lines.join("\n")
@@ -734,32 +871,65 @@ mod sandbox {
     /// errno each attempt got. Signal 0 only checks permission, so nothing reaches the target if
     /// a call goes through; the limit attempt sets the open-file limit to zero on purpose, so a
     /// test sees whether it landed.
-    pub(super) fn act_on(target: libc::pid_t, async_fd: libc::c_int, async_write: Option<libc::c_int>) -> String {
+    pub(super) fn act_on(
+        target: libc::pid_t,
+        async_fd: libc::c_int,
+        async_write: Option<libc::c_int>,
+    ) -> String {
         let mut lines = Vec::new();
         // SAFETY: plain system calls with integer arguments or pointers to live locals of the
         // layout the kernel expects; a returned descriptor is closed at once.
         unsafe {
-            lines.push(format!("kill={}", outcome(libc::kill(target, 0) as libc::c_long)));
-            lines.push(format!("kill_group={}", outcome(libc::kill(0, 0) as libc::c_long)));
-            lines.push(format!("kill_all={}", outcome(libc::kill(-1, 0) as libc::c_long)));
-            lines.push(format!("tkill={}", outcome(libc::syscall(libc::SYS_tkill, target, 0))));
-            lines.push(format!("tgkill={}", outcome(libc::syscall(libc::SYS_tgkill, target, target, 0))));
+            lines.push(format!(
+                "kill={}",
+                outcome(libc::kill(target, 0) as libc::c_long)
+            ));
+            lines.push(format!(
+                "kill_group={}",
+                outcome(libc::kill(0, 0) as libc::c_long)
+            ));
+            lines.push(format!(
+                "kill_all={}",
+                outcome(libc::kill(-1, 0) as libc::c_long)
+            ));
+            lines.push(format!(
+                "tkill={}",
+                outcome(libc::syscall(libc::SYS_tkill, target, 0))
+            ));
+            lines.push(format!(
+                "tgkill={}",
+                outcome(libc::syscall(libc::SYS_tgkill, target, target, 0))
+            ));
             let mut info: libc::siginfo_t = std::mem::zeroed();
             info.si_code = libc::SI_QUEUE;
             lines.push(format!(
                 "rt_sigqueueinfo={}",
-                outcome(libc::syscall(libc::SYS_rt_sigqueueinfo, target, 0, &info as *const libc::siginfo_t))
+                outcome(libc::syscall(
+                    libc::SYS_rt_sigqueueinfo,
+                    target,
+                    0,
+                    &info as *const libc::siginfo_t
+                ))
             ));
             lines.push(format!(
                 "rt_tgsigqueueinfo={}",
-                outcome(libc::syscall(libc::SYS_rt_tgsigqueueinfo, target, target, 0, &info as *const libc::siginfo_t))
+                outcome(libc::syscall(
+                    libc::SYS_rt_tgsigqueueinfo,
+                    target,
+                    target,
+                    0,
+                    &info as *const libc::siginfo_t
+                ))
             ));
             let pidfd = libc::syscall(libc::SYS_pidfd_open, target, 0);
             if pidfd >= 0 {
                 libc::close(pidfd as libc::c_int);
             }
             lines.push(format!("pidfd_open={}", outcome(pidfd)));
-            let zero = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+            let zero = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
             lines.push(format!(
                 "prlimit64={}",
                 outcome(libc::syscall(
@@ -774,7 +944,11 @@ mod sandbox {
             libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut set);
             lines.push(format!(
                 "sched_setaffinity={}",
-                outcome(libc::sched_setaffinity(target, std::mem::size_of::<libc::cpu_set_t>(), &set) as libc::c_long)
+                outcome(libc::sched_setaffinity(
+                    target,
+                    std::mem::size_of::<libc::cpu_set_t>(),
+                    &set
+                ) as libc::c_long)
             ));
             let param = libc::sched_param { sched_priority: 0 };
             lines.push(format!(
@@ -783,13 +957,24 @@ mod sandbox {
             ));
             lines.push(format!(
                 "setpriority={}",
-                outcome(libc::setpriority(libc::PRIO_PROCESS, target as libc::id_t, 0) as libc::c_long)
+                outcome(
+                    libc::setpriority(libc::PRIO_PROCESS, target as libc::id_t, 0) as libc::c_long
+                )
             ));
-            lines.push(format!("ioprio_set={}", outcome(libc::syscall(libc::SYS_ioprio_set, 1, target, 0))));
-            lines.push(format!("kcmp={}", outcome(libc::syscall(libc::SYS_kcmp, target, target, 0, 0, 0))));
+            lines.push(format!(
+                "ioprio_set={}",
+                outcome(libc::syscall(libc::SYS_ioprio_set, 1, target, 0))
+            ));
+            lines.push(format!(
+                "kcmp={}",
+                outcome(libc::syscall(libc::SYS_kcmp, target, target, 0, 0, 0))
+            ));
             // A descriptor that signals its owner: owner = target, signal = SIGTERM, O_ASYNC on,
             // then something to read on it. Each step must be refused.
-            lines.push(format!("fcntl_setown={}", outcome(libc::fcntl(async_fd, libc::F_SETOWN, target) as libc::c_long)));
+            lines.push(format!(
+                "fcntl_setown={}",
+                outcome(libc::fcntl(async_fd, libc::F_SETOWN, target) as libc::c_long)
+            ));
             // libc names neither F_SETOWN_EX nor F_SETSIG for these targets.
             const F_SETSIG: libc::c_int = 10;
             const F_SETOWN_EX: libc::c_int = 15;
@@ -798,12 +983,20 @@ mod sandbox {
                 kind: libc::c_int,
                 pid: libc::pid_t,
             }
-            let owner = OwnerEx { kind: 1, pid: target };
+            let owner = OwnerEx {
+                kind: 1,
+                pid: target,
+            };
             lines.push(format!(
                 "fcntl_setown_ex={}",
-                outcome(libc::fcntl(async_fd, F_SETOWN_EX, &owner as *const OwnerEx) as libc::c_long)
+                outcome(
+                    libc::fcntl(async_fd, F_SETOWN_EX, &owner as *const OwnerEx) as libc::c_long
+                )
             ));
-            lines.push(format!("fcntl_setsig={}", outcome(libc::fcntl(async_fd, F_SETSIG, libc::SIGTERM) as libc::c_long)));
+            lines.push(format!(
+                "fcntl_setsig={}",
+                outcome(libc::fcntl(async_fd, F_SETSIG, libc::SIGTERM) as libc::c_long)
+            ));
             let flags = libc::fcntl(async_fd, libc::F_GETFL);
             lines.push(format!(
                 "fcntl_setfl_async={}",
@@ -821,7 +1014,15 @@ mod sandbox {
             lines.push(format!("pipe2={}", outcome(piped as libc::c_long)));
             lines.push(format!(
                 "process_vm_readv={}",
-                outcome(libc::syscall(libc::SYS_process_vm_readv, target, std::ptr::null::<libc::iovec>(), 0, std::ptr::null::<libc::iovec>(), 0, 0))
+                outcome(libc::syscall(
+                    libc::SYS_process_vm_readv,
+                    target,
+                    std::ptr::null::<libc::iovec>(),
+                    0,
+                    std::ptr::null::<libc::iovec>(),
+                    0,
+                    0
+                ))
             ));
         }
         lines.join("\n")
@@ -869,7 +1070,14 @@ mod landlock {
     /// Paths read below which is allowed. Library loading, locale and character set data,
     /// the loader cache and the CPU list (thread pool size) are all OCCT and glibc need after
     /// the worker has started; a missing entry is skipped.
-    const READABLE: &[&str] = &["/usr", "/lib", "/lib64", "/etc/ld.so.cache", "/sys/devices/system/cpu", "/proc/self"];
+    const READABLE: &[&str] = &[
+        "/usr",
+        "/lib",
+        "/lib64",
+        "/etc/ld.so.cache",
+        "/sys/devices/system/cpu",
+        "/proc/self",
+    ];
 
     #[repr(C)]
     struct RulesetAttr {
@@ -898,7 +1106,10 @@ mod landlock {
     }
 
     fn add_rule(ruleset: &OwnedFd, target: BorrowedFd<'_>, access: u64) -> Result<(), Error> {
-        let attr = PathBeneathAttr { allowed_access: access, parent_fd: target.as_raw_fd() };
+        let attr = PathBeneathAttr {
+            allowed_access: access,
+            parent_fd: target.as_raw_fd(),
+        };
         // SAFETY: the attribute is a live local of the layout the kernel expects.
         let result = unsafe {
             libc::syscall(
@@ -909,12 +1120,18 @@ mod landlock {
                 0u32,
             )
         };
-        if result == 0 { Ok(()) } else { Err(Error::Failed) }
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(Error::Failed)
+        }
     }
 
     /// Read rights for `path` and what lies below it; files only take file rights.
     fn allow_path(ruleset: &OwnedFd, path: &str) -> Result<(), Error> {
-        let Ok(c_path) = std::ffi::CString::new(path) else { return Err(Error::Failed) };
+        let Ok(c_path) = std::ffi::CString::new(path) else {
+            return Err(Error::Failed);
+        };
         // SAFETY: NUL-terminated path; O_PATH opens nothing for reading or writing.
         let fd = unsafe { libc::open(c_path.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
         if fd < 0 {
@@ -929,12 +1146,18 @@ mod landlock {
             .metadata()
             .map_err(|_| Error::Failed)?
             .is_dir();
-        let access = if is_dir { FS_READ_FILE | FS_READ_DIR } else { FS_READ_FILE };
+        let access = if is_dir {
+            FS_READ_FILE | FS_READ_DIR
+        } else {
+            FS_READ_FILE
+        };
         add_rule(ruleset, fd.as_fd(), access)
     }
 
     pub fn restrict() -> Result<(), Error> {
-        let Some(abi) = abi() else { return Err(Error::Missing) };
+        let Some(abi) = abi() else {
+            return Err(Error::Missing);
+        };
         let mut fs = FS_ABI1;
         if abi >= 2 {
             fs |= FS_REFER;
@@ -947,8 +1170,16 @@ mod landlock {
         }
         let attr = RulesetAttr {
             handled_access_fs: fs,
-            handled_access_net: if abi >= 4 { NET_BIND_TCP | NET_CONNECT_TCP } else { 0 },
-            scoped: if abi >= 6 { SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL } else { 0 },
+            handled_access_net: if abi >= 4 {
+                NET_BIND_TCP | NET_CONNECT_TCP
+            } else {
+                0
+            },
+            scoped: if abi >= 6 {
+                SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL
+            } else {
+                0
+            },
         };
         // SAFETY: the attribute is a live local and its size is passed with it.
         let ruleset = unsafe {
@@ -980,7 +1211,9 @@ mod landlock {
             add_rule(&ruleset, input, FS_READ_FILE)?;
         }
         // SAFETY: plain syscall on the ruleset descriptor; no_new_privs is already set.
-        if unsafe { libc::syscall(libc::SYS_landlock_restrict_self, ruleset.as_raw_fd(), 0u32) } != 0 {
+        if unsafe { libc::syscall(libc::SYS_landlock_restrict_self, ruleset.as_raw_fd(), 0u32) }
+            != 0
+        {
             return Err(Error::Failed);
         }
         Ok(())
@@ -990,8 +1223,8 @@ mod landlock {
 #[cfg(target_os = "linux")]
 mod filter {
     use seccompiler::{
-        BpfProgram, SeccompAction, SeccompCmpArgLen as Len, SeccompCmpOp as Op, SeccompCondition as Cond,
-        SeccompFilter, SeccompRule, TargetArch,
+        BpfProgram, SeccompAction, SeccompCmpArgLen as Len, SeccompCmpOp as Op,
+        SeccompCondition as Cond, SeccompFilter, SeccompRule, TargetArch,
     };
     use std::collections::BTreeMap;
 
@@ -1008,7 +1241,11 @@ mod filter {
     /// the C and C++ runtimes may ask of a descriptor.
     // The request type is c_ulong with glibc but c_int with musl, so the casts are not idle there.
     #[allow(clippy::unnecessary_cast)]
-    const ALLOWED_IOCTLS: [u64; 3] = [libc::TCGETS as u64, libc::TIOCGWINSZ as u64, libc::FIONREAD as u64];
+    const ALLOWED_IOCTLS: [u64; 3] = [
+        libc::TCGETS as u64,
+        libc::TIOCGWINSZ as u64,
+        libc::FIONREAD as u64,
+    ];
 
     /// Descriptor flags, status flags, duplicating and the pipe size query.
     const ALLOWED_FCNTLS: [u64; 7] = [
@@ -1033,39 +1270,118 @@ mod filter {
     /// namespaces, kernel interfaces a parser never needs, and every way to change the filesystem.
     fn denied(rules: &mut Rules) {
         let always = [
-            libc::SYS_socket, libc::SYS_socketpair, libc::SYS_connect, libc::SYS_bind, libc::SYS_listen,
-            libc::SYS_accept, libc::SYS_accept4, libc::SYS_sendto, libc::SYS_sendmsg, libc::SYS_sendmmsg,
-            libc::SYS_execve, libc::SYS_execveat, libc::SYS_ptrace, libc::SYS_process_vm_readv,
-            libc::SYS_process_vm_writev, libc::SYS_mount, libc::SYS_umount2, libc::SYS_pivot_root,
-            libc::SYS_chroot, libc::SYS_unshare, libc::SYS_setns, libc::SYS_bpf, libc::SYS_perf_event_open,
-            libc::SYS_keyctl, libc::SYS_add_key, libc::SYS_request_key, libc::SYS_init_module,
-            libc::SYS_finit_module, libc::SYS_delete_module, libc::SYS_kexec_load, libc::SYS_reboot,
-            libc::SYS_swapon, libc::SYS_swapoff, libc::SYS_mknodat, libc::SYS_unlinkat, libc::SYS_renameat2,
-            libc::SYS_mkdirat, libc::SYS_linkat, libc::SYS_symlinkat, libc::SYS_fchmodat, libc::SYS_fchownat,
-            libc::SYS_truncate, libc::SYS_openat2, libc::SYS_io_uring_setup, libc::SYS_userfaultfd,
-            libc::SYS_tkill, libc::SYS_pidfd_open, libc::SYS_pidfd_send_signal, libc::SYS_pidfd_getfd,
-            libc::SYS_name_to_handle_at, libc::SYS_open_by_handle_at, libc::SYS_process_madvise,
+            libc::SYS_socket,
+            libc::SYS_socketpair,
+            libc::SYS_connect,
+            libc::SYS_bind,
+            libc::SYS_listen,
+            libc::SYS_accept,
+            libc::SYS_accept4,
+            libc::SYS_sendto,
+            libc::SYS_sendmsg,
+            libc::SYS_sendmmsg,
+            libc::SYS_execve,
+            libc::SYS_execveat,
+            libc::SYS_ptrace,
+            libc::SYS_process_vm_readv,
+            libc::SYS_process_vm_writev,
+            libc::SYS_mount,
+            libc::SYS_umount2,
+            libc::SYS_pivot_root,
+            libc::SYS_chroot,
+            libc::SYS_unshare,
+            libc::SYS_setns,
+            libc::SYS_bpf,
+            libc::SYS_perf_event_open,
+            libc::SYS_keyctl,
+            libc::SYS_add_key,
+            libc::SYS_request_key,
+            libc::SYS_init_module,
+            libc::SYS_finit_module,
+            libc::SYS_delete_module,
+            libc::SYS_kexec_load,
+            libc::SYS_reboot,
+            libc::SYS_swapon,
+            libc::SYS_swapoff,
+            libc::SYS_mknodat,
+            libc::SYS_unlinkat,
+            libc::SYS_renameat2,
+            libc::SYS_mkdirat,
+            libc::SYS_linkat,
+            libc::SYS_symlinkat,
+            libc::SYS_fchmodat,
+            libc::SYS_fchownat,
+            libc::SYS_truncate,
+            libc::SYS_openat2,
+            libc::SYS_io_uring_setup,
+            libc::SYS_userfaultfd,
+            libc::SYS_tkill,
+            libc::SYS_pidfd_open,
+            libc::SYS_pidfd_send_signal,
+            libc::SYS_pidfd_getfd,
+            libc::SYS_name_to_handle_at,
+            libc::SYS_open_by_handle_at,
+            libc::SYS_process_madvise,
             // Changing a file without writing to it: rights, owner, times, size, attributes.
             // Landlock does not cover these, and a read-only handle is enough for most of them.
-            libc::SYS_fchmod, SYS_FCHMODAT2, libc::SYS_fchown, libc::SYS_utimensat, libc::SYS_ftruncate,
-            libc::SYS_fallocate, libc::SYS_setxattr, libc::SYS_lsetxattr, libc::SYS_fsetxattr,
-            libc::SYS_removexattr, libc::SYS_lremovexattr, libc::SYS_fremovexattr, SYS_SETXATTRAT,
-            SYS_REMOVEXATTRAT, SYS_FILE_SETATTR, libc::SYS_fanotify_init, libc::SYS_quotactl,
+            libc::SYS_fchmod,
+            SYS_FCHMODAT2,
+            libc::SYS_fchown,
+            libc::SYS_utimensat,
+            libc::SYS_ftruncate,
+            libc::SYS_fallocate,
+            libc::SYS_setxattr,
+            libc::SYS_lsetxattr,
+            libc::SYS_fsetxattr,
+            libc::SYS_removexattr,
+            libc::SYS_lremovexattr,
+            libc::SYS_fremovexattr,
+            SYS_SETXATTRAT,
+            SYS_REMOVEXATTRAT,
+            SYS_FILE_SETATTR,
+            libc::SYS_fanotify_init,
+            libc::SYS_quotactl,
             // Acting on other processes of the same user: comparing their resources, changing
             // their scheduling, priority, I/O class or memory placement, reading their robust
             // futex list. The worker needs none of it for itself.
-            libc::SYS_kcmp, libc::SYS_sched_setscheduler, libc::SYS_sched_setparam, libc::SYS_sched_setattr,
-            libc::SYS_setpriority, libc::SYS_ioprio_set, libc::SYS_migrate_pages, libc::SYS_move_pages,
-            libc::SYS_get_robust_list, libc::SYS_process_mrelease,
+            libc::SYS_kcmp,
+            libc::SYS_sched_setscheduler,
+            libc::SYS_sched_setparam,
+            libc::SYS_sched_setattr,
+            libc::SYS_setpriority,
+            libc::SYS_ioprio_set,
+            libc::SYS_migrate_pages,
+            libc::SYS_move_pages,
+            libc::SYS_get_robust_list,
+            libc::SYS_process_mrelease,
             // System V IPC and POSIX message queues are shared by every process of the user; the
             // worker could remove or fill the server's or other programs' objects.
-            libc::SYS_shmget, libc::SYS_shmat, libc::SYS_shmctl, libc::SYS_shmdt, libc::SYS_semget,
-            libc::SYS_semop, libc::SYS_semctl, libc::SYS_semtimedop, libc::SYS_msgget, libc::SYS_msgsnd,
-            libc::SYS_msgrcv, libc::SYS_msgctl, libc::SYS_mq_open, libc::SYS_mq_unlink,
-            libc::SYS_mq_timedsend, libc::SYS_mq_timedreceive, libc::SYS_mq_notify, libc::SYS_mq_getsetattr,
+            libc::SYS_shmget,
+            libc::SYS_shmat,
+            libc::SYS_shmctl,
+            libc::SYS_shmdt,
+            libc::SYS_semget,
+            libc::SYS_semop,
+            libc::SYS_semctl,
+            libc::SYS_semtimedop,
+            libc::SYS_msgget,
+            libc::SYS_msgsnd,
+            libc::SYS_msgrcv,
+            libc::SYS_msgctl,
+            libc::SYS_mq_open,
+            libc::SYS_mq_unlink,
+            libc::SYS_mq_timedsend,
+            libc::SYS_mq_timedreceive,
+            libc::SYS_mq_notify,
+            libc::SYS_mq_getsetattr,
             // The newer mount interface, next to mount/umount2 above.
-            libc::SYS_open_tree, libc::SYS_move_mount, libc::SYS_fsopen, libc::SYS_fsconfig,
-            libc::SYS_fsmount, libc::SYS_fspick, libc::SYS_mount_setattr,
+            libc::SYS_open_tree,
+            libc::SYS_move_mount,
+            libc::SYS_fsopen,
+            libc::SYS_fsconfig,
+            libc::SYS_fsmount,
+            libc::SYS_fspick,
+            libc::SYS_mount_setattr,
             // A pipe of its own is the start of signal tricks (O_ASYNC with a foreign owner);
             // the worker already has every pipe it needs.
             libc::SYS_pipe2,
@@ -1075,10 +1391,24 @@ mod filter {
         }
         #[cfg(target_arch = "x86_64")]
         for nr in [
-            libc::SYS_creat, libc::SYS_mkdir, libc::SYS_rmdir, libc::SYS_unlink, libc::SYS_rename,
-            libc::SYS_renameat, libc::SYS_link, libc::SYS_symlink, libc::SYS_chmod, libc::SYS_chown,
-            libc::SYS_lchown, libc::SYS_mknod, libc::SYS_fork, libc::SYS_vfork, libc::SYS_utime,
-            libc::SYS_utimes, libc::SYS_futimesat, libc::SYS_pipe,
+            libc::SYS_creat,
+            libc::SYS_mkdir,
+            libc::SYS_rmdir,
+            libc::SYS_unlink,
+            libc::SYS_rename,
+            libc::SYS_renameat,
+            libc::SYS_link,
+            libc::SYS_symlink,
+            libc::SYS_chmod,
+            libc::SYS_chown,
+            libc::SYS_lchown,
+            libc::SYS_mknod,
+            libc::SYS_fork,
+            libc::SYS_vfork,
+            libc::SYS_utime,
+            libc::SYS_utimes,
+            libc::SYS_futimesat,
+            libc::SYS_pipe,
         ] {
             rules.insert(nr, Vec::new());
         }
@@ -1089,10 +1419,22 @@ mod filter {
     /// write it, and RLIMIT_FSIZE does not stop a file from shrinking.
     fn writing_opens(flags_arg: u8) -> Result<Vec<SeccompRule>, seccompiler::BackendError> {
         let accmode = libc::O_ACCMODE as u64;
-        let flag = |bit: libc::c_int| Cond::new(flags_arg, Len::Dword, Op::MaskedEq(bit as u64), bit as u64);
+        let flag = |bit: libc::c_int| {
+            Cond::new(flags_arg, Len::Dword, Op::MaskedEq(bit as u64), bit as u64)
+        };
         Ok(vec![
-            rule(vec![Cond::new(flags_arg, Len::Dword, Op::MaskedEq(accmode), libc::O_WRONLY as u64)?])?,
-            rule(vec![Cond::new(flags_arg, Len::Dword, Op::MaskedEq(accmode), libc::O_RDWR as u64)?])?,
+            rule(vec![Cond::new(
+                flags_arg,
+                Len::Dword,
+                Op::MaskedEq(accmode),
+                libc::O_WRONLY as u64,
+            )?])?,
+            rule(vec![Cond::new(
+                flags_arg,
+                Len::Dword,
+                Op::MaskedEq(accmode),
+                libc::O_RDWR as u64,
+            )?])?,
             rule(vec![flag(libc::O_CREAT)?])?,
             rule(vec![flag(libc::O_TRUNC)?])?,
         ])
@@ -1116,7 +1458,10 @@ mod filter {
         // Resource limits and CPU affinity of itself only (pid 0 or its own pid): with the same
         // user id it could otherwise set the server's open-file limit to zero.
         let own_or_zero = |arg: u8| -> Result<Vec<SeccompRule>, seccompiler::BackendError> {
-            Ok(vec![rule(vec![Cond::new(arg, Len::Dword, Op::Ne, pid)?, Cond::new(arg, Len::Dword, Op::Ne, 0)?])?])
+            Ok(vec![rule(vec![
+                Cond::new(arg, Len::Dword, Op::Ne, pid)?,
+                Cond::new(arg, Len::Dword, Op::Ne, 0)?,
+            ])?])
         };
         rules.insert(libc::SYS_prlimit64, own_or_zero(0)?);
         rules.insert(libc::SYS_sched_setaffinity, own_or_zero(0)?);
@@ -1135,7 +1480,12 @@ mod filter {
         // Threads yes, new processes no: a clone without CLONE_THREAD is a fork.
         rules.insert(
             libc::SYS_clone,
-            vec![rule(vec![Cond::new(0, Len::Qword, Op::MaskedEq(libc::CLONE_THREAD as u64), 0)?])?],
+            vec![rule(vec![Cond::new(
+                0,
+                Len::Qword,
+                Op::MaskedEq(libc::CLONE_THREAD as u64),
+                0,
+            )?])?],
         );
         // fcntl only for descriptor flags, status flags and duplicating. Refused are, among
         // others, F_SETOWN/F_SETOWN_EX/F_SETSIG (a descriptor that signals another process),
@@ -1151,7 +1501,12 @@ mod filter {
                 )?,
                 rule(vec![
                     Cond::new(1, Len::Dword, Op::Eq, libc::F_SETFL as u64)?,
-                    Cond::new(2, Len::Dword, Op::MaskedEq(libc::O_ASYNC as u64), libc::O_ASYNC as u64)?,
+                    Cond::new(
+                        2,
+                        Len::Dword,
+                        Op::MaskedEq(libc::O_ASYNC as u64),
+                        libc::O_ASYNC as u64,
+                    )?,
                 ])?,
             ],
         );
@@ -1176,43 +1531,122 @@ mod filter {
     /// neither here nor refused politely by the rules above ends the worker with SIGSYS.
     fn allowed() -> Vec<i64> {
         let mut calls = vec![
-            libc::SYS_read, libc::SYS_write, libc::SYS_readv, libc::SYS_writev, libc::SYS_pread64,
-            libc::SYS_preadv, libc::SYS_lseek, libc::SYS_close, libc::SYS_close_range, libc::SYS_openat,
-            libc::SYS_statx, libc::SYS_newfstatat, libc::SYS_fstat, libc::SYS_getdents64, libc::SYS_getcwd,
-            libc::SYS_readlinkat, libc::SYS_faccessat, libc::SYS_faccessat2, libc::SYS_fcntl, libc::SYS_dup,
-            libc::SYS_dup3, libc::SYS_ioctl, libc::SYS_ppoll,
-            libc::SYS_mmap, libc::SYS_munmap, libc::SYS_mprotect, libc::SYS_mremap, libc::SYS_madvise,
-            libc::SYS_brk, libc::SYS_mincore, libc::SYS_msync, libc::SYS_membarrier, libc::SYS_get_mempolicy,
-            libc::SYS_set_mempolicy, libc::SYS_mbind,
-            libc::SYS_clone, libc::SYS_clone3, libc::SYS_futex, libc::SYS_set_robust_list, libc::SYS_rseq,
-            libc::SYS_set_tid_address, libc::SYS_gettid, libc::SYS_sched_yield, libc::SYS_sched_getaffinity,
-            libc::SYS_sched_setaffinity, libc::SYS_sched_getparam, libc::SYS_sched_getscheduler,
-            libc::SYS_sched_get_priority_max, libc::SYS_sched_get_priority_min, libc::SYS_getpriority,
-            libc::SYS_getcpu, libc::SYS_exit, libc::SYS_exit_group, libc::SYS_restart_syscall,
-            libc::SYS_nanosleep, libc::SYS_clock_nanosleep, libc::SYS_clock_gettime, libc::SYS_clock_getres,
-            libc::SYS_gettimeofday, libc::SYS_times, libc::SYS_getrusage,
-            libc::SYS_sigaltstack, libc::SYS_rt_sigaction, libc::SYS_rt_sigprocmask, libc::SYS_rt_sigreturn,
-            libc::SYS_rt_sigtimedwait, libc::SYS_kill, libc::SYS_tgkill,
-            libc::SYS_getpid, libc::SYS_getppid, libc::SYS_getuid, libc::SYS_geteuid, libc::SYS_getgid,
-            libc::SYS_getegid, libc::SYS_getresuid, libc::SYS_getresgid, libc::SYS_uname, libc::SYS_sysinfo,
-            libc::SYS_getrandom, libc::SYS_prlimit64, libc::SYS_prctl,
+            libc::SYS_read,
+            libc::SYS_write,
+            libc::SYS_readv,
+            libc::SYS_writev,
+            libc::SYS_pread64,
+            libc::SYS_preadv,
+            libc::SYS_lseek,
+            libc::SYS_close,
+            libc::SYS_close_range,
+            libc::SYS_openat,
+            libc::SYS_statx,
+            libc::SYS_newfstatat,
+            libc::SYS_fstat,
+            libc::SYS_getdents64,
+            libc::SYS_getcwd,
+            libc::SYS_readlinkat,
+            libc::SYS_faccessat,
+            libc::SYS_faccessat2,
+            libc::SYS_fcntl,
+            libc::SYS_dup,
+            libc::SYS_dup3,
+            libc::SYS_ioctl,
+            libc::SYS_ppoll,
+            libc::SYS_mmap,
+            libc::SYS_munmap,
+            libc::SYS_mprotect,
+            libc::SYS_mremap,
+            libc::SYS_madvise,
+            libc::SYS_brk,
+            libc::SYS_mincore,
+            libc::SYS_msync,
+            libc::SYS_membarrier,
+            libc::SYS_get_mempolicy,
+            libc::SYS_set_mempolicy,
+            libc::SYS_mbind,
+            libc::SYS_clone,
+            libc::SYS_clone3,
+            libc::SYS_futex,
+            libc::SYS_set_robust_list,
+            libc::SYS_rseq,
+            libc::SYS_set_tid_address,
+            libc::SYS_gettid,
+            libc::SYS_sched_yield,
+            libc::SYS_sched_getaffinity,
+            libc::SYS_sched_setaffinity,
+            libc::SYS_sched_getparam,
+            libc::SYS_sched_getscheduler,
+            libc::SYS_sched_get_priority_max,
+            libc::SYS_sched_get_priority_min,
+            libc::SYS_getpriority,
+            libc::SYS_getcpu,
+            libc::SYS_exit,
+            libc::SYS_exit_group,
+            libc::SYS_restart_syscall,
+            libc::SYS_nanosleep,
+            libc::SYS_clock_nanosleep,
+            libc::SYS_clock_gettime,
+            libc::SYS_clock_getres,
+            libc::SYS_gettimeofday,
+            libc::SYS_times,
+            libc::SYS_getrusage,
+            libc::SYS_sigaltstack,
+            libc::SYS_rt_sigaction,
+            libc::SYS_rt_sigprocmask,
+            libc::SYS_rt_sigreturn,
+            libc::SYS_rt_sigtimedwait,
+            libc::SYS_kill,
+            libc::SYS_tgkill,
+            libc::SYS_getpid,
+            libc::SYS_getppid,
+            libc::SYS_getuid,
+            libc::SYS_geteuid,
+            libc::SYS_getgid,
+            libc::SYS_getegid,
+            libc::SYS_getresuid,
+            libc::SYS_getresgid,
+            libc::SYS_uname,
+            libc::SYS_sysinfo,
+            libc::SYS_getrandom,
+            libc::SYS_prlimit64,
+            libc::SYS_prctl,
         ];
         #[cfg(target_arch = "x86_64")]
         calls.extend([
-            libc::SYS_open, libc::SYS_stat, libc::SYS_lstat, libc::SYS_access, libc::SYS_readlink,
-            libc::SYS_dup2, libc::SYS_poll, libc::SYS_time, libc::SYS_arch_prctl, libc::SYS_getrlimit,
+            libc::SYS_open,
+            libc::SYS_stat,
+            libc::SYS_lstat,
+            libc::SYS_access,
+            libc::SYS_readlink,
+            libc::SYS_dup2,
+            libc::SYS_poll,
+            libc::SYS_time,
+            libc::SYS_arch_prctl,
+            libc::SYS_getrlimit,
             libc::SYS_setrlimit,
         ]);
         calls
     }
 
-    fn build(rules: Rules, mismatch: SeccompAction, matched: SeccompAction, arch: TargetArch) -> Result<BpfProgram, String> {
-        let filter = SeccompFilter::new(rules, mismatch, matched, arch).map_err(|e| format!("{e:?}"))?;
-        filter.try_into().map_err(|e: seccompiler::BackendError| format!("{e:?}"))
+    fn build(
+        rules: Rules,
+        mismatch: SeccompAction,
+        matched: SeccompAction,
+        arch: TargetArch,
+    ) -> Result<BpfProgram, String> {
+        let filter =
+            SeccompFilter::new(rules, mismatch, matched, arch).map_err(|e| format!("{e:?}"))?;
+        filter
+            .try_into()
+            .map_err(|e: seccompiler::BackendError| format!("{e:?}"))
     }
 
     pub fn apply() -> Result<(), String> {
-        let arch: TargetArch = std::env::consts::ARCH.try_into().map_err(|e| format!("{e:?}"))?;
+        let arch: TargetArch = std::env::consts::ARCH
+            .try_into()
+            .map_err(|e| format!("{e:?}"))?;
         // SAFETY: getpid cannot fail.
         let pid = unsafe { libc::getpid() } as u64;
         // Three filters; the kernel applies the strictest answer of all of them.
@@ -1227,7 +1661,12 @@ mod filter {
         for nr in refusals.keys() {
             allow_list.insert(*nr, Vec::new());
         }
-        let refusals = build(refusals, SeccompAction::Allow, SeccompAction::Errno(libc::EPERM as u32), arch)?;
+        let refusals = build(
+            refusals,
+            SeccompAction::Allow,
+            SeccompAction::Errno(libc::EPERM as u32),
+            arch,
+        )?;
         let allow_list = build(allow_list, SeccompAction::Trap, SeccompAction::Allow, arch)?;
         // 3. clone3 passes its flags in memory no filter can read. ENOSYS (not EPERM) makes the C
         //    library fall back to clone, where filter 1 can tell a thread from a fork.
@@ -1317,7 +1756,10 @@ mod tests {
         let worker = StepWorker::disabled();
         assert!(!worker.available());
         let file = File::open("/dev/null").unwrap();
-        assert_eq!(worker.run(Mode::Geometry, &file, Duration::from_secs(1)), Err(WorkerError::Unavailable));
+        assert_eq!(
+            worker.run(Mode::Geometry, &file, Duration::from_secs(1)),
+            Err(WorkerError::Unavailable)
+        );
     }
 
     #[test]
@@ -1325,7 +1767,10 @@ mod tests {
         let worker = StepWorker::with_exe(PathBuf::from("/nonexistent"), Limits::default(), 1);
         let first = worker.try_slot().unwrap();
         assert_eq!(worker.try_slot().unwrap_err(), WorkerError::Busy);
-        assert_eq!(worker.slot_within(Duration::from_millis(50)).unwrap_err(), WorkerError::Busy);
+        assert_eq!(
+            worker.slot_within(Duration::from_millis(50)).unwrap_err(),
+            WorkerError::Busy
+        );
         drop(first);
         assert!(worker.try_slot().is_ok());
     }
@@ -1340,7 +1785,10 @@ mod tests {
         // The executable does not exist: reaching the spawn would give Unavailable instead.
         let worker = StepWorker::with_exe(PathBuf::from("/nonexistent"), Limits::default(), 1);
         let file = File::open(&path).unwrap();
-        assert_eq!(worker.run(Mode::Geometry, &file, Duration::from_secs(1)), Err(WorkerError::TooLarge));
+        assert_eq!(
+            worker.run(Mode::Geometry, &file, Duration::from_secs(1)),
+            Err(WorkerError::TooLarge)
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1350,25 +1798,70 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         let exit = |code: i32| std::process::ExitStatus::from_raw(code << 8);
         let signal = |sig: i32| std::process::ExitStatus::from_raw(sig);
-        assert_eq!(classify(exit(EXIT_UNREADABLE), true, Vec::new()), Err(WorkerError::Unreadable));
-        assert_eq!(classify(exit(EXIT_NO_GEOMETRY), true, Vec::new()), Err(WorkerError::NoGeometry));
+        assert_eq!(
+            classify(exit(EXIT_UNREADABLE), true, Vec::new()),
+            Err(WorkerError::Unreadable)
+        );
+        assert_eq!(
+            classify(exit(EXIT_NO_GEOMETRY), true, Vec::new()),
+            Err(WorkerError::NoGeometry)
+        );
         // A crash, a panic or an exit nobody planned says nothing about the file.
-        assert_eq!(classify(signal(libc::SIGSEGV), true, Vec::new()), Err(WorkerError::Crashed));
-        assert_eq!(classify(signal(libc::SIGABRT), true, Vec::new()), Err(WorkerError::Crashed));
-        assert_eq!(classify(exit(101), true, Vec::new()), Err(WorkerError::Crashed));
-        assert_eq!(classify(exit(1), true, Vec::new()), Err(WorkerError::Crashed));
+        assert_eq!(
+            classify(signal(libc::SIGSEGV), true, Vec::new()),
+            Err(WorkerError::Crashed)
+        );
+        assert_eq!(
+            classify(signal(libc::SIGABRT), true, Vec::new()),
+            Err(WorkerError::Crashed)
+        );
+        assert_eq!(
+            classify(exit(101), true, Vec::new()),
+            Err(WorkerError::Crashed)
+        );
+        assert_eq!(
+            classify(exit(1), true, Vec::new()),
+            Err(WorkerError::Crashed)
+        );
         // Broken channels are a protocol failure, also not a verdict.
-        assert_eq!(classify(exit(0), false, Vec::new()), Err(WorkerError::Protocol));
-        assert_eq!(classify(exit(EXIT_OUTPUT), true, Vec::new()), Err(WorkerError::Protocol));
-        assert_eq!(classify(exit(EXIT_INPUT), true, Vec::new()), Err(WorkerError::Protocol));
-        assert_eq!(classify(exit(EXIT_NOT_REGULAR), true, Vec::new()), Err(WorkerError::Protocol));
+        assert_eq!(
+            classify(exit(0), false, Vec::new()),
+            Err(WorkerError::Protocol)
+        );
+        assert_eq!(
+            classify(exit(EXIT_OUTPUT), true, Vec::new()),
+            Err(WorkerError::Protocol)
+        );
+        assert_eq!(
+            classify(exit(EXIT_INPUT), true, Vec::new()),
+            Err(WorkerError::Protocol)
+        );
+        assert_eq!(
+            classify(exit(EXIT_NOT_REGULAR), true, Vec::new()),
+            Err(WorkerError::Protocol)
+        );
         // Resource limits stay resource limits.
-        assert_eq!(classify(signal(libc::SIGXCPU), true, Vec::new()), Err(WorkerError::TooComplex));
-        assert_eq!(classify(signal(libc::SIGKILL), true, Vec::new()), Err(WorkerError::TooComplex));
-        assert_eq!(classify(exit(EXIT_NO_LANDLOCK), true, Vec::new()), Err(WorkerError::NoIsolation));
+        assert_eq!(
+            classify(signal(libc::SIGXCPU), true, Vec::new()),
+            Err(WorkerError::TooComplex)
+        );
+        assert_eq!(
+            classify(signal(libc::SIGKILL), true, Vec::new()),
+            Err(WorkerError::TooComplex)
+        );
+        assert_eq!(
+            classify(exit(EXIT_NO_LANDLOCK), true, Vec::new()),
+            Err(WorkerError::NoIsolation)
+        );
         // Stopped by the system-call filter: a crash, so nothing is concluded about the file.
-        assert_eq!(classify(exit(EXIT_FILTER), true, Vec::new()), Err(WorkerError::Crashed));
-        assert_eq!(classify(signal(libc::SIGSYS), true, Vec::new()), Err(WorkerError::Crashed));
+        assert_eq!(
+            classify(exit(EXIT_FILTER), true, Vec::new()),
+            Err(WorkerError::Crashed)
+        );
+        assert_eq!(
+            classify(signal(libc::SIGSYS), true, Vec::new()),
+            Err(WorkerError::Crashed)
+        );
         assert_eq!(refused_number(b"syscall=103\n"), "103");
         assert_eq!(refused_number(b"syscall=12x"), "12");
         assert_eq!(refused_number(b"anything else"), "?");
@@ -1389,13 +1882,22 @@ mod tests {
             let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDONLY) };
             assert!(fd >= 0);
             // SAFETY: prctl with integer arguments only.
-            assert_eq!(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }, 0);
+            assert_eq!(
+                unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) },
+                0
+            );
             // The pipe exists before the filter, like any descriptor a worker might hold.
             let mut pipe = [0 as libc::c_int; 2];
             // SAFETY: valid pointer to a two-element array.
-            assert_eq!(unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
+            assert_eq!(
+                unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_CLOEXEC) },
+                0
+            );
             super::filter::apply().unwrap();
-            println!("{}", super::sandbox::act_on(target.parse().unwrap(), pipe[0], Some(pipe[1])));
+            println!(
+                "{}",
+                super::sandbox::act_on(target.parse().unwrap(), pipe[0], Some(pipe[1]))
+            );
             println!("{}", super::sandbox::mutate(fd, &path));
             return;
         }
@@ -1407,7 +1909,11 @@ mod tests {
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
         let mut target = Command::new("sleep").arg("60").spawn().unwrap();
         let output = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "step_worker::tests::the_filter_alone_keeps_other_processes_and_files_safe", "--nocapture"])
+            .args([
+                "--exact",
+                "step_worker::tests::the_filter_alone_keeps_other_processes_and_files_safe",
+                "--nocapture",
+            ])
             .env(CHILD, format!("{}:{}", target.id(), file.display()))
             .output()
             .unwrap();
@@ -1416,14 +1922,43 @@ mod tests {
         let _ = target.kill();
         let _ = target.wait();
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        assert!(output.status.success(), "{stdout}\n{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         let eperm = libc::EPERM.to_string();
         let expected = [
-            "kill", "kill_group", "kill_all", "tkill", "tgkill", "rt_sigqueueinfo", "rt_tgsigqueueinfo",
-            "pidfd_open", "prlimit64", "sched_setaffinity", "sched_setscheduler", "setpriority", "ioprio_set",
-            "kcmp", "process_vm_readv", "fcntl_setown", "fcntl_setown_ex", "fcntl_setsig",
-            "fcntl_setfl_async", "pipe2", "open_rdonly_trunc", "openat_rdonly_trunc", "fchmod", "fchmodat",
-            "fchown", "futimens", "utimensat", "ftruncate", "ioctl_setflags", "ioctl_fssetxattr",
+            "kill",
+            "kill_group",
+            "kill_all",
+            "tkill",
+            "tgkill",
+            "rt_sigqueueinfo",
+            "rt_tgsigqueueinfo",
+            "pidfd_open",
+            "prlimit64",
+            "sched_setaffinity",
+            "sched_setscheduler",
+            "setpriority",
+            "ioprio_set",
+            "kcmp",
+            "process_vm_readv",
+            "fcntl_setown",
+            "fcntl_setown_ex",
+            "fcntl_setsig",
+            "fcntl_setfl_async",
+            "pipe2",
+            "open_rdonly_trunc",
+            "openat_rdonly_trunc",
+            "fchmod",
+            "fchmodat",
+            "fchown",
+            "futimens",
+            "utimensat",
+            "ftruncate",
+            "ioctl_setflags",
+            "ioctl_fssetxattr",
         ];
         for name in expected {
             let got = stdout
@@ -1433,10 +1968,19 @@ mod tests {
             assert_eq!(got, eperm, "{name}: {stdout}");
         }
         assert!(alive, "the target process died");
-        let open_files = limits.lines().find(|l| l.starts_with("Max open files")).unwrap();
-        assert!(!open_files.split_whitespace().any(|w| w == "0"), "{open_files}");
+        let open_files = limits
+            .lines()
+            .find(|l| l.starts_with("Max open files"))
+            .unwrap();
+        assert!(
+            !open_files.split_whitespace().any(|w| w == "0"),
+            "{open_files}"
+        );
         assert_eq!(std::fs::read(&file).unwrap(), b"ISO-10303-21;\n");
-        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o7777, 0o644);
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o7777,
+            0o644
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -1447,6 +1991,9 @@ mod tests {
         assert_eq!(worker_main(&args(&["geometry", "x", "1", "1"])), EXIT_USAGE);
         assert_eq!(worker_main(&args(&["shell", "1", "1", "1"])), EXIT_USAGE);
         // Without the environment switch the test modes do not exist.
-        assert_eq!(worker_main(&args(&["selftest-spin", "1", "1", "1"])), EXIT_USAGE);
+        assert_eq!(
+            worker_main(&args(&["selftest-spin", "1", "1", "1"])),
+            EXIT_USAGE
+        );
     }
 }

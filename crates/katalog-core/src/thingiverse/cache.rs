@@ -9,11 +9,17 @@ pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Key {
-    Search { query: String, page: u32 },
+    Search {
+        query: String,
+        page: u32,
+    },
     Thing(u64),
     /// Addresses of images and page of a thing seen in a result.
     Refs(u64),
-    Image { id: u64, large: bool },
+    Image {
+        id: u64,
+        large: bool,
+    },
 }
 
 struct Entry<V> {
@@ -35,11 +41,19 @@ impl<V: Clone> Default for Cache<V> {
 
 impl<V: Clone> Cache<V> {
     pub fn new() -> Self {
-        Cache { entries: HashMap::new(), total: 0 }
+        Cache {
+            entries: HashMap::new(),
+            total: 0,
+        }
     }
 
     fn expire(&mut self, now: f64) {
-        let stale: Vec<Key> = self.entries.iter().filter(|(_, e)| now - e.at >= TTL_S).map(|(k, _)| k.clone()).collect();
+        let stale: Vec<Key> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| now - e.at >= TTL_S)
+            .map(|(k, _)| k.clone())
+            .collect();
         for k in stale {
             self.remove(&k);
         }
@@ -65,14 +79,25 @@ impl<V: Clone> Cache<V> {
             return;
         }
         while self.total + bytes > MAX_BYTES {
-            let oldest = self.entries.iter().min_by(|a, b| a.1.at.total_cmp(&b.1.at)).map(|(k, _)| k.clone());
+            let oldest = self
+                .entries
+                .iter()
+                .min_by(|a, b| a.1.at.total_cmp(&b.1.at))
+                .map(|(k, _)| k.clone());
             match oldest {
                 Some(k) => self.remove(&k),
                 None => break,
             }
         }
         self.total += bytes;
-        self.entries.insert(key, Entry { at: now, bytes, value });
+        self.entries.insert(
+            key,
+            Entry {
+                at: now,
+                bytes,
+                value,
+            },
+        );
     }
 
     pub fn clear(&mut self) {
@@ -128,7 +153,11 @@ mod tests {
         assert_eq!(c.get(&k(0), 10.0), None, "the oldest was evicted");
         assert_eq!(c.get(&k(9), 10.0), Some(9));
         c.put(k(99), 1, MAX_BYTES + 1, 11.0);
-        assert_eq!(c.get(&k(99), 11.0), None, "an entry above the budget is not kept");
+        assert_eq!(
+            c.get(&k(99), 11.0),
+            None,
+            "an entry above the budget is not kept"
+        );
     }
 
     #[test]

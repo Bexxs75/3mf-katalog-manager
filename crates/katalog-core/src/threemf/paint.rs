@@ -63,16 +63,25 @@ pub fn dominant(areas: &[(u8, f32)], unpainted: u8) -> u8 {
 #[cfg(test)]
 pub fn dominant_state(code: &str) -> Option<PaintState> {
     let paint = decode(code)?;
-    Some(PaintState { state: dominant(&paint.areas, 0), split: paint.split })
+    Some(PaintState {
+        state: dominant(&paint.areas, 0),
+        split: paint.split,
+    })
 }
 
 /// `None` for an empty, overlong or malformed string.
 pub fn decode(code: &str) -> Option<Paint> {
     let bytes = code.as_bytes();
-    if bytes.is_empty() || bytes.len() > MAX_PAINT_DIGITS || !bytes.iter().all(u8::is_ascii_hexdigit) {
+    if bytes.is_empty()
+        || bytes.len() > MAX_PAINT_DIGITS
+        || !bytes.iter().all(u8::is_ascii_hexdigit)
+    {
         return None;
     }
-    let mut digits = bytes.iter().rev().map(|b| (*b as char).to_digit(16).unwrap_or(0) as u8);
+    let mut digits = bytes
+        .iter()
+        .rev()
+        .map(|b| (*b as char).to_digit(16).unwrap_or(0) as u8);
     let mut areas = [0.0f64; 64];
     let mut split = false;
     // Area share of each node still to be read, last-read child on top.
@@ -107,8 +116,12 @@ pub fn decode(code: &str) -> Option<Paint> {
         };
         pending.extend(shares.iter().rev().map(|share| weight * share));
     }
-    let areas = areas.iter().enumerate().filter(|(_, area)| **area > 0.0)
-        .map(|(state, area)| (state as u8, *area as f32)).collect();
+    let areas = areas
+        .iter()
+        .enumerate()
+        .filter(|(_, area)| **area > 0.0)
+        .map(|(state, area)| (state as u8, *area as f32))
+        .collect();
     Some(Paint { areas, split })
 }
 
@@ -117,7 +130,10 @@ mod tests {
     use super::*;
 
     fn leaf(state: u8) -> PaintState {
-        PaintState { state, split: false }
+        PaintState {
+            state,
+            split: false,
+        }
     }
 
     #[test]
@@ -141,7 +157,13 @@ mod tests {
     #[test]
     fn three_side_split_picks_the_state_with_most_quarters() {
         // Root 0x3, then four leaves (read right to left): 8, 8, 4, 0.
-        assert_eq!(dominant_state("04883"), Some(PaintState { state: 2, split: true }));
+        assert_eq!(
+            dominant_state("04883"),
+            Some(PaintState {
+                state: 2,
+                split: true
+            })
+        );
     }
 
     #[test]
@@ -149,16 +171,34 @@ mod tests {
         // Root: two split sides, special side 0 (0x2). Children in reading
         // order: half (state 1), quarter (state 2), quarter (state 2). The
         // tie between one half and two quarters keeps the lower state.
-        assert_eq!(dominant_state("8842"), Some(PaintState { state: 1, split: true }));
+        assert_eq!(
+            dominant_state("8842"),
+            Some(PaintState {
+                state: 1,
+                split: true
+            })
+        );
         // Half with state 2 wins over two quarters of different states.
-        assert_eq!(dominant_state("0C482"), Some(PaintState { state: 2, split: true }));
+        assert_eq!(
+            dominant_state("0C482"),
+            Some(PaintState {
+                state: 2,
+                split: true
+            })
+        );
     }
 
     #[test]
     fn nested_splits_multiply_area_shares() {
         // Root halves (0x1): first child splits again into halves of states
         // 1 and 2 (0x1, 4, 8), second child is state 2 (8): state 2 = 3/4.
-        assert_eq!(dominant_state("88411"), Some(PaintState { state: 2, split: true }));
+        assert_eq!(
+            dominant_state("88411"),
+            Some(PaintState {
+                state: 2,
+                split: true
+            })
+        );
     }
 
     #[test]

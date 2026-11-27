@@ -13,18 +13,18 @@ pub use katalog_core::obj;
 // Printer connection: connection and sync logic.
 pub use katalog_core::printer_link;
 pub use katalog_core::safe_file;
-mod slicers;
 mod single_instance;
+mod slicers;
 #[cfg(feature = "step-preview")]
 pub use katalog_core::step;
 pub use katalog_core::stl;
 pub use katalog_core::tagging;
 pub use katalog_core::threemf;
 mod addons;
-mod updater;
 mod startup;
 mod startup_error;
 mod tray;
+mod updater;
 
 use std::sync::Mutex;
 
@@ -32,25 +32,29 @@ use tauri::Manager;
 
 /// Connection, migration report, catalog path, trash folder and the instance lock.
 type StorageResult = Result<
-    (rusqlite::Connection, Option<db::MigrationReport>, std::path::PathBuf, std::path::PathBuf, Option<db::instance_lock::InstanceLock>),
+    (
+        rusqlite::Connection,
+        Option<db::MigrationReport>,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        Option<db::instance_lock::InstanceLock>,
+    ),
     startup_error::StartupFailure,
 >;
 
 /// Opens everything startup needs from disk. Failures are returned with the offending
 /// path so the user can be told what to fix. Folder checks precede catalog writes;
 /// opening the catalog can migrate it before a later database operation fails.
-fn open_storage(
-    app: &tauri::App,
-) -> StorageResult {
+fn open_storage(app: &tauri::App) -> StorageResult {
     use startup_error::{StartupFailure, StartupStage};
-    let app_data_dir = app.path().app_data_dir()
+    let app_data_dir = app
+        .path()
+        .app_data_dir()
         .map_err(|e| StartupFailure::new(StartupStage::DataFolder, std::path::Path::new(""), e))?;
     open_storage_at(&app_data_dir)
 }
 
-fn open_storage_at(
-    app_data_dir: &std::path::Path,
-) -> StorageResult {
+fn open_storage_at(app_data_dir: &std::path::Path) -> StorageResult {
     use startup_error::{StartupFailure, StartupStage};
     std::fs::create_dir_all(app_data_dir)
         .map_err(|e| StartupFailure::new(StartupStage::DataFolder, app_data_dir, e))?;
@@ -60,8 +64,12 @@ fn open_storage_at(
         .map_err(|e| StartupFailure::new(StartupStage::TrashFolder, &trash_dir, e))?;
     let db_path = app_data_dir.join("catalog.db");
     let db_path = if db_path.exists() {
-        db_path.canonicalize().map_err(|e| StartupFailure::new(StartupStage::Catalog, &db_path, e))?
-    } else { db_path };
+        db_path
+            .canonicalize()
+            .map_err(|e| StartupFailure::new(StartupStage::Catalog, &db_path, e))?
+    } else {
+        db_path
+    };
     let instance_lock = db::instance_lock::InstanceLock::from_env(&db_path, "desktop")
         .map_err(|e| StartupFailure::new(StartupStage::Catalog, &db_path, e))?;
     let (conn, migration_report) = db::connect_with_report(&db_path)
@@ -96,11 +104,17 @@ fn sensitive_dirs(app: &tauri::AppHandle) -> Vec<std::path::PathBuf> {
         dirs.push(home.join("Library"));
     }
     #[cfg(target_os = "linux")]
-    for root in ["/etc", "/usr", "/bin", "/sbin", "/boot", "/root", "/var", "/sys", "/proc", "/dev"] {
+    for root in [
+        "/etc", "/usr", "/bin", "/sbin", "/boot", "/root", "/var", "/sys", "/proc", "/dev",
+    ] {
         dirs.push(std::path::PathBuf::from(root));
     }
     #[cfg(target_os = "windows")]
-    for root in ["C:\\Windows", "C:\\Program Files", "C:\\Program Files (x86)"] {
+    for root in [
+        "C:\\Windows",
+        "C:\\Program Files",
+        "C:\\Program Files (x86)",
+    ] {
         dirs.push(std::path::PathBuf::from(root));
     }
     dirs
@@ -108,7 +122,10 @@ fn sensitive_dirs(app: &tauri::AppHandle) -> Vec<std::path::PathBuf> {
 
 /// The report call of a slicer: 0 = ticket written. The inbox lies in the app data folder, which is found
 /// without the app (same rule as Tauri's `app_data_dir`). Nothing is printed on success.
-fn report_sliced_and_exit_code(request: Result<std::path::PathBuf, katalog_core::slicer_report::ReportError>, identifier: &str) -> i32 {
+fn report_sliced_and_exit_code(
+    request: Result<std::path::PathBuf, katalog_core::slicer_report::ReportError>,
+    identifier: &str,
+) -> i32 {
     use katalog_core::slicer_report as report;
     let Some(base) = dirs::data_dir() else {
         eprintln!("3MF Katalog Manager: the data folder of the user is unknown");
@@ -130,9 +147,14 @@ pub fn run() {
     let context = tauri::generate_context!();
     // A slicer reports a sliced file (`--report-sliced <file>`): leave a ticket in the inbox and end.
     // Before the window and before any database access, so it works while the program is open, closed or busy.
-    let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
+    let args: Vec<String> = std::env::args_os()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     if let Some(request) = katalog_core::slicer_report::report_request(&args) {
-        std::process::exit(report_sliced_and_exit_code(request, &context.config().identifier));
+        std::process::exit(report_sliced_and_exit_code(
+            request,
+            &context.config().identifier,
+        ));
     }
     let mut builder = tauri::Builder::default();
     let allow_multiple = std::env::var(single_instance::ALLOW_MULTIPLE_ENV).ok();
@@ -140,7 +162,10 @@ pub fn run() {
         // The singleton must claim its lock before any other plugin initializes.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             // Files of the second start wait in the backend; the frontend collects them.
-            commands::queue_and_notify(app, commands::open_requests_from_args(&args, std::path::Path::new(&cwd)));
+            commands::queue_and_notify(
+                app,
+                commands::open_requests_from_args(&args, std::path::Path::new(&cwd)),
+            );
             // A second start also wakes the intake of slicer reports (a start with `--report-sliced` ends before it gets here).
             commands::ingest_and_notify(app);
             if let Some(window) = app.get_webview_window("main") {
@@ -151,7 +176,9 @@ pub fn run() {
         }));
     }
     let mut log_builder = tauri_plugin_log::Builder::new().clear_targets();
-    for kind in log_target::resolve_log_targets(&context.config().identifier, &context.package_info().name) {
+    for kind in
+        log_target::resolve_log_targets(&context.config().identifier, &context.package_info().name)
+    {
         log_builder = log_builder.target(tauri_plugin_log::Target::new(kind));
     }
     // A path given at the first start is earlier than the window; it waits here.

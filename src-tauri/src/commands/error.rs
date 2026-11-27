@@ -26,24 +26,42 @@ pub use katalog_core::read::GeometryErrorCode;
 
 impl CmdError {
     fn input_log_level(import: bool) -> log::Level {
-        if import { log::Level::Warn } else { log::Level::Error }
+        if import {
+            log::Level::Warn
+        } else {
+            log::Level::Error
+        }
     }
 
     fn import_log_message(message: &str, verbose: bool) -> String {
-        if verbose { return message.into(); }
+        if verbose {
+            return message.into();
+        }
         use crate::diagnostics::anonymize::{anonymize, to_text, Context};
-        anonymize(message, &Context { replace_file_names: true, ..Context::default() })
-            .map(|segments| to_text(&segments))
-            .unwrap_or_else(|_| "Importfehler (Anonymisierung fehlgeschlagen)".into())
+        anonymize(
+            message,
+            &Context {
+                replace_file_names: true,
+                ..Context::default()
+            },
+        )
+        .map(|segments| to_text(&segments))
+        .unwrap_or_else(|_| "Importfehler (Anonymisierung fehlgeschlagen)".into())
     }
 
     pub fn import_input(message: impl Into<String>) -> Self {
         let message = message.into();
         // Parser errors can include archive entry names; normal logs follow the
         // same filename replacement rules as the diagnostics preview.
-        let logged = Self::import_log_message(&message, log::max_level() >= log::LevelFilter::Debug);
+        let logged =
+            Self::import_log_message(&message, log::max_level() >= log::LevelFilter::Debug);
         log::log!(target: "cmd", Self::input_log_level(true), "{logged}");
-        Self { message, expected: false, code: None, params: Vec::new() }
+        Self {
+            message,
+            expected: false,
+            code: None,
+            params: Vec::new(),
+        }
     }
 
     pub fn with_code(mut self, code: GeometryErrorCode) -> Self {
@@ -69,14 +87,23 @@ impl CmdError {
         let params: Vec<String> = params.into_iter().map(|p| p.to_string()).collect();
         let at = std::panic::Location::caller();
         log::info!(target: "cmd", "{} ({}:{})", Self::coded_log_text(code, &params), at.file(), at.line());
-        Self { message: code.as_str().to_string(), expected: true, code: None, params }
+        Self {
+            message: code.as_str().to_string(),
+            expected: true,
+            code: None,
+            params,
+        }
     }
 
     /// Log text of a coded error. The params are written as they are, never with
     /// `{:?}`: Debug doubles Windows backslashes, and the log anonymizer then no
     /// longer recognizes the home and catalog paths in them.
     fn coded_log_text(code: ErrorCode, params: &[String]) -> String {
-        if params.is_empty() { code.as_str().to_string() } else { format!("{}: {}", code.as_str(), params.join(" | ")) }
+        if params.is_empty() {
+            code.as_str().to_string()
+        } else {
+            format!("{}: {}", code.as_str(), params.join(" | "))
+        }
     }
 
     /// Test helper: whether this is exactly `code` with exactly these params.
@@ -90,7 +117,12 @@ impl CmdError {
         let message = message.into();
         let at = std::panic::Location::caller();
         log::info!(target: "cmd", "{message} ({}:{})", at.file(), at.line());
-        Self { message, expected: true, code: None, params: Vec::new() }
+        Self {
+            message,
+            expected: true,
+            code: None,
+            params: Vec::new(),
+        }
     }
 }
 
@@ -99,7 +131,12 @@ impl From<String> for CmdError {
     fn from(message: String) -> Self {
         let at = std::panic::Location::caller();
         log::log!(target: "cmd", Self::input_log_level(false), "{message} ({}:{})", at.file(), at.line());
-        Self { message, expected: false, code: None, params: Vec::new() }
+        Self {
+            message,
+            expected: false,
+            code: None,
+            params: Vec::new(),
+        }
     }
 }
 
@@ -159,7 +196,15 @@ mod tests {
     #[test]
     fn string_becomes_unexpected() {
         let e: CmdError = "boom".to_string().into();
-        assert_eq!(e, CmdError { message: "boom".into(), expected: false, code: None, params: Vec::new() });
+        assert_eq!(
+            e,
+            CmdError {
+                message: "boom".into(),
+                expected: false,
+                code: None,
+                params: Vec::new()
+            }
+        );
     }
 
     #[test]
@@ -175,13 +220,22 @@ mod tests {
 
     #[test]
     fn a_converted_core_error_logs_like_coded_with_including_its_parameters() {
-        let params = vec!["Permission denied (os error 13)".to_string(), "x".to_string()];
+        let params = vec![
+            "Permission denied (os error 13)".to_string(),
+            "x".to_string(),
+        ];
         assert_eq!(
-            CmdError::expected_log_text(ErrorCode::CompanionTargetFolderCreateFailed.as_str(), &params),
+            CmdError::expected_log_text(
+                ErrorCode::CompanionTargetFolderCreateFailed.as_str(),
+                &params
+            ),
             CmdError::coded_log_text(ErrorCode::CompanionTargetFolderCreateFailed, &params)
         );
         assert_eq!(CmdError::expected_log_text("plain", &[]), "plain");
-        let core = katalog_core::import::ImportError::coded_with(ErrorCode::CompanionTargetFolderCreateFailed, ["boom"]);
+        let core = katalog_core::import::ImportError::coded_with(
+            ErrorCode::CompanionTargetFolderCreateFailed,
+            ["boom"],
+        );
         let converted = CmdError::from(core);
         assert!(converted.is(ErrorCode::CompanionTargetFolderCreateFailed, &["boom"]));
         assert!(converted.expected && converted.code.is_none());
@@ -191,19 +245,33 @@ mod tests {
     fn coded_error_carries_code_and_params() {
         let error = CmdError::coded_with(ErrorCode::FolderNameForbiddenChar, [":"]);
         assert!(error.is(ErrorCode::FolderNameForbiddenChar, &[":"]));
-        assert_eq!(serde_json::to_value(&error).unwrap(), serde_json::json!({
-            "message": "folderNameForbiddenChar", "expected": true, "params": [":"]
-        }));
-        assert_eq!(serde_json::to_string(&CmdError::coded(ErrorCode::FolderNameEmpty)).unwrap(),
-            r#"{"message":"folderNameEmpty","expected":true}"#);
+        assert_eq!(
+            serde_json::to_value(&error).unwrap(),
+            serde_json::json!({
+                "message": "folderNameForbiddenChar", "expected": true, "params": [":"]
+            })
+        );
+        assert_eq!(
+            serde_json::to_string(&CmdError::coded(ErrorCode::FolderNameEmpty)).unwrap(),
+            r#"{"message":"folderNameEmpty","expected":true}"#
+        );
     }
 
     #[test]
     fn core_errors_keep_their_code_and_params_through_the_adapters() {
-        use katalog_core::{db::error::DbError as CoreDbError, import::ImportError, read::ReadError, write::WriteError};
-        let read = CmdError::from(ReadError::coded_with(ErrorCode::MoveTooManyFiles, [501, 500]));
+        use katalog_core::{
+            db::error::DbError as CoreDbError, import::ImportError, read::ReadError,
+            write::WriteError,
+        };
+        let read = CmdError::from(ReadError::coded_with(
+            ErrorCode::MoveTooManyFiles,
+            [501, 500],
+        ));
         assert!(read.is(ErrorCode::MoveTooManyFiles, &["501", "500"]));
-        let import = CmdError::from(ImportError::coded_with(ErrorCode::FileNameForbiddenChar, [":"]));
+        let import = CmdError::from(ImportError::coded_with(
+            ErrorCode::FileNameForbiddenChar,
+            [":"],
+        ));
         assert!(import.is(ErrorCode::FileNameForbiddenChar, &[":"]));
         assert!(ImportError::from(import).expected);
         let write = CmdError::from(WriteError::coded_with(ErrorCode::InvalidCatalogId, ["x"]));
@@ -211,8 +279,10 @@ mod tests {
         let db = CmdError::from(CoreDbError::coded_with(ErrorCode::FolderNotFound, ["y"]));
         assert!(db.is(ErrorCode::FolderNotFound, &["y"]));
         // Free text keeps its old shape.
-        assert_eq!(serde_json::to_value(CmdError::from(ReadError::expected("x"))).unwrap(),
-            serde_json::json!({"message": "x", "expected": true}));
+        assert_eq!(
+            serde_json::to_value(CmdError::from(ReadError::expected("x"))).unwrap(),
+            serde_json::json!({"message": "x", "expected": true})
+        );
     }
 
     #[test]
@@ -228,7 +298,10 @@ mod tests {
         let ctx = Context {
             home: Some(r"C:\Users\Anna".into()),
             user: Some("Anna".into()),
-            catalog_roots: vec![r"C:\PrivateClient\Catalog".into(), r"D:\PrivateClient\Katalog".into()],
+            catalog_roots: vec![
+                r"C:\PrivateClient\Catalog".into(),
+                r"D:\PrivateClient\Katalog".into(),
+            ],
             ..Context::default()
         };
         let out = to_text(&anonymize(&line, &ctx).unwrap());
@@ -236,7 +309,10 @@ mod tests {
         assert!(!out.contains("Anna"), "{out}");
         // The Debug form is what broke this: the doubled backslashes defeat the match.
         let debug = format!("{params:?}");
-        assert!(to_text(&anonymize(&debug, &ctx).unwrap()).contains("PrivateClient"), "premise: Debug output is not anonymized");
+        assert!(
+            to_text(&anonymize(&debug, &ctx).unwrap()).contains("PrivateClient"),
+            "premise: Debug output is not anonymized"
+        );
     }
 
     #[test]
@@ -248,9 +324,12 @@ mod tests {
     #[test]
     fn optional_geometry_code_preserves_message_and_expected() {
         let error = CmdError::expected("missing").with_code(GeometryErrorCode::NotFound);
-        assert_eq!(serde_json::to_value(error).unwrap(), serde_json::json!({
-            "message": "missing", "expected": true, "code": "notFound"
-        }));
+        assert_eq!(
+            serde_json::to_value(error).unwrap(),
+            serde_json::json!({
+                "message": "missing", "expected": true, "code": "notFound"
+            })
+        );
     }
 
     #[test]
@@ -284,8 +363,11 @@ fn import_parser_details_replace_filenames_only_in_normal_logs() {
 impl From<katalog_core::read::ReadError> for CmdError {
     #[track_caller]
     fn from(error: katalog_core::read::ReadError) -> Self {
-        let mut mapped = if error.expected { Self::expected(error.message) }
-            else { Self::from(error.message) };
+        let mut mapped = if error.expected {
+            Self::expected(error.message)
+        } else {
+            Self::from(error.message)
+        };
         mapped.code = error.code;
         mapped.params = error.params;
         mapped
@@ -297,10 +379,25 @@ impl From<katalog_core::read::ReadError> for CmdError {
 fn read_error_adapter_preserves_all_wire_fields() {
     use katalog_core::read::ReadError;
     for expected in [false, true] {
-        for code in [None, Some(GeometryErrorCode::NotFound), Some(GeometryErrorCode::Unreadable), Some(GeometryErrorCode::TooLarge), Some(GeometryErrorCode::Unsupported)] {
-            let error = ReadError { message: "unverändert".into(), expected, code, busy: true, params: Vec::new() };
+        for code in [
+            None,
+            Some(GeometryErrorCode::NotFound),
+            Some(GeometryErrorCode::Unreadable),
+            Some(GeometryErrorCode::TooLarge),
+            Some(GeometryErrorCode::Unsupported),
+        ] {
+            let error = ReadError {
+                message: "unverändert".into(),
+                expected,
+                code,
+                busy: true,
+                params: Vec::new(),
+            };
             let original = serde_json::to_value(&error).unwrap();
-            assert_eq!(serde_json::to_value(CmdError::from(error)).unwrap(), original);
+            assert_eq!(
+                serde_json::to_value(CmdError::from(error)).unwrap(),
+                original
+            );
         }
     }
 }
@@ -309,7 +406,9 @@ impl From<katalog_core::write::WriteError> for CmdError {
     fn from(error: katalog_core::write::WriteError) -> Self {
         match error {
             katalog_core::write::WriteError::Invalid { message } => Self::expected(message),
-            katalog_core::write::WriteError::Coded { code, params, .. } => Self::coded_with(code, params),
+            katalog_core::write::WriteError::Coded { code, params, .. } => {
+                Self::coded_with(code, params)
+            }
             other => other.to_string().into(),
         }
     }
@@ -322,17 +421,39 @@ mod write_adapter_tests {
     #[test]
     fn write_adapters_preserve_expected_flags_messages_and_partial_desktop_effects() {
         let mut c = db::connect_in_memory().unwrap();
-        let id = db::test_insert_minimal_file(&c,"/one",None).unwrap();
-        let e = CmdError::from(write::add_tag_with_conn(&c,id,&"😀".repeat(51)).unwrap_err());
-        assert!(e.expected); assert_eq!(e.message,"tagNameTooLong"); assert_eq!(e.params,vec!["100".to_string()]);
-        let e = CmdError::from(write::set_source_url(&c,id.to_string(),Some("file:///x".into())).unwrap_err());
-        assert!(e.expected); assert_eq!(e.message,"invalidSourceUrl");
-        let e = CmdError::from(write::set_license(&mut c,vec![id.to_string()],Some("x".repeat(201))).unwrap_err());
-        assert!(!e.expected); assert_eq!(e.message,"Lizenz darf höchstens 200 Zeichen und keine Steuerzeichen enthalten");
-        let collection = write::create_collection(&c,"x".into()).unwrap();
-        let e = CmdError::from(write::add_files_to_collection(&c,collection.id.clone(),vec![id.to_string(),"bad".into()]).unwrap_err());
-        assert!(!e.expected); assert_eq!(e.message,"invalid file id");
-        assert_eq!(db::list_collection_file_ids(&c,collection.id.parse().unwrap()).unwrap(),vec![id]);
+        let id = db::test_insert_minimal_file(&c, "/one", None).unwrap();
+        let e = CmdError::from(write::add_tag_with_conn(&c, id, &"😀".repeat(51)).unwrap_err());
+        assert!(e.expected);
+        assert_eq!(e.message, "tagNameTooLong");
+        assert_eq!(e.params, vec!["100".to_string()]);
+        let e = CmdError::from(
+            write::set_source_url(&c, id.to_string(), Some("file:///x".into())).unwrap_err(),
+        );
+        assert!(e.expected);
+        assert_eq!(e.message, "invalidSourceUrl");
+        let e = CmdError::from(
+            write::set_license(&mut c, vec![id.to_string()], Some("x".repeat(201))).unwrap_err(),
+        );
+        assert!(!e.expected);
+        assert_eq!(
+            e.message,
+            "Lizenz darf höchstens 200 Zeichen und keine Steuerzeichen enthalten"
+        );
+        let collection = write::create_collection(&c, "x".into()).unwrap();
+        let e = CmdError::from(
+            write::add_files_to_collection(
+                &c,
+                collection.id.clone(),
+                vec![id.to_string(), "bad".into()],
+            )
+            .unwrap_err(),
+        );
+        assert!(!e.expected);
+        assert_eq!(e.message, "invalid file id");
+        assert_eq!(
+            db::list_collection_file_ids(&c, collection.id.parse().unwrap()).unwrap(),
+            vec![id]
+        );
     }
 }
 
@@ -340,7 +461,11 @@ impl CmdError {
     /// Log text of an expected error: with parameters in the format of `coded_log_text`
     /// (`code: p1 | p2`), so a converted core error logs what `coded_with` logged.
     fn expected_log_text(message: &str, params: &[String]) -> String {
-        if params.is_empty() { message.to_string() } else { format!("{message}: {}", params.join(" | ")) }
+        if params.is_empty() {
+            message.to_string()
+        } else {
+            format!("{message}: {}", params.join(" | "))
+        }
     }
 }
 
@@ -351,7 +476,12 @@ impl From<katalog_core::import::ImportError> for CmdError {
             // Built directly (not via `expected`) so the parameters are in the one log line.
             let at = std::panic::Location::caller();
             log::info!(target: "cmd", "{} ({}:{})", Self::expected_log_text(&error.message, &error.params), at.file(), at.line());
-            Self { message: error.message, expected: true, code: None, params: Vec::new() }
+            Self {
+                message: error.message,
+                expected: true,
+                code: None,
+                params: Vec::new(),
+            }
         } else {
             Self::from(error.message)
         };
@@ -361,5 +491,12 @@ impl From<katalog_core::import::ImportError> for CmdError {
     }
 }
 impl From<CmdError> for katalog_core::import::ImportError {
-    fn from(error: CmdError) -> Self { Self { message: error.message, expected: error.expected, code: error.code, params: error.params } }
+    fn from(error: CmdError) -> Self {
+        Self {
+            message: error.message,
+            expected: error.expected,
+            code: error.code,
+            params: error.params,
+        }
+    }
 }

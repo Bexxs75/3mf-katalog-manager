@@ -15,8 +15,8 @@ use axum::{
 use katalog_core::{catalog_export, db, safe_file, upload_fs::Directory};
 use std::{
     collections::HashMap,
-    future::Future,
     fs::File,
+    future::Future,
     io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -44,18 +44,28 @@ pub(crate) struct Runtime {
 
 impl Runtime {
     pub(crate) fn new() -> Self {
-        Self { slots: Arc::new(Semaphore::new(1)), last: Mutex::new(HashMap::new()), reserve: RESERVE, body_deadline: BODY_DEADLINE }
+        Self {
+            slots: Arc::new(Semaphore::new(1)),
+            last: Mutex::new(HashMap::new()),
+            reserve: RESERVE,
+            body_deadline: BODY_DEADLINE,
+        }
     }
     /// Lets tests reach the disk-space and deadline paths without huge files or waiting.
     #[cfg(test)]
     fn tuned(reserve: u64, body_deadline: std::time::Duration) -> Self {
-        Self { reserve, body_deadline, ..Self::new() }
+        Self {
+            reserve,
+            body_deadline,
+            ..Self::new()
+        }
     }
     /// Seconds to wait before this client may export again.
     fn wait_for(&self, key: &str, now: u64) -> Option<u64> {
         let mut last = self.last.lock().unwrap();
         last.retain(|_, at| now.saturating_sub(*at) < MIN_INTERVAL_SECONDS);
-        last.get(key).map(|at| MIN_INTERVAL_SECONDS - now.saturating_sub(*at))
+        last.get(key)
+            .map(|at| MIN_INTERVAL_SECONDS - now.saturating_sub(*at))
     }
     fn record(&self, key: &str, now: u64) {
         self.last.lock().unwrap().insert(key.to_owned(), now);
@@ -76,7 +86,9 @@ fn failure(status: u16, message: &str, retry: Option<u64>) -> Response {
     )
         .into_response();
     if let Some(seconds) = retry {
-        response.headers_mut().insert(header::RETRY_AFTER, seconds.to_string().parse().unwrap());
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, seconds.to_string().parse().unwrap());
     }
     response
 }
@@ -128,15 +140,25 @@ pub(crate) fn sweep_stale(db_path: &Path) {
 
 fn sweep_older_than(db_path: &Path, age: std::time::Duration) {
     // Never creates the directory: a read-only deployment stays untouched.
-    let Ok(dir) = work_dir(db_path, false) else { return };
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(dir) = work_dir(db_path, false) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         if !entry.file_name().to_string_lossy().starts_with(TEMP_PREFIX) {
             continue;
         }
         // symlink_metadata: a link with our prefix is never followed or removed.
-        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
-        let old_enough = meta.modified().ok().and_then(|m| m.elapsed().ok()).is_some_and(|a| a >= age);
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        let old_enough = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.elapsed().ok())
+            .is_some_and(|a| a >= age);
         if meta.is_file() && old_enough {
             let _ = std::fs::remove_file(entry.path());
         }
@@ -151,7 +173,11 @@ type Writer = Option<Arc<Mutex<katalog_core::write::Connection>>>;
 /// whereas writers queued on the mutex simply wait their turn. Without write mode
 /// a private read-only connection is used. Callers keep `f` to the copy itself:
 /// zipping and sending happen after the lock is gone.
-fn with_source<R>(db_path: &Path, writer: &Writer, f: impl FnOnce(&rusqlite::Connection) -> Result<R, Failure>) -> Result<R, Failure> {
+fn with_source<R>(
+    db_path: &Path,
+    writer: &Writer,
+    f: impl FnOnce(&rusqlite::Connection) -> Result<R, Failure>,
+) -> Result<R, Failure> {
     match writer {
         Some(shared) => {
             let guard = shared.lock().map_err(|_| Failure::Unavailable)?;
@@ -168,21 +194,30 @@ fn with_source<R>(db_path: &Path, writer: &Writer, f: impl FnOnce(&rusqlite::Con
 fn prepare(db_path: &Path, writer: &Writer, reserve: u64) -> Result<(File, u64), Failure> {
     let unavailable = |_: &dyn std::fmt::Debug| Failure::Unavailable;
     let dir = work_dir(db_path, true).map_err(|e| unavailable(&e))?;
-    let size = with_source(db_path, writer, |conn| catalog_export::database_bytes(conn).map_err(|e| unavailable(&e)))?;
-    let available = Directory::open(&dir).and_then(|d| d.available()).map_err(|e| unavailable(&e))?;
+    let size = with_source(db_path, writer, |conn| {
+        catalog_export::database_bytes(conn).map_err(|e| unavailable(&e))
+    })?;
+    let available = Directory::open(&dir)
+        .and_then(|d| d.available())
+        .map_err(|e| unavailable(&e))?;
     check_space(available, size, reserve)?;
 
     let (snapshot_path, snapshot_file) =
-        safe_file::create_private_temp(&dir, &format!("{TEMP_PREFIX}db"), ".tmp").map_err(|e| unavailable(&e))?;
+        safe_file::create_private_temp(&dir, &format!("{TEMP_PREFIX}db"), ".tmp")
+            .map_err(|e| unavailable(&e))?;
     drop(snapshot_file);
     let snapshot = Temp(snapshot_path);
-    with_source(db_path, writer, |conn| catalog_export::snapshot(conn, &snapshot.0).map_err(|e| unavailable(&e)))?;
+    with_source(db_path, writer, |conn| {
+        catalog_export::snapshot(conn, &snapshot.0).map_err(|e| unavailable(&e))
+    })?;
     // SQLite's rollback journal of the copy shares the name prefix and is gone after commit.
     let (archive_path, archive_file) =
-        safe_file::create_private_temp(&dir, &format!("{TEMP_PREFIX}zip"), ".tmp").map_err(|e| unavailable(&e))?;
+        safe_file::create_private_temp(&dir, &format!("{TEMP_PREFIX}zip"), ".tmp")
+            .map_err(|e| unavailable(&e))?;
     let archive = Temp(archive_path);
-    let written = catalog_export::write_zip(&snapshot.0, &catalog_export::settings_json(), archive_file)
-        .map_err(|e| unavailable(&e))?;
+    let written =
+        catalog_export::write_zip(&snapshot.0, &catalog_export::settings_json(), archive_file)
+            .map_err(|e| unavailable(&e))?;
     drop(written);
     drop(snapshot);
     let reader = File::open(&archive.0).map_err(|e| unavailable(&e))?;
@@ -200,7 +235,10 @@ struct DeadlineBody {
 }
 impl DeadlineBody {
     fn new(inner: crate::download::DownloadBody, limit: std::time::Duration) -> Self {
-        Self { inner: Some(inner), deadline: Box::pin(tokio::time::sleep(limit)) }
+        Self {
+            inner: Some(inner),
+            deadline: Box::pin(tokio::time::sleep(limit)),
+        }
     }
 }
 impl hyper::body::Body for DeadlineBody {
@@ -212,10 +250,15 @@ impl hyper::body::Body for DeadlineBody {
     ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, io::Error>>> {
         use std::task::Poll;
         let this = self.get_mut();
-        let Some(inner) = this.inner.as_mut() else { return Poll::Ready(None) };
+        let Some(inner) = this.inner.as_mut() else {
+            return Poll::Ready(None);
+        };
         if this.deadline.as_mut().poll(cx).is_ready() {
             this.inner = None;
-            return Poll::Ready(Some(Err(io::Error::new(io::ErrorKind::TimedOut, "Zeitlimit für die Sicherung überschritten"))));
+            return Poll::Ready(Some(Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "Zeitlimit für die Sicherung überschritten",
+            ))));
         }
         let polled = std::pin::Pin::new(inner).poll_frame(cx);
         if matches!(polled, Poll::Ready(None) | Poll::Ready(Some(Err(_)))) {
@@ -224,10 +267,15 @@ impl hyper::body::Body for DeadlineBody {
         polled
     }
     fn is_end_stream(&self) -> bool {
-        self.inner.as_ref().is_none_or(hyper::body::Body::is_end_stream)
+        self.inner
+            .as_ref()
+            .is_none_or(hyper::body::Body::is_end_stream)
     }
     fn size_hint(&self) -> hyper::body::SizeHint {
-        self.inner.as_ref().map_or_else(|| hyper::body::SizeHint::with_exact(0), hyper::body::Body::size_hint)
+        self.inner.as_ref().map_or_else(
+            || hyper::body::SizeHint::with_exact(0),
+            hyper::body::Body::size_hint,
+        )
     }
 }
 
@@ -254,12 +302,19 @@ pub(crate) async fn export(
     monotonic: u64,
     now: u64,
 ) -> Response {
-    let catalog_guard = match barrier.reader() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+    let catalog_guard = match barrier.reader() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     let admitted = (|| {
         if let Some(wait) = runtime.wait_for(key, monotonic) {
             return Err(Failure::Rate(wait));
         }
-        let permit = runtime.slots.clone().try_acquire_owned().map_err(|_| Failure::Busy)?;
+        let permit = runtime
+            .slots
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Failure::Busy)?;
         runtime.record(key, monotonic);
         Ok::<OwnedSemaphorePermit, Failure>(permit)
     })();
@@ -270,7 +325,9 @@ pub(crate) async fn export(
         Ok(permit) => match tokio::task::spawn_blocking(move || {
             let _catalog_guard = catalog_guard;
             prepare(&db_path, &writer, reserve).map(|ready| (ready, permit))
-        }).await {
+        })
+        .await
+        {
             Ok(result) => result,
             Err(_) => Err(Failure::Unavailable),
         },
@@ -280,12 +337,18 @@ pub(crate) async fn export(
         Ok(((file, length), permit)) => {
             eprintln!("{}", audit_line(now, session, 200, length));
             log::info!(target: "backup", "Sicherung erstellt");
-            let body = DeadlineBody::new(crate::download::DownloadBody::new(tokio::fs::File::from_std(file), length, permit), runtime.body_deadline);
+            let body = DeadlineBody::new(
+                crate::download::DownloadBody::new(tokio::fs::File::from_std(file), length, permit),
+                runtime.body_deadline,
+            );
             let mut response = Body::new(body).into_response();
             for (name, value) in [
                 (header::CONTENT_TYPE, "application/zip".to_owned()),
                 (header::CONTENT_LENGTH, length.to_string()),
-                (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", file_name(now))),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{}\"", file_name(now)),
+                ),
                 (header::CACHE_CONTROL, "no-store".to_owned()),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
             ] {
@@ -295,10 +358,30 @@ pub(crate) async fn export(
         }
         Err(failed) => {
             let (status, message, retry, kind) = match failed {
-                Failure::Rate(wait) => (429, "Bitte kurz warten: Die Sicherung wurde gerade erst erstellt", Some(wait), "rate"),
-                Failure::Busy => (503, "Es läuft bereits eine Sicherung", Some(BUSY_RETRY_SECONDS), "busy"),
-                Failure::Space => (507, "Nicht genug freier Speicherplatz für die Sicherung", None, "space"),
-                Failure::Unavailable => (500, "Die Sicherung konnte nicht erstellt werden", None, "unavailable"),
+                Failure::Rate(wait) => (
+                    429,
+                    "Bitte kurz warten: Die Sicherung wurde gerade erst erstellt",
+                    Some(wait),
+                    "rate",
+                ),
+                Failure::Busy => (
+                    503,
+                    "Es läuft bereits eine Sicherung",
+                    Some(BUSY_RETRY_SECONDS),
+                    "busy",
+                ),
+                Failure::Space => (
+                    507,
+                    "Nicht genug freier Speicherplatz für die Sicherung",
+                    None,
+                    "space",
+                ),
+                Failure::Unavailable => (
+                    500,
+                    "Die Sicherung konnte nicht erstellt werden",
+                    None,
+                    "unavailable",
+                ),
             };
             eprintln!("{}", audit_line(now, session, status, 0));
             eprintln!("export error_kind={kind}");
@@ -315,9 +398,15 @@ mod tests {
     fn space_check_needs_two_copies_plus_reserve() {
         let size = 100 * 1024 * 1024;
         assert!(check_space(2 * size + RESERVE, size, RESERVE).is_ok());
-        assert!(matches!(check_space(2 * size + RESERVE - 1, size, RESERVE), Err(Failure::Space)));
+        assert!(matches!(
+            check_space(2 * size + RESERVE - 1, size, RESERVE),
+            Err(Failure::Space)
+        ));
         assert!(matches!(check_space(0, 0, RESERVE), Err(Failure::Space)));
-        assert!(matches!(check_space(u64::MAX, u64::MAX, RESERVE), Ok(()) | Err(Failure::Space)));
+        assert!(matches!(
+            check_space(u64::MAX, u64::MAX, RESERVE),
+            Ok(()) | Err(Failure::Space)
+        ));
     }
 
     #[test]
@@ -332,13 +421,19 @@ mod tests {
 
     #[test]
     fn file_name_has_only_the_date() {
-        assert_eq!(file_name(1_793_000_000), "3mf-katalog-sicherung-20261026.zip");
+        assert_eq!(
+            file_name(1_793_000_000),
+            "3mf-katalog-sicherung-20261026.zip"
+        );
     }
 
     #[test]
     fn audit_line_has_no_path_and_carries_the_size() {
         let line = audit_line(5, 0xabc, 200, 4096);
-        assert_eq!(line, "export time=5 session=0000000000000abc status=200 size=4096");
+        assert_eq!(
+            line,
+            "export time=5 session=0000000000000abc status=200 size=4096"
+        );
         assert!(!line.contains('/'));
     }
 
@@ -352,11 +447,14 @@ mod tests {
     }
     fn age(path: &Path, seconds: u64) {
         let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
-        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(seconds)).unwrap();
+        file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(seconds))
+            .unwrap();
     }
     async fn status_and_text(response: Response) -> (u16, String) {
         let status = response.status().as_u16();
-        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap_or_default();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap_or_default();
         (status, String::from_utf8_lossy(&bytes).into_owned())
     }
 
@@ -392,14 +490,34 @@ mod tests {
     async fn too_little_free_space_answers_507_and_leaves_nothing() {
         let dir = catalog_dir("space");
         let runtime = Runtime::tuned(u64::MAX / 4, BODY_DEADLINE);
-        let response = export(&crate::barrier::CatalogBarrier::default(), &runtime, dir.join("catalog.db"), None, "k", 0, 0, 1_793_000_000).await;
+        let response = export(
+            &crate::barrier::CatalogBarrier::default(),
+            &runtime,
+            dir.join("catalog.db"),
+            None,
+            "k",
+            0,
+            0,
+            1_793_000_000,
+        )
+        .await;
         let (status, text) = status_and_text(response).await;
         assert_eq!(status, 507);
         assert!(!text.contains(dir.to_str().unwrap()));
         assert_eq!(std::fs::read_dir(dir.join("backups")).unwrap().count(), 0);
         // The slot was returned: an export with a normal reserve now succeeds.
         let runtime2 = Runtime::new();
-        let ok = export(&crate::barrier::CatalogBarrier::default(), &runtime2, dir.join("catalog.db"), None, "k", 0, 0, 1_793_000_000).await;
+        let ok = export(
+            &crate::barrier::CatalogBarrier::default(),
+            &runtime2,
+            dir.join("catalog.db"),
+            None,
+            "k",
+            0,
+            0,
+            1_793_000_000,
+        )
+        .await;
         assert_eq!(ok.status(), 200);
         drop(ok);
         std::fs::remove_dir_all(dir).unwrap();
@@ -412,15 +530,44 @@ mod tests {
         let backups = dir.join("backups");
         std::fs::create_dir(&backups).unwrap();
         std::fs::set_permissions(&backups, std::fs::Permissions::from_mode(0o777)).unwrap();
-        let (status, text) = status_and_text(export(&crate::barrier::CatalogBarrier::default(), &Runtime::new(), dir.join("catalog.db"), None, "a", 0, 0, 1).await).await;
+        let (status, text) = status_and_text(
+            export(
+                &crate::barrier::CatalogBarrier::default(),
+                &Runtime::new(),
+                dir.join("catalog.db"),
+                None,
+                "a",
+                0,
+                0,
+                1,
+            )
+            .await,
+        )
+        .await;
         assert_eq!(status, 500);
-        assert!(!text.contains(dir.to_str().unwrap()) && text.contains("Die Sicherung konnte nicht erstellt werden"));
+        assert!(
+            !text.contains(dir.to_str().unwrap())
+                && text.contains("Die Sicherung konnte nicht erstellt werden")
+        );
         std::fs::remove_dir(&backups).unwrap();
         let target = dir.join("elsewhere");
         std::fs::create_dir(&target).unwrap();
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::os::unix::fs::symlink(&target, &backups).unwrap();
-        let (status, _) = status_and_text(export(&crate::barrier::CatalogBarrier::default(), &Runtime::new(), dir.join("catalog.db"), None, "b", 0, 0, 1).await).await;
+        let (status, _) = status_and_text(
+            export(
+                &crate::barrier::CatalogBarrier::default(),
+                &Runtime::new(),
+                dir.join("catalog.db"),
+                None,
+                "b",
+                0,
+                0,
+                1,
+            )
+            .await,
+        )
+        .await;
         assert_eq!(status, 500);
         assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
         std::fs::remove_dir_all(dir).unwrap();
@@ -431,7 +578,17 @@ mod tests {
         use http_body_util::BodyExt;
         let dir = catalog_dir("deadline");
         let runtime = Runtime::tuned(RESERVE, std::time::Duration::from_secs(5));
-        let response = export(&crate::barrier::CatalogBarrier::default(), &runtime, dir.join("catalog.db"), None, "k", 0, 0, 1).await;
+        let response = export(
+            &crate::barrier::CatalogBarrier::default(),
+            &runtime,
+            dir.join("catalog.db"),
+            None,
+            "k",
+            0,
+            0,
+            1,
+        )
+        .await;
         assert_eq!(response.status(), 200);
         assert_eq!(runtime.slots.available_permits(), 0);
         let mut body = response.into_body();

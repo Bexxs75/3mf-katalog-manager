@@ -1,31 +1,34 @@
 //! Serialized import jobs and their independent control path.
+mod error;
+pub mod file_names;
 pub mod files;
 pub mod hash_backfill;
-pub mod sources;
 pub mod placement;
-pub mod file_names;
 pub mod rename;
-mod error;
+pub mod sources;
 mod worker;
 pub use error::ImportError;
 pub type ImportResult<T> = Result<T, ImportError>;
-use ImportError as CmdError;
-use ImportResult as CmdResult;
 use crate::db::{self, error::DbError, models::NewFile};
 use crate::error_code::ErrorCode;
 use crate::read::ModelFileDto;
 use files::ImportResultDto;
 use placement::reject_if_sensitive_path;
-use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}, sync::Mutex};
 use rusqlite::Connection;
-use serde::Serialize;
-pub use worker::{heartbeat, run_models};
 use serde::Deserialize;
+use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Condvar};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+pub use worker::{heartbeat, run_models};
+use ImportError as CmdError;
+use ImportResult as CmdResult;
 
 #[derive(Debug, Default)]
 pub struct CatalogGate {
@@ -51,10 +54,18 @@ impl CatalogGate {
     }
     /// Background maintenance yields to queued/running imports and mutations.
     pub fn try_background_exclusive(self: &Arc<Self>) -> Result<Option<CatalogShare>, DbError> {
-        let mut state = self.state.lock().map_err(|_| DbError::Other("Katalogsperre beschädigt".into()))?;
-        if state.0 != 0 || state.1 { return Ok(None); }
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| DbError::Other("Katalogsperre beschädigt".into()))?;
+        if state.0 != 0 || state.1 {
+            return Ok(None);
+        }
         state.1 = true;
-        Ok(Some(CatalogShare { gate: self.clone(), exclusive: true }))
+        Ok(Some(CatalogShare {
+            gate: self.clone(),
+            exclusive: true,
+        }))
     }
 
     pub fn exclusive(self: &Arc<Self>) -> CmdResult<CatalogShare> {
@@ -246,7 +257,11 @@ pub trait ImportClock: Send + Sync {
     fn now_ms(&self) -> u64;
 }
 pub struct RealClock(Instant);
-impl Default for RealClock { fn default() -> Self { Self(Instant::now()) } }
+impl Default for RealClock {
+    fn default() -> Self {
+        Self(Instant::now())
+    }
+}
 impl ImportClock for RealClock {
     fn now_ms(&self) -> u64 {
         self.0.elapsed().as_millis() as u64
@@ -414,37 +429,69 @@ impl<A: ArchiveTypes> ImportJob<A> {
             d.share.take();
             result
         };
-        self.events.finished(&result, self.clock.now_ms().saturating_sub(self.started) as f64 / 1000.0);
+        self.events.finished(
+            &result,
+            self.clock.now_ms().saturating_sub(self.started) as f64 / 1000.0,
+        );
         self.event();
         self.events
             .emit("import://finished", serde_json::to_value(result).unwrap());
     }
 }
 impl<A: ArchiveTypes> ImportJob<A> {
-    pub fn input(&self) -> &JobInput<A::Request> { &self.input }
-    pub fn take_legacy(&self) -> Option<ImportResultDto> { self.legacy.lock().unwrap().take() }
-    pub fn set_archive_result(&self, result: A::Result) { *self.archive_legacy.lock().unwrap() = Some(result); }
-    pub fn take_archive_result(&self) -> Option<A::Result> { self.archive_legacy.lock().unwrap().take() }
-    pub fn begin_archive_candidates(&self, paths: Vec<String>) {
-        let mut data = self.data.lock().unwrap(); data.known = paths.len(); data.candidates = paths; data.scan_complete = true;
-        drop(data); self.transition(ImportState::Importing);
+    pub fn input(&self) -> &JobInput<A::Request> {
+        &self.input
     }
-    pub fn set_current(&self, path: Option<String>) { self.data.lock().unwrap().current = path; }
-    pub fn set_in_flight(&self, count: usize) { self.data.lock().unwrap().in_flight = count; }
-    pub fn push_archive(&self, value: serde_json::Value) { self.data.lock().unwrap().groups.archive.push(value); }
-    pub fn skip(&self, path: &Path, reason: &str) { worker::skip(self, path, reason); }
+    pub fn take_legacy(&self) -> Option<ImportResultDto> {
+        self.legacy.lock().unwrap().take()
+    }
+    pub fn set_archive_result(&self, result: A::Result) {
+        *self.archive_legacy.lock().unwrap() = Some(result);
+    }
+    pub fn take_archive_result(&self) -> Option<A::Result> {
+        self.archive_legacy.lock().unwrap().take()
+    }
+    pub fn begin_archive_candidates(&self, paths: Vec<String>) {
+        let mut data = self.data.lock().unwrap();
+        data.known = paths.len();
+        data.candidates = paths;
+        data.scan_complete = true;
+        drop(data);
+        self.transition(ImportState::Importing);
+    }
+    pub fn set_current(&self, path: Option<String>) {
+        self.data.lock().unwrap().current = path;
+    }
+    pub fn set_in_flight(&self, count: usize) {
+        self.data.lock().unwrap().in_flight = count;
+    }
+    pub fn push_archive(&self, value: serde_json::Value) {
+        self.data.lock().unwrap().groups.archive.push(value);
+    }
+    pub fn skip(&self, path: &Path, reason: &str) {
+        worker::skip(self, path, reason);
+    }
 }
 
 /// Typed host-owned archive payloads. The core only sees paths when managing grants.
-pub trait ArchivePath: Clone + Send + Sync + 'static { fn path(&self) -> &Path; }
-impl ArchivePath for PathBuf { fn path(&self) -> &Path { self.as_path() } }
+pub trait ArchivePath: Clone + Send + Sync + 'static {
+    fn path(&self) -> &Path;
+}
+impl ArchivePath for PathBuf {
+    fn path(&self) -> &Path {
+        self.as_path()
+    }
+}
 pub trait ArchiveTypes: Default + Send + Sync + 'static {
     type Request: ArchivePath;
     type Result: Send + Sync;
 }
 #[derive(Default)]
 pub struct NoArchives;
-impl ArchiveTypes for NoArchives { type Request = PathBuf; type Result = (); }
+impl ArchiveTypes for NoArchives {
+    type Request = PathBuf;
+    type Result = ();
+}
 
 #[derive(Default)]
 struct Queue<A: ArchiveTypes> {
@@ -465,24 +512,48 @@ pub struct ImportJobs<A: ArchiveTypes = NoArchives> {
     pub gate: Arc<CatalogGate>,
 }
 impl<A: ArchiveTypes> ImportJobs<A> {
-    pub fn new(reader: Arc<dyn ImportReader>, target: Arc<dyn TargetChecker>, clock: Arc<dyn ImportClock>, events: Arc<dyn ImportEvents>) -> Self {
+    pub fn new(
+        reader: Arc<dyn ImportReader>,
+        target: Arc<dyn TargetChecker>,
+        clock: Arc<dyn ImportClock>,
+        events: Arc<dyn ImportEvents>,
+    ) -> Self {
         Self {
-            reader, target, clock, events,
+            reader,
+            target,
+            clock,
+            events,
             scan_limit: usize::MAX,
-            drops: PathGrants::default(), pickers: PathGrants::default(),
-            archives: Mutex::new(HashMap::new()), queue: Mutex::new(Queue::default()),
+            drops: PathGrants::default(),
+            pickers: PathGrants::default(),
+            archives: Mutex::new(HashMap::new()),
+            queue: Mutex::new(Queue::default()),
             gate: Arc::new(CatalogGate::default()),
         }
     }
-    pub fn with_clock(mut self, clock: Arc<dyn ImportClock>) -> Self { self.clock = clock; self }
-    pub fn reader(&self) -> &dyn ImportReader { self.reader.as_ref() }
+    pub fn with_clock(mut self, clock: Arc<dyn ImportClock>) -> Self {
+        self.clock = clock;
+        self
+    }
+    pub fn reader(&self) -> &dyn ImportReader {
+        self.reader.as_ref()
+    }
     pub fn discard_archives(&self, paths: &[PathBuf]) {
-        self.archives.lock().unwrap().retain(|(_, path), grant| grant.expires.is_none() || !paths.contains(path));
+        self.archives
+            .lock()
+            .unwrap()
+            .retain(|(_, path), grant| grant.expires.is_none() || !paths.contains(path));
     }
     pub fn archive_grant_expiry(&self, parent: &str, path: &Path) -> Option<Option<u64>> {
-        self.archives.lock().unwrap().get(&(parent.into(), path.into())).map(|g| g.expires)
+        self.archives
+            .lock()
+            .unwrap()
+            .get(&(parent.into(), path.into()))
+            .map(|g| g.expires)
     }
-    pub fn archive_grant_count(&self) -> usize { self.archives.lock().unwrap().len() }
+    pub fn archive_grant_count(&self) -> usize {
+        self.archives.lock().unwrap().len()
+    }
 }
 impl<A: ArchiveTypes> ImportJobs<A> {
     pub fn enqueue(
@@ -519,13 +590,35 @@ impl<A: ArchiveTypes> ImportJobs<A> {
         input: JobInput<A::Request>,
         error: Option<ImportJobError>,
     ) -> CmdResult<Arc<ImportJob<A>>> {
-        self.enqueue_options(source, target, placement, parent, input, error, BatchOptions::default())
+        self.enqueue_options(
+            source,
+            target,
+            placement,
+            parent,
+            input,
+            error,
+            BatchOptions::default(),
+        )
     }
     /// Import explicit files into an existing folder row, without scanning or placement.
     /// The transport validates/creates the folder and injects its secure reader.
-    pub fn enqueue_in_place(&self, paths: Vec<PathBuf>, folder: FixedFolder) -> CmdResult<Arc<ImportJob<A>>> {
-        self.enqueue_options(ImportSource::Files, None, false, None, JobInput::Models(paths), None,
-            BatchOptions { fixed_folder: Some(folder), transaction: rusqlite::TransactionBehavior::Immediate })
+    pub fn enqueue_in_place(
+        &self,
+        paths: Vec<PathBuf>,
+        folder: FixedFolder,
+    ) -> CmdResult<Arc<ImportJob<A>>> {
+        self.enqueue_options(
+            ImportSource::Files,
+            None,
+            false,
+            None,
+            JobInput::Models(paths),
+            None,
+            BatchOptions {
+                fixed_folder: Some(folder),
+                transaction: rusqlite::TransactionBehavior::Immediate,
+            },
+        )
     }
     #[allow(clippy::too_many_arguments)]
     pub fn enqueue_confined(
@@ -538,20 +631,54 @@ impl<A: ArchiveTypes> ImportJobs<A> {
         error: Option<ImportJobError>,
         confine_to: Vec<PathBuf>,
     ) -> CmdResult<Arc<ImportJob<A>>> {
-        self.enqueue_with(source, target, placement, parent, input, error, BatchOptions::default(), confine_to)
+        self.enqueue_with(
+            source,
+            target,
+            placement,
+            parent,
+            input,
+            error,
+            BatchOptions::default(),
+            confine_to,
+        )
     }
     #[allow(clippy::too_many_arguments)]
-    pub fn enqueue_options(&self, source: ImportSource, target: Option<String>, placement: bool,
-        parent: Option<String>, input: JobInput<A::Request>, error: Option<ImportJobError>, options: BatchOptions,
+    pub fn enqueue_options(
+        &self,
+        source: ImportSource,
+        target: Option<String>,
+        placement: bool,
+        parent: Option<String>,
+        input: JobInput<A::Request>,
+        error: Option<ImportJobError>,
+        options: BatchOptions,
     ) -> CmdResult<Arc<ImportJob<A>>> {
-        self.enqueue_with(source, target, placement, parent, input, error, options, Vec::new())
+        self.enqueue_with(
+            source,
+            target,
+            placement,
+            parent,
+            input,
+            error,
+            options,
+            Vec::new(),
+        )
     }
     #[allow(clippy::too_many_arguments)]
-    fn enqueue_with(&self, source: ImportSource, target: Option<String>, placement: bool,
-        parent: Option<String>, input: JobInput<A::Request>, error: Option<ImportJobError>, options: BatchOptions,
+    fn enqueue_with(
+        &self,
+        source: ImportSource,
+        target: Option<String>,
+        placement: bool,
+        parent: Option<String>,
+        input: JobInput<A::Request>,
+        error: Option<ImportJobError>,
+        options: BatchOptions,
         confine_to: Vec<PathBuf>,
     ) -> CmdResult<Arc<ImportJob<A>>> {
-        if options.fixed_folder.is_some() && (placement || source != ImportSource::Files || !matches!(input, JobInput::Models(_))) {
+        if options.fixed_folder.is_some()
+            && (placement || source != ImportSource::Files || !matches!(input, JobInput::Models(_)))
+        {
             return Err(CmdError::coded(ErrorCode::ImportFixedFolderNeedsFiles));
         }
         let share = self.gate.import();
@@ -596,7 +723,9 @@ impl<A: ArchiveTypes> ImportJobs<A> {
                 share: Some(share),
             }),
         });
-        if let (JobInput::Models(paths), None, None) = (&job.input, &error, &job.options.fixed_folder) {
+        if let (JobInput::Models(paths), None, None) =
+            (&job.input, &error, &job.options.fixed_folder)
+        {
             let mut grants = self.archives.lock().unwrap();
             for (index, path) in paths
                 .iter()
@@ -886,8 +1015,6 @@ impl<A: ArchiveTypes> ImportJobs<A> {
     }
 }
 
-
-
 impl<A: ArchiveTypes> ImportJobs<A> {
     pub fn partition_archives(
         &self,
@@ -919,17 +1046,24 @@ impl<A: ArchiveTypes> ImportJobs<A> {
     }
 }
 
-
 /// Exact existing catalog row for a non-recursive, in-place import.
 #[derive(Debug, Clone)]
-pub struct FixedFolder { pub id: i64, pub root: PathBuf }
+pub struct FixedFolder {
+    pub id: i64,
+    pub root: PathBuf,
+}
 #[derive(Clone)]
 pub struct BatchOptions {
     pub fixed_folder: Option<FixedFolder>,
     pub transaction: rusqlite::TransactionBehavior,
 }
 impl Default for BatchOptions {
-    fn default() -> Self { Self { fixed_folder: None, transaction: rusqlite::TransactionBehavior::Deferred } }
+    fn default() -> Self {
+        Self {
+            fixed_folder: None,
+            transaction: rusqlite::TransactionBehavior::Deferred,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -945,12 +1079,28 @@ impl ImportReader for FileReader {
 #[cfg(test)]
 struct DiskTarget;
 #[cfg(test)]
-impl TargetChecker for DiskTarget { fn exists(&self, path: &Path) -> bool { path.is_dir() } }
+impl TargetChecker for DiskTarget {
+    fn exists(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+}
 #[cfg(test)]
 impl Default for ImportJobs {
-    fn default() -> Self { Self::new(Arc::new(FileReader), Arc::new(DiskTarget), Arc::new(RealClock::default()), Arc::new(NoEvents)) }
+    fn default() -> Self {
+        Self::new(
+            Arc::new(FileReader),
+            Arc::new(DiskTarget),
+            Arc::new(RealClock::default()),
+            Arc::new(NoEvents),
+        )
+    }
 }
 
 impl BatchOptions {
-    pub fn in_place(folder: FixedFolder) -> Self { Self { fixed_folder: Some(folder), transaction: rusqlite::TransactionBehavior::Immediate } }
+    pub fn in_place(folder: FixedFolder) -> Self {
+        Self {
+            fixed_folder: Some(folder),
+            transaction: rusqlite::TransactionBehavior::Immediate,
+        }
+    }
 }

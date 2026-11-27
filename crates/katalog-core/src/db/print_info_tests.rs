@@ -1,5 +1,7 @@
 //! Storing and loading the print data of a 3MF: validation, savepoint guard, loaders, cleanup.
-use super::models::{FileType, MaterialRecord, NewFile, PrintInfoRecord, PrintPlateRecord, ScannedMetadataUpdate};
+use super::models::{
+    FileType, MaterialRecord, NewFile, PrintInfoRecord, PrintPlateRecord, ScannedMetadataUpdate,
+};
 use super::*;
 use crate::threemf::print_info::{SettingsState, SliceState, MAX_PLATES};
 use rusqlite::params;
@@ -20,7 +22,11 @@ pub(crate) fn three_mf_with(extra: &[(&str, &str)]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-pub(crate) fn new_file(path: &str, file_type: FileType, print_info: Option<PrintInfoRecord>) -> NewFile {
+pub(crate) fn new_file(
+    path: &str,
+    file_type: FileType,
+    print_info: Option<PrintInfoRecord>,
+) -> NewFile {
     NewFile {
         name: path.rsplit('/').next().unwrap().to_string(),
         path: path.to_string(),
@@ -36,7 +42,10 @@ pub(crate) fn new_file(path: &str, file_type: FileType, print_info: Option<Print
         thumbnail_png: None,
         imported_at: "2026-09-08T12:00:00Z".to_string(),
         file_modified_at: None,
-        materials: vec![MaterialRecord { name: "PLA".to_string(), display_color: None }],
+        materials: vec![MaterialRecord {
+            name: "PLA".to_string(),
+            display_color: None,
+        }],
         metadata: BTreeMap::new(),
         tags: Vec::new(),
         print_status: "not_printed".to_string(),
@@ -88,7 +97,12 @@ pub(crate) fn record(slice_state: SliceState, plates: Vec<PrintPlateRecord>) -> 
 }
 
 fn count(conn: &rusqlite::Connection, table: &str, file_id: i64) -> i64 {
-    conn.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE file_id = ?1"), params![file_id], |r| r.get(0)).unwrap()
+    conn.query_row(
+        &format!("SELECT COUNT(*) FROM {table} WHERE file_id = ?1"),
+        params![file_id],
+        |r| r.get(0),
+    )
+    .unwrap()
 }
 
 fn update_with(print_info: Option<PrintInfoRecord>) -> ScannedMetadataUpdate {
@@ -151,7 +165,14 @@ fn validated_applies_the_state_rules() {
     raw.nozzle_temp_mixed = true;
     raw.plates[0].print_seconds = Some(600);
     let clean = raw.validated();
-    assert_eq!((clean.bed_temp_c, clean.nozzle_temp_c, clean.nozzle_temp_mixed), (None, None, false));
+    assert_eq!(
+        (
+            clean.bed_temp_c,
+            clean.nozzle_temp_c,
+            clean.nozzle_temp_mixed
+        ),
+        (None, None, false)
+    );
     assert_eq!(clean.plates[0].print_seconds, None);
 
     let mut sliced = record(SliceState::Sliced, vec![plate(1)]);
@@ -167,7 +188,10 @@ fn validated_applies_the_state_rules() {
 
     // Not recognised / unreadable files have no plate rows.
     for state in [SliceState::NotRecognized, SliceState::Unreadable] {
-        assert!(record(state, vec![plate(1), plate(2)]).validated().plates.is_empty());
+        assert!(record(state, vec![plate(1), plate(2)])
+            .validated()
+            .plates
+            .is_empty());
     }
 }
 
@@ -178,8 +202,16 @@ fn validated_applies_the_plate_rules() {
     first.plate_name = Some("first".to_string());
     let mut second = plate(2);
     second.plate_name = Some("second".to_string());
-    let clean = record(SliceState::NoSliceData, vec![plate(0), plate(-3), first, second, plate(5)]).validated();
-    let kept: Vec<(i64, Option<&str>)> = clean.plates.iter().map(|p| (p.plate_index, p.plate_name.as_deref())).collect();
+    let clean = record(
+        SliceState::NoSliceData,
+        vec![plate(0), plate(-3), first, second, plate(5)],
+    )
+    .validated();
+    let kept: Vec<(i64, Option<&str>)> = clean
+        .plates
+        .iter()
+        .map(|p| (p.plate_index, p.plate_name.as_deref()))
+        .collect();
     assert_eq!(kept, vec![(2, Some("first")), (5, Some("Plate 5"))]);
 
     // At most MAX_PLATES rows.
@@ -195,13 +227,25 @@ fn insert_file_writes_print_info_and_the_loaders_return_it() {
     let mut written = record(SliceState::NoSliceData, vec![plate(1), plate(2), plate(4)]);
     written.nozzle_mixed = true;
     written.nozzle_mm = None;
-    let id = insert_file(&mut conn, &new_file("/tmp/a.3mf", FileType::ThreeMf, Some(written.clone()))).unwrap();
+    let id = insert_file(
+        &mut conn,
+        &new_file("/tmp/a.3mf", FileType::ThreeMf, Some(written.clone())),
+    )
+    .unwrap();
     let plain = insert_file(&mut conn, &new_file("/tmp/b.3mf", FileType::ThreeMf, None)).unwrap();
 
-    let loaded = get_file(&conn, id).unwrap().unwrap().print_info.expect("print data loaded");
+    let loaded = get_file(&conn, id)
+        .unwrap()
+        .unwrap()
+        .print_info
+        .expect("print data loaded");
     assert_eq!(loaded, written.clone().validated());
     assert_eq!(loaded.plates.len(), 3);
-    assert!(get_file(&conn, plain).unwrap().unwrap().print_info.is_none());
+    assert!(get_file(&conn, plain)
+        .unwrap()
+        .unwrap()
+        .print_info
+        .is_none());
 
     let by_ids = list_files_by_ids(&conn, &[plain, id]).unwrap();
     assert!(by_ids[0].print_info.is_none());
@@ -215,7 +259,18 @@ fn insert_file_writes_print_info_and_the_loaders_return_it() {
 #[test]
 fn update_scanned_metadata_replaces_the_rows() {
     let mut conn = connect_in_memory().unwrap();
-    let id = insert_file(&mut conn, &new_file("/tmp/a.3mf", FileType::ThreeMf, Some(record(SliceState::NoSliceData, vec![plate(1), plate(2), plate(3)])))).unwrap();
+    let id = insert_file(
+        &mut conn,
+        &new_file(
+            "/tmp/a.3mf",
+            FileType::ThreeMf,
+            Some(record(
+                SliceState::NoSliceData,
+                vec![plate(1), plate(2), plate(3)],
+            )),
+        ),
+    )
+    .unwrap();
     assert_eq!(count(&conn, "file_print_plates", id), 3);
 
     // Plate count drops from 3 to 2 and the state changes.
@@ -229,9 +284,22 @@ fn update_scanned_metadata_replaces_the_rows() {
     assert_eq!(loaded.printer_model.as_deref(), Some("Other"));
 
     // A file that is no longer recognised as a slicer project clears the plate rows.
-    update_scanned_metadata(&mut conn, id, &update_with(Some(record(SliceState::NotRecognized, vec![plate(1)])))).unwrap();
+    update_scanned_metadata(
+        &mut conn,
+        id,
+        &update_with(Some(record(SliceState::NotRecognized, vec![plate(1)]))),
+    )
+    .unwrap();
     assert_eq!(count(&conn, "file_print_plates", id), 0);
-    assert_eq!(get_file(&conn, id).unwrap().unwrap().print_info.unwrap().slice_state, SliceState::NotRecognized);
+    assert_eq!(
+        get_file(&conn, id)
+            .unwrap()
+            .unwrap()
+            .print_info
+            .unwrap()
+            .slice_state,
+        SliceState::NotRecognized
+    );
 
     // `None` (non-3MF) leaves the stored state alone.
     update_scanned_metadata(&mut conn, id, &update_with(None)).unwrap();
@@ -241,14 +309,50 @@ fn update_scanned_metadata_replaces_the_rows() {
 #[test]
 fn summary_state_is_none_for_a_missing_row_else_the_stored_state() {
     let mut conn = connect_in_memory().unwrap();
-    let sliced = insert_file(&mut conn, &new_file("/tmp/a.3mf", FileType::ThreeMf, Some(record(SliceState::Sliced, vec![])))).unwrap();
-    let source = insert_file(&mut conn, &new_file("/tmp/b.3mf", FileType::ThreeMf, Some(record(SliceState::NoSliceData, vec![plate(1)])))).unwrap();
+    let sliced = insert_file(
+        &mut conn,
+        &new_file(
+            "/tmp/a.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::Sliced, vec![])),
+        ),
+    )
+    .unwrap();
+    let source = insert_file(
+        &mut conn,
+        &new_file(
+            "/tmp/b.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::NoSliceData, vec![plate(1)])),
+        ),
+    )
+    .unwrap();
     let unread = insert_file(&mut conn, &new_file("/tmp/c.3mf", FileType::ThreeMf, None)).unwrap();
     let stl = insert_file(&mut conn, &new_file("/tmp/d.stl", FileType::Stl, None)).unwrap();
     let summaries = list_file_summaries(&conn).unwrap();
-    let state = |id: i64| summaries.iter().find(|s| s.id == id).unwrap().print_info.as_ref().map(|p| (p.reader_version, p.slice_state.clone()));
-    assert_eq!(state(sliced), Some((crate::threemf::print_info::PRINT_INFO_READER_VERSION, "sliced".to_string())));
-    assert_eq!(state(source), Some((crate::threemf::print_info::PRINT_INFO_READER_VERSION, "no_slice_data".to_string())));
+    let state = |id: i64| {
+        summaries
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .print_info
+            .as_ref()
+            .map(|p| (p.reader_version, p.slice_state.clone()))
+    };
+    assert_eq!(
+        state(sliced),
+        Some((
+            crate::threemf::print_info::PRINT_INFO_READER_VERSION,
+            "sliced".to_string()
+        ))
+    );
+    assert_eq!(
+        state(source),
+        Some((
+            crate::threemf::print_info::PRINT_INFO_READER_VERSION,
+            "no_slice_data".to_string()
+        ))
+    );
     assert_eq!(state(unread), None);
     assert_eq!(state(stl), None);
 }
@@ -256,7 +360,15 @@ fn summary_state_is_none_for_a_missing_row_else_the_stored_state() {
 #[test]
 fn deleting_a_file_leaves_no_orphan_rows_and_the_trash_keeps_them() {
     let mut conn = connect_in_memory().unwrap();
-    let id = insert_file(&mut conn, &new_file("/tmp/a.3mf", FileType::ThreeMf, Some(record(SliceState::NoSliceData, vec![plate(1), plate(2)])))).unwrap();
+    let id = insert_file(
+        &mut conn,
+        &new_file(
+            "/tmp/a.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::NoSliceData, vec![plate(1), plate(2)])),
+        ),
+    )
+    .unwrap();
 
     // Trash and restore keep the rows.
     soft_delete_file(&conn, id, Some("/tmp/trash/a.3mf"), "2026-10-01T00:00:00Z").unwrap();
@@ -292,19 +404,41 @@ fn the_table_checks_refuse_what_the_validation_never_produces() {
         .execute(&format!("INSERT INTO file_print_info (file_id, reader_version, read_at, slice_state, settings_state) VALUES ({id}, 1, 'x', 'x', 'read')"), [])
         .is_err());
     conn.execute(&format!("INSERT INTO file_print_info (file_id, reader_version, read_at, slice_state, settings_state) VALUES ({id}, 1, 'x', 'sliced', 'read')"), []).unwrap();
-    let plate_insert = |index: i64, seconds: &str| format!("INSERT INTO file_print_plates (file_id, plate_index, print_seconds) VALUES ({id}, {index}, {seconds})");
-    assert!(conn.execute(&plate_insert(0, "NULL"), []).is_err(), "plate_index 0");
-    assert!(conn.execute(&plate_insert(1, "0"), []).is_err(), "print_seconds 0");
+    let plate_insert = |index: i64, seconds: &str| {
+        format!("INSERT INTO file_print_plates (file_id, plate_index, print_seconds) VALUES ({id}, {index}, {seconds})")
+    };
+    assert!(
+        conn.execute(&plate_insert(0, "NULL"), []).is_err(),
+        "plate_index 0"
+    );
+    assert!(
+        conn.execute(&plate_insert(1, "0"), []).is_err(),
+        "print_seconds 0"
+    );
     conn.execute(&plate_insert(1, "NULL"), []).unwrap();
-    assert!(conn.execute(&plate_insert(1, "NULL"), []).is_err(), "duplicate (file_id, plate_index)");
+    assert!(
+        conn.execute(&plate_insert(1, "NULL"), []).is_err(),
+        "duplicate (file_id, plate_index)"
+    );
 
     // And the writer never produces such values, whatever the record holds.
-    let mut hostile = record(SliceState::Sliced, vec![plate(0), plate(7), plate(7), plate(-1)]);
+    let mut hostile = record(
+        SliceState::Sliced,
+        vec![plate(0), plate(7), plate(7), plate(-1)],
+    );
     hostile.layer_height_mm = Some(-1.0);
     hostile.nozzle_mm = Some(0.0);
     hostile.plates[1].print_seconds = Some(0);
-    let other = insert_file(&mut conn, &new_file("/tmp/b.3mf", FileType::ThreeMf, Some(hostile))).unwrap();
-    assert_eq!(count(&conn, "file_print_info", other), 1, "written, not rolled back");
+    let other = insert_file(
+        &mut conn,
+        &new_file("/tmp/b.3mf", FileType::ThreeMf, Some(hostile)),
+    )
+    .unwrap();
+    assert_eq!(
+        count(&conn, "file_print_info", other),
+        1,
+        "written, not rolled back"
+    );
     assert_eq!(count(&conn, "file_print_plates", other), 1);
 }
 
@@ -314,42 +448,104 @@ fn a_failing_print_data_write_never_stops_the_import() {
     break_plate_inserts(&conn);
     let tx = conn.transaction().unwrap();
     // The plate insert fails: the file must still be stored, without any print data.
-    let id = insert_file_within_tx(&tx, &new_file("/tmp/a.3mf", FileType::ThreeMf, Some(record(SliceState::NoSliceData, vec![plate(1)])))).unwrap();
-    let next = insert_file_within_tx(&tx, &new_file("/tmp/b.3mf", FileType::ThreeMf, None)).unwrap();
+    let id = insert_file_within_tx(
+        &tx,
+        &new_file(
+            "/tmp/a.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::NoSliceData, vec![plate(1)])),
+        ),
+    )
+    .unwrap();
+    let next =
+        insert_file_within_tx(&tx, &new_file("/tmp/b.3mf", FileType::ThreeMf, None)).unwrap();
     tx.commit().unwrap();
     assert!(get_file(&conn, id).unwrap().is_some(), "the file is saved");
-    assert!(get_file(&conn, next).unwrap().is_some(), "the batch goes on");
-    assert_eq!(count(&conn, "file_print_info", id), 0, "state reads as not read yet: no half-written row");
+    assert!(
+        get_file(&conn, next).unwrap().is_some(),
+        "the batch goes on"
+    );
+    assert_eq!(
+        count(&conn, "file_print_info", id),
+        0,
+        "state reads as not read yet: no half-written row"
+    );
     assert_eq!(count(&conn, "file_print_plates", id), 0);
-    assert_eq!(list_file_summaries(&conn).unwrap().iter().find(|s| s.id == id).unwrap().print_info, None);
+    assert_eq!(
+        list_file_summaries(&conn)
+            .unwrap()
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .print_info,
+        None
+    );
 }
 
 #[test]
 fn a_failing_rescan_write_keeps_the_old_print_data() {
     let mut conn = connect_in_memory().unwrap();
-    let id = insert_file(&mut conn, &new_file("/tmp/a.3mf", FileType::ThreeMf, Some(record(SliceState::NoSliceData, vec![plate(1), plate(2)])))).unwrap();
+    let id = insert_file(
+        &mut conn,
+        &new_file(
+            "/tmp/a.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::NoSliceData, vec![plate(1), plate(2)])),
+        ),
+    )
+    .unwrap();
     let before = get_file(&conn, id).unwrap().unwrap().print_info.unwrap();
     break_plate_inserts(&conn);
 
     // The rest of the rescan (file size here) still lands; the print data stays as it was.
-    update_scanned_metadata(&mut conn, id, &update_with(Some(record(SliceState::Sliced, vec![plate(1), plate(2), plate(3)])))).unwrap();
+    update_scanned_metadata(
+        &mut conn,
+        id,
+        &update_with(Some(record(
+            SliceState::Sliced,
+            vec![plate(1), plate(2), plate(3)],
+        ))),
+    )
+    .unwrap();
     let after = get_file(&conn, id).unwrap().unwrap();
     assert_eq!(after.file_size_bytes, 2048);
-    assert_eq!(after.print_info.as_ref(), Some(&before), "old rows survive, never half replaced");
+    assert_eq!(
+        after.print_info.as_ref(),
+        Some(&before),
+        "old rows survive, never half replaced"
+    );
     assert_eq!(count(&conn, "file_print_plates", id), 2);
 }
 
 #[test]
 fn validated_cleans_the_filament_colors_into_the_canonical_form() {
     let mut raw = record(SliceState::Sliced, vec![plate(1)]);
-    raw.filament_colors = ["#FF0000", "#ff0000", "#00AA00", "red", "#12", "#00aa0080", "#0000ff", ""].map(String::from).to_vec();
+    raw.filament_colors = [
+        "#FF0000",
+        "#ff0000",
+        "#00AA00",
+        "red",
+        "#12",
+        "#00aa0080",
+        "#0000ff",
+        "",
+    ]
+    .map(String::from)
+    .to_vec();
     let clean = raw.validated();
-    assert_eq!(clean.filament_colors, vec!["#ff0000", "#00aa00", "#0000ff"], "case folded, duplicates and unusable entries dropped");
+    assert_eq!(
+        clean.filament_colors,
+        vec!["#ff0000", "#00aa00", "#0000ff"],
+        "case folded, duplicates and unusable entries dropped"
+    );
     assert_eq!(clean.clone().validated(), clean, "idempotent");
 
     let mut many = record(SliceState::Sliced, Vec::new());
     many.filament_colors = (0..40).map(|i| format!("#0000{i:02x}")).collect();
-    assert_eq!(many.validated().filament_colors.len(), crate::threemf::print_info::MAX_FILAMENT_COLORS);
+    assert_eq!(
+        many.validated().filament_colors.len(),
+        crate::threemf::print_info::MAX_FILAMENT_COLORS
+    );
 }
 
 #[test]
@@ -357,20 +553,65 @@ fn filament_colors_are_stored_as_one_text_and_no_colors_as_null() {
     let mut conn = connect_in_memory().unwrap();
     let mut with = record(SliceState::Sliced, vec![plate(1)]);
     with.filament_colors = vec!["#ff0000".into(), "#00ff00".into()];
-    let with_id = insert_file(&mut conn, &new_file("/tmp/with.3mf", FileType::ThreeMf, Some(with.clone()))).unwrap();
-    let without_id = insert_file(&mut conn, &new_file("/tmp/without.3mf", FileType::ThreeMf, Some(record(SliceState::Sliced, Vec::new())))).unwrap();
+    let with_id = insert_file(
+        &mut conn,
+        &new_file("/tmp/with.3mf", FileType::ThreeMf, Some(with.clone())),
+    )
+    .unwrap();
+    let without_id = insert_file(
+        &mut conn,
+        &new_file(
+            "/tmp/without.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::Sliced, Vec::new())),
+        ),
+    )
+    .unwrap();
 
     fn stored(conn: &rusqlite::Connection, id: i64) -> Option<String> {
-        conn.query_row("SELECT filament_colors FROM file_print_info WHERE file_id = ?1", params![id], |r| r.get(0)).unwrap()
+        conn.query_row(
+            "SELECT filament_colors FROM file_print_info WHERE file_id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .unwrap()
     }
     assert_eq!(stored(&conn, with_id).as_deref(), Some("#ff0000 #00ff00"));
-    assert_eq!(stored(&conn, without_id), None, "no colors is NULL, never an empty text");
-    assert_eq!(get_file(&conn, with_id).unwrap().unwrap().print_info.unwrap().filament_colors, with.filament_colors);
-    assert!(get_file(&conn, without_id).unwrap().unwrap().print_info.unwrap().filament_colors.is_empty());
+    assert_eq!(
+        stored(&conn, without_id),
+        None,
+        "no colors is NULL, never an empty text"
+    );
+    assert_eq!(
+        get_file(&conn, with_id)
+            .unwrap()
+            .unwrap()
+            .print_info
+            .unwrap()
+            .filament_colors,
+        with.filament_colors
+    );
+    assert!(get_file(&conn, without_id)
+        .unwrap()
+        .unwrap()
+        .print_info
+        .unwrap()
+        .filament_colors
+        .is_empty());
 
     // A text that is not a color list (older or foreign data) reads as "no colors", never as garbage.
-    conn.execute("UPDATE file_print_info SET filament_colors = 'red  blue' WHERE file_id = ?1", params![with_id]).unwrap();
-    assert!(get_file(&conn, with_id).unwrap().unwrap().print_info.unwrap().filament_colors.is_empty());
+    conn.execute(
+        "UPDATE file_print_info SET filament_colors = 'red  blue' WHERE file_id = ?1",
+        params![with_id],
+    )
+    .unwrap();
+    assert!(get_file(&conn, with_id)
+        .unwrap()
+        .unwrap()
+        .print_info
+        .unwrap()
+        .filament_colors
+        .is_empty());
 
     // A rescan replaces the colors together with the other rows.
     let mut newer = record(SliceState::Sliced, vec![plate(1)]);
@@ -384,10 +625,18 @@ fn metadata_rescan_replaces_and_clears_plate_dimensions() {
     let mut conn = connect_in_memory().unwrap();
     let id = insert_file(&mut conn, &new_file("/plates.3mf", FileType::ThreeMf, None)).unwrap();
     let mut update = update_with(None);
-    update.plate_dimensions_json = Some(r#"[{"number":2,"name":"photo frame","dimensionsMm":[28.5,126,162]}]"#.into());
+    update.plate_dimensions_json =
+        Some(r#"[{"number":2,"name":"photo frame","dimensionsMm":[28.5,126,162]}]"#.into());
     update_scanned_metadata(&mut conn, id, &update).unwrap();
-    assert_eq!(get_file(&conn, id).unwrap().unwrap().plate_dimensions_json, update.plate_dimensions_json);
+    assert_eq!(
+        get_file(&conn, id).unwrap().unwrap().plate_dimensions_json,
+        update.plate_dimensions_json
+    );
     update.plate_dimensions_json = None;
     update_scanned_metadata(&mut conn, id, &update).unwrap();
-    assert!(get_file(&conn, id).unwrap().unwrap().plate_dimensions_json.is_none());
+    assert!(get_file(&conn, id)
+        .unwrap()
+        .unwrap()
+        .plate_dimensions_json
+        .is_none());
 }

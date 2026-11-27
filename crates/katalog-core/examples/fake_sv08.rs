@@ -12,12 +12,22 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn now() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64()
 }
 
 fn main() {
-    let port: u16 = std::env::args().nth(1).and_then(|p| p.parse().ok()).unwrap_or(8125);
-    let info = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/moonraker/server_info_v0_8_0_209.json")).unwrap();
+    let port: u16 = std::env::args()
+        .nth(1)
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(8125);
+    let info = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/moonraker/server_info_v0_8_0_209.json"
+    ))
+    .unwrap();
     let jobs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let listener = TcpListener::bind(("0.0.0.0", port)).unwrap();
     println!("Fake-SV08 auf Port {port}. Neuer Druck: curl http://127.0.0.1:{port}/fake/new?status=completed");
@@ -37,7 +47,11 @@ fn main() {
         let (status, ctype, body): (u16, &str, Vec<u8>) = match path {
             "/server/info" => (200, "application/json", info.clone().into_bytes()),
             "/fake/new" => {
-                let st = if target.contains("status=cancelled") { "cancelled" } else { "completed" };
+                let st = if target.contains("status=cancelled") {
+                    "cancelled"
+                } else {
+                    "completed"
+                };
                 let mut j = jobs.lock().unwrap();
                 let n = j.len() + 1;
                 let used = if st == "completed" { 18464.75 } else { 7200.0 };
@@ -45,11 +59,24 @@ fn main() {
                     r#"{{"end_time": {end}, "filament_used": {used}, "filename": "Testdruck_{n}_PLA_0.2_1h42m.gcode", "metadata": {{"filament_type": "PLA", "filament_total": 18440.65, "filament_weight_total": 55.0, "thumbnails": []}}, "print_duration": 6995.0, "status": "{st}", "start_time": {start}, "job_id": "F{n:05}"}}"#,
                     end = now(), start = now() - 7000.0
                 ));
-                (200, "text/plain", format!("Druck {n} ({st}) angelegt\n").into_bytes())
+                (
+                    200,
+                    "text/plain",
+                    format!("Druck {n} ({st}) angelegt\n").into_bytes(),
+                )
             }
             "/server/history/list" => {
                 let j = jobs.lock().unwrap();
-                (200, "application/json", format!(r#"{{"result": {{"count": {}, "jobs": [{}]}}}}"#, j.len(), j.join(",")).into_bytes())
+                (
+                    200,
+                    "application/json",
+                    format!(
+                        r#"{{"result": {{"count": {}, "jobs": [{}]}}}}"#,
+                        j.len(),
+                        j.join(",")
+                    )
+                    .into_bytes(),
+                )
             }
             _ => (404, "application/json", b"{}".to_vec()),
         };

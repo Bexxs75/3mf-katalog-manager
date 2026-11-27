@@ -12,8 +12,9 @@ use super::operations::{read_state, Observed};
 use super::*;
 use crate::companion_read::same_dir;
 use crate::companions::{
-    classify, companion_file_name, extras_dir_for, is_text_name, kind_for_extension, lowercase_extension, validate_stored_fields,
-    CompanionKind, Refusal, TextScan, CONTENT_CHECK_BYTES, MAX_COMPANIONS_PER_MODEL, MAX_COMPANION_BYTES_CONFIGURABLE,
+    classify, companion_file_name, extras_dir_for, is_text_name, kind_for_extension,
+    lowercase_extension, validate_stored_fields, CompanionKind, Refusal, TextScan,
+    CONTENT_CHECK_BYTES, MAX_COMPANIONS_PER_MODEL, MAX_COMPANION_BYTES_CONFIGURABLE,
 };
 use rusqlite::{Connection, TransactionBehavior};
 use std::{
@@ -49,7 +50,10 @@ pub fn prepare_companion_name(original_name: &str, size: u64, max_bytes: u64) ->
         .chars()
         .map(|c| if names::forbidden(c) { '_' } else { c })
         .collect();
-    if lowercase_extension(&cleaned).and_then(|e| kind_for_extension(&e)).is_none() {
+    if lowercase_extension(&cleaned)
+        .and_then(|e| kind_for_extension(&e))
+        .is_none()
+    {
         return Err(Error::CompanionType);
     }
     if size == 0 {
@@ -126,7 +130,10 @@ pub fn companion_add_decision(f: CompanionAddFacts) -> CompanionAddDecision {
     if f.row_exists {
         return Committed;
     }
-    if f.temp == TempSeen::Other || f.temp == TempSeen::Unreachable || f.target == TargetSeen::Unreachable {
+    if f.temp == TempSeen::Other
+        || f.temp == TempSeen::Unreachable
+        || f.target == TargetSeen::Unreachable
+    {
         return Manual;
     }
     if f.temp == TempSeen::Gone && f.target != TargetSeen::Mine {
@@ -287,7 +294,11 @@ pub fn stream_companion(p: &mut PendingCompanion, source: &mut dyn Read) -> Resu
     p.file = Some(file);
     streamed?;
     p.file = None;
-    p.identity = Some(FileIdentity { dev: inode.0, ino: inode.1, size });
+    p.identity = Some(FileIdentity {
+        dev: inode.0,
+        ino: inode.1,
+        size,
+    });
     Ok(())
 }
 
@@ -304,7 +315,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         max_bytes: u64,
         source: &mut dyn Read,
     ) -> Result<AddedCompanion> {
-        self.add_companion_checked(file_id, original_name, size, max_bytes, source, &mut || true)
+        self.add_companion_checked(file_id, original_name, size, max_bytes, source, &mut || {
+            true
+        })
     }
 
     /// As `add_companion`, and `allowed` is asked once more right before the commit; a
@@ -324,7 +337,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         }
         prepare_companion_name(original_name, size, max_bytes)?;
         let head = read_companion_head(size, source)?;
-        let mut pending = self.begin_companion_add(file_id, original_name, size, max_bytes, &head)?;
+        let mut pending =
+            self.begin_companion_add(file_id, original_name, size, max_bytes, &head)?;
         if let Err(e) = stream_companion(&mut pending, source) {
             return Err(self.abort_companion_add(pending, e));
         }
@@ -364,13 +378,17 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         }
         let (root, _) = self.context.locate(&model.path)?;
         let extras = extras_dir_for(Path::new(&model.path)).ok_or(Error::PathUnresolvable)?;
-        let extras_name = extras.file_name().and_then(|n| n.to_str()).ok_or(Error::PathUnresolvable)?;
+        let extras_name = extras
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or(Error::PathUnresolvable)?;
         if validate_name(extras_name).map_err(|_| Error::InvalidName)? != extras_name {
             return Err(Error::InvalidName);
         }
         let extras_str = extras.to_str().ok_or(Error::PathUnresolvable)?.to_owned();
         let rows = self.db.with_conn(|c| read_companion_rows(c, file_id))?;
-        if rows.iter().filter(|r| r.deleted_at.is_none()).count() as i64 >= MAX_COMPANIONS_PER_MODEL {
+        if rows.iter().filter(|r| r.deleted_at.is_none()).count() as i64 >= MAX_COMPANIONS_PER_MODEL
+        {
             return Err(Error::CompanionLimit);
         }
         // A folder that is a link, a file, or on another device is never written to.
@@ -378,19 +396,36 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         if !matches!(probe.state, DirState::Absent | DirState::Plain) {
             return Err(Error::CompanionsConflict);
         }
-        let want = CompanionState { id: 0, file_id, name: wanted_name, path: String::new(), deleted_at: None, trash_path: None };
-        let (name, path) = self.free_name(&probe, &extras, &want, &std::collections::HashSet::new())?;
+        let want = CompanionState {
+            id: 0,
+            file_id,
+            name: wanted_name,
+            path: String::new(),
+            deleted_at: None,
+            trash_path: None,
+        };
+        let (name, path) =
+            self.free_name(&probe, &extras, &want, &std::collections::HashSet::new())?;
         let op_id = journal::op_id()?;
-        let temp_path = paths::join(&extras_str, &format!(".fsops-{op_id}.part")).ok_or(Error::PathUnresolvable)?;
+        let temp_path = paths::join(&extras_str, &format!(".fsops-{op_id}.part"))
+            .ok_or(Error::PathUnresolvable)?;
         let extras_dir = if probe.state == DirState::Absent {
-            Some(ExtrasDir { relative: self.relative_in(root, &extras_str)?, identity: None })
+            Some(ExtrasDir {
+                relative: self.relative_in(root, &extras_str)?,
+                identity: None,
+            })
         } else {
             None
         };
         // Checked once, at the start: the free space is not reserved, so other writers may use it
         // while the body streams, and a write that then runs out fails as insufficient storage.
         let reserve = size.saturating_add(UPLOAD_RESERVE);
-        if self.context.roots[root].handle.available().map_err(|_| Error::Internal)? < reserve {
+        if self.context.roots[root]
+            .handle
+            .available()
+            .map_err(|_| Error::Internal)?
+            < reserve
+        {
             return Err(Error::InsufficientStorage);
         }
         let r = &self.context.roots[root];
@@ -429,7 +464,11 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             // Undoes itself (or blocks the journal) on failure.
             self.make_extras(&mut intent, root)?;
         }
-        let expected_dir = intent.extras_dir.as_ref().and_then(|d| d.identity).or(probe.identity);
+        let expected_dir = intent
+            .extras_dir
+            .as_ref()
+            .and_then(|d| d.identity)
+            .or(probe.identity);
         match self.stage_temp(&mut intent, root, head, expected_dir) {
             Ok((temp, file)) => Ok(PendingCompanion {
                 intent,
@@ -453,7 +492,11 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
 
     /// Last step: renames the finished temporary file to its name and commits the row.
     /// Whatever fails here is undone, also when the folder was renamed or moved meanwhile.
-    pub fn place_companion(&mut self, mut p: PendingCompanion, allowed: &mut dyn FnMut() -> bool) -> Result<AddedCompanion> {
+    pub fn place_companion(
+        &mut self,
+        mut p: PendingCompanion,
+        allowed: &mut dyn FnMut() -> bool,
+    ) -> Result<AddedCompanion> {
         let (root, mut intent) = (p.root, p.intent.clone());
         match self.rename_into_place(&mut intent, &mut p) {
             Ok(()) => (),
@@ -477,11 +520,23 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         }
         self.finish_add(&intent)?;
         let add = intent.companion_add.as_ref().ok_or(Error::Internal)?;
-        Ok(AddedCompanion { id, file_id: add.file_id, name: add.name.clone(), kind: p.kind, size: add.size })
+        Ok(AddedCompanion {
+            id,
+            file_id: add.file_id,
+            name: add.name.clone(),
+            kind: p.kind,
+            size: add.size,
+        })
     }
 
     /// Ends an interrupted step the way its kind asks for.
-    fn settle_halt(&mut self, intent: &Intent, root: usize, halt: Halt, held: Option<&Resolved>) -> Error {
+    fn settle_halt(
+        &mut self,
+        intent: &Intent,
+        root: usize,
+        halt: Halt,
+        held: Option<&Resolved>,
+    ) -> Error {
         match halt {
             Halt::Crash(e) => e,
             Halt::Early(e) => {
@@ -505,7 +560,13 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             f(a);
         }
         let id = i.op_id.clone();
-        if let Some(a) = self.journal.intents.iter_mut().find(|j| j.op_id == id).and_then(|j| j.companion_add.as_mut()) {
+        if let Some(a) = self
+            .journal
+            .intents
+            .iter_mut()
+            .find(|j| j.op_id == id)
+            .and_then(|j| j.companion_add.as_mut())
+        {
             f(a);
         }
         self.journal.persist()
@@ -519,17 +580,29 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         head: &[u8],
         expected_dir: Option<Identity>,
     ) -> std::result::Result<(Resolved, std::fs::File), Halt> {
-        let add = i.companion_add.clone().ok_or(Halt::Early(Error::Internal))?;
+        let add = i
+            .companion_add
+            .clone()
+            .ok_or(Halt::Early(Error::Internal))?;
         let early = |e: Error| Halt::Early(e);
         // The folder is the very one that was looked at (or made); a swap since is refused.
         let temporary = RelPath::parse(&add.temporary).map_err(|_| Halt::Early(Error::Internal))?;
         let folder_rel = temporary.parent().ok_or(Halt::Early(Error::Internal))?;
-        let folder = self.context.resolve_relative(root, folder_rel.as_str(), Access::Directory).map_err(early)?;
+        let folder = self
+            .context
+            .resolve_relative(root, folder_rel.as_str(), Access::Directory)
+            .map_err(early)?;
         if Some(self.context.directory_identity(&folder).map_err(early)?) != expected_dir {
             return Err(Halt::Early(Error::CompanionsConflict));
         }
-        let temp = self.context.resolve_relative(root, &add.temporary, Access::MoveTarget).map_err(early)?;
-        let mut file = temp.parent.create(&temp.name).map_err(|e| Halt::Early(e.into()))?;
+        let temp = self
+            .context
+            .resolve_relative(root, &add.temporary, Access::MoveTarget)
+            .map_err(early)?;
+        let mut file = temp
+            .parent
+            .create(&temp.name)
+            .map_err(|e| Halt::Early(e.into()))?;
         file.set_permissions(std::fs::Permissions::from_mode(0o644))?;
         let meta = file.metadata()?;
         let inode = (meta.dev(), meta.ino());
@@ -537,7 +610,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         if super::tests::at_point("after_temp_create", 0) {
             return Err(Halt::Crash(self.journal.simulate_crash()));
         }
-        self.note_add(i, |a| a.temp_inode = Some(inode)).map_err(Halt::Crash)?;
+        self.note_add(i, |a| a.temp_inode = Some(inode))
+            .map_err(Halt::Crash)?;
         #[cfg(test)]
         if super::tests::at_point("after_temp_inode", 0) {
             return Err(Halt::Crash(self.journal.simulate_crash()));
@@ -554,32 +628,45 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
     }
 
     /// Journals the finished bytes and moves them to their name without replacing anything.
-    fn rename_into_place(&mut self, i: &mut Intent, p: &mut PendingCompanion) -> std::result::Result<(), Halt> {
+    fn rename_into_place(
+        &mut self,
+        i: &mut Intent,
+        p: &mut PendingCompanion,
+    ) -> std::result::Result<(), Halt> {
         let root = p.root;
         let add = i.companion_add.clone().ok_or(Halt::Fail(Error::Internal))?;
         let identity = p.identity.ok_or(Halt::Fail(Error::Internal))?;
         // The upload may have run for a long time: the folder must still be the one it began in.
         let temporary = RelPath::parse(&add.temporary).map_err(|_| Halt::Fail(Error::Internal))?;
         let folder_rel = temporary.parent().ok_or(Halt::Fail(Error::Internal))?;
-        let folder = self.context.resolve_relative(root, folder_rel.as_str(), Access::Directory)?;
+        let folder = self
+            .context
+            .resolve_relative(root, folder_rel.as_str(), Access::Directory)?;
         if Some(self.context.directory_identity(&folder)?) != p.folder_identity {
             return Err(Error::CompanionsConflict.into());
         }
-        self.note_add(i, |a| a.identity = Some(identity)).map_err(Halt::Crash)?;
+        self.note_add(i, |a| a.identity = Some(identity))
+            .map_err(Halt::Crash)?;
         #[cfg(test)]
         if super::tests::at_point("after_fsync_identity", 0) {
             return Err(Halt::Crash(self.journal.simulate_crash()));
         }
         p.temp.parent.sync()?;
-        let temp = self.context.resolve_relative(root, &add.temporary, Access::MoveTarget)?;
-        let target = self.context.resolve_relative(root, &add.target, Access::MoveTarget)?;
+        let temp = self
+            .context
+            .resolve_relative(root, &add.temporary, Access::MoveTarget)?;
+        let target = self
+            .context
+            .resolve_relative(root, &add.target, Access::MoveTarget)?;
         // Without replacing: a name taken meanwhile (the desktop) ends in a conflict.
         super::operations::rename_checked(&temp, &target, identity)?;
         #[cfg(test)]
         if super::tests::at_point("after_rename", 0) {
             return Err(Halt::Crash(self.journal.simulate_crash()));
         }
-        self.journal.phase(&i.op_id, Phase::CompanionsMoved).map_err(Halt::Crash)?;
+        self.journal
+            .phase(&i.op_id, Phase::CompanionsMoved)
+            .map_err(Halt::Crash)?;
         Ok(())
     }
 
@@ -609,7 +696,13 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         if i.extras_dir.as_ref().is_none_or(|d| d.identity.is_none()) {
             return Ok(());
         }
-        if let Some(a) = self.journal.intents.iter_mut().find(|j| j.op_id == i.op_id).and_then(|j| j.companion_add.as_mut()) {
+        if let Some(a) = self
+            .journal
+            .intents
+            .iter_mut()
+            .find(|j| j.op_id == i.op_id)
+            .and_then(|j| j.companion_add.as_mut())
+        {
             a.temp_inode = None;
             a.identity = None;
         }
@@ -623,7 +716,10 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
 
     /// What sits under the entry's temporary name.
     fn temp_seen(&self, root: usize, add: &CompanionAdd) -> Result<TempSeen> {
-        let r = match self.context.resolve_relative(root, &add.temporary, Access::MoveTarget) {
+        let r = match self
+            .context
+            .resolve_relative(root, &add.temporary, Access::MoveTarget)
+        {
             Ok(r) => r,
             // A recorded inode means the file existed in a folder that is no longer there.
             Err(Error::NotFound) if add.temp_inode.is_some() => return Ok(TempSeen::Unreachable),
@@ -640,23 +736,38 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             Some(_) => Ok(TempSeen::Other),
             None => {
                 // Only an empty, plain, unlinked file under our unique name can be ours.
-                let empty = r.parent.read(&r.name).and_then(|f| f.metadata()).is_ok_and(|m| m.len() == 0 && m.nlink() == 1);
-                Ok(if empty { TempSeen::UnrecordedEmpty } else { TempSeen::Other })
+                let empty = r
+                    .parent
+                    .read(&r.name)
+                    .and_then(|f| f.metadata())
+                    .is_ok_and(|m| m.len() == 0 && m.nlink() == 1);
+                Ok(if empty {
+                    TempSeen::UnrecordedEmpty
+                } else {
+                    TempSeen::Other
+                })
             }
         }
     }
 
     fn target_seen(&self, root: usize, add: &CompanionAdd) -> Result<TargetSeen> {
-        let Some(identity) = add.identity else { return Ok(TargetSeen::Gone) };
-        Ok(match self.context.resolve_relative(root, &add.target, Access::MoveTarget) {
-            Ok(r) => match observe(&r, identity)? {
-                Observed::Absent => TargetSeen::Gone,
-                Observed::Matches => TargetSeen::Mine,
-                Observed::Foreign => TargetSeen::Foreign,
+        let Some(identity) = add.identity else {
+            return Ok(TargetSeen::Gone);
+        };
+        Ok(
+            match self
+                .context
+                .resolve_relative(root, &add.target, Access::MoveTarget)
+            {
+                Ok(r) => match observe(&r, identity)? {
+                    Observed::Absent => TargetSeen::Gone,
+                    Observed::Matches => TargetSeen::Mine,
+                    Observed::Foreign => TargetSeen::Foreign,
+                },
+                Err(Error::NotFound) => TargetSeen::Unreachable,
+                Err(e) => return Err(e),
             },
-            Err(Error::NotFound) => TargetSeen::Unreachable,
-            Err(e) => return Err(e),
-        })
+        )
     }
 
     /// Removes the entry's own temporary and final file (only by their recorded inode) and
@@ -686,7 +797,11 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 }
                 (Ok(_), None) => {
                     // Created but never recorded: ours only if it is still empty and unlinked.
-                    let empty = held.parent.read(&held.name).and_then(|f| f.metadata()).is_ok_and(|m| m.len() == 0 && m.nlink() == 1);
+                    let empty = held
+                        .parent
+                        .read(&held.name)
+                        .and_then(|f| f.metadata())
+                        .is_ok_and(|m| m.len() == 0 && m.nlink() == 1);
                     if !empty {
                         return Err(Error::Changed);
                     }
@@ -703,7 +818,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         }
         match self.target_seen(root, add)? {
             TargetSeen::Mine => {
-                let r = self.context.resolve_relative(root, &add.target, Access::MoveTarget)?;
+                let r = self
+                    .context
+                    .resolve_relative(root, &add.target, Access::MoveTarget)?;
                 if Some(FileIdentity::read(&r)?) != add.identity {
                     return Err(Error::Changed);
                 }
@@ -716,7 +833,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         match self.temp_seen(root, add)? {
             TempSeen::Gone => (),
             TempSeen::Mine | TempSeen::UnrecordedEmpty => {
-                let r = self.context.resolve_relative(root, &add.temporary, Access::MoveTarget)?;
+                let r = self
+                    .context
+                    .resolve_relative(root, &add.temporary, Access::MoveTarget)?;
                 r.parent.unlink(&r.name)?;
                 r.parent.sync()?;
             }
@@ -741,7 +860,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         let under = |relative: &str| std::path::PathBuf::from(&i.root_path).join(relative);
         let (temp, target) = (under(&add.temporary), under(&add.target));
         let inside = |p: &Path| p.parent().is_some_and(|d| same_dir(d, &extras));
-        let identity_ok = add.identity.is_none_or(|f| add.temp_inode == Some((f.dev, f.ino)) && f.size == add.size);
+        let identity_ok = add
+            .identity
+            .is_none_or(|f| add.temp_inode == Some((f.dev, f.ino)) && f.size == add.size);
         if !i.companions.is_empty()
             || i.source.is_some()
             || i.target.is_some()
@@ -751,13 +872,18 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             || add.file_id != i.before.id
             || !inside(&temp)
             || !inside(&target)
-            || temp.file_name().and_then(|n| n.to_str()) != Some(&format!(".fsops-{}.part", i.op_id))
-            || target.to_str().is_none_or(|t| validate_stored_fields(&add.name, t, &add.kind).is_err())
+            || temp.file_name().and_then(|n| n.to_str())
+                != Some(&format!(".fsops-{}.part", i.op_id))
+            || target
+                .to_str()
+                .is_none_or(|t| validate_stored_fields(&add.name, t, &add.kind).is_err())
             || validate_name(&add.name).is_err()
             || add.size == 0
             || add.size > MAX_COMPANION_BYTES_CONFIGURABLE
             || !identity_ok
-            || i.extras_dir.as_ref().is_some_and(|d| under(&d.relative) != extras)
+            || i.extras_dir
+                .as_ref()
+                .is_some_and(|d| under(&d.relative) != extras)
         {
             return Err(Error::Changed);
         }
@@ -768,7 +894,11 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 |r| r.get::<_, bool>(0),
             )?)
         })?;
-        let facts = CompanionAddFacts { row_exists, temp: self.temp_seen(root, add)?, target: self.target_seen(root, add)? };
+        let facts = CompanionAddFacts {
+            row_exists,
+            temp: self.temp_seen(root, add)?,
+            target: self.target_seen(root, add)?,
+        };
         match companion_add_decision(facts) {
             CompanionAddDecision::Committed => self.finish_add(i),
             CompanionAddDecision::Discard => {

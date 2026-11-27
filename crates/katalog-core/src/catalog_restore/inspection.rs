@@ -244,7 +244,10 @@ mod tests {
 
     #[test]
     fn inspection_rejects_foreign_objects_types_fk_and_newer_schema() {
-        let newer = format!("PRAGMA user_version = {}", db::migrations_current_version() + 1);
+        let newer = format!(
+            "PRAGMA user_version = {}",
+            db::migrations_current_version() + 1
+        );
         for (name, sql) in [
             ("trigger", "CREATE TRIGGER injected AFTER INSERT ON files BEGIN DELETE FROM files; END; PRAGMA user_version = 40"),
             ("view", "CREATE VIEW injected AS SELECT * FROM files"),
@@ -294,7 +297,10 @@ mod tests {
         });
         let report = inspect(&bytes, &dir).unwrap();
         assert_eq!((report.model_count, report.folder_count), (3, 1));
-        assert_eq!((report.collection_count, report.source_folder_count), (0, 3));
+        assert_eq!(
+            (report.collection_count, report.source_folder_count),
+            (0, 3)
+        );
         assert_eq!(report.path_warnings.len(), 3);
         assert!(report
             .path_warnings
@@ -348,7 +354,10 @@ mod tests {
             &|_| false,
         )
         .unwrap();
-        assert_eq!(report.unreachable_source_folders, vec![n("/net/untrusted/models")]);
+        assert_eq!(
+            report.unreachable_source_folders,
+            vec![n("/net/untrusted/models")]
+        );
         assert!(
             fs.resolved
                 .lock()
@@ -493,12 +502,8 @@ mod tests {
     fn paths_inside_host_boundary_are_still_resolved_and_not_warned() {
         let (bytes, dir) = fixture("boundary-inside", |conn, dir| {
             std::fs::create_dir_all(dir.join("models")).unwrap();
-            db::test_insert_minimal_file(
-                conn,
-                &dir.join("models/a.3mf").to_string_lossy(),
-                None,
-            )
-            .unwrap();
+            db::test_insert_minimal_file(conn, &dir.join("models/a.3mf").to_string_lossy(), None)
+                .unwrap();
         });
         let (report, resolved) = inspect_recorded(&bytes, &dir);
         assert!(report.unwrap().path_warnings.is_empty());
@@ -835,10 +840,17 @@ mod tests {
     fn boundary_check_is_lexical_and_component_wise() {
         let roots = [PathBuf::from(n("/srv/models"))];
         for inside in ["/srv/models/a.3mf", "/srv/models/./a.3mf"] {
-            assert!(import_path_in_boundary(Path::new(&n(inside)), &roots), "{inside}");
+            assert!(
+                import_path_in_boundary(Path::new(&n(inside)), &roots),
+                "{inside}"
+            );
         }
         // An absolute path in the spelling of the other kind of system.
-        let foreign = if cfg!(windows) { "/srv/models/a.3mf" } else { r"C:\srv\models\a.3mf" };
+        let foreign = if cfg!(windows) {
+            "/srv/models/a.3mf"
+        } else {
+            r"C:\srv\models\a.3mf"
+        };
         for outside in [
             n("/srv/models-other/a.3mf"),
             n("/srv/models/../etc/passwd"),

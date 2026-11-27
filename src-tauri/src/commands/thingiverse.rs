@@ -82,7 +82,10 @@ where
         let state = app.state::<AppState>();
         let service = app.state::<Arc<Service>>();
         let token = {
-            let conn = state.db.lock().map_err(|_| CmdError::from("database lock poisoned"))?;
+            let conn = state
+                .db
+                .lock()
+                .map_err(|_| CmdError::from("database lock poisoned"))?;
             ready_with_conn(&conn)?
         };
         let gate = || {
@@ -103,7 +106,11 @@ pub fn get_thingiverse_settings(state: State<AppState>) -> CmdResult<Thingiverse
 
 /// Switching off also drops everything held in memory.
 #[tauri::command]
-pub fn set_thingiverse_enabled(state: State<AppState>, service: State<'_, Arc<Service>>, enabled: bool) -> CmdResult<()> {
+pub fn set_thingiverse_enabled(
+    state: State<AppState>,
+    service: State<'_, Arc<Service>>,
+    enabled: bool,
+) -> CmdResult<()> {
     let conn = lock_db(&state)?;
     store::set_enabled(&conn, enabled)?;
     if !enabled {
@@ -118,16 +125,24 @@ pub fn set_thingiverse_enabled(state: State<AppState>, service: State<'_, Arc<Se
 
 /// `Some(key)`: checks this key and, if it works, stores it. `None`: checks the stored one.
 #[tauri::command]
-pub async fn test_thingiverse_token(app: tauri::AppHandle, token: Option<String>) -> CmdResult<ThingiverseTokenTestDto> {
+pub async fn test_thingiverse_token(
+    app: tauri::AppHandle,
+    token: Option<String>,
+) -> CmdResult<ThingiverseTokenTestDto> {
     let candidate = match token {
-        Some(raw) => Some(Token::parse(&raw).map_err(|_| CmdError::coded(ErrorCode::ThingiverseTokenFormat))?),
+        Some(raw) => Some(
+            Token::parse(&raw).map_err(|_| CmdError::coded(ErrorCode::ThingiverseTokenFormat))?,
+        ),
         None => None,
     };
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let service = app.state::<Arc<Service>>();
         let (key, generation) = {
-            let conn = state.db.lock().map_err(|_| CmdError::from("database lock poisoned"))?;
+            let conn = state
+                .db
+                .lock()
+                .map_err(|_| CmdError::from("database lock poisoned"))?;
             let generation = service.key_generation();
             let key = match &candidate {
                 Some(_) => {
@@ -143,17 +158,25 @@ pub async fn test_thingiverse_token(app: tauri::AppHandle, token: Option<String>
             count_request(&conn, &store::local_today())
         };
         let name = match (&candidate, &key) {
-            (Some(token), _) | (None, Some(token)) => service.test_token(token, &gate).map_err(tv_error)?,
+            (Some(token), _) | (None, Some(token)) => {
+                service.test_token(token, &gate).map_err(tv_error)?
+            }
             (None, None) => return Err(CmdError::coded(ErrorCode::ThingiverseNoToken)),
         };
         if let Some(token) = &candidate {
-            let conn = state.db.lock().map_err(|_| CmdError::from("database lock poisoned"))?;
+            let conn = state
+                .db
+                .lock()
+                .map_err(|_| CmdError::from("database lock poisoned"))?;
             save_tested_candidate(&conn, &service, token, generation)?;
             drop(conn);
             // Results of the old key must not outlive the change.
             service.clear();
         }
-        Ok(ThingiverseTokenTestDto { ok: true, user_name: Some(name) })
+        Ok(ThingiverseTokenTestDto {
+            ok: true,
+            user_name: Some(name),
+        })
     })
     .await
     .map_err(|e| CmdError::from(e.to_string()))?
@@ -161,7 +184,12 @@ pub async fn test_thingiverse_token(app: tauri::AppHandle, token: Option<String>
 
 /// Stores a key that passed its test, unless it was removed or the area switched off while the
 /// test ran (`generation` is the value seen when the test started). Called under the database lock.
-fn save_tested_candidate(conn: &Connection, service: &Service, token: &Token, generation: u64) -> CmdResult<()> {
+fn save_tested_candidate(
+    conn: &Connection,
+    service: &Service,
+    token: &Token,
+    generation: u64,
+) -> CmdResult<()> {
     enabled_with_conn(conn)?;
     if service.key_generation() != generation {
         return Err(CmdError::coded(ErrorCode::ThingiverseNoToken));
@@ -172,7 +200,10 @@ fn save_tested_candidate(conn: &Connection, service: &Service, token: &Token, ge
 
 /// Removes the key from this computer only; at Thingiverse it stays valid until revoked there.
 #[tauri::command]
-pub fn remove_thingiverse_token(state: State<AppState>, service: State<'_, Arc<Service>>) -> CmdResult<()> {
+pub fn remove_thingiverse_token(
+    state: State<AppState>,
+    service: State<'_, Arc<Service>>,
+) -> CmdResult<()> {
     let conn = lock_db(&state)?;
     store::clear_token(&conn)?;
     // A key test that is still on its way must not bring the key back.
@@ -183,25 +214,42 @@ pub fn remove_thingiverse_token(state: State<AppState>, service: State<'_, Arc<S
 }
 
 #[tauri::command]
-pub async fn thingiverse_search(app: tauri::AppHandle, query: String, page: u32) -> CmdResult<ThingiverseSearchDto> {
-    with_key(app, move |service, token, gate| service.search(token, &query, page, gate)).await
+pub async fn thingiverse_search(
+    app: tauri::AppHandle,
+    query: String,
+    page: u32,
+) -> CmdResult<ThingiverseSearchDto> {
+    with_key(app, move |service, token, gate| {
+        service.search(token, &query, page, gate)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn thingiverse_thing(app: tauri::AppHandle, thing_id: u64) -> CmdResult<ThingDetailDto> {
-    with_key(app, move |service, token, gate| service.thing(token, thing_id, gate)).await
+    with_key(app, move |service, token, gate| {
+        service.thing(token, thing_id, gate)
+    })
+    .await
 }
 
 /// Preview image as a `data:` address; `None` when the thing has none or was not in a result.
 /// Not counted in the daily counter: images are not API requests.
 #[tauri::command]
-pub async fn thingiverse_image(app: tauri::AppHandle, thing_id: u64, size: String) -> CmdResult<Option<String>> {
+pub async fn thingiverse_image(
+    app: tauri::AppHandle,
+    thing_id: u64,
+    size: String,
+) -> CmdResult<Option<String>> {
     let size = match size.as_str() {
         "thumb" => ImageSize::Thumb,
         "large" => ImageSize::Large,
         _ => return Err(CmdError::coded(ErrorCode::ReqInvalidArguments)),
     };
-    with_key(app, move |service, _token, _gate| service.image(thing_id, size)).await
+    with_key(app, move |service, _token, _gate| {
+        service.image(thing_id, size)
+    })
+    .await
 }
 
 /// Opens the thing's page in the browser; in a container the interface shows the address instead.
@@ -230,24 +278,43 @@ mod tests {
     fn the_settings_never_contain_the_key() {
         let conn = connect_in_memory().unwrap();
         let fresh = settings_with_conn(&conn).unwrap();
-        assert_eq!((fresh.enabled, fresh.has_token, fresh.token_mask.is_none(), fresh.usage_today), (false, false, true, 0));
+        assert_eq!(
+            (
+                fresh.enabled,
+                fresh.has_token,
+                fresh.token_mask.is_none(),
+                fresh.usage_today
+            ),
+            (false, false, true, 0)
+        );
         store::set_enabled(&conn, true).unwrap();
         store::set_token(&conn, &Token::parse(KEY).unwrap()).unwrap();
         let dto = settings_with_conn(&conn).unwrap();
         assert!(dto.has_token);
         let json = serde_json::to_string(&dto).unwrap();
         assert!(!json.contains(KEY) && !json.contains("abcd1234"), "{json}");
-        assert_eq!(dto.token_mask.as_deref(), Some("\u{2022}\u{2022}\u{2022}\u{2022}a3f9"));
+        assert_eq!(
+            dto.token_mask.as_deref(),
+            Some("\u{2022}\u{2022}\u{2022}\u{2022}a3f9")
+        );
         assert_eq!(dto.daily_limit, 1000);
     }
 
     #[test]
     fn commands_refuse_when_the_area_is_off_or_the_key_is_missing() {
         let conn = connect_in_memory().unwrap();
-        assert!(ready_with_conn(&conn).err().expect("refused").is(ErrorCode::ThingiverseDisabled, &[]));
-        assert!(enabled_with_conn(&conn).unwrap_err().is(ErrorCode::ThingiverseDisabled, &[]));
+        assert!(ready_with_conn(&conn)
+            .err()
+            .expect("refused")
+            .is(ErrorCode::ThingiverseDisabled, &[]));
+        assert!(enabled_with_conn(&conn)
+            .unwrap_err()
+            .is(ErrorCode::ThingiverseDisabled, &[]));
         store::set_enabled(&conn, true).unwrap();
-        assert!(ready_with_conn(&conn).err().expect("refused").is(ErrorCode::ThingiverseNoToken, &[]));
+        assert!(ready_with_conn(&conn)
+            .err()
+            .expect("refused")
+            .is(ErrorCode::ThingiverseNoToken, &[]));
         store::set_token(&conn, &Token::parse(KEY).unwrap()).unwrap();
         assert!(ready_with_conn(&conn).is_ok());
     }
@@ -270,7 +337,10 @@ mod tests {
         service.invalidate_key_tests();
         let err = save_tested_candidate(&conn, &service, &token, started).unwrap_err();
         assert!(err.is(ErrorCode::ThingiverseNoToken, &[]));
-        assert!(store::get_token(&conn).unwrap().is_none(), "the confirmed removal stays");
+        assert!(
+            store::get_token(&conn).unwrap().is_none(),
+            "the confirmed removal stays"
+        );
 
         // Switching the area off invalidates as well (and the disabled area stores nothing).
         let started = service.key_generation();
@@ -287,8 +357,14 @@ mod tests {
         for _ in 0..DAILY_LIMIT {
             count_request(&conn, "2026-11-04").unwrap();
         }
-        assert_eq!(count_request(&conn, "2026-11-04").unwrap_err().code, ErrorCode::ThingiverseDailyLimit);
-        assert_eq!(store::usage_today(&conn, "2026-11-04").unwrap(), DAILY_LIMIT);
+        assert_eq!(
+            count_request(&conn, "2026-11-04").unwrap_err().code,
+            ErrorCode::ThingiverseDailyLimit
+        );
+        assert_eq!(
+            store::usage_today(&conn, "2026-11-04").unwrap(),
+            DAILY_LIMIT
+        );
         // Midnight lifts the stop.
         count_request(&conn, "2026-11-05").unwrap();
     }
@@ -303,12 +379,28 @@ mod tests {
     #[test]
     fn no_command_reads_settings_by_name() {
         let lib = include_str!("../lib.rs");
-        let handler = lib.split("generate_handler!").nth(1).unwrap().split(']').next().unwrap();
+        let handler = lib
+            .split("generate_handler!")
+            .nth(1)
+            .unwrap()
+            .split(']')
+            .next()
+            .unwrap();
         for line in handler.lines().map(str::trim) {
             let name = line.trim_end_matches(',').rsplit("::").next().unwrap_or("");
-            let generic = ["get_setting", "read_setting", "list_settings", "get_app_setting", "get_settings", "dump_settings"];
+            let generic = [
+                "get_setting",
+                "read_setting",
+                "list_settings",
+                "get_app_setting",
+                "get_settings",
+                "dump_settings",
+            ];
             assert!(!generic.contains(&name), "{name} could expose the key");
         }
-        assert!(handler.contains("get_thingiverse_settings"), "the handler list was found");
+        assert!(
+            handler.contains("get_thingiverse_settings"),
+            "the handler list was found"
+        );
     }
 }

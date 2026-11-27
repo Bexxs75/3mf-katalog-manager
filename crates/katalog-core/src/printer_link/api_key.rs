@@ -45,7 +45,13 @@ mod tests {
         assert!(ApiKey::parse("   \n").is_err());
         assert!(ApiKey::parse(&"a".repeat(MAX_LEN + 1)).is_err());
         assert!(ApiKey::parse(&"a".repeat(MAX_LEN)).is_ok());
-        for bad in ["abc def", "abc\r\nX-Evil: 1", "abc\u{0}def", "abc\u{e4}def", "abc\tdef"] {
+        for bad in [
+            "abc def",
+            "abc\r\nX-Evil: 1",
+            "abc\u{0}def",
+            "abc\u{e4}def",
+            "abc\tdef",
+        ] {
             assert!(ApiKey::parse(bad).is_err(), "{bad:?}");
         }
     }

@@ -88,16 +88,24 @@ pub(crate) fn context(config: &Config) -> Result<FsContext, String> {
     }
     let mut context = FsContext::new(&roots, &protected)
         .map_err(|e| format!("Dateiverwaltung: Startprüfung {e}"))?;
-    let desktop_trash = parent(&config.db_path).canonicalize()
-        .map_err(|_| "Schutzverzeichnis nicht zugänglich")?.join("trash");
+    let desktop_trash = parent(&config.db_path)
+        .canonicalize()
+        .map_err(|_| "Schutzverzeichnis nicht zugänglich")?
+        .join("trash");
     // An operator may place auth elsewhere; that location must never become trash authority.
     for file in [&config.auth_file, &config.db_path] {
-        let configured_parent = parent(file).canonicalize()
+        let configured_parent = parent(file)
+            .canonicalize()
             .map_err(|_| "Schutzverzeichnis nicht zugänglich")?;
         if configured_parent.starts_with(&desktop_trash)
-            || file.canonicalize().is_ok_and(|p| p.starts_with(&desktop_trash))
+            || file
+                .canonicalize()
+                .is_ok_and(|p| p.starts_with(&desktop_trash))
         {
-            return Err(format!("Dateiverwaltung: Startprüfung {}", katalog_core::fsops::Error::Protected));
+            return Err(format!(
+                "Dateiverwaltung: Startprüfung {}",
+                katalog_core::fsops::Error::Protected
+            ));
         }
     }
     context.desktop_trash = katalog_core::fsops::DesktopTrashPurge::open(parent(&config.db_path))
@@ -382,5 +390,4 @@ mod tests {
         assert!(context(&f.config).is_err());
         assert_eq!(std::fs::read(&f.config.auth_file).unwrap(), b"control");
     }
-
 }

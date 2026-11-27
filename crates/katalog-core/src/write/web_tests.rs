@@ -6,7 +6,11 @@ fn web_atomic_membership_and_bounds() {
     let b = db::test_insert_minimal_file(&c, "/b.3mf", None).unwrap();
     assert!(matches!(
         set_favorite(&mut c, 999, true),
-        Err(WriteError::NotFound { .. } | WriteError::Coded { kind: crate::write::CodedKind::NotFound, .. })
+        Err(WriteError::NotFound { .. }
+            | WriteError::Coded {
+                kind: crate::write::CodedKind::NotFound,
+                ..
+            })
     ));
     set_favorite(&mut c, a, true).unwrap();
     assert!(db::get_file(&c, a).unwrap().unwrap().favorite);
@@ -64,7 +68,14 @@ fn every_web_operation_succeeds_and_checks_missing_records() {
     macro_rules! missing {
         ($e:expr) => {
             assert!(
-                matches!($e, Err(WriteError::NotFound { .. } | WriteError::Coded { kind: crate::write::CodedKind::NotFound, .. })),
+                matches!(
+                    $e,
+                    Err(WriteError::NotFound { .. }
+                        | WriteError::Coded {
+                            kind: crate::write::CodedKind::NotFound,
+                            ..
+                        })
+                ),
                 stringify!($e)
             );
         };
@@ -93,11 +104,19 @@ fn every_web_operation_succeeds_and_checks_missing_records() {
     missing!(reorder_collection(&mut c, 999, &[]));
     assert!(matches!(
         reorder_queue(&mut c, &[(999, 0)]),
-        Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })
+        Err(WriteError::Invalid { .. }
+            | WriteError::Coded {
+                kind: crate::write::CodedKind::Invalid,
+                ..
+            })
     ));
     assert!(matches!(
         reorder_collection(&mut c, cid, &[(999, 0)]),
-        Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })
+        Err(WriteError::Invalid { .. }
+            | WriteError::Coded {
+                kind: crate::write::CodedKind::Invalid,
+                ..
+            })
     ));
     add_tag(&mut c, id, "test").unwrap();
     assert_eq!(add_tag(&mut c, id, "test").unwrap().changes, 0);
@@ -273,19 +292,35 @@ fn web_rejects_blank_names_and_tags() {
     for blank in ["", " \t\n", "\u{2003}"] {
         assert!(matches!(
             add_tag(&mut c, id, blank),
-            Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })
+            Err(WriteError::Invalid { .. }
+                | WriteError::Coded {
+                    kind: crate::write::CodedKind::Invalid,
+                    ..
+                })
         ));
         assert!(matches!(
             remove_tag(&mut c, id, blank),
-            Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })
+            Err(WriteError::Invalid { .. }
+                | WriteError::Coded {
+                    kind: crate::write::CodedKind::Invalid,
+                    ..
+                })
         ));
         assert!(matches!(
             create_collection(&mut c, blank),
-            Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })
+            Err(WriteError::Invalid { .. }
+                | WriteError::Coded {
+                    kind: crate::write::CodedKind::Invalid,
+                    ..
+                })
         ));
         assert!(matches!(
             rename_collection(&mut c, cid, blank),
-            Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })
+            Err(WriteError::Invalid { .. }
+                | WriteError::Coded {
+                    kind: crate::write::CodedKind::Invalid,
+                    ..
+                })
         ));
     }
 }
@@ -306,7 +341,11 @@ fn web_source_url_trims_before_length_and_accepts_case_insensitive_scheme() {
     ] {
         assert!(matches!(
             set_source_url(&mut c, id, Some(url.into())),
-            Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })
+            Err(WriteError::Invalid { .. }
+                | WriteError::Coded {
+                    kind: crate::write::CodedKind::Invalid,
+                    ..
+                })
         ));
     }
 }
@@ -367,7 +406,11 @@ fn web_print_log_validates_timestamp_and_desktop_image_signatures() {
     ] {
         assert!(matches!(
             add_print_log_entry(&mut c, id, date.into(), None, None),
-            Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })
+            Err(WriteError::Invalid { .. }
+                | WriteError::Coded {
+                    kind: crate::write::CodedKind::Invalid,
+                    ..
+                })
         ));
     }
     for bytes in [&b"GIF89a"[..], b"<svg/>", b"", b"RIFF1234NOPE", b"\x89PNG"] {
@@ -379,7 +422,11 @@ fn web_print_log_validates_timestamp_and_desktop_image_signatures() {
                 None,
                 Some(base64::engine::general_purpose::STANDARD.encode(bytes))
             ),
-            Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })
+            Err(WriteError::Invalid { .. }
+                | WriteError::Coded {
+                    kind: crate::write::CodedKind::Invalid,
+                    ..
+                })
         ));
     }
     assert!(db::list_print_log_entries(&c, id).unwrap().is_empty());
@@ -429,9 +476,7 @@ fn snapshot_limits_formats_and_rollback() {
         &"!".repeat(MAX_RENDER_SNAPSHOT_BASE64_BYTES + 1),
     )
     .unwrap_err();
-    assert!(
-        matches!(err, WriteError::Invalid { message } if message == "imageUploadTooLarge")
-    );
+    assert!(matches!(err, WriteError::Invalid { message } if message == "imageUploadTooLarge"));
     for input in [
         "!".into(),
         encode(b"GIF89a"),
@@ -439,7 +484,11 @@ fn snapshot_limits_formats_and_rollback() {
     ] {
         assert!(matches!(
             set_render_snapshot(&mut c, id, &input),
-            Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })
+            Err(WriteError::Invalid { .. }
+                | WriteError::Coded {
+                    kind: crate::write::CodedKind::Invalid,
+                    ..
+                })
         ));
         assert_eq!(
             db::get_file(&c, id)
@@ -471,23 +520,49 @@ fn custom_image_accepts_the_three_formats_and_rejects_everything_else() {
     let id = db::test_insert_minimal_file(&c, "/cover.stl", None).unwrap();
     let encode = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
     let stored = |c: &Connection| db::get_file(c, id).unwrap().unwrap().custom_image_png;
-    for bytes in [&b"\x89PNG\r\n\x1a\n"[..], &b"\xff\xd8\xff"[..], &b"RIFF0000WEBP"[..]] {
-        assert_eq!(set_custom_image(&mut c, id, &encode(bytes)).unwrap().changes, 1);
+    for bytes in [
+        &b"\x89PNG\r\n\x1a\n"[..],
+        &b"\xff\xd8\xff"[..],
+        &b"RIFF0000WEBP"[..],
+    ] {
+        assert_eq!(
+            set_custom_image(&mut c, id, &encode(bytes))
+                .unwrap()
+                .changes,
+            1
+        );
         assert_eq!(stored(&c).as_deref(), Some(bytes));
     }
     let code = |r: WriteResult<Outcome<()>>| match r {
         Err(WriteError::Invalid { message }) => message,
         other => panic!("unexpected {other:?}"),
     };
-    assert_eq!(code(set_custom_image(&mut c, id, "")), "imageUploadUnsupported");
-    assert_eq!(code(set_custom_image(&mut c, id, &encode(b"GIF89a"))), "imageUploadUnsupported");
-    assert_eq!(code(set_custom_image(&mut c, id, "!!")), "imageUploadUnreadable");
     assert_eq!(
-        code(set_custom_image(&mut c, id, &"!".repeat(MAX_RENDER_SNAPSHOT_BASE64_BYTES + 1))),
+        code(set_custom_image(&mut c, id, "")),
+        "imageUploadUnsupported"
+    );
+    assert_eq!(
+        code(set_custom_image(&mut c, id, &encode(b"GIF89a"))),
+        "imageUploadUnsupported"
+    );
+    assert_eq!(
+        code(set_custom_image(&mut c, id, "!!")),
+        "imageUploadUnreadable"
+    );
+    assert_eq!(
+        code(set_custom_image(
+            &mut c,
+            id,
+            &"!".repeat(MAX_RENDER_SNAPSHOT_BASE64_BYTES + 1)
+        )),
         "imageUploadTooLarge"
     );
     assert_eq!(
-        code(set_custom_image(&mut c, id, &encode(&vec![0; MAX_CUSTOM_IMAGE_BYTES + 1]))),
+        code(set_custom_image(
+            &mut c,
+            id,
+            &encode(&vec![0; MAX_CUSTOM_IMAGE_BYTES + 1])
+        )),
         "imageUploadTooLarge"
     );
     // Every rejection leaves the previous image untouched.
@@ -499,10 +574,18 @@ fn custom_image_accepts_the_three_formats_and_rejects_everything_else() {
     assert_eq!(stored(&c).unwrap(), max);
     assert!(matches!(
         set_custom_image(&mut c, 999, &encode(b"\xff\xd8\xff")),
-        Err(WriteError::NotFound { .. } | WriteError::Coded { kind: crate::write::CodedKind::NotFound, .. })
+        Err(WriteError::NotFound { .. }
+            | WriteError::Coded {
+                kind: crate::write::CodedKind::NotFound,
+                ..
+            })
     ));
     // The render snapshot is a different column and must stay untouched.
-    assert!(db::get_file(&c, id).unwrap().unwrap().render_snapshot_png.is_none());
+    assert!(db::get_file(&c, id)
+        .unwrap()
+        .unwrap()
+        .render_snapshot_png
+        .is_none());
 }
 
 #[test]
@@ -516,13 +599,21 @@ fn web_auto_tagging_switch_defaults_on_and_only_writes_the_setting() {
     assert!(!read::get_auto_tagging(&c).unwrap());
     // Only the value "0" means off, the same wire format the desktop writes.
     assert_eq!(
-        db::printer_link::get_setting(&c, db::blocked_tags::SETTING_AUTO_TAGGING).unwrap().as_deref(),
+        db::printer_link::get_setting(&c, db::blocked_tags::SETTING_AUTO_TAGGING)
+            .unwrap()
+            .as_deref(),
         Some("0")
     );
     // Existing tags, manual tagging and the block list stay as they were.
-    assert_eq!(db::get_file(&c, id).unwrap().unwrap().tags, vec!["von-hand".to_string()]);
+    assert_eq!(
+        db::get_file(&c, id).unwrap().unwrap().tags,
+        vec!["von-hand".to_string()]
+    );
     add_tag(&mut c, id, "noch-einer").unwrap();
-    assert_eq!(db::blocked_tags::list_blocked_auto_tags(&c).unwrap(), blocked_before);
+    assert_eq!(
+        db::blocked_tags::list_blocked_auto_tags(&c).unwrap(),
+        blocked_before
+    );
     set_auto_tagging(&mut c, true).unwrap();
     assert!(read::get_auto_tagging(&c).unwrap());
 }
@@ -547,8 +638,28 @@ fn web_block_and_unblock_are_idempotent_and_count_only_real_changes() {
 fn web_block_rejects_bad_names_and_the_list_cap_without_changing_anything() {
     let mut c = db::connect_in_memory().unwrap();
     for bad in ["", "   ", "a\nb", "a\u{7}", &"x".repeat(101)] {
-        assert!(matches!(block_auto_tag(&mut c, bad), Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })), "{bad:?}");
-        assert!(matches!(unblock_auto_tag(&mut c, bad), Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })), "{bad:?}");
+        assert!(
+            matches!(
+                block_auto_tag(&mut c, bad),
+                Err(WriteError::Invalid { .. }
+                    | WriteError::Coded {
+                        kind: crate::write::CodedKind::Invalid,
+                        ..
+                    })
+            ),
+            "{bad:?}"
+        );
+        assert!(
+            matches!(
+                unblock_auto_tag(&mut c, bad),
+                Err(WriteError::Invalid { .. }
+                    | WriteError::Coded {
+                        kind: crate::write::CodedKind::Invalid,
+                        ..
+                    })
+            ),
+            "{bad:?}"
+        );
     }
     assert!(blocked(&c).is_empty());
     block_auto_tag(&mut c, &"x".repeat(100)).unwrap();
@@ -556,7 +667,14 @@ fn web_block_rejects_bad_names_and_the_list_cap_without_changing_anything() {
         block_auto_tag(&mut c, &format!("tag{i}")).unwrap();
     }
     assert_eq!(blocked(&c).len(), db::blocked_tags::MAX_BLOCKED_TAGS);
-    assert!(matches!(block_auto_tag(&mut c, "one-too-many"), Err(WriteError::Invalid { .. } | WriteError::Coded { kind: crate::write::CodedKind::Invalid, .. })));
+    assert!(matches!(
+        block_auto_tag(&mut c, "one-too-many"),
+        Err(WriteError::Invalid { .. }
+            | WriteError::Coded {
+                kind: crate::write::CodedKind::Invalid,
+                ..
+            })
+    ));
     // Blocking a tag that is already on the full list still succeeds.
     assert_eq!(block_auto_tag(&mut c, "tag1").unwrap().changes, 0);
     assert_eq!(blocked(&c).len(), db::blocked_tags::MAX_BLOCKED_TAGS);
@@ -577,19 +695,37 @@ fn rejections_carry_codes_and_numbers_not_sentences() {
         other => panic!("not coded: {other:?}"),
     };
     let (kind, code, params) = coded(add_tag(&mut c, id, " ").unwrap_err());
-    assert_eq!((kind, code, params), (CodedKind::Invalid, ErrorCode::TextEmpty, vec![]));
+    assert_eq!(
+        (kind, code, params),
+        (CodedKind::Invalid, ErrorCode::TextEmpty, vec![])
+    );
     let (_, code, params) = coded(add_tag(&mut c, id, &"x".repeat(101)).unwrap_err());
-    assert_eq!((code, params), (ErrorCode::TagNameTooLong, vec!["100".to_string()]));
+    assert_eq!(
+        (code, params),
+        (ErrorCode::TagNameTooLong, vec!["100".to_string()])
+    );
     let (_, code, params) = coded(set_source_url(&mut c, id, Some("x".repeat(2049))).unwrap_err());
-    assert_eq!((code, params), (ErrorCode::TextTooLong, vec!["2048".to_string()]));
+    assert_eq!(
+        (code, params),
+        (ErrorCode::TextTooLong, vec!["2048".to_string()])
+    );
     let (_, code, params) = coded(set_license(&mut c, &vec![id; 501], None).unwrap_err());
-    assert_eq!((code, params), (ErrorCode::ReqIdsTooMany, vec!["500".to_string()]));
+    assert_eq!(
+        (code, params),
+        (ErrorCode::ReqIdsTooMany, vec!["500".to_string()])
+    );
     let (_, code, _) = coded(set_license(&mut c, &[id], Some(&"x".repeat(201))).unwrap_err());
     assert_eq!(code, ErrorCode::LicenseInvalid);
     let (kind, code, _) = coded(set_favorite(&mut c, 999, true).unwrap_err());
-    assert_eq!((kind, code), (CodedKind::NotFound, ErrorCode::EntryNotFound));
+    assert_eq!(
+        (kind, code),
+        (CodedKind::NotFound, ErrorCode::EntryNotFound)
+    );
     let (kind, code, _) = coded(remove_files_from_catalog(&mut c, &[999]).unwrap_err());
-    assert_eq!((kind, code), (CodedKind::NotFound, ErrorCode::ModelNotFoundOrTrashed));
+    assert_eq!(
+        (kind, code),
+        (CodedKind::NotFound, ErrorCode::ModelNotFoundOrTrashed)
+    );
     let (_, code, _) = coded(remove_files_from_catalog(&mut c, &[0]).unwrap_err());
     assert_eq!(code, ErrorCode::InvalidCatalogId);
 }
@@ -597,21 +733,36 @@ fn rejections_carry_codes_and_numbers_not_sentences() {
 #[test]
 fn web_removing_files_from_the_catalog_dissolves_a_bundle_left_without_a_member() {
     let mut c = db::connect_in_memory().unwrap();
-    let ids: Vec<i64> = (0..3).map(|i| db::test_insert_minimal_file(&c, &format!("/r{i}.3mf"), None).unwrap()).collect();
-    let bundle = db::bundles::create_bundle(&c, "Trio", db::bundles::BundleKind::Parts, &ids, "t").unwrap();
+    let ids: Vec<i64> = (0..3)
+        .map(|i| db::test_insert_minimal_file(&c, &format!("/r{i}.3mf"), None).unwrap())
+        .collect();
+    let bundle =
+        db::bundles::create_bundle(&c, "Trio", db::bundles::BundleKind::Parts, &ids, "t").unwrap();
     remove_files_from_catalog(&mut c, &[ids[0]]).unwrap();
-    assert!(db::bundles::get_bundle(&c, bundle).unwrap().is_some(), "two members are still a bundle");
+    assert!(
+        db::bundles::get_bundle(&c, bundle).unwrap().is_some(),
+        "two members are still a bundle"
+    );
     remove_files_from_catalog(&mut c, &[ids[1]]).unwrap();
-    assert!(db::bundles::get_bundle(&c, bundle).unwrap().is_some(), "one member is still a bundle");
+    assert!(
+        db::bundles::get_bundle(&c, bundle).unwrap().is_some(),
+        "one member is still a bundle"
+    );
     remove_files_from_catalog(&mut c, &[ids[2]]).unwrap();
     assert!(db::bundles::get_bundle(&c, bundle).unwrap().is_none());
-    let rows: i64 = c.query_row("SELECT COUNT(*) FROM bundles", [], |r| r.get(0)).unwrap();
-    let members: i64 = c.query_row("SELECT COUNT(*) FROM bundle_members", [], |r| r.get(0)).unwrap();
+    let rows: i64 = c
+        .query_row("SELECT COUNT(*) FROM bundles", [], |r| r.get(0))
+        .unwrap();
+    let members: i64 = c
+        .query_row("SELECT COUNT(*) FROM bundle_members", [], |r| r.get(0))
+        .unwrap();
     assert_eq!((rows, members), (0, 0));
 }
 
 fn bundle_files(c: &Connection, n: usize) -> Vec<i64> {
-    (0..n).map(|i| db::test_insert_minimal_file(c, &format!("/bundle{i}.3mf"), None).unwrap()).collect()
+    (0..n)
+        .map(|i| db::test_insert_minimal_file(c, &format!("/bundle{i}.3mf"), None).unwrap())
+        .collect()
 }
 
 #[test]
@@ -621,20 +772,56 @@ fn web_bundles_are_created_changed_and_dissolved_with_counted_changes() {
     let created = create_bundle(&mut c, "Vase", "variants", &f[..2]).unwrap();
     assert_eq!(created.changes, 2);
     let id: i64 = created.value.id.parse().unwrap();
-    assert_eq!((created.value.name.as_str(), created.value.kind.as_str()), ("Vase", "variants"));
-    assert_eq!(add_files_to_bundle(&mut c, id, &f[2..]).unwrap().value.members.len(), 4);
-    assert_eq!(update_bundle(&mut c, id, Some("Vase 2"), None).unwrap().changes, 1);
+    assert_eq!(
+        (created.value.name.as_str(), created.value.kind.as_str()),
+        ("Vase", "variants")
+    );
+    assert_eq!(
+        add_files_to_bundle(&mut c, id, &f[2..])
+            .unwrap()
+            .value
+            .members
+            .len(),
+        4
+    );
+    assert_eq!(
+        update_bundle(&mut c, id, Some("Vase 2"), None)
+            .unwrap()
+            .changes,
+        1
+    );
     assert_eq!(update_bundle(&mut c, id, None, None).unwrap().changes, 0);
-    assert_eq!(update_bundle_member(&mut c, f[3], Some("Lid"), Some(true)).unwrap().changes, 2);
-    assert_eq!(update_bundle_member(&mut c, f[3], None, None).unwrap().changes, 0);
+    assert_eq!(
+        update_bundle_member(&mut c, f[3], Some("Lid"), Some(true))
+            .unwrap()
+            .changes,
+        2
+    );
+    assert_eq!(
+        update_bundle_member(&mut c, f[3], None, None)
+            .unwrap()
+            .changes,
+        0
+    );
     let listed = db::bundles::get_bundle(&c, id).unwrap().unwrap();
     assert_eq!(listed.name, "Vase 2");
     assert_eq!(listed.members[0].file_id, f[3]);
-    assert_eq!(remove_files_from_bundle(&mut c, &[f[0], f[1]]).unwrap().changes, 2);
-    assert_eq!(remove_files_from_bundle(&mut c, &[f[0]]).unwrap().changes, 0, "a file in no bundle is ignored");
+    assert_eq!(
+        remove_files_from_bundle(&mut c, &[f[0], f[1]])
+            .unwrap()
+            .changes,
+        2
+    );
+    assert_eq!(
+        remove_files_from_bundle(&mut c, &[f[0]]).unwrap().changes,
+        0,
+        "a file in no bundle is ignored"
+    );
     assert_eq!(dissolve_bundle(&mut c, id).unwrap().changes, 1);
     assert!(db::bundles::get_bundle(&c, id).unwrap().is_none());
-    let files: i64 = c.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0)).unwrap();
+    let files: i64 = c
+        .query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(files, 4);
 }
 
@@ -644,18 +831,48 @@ fn web_restore_brings_back_trashed_members_and_counts_the_ones_left_out() {
     let f = bundle_files(&c, 4);
     db::soft_delete_file(&c, f[2], None, "now").unwrap();
     db::delete_file(&c, f[3]).unwrap();
-    let labels = Some(vec!["a".to_string(), "Lid".to_string(), String::new(), "gone".to_string()]);
+    let labels = Some(vec![
+        "a".to_string(),
+        "Lid".to_string(),
+        String::new(),
+        "gone".to_string(),
+    ]);
     let restored = create_bundle_with(&mut c, "Vase", "parts", &f, labels, true).unwrap();
     assert_eq!(restored.changes, 3, "three members came back");
-    let members: Vec<_> = restored.value.members.iter().map(|m| (m.file_id.as_str(), m.label.as_deref(), m.in_trash)).collect();
+    let members: Vec<_> = restored
+        .value
+        .members
+        .iter()
+        .map(|m| (m.file_id.as_str(), m.label.as_deref(), m.in_trash))
+        .collect();
     let (a, b) = (f[0].to_string(), f[1].to_string());
     let trashed = f[2].to_string();
-    assert_eq!(members, vec![(a.as_str(), Some("a"), false), (b.as_str(), Some("Lid"), false), (trashed.as_str(), None, true)]);
+    assert_eq!(
+        members,
+        vec![
+            (a.as_str(), Some("a"), false),
+            (b.as_str(), Some("Lid"), false),
+            (trashed.as_str(), None, true)
+        ]
+    );
     // A plain create still refuses a file in the trash.
-    let again: Vec<i64> = (0..2).map(|i| db::test_insert_minimal_file(&c, &format!("/again{i}.3mf"), None).unwrap()).collect();
+    let again: Vec<i64> = (0..2)
+        .map(|i| db::test_insert_minimal_file(&c, &format!("/again{i}.3mf"), None).unwrap())
+        .collect();
     db::soft_delete_file(&c, again[0], None, "now").unwrap();
     assert!(create_bundle_with(&mut c, "X", "parts", &again, None, false).is_err());
-    assert!(create_bundle_with(&mut c, "X", "parts", &again, Some(vec![String::new()]), true).is_err(), "labels must match the files");
+    assert!(
+        create_bundle_with(
+            &mut c,
+            "X",
+            "parts",
+            &again,
+            Some(vec![String::new()]),
+            true
+        )
+        .is_err(),
+        "labels must match the files"
+    );
 }
 
 #[test]
@@ -669,33 +886,70 @@ fn web_bundle_rejections_carry_codes_and_change_nothing() {
         other => panic!("not coded: {other:?}"),
     };
     let (kind, code, _) = coded(create_bundle(&mut c, "A", "other", &f).unwrap_err());
-    assert_eq!((kind, code), (CodedKind::Invalid, ErrorCode::BundleKindInvalid));
-    let (_, code, params) = coded(create_bundle(&mut c, "A", "parts", &vec![f[0]; 501]).unwrap_err());
-    assert_eq!((code, params), (ErrorCode::ReqIdsTooMany, vec!["500".to_string()]));
-    let (_, code, params) = coded(create_bundle(&mut c, "A", "parts", &[f[0], f[1], 999]).unwrap_err());
+    assert_eq!(
+        (kind, code),
+        (CodedKind::Invalid, ErrorCode::BundleKindInvalid)
+    );
+    let (_, code, params) =
+        coded(create_bundle(&mut c, "A", "parts", &vec![f[0]; 501]).unwrap_err());
+    assert_eq!(
+        (code, params),
+        (ErrorCode::ReqIdsTooMany, vec!["500".to_string()])
+    );
+    let (_, code, params) =
+        coded(create_bundle(&mut c, "A", "parts", &[f[0], f[1], 999]).unwrap_err());
     assert_eq!((code, params), (ErrorCode::EntryNotFound, vec![]));
     let (_, code, _) = coded(create_bundle(&mut c, "A", "parts", &[]).unwrap_err());
     assert_eq!(code, ErrorCode::BundleTooFewFiles);
-    let (_, code, params) = coded(create_bundle(&mut c, &"n".repeat(121), "parts", &f).unwrap_err());
-    assert_eq!((code, params), (ErrorCode::BundleNameInvalid, vec!["120".to_string()]));
-    let rows: i64 = c.query_row("SELECT (SELECT COUNT(*) FROM bundles) + (SELECT COUNT(*) FROM bundle_members)", [], |r| r.get(0)).unwrap();
+    let (_, code, params) =
+        coded(create_bundle(&mut c, &"n".repeat(121), "parts", &f).unwrap_err());
+    assert_eq!(
+        (code, params),
+        (ErrorCode::BundleNameInvalid, vec!["120".to_string()])
+    );
+    let rows: i64 = c
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM bundles) + (SELECT COUNT(*) FROM bundle_members)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(rows, 0, "no rejected call left a row behind");
 
-    let id: i64 = create_bundle(&mut c, "A", "parts", &f[..2]).unwrap().value.id.parse().unwrap();
+    let id: i64 = create_bundle(&mut c, "A", "parts", &f[..2])
+        .unwrap()
+        .value
+        .id
+        .parse()
+        .unwrap();
     for error in [
         update_bundle(&mut c, 999, Some("x"), None).unwrap_err(),
         add_files_to_bundle(&mut c, 999, &[f[2]]).unwrap_err(),
         dissolve_bundle(&mut c, 999).unwrap_err(),
     ] {
         let (kind, code, _) = coded(error);
-        assert_eq!((kind, code), (CodedKind::NotFound, ErrorCode::BundleNotFound));
+        assert_eq!(
+            (kind, code),
+            (CodedKind::NotFound, ErrorCode::BundleNotFound)
+        );
     }
     let (kind, code, _) = coded(update_bundle_member(&mut c, 999, None, None).unwrap_err());
-    assert_eq!((kind, code), (CodedKind::NotFound, ErrorCode::EntryNotFound));
+    assert_eq!(
+        (kind, code),
+        (CodedKind::NotFound, ErrorCode::EntryNotFound)
+    );
     let (kind, code, _) = coded(update_bundle_member(&mut c, f[2], Some("x"), None).unwrap_err());
-    assert_eq!((kind, code), (CodedKind::Invalid, ErrorCode::EntryNotFound), "a file in no bundle has no label");
-    let (_, code, params) = coded(update_bundle_member(&mut c, f[0], Some(&"l".repeat(61)), None).unwrap_err());
-    assert_eq!((code, params), (ErrorCode::BundleLabelInvalid, vec!["60".to_string()]));
+    assert_eq!(
+        (kind, code),
+        (CodedKind::Invalid, ErrorCode::EntryNotFound),
+        "a file in no bundle has no label"
+    );
+    let (_, code, params) =
+        coded(update_bundle_member(&mut c, f[0], Some(&"l".repeat(61)), None).unwrap_err());
+    assert_eq!(
+        (code, params),
+        (ErrorCode::BundleLabelInvalid, vec!["60".to_string()])
+    );
     let (_, code, _) = coded(update_bundle(&mut c, id, None, Some("x")).unwrap_err());
     assert_eq!(code, ErrorCode::BundleKindInvalid);
 }
@@ -732,13 +986,22 @@ fn rename_tags_validate_and_preserve_assignments() {
     let id = db::test_insert_minimal_file(&c, "/tag.3mf", None).unwrap();
     add_tag(&mut c, id, "custom").unwrap();
     add_tag(&mut c, id, "existing").unwrap();
-    for (name, code) in [(" ", ErrorCode::TagNameEmpty), ("custom", ErrorCode::TagNameUnchanged), ("existing", ErrorCode::TagNameExists)] {
-        assert!(matches!(rename_tag(&mut c, "custom", name), Err(WriteError::Coded { code: actual, .. }) if actual == code));
+    for (name, code) in [
+        (" ", ErrorCode::TagNameEmpty),
+        ("custom", ErrorCode::TagNameUnchanged),
+        ("existing", ErrorCode::TagNameExists),
+    ] {
+        assert!(
+            matches!(rename_tag(&mut c, "custom", name), Err(WriteError::Coded { code: actual, .. }) if actual == code)
+        );
     }
     assert!(rename_tag(&mut c, "missing", "new").is_err());
     assert!(rename_tag(&mut c, "custom", &"😀".repeat(51)).is_err());
     assert_eq!(rename_tag(&mut c, "custom", "Custom").unwrap().value, 1);
-    assert_eq!(rename_tag(&mut c, "Custom", " MULTIPART ").unwrap().value, 1);
+    assert_eq!(
+        rename_tag(&mut c, "Custom", " MULTIPART ").unwrap().value,
+        1
+    );
     assert!(rename_tag(&mut c, "mehrteilig", "Multipart").is_err());
     let tags = db::get_file(&c, id).unwrap().unwrap().tags;
     assert!(tags.contains(&"mehrteilig".to_string()));
@@ -750,30 +1013,51 @@ fn merge_tags_is_atomic_and_deduplicates_including_trash() {
     let mut c = db::connect_in_memory().unwrap();
     let a = db::test_insert_minimal_file(&c, "/a.3mf", None).unwrap();
     let b = db::test_insert_minimal_file(&c, "/b.3mf", None).unwrap();
-    for id in [a, b] { add_tag(&mut c, id, "source").unwrap(); }
+    for id in [a, b] {
+        add_tag(&mut c, id, "source").unwrap();
+    }
     add_tag(&mut c, a, "target").unwrap();
-    c.execute("UPDATE files SET deleted_at='2026-11-22' WHERE id=?1", [b]).unwrap();
-    for (source, target) in [("source", "source"), ("missing", "target"), ("source", "missing")] {
+    c.execute("UPDATE files SET deleted_at='2026-11-22' WHERE id=?1", [b])
+        .unwrap();
+    for (source, target) in [
+        ("source", "source"),
+        ("missing", "target"),
+        ("source", "missing"),
+    ] {
         assert!(merge_tags(&mut c, source, target).is_err());
     }
     c.execute_batch("CREATE TRIGGER reject_tag_delete BEFORE DELETE ON tags BEGIN SELECT RAISE(ABORT, 'test failure'); END;").unwrap();
     assert!(merge_tags(&mut c, "source", "target").is_err());
-    assert_eq!(tag_model_count(&c, tag_id(&c, "target").unwrap()).unwrap(), 1);
-    assert_eq!(tag_model_count(&c, tag_id(&c, "source").unwrap()).unwrap(), 2);
+    assert_eq!(
+        tag_model_count(&c, tag_id(&c, "target").unwrap()).unwrap(),
+        1
+    );
+    assert_eq!(
+        tag_model_count(&c, tag_id(&c, "source").unwrap()).unwrap(),
+        2
+    );
     c.execute_batch("DROP TRIGGER reject_tag_delete;").unwrap();
     assert_eq!(merge_tags(&mut c, "source", "target").unwrap().value, 2);
     assert!(tag_id(&c, "source").is_err());
-    assert_eq!(tag_model_count(&c, tag_id(&c, "target").unwrap()).unwrap(), 2);
+    assert_eq!(
+        tag_model_count(&c, tag_id(&c, "target").unwrap()).unwrap(),
+        2
+    );
 }
 
 fn limit_reached<T: std::fmt::Debug>(result: WriteResult<T>, max: i64) {
     match result {
-        Err(WriteError::Coded { code: ErrorCode::WebLimitReached, params, .. }) => assert_eq!(params, vec![max.to_string()]),
+        Err(WriteError::Coded {
+            code: ErrorCode::WebLimitReached,
+            params,
+            ..
+        }) => assert_eq!(params, vec![max.to_string()]),
         other => panic!("expected WebLimitReached({max}), got {other:?}"),
     }
 }
 fn count_rows(c: &Connection, table: &str) -> i64 {
-    c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+        .unwrap()
 }
 
 #[test]
@@ -797,7 +1081,8 @@ fn tag_quota_per_catalog_refuses_a_new_tag_but_not_a_known_one() {
     add_tag(&mut c, b, "known").unwrap();
     assert_eq!(count_rows(&c, "tags"), MAX_TAGS);
     // Gegenprobe: freeing one place lets a new tag in.
-    c.execute("DELETE FROM tags WHERE name='bulk1'", []).unwrap();
+    c.execute("DELETE FROM tags WHERE name='bulk1'", [])
+        .unwrap();
     add_tag(&mut c, b, "brand-new").unwrap();
 }
 
@@ -837,7 +1122,12 @@ fn collection_quota_refuses_the_next_collection_until_one_is_deleted() {
 #[test]
 fn collection_file_quota_counts_only_models_that_are_not_members_yet() {
     let mut c = db::connect_in_memory().unwrap();
-    let cid: i64 = create_collection(&mut c, "big").unwrap().value.id.parse().unwrap();
+    let cid: i64 = create_collection(&mut c, "big")
+        .unwrap()
+        .value
+        .id
+        .parse()
+        .unwrap();
     let mut files = Vec::new();
     for n in 0..=MAX_COLLECTION_FILES {
         files.push(db::test_insert_minimal_file(&c, &format!("/f{n}.3mf"), None).unwrap());
@@ -849,14 +1139,20 @@ fn collection_file_quota_counts_only_models_that_are_not_members_yet() {
     ))
     .unwrap();
     assert_eq!(count_rows(&c, "collection_files"), MAX_COLLECTION_FILES);
-    limit_reached(add_files_to_collection(&mut c, cid, &[extra[0]]), MAX_COLLECTION_FILES);
+    limit_reached(
+        add_files_to_collection(&mut c, cid, &[extra[0]]),
+        MAX_COLLECTION_FILES,
+    );
     assert_eq!(count_rows(&c, "collection_files"), MAX_COLLECTION_FILES);
     // Gegenprobe: a model that is already in the collection is no new member.
     add_files_to_collection(&mut c, cid, &[full[0], full[0]]).unwrap();
     assert_eq!(count_rows(&c, "collection_files"), MAX_COLLECTION_FILES);
     // Gegenprobe: a batch counts its new models once and a freed place is usable.
     remove_file_from_collection(&mut c, cid, full[0]).unwrap();
-    limit_reached(add_files_to_collection(&mut c, cid, &[extra[0], full[0]]), MAX_COLLECTION_FILES);
+    limit_reached(
+        add_files_to_collection(&mut c, cid, &[extra[0], full[0]]),
+        MAX_COLLECTION_FILES,
+    );
     add_files_to_collection(&mut c, cid, &[extra[0], extra[0]]).unwrap();
     assert_eq!(count_rows(&c, "collection_files"), MAX_COLLECTION_FILES);
 }

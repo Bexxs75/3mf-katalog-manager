@@ -67,7 +67,10 @@ fn replace_after(text: &mut String, key: &str, open: &str, stop: &str, with: &st
 /// Masks what the operating system decides (see the module comment).
 pub(super) fn normalize(bytes: &[u8], dir: &std::path::Path) -> Vec<u8> {
     let mut text = String::from_utf8(bytes.to_vec()).expect("journal is UTF-8");
-    for d in [fs::canonicalize(dir).ok(), Some(dir.to_path_buf())].into_iter().flatten() {
+    for d in [fs::canonicalize(dir).ok(), Some(dir.to_path_buf())]
+        .into_iter()
+        .flatten()
+    {
         text = text.replace(d.to_str().unwrap(), "<DIR>");
     }
     for key in ["dev", "ino"] {
@@ -113,10 +116,18 @@ fn fx() -> Fx {
     fs::create_dir_all(dir.join("root/sub")).unwrap();
     fs::create_dir(dir.join("journal")).unwrap();
     let db = crate::db::connect_in_memory().unwrap();
-    db.execute("INSERT INTO folders(id,name,path) VALUES (1,'sub',?1)", [dir.join("root/sub").to_str().unwrap()]).unwrap();
+    db.execute(
+        "INSERT INTO folders(id,name,path) VALUES (1,'sub',?1)",
+        [dir.join("root/sub").to_str().unwrap()],
+    )
+    .unwrap();
     let context = FsContext::new(&[dir.join("root")], &[]).unwrap();
     let journal = Journal::open(&dir.join("journal")).unwrap();
-    Fx { dir: dir.clone(), db_path: dir.join("catalog.db"), ops: FileOps::new(context, journal, db, Ledger) }
+    Fx {
+        dir: dir.clone(),
+        db_path: dir.join("catalog.db"),
+        ops: FileOps::new(context, journal, db, Ledger),
+    }
 }
 /// Foo.3mf (id 1) with two companions in Foo_extras.
 fn standard() -> Fx {
@@ -152,7 +163,10 @@ fn companion_removed() -> Fx {
 }
 fn in_folder() -> Fx {
     let f = plain();
-    f.ops.db.execute("UPDATE files SET folder_id=1", []).unwrap();
+    f.ops
+        .db
+        .execute("UPDATE files SET folder_id=1", [])
+        .unwrap();
     f
 }
 fn missing_file() -> Fx {
@@ -165,7 +179,9 @@ fn missing_file_trashed() -> Fx {
     let (path,): (String,) = f
         .ops
         .db
-        .query_row("SELECT trash_path FROM files WHERE id=1", [], |r| Ok((r.get(0)?,)))
+        .query_row("SELECT trash_path FROM files WHERE id=1", [], |r| {
+            Ok((r.get(0)?,))
+        })
         .unwrap();
     fs::remove_file(path).unwrap();
     f
@@ -176,7 +192,10 @@ fn folders() -> Fx {
     f.ops.create_folder(Some(1), "inner").unwrap();
     f.ops.create_folder(Some(1), "other").unwrap();
     f.model(1, "sub/M.3mf");
-    f.ops.db.execute("UPDATE files SET folder_id=1", []).unwrap();
+    f.ops
+        .db
+        .execute("UPDATE files SET folder_id=1", [])
+        .unwrap();
     f.companion(1, "sub/M_extras/p.png");
     f
 }
@@ -186,7 +205,10 @@ fn folders_nested() -> Fx {
     f.ops.create_folder(Some(1), "inner").unwrap();
     f.ops.create_folder(Some(1), "other").unwrap();
     f.model(1, "sub/inner/M.3mf");
-    f.ops.db.execute("UPDATE files SET folder_id=2", []).unwrap();
+    f.ops
+        .db
+        .execute("UPDATE files SET folder_id=2", [])
+        .unwrap();
     f.companion(1, "sub/inner/M_extras/p.png");
     f
 }
@@ -200,9 +222,23 @@ fn ok<T>(r: Result<T>) -> Result<()> {
     r.map(|_| ())
 }
 
-const MODEL_POINTS: &[(&str, usize)] = &[("before_commit", 0), ("after_mkdir", 0), ("after_companion", 0), ("after_companion", 1)];
-const UNLINK_POINTS: &[(&str, usize)] = &[("after_unlink", 0), ("after_unlink", 1), ("after_companion", 0)];
-const EDIT_POINTS: &[(&str, usize)] = &[("before_commit", 0), ("after_companion", 0), ("before_unlink", 0), ("after_unlink", 0)];
+const MODEL_POINTS: &[(&str, usize)] = &[
+    ("before_commit", 0),
+    ("after_mkdir", 0),
+    ("after_companion", 0),
+    ("after_companion", 1),
+];
+const UNLINK_POINTS: &[(&str, usize)] = &[
+    ("after_unlink", 0),
+    ("after_unlink", 1),
+    ("after_companion", 0),
+];
+const EDIT_POINTS: &[(&str, usize)] = &[
+    ("before_commit", 0),
+    ("after_companion", 0),
+    ("before_unlink", 0),
+    ("after_unlink", 0),
+];
 const ADD_POINTS: &[(&str, usize)] = &[
     ("after_temp_create", 0),
     ("after_temp_inode", 0),
@@ -217,53 +253,201 @@ const ADD_POINTS: &[(&str, usize)] = &[
 fn cases() -> Vec<Case> {
     vec![
         // Models without companions.
-        Case { name: "file_rename", setup: plain, run: |f| f.ops.rename_file(1, "b"), points: MODEL_POINTS },
-        Case { name: "file_rename_case", setup: plain, run: |f| f.ops.rename_file(1, "A"), points: MODEL_POINTS },
-        Case { name: "file_move", setup: plain, run: |f| f.ops.move_file_to_folder(1, Some(1)), points: MODEL_POINTS },
-        Case { name: "file_trash", setup: plain, run: |f| f.ops.delete_file(1), points: MODEL_POINTS },
-        Case { name: "file_restore", setup: plain_trashed, run: |f| f.ops.restore_file(1), points: MODEL_POINTS },
-        Case { name: "file_delete_permanently", setup: plain_trashed, run: |f| ok(f.ops.delete_file_permanently(1)), points: UNLINK_POINTS },
+        Case {
+            name: "file_rename",
+            setup: plain,
+            run: |f| f.ops.rename_file(1, "b"),
+            points: MODEL_POINTS,
+        },
+        Case {
+            name: "file_rename_case",
+            setup: plain,
+            run: |f| f.ops.rename_file(1, "A"),
+            points: MODEL_POINTS,
+        },
+        Case {
+            name: "file_move",
+            setup: plain,
+            run: |f| f.ops.move_file_to_folder(1, Some(1)),
+            points: MODEL_POINTS,
+        },
+        Case {
+            name: "file_trash",
+            setup: plain,
+            run: |f| f.ops.delete_file(1),
+            points: MODEL_POINTS,
+        },
+        Case {
+            name: "file_restore",
+            setup: plain_trashed,
+            run: |f| f.ops.restore_file(1),
+            points: MODEL_POINTS,
+        },
+        Case {
+            name: "file_delete_permanently",
+            setup: plain_trashed,
+            run: |f| ok(f.ops.delete_file_permanently(1)),
+            points: UNLINK_POINTS,
+        },
         // DbOnly: no disk move is involved.
-        Case { name: "dbonly_move_to_no_folder", setup: in_folder, run: |f| f.ops.move_file_to_folder(1, None), points: &[] },
-        Case { name: "dbonly_trash_of_missing_file", setup: missing_file, run: |f| f.ops.delete_file(1), points: &[] },
-        Case { name: "dbonly_delete_of_missing_trash_file", setup: missing_file_trashed, run: |f| ok(f.ops.delete_file_permanently(1)), points: &[] },
+        Case {
+            name: "dbonly_move_to_no_folder",
+            setup: in_folder,
+            run: |f| f.ops.move_file_to_folder(1, None),
+            points: &[],
+        },
+        Case {
+            name: "dbonly_trash_of_missing_file",
+            setup: missing_file,
+            run: |f| f.ops.delete_file(1),
+            points: &[],
+        },
+        Case {
+            name: "dbonly_delete_of_missing_trash_file",
+            setup: missing_file_trashed,
+            run: |f| ok(f.ops.delete_file_permanently(1)),
+            points: &[],
+        },
         // Models with companions.
-        Case { name: "file_rename_with_companions", setup: standard, run: |f| f.ops.rename_file(1, "Bar"), points: MODEL_POINTS },
-        Case { name: "file_rename_case_with_companions", setup: standard, run: |f| f.ops.rename_file(1, "FOO"), points: MODEL_POINTS },
-        Case { name: "file_move_with_companions", setup: standard, run: |f| f.ops.move_file_to_folder(1, Some(1)), points: MODEL_POINTS },
-        Case { name: "file_trash_with_companions", setup: standard, run: |f| f.ops.delete_file(1), points: MODEL_POINTS },
-        Case { name: "file_restore_with_companions", setup: standard_trashed, run: |f| f.ops.restore_file(1), points: MODEL_POINTS },
-        Case { name: "file_delete_permanently_with_companions", setup: standard_trashed, run: |f| ok(f.ops.delete_file_permanently(1)), points: UNLINK_POINTS },
+        Case {
+            name: "file_rename_with_companions",
+            setup: standard,
+            run: |f| f.ops.rename_file(1, "Bar"),
+            points: MODEL_POINTS,
+        },
+        Case {
+            name: "file_rename_case_with_companions",
+            setup: standard,
+            run: |f| f.ops.rename_file(1, "FOO"),
+            points: MODEL_POINTS,
+        },
+        Case {
+            name: "file_move_with_companions",
+            setup: standard,
+            run: |f| f.ops.move_file_to_folder(1, Some(1)),
+            points: MODEL_POINTS,
+        },
+        Case {
+            name: "file_trash_with_companions",
+            setup: standard,
+            run: |f| f.ops.delete_file(1),
+            points: MODEL_POINTS,
+        },
+        Case {
+            name: "file_restore_with_companions",
+            setup: standard_trashed,
+            run: |f| f.ops.restore_file(1),
+            points: MODEL_POINTS,
+        },
+        Case {
+            name: "file_delete_permanently_with_companions",
+            setup: standard_trashed,
+            run: |f| ok(f.ops.delete_file_permanently(1)),
+            points: UNLINK_POINTS,
+        },
         // Folders.
-        Case { name: "folder_create", setup: fx, run: |f| ok(f.ops.create_folder(Some(1), "new")), points: &[] },
-        Case { name: "folder_rename", setup: folders, run: |f| f.ops.rename_folder(2, "inner2"), points: &[] },
-        Case { name: "folder_move", setup: folders_empty, run: |f| f.ops.move_folder(2, Some(3)), points: &[] },
-        Case { name: "folder_move_with_models", setup: folders_nested, run: |f| f.ops.move_folder(2, Some(3)), points: &[] },
-        Case { name: "folder_rename_with_models", setup: folders, run: |f| f.ops.rename_folder(1, "sub2"), points: &[] },
-        Case { name: "folder_remove", setup: folders_empty, run: |f| ok(f.ops.remove_folder_from_catalog(2)), points: &[] },
-        Case { name: "folder_remove_with_models", setup: folders, run: |f| ok(f.ops.remove_folder_from_catalog(1)), points: &[] },
+        Case {
+            name: "folder_create",
+            setup: fx,
+            run: |f| ok(f.ops.create_folder(Some(1), "new")),
+            points: &[],
+        },
+        Case {
+            name: "folder_rename",
+            setup: folders,
+            run: |f| f.ops.rename_folder(2, "inner2"),
+            points: &[],
+        },
+        Case {
+            name: "folder_move",
+            setup: folders_empty,
+            run: |f| f.ops.move_folder(2, Some(3)),
+            points: &[],
+        },
+        Case {
+            name: "folder_move_with_models",
+            setup: folders_nested,
+            run: |f| f.ops.move_folder(2, Some(3)),
+            points: &[],
+        },
+        Case {
+            name: "folder_rename_with_models",
+            setup: folders,
+            run: |f| f.ops.rename_folder(1, "sub2"),
+            points: &[],
+        },
+        Case {
+            name: "folder_remove",
+            setup: folders_empty,
+            run: |f| ok(f.ops.remove_folder_from_catalog(2)),
+            points: &[],
+        },
+        Case {
+            name: "folder_remove_with_models",
+            setup: folders,
+            run: |f| ok(f.ops.remove_folder_from_catalog(1)),
+            points: &[],
+        },
         // Single companion files.
-        Case { name: "companion_trash", setup: standard, run: |f| f.ops.trash_companion(1), points: EDIT_POINTS },
-        Case { name: "companion_trash_last_file", setup: companion_removed, run: |f| f.ops.trash_companion(2), points: EDIT_POINTS },
-        Case { name: "companion_restore", setup: companion_removed, run: |f| f.ops.restore_companion(1), points: EDIT_POINTS },
-        Case { name: "companion_purge", setup: companion_removed, run: |f| f.ops.purge_loose_companion(1, None), points: EDIT_POINTS },
+        Case {
+            name: "companion_trash",
+            setup: standard,
+            run: |f| f.ops.trash_companion(1),
+            points: EDIT_POINTS,
+        },
+        Case {
+            name: "companion_trash_last_file",
+            setup: companion_removed,
+            run: |f| f.ops.trash_companion(2),
+            points: EDIT_POINTS,
+        },
+        Case {
+            name: "companion_restore",
+            setup: companion_removed,
+            run: |f| f.ops.restore_companion(1),
+            points: EDIT_POINTS,
+        },
+        Case {
+            name: "companion_purge",
+            setup: companion_removed,
+            run: |f| f.ops.purge_loose_companion(1, None),
+            points: EDIT_POINTS,
+        },
         Case {
             name: "companion_add",
             setup: bare,
-            run: |f| ok(f.ops.add_companion(1, "pic.png", PNG.len() as u64, 50 << 20, &mut std::io::Cursor::new(PNG.to_vec()))),
+            run: |f| {
+                ok(f.ops.add_companion(
+                    1,
+                    "pic.png",
+                    PNG.len() as u64,
+                    50 << 20,
+                    &mut std::io::Cursor::new(PNG.to_vec()),
+                ))
+            },
             points: ADD_POINTS,
         },
         Case {
             name: "companion_add_into_existing_folder",
             setup: standard,
-            run: |f| ok(f.ops.add_companion(1, "new.png", PNG.len() as u64, 50 << 20, &mut std::io::Cursor::new(PNG.to_vec()))),
+            run: |f| {
+                ok(f.ops.add_companion(
+                    1,
+                    "new.png",
+                    PNG.len() as u64,
+                    50 << 20,
+                    &mut std::io::Cursor::new(PNG.to_vec()),
+                ))
+            },
             points: ADD_POINTS,
         },
     ]
 }
 
 fn journal_after(f: &Fx) -> Option<Vec<u8>> {
-    fs::read(f.dir.join("journal/web-fsops.json")).ok().map(|b| normalize(&b, &f.dir))
+    fs::read(f.dir.join("journal/web-fsops.json"))
+        .ok()
+        .map(|b| normalize(&b, &f.dir))
 }
 
 /// Runs `case` with one crash armed and reports how it ended.
@@ -287,11 +471,17 @@ fn run_armed(case: &Case, arm: impl FnOnce(&mut Fx)) -> (String, Option<Vec<u8>>
 fn generate(only: Option<&[&str]>) -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();
     let mut index = String::new();
-    for case in cases().into_iter().filter(|c| only.is_none_or(|o| o.contains(&c.name))) {
+    for case in cases()
+        .into_iter()
+        .filter(|c| only.is_none_or(|o| o.contains(&c.name)))
+    {
         let (end, bytes) = run_armed(&case, |_| {});
         assert_eq!(end, "completed", "{}", case.name);
         index += &format!("{} end completed\n", case.name);
-        out.insert(format!("journal/{}.end.json", case.name), bytes.expect("journal file after a finished operation"));
+        out.insert(
+            format!("journal/{}.end.json", case.name),
+            bytes.expect("journal file after a finished operation"),
+        );
         for phase in PHASES {
             let (end, bytes) = run_armed(&case, |f| f.ops.journal.crash_at = Some(phase));
             let label = format!("{} phase {phase:?}", case.name);
@@ -344,11 +534,24 @@ fn the_golden_directory_holds_no_stale_files() {
     let journal = generated_once();
     let expected = |dir: &str| -> Vec<String> {
         match dir {
-            "journal" => journal.keys().map(|k| k.trim_start_matches("journal/").to_owned()).collect(),
+            "journal" => journal
+                .keys()
+                .map(|k| k.trim_start_matches("journal/").to_owned())
+                .collect(),
             "recovery" => vec!["rename_and_move.txt".into()],
             "error" => vec!["variants.txt".into()],
-            "paths" => ["differential_digest.txt", "fs_context_new_table.txt", "lexical_table.txt", "locate_resolve_relative_table.txt"].map(String::from).to_vec(),
-            "sql" => vec!["prefix_behaviour.txt".into(), "available_behaviour.txt".into()],
+            "paths" => [
+                "differential_digest.txt",
+                "fs_context_new_table.txt",
+                "lexical_table.txt",
+                "locate_resolve_relative_table.txt",
+            ]
+            .map(String::from)
+            .to_vec(),
+            "sql" => vec![
+                "prefix_behaviour.txt".into(),
+                "available_behaviour.txt".into(),
+            ],
             _ => vec![],
         }
     };
@@ -375,7 +578,12 @@ fn the_golden_directory_holds_no_stale_files() {
 /// itself is compared with the checked-in files on every run, which covers the rest.
 #[test]
 fn journal_evidence_is_deterministic_run_to_run() {
-    let some = ["file_rename_with_companions", "file_trash", "folder_move", "companion_add"];
+    let some = [
+        "file_rename_with_companions",
+        "file_trash",
+        "folder_move",
+        "companion_add",
+    ];
     let again = generate(Some(&some));
     for (name, bytes) in &again {
         assert_eq!(Some(bytes), generated_once().get(name), "{name}");
@@ -387,7 +595,8 @@ fn journal_evidence_is_deterministic_run_to_run() {
 fn every_golden_journal_is_a_valid_document_of_the_current_format() {
     for (name, bytes) in generated_once() {
         if name.ends_with(".json") {
-            let value: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let value: serde_json::Value =
+                serde_json::from_slice(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(value["version"].is_u64(), "{name}");
         }
     }
@@ -397,9 +606,18 @@ fn every_golden_journal_is_a_valid_document_of_the_current_format() {
 /// on disk and in the database. Only rename and move (with and without companions).
 #[test]
 fn recovery_after_each_phase_of_rename_and_move_leaves_the_golden_state() {
-    let recovery_cases = ["file_rename", "file_rename_case", "file_move", "file_rename_with_companions", "file_move_with_companions"];
+    let recovery_cases = [
+        "file_rename",
+        "file_rename_case",
+        "file_move",
+        "file_rename_with_companions",
+        "file_move_with_companions",
+    ];
     let mut text = String::new();
-    for case in cases().into_iter().filter(|c| recovery_cases.contains(&c.name)) {
+    for case in cases()
+        .into_iter()
+        .filter(|c| recovery_cases.contains(&c.name))
+    {
         for phase in PHASES {
             FIXED_OP_IDS.with(|c| c.set(Some(1)));
             let mut f = (case.setup)();
@@ -410,7 +628,9 @@ fn recovery_after_each_phase_of_rename_and_move_leaves_the_golden_state() {
                 continue;
             }
             let report = f.reopen_and_recover();
-            let journal = journal_after(&f).map(|b| String::from_utf8(b).unwrap()).unwrap_or_default();
+            let journal = journal_after(&f)
+                .map(|b| String::from_utf8(b).unwrap())
+                .unwrap_or_default();
             let snapshot = f.snapshot().replace(f.dir.to_str().unwrap(), "<DIR>");
             FIXED_OP_IDS.with(|c| c.set(None));
             text += &format!(

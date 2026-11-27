@@ -15,16 +15,23 @@ impl Drop for Fixture {
 impl Fixture {
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap().join(format!(
-            "sources-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        let base = std::fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!(
+                "sources-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            ));
         let catalog = base.join("catalog");
         std::fs::create_dir_all(&catalog).unwrap();
         let conn = db::connect_in_memory().unwrap();
         db::insert_folder_with_parent(&conn, "catalog", None, &catalog.to_string_lossy()).unwrap();
-        db::printer_link::set_setting(&conn, folders::SETTING_CATALOG_BASE_DIR, &catalog.to_string_lossy()).unwrap();
+        db::printer_link::set_setting(
+            &conn,
+            folders::SETTING_CATALOG_BASE_DIR,
+            &catalog.to_string_lossy(),
+        )
+        .unwrap();
         let state = AppState {
             import_jobs: ImportJobs::default(),
             db: Mutex::new(conn),
@@ -32,7 +39,11 @@ impl Fixture {
             db_path: base.join("catalog.db"),
             sensitive_dirs: Vec::new(),
         };
-        Self { base, catalog, state }
+        Self {
+            base,
+            catalog,
+            state,
+        }
     }
     fn dir(&self, relative: &str) -> PathBuf {
         let path = self.base.join(relative);
@@ -49,7 +60,12 @@ impl Fixture {
         scan_with_state(&self.state, MAX_SCAN_ENTRIES).unwrap()
     }
     fn scanned(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.scan().into_iter().flat_map(|s| s.files).map(|f| f.relative_path).collect();
+        let mut names: Vec<String> = self
+            .scan()
+            .into_iter()
+            .flat_map(|s| s.files)
+            .map(|f| f.relative_path)
+            .collect();
         names.sort();
         names
     }
@@ -59,7 +75,20 @@ fn stl(seed: u32) -> Vec<u8> {
     let mut bytes = vec![0u8; 80];
     bytes.extend_from_slice(&1u32.to_le_bytes());
     let s = seed as f32;
-    for value in [0.0f32, 0.0, 1.0, 0.0, 0.0, s, 10.0, 0.0, s, 0.0, 10.0, s + 1.0] {
+    for value in [
+        0.0f32,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        s,
+        10.0,
+        0.0,
+        s,
+        0.0,
+        10.0,
+        s + 1.0,
+    ] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes.extend_from_slice(&0u16.to_le_bytes());
@@ -92,7 +121,10 @@ fn a_link_to_a_folder_is_stored_resolved_and_counts_as_the_same_folder() {
     let link = f.base.join("link");
     std::os::unix::fs::symlink(&real, &link).unwrap();
     assert_eq!(f.add(&link).unwrap().path, real.to_string_lossy());
-    assert!(f.add(&real).is_err(), "the same folder under another name is a duplicate");
+    assert!(
+        f.add(&real).is_err(),
+        "the same folder under another name is a duplicate"
+    );
 }
 
 #[test]
@@ -104,7 +136,10 @@ fn unfit_folders_are_refused() {
     assert!(f.add(Path::new("relative/dir")).is_err(), "relative");
     let dotdot = crate::commands::join_unresolved(&f.dir("one"), "../one");
     assert!(f.add(&dotdot).is_err(), "with ..");
-    assert!(f.add(&f.dir("ok")).is_ok(), "counter-check: a normal folder is fine");
+    assert!(
+        f.add(&f.dir("ok")).is_ok(),
+        "counter-check: a normal folder is fine"
+    );
 }
 
 #[test]
@@ -121,7 +156,8 @@ fn the_catalog_folder_and_everything_around_it_is_refused() {
 fn a_catalog_tree_kept_in_place_is_refused_too() {
     let f = Fixture::new();
     let in_place = f.dir("in-place");
-    db::insert_folder_with_parent(&f.conn(), "in-place", None, &in_place.to_string_lossy()).unwrap();
+    db::insert_folder_with_parent(&f.conn(), "in-place", None, &in_place.to_string_lossy())
+        .unwrap();
     assert!(f.add(&in_place).is_err());
     assert!(f.add(&in_place.join("deeper")).is_err());
 }
@@ -134,7 +170,10 @@ fn protected_system_folders_are_refused() {
     f.state.sensitive_dirs = vec![secret.clone()];
     assert!(f.add(&secret).is_err(), "a protected folder");
     assert!(f.add(&secret.join("nested")).is_err() || !secret.join("nested").exists());
-    assert!(f.add(&home).is_err(), "a folder that contains a protected one");
+    assert!(
+        f.add(&home).is_err(),
+        "a folder that contains a protected one"
+    );
     assert!(f.add(&f.dir("fine")).is_ok(), "counter-check");
 }
 
@@ -148,7 +187,10 @@ fn source_folders_may_not_overlap() {
     assert!(f.add(&inner).is_err(), "child of a source folder");
     let f2 = Fixture::new();
     f2.add(&f2.dir("outer/inner")).unwrap();
-    assert!(f2.add(&f2.dir("outer")).is_err(), "parent of a source folder");
+    assert!(
+        f2.add(&f2.dir("outer")).is_err(),
+        "parent of a source folder"
+    );
 }
 
 #[test]
@@ -157,13 +199,21 @@ fn removing_forgets_the_folder_and_its_declined_files_but_never_touches_files() 
     let dir = f.dir("downloads");
     let file = write(&dir.join("a.stl"), &stl(1));
     let id: i64 = f.add(&dir).unwrap().id.parse().unwrap();
-    reject_with_state(&f.state, &[file.to_string_lossy().into_owned()], MAX_SCAN_ENTRIES).unwrap();
+    reject_with_state(
+        &f.state,
+        &[file.to_string_lossy().into_owned()],
+        MAX_SCAN_ENTRIES,
+    )
+    .unwrap();
     assert_eq!(store::count_rejected_sources(&f.conn()).unwrap(), 1);
     remove_source_folder_with_conn(&f.conn(), id).unwrap();
     assert!(store::list_source_folders(&f.conn()).unwrap().is_empty());
     assert_eq!(store::count_rejected_sources(&f.conn()).unwrap(), 0);
     assert!(file.is_file(), "the files stay");
-    assert!(remove_source_folder_with_conn(&f.conn(), id).is_err(), "not twice");
+    assert!(
+        remove_source_folder_with_conn(&f.conn(), id).is_err(),
+        "not twice"
+    );
 }
 
 #[test]
@@ -203,13 +253,25 @@ fn a_scan_reads_only_and_changes_nothing() {
     write(&dir.join("a.stl"), &stl(1));
     f.add(&dir).unwrap();
     let before = std::fs::read(dir.join("a.stl")).unwrap();
-    let modified = std::fs::metadata(dir.join("a.stl")).unwrap().modified().unwrap();
+    let modified = std::fs::metadata(dir.join("a.stl"))
+        .unwrap()
+        .modified()
+        .unwrap();
     f.scan();
     f.scan();
     assert_eq!(std::fs::read(dir.join("a.stl")).unwrap(), before);
-    assert_eq!(std::fs::metadata(dir.join("a.stl")).unwrap().modified().unwrap(), modified);
+    assert_eq!(
+        std::fs::metadata(dir.join("a.stl"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        modified
+    );
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-    assert!(db::list_files(&f.conn()).unwrap().is_empty(), "nothing entered the catalog");
+    assert!(
+        db::list_files(&f.conn()).unwrap().is_empty(),
+        "nothing entered the catalog"
+    );
 }
 
 #[test]
@@ -219,7 +281,11 @@ fn files_already_in_the_catalog_are_left_out() {
     let known = write(&dir.join("known.stl"), &stl(1));
     write(&dir.join("fresh.stl"), &stl(2));
     f.add(&dir).unwrap();
-    assert_eq!(f.scanned(), vec!["fresh.stl", "known.stl"], "before: both are new");
+    assert_eq!(
+        f.scanned(),
+        vec!["fresh.stl", "known.stl"],
+        "before: both are new"
+    );
     db::test_insert_minimal_file(&f.conn(), &known.to_string_lossy(), None).unwrap();
     assert_eq!(f.scanned(), vec!["fresh.stl"]);
 }
@@ -234,7 +300,10 @@ fn only_three_levels_below_the_folder_are_looked_at() {
     write(&dir.join("a/b/c/l3.stl"), &stl(4));
     write(&dir.join("a/b/c/d/l4.stl"), &stl(5));
     f.add(&dir).unwrap();
-    assert_eq!(f.scanned(), vec!["a/b/c/l3.stl", "a/b/l2.stl", "a/l1.stl", "l0.stl"]);
+    assert_eq!(
+        f.scanned(),
+        vec!["a/b/c/l3.stl", "a/b/l2.stl", "a/l1.stl", "l0.stl"]
+    );
 }
 
 #[test]
@@ -247,7 +316,10 @@ fn the_entry_limit_stops_the_scan_and_says_so() {
     assert!(walked.truncated);
     assert_eq!(walked.files.len(), 8);
     let all = sources::walk_source_folder(&StdSourceFs, &dir, sources::MAX_SCAN_DEPTH, 1000);
-    assert!(!all.truncated, "counter-check: under the limit nothing is cut");
+    assert!(
+        !all.truncated,
+        "counter-check: under the limit nothing is cut"
+    );
     assert_eq!(all.files.len(), 20);
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
@@ -264,7 +336,11 @@ fn links_are_never_followed_and_are_counted() {
     std::os::unix::fs::symlink(&outside, dir.join("linked-dir")).unwrap();
     f.add(&dir).unwrap();
     assert_eq!(f.scanned(), vec!["real.stl"]);
-    assert_eq!(f.scan()[0].skipped, 1, "the model-looking link is counted; the folder link is simply not entered");
+    assert_eq!(
+        f.scan()[0].skipped,
+        1,
+        "the model-looking link is counted; the folder link is simply not entered"
+    );
 }
 
 #[cfg(unix)]
@@ -310,7 +386,10 @@ fn a_folder_replaced_by_a_link_is_not_scanned() {
     std::fs::remove_dir_all(&dir).unwrap();
     std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
     let scan = f.scan();
-    assert!(scan[0].unreachable && scan[0].files.is_empty(), "it now leads somewhere else");
+    assert!(
+        scan[0].unreachable && scan[0].files.is_empty(),
+        "it now leads somewhere else"
+    );
 }
 
 #[test]
@@ -346,11 +425,32 @@ fn a_new_file_with_the_content_of_a_catalog_model_is_marked_as_its_duplicate() {
     write(&dir.join("different.stl"), &other);
     f.add(&dir).unwrap();
     let scan = f.scan();
-    let by_name = |name: &str| scan[0].files.iter().find(|file| file.relative_path == name).unwrap();
+    let by_name = |name: &str| {
+        scan[0]
+            .files
+            .iter()
+            .find(|file| file.relative_path == name)
+            .unwrap()
+    };
     assert_eq!(by_name("copy.stl").duplicate_of_id, Some(id.to_string()));
-    assert_eq!(by_name("different.stl").duplicate_of_id, None, "same size, other content");
-    f.conn().execute("UPDATE files SET content_hash = NULL", []).unwrap();
-    assert_eq!(f.scan()[0].files.iter().find(|file| file.relative_path == "copy.stl").unwrap().duplicate_of_id, None, "no stored hash, no claim");
+    assert_eq!(
+        by_name("different.stl").duplicate_of_id,
+        None,
+        "same size, other content"
+    );
+    f.conn()
+        .execute("UPDATE files SET content_hash = NULL", [])
+        .unwrap();
+    assert_eq!(
+        f.scan()[0]
+            .files
+            .iter()
+            .find(|file| file.relative_path == "copy.stl")
+            .unwrap()
+            .duplicate_of_id,
+        None,
+        "no stored hash, no claim"
+    );
 }
 
 // ---- declining ----
@@ -362,19 +462,34 @@ fn a_declined_file_is_hidden_until_its_size_changes_or_the_list_is_reset() {
     let file = write(&dir.join("a.stl"), &stl(1));
     f.add(&dir).unwrap();
     let path = file.to_string_lossy().into_owned();
-    assert_eq!(reject_with_state(&f.state, std::slice::from_ref(&path), MAX_SCAN_ENTRIES).unwrap(), 1);
+    assert_eq!(
+        reject_with_state(&f.state, std::slice::from_ref(&path), MAX_SCAN_ENTRIES).unwrap(),
+        1
+    );
     let rows = store::list_rejected_sources(&f.conn()).unwrap();
-    assert_eq!((rows[0].path.as_str(), rows[0].size_bytes), (path.as_str(), stl(1).len() as i64), "path and size are remembered");
+    assert_eq!(
+        (rows[0].path.as_str(), rows[0].size_bytes),
+        (path.as_str(), stl(1).len() as i64),
+        "path and size are remembered"
+    );
     assert!(f.scanned().is_empty(), "hidden");
 
     write(&file, &[stl(1), vec![0u8; 50]].concat());
-    assert_eq!(f.scanned(), vec!["a.stl"], "a changed file is offered again");
+    assert_eq!(
+        f.scanned(),
+        vec!["a.stl"],
+        "a changed file is offered again"
+    );
     std::fs::write(&file, stl(1)).unwrap();
     assert!(f.scanned().is_empty(), "same size again: still declined");
 
     assert_eq!(store::clear_rejected_sources(&f.conn()).unwrap(), 1);
     assert_eq!(store::count_rejected_sources(&f.conn()).unwrap(), 0);
-    assert_eq!(f.scanned(), vec!["a.stl"], "after the reset it is offered again");
+    assert_eq!(
+        f.scanned(),
+        vec!["a.stl"],
+        "after the reset it is offered again"
+    );
 }
 
 #[test]
@@ -388,13 +503,38 @@ fn only_files_of_a_fresh_scan_can_be_declined_or_imported() {
     f.add(&dir).unwrap();
     let text = |p: &Path| p.to_string_lossy().into_owned();
 
-    assert!(reject_with_state(&f.state, &[text(&unlisted)], MAX_SCAN_ENTRIES).is_err(), "outside every source folder");
-    assert!(reject_with_state(&f.state, &[text(&known)], MAX_SCAN_ENTRIES).is_err(), "already in the catalog");
-    assert!(reject_with_state(&f.state, &[text(&listed), "/etc/passwd".into()], MAX_SCAN_ENTRIES).is_err(), "one bad path refuses the whole call");
-    assert_eq!(store::count_rejected_sources(&f.conn()).unwrap(), 0, "nothing was stored");
+    assert!(
+        reject_with_state(&f.state, &[text(&unlisted)], MAX_SCAN_ENTRIES).is_err(),
+        "outside every source folder"
+    );
+    assert!(
+        reject_with_state(&f.state, &[text(&known)], MAX_SCAN_ENTRIES).is_err(),
+        "already in the catalog"
+    );
+    assert!(
+        reject_with_state(
+            &f.state,
+            &[text(&listed), "/etc/passwd".into()],
+            MAX_SCAN_ENTRIES
+        )
+        .is_err(),
+        "one bad path refuses the whole call"
+    );
+    assert_eq!(
+        store::count_rejected_sources(&f.conn()).unwrap(),
+        0,
+        "nothing was stored"
+    );
     assert!(accepted_import_paths(&f.state, &[text(&unlisted)], MAX_SCAN_ENTRIES).is_err());
-    assert!(accepted_import_paths(&f.state, &[], MAX_SCAN_ENTRIES).is_err(), "nothing chosen");
-    assert_eq!(accepted_import_paths(&f.state, &[text(&listed), text(&listed)], MAX_SCAN_ENTRIES).unwrap(), vec![listed.clone()], "counter-check, duplicates collapse");
+    assert!(
+        accepted_import_paths(&f.state, &[], MAX_SCAN_ENTRIES).is_err(),
+        "nothing chosen"
+    );
+    assert_eq!(
+        accepted_import_paths(&f.state, &[text(&listed), text(&listed)], MAX_SCAN_ENTRIES).unwrap(),
+        vec![listed.clone()],
+        "counter-check, duplicates collapse"
+    );
     assert!(unlisted.exists() && known.exists());
 }
 
@@ -404,8 +544,18 @@ fn an_import_needs_a_catalog_folder_so_files_are_always_moved() {
     let dir = f.dir("downloads");
     let file = write(&dir.join("a.stl"), &stl(1));
     f.add(&dir).unwrap();
-    f.conn().execute("DELETE FROM app_settings WHERE key = ?1", [folders::SETTING_CATALOG_BASE_DIR]).unwrap();
-    assert!(accepted_import_paths(&f.state, &[file.to_string_lossy().into_owned()], MAX_SCAN_ENTRIES).is_err());
+    f.conn()
+        .execute(
+            "DELETE FROM app_settings WHERE key = ?1",
+            [folders::SETTING_CATALOG_BASE_DIR],
+        )
+        .unwrap();
+    assert!(accepted_import_paths(
+        &f.state,
+        &[file.to_string_lossy().into_owned()],
+        MAX_SCAN_ENTRIES
+    )
+    .is_err());
     assert!(file.is_file());
 }
 
@@ -437,10 +587,12 @@ impl Drop for JobFixture {
 }
 
 fn finish_models(service: &ImportJobs, job: &ImportJob, conn: &mut Connection, paths: &[PathBuf]) {
-    let error = run_models(service, job, &mut &mut *conn, paths, &[]).err().map(|error| ImportJobError {
-        kind: "database".into(),
-        message: error.message,
-    });
+    let error = run_models(service, job, &mut &mut *conn, paths, &[])
+        .err()
+        .map(|error| ImportJobError {
+            kind: "database".into(),
+            message: error.message,
+        });
     service.finish(job, error);
 }
 
@@ -457,11 +609,21 @@ fn source_folder_files_are_moved_into_the_catalog_folder_like_a_normal_import() 
     for (file, target) in [(&a, "a.stl"), (&b, "sub/b.stl"), (&left, "left.stl")] {
         std::fs::rename(file, downloads.join(target)).unwrap();
     }
-    let (a, b, left) = (downloads.join("a.stl"), downloads.join("sub/b.stl"), downloads.join("left.stl"));
+    let (a, b, left) = (
+        downloads.join("a.stl"),
+        downloads.join("sub/b.stl"),
+        downloads.join("left.stl"),
+    );
 
     let conn = db::connect_in_memory().unwrap();
-    let folder = db::insert_folder_with_parent(&conn, "catalog", None, catalog.to_str().unwrap()).unwrap();
-    db::printer_link::set_setting(&conn, folders::SETTING_CATALOG_BASE_DIR, catalog.to_str().unwrap()).unwrap();
+    let folder =
+        db::insert_folder_with_parent(&conn, "catalog", None, catalog.to_str().unwrap()).unwrap();
+    db::printer_link::set_setting(
+        &conn,
+        folders::SETTING_CATALOG_BASE_DIR,
+        catalog.to_str().unwrap(),
+    )
+    .unwrap();
     let state = AppState {
         import_jobs: ImportJobs::default(),
         db: Mutex::new(conn),
@@ -470,29 +632,56 @@ fn source_folder_files_are_moved_into_the_catalog_folder_like_a_normal_import() 
         sensitive_dirs: Vec::new(),
     };
     add_source_folder_with_conn(&state.db.lock().unwrap(), &downloads, &[]).unwrap();
-    let chosen = vec![a.to_string_lossy().into_owned(), b.to_string_lossy().into_owned()];
+    let chosen = vec![
+        a.to_string_lossy().into_owned(),
+        b.to_string_lossy().into_owned(),
+    ];
     let paths = accepted_import_paths(&state, &chosen, 5000).unwrap();
     let originals: Vec<_> = paths.iter().map(|p| std::fs::read(p).unwrap()).collect();
 
     // What `import_source_files` hands to the queue: the same job a normal import with a
     // catalog folder runs, placing the files into that folder.
     let service = ImportJobs::default();
-    let job = service.enqueue(ImportSource::Files, Some(folder.to_string()), true, None).unwrap();
+    let job = service
+        .enqueue(ImportSource::Files, Some(folder.to_string()), true, None)
+        .unwrap();
     service.next().unwrap();
     finish_models(&service, &job, &mut state.db.lock().unwrap(), &paths);
 
     let result = job.result().unwrap();
     assert_eq!(result.counts.imported, 2);
     for (path, original) in paths.iter().zip(&originals) {
-        assert!(!path.exists(), "moved out of the source folder: {}", path.display());
-        assert_eq!(&std::fs::read(catalog.join(path.file_name().unwrap())).unwrap(), original);
+        assert!(
+            !path.exists(),
+            "moved out of the source folder: {}",
+            path.display()
+        );
+        assert_eq!(
+            &std::fs::read(catalog.join(path.file_name().unwrap())).unwrap(),
+            original
+        );
     }
     assert!(left.is_file(), "files that were not chosen stay");
-    let stored: Vec<String> = db::list_files(&state.db.lock().unwrap()).unwrap().into_iter().map(|file| file.path).collect();
-    assert!(stored.iter().all(|p| Path::new(p).starts_with(&catalog)), "{stored:?}");
+    let stored: Vec<String> = db::list_files(&state.db.lock().unwrap())
+        .unwrap()
+        .into_iter()
+        .map(|file| file.path)
+        .collect();
+    assert!(
+        stored.iter().all(|p| Path::new(p).starts_with(&catalog)),
+        "{stored:?}"
+    );
     let again = scan_with_state(&state, 5000).unwrap();
-    let names: Vec<_> = again[0].files.iter().map(|f| f.relative_path.clone()).collect();
-    assert_eq!(names, vec!["left.stl"], "what was taken in is no longer new");
+    let names: Vec<_> = again[0]
+        .files
+        .iter()
+        .map(|f| f.relative_path.clone())
+        .collect();
+    assert_eq!(
+        names,
+        vec!["left.stl"],
+        "what was taken in is no longer new"
+    );
 }
 
 #[cfg(unix)]
@@ -508,8 +697,14 @@ fn a_source_subfolder_swapped_for_a_link_after_the_scan_leaves_the_foreign_file_
     std::fs::rename(fixture.stl(1), downloads.join("sub/b.stl")).unwrap();
     std::fs::copy(downloads.join("sub/b.stl"), foreign.join("b.stl")).unwrap();
     let conn = db::connect_in_memory().unwrap();
-    let folder = db::insert_folder_with_parent(&conn, "catalog", None, catalog.to_str().unwrap()).unwrap();
-    db::printer_link::set_setting(&conn, folders::SETTING_CATALOG_BASE_DIR, catalog.to_str().unwrap()).unwrap();
+    let folder =
+        db::insert_folder_with_parent(&conn, "catalog", None, catalog.to_str().unwrap()).unwrap();
+    db::printer_link::set_setting(
+        &conn,
+        folders::SETTING_CATALOG_BASE_DIR,
+        catalog.to_str().unwrap(),
+    )
+    .unwrap();
     let state = AppState {
         import_jobs: ImportJobs::default(),
         db: Mutex::new(conn),
@@ -526,7 +721,15 @@ fn a_source_subfolder_swapped_for_a_link_after_the_scan_leaves_the_foreign_file_
 
     let service = ImportJobs::default();
     let job = service
-        .enqueue_confined(ImportSource::Files, Some(folder.to_string()), true, None, JobInput::Models(paths.clone()), None, roots)
+        .enqueue_confined(
+            ImportSource::Files,
+            Some(folder.to_string()),
+            true,
+            None,
+            JobInput::Models(paths.clone()),
+            None,
+            roots,
+        )
         .unwrap();
     service.next().unwrap();
     finish_models(&service, &job, &mut state.db.lock().unwrap(), &paths);
@@ -534,7 +737,12 @@ fn a_source_subfolder_swapped_for_a_link_after_the_scan_leaves_the_foreign_file_
     let result = job.result().unwrap();
     assert_eq!(result.counts.imported, 0);
     assert_eq!(result.groups.skipped.len(), 1);
-    assert!(foreign.join("b.stl").is_file(), "the foreign file stays where it is");
+    assert!(
+        foreign.join("b.stl").is_file(),
+        "the foreign file stays where it is"
+    );
     assert_eq!(std::fs::read_dir(&catalog).unwrap().count(), 0);
-    assert!(db::list_files(&state.db.lock().unwrap()).unwrap().is_empty());
+    assert!(db::list_files(&state.db.lock().unwrap())
+        .unwrap()
+        .is_empty());
 }

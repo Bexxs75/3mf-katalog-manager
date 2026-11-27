@@ -339,7 +339,10 @@ fn a_length_only_usage_is_no_weight_in_the_summary_and_the_detail() {
     )
     .unwrap();
     let dto = summary_to_dto(db::list_file_summaries(&conn).unwrap().remove(0));
-    assert_eq!(dto.weight_source, "estimated", "0 g is not what the slicer weighed");
+    assert_eq!(
+        dto.weight_source, "estimated",
+        "0 g is not what the slicer weighed"
+    );
     assert_ne!(dto.estimated_weight_g, Some(0.0));
     let detail = to_dto(db::get_file(&conn, id).unwrap().unwrap(), &[]);
     assert_eq!(detail.weight_source, "estimated");
@@ -360,25 +363,59 @@ fn summary_print_data_state_follows_the_reader_version_of_each_file_type() {
         Some(r)
     };
     let rows = [
-        ("current.gcode", FileType::Gcode, with_version(crate::gcode::GCODE_READER_VERSION)),
+        (
+            "current.gcode",
+            FileType::Gcode,
+            with_version(crate::gcode::GCODE_READER_VERSION),
+        ),
         // The number of the 3MF reader means nothing for a G-code row.
-        ("threemf-version.gcode", FileType::Gcode, with_version(PRINT_INFO_READER_VERSION)),
+        (
+            "threemf-version.gcode",
+            FileType::Gcode,
+            with_version(PRINT_INFO_READER_VERSION),
+        ),
         ("never-read.gcode", FileType::Gcode, None),
-        ("current.3mf", FileType::ThreeMf, with_version(PRINT_INFO_READER_VERSION)),
+        (
+            "current.3mf",
+            FileType::ThreeMf,
+            with_version(PRINT_INFO_READER_VERSION),
+        ),
         // Likewise the other way round: the G-code number does not make a 3MF row current.
-        ("gcode-version.3mf", FileType::ThreeMf, with_version(crate::gcode::GCODE_READER_VERSION)),
+        (
+            "gcode-version.3mf",
+            FileType::ThreeMf,
+            with_version(crate::gcode::GCODE_READER_VERSION),
+        ),
     ];
     for (name, file_type, info) in rows {
-        crate::db::insert_file(&mut conn, &new_file(&format!("/tmp/{name}"), file_type, info)).unwrap();
+        crate::db::insert_file(
+            &mut conn,
+            &new_file(&format!("/tmp/{name}"), file_type, info),
+        )
+        .unwrap();
     }
     let summaries = list_file_summaries(&conn).unwrap();
-    let state = |name: &str| summaries.iter().find(|s| s.name == name).unwrap().print_data_state.clone();
+    let state = |name: &str| {
+        summaries
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap()
+            .print_data_state
+            .clone()
+    };
     assert_eq!(state("current.gcode"), "sliced");
     assert_eq!(state("threemf-version.gcode"), "unread");
     assert_eq!(state("never-read.gcode"), "unread");
     assert_eq!(state("current.3mf"), "sliced");
     assert_eq!(state("gcode-version.3mf"), "unread");
-    let facts = |name: &str| summaries.iter().find(|s| s.name == name).unwrap().print_facts.is_some();
+    let facts = |name: &str| {
+        summaries
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap()
+            .print_facts
+            .is_some()
+    };
     assert!(facts("current.gcode") && !facts("threemf-version.gcode"));
 }
 
@@ -391,16 +428,36 @@ fn summary_print_data_state_tells_unread_from_the_stored_state() {
     let mut stale = record(SliceState::Sliced, vec![plate(1)]);
     stale.reader_version = 99;
     let rows = [
-        ("sliced.3mf", FileType::ThreeMf, Some(record(SliceState::Sliced, vec![plate(1)]))),
-        ("source.3mf", FileType::ThreeMf, Some(record(SliceState::NoSliceData, vec![plate(1)]))),
-        ("unknown.3mf", FileType::ThreeMf, Some(record(SliceState::NotRecognized, vec![]))),
-        ("broken.3mf", FileType::ThreeMf, Some(record(SliceState::Unreadable, vec![]))),
+        (
+            "sliced.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::Sliced, vec![plate(1)])),
+        ),
+        (
+            "source.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::NoSliceData, vec![plate(1)])),
+        ),
+        (
+            "unknown.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::NotRecognized, vec![])),
+        ),
+        (
+            "broken.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::Unreadable, vec![])),
+        ),
         ("stale.3mf", FileType::ThreeMf, Some(stale)),
         ("never-read.3mf", FileType::ThreeMf, None),
         ("model.stl", FileType::Stl, None),
     ];
     for (name, file_type, info) in rows {
-        crate::db::insert_file(&mut conn, &new_file(&format!("/tmp/{name}"), file_type, info)).unwrap();
+        crate::db::insert_file(
+            &mut conn,
+            &new_file(&format!("/tmp/{name}"), file_type, info),
+        )
+        .unwrap();
     }
     let states: std::collections::BTreeMap<String, String> = list_file_summaries(&conn)
         .unwrap()
@@ -514,7 +571,10 @@ fn blocked_auto_tags_are_listed_sorted_as_stored() {
     assert!(list_blocked_auto_tags(&conn).unwrap().is_empty());
     db::blocked_tags::block_auto_tag(&conn, "Zahnrad").unwrap();
     db::blocked_tags::block_auto_tag(&conn, "Multicolor").unwrap();
-    assert_eq!(list_blocked_auto_tags(&conn).unwrap(), vec!["mehrfarbig", "zahnrad"]);
+    assert_eq!(
+        list_blocked_auto_tags(&conn).unwrap(),
+        vec!["mehrfarbig", "zahnrad"]
+    );
 }
 
 #[test]
@@ -525,12 +585,18 @@ fn image_budget_defers_later_entries_but_always_serves_the_first() {
         render_snapshot_png: None,
         custom_image_png: Some(vec![1; size]),
     };
-    let served = encode_file_images_budgeted(vec![entry(1, 300), entry(2, 300), entry(3, 10), entry(4, 300)], 500);
+    let served = encode_file_images_budgeted(
+        vec![entry(1, 300), entry(2, 300), entry(3, 10), entry(4, 300)],
+        500,
+    );
     let deferred: Vec<_> = served.iter().map(|e| e.deferred).collect();
     assert_eq!(deferred, [false, true, true, true]);
     assert!(served[0].custom_image.is_some());
     assert!(served[1].custom_image.is_none());
-    assert_eq!(served.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["1", "2", "3", "4"]);
+    assert_eq!(
+        served.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+        ["1", "2", "3", "4"]
+    );
     // The first entry is served even when it alone exceeds the budget.
     assert!(!encode_file_images_budgeted(vec![entry(1, 900)], 10)[0].deferred);
     let json = serde_json::to_value(&served[0]).unwrap();
@@ -548,10 +614,17 @@ fn a_row_of_the_first_reader_version_counts_as_unread_so_prusa_projects_can_be_r
     let mut current = record(SliceState::NotRecognized, vec![]);
     current.reader_version = PRINT_INFO_READER_VERSION;
     for (name, info) in [("old.3mf", old), ("current.3mf", current)] {
-        crate::db::insert_file(&mut conn, &new_file(&format!("/tmp/{name}"), FileType::ThreeMf, Some(info))).unwrap();
+        crate::db::insert_file(
+            &mut conn,
+            &new_file(&format!("/tmp/{name}"), FileType::ThreeMf, Some(info)),
+        )
+        .unwrap();
     }
-    let states: std::collections::BTreeMap<String, String> =
-        list_file_summaries(&conn).unwrap().into_iter().map(|s| (s.name, s.print_data_state)).collect();
+    let states: std::collections::BTreeMap<String, String> = list_file_summaries(&conn)
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.name, s.print_data_state))
+        .collect();
     assert_eq!(states["old.3mf"], "unread");
     assert_eq!(states["current.3mf"], "not_recognized");
 }
@@ -561,7 +634,8 @@ fn a_row_of_the_first_reader_version_counts_as_unread_so_prusa_projects_can_be_r
 const PRINT_FACTS_GOLDEN: &str = include_str!("../../tests/fixtures/print-facts-golden.json");
 
 fn golden_cases() -> Vec<serde_json::Value> {
-    let doc: serde_json::Value = serde_json::from_str(PRINT_FACTS_GOLDEN).expect("the golden file is JSON");
+    let doc: serde_json::Value =
+        serde_json::from_str(PRINT_FACTS_GOLDEN).expect("the golden file is JSON");
     doc["cases"].as_array().expect("cases").clone()
 }
 
@@ -597,7 +671,12 @@ fn golden_record(case: &serde_json::Value) -> crate::db::models::PrintInfoRecord
                 plate_bed_type: text(&p["plateBedType"]),
             })
             .collect(),
-        filament_colors: r["filamentColors"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_string()).collect(),
+        filament_colors: r["filamentColors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap().to_string())
+            .collect(),
     }
 }
 
@@ -609,22 +688,40 @@ fn the_golden_file_matches_the_list_facts_and_the_detail_print_info() {
     let mut ids = Vec::new();
     for (index, case) in cases.iter().enumerate() {
         let path = format!("/tmp/golden-{index}.3mf");
-        let file = crate::db::print_info_tests::new_file(&path, FileType::ThreeMf, Some(golden_record(case)));
+        let file = crate::db::print_info_tests::new_file(
+            &path,
+            FileType::ThreeMf,
+            Some(golden_record(case)),
+        );
         ids.push(crate::db::insert_file(&mut conn, &file).unwrap());
     }
     let summaries = list_file_summaries(&conn).unwrap();
     for (case, id) in cases.iter().zip(&ids) {
         let name = case["name"].as_str().unwrap();
-        let summary = summaries.iter().find(|s| s.id == id.to_string()).expect("listed");
+        let summary = summaries
+            .iter()
+            .find(|s| s.id == id.to_string())
+            .expect("listed");
         let json = serde_json::to_value(summary).unwrap();
         let expected = &case["expected"]["printFacts"];
         if expected.is_null() {
-            assert!(json.get("printFacts").is_none(), "{name}: the block is left out, not null");
+            assert!(
+                json.get("printFacts").is_none(),
+                "{name}: the block is left out, not null"
+            );
         } else {
             assert_eq!(&json["printFacts"], expected, "{name}: list facts");
         }
-        let detail = crate::db::get_file(&conn, *id).unwrap().unwrap().print_info.expect("stored");
-        assert_eq!(serde_json::to_value(PrintInfoDto::from(detail)).unwrap(), case["expected"]["printInfo"], "{name}: detail print info");
+        let detail = crate::db::get_file(&conn, *id)
+            .unwrap()
+            .unwrap()
+            .print_info
+            .expect("stored");
+        assert_eq!(
+            serde_json::to_value(PrintInfoDto::from(detail)).unwrap(),
+            case["expected"]["printInfo"],
+            "{name}: detail print info"
+        );
     }
 }
 
@@ -637,16 +734,36 @@ fn print_facts_are_left_out_unless_a_current_row_says_sliced_or_no_slice_data() 
     let mut older = record(SliceState::Sliced, vec![plate(1)]);
     older.reader_version = 2;
     let rows = [
-        ("sliced.3mf", FileType::ThreeMf, Some(record(SliceState::Sliced, vec![plate(1)]))),
-        ("nodata.3mf", FileType::ThreeMf, Some(record(SliceState::NoSliceData, vec![]))),
-        ("not-recognised.3mf", FileType::ThreeMf, Some(record(SliceState::NotRecognized, vec![]))),
-        ("unreadable.3mf", FileType::ThreeMf, Some(record(SliceState::Unreadable, vec![]))),
+        (
+            "sliced.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::Sliced, vec![plate(1)])),
+        ),
+        (
+            "nodata.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::NoSliceData, vec![])),
+        ),
+        (
+            "not-recognised.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::NotRecognized, vec![])),
+        ),
+        (
+            "unreadable.3mf",
+            FileType::ThreeMf,
+            Some(record(SliceState::Unreadable, vec![])),
+        ),
         ("older.3mf", FileType::ThreeMf, Some(older)),
         ("unread.3mf", FileType::ThreeMf, None),
         ("model.stl", FileType::Stl, None),
     ];
     for (name, file_type, info) in rows {
-        crate::db::insert_file(&mut conn, &new_file(&format!("/tmp/{name}"), file_type, info)).unwrap();
+        crate::db::insert_file(
+            &mut conn,
+            &new_file(&format!("/tmp/{name}"), file_type, info),
+        )
+        .unwrap();
     }
     let facts: std::collections::BTreeMap<String, bool> = list_file_summaries(&conn)
         .unwrap()
@@ -654,9 +771,17 @@ fn print_facts_are_left_out_unless_a_current_row_says_sliced_or_no_slice_data() 
         .map(|s| (s.name, s.print_facts.is_some()))
         .collect();
     let expected: std::collections::BTreeMap<String, bool> = [
-        ("sliced.3mf", true), ("nodata.3mf", true), ("not-recognised.3mf", false), ("unreadable.3mf", false),
-        ("older.3mf", false), ("unread.3mf", false), ("model.stl", false),
-    ].into_iter().map(|(n, v)| (n.to_string(), v)).collect();
+        ("sliced.3mf", true),
+        ("nodata.3mf", true),
+        ("not-recognised.3mf", false),
+        ("unreadable.3mf", false),
+        ("older.3mf", false),
+        ("unread.3mf", false),
+        ("model.stl", false),
+    ]
+    .into_iter()
+    .map(|(n, v)| (n.to_string(), v))
+    .collect();
     assert_eq!(facts, expected);
 }
 
@@ -678,18 +803,44 @@ fn print_time_sum_is_complete_only_when_every_plate_row_has_a_time() {
         ("rows-none.3mf", vec![]),
     ];
     for (name, plates) in &cases {
-        crate::db::insert_file(&mut conn, &new_file(&format!("/tmp/{name}"), FileType::ThreeMf, Some(record(SliceState::Sliced, plates.clone())))).unwrap();
+        crate::db::insert_file(
+            &mut conn,
+            &new_file(
+                &format!("/tmp/{name}"),
+                FileType::ThreeMf,
+                Some(record(SliceState::Sliced, plates.clone())),
+            ),
+        )
+        .unwrap();
     }
     let facts: std::collections::BTreeMap<String, PrintFactsDto> = list_file_summaries(&conn)
         .unwrap()
         .into_iter()
         .map(|s| (s.name, s.print_facts.expect("facts")))
         .collect();
-    let seen = |name: &str| (facts[name].plate_count, facts[name].print_seconds, facts[name].print_seconds_complete);
+    let seen = |name: &str| {
+        (
+            facts[name].plate_count,
+            facts[name].print_seconds,
+            facts[name].print_seconds_complete,
+        )
+    };
     assert_eq!(seen("all.3mf"), (2, Some(1500), true));
-    assert_eq!(seen("some.3mf"), (2, Some(600), false), "a partial sum is not a total");
-    assert_eq!(seen("none.3mf"), (2, None, false), "no time at all is unknown, never 0");
-    assert_eq!(seen("rows-none.3mf"), (0, None, false), "no plate rows is not complete");
+    assert_eq!(
+        seen("some.3mf"),
+        (2, Some(600), false),
+        "a partial sum is not a total"
+    );
+    assert_eq!(
+        seen("none.3mf"),
+        (2, None, false),
+        "no time at all is unknown, never 0"
+    );
+    assert_eq!(
+        seen("rows-none.3mf"),
+        (0, None, false),
+        "no plate rows is not complete"
+    );
 }
 
 #[test]
@@ -702,28 +853,47 @@ fn the_list_json_has_camel_case_names_and_leaves_missing_fields_out() {
     bare.printer_model = None;
     bare.layer_height_mm = None;
     bare.nozzle_mm = None;
-    crate::db::insert_file(&mut conn, &new_file("/tmp/bare.3mf", FileType::ThreeMf, Some(bare))).unwrap();
+    crate::db::insert_file(
+        &mut conn,
+        &new_file("/tmp/bare.3mf", FileType::ThreeMf, Some(bare)),
+    )
+    .unwrap();
     let mut full = record(SliceState::NoSliceData, vec![]);
     full.nozzle_mm = None;
     full.nozzle_mixed = true;
     full.filament_colors = vec!["#00ff00".into()];
-    crate::db::insert_file(&mut conn, &new_file("/tmp/full.3mf", FileType::ThreeMf, Some(full))).unwrap();
+    crate::db::insert_file(
+        &mut conn,
+        &new_file("/tmp/full.3mf", FileType::ThreeMf, Some(full)),
+    )
+    .unwrap();
 
     let by_name: std::collections::BTreeMap<String, serde_json::Value> = list_file_summaries(&conn)
         .unwrap()
         .into_iter()
         .map(|s| (s.name.clone(), serde_json::to_value(s).unwrap()))
         .collect();
-    assert_eq!(by_name["bare.3mf"]["printFacts"], serde_json::json!({"plateCount": 0}), "every missing value is left out");
+    assert_eq!(
+        by_name["bare.3mf"]["printFacts"],
+        serde_json::json!({"plateCount": 0}),
+        "every missing value is left out"
+    );
     assert_eq!(
         by_name["full.3mf"]["printFacts"],
         serde_json::json!({"printerModel": "Test Printer", "layerHeightMm": 0.2, "nozzleMixed": true, "plateCount": 0, "colors": ["#00ff00"]})
     );
 }
 
-const CREALITY_3PLATES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/creality-3plates.3mf");
+const CREALITY_3PLATES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/creality-3plates.3mf"
+);
 
-fn plate_overview_of(path: &std::path::Path, roots: Option<&[PathBuf]>, previews: bool) -> ReadResult<PlateOverviewDto> {
+fn plate_overview_of(
+    path: &std::path::Path,
+    roots: Option<&[PathBuf]>,
+    previews: bool,
+) -> ReadResult<PlateOverviewDto> {
     read_plate_overview(path, FileType::ThreeMf, roots, previews)
 }
 
@@ -731,28 +901,55 @@ fn plate_overview_of(path: &std::path::Path, roots: Option<&[PathBuf]>, previews
 fn plate_overview_of_the_creality_file_has_objects_one_three_one_and_three_pictures() {
     let path = std::path::Path::new(CREALITY_3PLATES);
     let with = plate_overview_of(path, None, true).unwrap();
-    assert_eq!(with.plates.iter().map(|p| (p.plate_index, p.object_count)).collect::<Vec<_>>(), [(1, Some(1)), (2, Some(3)), (3, Some(1))]);
+    assert_eq!(
+        with.plates
+            .iter()
+            .map(|p| (p.plate_index, p.object_count))
+            .collect::<Vec<_>>(),
+        [(1, Some(1)), (2, Some(3)), (3, Some(1))]
+    );
     for plate in &with.plates {
-        assert!(plate.preview.as_deref().unwrap().starts_with("data:image/png;base64,iVBORw0KGgo"), "plate {}", plate.plate_index);
+        assert!(
+            plate
+                .preview
+                .as_deref()
+                .unwrap()
+                .starts_with("data:image/png;base64,iVBORw0KGgo"),
+            "plate {}",
+            plate.plate_index
+        );
     }
     let without = plate_overview_of(path, None, false).unwrap();
     assert!(without.plates.iter().all(|p| p.preview.is_none()));
     assert_eq!(without.plates.len(), 3);
     // Left-out fields stay left out on the wire.
     let json = serde_json::to_value(&without).unwrap();
-    assert_eq!(json, serde_json::json!({"plates":[{"plateIndex":1,"objectCount":1},{"plateIndex":2,"objectCount":3},{"plateIndex":3,"objectCount":1}]}));
+    assert_eq!(
+        json,
+        serde_json::json!({"plates":[{"plateIndex":1,"objectCount":1},{"plateIndex":2,"objectCount":3},{"plateIndex":3,"objectCount":1}]})
+    );
 }
 
 #[test]
 fn plate_overview_without_plate_list_or_without_3mf_gives_an_empty_list() {
     let c = catalog();
     // An STL is not even opened; a Prusa project and a text file masquerading as 3MF have no plate list.
-    assert_eq!(read_plate_overview(&c.dir.join("missing.stl"), FileType::Stl, None, true).unwrap(), PlateOverviewDto::default());
-    let prusa = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/synthetic-prusa-project.3mf");
-    assert!(plate_overview_of(&prusa, None, true).unwrap().plates.is_empty());
+    assert_eq!(
+        read_plate_overview(&c.dir.join("missing.stl"), FileType::Stl, None, true).unwrap(),
+        PlateOverviewDto::default()
+    );
+    let prusa = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/synthetic-prusa-project.3mf");
+    assert!(plate_overview_of(&prusa, None, true)
+        .unwrap()
+        .plates
+        .is_empty());
     let text = c.dir.join("not-a-zip.3mf");
     std::fs::write(&text, b"hello").unwrap();
-    assert!(plate_overview_of(&text, None, true).unwrap().plates.is_empty());
+    assert!(plate_overview_of(&text, None, true)
+        .unwrap()
+        .plates
+        .is_empty());
 }
 
 #[test]
@@ -760,15 +957,27 @@ fn plate_overview_reports_missing_files_and_refuses_paths_outside_the_roots() {
     let c = catalog();
     let missing = plate_overview_of(&c.dir.join("missing.3mf"), None, true).unwrap_err();
     assert_eq!(missing.code, Some(GeometryErrorCode::NotFound));
-    let missing_in_root = plate_overview_of(&c.dir.join("missing.3mf"), Some(std::slice::from_ref(&c.dir)), true).unwrap_err();
+    let missing_in_root = plate_overview_of(
+        &c.dir.join("missing.3mf"),
+        Some(std::slice::from_ref(&c.dir)),
+        true,
+    )
+    .unwrap_err();
     assert_eq!(missing_in_root.code, Some(GeometryErrorCode::NotFound));
 
     let elsewhere = c.dir.join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     let inside = c.dir.join("inside.3mf");
     std::fs::copy(CREALITY_3PLATES, &inside).unwrap();
-    assert_eq!(plate_overview_of(&inside, Some(std::slice::from_ref(&c.dir)), false).unwrap().plates.len(), 3);
-    let outside = plate_overview_of(&inside, Some(std::slice::from_ref(&elsewhere)), false).unwrap_err();
+    assert_eq!(
+        plate_overview_of(&inside, Some(std::slice::from_ref(&c.dir)), false)
+            .unwrap()
+            .plates
+            .len(),
+        3
+    );
+    let outside =
+        plate_overview_of(&inside, Some(std::slice::from_ref(&elsewhere)), false).unwrap_err();
     assert_eq!(outside.code, Some(GeometryErrorCode::Unreadable));
     // `..` is resolved before the check.
     let traversal = elsewhere.join("../inside.3mf");

@@ -242,7 +242,10 @@ impl FsContext {
     /// Folders that cannot be inspected (missing, outside the roots) stay open to the operation.
     pub fn accepts_moves_into(&self, folder_path: &str) -> bool {
         let probe = paths::join_unchecked(folder_path, ".move-target-probe");
-        !matches!(self.resolve(&probe, Access::MoveTarget), Err(Error::Protected))
+        !matches!(
+            self.resolve(&probe, Access::MoveTarget),
+            Err(Error::Protected)
+        )
     }
     pub fn resolve(&self, path: &str, access: Access) -> Result<Resolved> {
         let (root, relative) = self.locate(path)?;
@@ -328,7 +331,8 @@ impl FsContext {
         })
     }
     pub fn absolute(&self, r: &Resolved) -> String {
-        let relative = RelPath::parse(&r.relative).expect("a resolved path is a valid relative path");
+        let relative =
+            RelPath::parse(&r.relative).expect("a resolved path is a valid relative path");
         self.roots[r.root]
             .native
             .join(&relative)

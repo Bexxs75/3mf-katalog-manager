@@ -2,11 +2,7 @@
 //! (`catalog.db` + `settings.json`) in the same entry layout. Whether the desktop
 //! import accepts it depends on that machine (platform, paths, schema version,
 //! size limit), see the hint in the web UI. Model files are not part of it.
-use std::{
-    fs::File,
-    io,
-    path::Path,
-};
+use std::{fs::File, io, path::Path};
 
 use rusqlite::Connection;
 
@@ -28,8 +24,12 @@ pub fn settings_json() -> String {
 /// Size of the database as SQLite reports it (pages * page size); the basis for
 /// the free-space check before a snapshot is taken.
 pub fn database_bytes(conn: &Connection) -> Result<u64, String> {
-    let pages: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-    let page_size: i64 = conn.query_row("PRAGMA page_size", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    let pages: i64 = conn
+        .query_row("PRAGMA page_count", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    let page_size: i64 = conn
+        .query_row("PRAGMA page_size", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
     Ok((pages.max(0) as u64).saturating_mul(page_size.max(0) as u64))
 }
 
@@ -49,7 +49,12 @@ pub fn snapshot(conn: &Connection, dest: &Path) -> Result<(), String> {
     snapshot_with(conn, dest, BUSY_ATTEMPTS, BUSY_PAUSE)
 }
 
-fn snapshot_with(conn: &Connection, dest: &Path, attempts: u32, pause: std::time::Duration) -> Result<(), String> {
+fn snapshot_with(
+    conn: &Connection,
+    dest: &Path,
+    attempts: u32,
+    pause: std::time::Duration,
+) -> Result<(), String> {
     use rusqlite::backup::StepResult;
     let mut target = Connection::open(dest).map_err(|e| e.to_string())?;
     let backup = rusqlite::backup::Backup::new(conn, &mut target).map_err(|e| e.to_string())?;
@@ -80,9 +85,11 @@ pub fn write_zip(db_file: &Path, settings_json: &str, out: File) -> io::Result<F
     let mut zip = zip::ZipWriter::new(out);
     // Without the flag the writer cannot represent an entry beyond 4 GiB.
     let options = zip::write::SimpleFileOptions::default().large_file(size >= u64::from(u32::MAX));
-    zip.start_file(DB_ENTRY, options).map_err(io::Error::other)?;
+    zip.start_file(DB_ENTRY, options)
+        .map_err(io::Error::other)?;
     io::copy(&mut source, &mut zip)?;
-    zip.start_file(SETTINGS_ENTRY, zip::write::SimpleFileOptions::default()).map_err(io::Error::other)?;
+    zip.start_file(SETTINGS_ENTRY, zip::write::SimpleFileOptions::default())
+        .map_err(io::Error::other)?;
     zip.write_all(settings_json.as_bytes())?;
     zip.finish().map_err(io::Error::other)
 }
@@ -93,9 +100,16 @@ pub fn write_zip(db_file: &Path, settings_json: &str, out: File) -> io::Result<F
 /// redirect the write. The archive file is closed before the rename (Windows refuses to
 /// replace a file that is still open).
 pub fn write_zip_atomically(db_file: &Path, settings_json: &str, dest: &Path) -> io::Result<()> {
-    let parent = dest.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let base = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let (tmp_path, file) = crate::safe_file::create_private_temp(parent, &format!(".{base}"), ".tmp")?;
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let base = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let (tmp_path, file) =
+        crate::safe_file::create_private_temp(parent, &format!(".{base}"), ".tmp")?;
     let written = (|| {
         write_zip(db_file, settings_json, file)?.sync_all()?;
         std::fs::rename(&tmp_path, dest)
@@ -130,7 +144,8 @@ mod tests {
 
     fn seed_key(conn: &Connection) {
         db::thingiverse::set_enabled(conn, true).unwrap();
-        db::thingiverse::set_token(conn, &crate::thingiverse::Token::parse(TV_KEY).unwrap()).unwrap();
+        db::thingiverse::set_token(conn, &crate::thingiverse::Token::parse(TV_KEY).unwrap())
+            .unwrap();
     }
 
     fn holds_key(path: &Path) -> bool {
@@ -143,7 +158,10 @@ mod tests {
         let dir = unique_test_dir("export-no-key");
         let (path, writer) = seeded(&dir);
         seed_key(&writer);
-        assert!(holds_key(&path), "precondition: the working database holds the key");
+        assert!(
+            holds_key(&path),
+            "precondition: the working database holds the key"
+        );
         let reader = db::open_read_only(&path).unwrap();
         let dest = empty_target(&dir, "out.db");
         snapshot(&reader, &dest).unwrap();
@@ -159,11 +177,34 @@ mod tests {
         const PRINTER_KEY: &str = "PRKEY0123456789abcdef0123456789";
         let dir = unique_test_dir("export-no-printer-key");
         let (path, writer) = seeded(&dir);
-        writer.execute("INSERT INTO printers (id, name, position) VALUES (1, 'Sovol SV08', 0)", []).unwrap();
+        writer
+            .execute(
+                "INSERT INTO printers (id, name, position) VALUES (1, 'Sovol SV08', 0)",
+                [],
+            )
+            .unwrap();
         let key = crate::printer_link::api_key::ApiKey::parse(PRINTER_KEY).unwrap();
-        db::printer_link::save_connection_after_test(&writer, 1, "moonraker", "192.168.1.60", Some(&key), "", "", 1.0).unwrap();
-        let holds = |p: &Path| std::fs::read(p).unwrap().windows(PRINTER_KEY.len()).any(|w| w == PRINTER_KEY.as_bytes());
-        assert!(holds(&path), "precondition: the working database holds the key");
+        db::printer_link::save_connection_after_test(
+            &writer,
+            1,
+            "moonraker",
+            "192.168.1.60",
+            Some(&key),
+            "",
+            "",
+            1.0,
+        )
+        .unwrap();
+        let holds = |p: &Path| {
+            std::fs::read(p)
+                .unwrap()
+                .windows(PRINTER_KEY.len())
+                .any(|w| w == PRINTER_KEY.as_bytes())
+        };
+        assert!(
+            holds(&path),
+            "precondition: the working database holds the key"
+        );
         let reader = db::open_read_only(&path).unwrap();
         let dest = empty_target(&dir, "out.db");
         snapshot(&reader, &dest).unwrap();
@@ -180,19 +221,31 @@ mod tests {
         let dir = unique_test_dir("export-snapshot");
         let (path, writer) = seeded(&dir);
         let dimensions = r#"[{"number":1,"name":"lithophane","dimensionsMm":[144,108,2.5]}]"#;
-        writer.execute("UPDATE files SET plate_dimensions_json = ?1", [dimensions]).unwrap();
+        writer
+            .execute("UPDATE files SET plate_dimensions_json = ?1", [dimensions])
+            .unwrap();
         let reader = db::open_read_only(&path).unwrap();
         let dest = empty_target(&dir, "out.db");
         snapshot(&reader, &dest).unwrap();
 
         let copy = Connection::open(&dest).unwrap();
-        let check: String = copy.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+        let check: String = copy
+            .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(check, "ok");
-        let version: i64 = copy.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let version: i64 = copy
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(version, db::migrations_current_version());
-        let files: i64 = copy.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0)).unwrap();
+        let files: i64 = copy
+            .query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(files, 2);
-        let dimensions_copy: String = copy.query_row("SELECT plate_dimensions_json FROM files LIMIT 1", [], |r| r.get(0)).unwrap();
+        let dimensions_copy: String = copy
+            .query_row("SELECT plate_dimensions_json FROM files LIMIT 1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
         assert_eq!(dimensions_copy, dimensions);
         // The desktop import rejects foreign code in the schema.
         let foreign: i64 = copy
@@ -215,7 +268,13 @@ mod tests {
             ("disk_sync_known_copies", "content_hash"),
         ] {
             let found: i64 = copy
-                .query_row(&format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{column}'"), [], |r| r.get(0))
+                .query_row(
+                    &format!(
+                        "SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name='{column}'"
+                    ),
+                    [],
+                    |r| r.get(0),
+                )
                 .unwrap();
             assert_eq!(found, 1, "{table}.{column}");
         }
@@ -241,7 +300,9 @@ mod tests {
         if wal {
             writer.pragma_update(None, "journal_mode", "WAL").unwrap();
         }
-        writer.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        writer
+            .busy_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
         writer.execute_batch("CREATE TABLE a(n INTEGER); CREATE TABLE b(n INTEGER); INSERT INTO a VALUES (0); INSERT INTO b VALUES (0);").unwrap();
         // Rollback mode: like the server, writer and copy take turns on one mutex.
         let gate = std::sync::Arc::new(std::sync::Mutex::new(()));
@@ -266,7 +327,8 @@ mod tests {
             }
             n
         });
-        let reader = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let reader =
+            Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         for round in 0..10 {
             let dest = empty_target(&dir, &format!("out{round}.db"));
             {
@@ -275,7 +337,11 @@ mod tests {
             }
             let copy = Connection::open(&dest).unwrap();
             let counts: (i64, i64) = copy
-                .query_row("SELECT (SELECT COUNT(*) FROM a), (SELECT COUNT(*) FROM b)", [], |r| Ok((r.get(0)?, r.get(1)?)))
+                .query_row(
+                    "SELECT (SELECT COUNT(*) FROM a), (SELECT COUNT(*) FROM b)",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
                 .unwrap();
             assert_eq!(counts.0, counts.1, "round {round}");
         }
@@ -297,15 +363,26 @@ mod tests {
         let out = File::create(dir.join("backup.zip")).unwrap();
         write_zip(&snapshot_path, &settings_json(), out).unwrap();
 
-        let mut archive = zip::ZipArchive::new(File::open(dir.join("backup.zip")).unwrap()).unwrap();
-        let names: Vec<String> = (0..archive.len()).map(|i| archive.by_index(i).unwrap().name().unwrap().to_string()).collect();
+        let mut archive =
+            zip::ZipArchive::new(File::open(dir.join("backup.zip")).unwrap()).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).unwrap().name().unwrap().to_string())
+            .collect();
         assert_eq!(names, [DB_ENTRY, SETTINGS_ENTRY]);
         let mut bytes = Vec::new();
-        archive.by_name(DB_ENTRY).unwrap().read_to_end(&mut bytes).unwrap();
+        archive
+            .by_name(DB_ENTRY)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
         assert_eq!(bytes, std::fs::read(&snapshot_path).unwrap());
         assert!(bytes.starts_with(b"SQLite format 3\0"));
         let mut settings = String::new();
-        archive.by_name(SETTINGS_ENTRY).unwrap().read_to_string(&mut settings).unwrap();
+        archive
+            .by_name(SETTINGS_ENTRY)
+            .unwrap()
+            .read_to_string(&mut settings)
+            .unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&settings).unwrap();
         for key in crate::ui_settings::BACKUP_KEYS {
             assert!(parsed[key].is_null(), "{key}");
@@ -320,17 +397,26 @@ mod tests {
         let dir = unique_test_dir("export-busy");
         let path = dir.join("live.db");
         let holder = Connection::open(&path).unwrap();
-        holder.execute_batch("CREATE TABLE a(n INTEGER); INSERT INTO a VALUES (1);").unwrap();
+        holder
+            .execute_batch("CREATE TABLE a(n INTEGER); INSERT INTO a VALUES (1);")
+            .unwrap();
         // An exclusive writer keeps the reader out of the database file.
         holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
-        let reader = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-        reader.busy_timeout(std::time::Duration::from_millis(0)).unwrap();
+        let reader =
+            Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        reader
+            .busy_timeout(std::time::Duration::from_millis(0))
+            .unwrap();
         let dest = empty_target(&dir, "out.db");
         let started = std::time::Instant::now();
         let result = snapshot_with(&reader, &dest, 4, std::time::Duration::from_millis(50));
         assert!(result.is_err());
         // Three pauses at least: no tight loop.
-        assert!(started.elapsed() >= std::time::Duration::from_millis(150), "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() >= std::time::Duration::from_millis(150),
+            "{:?}",
+            started.elapsed()
+        );
         holder.execute_batch("ROLLBACK").unwrap();
         snapshot_with(&reader, &dest, 4, std::time::Duration::from_millis(50)).unwrap();
         // Windows cannot remove a folder that holds an open database.
@@ -361,7 +447,10 @@ mod tests {
         write_zip_atomically(&db_file, "{}", &dest).unwrap();
 
         assert_eq!(std::fs::read(&victim).unwrap(), b"KEEP");
-        assert_eq!(std::fs::metadata(&dest).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(&dest).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         let mut zip = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
         assert_eq!(zip.len(), 2);
         assert_eq!(zip.by_name("catalog.db").unwrap().size(), 2);
@@ -385,10 +474,14 @@ mod tests {
         let settings = r#"{"a":"1","b":null}"#;
         write_zip_atomically(&snap, settings, &dest).unwrap();
 
-        let (db_bytes, stored) = crate::catalog_restore::read_catalog_archive(File::open(&dest).unwrap()).unwrap();
+        let (db_bytes, stored) =
+            crate::catalog_restore::read_catalog_archive(File::open(&dest).unwrap()).unwrap();
         assert_eq!(stored, settings);
         assert_eq!(db_bytes, std::fs::read(&snap).unwrap());
-        let names: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
         assert!(!names.iter().any(|n| n.ends_with(".tmp")), "{names:?}");
 
         // A missing destination folder fails and leaves nothing behind.

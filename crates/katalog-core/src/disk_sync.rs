@@ -33,7 +33,11 @@ pub trait DiskScanFs {
     /// Entries of `dir` with their types, as `std::fs::read_dir` lists them. An entry that
     /// vanishes while listing (`NotFound`) is skipped, `ignore`d paths are skipped before
     /// their type is read; any other error fails the whole listing.
-    fn read_dir_entries(&self, dir: &Path, ignore: &dyn Fn(&Path) -> bool) -> io::Result<Vec<(PathBuf, FileType)>>;
+    fn read_dir_entries(
+        &self,
+        dir: &Path,
+        ignore: &dyn Fn(&Path) -> bool,
+    ) -> io::Result<Vec<(PathBuf, FileType)>>;
     /// Same as `Path::is_dir` (follows links, any error is `false`).
     fn is_dir(&self, path: &Path) -> bool {
         self.metadata(path).map(|m| m.is_dir()).unwrap_or(false)
@@ -53,7 +57,11 @@ impl DiskScanFs for StdDiskScanFs {
     fn symlink_metadata(&self, path: &Path) -> io::Result<Metadata> {
         std::fs::symlink_metadata(path)
     }
-    fn read_dir_entries(&self, dir: &Path, ignore: &dyn Fn(&Path) -> bool) -> io::Result<Vec<(PathBuf, FileType)>> {
+    fn read_dir_entries(
+        &self,
+        dir: &Path,
+        ignore: &dyn Fn(&Path) -> bool,
+    ) -> io::Result<Vec<(PathBuf, FileType)>> {
         let mut entries = Vec::new();
         for item in std::fs::read_dir(dir)? {
             let item = match item {
@@ -80,7 +88,11 @@ pub trait DiskSyncEffects {
     /// Content hash of a file, `None` when it cannot be read (import hash function).
     fn content_hash(&self, path: &Path) -> Option<String>;
     /// A managed path must neither lie in nor contain a protected directory.
-    fn check_managed_location(&self, path: &Path, expanded_sensitive: &[PathBuf]) -> Result<(), String>;
+    fn check_managed_location(
+        &self,
+        path: &Path,
+        expanded_sensitive: &[PathBuf],
+    ) -> Result<(), String>;
     /// False when moving the folder at `path` would move the catalog base directory.
     fn may_relocate_folder(&self, conn: &Connection, path: &Path) -> bool;
     /// Moves the row of a file that is gone from disk to the trash (no disk access).
@@ -94,7 +106,11 @@ impl DiskSyncEffects for StdDiskSyncEffects {
     fn content_hash(&self, path: &Path) -> Option<String> {
         crate::import::files::compute_content_hash(path).ok()
     }
-    fn check_managed_location(&self, path: &Path, expanded_sensitive: &[PathBuf]) -> Result<(), String> {
+    fn check_managed_location(
+        &self,
+        path: &Path,
+        expanded_sensitive: &[PathBuf],
+    ) -> Result<(), String> {
         crate::folder_move::check_managed_location(path, expanded_sensitive).map_err(|e| e.message)
     }
     fn may_relocate_folder(&self, conn: &Connection, path: &Path) -> bool {
@@ -311,7 +327,11 @@ impl<'a> KeyResolver<'a> {
             _ => normalized,
         };
         // The file itself may be a symlink; the scan lists its target instead.
-        if self.fs.symlink_metadata(&resolved).is_ok_and(|m| m.file_type().is_symlink()) {
+        if self
+            .fs
+            .symlink_metadata(&resolved)
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
             if let Ok(target) = self.fs.canonicalize(&resolved) {
                 resolved = target;
             }
@@ -371,7 +391,14 @@ impl DiskSyncError {
     /// What the desktop made of a command error: `importActive` keeps its code, anything
     /// else is `diskSyncFailed` (the text is not passed on).
     pub fn from_message(message: &str) -> Self {
-        Self::new(if message == "importActive" { "importActive" } else { "diskSyncFailed" }, vec![])
+        Self::new(
+            if message == "importActive" {
+                "importActive"
+            } else {
+                "diskSyncFailed"
+            },
+            vec![],
+        )
     }
 }
 
@@ -618,7 +645,12 @@ pub fn scan(
                 walk(
                     fs,
                     root,
-                    &KnownPaths { folders: &known_folders, files: &known_files, trashed: &trashed_files, extras: &known_extras },
+                    &KnownPaths {
+                        folders: &known_folders,
+                        files: &known_files,
+                        trashed: &trashed_files,
+                        extras: &known_extras,
+                    },
                     &mut result,
                     case_insensitive,
                     &mut seen_files,
@@ -698,9 +730,9 @@ pub fn scan(
     });
     if case_insensitive {
         // A directory entry proves presence even when the stored spelling cannot be opened.
-        result.missing_files.retain(|e| {
-            !seen_files.contains(&resolver.key(Path::new(&e.path)))
-        });
+        result
+            .missing_files
+            .retain(|e| !seen_files.contains(&resolver.key(Path::new(&e.path))));
         suppress_case_only_new_files(&mut result, case_insensitive);
     }
     result.roots = roots;
@@ -730,7 +762,11 @@ pub fn scan(
 /// Hash used to recognise a file again. Same function as the import and the stored
 /// `content_hash`, so equal content always yields equal hashes. Files above the import
 /// size limit and unreadable files get no hash and simply stay "new".
-pub fn hash_for_match(fs: &dyn DiskScanFs, effects: &dyn DiskSyncEffects, path: &Path) -> Option<String> {
+pub fn hash_for_match(
+    fs: &dyn DiskScanFs,
+    effects: &dyn DiskSyncEffects,
+    path: &Path,
+) -> Option<String> {
     let meta = fs.metadata(path).ok()?;
     if !meta.is_file() || meta.len() > crate::safe_file::MAX_MODEL_FILE_BYTES {
         return None;
@@ -756,19 +792,30 @@ fn disk_path_of(scan: &DiskScan, e: &DiskEntry) -> Option<PathBuf> {
 /// is forgotten and the file is judged like any new file, so a copy is offered again as
 /// soon as its original is gone. Size instead of a new hash is what saves the time; a
 /// file that changes its content at the same size stays remembered.
-pub fn skip_known_copies(fs: &dyn DiskScanFs, conn: &Connection, scan: &mut DiskScan, case_insensitive: bool) -> SyncResult<()> {
+pub fn skip_known_copies(
+    fs: &dyn DiskScanFs,
+    conn: &Connection,
+    scan: &mut DiskScan,
+    case_insensitive: bool,
+) -> SyncResult<()> {
     let known = db::known_copies::list_known_copies(conn).map_err(|e| e.to_string())?;
     if known.is_empty() {
         return Ok(());
     }
-    let missing_ids: HashSet<&str> = scan.missing_files.iter().filter_map(|e| e.id.as_deref()).collect();
+    let missing_ids: HashSet<&str> = scan
+        .missing_files
+        .iter()
+        .filter_map(|e| e.id.as_deref())
+        .collect();
     let mut live_hashes: HashSet<String> = HashSet::new();
     {
         let mut stmt = conn
             .prepare("SELECT id, content_hash FROM files WHERE deleted_at IS NULL AND content_hash IS NOT NULL")
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?.to_string(), r.get::<_, String>(1)?)))
+            .query_map([], |r| {
+                Ok((r.get::<_, i64>(0)?.to_string(), r.get::<_, String>(1)?))
+            })
             .map_err(|e| e.to_string())?;
         for row in rows {
             let (id, hash) = row.map_err(|e| e.to_string())?;
@@ -786,12 +833,16 @@ pub fn skip_known_copies(fs: &dyn DiskScanFs, conn: &Connection, scan: &mut Disk
     let mut skipped: HashSet<usize> = HashSet::new();
     let mut stale: Vec<i64> = Vec::new();
     for row in &known {
-        let index = new_by_key.get(&path_key(Path::new(&row.path), case_insensitive)).copied();
+        let index = new_by_key
+            .get(&path_key(Path::new(&row.path), case_insensitive))
+            .copied();
         let still_a_copy = index.is_some_and(|i| {
             live_hashes.contains(&row.content_hash)
                 && disk_path_of(scan, &scan.new_files[i])
                     .and_then(|p| fs.metadata(&p).ok())
-                    .is_some_and(|m| m.is_file() && i64::try_from(m.len()).ok() == Some(row.size_bytes))
+                    .is_some_and(|m| {
+                        m.is_file() && i64::try_from(m.len()).ok() == Some(row.size_bytes)
+                    })
         });
         match index {
             Some(i) if still_a_copy => {
@@ -809,7 +860,11 @@ pub fn skip_known_copies(fs: &dyn DiskScanFs, conn: &Connection, scan: &mut Disk
     }
     let skipped_dirs: Vec<PathBuf> = skipped
         .iter()
-        .filter_map(|&i| Path::new(&scan.new_files[i].path).parent().map(|p| path_key(p, case_insensitive)))
+        .filter_map(|&i| {
+            Path::new(&scan.new_files[i].path)
+                .parent()
+                .map(|p| path_key(p, case_insensitive))
+        })
         .collect();
     let mut index = 0;
     scan.new_files.retain(|_| {
@@ -825,7 +880,8 @@ pub fn skip_known_copies(fs: &dyn DiskScanFs, conn: &Connection, scan: &mut Disk
         .collect();
     scan.new_folders.retain(|folder| {
         let folder = path_key(Path::new(&folder.path), case_insensitive);
-        !skipped_dirs.iter().any(|dir| dir.starts_with(&folder)) || remaining.iter().any(|file| file.starts_with(&folder))
+        !skipped_dirs.iter().any(|dir| dir.starts_with(&folder))
+            || remaining.iter().any(|file| file.starts_with(&folder))
     });
     Ok(())
 }
@@ -886,7 +942,10 @@ pub fn classify_by_content(
     for (index, e) in scan.new_files.iter().enumerate() {
         let disk_path = disk_path_of(scan, e);
         // Size first: it is what a remembered copy is later compared with.
-        let size = disk_path.as_ref().and_then(|p| fs.metadata(p).ok()).map_or(0, |m| m.len() as i64);
+        let size = disk_path
+            .as_ref()
+            .and_then(|p| fs.metadata(p).ok())
+            .map_or(0, |m| m.len() as i64);
         if let Some(content_hash) = disk_path.and_then(|p| hash(&p)) {
             sizes.insert(index, size);
             new_by_hash.entry(content_hash).or_default().push(index);
@@ -960,8 +1019,10 @@ pub fn classify_by_content(
         let folder = path_key(Path::new(&folder.path), case_insensitive);
         remaining.iter().any(|file| file.starts_with(&folder))
     });
-    scan.renamed_files.sort_by(|a, b| a.new_path.cmp(&b.new_path));
-    scan.duplicate_files.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
+    scan.renamed_files
+        .sort_by(|a, b| a.new_path.cmp(&b.new_path));
+    scan.duplicate_files
+        .sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
     Ok(())
 }
 
@@ -991,22 +1052,34 @@ fn find_missing_folders(
         if folder.path.is_empty() || scan.roots.iter().any(|r| r.stored == path) {
             continue;
         }
-        let Some((root, resolved)) = scan.roots.iter().find_map(|r| r.resolve(path).map(|p| (r, p)))
+        let Some((root, resolved)) = scan
+            .roots
+            .iter()
+            .find_map(|r| r.resolve(path).map(|p| (r, p)))
         else {
             continue;
         };
-        let missing = no_symlinks(fs, &root.canonical, &resolved)
-            .and_then(|safe| if safe { is_missing_fs(fs, &resolved) } else { Ok(false) });
+        let missing = no_symlinks(fs, &root.canonical, &resolved).and_then(|safe| {
+            if safe {
+                is_missing_fs(fs, &resolved)
+            } else {
+                Ok(false)
+            }
+        });
         if !missing.unwrap_or(false) || skipped.iter().any(|s| path.starts_with(s)) {
             continue;
         }
         gone.insert(folder.id);
-        let prefix = path_key(Path::new(&format!("{}{sep}", folder.path)), case_insensitive);
+        let prefix = path_key(
+            Path::new(&format!("{}{sep}", folder.path)),
+            case_insensitive,
+        );
         if moved_from.iter().any(|old| old.starts_with(&prefix)) {
             moved.insert(folder.id);
         }
     }
-    let parent_of: HashMap<i64, Option<i64>> = folders.iter().map(|f| (f.id, f.parent_id)).collect();
+    let parent_of: HashMap<i64, Option<i64>> =
+        folders.iter().map(|f| (f.id, f.parent_id)).collect();
     let mut children: HashMap<i64, Vec<i64>> = HashMap::new();
     for f in &folders {
         if let Some(parent) = f.parent_id {
@@ -1055,13 +1128,21 @@ fn find_missing_folders(
         let Some(root) = scan.roots.iter().find(|r| r.resolve(path).is_some()) else {
             continue;
         };
-        let DiskEntry { path, relative_path, root, .. } = entry(&root.stored, path, None);
+        let DiskEntry {
+            path,
+            relative_path,
+            root,
+            ..
+        } = entry(&root.stored, path, None);
         found.push(DiskFolderEntry {
             id: folder.id.to_string(),
             path,
             relative_path,
             root,
-            model_count: subtree(folder.id).iter().filter_map(|id| per_folder.get(id)).sum(),
+            model_count: subtree(folder.id)
+                .iter()
+                .filter_map(|id| per_folder.get(id))
+                .sum(),
         });
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
@@ -1092,19 +1173,29 @@ fn remove_missing_folders(tx: &Connection, current: &DiskScan) -> SyncResult<()>
         let mut i = 0;
         while i < ids.len() {
             let parent = ids[i];
-            ids.extend(folders.iter().filter(|f| f.parent_id == Some(parent)).map(|f| f.id));
+            ids.extend(
+                folders
+                    .iter()
+                    .filter(|f| f.parent_id == Some(parent))
+                    .map(|f| f.id),
+            );
             i += 1;
         }
         let in_subtree = |f: &&db::models::FolderRecord| ids.contains(&f.id);
         if !folders.iter().filter(in_subtree).any(|f| f.id == id)
-            || folders.iter().filter(in_subtree).any(|f| Some(&f.path) == base.as_ref())
+            || folders
+                .iter()
+                .filter(in_subtree)
+                .any(|f| Some(&f.path) == base.as_ref())
         {
             continue;
         }
         let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
         let active: i64 = tx
             .query_row(
-                &format!("SELECT COUNT(*) FROM files WHERE folder_id IN ({list}) AND deleted_at IS NULL"),
+                &format!(
+                    "SELECT COUNT(*) FROM files WHERE folder_id IN ({list}) AND deleted_at IS NULL"
+                ),
                 [],
                 |r| r.get(0),
             )
@@ -1138,7 +1229,12 @@ pub fn suppress_case_only_new_files(scan: &mut DiskScan, case_insensitive: bool)
     });
 }
 
-fn checked_path(fs: &dyn DiskScanFs, scan: &DiskScan, e: &DiskEntry, kind: &str) -> SyncResult<PathBuf> {
+fn checked_path(
+    fs: &dyn DiskScanFs,
+    scan: &DiskScan,
+    e: &DiskEntry,
+    kind: &str,
+) -> SyncResult<PathBuf> {
     let changed = || DiskSyncError::path("diskSyncPathChanged", Path::new(&e.path));
     if kind == "missing" && e.root.is_empty() {
         let path = Path::new(&e.path);
@@ -1330,8 +1426,16 @@ fn move_emptied_folders(
         {
             continue;
         }
-        let Some(target) = emptied_folder_target(fs, effects, tx, scan, &folders, folder, &by_id, expanded_sensitive)
-        else {
+        let Some(target) = emptied_folder_target(
+            fs,
+            effects,
+            tx,
+            scan,
+            &folders,
+            folder,
+            &by_id,
+            expanded_sensitive,
+        ) else {
             continue;
         };
         if tx.execute_batch("SAVEPOINT disk_sync_folder").is_err() {
@@ -1349,8 +1453,9 @@ fn move_emptied_folders(
                 .ok_or("outside roots")?
                 .stored
                 .clone();
-            let parent_id = ensure_sync_folder(tx, scan, &stored_root, parent_dir, CASE_INSENSITIVE_PATHS)
-                .map_err(|e| e.code.to_string())?;
+            let parent_id =
+                ensure_sync_folder(tx, scan, &stored_root, parent_dir, CASE_INSENSITIVE_PATHS)
+                    .map_err(|e| e.code.to_string())?;
             db::rename_folder_name(tx, folder.id, &name).map_err(|e| e.to_string())?;
             db::set_folder_parent(tx, folder.id, Some(parent_id)).map_err(|e| e.to_string())?;
             db::update_paths_under_folder(tx, folder.id, &folder.path, &target.to_string_lossy())
@@ -1431,7 +1536,9 @@ fn emptied_folder_target(
         i += 1;
     }
     for id in &subtree {
-        let mut stmt = tx.prepare("SELECT path FROM files WHERE folder_id = ?1").ok()?;
+        let mut stmt = tx
+            .prepare("SELECT path FROM files WHERE folder_id = ?1")
+            .ok()?;
         let paths: Vec<String> = stmt
             .query_map([id], |r| r.get(0))
             .ok()?
@@ -1444,16 +1551,13 @@ fn emptied_folder_target(
     let old = Path::new(&folder.path);
     // Every file moved away, but the folder (or a catalogued subfolder, possibly empty)
     // may still be there. Its row then describes something that did not move.
-    let subfolder_remains = folders
-        .iter()
-        .filter(|f| subtree.contains(&f.id))
-        .any(|f| {
-            let stored = Path::new(&f.path);
-            let relocated = stored
-                .strip_prefix(old)
-                .map_or_else(|_| target.clone(), |rest| target.join(rest));
-            remains_at_old_location(fs, stored, &relocated)
-        });
+    let subfolder_remains = folders.iter().filter(|f| subtree.contains(&f.id)).any(|f| {
+        let stored = Path::new(&f.path);
+        let relocated = stored
+            .strip_prefix(old)
+            .map_or_else(|_| target.clone(), |rest| target.join(rest));
+        remains_at_old_location(fs, stored, &relocated)
+    });
     let usable = !subfolder_remains
         && target != old
         && !target.starts_with(old)
@@ -1463,7 +1567,9 @@ fn emptied_folder_target(
             .iter()
             .any(|r| r.resolve(&target).is_some() && r.stored != target && r.canonical != target)
         && effects.may_relocate_folder(tx, old)
-        && effects.check_managed_location(&target, expanded_sensitive).is_ok();
+        && effects
+            .check_managed_location(&target, expanded_sensitive)
+            .is_ok();
     usable.then_some(target)
 }
 
@@ -1480,7 +1586,13 @@ pub fn apply(
     case_insensitive: bool,
 ) -> SyncResult<DiskApplied> {
     // Re-scan under the exclusive catalog gate; the webview is not authoritative.
-    let current = scan(fs, conn, &mut |dir| read_directory(fs, dir), case_insensitive, &|p| hash_for_match(fs, effects, p))?;
+    let current = scan(
+        fs,
+        conn,
+        &mut |dir| read_directory(fs, dir),
+        case_insensitive,
+        &|p| hash_for_match(fs, effects, p),
+    )?;
     if !current.unreachable_roots.is_empty() {
         return Err(DiskSyncError::new(
             "diskSyncRootUnreachable",
@@ -1539,7 +1651,11 @@ pub fn apply(
             }),
         }
     }
-    for e in importable.iter().copied().filter(|e| chosen.contains(&e.path)) {
+    for e in importable
+        .iter()
+        .copied()
+        .filter(|e| chosen.contains(&e.path))
+    {
         let path = checked_path(fs, &current, e, "file")?;
         let mut file = match read(&path) {
             Ok(file) => file,
@@ -1567,7 +1683,11 @@ pub fn apply(
         {
             checked_path(fs, &current, e, "folder")?;
         }
-        for e in importable.iter().copied().filter(|e| chosen.contains(&e.path)) {
+        for e in importable
+            .iter()
+            .copied()
+            .filter(|e| chosen.contains(&e.path))
+        {
             checked_path(fs, &current, e, "file")?;
         }
         for r in &renames {
@@ -1695,12 +1815,21 @@ pub fn apply(
                     .unwrap()
                     .parse()
                     .map_err(|_| "diskSyncStale".to_string())?;
-            effects.delete_missing_file(&tx, id).map_err(|message| DiskSyncError::from_message(&message))?;
+            effects
+                .delete_missing_file(&tx, id)
+                .map_err(|message| DiskSyncError::from_message(&message))?;
             result.removed_count += 1;
         }
         remove_missing_folders(&tx, &current)?;
     }
-    remember_declined_copies(&tx, &current, &selection.declined_copies, &chosen, case_insensitive, &mut result)?;
+    remember_declined_copies(
+        &tx,
+        &current,
+        &selection.declined_copies,
+        &chosen,
+        case_insensitive,
+        &mut result,
+    )?;
     result.folder_ids = db::list_folders(&tx)
         .map_err(|e| e.to_string())?
         .into_iter()
@@ -1736,20 +1865,23 @@ fn remember_declined_copies(
             let key = path_key(Path::new(path), case_insensitive);
             let other_spellings: Vec<i64> = existing
                 .iter()
-                .filter(|row| row.path != path && path_key(Path::new(&row.path), case_insensitive) == key)
+                .filter(|row| {
+                    row.path != path && path_key(Path::new(&row.path), case_insensitive) == key
+                })
                 .map(|row| row.id)
                 .collect();
-            db::known_copies::forget_known_copies(tx, &other_spellings).map_err(|e| e.to_string())?;
+            db::known_copies::forget_known_copies(tx, &other_spellings)
+                .map_err(|e| e.to_string())?;
             db::known_copies::note_known_copy(tx, path, d.size_bytes, &d.content_hash, &now)
                 .map_err(|e| e.to_string())?;
             result.noted_copy_count += 1;
         }
         db::known_copies::trim_known_copies(tx).map_err(|e| e.to_string())?;
     }
-    result.known_copy_count = db::known_copies::count_known_copies(tx).map_err(|e| e.to_string())?;
+    result.known_copy_count =
+        db::known_copies::count_known_copies(tx).map_err(|e| e.to_string())?;
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1759,13 +1891,21 @@ mod tests {
 
     fn read(path: &Path) -> Result<db::models::NewFile, String> {
         let mut file = crate::import::files::read_model_file(path, None)?;
-        file.content_hash = Some(crate::import::files::compute_content_hash(path).map_err(|e| e.message)?);
+        file.content_hash =
+            Some(crate::import::files::compute_content_hash(path).map_err(|e| e.message)?);
         Ok(file)
     }
 
     fn scan_std(conn: &Connection, case_insensitive: bool) -> DiskScan {
         let fs = &StdDiskScanFs;
-        scan(fs, conn, &mut |dir| read_directory(fs, dir), case_insensitive, &|p| hash_for_match(fs, &StdDiskSyncEffects, p)).unwrap()
+        scan(
+            fs,
+            conn,
+            &mut |dir| read_directory(fs, dir),
+            case_insensitive,
+            &|p| hash_for_match(fs, &StdDiskSyncEffects, p),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -1779,7 +1919,9 @@ mod tests {
     /// New file taken over, then renamed outside the app: the row follows, nothing is new or missing.
     #[test]
     fn std_scan_apply_and_rename_round_trip() {
-        let dir = crate::unique_test_dir("core_disk_sync").canonicalize().unwrap();
+        let dir = crate::unique_test_dir("core_disk_sync")
+            .canonicalize()
+            .unwrap();
         let root = dir.join("models");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("a.obj"), OBJ_A).unwrap();
@@ -1787,24 +1929,73 @@ mod tests {
         db::ensure_folder_path(&conn, &root, &root).unwrap();
         let plan = scan_std(&conn, false);
         assert_eq!(plan.new_files.len(), 1);
-        let selection = DiskSelection { new_paths: plan.new_files.iter().map(|e| e.path.clone()).collect(), ..Default::default() };
-        let applied = apply(&StdDiskScanFs, &StdDiskSyncEffects, &mut conn, selection, read, false).unwrap();
+        let selection = DiskSelection {
+            new_paths: plan.new_files.iter().map(|e| e.path.clone()).collect(),
+            ..Default::default()
+        };
+        let applied = apply(
+            &StdDiskScanFs,
+            &StdDiskSyncEffects,
+            &mut conn,
+            selection,
+            read,
+            false,
+        )
+        .unwrap();
         assert_eq!(applied.file_ids.len(), 1);
         std::fs::rename(root.join("a.obj"), root.join("b.obj")).unwrap();
         let plan = scan_std(&conn, false);
-        assert_eq!((plan.new_files.len(), plan.missing_files.len(), plan.renamed_files.len()), (0, 0, 1));
-        let renames = plan.renamed_files.iter().map(|r| RenameChoice { id: r.id.clone(), new_path: r.new_path.clone() }).collect();
-        let applied = apply(&StdDiskScanFs, &StdDiskSyncEffects, &mut conn, DiskSelection { renames, ..Default::default() }, read, false).unwrap();
+        assert_eq!(
+            (
+                plan.new_files.len(),
+                plan.missing_files.len(),
+                plan.renamed_files.len()
+            ),
+            (0, 0, 1)
+        );
+        let renames = plan
+            .renamed_files
+            .iter()
+            .map(|r| RenameChoice {
+                id: r.id.clone(),
+                new_path: r.new_path.clone(),
+            })
+            .collect();
+        let applied = apply(
+            &StdDiskScanFs,
+            &StdDiskSyncEffects,
+            &mut conn,
+            DiskSelection {
+                renames,
+                ..Default::default()
+            },
+            read,
+            false,
+        )
+        .unwrap();
         assert_eq!(applied.renamed_count, 1);
         let after = scan_std(&conn, false);
-        assert!(after.new_files.is_empty() && after.missing_files.is_empty() && after.renamed_files.is_empty());
+        assert!(
+            after.new_files.is_empty()
+                && after.missing_files.is_empty()
+                && after.renamed_files.is_empty()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn error_codes_from_messages() {
-        assert_eq!(DiskSyncError::from_message("importActive").code, "importActive");
-        assert_eq!(DiskSyncError::from_message("database error: x").code, "diskSyncFailed");
-        assert_eq!(DiskSyncError::from(String::from("x")).code, "diskSyncFailed");
+        assert_eq!(
+            DiskSyncError::from_message("importActive").code,
+            "importActive"
+        );
+        assert_eq!(
+            DiskSyncError::from_message("database error: x").code,
+            "diskSyncFailed"
+        );
+        assert_eq!(
+            DiskSyncError::from(String::from("x")).code,
+            "diskSyncFailed"
+        );
     }
 }

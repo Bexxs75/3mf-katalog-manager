@@ -98,7 +98,11 @@ fn visit(
             })?;
             if stored == 0 {
                 // Renamed, moved or rescanned while the file was read.
-                Outcome::Open(Open { id, path, error: None })
+                Outcome::Open(Open {
+                    id,
+                    path,
+                    error: None,
+                })
             } else {
                 summary.hashed += 1;
                 Outcome::Settled
@@ -107,7 +111,11 @@ fn visit(
         // A read the stop itself ended says nothing about the file.
         Some(Err(_)) if host.stop() => return Ok(Outcome::Stopped),
         // The file may just have been renamed away: decided on the second look.
-        Some(Err(error)) => Outcome::Open(Open { id, path, error: Some(error) }),
+        Some(Err(error)) => Outcome::Open(Open {
+            id,
+            path,
+            error: Some(error),
+        }),
     };
     host.progress(summary);
     Ok(outcome)
@@ -150,7 +158,8 @@ pub fn backfill_content_hashes(
             // The current path of each row; `None` when it has its hash by now or is gone.
             let mut current: Vec<Option<String>> = Vec::new();
             host.read_batch(&mut |conn| {
-                let mut stmt = conn.prepare("SELECT path FROM files WHERE id = ?1 AND content_hash IS NULL")?;
+                let mut stmt =
+                    conn.prepare("SELECT path FROM files WHERE id = ?1 AND content_hash IS NULL")?;
                 current.clear();
                 for row in rows {
                     let mut found = stmt.query_map([row.id], |r| r.get(0))?;
@@ -178,7 +187,10 @@ pub fn backfill_content_hashes(
     // Rows that changed in every round count as not hashed; the run still ends.
     for row in open {
         summary.failed += 1;
-        host.failed(&row.path, row.error.as_deref().unwrap_or("changed while it was read"));
+        host.failed(
+            &row.path,
+            row.error.as_deref().unwrap_or("changed while it was read"),
+        );
     }
     // A stop that arrived with the last row must not pass for a finished run.
     summary.complete = !host.stop();
@@ -199,7 +211,8 @@ mod tests {
         /// Runs before the default answer of `hash`; `Some` replaces that answer.
         script: Option<Script>,
     }
-    type Script = Box<dyn FnMut(&mut Connection, &str, &AtomicBool) -> Option<Result<String, String>>>;
+    type Script =
+        Box<dyn FnMut(&mut Connection, &str, &AtomicBool) -> Option<Result<String, String>>>;
     impl HashBackfill for Host<'_> {
         fn read_batch(&mut self, work: CatalogWork<'_>) -> Result<(), DbError> {
             work(&mut self.conn)
@@ -240,8 +253,11 @@ mod tests {
         )
         .unwrap();
         for (path, hash) in paths {
-            conn.execute("INSERT INTO files (path, content_hash) VALUES (?1, ?2)", rusqlite::params![path, hash])
-                .unwrap();
+            conn.execute(
+                "INSERT INTO files (path, content_hash) VALUES (?1, ?2)",
+                rusqlite::params![path, hash],
+            )
+            .unwrap();
         }
         conn
     }
@@ -273,10 +289,24 @@ mod tests {
         };
         assert!(has_missing_content_hash(&host.conn).unwrap());
         let summary = backfill_content_hashes(&mut host).unwrap();
-        assert_eq!(summary, HashBackfillSummary { hashed: 2, failed: 1, refused: 1, complete: true });
+        assert_eq!(
+            summary,
+            HashBackfillSummary {
+                hashed: 2,
+                failed: 1,
+                refused: 1,
+                complete: true
+            }
+        );
         assert_eq!(
             hashes(&host.conn),
-            [Some("hash-of-/models/a.stl".into()), Some("kept".into()), None, None, Some("hash-of-/models/d.stl".into())]
+            [
+                Some("hash-of-/models/a.stl".into()),
+                Some("kept".into()),
+                None,
+                None,
+                Some("hash-of-/models/d.stl".into())
+            ]
         );
         // A row that already has its hash is never offered to the host.
         assert!(!host.seen.contains(&"/models/b.stl".to_string()));
@@ -285,7 +315,9 @@ mod tests {
 
     #[test]
     fn more_rows_than_one_batch_are_all_visited_once() {
-        let rows: Vec<String> = (0..BATCH * 2 + 3).map(|i| format!("/models/{i}.stl")).collect();
+        let rows: Vec<String> = (0..BATCH * 2 + 3)
+            .map(|i| format!("/models/{i}.stl"))
+            .collect();
         let stop = AtomicBool::new(false);
         let mut host = Host {
             conn: catalog(&rows.iter().map(|p| (p.as_str(), None)).collect::<Vec<_>>()),
@@ -305,7 +337,11 @@ mod tests {
     fn a_stop_ends_the_run_as_incomplete_and_keeps_what_was_stored() {
         let stop = AtomicBool::new(false);
         let mut host = Host {
-            conn: catalog(&[("/models/a.stl", None), ("/models/b.stl", None), ("/models/c.stl", None)]),
+            conn: catalog(&[
+                ("/models/a.stl", None),
+                ("/models/b.stl", None),
+                ("/models/c.stl", None),
+            ]),
             stop: &stop,
             stop_after: Some(1),
             seen: Vec::new(),
@@ -313,19 +349,38 @@ mod tests {
             script: None,
         };
         let summary = backfill_content_hashes(&mut host).unwrap();
-        assert_eq!(summary, HashBackfillSummary { hashed: 1, failed: 0, refused: 0, complete: false });
-        assert_eq!(hashes(&host.conn), [Some("hash-of-/models/a.stl".into()), None, None]);
+        assert_eq!(
+            summary,
+            HashBackfillSummary {
+                hashed: 1,
+                failed: 0,
+                refused: 0,
+                complete: false
+            }
+        );
+        assert_eq!(
+            hashes(&host.conn),
+            [Some("hash-of-/models/a.stl".into()), None, None]
+        );
     }
 
     #[test]
     fn a_row_in_the_trash_does_not_count_as_waiting() {
         let conn = catalog(&[("/models/a.stl", None)]);
-        conn.execute("UPDATE files SET deleted_at = 'x'", []).unwrap();
+        conn.execute("UPDATE files SET deleted_at = 'x'", [])
+            .unwrap();
         assert!(!has_missing_content_hash(&conn).unwrap());
     }
 
     fn scripted<'a>(conn: Connection, stop: &'a AtomicBool, script: Script) -> Host<'a> {
-        Host { conn, stop, stop_after: None, seen: Vec::new(), failures: Vec::new(), script: Some(script) }
+        Host {
+            conn,
+            stop,
+            stop_after: None,
+            seen: Vec::new(),
+            failures: Vec::new(),
+            script: Some(script),
+        }
     }
 
     // N75-001: the read of the last waiting file is cut off by the stop itself.
@@ -350,8 +405,19 @@ mod tests {
         stop.store(false, Ordering::SeqCst);
         host.script = None;
         let summary = backfill_content_hashes(&mut host).unwrap();
-        assert_eq!(summary, HashBackfillSummary { hashed: 1, failed: 0, refused: 0, complete: true });
-        assert_eq!(hashes(&host.conn), [Some("hash-of-/models/only.stl".into())]);
+        assert_eq!(
+            summary,
+            HashBackfillSummary {
+                hashed: 1,
+                failed: 0,
+                refused: 0,
+                complete: true
+            }
+        );
+        assert_eq!(
+            hashes(&host.conn),
+            [Some("hash-of-/models/only.stl".into())]
+        );
     }
 
     #[test]
@@ -366,7 +432,15 @@ mod tests {
             }),
         );
         let summary = backfill_content_hashes(&mut host).unwrap();
-        assert_eq!(summary, HashBackfillSummary { hashed: 1, failed: 0, refused: 0, complete: false });
+        assert_eq!(
+            summary,
+            HashBackfillSummary {
+                hashed: 1,
+                failed: 0,
+                refused: 0,
+                complete: false
+            }
+        );
     }
 
     // N75-002: renamed between reading the batch and storing the hash.
@@ -378,18 +452,36 @@ mod tests {
             &stop,
             Box::new(|conn, path, _| {
                 if path == "/models/old.stl" {
-                    conn.execute("UPDATE files SET path = '/models/new.stl' WHERE path = ?1", [path]).unwrap();
+                    conn.execute(
+                        "UPDATE files SET path = '/models/new.stl' WHERE path = ?1",
+                        [path],
+                    )
+                    .unwrap();
                 }
                 None
             }),
         );
         let summary = backfill_content_hashes(&mut host).unwrap();
-        assert_eq!(summary, HashBackfillSummary { hashed: 2, failed: 0, refused: 0, complete: true });
+        assert_eq!(
+            summary,
+            HashBackfillSummary {
+                hashed: 2,
+                failed: 0,
+                refused: 0,
+                complete: true
+            }
+        );
         assert_eq!(
             hashes(&host.conn),
-            [Some("hash-of-/models/new.stl".into()), Some("hash-of-/models/b.stl".into())]
+            [
+                Some("hash-of-/models/new.stl".into()),
+                Some("hash-of-/models/b.stl".into())
+            ]
         );
-        assert_eq!(host.seen, ["/models/old.stl", "/models/b.stl", "/models/new.stl"]);
+        assert_eq!(
+            host.seen,
+            ["/models/old.stl", "/models/b.stl", "/models/new.stl"]
+        );
         assert!(host.failures.is_empty());
     }
 
@@ -401,14 +493,26 @@ mod tests {
             &stop,
             Box::new(|conn, path, _| {
                 (path == "/models/old.stl").then(|| {
-                    conn.execute("UPDATE files SET path = '/models/moved.stl'", []).unwrap();
+                    conn.execute("UPDATE files SET path = '/models/moved.stl'", [])
+                        .unwrap();
                     Err("not found".into())
                 })
             }),
         );
         let summary = backfill_content_hashes(&mut host).unwrap();
-        assert_eq!(summary, HashBackfillSummary { hashed: 1, failed: 0, refused: 0, complete: true });
-        assert_eq!(hashes(&host.conn), [Some("hash-of-/models/moved.stl".into())]);
+        assert_eq!(
+            summary,
+            HashBackfillSummary {
+                hashed: 1,
+                failed: 0,
+                refused: 0,
+                complete: true
+            }
+        );
+        assert_eq!(
+            hashes(&host.conn),
+            [Some("hash-of-/models/moved.stl".into())]
+        );
         assert!(host.failures.is_empty());
     }
 
@@ -419,12 +523,21 @@ mod tests {
             catalog(&[("/models/a.stl", None)]),
             &stop,
             Box::new(|conn, _, _| {
-                conn.execute("UPDATE files SET content_hash = 'rescan'", []).unwrap();
+                conn.execute("UPDATE files SET content_hash = 'rescan'", [])
+                    .unwrap();
                 None
             }),
         );
         let summary = backfill_content_hashes(&mut host).unwrap();
-        assert_eq!(summary, HashBackfillSummary { hashed: 0, failed: 0, refused: 0, complete: true });
+        assert_eq!(
+            summary,
+            HashBackfillSummary {
+                hashed: 0,
+                failed: 0,
+                refused: 0,
+                complete: true
+            }
+        );
         assert_eq!(hashes(&host.conn), [Some("rescan".into())]);
     }
 
@@ -435,12 +548,21 @@ mod tests {
             catalog(&[("/models/0.stl", None)]),
             &stop,
             Box::new(|conn, _, _| {
-                conn.execute("UPDATE files SET path = path || 'x'", []).unwrap();
+                conn.execute("UPDATE files SET path = path || 'x'", [])
+                    .unwrap();
                 None
             }),
         );
         let summary = backfill_content_hashes(&mut host).unwrap();
-        assert_eq!(summary, HashBackfillSummary { hashed: 0, failed: 1, refused: 0, complete: true });
+        assert_eq!(
+            summary,
+            HashBackfillSummary {
+                hashed: 0,
+                failed: 1,
+                refused: 0,
+                complete: true
+            }
+        );
         assert_eq!(host.seen.len(), 1 + RETRY_ROUNDS);
         assert_eq!(hashes(&host.conn), [None]);
         assert_eq!(host.failures.len(), 1);

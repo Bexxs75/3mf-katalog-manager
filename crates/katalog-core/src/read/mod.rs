@@ -5,11 +5,12 @@ mod geometry;
 mod plate_overview;
 pub use dto::*;
 pub use error::{GeometryErrorCode, ReadError};
-pub use plate_overview::read_plate_overview;
 pub use geometry::{
-    encode_render_meshes, geometry_io_error, get_model_geometry, get_model_geometry_with_limits, load_geometry_source, load_render_meshes_with_limits,
-    load_render_meshes, open_geometry_file, GeometrySource,
+    encode_render_meshes, geometry_io_error, get_model_geometry, get_model_geometry_with_limits,
+    load_geometry_source, load_render_meshes, load_render_meshes_with_limits, open_geometry_file,
+    GeometrySource,
 };
+pub use plate_overview::read_plate_overview;
 pub type ReadResult<T> = Result<T, ReadError>;
 use crate::{db, error_code::ErrorCode, threemf};
 use rusqlite::Connection;
@@ -117,7 +118,10 @@ pub struct PrintLogEntryDto {
 }
 
 /// What the list shows about the print data of a file (see [`FileSummaryDto::print_data_state`]).
-fn print_data_state(file_type: db::models::FileType, print_info: Option<&db::models::PrintInfoSummary>) -> String {
+fn print_data_state(
+    file_type: db::models::FileType,
+    print_info: Option<&db::models::PrintInfoSummary>,
+) -> String {
     let Some(expected) = file_type.expected_reader_version() else {
         return "none".to_string();
     };
@@ -129,7 +133,10 @@ fn print_data_state(file_type: db::models::FileType, print_info: Option<&db::mod
 
 /// The print facts of a list row: only for a 3MF or G-code file whose row the current reader wrote and whose
 /// state is `sliced` or `no_slice_data` (the other states hold no usable values).
-fn print_facts(file_type: db::models::FileType, print_info: Option<&db::models::PrintInfoSummary>) -> Option<PrintFactsDto> {
+fn print_facts(
+    file_type: db::models::FileType,
+    print_info: Option<&db::models::PrintInfoSummary>,
+) -> Option<PrintFactsDto> {
     let expected = file_type.expected_reader_version()?;
     let info = print_info.filter(|i| i.reader_version == expected)?;
     if !matches!(info.slice_state.as_str(), "sliced" | "no_slice_data") {
@@ -141,7 +148,9 @@ fn print_facts(file_type: db::models::FileType, print_info: Option<&db::models::
         nozzle_mm: info.nozzle_mm,
         nozzle_mixed: info.nozzle_mixed,
         plate_count: info.plate_count,
-        print_seconds: (info.timed_plate_count > 0).then_some(info.sum_seconds).flatten(),
+        print_seconds: (info.timed_plate_count > 0)
+            .then_some(info.sum_seconds)
+            .flatten(),
         print_seconds_complete: info.plate_count > 0 && info.timed_plate_count == info.plate_count,
         colors: info.filament_colors.clone(),
     })
@@ -184,7 +193,10 @@ pub fn summary_to_dto(s: db::FileSummary) -> FileSummaryDto {
         file_size_bytes: s.file_size_bytes,
         dimensions_mm: s.dimensions_mm,
         plate_count: s.plate_count,
-        plate_dimensions: s.plate_dimensions_json.as_deref().and_then(|s| serde_json::from_str(s).ok()),
+        plate_dimensions: s
+            .plate_dimensions_json
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok()),
         volume_cm3: s.volume_cm3,
         object_count: s.object_count,
         imported_at: s.imported_at,
@@ -323,7 +335,10 @@ pub struct PrintTechnologyDto {
 
 pub fn get_print_technology(conn: &Connection) -> ReadResult<PrintTechnologyDto> {
     Ok(PrintTechnologyDto {
-        value: db::print_technology::print_technology(conn).map_err(ReadError::from)?.as_str().to_string(),
+        value: db::print_technology::print_technology(conn)
+            .map_err(ReadError::from)?
+            .as_str()
+            .to_string(),
         asked: db::print_technology::print_technology_asked(conn).map_err(ReadError::from)?,
     })
 }
@@ -336,12 +351,14 @@ pub fn suggested_auto_tags_with_conn(conn: &Connection, file_id: i64) -> ReadRes
     let file = db::get_file(conn, file_id)
         .map_err(ReadError::from)?
         .ok_or_else(|| ReadError::coded(ErrorCode::FileNotFound))?;
-    Ok(crate::tagging::suggest_tags(&crate::tagging::TaggingContext {
-        file_name: &file.name,
-        dimensions_mm: file.dimensions_mm,
-        object_count: file.object_count,
-        materials: &file.materials,
-    }))
+    Ok(crate::tagging::suggest_tags(
+        &crate::tagging::TaggingContext {
+            file_name: &file.name,
+            dimensions_mm: file.dimensions_mm,
+            object_count: file.object_count,
+            materials: &file.materials,
+        },
+    ))
 }
 
 /// Automatic tags the user has blocked, as stored (internal names, sorted).
@@ -468,21 +485,34 @@ pub fn encode_file_images(images: Vec<db::FileImages>) -> Vec<FileImagesDto> {
 /// Like [`encode_file_images`], but stops filling in pictures once the encoded size passes
 /// `max_base64_bytes`; the remaining entries come back as `deferred` placeholders. The
 /// first entry is always complete, so every request makes progress.
-pub fn encode_file_images_budgeted(images: Vec<db::FileImages>, max_base64_bytes: usize) -> Vec<FileImagesDto> {
+pub fn encode_file_images_budgeted(
+    images: Vec<db::FileImages>,
+    max_base64_bytes: usize,
+) -> Vec<FileImagesDto> {
     let mut used = 0usize;
     let mut full = false;
     images
         .into_iter()
         .enumerate()
         .map(|(index, images)| {
-            let raw: usize = [&images.thumbnail_png, &images.render_snapshot_png, &images.custom_image_png]
-                .into_iter()
-                .map(|png| png.as_ref().map_or(0, Vec::len))
-                .sum();
+            let raw: usize = [
+                &images.thumbnail_png,
+                &images.render_snapshot_png,
+                &images.custom_image_png,
+            ]
+            .into_iter()
+            .map(|png| png.as_ref().map_or(0, Vec::len))
+            .sum();
             let size = raw.div_ceil(3) * 4;
             full |= index > 0 && used + size > max_base64_bytes;
             if full {
-                return FileImagesDto { id: images.id.to_string(), thumbnail_image: None, render_snapshot_image: None, custom_image: None, deferred: true };
+                return FileImagesDto {
+                    id: images.id.to_string(),
+                    thumbnail_image: None,
+                    render_snapshot_image: None,
+                    custom_image: None,
+                    deferred: true,
+                };
             }
             used += size;
             encode_file_images(vec![images]).remove(0)

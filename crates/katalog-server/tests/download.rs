@@ -180,7 +180,10 @@ async fn download_headers_and_original_bytes() {
     ] {
         assert_eq!(r.headers()[name], value);
     }
-    assert!(r.headers()["permissions-policy"].to_str().unwrap().contains("microphone=()"));
+    assert!(r.headers()["permissions-policy"]
+        .to_str()
+        .unwrap()
+        .contains("microphone=()"));
     assert_eq!(
         r.headers()["content-disposition"],
         "attachment; filename=\"M_del.step\"; filename*=UTF-8''M%C3%B6del.step"
@@ -236,7 +239,12 @@ async fn download_missing_invalid_id_trash_and_methods() {
     // text ("No such file or directory", the path) never reaches the client.
     assert_eq!(v["message"], "fileNotFound");
     let text = String::from_utf8_lossy(&body);
-    assert!(!text.contains("No such file") && !text.contains("os error") && !text.contains("model.step"), "{text}");
+    assert!(
+        !text.contains("No such file")
+            && !text.contains("os error")
+            && !text.contains("model.step"),
+        "{text}"
+    );
 }
 #[tokio::test]
 async fn download_rejects_directory() {
@@ -403,10 +411,7 @@ async fn download_rejects_database_path_outside_roots() {
     assert_eq!(r.status(), 422);
     let v: serde_json::Value = serde_json::from_slice(&bytes(r).await).unwrap();
     assert_eq!(v["expected"], true);
-    assert_eq!(
-        v["message"],
-        "dlPathNotAllowed"
-    );
+    assert_eq!(v["message"], "dlPathNotAllowed");
 }
 
 #[tokio::test]
@@ -535,10 +540,7 @@ async fn download_skips_unresolvable_roots() {
             assert_eq!(bytes(r).await, DATA);
         } else {
             let v: serde_json::Value = serde_json::from_slice(&bytes(r).await).unwrap();
-            assert_eq!(
-                v["message"],
-                "dlPathNotAllowed"
-            );
+            assert_eq!(v["message"], "dlPathNotAllowed");
         }
     }
 }

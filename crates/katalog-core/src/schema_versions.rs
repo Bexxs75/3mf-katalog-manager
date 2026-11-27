@@ -23,7 +23,10 @@ pub const SCHEMA_APP_VERSIONS: &[(i64, &str)] = &[
 
 /// The release to reinstall for a catalog that is at `schema`, if one is known.
 pub fn app_version_for_schema(schema: i64) -> Option<&'static str> {
-    SCHEMA_APP_VERSIONS.iter().find(|(s, _)| *s == schema).map(|(_, v)| *v)
+    SCHEMA_APP_VERSIONS
+        .iter()
+        .find(|(s, _)| *s == schema)
+        .map(|(_, v)| *v)
 }
 
 #[cfg(test)]
@@ -47,7 +50,10 @@ mod tests {
         for (schema, version) in SCHEMA_APP_VERSIONS {
             assert!(*schema > last_schema, "schema {schema} out of order");
             let parsed = semver::Version::parse(version).expect("a plain release version");
-            assert!(parsed.pre.is_empty() && parsed >= last_version, "{version} out of order");
+            assert!(
+                parsed.pre.is_empty() && parsed >= last_version,
+                "{version} out of order"
+            );
             assert!(*schema <= migrations_current_version());
             last_schema = *schema;
             last_version = parsed;

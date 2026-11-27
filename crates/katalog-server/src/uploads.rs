@@ -36,7 +36,9 @@ pub(super) fn command(name: &str) -> bool {
 }
 fn fail(e: StoreError) -> Response {
     let message = match e.kind {
-        "archive_format_unsupported" => "Archivformat nicht unterstützt (ZIP, 7z und tar; RAR nur in der Desktop-App)",
+        "archive_format_unsupported" => {
+            "Archivformat nicht unterstützt (ZIP, 7z und tar; RAR nur in der Desktop-App)"
+        }
         "archive_too_many_models" => "Archiv enthält zu viele Modelle",
         "archive_memory_limit" => "Archiv braucht zu viel Arbeitsspeicher beim Entpacken",
         "archive_timeout" => "Entpacken dauert zu lange",
@@ -171,7 +173,9 @@ fn journal_problem(journal: &Path) -> Option<String> {
     let meta = std::fs::symlink_metadata(journal).ok()?;
     let mode = meta.mode() & 0o777;
     if mode != 0o600 {
-        Some(format!("web-uploads.json hat die Rechte {mode:04o}, nötig sind 0600"))
+        Some(format!(
+            "web-uploads.json hat die Rechte {mode:04o}, nötig sind 0600"
+        ))
     } else if meta.nlink() != 1 {
         Some("web-uploads.json ist mehrfach verlinkt".to_string())
     } else {
@@ -217,14 +221,33 @@ pub(super) fn initialize(config: &Config) -> Result<Option<Arc<Runtime>>, String
 }
 /// Runs only after fsops recovery and upload detachment have completed.
 pub(super) fn reconcile(config: &Config, runtime: Option<&Arc<Runtime>>) -> Result<(), String> {
-    let Some(runtime) = runtime else { return Ok(()) };
+    let Some(runtime) = runtime else {
+        return Ok(());
+    };
     let conn = db::open_read_only(&config.db_path).map_err(|_| "upload_database")?;
-    let mut stmt = conn.prepare("SELECT path,id,content_hash FROM files").map_err(|_| "upload_database")?;
-    let rows: Vec<(PathBuf, String, Option<String>)> = stmt.query_map([], |r| Ok((PathBuf::from(r.get::<_,String>(0)?), r.get::<_,i64>(1)?.to_string(), r.get(2)?)))
-        .map_err(|_| "upload_database")?.collect::<Result<_,_>>().map_err(|_| "upload_database")?;
-    let ids = rows.iter().map(|(p,id,_)| (p.clone(),id.clone())).collect();
-    let hashes = rows.into_iter().map(|(p,_,h)| (p,h)).collect();
-    runtime.store.reconcile_catalog(&ids, &hashes).map_err(|e| e.kind.to_owned())
+    let mut stmt = conn
+        .prepare("SELECT path,id,content_hash FROM files")
+        .map_err(|_| "upload_database")?;
+    let rows: Vec<(PathBuf, String, Option<String>)> = stmt
+        .query_map([], |r| {
+            Ok((
+                PathBuf::from(r.get::<_, String>(0)?),
+                r.get::<_, i64>(1)?.to_string(),
+                r.get(2)?,
+            ))
+        })
+        .map_err(|_| "upload_database")?
+        .collect::<Result<_, _>>()
+        .map_err(|_| "upload_database")?;
+    let ids = rows
+        .iter()
+        .map(|(p, id, _)| (p.clone(), id.clone()))
+        .collect();
+    let hashes = rows.into_iter().map(|(p, _, h)| (p, h)).collect();
+    runtime
+        .store
+        .reconcile_catalog(&ids, &hashes)
+        .map_err(|e| e.kind.to_owned())
 }
 pub(super) fn authenticated(app: &App, s: &Session) -> bool {
     let mut data = app.data.lock().unwrap();
@@ -245,7 +268,8 @@ fn rate(app: &App, s: &Session) -> Result<(), Response> {
 }
 pub(super) async fn upload(app: Arc<App>, session: Session, req: Request) -> Response {
     let catalog_guard = match app.geometry.barrier.writer() {
-        Ok(g) => Arc::new(g), Err(_) => return crate::barrier::maintenance(),
+        Ok(g) => Arc::new(g),
+        Err(_) => return crate::barrier::maintenance(),
     };
     if let Err(r) = rate(&app, &session) {
         return r;
@@ -300,17 +324,16 @@ pub(super) async fn upload(app: Arc<App>, session: Session, req: Request) -> Res
         .limits
         .max_mesh_file_bytes;
     let held = catalog_guard.clone();
-    let mut pending =
-        match tokio::task::spawn_blocking(move || {
-            let _held = held;
-            store.begin_limited(length, &name, mesh_limit)
-        })
-            .await
-        {
-            Ok(Ok(p)) => p,
-            Ok(Err(e)) => return fail(e),
-            Err(_) => return error(500, "upload_internal"),
-        };
+    let mut pending = match tokio::task::spawn_blocking(move || {
+        let _held = held;
+        store.begin_limited(length, &name, mesh_limit)
+    })
+    .await
+    {
+        Ok(Ok(p)) => p,
+        Ok(Err(e)) => return fail(e),
+        Err(_) => return error(500, "upload_internal"),
+    };
     let mut body = req.into_body();
     let mut progress = 0usize;
     let started = tokio::time::Instant::now();
@@ -352,7 +375,9 @@ pub(super) async fn upload(app: Arc<App>, session: Session, req: Request) -> Res
     pending = match tokio::task::spawn_blocking(move || {
         let _held = held;
         pending.prepare().map(|()| pending)
-    }).await {
+    })
+    .await
+    {
         Ok(Ok(p)) => p,
         Ok(Err(e)) => return fail(e),
         Err(_) => return error(500, "upload_internal"),
@@ -425,14 +450,23 @@ pub(super) async fn invoke(
     args: Value,
 ) -> Response {
     let rt = app.uploads.as_ref().unwrap().clone();
-    if matches!(command, "start_upload_import" | "start_source_import" | "discard_upload") {
+    if matches!(
+        command,
+        "start_upload_import" | "start_source_import" | "discard_upload"
+    ) {
         if let Err(r) = rate(&app, &session) {
             return r;
         }
     }
     // Restored rows without a hash would let every known file pass as new.
-    if matches!(command, "start_upload_import" | "start_source_import") && app.geometry.hash_backfill.pending() {
-        return crate::web::error_coded(409, katalog_core::error_code::ErrorCode::CatalogHashCheckPending, &[]);
+    if matches!(command, "start_upload_import" | "start_source_import")
+        && app.geometry.hash_backfill.pending()
+    {
+        return crate::web::error_coded(
+            409,
+            katalog_core::error_code::ErrorCode::CatalogHashCheckPending,
+            &[],
+        );
     }
     match command {
         "start_source_import" => source_import::start(app, session, args).await,
@@ -444,12 +478,16 @@ pub(super) async fn invoke(
             let Ok(arg) = serde_json::from_value::<UploadId>(args) else {
                 return error(400, "arguments");
             };
-            let catalog_guard = match app.geometry.barrier.writer() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+            let catalog_guard = match app.geometry.barrier.writer() {
+                Ok(g) => g,
+                Err(_) => return crate::barrier::maintenance(),
+            };
             let copy = rt.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let _catalog_guard = catalog_guard;
                 copy.store.discard(&arg.upload_id)
-            }).await;
+            })
+            .await;
             rt.changed().await;
             match result {
                 Ok(Ok(())) => Json(json!({"ok":true})).into_response(),
@@ -458,7 +496,10 @@ pub(super) async fn invoke(
             }
         }
         "start_upload_import" => {
-            let catalog_guard = match app.geometry.barrier.writer() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+            let catalog_guard = match app.geometry.barrier.writer() {
+                Ok(g) => g,
+                Err(_) => return crate::barrier::maintenance(),
+            };
             let _change = app.changes.lock().await;
             if !authenticated(&app, &session) {
                 return error(401, "session_expired");
@@ -541,7 +582,10 @@ pub(super) async fn invoke(
             Json(json!({"jobId":id})).into_response()
         }
         "get_import_state" | "get_import_result" | "cancel_import" => {
-            let catalog_guard = match app.geometry.barrier.reader() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+            let catalog_guard = match app.geometry.barrier.reader() {
+                Ok(g) => g,
+                Err(_) => return crate::barrier::maintenance(),
+            };
             let Ok(arg) = serde_json::from_value::<JobId>(args) else {
                 return error(400, "arguments");
             };
@@ -562,7 +606,9 @@ pub(super) async fn invoke(
             match tokio::task::spawn_blocking(move || {
                 let _catalog_guard = catalog_guard;
                 rt.store.job_result(&arg.job_id)
-            }).await {
+            })
+            .await
+            {
                 Ok(Ok(Some(v))) => Json(v).into_response(),
                 Ok(Ok(None)) => error(404, "job_not_found"),
                 Ok(Err(e)) => fail(e),
@@ -752,7 +798,12 @@ fn archive_result(entry: &Entry, models: u32, skipped: u32) -> FileResult {
 /// Unpacks every archive of the job into separate uploads and appends them to
 /// `entries`. The heavy work (`upload_archive::expand`) holds neither the database
 /// connection nor any journal lock; only the final journal write is serialized.
-fn expand_archives(app: &App, rt: &Arc<Runtime>, job: &Job, entries: &mut Vec<Entry>) -> Result<(), ()> {
+fn expand_archives(
+    app: &App,
+    rt: &Arc<Runtime>,
+    job: &Job,
+    entries: &mut Vec<Entry>,
+) -> Result<(), ()> {
     let archives: Vec<Entry> = entries
         .iter()
         .filter(|e| crate::upload_store::is_archive_name(&e.name))
@@ -777,12 +828,15 @@ fn expand_archives(app: &App, rt: &Arc<Runtime>, job: &Job, entries: &mut Vec<En
             job_id: &job_id,
             timeout: crate::upload_archive::ARCHIVE_TIMEOUT,
         };
-        let summary = |models, skipped| serde_json::to_value(archive_result(&archive, models, skipped)).unwrap();
+        let summary = |models, skipped| {
+            serde_json::to_value(archive_result(&archive, models, skipped)).unwrap()
+        };
         match crate::upload_archive::expand(&context, &archive, &summary) {
             Ok(done) => {
                 entries.extend(done.children);
                 let mut view = job.view.lock().unwrap();
-                view.files.push(archive_result(&archive, done.models, done.skipped));
+                view.files
+                    .push(archive_result(&archive, done.models, done.skipped));
                 view.done = view.files.len();
                 view.total = entries.len();
                 drop(view);
@@ -792,7 +846,15 @@ fn expand_archives(app: &App, rt: &Arc<Runtime>, job: &Job, entries: &mut Vec<En
             // A property of the archive: it will never import, the user discards it.
             Err(crate::upload_archive::Failure::Invalid(kind)) => {
                 let mut records = Vec::new();
-                record(&mut records, &archive, "invalid", None, None, None, Some(kind));
+                record(
+                    &mut records,
+                    &archive,
+                    "invalid",
+                    None,
+                    None,
+                    None,
+                    Some(kind),
+                );
                 record_batch(rt, job, records)?;
             }
             // Space, quota or I/O: nothing wrong with the archive, so it goes back to
@@ -800,7 +862,15 @@ fn expand_archives(app: &App, rt: &Arc<Runtime>, job: &Job, entries: &mut Vec<En
             Err(crate::upload_archive::Failure::Store(e)) => {
                 rt.store.reopen(&archive.id).map_err(|_| ())?;
                 let mut records = Vec::new();
-                record(&mut records, &archive, "uploaded", None, None, None, Some(e.kind));
+                record(
+                    &mut records,
+                    &archive,
+                    "uploaded",
+                    None,
+                    None,
+                    None,
+                    Some(e.kind),
+                );
                 let mut view = job.view.lock().unwrap();
                 view.files.extend(records);
                 view.done = view.files.len();
@@ -860,7 +930,10 @@ fn run_inner(app: &App, rt: &Arc<Runtime>, job: &Job, entries: &mut Vec<Entry>) 
             Ok(new_file) => {
                 batch_bytes += new_file.thumbnail_png.as_ref().map_or(0, Vec::len)
                     + new_file.slice_info_json.as_ref().map_or(0, String::len)
-                    + new_file.plate_dimensions_json.as_ref().map_or(0, String::len)
+                    + new_file
+                        .plate_dimensions_json
+                        .as_ref()
+                        .map_or(0, String::len)
                     + new_file
                         .metadata
                         .iter()
@@ -872,14 +945,25 @@ fn run_inner(app: &App, rt: &Arc<Runtime>, job: &Job, entries: &mut Vec<Entry>) 
                         .map(|m| m.name.len() + m.display_color.as_ref().map_or(0, String::len))
                         .sum::<usize>()
                     + new_file.tags.iter().map(String::len).sum::<usize>()
-                    + new_file.print_info.as_ref().map_or(0, |info| info.approx_bytes());
+                    + new_file
+                        .print_info
+                        .as_ref()
+                        .map_or(0, |info| info.approx_bytes());
                 batch.push(PendingImport {
                     path,
                     folder_root: None,
                     new_file,
                 });
             }
-            Err(_) => record(&mut records, entry, "invalid", None, None, None, Some("invalid")),
+            Err(_) => record(
+                &mut records,
+                entry,
+                "invalid",
+                None,
+                None,
+                None,
+                Some("invalid"),
+            ),
         }
         if (index + 1) % 20 == 0 || batch_bytes >= 16 * 1024 * 1024 {
             flush(&mut database, rt, job, entries, &mut batch, &mut records)?;
@@ -1044,7 +1128,10 @@ pub(super) async fn events(app: Arc<App>, session: Session, headers: &HeaderMap)
     let shared_hub = hub.clone();
     let token = session.token.clone();
     let snapshot_tx = tx.clone();
-    let catalog_guard = match app.geometry.barrier.reader() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+    let catalog_guard = match app.geometry.barrier.reader() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     let guard = match tokio::task::spawn_blocking(move || {
         let _catalog_guard = catalog_guard;
         let rt = copy;
@@ -1053,8 +1140,14 @@ pub(super) async fn events(app: Arc<App>, session: Session, headers: &HeaderMap)
         // publication raced the snapshot; subscribe under the same hub lock.
         let (mut jobs, uploads, mut hub) = loop {
             let sequence = shared_hub.lock().unwrap().sequence;
-            let jobs = rt.as_ref().map(|r| r.store.recent_job_results().unwrap_or_default()).unwrap_or_default();
-            let uploads = rt.as_ref().map(|r| pending_entries(&r.store)).unwrap_or_default();
+            let jobs = rt
+                .as_ref()
+                .map(|r| r.store.recent_job_results().unwrap_or_default())
+                .unwrap_or_default();
+            let uploads = rt
+                .as_ref()
+                .map(|r| pending_entries(&r.store))
+                .unwrap_or_default();
             let hub = shared_hub.lock().unwrap();
             if hub.sequence == sequence {
                 break (jobs, uploads, hub);
@@ -1130,13 +1223,16 @@ pub(super) async fn events(app: Arc<App>, session: Session, headers: &HeaderMap)
     response
 }
 pub(super) async fn list(rt: Arc<Runtime>, barrier: &crate::barrier::CatalogBarrier) -> Response {
-    let catalog_guard = match barrier.reader() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+    let catalog_guard = match barrier.reader() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     tokio::task::spawn_blocking(move || {
         let _catalog_guard = catalog_guard;
         Json(public_entries(&rt.store)).into_response()
     })
-        .await
-        .unwrap_or_else(|_| error(500, "journal"))
+    .await
+    .unwrap_or_else(|_| error(500, "journal"))
 }
 
 /// Deliberately stores no headers, file names, arguments, or filesystem errors.
@@ -1178,7 +1274,11 @@ mod journal_problem_tests {
         let dir = std::env::temp_dir().join(format!("jp-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("web-uploads.json");
-        assert_eq!(journal_problem(&file), None, "a missing journal is not a permission problem");
+        assert_eq!(
+            journal_problem(&file),
+            None,
+            "a missing journal is not a permission problem"
+        );
         std::fs::write(&file, b"{}").unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
         let cause = journal_problem(&file).unwrap();

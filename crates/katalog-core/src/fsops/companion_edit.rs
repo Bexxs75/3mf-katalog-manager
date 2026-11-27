@@ -14,8 +14,11 @@
 use super::carry::{read_companion, read_companion_rows, Probe};
 use super::trash_carry::TrashFile;
 use super::*;
-use crate::companions::{extras_dir_for, kind_for_extension, lowercase_extension, validate_stored_fields, MAX_COMPANIONS_PER_MODEL};
 use crate::companion_read::same_dir;
+use crate::companions::{
+    extras_dir_for, kind_for_extension, lowercase_extension, validate_stored_fields,
+    MAX_COMPANIONS_PER_MODEL,
+};
 use rusqlite::{Connection, TransactionBehavior};
 use std::path::Path;
 
@@ -52,12 +55,30 @@ pub struct CompanionEditFacts {
 }
 
 pub const COMPANION_EDIT_TABLE: &[(CompanionEditDecision, &str)] = &[
-    (CompanionEditDecision::Manual, "row neither before nor after, or the file is somewhere unexpected"),
-    (CompanionEditDecision::Committed, "row after and the file at its destination"),
-    (CompanionEditDecision::Discard, "row before and the file still at its source (or no file)"),
-    (CompanionEditDecision::Rollback, "row before and the file already at its destination"),
-    (CompanionEditDecision::FinishPurge, "permanent delete: row before and the file already unlinked"),
-    (CompanionEditDecision::UnlinkThenFinishPurge, "permanent delete: row already gone but the journal's own file (same inode) is still there"),
+    (
+        CompanionEditDecision::Manual,
+        "row neither before nor after, or the file is somewhere unexpected",
+    ),
+    (
+        CompanionEditDecision::Committed,
+        "row after and the file at its destination",
+    ),
+    (
+        CompanionEditDecision::Discard,
+        "row before and the file still at its source (or no file)",
+    ),
+    (
+        CompanionEditDecision::Rollback,
+        "row before and the file already at its destination",
+    ),
+    (
+        CompanionEditDecision::FinishPurge,
+        "permanent delete: row before and the file already unlinked",
+    ),
+    (
+        CompanionEditDecision::UnlinkThenFinishPurge,
+        "permanent delete: row already gone but the journal's own file (same inode) is still there",
+    ),
 ];
 
 pub fn companion_edit_decision(f: CompanionEditFacts) -> CompanionEditDecision {
@@ -67,7 +88,11 @@ pub fn companion_edit_decision(f: CompanionEditFacts) -> CompanionEditDecision {
             return UnlinkThenFinishPurge;
         }
         // A purge deletes the row last, so a missing row means the file went first.
-        return if f.purge || !f.file_any || f.file_at_target { Committed } else { Manual };
+        return if f.purge || !f.file_any || f.file_at_target {
+            Committed
+        } else {
+            Manual
+        };
     }
     if !f.db_before {
         return Manual;
@@ -139,24 +164,46 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         }
         let record = self
             .db
-            .with_conn(|c| crate::db::companions::get_companion(c, companion_id).map_err(|_| Error::Internal))?
+            .with_conn(|c| {
+                crate::db::companions::get_companion(c, companion_id).map_err(|_| Error::Internal)
+            })?
             .ok_or(Error::NotFound)?;
         // A restored backup could hold any path or name; such a row is never touched.
-        validate_stored_fields(&record.name, &record.path, &record.kind).map_err(|_| Error::Inconsistent)?;
-        let row = self.db.with_conn(|c| read_companion(c, companion_id))?.ok_or(Error::NotFound)?;
+        validate_stored_fields(&record.name, &record.path, &record.kind)
+            .map_err(|_| Error::Inconsistent)?;
+        let row = self
+            .db
+            .with_conn(|c| read_companion(c, companion_id))?
+            .ok_or(Error::NotFound)?;
         let model = self.state(row.file_id)?;
         let expected = extras_dir_for(Path::new(&model.path)).ok_or(Error::PathUnresolvable)?;
         // A removed row keeps the place it came from; the model may have been renamed or moved
         // since, so only an active row has to sit in the model's current companion folder.
-        if row.deleted_at.is_none() && !Path::new(&row.path).parent().is_some_and(|d| same_dir(d, &expected)) {
+        if row.deleted_at.is_none()
+            && !Path::new(&row.path)
+                .parent()
+                .is_some_and(|d| same_dir(d, &expected))
+        {
             return Err(Error::Inconsistent);
         }
         let (root, _) = self.context.locate(&model.path)?;
         let rows = self.db.with_conn(|c| read_companion_rows(c, model.id))?;
-        Ok(Subject { row, model, rows, root })
+        Ok(Subject {
+            row,
+            model,
+            rows,
+            root,
+        })
     }
 
-    fn companion_intent(&self, op_id: String, operation: Operation, s: &Subject, step: CompanionStep, extras_dir: Option<ExtrasDir>) -> Intent {
+    fn companion_intent(
+        &self,
+        op_id: String,
+        operation: Operation,
+        s: &Subject,
+        step: CompanionStep,
+        extras_dir: Option<ExtrasDir>,
+    ) -> Intent {
         let root = &self.context.roots[s.root];
         Intent {
             op_id,
@@ -252,7 +299,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             target: None,
             identity: None,
         };
-        let intent = self.companion_intent(journal::op_id()?, Operation::CompanionTrash, &s, step, None);
+        let intent =
+            self.companion_intent(journal::op_id()?, Operation::CompanionTrash, &s, step, None);
         self.journal.add(intent.clone())?;
         #[cfg(test)]
         super::tests::before_mutation();
@@ -269,12 +317,16 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         if s.row.deleted_at.is_none() || s.model.deleted_at.is_some() {
             return Err(Error::Conflict);
         }
-        if s.rows.iter().filter(|r| r.deleted_at.is_none()).count() as i64 >= MAX_COMPANIONS_PER_MODEL {
+        if s.rows.iter().filter(|r| r.deleted_at.is_none()).count() as i64
+            >= MAX_COMPANIONS_PER_MODEL
+        {
             return Err(Error::CompanionLimit);
         }
         // The stored name decides the new file name, so it has to be harmless.
         let harmless = validate_name(&s.row.name).is_ok_and(|n| n == s.row.name)
-            && lowercase_extension(&s.row.name).and_then(|e| kind_for_extension(&e)).is_some();
+            && lowercase_extension(&s.row.name)
+                .and_then(|e| kind_for_extension(&e))
+                .is_some();
         if !harmless {
             return Err(Error::InvalidName);
         }
@@ -301,28 +353,54 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             rows_unhandled: 0,
         })
         .into_result()?;
-        let (name, path) = self.free_name(&new, &new_dir, &s.row, &std::collections::HashSet::new())?;
+        let (name, path) =
+            self.free_name(&new, &new_dir, &s.row, &std::collections::HashSet::new())?;
         let (source, target) = match &file {
-            Some((relative, _)) => (Some(relative.clone()), Some(self.relative_in(s.root, &path)?)),
+            Some((relative, _)) => (
+                Some(relative.clone()),
+                Some(self.relative_in(s.root, &path)?),
+            ),
             None => (None, None),
         };
         let extras_dir = if file.is_some() && new.state == DirState::Absent {
-            Some(ExtrasDir { relative: self.relative_in(s.root, &new_str)?, identity: None })
+            Some(ExtrasDir {
+                relative: self.relative_in(s.root, &new_str)?,
+                identity: None,
+            })
         } else {
             None
         };
         let step = CompanionStep {
             before: s.row.clone(),
-            after: Some(CompanionState { name, path, deleted_at: None, trash_path: None, ..s.row.clone() }),
+            after: Some(CompanionState {
+                name,
+                path,
+                deleted_at: None,
+                trash_path: None,
+                ..s.row.clone()
+            }),
             source,
             target,
             identity: file.map(|(_, i)| i),
         };
-        self.run_edit(journal::op_id()?, Operation::CompanionRestore, &s, step, extras_dir)
+        self.run_edit(
+            journal::op_id()?,
+            Operation::CompanionRestore,
+            &s,
+            step,
+            extras_dir,
+        )
     }
 
     /// The common run of a trash or restore: journal, move, commit, finish.
-    fn run_edit(&mut self, op_id: String, operation: Operation, s: &Subject, step: CompanionStep, extras_dir: Option<ExtrasDir>) -> Result<()> {
+    fn run_edit(
+        &mut self,
+        op_id: String,
+        operation: Operation,
+        s: &Subject,
+        step: CompanionStep,
+        extras_dir: Option<ExtrasDir>,
+    ) -> Result<()> {
         let moves = step.source.is_some();
         let mut intent = self.companion_intent(op_id, operation, s, step, extras_dir);
         self.journal.add(intent.clone())?;
@@ -355,14 +433,29 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
 
     /// Deletes a removed companion file for good (empty trash). `cutoff` is the
     /// emptying's own cut-off: a file removed later is left alone.
-    pub(super) fn purge_loose_companion(&mut self, companion_id: i64, cutoff: Option<chrono::DateTime<chrono::FixedOffset>>) -> Result<()> {
+    pub(super) fn purge_loose_companion(
+        &mut self,
+        companion_id: i64,
+        cutoff: Option<chrono::DateTime<chrono::FixedOffset>>,
+    ) -> Result<()> {
         self.ready()?;
-        if companion_id <= 0 { return Err(Error::InvalidArguments); }
-        let row = self.db.with_conn(|c| read_companion(c, companion_id))?.ok_or(Error::NotFound)?;
+        if companion_id <= 0 {
+            return Err(Error::InvalidArguments);
+        }
+        let row = self
+            .db
+            .with_conn(|c| read_companion(c, companion_id))?
+            .ok_or(Error::NotFound)?;
         if self.desktop_matches(row.trash_path.as_deref(), row.id, true) {
-            let record = self.db.with_conn(|c| crate::db::companions::get_companion(c, companion_id).map_err(|_| Error::Internal))?
+            let record = self
+                .db
+                .with_conn(|c| {
+                    crate::db::companions::get_companion(c, companion_id)
+                        .map_err(|_| Error::Internal)
+                })?
                 .ok_or(Error::NotFound)?;
-            validate_stored_fields(&record.name, &record.path, &record.kind).map_err(|_| Error::Inconsistent)?;
+            validate_stored_fields(&record.name, &record.path, &record.kind)
+                .map_err(|_| Error::Inconsistent)?;
             let model = self.state(row.file_id)?;
             return self.purge_desktop(model, Some(row.id), cutoff).map(|_| ());
         }
@@ -372,8 +465,10 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             return Err(Error::Changed);
         }
         if let Some(cutoff) = cutoff {
-            let at = chrono::DateTime::parse_from_rfc3339(s.row.deleted_at.as_deref().ok_or(Error::Changed)?)
-                .map_err(|_| Error::Changed)?;
+            let at = chrono::DateTime::parse_from_rfc3339(
+                s.row.deleted_at.as_deref().ok_or(Error::Changed)?,
+            )
+            .map_err(|_| Error::Changed)?;
             if at > cutoff {
                 return Err(Error::Changed);
             }
@@ -393,7 +488,8 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             target: None,
             identity: file.as_ref().map(|(_, i)| *i),
         };
-        let intent = self.companion_intent(journal::op_id()?, Operation::CompanionPurge, &s, step, None);
+        let intent =
+            self.companion_intent(journal::op_id()?, Operation::CompanionPurge, &s, step, None);
         self.journal.add(intent.clone())?;
         #[cfg(test)]
         super::tests::before_mutation();
@@ -401,7 +497,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         // nothing can undo.
         let checked = self.db.with_conn(|c| {
             let tx = c.transaction()?;
-            if super::operations::read_state(&tx, intent.before.id)?.as_ref() != Some(&intent.before) {
+            if super::operations::read_state(&tx, intent.before.id)?.as_ref()
+                != Some(&intent.before)
+            {
                 return Err(Error::Changed);
             }
             if read_companion_rows(&tx, intent.before.id)? != intent.companion_rows {
@@ -427,13 +525,19 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 return Err(self.journal.simulate_crash());
             }
             self.journal.phase(&intent.op_id, Phase::CompanionsMoved)?;
-            let place = self.context.resolve_relative(s.root, relative, Access::Trash)?;
+            let place = self
+                .context
+                .resolve_relative(s.root, relative, Access::Trash)?;
             if place.parent.sync().is_err() {
                 return Err(self.journal.block(&intent.op_id));
             }
             self.journal.phase(&intent.op_id, Phase::Unlinked)?;
         }
-        if self.db.with_conn(|c| commit_companion_edit(c, &intent)).is_err() {
+        if self
+            .db
+            .with_conn(|c| commit_companion_edit(c, &intent))
+            .is_err()
+        {
             return Err(self.journal.block(&intent.op_id));
         }
         self.finish_companion_edit(&intent)
@@ -453,7 +557,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             .position(|r| r.is_at(&i.root_path) && r.identity == i.root_identity)
             .ok_or(Error::Changed)?;
         // The entry has exactly the shape this code writes; anything else was not ours.
-        let [step] = i.companions.as_slice() else { return Err(Error::Changed) };
+        let [step] = i.companions.as_slice() else {
+            return Err(Error::Changed);
+        };
         if i.source.is_some()
             || i.target.is_some()
             || i.temporary.is_some()
@@ -482,7 +588,11 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         let facts = CompanionEditFacts {
             purge,
             db_before: row.as_ref() == Some(&step.before),
-            db_after: if purge { row.is_none() } else { row == step.after },
+            db_after: if purge {
+                row.is_none()
+            } else {
+                row == step.after
+            },
             file_any: obs.any,
             file_at_source: obs.all_source,
             file_at_target: obs.all_target,
@@ -502,7 +612,9 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
                 let identity = step.identity.ok_or(Error::Changed)?;
                 // Identity-checked: a file that is not the journal's own is never removed.
                 self.unlink_companion(root, relative, identity)?;
-                let place = self.context.resolve_relative(root, relative, Access::Trash)?;
+                let place = self
+                    .context
+                    .resolve_relative(root, relative, Access::Trash)?;
                 place.parent.sync()?;
                 self.finish_companion_edit(i)
             }

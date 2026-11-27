@@ -6,10 +6,10 @@ use crate::fileops_startup::{DbAdapter, ServerLedger};
 use katalog_core::fsops::{self, FileOps, FolderTrashSnapshot, TrashSnapshot};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-#[path = "fileops_disksync.rs"]
-pub(crate) mod disksync;
 #[path = "disk_start_sync.rs"]
 pub(crate) mod disk_start_sync;
+#[path = "fileops_disksync.rs"]
+pub(crate) mod disksync;
 type Ops = FileOps<DbAdapter, ServerLedger>;
 pub(super) struct Runtime {
     pub(super) state: Mutex<RuntimeState>,
@@ -53,9 +53,13 @@ impl Runtime {
     pub(super) fn recover_for_restore(&self) -> Result<(), ()> {
         let mut state = self.state.lock().map_err(|_| ())?;
         let report = state.ops.recover().map_err(|_| ())?;
-        if !report.manual.is_empty() { return Err(()); }
+        if !report.manual.is_empty() {
+            return Err(());
+        }
         state.ops.finish_recovery().map_err(|_| ())?;
-        if !state.ops.journal.is_empty() { return Err(()); }
+        if !state.ops.journal.is_empty() {
+            return Err(());
+        }
         Ok(())
     }
     fn blocked_response(&self) -> Response {
@@ -67,7 +71,13 @@ impl Runtime {
     }
     #[cfg(test)]
     pub(super) fn pending_entries_for_test(&self) -> usize {
-        self.state.lock().unwrap().ops.journal.pending_op_ids().len()
+        self.state
+            .lock()
+            .unwrap()
+            .ops
+            .journal
+            .pending_op_ids()
+            .len()
     }
     /// Blocks the journal the way a failed operation does, without touching any entry.
     #[cfg(test)]
@@ -95,7 +105,10 @@ pub(super) fn failure(status: u16, kind: &str) -> Response {
 /// offered and the operation itself refuses a protected one.
 pub(super) async fn list_folders(app: &App) -> Option<Response> {
     let rt = app.fileops.clone().filter(|_| app.config.file_ops)?;
-    let catalog_guard = match app.geometry.barrier.reader() { Ok(g) => g, Err(_) => return Some(crate::barrier::maintenance()) };
+    let catalog_guard = match app.geometry.barrier.reader() {
+        Ok(g) => g,
+        Err(_) => return Some(crate::barrier::maintenance()),
+    };
     let db_path = app.config.db_path.clone();
     let roots = app.config.roots.clone();
     let result = tokio::task::spawn_blocking(move || {
@@ -193,7 +206,12 @@ fn parse(command: &str, v: &Value) -> Result<Command, Box<Response>> {
         "delete_files" => &["fileIds"],
         "restore_file" => &["fileId"],
         "delete_file_permanently" => &["fileId", "confirm", "password"],
-        "empty_trash_start" => &["expectedCount", "expectedCompanions", "maxDeletedAt", "password"],
+        "empty_trash_start" => &[
+            "expectedCount",
+            "expectedCompanions",
+            "maxDeletedAt",
+            "password",
+        ],
         "empty_trash_block" => &["token"],
         "create_folder" => &["parentId", "name"],
         "rename_folder" => &["folderId", "name"],
@@ -270,9 +288,11 @@ fn parse(command: &str, v: &Value) -> Result<Command, Box<Response>> {
     Ok(match command {
         "rename_file" => Command::Rename(id("fileId")?, text("name")?),
         "move_files_to_folder" => {
-            if v.get("folderId") == Some(&Value::Null) { return Err(err(422, "invalid_arguments")); }
+            if v.get("folderId") == Some(&Value::Null) {
+                return Err(err(422, "invalid_arguments"));
+            }
             Command::Move(ids()?, Some(id("folderId")?))
-        },
+        }
         "delete_files" => Command::Trash(ids()?),
         "restore_file" => Command::Restore(id("fileId")?),
         "delete_file_permanently" => {
@@ -306,7 +326,9 @@ fn parse(command: &str, v: &Value) -> Result<Command, Box<Response>> {
         "create_folder" => Command::Create(id("parentId")?, text("name")?),
         "rename_folder" => Command::RenameFolder(id("folderId")?, text("name")?),
         "move_folder" => Command::MoveFolder(id("folderId")?, nullable("newParentId")?),
-        "remove_folder_from_catalog" => Command::RemoveFolder(id("folderId")?, optional_password()?),
+        "remove_folder_from_catalog" => {
+            Command::RemoveFolder(id("folderId")?, optional_password()?)
+        }
         "trash_folder_start" => Command::TrashFolderStart(id("folderId")?),
         "trash_folder_block" => Command::TrashFolderBlock(text("token")?),
         "remove_companion" => Command::CompanionTrash(id("companionId")?),
@@ -323,7 +345,9 @@ fn parse(command: &str, v: &Value) -> Result<Command, Box<Response>> {
         ),
         "disk_sync_apply_block" => Command::DiskApplyBlock(
             text("token")?,
-            v.get("seq").and_then(Value::as_u64).ok_or_else(|| err(400, "invalid_arguments"))?,
+            v.get("seq")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| err(400, "invalid_arguments"))?,
         ),
         "preview_date_rename" => Command::DatePreview(ids()?, disksync::parse_date_source(v)?),
         "apply_date_rename" => Command::DateApply(disksync::parse_date_items(v)?),
@@ -338,7 +362,10 @@ pub(super) fn valid_session(app: &App, current: &Session) -> bool {
 /// The deadline starts at the first operation check, i.e. after admission and
 /// backups, so a slow backup cannot make the operation itself "not started".
 /// SQLite hooks only read atomics and the clock, never the session mutex.
-pub(super) fn operation_cancellation(app: &App, current: &Session) -> crate::fileops_cancel::Cancellation {
+pub(super) fn operation_cancellation(
+    app: &App,
+    current: &Session,
+) -> crate::fileops_cancel::Cancellation {
     let validity = current.validity.clone();
     let clock = app.clock.clone();
     let barrier = app.geometry.barrier.clone();
@@ -430,7 +457,10 @@ pub(super) async fn invoke(
             Err(r) => return *r,
         }
     }
-    let catalog_guard = match app.geometry.barrier.writer() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+    let catalog_guard = match app.geometry.barrier.writer() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     let worker_rt = rt.clone();
     tokio::task::spawn_blocking(move || {
         let _catalog_guard = catalog_guard;
@@ -515,7 +545,17 @@ fn execute(
 ) -> Result<Value, Box<Response>> {
     let now = app.clock.now();
     let ops = &mut state.ops;
-    if matches!(&parsed, Command::Rename(..) | Command::Restore(..) | Command::Move(..) | Command::Create(..) | Command::RenameFolder(..) | Command::MoveFolder(..) | Command::CompanionRestore(..)) && !allowed() {
+    if matches!(
+        &parsed,
+        Command::Rename(..)
+            | Command::Restore(..)
+            | Command::Move(..)
+            | Command::Create(..)
+            | Command::RenameFolder(..)
+            | Command::MoveFolder(..)
+            | Command::CompanionRestore(..)
+    ) && !allowed()
+    {
         return Err(err(409, "not_started"));
     }
     let unit = |r: fsops::Result<()>| r.map(|_| Value::Null).map_err(core_error);
@@ -571,8 +611,11 @@ fn execute(
                 return Err(err(403, "password_required"));
             }
             progress.set_file_ids(&ids);
-            app.fileops_safety.lock().map_err(|_| err(503, "restart_required"))?
-                .reserve_folder(ids.len(), now).map_err(budget_error)?;
+            app.fileops_safety
+                .lock()
+                .map_err(|_| err(503, "restart_required"))?
+                .reserve_folder(ids.len(), now)
+                .map_err(budget_error)?;
             backup(app, ids.len().max(1), true)?;
             if !allowed() {
                 return Err(err(409, "not_started"));
@@ -595,14 +638,20 @@ fn execute(
             if !allowed() {
                 return Err(err(409, "not_started"));
             }
-            state.folder_snapshots.retain(|_, s| now.saturating_sub(s.created) < 3600);
+            state
+                .folder_snapshots
+                .retain(|_, s| now.saturating_sub(s.created) < 3600);
             if state.folder_snapshots.len() >= 100 {
                 return Err(err(503, "snapshot_capacity"));
             }
             let token = random_token()?;
             state.folder_snapshots.insert(
                 token.clone(),
-                FolderSnapshot { session: current.token.clone(), created: now, snapshot },
+                FolderSnapshot {
+                    session: current.token.clone(),
+                    created: now,
+                    snapshot,
+                },
             );
             Ok(json!({"token":token,"remaining":count}))
         }
@@ -620,7 +669,9 @@ fn execute(
                 .map_err(retry)?;
             let count = eligible(ops, snap.snapshot.next_block_ids(), None, false)?;
             backup(app, count, false)?;
-            let block = ops.folder_trash_block(&mut snap.snapshot, allowed).map_err(core_error)?;
+            let block = ops
+                .folder_trash_block(&mut snap.snapshot, allowed)
+                .map_err(core_error)?;
             if block.remaining == 0 {
                 state.folder_snapshots.remove(&token);
             }
@@ -648,14 +699,31 @@ fn execute(
             unit(ops.restore_companion(id))
         }
         Command::DiskPreview(selection) => disksync::preview(app, current, state, selection, now),
-        Command::DiskApplyStart(token, confirm, _) => {
-            disksync::apply_start(app, current, progress, state, &token, confirm, verified, now, &mut allowed)
-        }
-        Command::DiskApplyBlock(token, seq) => {
-            disksync::apply_block(app, current, progress, state, &token, seq, now, &mut allowed)
-        }
+        Command::DiskApplyStart(token, confirm, _) => disksync::apply_start(
+            app,
+            current,
+            progress,
+            state,
+            &token,
+            confirm,
+            verified,
+            now,
+            &mut allowed,
+        ),
+        Command::DiskApplyBlock(token, seq) => disksync::apply_block(
+            app,
+            current,
+            progress,
+            state,
+            &token,
+            seq,
+            now,
+            &mut allowed,
+        ),
         Command::DatePreview(ids, source) => disksync::date_preview(state, &ids, source),
-        Command::DateApply(items) => disksync::date_apply(app, progress, state, items, &mut allowed),
+        Command::DateApply(items) => {
+            disksync::date_apply(app, progress, state, items, &mut allowed)
+        }
         Command::Start(count, companions, cutoff, _) => {
             let snapshot = ops
                 .empty_trash_snapshot_with(count, companions, cutoff.as_deref())
@@ -792,11 +860,19 @@ fn eligible(
 }
 
 fn completed_items(command: &str, v: &Value) -> u64 {
-    if command == "empty_trash_start" || command == "trash_folder_start" || command == "disk_sync_preview" || command == "disk_sync_apply_start" {
+    if command == "empty_trash_start"
+        || command == "trash_folder_start"
+        || command == "disk_sync_preview"
+        || command == "disk_sync_apply_start"
+    {
         0
     } else if command == "apply_date_rename" {
         v.as_array()
-            .map(|r| r.iter().filter(|e| e.get("status").and_then(Value::as_str) == Some("renamed")).count() as u64)
+            .map(|r| {
+                r.iter()
+                    .filter(|e| e.get("status").and_then(Value::as_str) == Some("renamed"))
+                    .count() as u64
+            })
             .unwrap_or(0)
     } else if command == "preview_date_rename" {
         0
@@ -849,7 +925,9 @@ mod deadline_tests {
     fn revoked_validity_stops_even_inside_deadline() {
         let valid = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let v = valid.clone();
-        let c = deadline_cancellation(Duration::from_secs(20), move || v.load(std::sync::atomic::Ordering::Acquire));
+        let c = deadline_cancellation(Duration::from_secs(20), move || {
+            v.load(std::sync::atomic::Ordering::Acquire)
+        });
         assert!(c.allowed());
         valid.store(false, std::sync::atomic::Ordering::Release);
         assert!(!c.allowed());
@@ -881,7 +959,11 @@ impl std::io::Read for BodyReader {
 /// Hands the body to the blocking side piece by piece. Waiting for the runtime does not
 /// count as idle time; a body that sends nothing for a minute, or that breaks off, ends
 /// the stream with an error the core turns into `upload_timeout` / `length_mismatch`.
-async fn pump(body: Body, chunks: tokio::sync::mpsc::Sender<std::io::Result<axum::body::Bytes>>, idle: Duration) {
+async fn pump(
+    body: Body,
+    chunks: tokio::sync::mpsc::Sender<std::io::Result<axum::body::Bytes>>,
+    idle: Duration,
+) {
     use hyper::body::Body as _;
     use std::io::{Error, ErrorKind};
     let mut body = body;
@@ -899,7 +981,9 @@ async fn pump(body: Body, chunks: tokio::sync::mpsc::Sender<std::io::Result<axum
             }
             Ok(None) => return,
             Ok(Some(Err(_))) => {
-                let _ = chunks.send(Err(Error::from(ErrorKind::ConnectionReset))).await;
+                let _ = chunks
+                    .send(Err(Error::from(ErrorKind::ConnectionReset)))
+                    .await;
                 return;
             }
             Ok(Some(Ok(frame))) => match frame.into_data() {
@@ -918,8 +1002,14 @@ pub(super) const COMPANION_IDLE: Duration = Duration::from_secs(60);
 
 /// The import gate: file operations and imports exclude each other. `wait` allows a short
 /// wait for it, used where giving up would throw away an upload that is already on disk.
-fn import_gate(app: &App, rt: &Runtime, wait: bool) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, Box<Response>> {
-    let Some(upload) = &app.uploads else { return Ok(None) };
+fn import_gate(
+    app: &App,
+    rt: &Runtime,
+    wait: bool,
+) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, Box<Response>> {
+    let Some(upload) = &app.uploads else {
+        return Ok(None);
+    };
     let mut tries = if wait { 300 } else { 1 };
     let permit = loop {
         match upload.active.clone().try_acquire_owned() {
@@ -967,12 +1057,16 @@ pub(super) async fn add_companion(
     }
     let Ok(slot) = rt.companion_slot.clone().try_acquire_owned() else {
         let mut r = failure(503, "upload_busy");
-        r.headers_mut().insert(header::RETRY_AFTER, "5".parse().unwrap());
+        r.headers_mut()
+            .insert(header::RETRY_AFTER, "5".parse().unwrap());
         return r;
     };
     progress.set_file_ids(&[file_id]);
     let (sender, chunks) = tokio::sync::mpsc::channel(4);
-    let catalog_guard = match app.geometry.barrier.writer() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
+    let catalog_guard = match app.geometry.barrier.writer() {
+        Ok(g) => g,
+        Err(_) => return crate::barrier::maintenance(),
+    };
     let pumping = tokio::spawn(pump(body, sender, idle));
     let max = app.config.companion_max_bytes;
     let worker_rt = rt.clone();
@@ -980,7 +1074,10 @@ pub(super) async fn add_companion(
         let _catalog_guard = catalog_guard;
         let rt = worker_rt;
         let (_admission, _slot) = (admission, slot);
-        let mut reader = BodyReader { chunks, current: Default::default() };
+        let mut reader = BodyReader {
+            chunks,
+            current: Default::default(),
+        };
         // The name and the head of the body are judged before anything is locked or made.
         if let Err(e) = fsops::prepare_companion_name(&name, length, max) {
             return *core_error(e);
@@ -1008,7 +1105,9 @@ pub(super) async fn add_companion(
             if !rt.available() || state.ops.journal.is_blocked() {
                 return rt.blocked_response();
             }
-            let begun = state.ops.begin_companion_add(file_id, &name, length, max, &head);
+            let begun = state
+                .ops
+                .begin_companion_add(file_id, &name, length, max, &head);
             note_journal(&rt, &state);
             match begun {
                 Ok(p) => p,
@@ -1029,11 +1128,15 @@ pub(super) async fn add_companion(
         let result = match (streamed, gate) {
             (Err(e), _) => Err(state.ops.abort_companion_add(pending, e)),
             (Ok(()), Err(busy)) => {
-                state.ops.abort_companion_add(pending, fsops::Error::NotStarted);
+                state
+                    .ops
+                    .abort_companion_add(pending, fsops::Error::NotStarted);
                 note_journal(&rt, &state);
                 return *busy;
             }
-            (Ok(()), Ok(_import)) if state.ops.journal.is_blocked() => return rt.blocked_response(),
+            (Ok(()), Ok(_import)) if state.ops.journal.is_blocked() => {
+                return rt.blocked_response()
+            }
             (Ok(()), Ok(_import)) => {
                 // A session that ended during the upload must not leave a file behind.
                 let mut allowed = || valid_session(&app, &current);
@@ -1054,7 +1157,9 @@ pub(super) async fn add_companion(
                 }))
                 .into_response()
             }
-            Err(fsops::Error::NotStarted) if !valid_session(&app, &current) => failure(401, "session_expired"),
+            Err(fsops::Error::NotStarted) if !valid_session(&app, &current) => {
+                failure(401, "session_expired")
+            }
             Err(e) => *core_error(e),
         }
     })

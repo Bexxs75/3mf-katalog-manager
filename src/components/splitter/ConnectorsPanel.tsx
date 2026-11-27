@@ -45,7 +45,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
   const ready = !!(a?.file && b?.file && a.partId && b.partId && a.partId !== b.partId && pairs.length);
   async function run() {
     if (!ready || !source || !a.partId || !b.partId) return;
-    const input = (part: ConnectorSourcePart, partId: string) => ({ input: `session:${source.sessionId}/${part.file}`, partId, objectId: part.objectId, caps: part.caps });
+    const input = (part: ConnectorSourcePart, partId: string) => ({ input: `session:${source.sessionId}/${part.file}`, partId, objectId: part.objectId, caps: part.caps.map(cap => { const { label: _label, ...plain } = cap as typeof cap & { label?: string }; return plain; }) });
     const response = await operation.run('add_connectors', {
       parts: [input(a, a.partId), input(b, b.partId)], pairs,
       spec: { shape, peg, sizeMm: size, lengthMm: length, clearanceMm: clearance, axialClearanceMm: axialClearance },
@@ -54,6 +54,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
     if (response) { const result = fileResult(response); if (result) onResult({ ...result, withConnectors: true }); }
   }
   if (!source) return <div className="space-y-3 text-small"><p>{t('splitFirstCut')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
+  if ('files' in source && source.placedOnBed) return <div className="space-y-3 text-small"><p role="note">{t('splitConnAfterFit')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
   return <div className="space-y-3 text-small">
     <p className="text-[var(--ink-2)]">{t('splitConnIntro')}</p>
     <p>{t('splitConnResultScope')}</p>
@@ -78,10 +79,10 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
         <label className="block">{t('splitConnPeg')}<select className={`${fieldClass} w-full mt-1`} value={peg} onChange={e => setPeg(e.target.value as typeof peg)}>
           <option value="partial">{t('splitConnPegPartial')}</option><option value="body">{t('splitConnPegBody')}</option>
         </select></label>
-        <NumberField label={t('splitConnSize')} value={size} onChange={setSize} min={0.1} unit="mm" />
-        <NumberField label={t('splitConnLength')} value={length} onChange={setLength} min={0.1} unit="mm" />
-        <NumberField label={t('splitConnClearance')} value={clearance} onChange={setClearance} min={0} step={0.05} unit="mm" />
-        <NumberField label={t('splitConnAxialClearance')} value={axialClearance} onChange={setAxialClearance} min={0} step={0.05} unit="mm" />
+        <NumberField label={t('splitConnSize')} value={size} onChange={setSize} min={2} max={60} unit="mm" />
+        <NumberField label={t('splitConnLength')} value={length} onChange={setLength} min={1.5} max={60} unit="mm" />
+        <NumberField label={t('splitConnClearance')} value={clearance} onChange={setClearance} min={0} max={1} step={0.05} unit="mm" />
+        <NumberField label={t('splitConnAxialClearance')} value={axialClearance} onChange={setAxialClearance} min={0} max={1} step={0.05} unit="mm" />
         <fieldset className="border-0 p-0 m-0"><legend>{t('splitConnCount')}</legend>
           <label className="flex gap-2"><input type="radio" name={`${id}-count`} checked={auto} onChange={() => setAuto(true)} />{t('splitConnAuto')}</label>
           <label className="flex gap-2"><input type="radio" name={`${id}-count`} checked={!auto} onChange={() => setAuto(false)} />{t('splitConnFixed')}</label>

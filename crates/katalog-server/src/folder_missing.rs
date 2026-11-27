@@ -23,21 +23,40 @@ impl Drop for Release {
 }
 
 pub fn annotate(folders: &mut [FolderDto], roots: &[PathBuf]) {
-    annotate_with(folders, roots, disk_report::Limits { max_entries: MAX_FOLDERS, max_duration: CORE_BUDGET, ..Default::default() }, DEADLINE);
+    annotate_with(
+        folders,
+        roots,
+        disk_report::Limits {
+            max_entries: MAX_FOLDERS,
+            max_duration: CORE_BUDGET,
+            ..Default::default()
+        },
+        DEADLINE,
+    );
 }
 
-fn annotate_with(folders: &mut [FolderDto], roots: &[PathBuf], limits: disk_report::Limits, deadline: Duration) {
+fn annotate_with(
+    folders: &mut [FolderDto],
+    roots: &[PathBuf],
+    limits: disk_report::Limits,
+    deadline: Duration,
+) {
     if folders.is_empty() || RUNNING.swap(true, Ordering::AcqRel) {
         return;
     }
-    let rows: Vec<(i64, String)> = folders.iter().filter_map(|f| Some((f.id.parse().ok()?, f.path.clone()))).collect();
+    let rows: Vec<(i64, String)> = folders
+        .iter()
+        .filter_map(|f| Some((f.id.parse().ok()?, f.path.clone())))
+        .collect();
     let roots = roots.to_vec();
     let (tx, rx) = std::sync::mpsc::channel();
-    let started = std::thread::Builder::new().name("folder-missing".into()).spawn(move || {
-        // Released only when the check really ends, so a stuck one blocks further checks.
-        let _release = Release;
-        let _ = tx.send(disk_report::missing_folder_ids(&rows, &roots, limits).0);
-    });
+    let started = std::thread::Builder::new()
+        .name("folder-missing".into())
+        .spawn(move || {
+            // Released only when the check really ends, so a stuck one blocks further checks.
+            let _release = Release;
+            let _ = tx.send(disk_report::missing_folder_ids(&rows, &roots, limits).0);
+        });
     if started.is_err() {
         RUNNING.store(false, Ordering::Release);
         return;
@@ -58,10 +77,19 @@ mod tests {
     static SERIAL: Mutex<()> = Mutex::new(());
 
     fn dto(id: &str, path: &std::path::Path) -> FolderDto {
-        FolderDto { id: id.into(), name: id.into(), path: path.to_str().unwrap().into(), parent_id: None, count: 0, missing: false, move_target: true }
+        FolderDto {
+            id: id.into(),
+            name: id.into(),
+            path: path.to_str().unwrap().into(),
+            parent_id: None,
+            count: 0,
+            missing: false,
+            move_target: true,
+        }
     }
     fn tmp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("folder-missing-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("folder-missing-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.canonicalize().unwrap()
@@ -75,7 +103,10 @@ mod tests {
         std::fs::write(root.join("keep.txt"), b"x").unwrap();
         let mut folders = vec![dto("1", &root.join("here")), dto("2", &root.join("gone"))];
         annotate(&mut folders, std::slice::from_ref(&root));
-        assert_eq!(folders.iter().map(|f| f.missing).collect::<Vec<_>>(), vec![false, true]);
+        assert_eq!(
+            folders.iter().map(|f| f.missing).collect::<Vec<_>>(),
+            vec![false, true]
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -101,8 +132,17 @@ mod tests {
         // A zero deadline cannot be met: the walk is held at its first step until the answer was discarded.
         static HOLD: Mutex<()> = Mutex::new(());
         let hold = HOLD.lock().unwrap_or_else(|e| e.into_inner());
-        let hook: &'static (dyn Fn(&std::path::Path) + Sync) = &|_| drop(HOLD.lock().unwrap_or_else(|e| e.into_inner()));
-        annotate_with(&mut folders, std::slice::from_ref(&root), disk_report::Limits { walk_hook: Some(hook), ..Default::default() }, Duration::ZERO);
+        let hook: &'static (dyn Fn(&std::path::Path) + Sync) =
+            &|_| drop(HOLD.lock().unwrap_or_else(|e| e.into_inner()));
+        annotate_with(
+            &mut folders,
+            std::slice::from_ref(&root),
+            disk_report::Limits {
+                walk_hook: Some(hook),
+                ..Default::default()
+            },
+            Duration::ZERO,
+        );
         assert!(!folders[0].missing);
         drop(hold);
         for _ in 0..100 {

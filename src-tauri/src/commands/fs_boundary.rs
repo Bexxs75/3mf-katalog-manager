@@ -31,7 +31,11 @@ pub(crate) trait Fs {
     /// Entries of `dir` with their types, as `std::fs::read_dir` lists them. An entry that
     /// vanishes while listing (`NotFound`) is skipped, `ignore`d paths are skipped before
     /// their type is read; any other error fails the whole listing (disk sync).
-    fn read_dir_entries(&self, dir: &Path, ignore: &dyn Fn(&Path) -> bool) -> io::Result<Vec<(PathBuf, std::fs::FileType)>>;
+    fn read_dir_entries(
+        &self,
+        dir: &Path,
+        ignore: &dyn Fn(&Path) -> bool,
+    ) -> io::Result<Vec<(PathBuf, std::fs::FileType)>>;
 
     /// Same as `Path::is_dir` (follows links, any error is `false`).
     fn is_dir(&self, path: &Path) -> bool {
@@ -85,7 +89,11 @@ impl Fs for RealFs {
     fn copy_new(&self, from: &Path, to: &Path) -> io::Result<()> {
         katalog_core::import::placement::copy_file_new(from, to)
     }
-    fn read_dir_entries(&self, dir: &Path, ignore: &dyn Fn(&Path) -> bool) -> io::Result<Vec<(PathBuf, std::fs::FileType)>> {
+    fn read_dir_entries(
+        &self,
+        dir: &Path,
+        ignore: &dyn Fn(&Path) -> bool,
+    ) -> io::Result<Vec<(PathBuf, std::fs::FileType)>> {
         let mut entries = Vec::new();
         for item in std::fs::read_dir(dir)? {
             let item = match item {
@@ -110,7 +118,10 @@ impl Fs for RealFs {
 /// [`Fs`]: hard link first and remove the source, copy as fallback; never replaces the
 /// target. Same steps as the core function, so the two must stay in sync.
 pub(crate) fn move_file_with(fs: &dyn Fs, from: &Path, to: &Path) -> io::Result<()> {
-    let is_symlink = fs.symlink_metadata(from).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+    let is_symlink = fs
+        .symlink_metadata(from)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
     if !is_symlink {
         match fs.hard_link(from, to) {
             Ok(()) => {
@@ -190,7 +201,13 @@ mod fault {
             self.fail_on(op, None, nth, kind)
         }
         /// Like `fail`, but only calls whose first path contains `needle` are counted.
-        pub(crate) fn fail_on(self, op: Op, needle: Option<&str>, nth: usize, kind: io::ErrorKind) -> Self {
+        pub(crate) fn fail_on(
+            self,
+            op: Op,
+            needle: Option<&str>,
+            nth: usize,
+            kind: io::ErrorKind,
+        ) -> Self {
             self.faults.borrow_mut().push(Fault {
                 op,
                 path_contains: needle.map(str::to_owned),
@@ -208,17 +225,27 @@ mod fault {
         }
 
         fn enter(&self, op: Op, path: &Path, second: Option<&Path>) -> io::Result<()> {
-            self.calls.borrow_mut().push((op, path.to_path_buf(), second.map(Path::to_path_buf)));
+            self.calls
+                .borrow_mut()
+                .push((op, path.to_path_buf(), second.map(Path::to_path_buf)));
             let text = path.to_string_lossy();
             // Every matching fault counts the call, even when an earlier one already fails it.
             let mut result = Ok(());
             for fault in self.faults.borrow_mut().iter_mut() {
-                if fault.op != op || fault.path_contains.as_deref().is_some_and(|n| !text.contains(n)) {
+                if fault.op != op
+                    || fault
+                        .path_contains
+                        .as_deref()
+                        .is_some_and(|n| !text.contains(n))
+                {
                     continue;
                 }
                 fault.seen += 1;
                 if fault.seen == fault.nth && result.is_ok() {
-                    result = Err(io::Error::new(fault.kind, format!("injected {:?} #{} on {text}", fault.op, fault.nth)));
+                    result = Err(io::Error::new(
+                        fault.kind,
+                        format!("injected {:?} #{} on {text}", fault.op, fault.nth),
+                    ));
                 }
             }
             result
@@ -230,9 +257,15 @@ mod fault {
                 return None;
             }
             let (dir, name) = (path.parent()?, path.file_name()?.to_str()?.to_lowercase());
-            std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
-                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_lowercase() == name)
-            })
+            std::fs::read_dir(dir)
+                .ok()?
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.to_lowercase() == name)
+                })
         }
     }
 
@@ -296,7 +329,11 @@ mod fault {
             }
             RealFs.copy_new(from, to)
         }
-        fn read_dir_entries(&self, dir: &Path, ignore: &dyn Fn(&Path) -> bool) -> io::Result<Vec<(PathBuf, std::fs::FileType)>> {
+        fn read_dir_entries(
+            &self,
+            dir: &Path,
+            ignore: &dyn Fn(&Path) -> bool,
+        ) -> io::Result<Vec<(PathBuf, std::fs::FileType)>> {
             self.enter(Op::ReadDir, dir, None)?;
             RealFs.read_dir_entries(dir, ignore)
         }

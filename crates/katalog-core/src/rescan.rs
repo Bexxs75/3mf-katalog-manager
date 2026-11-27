@@ -1,9 +1,12 @@
 //! Re-reading a cataloged file from disk and overwriting everything derived from it.
 //! The desktop reads the stored path as is; the web variant only reads files below the
 //! configured roots and applies the same parser budgets as the upload import.
-use crate::db::models::{FileRecord, FileType, MaterialRecord, NewFile, PrintInfoRecord, ScannedMetadataUpdate};
+use crate::db::models::{
+    FileRecord, FileType, MaterialRecord, NewFile, PrintInfoRecord, ScannedMetadataUpdate,
+};
 use crate::import::files::{
-    compute_content_hash, disk_modified_at, is_resin_extension, read_web_model, step_metadata, WebImportLimits,
+    compute_content_hash, disk_modified_at, is_resin_extension, read_web_model, step_metadata,
+    WebImportLimits,
 };
 use crate::read::{to_dto, ModelFileDto};
 use crate::{db, obj, safe_file, stl, threemf};
@@ -52,7 +55,10 @@ fn store(conn: &mut Connection, id: i64, update: &ScannedMetadataUpdate) -> Resu
 fn materials(doc_materials: Vec<threemf::ThreeMfMaterial>) -> Vec<MaterialRecord> {
     doc_materials
         .into_iter()
-        .map(|m| MaterialRecord { name: m.name, display_color: m.display_color })
+        .map(|m| MaterialRecord {
+            name: m.name,
+            display_color: m.display_color,
+        })
         .collect()
 }
 
@@ -76,7 +82,10 @@ impl RescanTarget {
 /// before the slow part starts.
 pub fn begin_rescan(conn: &Connection, id: i64) -> Result<RescanTarget> {
     let existing = load(conn, id)?;
-    Ok(RescanTarget { id, stored_path: existing.path })
+    Ok(RescanTarget {
+        id,
+        stored_path: existing.path,
+    })
 }
 
 /// Step 2 of the desktop rescan, without any connection or lock: checks the stored path, takes
@@ -88,9 +97,17 @@ pub fn read_rescan_target(target: &RescanTarget) -> Result<PreparedRescan> {
         return Err(RescanError::Missing(target.stored_path.clone()));
     }
     let failed = |e: &dyn std::fmt::Display| RescanError::Failed(e.to_string());
-    let extension = path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase());
+    let extension = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase());
     let resin = extension.as_deref().is_some_and(is_resin_extension);
-    if !resin && !matches!(extension.as_deref(), Some("3mf" | "stl" | "stp" | "step" | "obj" | "gcode" | "bgcode")) {
+    if !resin
+        && !matches!(
+            extension.as_deref(),
+            Some("3mf" | "stl" | "stp" | "step" | "obj" | "gcode" | "bgcode")
+        )
+    {
         return Err(RescanError::Unsupported);
     }
 
@@ -123,12 +140,21 @@ pub fn read_rescan_target(target: &RescanTarget) -> Result<PreparedRescan> {
                 source,
                 thumbnail_png: doc.thumbnail_png,
                 plate_count: doc.plate_count.map(|c| c as i64),
-                plate_dimensions_json: doc.plate_dimensions.as_ref().and_then(|p| serde_json::to_string(p).ok()),
+                plate_dimensions_json: doc
+                    .plate_dimensions
+                    .as_ref()
+                    .and_then(|p| serde_json::to_string(p).ok()),
                 slice_info_json: doc.slice_info.and_then(|s| serde_json::to_string(&s).ok()),
-                print_info: doc.print_info.as_ref().map(|info| PrintInfoRecord::from_print_info(info, chrono::Utc::now().to_rfc3339())),
+                print_info: doc.print_info.as_ref().map(|info| {
+                    PrintInfoRecord::from_print_info(info, chrono::Utc::now().to_rfc3339())
+                }),
                 materials: materials(doc.materials),
                 metadata: doc.metadata,
-                ..scanned(doc.dimensions_mm, doc.volume_cm3, Some(doc.object_count as i64))
+                ..scanned(
+                    doc.dimensions_mm,
+                    doc.volume_cm3,
+                    Some(doc.object_count as i64),
+                )
             }
         }
         Some("stl") => {
@@ -186,7 +212,10 @@ fn open_below_roots(stored: &str, roots: &[PathBuf]) -> Result<(std::fs::File, P
         std::io::ErrorKind::NotFound => RescanError::Missing(String::new()),
         _ => RescanError::Outside,
     })?;
-    if !roots.iter().any(|root| root.canonicalize().is_ok_and(|root| canonical.starts_with(root))) {
+    if !roots.iter().any(|root| {
+        root.canonicalize()
+            .is_ok_and(|root| canonical.starts_with(root))
+    }) {
         return Err(RescanError::Outside);
     }
     let linked = std::fs::symlink_metadata(stored).map_err(|_| RescanError::Outside)?;
@@ -325,19 +354,37 @@ pub fn prepare_web_rescan_with(
         Some(read) if matches!(extension.as_deref(), Some("stp" | "step")) => Some(read(&file)?),
         _ => None,
     };
-    let mut new_file = read_web_model(file, &canonical, &existing.name, limits).map_err(|kind| match kind.as_str() {
-        "resource_limit" => RescanError::TooLarge,
-        "changed" => RescanError::Changed,
-        "read_failed" => RescanError::Failed("read_failed".into()),
-        _ => RescanError::Invalid,
-    })?;
+    let mut new_file =
+        read_web_model(file, &canonical, &existing.name, limits).map_err(|kind| {
+            match kind.as_str() {
+                "resource_limit" => RescanError::TooLarge,
+                "changed" => RescanError::Changed,
+                "read_failed" => RescanError::Failed("read_failed".into()),
+                _ => RescanError::Invalid,
+            }
+        })?;
     if let Some((dimensions_mm, volume_cm3, object_count)) = step_metadata {
         new_file.dimensions_mm = dimensions_mm;
         new_file.volume_cm3 = volume_cm3;
         new_file.object_count = object_count;
     }
-    debug_assert!(matches!(new_file.file_type, FileType::ThreeMf | FileType::Stl | FileType::Obj | FileType::Gcode | FileType::Resin | FileType::Stp));
-    Ok(PreparedRescan { id, stored_path: existing.path, canonical, stamp, follow_links: false, update: update_from(new_file) })
+    debug_assert!(matches!(
+        new_file.file_type,
+        FileType::ThreeMf
+            | FileType::Stl
+            | FileType::Obj
+            | FileType::Gcode
+            | FileType::Resin
+            | FileType::Stp
+    ));
+    Ok(PreparedRescan {
+        id,
+        stored_path: existing.path,
+        canonical,
+        stamp,
+        follow_links: false,
+        update: update_from(new_file),
+    })
 }
 
 /// Short step under the write lock, shared by desktop and web: the entry must still be the same

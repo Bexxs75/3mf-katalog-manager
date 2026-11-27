@@ -17,8 +17,8 @@ use zip::ZipArchive;
 
 use super::container::MAX_CONFIG_XML_BYTES;
 use super::plates::PlateAssignments;
-use super::slice_info::{PlateSliceExtra, SliceDetection};
 pub use super::slice_info::SliceState;
+use super::slice_info::{PlateSliceExtra, SliceDetection};
 use super::slicer_colors::MAX_FILAMENTS;
 use super::source::sanitize_source_value;
 
@@ -207,13 +207,17 @@ pub fn read_print_info_with<R: Read + Seek>(
     // Only files recognised as slicer projects get the extra reading: for the other
     // two states nothing proves what the file is, and no extra work is done for them.
     if !matches!(slice.state, SliceState::Sliced | SliceState::NoSliceData) {
-        return (PrintInfo::empty(slice.state, SettingsState::NotAttempted), 0);
+        return (
+            PrintInfo::empty(slice.state, SettingsState::NotAttempted),
+            0,
+        );
     }
 
     let mut bytes_read: u64 = 0;
     let mut info = PrintInfo::empty(slice.state, SettingsState::Missing);
 
-    let (settings_text, settings_bytes) = read_entry_counted(archive, SETTINGS_PATH, MAX_CONFIG_XML_BYTES);
+    let (settings_text, settings_bytes) =
+        read_entry_counted(archive, SETTINGS_PATH, MAX_CONFIG_XML_BYTES);
     bytes_read += settings_bytes;
     let settings = match settings_text {
         Ok(text) => match serde_json::from_str::<Value>(&text) {
@@ -234,8 +238,20 @@ pub fn read_print_info_with<R: Read + Seek>(
         info.settings_state = SettingsState::Read;
         info.printer_model = text_value(settings.get("printer_model"));
         info.bed_type = text_value(settings.get("curr_bed_type"));
-        info.layer_height_mm = scalar_number(settings.get("layer_height"), MIN_LAYER_HEIGHT_MM, MAX_LAYER_HEIGHT_MM);
-        info.nozzle_mm = reduce(number_list(settings.get("nozzle_diameter"), MIN_NOZZLE_MM, MAX_NOZZLE_MM).into_iter().flatten());
+        info.layer_height_mm = scalar_number(
+            settings.get("layer_height"),
+            MIN_LAYER_HEIGHT_MM,
+            MAX_LAYER_HEIGHT_MM,
+        );
+        info.nozzle_mm = reduce(
+            number_list(
+                settings.get("nozzle_diameter"),
+                MIN_NOZZLE_MM,
+                MAX_NOZZLE_MM,
+            )
+            .into_iter()
+            .flatten(),
+        );
         if slice.state == SliceState::Sliced {
             info.nozzle_temp_c = sources
                 .nozzle_temp_keys
@@ -274,7 +290,11 @@ pub fn read_print_info_with<R: Read + Seek>(
 pub fn parse_color_list_text(text: &str) -> Option<Vec<&str>> {
     let items: Vec<&str> = text.split(' ').collect();
     let valid = |item: &&str| {
-        item.len() == 7 && item.starts_with('#') && item[1..].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        item.len() == 7
+            && item.starts_with('#')
+            && item[1..]
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     };
     (items.len() <= MAX_FILAMENT_COLORS && items.iter().all(valid)).then_some(items)
 }
@@ -283,7 +303,9 @@ pub fn parse_color_list_text(text: &str) -> Option<Vec<&str>> {
 fn collect_colors<'a>(raw: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut colors: Vec<String> = Vec::new();
     for text in raw {
-        let Some(color) = super::normalize_color(text.trim()) else { continue };
+        let Some(color) = super::normalize_color(text.trim()) else {
+            continue;
+        };
         if !colors.contains(&color) {
             colors.push(color);
             if colors.len() >= MAX_FILAMENT_COLORS {
@@ -299,14 +321,23 @@ fn sliced_filament_colors(slice: &SliceDetection) -> Vec<String> {
     if slice.state != SliceState::Sliced {
         return Vec::new();
     }
-    let Some(info) = &slice.info else { return Vec::new() };
-    collect_colors(info.plates.iter().flat_map(|p| &p.filaments).filter_map(|f| f.color.as_deref()))
+    let Some(info) = &slice.info else {
+        return Vec::new();
+    };
+    collect_colors(
+        info.plates
+            .iter()
+            .flat_map(|p| &p.filaments)
+            .filter_map(|f| f.color.as_deref()),
+    )
 }
 
 /// Source 2: `filament_colour` of the project settings, only the entries of extruders that an
 /// object or part uses (extruder n = entry n - 1). An extruder without a usable entry adds nothing.
 fn extruder_colors(settings: &serde_json::Map<String, Value>, used: &BTreeSet<u32>) -> Vec<String> {
-    let Some(Value::Array(list)) = settings.get("filament_colour") else { return Vec::new() };
+    let Some(Value::Array(list)) = settings.get("filament_colour") else {
+        return Vec::new();
+    };
     collect_colors(used.iter().filter_map(|extruder| {
         let position = usize::try_from(*extruder).ok()?.checked_sub(1)?;
         if position >= MAX_FILAMENTS {
@@ -333,7 +364,10 @@ fn read_prusa_project<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Option<(Pr
     let mut seen_pair = false;
     let (mut model, mut layer, mut nozzle) = (None, None, None);
     for line in text.lines() {
-        let Some((key, value)) = line.strip_prefix(';').and_then(|rest| rest.split_once('=')) else { continue };
+        let Some((key, value)) = line.strip_prefix(';').and_then(|rest| rest.split_once('='))
+        else {
+            continue;
+        };
         let (key, value) = (key.trim(), value.trim());
         if key.is_empty() {
             continue;
@@ -354,22 +388,35 @@ fn read_prusa_project<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Option<(Pr
 
     info.settings_state = SettingsState::Read;
     info.printer_model = model.and_then(sanitize_source_value);
-    info.layer_height_mm = layer.and_then(|v| number_of_text(v, MIN_LAYER_HEIGHT_MM, MAX_LAYER_HEIGHT_MM));
+    info.layer_height_mm =
+        layer.and_then(|v| number_of_text(v, MIN_LAYER_HEIGHT_MM, MAX_LAYER_HEIGHT_MM));
     info.nozzle_mm = nozzle
-        .map(|v| reduce(v.split(',').take(MAX_FILAMENTS).filter_map(|n| number_of_text(n, MIN_NOZZLE_MM, MAX_NOZZLE_MM))))
+        .map(|v| {
+            reduce(
+                v.split(',')
+                    .take(MAX_FILAMENTS)
+                    .filter_map(|n| number_of_text(n, MIN_NOZZLE_MM, MAX_NOZZLE_MM)),
+            )
+        })
         .unwrap_or(Reduced::Unknown);
     Some((info, bytes))
 }
 
 /// Temperature reduced over the plates (gates T1, T2, T4 of the specification). Anything
 /// that is not provable stays `Unknown`; nothing is guessed.
-fn reduce_temperature(settings: &serde_json::Map<String, Value>, key: &str, slice: &SliceDetection) -> Reduced<f64> {
+fn reduce_temperature(
+    settings: &serde_json::Map<String, Value>,
+    key: &str,
+    slice: &SliceDetection,
+) -> Reduced<f64> {
     // T2: the list must have exactly one entry per filament type.
     let filament_count = match settings.get("filament_type") {
         Some(Value::Array(list)) => list.len().min(MAX_FILAMENTS + 1),
         _ => return Reduced::Unknown,
     };
-    let Some(Value::Array(list)) = settings.get(key) else { return Reduced::Unknown };
+    let Some(Value::Array(list)) = settings.get(key) else {
+        return Reduced::Unknown;
+    };
     if filament_count == 0 || list.len() != filament_count || filament_count > MAX_FILAMENTS {
         return Reduced::Unknown;
     }
@@ -434,7 +481,11 @@ enum EntryFailure {
 /// Reads one entry as text, at most `max_bytes`, and tells how many bytes were
 /// decompressed ALSO when the result is a failure, so the caller can count them
 /// against the budget (an entry that is not valid UTF-8 costs as much as a good one).
-fn read_entry_counted<R: Read + Seek>(archive: &mut ZipArchive<R>, path: &str, max_bytes: u64) -> (Result<String, EntryFailure>, u64) {
+fn read_entry_counted<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    path: &str,
+    max_bytes: u64,
+) -> (Result<String, EntryFailure>, u64) {
     let file = match archive.by_name(path) {
         Ok(file) => file,
         Err(ZipError::FileNotFound) => return (Err(EntryFailure::Missing), 0),
@@ -445,7 +496,9 @@ fn read_entry_counted<R: Read + Seek>(archive: &mut ZipArchive<R>, path: &str, m
     }
     let mut data = Vec::new();
     // One byte more than allowed, so a size field that lies is noticed.
-    let read = file.take(max_bytes.saturating_add(1)).read_to_end(&mut data);
+    let read = file
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut data);
     let consumed = data.len() as u64;
     if read.is_err() {
         return (Err(EntryFailure::Unreadable), consumed);
@@ -453,7 +506,10 @@ fn read_entry_counted<R: Read + Seek>(archive: &mut ZipArchive<R>, path: &str, m
     if consumed > max_bytes {
         return (Err(EntryFailure::TooLarge), max_bytes);
     }
-    (String::from_utf8(data).map_err(|_| EntryFailure::Unreadable), consumed)
+    (
+        String::from_utf8(data).map_err(|_| EntryFailure::Unreadable),
+        consumed,
+    )
 }
 
 fn round3(value: f64) -> f64 {
@@ -499,7 +555,11 @@ fn scalar_number(value: Option<&Value>, min: f64, max: f64) -> Option<f64> {
 /// Only the first `MAX_FILAMENTS` entries are looked at.
 fn number_list(value: Option<&Value>, min: f64, max: f64) -> Vec<Option<f64>> {
     match value {
-        Some(Value::Array(list)) => list.iter().take(MAX_FILAMENTS).map(|v| number_of(v, min, max)).collect(),
+        Some(Value::Array(list)) => list
+            .iter()
+            .take(MAX_FILAMENTS)
+            .map(|v| number_of(v, min, max))
+            .collect(),
         Some(single @ (Value::String(_) | Value::Number(_))) => vec![number_of(single, min, max)],
         _ => Vec::new(),
     }
@@ -513,7 +573,9 @@ fn text_value(value: Option<&Value>) -> Option<String> {
 }
 
 fn valid_seconds(seconds: f64) -> Option<f64> {
-    (MIN_SECONDS..=MAX_SECONDS).contains(&seconds).then_some(seconds)
+    (MIN_SECONDS..=MAX_SECONDS)
+        .contains(&seconds)
+        .then_some(seconds)
 }
 
 /// Only the two proven fields; `serde_json` skips every other key (also the object
@@ -532,9 +594,14 @@ fn plate_json_indexes<R: Read + Seek>(archive: &ZipArchive<R>) -> BTreeSet<u32> 
         .file_names()
         .filter_map(|name| {
             let name = name.ok()?;
-            let digits = name.strip_prefix("Metadata/plate_")?.strip_suffix(".json")?;
+            let digits = name
+                .strip_prefix("Metadata/plate_")?
+                .strip_suffix(".json")?;
             // No leading zeros: the name read later is built from the number, so it must match.
-            if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            if digits.is_empty()
+                || digits.starts_with('0')
+                || !digits.bytes().all(|b| b.is_ascii_digit())
+            {
                 return None;
             }
             digits.parse::<u32>().ok().filter(|n| *n >= 1)
@@ -579,12 +646,17 @@ fn read_plates<R: Read + Seek>(
             let path = format!("Metadata/plate_{index}.json");
             // Each entry is limited by what is left of the total, not only by its own limit,
             // and what was decompressed counts even when the entry turns out unusable.
-            let (text, consumed) = read_entry_counted(archive, &path, MAX_PLATE_JSON_BYTES.min(remaining));
+            let (text, consumed) =
+                read_entry_counted(archive, &path, MAX_PLATE_JSON_BYTES.min(remaining));
             json_total += consumed;
             bytes_read += consumed;
             if let Ok(text) = text {
                 // A derived struct would also accept a JSON array, so insist on an object.
-                let parsed = text.trim_start().starts_with('{').then(|| serde_json::from_str::<PlateJson>(&text)).and_then(Result::ok);
+                let parsed = text
+                    .trim_start()
+                    .starts_with('{')
+                    .then(|| serde_json::from_str::<PlateJson>(&text))
+                    .and_then(Result::ok);
                 if let Some(parsed) = parsed {
                     first_layer_seconds = parsed
                         .first_layer_time
@@ -598,7 +670,11 @@ fn read_plates<R: Read + Seek>(
         }
         plates.push(PlatePrintInfo {
             plate_index: index,
-            plate_name: assignments.plates.get(&index).and_then(|n| n.as_deref()).and_then(sanitize_source_value),
+            plate_name: assignments
+                .plates
+                .get(&index)
+                .and_then(|n| n.as_deref())
+                .and_then(sanitize_source_value),
             print_seconds: extras
                 .get(&index)
                 .and_then(|e| e.print_seconds)

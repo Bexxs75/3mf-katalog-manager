@@ -18,7 +18,8 @@ use crate::error_code::ErrorCode;
 use crate::file_rename::{self, FileRenameFs, StdFileRenameFs};
 use crate::import::file_names::SETTING_CATALOG_BASE_DIR;
 use crate::import::placement::{
-    comparison_path, expand_sensitive_dirs, reject_if_sensitive_path_expanded, resolve_path_for_sensitivity_check,
+    comparison_path, expand_sensitive_dirs, reject_if_sensitive_path_expanded,
+    resolve_path_for_sensitivity_check,
 };
 use crate::import::{ImportError as CmdError, ImportResult as CmdResult};
 
@@ -86,7 +87,10 @@ pub(crate) fn reject_catalog_root_relocation(conn: &Connection, path: &Path) -> 
 pub fn check_managed_location(path: &Path, expanded_sensitive: &[PathBuf]) -> CmdResult<()> {
     reject_if_sensitive_path_expanded(path, expanded_sensitive)?;
     let resolved = resolve_path_for_sensitivity_check(path)?;
-    match expanded_sensitive.iter().find(|dir| **dir != resolved && dir.starts_with(&resolved)) {
+    match expanded_sensitive
+        .iter()
+        .find(|dir| **dir != resolved && dir.starts_with(&resolved))
+    {
         Some(dir) => Err(format!(
             "Zielpfad enthaelt ein geschuetztes Verzeichnis ({}) und wird abgelehnt",
             dir.display()
@@ -97,13 +101,23 @@ pub fn check_managed_location(path: &Path, expanded_sensitive: &[PathBuf]) -> Cm
 }
 
 fn find_folder(folders: &[FolderRecord], id: i64) -> CmdResult<FolderRecord> {
-    folders.iter().find(|f| f.id == id).cloned().ok_or_else(|| CmdError::from("folder not found"))
+    folders
+        .iter()
+        .find(|f| f.id == id)
+        .cloned()
+        .ok_or_else(|| CmdError::from("folder not found"))
 }
 
 /// Renames a real folder on disk and updates `folders.name` plus, recursively,
 /// `folders.path`/`files.path`/`companion_files.path` for the folder and everything below it.
 /// A failed catalog update puts the folder back; if that fails too, both errors are named.
-pub fn rename_folder(conn: &Connection, fs: &dyn FolderMoveFs, id: i64, name: String, sensitive_dirs: &[PathBuf]) -> CmdResult<()> {
+pub fn rename_folder(
+    conn: &Connection,
+    fs: &dyn FolderMoveFs,
+    id: i64,
+    name: String,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<()> {
     validate_folder_name(&name)?;
     let folders = db::list_folders(conn).map_err(|e| e.to_string())?;
     let folder = find_folder(&folders, id)?;
@@ -119,7 +133,10 @@ pub fn rename_folder(conn: &Connection, fs: &dyn FolderMoveFs, id: i64, name: St
         return Ok(());
     }
     if file_rename::target_collides(fs, &old_path, &new_path).map_err(|e| e.to_string())? {
-        return Err(CmdError::coded_with(ErrorCode::RenameTargetFolderExists, [new_path.display()]));
+        return Err(CmdError::coded_with(
+            ErrorCode::RenameTargetFolderExists,
+            [new_path.display()],
+        ));
     }
     file_rename::rename_on_disk(fs, &old_path, &new_path).map_err(|e| e.to_string())?;
 
@@ -159,7 +176,13 @@ pub fn is_descendant(folders: &[FolderRecord], candidate_id: i64, ancestor_id: i
 
 /// Moves a folder on disk below another parent folder and updates `parent_id` and all paths
 /// below. Rejects cycles (by id and by the real locations) and a missing target folder.
-pub fn move_folder(conn: &Connection, fs: &dyn FolderMoveFs, id: i64, target: Option<i64>, sensitive_dirs: &[PathBuf]) -> CmdResult<()> {
+pub fn move_folder(
+    conn: &Connection,
+    fs: &dyn FolderMoveFs,
+    id: i64,
+    target: Option<i64>,
+    sensitive_dirs: &[PathBuf],
+) -> CmdResult<()> {
     let Some(target) = target else {
         // There's no "move to root": the disk would stay unchanged, but the DB would
         // no longer see a parent.
@@ -185,7 +208,9 @@ pub fn move_folder(conn: &Connection, fs: &dyn FolderMoveFs, id: i64, target: Op
 
     let old_path = PathBuf::from(&folder.path);
     reject_catalog_root_relocation(conn, &old_path)?;
-    let name = old_path.file_name().ok_or_else(|| CmdError::from("invalid folder path"))?;
+    let name = old_path
+        .file_name()
+        .ok_or_else(|| CmdError::from("invalid folder path"))?;
     let new_path = PathBuf::from(&new_parent_path).join(name);
     let expanded = expand_sensitive_dirs(sensitive_dirs);
     check_managed_location(&old_path, &expanded)?;
@@ -193,11 +218,17 @@ pub fn move_folder(conn: &Connection, fs: &dyn FolderMoveFs, id: i64, target: Op
 
     // Without these checks a vanished folder would surface as a raw OS error.
     if !fs.is_dir(&old_path) {
-        return Err(CmdError::coded_with(ErrorCode::FolderMissingOnDisk, [old_path.display()]));
+        return Err(CmdError::coded_with(
+            ErrorCode::FolderMissingOnDisk,
+            [old_path.display()],
+        ));
     }
     let new_parent = Path::new(&new_parent_path);
     if !fs.is_dir(new_parent) {
-        return Err(CmdError::coded_with(ErrorCode::TargetFolderMissingOnDisk, [new_parent.display()]));
+        return Err(CmdError::coded_with(
+            ErrorCode::TargetFolderMissingOnDisk,
+            [new_parent.display()],
+        ));
     }
     // The ids can disagree with the disk (outdated catalog, symlinks, differing
     // case on case-insensitive volumes), so the real locations are compared too.
@@ -214,7 +245,10 @@ pub fn move_folder(conn: &Connection, fs: &dyn FolderMoveFs, id: i64, target: Op
         }
     }
     if fs.exists(&new_path) {
-        return Err(CmdError::coded_with(ErrorCode::FolderMoveNameTaken, [new_path.display()]));
+        return Err(CmdError::coded_with(
+            ErrorCode::FolderMoveNameTaken,
+            [new_path.display()],
+        ));
     }
     fs.rename(&old_path, &new_path).map_err(|e| e.to_string())?;
 

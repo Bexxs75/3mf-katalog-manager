@@ -43,7 +43,8 @@ pub struct NewReport {
     pub summary_json: String,
 }
 
-const COLUMNS: &str = "id, reported_at, reported_path, file_name, file_size_bytes, slicer, summary_json, state,
+const COLUMNS: &str =
+    "id, reported_at, reported_path, file_name, file_size_bytes, slicer, summary_json, state,
                        suggested_file_id, model_file_id, decided_at";
 
 fn record(row: &rusqlite::Row) -> rusqlite::Result<ReportRecord> {
@@ -68,7 +69,11 @@ pub fn is_enabled(conn: &Connection) -> Result<bool, DbError> {
 
 /// Switching on remembers the program path the command lines were made for (`exe`).
 pub fn set_enabled(conn: &Connection, enabled: bool, exe: Option<&str>) -> Result<(), DbError> {
-    set_setting(conn, SETTING_SLICER_REPORT_ENABLED, if enabled { "1" } else { "0" })?;
+    set_setting(
+        conn,
+        SETTING_SLICER_REPORT_ENABLED,
+        if enabled { "1" } else { "0" },
+    )?;
     if enabled {
         if let Some(exe) = exe {
             set_setting(conn, SETTING_SLICER_REPORT_EXE, exe)?;
@@ -108,7 +113,11 @@ pub fn insert_or_merge(conn: &Connection, new: &NewReport) -> Result<(i64, bool)
 
 pub fn get(conn: &Connection, id: i64) -> Result<Option<ReportRecord>, DbError> {
     Ok(conn
-        .query_row(&format!("SELECT {COLUMNS} FROM slicer_reports WHERE id = ?1"), [id], record)
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM slicer_reports WHERE id = ?1"),
+            [id],
+            record,
+        )
         .optional()?)
 }
 
@@ -129,7 +138,10 @@ pub fn list(conn: &Connection) -> Result<Vec<ReportRecord>, DbError> {
 }
 
 pub fn set_suggestion(conn: &Connection, id: i64, file_id: Option<i64>) -> Result<(), DbError> {
-    conn.execute("UPDATE slicer_reports SET suggested_file_id = ?2 WHERE id = ?1 AND state = 'open'", params![id, file_id])?;
+    conn.execute(
+        "UPDATE slicer_reports SET suggested_file_id = ?2 WHERE id = ?1 AND state = 'open'",
+        params![id, file_id],
+    )?;
     Ok(())
 }
 
@@ -184,7 +196,10 @@ fn prune_decided(conn: &Connection) -> Result<(), DbError> {
 
 /// The model a confirmed report links the sliced file `file_name` to (case ignored, newest decision
 /// first). Only a model that is still active counts.
-pub fn confirmed_model_for_name(conn: &Connection, file_name: &str) -> Result<Option<(i64, String)>, DbError> {
+pub fn confirmed_model_for_name(
+    conn: &Connection,
+    file_name: &str,
+) -> Result<Option<(i64, String)>, DbError> {
     let name = last_component(file_name).to_lowercase();
     if name.is_empty() {
         return Ok(None);
@@ -213,7 +228,8 @@ mod tests {
     fn conn() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
-        conn.execute_batch(super::super::repository::SCHEMA_SQL).unwrap();
+        conn.execute_batch(super::super::repository::SCHEMA_SQL)
+            .unwrap();
         conn
     }
 
@@ -246,7 +262,10 @@ mod tests {
         assert!(merged && a == b);
         dismiss(&conn, a, "2026-11-05T11:00:00Z").unwrap();
         let (c, merged) = insert_or_merge(&conn, &new("/s/Box.gcode")).unwrap();
-        assert!(!merged && c != a, "a handled report stays; the new slicing is a new report");
+        assert!(
+            !merged && c != a,
+            "a handled report stays; the new slicing is a new report"
+        );
     }
 
     #[test]
@@ -256,12 +275,36 @@ mod tests {
         let gcode = file(&conn, "Box.gcode", "gcode");
         let (id, _) = insert_or_merge(&conn, &new("/s/Box.gcode")).unwrap();
         let err = link(&conn, id, gcode, "t").unwrap_err();
-        assert!(matches!(err, DbError::Coded { code: ErrorCode::SlicerReportModelInvalid, .. }));
-        assert!(matches!(link(&conn, id, 9999, "t").unwrap_err(), DbError::Coded { code: ErrorCode::SlicerReportModelInvalid, .. }));
+        assert!(matches!(
+            err,
+            DbError::Coded {
+                code: ErrorCode::SlicerReportModelInvalid,
+                ..
+            }
+        ));
+        assert!(matches!(
+            link(&conn, id, 9999, "t").unwrap_err(),
+            DbError::Coded {
+                code: ErrorCode::SlicerReportModelInvalid,
+                ..
+            }
+        ));
         link(&conn, id, model, "t").unwrap();
-        assert!(matches!(dismiss(&conn, id, "t").unwrap_err(), DbError::Coded { code: ErrorCode::SlicerReportNotFound, .. }));
-        conn.execute("UPDATE files SET deleted_at = 'x' WHERE id = ?1", [model]).unwrap();
-        assert!(confirmed_model_for_name(&conn, "BOX.gcode").unwrap().is_none(), "a model in the trash is not offered");
+        assert!(matches!(
+            dismiss(&conn, id, "t").unwrap_err(),
+            DbError::Coded {
+                code: ErrorCode::SlicerReportNotFound,
+                ..
+            }
+        ));
+        conn.execute("UPDATE files SET deleted_at = 'x' WHERE id = ?1", [model])
+            .unwrap();
+        assert!(
+            confirmed_model_for_name(&conn, "BOX.gcode")
+                .unwrap()
+                .is_none(),
+            "a model in the trash is not offered"
+        );
     }
 
     #[test]
@@ -269,10 +312,20 @@ mod tests {
         let conn = conn();
         let model = file(&conn, "Box.3mf", "3mf");
         let (id, _) = insert_or_merge(&conn, &new("C:\\out\\Box_PETG.gcode")).unwrap();
-        assert!(confirmed_model_for_name(&conn, "box_petg.GCODE").unwrap().is_none(), "open reports do not count");
+        assert!(
+            confirmed_model_for_name(&conn, "box_petg.GCODE")
+                .unwrap()
+                .is_none(),
+            "open reports do not count"
+        );
         link(&conn, id, model, "t").unwrap();
-        assert_eq!(confirmed_model_for_name(&conn, "gcodes/BOX_PETG.gcode").unwrap(), Some((model, "Box.3mf".to_string())));
-        assert!(confirmed_model_for_name(&conn, "other.gcode").unwrap().is_none());
+        assert_eq!(
+            confirmed_model_for_name(&conn, "gcodes/BOX_PETG.gcode").unwrap(),
+            Some((model, "Box.3mf".to_string()))
+        );
+        assert!(confirmed_model_for_name(&conn, "other.gcode")
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -282,7 +335,9 @@ mod tests {
             let (id, _) = insert_or_merge(&conn, &new(&format!("/s/{i}.gcode"))).unwrap();
             dismiss(&conn, id, &format!("2026-11-05T10:{i:02}:00Z")).unwrap();
         }
-        let kept: i64 = conn.query_row("SELECT COUNT(*) FROM slicer_reports", [], |r| r.get(0)).unwrap();
+        let kept: i64 = conn
+            .query_row("SELECT COUNT(*) FROM slicer_reports", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(kept, KEEP_DECIDED as i64);
     }
 
@@ -292,7 +347,8 @@ mod tests {
         let model = file(&conn, "Box.3mf", "3mf");
         let (id, _) = insert_or_merge(&conn, &new("/s/Box.gcode")).unwrap();
         link(&conn, id, model, "t").unwrap();
-        conn.execute("DELETE FROM files WHERE id = ?1", [model]).unwrap();
+        conn.execute("DELETE FROM files WHERE id = ?1", [model])
+            .unwrap();
         let r = get(&conn, id).unwrap().unwrap();
         assert_eq!((r.state.as_str(), r.model_file_id), ("linked", None));
     }

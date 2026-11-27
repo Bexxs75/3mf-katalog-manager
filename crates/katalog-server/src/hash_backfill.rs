@@ -105,7 +105,9 @@ async fn once(app: Arc<App>, weak: &Weak<App>) -> bool {
 }
 
 fn run(app: &App, cancel: &AtomicBool) -> bool {
-    let Some(writer) = &app.writer else { return true };
+    let Some(writer) = &app.writer else {
+        return true;
+    };
     let mut host = Server {
         conn: &writer.conn,
         roots: &app.config.roots,
@@ -113,12 +115,25 @@ fn run(app: &App, cancel: &AtomicBool) -> bool {
         reported: Instant::now(),
         named: 0,
         #[cfg(test)]
-        row_hook: row_hooks().lock().unwrap().get(&app.config.db_path).cloned(),
+        row_hook: row_hooks()
+            .lock()
+            .unwrap()
+            .get(&app.config.db_path)
+            .cloned(),
     };
     match hash_backfill::backfill_content_hashes(&mut host) {
         Ok(summary) => {
-            let HashBackfillSummary { hashed, failed, refused, complete } = summary;
-            let state = if complete { "abgeschlossen" } else { "unterbrochen, wird fortgesetzt" };
+            let HashBackfillSummary {
+                hashed,
+                failed,
+                refused,
+                complete,
+            } = summary;
+            let state = if complete {
+                "abgeschlossen"
+            } else {
+                "unterbrochen, wird fortgesetzt"
+            };
             eprintln!("Prüfsummen: {state}: {hashed} ergänzt, {failed} nicht lesbar, {refused} außerhalb der Katalogordner.");
             complete
         }
@@ -135,7 +150,8 @@ pub(crate) type RowHook = Arc<dyn Fn(usize, &AtomicBool) + Send + Sync>;
 /// also sees the run's cancel flag, so a test can wait for the cancellation itself.
 #[cfg(test)]
 pub(crate) fn row_hooks() -> &'static Mutex<HashMap<PathBuf, RowHook>> {
-    static HOOKS: std::sync::OnceLock<Mutex<HashMap<PathBuf, RowHook>>> = std::sync::OnceLock::new();
+    static HOOKS: std::sync::OnceLock<Mutex<HashMap<PathBuf, RowHook>>> =
+        std::sync::OnceLock::new();
     HOOKS.get_or_init(Default::default)
 }
 
@@ -183,11 +199,17 @@ impl HashBackfill for Server<'_> {
     fn progress(&mut self, summary: &HashBackfillSummary) {
         #[cfg(test)]
         if let Some(hook) = &self.row_hook {
-            hook(summary.hashed + summary.failed + summary.refused, self.cancel);
+            hook(
+                summary.hashed + summary.failed + summary.refused,
+                self.cancel,
+            );
         }
         if self.reported.elapsed() >= REPORT_EVERY {
             self.reported = Instant::now();
-            eprintln!("Prüfsummen: {} Dateien bearbeitet …", summary.hashed + summary.failed + summary.refused);
+            eprintln!(
+                "Prüfsummen: {} Dateien bearbeitet …",
+                summary.hashed + summary.failed + summary.refused
+            );
         }
     }
     fn stop(&self) -> bool {
@@ -217,9 +239,14 @@ pub(crate) fn open_admitted(roots: &[PathBuf], path: &Path) -> Option<io::Result
     {
         return None;
     }
-    let canonical_roots: Vec<PathBuf> = roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
+    let canonical_roots: Vec<PathBuf> =
+        roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
     // Decided on the text alone, so a path elsewhere is not even looked at.
-    if !roots.iter().chain(&canonical_roots).any(|root| path.starts_with(root)) {
+    if !roots
+        .iter()
+        .chain(&canonical_roots)
+        .any(|root| path.starts_with(root))
+    {
         return None;
     }
     let listed = match std::fs::symlink_metadata(path) {
@@ -234,13 +261,19 @@ pub(crate) fn open_admitted(roots: &[PathBuf], path: &Path) -> Option<io::Result
         Err(e) => return Some(Err(e)),
     };
     // A linked folder on the way must not lead out of the roots.
-    if !canonical_roots.iter().any(|root| canonical.starts_with(root)) {
+    if !canonical_roots
+        .iter()
+        .any(|root| canonical.starts_with(root))
+    {
         return None;
     }
     Some((|| {
         let admitted = std::fs::symlink_metadata(&canonical)?;
         if !admitted.is_file() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "keine reguläre Datei"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "keine reguläre Datei",
+            ));
         }
         let file = safe_file::open_regular(&canonical)?;
         // Same guarantee as a download: never read from a handle that is not the checked file.

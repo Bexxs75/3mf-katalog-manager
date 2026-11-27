@@ -1,6 +1,6 @@
-use super::*;
-use super::paths::sanitize_component;
 use super::formats::{TAR_MAX_EXT_CHAIN, TAR_MAX_EXT_HEADER, TAR_MAX_PATH_BYTES};
+use super::paths::sanitize_component;
+use super::*;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -17,15 +17,17 @@ fn unique_dir(name: &str) -> PathBuf {
     dir
 }
 
-
 fn allow_all(_: &Path) -> bool {
     true
 }
 
 fn is_model(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| matches!(e.to_lowercase().as_str(), "stl" | "3mf" | "obj" | "stp" | "step"))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        matches!(
+            e.to_lowercase().as_str(),
+            "stl" | "3mf" | "obj" | "stp" | "step"
+        )
+    })
 }
 
 /// Content every round-trip test packs and expects back.
@@ -72,7 +74,9 @@ fn make_tar(path: &Path, format: ArchiveFormat, entries: &[(&str, &[u8])]) {
             enc.finish().unwrap()
         }
         ArchiveFormat::TarXz => {
-            let mut enc = lzma_rust2::XzWriter::new(Vec::new(), lzma_rust2::XzOptions::with_preset(6)).unwrap();
+            let mut enc =
+                lzma_rust2::XzWriter::new(Vec::new(), lzma_rust2::XzOptions::with_preset(6))
+                    .unwrap();
             enc.write_all(&raw).unwrap();
             enc.finish().unwrap()
         }
@@ -84,10 +88,13 @@ fn make_tar(path: &Path, format: ArchiveFormat, entries: &[(&str, &[u8])]) {
     fs::write(path, packed).unwrap();
 }
 
-
 fn assert_sample_extracted(dest: &Path) {
     for (name, data) in SAMPLE {
-        assert_eq!(fs::read(dest.join(name.strip_prefix("Benchy/").unwrap())).unwrap(), *data, "{name}");
+        assert_eq!(
+            fs::read(dest.join(name.strip_prefix("Benchy/").unwrap())).unwrap(),
+            *data,
+            "{name}"
+        );
     }
 }
 
@@ -95,10 +102,22 @@ fn assert_sample_extracted(dest: &Path) {
 
 #[test]
 fn detect_format_prefers_multi_part_suffixes_and_ignores_case() {
-    assert_eq!(detect_format(Path::new("a.TAR.GZ")), Some(ArchiveFormat::TarGz));
-    assert_eq!(detect_format(Path::new("a.tgz")), Some(ArchiveFormat::TarGz));
-    assert_eq!(detect_format(Path::new("a.tar.zst")), Some(ArchiveFormat::TarZst));
-    assert_eq!(detect_format(Path::new("a.7z")), Some(ArchiveFormat::SevenZ));
+    assert_eq!(
+        detect_format(Path::new("a.TAR.GZ")),
+        Some(ArchiveFormat::TarGz)
+    );
+    assert_eq!(
+        detect_format(Path::new("a.tgz")),
+        Some(ArchiveFormat::TarGz)
+    );
+    assert_eq!(
+        detect_format(Path::new("a.tar.zst")),
+        Some(ArchiveFormat::TarZst)
+    );
+    assert_eq!(
+        detect_format(Path::new("a.7z")),
+        Some(ArchiveFormat::SevenZ)
+    );
     assert_eq!(detect_format(Path::new("a.Rar")), Some(ArchiveFormat::Rar));
     assert_eq!(detect_format(Path::new("a.zip")), Some(ArchiveFormat::Zip));
     assert_eq!(detect_format(Path::new("modell.stl.gz")), None);
@@ -119,9 +138,18 @@ fn folder_name_for_strips_archive_suffix_and_sanitizes() {
 
 #[test]
 fn safe_relative_path_rejects_traversal_absolute_and_drive_paths() {
-    assert_eq!(safe_relative_path("a/b.stl"), Some(PathBuf::from("a/b.stl")));
-    assert_eq!(safe_relative_path("a\\b.stl"), Some(PathBuf::from("a/b.stl")));
-    assert_eq!(safe_relative_path("./a//b.stl"), Some(PathBuf::from("a/b.stl")));
+    assert_eq!(
+        safe_relative_path("a/b.stl"),
+        Some(PathBuf::from("a/b.stl"))
+    );
+    assert_eq!(
+        safe_relative_path("a\\b.stl"),
+        Some(PathBuf::from("a/b.stl"))
+    );
+    assert_eq!(
+        safe_relative_path("./a//b.stl"),
+        Some(PathBuf::from("a/b.stl"))
+    );
     assert_eq!(safe_relative_path("../evil.stl"), None);
     assert_eq!(safe_relative_path("a/../../evil.stl"), None);
     assert_eq!(safe_relative_path("/etc/evil.stl"), None);
@@ -166,7 +194,15 @@ fn roundtrip(archive_name: &str, build: impl FnOnce(&Path)) {
     assert_eq!(summary.model_count, 2, "{archive_name}");
 
     let dest = dir.join("ziel");
-    let extraction = extract_archive(&archive, format, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        format,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(extraction.stats.written_files, 3, "{archive_name}");
     assert_eq!(extraction.stripped_root.as_deref(), Some("Benchy"));
     assert_sample_extracted(&dest);
@@ -203,14 +239,19 @@ fn inspect_reports_no_models_unsupported_and_unreadable() {
     let dir = unique_dir("inspect");
     let only_text = dir.join("text.zip");
     make_zip(&only_text, &[("README.txt", b"x")]);
-    assert_eq!(inspect(&only_text, is_model).status, InspectStatus::NoModels);
+    assert_eq!(
+        inspect(&only_text, is_model).status,
+        InspectStatus::NoModels
+    );
 
-    assert_eq!(inspect(&dir.join("x.stl.gz"), is_model).status, InspectStatus::Unsupported);
+    assert_eq!(
+        inspect(&dir.join("x.stl.gz"), is_model).status,
+        InspectStatus::Unsupported
+    );
 
     let broken = dir.join("kaputt.zip");
     fs::write(&broken, b"PK\x03\x04 abgeschnitten").unwrap();
     assert_eq!(inspect(&broken, is_model).status, InspectStatus::Unreadable);
-
 }
 
 #[test]
@@ -218,11 +259,15 @@ fn inspect_reports_encrypted_zip() {
     let dir = unique_dir("encrypted");
     let zip_path = dir.join("geheim.zip");
     let mut zip = zip::ZipWriter::new(fs::File::create(&zip_path).unwrap());
-    let options = zip::write::SimpleFileOptions::default().with_aes_encryption(zip::AesMode::Aes256, "pw");
+    let options =
+        zip::write::SimpleFileOptions::default().with_aes_encryption(zip::AesMode::Aes256, "pw");
     zip.start_file("teil.stl", options).unwrap();
     zip.write_all(b"solid").unwrap();
     zip.finish().unwrap();
-    assert_eq!(inspect(&zip_path, is_model).status, InspectStatus::Encrypted);
+    assert_eq!(
+        inspect(&zip_path, is_model).status,
+        InspectStatus::Encrypted
+    );
 }
 
 #[test]
@@ -254,7 +299,15 @@ fn zip_slip_entries_are_skipped_and_nothing_escapes() {
         ],
     );
     let dest = dir.join("ziel");
-    let extraction = extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(extraction.stats.unsafe_skipped, 3);
     assert_eq!(extraction.stats.written_files, 1);
     assert!(!dir.join("evil.stl").exists());
@@ -266,16 +319,27 @@ fn zip_slip_entries_are_skipped_and_nothing_escapes() {
 #[test]
 fn zip_written_by_the_previous_library_still_extracts() {
     let dir = unique_dir("zip_legacy");
-    let archive = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/archive/testdata/archive_zip2.zip");
+    let archive =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/archive/testdata/archive_zip2.zip");
     assert_eq!(inspect(&archive, is_model).status, InspectStatus::Ok);
     let dest = dir.join("ziel");
-    let extraction = extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     // The symlink entry is skipped, the directory entry is not counted as a file.
     assert_eq!(extraction.stats.written_files, 2);
     assert_eq!(extraction.stats.unsafe_skipped, 1);
     assert_eq!(extraction.stripped_root.as_deref(), Some("Gartenhaus"));
     assert_eq!(fs::read(dest.join("readme.txt")).unwrap(), b"hallo");
-    assert!(fs::read(dest.join("Größe-Übersicht.stl")).unwrap().starts_with(b"solid x"));
+    assert!(fs::read(dest.join("Größe-Übersicht.stl"))
+        .unwrap()
+        .starts_with(b"solid x"));
     assert!(fs::symlink_metadata(dest.join("link.stl")).is_err());
 }
 
@@ -284,10 +348,24 @@ fn zip_unpacked_size_limit_applies_with_a_counter_check() {
     let dir = unique_dir("zip_budget");
     let archive = dir.join("a.zip");
     make_zip(&archive, &[("big.stl", &[b'a'; 100])]);
-    let tight = extract_archive(&archive, ArchiveFormat::Zip, &dir.join("eng"), false, 10, &allow_all);
+    let tight = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dir.join("eng"),
+        false,
+        10,
+        &allow_all,
+    );
     assert!(matches!(tight, Err(ArchiveError::LimitExceeded)));
     // Counter-check: the same archive passes with enough budget.
-    let roomy = extract_archive(&archive, ArchiveFormat::Zip, &dir.join("weit"), false, 1000, &allow_all);
+    let roomy = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dir.join("weit"),
+        false,
+        1000,
+        &allow_all,
+    );
     assert_eq!(roomy.unwrap().stats.written_files, 1);
 }
 
@@ -307,7 +385,15 @@ fn tar_traversal_entry_is_skipped() {
     fs::write(&archive, builder.into_inner().unwrap()).unwrap();
 
     let dest = dir.join("ziel");
-    let extraction = extract_archive(&archive, ArchiveFormat::Tar, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        ArchiveFormat::Tar,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(extraction.stats.unsafe_skipped, 1);
     assert!(!dir.join("evil.stl").exists());
 }
@@ -322,9 +408,16 @@ fn symlink_entries_are_never_created() {
     zip.add_symlink("link.stl", "/etc/passwd", options).unwrap();
     zip.finish().unwrap();
     let zip_dest = dir.join("zip_ziel");
-    let stats = extract_archive(&zip_path, ArchiveFormat::Zip, &zip_dest, false, MAX_UNPACKED_BYTES, &allow_all)
-        .unwrap()
-        .stats;
+    let stats = extract_archive(
+        &zip_path,
+        ArchiveFormat::Zip,
+        &zip_dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap()
+    .stats;
     assert_eq!(stats.unsafe_skipped, 1);
     assert!(fs::symlink_metadata(zip_dest.join("link.stl")).is_err());
 
@@ -333,12 +426,21 @@ fn symlink_entries_are_never_created() {
     let mut header = tar::Header::new_gnu();
     header.set_entry_type(tar::EntryType::Symlink);
     header.set_size(0);
-    builder.append_link(&mut header, "link.stl", "/etc/passwd").unwrap();
+    builder
+        .append_link(&mut header, "link.stl", "/etc/passwd")
+        .unwrap();
     fs::write(&tar_path, builder.into_inner().unwrap()).unwrap();
     let tar_dest = dir.join("tar_ziel");
-    let stats = extract_archive(&tar_path, ArchiveFormat::Tar, &tar_dest, false, MAX_UNPACKED_BYTES, &allow_all)
-        .unwrap()
-        .stats;
+    let stats = extract_archive(
+        &tar_path,
+        ArchiveFormat::Tar,
+        &tar_dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap()
+    .stats;
     assert_eq!(stats.unsafe_skipped, 1);
     assert!(fs::symlink_metadata(tar_dest.join("link.stl")).is_err());
 }
@@ -354,12 +456,26 @@ fn merge_does_not_follow_an_existing_symlinked_subfolder() {
     std::os::unix::fs::symlink(&outside, dest.join("Benchy")).unwrap();
 
     let archive = dir.join("a.zip");
-    let names: Vec<String> = SAMPLE.iter().map(|(name, _)| format!("Download/{name}")).collect();
-    let entries: Vec<(&str, &[u8])> = names.iter().zip(SAMPLE).map(|(name, (_, data))| (name.as_str(), *data)).collect();
+    let names: Vec<String> = SAMPLE
+        .iter()
+        .map(|(name, _)| format!("Download/{name}"))
+        .collect();
+    let entries: Vec<(&str, &[u8])> = names
+        .iter()
+        .zip(SAMPLE)
+        .map(|(name, (_, data))| (name.as_str(), *data))
+        .collect();
     make_zip(&archive, &entries);
-    let stats = extract_archive(&archive, ArchiveFormat::Zip, &dest, true, MAX_UNPACKED_BYTES, &allow_all)
-        .unwrap()
-        .stats;
+    let stats = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        true,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap()
+    .stats;
     assert_eq!(stats.unsafe_skipped, 3);
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
 }
@@ -373,8 +489,19 @@ fn new_mode_refuses_an_existing_destination() {
     make_zip(&archive, SAMPLE);
     let dest = dir.join("ziel");
     fs::create_dir_all(&dest).unwrap();
-    assert!(extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all).is_err());
-    assert!(dest.exists(), "vorhandener Ordner darf nicht entfernt werden");
+    assert!(extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all
+    )
+    .is_err());
+    assert!(
+        dest.exists(),
+        "vorhandener Ordner darf nicht entfernt werden"
+    );
 }
 
 #[test]
@@ -386,9 +513,16 @@ fn merge_keeps_existing_files_byte_identical_and_counts_them() {
     fs::create_dir_all(&dest).unwrap();
     fs::write(dest.join("benchy.stl"), b"MEINE VERSION").unwrap();
 
-    let stats = extract_archive(&archive, ArchiveFormat::Zip, &dest, true, MAX_UNPACKED_BYTES, &allow_all)
-        .unwrap()
-        .stats;
+    let stats = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        true,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap()
+    .stats;
     assert_eq!(stats.existing_skipped, 1);
     assert_eq!(stats.written_files, 2);
     assert_eq!(fs::read(dest.join("benchy.stl")).unwrap(), b"MEINE VERSION");
@@ -419,7 +553,10 @@ fn exceeding_the_byte_budget_in_merge_mode_restores_the_previous_state() {
 
     let result = extract_archive(&archive, ArchiveFormat::Zip, &dest, true, 20, &allow_all);
     assert!(matches!(result, Err(ArchiveError::LimitExceeded)));
-    let remaining: Vec<_> = fs::read_dir(&dest).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let remaining: Vec<_> = fs::read_dir(&dest)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
     assert_eq!(remaining, vec![std::ffi::OsString::from("alt.txt")]);
 }
 
@@ -427,7 +564,10 @@ fn exceeding_the_byte_budget_in_merge_mode_restores_the_previous_state() {
 
 #[test]
 fn sanitize_component_neutralizes_bidi_and_zero_width_chars_and_superscript_devices() {
-    assert_eq!(sanitize_component("rechnung\u{202E}lts.exe"), "rechnung_lts.exe");
+    assert_eq!(
+        sanitize_component("rechnung\u{202E}lts.exe"),
+        "rechnung_lts.exe"
+    );
     assert_eq!(sanitize_component("a\u{200B}b"), "a_b");
     assert_eq!(sanitize_component("COM\u{b9}.txt"), "_COM\u{b9}.txt");
 }
@@ -456,9 +596,16 @@ fn blocked_file_types_are_never_extracted() {
         ],
     );
     let dest = dir.join("ziel");
-    let stats = extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all)
-        .unwrap()
-        .stats;
+    let stats = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap()
+    .stats;
     assert_eq!(stats.blocked_skipped, 5);
     assert_eq!(stats.written_files, 1);
     assert!(dest.join("Drache/drache.stl").exists());
@@ -470,19 +617,37 @@ fn blocked_file_types_are_never_extracted() {
 fn guard_blocks_protected_destinations_and_entries() {
     let dir = unique_dir("guard");
     let archive = dir.join("a.zip");
-    make_zip(&archive, &[("geschuetzt/x.stl", b"solid"), ("ok.stl", b"solid")]);
+    make_zip(
+        &archive,
+        &[("geschuetzt/x.stl", b"solid"), ("ok.stl", b"solid")],
+    );
     let deny = |p: &Path| !p.to_string_lossy().contains("geschuetzt");
 
     let dest = dir.join("ziel");
-    let stats = extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &deny)
-        .unwrap()
-        .stats;
+    let stats = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &deny,
+    )
+    .unwrap()
+    .stats;
     assert_eq!(stats.unsafe_skipped, 1);
     assert!(!dest.join("geschuetzt").exists());
     assert!(dest.join("ok.stl").exists());
 
     let protected_dest = dir.join("geschuetzt_ziel");
-    assert!(extract_archive(&archive, ArchiveFormat::Zip, &protected_dest, false, MAX_UNPACKED_BYTES, &deny).is_err());
+    assert!(extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &protected_dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &deny
+    )
+    .is_err());
     assert!(!protected_dest.exists());
 }
 
@@ -497,7 +662,14 @@ fn entry_limit_is_enforced_during_extraction_even_without_inspect() {
     }
     zip.finish().unwrap();
     let dest = dir.join("ziel");
-    let result = extract_archive(&path, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all);
+    let result = extract_archive(
+        &path,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    );
     assert!(matches!(result, Err(ArchiveError::TooManyEntries)));
     assert!(!dest.exists());
 }
@@ -507,7 +679,8 @@ fn zip_entries_with_lzma_or_xz_compression_are_unsupported() {
     let dir = unique_dir("zip_xz");
     let path = dir.join("xz.zip");
     let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
-    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Xz);
+    let options =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Xz);
     zip.start_file("teil.stl", options).unwrap();
     zip.write_all(b"solid").unwrap();
     zip.finish().unwrap();
@@ -525,12 +698,26 @@ fn extracted_files_are_never_executable_and_symlinked_merge_roots_are_refused() 
     header.set_size(5);
     header.set_mode(0o4755);
     header.set_cksum();
-    builder.append_data(&mut header, "teil.stl", &b"solid"[..]).unwrap();
+    builder
+        .append_data(&mut header, "teil.stl", &b"solid"[..])
+        .unwrap();
     fs::write(&archive, builder.into_inner().unwrap()).unwrap();
 
     let dest = dir.join("ziel");
-    extract_archive(&archive, ArchiveFormat::Tar, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
-    let mode = fs::metadata(dest.join("teil.stl")).unwrap().permissions().mode() & 0o7777;
+    extract_archive(
+        &archive,
+        ArchiveFormat::Tar,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
+    let mode = fs::metadata(dest.join("teil.stl"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o7777;
     assert_eq!(mode & 0o111, 0, "keine Ausfuehrungsrechte");
     assert_eq!(mode & 0o7000, 0, "kein setuid/setgid/sticky");
 
@@ -538,7 +725,15 @@ fn extracted_files_are_never_executable_and_symlinked_merge_roots_are_refused() 
     fs::create_dir_all(&elsewhere).unwrap();
     let link = dir.join("link_ziel");
     std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
-    assert!(extract_archive(&archive, ArchiveFormat::Tar, &link, true, MAX_UNPACKED_BYTES, &allow_all).is_err());
+    assert!(extract_archive(
+        &archive,
+        ArchiveFormat::Tar,
+        &link,
+        true,
+        MAX_UNPACKED_BYTES,
+        &allow_all
+    )
+    .is_err());
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
 }
 
@@ -548,8 +743,15 @@ fn rollback_removes_everything_a_successful_extraction_created() {
     let archive = dir.join("a.zip");
     make_zip(&archive, SAMPLE);
     let dest = dir.join("ziel");
-    let extraction =
-        extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     extraction.rollback();
     assert!(!dest.exists());
 }
@@ -582,12 +784,27 @@ fn roundtrip_7z() {
 fn rar4_and_rar5_fixtures_extract() {
     let dir = unique_dir("rar");
     let dest4 = dir.join("rar4");
-    extract_archive(&fixture("rar4-plain.rar"), ArchiveFormat::Rar, &dest4, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    extract_archive(
+        &fixture("rar4-plain.rar"),
+        ArchiveFormat::Rar,
+        &dest4,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(fs::read_to_string(dest4.join("VERSION")).unwrap().len(), 11);
 
     let dest5 = dir.join("rar5");
-    let extraction =
-        extract_archive(&fixture("rar5-solid.rar"), ArchiveFormat::Rar, &dest5, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &fixture("rar5-solid.rar"),
+        ArchiveFormat::Rar,
+        &dest5,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(extraction.stats.written_files, 1);
     assert_eq!(fs::metadata(dest5.join(".gitignore")).unwrap().len(), 18);
 }
@@ -600,9 +817,16 @@ fn skipped_entries_in_a_solid_7z_do_not_corrupt_later_entries() {
     let dest = dir.join("ziel");
     fs::create_dir_all(&dest).unwrap();
     fs::write(dest.join("README.txt"), b"vorher").unwrap();
-    let stats = extract_archive(&archive, ArchiveFormat::SevenZ, &dest, true, MAX_UNPACKED_BYTES, &allow_all)
-        .unwrap()
-        .stats;
+    let stats = extract_archive(
+        &archive,
+        ArchiveFormat::SevenZ,
+        &dest,
+        true,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap()
+    .stats;
     assert_eq!(stats.existing_skipped, 1);
     assert_eq!(fs::read(dest.join("benchy.stl")).unwrap(), SAMPLE[0].1);
     assert_eq!(fs::read(dest.join("teile/rumpf.3mf")).unwrap(), SAMPLE[2].1);
@@ -613,14 +837,23 @@ fn inspect_reports_encrypted_7z_and_rar_and_unsupported_multipart_rar() {
     let dir = unique_dir("encrypted_7z_rar");
     let sevenz_path = dir.join("geheim.7z");
     make_7z(&sevenz_path, SAMPLE, Some("pw"));
-    assert_eq!(inspect(&sevenz_path, is_model).status, InspectStatus::Encrypted);
+    assert_eq!(
+        inspect(&sevenz_path, is_model).status,
+        InspectStatus::Encrypted
+    );
 
-    assert_eq!(inspect(&fixture("rar4-encrypted.rar"), is_model).status, InspectStatus::Encrypted);
+    assert_eq!(
+        inspect(&fixture("rar4-encrypted.rar"), is_model).status,
+        InspectStatus::Encrypted
+    );
     assert_eq!(
         inspect(&fixture("rar5-encrypted-headers.rar"), is_model).status,
         InspectStatus::Encrypted
     );
-    assert_eq!(inspect(&fixture("multi.part1.rar"), is_model).status, InspectStatus::Unsupported);
+    assert_eq!(
+        inspect(&fixture("multi.part1.rar"), is_model).status,
+        InspectStatus::Unsupported
+    );
 }
 
 #[test]
@@ -628,22 +861,52 @@ fn rar_budget_check_prevents_oversized_entry() {
     let dir = unique_dir("rar_budget");
     let dest = dir.join("ziel");
     // rar5-solid.rar contains a .gitignore (18 bytes), but budget is only 10 bytes
-    let result = extract_archive(&fixture("rar5-solid.rar"), ArchiveFormat::Rar, &dest, false, 10, &allow_all);
+    let result = extract_archive(
+        &fixture("rar5-solid.rar"),
+        ArchiveFormat::Rar,
+        &dest,
+        false,
+        10,
+        &allow_all,
+    );
     assert!(matches!(result, Err(ArchiveError::LimitExceeded)));
-    assert!(!dest.exists(), "Destination should not be created on budget exceeded");
+    assert!(
+        !dest.exists(),
+        "Destination should not be created on budget exceeded"
+    );
 }
 
 #[test]
 fn strips_single_root_in_zip_and_all_tar_formats() {
-    for format in [ArchiveFormat::Zip, ArchiveFormat::Tar, ArchiveFormat::TarGz,
-        ArchiveFormat::TarBz2, ArchiveFormat::TarXz, ArchiveFormat::TarZst] {
+    for format in [
+        ArchiveFormat::Zip,
+        ArchiveFormat::Tar,
+        ArchiveFormat::TarGz,
+        ArchiveFormat::TarBz2,
+        ArchiveFormat::TarXz,
+        ArchiveFormat::TarZst,
+    ] {
         let dir = unique_dir("single_root");
         let archive = dir.join("Anderer-Name.archive");
-        let entries: &[(&str, &[u8])] = &[("Garten-Paket/a.3mf", b"a"), ("Garten-Paket/sub/b.stl", b"b")];
-        if format == ArchiveFormat::Zip { make_zip(&archive, entries); }
-        else { make_tar(&archive, format, entries); }
+        let entries: &[(&str, &[u8])] = &[
+            ("Garten-Paket/a.3mf", b"a"),
+            ("Garten-Paket/sub/b.stl", b"b"),
+        ];
+        if format == ArchiveFormat::Zip {
+            make_zip(&archive, entries);
+        } else {
+            make_tar(&archive, format, entries);
+        }
         let dest = dir.join("ziel");
-        let extraction = extract_archive(&archive, format, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+        let extraction = extract_archive(
+            &archive,
+            format,
+            &dest,
+            false,
+            MAX_UNPACKED_BYTES,
+            &allow_all,
+        )
+        .unwrap();
         assert_eq!(extraction.stripped_root.as_deref(), Some("Garten-Paket"));
         assert_eq!(fs::read(dest.join("a.3mf")).unwrap(), b"a");
         assert_eq!(fs::read(dest.join("sub/b.stl")).unwrap(), b"b");
@@ -657,10 +920,26 @@ fn strips_single_root_in_zip_and_all_tar_formats() {
 fn root_detection_ignores_platform_metadata() {
     let dir = unique_dir("root_metadata");
     let archive = dir.join("a.zip");
-    make_zip(&archive, &[("__MACOSX/._a", b"meta"), (".DS_Store", b"meta"),
-        ("Thumbs.db", b"meta"), ("desktop.ini", b"meta"), ("Garten-Paket/a.3mf", b"a")]);
+    make_zip(
+        &archive,
+        &[
+            ("__MACOSX/._a", b"meta"),
+            (".DS_Store", b"meta"),
+            ("Thumbs.db", b"meta"),
+            ("desktop.ini", b"meta"),
+            ("Garten-Paket/a.3mf", b"a"),
+        ],
+    );
     let dest = dir.join("ziel");
-    let extraction = extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(fs::read(dest.join("a.3mf")).unwrap(), b"a");
     assert!(!dest.join("Garten-Paket").exists());
     assert_eq!(extraction.stats.blocked_skipped, 1);
@@ -668,15 +947,27 @@ fn root_detection_ignores_platform_metadata() {
 
 #[test]
 fn preserves_multiple_roots_and_top_level_files() {
-    for entries in [vec![("A/a.3mf", b"a".as_slice()), ("B/b.stl", b"b".as_slice())],
+    for entries in [
+        vec![("A/a.3mf", b"a".as_slice()), ("B/b.stl", b"b".as_slice())],
         vec![("a.3mf", b"a".as_slice()), ("B/b.stl", b"b".as_slice())],
-        vec![("a.3mf", b"a".as_slice())]] {
+        vec![("a.3mf", b"a".as_slice())],
+    ] {
         let dir = unique_dir("multiple_roots");
         let archive = dir.join("a.zip");
         make_zip(&archive, &entries);
         let dest = dir.join("ziel");
-        extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
-        for (name, bytes) in entries { assert_eq!(fs::read(dest.join(name)).unwrap(), bytes); }
+        extract_archive(
+            &archive,
+            ArchiveFormat::Zip,
+            &dest,
+            false,
+            MAX_UNPACKED_BYTES,
+            &allow_all,
+        )
+        .unwrap();
+        for (name, bytes) in entries {
+            assert_eq!(fs::read(dest.join(name)).unwrap(), bytes);
+        }
     }
 }
 
@@ -684,10 +975,26 @@ fn preserves_multiple_roots_and_top_level_files() {
 fn stripped_paths_still_reject_traversal_absolute_drives_and_executables() {
     let dir = unique_dir("strip_security");
     let archive = dir.join("a.zip");
-    make_zip(&archive, &[("Garten-Paket/../x", b"bad"), ("Garten-Paket//absolute.stl", b"bad"),
-        ("Garten-Paket/C:/drive.stl", b"bad"), ("Garten-Paket/run.exe", b"bad"), ("Garten-Paket/a.3mf", b"a")]);
+    make_zip(
+        &archive,
+        &[
+            ("Garten-Paket/../x", b"bad"),
+            ("Garten-Paket//absolute.stl", b"bad"),
+            ("Garten-Paket/C:/drive.stl", b"bad"),
+            ("Garten-Paket/run.exe", b"bad"),
+            ("Garten-Paket/a.3mf", b"a"),
+        ],
+    );
     let dest = dir.join("ziel");
-    let extraction = extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(extraction.stats.unsafe_skipped, 3);
     assert_eq!(extraction.stats.blocked_skipped, 1);
     assert_eq!(fs::read(dest.join("a.3mf")).unwrap(), b"a");
@@ -700,12 +1007,25 @@ fn explicit_root_directory_and_windows_separators_are_stripped() {
     let dir = unique_dir("explicit_root");
     let archive = dir.join("a.zip");
     let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
-    zip.add_directory("Garten-Paket/", zip::write::SimpleFileOptions::default()).unwrap();
-    zip.start_file("Garten-Paket\\sub\\a.stl", zip::write::SimpleFileOptions::default()).unwrap();
+    zip.add_directory("Garten-Paket/", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.start_file(
+        "Garten-Paket\\sub\\a.stl",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
     zip.write_all(b"a").unwrap();
     zip.finish().unwrap();
     let dest = dir.join("ziel");
-    let extraction = extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(extraction.stripped_root.as_deref(), Some("Garten-Paket"));
     assert_eq!(extraction.stats.unsafe_skipped, 0);
     assert_eq!(fs::read(dest.join("sub/a.stl")).unwrap(), b"a");
@@ -718,14 +1038,36 @@ fn stripping_does_not_unblock_executable_bundles_or_protected_targets() {
     let archive = dir.join("a.zip");
     make_zip(&archive, &[("Start.app/a.stl", b"bad")]);
     let dest = dir.join("blocked");
-    let extraction = extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(extraction.stats.blocked_skipped, 1);
     assert_eq!(extraction.stats.written_files, 0);
 
-    make_zip(&archive, &[("Garten-Paket/geschuetzt/a.stl", b"bad"), ("Garten-Paket/a.stl", b"a")]);
+    make_zip(
+        &archive,
+        &[
+            ("Garten-Paket/geschuetzt/a.stl", b"bad"),
+            ("Garten-Paket/a.stl", b"a"),
+        ],
+    );
     let dest = dir.join("protected");
     let guard = |path: &Path| !path.components().any(|c| c.as_os_str() == "geschuetzt");
-    let extraction = extract_archive(&archive, ArchiveFormat::Zip, &dest, false, MAX_UNPACKED_BYTES, &guard).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &guard,
+    )
+    .unwrap();
     assert_eq!(extraction.stats.unsafe_skipped, 1);
     assert_eq!(extraction.stats.written_files, 1);
     assert!(!dest.join("geschuetzt").exists());
@@ -750,7 +1092,10 @@ fn make_solid_7z(path: &Path, entries: &[(&str, &[u8])]) {
 
 const MIXED: &[(&str, &[u8])] = &[
     ("a.stl", b"solid a\nendsolid a\n"),
-    ("bild.png", b"\x89PNG not really a picture but long enough to matter"),
+    (
+        "bild.png",
+        b"\x89PNG not really a picture but long enough to matter",
+    ),
     ("sub/c.3mf", b"PK\x03\x04 pretend 3mf"),
 ];
 
@@ -766,7 +1111,15 @@ fn keep_filter_skips_payload_in_zip_and_counts_it() {
     let dest = dir.join("ziel");
     let mut options = ExtractOptions::new(MAX_UNPACKED_BYTES);
     options.keep = Some(&only_models);
-    let extraction = extract_archive_with(&archive, ArchiveFormat::Zip, &dest, false, &options, &allow_all).unwrap();
+    let extraction = extract_archive_with(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        &options,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(extraction.stats.written_files, 2);
     assert_eq!(extraction.stats.filtered_skipped, 1);
     assert!(!dest.join("bild.png").exists());
@@ -781,7 +1134,15 @@ fn keep_filter_in_a_solid_7z_block_does_not_shift_later_entries() {
     let dest = dir.join("ziel");
     let mut options = ExtractOptions::new(MAX_UNPACKED_BYTES);
     options.keep = Some(&only_models);
-    let extraction = extract_archive_with(&archive, ArchiveFormat::SevenZ, &dest, false, &options, &allow_all).unwrap();
+    let extraction = extract_archive_with(
+        &archive,
+        ArchiveFormat::SevenZ,
+        &dest,
+        false,
+        &options,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(extraction.stats.filtered_skipped, 1);
     assert_eq!(fs::read(dest.join("a.stl")).unwrap(), MIXED[0].1);
     // The PNG sits between the models inside the one compressed block.
@@ -794,13 +1155,27 @@ fn skipped_blocked_entry_in_a_solid_7z_does_not_shift_later_entries() {
     let archive = dir.join("a.7z");
     make_solid_7z(
         &archive,
-        &[("x.stl", b"solid x\nendsolid x\n"), ("evil.exe", b"MZ0123456789"), ("y.stl", b"solid y\nendsolid y\n")],
+        &[
+            ("x.stl", b"solid x\nendsolid x\n"),
+            ("evil.exe", b"MZ0123456789"),
+            ("y.stl", b"solid y\nendsolid y\n"),
+        ],
     );
     let dest = dir.join("ziel");
-    let extraction =
-        extract_archive(&archive, ArchiveFormat::SevenZ, &dest, false, MAX_UNPACKED_BYTES, &allow_all).unwrap();
+    let extraction = extract_archive(
+        &archive,
+        ArchiveFormat::SevenZ,
+        &dest,
+        false,
+        MAX_UNPACKED_BYTES,
+        &allow_all,
+    )
+    .unwrap();
     assert_eq!(extraction.stats.blocked_skipped, 1);
-    assert_eq!(fs::read(dest.join("y.stl")).unwrap(), b"solid y\nendsolid y\n");
+    assert_eq!(
+        fs::read(dest.join("y.stl")).unwrap(),
+        b"solid y\nendsolid y\n"
+    );
 }
 
 #[test]
@@ -810,8 +1185,14 @@ fn inspect_reports_the_size_of_the_model_entries() {
     make_zip(&archive, MIXED);
     let summary = inspect(&archive, is_model);
     assert_eq!(summary.model_count, 2);
-    assert_eq!(summary.model_bytes, (MIXED[0].1.len() + MIXED[2].1.len()) as u64);
-    assert_eq!(summary.unpacked_size, MIXED.iter().map(|(_, d)| d.len() as u64).sum::<u64>());
+    assert_eq!(
+        summary.model_bytes,
+        (MIXED[0].1.len() + MIXED[2].1.len()) as u64
+    );
+    assert_eq!(
+        summary.unpacked_size,
+        MIXED.iter().map(|(_, d)| d.len() as u64).sum::<u64>()
+    );
 }
 
 #[test]
@@ -820,12 +1201,25 @@ fn sevenz_decoder_memory_bound_is_enforced_before_anything_is_written() {
     let archive = dir.join("a.7z");
     make_7z(&archive, SAMPLE, None);
     // The default writer declares a multi-MiB LZMA2 dictionary.
-    assert_eq!(inspect_with(&archive, is_model, Some(64 * 1024)).status, InspectStatus::MemoryLimit);
-    assert_eq!(inspect_with(&archive, is_model, Some(256 * 1024 * 1024)).status, InspectStatus::Ok);
+    assert_eq!(
+        inspect_with(&archive, is_model, Some(64 * 1024)).status,
+        InspectStatus::MemoryLimit
+    );
+    assert_eq!(
+        inspect_with(&archive, is_model, Some(256 * 1024 * 1024)).status,
+        InspectStatus::Ok
+    );
     let dest = dir.join("ziel");
     let mut options = ExtractOptions::new(MAX_UNPACKED_BYTES);
     options.sevenz_memory_limit = Some(64 * 1024);
-    let result = extract_archive_with(&archive, ArchiveFormat::SevenZ, &dest, false, &options, &allow_all);
+    let result = extract_archive_with(
+        &archive,
+        ArchiveFormat::SevenZ,
+        &dest,
+        false,
+        &options,
+        &allow_all,
+    );
     assert!(matches!(result, Err(ArchiveError::MemoryLimit)));
     assert!(!dest.exists());
 }
@@ -853,8 +1247,14 @@ fn sevenz_decoder_memory_adds_up_over_a_coder_chain() {
         .unwrap();
     writer.finish().unwrap();
     // Each coder alone reserves 4 MiB; both run at once while the block is decoded.
-    assert_eq!(inspect_with(&archive, is_model, Some(6 * 1024 * 1024)).status, InspectStatus::MemoryLimit);
-    assert_eq!(inspect_with(&archive, is_model, Some(9 * 1024 * 1024)).status, InspectStatus::Ok);
+    assert_eq!(
+        inspect_with(&archive, is_model, Some(6 * 1024 * 1024)).status,
+        InspectStatus::MemoryLimit
+    );
+    assert_eq!(
+        inspect_with(&archive, is_model, Some(9 * 1024 * 1024)).status,
+        InspectStatus::Ok
+    );
 }
 
 #[test]
@@ -865,7 +1265,14 @@ fn an_expired_deadline_stops_extraction_and_cleans_up() {
     let dest = dir.join("ziel");
     let mut options = ExtractOptions::new(MAX_UNPACKED_BYTES);
     options.deadline = Some(std::time::Instant::now());
-    let result = extract_archive_with(&archive, ArchiveFormat::Zip, &dest, false, &options, &allow_all);
+    let result = extract_archive_with(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        &options,
+        &allow_all,
+    );
     assert!(matches!(result, Err(ArchiveError::TimedOut)));
     assert!(!dest.exists());
 }
@@ -884,7 +1291,10 @@ fn restricted_callers_refuse_a_7z_header_that_could_hold_millions_of_entries() {
             .unwrap();
     }
     writer.finish().unwrap();
-    assert_eq!(inspect_with(&archive, is_model, Some(256 * 1024 * 1024)).status, InspectStatus::TooLarge);
+    assert_eq!(
+        inspect_with(&archive, is_model, Some(256 * 1024 * 1024)).status,
+        InspectStatus::TooLarge
+    );
     // Without a bound (desktop) the header is still accepted up to its own limit.
     assert_eq!(inspect(&archive, is_model).status, InspectStatus::Ok);
 }
@@ -898,7 +1308,14 @@ fn a_raised_cancel_flag_stops_before_anything_is_created() {
     let cancel = std::sync::atomic::AtomicBool::new(true);
     let mut options = ExtractOptions::new(MAX_UNPACKED_BYTES);
     options.cancel = Some(&cancel);
-    let result = extract_archive_with(&archive, ArchiveFormat::Zip, &dest, false, &options, &allow_all);
+    let result = extract_archive_with(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        &options,
+        &allow_all,
+    );
     assert!(matches!(result, Err(ArchiveError::Cancelled)));
     assert!(!dest.exists());
 }
@@ -923,7 +1340,14 @@ fn cancelling_in_the_middle_removes_what_was_already_written() {
     let mut options = ExtractOptions::new(MAX_UNPACKED_BYTES);
     options.cancel = Some(&cancel);
     options.keep = Some(&keep);
-    let result = extract_archive_with(&archive, ArchiveFormat::Zip, &dest, false, &options, &allow_all);
+    let result = extract_archive_with(
+        &archive,
+        ArchiveFormat::Zip,
+        &dest,
+        false,
+        &options,
+        &allow_all,
+    );
     assert!(matches!(result, Err(ArchiveError::Cancelled)));
     assert_eq!(calls.get(), 2);
     assert!(!dest.exists());
@@ -940,7 +1364,10 @@ fn zip_with_more_declared_entries_than_allowed_is_refused_from_the_end_record() 
     let eocd = bytes.windows(4).rposition(|w| w == b"PK\x05\x06").unwrap();
     bytes[eocd + 10..eocd + 12].copy_from_slice(&60_000u16.to_le_bytes());
     fs::write(&archive, bytes).unwrap();
-    assert!(matches!(list_entries(&archive, ArchiveFormat::Zip), Err(ArchiveError::TooManyEntries)));
+    assert!(matches!(
+        list_entries(&archive, ArchiveFormat::Zip),
+        Err(ArchiveError::TooManyEntries)
+    ));
 }
 
 // ---------- Memory peak of 7z decoding ----------
@@ -968,7 +1395,15 @@ fn rss_child_extract_7z() {
     let before = vm_hwm_kb();
     let mut options = ExtractOptions::new(MAX_UNPACKED_BYTES);
     options.sevenz_memory_limit = Some(256 * 1024 * 1024);
-    extract_archive_with(&archive, ArchiveFormat::SevenZ, &dest, false, &options, &allow_all).unwrap();
+    extract_archive_with(
+        &archive,
+        ArchiveFormat::SevenZ,
+        &dest,
+        false,
+        &options,
+        &allow_all,
+    )
+    .unwrap();
     println!("RSS_DELTA_KB={}", vm_hwm_kb().saturating_sub(before));
 }
 
@@ -994,21 +1429,36 @@ fn sevenz_extraction_does_not_multiply_memory_with_worker_threads() {
     let dir = dir.0.as_path();
     let archive = dir.join("nullen.7z");
     let mut writer = sevenz_rust2::ArchiveWriter::create(&archive).unwrap();
-    writer.set_content_methods(vec![sevenz_rust2::encoder_options::Lzma2Options::from_level_mt(6, 4, 64 * 1024 * 1024).into()]);
+    writer.set_content_methods(vec![
+        sevenz_rust2::encoder_options::Lzma2Options::from_level_mt(6, 4, 64 * 1024 * 1024).into(),
+    ]);
     let zeros = std::io::repeat(0).take(256 * 1024 * 1024);
     writer
-        .push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("nullen.bin"), Some(zeros))
+        .push_archive_entry(
+            sevenz_rust2::ArchiveEntry::new_file("nullen.bin"),
+            Some(zeros),
+        )
         .unwrap();
     writer.finish().unwrap();
     let dest = dir.join("ziel");
     let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "archive::tests::rss_child_extract_7z", "--ignored", "--nocapture", "--test-threads=1"])
+        .args([
+            "--exact",
+            "archive::tests::rss_child_extract_7z",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env("KATALOG_RSS_ARCHIVE", &archive)
         .env("KATALOG_RSS_DEST", &dest)
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(output.status.success(), "{text}{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     // The harness prints "test <name> ... " in front of the child's own output.
     let delta: u64 = text
         .split("RSS_DELTA_KB=")
@@ -1020,8 +1470,15 @@ fn sevenz_extraction_does_not_multiply_memory_with_worker_threads() {
         .parse()
         .unwrap();
     println!("7z extraction peak growth: {} MiB", delta / 1024);
-    assert_eq!(fs::metadata(dest.join("nullen.bin")).unwrap().len(), 256 * 1024 * 1024);
-    assert!(delta < 64 * 1024, "peak resident memory grew by {} MiB", delta / 1024);
+    assert_eq!(
+        fs::metadata(dest.join("nullen.bin")).unwrap().len(),
+        256 * 1024 * 1024
+    );
+    assert!(
+        delta < 64 * 1024,
+        "peak resident memory grew by {} MiB",
+        delta / 1024
+    );
 }
 
 // ---------- tar: oversized extension headers and long paths (#76) ----------
@@ -1051,10 +1508,27 @@ fn tar_oversized_extension_headers_are_rejected_without_buffering() {
     ] {
         let path = dir.join("big.tar");
         fs::write(&path, tar_ext_header_only(kind, 256 * 1024 * 1024)).unwrap();
-        assert!(matches!(list_entries(&path, ArchiveFormat::Tar), Err(ArchiveError::MemoryLimit)), "{kind:?}");
-        assert_eq!(inspect(&path, |_| true).status, InspectStatus::MemoryLimit, "{kind:?}");
+        assert!(
+            matches!(
+                list_entries(&path, ArchiveFormat::Tar),
+                Err(ArchiveError::MemoryLimit)
+            ),
+            "{kind:?}"
+        );
+        assert_eq!(
+            inspect(&path, |_| true).status,
+            InspectStatus::MemoryLimit,
+            "{kind:?}"
+        );
         let dest = dir.join("out");
-        let result = extract_archive(&path, ArchiveFormat::Tar, &dest, false, MAX_UNPACKED_BYTES, &|_| true);
+        let result = extract_archive(
+            &path,
+            ArchiveFormat::Tar,
+            &dest,
+            false,
+            MAX_UNPACKED_BYTES,
+            &|_| true,
+        );
         assert!(matches!(result, Err(ArchiveError::MemoryLimit)), "{kind:?}");
     }
     // Same inside a compressed stream.
@@ -1066,10 +1540,24 @@ fn tar_oversized_extension_headers_are_rejected_without_buffering() {
     assert_eq!(inspect(&gz, |_| true).status, InspectStatus::MemoryLimit);
     // Just above the bound is rejected, at the bound it is read (and then ends early).
     let path = dir.join("edge.tar");
-    fs::write(&path, tar_ext_header_only(tar::EntryType::GNULongName, TAR_MAX_EXT_HEADER + 1)).unwrap();
-    assert!(matches!(list_entries(&path, ArchiveFormat::Tar), Err(ArchiveError::MemoryLimit)));
-    fs::write(&path, tar_ext_header_only(tar::EntryType::GNULongName, TAR_MAX_EXT_HEADER)).unwrap();
-    assert!(matches!(list_entries(&path, ArchiveFormat::Tar), Err(ArchiveError::Unreadable(_))));
+    fs::write(
+        &path,
+        tar_ext_header_only(tar::EntryType::GNULongName, TAR_MAX_EXT_HEADER + 1),
+    )
+    .unwrap();
+    assert!(matches!(
+        list_entries(&path, ArchiveFormat::Tar),
+        Err(ArchiveError::MemoryLimit)
+    ));
+    fs::write(
+        &path,
+        tar_ext_header_only(tar::EntryType::GNULongName, TAR_MAX_EXT_HEADER),
+    )
+    .unwrap();
+    assert!(matches!(
+        list_entries(&path, ArchiveFormat::Tar),
+        Err(ArchiveError::Unreadable(_))
+    ));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1087,7 +1575,12 @@ fn tar_long_but_normal_paths_still_work() {
     }
     // PAX extended header of normal size (as written by bsdtar / GNU tar --format=pax).
     let mut builder = tar::Builder::new(Vec::new());
-    builder.append_pax_extensions([("path", long300.as_bytes()), ("comment", b"hello".as_slice())]).unwrap();
+    builder
+        .append_pax_extensions([
+            ("path", long300.as_bytes()),
+            ("comment", b"hello".as_slice()),
+        ])
+        .unwrap();
     let mut header = tar::Header::new_ustar();
     header.set_path("kurz.stl").unwrap();
     header.set_size(7);
@@ -1111,7 +1604,10 @@ fn tar_path_over_4096_bytes_is_rejected() {
     fs::write(&path, tar_bytes(&[(ok.as_str(), b"x")])).unwrap();
     assert!(list_entries(&path, ArchiveFormat::Tar).is_ok());
     fs::write(&path, tar_bytes(&[(too_long.as_str(), b"x")])).unwrap();
-    assert!(matches!(list_entries(&path, ArchiveFormat::Tar), Err(ArchiveError::MemoryLimit)));
+    assert!(matches!(
+        list_entries(&path, ArchiveFormat::Tar),
+        Err(ArchiveError::MemoryLimit)
+    ));
     assert_eq!(inspect(&path, |_| true).status, InspectStatus::MemoryLimit);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -1138,7 +1634,9 @@ fn file_header(name: &str, size: u64) -> tar::Header {
 /// header claims `header_size` bytes; `body` is written as that entry's data.
 fn tar_with_pax(records: &[(&str, &[u8])], header_size: u64, body: &[u8]) -> Vec<u8> {
     let mut builder = tar::Builder::new(Vec::new());
-    builder.append_pax_extensions(records.iter().map(|(k, v)| (*k, *v))).unwrap();
+    builder
+        .append_pax_extensions(records.iter().map(|(k, v)| (*k, *v)))
+        .unwrap();
     let mut raw = builder.into_inner().unwrap();
     raw.truncate(raw.len() - 1024); // drop the end marker written by into_inner
     raw.extend_from_slice(file_header("modell.stl", header_size).as_bytes());
@@ -1149,14 +1647,22 @@ fn tar_with_pax(records: &[(&str, &[u8])], header_size: u64, body: &[u8]) -> Vec
 
 /// Runs list, inspect and extract on `raw` as .tar and .tar.gz and checks each
 /// result with `check`.
-fn for_tar_and_gz(dir: &Path, raw: &[u8], check: impl Fn(&str, Result<(), ArchiveError>, InspectStatus)) {
+fn for_tar_and_gz(
+    dir: &Path,
+    raw: &[u8],
+    check: impl Fn(&str, Result<(), ArchiveError>, InspectStatus),
+) {
     for (name, format, bytes) in [
         ("t.tar", ArchiveFormat::Tar, raw.to_vec()),
         ("t.tar.gz", ArchiveFormat::TarGz, gzip(raw)),
     ] {
         let path = dir.join(name);
         fs::write(&path, bytes).unwrap();
-        check(name, list_entries(&path, format).map(|_| ()), inspect(&path, |_| true).status);
+        check(
+            name,
+            list_entries(&path, format).map(|_| ()),
+            inspect(&path, |_| true).status,
+        );
         let dest = dir.join(format!("{name}.out"));
         let result = extract_archive(&path, format, &dest, false, MAX_UNPACKED_BYTES, &|_| true);
         check(name, result.map(|_| ()), inspect(&path, |_| true).status);
@@ -1173,7 +1679,10 @@ fn tar_pax_size_above_the_limit_is_rejected_before_reading() {
     let huge = (1u64 << 40).to_string();
     let raw = tar_with_pax(&[("size", huge.as_bytes())], 7, b"solid x");
     for_tar_and_gz(&dir, &raw, |name, result, status| {
-        assert!(matches!(result, Err(ArchiveError::LimitExceeded)), "{name}: {result:?}");
+        assert!(
+            matches!(result, Err(ArchiveError::LimitExceeded)),
+            "{name}: {result:?}"
+        );
         assert_eq!(status, InspectStatus::TooLarge, "{name}");
     });
     // The attack shape behind S19-001: PAX moves the crate 1 KiB further than
@@ -1191,7 +1700,10 @@ fn tar_pax_size_above_the_limit_is_rejected_before_reading() {
     raw.extend_from_slice(long.as_bytes());
     raw.extend_from_slice(&[b'a'; 4096]);
     for_tar_and_gz(&dir, &raw, |name, result, status| {
-        assert!(matches!(result, Err(ArchiveError::Unreadable(_))), "{name}: {result:?}");
+        assert!(
+            matches!(result, Err(ArchiveError::Unreadable(_))),
+            "{name}: {result:?}"
+        );
         assert_eq!(status, InspectStatus::Unreadable, "{name}");
     });
     let _ = fs::remove_dir_all(&dir);
@@ -1222,7 +1734,9 @@ fn tar_gnu_sparse_entries_are_rejected() {
         raw.extend_from_slice(&[0; 1024]);
         for_tar_and_gz(&dir, &raw, |name, result, status| {
             match &result {
-                Err(ArchiveError::Unsupported(msg)) => assert!(msg.contains("Sparse"), "{name}: {msg}"),
+                Err(ArchiveError::Unsupported(msg)) => {
+                    assert!(msg.contains("Sparse"), "{name}: {msg}")
+                }
                 other => panic!("{name} (chain {chain}): {other:?}"),
             }
             assert_eq!(status, InspectStatus::Unsupported, "{name}");
@@ -1256,7 +1770,9 @@ fn tar_pax_size_differing_from_the_header_is_rejected() {
 /// header size and a body of that length (7 bytes of data at most).
 fn tar_x_then_g(header_size: u64, body: &[u8]) -> Vec<u8> {
     let mut builder = tar::Builder::new(Vec::new());
-    builder.append_pax_extensions([("size", &b"7"[..])]).unwrap();
+    builder
+        .append_pax_extensions([("size", &b"7"[..])])
+        .unwrap();
     let mut raw = builder.into_inner().unwrap();
     raw.truncate(raw.len() - 1024);
     let mut global = tar::Header::new_ustar();
@@ -1318,9 +1834,15 @@ fn tar_long_name_and_pax_path_still_extract() {
     raw.truncate(raw.len() - 1024); // drop the end marker
     let mut builder = tar::Builder::new(Vec::new());
     builder
-        .append_pax_extensions([("path", long_x.as_bytes()), ("size", b"10".as_slice()), ("mtime", b"1700000000")])
+        .append_pax_extensions([
+            ("path", long_x.as_bytes()),
+            ("size", b"10".as_slice()),
+            ("mtime", b"1700000000"),
+        ])
         .unwrap();
-    builder.append(&file_header("kurz.stl", 10), &b"solid zwei"[..]).unwrap();
+    builder
+        .append(&file_header("kurz.stl", 10), &b"solid zwei"[..])
+        .unwrap();
     raw.extend_from_slice(&builder.into_inner().unwrap());
     for (name, format, bytes) in [
         ("ok.tar", ArchiveFormat::Tar, raw.clone()),
@@ -1334,8 +1856,14 @@ fn tar_long_name_and_pax_path_still_extract() {
         assert_eq!(inspect(&path, |_| true).status, InspectStatus::Ok, "{name}");
         let dest = dir.join(format!("{name}.out"));
         extract_archive(&path, format, &dest, false, MAX_UNPACKED_BYTES, &|_| true).unwrap();
-        let found: Vec<Vec<u8>> = walk_files(&dest).iter().map(|p| fs::read(p).unwrap()).collect();
-        assert!(found.contains(&b"solid eins".to_vec()) && found.contains(&b"solid zwei".to_vec()), "{name}");
+        let found: Vec<Vec<u8>> = walk_files(&dest)
+            .iter()
+            .map(|p| fs::read(p).unwrap())
+            .collect();
+        assert!(
+            found.contains(&b"solid eins".to_vec()) && found.contains(&b"solid zwei".to_vec()),
+            "{name}"
+        );
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -1359,7 +1887,11 @@ fn tar_extension_data_per_entry_is_capped() {
     // extension block before the entry is rejected by the guard itself.
     let dir = unique_dir("tarextchain");
     let mut raw = Vec::new();
-    for kind in [tar::EntryType::GNULongName, tar::EntryType::GNULongLink, tar::EntryType::XHeader] {
+    for kind in [
+        tar::EntryType::GNULongName,
+        tar::EntryType::GNULongLink,
+        tar::EntryType::XHeader,
+    ] {
         let mut header = tar::Header::new_gnu();
         header.set_path("././@LongLink").unwrap();
         header.set_entry_type(kind);
@@ -1378,7 +1910,10 @@ fn tar_extension_data_per_entry_is_capped() {
     raw.extend_from_slice(&[b'a'; 512]);
     raw.extend_from_slice(&[0; 1024]);
     for_tar_and_gz(&dir, &raw, |name, result, status| {
-        assert!(matches!(result, Err(ArchiveError::MemoryLimit)), "{name}: {result:?}");
+        assert!(
+            matches!(result, Err(ArchiveError::MemoryLimit)),
+            "{name}: {result:?}"
+        );
         assert_eq!(status, InspectStatus::MemoryLimit, "{name}");
     });
     let _ = fs::remove_dir_all(&dir);

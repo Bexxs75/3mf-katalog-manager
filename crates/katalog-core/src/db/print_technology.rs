@@ -50,7 +50,8 @@ pub fn print_technology(conn: &Connection) -> Result<PrintTechnology, DbError> {
 
 /// Stores the choice and notes that the question has been answered.
 pub fn set_print_technology(conn: &Connection, value: &str) -> Result<PrintTechnology, DbError> {
-    let technology = PrintTechnology::parse(value).ok_or_else(|| DbError::coded(ErrorCode::PrintTechnologyInvalid))?;
+    let technology = PrintTechnology::parse(value)
+        .ok_or_else(|| DbError::coded(ErrorCode::PrintTechnologyInvalid))?;
     set_setting(conn, SETTING_PRINT_TECHNOLOGY, technology.as_str())?;
     set_setting(conn, SETTING_PRINT_TECHNOLOGY_ASKED, "1")?;
     Ok(technology)
@@ -112,9 +113,17 @@ mod tests {
     #[test]
     fn read_answer_has_the_camel_case_shape_the_frontend_expects() {
         let conn = connect_in_memory().unwrap();
-        let json = |c: &Connection| serde_json::to_value(crate::read::get_print_technology(c).unwrap()).unwrap();
-        assert_eq!(json(&conn), serde_json::json!({"value": "both", "asked": false}));
+        let json = |c: &Connection| {
+            serde_json::to_value(crate::read::get_print_technology(c).unwrap()).unwrap()
+        };
+        assert_eq!(
+            json(&conn),
+            serde_json::json!({"value": "both", "asked": false})
+        );
         set_print_technology(&conn, "resin").unwrap();
-        assert_eq!(json(&conn), serde_json::json!({"value": "resin", "asked": true}));
+        assert_eq!(
+            json(&conn),
+            serde_json::json!({"value": "resin", "asked": true})
+        );
     }
 }

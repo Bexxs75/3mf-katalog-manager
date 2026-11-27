@@ -77,7 +77,10 @@ struct DatabaseLostAfterBatchOne {
     injected: bool,
 }
 impl files::ImportDb for DatabaseLostAfterBatchOne {
-    fn with_conn<R>(&mut self, f: impl FnOnce(&mut Connection) -> core::ImportResult<R>) -> core::ImportResult<R> {
+    fn with_conn<R>(
+        &mut self,
+        f: impl FnOnce(&mut Connection) -> core::ImportResult<R>,
+    ) -> core::ImportResult<R> {
         let result = f(&mut self.conn);
         if !self.injected
             && self.conn.is_autocommit()
@@ -346,7 +349,14 @@ fn a_folder_swapped_for_a_link_after_the_scan_does_not_lead_out_of_the_source_fo
         .unwrap();
     service.next().unwrap();
     let mut conn = db::connect_in_memory().unwrap();
-    run_models(&service, &job, &mut &mut conn, std::slice::from_ref(&listed), &[]).unwrap();
+    run_models(
+        &service,
+        &job,
+        &mut &mut conn,
+        std::slice::from_ref(&listed),
+        &[],
+    )
+    .unwrap();
     service.finish(&job, None);
     let result = job.result().unwrap();
     assert!(result.groups.imported.is_empty());
@@ -365,7 +375,15 @@ fn an_import_confined_to_a_source_folder_still_takes_its_ordinary_files() {
     let listed = source_root.join("box").join("part_1.stl");
     let service = ImportJobs::default();
     let job = service
-        .enqueue_confined(ImportSource::Files, None, false, None, JobInput::Models(vec![listed.clone()]), None, vec![source_root])
+        .enqueue_confined(
+            ImportSource::Files,
+            None,
+            false,
+            None,
+            JobInput::Models(vec![listed.clone()]),
+            None,
+            vec![source_root],
+        )
         .unwrap();
     service.next().unwrap();
     let mut conn = db::connect_in_memory().unwrap();

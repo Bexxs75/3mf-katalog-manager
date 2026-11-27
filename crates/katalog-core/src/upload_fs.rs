@@ -1,4 +1,5 @@
 //! Descriptor-relative filesystem operations for the web upload boundary.
+pub use crate::fs_portable::nfc;
 use std::{
     ffi::{CStr, CString},
     fs::File,
@@ -9,7 +10,6 @@ use std::{
     },
     path::{Component, Path},
 };
-pub use crate::fs_portable::nfc;
 pub struct Directory(File);
 // Contract adapter for `fs_portable::backend`; only additional impls.
 #[cfg(target_os = "linux")]
@@ -76,7 +76,11 @@ impl Directory {
             libc::openat(
                 self.0.as_raw_fd(),
                 name.as_ptr(),
-                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC,
+                libc::O_RDONLY
+                    | libc::O_NOFOLLOW
+                    | libc::O_NONBLOCK
+                    | libc::O_NOCTTY
+                    | libc::O_CLOEXEC,
             )
         };
         // O_NONBLOCK keeps a FIFO from blocking the open; the type check follows at once.
@@ -408,10 +412,14 @@ pub struct Names {
 impl Iterator for Names {
     type Item = io::Result<String>;
     fn next(&mut self) -> Option<Self::Item> {
-        if self.done { return None; }
+        if self.done {
+            return None;
+        }
         loop {
             // SAFETY: this iterator exclusively owns the live stream; errno is thread-local.
-            unsafe { *libc::__errno_location() = 0; }
+            unsafe {
+                *libc::__errno_location() = 0;
+            }
             let entry = unsafe { libc::readdir(self.dir) };
             if entry.is_null() {
                 self.done = true;
@@ -419,9 +427,14 @@ impl Iterator for Names {
                 return (errno != 0).then(|| Err(io::Error::from_raw_os_error(errno)));
             }
             let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
-            if name == c"." || name == c".." { continue; }
-            return Some(name.to_str().map(str::to_owned)
-                .map_err(|_| io::Error::from(io::ErrorKind::InvalidData)));
+            if name == c"." || name == c".." {
+                continue;
+            }
+            return Some(
+                name.to_str()
+                    .map(str::to_owned)
+                    .map_err(|_| io::Error::from(io::ErrorKind::InvalidData)),
+            );
         }
     }
 }
@@ -429,18 +442,27 @@ impl Iterator for Names {
 impl Drop for Names {
     fn drop(&mut self) {
         // SAFETY: ownership came from fdopendir and is released exactly once.
-        unsafe { libc::closedir(self.dir); }
+        unsafe {
+            libc::closedir(self.dir);
+        }
     }
 }
 #[cfg(target_os = "linux")]
 impl Directory {
     pub fn iter_names(&self) -> io::Result<Names> {
-        let fd = cvt(unsafe { libc::openat(self.0.as_raw_fd(), c".".as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) })?;
+        let fd = cvt(unsafe {
+            libc::openat(
+                self.0.as_raw_fd(),
+                c".".as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+            )
+        })?;
         let dir = unsafe { libc::fdopendir(fd) };
         if dir.is_null() {
             let error = io::Error::last_os_error();
-            unsafe { libc::close(fd); }
+            unsafe {
+                libc::close(fd);
+            }
             return Err(error);
         }
         Ok(Names { dir, done: false })
@@ -459,15 +481,24 @@ mod read_tests {
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
         let handle = Directory::open(&dir).unwrap();
         // With no writer a blocking open would hang the test.
-        assert_eq!(handle.read("pipe").unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            handle.read("pipe").unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
 
         std::fs::write(dir.join("journal"), b"{}").unwrap();
-        std::fs::set_permissions(dir.join("journal"), std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::set_permissions(dir.join("journal"), std::fs::Permissions::from_mode(0o600))
+            .unwrap();
         assert!(handle.read_private("journal", 16).is_ok());
-        assert_eq!(handle.read_private("journal", 1).unwrap_err().kind(), io::ErrorKind::InvalidData);
-        std::fs::set_permissions(dir.join("journal"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(
+            handle.read_private("journal", 1).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        std::fs::set_permissions(dir.join("journal"), std::fs::Permissions::from_mode(0o644))
+            .unwrap();
         assert!(handle.read_private("journal", 16).is_err());
-        std::fs::set_permissions(dir.join("journal"), std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::set_permissions(dir.join("journal"), std::fs::Permissions::from_mode(0o600))
+            .unwrap();
         std::fs::hard_link(dir.join("journal"), dir.join("second")).unwrap();
         assert!(handle.read_private("journal", 16).is_err());
     }

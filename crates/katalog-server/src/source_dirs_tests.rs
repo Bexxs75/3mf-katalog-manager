@@ -284,7 +284,11 @@ fn source_import_selection_skips_links_special_files_and_enforces_limits() {
     symlink("/proc", root.join("proc")).unwrap();
     symlink("/dev/null", root.join("device.stl")).unwrap();
     symlink(f.dir.join("outside"), root.join("escape")).unwrap();
-    assert!(std::process::Command::new("mkfifo").arg(root.join("pipe.stl")).status().unwrap().success());
+    assert!(std::process::Command::new("mkfifo")
+        .arg(root.join("pipe.stl"))
+        .status()
+        .unwrap()
+        .success());
     let selected = f.fs().import_selection(0, "").unwrap();
     assert_eq!(selected.files, vec![(root.join("ok.stl"), 5)]);
     std::fs::create_dir_all(root.join("a/b/c/d")).unwrap();
