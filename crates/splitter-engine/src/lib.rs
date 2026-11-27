@@ -22,6 +22,7 @@ mod caps;
 pub mod geometry;
 mod jobs;
 pub mod mesh_io;
+mod ops_fit_to_printer;
 mod project;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -256,6 +257,18 @@ impl Session {
                     Err(e) => self.out.error(Some(id), e),
                 };
             }
+            cmd::FIT_TO_PRINTER | cmd::PLAN_FIT => {
+                let preview = command == cmd::PLAN_FIT;
+                return match args::<splitter_protocol::FitToPrinterArgs>(raw) {
+                    Ok(fit) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_fit_to_printer::run(fit, preview, max, cancel, progress)
+                        })
+                    }
+                    Err(e) => self.out.error(Some(id), e),
+                };
+            }
             cmd::CUT_PLANE => {
                 let Some(backend) =
                     geometry::backend().filter(|b| b.offers(splitter_protocol::OP_PLANE_CUT))
@@ -327,6 +340,8 @@ impl Session {
             cmd::SHUTDOWN,
             cmd::CANCEL,
             cmd::CHECKSUM,
+            cmd::FIT_TO_PRINTER,
+            cmd::PLAN_FIT,
         ]
         .iter()
         .map(|c| c.to_string())

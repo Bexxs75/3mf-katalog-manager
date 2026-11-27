@@ -141,3 +141,81 @@ Crate: MIT. Neue direkte Abhängigkeiten: ausschließlich Workspace-Crates
 `splitter-3mf` (MIT) und `splitter-paint` (MIT). Vorhanden: `splitter-protocol`,
 `splitter-kernel`, `splitter-mesh` (MIT), `serde`/`serde_json`/`sha2` (MIT/Apache-2.0).
 Die Abhängigkeiten des 3MF-/Kernel-Crates dokumentieren deren eigene READMEs.
+
+## `plan_fit` und `fit_to_printer` (I2c)
+
+```json
+{"id":3,"cmd":"plan_fit","args":{"input":"/tmp/source.3mf","printer":{"name":"Werkstatt","kind":"filament","bed":{"shape":"rect","width":220,"depth":220},"height":250,"margin":2,"keepOuts":[],"catalog":null},"options":{}}}
+{"id":4,"cmd":"fit_to_printer","args":{"input":"/tmp/source.3mf","outputDir":"/tmp/empty-output","printer":{"name":"Delta","kind":"filament","bed":{"shape":"circle","diameter":200},"height":250,"margin":2,"keepOuts":[{"outline":[[60,60],[90,60],[90,90],[60,90]]}],"catalog":null},"options":{"maxParts":64}}}
+```
+
+`printer` ist unverändert das JSON von `splitter_fit::PrinterSpec`; `options`
+entspricht `FitOptions`. Fehlende Optionsfelder verwenden dessen Defaults
+(freie Ausrichtung, freie Bettdrehung, Schnittflächenbonus 0,25, max. 64 Teile).
+Der Randabstand steht in **`printer.margin`**, nicht in `FitOptions`.
+Rechteckbetten beginnen bei (0,0), Rundbetten sind um (0,0) zentriert.
+`maxParts` gilt über alle Objekte; erlaubt sind 1 bis zum Protokollmaximum.
+`samples` ist auf 2–4096 begrenzt, `minPartMm` muss positiv sein; Wandstärke und
+Gewichte müssen endlich und nicht negativ sein.
+
+Die Antwort enthält `runId`, `alreadyFits`, `parts` (Anzahl geschriebener Teile),
+`plans` und `files`. `plans` enthält pro Quellobjekt `{objectId, plan}`; `plan`
+ist das vollständige `CutPlan`-JSON mit Ebenen, Baum, geplanten Teilen,
+`fits`/`placement` je Teil sowie nummerierten Flächen und Labels.
+Die Vorschau schreibt keine Dateien und braucht keinen Ausgabeordner. Nicht
+passende Teile bleiben in der Vorschau mit `fits:false` sichtbar; die Ausführung
+lehnt sie ab. Wenn alle Objekte ohne Schnitt passen, lautet die erfolgreiche
+Antwort `alreadyFits:true`, `parts:0`, `files:[]` (kein `NothingToCut`-Fehler).
+
+Die Ausführung schreibt **eine Datei pro Teil**, 3MF für 3MF-Eingaben und STL
+für STL-Eingaben, jeweils `part-NN.3mf` bzw. `part-NN.stl` gemäß I2-Präambel.
+`files` enthält Dateiname, Teil-/Quellobjekt-Id, Volumen, Dreieckszahl,
+Dichtheitsprüfung, Bett-Bounding-Box, `placement` und `caps`. Deckel haben
+zusätzlich `label` (`A12`/`B12`); die Paarung entspricht I2a (nur eindeutige,
+deckungsgleiche finale Regionen). Flächennummern gelten innerhalb des Quellobjekts.
+Deckelkoordinaten und Plan liegen in **Quell-Weltkoordinaten vor Platzierung**.
+`placement` ist die 12-elementige 3MF-Matrix von dort zum Bett; so können auch
+Deckelschwerpunkte und Normalen eindeutig in die Vorschau transformiert werden.
+
+`execute_plan` selbst liefert unplatzierte Netze. Die Engine übernimmt die
+geplante Bettlage anschließend, prüft sie gegen Drucker und Sperrzonen und
+speichert bei 3MF die zusammengesetzte Build-Transformation. Die Netzkoordinaten
+bleiben im lokalen Quellrahmen; Herkunft und Assembly-Ansicht bleiben auf das
+Original bezogen. `Metadata/modell_splitter.json` erhält die neue Platzierung.
+STL enthält die bereits transformierten Koordinaten. Die Teile liegen auf
+separaten Dateien/virtuellen Betten; es findet kein gemeinsames Nesting statt.
+
+Planung und Ausführung verwenden einen `GeomKernel`-zu-`Slicer`-Adapter für den
+eigenen Ebenenkernel. Bei der Planung sind Attribute reine Flächenmarker; bei der
+Ausführung transportiert eine interne Tabelle Farben und `FaceTag` getrennt.
+Deckel verwenden `CapAttr::Majority` wie I2a. Keine Boolean-Operation erforderlich.
+Das Engine-Feature `manifold` aktiviert Kernel und `splitter-adapters`; für
+Release-Pakete bleibt es Pflicht. Ein zusätzlicher Test prüft denselben Adapter
+mit Manifold, wenn das Feature gebaut wird.
+
+Fortschrittsstufen: `read`, `plan`, `cut`, `write`. Abbruch wird zusätzlich vor
+jedem Slicer-Aufruf geprüft; längere Profil-/Orientierungssuchen im Planner sind
+nicht unterbrechbar. Bei Abbruch oder Schreibfehler werden eigene Ausgaben
+entfernt; `create_new` schützt fremde Dateien.
+
+Fehler verwenden bestehende Codes plus maschinenlesbare `detail`-Schlüssel:
+
+- `bad_request`: `invalid_printer`, `invalid_printer_dimensions`,
+  `invalid_keep_out`, `invalid_fit_options`, `missing_output_dir`.
+- `bad_request` / `placement_blocked`: kein nutzbarer Bettbereich.
+- `too_many_parts`: globales Limit oder Planner-Teilelimit erreicht.
+- `geometry_failed` / `part_does_not_fit` bzw. `placement_blocked`:
+  nicht platzierbares Teil, mit `params.objectId` und nullbasiertem `params.part`.
+- `geometry_failed` / `plan_failed`, `execute_plan_failed`:
+  Planfehler oder Ausführung stimmt nicht mit Vorschau überein.
+  Vorschauwarnungen verwenden `cut_failed` bzw. `no_cut_candidate`.
+
+Die I2a-Grenzen für Mehrfachinstanzen, Modifier, Farb-Bemalung und Projekt-Export
+bleiben bestehen. Sperrzonen werden konservativ über die Platzierungslogik des
+Fit-Crates geprüft; ein fehlgeschlagener Plan beweist keine geometrische
+Unmöglichkeit aller denkbaren Schnitte. Eine Meldung `placement_blocked` bei
+vorhandenen Sperrzonen unterscheidet nicht beweisbar zwischen Sperrzone und einer
+zusätzlichen Maß-/Mindestteil-Beschränkung.
+
+Neue Workspace-Abhängigkeiten: `splitter-fit`, optional `splitter-adapters`,
+für Tests `splitter-testkit` (alle MIT). Keine neue externe Bibliothek.

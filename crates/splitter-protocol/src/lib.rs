@@ -43,7 +43,12 @@ pub const DEFAULT_MAX_FILE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// Command names. Everything starting with `debug.` exists only when the engine
 /// was started with [`DEBUG_ENV`] set; tests use them to provoke slow, crashing
 /// or misbehaving engines.
+pub mod fit_to_printer;
+pub use fit_to_printer::*;
+
 pub mod cmd {
+    pub const FIT_TO_PRINTER: &str = "fit_to_printer";
+    pub const PLAN_FIT: &str = "plan_fit";
     pub const HELLO: &str = "hello";
     pub const VERSION: &str = "version";
     pub const CAPABILITIES: &str = "capabilities";

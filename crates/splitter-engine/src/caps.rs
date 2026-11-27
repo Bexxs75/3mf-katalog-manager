@@ -6,6 +6,19 @@ use splitter_protocol::{CapInfo, CapPair};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn regions(piece: &splitter_kernel::Piece, tree: &CutTree, leaf: usize) -> Vec<CapInfo> {
+    regions_with(piece, leaf, |number| {
+        tree.face(number).expect("tree face").cut
+    })
+    .into_iter()
+    .map(|(_, cap)| cap)
+    .collect()
+}
+
+pub(crate) fn regions_with(
+    piece: &splitter_kernel::Piece,
+    leaf: usize,
+    cut_for: impl Fn(u32) -> usize,
+) -> Vec<(u32, CapInfo)> {
     let mut edges = BTreeMap::<(FaceTag, u32, u32), Vec<usize>>::new();
     let mut remaining = BTreeSet::new();
     for (i, &tag) in piece.faces.iter().enumerate() {
@@ -21,9 +34,7 @@ pub(crate) fn regions(piece: &splitter_kernel::Piece, tree: &CutTree, leaf: usiz
     let mut caps = Vec::new();
     while let Some(seed) = remaining.pop_first() {
         let tag = piece.faces[seed];
-        let face = tree
-            .face(tag.cap_number().expect("numbered cap"))
-            .expect("tree face");
+        let number = tag.cap_number().expect("numbered cap");
         let mut todo = vec![seed];
         let mut area = 0.0;
         let mut centre = [0.0; 3];
@@ -48,14 +59,17 @@ pub(crate) fn regions(piece: &splitter_kernel::Piece, tree: &CutTree, leaf: usiz
         }
         let norm = length(normal);
         if area > 0.0 && norm > 0.0 {
-            caps.push(CapInfo {
-                cap_id: format!("leaf-{leaf}:face-{}:region-{}", face.number, caps.len()),
-                plane: face.cut,
-                area_mm2: area,
-                centroid: centre.map(|v| v / area),
-                normal: normal.map(|v| v / norm),
-                pair: None,
-            });
+            caps.push((
+                number,
+                CapInfo {
+                    cap_id: format!("leaf-{leaf}:face-{}:region-{}", number, caps.len()),
+                    plane: cut_for(number),
+                    area_mm2: area,
+                    centroid: centre.map(|v| v / area),
+                    normal: normal.map(|v| v / norm),
+                    pair: None,
+                },
+            ));
         }
     }
     caps
