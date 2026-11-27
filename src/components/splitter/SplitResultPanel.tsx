@@ -1,6 +1,6 @@
 import { useId, type ReactNode, type RefObject } from 'react';
 import { useT } from '../../i18n/LanguageContext';
-import type { SavedParts, SplitPart, SplitResult } from '../../lib/api/splitter';
+import type { SavedParts, SplitPart, SplitOutput } from '../../lib/api/splitter';
 import { partLabel } from '../../lib/splitPlanes';
 import type { KeepParts } from './PlaneCutPanel';
 
@@ -15,7 +15,7 @@ const dims = (part: SplitPart) => [0, 1, 2].map(k => Math.round(part.bboxMax[k] 
 
 interface Props {
   headingRef: RefObject<HTMLHeadingElement | null>;
-  result: SplitResult;
+  result: SplitOutput;
   chosen: Set<number>;
   onChosen: (next: Set<number>) => void;
   name: string;
@@ -33,6 +33,7 @@ interface Props {
 export function SplitResultPanel({ headingRef, result, chosen, onChosen, name, onName, placeholder, link, onLink, saving, saved, error }: Props) {
   const t = useT();
   const id = useId();
+  const fileOutput = 'files' in result;
   const toggle = (index: number, on: boolean) => {
     const next = new Set(chosen);
     if (on) next.add(index); else next.delete(index);
@@ -41,12 +42,17 @@ export function SplitResultPanel({ headingRef, result, chosen, onChosen, name, o
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-3">
       <h3 ref={headingRef} id={`${id}-title`} tabIndex={-1} className="m-0 text-body font-semibold">
-        {t('splitResultTitle').replace('{0}', String(result.parts.length))}
+        {t('splitResultTitle').replace('{0}', String(fileOutput ? result.files.length : result.parts.length))}
       </h3>
-      {!result.exact && <p role="note" className="m-0 px-3 py-2 rounded-[3px] border border-[var(--crit)] text-small">{t('splitResultNotExact')}</p>}
+      {!fileOutput && !result.exact && <p role="note" className="m-0 px-3 py-2 rounded-[3px] border border-[var(--crit)] text-small">{t('splitResultNotExact')}</p>}
       <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultHint')}</p>
       <ul className="m-0 p-0 list-none space-y-1">
-        {result.parts.map(part => (
+        {fileOutput ? result.files.map((file, index) => <li key={index}>
+          <label className="flex items-start gap-2 px-2 py-1.5 rounded-[3px] border border-[var(--line)] text-small">
+            <input type="checkbox" className="mt-0.5" checked={chosen.has(index)} onChange={e => toggle(index, e.target.checked)} />
+            <span className="min-w-0 break-all">{file}</span>
+          </label>
+        </li>) : result.parts.map(part => (
           <li key={part.index}>
             <label className="flex items-start gap-2 px-2 py-1.5 rounded-[3px] border border-[var(--line)] text-small">
               <input type="checkbox" className="mt-0.5" checked={chosen.has(part.index)} onChange={e => toggle(part.index, e.target.checked)} />
@@ -85,7 +91,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onChosen, name, o
         )}
         {error && !saving && <p role="alert" className="m-0 text-[var(--crit)]">{error}</p>}
       </div>
-      <p className="m-0 text-caption text-[var(--ink-3)]">{t('splitResultBackend').replace('{0}', result.backend)}</p>
+      {!fileOutput && <p className="m-0 text-caption text-[var(--ink-3)]">{t('splitResultBackend').replace('{0}', result.backend)}</p>}
     </section>
   );
 }

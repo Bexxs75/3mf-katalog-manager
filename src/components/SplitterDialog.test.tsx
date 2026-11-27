@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
 import { SplitterDialog } from './SplitterDialog';
@@ -46,6 +46,7 @@ beforeEach(() => {
   vi.mocked(addons.getSplitterEngineInfo).mockReset().mockResolvedValue(info);
   vi.mocked(invoke).mockReset().mockResolvedValue(new ArrayBuffer(8));
   vi.mocked(splitter.cutPlane).mockReset();
+  vi.mocked(splitter.runSplitOp).mockReset().mockResolvedValue({ sessionId: null, files: [], result: { objects: [] } });
   vi.mocked(splitter.discardSplit).mockReset().mockResolvedValue();
   vi.mocked(splitter.cancelSplit).mockReset().mockResolvedValue();
   vi.mocked(splitter.saveSplitToCatalog).mockReset();
@@ -86,7 +87,7 @@ describe('SplitterDialog', () => {
     expect(screen.getByRole('button', { name: de.splitPlaneRemoveLabel.replace('{0}', '1') })).toBeDisabled();
   });
 
-  it('switches tools with the arrow keys; the later tools cannot run yet', async () => {
+  it('switches tools with the arrow keys and explains connectors without a cut', async () => {
     open();
     await screen.findByTestId('preview');
     const [plane] = screen.getAllByRole('tab');
@@ -95,11 +96,13 @@ describe('SplitterDialog', () => {
     const color = screen.getByRole('tab', { name: new RegExp(de.splitToolColor) });
     expect(color).toHaveAttribute('aria-selected', 'true');
     expect(color).toHaveFocus();
-    expect(screen.getByRole('tabpanel')).toHaveTextContent(de.splitToolLater);
+    await screen.findByText(de.splitNoPaint);
     expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
     fireEvent.keyDown(color, { key: 'End' });
     expect(screen.getByRole('tab', { name: new RegExp(de.splitToolConnectors) })).toHaveFocus();
-    expect(screen.getByLabelText(de.splitConnClearance)).toHaveValue(0.2);
+    expect(screen.getByText(de.splitFirstCut)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: de.splitToolPlane }));
+    expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
   });
 
   it('cuts with progress, then the result replaces the tabs and parts are saved to the catalog', async () => {
@@ -161,13 +164,12 @@ describe('SplitterDialog', () => {
     expect(screen.getByRole('tablist')).toBeInTheDocument();
   });
 
-  it('points to the add-ons when the splitter is not installed', async () => {
+  it('offers retry without an add-on installation prompt when the engine is unavailable', async () => {
     vi.mocked(addons.getSplitterEngineInfo).mockRejectedValue({ message: 'addonNotInstalled', expected: true });
-    const props = open();
-    const alert = await screen.findByRole('alert');
-    expect(within(alert).getByText(de.splitNotInstalledTitle)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: de.splitterGoToAddons }));
-    expect(props.onOpenAddons).toHaveBeenCalled();
+    open();
+    expect(await screen.findByText(de.splitEngineUnavailable)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: de.splitterGoToAddons })).toBeNull();
+    expect(screen.getByRole('button', { name: de.splitterRetry })).toBeEnabled();
   });
 
   it('says so when the engine cannot cut yet', async () => {
@@ -177,4 +179,48 @@ describe('SplitterDialog', () => {
     await screen.findByTestId('preview');
     expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
   });
+});
+
+it('saves generic output by files index and retains the cut for the connector fallback', async () => {
+  vi.mocked(splitter.cutPlane).mockResolvedValue(result);
+  const p = open();
+  fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+  await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
+  fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
+  fireEvent.click(screen.getByRole('tab', { name: /Verbinder/ }));
+  expect(screen.getByText(de.splitCapsMissing)).toBeInTheDocument();
+  expect(screen.queryByText(de.splitFirstCut)).toBeNull();
+  expect(splitter.discardSplit).not.toHaveBeenCalled();
+  // A mesh edit uses the same result panel and save/export paths.
+  vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: null, files: [], result: { objects: [{ objectId: 1, report: { holes: [], open_edges: { count: 0 }, parts: [{}], self_intersections: { count: 0 }, watertight: true } }] } });
+  fireEvent.click(screen.getByRole('button', { name: de.splitCheckModel }));
+  await screen.findByText(de.splitHoles);
+  vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: 'edited', files: ['z.3mf', 'a.3mf'], result: { files: ['a.3mf', 'z.3mf'], objects: [] } });
+  fireEvent.click(screen.getByRole('button', { name: de.splitRepair }));
+  await screen.findByRole('checkbox', { name: 'z.3mf' });
+  expect(screen.queryByRole('tablist')).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'z.3mf' }));
+  vi.mocked(splitter.exportSplitParts).mockResolvedValue(null);
+  fireEvent.click(screen.getByRole('button', { name: de.splitExport }));
+  expect(splitter.exportSplitParts).toHaveBeenCalledWith('edited', [1], '3mf', '');
+  await waitFor(() => expect(screen.getByRole('button', { name: de.splitSaveToCatalog })).toBeEnabled());
+  vi.mocked(splitter.saveSplitToCatalog).mockResolvedValue({ folder: '/k', fileNames: ['a.3mf'], fileIds: ['8'], bundleId: 'b', imported: null });
+  fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
+  expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('edited', [1], '3mf', true, '');
+  await waitFor(() => expect(p.onSaved).toHaveBeenCalled());
+});
+
+it('locks the other tools while a header mesh check is running', async () => {
+  let resolve!: (r: splitter.SplitOpResponse<splitter.CheckMeshResult>) => void;
+  vi.mocked(splitter.runSplitOp).mockImplementation(() => new Promise(r => { resolve = r; }));
+  open();
+  await screen.findByTestId('preview');
+  fireEvent.click(screen.getByRole('button', { name: de.splitCheckModel }));
+  expect(screen.getByRole('progressbar')).toBeInTheDocument();
+  expect(screen.getByLabelText(de.splitPosition)).toBeDisabled();
+  expect(screen.getByRole('tab', { name: /Nach Farbe/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: de.splitterClose })).toBeDisabled();
+  expect(screen.getByRole('button', { name: de.splitCancelRun })).toBeEnabled();
+  await act(async () => resolve({ sessionId: null, files: [], result: { objects: [] } }));
+  expect(screen.getByRole('button', { name: de.splitterClose })).toBeEnabled();
 });
