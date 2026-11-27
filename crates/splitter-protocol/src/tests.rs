@@ -4,11 +4,30 @@ use std::io::Cursor;
 
 #[test]
 fn messages_have_the_documented_wire_shape() {
-    let result = Message::Result { id: 3, data: json!({"pong": true}) };
-    assert_eq!(serde_json::to_value(&result).unwrap(), json!({"type": "result", "id": 3, "data": {"pong": true}}));
-    let progress = Message::Progress { id: 4, progress: Progress { done: 10, total: Some(20), stage: "read".into() } };
-    assert_eq!(serde_json::to_value(&progress).unwrap(), json!({"type": "progress", "id": 4, "done": 10, "total": 20, "stage": "read"}));
-    let error = Message::Error { id: None, error: EngineError::new(ErrorKind::LineTooLong).param("max", 5) };
+    let result = Message::Result {
+        id: 3,
+        data: json!({"pong": true}),
+    };
+    assert_eq!(
+        serde_json::to_value(&result).unwrap(),
+        json!({"type": "result", "id": 3, "data": {"pong": true}})
+    );
+    let progress = Message::Progress {
+        id: 4,
+        progress: Progress {
+            done: 10,
+            total: Some(20),
+            stage: "read".into(),
+        },
+    };
+    assert_eq!(
+        serde_json::to_value(&progress).unwrap(),
+        json!({"type": "progress", "id": 4, "done": 10, "total": 20, "stage": "read"})
+    );
+    let error = Message::Error {
+        id: None,
+        error: EngineError::new(ErrorKind::LineTooLong).param("max", 5),
+    };
     assert_eq!(
         serde_json::to_value(&error).unwrap(),
         json!({"type": "error", "id": null, "error": {"code": "line_too_long", "messageKey": "splitterErrLineTooLong", "params": {"max": "5"}}})
@@ -23,7 +42,14 @@ fn messages_have_the_documented_wire_shape() {
 #[test]
 fn requests_without_args_parse() {
     let request: Request = serde_json::from_str(r#"{"id":1,"cmd":"ping"}"#).unwrap();
-    assert_eq!(request, Request { id: 1, cmd: "ping".into(), args: Value::Null });
+    assert_eq!(
+        request,
+        Request {
+            id: 1,
+            cmd: "ping".into(),
+            args: Value::Null
+        }
+    );
     assert_eq!(encode_line(&request), "{\"id\":1,\"cmd\":\"ping\"}\n");
 }
 
@@ -35,8 +61,12 @@ fn error_codes_are_stable_and_unknown_codes_still_parse() {
         assert!(kind.message_key().starts_with("splitterErr"));
         assert_eq!(serde_json::from_value::<ErrorKind>(text).unwrap(), *kind);
     }
-    assert_eq!(serde_json::from_value::<ErrorKind>(json!("something_new")).unwrap(), ErrorKind::Unknown);
-    let keys: std::collections::HashSet<_> = ErrorKind::ALL.iter().map(|k| k.message_key()).collect();
+    assert_eq!(
+        serde_json::from_value::<ErrorKind>(json!("something_new")).unwrap(),
+        ErrorKind::Unknown
+    );
+    let keys: std::collections::HashSet<_> =
+        ErrorKind::ALL.iter().map(|k| k.message_key()).collect();
     assert_eq!(keys.len(), ErrorKind::ALL.len());
 }
 
@@ -53,20 +83,35 @@ fn negotiation_picks_the_highest_common_version() {
 fn line_reader_splits_limits_and_resynchronises() {
     let input = b"short\r\nexactly10!\nthis line is too long\nafter\nlast-without-newline";
     let mut reader = std::io::BufReader::with_capacity(4, Cursor::new(&input[..]));
-    assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::Complete(b"short".to_vec()));
-    assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::Complete(b"exactly10!".to_vec()));
+    assert_eq!(
+        read_line_limited(&mut reader, 10).unwrap(),
+        Line::Complete(b"short".to_vec())
+    );
+    assert_eq!(
+        read_line_limited(&mut reader, 10).unwrap(),
+        Line::Complete(b"exactly10!".to_vec())
+    );
     assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::TooLong);
-    assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::Complete(b"after".to_vec()));
+    assert_eq!(
+        read_line_limited(&mut reader, 10).unwrap(),
+        Line::Complete(b"after".to_vec())
+    );
     assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::TooLong);
     assert_eq!(read_line_limited(&mut reader, 10).unwrap(), Line::Eof);
     let mut empty = Cursor::new(&b"\n"[..]);
-    assert_eq!(read_line_limited(&mut empty, 10).unwrap(), Line::Complete(Vec::new()));
+    assert_eq!(
+        read_line_limited(&mut empty, 10).unwrap(),
+        Line::Complete(Vec::new())
+    );
     assert_eq!(read_line_limited(&mut empty, 10).unwrap(), Line::Eof);
 }
 
 #[test]
 fn paths_never_reach_the_log() {
-    assert_eq!(redact_paths("cannot open /home/user/secret.3mf now"), "cannot open <path> now");
+    assert_eq!(
+        redact_paths("cannot open /home/user/secret.3mf now"),
+        "cannot open <path> now"
+    );
     assert_eq!(redact_paths(r"failed C:\Users\me\x.stl"), "failed <path>");
     assert_eq!(redact_paths("D:relative too"), "<path> too");
     assert_eq!(redact_paths("plain words stay"), "plain words stay");
@@ -86,7 +131,10 @@ fn truncation_respects_character_boundaries() {
 const MESSAGE_KEY_LIST: &str = include_str!("../../../src/lib/splitterErrorKeys.json");
 
 fn message_key_list_json() -> String {
-    let keys: Vec<String> = ErrorKind::ALL.iter().map(|k| format!("  \"{}\"", k.message_key())).collect();
+    let keys: Vec<String> = ErrorKind::ALL
+        .iter()
+        .map(|k| format!("  \"{}\"", k.message_key()))
+        .collect();
     format!("[\n{}\n]\n", keys.join(",\n"))
 }
 
@@ -102,7 +150,8 @@ fn message_key_list_matches_the_error_kinds() {
 #[test]
 #[ignore]
 fn regenerate_message_key_list() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/lib/splitterErrorKeys.json");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../src/lib/splitterErrorKeys.json");
     std::fs::write(path, message_key_list_json()).unwrap();
 }
 
@@ -118,8 +167,16 @@ fn cut_requests_have_the_documented_wire_shape() {
     assert!(!args.separate_pieces);
     assert_eq!(args.planes[0].origin, [0.0, 0.0, 5.0]);
     let part = CutPartInfo {
-        file: "part-01.stl".into(), triangles: 12, volume_mm3: 1.5, bbox_min: [0.0; 3], bbox_max: [1.0; 3],
-        sides: vec![1, -1], watertight: true,
+        part_id: None,
+        object_id: None,
+        caps: vec![],
+        file: "part-01.stl".into(),
+        triangles: 12,
+        volume_mm3: 1.5,
+        bbox_min: [0.0; 3],
+        bbox_max: [1.0; 3],
+        sides: vec![1, -1],
+        watertight: true,
     };
     let value = serde_json::to_value(&part).unwrap();
     assert_eq!(value["volumeMm3"], json!(1.5));
@@ -129,11 +186,61 @@ fn cut_requests_have_the_documented_wire_shape() {
 
 #[test]
 fn planes_normalise_and_reject_what_is_no_plane() {
-    let plane = CutPlane { origin: [1.0, 2.0, 3.0], normal: [0.0, 0.0, 4.0] }.normalized().unwrap();
+    let plane = CutPlane {
+        origin: [1.0, 2.0, 3.0],
+        normal: [0.0, 0.0, 4.0],
+    }
+    .normalized()
+    .unwrap();
     assert_eq!(plane.normal, [0.0, 0.0, 1.0]);
     assert!((plane.distance([5.0, 5.0, 10.0]) - 7.0).abs() < 1e-12);
     assert!(plane.distance([0.0, 0.0, 0.0]) < 0.0);
-    assert!(CutPlane { origin: [0.0; 3], normal: [0.0; 3] }.normalized().is_none());
-    assert!(CutPlane { origin: [f64::NAN, 0.0, 0.0], normal: [1.0, 0.0, 0.0] }.normalized().is_none());
-    assert!(CutPlane { origin: [0.0; 3], normal: [f64::INFINITY, 0.0, 0.0] }.normalized().is_none());
+    assert!(CutPlane {
+        origin: [0.0; 3],
+        normal: [0.0; 3]
+    }
+    .normalized()
+    .is_none());
+    assert!(CutPlane {
+        origin: [f64::NAN, 0.0, 0.0],
+        normal: [1.0, 0.0, 0.0]
+    }
+    .normalized()
+    .is_none());
+    assert!(CutPlane {
+        origin: [0.0; 3],
+        normal: [f64::INFINITY, 0.0, 0.0]
+    }
+    .normalized()
+    .is_none());
+}
+
+#[test]
+fn v2_additions_keep_v1_results_readable() {
+    let value = json!({"parts":[{"file":"part-01.stl","triangles":12,"volumeMm3":1,
+        "bboxMin":[0,0,0],"bboxMax":[1,1,1],"sides":[1],"watertight":true}],
+        "backend":"legacy 1","exact":true,"capped":true});
+    let result: CutPlaneResult = serde_json::from_value(value).unwrap();
+    assert_eq!(result.run_id, None);
+    assert_eq!(result.parts[0].part_id, None);
+    assert_eq!(result.parts[0].object_id, None);
+    assert!(result.parts[0].caps.is_empty());
+    assert_eq!(
+        negotiate(ProtocolRange { min: 1, max: 1 }, ProtocolRange::SUPPORTED),
+        Some(1)
+    );
+    assert_eq!(
+        negotiate(ProtocolRange { min: 1, max: 2 }, ProtocolRange::SUPPORTED),
+        Some(2)
+    );
+    let caps: Capabilities =
+        serde_json::from_value(json!({"commands":[],"geometry":null})).unwrap();
+    assert!(caps.formats.is_empty());
+    let args = json!({"input":"/source.3mf","outputDir":"/out","planes":[],"outputFormat":"3mf"});
+    assert_eq!(
+        serde_json::from_value::<CutPlaneArgs>(args)
+            .unwrap()
+            .output_format,
+        Some(OutputFormat::ThreeMf)
+    );
 }

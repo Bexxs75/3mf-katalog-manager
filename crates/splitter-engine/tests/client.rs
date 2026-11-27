@@ -15,7 +15,9 @@ const ENGINE: &str = env!("CARGO_BIN_EXE_mf-splitter-engine");
 fn options(debug: bool) -> ClientOptions {
     let mut options = ClientOptions::new("tests", "0.0.0");
     if debug {
-        options.env.push((splitter_protocol::DEBUG_ENV.into(), "1".into()));
+        options
+            .env
+            .push((splitter_protocol::DEBUG_ENV.into(), "1".into()));
     }
     options
 }
@@ -27,7 +29,8 @@ fn spawn(debug: bool) -> EngineClient {
 fn alive(pid: u32) -> bool {
     // Only meaningful on Linux; elsewhere the tests rely on `kill` having waited.
     if cfg!(target_os = "linux") {
-        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z "))
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|stat| !stat.contains(") Z "))
     } else {
         false
     }
@@ -36,13 +39,35 @@ fn alive(pid: u32) -> bool {
 #[test]
 fn handshake_version_capabilities_ping_shutdown() {
     let mut client = spawn(false);
-    assert_eq!(client.hello().protocol, 1);
+    assert_eq!(client.hello().protocol, 2);
     assert_eq!(client.hello().version, env!("CARGO_PKG_VERSION"));
-    let version = client.request(cmd::VERSION, Value::Null, RequestOptions::timeout(Duration::from_secs(5))).unwrap();
+    let version = client
+        .request(
+            cmd::VERSION,
+            Value::Null,
+            RequestOptions::timeout(Duration::from_secs(5)),
+        )
+        .unwrap();
     assert_eq!(version["engine"], "mf-splitter-engine");
-    let caps = client.request(cmd::CAPABILITIES, Value::Null, RequestOptions::timeout(Duration::from_secs(5))).unwrap();
-    assert!(caps["commands"].as_array().unwrap().contains(&json!("ping")));
-    let pong = client.request(cmd::PING, json!({"n": 1}), RequestOptions::timeout(Duration::from_secs(5))).unwrap();
+    let caps = client
+        .request(
+            cmd::CAPABILITIES,
+            Value::Null,
+            RequestOptions::timeout(Duration::from_secs(5)),
+        )
+        .unwrap();
+    assert_eq!(caps["formats"], json!(["stl", "3mf"]));
+    assert!(caps["commands"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("ping")));
+    let pong = client
+        .request(
+            cmd::PING,
+            json!({"n": 1}),
+            RequestOptions::timeout(Duration::from_secs(5)),
+        )
+        .unwrap();
     assert_eq!(pong["pong"], true);
     let pid = client.pid();
     client.shutdown(Duration::from_secs(5)).unwrap();
@@ -59,14 +84,33 @@ fn checksum_streams_progress() {
     let mut seen: Vec<Progress> = Vec::new();
     let mut on_progress = |p: &Progress| seen.push(p.clone());
     let result = client
-        .request(cmd::CHECKSUM, json!({"path": file}), RequestOptions { timeout: Duration::from_secs(20), cancel: None, on_progress: Some(&mut on_progress) })
+        .request(
+            cmd::CHECKSUM,
+            json!({"path": file}),
+            RequestOptions {
+                timeout: Duration::from_secs(20),
+                cancel: None,
+                on_progress: Some(&mut on_progress),
+            },
+        )
         .unwrap();
     assert_eq!(result["size"], 3 * 1024 * 1024);
     assert!(!seen.is_empty());
     assert_eq!(seen.last().unwrap().done, 3 * 1024 * 1024);
-    assert!(seen.iter().all(|p| p.stage == "read" && p.total == Some(3 * 1024 * 1024)));
-    let error = client.request(cmd::CHECKSUM, json!({"path": dir.join("nope.3mf")}), RequestOptions::timeout(Duration::from_secs(5))).unwrap_err();
-    assert!(matches!(error, ClientError::Engine(ref e) if e.code == ErrorKind::FileNotFound), "{error:?}");
+    assert!(seen
+        .iter()
+        .all(|p| p.stage == "read" && p.total == Some(3 * 1024 * 1024)));
+    let error = client
+        .request(
+            cmd::CHECKSUM,
+            json!({"path": dir.join("nope.3mf")}),
+            RequestOptions::timeout(Duration::from_secs(5)),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(error, ClientError::Engine(ref e) if e.code == ErrorKind::FileNotFound),
+        "{error:?}"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -81,12 +125,26 @@ fn cancel_is_confirmed_by_the_engine() {
     });
     let started = Instant::now();
     let error = client
-        .request(cmd::DEBUG_WAIT, json!({"ms": 60_000}), RequestOptions { timeout: Duration::from_secs(30), cancel: Some(&cancel), on_progress: None })
+        .request(
+            cmd::DEBUG_WAIT,
+            json!({"ms": 60_000}),
+            RequestOptions {
+                timeout: Duration::from_secs(30),
+                cancel: Some(&cancel),
+                on_progress: None,
+            },
+        )
         .unwrap_err();
     assert!(matches!(error, ClientError::Cancelled), "{error:?}");
     assert!(started.elapsed() < Duration::from_secs(5));
     // The engine survived the cancel and takes the next request.
-    let pong = client.request(cmd::PING, Value::Null, RequestOptions::timeout(Duration::from_secs(5))).unwrap();
+    let pong = client
+        .request(
+            cmd::PING,
+            Value::Null,
+            RequestOptions::timeout(Duration::from_secs(5)),
+        )
+        .unwrap();
     assert_eq!(pong["pong"], true);
 }
 
@@ -95,7 +153,13 @@ fn a_timeout_kills_the_engine() {
     let mut client = spawn(true);
     let pid = client.pid();
     let started = Instant::now();
-    let error = client.request(cmd::DEBUG_WAIT, json!({"ms": 60_000}), RequestOptions::timeout(Duration::from_millis(300))).unwrap_err();
+    let error = client
+        .request(
+            cmd::DEBUG_WAIT,
+            json!({"ms": 60_000}),
+            RequestOptions::timeout(Duration::from_millis(300)),
+        )
+        .unwrap_err();
     assert!(matches!(error, ClientError::Timeout), "{error:?}");
     assert!(started.elapsed() < Duration::from_secs(5));
     assert!(!alive(pid), "the process is gone after a timeout");
@@ -104,10 +168,30 @@ fn a_timeout_kills_the_engine() {
 #[test]
 fn a_crash_is_an_error_value_not_a_crash_of_the_caller() {
     let mut client = spawn(true);
-    let error = client.request(cmd::DEBUG_CRASH, Value::Null, RequestOptions::timeout(Duration::from_secs(5))).unwrap_err();
-    assert!(matches!(error, ClientError::Crashed { exit_code: Some(101) }), "{error:?}");
+    let error = client
+        .request(
+            cmd::DEBUG_CRASH,
+            Value::Null,
+            RequestOptions::timeout(Duration::from_secs(5)),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            ClientError::Crashed {
+                exit_code: Some(101)
+            }
+        ),
+        "{error:?}"
+    );
     // Further requests on the dead engine fail cleanly as well.
-    let error = client.request(cmd::PING, Value::Null, RequestOptions::timeout(Duration::from_secs(2))).unwrap_err();
+    let error = client
+        .request(
+            cmd::PING,
+            Value::Null,
+            RequestOptions::timeout(Duration::from_secs(2)),
+        )
+        .unwrap_err();
     assert!(matches!(error, ClientError::Crashed { .. }), "{error:?}");
 }
 
@@ -115,7 +199,13 @@ fn a_crash_is_an_error_value_not_a_crash_of_the_caller() {
 fn garbage_output_is_a_protocol_error_and_kills_the_engine() {
     let mut client = spawn(true);
     let pid = client.pid();
-    let error = client.request(cmd::DEBUG_GARBAGE, Value::Null, RequestOptions::timeout(Duration::from_secs(5))).unwrap_err();
+    let error = client
+        .request(
+            cmd::DEBUG_GARBAGE,
+            Value::Null,
+            RequestOptions::timeout(Duration::from_secs(5)),
+        )
+        .unwrap_err();
     assert!(matches!(error, ClientError::Protocol(_)), "{error:?}");
     assert!(!alive(pid));
 }
@@ -132,7 +222,11 @@ fn one_job_at_a_time() {
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     writeln!(stdin, r#"{{"id":1,"cmd":"hello","args":{{"protocol":{{"min":1,"max":1}},"client":"t","clientVersion":"0"}}}}"#).unwrap();
-    writeln!(stdin, r#"{{"id":2,"cmd":"debug.wait","args":{{"ms":60000}}}}"#).unwrap();
+    writeln!(
+        stdin,
+        r#"{{"id":2,"cmd":"debug.wait","args":{{"ms":60000}}}}"#
+    )
+    .unwrap();
     writeln!(stdin, r#"{{"id":3,"cmd":"debug.wait","args":{{"ms":10}}}}"#).unwrap();
     let mut busy = false;
     let mut line = String::new();
@@ -166,15 +260,28 @@ fn an_incompatible_engine_is_refused() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let error = EngineClient::spawn(&fake, &options(false)).err().expect("refused");
-    assert!(matches!(error, ClientError::Incompatible { engine: Some(r) } if r.min == 5 && r.max == 6), "{error:?}");
+    let error = EngineClient::spawn(&fake, &options(false))
+        .err()
+        .expect("refused");
+    assert!(
+        matches!(error, ClientError::Incompatible { engine: Some(r) } if r.min == 5 && r.max == 6),
+        "{error:?}"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn a_missing_program_is_a_spawn_error() {
-    let error = EngineClient::spawn(Path::new("/nonexistent/mf-splitter-engine"), &options(false)).err().expect("fails");
-    assert!(matches!(error, ClientError::Spawn(std::io::ErrorKind::NotFound)), "{error:?}");
+    let error = EngineClient::spawn(
+        Path::new("/nonexistent/mf-splitter-engine"),
+        &options(false),
+    )
+    .err()
+    .expect("fails");
+    assert!(
+        matches!(error, ClientError::Spawn(std::io::ErrorKind::NotFound)),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -200,12 +307,18 @@ fn a_silent_program_times_out_at_the_handshake() {
     for _ in 0..20 {
         started = Instant::now();
         error = EngineClient::spawn(&fake, &options).err();
-        if !matches!(error, Some(ClientError::Spawn(std::io::ErrorKind::ExecutableFileBusy))) {
+        if !matches!(
+            error,
+            Some(ClientError::Spawn(std::io::ErrorKind::ExecutableFileBusy))
+        ) {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(matches!(error, Some(ClientError::Timeout)), "{error:?}");
-    assert!(started.elapsed() < Duration::from_secs(5), "the silent process was killed, not waited for");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the silent process was killed, not waited for"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }

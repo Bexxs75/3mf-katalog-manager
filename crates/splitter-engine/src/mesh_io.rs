@@ -23,7 +23,11 @@ pub enum ReadError {
 
 impl From<io::Error> for ReadError {
     fn from(e: io::Error) -> Self {
-        if e.kind() == io::ErrorKind::UnexpectedEof { ReadError::Malformed("truncated") } else { ReadError::Malformed("io") }
+        if e.kind() == io::ErrorKind::UnexpectedEof {
+            ReadError::Malformed("truncated")
+        } else {
+            ReadError::Malformed("io")
+        }
     }
 }
 
@@ -34,7 +38,10 @@ struct Welder {
 
 impl Welder {
     fn new() -> Self {
-        Self { mesh: Mesh::default(), index: HashMap::new() }
+        Self {
+            mesh: Mesh::default(),
+            index: HashMap::new(),
+        }
     }
 
     fn vertex(&mut self, p: [f64; 3]) -> Result<u32, ReadError> {
@@ -52,7 +59,11 @@ impl Welder {
     }
 
     fn triangle(&mut self, corners: [[f64; 3]; 3]) -> Result<(), ReadError> {
-        let ids = [self.vertex(corners[0])?, self.vertex(corners[1])?, self.vertex(corners[2])?];
+        let ids = [
+            self.vertex(corners[0])?,
+            self.vertex(corners[1])?,
+            self.vertex(corners[2])?,
+        ];
         // A triangle with two equal corners has no area and no orientation.
         if ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2] {
             self.mesh.triangles.push(ids);
@@ -62,14 +73,22 @@ impl Welder {
     }
 
     fn finish(self) -> Result<Mesh, ReadError> {
-        if self.mesh.triangles.is_empty() { Err(ReadError::Empty) } else { Ok(self.mesh) }
+        if self.mesh.triangles.is_empty() {
+            Err(ReadError::Empty)
+        } else {
+            Ok(self.mesh)
+        }
     }
 }
 
 /// Reads a binary or ASCII STL. `size` is the file length, used to tell the two
 /// apart (a binary STL's length follows from its triangle count; ASCII files may
 /// also start with `solid`, binary ones sometimes do too).
-pub fn read_stl<R: Read>(reader: R, size: u64, cancelled: &dyn Fn() -> bool) -> Result<Mesh, ReadError> {
+pub fn read_stl<R: Read>(
+    reader: R,
+    size: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Mesh, ReadError> {
     let mut reader = BufReader::with_capacity(256 * 1024, reader);
     let mut header = [0u8; 84];
     let head = read_up_to(&mut reader, &mut header)?;
@@ -98,7 +117,11 @@ fn read_up_to<R: Read>(reader: &mut R, buffer: &mut [u8]) -> io::Result<usize> {
     Ok(filled)
 }
 
-fn read_binary<R: Read>(reader: &mut R, count: u64, cancelled: &dyn Fn() -> bool) -> Result<Mesh, ReadError> {
+fn read_binary<R: Read>(
+    reader: &mut R,
+    count: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Mesh, ReadError> {
     if count > MAX_TRIANGLES {
         return Err(ReadError::TooManyTriangles(count));
     }
@@ -110,7 +133,9 @@ fn read_binary<R: Read>(reader: &mut R, count: u64, cancelled: &dyn Fn() -> bool
             return Err(ReadError::Cancelled);
         }
         reader.read_exact(&mut record)?;
-        let float = |at: usize| f32::from_le_bytes([record[at], record[at + 1], record[at + 2], record[at + 3]]) as f64;
+        let float = |at: usize| {
+            f32::from_le_bytes([record[at], record[at + 1], record[at + 2], record[at + 3]]) as f64
+        };
         let corner = |k: usize| [float(12 + k * 12), float(16 + k * 12), float(20 + k * 12)];
         welder.triangle([corner(0), corner(1), corner(2)])?;
     }
@@ -131,7 +156,10 @@ fn read_ascii<R: BufRead>(reader: R, cancelled: &dyn Fn() -> bool) -> Result<Mes
             Some("vertex") => {
                 let mut p = [0.0; 3];
                 for v in &mut p {
-                    *v = words.next().and_then(|w| w.parse().ok()).ok_or(ReadError::Malformed("vertex"))?;
+                    *v = words
+                        .next()
+                        .and_then(|w| w.parse().ok())
+                        .ok_or(ReadError::Malformed("vertex"))?;
                 }
                 corners.push(p);
             }
@@ -177,9 +205,17 @@ pub fn write_binary_stl<W: Write>(mut writer: W, mesh: &Mesh) -> io::Result<()> 
 fn unit_normal([a, b, c]: [[f64; 3]; 3]) -> [f64; 3] {
     let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
     let length = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-    if length > 0.0 { n.map(|x| x / length) } else { [0.0; 3] }
+    if length > 0.0 {
+        n.map(|x| x / length)
+    } else {
+        [0.0; 3]
+    }
 }
 
 /// Bounding box, enclosed volume (signed sum of tetrahedra; positive for an
@@ -204,13 +240,21 @@ pub fn measure(mesh: &Mesh) -> Measures {
     let mut edges: HashMap<(u32, u32), i32> = HashMap::with_capacity(mesh.triangles.len() * 3 / 2);
     for (t, tri) in mesh.triangles.iter().enumerate() {
         let [a, b, c] = mesh.corners(t);
-        volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6.0;
+        volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+            + a[2] * (b[0] * c[1] - b[1] * c[0]))
+            / 6.0;
         for k in 0..3 {
             let (u, v) = (tri[k], tri[(k + 1) % 3]);
             // Directed: an edge of a consistently oriented closed mesh appears once each way.
             *edges.entry((u.min(v), u.max(v))).or_default() += if u < v { 1 } else { 1 << 16 };
         }
     }
-    let watertight = !mesh.triangles.is_empty() && edges.values().all(|&count| count == 1 + (1 << 16));
-    Measures { bbox_min, bbox_max, volume, watertight }
+    let watertight =
+        !mesh.triangles.is_empty() && edges.values().all(|&count| count == 1 + (1 << 16));
+    Measures {
+        bbox_min,
+        bbox_max,
+        volume,
+        watertight,
+    }
 }

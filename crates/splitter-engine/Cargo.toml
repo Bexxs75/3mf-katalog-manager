@@ -19,3 +19,5 @@ serde_json = "1"
 sha2 = "0.10"
 splitter-kernel = { path = "../splitter-kernel" }
 splitter-mesh = { path = "../splitter-mesh" }
+splitter-3mf = { path = "../splitter-3mf" }
+splitter-paint = { path = "../splitter-paint" }

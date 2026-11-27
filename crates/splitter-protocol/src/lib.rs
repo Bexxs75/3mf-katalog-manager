@@ -28,7 +28,7 @@ use std::io::{self, BufRead};
 pub mod client;
 
 /// Newest protocol version this crate speaks.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Oldest protocol version this crate still speaks.
 pub const MIN_PROTOCOL_VERSION: u32 = 1;
 /// Name the engine reports in `hello`; also the file name of its program.
@@ -80,9 +80,19 @@ pub struct Request {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Message {
-    Result { id: u64, data: Value },
-    Progress { id: u64, #[serde(flatten)] progress: Progress },
-    Error { id: Option<u64>, error: EngineError },
+    Result {
+        id: u64,
+        data: Value,
+    },
+    Progress {
+        id: u64,
+        #[serde(flatten)]
+        progress: Progress,
+    },
+    Error {
+        id: Option<u64>,
+        error: EngineError,
+    },
 }
 
 impl Message {
@@ -147,11 +157,29 @@ pub enum ErrorKind {
 
 impl ErrorKind {
     pub const ALL: &'static [ErrorKind] = &[
-        Self::BadRequest, Self::UnknownCommand, Self::ProtocolUnsupported, Self::NotReady,
-        Self::LineTooLong, Self::PathNotAbsolute, Self::FileNotFound, Self::NotAFile,
-        Self::FileTooLarge, Self::PermissionDenied, Self::Io, Self::Cancelled, Self::Busy,
-        Self::Unsupported, Self::Internal, Self::MeshUnreadable, Self::InvalidPlane, Self::TooManyPlanes,
-        Self::NothingToCut, Self::TooManyParts, Self::OutputUnusable, Self::GeometryFailed, Self::Unknown,
+        Self::BadRequest,
+        Self::UnknownCommand,
+        Self::ProtocolUnsupported,
+        Self::NotReady,
+        Self::LineTooLong,
+        Self::PathNotAbsolute,
+        Self::FileNotFound,
+        Self::NotAFile,
+        Self::FileTooLarge,
+        Self::PermissionDenied,
+        Self::Io,
+        Self::Cancelled,
+        Self::Busy,
+        Self::Unsupported,
+        Self::Internal,
+        Self::MeshUnreadable,
+        Self::InvalidPlane,
+        Self::TooManyPlanes,
+        Self::NothingToCut,
+        Self::TooManyParts,
+        Self::OutputUnusable,
+        Self::GeometryFailed,
+        Self::Unknown,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -227,7 +255,12 @@ pub struct EngineError {
 
 impl EngineError {
     pub fn new(code: ErrorKind) -> Self {
-        Self { code, message_key: code.message_key().to_string(), params: BTreeMap::new(), detail: None }
+        Self {
+            code,
+            message_key: code.message_key().to_string(),
+            params: BTreeMap::new(),
+            detail: None,
+        }
     }
 
     pub fn param(mut self, key: &str, value: impl ToString) -> Self {
@@ -262,7 +295,10 @@ pub struct ProtocolRange {
 }
 
 impl ProtocolRange {
-    pub const SUPPORTED: Self = Self { min: MIN_PROTOCOL_VERSION, max: PROTOCOL_VERSION };
+    pub const SUPPORTED: Self = Self {
+        min: MIN_PROTOCOL_VERSION,
+        max: PROTOCOL_VERSION,
+    };
 }
 
 /// Highest version both ranges contain, if any.
@@ -316,6 +352,8 @@ pub struct GeometryInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
+    #[serde(default)]
+    pub formats: Vec<String>,
     pub commands: Vec<String>,
     /// The plugged-in geometry module; `None` while the engine is only the frame.
     pub geometry: Option<GeometryInfo>,
@@ -361,13 +399,22 @@ impl CutPlane {
     pub fn normalized(&self) -> Option<CutPlane> {
         let [x, y, z] = self.normal;
         let length = (x * x + y * y + z * z).sqrt();
-        let finite = self.origin.iter().chain(&self.normal).all(|v| v.is_finite());
-        (finite && length > 1e-12).then(|| CutPlane { origin: self.origin, normal: [x / length, y / length, z / length] })
+        let finite = self
+            .origin
+            .iter()
+            .chain(&self.normal)
+            .all(|v| v.is_finite());
+        (finite && length > 1e-12).then(|| CutPlane {
+            origin: self.origin,
+            normal: [x / length, y / length, z / length],
+        })
     }
 
     /// Signed distance of `point` from the plane, in units of the normal's length.
     pub fn distance(&self, point: [f64; 3]) -> f64 {
-        (0..3).map(|i| (point[i] - self.origin[i]) * self.normal[i]).sum()
+        (0..3)
+            .map(|i| (point[i] - self.origin[i]) * self.normal[i])
+            .sum()
     }
 }
 
@@ -377,7 +424,10 @@ impl CutPlane {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CutPlaneArgs {
-    /// Mesh file to cut (binary or ASCII STL; further formats as the engine learns them).
+    /// Defaults to 3mf for project input and stl for STL/OBJ.
+    #[serde(default, alias = "output_format")]
+    pub output_format: Option<OutputFormat>,
+    /// Project or mesh file to cut (3MF, binary/ASCII STL, or OBJ).
     pub input: String,
     pub output_dir: String,
     /// 1 to [`MAX_PLANES`] planes; all of them cut the whole model.
@@ -394,10 +444,46 @@ fn default_true() -> bool {
     true
 }
 
-/// One part of a cut, written as a binary STL into the output folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OutputFormat {
+    Stl,
+    #[serde(rename = "3mf")]
+    ThreeMf,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapPair {
+    pub part_id: String,
+    pub cap_id: String,
+}
+
+/// One connected cap region, measured in world coordinates (mm).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapInfo {
+    pub cap_id: String,
+    /// Zero-based index into the request planes.
+    pub plane: usize,
+    pub area_mm2: f64,
+    pub centroid: [f64; 3],
+    /// Outward unit normal.
+    pub normal: [f64; 3],
+    #[serde(default)]
+    pub pair: Option<CapPair>,
+}
+
+/// One object part; several records may share a 3MF file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CutPartInfo {
+    #[serde(default)]
+    pub part_id: Option<String>,
+    #[serde(default)]
+    pub object_id: Option<u32>,
+    #[serde(default)]
+    pub caps: Vec<CapInfo>,
     /// File name inside `output_dir` (never a path).
     pub file: String,
     pub triangles: u64,
@@ -414,6 +500,8 @@ pub struct CutPartInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CutPlaneResult {
+    #[serde(default)]
+    pub run_id: Option<String>,
     pub parts: Vec<CutPartInfo>,
     /// `name version` of the geometry module that did the work.
     pub backend: String,
@@ -454,7 +542,13 @@ pub fn read_line_limited<R: BufRead + ?Sized>(reader: &mut R, max: usize) -> io:
             Err(e) => return Err(e),
         };
         if available.is_empty() {
-            return Ok(if too_long { Line::TooLong } else if line.is_empty() { Line::Eof } else { Line::Complete(line) });
+            return Ok(if too_long {
+                Line::TooLong
+            } else if line.is_empty() {
+                Line::Eof
+            } else {
+                Line::Complete(line)
+            });
         }
         let (chunk, found_end) = match available.iter().position(|&b| b == b'\n') {
             Some(pos) => (&available[..pos], Some(pos + 1)),
@@ -503,7 +597,11 @@ pub fn redact_paths(text: &str) -> String {
             let drive_letter = word.as_bytes().get(1) == Some(&b':')
                 && word.as_bytes().first().is_some_and(u8::is_ascii_alphabetic);
             let looks_like_path = word.contains('/') || word.contains('\\') || drive_letter;
-            if looks_like_path { "<path>" } else { word }
+            if looks_like_path {
+                "<path>"
+            } else {
+                word
+            }
         })
         .collect::<Vec<_>>()
         .join(" ")

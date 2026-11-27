@@ -8,9 +8,9 @@
 
 use serde_json::{json, Value};
 use splitter_protocol::{
-    cmd, encode_line, negotiate, read_line_limited, CancelArgs, Capabilities, CutPlaneArgs, EngineError, ErrorKind, HelloArgs,
-    HelloResult, Limits, Line, Message, PathArgs, Progress, ProtocolRange, Request, VersionResult,
-    DEFAULT_MAX_FILE_BYTES, ENGINE_NAME, MAX_LINE_BYTES,
+    cmd, encode_line, negotiate, read_line_limited, CancelArgs, Capabilities, CutPlaneArgs,
+    EngineError, ErrorKind, HelloArgs, HelloResult, Limits, Line, Message, PathArgs, Progress,
+    ProtocolRange, Request, VersionResult, DEFAULT_MAX_FILE_BYTES, ENGINE_NAME, MAX_LINE_BYTES,
 };
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,9 +18,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+mod caps;
 pub mod geometry;
 mod jobs;
 pub mod mesh_io;
+mod project;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -33,7 +35,10 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { max_file_bytes: DEFAULT_MAX_FILE_BYTES, debug: false }
+        Self {
+            max_file_bytes: DEFAULT_MAX_FILE_BYTES,
+            debug: false,
+        }
     }
 }
 
@@ -62,9 +67,15 @@ impl Out {
     }
 
     fn raw(&self, bytes: &[u8]) {
-        let Ok(mut writer) = self.writer.lock() else { return };
+        let Ok(mut writer) = self.writer.lock() else {
+            return;
+        };
         // A failed write means the catalog is gone; the main loop stops on it.
-        if writer.write_all(bytes).and_then(|_| writer.flush()).is_err() {
+        if writer
+            .write_all(bytes)
+            .and_then(|_| writer.flush())
+            .is_err()
+        {
             self.broken.store(true, Ordering::Relaxed);
         }
     }
@@ -96,11 +107,22 @@ impl ProgressSink<'_> {
     pub(crate) fn report(&mut self, done: u64, total: Option<u64>) {
         let now = Instant::now();
         let finished = total.is_some_and(|t| done >= t);
-        if !finished && self.last.is_some_and(|last| now.duration_since(last) < Duration::from_millis(100)) {
+        if !finished
+            && self
+                .last
+                .is_some_and(|last| now.duration_since(last) < Duration::from_millis(100))
+        {
             return;
         }
         self.last = Some(now);
-        self.out.send(&Message::Progress { id: self.id, progress: Progress { done, total, stage: self.stage.into() } });
+        self.out.send(&Message::Progress {
+            id: self.id,
+            progress: Progress {
+                done,
+                total,
+                stage: self.stage.into(),
+            },
+        });
     }
 }
 
@@ -119,9 +141,22 @@ struct Session {
 
 /// Runs one session until `shutdown`, end of input or a broken output. Returns
 /// the process exit code.
-pub fn serve<R: BufRead, W: Write + Send + 'static>(mut input: R, output: W, config: Config) -> i32 {
-    let out = Out { writer: Arc::new(Mutex::new(Box::new(output))), broken: Arc::new(AtomicBool::new(false)) };
-    let mut session = Session { out, config, ready: false, job: Arc::new(Mutex::new(None)), handle: None };
+pub fn serve<R: BufRead, W: Write + Send + 'static>(
+    mut input: R,
+    output: W,
+    config: Config,
+) -> i32 {
+    let out = Out {
+        writer: Arc::new(Mutex::new(Box::new(output))),
+        broken: Arc::new(AtomicBool::new(false)),
+    };
+    let mut session = Session {
+        out,
+        config,
+        ready: false,
+        job: Arc::new(Mutex::new(None)),
+        handle: None,
+    };
     loop {
         if session.out.broken.load(Ordering::Relaxed) {
             session.stop_job();
@@ -130,7 +165,10 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(mut input: R, output: W, con
         let line = match read_line_limited(&mut input, MAX_LINE_BYTES) {
             Ok(Line::Complete(line)) => line,
             Ok(Line::TooLong) => {
-                session.out.error(None, EngineError::new(ErrorKind::LineTooLong).param("max", MAX_LINE_BYTES));
+                session.out.error(
+                    None,
+                    EngineError::new(ErrorKind::LineTooLong).param("max", MAX_LINE_BYTES),
+                );
                 continue;
             }
             // End of input: the catalog closed the pipe or died. Nobody is left to answer.
@@ -159,10 +197,19 @@ pub fn serve<R: BufRead, W: Write + Send + 'static>(mut input: R, output: W, con
 }
 
 fn parse_request(line: &[u8]) -> Result<Request, (Option<u64>, EngineError)> {
-    let value: Value = serde_json::from_slice(line)
-        .map_err(|e| (None, EngineError::new(ErrorKind::BadRequest).detail(format!("json: {:?}", e.classify()))))?;
+    let value: Value = serde_json::from_slice(line).map_err(|e| {
+        (
+            None,
+            EngineError::new(ErrorKind::BadRequest).detail(format!("json: {:?}", e.classify())),
+        )
+    })?;
     let id = value.get("id").and_then(Value::as_u64);
-    serde_json::from_value(value).map_err(|e| (id, EngineError::new(ErrorKind::BadRequest).detail(short_serde(&e))))
+    serde_json::from_value(value).map_err(|e| {
+        (
+            id,
+            EngineError::new(ErrorKind::BadRequest).detail(short_serde(&e)),
+        )
+    })
 }
 
 fn short_serde(e: &serde_json::Error) -> String {
@@ -172,19 +219,29 @@ fn short_serde(e: &serde_json::Error) -> String {
 }
 
 fn args<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, EngineError> {
-    serde_json::from_value(value).map_err(|e| EngineError::new(ErrorKind::BadRequest).detail(short_serde(&e)))
+    serde_json::from_value(value)
+        .map_err(|e| EngineError::new(ErrorKind::BadRequest).detail(short_serde(&e)))
 }
 
 impl Session {
     fn handle(&mut self, request: Request) {
-        let Request { id, cmd: command, args: raw } = request;
+        let Request {
+            id,
+            cmd: command,
+            args: raw,
+        } = request;
         if command != cmd::HELLO && !self.ready {
-            self.out.error(Some(id), EngineError::new(ErrorKind::NotReady));
+            self.out
+                .error(Some(id), EngineError::new(ErrorKind::NotReady));
             return;
         }
         let answer: Result<Value, EngineError> = match command.as_str() {
             cmd::HELLO => self.hello(raw),
-            cmd::VERSION => Ok(json!(VersionResult { engine: ENGINE_NAME.into(), version: VERSION.into(), protocol: ProtocolRange::SUPPORTED })),
+            cmd::VERSION => Ok(json!(VersionResult {
+                engine: ENGINE_NAME.into(),
+                version: VERSION.into(),
+                protocol: ProtocolRange::SUPPORTED
+            })),
             cmd::CAPABILITIES => Ok(json!(self.capabilities())),
             cmd::PING => Ok(json!({ "pong": true, "echo": raw })),
             cmd::CANCEL => self.cancel(raw),
@@ -192,26 +249,38 @@ impl Session {
                 return match args::<PathArgs>(raw) {
                     Ok(path) => {
                         let max = self.config.max_file_bytes;
-                        self.start_job(id, "read", move |cancel, progress| jobs::checksum(&path.path, max, cancel, progress))
+                        self.start_job(id, "read", move |cancel, progress| {
+                            jobs::checksum(&path.path, max, cancel, progress)
+                        })
                     }
                     Err(e) => self.out.error(Some(id), e),
                 };
             }
             cmd::CUT_PLANE => {
-                let Some(backend) = geometry::backend().filter(|b| b.offers(splitter_protocol::OP_PLANE_CUT)) else {
-                    return self.out.error(Some(id), EngineError::new(ErrorKind::Unsupported).param("operation", splitter_protocol::OP_PLANE_CUT));
+                let Some(backend) =
+                    geometry::backend().filter(|b| b.offers(splitter_protocol::OP_PLANE_CUT))
+                else {
+                    return self.out.error(
+                        Some(id),
+                        EngineError::new(ErrorKind::Unsupported)
+                            .param("operation", splitter_protocol::OP_PLANE_CUT),
+                    );
                 };
                 return match args::<CutPlaneArgs>(raw) {
                     Ok(cut) => {
                         let max = self.config.max_file_bytes;
-                        self.start_job(id, "read", move |cancel, progress| jobs::cut_plane(cut, backend, max, cancel, progress))
+                        self.start_job(id, "read", move |cancel, progress| {
+                            jobs::cut_plane(cut, backend, max, cancel, progress)
+                        })
                     }
                     Err(e) => self.out.error(Some(id), e),
                 };
             }
             cmd::DEBUG_WAIT if self.config.debug => {
                 let ms = raw.get("ms").and_then(Value::as_u64).unwrap_or(1000);
-                return self.start_job(id, "wait", move |cancel, progress| jobs::wait(ms, cancel, progress));
+                return self.start_job(id, "wait", move |cancel, progress| {
+                    jobs::wait(ms, cancel, progress)
+                });
             }
             cmd::DEBUG_CRASH if self.config.debug => std::process::exit(101),
             cmd::DEBUG_GARBAGE if self.config.debug => {
@@ -242,27 +311,49 @@ impl Session {
             protocol,
             engine: ENGINE_NAME.into(),
             version: VERSION.into(),
-            limits: Limits { max_line_bytes: MAX_LINE_BYTES as u64, max_file_bytes: self.config.max_file_bytes },
+            limits: Limits {
+                max_line_bytes: MAX_LINE_BYTES as u64,
+                max_file_bytes: self.config.max_file_bytes
+            },
         }))
     }
 
     fn capabilities(&self) -> Capabilities {
-        let mut commands: Vec<String> = [cmd::HELLO, cmd::VERSION, cmd::CAPABILITIES, cmd::PING, cmd::SHUTDOWN, cmd::CANCEL, cmd::CHECKSUM]
-            .iter()
-            .map(|c| c.to_string())
-            .collect();
+        let mut commands: Vec<String> = [
+            cmd::HELLO,
+            cmd::VERSION,
+            cmd::CAPABILITIES,
+            cmd::PING,
+            cmd::SHUTDOWN,
+            cmd::CANCEL,
+            cmd::CHECKSUM,
+        ]
+        .iter()
+        .map(|c| c.to_string())
+        .collect();
         if geometry::backend().is_some_and(|b| b.offers(splitter_protocol::OP_PLANE_CUT)) {
             commands.push(cmd::CUT_PLANE.to_string());
         }
         if self.config.debug {
-            commands.extend([cmd::DEBUG_WAIT, cmd::DEBUG_CRASH, cmd::DEBUG_GARBAGE].iter().map(|c| c.to_string()));
+            commands.extend(
+                [cmd::DEBUG_WAIT, cmd::DEBUG_CRASH, cmd::DEBUG_GARBAGE]
+                    .iter()
+                    .map(|c| c.to_string()),
+            );
         }
-        Capabilities { commands, geometry: geometry::backend().map(|backend| backend.info()) }
+        Capabilities {
+            formats: vec!["stl".into(), "3mf".into()],
+            commands,
+            geometry: geometry::backend().map(|backend| backend.info()),
+        }
     }
 
     fn cancel(&mut self, raw: Value) -> Result<Value, EngineError> {
         let CancelArgs { target } = args(raw)?;
-        let guard = self.job.lock().map_err(|_| EngineError::new(ErrorKind::Internal))?;
+        let guard = self
+            .job
+            .lock()
+            .map_err(|_| EngineError::new(ErrorKind::Internal))?;
         let hit = guard.as_ref().filter(|job| job.id == target);
         if let Some(job) = hit {
             job.cancel.store(true, Ordering::Relaxed);
@@ -274,19 +365,28 @@ impl Session {
     /// cuts of the same model would only compete for it.
     fn start_job<F>(&mut self, id: u64, stage: &'static str, work: F)
     where
-        F: FnOnce(&AtomicBool, &mut ProgressSink<'_>) -> Result<Value, EngineError> + Send + 'static,
+        F: FnOnce(&AtomicBool, &mut ProgressSink<'_>) -> Result<Value, EngineError>
+            + Send
+            + 'static,
     {
         let cancel = Arc::new(AtomicBool::new(false));
         {
             let Ok(mut slot) = self.job.lock() else {
-                self.out.error(Some(id), EngineError::new(ErrorKind::Internal));
+                self.out
+                    .error(Some(id), EngineError::new(ErrorKind::Internal));
                 return;
             };
             if let Some(running) = slot.as_ref() {
-                self.out.error(Some(id), EngineError::new(ErrorKind::Busy).param("running", running.id));
+                self.out.error(
+                    Some(id),
+                    EngineError::new(ErrorKind::Busy).param("running", running.id),
+                );
                 return;
             }
-            *slot = Some(RunningJob { id, cancel: Arc::clone(&cancel) });
+            *slot = Some(RunningJob {
+                id,
+                cancel: Arc::clone(&cancel),
+            });
         }
         if let Some(previous) = self.handle.take() {
             let _ = previous.join();
@@ -294,7 +394,12 @@ impl Session {
         let out = self.out.clone();
         let slot = Arc::clone(&self.job);
         self.handle = Some(std::thread::spawn(move || {
-            let mut progress = ProgressSink { out: &out, id, stage, last: None };
+            let mut progress = ProgressSink {
+                out: &out,
+                id,
+                stage,
+                last: None,
+            };
             let result = work(&cancel, &mut progress);
             // Free the slot before answering, so a client that sends the next
             // job right after the answer never sees `busy`.

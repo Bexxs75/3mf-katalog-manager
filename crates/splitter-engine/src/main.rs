@@ -6,15 +6,26 @@ fn main() {
     match args.next().as_deref() {
         None => {}
         Some("--version") => {
-            println!("{} {}", splitter_protocol::ENGINE_NAME, splitter_engine::VERSION);
+            println!(
+                "{} {}",
+                splitter_protocol::ENGINE_NAME,
+                splitter_engine::VERSION
+            );
             return;
         }
         Some(_) => {
-            eprintln!("usage: {} [--version]  (speaks a JSON line protocol on stdin/stdout)", splitter_protocol::ENGINE_NAME);
+            eprintln!(
+                "usage: {} [--version]  (speaks a JSON line protocol on stdin/stdout)",
+                splitter_protocol::ENGINE_NAME
+            );
             std::process::exit(2);
         }
     }
     let stdin = std::io::stdin();
-    let code = splitter_engine::serve(stdin.lock(), std::io::stdout(), splitter_engine::Config::from_env());
+    let code = splitter_engine::serve(
+        stdin.lock(),
+        std::io::stdout(),
+        splitter_engine::Config::from_env(),
+    );
     std::process::exit(code);
 }

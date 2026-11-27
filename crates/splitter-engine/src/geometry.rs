@@ -47,7 +47,11 @@ impl Mesh {
 
     pub fn corners(&self, triangle: usize) -> [[f64; 3]; 3] {
         let [a, b, c] = self.triangles[triangle];
-        [self.positions[a as usize], self.positions[b as usize], self.positions[c as usize]]
+        [
+            self.positions[a as usize],
+            self.positions[b as usize],
+            self.positions[c as usize],
+        ]
     }
 }
 
@@ -62,6 +66,8 @@ pub struct CutOptions {
 /// One result of a cut.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
+    pub part_id: String,
+    pub caps: Vec<splitter_protocol::CapInfo>,
     pub mesh: Mesh,
     /// Side of every plane in request order: `1` in front, `-1` behind.
     pub sides: Vec<i8>,
@@ -100,7 +106,13 @@ pub trait Backend: Send + Sync {
     fn info(&self) -> GeometryInfo;
 
     /// Cuts `mesh` along all `planes` (already normalised, 1 to `MAX_PLANES`).
-    fn cut_plane(&self, mesh: &Mesh, planes: &[CutPlane], options: CutOptions, job: &mut dyn Job) -> Result<CutOutcome, GeometryError> {
+    fn cut_plane(
+        &self,
+        mesh: &Mesh,
+        planes: &[CutPlane],
+        options: CutOptions,
+        job: &mut dyn Job,
+    ) -> Result<CutOutcome, GeometryError> {
         let _ = (mesh, planes, options, job);
         Err(GeometryError::Unsupported)
     }
@@ -130,25 +142,50 @@ pub mod kernel {
     pub const NAME: &str = "splitter-kernel";
 
     fn to_kernel(mesh: &Mesh) -> splitter_mesh::Mesh {
-        splitter_mesh::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone(), tri_attr: mesh.tri_attr.clone() }
+        splitter_mesh::Mesh {
+            positions: mesh.positions.clone(),
+            triangles: mesh.triangles.clone(),
+            tri_attr: mesh.tri_attr.clone(),
+        }
     }
 
     fn from_kernel(mesh: splitter_mesh::Mesh) -> Mesh {
-        let tri_attr = if mesh.tri_attr.len() == mesh.triangles.len() { mesh.tri_attr } else { vec![0; mesh.triangles.len()] };
-        Mesh { positions: mesh.positions, triangles: mesh.triangles, tri_attr }
+        let tri_attr = if mesh.tri_attr.len() == mesh.triangles.len() {
+            mesh.tri_attr
+        } else {
+            vec![0; mesh.triangles.len()]
+        };
+        Mesh {
+            positions: mesh.positions,
+            triangles: mesh.triangles,
+            tri_attr,
+        }
     }
 
     impl Backend for KernelBackend {
         fn info(&self) -> GeometryInfo {
-            GeometryInfo { name: NAME.into(), version: env!("CARGO_PKG_VERSION").into(), operations: vec![OP_PLANE_CUT.into()] }
+            GeometryInfo {
+                name: NAME.into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                operations: vec![OP_PLANE_CUT.into()],
+            }
         }
 
-        fn cut_plane(&self, mesh: &Mesh, planes: &[CutPlane], _options: CutOptions, job: &mut dyn Job) -> Result<CutOutcome, GeometryError> {
+        fn cut_plane(
+            &self,
+            mesh: &Mesh,
+            planes: &[CutPlane],
+            _options: CutOptions,
+            job: &mut dyn Job,
+        ) -> Result<CutOutcome, GeometryError> {
             let total = planes.len() as u64;
             job.progress(0, Some(total));
             let kernel_planes: Vec<Plane> = planes
                 .iter()
-                .map(|p| Plane::from_point_normal(p.origin, p.normal).map_err(|e| GeometryError::Failed(format!("plane: {e}"))))
+                .map(|p| {
+                    Plane::from_point_normal(p.origin, p.normal)
+                        .map_err(|e| GeometryError::Failed(format!("plane: {e}")))
+                })
                 .collect::<Result<_, _>>()?;
             if job.cancelled() {
                 return Err(GeometryError::Cancelled);
@@ -173,26 +210,42 @@ pub mod kernel {
                 let mut sides: Vec<Option<i8>> = vec![None; planes.len()];
                 let mut node = leaf;
                 while let Some(parent) = tree.nodes[node].parent {
-                    if let (Some(cut), Some(side)) = (tree.nodes[parent].cut, tree.nodes[node].side) {
+                    if let (Some(cut), Some(side)) = (tree.nodes[parent].cut, tree.nodes[node].side)
+                    {
                         sides[cut] = Some(if side == Side::Above { 1 } else { -1 });
                     }
                     node = parent;
                 }
-                let Some(piece) = tree.nodes[leaf].piece.clone() else { continue };
+                let Some(piece) = tree.nodes[leaf].piece.clone() else {
+                    continue;
+                };
+                let caps = crate::caps::regions(&piece, &tree, leaf);
                 let mesh = from_kernel(piece.mesh);
                 // A plane that missed this branch: the whole piece lies on one side of it.
                 let centre = centroid(&mesh);
                 let sides = sides
                     .iter()
                     .zip(planes)
-                    .map(|(side, plane)| side.unwrap_or(if plane.distance(centre) >= 0.0 { 1 } else { -1 }))
+                    .map(|(side, plane)| {
+                        side.unwrap_or(if plane.distance(centre) >= 0.0 { 1 } else { -1 })
+                    })
                     .collect();
-                pieces.push(Piece { mesh, sides });
+                pieces.push(Piece {
+                    mesh,
+                    sides,
+                    part_id: format!("leaf-{leaf}"),
+                    caps,
+                });
             }
+            crate::caps::pair(&mut pieces);
             job.progress(total, Some(total));
             // Front sides first, the way the interface lists the parts.
             pieces.sort_by(|a, b| b.sides.cmp(&a.sides));
-            Ok(CutOutcome { pieces, exact: true, capped: true })
+            Ok(CutOutcome {
+                pieces,
+                exact: true,
+                capped: true,
+            })
         }
     }
 
@@ -224,10 +277,20 @@ pub mod stub {
 
     impl Backend for StubBackend {
         fn info(&self) -> GeometryInfo {
-            GeometryInfo { name: NAME.into(), version: env!("CARGO_PKG_VERSION").into(), operations: vec![OP_PLANE_CUT.into()] }
+            GeometryInfo {
+                name: NAME.into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                operations: vec![OP_PLANE_CUT.into()],
+            }
         }
 
-        fn cut_plane(&self, mesh: &Mesh, planes: &[CutPlane], _options: CutOptions, job: &mut dyn Job) -> Result<CutOutcome, GeometryError> {
+        fn cut_plane(
+            &self,
+            mesh: &Mesh,
+            planes: &[CutPlane],
+            _options: CutOptions,
+            job: &mut dyn Job,
+        ) -> Result<CutOutcome, GeometryError> {
             let total = mesh.triangle_count() as u64;
             // Key: the side of every plane; BTreeMap keeps the part order stable.
             let mut groups: BTreeMap<Vec<i8>, Vec<usize>> = BTreeMap::new();
@@ -239,8 +302,15 @@ pub mod stub {
                     job.progress(triangle as u64, Some(total));
                 }
                 let [a, b, c] = mesh.corners(triangle);
-                let centroid = [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0, (a[2] + b[2] + c[2]) / 3.0];
-                let sides: Vec<i8> = planes.iter().map(|p| if p.distance(centroid) >= 0.0 { 1 } else { -1 }).collect();
+                let centroid = [
+                    (a[0] + b[0] + c[0]) / 3.0,
+                    (a[1] + b[1] + c[1]) / 3.0,
+                    (a[2] + b[2] + c[2]) / 3.0,
+                ];
+                let sides: Vec<i8> = planes
+                    .iter()
+                    .map(|p| if p.distance(centroid) >= 0.0 { 1 } else { -1 })
+                    .collect();
                 groups.entry(sides).or_default().push(triangle);
             }
             job.progress(total, Some(total));
@@ -248,9 +318,21 @@ pub mod stub {
                 return Err(GeometryError::NothingToCut);
             }
             // Front side first, the way the interface lists the halves.
-            let mut pieces: Vec<Piece> = groups.into_iter().map(|(sides, triangles)| Piece { mesh: submesh(mesh, &triangles), sides }).collect();
+            let mut pieces: Vec<Piece> = groups
+                .into_iter()
+                .map(|(sides, triangles)| Piece {
+                    mesh: submesh(mesh, &triangles),
+                    part_id: format!("stub-{sides:?}"),
+                    caps: vec![],
+                    sides,
+                })
+                .collect();
             pieces.sort_by(|a, b| b.sides.cmp(&a.sides));
-            Ok(CutOutcome { pieces, exact: false, capped: false })
+            Ok(CutOutcome {
+                pieces,
+                exact: false,
+                capped: false,
+            })
         }
     }
 
@@ -269,7 +351,8 @@ pub mod stub {
                 *slot = remap[vertex];
             }
             out.triangles.push(corners);
-            out.tri_attr.push(mesh.tri_attr.get(triangle).copied().unwrap_or(0));
+            out.tri_attr
+                .push(mesh.tri_attr.get(triangle).copied().unwrap_or(0));
         }
         out
     }
