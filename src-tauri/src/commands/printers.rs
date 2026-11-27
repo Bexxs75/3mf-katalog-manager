@@ -306,7 +306,7 @@ mod tests {
         let printer = add_printer_with_conn(&mut conn, "Test", "Holder", "filament").unwrap();
         let id = printer.id.parse().unwrap();
         for nozzle in [0.1, 2.0] {
-            let details = PrinterDetails { manufacturer: Some(" Qidi ".into()), model: Some(" ".into()), nozzle_mm: Some(nozzle), bed_x_mm: Some(1.0), bed_y_mm: Some(2000.0), bed_z_mm: None };
+            let details = PrinterDetails { manufacturer: Some(" Qidi ".into()), model: Some(" ".into()), nozzle_mm: Some(nozzle), bed_x_mm: Some(1.0), bed_y_mm: Some(2000.0), bed_z_mm: None, ..Default::default() };
             update_printer_details_with_conn(&mut conn, id, details).unwrap();
             let result = list_printers_with_conn(&conn).unwrap().remove(0);
             assert_eq!(result.manufacturer.as_deref(), Some("Qidi"));

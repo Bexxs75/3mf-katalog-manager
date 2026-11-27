@@ -20,6 +20,7 @@ use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::Manager;
 
+mod ops;
 mod threemf_out;
 #[cfg(test)]
 mod tests;
@@ -317,6 +318,99 @@ pub async fn splitter_cut_plane(
     };
     splitter.store(session_id, Session { dir, file_id: id, parts: result.parts });
     Ok(dto)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitRunDto {
+    /// The session that holds the output files; none for read-only operations.
+    pub session_id: Option<String>,
+    /// The engine's answer, as the operation documents it.
+    pub result: serde_json::Value,
+    /// Plain names of the output files, in the order the save and export commands index them.
+    pub files: Vec<String>,
+}
+
+/// Runs one engine operation on the model `file_id` (colour split, fit to printer,
+/// repair, connectors, analyses; see `ops::operation`). The interface passes the
+/// operation's arguments without any path: `session:<id>/<file>` names files of an
+/// earlier session, `printerId` a catalog printer.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn splitter_run(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    splitter: State<'_, SplitterState>,
+    environment: State<'_, RuntimeEnvironment>,
+    file_id: String,
+    op: String,
+    args: serde_json::Value,
+    on_progress: Channel<SplitProgress>,
+) -> CmdResult<SplitRunDto> {
+    let (command, output) = ops::operation(&op).ok_or_else(|| CmdError::coded(ErrorCode::ReqInvalidArguments))?;
+    let platform = platform(&environment)?;
+    let id: i64 = file_id.parse().map_err(|_| CmdError::coded(ErrorCode::InvalidCatalogId))?;
+    let (source, mut args) = {
+        let conn = lock_db(&state)?;
+        let file = db::get_file(&conn, id).map_err(|e| e.to_string())?.ok_or_else(|| CmdError::coded(ErrorCode::ModelNotFoundOrTrashed))?;
+        let mut args = args;
+        if let Some(printer_id) = args.get("printerId").and_then(|v| v.as_str()).map(str::to_owned) {
+            let spec = ops::printer_spec(&conn, &printer_id)?;
+            if let Some(map) = args.as_object_mut() {
+                map.remove("printerId");
+                map.insert("printer".into(), spec);
+            }
+        }
+        (PathBuf::from(file.current_path()), args)
+    };
+    if !source.is_file() {
+        return Err(CmdError::coded_with(ErrorCode::FileMissingOnDisk, [source.to_string_lossy()]));
+    }
+    let root = sessions_root(&app)?;
+    ops::resolve_session_paths(&mut args, &root)?;
+    let program = addons::engine_path(&addons_dir(&app)?, APP_VERSION, platform)?;
+    if splitter.running.swap(true, Ordering::SeqCst) {
+        return Err(CmdError::coded(ErrorCode::SplitterBusy));
+    }
+    let guard = RunningGuard(&splitter.running);
+    splitter.cancel.store(false, Ordering::SeqCst);
+    let session_id = splitter.new_session_id();
+    let dir = root.join(&session_id);
+    let out = dir.join("out");
+    let cancel = Arc::clone(&splitter.cancel);
+    let work_dir = dir.clone();
+    let run_out = out.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || -> CmdResult<(serde_json::Value, Vec<String>)> {
+        std::fs::create_dir_all(&run_out).map_err(|e| CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())]))?;
+        let input = if command == splitter_protocol::cmd::ADD_CONNECTORS { None } else { Some(engine_input(&source, &work_dir)?) };
+        let args = ops::engine_args(args, output, input.as_deref(), &run_out, "painted.3mf")?;
+        let answer = ops::run_request(&program, command, args, &cancel, &mut |p| {
+            let _ = on_progress.send(p);
+        })?;
+        let files = if output == ops::Output::None { Vec::new() } else { ops::output_files(&run_out)? };
+        Ok((answer, files))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    drop(guard);
+    let (answer, files) = match result {
+        Ok(done) => done,
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(error);
+        }
+    };
+    if files.is_empty() {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Ok(SplitRunDto { session_id: None, result: answer, files });
+    }
+    let parts = files
+        .iter()
+        .map(|file| CutPartInfo { part_id: None, object_id: None, caps: Vec::new(), file: file.clone(), triangles: 0, volume_mm3: 0.0, bbox_min: [0.0; 3], bbox_max: [0.0; 3], sides: Vec::new(), watertight: false })
+        .collect();
+    log::info!(target: "splitter", "{op}: {} Dateien", files.len());
+    splitter.store(session_id.clone(), Session { dir, file_id: id, parts });
+    Ok(SplitRunDto { session_id: Some(session_id), result: answer, files })
 }
 
 #[tauri::command]

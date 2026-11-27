@@ -563,6 +563,7 @@ pub fn run() {
             commands::remove_addon,
             commands::splitter_engine_info,
             commands::splitter_cut_plane,
+            commands::splitter_run,
             commands::splitter_cancel,
             commands::splitter_discard,
             commands::splitter_save_to_catalog,

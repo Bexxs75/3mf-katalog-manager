@@ -225,3 +225,52 @@ fn typed_names_become_one_safe_file_name() {
     assert_eq!(base_name(Some("Turm."), source), "Turm");
     assert_eq!(base_name(Some(&"x".repeat(300)), source).len(), 120);
 }
+
+mod run_ops {
+    use super::*;
+    use crate::commands::splitter::ops::{engine_args, operation, output_files, resolve_session_paths, Output};
+    use serde_json::json;
+
+    #[test]
+    fn only_known_operations_run_and_each_has_its_output_kind() {
+        assert!(operation("rm_rf").is_none());
+        assert!(operation("cut_plane").is_none(), "the plane cut has its own command");
+        assert!(matches!(operation("check_mesh"), Some((_, Output::None))));
+        assert!(matches!(operation("color_split"), Some((_, Output::Folder))));
+        assert!(matches!(operation("smooth_paint"), Some((_, Output::File))));
+    }
+
+    #[test]
+    fn the_interface_cannot_name_paths_but_the_catalog_fills_them_in() {
+        let dir = TempDir::new("args");
+        let input = dir.0.join("in.3mf");
+        let out = dir.0.join("out");
+        let args = engine_args(json!({"method": "patch"}), Output::Folder, Some(&input), &out, "x.3mf").unwrap();
+        assert_eq!(args["input"], input.to_string_lossy().as_ref());
+        assert_eq!(args["outputDir"], out.to_string_lossy().as_ref());
+        assert_eq!(args["method"], "patch");
+        let file = engine_args(json!({}), Output::File, Some(&input), &out, "painted.3mf").unwrap();
+        assert_eq!(file["output"], out.join("painted.3mf").to_string_lossy().as_ref());
+        for key in ["input", "outputDir", "output"] {
+            let error = engine_args(json!({ key: "/etc/passwd" }), Output::Folder, Some(&input), &out, "x").unwrap_err();
+            assert_eq!(error.message, "reqInvalidArguments", "{key}");
+        }
+        assert!(engine_args(json!([1]), Output::None, None, &out, "x").is_err());
+    }
+
+    #[test]
+    fn session_files_resolve_only_to_plain_files_the_engine_wrote() {
+        let root = TempDir::new("sessions");
+        let out = root.0.join("abc").join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("part-01.3mf"), b"x").unwrap();
+        let mut ok = json!({"parts": [{"input": "session:abc/part-01.3mf"}], "n": 3});
+        resolve_session_paths(&mut ok, &root.0).unwrap();
+        assert_eq!(ok["parts"][0]["input"], out.join("part-01.3mf").to_string_lossy().as_ref());
+        for bad in ["session:abc/../x", "session:../abc/part-01.3mf", "session:abc/missing.3mf", "session:abc", "session:abc/.hidden"] {
+            let mut v = json!(bad);
+            assert!(resolve_session_paths(&mut v, &root.0).is_err(), "{bad}");
+        }
+        assert_eq!(output_files(&out).unwrap(), ["part-01.3mf"]);
+    }
+}
