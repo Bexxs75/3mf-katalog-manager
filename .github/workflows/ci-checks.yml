@@ -91,7 +91,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        include:
+          - os: windows-latest
+            stage: x86_64-pc-windows-msvc
+            triple: x86_64-pc-windows-msvc
+            exe: ".exe"
+          # The macOS app ships a universal engine (arm64 + x86_64 joined with lipo); the arm64 runner
+          # builds both halves and runs the arm64 one.
+          - os: macos-latest
+            stage: universal-apple-darwin
+            triple: aarch64-apple-darwin
+            exe: ""
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -99,6 +109,8 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
@@ -167,3 +179,37 @@ jobs:
       # Only the desktop crate and the core it depends on: the web server is Linux/Docker only.
       - name: Compile the desktop app (core included)
         run: cargo check -p mf-katalog-manager --no-default-features --all-targets
+
+      # Model splitter on the real systems. The engine is a separate program (Manifold, C++ built by
+      # CMake); it must build, answer hello and pass its tests on Windows and macOS before it ships.
+      # continue-on-error until the first green run on dev/0.20.0; then remove it so a failure blocks.
+      - name: Build and stage the model splitter engine
+        id: splitter-stage
+        continue-on-error: true
+        timeout-minutes: 60
+        shell: bash
+        run: tools/stage-splitter-engine.sh ${{ matrix.stage }}
+
+      - name: Test the model splitter crates
+        if: steps.splitter-stage.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 60
+        shell: bash
+        run: >
+          cargo test --release --locked --target ${{ matrix.triple }} --features splitter-engine/manifold
+          -p splitter-engine -p splitter-connectors -p splitter-kernel -p splitter-adapters -p splitter-protocol
+          -p splitter-mesh -p splitter-3mf -p splitter-fit -p splitter-paint -p splitter-paintops
+          -p splitter-colorsplit -p splitter-layout -p splitter-assemble -p splitter-repair -p splitter-testkit
+
+      # The app tests that drive the real engine through the same code path as the window (cut, fit,
+      # connectors, rim). They skip themselves when MFK_SPLITTER_ENGINE is not set.
+      - name: Test the app with the real model splitter engine
+        if: steps.splitter-stage.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 60
+        shell: bash
+        run: |
+          ENGINE="$(pwd)/src-tauri/binaries/mf-splitter-engine-${{ matrix.stage }}${{ matrix.exe }}"
+          if command -v cygpath >/dev/null; then ENGINE="$(cygpath -w "$ENGINE")"; fi
+          export MFK_SPLITTER_ENGINE="$ENGINE"
+          cargo test -p mf-katalog-manager --no-default-features commands::splitter -- --nocapture
