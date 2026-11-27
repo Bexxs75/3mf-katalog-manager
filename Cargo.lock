@@ -2862,7 +2862,6 @@ dependencies = [
  "katalog-core",
  "libc",
  "log",
- "minisign-verify",
  "os_info",
  "regex",
  "reqwest 0.12.28",

@@ -54,7 +54,6 @@ tauri-plugin-log = "2.9"
 dirs = "7"
 tauri-plugin-updater = "2.13"
 # The updater plugin's own signature check (same crate and version it uses), applied to add-on packages.
-minisign-verify = "0.3"
 regex = "1"
 unicode-normalization = "0.1.25"
 # Startup header line: OS name/version next to the app version.
