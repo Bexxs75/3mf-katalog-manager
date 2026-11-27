@@ -198,9 +198,9 @@ it('saves generic output by files index and retains the cut for the connector fa
   await screen.findByText(de.splitHoles);
   vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: 'edited', files: ['z.3mf', 'a.3mf'], result: { files: ['a.3mf', 'z.3mf'], objects: [] } });
   fireEvent.click(screen.getByRole('button', { name: de.splitRepair }));
-  await screen.findByRole('checkbox', { name: 'z.3mf' });
+  await screen.findByRole('checkbox', { name: /z\.3mf/ });
   expect(screen.queryByRole('tablist')).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'z.3mf' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: /z\.3mf/ }));
   vi.mocked(splitter.exportSplitParts).mockResolvedValue(null);
   fireEvent.click(screen.getByRole('button', { name: de.splitExport }));
   expect(splitter.exportSplitParts).toHaveBeenCalledWith('edited', [1], '3mf', '');

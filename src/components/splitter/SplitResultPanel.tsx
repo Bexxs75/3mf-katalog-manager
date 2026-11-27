@@ -54,7 +54,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
           <label className="flex items-start gap-2 px-2 py-1.5 rounded-[3px] border border-[var(--line)] text-small">
             <input type="checkbox" className="mt-0.5" checked={chosen.has(index)} onChange={e => toggle(index, e.target.checked)} />
             <span aria-hidden="true" className="w-3 h-3 mt-1 shrink-0 border border-[var(--line-strong)]" style={{ background: FILAMENT_PALETTE[(index * 5 + 4) % FILAMENT_PALETTE.length] }} />
-            <span className="min-w-0 break-all">{file}{result.fileInfo?.find(info => info.file === file) && <span className="block text-caption tabular-nums text-[var(--ink-2)]">
+            <span className="min-w-0 break-all">{t('splitSimplePart').replace('{0}', String(index + 1))} · {file}{result.fileInfo?.find(info => info.file === file) && <span className="block text-caption tabular-nums text-[var(--ink-2)]">
               {result.fileInfo.find(info => info.file === file)!.sizeMm.map(n => Math.round(n * 10) / 10).join(' × ')} mm · {t('splitTriangles').replace('{0}', result.fileInfo.find(info => info.file === file)!.triangles.toLocaleString())}
             </span>}</span>
           </label>
