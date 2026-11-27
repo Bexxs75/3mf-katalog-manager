@@ -6,7 +6,7 @@
 //! app's cache that only this module creates and deletes. The engine reads the
 //! model itself (STL, OBJ, 3MF) or one STL made from another format and writes the parts into an
 //! empty sub-folder, so it never sees or touches the catalog.
-use super::addons::{addons_dir, client_options, engine_error, log_engine_failure, platform, APP_VERSION};
+use super::addons::{client_options, engine_error, engine_program, log_engine_failure};
 use super::runtime_environment::RuntimeEnvironment;
 use super::*;
 use crate::addons;
@@ -59,6 +59,13 @@ pub struct SplitProgress {
 #[serde(rename_all = "camelCase")]
 pub struct SplitPartDto {
     pub index: usize,
+    /// Stable id of the part within the run; with `file` it names the part for later operations.
+    pub part_id: Option<String>,
+    pub object_id: Option<u32>,
+    /// Engine file of this part (several parts of a multi-object project can share one).
+    pub file: String,
+    /// Cut faces with their numbering and the matching face on the neighbour part.
+    pub caps: Vec<splitter_protocol::CapInfo>,
     pub triangles: u64,
     pub volume_mm3: f64,
     pub bbox_min: [f64; 3],
@@ -104,6 +111,8 @@ pub struct SavedPartsDto {
     pub file_ids: Vec<String>,
     /// The bundle that now holds the original and its parts, if one could be made.
     pub bundle_id: Option<String>,
+    /// Why the parts could not be linked to the original (error code), when linking was asked for.
+    pub bundle_error: Option<String>,
     pub imported: Option<ImportResultDto>,
 }
 
@@ -258,7 +267,6 @@ pub async fn splitter_cut_plane(
     cap: Option<bool>,
     on_progress: Channel<SplitProgress>,
 ) -> CmdResult<SplitResultDto> {
-    let platform = platform(&environment)?;
     check_planes(&planes)?;
     let id: i64 = file_id.parse().map_err(|_| CmdError::coded(ErrorCode::InvalidCatalogId))?;
     let source = {
@@ -269,7 +277,7 @@ pub async fn splitter_cut_plane(
     if !source.is_file() {
         return Err(CmdError::coded_with(ErrorCode::FileMissingOnDisk, [source.to_string_lossy()]));
     }
-    let program = addons::engine_path(&addons_dir(&app)?, APP_VERSION, platform)?;
+    let program = engine_program(&environment)?;
     if splitter.running.swap(true, Ordering::SeqCst) {
         return Err(CmdError::coded(ErrorCode::SplitterBusy));
     }
@@ -304,6 +312,10 @@ pub async fn splitter_cut_plane(
             .enumerate()
             .map(|(index, p)| SplitPartDto {
                 index,
+                part_id: p.part_id.clone(),
+                object_id: p.object_id,
+                file: p.file.clone(),
+                caps: p.caps.clone(),
                 triangles: p.triangles,
                 volume_mm3: p.volume_mm3,
                 bbox_min: p.bbox_min,
@@ -348,7 +360,6 @@ pub async fn splitter_run(
     on_progress: Channel<SplitProgress>,
 ) -> CmdResult<SplitRunDto> {
     let (command, output) = ops::operation(&op).ok_or_else(|| CmdError::coded(ErrorCode::ReqInvalidArguments))?;
-    let platform = platform(&environment)?;
     let id: i64 = file_id.parse().map_err(|_| CmdError::coded(ErrorCode::InvalidCatalogId))?;
     let (source, mut args) = {
         let conn = lock_db(&state)?;
@@ -368,7 +379,7 @@ pub async fn splitter_run(
     }
     let root = sessions_root(&app)?;
     ops::resolve_session_paths(&mut args, &root)?;
-    let program = addons::engine_path(&addons_dir(&app)?, APP_VERSION, platform)?;
+    let program = engine_program(&environment)?;
     if splitter.running.swap(true, Ordering::SeqCst) {
         return Err(CmdError::coded(ErrorCode::SplitterBusy));
     }
@@ -526,6 +537,11 @@ pub async fn splitter_save_to_catalog(
     let folder = source.parent().filter(|p| p.is_dir()).map(Path::to_path_buf).ok_or_else(|| CmdError::coded_with(ErrorCode::FileMissingOnDisk, [source.to_string_lossy()]))?;
     reject_if_sensitive_path(&folder, &state.sensitive_dirs)?;
     let stem = base_name(name.as_deref(), &source);
+    if link_original.unwrap_or(true) {
+        let files = parts.iter().map(|p| p.file.as_str()).collect::<std::collections::HashSet<_>>().len();
+        let conn = lock_db(&state)?;
+        check_bundle_capacity(&conn, file_id, files)?;
+    }
     let written = tauri::async_runtime::spawn_blocking({
         let (folder, stem) = (folder.clone(), stem.clone());
         move || write_parts(&session_dir, &parts.iter().collect::<Vec<_>>(), &folder, &stem, format)
@@ -535,11 +551,15 @@ pub async fn splitter_save_to_catalog(
     // A drop without target folder catalogues the files where they are: next to the original.
     let imported = super::legacy_models(app.clone(), ImportSource::Dropped, Some(written.clone()), None).await?;
     let file_ids: Vec<String> = imported.imported.iter().map(|m| m.id.clone()).collect();
-    let bundle_id = if link_original.unwrap_or(true) && !file_ids.is_empty() {
+    let (bundle_id, bundle_error) = if link_original.unwrap_or(true) && !file_ids.is_empty() {
         let conn = lock_db(&state)?;
-        link_parts(&conn, file_id, &display, &file_ids)
+        match link_parts(&conn, file_id, &display, &file_ids) {
+            Ok(id) => (Some(id), None),
+            // The parts are saved; the interface tells the user the link is missing and why.
+            Err(e) => (None, Some(e.message)),
+        }
     } else {
-        None
+        (None, None)
     };
     log::info!(target: "splitter", "{} Teile im Katalog gespeichert", file_ids.len());
     Ok(SavedPartsDto {
@@ -547,13 +567,14 @@ pub async fn splitter_save_to_catalog(
         file_names: written.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect(),
         file_ids,
         bundle_id,
+        bundle_error,
         imported: Some(imported),
     })
 }
 
 /// Puts the new parts into the original's bundle, or makes a new "parts" bundle
 /// of the original and its parts. A failure (bundle full, ...) only costs the link.
-pub(crate) fn link_parts(conn: &Connection, original: i64, name: &str, parts: &[String]) -> Option<String> {
+pub(crate) fn link_parts(conn: &Connection, original: i64, name: &str, parts: &[String]) -> CmdResult<String> {
     let existing: Option<i64> = conn
         .query_row("SELECT bundle_id FROM bundle_members WHERE file_id = ?1", [original], |r| r.get(0))
         .ok();
@@ -566,7 +587,27 @@ pub(crate) fn link_parts(conn: &Connection, original: i64, name: &str, parts: &[
             katalog_core::write::create_bundle_with(conn, stem, "parts".into(), members, None, None).map(|b| b.id)
         }
     };
-    result.inspect_err(|e| log::warn!(target: "splitter", "parts not linked to the original: {e}")).ok()
+    result.inspect_err(|e| log::warn!(target: "splitter", "parts not linked to the original: {e}")).map_err(Into::into)
+}
+
+/// Whether `adding` more files still fit into the bundle the original belongs to (or into a
+/// new one, which holds the original too). Checked before anything is written, so a full
+/// bundle never leaves saved parts outside it.
+pub(crate) fn check_bundle_capacity(conn: &Connection, original: i64, adding: usize) -> CmdResult<()> {
+    let max = katalog_core::db::bundles::MAX_BUNDLE_MEMBERS;
+    let members: usize = conn
+        .query_row(
+            "SELECT COUNT(*) FROM bundle_members WHERE bundle_id = (SELECT bundle_id FROM bundle_members WHERE file_id = ?1)",
+            [original],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|n| n as usize)
+        .unwrap_or(0)
+        .max(1);
+    if members + adding > max {
+        return Err(CmdError::coded_with(ErrorCode::BundleTooManyFiles, [max]));
+    }
+    Ok(())
 }
 
 /// Exports parts of a session into a folder the user picks; nothing is added to the catalog.
@@ -616,6 +657,7 @@ pub async fn splitter_export_parts(
         file_names: written.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect(),
         file_ids: Vec::new(),
         bundle_id: None,
+        bundle_error: None,
         imported: None,
     }))
 }

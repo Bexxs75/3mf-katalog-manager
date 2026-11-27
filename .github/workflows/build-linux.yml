@@ -85,6 +85,11 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
 
+      # The model splitter engine ships inside the app as a sidecar (needs CMake and a
+      # C++17 compiler for Manifold, both on the runner).
+      - name: Stage the model splitter engine
+        run: tools/stage-splitter-engine.sh x86_64-unknown-linux-gnu
+
       # linuxdeploy's bundled `strip` doesn't know newer ELF SHT_RELR sections
       # (confirmed locally on CachyOS/Arch). NO_STRIP=1 is an official linuxdeploy
       # switch that leaves the binaries unstripped instead of failing the bundling

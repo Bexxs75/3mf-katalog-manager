@@ -181,10 +181,25 @@ fn parts_join_the_original_in_a_bundle() {
     assert_eq!((dto.name.as_str(), dto.kind.as_str(), dto.members.len()), ("vase", "parts", 3));
     // A later cut of the same original adds to that bundle instead of making a second one.
     let c = file("vase-2_Teil01.3mf");
-    assert_eq!(link_parts(&conn, original, "vase.3mf", &[c.to_string()]), Some(bundle.clone()));
+    assert_eq!(link_parts(&conn, original, "vase.3mf", &[c.to_string()]).unwrap(), bundle);
     assert_eq!(katalog_core::read::list_bundles(&conn).unwrap().len(), 1);
-    // Unknown ids cost only the link, never an error for the save.
-    assert_eq!(link_parts(&conn, original, "vase.3mf", &["999999".into()]), None);
+    // Unknown ids make the link fail with a reported reason; the parts are saved either way.
+    assert!(link_parts(&conn, original, "vase.3mf", &["999999".into()]).is_err());
+}
+
+#[test]
+fn a_full_bundle_is_noticed_before_anything_is_saved() {
+    let conn = db::connect_in_memory().unwrap();
+    let file = |n: usize| db::test_insert_minimal_file(&conn, &format!("/tmp/f{n}.3mf"), None).unwrap();
+    let original = file(0);
+    // Not in a bundle yet: the new bundle holds the original plus the parts.
+    assert!(check_bundle_capacity(&conn, original, 199).is_ok());
+    assert_eq!(check_bundle_capacity(&conn, original, 200).unwrap_err().message, "bundleTooManyFiles");
+    let members: Vec<String> = std::iter::once(original).chain((1..199).map(file)).map(|id| id.to_string()).collect();
+    katalog_core::write::create_bundle_with(&conn, "big".into(), "parts".into(), members, None, None).unwrap();
+    // 199 members: one more fits, two do not.
+    assert!(check_bundle_capacity(&conn, original, 1).is_ok());
+    assert_eq!(check_bundle_capacity(&conn, original, 2).unwrap_err().message, "bundleTooManyFiles");
 }
 
 /// Cuts with a real engine binary: `MFK_SPLITTER_ENGINE=/path/to/mf-splitter-engine`.

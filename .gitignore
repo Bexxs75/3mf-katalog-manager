@@ -48,3 +48,4 @@ graphify-out/
 e2e/out/
 
 dist-web/
+src-tauri/binaries/

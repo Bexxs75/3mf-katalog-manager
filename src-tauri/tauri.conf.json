@@ -29,6 +29,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "externalBin": ["binaries/mf-splitter-engine"],
     "macOS": {
       "signingIdentity": "-"
     },

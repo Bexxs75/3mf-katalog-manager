@@ -79,6 +79,9 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
 
+      - name: Stage the model splitter engine
+        run: tools/stage-splitter-engine.sh ${{ matrix.target }}
+
       - name: Build Tauri app (with STEP preview)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

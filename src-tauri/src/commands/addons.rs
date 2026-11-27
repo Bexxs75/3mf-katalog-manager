@@ -126,6 +126,18 @@ pub(super) fn log_engine_failure(client_error: &ClientError, stderr: &[String]) 
     }
 }
 
+/// The engine program: the one named by `MFK_SPLITTER_ENGINE` (tests, development), else the
+/// one the app ships next to its own executable.
+pub(super) fn engine_program(environment: &RuntimeEnvironment) -> CmdResult<PathBuf> {
+    let platform = platform(environment)?;
+    if let Some(path) = std::env::var_os(addons::ENGINE_ENV).map(PathBuf::from).filter(|p| p.is_file()) {
+        return Ok(path);
+    }
+    let exe = std::env::current_exe().map_err(|_| AddonError::NotInstalled)?;
+    let dir = exe.parent().ok_or(AddonError::NotInstalled)?;
+    Ok(addons::bundled_engine_path(dir, platform)?)
+}
+
 pub(super) fn client_options() -> ClientOptions {
     let mut options = ClientOptions::new("3mf-katalog-manager", APP_VERSION);
     options.handshake_timeout = ENGINE_TIMEOUT;
@@ -247,8 +259,7 @@ pub fn remove_addon<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: State<'_
 /// Starts the engine, asks who it is and what it can do, and stops it again.
 #[tauri::command(async)]
 pub fn splitter_engine_info<R: tauri::Runtime>(app: tauri::AppHandle<R>, environment: State<'_, RuntimeEnvironment>) -> CmdResult<EngineInfoDto> {
-    let platform = platform(&environment)?;
-    let program = addons::engine_path(&addons_dir(&app)?, APP_VERSION, platform)?;
+    let program = engine_program(&environment)?;
     let mut client = EngineClient::spawn(&program, &client_options()).map_err(|e| {
         log_engine_failure(&e, &[]);
         CmdError::from(engine_error(&e))
