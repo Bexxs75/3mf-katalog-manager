@@ -4816,6 +4816,7 @@ dependencies = [
  "splitter-3mf",
  "splitter-adapters",
  "splitter-colorsplit",
+ "splitter-fit",
  "splitter-kernel",
  "splitter-mesh",
  "splitter-paint",

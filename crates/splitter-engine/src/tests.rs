@@ -664,3 +664,5 @@ mod project_pipeline;
 
 #[path = "color_tests.rs"]
 mod color_tests;
+#[path = "fit_tests.rs"]
+mod fit_tests;

@@ -21,9 +21,9 @@ splitter-kernel = { path = "../splitter-kernel" }
 splitter-mesh = { path = "../splitter-mesh" }
 splitter-3mf = { path = "../splitter-3mf" }
 splitter-paint = { path = "../splitter-paint" }
-
 splitter-colorsplit = { path = "../splitter-colorsplit" }
 splitter-paintops = { path = "../splitter-paintops" }
+splitter-fit = { path = "../splitter-fit" }
 splitter-adapters = { path = "../splitter-adapters", optional = true }
 
 [features]

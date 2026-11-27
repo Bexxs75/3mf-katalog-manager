@@ -1,0 +1,640 @@
+//! Fit planning and execution through the kernel, preserving project and paint data.
+use crate::{caps, geometry, jobs, mesh_io, project, ProgressSink};
+use serde_json::{json, Value};
+use splitter_3mf::{transform::Transform, Document};
+use splitter_fit::{CutPlan, FitOptions, PlanWarning, PrinterSpec, Slicer};
+use splitter_kernel::{CapAttr, FaceTag, GeomKernel, OwnPlaneKernel, Piece};
+use splitter_mesh::Mesh;
+use splitter_protocol::{
+    EngineError, ErrorKind, FitCapInfo, FitObjectPlan, FitPartGeometry, FitPartInfo,
+    FitToPrinterArgs, FitToPrinterResult, MAX_PARTS,
+};
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    io::Write,
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+fn failed(key: &str) -> EngineError {
+    EngineError::new(ErrorKind::GeometryFailed).detail(key)
+}
+
+fn split(
+    kernel: &dyn GeomKernel,
+    piece: Piece,
+    plane: &splitter_fit::Plane,
+    cut: usize,
+    next: &mut u32,
+    attr: CapAttr,
+) -> Result<splitter_kernel::PlaneSplit, splitter_fit::CutError> {
+    let plane = splitter_kernel::Plane::from_point_normal(plane.point, plane.normal)
+        .map_err(|_| splitter_fit::CutError::CapFailed)?;
+    let raw = kernel
+        .plane_split(&piece, &plane)
+        .map_err(|_| splitter_fit::CutError::CapFailed)?;
+    if raw.diagnostics.cap_conflicts != 0 {
+        return Err(splitter_fit::CutError::CapFailed);
+    }
+    Ok(splitter_kernel::finish_split(raw, &plane, cut, next, attr))
+}
+
+struct PlannerSlicer<'a> {
+    kernel: &'a dyn GeomKernel,
+    cancel: &'a AtomicBool,
+}
+impl Slicer for PlannerSlicer<'_> {
+    fn cut(
+        &self,
+        mesh: &Mesh,
+        plane: &splitter_fit::Plane,
+        cap_attr: u32,
+    ) -> Result<(Mesh, Mesh), splitter_fit::CutError> {
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(splitter_fit::CutError::CapFailed);
+        }
+        let s = split(
+            self.kernel,
+            Piece::from_mesh(mesh.clone()),
+            plane,
+            0,
+            &mut 1,
+            CapAttr::Fixed(cap_attr),
+        )?;
+        Ok((s.below.mesh, s.above.mesh))
+    }
+}
+
+// execute_plan carries only tri_attr. Intern (colour, face tag) pairs into that channel;
+// decode before each kernel call, so majority caps always see real filament indices.
+#[derive(Default)]
+struct Attributes {
+    values: Vec<(u32, FaceTag)>,
+    ids: BTreeMap<(u32, FaceTag), u32>,
+    cut: usize,
+}
+impl Attributes {
+    fn encode(&mut self, piece: Piece) -> Mesh {
+        let mut mesh = piece.mesh;
+        for (attr, tag) in mesh.tri_attr.iter_mut().zip(piece.faces) {
+            let key = (*attr, tag);
+            let id = *self.ids.entry(key).or_insert_with(|| {
+                let id = self.values.len() as u32;
+                self.values.push(key);
+                id
+            });
+            *attr = id;
+        }
+        mesh
+    }
+    fn decode(&self, mut mesh: Mesh) -> Piece {
+        let mut faces = Vec::with_capacity(mesh.triangles.len());
+        for attr in &mut mesh.tri_attr {
+            let (colour, tag) = self.values[*attr as usize];
+            *attr = colour;
+            faces.push(tag);
+        }
+        Piece { mesh, faces }
+    }
+}
+struct Executor<'a> {
+    kernel: &'a dyn GeomKernel,
+    cancel: &'a AtomicBool,
+    plan: &'a CutPlan,
+    attrs: RefCell<Attributes>,
+}
+impl Slicer for Executor<'_> {
+    fn cut(
+        &self,
+        mesh: &Mesh,
+        plane: &splitter_fit::Plane,
+        _: u32,
+    ) -> Result<(Mesh, Mesh), splitter_fit::CutError> {
+        use splitter_fit::geom::{norm, sub};
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(splitter_fit::CutError::CapFailed);
+        }
+        let mut attrs = self.attrs.borrow_mut();
+        let cut = attrs.cut;
+        attrs.cut += 1;
+        let mut next = self.plan.faces.len() as u32 + 1;
+        let mut s = split(
+            self.kernel,
+            attrs.decode(mesh.clone()),
+            plane,
+            cut,
+            &mut next,
+            CapAttr::Majority,
+        )?;
+        let mut mapping = BTreeMap::new();
+        for face in &s.faces {
+            let target = self
+                .plan
+                .faces
+                .iter()
+                .filter(|f| f.cut == cut)
+                .min_by(|a, b| {
+                    norm(sub(a.centroid, face.centroid))
+                        .total_cmp(&norm(sub(b.centroid, face.centroid)))
+                })
+                .ok_or(splitter_fit::CutError::CapFailed)?;
+            if norm(sub(target.centroid, face.centroid)) > 1e-6 * target.area_mm2.sqrt().max(1.0)
+                || (target.area_mm2 - face.area[0].max(face.area[1])).abs()
+                    > 1e-6 * target.area_mm2.max(1.0)
+            {
+                return Err(splitter_fit::CutError::CapFailed);
+            }
+            mapping.insert(face.number, target.number);
+        }
+        if mapping.len() != self.plan.cuts[cut].faces.len()
+            || mapping
+                .values()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                != mapping.len()
+        {
+            return Err(splitter_fit::CutError::CapFailed);
+        }
+        for piece in [&mut s.below, &mut s.above] {
+            for tag in &mut piece.faces {
+                if let Some(number) = tag.cap_number().and_then(|n| mapping.get(&n)) {
+                    *tag = FaceTag::cap(*number, tag.side().expect("numbered face"));
+                }
+            }
+        }
+        Ok((attrs.encode(s.below), attrs.encode(s.above)))
+    }
+}
+
+fn placement(p: &splitter_fit::Placement) -> Transform {
+    let r = p.rotation;
+    let t = p.translation;
+    Transform([
+        r[0][0], r[1][0], r[2][0], r[0][1], r[1][1], r[2][1], r[0][2], r[1][2], r[2][2], t[0],
+        t[1], t[2],
+    ])
+}
+
+fn validate_options(o: &FitOptions) -> Result<(), EngineError> {
+    if o.max_parts == 0 || o.max_parts > MAX_PARTS {
+        return Err(EngineError::new(ErrorKind::TooManyParts).param("max", MAX_PARTS));
+    }
+    let w = &o.weights;
+    if !(2..=4096).contains(&o.samples)
+        || !o.min_part_mm.is_finite()
+        || o.min_part_mm <= 0.0
+        || [
+            o.min_wall_mm,
+            w.parts,
+            w.cut_area,
+            w.thin,
+            w.height,
+            w.balance,
+            w.cut_face_down,
+        ]
+        .iter()
+        .any(|x| !x.is_finite() || *x < 0.0)
+    {
+        return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_fit_options"));
+    }
+    Ok(())
+}
+
+pub(crate) fn run(
+    args: FitToPrinterArgs,
+    preview: bool,
+    max_bytes: u64,
+    cancel: &AtomicBool,
+    progress: &mut ProgressSink<'_>,
+) -> Result<Value, EngineError> {
+    let printer: PrinterSpec = serde_json::from_value(args.printer)
+        .map_err(|_| EngineError::new(ErrorKind::BadRequest).detail("invalid_printer"))?;
+    printer.validate().map_err(|e| {
+        EngineError::new(ErrorKind::BadRequest).detail(match e {
+            splitter_fit::SpecError::NoUsableArea => "placement_blocked",
+            splitter_fit::SpecError::InvalidKeepOut(_) => "invalid_keep_out",
+            _ => "invalid_printer_dimensions",
+        })
+    })?;
+    let options: FitOptions = serde_json::from_value(args.options)
+        .map_err(|_| EngineError::new(ErrorKind::BadRequest).detail("invalid_fit_options"))?;
+    validate_options(&options)?;
+    jobs::check_cancel(cancel)?;
+    let output = if preview {
+        None
+    } else {
+        Some(jobs::check_output_dir(
+            args.output_dir.as_deref().ok_or_else(|| {
+                EngineError::new(ErrorKind::BadRequest).detail("missing_output_dir")
+            })?,
+        )?)
+    };
+    let is_project = Path::new(&args.input)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("3mf"));
+    if !is_project
+        && !Path::new(&args.input)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("stl"))
+    {
+        return Err(project::unsupported("input_format"));
+    }
+    let (file, size) = jobs::open_input(&args.input, max_bytes)?;
+    progress.set_stage("read");
+    progress.report(0, None);
+    let doc = if is_project {
+        Document::read_from(
+            file,
+            &splitter_3mf::Limits {
+                max_archive_bytes: max_bytes,
+                max_triangles: mesh_io::MAX_TRIANGLES,
+                max_resolved_triangles: mesh_io::MAX_TRIANGLES,
+                ..Default::default()
+            },
+        )
+        .map_err(project::invalid)?
+    } else {
+        let mesh = mesh_io::read_stl(file, size, &|| cancel.load(Ordering::Relaxed)).map_err(
+            |e| match e {
+                mesh_io::ReadError::Cancelled => EngineError::new(ErrorKind::Cancelled),
+                _ => EngineError::new(ErrorKind::MeshUnreadable).detail("invalid_stl"),
+            },
+        )?;
+        Document::from_meshes(&[("Object", &project::to_shared(&mesh))])
+            .map_err(project::invalid)?
+    };
+    let objects = doc.build_objects().map_err(project::invalid)?;
+    if objects.is_empty() {
+        return Err(EngineError::new(ErrorKind::MeshUnreadable).detail("empty"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let kernel = OwnPlaneKernel::default();
+    let planner = PlannerSlicer {
+        kernel: &kernel,
+        cancel,
+    };
+    let mut plans = Vec::new();
+    let mut meshes = Vec::new();
+    let mut total = 0;
+    for object in &objects {
+        jobs::check_cancel(cancel)?;
+        if !seen.insert(object.object_id) {
+            return Err(project::unsupported("multiple_object_instances"));
+        }
+        if object.transform.inverse().is_none() {
+            return Err(project::unsupported("singular_transform"));
+        }
+        let mesh = project::to_shared(&project::painted_mesh(&doc, object)?);
+        progress.set_stage("plan");
+        progress.report(plans.len() as u64, Some(objects.len() as u64));
+        let mut plan = splitter_fit::plan_fit(&mesh, &printer, &options, &planner)
+            .map_err(|_| failed("plan_failed"))?;
+        jobs::check_cancel(cancel)?;
+        for warning in &mut plan.warnings {
+            if let PlanWarning::CutFailed { error, .. } = warning {
+                *error = if error == "no cut candidate" {
+                    "no_cut_candidate"
+                } else {
+                    "cut_failed"
+                }
+                .into();
+            }
+        }
+        total += plan.parts.len();
+        if total > options.max_parts
+            || plan
+                .warnings
+                .iter()
+                .any(|w| matches!(w, PlanWarning::PartLimitReached { .. }))
+        {
+            return Err(EngineError::new(ErrorKind::TooManyParts).param("max", options.max_parts));
+        }
+        // Preview retains the failed per-part fit checks; execution refuses partial output.
+        if !preview {
+            if let Some(part) = plan.parts.iter().find(|p| !p.fits) {
+                return Err(failed(if printer.keep_outs.is_empty() {
+                    "part_does_not_fit"
+                } else {
+                    "placement_blocked"
+                })
+                .param("objectId", object.object_id)
+                .param("part", part.index));
+            }
+        }
+        meshes.push(mesh);
+        plans.push(plan);
+    }
+    let already_fits = plans.iter().all(|p| p.all_fit && p.cuts.is_empty());
+    let run_id = jobs::new_run_id();
+    let mut result = FitToPrinterResult {
+        run_id: run_id.clone(),
+        already_fits,
+        parts: 0,
+        plans: objects
+            .iter()
+            .zip(&plans)
+            .map(|(o, p)| FitObjectPlan {
+                object_id: o.object_id,
+                plan: json!(p),
+            })
+            .collect(),
+        files: vec![],
+    };
+    if preview || already_fits {
+        return Ok(json!(result));
+    }
+    let mut split_parts = Vec::new();
+    let mut pieces = Vec::new();
+    let mut placements = Vec::new();
+    let mut ids = Vec::new();
+    let mut labels = Vec::new();
+    for ((object, mesh), plan) in objects.iter().zip(meshes).zip(&plans) {
+        progress.set_stage("cut");
+        progress.report(pieces.len() as u64, Some(total as u64));
+        jobs::check_cancel(cancel)?;
+        let executor = Executor {
+            kernel: &kernel,
+            cancel,
+            plan,
+            attrs: RefCell::new(Attributes::default()),
+        };
+        let encoded = executor.attrs.borrow_mut().encode(Piece::from_mesh(mesh));
+        let execution = splitter_fit::execute_plan(plan, &encoded, &executor, 0);
+        jobs::check_cancel(cancel)?;
+        let executed = execution.map_err(|_| failed("execute_plan_failed"))?;
+        let mut object_pieces = Vec::new();
+        for (i, mesh) in executed.into_iter().enumerate() {
+            let piece = executor.attrs.borrow().decode(mesh);
+            let mut regions = caps::regions_with(&piece, i, |n| {
+                plan.faces
+                    .iter()
+                    .find(|f| f.number == n)
+                    .expect("plan face")
+                    .cut
+            });
+            let prefix = format!("{run_id}/{}", object.object_id);
+            for (_, cap) in &mut regions {
+                cap.cap_id = format!("{prefix}/{}", cap.cap_id);
+            }
+            let part_labels = regions
+                .iter()
+                .map(|(number, cap)| {
+                    let face = plan.faces.iter().find(|f| f.number == *number).unwrap();
+                    let side = if splitter_fit::geom::dot(cap.normal, face.normal) > 0.0 {
+                        "A"
+                    } else {
+                        "B"
+                    };
+                    format!("{side}{number}")
+                })
+                .collect::<Vec<_>>();
+            let mesh = project::from_shared(piece.mesh);
+            split_parts.push(project::split_part(&doc, object, &mesh)?);
+            placements.push(placement(
+                plan.parts[i].placement.as_ref().expect("all parts fit"),
+            ));
+            let mut placed = mesh.clone();
+            project::transform(&mut placed, *placements.last().expect("placement"));
+            if !fits_placed(&placed, &printer) {
+                return Err(failed("part_does_not_fit")
+                    .param("objectId", object.object_id)
+                    .param("part", i));
+            }
+            ids.push(object.object_id);
+            labels.push(part_labels);
+            object_pieces.push(geometry::Piece {
+                part_id: format!("{prefix}/part-{i}"),
+                caps: regions.into_iter().map(|(_, cap)| cap).collect(),
+                mesh,
+                sides: vec![],
+            });
+        }
+        caps::pair(&mut object_pieces);
+        pieces.extend(object_pieces);
+    }
+    let (mut split_doc, report) = splitter_3mf::split::apply_split(
+        doc,
+        &split_parts,
+        &splitter_3mf::SplitOptions {
+            run_id: Some(run_id),
+            drop_to_bed: Some(false),
+            ..Default::default()
+        },
+    )
+    .map_err(|_| failed("project_split_failed"))?;
+    // Meshes remain in source-local coordinates; compose source -> world -> bed.
+    let transforms: BTreeMap<_, _> = report
+        .parts
+        .iter()
+        .map(|p| (p.object_id, p.origin_transform.then(&placements[p.part])))
+        .collect();
+    set_transforms(&mut split_doc, &transforms)?;
+    let generated = report.parts.iter().map(|p| p.object_id).collect();
+    let output = output.expect("execution output");
+    let mut created = Vec::new();
+    progress.set_stage("write");
+    let written = (|| {
+        for (i, piece) in pieces.iter().enumerate() {
+            jobs::check_cancel(cancel)?;
+            let name = format!(
+                "part-{:02}.{}",
+                i + 1,
+                if is_project { "3mf" } else { "stl" }
+            );
+            let mut placed = piece.mesh.clone();
+            project::transform(&mut placed, placements[i]);
+            let bytes = if is_project {
+                let keep = report
+                    .parts
+                    .iter()
+                    .filter(|p| p.part == i)
+                    .map(|p| p.object_id)
+                    .collect();
+                project::select(&split_doc, &keep, &generated)?
+            } else {
+                let mut bytes = Vec::new();
+                mesh_io::write_binary_stl(&mut bytes, &placed).map_err(|e| jobs::io_error(&e))?;
+                bytes
+            };
+            jobs::check_cancel(cancel)?;
+            let target = output.join(&name);
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)
+                .map_err(|e| jobs::io_error(&e))?;
+            created.push(target);
+            for chunk in bytes.chunks(256 * 1024) {
+                jobs::check_cancel(cancel)?;
+                f.write_all(chunk).map_err(|e| jobs::io_error(&e))?;
+            }
+            f.flush().map_err(|e| jobs::io_error(&e))?;
+            let measures = mesh_io::measure(&placed);
+            result.files.push(FitPartInfo {
+                part: FitPartGeometry {
+                    file: name,
+                    part_id: Some(piece.part_id.clone()),
+                    object_id: is_project.then_some(ids[i]),
+                    triangles: placed.triangles.len() as u64,
+                    volume_mm3: measures.volume,
+                    bbox_min: measures.bbox_min,
+                    bbox_max: measures.bbox_max,
+                    watertight: measures.watertight,
+                },
+                caps: piece
+                    .caps
+                    .iter()
+                    .cloned()
+                    .zip(&labels[i])
+                    .map(|(cap, label)| FitCapInfo {
+                        cap,
+                        label: label.clone(),
+                    })
+                    .collect(),
+                placement: placements[i].0,
+            });
+            progress.report(i as u64 + 1, Some(pieces.len() as u64));
+        }
+        jobs::check_cancel(cancel)?;
+        result.parts = result.files.len();
+        Ok(json!(result))
+    })();
+    if written.is_err() {
+        let mut leftovers = Vec::new();
+        for path in created {
+            if let Err(e) = std::fs::remove_file(&path) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    leftovers.push(path.file_name().unwrap().to_string_lossy().into_owned());
+                }
+            }
+        }
+        if !leftovers.is_empty() {
+            return Err(EngineError::new(ErrorKind::Io)
+                .detail("output_cleanup_failed")
+                .param("files", leftovers.join(",")));
+        }
+    }
+    written
+}
+
+fn fits_placed(mesh: &geometry::Mesh, printer: &PrinterSpec) -> bool {
+    let m = mesh_io::measure(mesh);
+    let eps = 1e-6;
+    if m.bbox_min[2].abs() > eps || m.bbox_max[2] > printer.height + eps {
+        return false;
+    }
+    let lo = [
+        m.bbox_min[0] - printer.margin,
+        m.bbox_min[1] - printer.margin,
+    ];
+    let hi = [
+        m.bbox_max[0] + printer.margin,
+        m.bbox_max[1] + printer.margin,
+    ];
+    let inside = match printer.bed {
+        splitter_fit::BedShape::Rect { width, depth } => {
+            lo[0] >= -eps && lo[1] >= -eps && hi[0] <= width + eps && hi[1] <= depth + eps
+        }
+        splitter_fit::BedShape::Circle { diameter } => [lo[0], hi[0]].iter().all(|x| {
+            [lo[1], hi[1]]
+                .iter()
+                .all(|y| x * x + y * y <= diameter * diameter / 4.0 + eps)
+        }),
+    };
+    inside
+        && printer
+            .keep_outs
+            .iter()
+            .all(|k| splitter_fit::printer::overlap_area(&k.outline, [lo, hi]) <= eps)
+}
+
+fn set_transforms(
+    doc: &mut Document,
+    transforms: &BTreeMap<u32, Transform>,
+) -> Result<(), EngineError> {
+    let root = doc.root_model_path().to_owned();
+    let model = doc.model_mut(&root).expect("root model");
+    let unit = model.unit().to_mm();
+    for item in model.build_mut().elements_mut() {
+        if let Some(t) = item
+            .attr("objectid")
+            .and_then(|s| s.parse().ok())
+            .and_then(|id| transforms.get(&id))
+        {
+            let mut t = *t;
+            for x in &mut t.0[9..] {
+                *x /= unit;
+            }
+            item.set_attr("transform", t.to_string());
+        }
+    }
+    if let Some(bytes) = doc.package.get(splitter_3mf::split::SPLIT_INFO) {
+        let mut info: Value =
+            serde_json::from_slice(bytes).map_err(|_| failed("invalid_split_info"))?;
+        if let Some(parts) = info["parts"].as_array_mut() {
+            for part in parts {
+                if let Some(t) = part["object_id"]
+                    .as_u64()
+                    .and_then(|id| transforms.get(&(id as u32)))
+                {
+                    part["transform"] = json!(t.0);
+                }
+            }
+        }
+        doc.package.set(
+            splitter_3mf::split::SPLIT_INFO,
+            serde_json::to_vec(&info).expect("split info"),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "manifold"))]
+mod manifold_tests {
+    use super::*;
+    #[test]
+    fn manifold_slicer_executes_coloured_plan() {
+        let kernel = splitter_kernel::ManifoldKernel;
+        let cancel = AtomicBool::new(false);
+        let mut mesh = splitter_testkit::models::cuboid([2.0, 1.0, 1.0]);
+        mesh.tri_attr = vec![7; mesh.triangles.len()];
+        let mut printer = PrinterSpec::rect("test", 1.1, 1.1, 1.1);
+        printer.margin = 0.0;
+        let options = FitOptions {
+            min_part_mm: 0.1,
+            min_wall_mm: 0.01,
+            search_orientation: false,
+            ..Default::default()
+        };
+        let mut plan = splitter_fit::plan_fit(
+            &mesh,
+            &printer,
+            &options,
+            &PlannerSlicer {
+                kernel: &kernel,
+                cancel: &cancel,
+            },
+        )
+        .unwrap();
+        assert!(plan.all_fit);
+        let executor = Executor {
+            kernel: &kernel,
+            cancel: &cancel,
+            plan: &plan,
+            attrs: RefCell::new(Attributes::default()),
+        };
+        let input = executor.attrs.borrow_mut().encode(Piece::from_mesh(mesh));
+        let parts = splitter_fit::execute_plan(&plan, &input, &executor, 0).unwrap();
+        assert_eq!(parts.len(), 2);
+        let mut volume = 0.0;
+        for mesh in parts {
+            let piece = executor.attrs.borrow().decode(mesh);
+            splitter_testkit::assert_watertight(&piece.mesh);
+            assert!(piece.mesh.tri_attr.iter().all(|&a| a == 7));
+            assert!(piece.faces.iter().any(|t| t.is_cap()));
+            volume += splitter_fit::mesh_ops::volume_centroid(&piece.mesh).0;
+        }
+        assert!((volume - 2.0).abs() < 1e-7);
+    }
+}
