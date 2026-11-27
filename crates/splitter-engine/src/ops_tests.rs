@@ -217,6 +217,18 @@ fn connector_args(dir: &TestDir) -> Value {
         "spec": {"shape": "cuboid", "peg": "partial", "sizeMm": 4, "lengthMm": 4, "clearanceMm": 0}, "count": {"kind":"fixed", "count":1}})
 }
 
+#[cfg(feature = "manifold")]
+#[test]
+fn connector_takes_a_separate_axial_clearance() {
+    let dir = TestDir::new("b3-connect-axial");
+    let mut args = connector_args(&dir);
+    args["spec"]["clearanceMm"] = json!(0.2);
+    args["spec"]["axialClearanceMm"] = json!(0.6);
+    call("add_connectors", args.clone()).unwrap();
+    args["spec"]["axialClearanceMm"] = json!(-1);
+    assert!(call("add_connectors", args).is_err());
+}
+
 #[test]
 fn connector_validates_caps_space_and_depth() {
     let dir = TestDir::new("b3-connect-validation");

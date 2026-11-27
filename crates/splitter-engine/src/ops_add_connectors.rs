@@ -13,7 +13,8 @@ use splitter_protocol::{add_connectors as wire, CapInfo, EngineError};
 use std::{collections::BTreeSet, sync::atomic::AtomicBool};
 
 fn spec(s: &wire::ConnectorSpec) -> Result<c::ConnectorSpec, EngineError> {
-    if !s.clearance_mm.is_finite() || s.clearance_mm < 0.0 {
+    let axial = s.axial_clearance_mm.unwrap_or(s.clearance_mm);
+    if !s.clearance_mm.is_finite() || s.clearance_mm < 0.0 || !axial.is_finite() || axial < 0.0 {
         return Err(ops_mesh::bad("invalid_connector_spec"));
     }
     let spec = c::ConnectorSpec {
@@ -30,7 +31,7 @@ fn spec(s: &wire::ConnectorSpec) -> Result<c::ConnectorSpec, EngineError> {
         length_mm: s.length_mm,
         aspect: s.aspect,
         chamfer_mm: s.chamfer_mm,
-        clearance: c::Clearance::uniform(s.clearance_mm),
+        clearance: c::Clearance::lateral_axial(s.clearance_mm, axial),
         segments: s.segments,
     };
     spec.validate()

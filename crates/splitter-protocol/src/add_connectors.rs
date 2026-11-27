@@ -30,7 +30,11 @@ pub struct ConnectorSpec {
     pub peg: PegKind,
     pub size_mm: f64,
     pub length_mm: f64,
+    /// Gap on each side of a peg within the cut plane.
     pub clearance_mm: f64,
+    /// Gap at the bottom of the socket; the lateral value when omitted.
+    #[serde(default)]
+    pub axial_clearance_mm: Option<f64>,
     #[serde(default = "one")]
     pub aspect: f64,
     #[serde(default)]

@@ -396,8 +396,13 @@ pub async fn splitter_run(
         let file = db::get_file(&conn, id).map_err(|e| e.to_string())?.ok_or_else(|| CmdError::coded(ErrorCode::ModelNotFoundOrTrashed))?;
         let mut args = args;
         if let Some(printer_id) = args.get("printerId").and_then(|v| v.as_str()).map(str::to_owned) {
-            let spec = ops::printer_spec(&conn, &printer_id)?;
+            let mut spec = ops::printer_spec(&conn, &printer_id)?;
+            // The free margin the interface asks for replaces the planner's default.
+            if let Some(margin) = args.get("marginMm").and_then(|v| v.as_f64()) {
+                spec["margin"] = serde_json::json!(margin);
+            }
             if let Some(map) = args.as_object_mut() {
+                map.remove("marginMm");
                 map.remove("printerId");
                 map.insert("printer".into(), spec);
             }
