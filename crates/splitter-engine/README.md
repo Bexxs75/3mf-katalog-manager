@@ -141,3 +141,101 @@ Crate: MIT. Neue direkte Abhängigkeiten: ausschließlich Workspace-Crates
 `splitter-3mf` (MIT) und `splitter-paint` (MIT). Vorhanden: `splitter-protocol`,
 `splitter-kernel`, `splitter-mesh` (MIT), `serde`/`serde_json`/`sha2` (MIT/Apache-2.0).
 Die Abhängigkeiten des 3MF-/Kernel-Crates dokumentieren deren eigene READMEs.
+
+## I2b: Farben analysieren, trennen und glätten
+
+Alle drei Befehle sind ohne Manifold verfügbar und akzeptieren ausschließlich 3MF.
+Sie verwenden dieselbe dekodierte, unterteilte Bemalung und Weltkoordinaten in mm
+wie `cut_plane`. Analyse und Trennung verwenden **keine Krümel-Umfärbung**: auch
+kleine Inseln bleiben erhalten. Unbemalt erbt das Objekt-/Volumenfilament; ohne
+Zuordnung gilt Filament 1. Originaldateien werden nie überschrieben.
+
+```json
+{"id":3,"cmd":"analyze_colors","args":{"input":"/tmp/source.3mf"}}
+{"id":4,"cmd":"color_split","args":{"input":"/tmp/source.3mf","outputDir":"/tmp/empty-output","selection":{"kind":"all"},"method":"patch","inlay_depth_mm":0.8,"merge_inverted":true}}
+{"id":5,"cmd":"smooth_paint","args":{"input":"/tmp/source.3mf","output":"/tmp/smooth.3mf","strength":0.5,"max_move_mm":0.8,"method":"taubin"}}
+```
+
+`analyze_colors` schreibt nichts. `objects` enthält je Quellobjekt `objectId`,
+`islandCount`, `islands` (lokale `islandId`, `filament`, Dreieckzahl, `areaMm2`,
+`zRangeMm`), `rating` (`green`, `yellow`, `red`), Gründe als Schlüssel und
+Ersparnis-Schätzung `savings`. Die Bibliotheksannahmen gelten: 0,2-mm-Schichten,
+PLA 1,24 g/cm³, 20 €/kg, 90 Sekunden und 300 mm³ Spülung je Wechsel, 40 mm³
+Turm je Mehrfarbschicht, 0,8-mm-Haut, 15 % Füllung, 8 mm³/s Volumenstrom.
+`before`/`after` nennen Wechsel, Sekunden, Gesamtfilament/Abfall in Gramm und
+Kosten; dazu Platten und Einsparungen. Bei fehlender gültiger einfarbiger
+Partition ist `savings: null` mit `savings_unavailable`, statt eine falsche
+Null-Wechsel-Prognose für gemischte Teile auszugeben. Die Ampel ist die
+Bibliotheksheuristik und keine Garantie der Druckbarkeit.
+
+`color_split` unterstützt folgende `selection`-Formen (Default `all`):
+
+```json
+{"kind":"all"}
+{"kind":"color","filament":2}
+{"kind":"island","island":{"objectId":7,"islandId":0}}
+{"kind":"islands","islands":[{"objectId":7,"islandId":0},{"objectId":9,"islandId":3}]}
+```
+
+Inselkennungen gelten für dieselbe unveränderte Eingabe; sie sind objektbezogen.
+Eine Farbauswahl betrifft alle Objekte. Nicht ausgewählte Flächen bleiben als
+Restteil erhalten, einschließlich nicht ausgewählter Objekte. Leere Listen und
+unbekannte Kennungen/Farben werden abgelehnt. `method` unterstützt nur `patch`;
+auch `interlock` wird mit `unsupported` / `color_split_method` abgewiesen.
+`inlayDepthMm` (Alias `inlay_depth_mm`) ist endlich und ≥ 0, Default 0,8;
+`mergeInverted` (Alias `merge_inverted`) ist standardmäßig true.
+
+Jedes Bibliotheksteil wird als `part-NN.3mf` ausgegeben. Mehrere Quellobjekte
+oder getrennte Körper können mehrere Teile derselben Farbe ergeben. Jedes
+Teil enthält seine Projektdaten und Herkunft nach der I2a-Schreibkonvention.
+`parts` liefert Datei, `partId`, Quell-`objectId`, Filament, `mixed`, Inseln,
+Schnittkennungen, Dreiecke, Volumen, ursprüngliche Außenfläche und Wasserdichtheit.
+`cuts` ist die Colorsplit-Entsprechung zu `caps`/`pair`: `cutId`, `partA`,
+`partsB`, Schnittart, Planarität und Faltungsindikator. Kennungen enthalten
+Lauf und Quellobjekt; alle Gegenparteien referenzieren Einträge desselben
+Ergebnisses. Ein Schnitt kann mehrere Gegenparteien haben.
+
+Vor dem Schreiben werden `check_partition().is_exact()`, Wasserdichtheit und
+positive Volumina geprüft: jedes Außendreieck genau einmal mit unveränderter
+Farbe/Position; Schnittdreiecke paarweise gegenläufig; relative Volumen- und
+Farbflächenfehler < 1e-9. Fehler: `geometry_failed` / `invalid_color_partition`.
+Weniger als zwei Ergebnisteile: `nothing_to_cut`. Die zusätzlichen Schnittflächen
+werden nicht in die Außenflächenbilanz eingerechnet. Gefaltete/nichtplanare
+Schnittflächen und nicht vollständig geometrisch geprüfte Einleger bleiben
+sichtbare Warnungen; die topologische Prüfung beweist keine Kollisionsfreiheit.
+
+`merge_inverted` und Teil-Auswahl können **mehrfarbige Restteile** ergeben;
+diese werden mit `mixed` und `mixed_parts` gemeldet, ihre Bemalung bleibt erhalten.
+Damit ist die Forderung „jede Farbe genau einem einfarbigen Teil“ nur für
+geeignete vollständige Farbtrennungen erfüllbar. Es wird keine Farbe gelöscht,
+um diese Aussage künstlich herzustellen.
+
+`smooth_paint` schreibt eine neue 3MF an den absoluten `output`-Pfad, dessen
+Elternordner existieren muss. `strength` liegt in [0,1], Default 0,5; 0 ist ein
+Geometrie-No-op. `maxMoveMm` (Alias `max_move_mm`) ist endlich und > 0, Default
+0,8. `method`: `laplace` (Default) oder `taubin`. Stärke skaliert die
+Bibliotheksfaktoren λ=0,5 und μ=−0,53; Bandbreite = `maxMoveMm / 0.8`.
+`maxMoveMm` begrenzt wie in paintops die geglättete Zwischenkurve **vor** dem
+Flächenausgleich, nicht garantiert die endgültige Farbgrenze. Für eine harte
+Grenze der finalen Farbverschiebung wäre eine Erweiterung von paintops nötig.
+Die Flächenbilanz bleibt eingeschaltet. Nach der Operation: wasserdicht,
+relativer Gesamtflächen-/Volumenfehler ≤ 1e-9, Farbflächenfehler je Farbe ≤
+2e-3 der ursprünglichen Gesamtfläche; sonst `smoothing_balance_failed`.
+`objects` im Ergebnis nennt die Messwerte und die finale Randlänge.
+
+Fortschritt: `read`, `analyze_colors` / `color_split` / `smooth_paint`, `write`.
+Abbruch wird zwischen Bibliotheksaufrufen und Schreibblöcken geprüft. Bei Fehler
+werden nur vom Auftrag erzeugte Dateien entfernt; `create_new` schützt fremde
+Dateien. Analyse-/Ergebnisdaten über dem Zeilenlimit werden vor Ausgabe/Export
+mit `result_too_large` abgelehnt. Die I2a-Grenzen für Instanzen, Modifier,
+Objekt-Ids, Thumbnails und andere Malattribute gelten weiterhin, auch beim
+Glätten: die bestehende `apply_split`-API erzeugt neue Objekt-Ids und Herkunft.
+Die synchronen Geometrieaufrufe sind nicht intern abbrechbar; sehr kleine
+Glättungsbänder können viel Speicher benötigen. Keine Großmodell-Abnahme hier.
+
+Neue direkte Abhängigkeiten: `splitter-colorsplit`, `splitter-paintops`, optional
+`splitter-adapters`, dev `splitter-testkit` (alle Workspace, MIT). Das Engine-
+Feature `manifold` aktiviert Kernel und Adapter; der Colorsplit-Patch selbst
+verwendet keine Boolean-Operation. Release-Pakete müssen laut Integrationsplan
+weiterhin mit Manifold gebaut werden. Ein Feature-Test der Adapteranbindung
+ist für den Koordinator unter `--features manifold` vorhanden.

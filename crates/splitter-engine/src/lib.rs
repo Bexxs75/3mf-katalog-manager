@@ -22,6 +22,8 @@ mod caps;
 pub mod geometry;
 mod jobs;
 pub mod mesh_io;
+mod ops_colorsplit;
+mod ops_smooth_paint;
 mod project;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -276,6 +278,39 @@ impl Session {
                     Err(e) => self.out.error(Some(id), e),
                 };
             }
+            cmd::ANALYZE_COLORS => {
+                return match args::<splitter_protocol::AnalyzeColorsArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_colorsplit::analyze(args, max, cancel, progress)
+                        })
+                    }
+                    Err(e) => self.out.error(Some(id), e),
+                };
+            }
+            cmd::COLOR_SPLIT => {
+                return match args::<splitter_protocol::ColorSplitArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_colorsplit::split(args, max, cancel, progress)
+                        })
+                    }
+                    Err(e) => self.out.error(Some(id), e),
+                };
+            }
+            cmd::SMOOTH_PAINT => {
+                return match args::<splitter_protocol::SmoothPaintArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_smooth_paint::smooth(args, max, cancel, progress)
+                        })
+                    }
+                    Err(e) => self.out.error(Some(id), e),
+                };
+            }
             cmd::DEBUG_WAIT if self.config.debug => {
                 let ms = raw.get("ms").and_then(Value::as_u64).unwrap_or(1000);
                 return self.start_job(id, "wait", move |cancel, progress| {
@@ -327,6 +362,9 @@ impl Session {
             cmd::SHUTDOWN,
             cmd::CANCEL,
             cmd::CHECKSUM,
+            cmd::ANALYZE_COLORS,
+            cmd::COLOR_SPLIT,
+            cmd::SMOOTH_PAINT,
         ]
         .iter()
         .map(|c| c.to_string())

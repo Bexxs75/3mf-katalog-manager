@@ -661,3 +661,6 @@ fn the_stub_sorts_whole_triangles_and_says_so() {
 
 #[path = "project_tests.rs"]
 mod project_pipeline;
+
+#[path = "color_tests.rs"]
+mod color_tests;

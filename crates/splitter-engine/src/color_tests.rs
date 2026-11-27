@@ -1,0 +1,491 @@
+use super::*;
+use splitter_3mf::{model::TriColumn, Document};
+use splitter_protocol::{AnalyzeColorsResult, ColorSplitResult, SmoothPaintResult};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn document(mesh: &splitter_mesh::Mesh, two: bool) -> Document {
+    let mut doc = Document::from_meshes(&if two {
+        vec![("One", mesh), ("Two", mesh)]
+    } else {
+        vec![("Painted", mesh)]
+    })
+    .unwrap();
+    let root = doc.root_model_path().to_owned();
+    for object in doc.model_mut(&root).unwrap().objects_mut() {
+        let codes: Vec<_> = mesh
+            .tri_attr
+            .iter()
+            .map(|&c| {
+                splitter_paint::encode_with(
+                    &splitter_paint::Node::Leaf(c as u16),
+                    splitter_paint::Dialect::BambuStudio,
+                )
+                .unwrap()
+            })
+            .collect();
+        object
+            .mesh_mut()
+            .unwrap()
+            .tri_columns
+            .push(TriColumn::from_values(
+                "paint_color",
+                codes.iter().map(|s| Some(s.as_str())),
+            ));
+    }
+    doc.package
+        .set("Metadata/custom.bin", b"retained project entry".to_vec());
+    doc
+}
+fn invoke(command: &str, args: Value) -> Message {
+    let request = Request {
+        id: 2,
+        cmd: command.into(),
+        args,
+    };
+    let (_, messages) = run_until(
+        &format!("{HELLO}\n{}", encode_line(&request)),
+        Config::default(),
+        Some(2),
+    );
+    messages.last().unwrap().clone()
+}
+fn value(command: &str, args: Value) -> Value {
+    match invoke(command, args) {
+        Message::Result { data, .. } => data,
+        other => panic!("{other:?}"),
+    }
+}
+fn split_args(dir: &TestDir) -> Value {
+    json!({"input":dir.0.join("input.3mf"), "outputDir":dir.0.join("out")})
+}
+fn cube() -> splitter_mesh::Mesh {
+    let mut mesh = project::to_shared(&layered_box(2));
+    mesh.tri_attr = (0..mesh.triangles.len())
+        .map(|t| {
+            if mesh.corners(t).iter().map(|p| p[2]).sum::<f64>() / 3.0 < 5.0 {
+                1
+            } else {
+                2
+            }
+        })
+        .collect();
+    mesh
+}
+fn sphere_island() -> splitter_mesh::Mesh {
+    let mut mesh = splitter_testkit::models::icosphere(10.0, 3);
+    mesh.tri_attr = (0..mesh.triangles.len())
+        .map(|t| {
+            if mesh.corners(t).iter().map(|p| p[2]).sum::<f64>() / 3.0 > 7.0 {
+                2
+            } else {
+                1
+            }
+        })
+        .collect();
+    mesh
+}
+fn fixture(dir: &TestDir, mesh: &splitter_mesh::Mesh, two: bool) -> Vec<u8> {
+    let bytes = document(mesh, two).write().unwrap();
+    std::fs::write(dir.0.join("input.3mf"), &bytes).unwrap();
+    bytes
+}
+fn partition_case(name: &str, mesh: splitter_mesh::Mesh) {
+    let dir = TestDir::new(name);
+    let original = fixture(&dir, &mesh, false);
+    let analysis: AnalyzeColorsResult = serde_json::from_value(value(
+        "analyze_colors",
+        json!({"input":dir.0.join("input.3mf")}),
+    ))
+    .unwrap();
+    assert_eq!(analysis.objects.len(), 1);
+    assert_eq!(analysis.objects[0].island_count, 2);
+    assert!(analysis.objects[0].savings.is_some());
+    assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+    let result: ColorSplitResult =
+        serde_json::from_value(value("color_split", split_args(&dir))).unwrap();
+    assert_eq!(result.parts.len(), 2);
+    let ids: BTreeSet<_> = result.parts.iter().map(|p| &p.part_id).collect();
+    assert!(!result.cuts.is_empty());
+    for cut in &result.cuts {
+        assert!(ids.contains(&cut.part_a));
+        assert!(!cut.parts_b.is_empty());
+        for id in &cut.parts_b {
+            assert!(ids.contains(id));
+        }
+        for p in result
+            .parts
+            .iter()
+            .filter(|p| p.part_id == cut.part_a || cut.parts_b.contains(&p.part_id))
+        {
+            assert!(p.cut_ids.contains(&cut.cut_id));
+        }
+    }
+    let mut volume = 0.0;
+    let mut colors = BTreeSet::new();
+    let mut exterior = BTreeMap::<u32, f64>::new();
+    for p in &result.parts {
+        assert!(p.watertight && !p.mixed);
+        assert!(colors.insert(p.filament));
+        *exterior.entry(p.filament).or_default() += p.outer_area_mm2;
+        let doc = Document::read(&std::fs::read(dir.0.join("out").join(&p.file)).unwrap()).unwrap();
+        assert_eq!(
+            doc.package.get("Metadata/custom.bin").unwrap(),
+            b"retained project entry"
+        );
+        let origins = splitter_3mf::origin::origin_parts(&doc).unwrap();
+        assert_eq!(origins.len(), 1);
+        assert!(origins[0].record.is_some());
+        for object in doc.build_objects().unwrap() {
+            let m = project::to_shared(&project::painted_mesh(&doc, &object).unwrap());
+            let measures = splitter_paintops::measure(&m);
+            assert!(measures.watertight);
+            assert!(m.tri_attr.iter().all(|&c| c == p.filament));
+            volume += measures.signed_volume;
+        }
+    }
+    assert!((volume - mesh.signed_volume()).abs() < mesh.signed_volume().abs() * 1e-9);
+    for (color, area) in splitter_paintops::area_by_color(&mesh) {
+        assert!((area - exterior[&color]).abs() < area * 1e-9);
+    }
+    assert_eq!(std::fs::read(dir.0.join("input.3mf")).unwrap(), original);
+}
+#[test]
+fn cube_halves_roundtrip() {
+    partition_case("color-cube", cube());
+}
+#[test]
+fn sphere_island_roundtrip() {
+    partition_case("color-island", sphere_island());
+}
+#[test]
+fn jagged_partition_roundtrip() {
+    partition_case("color-jagged", splitter_testkit::painted::zigzag(3, 8, 1.0));
+}
+
+#[test]
+fn selections_are_object_scoped_and_keep_the_remainder() {
+    for (name, selection) in [
+        ("color", json!({"kind":"color","filament":2})),
+        (
+            "island",
+            json!({"kind":"island", "island":{"objectId":1,"islandId":0}}),
+        ),
+        (
+            "list",
+            json!({"kind":"islands", "islands":[{"objectId":1,"islandId":0}]}),
+        ),
+    ] {
+        let dir = TestDir::new(&format!("selection-{name}"));
+        let mesh = cube();
+        fixture(&dir, &mesh, true);
+        let mut args = split_args(&dir);
+        args["selection"] = selection;
+        let r: ColorSplitResult = serde_json::from_value(value("color_split", args)).unwrap();
+        assert!(
+            (r.parts.iter().map(|p| p.volume_mm3).sum::<f64>() - 2.0 * mesh.signed_volume()).abs()
+                < 1e-7
+        );
+        if name != "color" {
+            assert_eq!(r.parts.iter().filter(|p| p.object_id == 2).count(), 1);
+        }
+    }
+}
+#[test]
+fn invalid_options_and_selection_leave_no_files() {
+    let dir = TestDir::new("color-invalid");
+    fixture(&dir, &cube(), false);
+    for (key, v, expected) in [
+        ("method", json!("interlock"), ErrorKind::Unsupported),
+        ("inlay_depth_mm", json!(-1.0), ErrorKind::BadRequest),
+        (
+            "selection",
+            json!({"kind":"islands","islands":[]}),
+            ErrorKind::BadRequest,
+        ),
+        (
+            "selection",
+            json!({"kind":"island","island":{"objectId":1,"islandId":999}}),
+            ErrorKind::BadRequest,
+        ),
+        (
+            "selection",
+            json!({"kind":"island","island":{"objectId":999,"islandId":0}}),
+            ErrorKind::BadRequest,
+        ),
+        (
+            "selection",
+            json!({"kind":"color","filament":99}),
+            ErrorKind::BadRequest,
+        ),
+    ] {
+        let mut args = split_args(&dir);
+        args[key] = v;
+        match invoke("color_split", args) {
+            Message::Error { error, .. } => assert_eq!(error.code, expected),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+    }
+}
+#[test]
+fn open_mesh_is_analyzed_but_not_exported() {
+    let dir = TestDir::new("color-open");
+    let mut mesh = cube();
+    mesh.triangles.pop();
+    mesh.tri_attr.pop();
+    fixture(&dir, &mesh, false);
+    let r: AnalyzeColorsResult = serde_json::from_value(value(
+        "analyze_colors",
+        json!({"input":dir.0.join("input.3mf")}),
+    ))
+    .unwrap();
+    assert!(r.objects[0].savings.is_none());
+    assert!(matches!(
+        invoke("color_split", split_args(&dir)),
+        Message::Error { .. }
+    ));
+    assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+}
+#[test]
+fn smoothing_roundtrip_conserves_surface_volume_and_colors() {
+    for method in ["laplace", "taubin"] {
+        let dir = TestDir::new(&format!("smooth-{method}"));
+        let mesh = splitter_testkit::painted::zigzag(3, 8, 1.0);
+        let original = fixture(&dir, &mesh, false);
+        let before = splitter_paintops::measure(&mesh);
+        let r: SmoothPaintResult = serde_json::from_value(value("smooth_paint", json!({"input":dir.0.join("input.3mf"),"output":dir.0.join("smooth.3mf"),"method":method,"strength":1.0,"max_move_mm":2.4}))).unwrap();
+        assert!(r.objects[0].boundary_after_mm < r.objects[0].boundary_before_mm);
+        let doc = Document::read(&std::fs::read(dir.0.join("smooth.3mf")).unwrap()).unwrap();
+        assert_eq!(splitter_3mf::origin::origin_parts(&doc).unwrap().len(), 1);
+        let object = &doc.build_objects().unwrap()[0];
+        let after = splitter_paintops::measure(&project::to_shared(
+            &project::painted_mesh(&doc, object).unwrap(),
+        ));
+        assert!(after.watertight);
+        assert!((after.signed_volume - before.signed_volume).abs() < before.signed_volume * 1e-9);
+        assert!((after.total_area - before.total_area).abs() < before.total_area * 1e-9);
+        for (c, a) in before.area_by_color {
+            assert!((after.area_by_color[&c] - a).abs() < before.total_area * 2e-3);
+        }
+        assert_eq!(std::fs::read(dir.0.join("input.3mf")).unwrap(), original);
+        assert!(matches!(
+            invoke(
+                "smooth_paint",
+                json!({"input":dir.0.join("input.3mf"),"output":dir.0.join("input.3mf")})
+            ),
+            Message::Error { .. }
+        ));
+        assert_eq!(std::fs::read(dir.0.join("input.3mf")).unwrap(), original);
+    }
+}
+
+#[test]
+fn cancellation_and_write_conflict_clean_only_owned_files() {
+    let dir = TestDir::new("color-cancel");
+    fixture(&dir, &cube(), false);
+    let shared = Shared::default();
+    let out = Out {
+        writer: Arc::new(Mutex::new(Box::new(shared))),
+        broken: Arc::new(AtomicBool::new(false)),
+    };
+    let mut progress = ProgressSink {
+        out: &out,
+        id: 2,
+        stage: "read",
+        last: None,
+    };
+    let cancel = AtomicBool::new(true);
+    let args = serde_json::from_value(split_args(&dir)).unwrap();
+    assert_eq!(
+        crate::ops_colorsplit::split(args, DEFAULT_MAX_FILE_BYTES, &cancel, &mut progress)
+            .unwrap_err()
+            .code,
+        ErrorKind::Cancelled
+    );
+    assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+    cancel.store(false, Ordering::Relaxed);
+    let owned = dir.0.join("out/part-01.3mf");
+    let foreign = dir.0.join("out/part-02.3mf");
+    std::fs::write(&foreign, b"foreign").unwrap();
+    let mut created = Vec::new();
+    crate::ops_colorsplit::write_new(&owned, b"owned", &cancel, &mut created).unwrap();
+    let result = crate::ops_colorsplit::write_new(&foreign, b"overwrite", &cancel, &mut created)
+        .map(|()| json!({}));
+    assert!(crate::ops_colorsplit::cleanup(result, created).is_err());
+    assert!(!owned.exists());
+    assert_eq!(std::fs::read(&foreign).unwrap(), b"foreign");
+}
+
+#[test]
+fn smoothing_zero_strength_and_invalid_controls() {
+    let dir = TestDir::new("smooth-controls");
+    let mesh = cube();
+    fixture(&dir, &mesh, false);
+    for controls in [
+        json!({"strength":-0.1}),
+        json!({"strength":1.1}),
+        json!({"max_move_mm":0.0}),
+        json!({"max_move_mm":-1.0}),
+    ] {
+        let mut args = json!({"input":dir.0.join("input.3mf"),"output":dir.0.join("smooth.3mf")});
+        args.as_object_mut()
+            .unwrap()
+            .extend(controls.as_object().unwrap().clone());
+        match invoke("smooth_paint", args) {
+            Message::Error { error, .. } => assert_eq!(error.code, ErrorKind::BadRequest),
+            other => panic!("{other:?}"),
+        }
+        assert!(!dir.0.join("smooth.3mf").exists());
+    }
+    let r: SmoothPaintResult = serde_json::from_value(value(
+        "smooth_paint",
+        json!({"input":dir.0.join("input.3mf"),"output":dir.0.join("smooth.3mf"),"strength":0.0}),
+    ))
+    .unwrap();
+    assert_eq!(
+        r.objects[0].boundary_before_mm,
+        r.objects[0].boundary_after_mm
+    );
+    assert_eq!(r.objects[0].triangles, mesh.triangles.len());
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn manifold_feature_reaches_adapter() {
+    let mesh = splitter_testkit::models::cube(10.0);
+    let united = splitter_adapters::ManifoldAdapter
+        .try_union_all(&[mesh.clone(), mesh])
+        .unwrap();
+    assert!((united.signed_volume() - 1000.0).abs() < 1e-5);
+}
+
+#[test]
+fn bambu_parts_preserve_transforms_settings_and_override_filament() {
+    let dir = TestDir::new("color-bambu");
+    let mut doc = document(&cube(), true);
+    let root = doc.root_model_path().to_owned();
+    let transforms = ["-1 0 0 0 2 0 0 0 1 30 40 7", "1 0 0 0 1 0 0 0 1 50 0 0"];
+    for (item, t) in doc
+        .model_mut(&root)
+        .unwrap()
+        .build_mut()
+        .elements_mut()
+        .zip(transforms)
+    {
+        item.set_attr("transform", t);
+    }
+    let settings = br##"{"filament_colour":["#FF0000","#0000FF"],"layer_height":"0.16"}"##;
+    doc.package
+        .set("Metadata/project_settings.config", settings.to_vec());
+    doc.package.set("Metadata/model_settings.config", br#"<config>
+      <object id="1"><metadata key="name" value="One"/><metadata key="extruder" value="1"/><metadata key="wall_loops" value="3"/></object>
+      <object id="2"><metadata key="name" value="Two"/><metadata key="extruder" value="1"/><metadata key="wall_loops" value="3"/></object>
+      <plate><metadata key="plater_id" value="1"/><model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="0"/></model_instance><model_instance><metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/></model_instance></plate>
+    </config>"#.to_vec());
+    std::fs::write(dir.0.join("input.3mf"), doc.write().unwrap()).unwrap();
+    let r: ColorSplitResult =
+        serde_json::from_value(value("color_split", split_args(&dir))).unwrap();
+    assert_eq!(r.parts.len(), 4);
+    assert!((r.parts.iter().map(|p| p.volume_mm3).sum::<f64>() - 3000.0).abs() < 1e-7);
+    for p in r.parts {
+        let output =
+            Document::read(&std::fs::read(dir.0.join("out").join(p.file)).unwrap()).unwrap();
+        let objects = output.build_objects().unwrap();
+        assert_eq!(objects.len(), 1);
+        let object = &objects[0];
+        assert_eq!(
+            object.transform,
+            splitter_3mf::transform::Transform::parse(transforms[p.object_id as usize - 1])
+                .unwrap()
+        );
+        assert_eq!(object.extruder, Some(p.filament));
+        assert_eq!(object.plate, Some(1));
+        assert_eq!(
+            output
+                .package
+                .get("Metadata/project_settings.config")
+                .unwrap(),
+            settings
+        );
+        let cfg = output.model_settings().unwrap().unwrap();
+        assert_eq!(cfg.plates[0].instances.len(), 1);
+        assert!(cfg
+            .object(object.object_id)
+            .unwrap()
+            .metadata
+            .contains(&("wall_loops".into(), "3".into())));
+        let volume =
+            project::to_shared(&project::painted_mesh(&output, object).unwrap()).signed_volume();
+        assert!((volume - p.volume_mm3).abs() < 1e-7);
+    }
+}
+
+struct CancelAfterOutput {
+    cancel: Arc<AtomicBool>,
+}
+impl Write for CancelAfterOutput {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if let Ok(Message::Progress { progress, .. }) = serde_json::from_slice(bytes) {
+            if progress.stage == "write" && progress.done > 0 {
+                self.cancel.store(true, Ordering::Relaxed);
+            }
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+#[test]
+fn both_jobs_remove_outputs_when_cancelled_after_writing() {
+    for command in ["color_split", "smooth_paint"] {
+        let dir = TestDir::new(&format!("cancel-written-{command}"));
+        fixture(&dir, &cube(), false);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let out = Out {
+            writer: Arc::new(Mutex::new(Box::new(CancelAfterOutput {
+                cancel: cancel.clone(),
+            }))),
+            broken: Arc::new(AtomicBool::new(false)),
+        };
+        let mut progress = ProgressSink {
+            out: &out,
+            id: 2,
+            stage: "read",
+            last: None,
+        };
+        let result = if command == "color_split" {
+            crate::ops_colorsplit::split(
+                serde_json::from_value(split_args(&dir)).unwrap(),
+                DEFAULT_MAX_FILE_BYTES,
+                &cancel,
+                &mut progress,
+            )
+        } else {
+            crate::ops_smooth_paint::smooth(
+                serde_json::from_value(
+                    json!({"input":dir.0.join("input.3mf"),"output":dir.0.join("out/smooth.3mf")}),
+                )
+                .unwrap(),
+                DEFAULT_MAX_FILE_BYTES,
+                &cancel,
+                &mut progress,
+            )
+        };
+        assert_eq!(result.unwrap_err().code, ErrorKind::Cancelled);
+        assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn already_separate_monochrome_objects_export_without_caps() {
+    let dir = TestDir::new("color-separate");
+    let mut mesh = cube();
+    mesh.tri_attr.fill(1);
+    fixture(&dir, &mesh, true);
+    let result: ColorSplitResult =
+        serde_json::from_value(value("color_split", split_args(&dir))).unwrap();
+    assert_eq!(result.parts.len(), 2);
+    assert!(result.cuts.is_empty());
+    assert!(result.parts.iter().all(|p| p.watertight && !p.mixed));
+}
