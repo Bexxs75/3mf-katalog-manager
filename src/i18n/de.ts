@@ -2556,7 +2556,7 @@ export const de: Translations = {
   errOnlyWebAddresses: "Im Browser können nur Web-Adressen geöffnet werden.",
   errLogPreviewExpired: "Die Vorschau ist veraltet. Bitte zeige sie erneut an.",
   errRemovalBackupFailed: "Vor dem Entfernen konnte der Katalog nicht gesichert werden, deshalb wurde nichts entfernt. Grund: {0}",
-  errRemovalBackupTooLarge: "Der Katalog ist für eine Sicherung zu groß (die Datenbank übersteigt die Grenze von 256 MiB, die sich wiederherstellen lässt), deshalb wurde nichts entfernt. Sichere den Katalog manuell unter Einstellungen → Wartung und entferne die Modelle in kleineren Teilen.",
+  errRemovalBackupTooLarge: "Es wurde nichts entfernt. Der Katalog ist für die automatische Sicherung zu groß (die Datenbank übersteigt die Grenze von 256 MiB, bis zu der sich eine Sicherung wiederherstellen lässt). Bitte melde dich im Forum oder per Issue, bevor du Modelle entfernst.",
   kcDialogHint: "Nicht gewählte Kopien werden gemerkt und beim nächsten Abgleich nicht mehr angeboten.",
   kcNoted: {"one": "{count} Kopie gemerkt", "other": "{count} Kopien gemerkt"},
   kcCount: {"one": "{count} gemerkte Kopie", "other": "{count} gemerkte Kopien"},

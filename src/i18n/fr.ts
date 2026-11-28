@@ -2556,7 +2556,7 @@ export const fr: Translations = {
   errOnlyWebAddresses: "Seules les adresses web peuvent être ouvertes dans le navigateur.",
   errLogPreviewExpired: "L’aperçu est périmé. Affiche-le de nouveau.",
   errRemovalBackupFailed: "Le catalogue n’a pas pu être sauvegardé avant le retrait, rien n’a donc été retiré. Raison : {0}",
-  errRemovalBackupTooLarge: "Le catalogue est trop volumineux pour être sauvegardé (sa base de données dépasse les 256 Mio restaurables), rien n’a donc été retiré. Sauvegardez le catalogue manuellement sous Paramètres → Maintenance et retirez les modèles en plusieurs fois.",
+  errRemovalBackupTooLarge: "Rien n’a été retiré. Le catalogue est trop volumineux pour la sauvegarde automatique (sa base de données dépasse la limite de 256 Mio jusqu’à laquelle une sauvegarde peut être restaurée). Merci de nous contacter sur le forum ou via une issue avant de retirer des modèles.",
   kcDialogHint: "Les copies non cochées sont mémorisées et ne sont plus proposées lors de la prochaine synchronisation.",
   kcNoted: {"one": "{count} copie mémorisée", "other": "{count} copies mémorisées"},
   kcCount: {"one": "{count} copie mémorisée", "other": "{count} copies mémorisées"},

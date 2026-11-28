@@ -2556,7 +2556,7 @@ export const en: Translations = {
   errOnlyWebAddresses: "Only web addresses can be opened in the browser.",
   errLogPreviewExpired: "The preview is out of date. Please show it again.",
   errRemovalBackupFailed: "The catalog could not be backed up before the removal, so nothing was removed. Reason: {0}",
-  errRemovalBackupTooLarge: "The catalog is too large to be backed up (its database exceeds the 256 MiB that can be restored), so nothing was removed. Back up the catalog manually under Settings → Maintenance and remove the models in smaller parts.",
+  errRemovalBackupTooLarge: "Nothing was removed. The catalog is too large for the automatic backup (its database exceeds the 256 MiB limit up to which a backup can be restored). Please contact us in the forum or open an issue before you remove any models.",
   kcDialogHint: "Copies you do not tick are remembered and not offered again at the next sync.",
   kcNoted: {"one": "{count} copy remembered", "other": "{count} copies remembered"},
   kcCount: {"one": "{count} remembered copy", "other": "{count} remembered copies"},

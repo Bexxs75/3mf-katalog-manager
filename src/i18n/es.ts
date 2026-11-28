@@ -2556,7 +2556,7 @@ export const es: Translations = {
   errOnlyWebAddresses: "En el navegador solo se pueden abrir direcciones web.",
   errLogPreviewExpired: "La vista previa está desactualizada. Muéstrala de nuevo.",
   errRemovalBackupFailed: "No se pudo hacer una copia de seguridad del catálogo antes de quitar los modelos, por eso no se quitó nada. Motivo: {0}",
-  errRemovalBackupTooLarge: "El catálogo es demasiado grande para una copia de seguridad (su base de datos supera los 256 MiB que se pueden restaurar), por eso no se quitó nada. Haz la copia manualmente en Ajustes → Mantenimiento y quita los modelos en partes más pequeñas.",
+  errRemovalBackupTooLarge: "No se quitó nada. El catálogo es demasiado grande para la copia de seguridad automática (su base de datos supera el límite de 256 MiB hasta el cual se puede restaurar una copia). Ponte en contacto con nosotros en el foro o mediante una issue antes de quitar modelos.",
   kcDialogHint: "Las copias que no marques se recuerdan y no se vuelven a ofrecer en la próxima sincronización.",
   kcNoted: {"one": "{count} copia recordada", "other": "{count} copias recordadas"},
   kcCount: {"one": "{count} copia recordada", "other": "{count} copias recordadas"},
