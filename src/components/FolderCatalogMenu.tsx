@@ -1,3 +1,4 @@
+import { noteRemovalBackup } from '../lib/removalBackup';
 import { Select } from './Select';
 import { canManageFiles, useCanManageFiles } from '../lib/webSession';
 import { fileOp } from '../lib/fileOps';
@@ -77,7 +78,7 @@ function DesktopFolderCatalogMenu({ folderId, name, x, y, onClose, onRemoved, on
       <button data-initial-focus className={catalogActionButton} disabled={busy} onClick={onClose}>{t('cancel')}</button>
       <button className={`${catalogActionBase} hover:bg-[var(--panel-2)] hover:text-[var(--ink)] border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]`} disabled={busy || !summary} {...lockProps} onClick={async () => {
         setBusy(true); setError(null);
-        try { await invoke('remove_folder_from_catalog', { folderId }); onRemoved(); onClose(); }
+        try { noteRemovalBackup(await invoke('remove_folder_from_catalog', { folderId })); onRemoved(); onClose(); }
         catch (e) { setError(toAppError(e)); setBusy(false); }
       }}>{t('removeCatalog')}</button>
     </div>

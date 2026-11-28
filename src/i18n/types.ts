@@ -921,6 +921,8 @@ export interface Translations {
   undoRestoreRenamed: PluralForms;
   undoRestoreCompanionsKept: PluralForms;
   trashRestoreAll: string;
+  removalBackupDone: string;
+  removalBackupRestoreHint: string;
   dropHereMany: PluralForms;
   dzDropMany: PluralForms;
   dzNoTarget: string;
@@ -2582,6 +2584,7 @@ export interface Translations {
   errArchiveTypeUnknown: string;
   errOnlyWebAddresses: string;
   errLogPreviewExpired: string;
+  errRemovalBackupFailed: string;
   kcDialogHint: string;
   kcNoted: PluralForms;
   kcCount: PluralForms;

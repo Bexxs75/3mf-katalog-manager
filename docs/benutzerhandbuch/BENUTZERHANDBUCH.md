@@ -823,6 +823,14 @@ and the number of models in the whole subtree (excluding trash entries). Removin
 removes their tag assignments and print log entries. Folders and files on disk stay unchanged,
 and you can import them again later. Existing trash entries are kept.
 
+Removing cannot be undone: tags, collections and print log of the removed models are gone. As a
+safety net, the desktop app backs up the whole catalog automatically before it removes 20 or more
+models at once (models, a selection or a folder). Afterwards a notice names the backup file; it
+lies in the folder `update-backups` next to the catalog database, and the newest three of these
+backups are kept. Restore it under Settings → Maintenance with "Restore catalog from backup …".
+If the backup cannot be written (no space, no permission), nothing is removed and a message says
+why.
+
 ![Remove a folder from the catalog](bilder/en/31-aus-katalog-entfernen.png)
 
 Removing the catalog location folder or one of its ancestors in the catalog is refused. The
@@ -2489,6 +2497,15 @@ Unterordner (ohne den gewählten Ordner) und die Anzahl der Modelle im gesamten 
 Papierkorb-Einträge). Dabei verschwinden auch deren Tag-Zuordnungen und Einträge im Druckprotokoll.
 Ordner und Dateien auf der Festplatte bleiben unverändert und können später wieder importiert
 werden. Vorhandene Papierkorb-Einträge bleiben erhalten.
+
+Entfernen lässt sich nicht rückgängig machen: Tags, Sammlungen und Druckprotokoll der entfernten
+Modelle sind weg. Als Sicherheitsnetz sichert die Desktop-App den ganzen Katalog automatisch,
+bevor sie 20 oder mehr Modelle auf einmal entfernt (Modelle, eine Auswahl oder einen Ordner).
+Danach nennt ein Hinweis die Sicherungsdatei; sie liegt im Ordner `update-backups` neben der
+Katalog-Datenbank, die neuesten drei dieser Sicherungen bleiben erhalten. Einspielen unter
+Einstellungen → Wartung mit „Katalog aus Sicherung wiederherstellen …“. Kann die Sicherung nicht
+geschrieben werden (kein Platz, keine Rechte), wird nichts entfernt, und eine Meldung nennt den
+Grund.
 
 ![Ordner aus dem Katalog entfernen](bilder/31-aus-katalog-entfernen.png)
 

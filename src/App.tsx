@@ -67,6 +67,8 @@ import { TrashView } from './components/TrashView';
 import { CatalogWorkspace } from './components/CatalogWorkspace';
 import { UpgradeNoticeDialog } from './components/UpgradeNoticeDialog';
 import { NoticeStack } from './components/NoticeStack';
+import { RemovalBackupNotice } from './components/RemovalBackupNotice';
+import { noteRemovalBackup } from './lib/removalBackup';
 import { StartSyncBanner } from './components/StartSyncBanner';
 import { useStartSync } from './hooks/useStartSync';
 import { requestDiskSync } from './lib/api/diskSync';
@@ -424,7 +426,7 @@ export default function App() {
   const removeCatalogModels = async (fileIds: string[], password?: string) => {
     if (!canEditMetadata()) return;
     try {
-      await invoke('remove_files_from_catalog', password === undefined ? { fileIds } : { fileIds, password });
+      noteRemovalBackup(await invoke('remove_files_from_catalog', password === undefined ? { fileIds } : { fileIds, password }));
       store.setModels((models) => models.filter((model) => !fileIds.includes(model.id)));
       if (isReadOnly()) {
         store.setSelectedId(null);
@@ -1126,6 +1128,7 @@ export default function App() {
             <BulkDeleteFailureBanner names={bulk.deleteFailures} onClose={bulk.dismissDeleteFailures} />
             <StartSyncBanner notice={startSync.notice} onView={() => { startSync.dismiss(); requestDiskSync(); }} onClose={() => { startSync.dismiss(); setTimeout(() => document.querySelector<HTMLElement>('[data-catalog-main]')?.focus(), 0); }} />
             <DateRenameBanner outcome={dateRenameOutcome} onClose={dismissDateRenameNotice} />
+            <RemovalBackupNotice />
             <UpdateToast view={update} />
             {mainView === 'catalog' && <DragDropTip modelCount={store.models.length} folderCount={store.folders.length} />}
           </NoticeStack>
