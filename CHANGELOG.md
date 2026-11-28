@@ -9,6 +9,24 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-11-28
+
+### Added
+
+- Web server (Docker): `KATALOG_TRUSTED_PROXIES` accepts host names as well as IP addresses and CIDR ranges, for example a Compose service name. Names are resolved again every 30 seconds, with at most 16 addresses per name; a name that cannot be resolved trusts nothing and is reported with a warning. At start-up the server warns when an entry lies in the loopback range 127.0.0.0/8 (a transposed 127/172). Once per sender address, the log notes that proxy headers from an untrusted address are being ignored. The "Origin not allowed" error text now names KATALOG_TRUST_PROXY and KATALOG_TRUSTED_PROXIES. The Docker web guide (reverse proxy) is extended accordingly.
+- Web: when the interface crashes, the error text is now written to the browser console (F12), and the crash page says so (it used to refer to "the log", but nothing was written).
+
+### Changed
+
+- The tick box from 20 models on now also applies to the trash in the context menu, the folder trash dialog and the web trash.
+- If the catalog is too large for the automatic backup before "Remove from catalog" (database over 256 MiB, which could not be restored), nothing is removed and a notice explains why.
+
+### Fixed
+
+- The clean-up rule for the automatic backups before removal (newest 3) now deletes only exactly the file names it generated itself, never other ZIP files in the folder.
+- Web: if a later block fails when trashing a folder with more than 200 models, the models already moved still get "Undo" and the notice stays visible.
+- In the context menu's trash dialog, the lock during an import had no effect (the button was enabled); it now works.
+
 ## [0.19.1] - 2026-11-28
 
 ### Added
@@ -973,6 +991,24 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Ve
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
 
 ## [Unreleased]
+
+## [0.19.2] - 2026-11-28
+
+### Hinzugefügt
+
+- Webserver (Docker): `KATALOG_TRUSTED_PROXIES` nimmt neben IP-Adressen und CIDR-Bereichen auch Hostnamen an, zum Beispiel einen Compose-Dienstnamen. Namen werden alle 30 Sekunden neu aufgelöst, höchstens 16 Adressen je Name; ein nicht auflösbarer Name vertraut nichts und wird mit einer Warnung gemeldet. Beim Start warnt der Server, wenn ein Eintrag im Loopback-Bereich 127.0.0.0/8 liegt (ein Zahlendreher 127/172). Einmal je Absender-Adresse vermerkt das Log, dass Proxy-Header von einer nicht vertrauten Adresse ignoriert werden. Der Fehlertext „Origin nicht zugelassen“ nennt jetzt KATALOG_TRUST_PROXY und KATALOG_TRUSTED_PROXIES. Die Docker-Web-Anleitung (Reverse-Proxy) ist entsprechend ergänzt.
+- Web: Stürzt die Oberfläche ab, steht der Fehlertext jetzt in der Browser-Konsole (F12), und die Absturzseite sagt das (vorher stand dort „im Protokoll“, aber nichts wurde geschrieben).
+
+### Geändert
+
+- Das Häkchen ab 20 Modellen gilt jetzt auch im Papierkorb des Kontextmenüs, im Ordner-Papierkorb-Dialog und im Web-Papierkorb.
+- Ist der Katalog für die automatische Sicherung vor „Aus Katalog entfernen“ zu groß (Datenbank über 256 MiB, die sich nicht wiederherstellen ließe), wird nichts entfernt, und eine Meldung erklärt es.
+
+### Behoben
+
+- Die Aufräumregel für die automatischen Sicherungen vor dem Entfernen (neueste 3) löscht nur noch genau die selbst erzeugten Dateinamen, nie andere ZIP-Dateien im Ordner.
+- Web: Schlägt beim Papierkorb für einen Ordner mit über 200 Modellen ein späterer Block fehl, bekommen die schon verschobenen Modelle trotzdem „Rückgängig“, und die Meldung bleibt sichtbar.
+- Im Papierkorb-Dialog des Kontextmenüs war die Sperre während eines Imports unwirksam (der Knopf war freigeschaltet); jetzt wirkt sie.
 
 ## [0.19.1] - 2026-11-28
 
