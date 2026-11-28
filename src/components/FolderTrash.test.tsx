@@ -6,6 +6,7 @@ import { FolderTree as FolderTreeComponent } from './FolderTree';
 import { useFolderExpansion } from '../hooks/useFolderExpansion';
 import { ImportLockContext } from '../hooks/ImportLockContext';
 import { FolderTrashToast } from './FolderTrashToast';
+import { FolderTrashDialog } from './FolderTrashDialog';
 import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import { es } from '../i18n/es';
@@ -205,5 +206,20 @@ describe('folder trash texts', () => {
       expect(dict[key].one).toContain('{count}');
       expect(dict[key].other).toContain('{count}');
     }
+  });
+});
+
+describe('folder trash dialog during an import (R192-03)', () => {
+  it.each([5, 37])('keeps the confirm button locked for %i models, also with the tick set', async (count) => {
+    mockBackend({ summary: { modelCount: count } });
+    render(<Provider><ImportLockContext.Provider value={true}>
+      <FolderTrashDialog folderId="1" name="Parts" onClose={vi.fn()} onTrashed={vi.fn()} returnFocus={{ current: null }} />
+    </ImportLockContext.Provider></Provider>);
+    await screen.findByText('2 Unterordner');
+    if (count >= 20) tick(count);
+    const confirm = screen.getByRole('button', { name: /In den Papierkorb legen/ });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(vi.mocked(invoke).mock.calls.map((c) => c[0])).not.toContain('trash_folder');
   });
 });

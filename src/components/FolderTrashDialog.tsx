@@ -49,8 +49,8 @@ export function FolderTrashDialog({ folderId, name, onClose, onTrashed, returnFo
     {error && <div role="alert"><ErrorText error={error} /></div>}
     <div className="flex gap-2 justify-end">
       <button data-initial-focus className={catalogActionButton} disabled={busy} onClick={onClose}>{t('cancel')}</button>
-      {!blocked && <button className={`${catalogActionBase} border-red-500 bg-red-600 text-white hover:bg-red-700`} disabled={busy || !summary || trashTick.blocked} {...lockProps} onClick={async () => {
-        if (trashTick.blocked) return;
+      {!blocked && <button className={`${catalogActionBase} border-red-500 bg-red-600 text-white hover:bg-red-700`} {...lockProps} disabled={lockProps.disabled || busy || !summary || trashTick.blocked} onClick={async () => {
+        if (lockProps.disabled || trashTick.blocked) return;
         setBusy(true); setError(null);
         try { const result = await trashFolder(folderId, (done, total) => setProgress({ done, total })); onTrashed(result); onClose(); }
         catch (e) {

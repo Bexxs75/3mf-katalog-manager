@@ -241,8 +241,8 @@ function ModelContextMenu({
           {renameError && <div role="alert" className="pb-1.5 font-medium tabular-nums text-compact-meta text-[var(--accent)] break-words">{renameError}{renameUnexpected && <> <ReportProblemLink /></>}</div>}
           <div className="flex gap-1.5">
             <button className="flex-1 h-7 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-caption font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" disabled={renaming} onClick={() => setView('menu')}>{t('cancel')}</button>
-            <button className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-7 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-caption font-semibold cursor-pointer disabled:opacity-50" disabled={renaming || removeTick.blocked} {...lockProps} onClick={async () => {
-              if (!onRemove || removeTick.blocked) return;
+            <button className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-7 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-caption font-semibold cursor-pointer disabled:opacity-50" {...lockProps} disabled={lockProps.disabled || renaming || removeTick.blocked} onClick={async () => {
+              if (!onRemove || lockProps.disabled || removeTick.blocked) return;
               setRenaming(true); setMenuError(null);
               try { await onRemove(); onClose(); }
               catch (e) { setMenuError({ error: toAppError(e), renameFailed: false }); setRenaming(false); }
@@ -261,9 +261,9 @@ function ModelContextMenu({
               {t('cancel')}
             </button>
             <button {...lockProps}
-              disabled={removeTick.blocked}
+              disabled={lockProps.disabled || removeTick.blocked}
               onClick={() => {
-                if (removeTick.blocked) return;
+                if (lockProps.disabled || removeTick.blocked) return;
                 void run(onDelete);
               }}
               className="disabled:opacity-50 hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-7 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-caption font-semibold cursor-pointer"

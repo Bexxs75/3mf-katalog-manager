@@ -5,6 +5,7 @@ vi.hoisted(() => vi.stubEnv('VITE_TARGET', 'web'));
 import { ContextMenu } from './ContextMenu';
 import { WebFileActions, webFileNameParts } from './WebFileActions';
 import { LanguageProvider } from '../i18n/LanguageContext';
+import { ImportLockContext } from '../hooks/ImportLockContext';
 import { subscribeFileOpsApplied } from '../lib/fileOps';
 import { useEffect, useState } from 'react';
 import { authenticationFailed, getSession, login } from '../lib/webSession';
@@ -241,4 +242,18 @@ it.each([19, 20])('asks for the extra tick from 20 files on before trashing %i w
   } else expect(dialog.queryByRole('checkbox')).toBeNull();
   await confirm('In den Papierkorb');
   expect(calls.filter(c => c.command === 'delete_files')).toHaveLength(1);
+});
+
+it('keeps the trash action locked during an import, also when it starts with the dialog open (R192-03)', async () => {
+  const tree = (locked: boolean) => <LanguageProvider><ImportLockContext.Provider value={locked}><WebFileActions fileIds={['7']} name="model.gcode.3mf" /></ImportLockContext.Provider></LanguageProvider>;
+  const { rerender, unmount } = render(tree(true));
+  expect(screen.getByRole('button', { name: 'In den Papierkorb' })).toBeDisabled();
+  unmount();
+  const second = render(tree(false));
+  fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb' }));
+  second.rerender(tree(true));
+  const confirmButton = within(screen.getByRole('dialog')).getByRole('button', { name: 'In den Papierkorb' });
+  expect(confirmButton).toBeDisabled();
+  fireEvent.click(confirmButton);
+  expect(calls).toEqual([]); void rerender;
 });
