@@ -47,6 +47,7 @@ const openDialog = async (row: HTMLElement) => {
   fireEvent.click(screen.getByRole('menuitem', { name: 'In den Papierkorb legen …' }));
   return screen.findByRole('dialog');
 };
+const tick = (count: number) => fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${count} Modelle in den Papierkorb legen` }));
 beforeEach(() => vi.mocked(invoke).mockReset());
 
 describe('folder trash menu entry', () => {
@@ -105,6 +106,7 @@ describe('folder trash dialog', () => {
     const { row, onTrashed, onSelect } = setup({ activeFolderId: '2' });
     await openDialog(row);
     await screen.findByText('2 Unterordner');
+    tick(37);
     fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb legen' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('trash_folder', { folderId: '1' }));
     await waitFor(() => expect(onTrashed).toHaveBeenCalledWith(done));
@@ -117,6 +119,7 @@ describe('folder trash dialog', () => {
     const { row, onTrashed, onSelect } = setup({ activeFolderId: '3' });
     await openDialog(row);
     await screen.findByText('2 Unterordner');
+    tick(37);
     fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb legen' }));
     await waitFor(() => expect(onTrashed).toHaveBeenCalled());
     expect(onSelect).not.toHaveBeenCalled();
@@ -127,6 +130,7 @@ describe('folder trash dialog', () => {
     const { row, onTrashed } = setup();
     await openDialog(row);
     await screen.findByText('2 Unterordner');
+    tick(37);
     fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb legen' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Abbrechen' })).toBeDisabled());
     expect(screen.getByRole('button', { name: 'In den Papierkorb legen' })).toBeDisabled();
@@ -135,6 +139,22 @@ describe('folder trash dialog', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Abbrechen' })).not.toBeDisabled();
     expect(onTrashed).not.toHaveBeenCalled();
+  });
+  it.each([19, 20])('asks for the extra tick from 20 models on, button and submit locked until set (%i models)', async (n) => {
+    mockBackend({ summary: { modelCount: n } });
+    const { row, onTrashed } = setup();
+    await openDialog(row);
+    await screen.findByText('2 Unterordner');
+    const confirm = screen.getByRole('button', { name: 'In den Papierkorb legen' });
+    if (n >= 20) {
+      expect(confirm).toBeDisabled();
+      fireEvent.click(confirm);
+      expect(invoke).not.toHaveBeenCalledWith('trash_folder', expect.anything());
+      tick(n);
+      expect(confirm).toBeEnabled();
+    } else expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onTrashed).toHaveBeenCalledOnce());
   });
   it('cancel closes without trashing and returns focus to the folder row', async () => {
     mockBackend();
