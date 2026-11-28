@@ -2350,7 +2350,7 @@ export const es: Translations = {
   errWebCsrfInvalid: "Token CSRF no válido",
   errWebHostNotAllowed: "Host no permitido",
   errWebHostHeaderInvalid: "Encabezado Host no válido",
-  errWebOriginNotAllowed: "Origin no permitido",
+  errWebOriginNotAllowed: "Origin no permitido. Detrás de un proxy inverso debe estar KATALOG_TRUST_PROXY=1 y la dirección de origen del proxy en KATALOG_TRUSTED_PROXIES (IP, CIDR o nombre de host; véase la guía de la imagen web, sección proxy inverso).",
   errWebProxyHeaderInvalid: "Falta el encabezado de proxy X-Forwarded-For o no es válido",
   errWebMethodNotAllowed: "Método no permitido",
   errWebNotFound: "No encontrado",

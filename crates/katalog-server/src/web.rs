@@ -603,6 +603,10 @@ async fn protect(State(app): State<Arc<App>>, mut req: Request, next: Next) -> R
     // A peer outside KATALOG_TRUSTED_PROXIES cannot vouch for anything: its forwarded headers
     // are dropped before any code (client address, HTTPS, host check) can read them.
     if app.config.trust_proxy && !via_trusted_proxy(&app, &req) {
+        let forwarded = req.headers().keys().any(|k| k.as_str().starts_with("x-forwarded-") || k.as_str() == "forwarded");
+        if let Some(line) = forwarded.then(|| peer_ip(&req)).flatten().and_then(|ip| app.config.trusted_proxies.note_untrusted(ip)) {
+            eprintln!("{line}");
+        }
         for name in ["x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-forwarded-port", "forwarded", "x-real-ip"] {
             req.headers_mut().remove(name);
         }
