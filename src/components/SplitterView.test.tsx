@@ -31,23 +31,23 @@ describe('SplitterView', () => {
     expect(await screen.findByRole('heading', { name: de.splitterAreaEmptyTitle })).toBeInTheDocument();
     expect(screen.getByText(de.splitterAreaEmptyText)).toBeInTheDocument();
     expect(screen.queryByTestId('workspace')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Turm' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Anker' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Turm.3mf' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Anker.stl' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Plan/ })).toBeNull();
   });
 
   it('filters the model list by the search text', async () => {
     renderView();
     fireEvent.change(await screen.findByRole('searchbox', { name: de.splitterAreaSearch }), { target: { value: 'ank' } });
-    expect(screen.queryByRole('button', { name: 'Turm' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Anker' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Turm.3mf' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Anker.stl' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
     expect(screen.getByText(de.splitterAreaNoModels)).toBeInTheDocument();
   });
 
   it('(a) opens the splitter content for the chosen model without any add-on check', async () => {
     renderView();
-    const item = await screen.findByRole('button', { name: 'Anker' });
+    const item = await screen.findByRole('button', { name: 'Anker.stl' });
     fireEvent.click(item);
     expect(await screen.findByTestId('workspace')).toHaveAttribute('data-file', '2');
     expect(item).toHaveAttribute('aria-pressed', 'true');
@@ -57,7 +57,7 @@ describe('SplitterView', () => {
   it('preselects the model handed over by the "Modell teilen" button', async () => {
     renderView({ initialModel: { id: '1', name: 'Turm.3mf' } });
     expect(await screen.findByTestId('workspace')).toHaveAttribute('data-file', '1');
-    expect(screen.getByRole('button', { name: 'Turm' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Turm.3mf' })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
