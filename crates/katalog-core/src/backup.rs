@@ -97,8 +97,17 @@ fn create_named(conn: &Connection, dir: &Path, name: &str) -> Result<PathBuf, St
 pub const REMOVAL_BACKUP_THRESHOLD: usize = 20;
 const REMOVAL_SUFFIX: &str = "_vor-Entfernen";
 
+/// True only for the names `create_before_removal` writes: `<prefix><date>_<HHMM>_vor-Entfernen.zip`,
+/// or with the collision suffix `_<n>` (n >= 2) before `.zip`. Any other ZIP in the folder is not ours.
 fn is_removal_backup(name: &str) -> bool {
-    name.starts_with(PREFIX) && name.contains(REMOVAL_SUFFIX) && name.ends_with(".zip")
+    static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^Katalog-Sicherung_(\d{4}-\d{2}-\d{2}_\d{4})_vor-Entfernen(?:_(\d+))?\.zip$").unwrap()
+    });
+    let Some(caps) = NAME.captures(name) else { return false };
+    if chrono::NaiveDateTime::parse_from_str(&caps[1], "%Y-%m-%d_%H%M").is_err() {
+        return false;
+    }
+    caps.get(2).is_none_or(|n| !n.as_str().starts_with('0') && n.as_str().parse::<u64>().is_ok_and(|n| n >= 2))
 }
 
 /// Writes a complete catalog backup into `dir` before models are removed from the catalog. It is
@@ -627,5 +636,51 @@ mod tests {
         std::fs::write(&dir, b"a file, not a directory").unwrap();
         assert!(create(&conn, &dir, "0.15.0", "0.15.1").is_err());
         std::fs::remove_file(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_names_written_by_the_removal_backup_count_as_removal_backups() {
+        for name in [
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_2.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_17.zip",
+        ] {
+            assert!(is_removal_backup(name), "{name}");
+        }
+        for name in [
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_archiv.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_1.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_02.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_2.zip.bak",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen.db",
+            "Katalog-Sicherung_2026-13-45_2561_vor-Entfernen.zip",
+            "Katalog-Sicherung_2026-11-28_14_vor-Entfernen.zip",
+            "Katalog-Sicherung_xxxx-xx-xx_xxxx_vor-Entfernen.zip",
+            "Meine-Katalog-Sicherung_2026-11-28_1405_vor-Entfernen.zip",
+            "Fremd_Katalog-Sicherung_2026-11-28_1405_vor-Entfernen.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Update_0.18.0_auf_0.19.0.zip",
+        ] {
+            assert!(!is_removal_backup(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_foreign_zip_with_a_similar_name_survives_the_removal_backup_rotation() {
+        let dir = tmp("removal-rotation");
+        let conn = crate::db::connect_in_memory().unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let foreign = dir.join("Katalog-Sicherung_2026-01-01_1200_vor-Entfernen_archiv.zip");
+        std::fs::write(&foreign, b"mine").unwrap();
+        for _ in 0..5 {
+            create_before_removal(&conn, &dir, "{}").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(std::fs::read(&foreign).unwrap(), b"mine");
+        let ours = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter(|e| is_removal_backup(&e.as_ref().unwrap().file_name().to_string_lossy()))
+            .count();
+        assert_eq!(ours, KEEP);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
