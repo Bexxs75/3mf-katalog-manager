@@ -72,6 +72,47 @@ it('removes a model through the actual context menu and reloads the catalog', as
 });
 
 
+it.each([['grid', 'menu', 3], ['groupedGrid', 'menu', 3], ['grid', 'bulk', 3], ['groupedGrid', 'bulk', 3], ['grid', 'menu', 130], ['groupedGrid', 'bulk', 130]] as const)('keeps the preview images of the other cards after removing a model (issue #103, %s, %s, %i models)', async (view, way, n) => {
+  uiSettings.setItem('3mf-katalog-view', view);
+  const models = Array.from({ length: n }, (_, i) => String(i + 1)).map(id => makeModelFile({ id, name: `M${id}.stl`, thumbnailImage: null }));
+  const fallback = vi.mocked(invoke).getMockImplementation()!;
+  const removedIds = new Set<string>();
+  const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    await delay(cmd === 'list_file_images' ? 40 : 5);
+    const alive = models.filter(model => !removedIds.has(model.id));
+    if (cmd === 'list_file_summaries') return alive.map(model => ({ ...makeModelFileSummary(model), hasThumbnail: true }));
+    if (cmd === 'list_files_by_ids') return alive.filter(model => (args as { ids: string[] }).ids.includes(model.id));
+    if (cmd === 'list_file_images') return (args as { ids: string[] }).ids.map(id => ({ id, thumbnailImage: `data:thumb-${id}`, renderSnapshotImage: null, customImage: null }));
+    if (cmd === 'list_all_file_tags') return {};
+    if (cmd === 'remove_files_from_catalog') { (args as { fileIds: string[] }).fileIds.forEach(id => removedIds.add(id)); return 1; }
+    return fallback(cmd, args);
+  });
+  await act(async () => { render(<LanguageProviderWithDiagnostics><UiDensityProvider><App /></UiDensityProvider></LanguageProviderWithDiagnostics>); });
+  const thumbs = () => Array.from(document.querySelectorAll('img')).map(img => img.getAttribute('src')).filter(src => src?.startsWith('data:thumb-')).sort();
+  await waitFor(() => expect(thumbs().length).toBeGreaterThan(0));
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const before = thumbs();
+  const shownNames = before.map(src => `M${src!.slice('data:thumb-'.length)}.stl`);
+  expect(before).toContain('data:thumb-1');
+  if (way === 'menu') {
+    fireEvent.contextMenu((await screen.findAllByText('M1.stl'))[0]);
+    fireEvent.click(screen.getByText('Aus Katalog entfernen'));
+  } else {
+    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    clickBulkMore('Aus Katalog entfernen');
+  }
+  fireEvent.click(screen.getByText('Entfernen'));
+  await waitFor(() => expect(screen.queryAllByText('M1.stl')).toHaveLength(0));
+  await new Promise(resolve => setTimeout(resolve, 600));
+  // Every card that is still on screen shows its picture again.
+  const cardsWithoutPicture = shownNames.filter(name => name !== 'M1.stl' && screen.queryAllByText(name).length > 0)
+    .filter(name => !thumbs().includes(`data:thumb-${name.slice(1, -4)}`));
+  expect(cardsWithoutPicture).toEqual([]);
+  expect(thumbs()).not.toContain('data:thumb-1');
+  expect(thumbs().length).toBeGreaterThan(0);
+});
+
 it('removes a bulk selection through the new command and clears the toolbar', async () => {
   const model = makeModelFile({ id: '1', name: 'Cube.stl' });
   const fallback = vi.mocked(invoke).getMockImplementation()!;
