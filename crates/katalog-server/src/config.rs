@@ -3,7 +3,7 @@ use std::{
     net::{IpAddr, Ipv6Addr, SocketAddr, ToSocketAddrs},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, RwLock,
     },
     time::{Duration, Instant},
@@ -22,7 +22,9 @@ use std::{
 pub const MAX_ADDRS_PER_NAME: usize = 16;
 /// Pause between two background resolutions of the host names.
 pub const RESOLVE_INTERVAL: Duration = Duration::from_secs(30);
-/// Minimum gap between resolutions that an unknown peer's forwarded headers ask for.
+/// Deadline for one host name lookup; a name that does not answer in time is not trusted.
+pub const RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Minimum gap between the starts of two resolution runs (also those a request asks for).
 pub const RESOLVE_MIN_GAP: Duration = Duration::from_secs(5);
 /// Sender addresses that get their own log line; further ones are only counted.
 pub const MAX_LOGGED_SENDERS: usize = 64;
@@ -53,6 +55,9 @@ struct Live {
     resolved: RwLock<Arc<Vec<IpAddr>>>,
     states: Mutex<Vec<NameState>>,
     last_run: Mutex<Option<Instant>>,
+    last_notify: Mutex<Option<Instant>>,
+    generation: AtomicU64,
+    busy: Mutex<Vec<Arc<AtomicBool>>>,
     wake: tokio::sync::Notify,
     senders: Mutex<HashSet<IpAddr>>,
     senders_over: AtomicU64,
@@ -188,20 +193,32 @@ impl TrustedProxies {
             _ => false,
         }) || (!self.names.is_empty() && self.live.resolved.read().unwrap().contains(&ip))
     }
-    /// Resolves every host name once and swaps in the new address set. Returns the log lines
-    /// (already prefixed "WARNUNG: " where it is a warning): an info line only when a name's
-    /// address set changed, a warning when a name stops resolving (once per change), and when
-    /// more than `MAX_ADDRS_PER_NAME` addresses came back. A name that does not resolve trusts
-    /// nothing. Blocking (DNS); call it off the request path.
+    /// Resolves every host name once (blocking, one after the other, no deadline) and swaps
+    /// in the new address set; see `apply`. Kept for tests and simple callers; the background
+    /// task uses `refresh_bounded`.
     pub fn refresh(&self, resolver: &dyn Resolver) -> Vec<String> {
-        let mut lines = Vec::new();
         if self.names.is_empty() {
+            return Vec::new();
+        }
+        *self.live.last_run.lock().unwrap() = Some(Instant::now());
+        let results = self.names.iter().map(|n| resolver.resolve(n)).collect();
+        self.apply(None, results)
+    }
+    /// Takes one result per name (same order as `names`) and swaps in the new address set.
+    /// Returns the log lines (already prefixed "WARNUNG: " where it is a warning): an info
+    /// line only when a name's address set changed, a warning when a name stops resolving
+    /// (once per change), and when more than `MAX_ADDRS_PER_NAME` addresses came back. A name
+    /// that does not resolve trusts nothing. With `Some(generation)` the results are dropped
+    /// unless that generation is still the current one (a late result must restore nothing).
+    fn apply(&self, generation: Option<u64>, results: Vec<Result<Vec<IpAddr>, String>>) -> Vec<String> {
+        let mut lines = Vec::new();
+        let mut states = self.live.states.lock().unwrap();
+        if generation.is_some_and(|g| g != self.live.generation.load(Ordering::SeqCst)) {
             return lines;
         }
-        let mut states = self.live.states.lock().unwrap();
         states.resize(self.names.len(), NameState::default());
-        for (name, st) in self.names.iter().zip(states.iter_mut()) {
-            let result = resolver.resolve(name).and_then(|list| {
+        for ((name, st), result) in self.names.iter().zip(states.iter_mut()).zip(results) {
+            let result = result.and_then(|list| {
                 let mut addrs: Vec<IpAddr> = Vec::new();
                 for ip in list.into_iter().map(canonical_ip) {
                     if !addrs.contains(&ip) {
@@ -234,16 +251,57 @@ impl TrustedProxies {
         }
         let all: Vec<IpAddr> = states.iter().flat_map(|s| s.addrs.iter().copied()).collect();
         *self.live.resolved.write().unwrap() = Arc::new(all);
-        *self.live.last_run.lock().unwrap() = Some(Instant::now());
         lines
     }
+    /// Like `refresh`, but every name is resolved in parallel on its own blocking call with a
+    /// deadline of `timeout`; a name that does not answer in time counts as failed
+    /// ("Zeitüberschreitung") and loses its trust. A name whose previous call still hangs is
+    /// not asked again (no further workers pile up) and counts as failed as well.
+    pub async fn refresh_bounded(&self, resolver: &Arc<dyn Resolver>, timeout: Duration) -> Vec<String> {
+        if self.names.is_empty() {
+            return Vec::new();
+        }
+        *self.live.last_run.lock().unwrap() = Some(Instant::now());
+        let generation = self.live.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let busy: Vec<Arc<AtomicBool>> = {
+            let mut b = self.live.busy.lock().unwrap();
+            b.resize_with(self.names.len(), Default::default);
+            b.clone()
+        };
+        let mut set = tokio::task::JoinSet::new();
+        for (i, name) in self.names.iter().cloned().enumerate() {
+            let (flag, resolver) = (busy[i].clone(), resolver.clone());
+            set.spawn(async move {
+                if flag.swap(true, Ordering::AcqRel) {
+                    return (i, Err("Zeitüberschreitung: der vorige Aufruf hängt noch".to_string()));
+                }
+                let handle = tokio::task::spawn_blocking(move || {
+                    let _free = BusyGuard(flag);
+                    resolver.resolve(&name)
+                });
+                let result = match tokio::time::timeout(timeout, handle).await {
+                    Ok(Ok(r)) => r,
+                    Ok(Err(e)) => Err(format!("Auflösung abgebrochen: {e}")),
+                    Err(_) => Err("Zeitüberschreitung".to_string()),
+                };
+                (i, result)
+            });
+        }
+        let mut results: Vec<Result<Vec<IpAddr>, String>> = vec![Err("Zeitüberschreitung".to_string()); self.names.len()];
+        while let Some(done) = set.join_next().await {
+            if let Ok((i, r)) = done {
+                results[i] = r;
+            }
+        }
+        self.apply(Some(generation), results)
+    }
     /// Asks the background task for a fresh resolution, at most every `RESOLVE_MIN_GAP`.
-    /// Never blocks and never resolves itself.
+    /// Never blocks and never resolves itself; the task itself also keeps the gap between runs.
     pub fn request_refresh(&self) {
         if self.names.is_empty() {
             return;
         }
-        let mut last = self.live.last_run.lock().unwrap();
+        let mut last = self.live.last_notify.lock().unwrap();
         if last.is_none_or(|t| t.elapsed() >= RESOLVE_MIN_GAP) {
             *last = Some(Instant::now());
             self.live.wake.notify_one();
@@ -270,15 +328,18 @@ impl TrustedProxies {
     pub fn unlogged_senders(&self) -> u64 {
         self.live.senders_over.load(Ordering::Relaxed)
     }
-    /// Resolves the names now (logging the result) and keeps them fresh in a background task:
-    /// every `RESOLVE_INTERVAL` and whenever `request_refresh` asks. Does nothing without names.
+    /// Resolves the names now (logging the result; waits at most `RESOLVE_TIMEOUT`) and keeps
+    /// them fresh in a background task: every `RESOLVE_INTERVAL` and whenever `request_refresh`
+    /// asks, never more often than `RESOLVE_MIN_GAP` between two runs. Does nothing without names.
     pub async fn start_resolver(&self, resolver: Arc<dyn Resolver>) {
+        self.start_resolver_with(resolver, ResolveTiming::default()).await;
+    }
+    pub async fn start_resolver_with(&self, resolver: Arc<dyn Resolver>, timing: ResolveTiming) {
         if self.names.is_empty() {
             return;
         }
-        let run = |me: TrustedProxies, resolver: Arc<dyn Resolver>| async move {
-            let lines = tokio::task::spawn_blocking(move || me.refresh(&*resolver)).await.unwrap_or_default();
-            for line in lines {
+        let run = move |me: TrustedProxies, resolver: Arc<dyn Resolver>| async move {
+            for line in me.refresh_bounded(&resolver, timing.timeout).await {
                 eprintln!("{line}");
             }
         };
@@ -287,12 +348,36 @@ impl TrustedProxies {
         tokio::spawn(async move {
             loop {
                 tokio::select! {
-                    _ = tokio::time::sleep(RESOLVE_INTERVAL) => {}
+                    _ = tokio::time::sleep(timing.interval) => {}
                     _ = me.live.wake.notified() => {}
+                }
+                // Also a request that arrived during a run (stored permit) is served only after the gap.
+                let since = me.live.last_run.lock().unwrap().map(|t| t.elapsed());
+                if let Some(wait) = since.and_then(|s| timing.min_gap.checked_sub(s)) {
+                    tokio::time::sleep(wait).await;
                 }
                 run(me.clone(), resolver.clone()).await;
             }
         });
+    }
+}
+/// Timing of the background resolution; the defaults are the `RESOLVE_*` constants.
+#[derive(Clone, Copy, Debug)]
+pub struct ResolveTiming {
+    pub timeout: Duration,
+    pub min_gap: Duration,
+    pub interval: Duration,
+}
+impl Default for ResolveTiming {
+    fn default() -> Self {
+        Self { timeout: RESOLVE_TIMEOUT, min_gap: RESOLVE_MIN_GAP, interval: RESOLVE_INTERVAL }
+    }
+}
+/// Marks a name's blocking lookup as finished when it ends, even by panic.
+struct BusyGuard(Arc<AtomicBool>);
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
     }
 }
 #[derive(Clone)]
@@ -1316,16 +1401,144 @@ mod tests {
     fn re_resolution_requests_are_rate_limited_and_never_resolve_inline() {
         let none = TrustedProxies::parse("10.0.0.1").unwrap();
         none.request_refresh();
-        assert!(none.live.last_run.lock().unwrap().is_none(), "no names, nothing to schedule");
+        assert!(none.live.last_notify.lock().unwrap().is_none(), "no names, nothing to schedule");
         let t = TrustedProxies::parse("proxy").unwrap();
         t.request_refresh();
-        let first = t.live.last_run.lock().unwrap().unwrap();
+        let first = t.live.last_notify.lock().unwrap().unwrap();
         t.request_refresh();
-        assert_eq!(*t.live.last_run.lock().unwrap(), Some(first), "second request inside the gap is dropped");
-        *t.live.last_run.lock().unwrap() = Instant::now().checked_sub(RESOLVE_MIN_GAP + Duration::from_secs(1));
+        assert_eq!(*t.live.last_notify.lock().unwrap(), Some(first), "second request inside the gap is dropped");
+        *t.live.last_notify.lock().unwrap() = Instant::now().checked_sub(RESOLVE_MIN_GAP + Duration::from_secs(1));
         t.request_refresh();
-        assert!(t.live.last_run.lock().unwrap().unwrap() > first);
+        assert!(t.live.last_notify.lock().unwrap().unwrap() > first);
         assert!(!t.contains(ip("10.0.0.2")), "requesting does not resolve");
+    }
+    /// Resolver whose lookups for names in `slow` take `delay`; counts calls and parallel calls.
+    struct Slow {
+        inner: Mock,
+        slow: Mutex<HashSet<String>>,
+        delay: Duration,
+        calls: std::sync::atomic::AtomicUsize,
+        running: std::sync::atomic::AtomicUsize,
+        peak: std::sync::atomic::AtomicUsize,
+        starts: Mutex<Vec<Instant>>,
+    }
+    impl Slow {
+        fn new(entries: &[(&str, &[&str])], slow: &[&str], delay: Duration) -> Arc<Self> {
+            Arc::new(Self {
+                inner: Mock::new(entries),
+                slow: Mutex::new(slow.iter().map(|s| s.to_string()).collect()),
+                delay,
+                calls: Default::default(),
+                running: Default::default(),
+                peak: Default::default(),
+                starts: Default::default(),
+            })
+        }
+    }
+    impl Resolver for Slow {
+        fn resolve(&self, name: &str) -> Result<Vec<IpAddr>, String> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.starts.lock().unwrap().push(Instant::now());
+            let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(now, Ordering::SeqCst);
+            if self.slow.lock().unwrap().contains(name) {
+                std::thread::sleep(self.delay);
+            }
+            self.running.fetch_sub(1, Ordering::SeqCst);
+            self.inner.resolve(name)
+        }
+    }
+    const SHORT: Duration = Duration::from_millis(100);
+    #[tokio::test]
+    async fn a_hanging_name_loses_its_trust_while_another_name_still_updates() {
+        let t = TrustedProxies::parse("hang,fast").unwrap();
+        let r = Slow::new(&[("hang", &["10.0.0.2"]), ("fast", &["10.0.0.7"])], &[], Duration::from_millis(600));
+        let dynr: Arc<dyn Resolver> = r.clone();
+        t.refresh_bounded(&dynr, Duration::from_secs(2)).await;
+        assert!(t.contains(ip("10.0.0.2")) && t.contains(ip("10.0.0.7")));
+        // "hang" now hangs; "fast" changes its address in the same run.
+        r.slow.lock().unwrap().insert("hang".into());
+        r.inner.set("fast", &["10.0.0.8"]);
+        let started = Instant::now();
+        let lines = t.refresh_bounded(&dynr, SHORT).await;
+        assert!(started.elapsed() < Duration::from_millis(500), "run is bounded by the deadline, not by the lookup");
+        assert!(!t.contains(ip("10.0.0.2")), "hanging name: trust withdrawn (fail-closed)");
+        assert!(t.contains(ip("10.0.0.8")) && !t.contains(ip("10.0.0.7")), "other name updated anyway");
+        let warns: Vec<_> = lines.iter().filter(|l| l.starts_with("WARNUNG: ") && l.contains("hang")).collect();
+        assert_eq!(warns.len(), 1, "{lines:?}");
+        assert!(warns[0].contains("Zeitüberschreitung"));
+        // A second run while it still hangs: no new warning, still untrusted.
+        let again = t.refresh_bounded(&dynr, SHORT).await;
+        assert!(again.is_empty(), "{again:?}");
+        assert!(!t.contains(ip("10.0.0.2")));
+    }
+    #[tokio::test]
+    async fn start_does_not_wait_for_a_hanging_lookup() {
+        let t = TrustedProxies::parse("hang").unwrap();
+        let r = Slow::new(&[("hang", &["10.0.0.2"])], &["hang"], Duration::from_millis(800));
+        let started = Instant::now();
+        t.start_resolver_with(r, ResolveTiming { timeout: SHORT, min_gap: SHORT, interval: Duration::from_secs(60) }).await;
+        assert!(started.elapsed() < Duration::from_millis(600), "start returned after the deadline: {:?}", started.elapsed());
+        assert!(!t.contains(ip("10.0.0.2")));
+    }
+    #[tokio::test]
+    async fn a_late_result_restores_nothing() {
+        let t = TrustedProxies::parse("hang").unwrap();
+        let r = Slow::new(&[("hang", &["10.0.0.2"])], &["hang"], Duration::from_millis(300));
+        let dynr: Arc<dyn Resolver> = r.clone();
+        t.refresh_bounded(&dynr, SHORT).await;
+        assert!(!t.contains(ip("10.0.0.2")));
+        tokio::time::sleep(Duration::from_millis(500)).await; // the abandoned lookup has finished by now
+        assert!(!t.contains(ip("10.0.0.2")), "late answer of an expired run must not restore trust");
+        // A stale generation is dropped outright.
+        let stale = t.live.generation.load(Ordering::SeqCst);
+        t.live.generation.fetch_add(1, Ordering::SeqCst);
+        assert!(t.apply(Some(stale), vec![Ok(vec![ip("10.0.0.2")])]).is_empty());
+        assert!(!t.contains(ip("10.0.0.2")));
+        // The next run asks again, and a prompt answer is accepted.
+        r.slow.lock().unwrap().clear();
+        t.refresh_bounded(&dynr, SHORT).await;
+        assert!(t.contains(ip("10.0.0.2")));
+    }
+    #[tokio::test]
+    async fn repeated_runs_do_not_pile_up_blocking_calls() {
+        let t = TrustedProxies::parse("hang").unwrap();
+        let r = Slow::new(&[("hang", &["10.0.0.2"])], &["hang"], Duration::from_millis(700));
+        let dynr: Arc<dyn Resolver> = r.clone();
+        for _ in 0..6 {
+            t.refresh_bounded(&dynr, Duration::from_millis(30)).await;
+        }
+        assert_eq!(r.calls.load(Ordering::SeqCst), 1, "a hanging name is asked once, not once per run");
+        assert_eq!(r.peak.load(Ordering::SeqCst), 1);
+        assert!(!t.contains(ip("10.0.0.2")));
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        t.refresh_bounded(&dynr, Duration::from_millis(30)).await;
+        assert_eq!(r.calls.load(Ordering::SeqCst), 2, "asked again once the old call is done");
+    }
+    #[tokio::test]
+    async fn notifications_during_a_run_cause_at_most_one_follow_up_after_the_gap() {
+        let t = TrustedProxies::parse("proxy").unwrap();
+        let gap = Duration::from_millis(400);
+        let r = Slow::new(&[("proxy", &["10.0.0.2"])], &["proxy"], Duration::from_millis(150));
+        t.start_resolver_with(r.clone(), ResolveTiming { timeout: Duration::from_secs(2), min_gap: gap, interval: Duration::from_secs(60) }).await;
+        assert_eq!(r.calls.load(Ordering::SeqCst), 1);
+        // The loop task is parked; wake it twice. Both permits collapse into one run.
+        t.live.wake.notify_one();
+        t.live.wake.notify_one();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let starts = r.starts.lock().unwrap().clone();
+        assert_eq!(starts.len(), 2, "exactly one follow-up run: {}", starts.len());
+        assert!(starts[1].duration_since(starts[0]) >= gap, "follow-up came before the minimum gap: {:?}", starts[1].duration_since(starts[0]));
+        // A notification stored while that run was going is served later, again after the gap.
+        t.live.wake.notify_one();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        t.live.wake.notify_one(); // arrives while the follow-up (150 ms lookup) may be running or waiting
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let starts = r.starts.lock().unwrap().clone();
+        assert!(starts.len() <= 4, "{}", starts.len());
+        for w in starts.windows(2) {
+            assert!(w[1].duration_since(w[0]) >= gap - Duration::from_millis(20), "two runs closer than the gap");
+        }
     }
     #[tokio::test]
     async fn the_resolver_task_resolves_at_start_and_on_request() {
@@ -1335,6 +1548,7 @@ mod tests {
         assert!(t.contains(ip("10.0.0.2")), "known right after start");
         r.set("proxy", &["10.0.0.3"]);
         *t.live.last_run.lock().unwrap() = Instant::now().checked_sub(RESOLVE_MIN_GAP + Duration::from_secs(1));
+        *t.live.last_notify.lock().unwrap() = Instant::now().checked_sub(RESOLVE_MIN_GAP + Duration::from_secs(1));
         t.request_refresh();
         for _ in 0..100 {
             if t.contains(ip("10.0.0.3")) { break; }
