@@ -1746,6 +1746,8 @@ export interface Translations {
   selectAllLabel: string;
   clearSelectionLabel: string;
   bulkDeleteConfirmQuestion: PluralForms;
+  bulkDeleteTrashHint: string;
+  bulkDeleteTickLabel: string;
   bulkDeleteFailed: PluralForms;
   bulkDeleteFailedMore: string;
   bulkDeleteFailedDismiss: string;

@@ -1719,6 +1719,8 @@ export const fr: Translations = {
   bulkNeedsSelectionHint: "Sélectionnez d'abord des modèles.",
   bulkGroupEmpty: "Aucune action n'est disponible ici pour le moment.",
   bulkDeleteConfirmQuestion: { one: "Mettre {count} modèle à la corbeille ?", other: "Mettre {count} modèles à la corbeille ?" },
+  bulkDeleteTrashHint: "Ils vont d'abord à la corbeille et peuvent y être restaurés pendant 7 jours.",
+  bulkDeleteTickLabel: "Oui, mettre les {count} modèles à la corbeille",
   bulkDeleteFailed: { one: "{count} fichier n'a pas pu être mis à la corbeille (il est peut-être verrouillé ou en lecture seule) : {names}", other: "{count} fichiers n'ont pas pu être mis à la corbeille (ils sont peut-être verrouillés ou en lecture seule) : {names}" },
   bulkDeleteFailedMore: '+{count} autres',
   bulkDeleteFailedDismiss: 'Fermer le message',

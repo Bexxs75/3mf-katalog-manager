@@ -1719,6 +1719,8 @@ export const en: Translations = {
   bulkNeedsSelectionHint: "Select models first.",
   bulkGroupEmpty: "No action is available here right now.",
   bulkDeleteConfirmQuestion: { one: "Move {count} model to trash?", other: "Move {count} models to trash?" },
+  bulkDeleteTrashHint: "They go to the trash first and can be restored from there for 7 days.",
+  bulkDeleteTickLabel: "Yes, move all {count} models to the trash",
   bulkDeleteFailed: { one: "{count} file could not be moved to trash (it may be locked or read-only): {names}", other: "{count} files could not be moved to trash (they may be locked or read-only): {names}" },
   bulkDeleteFailedMore: '+{count} more',
   bulkDeleteFailedDismiss: 'Dismiss message',

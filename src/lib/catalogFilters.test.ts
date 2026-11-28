@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterAndSortModels, selectQueuedModels } from './catalogFilters';
+import { filterAndSortModels, selectAllIds, selectQueuedModels } from './catalogFilters';
 import { makeModelFile, makeFolder } from '../test/factories';
 
 describe('filterAndSortModels', () => {
@@ -321,4 +321,30 @@ it('keeps fitting and legacy multi-plate entries but excludes a known oversized 
   expect(filterAndSortModels([multi, old, large], [], {
     activeFolderId: 'all', activeTag: null, query: '', sort: 'name', fitBed: [256, 256, 256],
   }).map(m => m.id)).toEqual(['multi', 'old']);
+});
+
+describe('selectAllIds (Strg+A / "Alle auswählen")', () => {
+  const folders = [makeFolder({ id: 'a', parentId: null }), makeFolder({ id: 'b', parentId: 'a' })];
+  const models = [
+    makeModelFile({ id: '1', folderId: 'a' }),
+    makeModelFile({ id: '2', folderId: 'b' }),
+    makeModelFile({ id: '3', folderId: 'other' }),
+  ];
+  const none = { activeTag: null, query: '', collectionActive: false, toolViewActive: false };
+
+  it('in an active folder selects only the models directly in it, not those of subfolders', () => {
+    const shown = filterAndSortModels(models, folders, { activeFolderId: 'a', activeTag: null, query: '', sort: 'name' });
+    expect(shown.map((m) => m.id)).toEqual(['1', '2']);
+    expect(selectAllIds(shown, { ...none, activeFolderId: 'a' })).toEqual(['1']);
+  });
+
+  it('in "all" selects everything shown', () => {
+    expect(selectAllIds(models, { ...none, activeFolderId: 'all' })).toEqual(['1', '2', '3']);
+  });
+
+  it('with a tag, search, collection or tool view selects everything shown', () => {
+    for (const scope of [{ activeTag: 'red' }, { query: 'x' }, { collectionActive: true }, { toolViewActive: true }]) {
+      expect(selectAllIds(models, { ...none, activeFolderId: 'a', ...scope })).toEqual(['1', '2', '3']);
+    }
+  });
 });

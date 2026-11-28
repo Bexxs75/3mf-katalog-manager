@@ -4,6 +4,7 @@ import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { useWhatsNew } from './hooks/useWhatsNew';
 import { subscribeFileOpsApplied, subscribeFileOpsRefresh } from './lib/fileOps';
 import { MIN_BUNDLE_MEMBERS } from './lib/bundles';
+import { selectAllIds } from './lib/catalogFilters';
 import { canEditMetadata, canManageFiles, useCanEditMetadata, useCanManageFiles } from './lib/webSession';
 import { reportMetadataError } from './lib/metadataErrors';
 import { WebImport } from './components/WebImport';
@@ -522,6 +523,10 @@ export default function App() {
     return { displayedModels: split.visible, printNotice: { hidden: split.hidden, shownUnknown: split.shownUnknown, unread: split.unread } };
   }, [collections.activeCollection, collections.collectionModels, filters.filtered, filters.printNotice, filters.printFilter, filters.printStatus, filters.usage, filters.fileKind, filters.fitBed, store.models]);
   const filteredIds = displayedModels.map(model => model.id);
+  const selectAllTargetIds = () => selectAllIds(displayedModels, {
+    activeFolderId: filters.activeFolderId, activeTag: filters.activeTag, query: filters.query,
+    collectionActive: collections.activeCollection !== null, toolViewActive: filters.toolView !== null,
+  });
   const navigateDetail = (direction: DetailDirection) => {
     const id = detailNeighbor(filteredIds, detailModelId, direction);
     if (!id) return;
@@ -559,7 +564,7 @@ export default function App() {
     singleKeyShortcuts,
     onOpenTips: () => setTipsOpen(true),
     onOpenDetail: setDetailModelId,
-    selectAllVisible: () => bulk.selectAllVisible(filteredIds),
+    selectAllVisible: () => bulk.selectAllVisible(selectAllTargetIds()),
     filteredIds,
     selectedId: store.selectedId,
     selectModel: store.selectModel,
@@ -873,7 +878,7 @@ export default function App() {
               onFolderTrashed={onFolderTrashed}
               onDateRenamed={onDateRenamed}
               onRemoveModelFromCatalog={(id) => removeCatalogModels([id])}
-              selectAllVisible={() => bulk.selectAllVisible(filteredIds)}
+              selectAllVisible={() => bulk.selectAllVisible(selectAllTargetIds())}
               clearBulkSelection={bulk.clearBulkSelection}
               bulkAddToQueue={bulk.bulkAddToQueue}
               addToCollectionMenuOpen={bulk.addToCollectionMenuOpen}

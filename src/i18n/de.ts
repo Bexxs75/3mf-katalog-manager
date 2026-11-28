@@ -1719,6 +1719,8 @@ export const de: Translations = {
   bulkNeedsSelectionHint: "Wähle zuerst Modelle aus.",
   bulkGroupEmpty: "Hier ist gerade keine Aktion verfügbar.",
   bulkDeleteConfirmQuestion: { one: "{count} Modell in den Papierkorb legen?", other: "{count} Modelle in den Papierkorb legen?" },
+  bulkDeleteTrashHint: "Sie kommen zuerst in den Papierkorb und lassen sich dort 7 Tage lang wiederherstellen.",
+  bulkDeleteTickLabel: "Ja, alle {count} Modelle in den Papierkorb legen",
   bulkDeleteFailed: { one: "{count} Datei konnte nicht in den Papierkorb gelegt werden (vielleicht ist sie gesperrt oder schreibgeschützt): {names}", other: "{count} Dateien konnten nicht in den Papierkorb gelegt werden (vielleicht sind sie gesperrt oder schreibgeschützt): {names}" },
   bulkDeleteFailedMore: '+{count} weitere',
   bulkDeleteFailedDismiss: 'Meldung schließen',

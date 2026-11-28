@@ -1719,6 +1719,8 @@ export const es: Translations = {
   bulkNeedsSelectionHint: "Selecciona primero modelos.",
   bulkGroupEmpty: "Ahora no hay ninguna acción disponible aquí.",
   bulkDeleteConfirmQuestion: { one: "¿Mover {count} modelo a la papelera?", other: "¿Mover {count} modelos a la papelera?" },
+  bulkDeleteTrashHint: "Primero van a la papelera y se pueden restaurar desde allí durante 7 días.",
+  bulkDeleteTickLabel: "Sí, mover los {count} modelos a la papelera",
   bulkDeleteFailed: { one: "No se pudo mover {count} archivo a la papelera (puede estar bloqueado o ser de solo lectura): {names}", other: "No se pudieron mover {count} archivos a la papelera (pueden estar bloqueados o ser de solo lectura): {names}" },
   bulkDeleteFailedMore: '+{count} más',
   bulkDeleteFailedDismiss: 'Cerrar el mensaje',
