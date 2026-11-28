@@ -1,4 +1,5 @@
 use super::*;
+use katalog_core::backup::RemovalBackupError;
 use katalog_core::catalog_removal;
 use tauri::Manager;
 
@@ -83,16 +84,19 @@ fn backup_before_removal(conn: &Connection, data_dir: &Path, model_count: usize)
         return Ok(None);
     }
     let written = katalog_core::ui_settings::backup(data_dir)
-        .map_err(|code| code.as_str().to_string())
+        .map_err(|code| RemovalBackupError::Failed(code.as_str().to_string()))
         .and_then(|settings| katalog_core::backup::create_before_removal(conn, &data_dir.join(db::BACKUP_DIR_NAME), &settings));
     match written {
         Ok(path) => {
             log::info!(target: "backup", "Sicherung vor dem Entfernen von {model_count} Modellen: {}", path.display());
             Ok(Some(path.to_string_lossy().into_owned()))
         }
-        Err(reason) => {
-            log::error!(target: "backup", "Sicherung vor dem Entfernen fehlgeschlagen, nichts entfernt: {reason}");
-            Err(CmdError::coded_with(ErrorCode::RemovalBackupFailed, [reason]))
+        Err(error) => {
+            log::error!(target: "backup", "Sicherung vor dem Entfernen fehlgeschlagen, nichts entfernt: {error}");
+            Err(match error {
+                RemovalBackupError::TooLarge => CmdError::coded(ErrorCode::RemovalBackupTooLarge),
+                RemovalBackupError::Failed(reason) => CmdError::coded_with(ErrorCode::RemovalBackupFailed, [reason]),
+            })
         }
     }
 }

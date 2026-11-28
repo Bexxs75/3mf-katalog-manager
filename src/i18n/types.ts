@@ -2598,6 +2598,7 @@ export interface Translations {
   errOnlyWebAddresses: string;
   errLogPreviewExpired: string;
   errRemovalBackupFailed: string;
+  errRemovalBackupTooLarge: string;
   kcDialogHint: string;
   kcNoted: PluralForms;
   kcCount: PluralForms;

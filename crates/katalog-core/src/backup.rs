@@ -110,11 +110,45 @@ fn is_removal_backup(name: &str) -> bool {
     caps.get(2).is_none_or(|n| !n.as_str().starts_with('0') && n.as_str().parse::<u64>().is_ok_and(|n| n >= 2))
 }
 
+/// Why no backup before a removal was made. Both mean the caller must not remove anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemovalBackupError {
+    /// The catalog database is bigger than "Restore catalog" accepts, so the archive could not be restored.
+    TooLarge,
+    Failed(String),
+}
+
+impl std::fmt::Display for RemovalBackupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge => f.write_str("catalog.db is larger than the restore accepts"),
+            Self::Failed(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl From<String> for RemovalBackupError {
+    fn from(reason: String) -> Self {
+        Self::Failed(reason)
+    }
+}
+
 /// Writes a complete catalog backup into `dir` before models are removed from the catalog. It is
 /// the same archive "Back up catalog" writes (database without secrets plus `settings_json`), so
 /// it can be restored in the settings. Only the newest [`KEEP`] of these archives stay.
 /// Any error means there is no backup, and the caller must not remove anything.
-pub fn create_before_removal(conn: &Connection, dir: &Path, settings_json: &str) -> Result<PathBuf, String> {
+/// A catalog whose database exceeds what the restore accepts gets no archive and
+/// [`RemovalBackupError::TooLarge`]: a backup that cannot be restored is no backup.
+pub fn create_before_removal(conn: &Connection, dir: &Path, settings_json: &str) -> Result<PathBuf, RemovalBackupError> {
+    create_before_removal_limited(conn, dir, settings_json, crate::catalog_restore::MAX_IMPORT_DB_BYTES)
+}
+
+fn create_before_removal_limited(
+    conn: &Connection,
+    dir: &Path,
+    settings_json: &str,
+    max_db_bytes: u64,
+) -> Result<PathBuf, RemovalBackupError> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     crate::safe_file::harden_permissions(dir);
     let stem = format!("{PREFIX}{}{REMOVAL_SUFFIX}", chrono::Local::now().format("%Y-%m-%d_%H%M"));
@@ -129,7 +163,16 @@ pub fn create_before_removal(conn: &Connection, dir: &Path, settings_json: &str)
         crate::safe_file::create_private_temp(dir, ".removal-snapshot", ".db").map_err(|e| e.to_string())?;
     drop(snapshot_file);
     let written = crate::catalog_export::snapshot(conn, &snapshot_path)
-        .and_then(|()| crate::catalog_export::write_zip_atomically(&snapshot_path, settings_json, &dest).map_err(|e| e.to_string()));
+        .map_err(RemovalBackupError::Failed)
+        .and_then(|()| {
+            // The snapshot is exactly the `catalog.db` the archive will hold: check it before writing.
+            let size = std::fs::metadata(&snapshot_path).map_err(|e| RemovalBackupError::Failed(e.to_string()))?.len();
+            if size > max_db_bytes {
+                return Err(RemovalBackupError::TooLarge);
+            }
+            crate::catalog_export::write_zip_atomically(&snapshot_path, settings_json, &dest)
+                .map_err(|e| RemovalBackupError::Failed(e.to_string()))
+        });
     let _ = std::fs::remove_file(&snapshot_path);
     written?;
     crate::safe_file::harden_permissions(&dest);
@@ -681,6 +724,19 @@ mod tests {
             .filter(|e| is_removal_backup(&e.as_ref().unwrap().file_name().to_string_lossy()))
             .count();
         assert_eq!(ours, KEEP);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_catalog_database_over_the_restore_limit_gets_no_backup_and_leaves_nothing_behind() {
+        let dir = tmp("removal-too-large");
+        let conn = crate::db::connect_in_memory().unwrap();
+        // The real limit is 256 MiB; a tiny one stands in for it.
+        assert_eq!(create_before_removal_limited(&conn, &dir, "{}", 1024), Err(RemovalBackupError::TooLarge));
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(left.is_empty(), "no archive and no temp file may stay: {left:?}");
+        let path = create_before_removal_limited(&conn, &dir, "{}", u64::MAX).unwrap();
+        assert!(path.is_file());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
