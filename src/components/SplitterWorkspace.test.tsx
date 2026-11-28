@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
-import { SplitterDialog } from './SplitterDialog';
+import type { ReactNode } from 'react';
+import { SplitterWorkspace } from './SplitterWorkspace';
+
+// The window around the content is gone; the content is tested in a plain shell.
+function SplitterDialog(props: { fileId: string; modelName: string; onClose: () => void; onSaved?: (s: splitter.SavedParts) => void }) {
+  return <SplitterWorkspace {...props} shell={({ body, footer }: { body: ReactNode; footer: ReactNode }) => <section aria-label={de.splitTitle}>{body}{footer}</section>} />;
+}
 import { de } from '../i18n/de';
 import * as addons from '../lib/api/addons';
 import * as splitter from '../lib/api/splitter';
@@ -54,10 +60,10 @@ beforeEach(() => {
   vi.mocked(splitter.exportSplitParts).mockReset();
 });
 
-describe('SplitterDialog', () => {
+describe('SplitterWorkspace', () => {
   it('opens with one plane through the middle of the model and the plane tool selected', async () => {
     open();
-    expect(screen.getByRole('dialog', { name: de.splitTitle })).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByRole('region', { name: de.splitTitle })).toBeInTheDocument();
     await screen.findByTestId('preview');
     expect(invoke).toHaveBeenCalledWith('get_model_geometry', { fileId: '7' });
     expect(planesOf()).toEqual([{ origin: [10, 5, 20], normal: [0, 0, 1] }]);

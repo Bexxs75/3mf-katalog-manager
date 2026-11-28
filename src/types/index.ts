@@ -407,7 +407,7 @@ export interface PrinterDetails {
   bedZMm: number | null;
 }
 
-export type MainView = 'catalog' | 'filament' | 'printers' | 'trash' | 'downloads' | 'thingiverse';
+export type MainView = 'catalog' | 'filament' | 'printers' | 'trash' | 'downloads' | 'thingiverse' | 'splitter';
 
 /** What the backend says about the Thingiverse area; never the key itself. */
 export interface ThingiverseSettings {

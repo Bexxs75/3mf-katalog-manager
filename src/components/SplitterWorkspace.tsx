@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useT } from '../i18n/LanguageContext';
 import type { Translations } from '../i18n/types';
 import { displayName } from '../lib/displayName';
@@ -12,7 +12,7 @@ import {
 } from '../lib/api/splitter';
 import { boundsOf, cutPlaneOf, defaultPlane, sizeOf, type CutPlane, type Box } from '../lib/splitPlanes';
 import { ErrorText } from '../diagnostics/ErrorText';
-import { CatalogActionDialog, catalogActionBase, catalogActionButton } from './CatalogActionDialog';
+import { catalogActionBase, catalogActionButton } from './CatalogActionDialog';
 import { SplitResultPreview } from './splitter/SplitResultPreview';
 import { SplitPreview } from './splitter/SplitPreview';
 import { PlaneCutPanel, type PlaneCutSettings } from './splitter/PlaneCutPanel';
@@ -44,22 +44,36 @@ const primaryButton = `${catalogActionBase} border-[var(--accent)] bg-[var(--acc
 
 const STAGES: Record<string, Key> = { prepare: 'splitStagePrepare', read: 'splitStageRead', cut: 'splitStageCut', write: 'splitStageWrite' };
 
+export interface SplitterShellParts {
+  /** Preview, status line and tools/result. */
+  body: ReactNode;
+  /** Action row (run, save, export, close). */
+  footer: ReactNode;
+  /** A cut or a save is running: the shell must not close. */
+  busy: boolean;
+}
+
 interface Props {
   fileId: string;
-  /** File name of the model the dialog was opened for. */
+  /** File name of the model the splitter was opened for. */
   modelName: string;
-  onClose: () => void;
+  /** Without it there is no close button (the area in the left rail has none). */
+  onClose?: () => void;
   /** New catalog models were made from the parts. */
   onSaved?: (saved: SavedParts) => void;
+  /** Wraps body and footer: the dialog puts them in its window, the area puts them on the page. */
+  shell: (parts: SplitterShellParts) => ReactNode;
+  /** Area only: when the engine does not start, the tools are greyed out and this opens the add-on settings. */
+  onGoToAddons?: () => void;
 }
 
 /**
- * The "Split model" window: a 3D preview with the cut planes on the left, the
+ * The content of the splitter: a 3D preview with the cut planes on the left, the
  * tools as tabs on the right. After a cut the result (parts list, saving,
  * export) takes the place of the tabs. Previous sessions remain available for connectors
- * until the dialog closes.
+ * until the component unmounts. Used by the dialog and by the splitter area.
  */
-export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
+export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, onGoToAddons }: Props) {
   const t = useT();
   const id = useId();
   const [engine, setEngine] = useState<Engine>({ status: 'loading' });
@@ -134,7 +148,8 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
   const canCut = engine.status === 'ready' && engine.info.commands.includes('cut_plane');
   const running = phase.kind === 'running' || operationBusy;
 
-  const retry = useCallback(() => { closeRef.current?.focus(); setAttempt(n => n + 1); }, []);
+  const toolsBlocked = !!onGoToAddons && engine.status === 'failed';
+  const retry = useCallback(() => { (closeRef.current ?? setupFocusRef.current)?.focus(); setAttempt(n => n + 1); }, []);
 
   const startCut = () => {
     if (!settings || !canCut) return;
@@ -235,18 +250,19 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
       ) : (
         <>
           {(engine.status === 'failed' || geometry.status === 'failed') && <button type="button" className={catalogActionButton} onClick={retry}>{t('splitterRetry')}</button>}
+          {toolsBlocked && <button type="button" className={catalogActionButton} onClick={onGoToAddons}>{t('splitterGoToAddons')}</button>}
           {running
             ? <button type="button" className={catalogActionButton} onClick={() => void cancelSplit()}>{t('splitCancelRun')}</button>
             : tool === 'plane' ? <button ref={setupFocusRef} type="button" className={primaryButton} onClick={startCut}
               disabled={tool !== 'plane' || !canCut || !settings || geometry.status !== 'ready'}>{t('splitRun')}</button> : null}
         </>
       )}
-      <button ref={closeRef} type="button" data-initial-focus className={catalogActionButton} onClick={onClose} disabled={running || !!saving}>{t('splitterClose')}</button>
+      {onClose && <button ref={closeRef} type="button" data-initial-focus className={catalogActionButton} onClick={onClose} disabled={running || !!saving}>{t('splitterClose')}</button>}
     </div>
   );
 
-  return (
-    <CatalogActionDialog title={t('splitTitle')} onClose={onClose} busy={running || !!saving} wide="xl" footer={footer}>
+  const body = (
+    <>
       <MeshCheckPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} disabled={running || !!saving} />
       <p className="m-0 text-small text-[var(--ink-2)] break-words">
         {displayName(modelName)}
@@ -298,14 +314,14 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
                   {TOOLS.map((x, n) => (
                     <button key={x.id} ref={el => { tabRefs.current[n] = el; }} type="button" role="tab" id={`${id}-tab-${x.id}`}
                       aria-selected={tool === x.id} aria-controls={`${id}-panel-${x.id}`} tabIndex={tool === x.id ? 0 : -1}
-                      onClick={() => selectTool(x.id)} onKeyDown={e => onTabKey(e, n)} disabled={running}
+                      onClick={() => selectTool(x.id)} onKeyDown={e => onTabKey(e, n)} disabled={running || toolsBlocked}
                       className={`min-h-9 px-2 py-1 text-small font-semibold text-left border-[var(--line)] ${n % 2 === 0 ? 'border-r' : ''} ${n < 2 ? 'border-b' : ''} ${tool === x.id ? 'bg-[var(--panel)] text-[var(--ink)] shadow-[inset_3px_0_0_var(--accent)]' : 'bg-[var(--panel-2)] text-[var(--ink-2)]'}`}>
                       <span className="text-caption text-[var(--ink-3)] mr-1">{n + 1}</span>{t(x.label)}
                     </button>
                   ))}
                 </div>
                 {TOOLS.filter(x => visited.has(x.id)).map(x => <div key={x.id} hidden={tool !== x.id} role="tabpanel" id={`${id}-panel-${x.id}`} aria-labelledby={`${id}-tab-${x.id}`} tabIndex={0} className="rounded-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
-                  <fieldset disabled={running || phase.kind === 'result'} className="m-0 p-0 border-0 min-w-0">
+                  <fieldset disabled={running || toolsBlocked || phase.kind === 'result'} className="m-0 p-0 border-0 min-w-0">
                   {x.id === 'plane' && (box && settings
                     ? <PlaneCutPanel box={box} settings={settings} onChange={setSettings} />
                     : <p className="m-0 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>)}
@@ -317,6 +333,7 @@ export function SplitterDialog({ fileId, modelName, onClose, onSaved }: Props) {
               </div>
           </div>
         </div>
-    </CatalogActionDialog>
+    </>
   );
+  return <>{shell({ body, footer, busy: running || !!saving })}</>;
 }

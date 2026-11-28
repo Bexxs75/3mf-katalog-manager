@@ -6,7 +6,6 @@ import { DownloadFileButton } from './DownloadFileButton';
 import { useCanEditMetadata } from '../lib/webSession';
 import { displayName } from '../lib/displayName';
 import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
-import { useAddonReady } from '../hooks/useAddonStatus';
 import { RevealFileButton } from './RevealFileButton';
 import { useStlEntry } from '../hooks/useStlEntry';
 import { useImportLock } from '../hooks/ImportLockContext';
@@ -58,7 +57,7 @@ interface Props {
   onMove?: () => void;
   /** Opens the plate overview; omitted for files that have no plates (not a 3MF). */
   onOpenPlateOverview?: () => void;
-  /** Opens the model splitter; omitted unless the add-on is installed, so the menu is unchanged without it. */
+  /** Opens the splitter area with this model; desktop only. */
   onOpenSplitter?: () => void;
   /** Opens the "Save as STL" dialog (kept by the caller, because the menu closes with the click); omitted where it does not apply. */
   onSaveAsStl?: () => void;
@@ -97,7 +96,6 @@ function ModelContextMenu({
   const count = ids.length;
   const { lockProps } = useImportLock();
   const { container } = useRuntimeEnvironment();
-  const addonReady = useAddonReady();
   const t = useT();
   const stlState = useStlEntry(onSaveAsStl && stlModel ? stlModel : {});
   const formatError = useFormatError();
@@ -171,8 +169,8 @@ function ModelContextMenu({
     ...(!web ? {
       slicer: !container && !(stlModel?.path && isSlicedOutput({ path: stlModel.path, fileType: stlModel.fileType })) ? onOpenInSlicer : undefined,
       stl: stlState !== 'hidden' ? onSaveAsStl : undefined,
-      // Without the installed add-on the entry does not exist at all.
-      split: addonReady ? onOpenSplitter : undefined,
+      // Also without the add-on: the splitter area explains what is missing.
+      split: onOpenSplitter,
       rename: () => { const parts = splitFileName(currentName); setBaseNameDraft(parts.base); setExtension(parts.extension); setView('rename'); },
       move: onMove, trash: () => setView('confirmDelete'),
     } : {}),

@@ -2816,6 +2816,14 @@ export interface Translations {
   splitterInfoPing: string;
   splitterInfoPingValue: string;
   splitterToolsLater: string;
+  railSplitter: string;
+  splitterAreaPick: string;
+  splitterAreaSearch: string;
+  splitterAreaNoModels: string;
+  splitterAreaEmptyTitle: string;
+  splitterAreaEmptyText: string;
+  splitterAreaUnavailableTitle: string;
+  splitterAreaUnavailableText: string;
   splitterRetry: string;
   splitterGoToAddons: string;
   splitterClose: string;

@@ -13,6 +13,8 @@ interface Props {
   onSettingsOpenChange: (open: boolean) => void;
   /** Shows the Thingiverse entry; the switch lives in the settings and is off by default. */
   thingiverseEnabled?: boolean;
+  /** Shows the model splitter entry (desktop and desktop container; not in the web build). */
+  splitterEnabled?: boolean;
 }
 
 const railBtnBase =
@@ -20,7 +22,7 @@ const railBtnBase =
 const railBtnActive =
   'text-[var(--accent)] bg-[var(--accent-soft)] border-[color-mix(in_oklch,var(--accent)_30%,transparent)]';
 
-export function Rail({ mainView, onMainViewChange, trashCount, settingsOpen, onSettingsOpenChange, thingiverseEnabled = false }: Props) {
+export function Rail({ mainView, onMainViewChange, trashCount, settingsOpen, onSettingsOpenChange, thingiverseEnabled = false, splitterEnabled = false }: Props) {
   const t = useT();
   const { container } = useRuntimeEnvironment();
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
@@ -61,6 +63,11 @@ export function Rail({ mainView, onMainViewChange, trashCount, settingsOpen, onS
           <Icon name="printer" />
         </button>
         </>}
+        {splitterEnabled && <button type="button" onClick={() => onMainViewChange('splitter')}
+          title={t('railSplitter')} aria-label={t('railSplitter')}
+          className={`${railBtnBase} ${mainView === 'splitter' ? railBtnActive : ''}`}>
+          <Icon name="layers" />
+        </button>}
         {thingiverseEnabled && <button type="button" onClick={() => onMainViewChange('thingiverse')}
           title={t('tvRail')} aria-label={t('tvRail')}
           className={`${railBtnBase} ${mainView === 'thingiverse' ? railBtnActive : ''}`}>

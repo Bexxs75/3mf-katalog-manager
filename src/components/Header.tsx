@@ -114,9 +114,9 @@ export function Header({
         <span className="text-title font-semibold uppercase">
           {t('headerTitle')}
         </span>
-        {(mainView === 'filament' || mainView === 'printers') && (
+        {(mainView === 'filament' || mainView === 'printers' || mainView === 'splitter') && (
           <span className="ui-label text-[var(--accent)]">
-            {t(mainView === 'printers' ? 'railPrinters' : 'railFilament')}
+            {t(mainView === 'printers' ? 'railPrinters' : mainView === 'splitter' ? 'railSplitter' : 'railFilament')}
           </span>
         )}
       </div>

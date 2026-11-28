@@ -19,7 +19,8 @@ import { ImportLockContext } from './hooks/ImportLockContext';
 import { PlateOverviewContext } from './hooks/PlateOverviewContext';
 import { useDuplicateRemoval } from './hooks/useDuplicateRemoval';
 import { PlateOverviewDialog } from './components/PlateOverviewDialog';
-import { SplitterDialog } from './components/SplitterDialog';
+import { SplitterView } from './components/SplitterView';
+import { SplitterNavigationContext } from './hooks/SplitterNavigationContext';
 import { StlExportDialog } from './components/StlExportDialog';
 import { modelFileType } from './lib/stlExport';
 import { PrintDataRereadProvider } from './hooks/usePrintDataReread';
@@ -177,7 +178,8 @@ export default function App() {
   const [thingiverseEnabled, setThingiverseEnabled] = useState(false);
   const thingiverseAllowed = thingiverseEnabled && import.meta.env.VITE_TARGET !== 'web';
   const mainView = requestedMainView === 'downloads' && !container ? 'catalog'
-    : requestedMainView === 'thingiverse' && !thingiverseAllowed ? 'catalog' : requestedMainView;
+    : requestedMainView === 'thingiverse' && !thingiverseAllowed ? 'catalog'
+    : requestedMainView === 'splitter' && import.meta.env.VITE_TARGET === 'web' ? 'catalog' : requestedMainView;
   useEffect(() => {
     if (import.meta.env.VITE_TARGET === 'web') return;
     getThingiverseSettings().then(s => setThingiverseEnabled(s.enabled)).catch(e => console.error('Reading the Thingiverse setting failed', e));
@@ -466,15 +468,20 @@ export default function App() {
   };
 
   const [printerContext, setPrinterContext] = useState<PrinterNavigation>({});
+  const [splitterPreselect, setSplitterPreselect] = useState<{ id: string; name: string } | null>(null);
   const changeMainView = (v: MainView, context: PrinterNavigation = {}) => {
     if (v === 'downloads' && !container) return;
     if (v === 'thingiverse' && !thingiverseAllowed) return;
+    if (v === 'splitter' && import.meta.env.VITE_TARGET === 'web') return;
+    setSplitterPreselect(null);
     setPrinterContext(context);
     setMainView(v);
     store.setSelectedId(null);
     bulk.clearBulkSelection();
     if (v === 'trash') store.refreshTrash();
   };
+
+  const openSplitterArea = (model: { id: string; name: string }) => { changeMainView('splitter'); setSplitterPreselect(model); };
 
   const dragPointer = useRef<{ x: number; y: number } | null>(null);
   const draggedModel = store.models.find((model) => model.id === dragDrop.draggedFileId);
@@ -497,7 +504,6 @@ export default function App() {
   const [pendingPlateIds, setPendingPlateIds] = useState<string[]>([]);
   const [pendingStlModels, setPendingStlModels] = useState<{ id: string; name: string; fileType: string }[]>([]);
   const [plateOverviewId, setPlateOverviewId] = useState<string | null>(null);
-  const [splitterModel, setSplitterModel] = useState<{ id: string; name: string } | null>(null);
   const [stlExportModel, setStlExportModel] = useState<{ id: string; name: string; fileType: string } | null>(null);
   // A queue belongs to the catalog it was started in.
   useEffect(() => { if (mainView !== 'catalog') { setPendingPlateIds([]); setPendingStlModels([]); } }, [mainView]);
@@ -713,6 +719,7 @@ export default function App() {
     <ImportLockContext.Provider value={fileImport.jobActive}>
     <ExternalDragContext.Provider value={externalDrop.state}>
     <PlateOverviewContext.Provider value={openPlateOverview}>
+    <SplitterNavigationContext.Provider value={import.meta.env.VITE_TARGET === 'web' ? undefined : openSplitterArea}>
     <PrintDataRereadProvider models={store.models} setModels={store.setModels}>
     <div
       className="h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] overflow-hidden"
@@ -781,6 +788,7 @@ export default function App() {
           settingsOpen={settingsOpen}
           onSettingsOpenChange={setSettingsOpen}
           thingiverseEnabled={thingiverseAllowed}
+          splitterEnabled={!web}
         />
         <div className="relative flex-1 min-w-0 flex flex-col min-h-0">
           {mainView === 'downloads' && container ? (
@@ -950,6 +958,9 @@ export default function App() {
               bundleSuggestionCount={suggestions.open.length}
               onOpenBundleSuggestions={suggestions.openDialog}
             />
+          ) : mainView === 'splitter' ? (
+            <SplitterView models={store.models} initialModel={splitterPreselect} onGoToAddons={() => openSettingsAt('addons')}
+              onSaved={saved => { if (saved.imported) store.mergeImported(saved.imported); refreshBundles().catch(error => console.error('[bundles] refresh failed:', error)); }} />
           ) : mainView === 'thingiverse' ? (
             <ThingiverseView onOpenSettings={() => openSettingsAt('thingiverse')} />
           ) : mainView === 'printers' ? (
@@ -1011,7 +1022,7 @@ export default function App() {
               onOpenPlateOverview={contextPlateModels.length ? () => {
                 setPendingPlateIds(contextPlateModels.slice(1).map(model => model.id)); openPlateOverview(contextPlateModels[0].id);
               } : undefined}
-              onOpenSplitter={contextModels.length === 1 ? () => setSplitterModel({ id: contextModels[0].id, name: contextModels[0].name }) : undefined}
+              onOpenSplitter={contextModels.length === 1 ? () => openSplitterArea({ id: contextModels[0].id, name: contextModels[0].name }) : undefined}
               onSaveAsStl={contextStlModels.length ? () => {
                 const models = contextStlModels.map(model => ({ id: model.id, name: model.name, fileType: modelFileType(model) }));
                 setPendingStlModels(models.slice(1)); setStlExportModel(models[0]);
@@ -1059,9 +1070,6 @@ export default function App() {
             onClose={() => closeOpenFiles(openFiles.filter((r): r is ExternalRequest => r.kind === 'external'), true)} />}
 
           {stlExportModel && <StlExportDialog key={stlExportModel.id} model={stlExportModel} onClose={() => { setStlExportModel(null); setPendingStlModels([]); }} onFinished={() => { setStlExportModel(pendingStlModels[0] ?? null); setPendingStlModels(pendingStlModels.slice(1)); }} />}
-
-          {splitterModel && <SplitterDialog key={splitterModel.id} fileId={splitterModel.id} modelName={splitterModel.name} onClose={() => setSplitterModel(null)}
-            onSaved={saved => { if (saved.imported) store.mergeImported(saved.imported); refreshBundles().catch(error => console.error('[bundles] refresh failed:', error)); }} />}
 
           {plateOverviewModel && (
             <PlateOverviewDialog key={plateOverviewModel.id} model={plateOverviewModel}
@@ -1200,6 +1208,7 @@ export default function App() {
       )}
     </div>
     </PrintDataRereadProvider>
+    </SplitterNavigationContext.Provider>
     </PlateOverviewContext.Provider>
     </ExternalDragContext.Provider>
     </ImportLockContext.Provider>
