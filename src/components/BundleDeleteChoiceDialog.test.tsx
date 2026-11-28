@@ -71,6 +71,47 @@ describe('BundleDeleteChoiceDialog', () => {
     expect(screen.getByRole('button', { name: 'Alle 3 Modelle in den Papierkorb' })).toBeDisabled();
   });
 
+  const many = (n: number) => Array.from({ length: n }, (_, i) => `M${i}.stl`);
+
+  it('highlights the count and says the models stay restorable in the trash for 7 days (issue #100)', () => {
+    setup();
+    expect(screen.getByTestId('bulk-delete-count')).toHaveTextContent(/^3$/);
+    expect(screen.getByText(`${de.bulkDeleteTrashHint} ${de.bundleDeleteTrashHint}`)).toBeInTheDocument();
+  });
+
+  it('below 20 models trashes without an extra tick', async () => {
+    const props = setup({ fileNames: many(19) });
+    fireEvent.click(screen.getByRole('radio', { name: /Alle 19 Modelle in den Papierkorb/ }));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Alle 19 Modelle in den Papierkorb' }));
+    await waitFor(() => expect(props.onTrash).toHaveBeenCalledOnce());
+  });
+
+  it('from 20 models on trashes only after the extra tick (issue #100)', async () => {
+    const props = setup({ fileNames: many(20) });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /Alle 20 Modelle in den Papierkorb/ }));
+    const trash = screen.getByRole('button', { name: 'Alle 20 Modelle in den Papierkorb' });
+    expect(trash).toBeDisabled();
+    fireEvent.click(trash);
+    expect(props.onTrash).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 20 Modelle in den Papierkorb legen' }));
+    expect(trash).toBeEnabled();
+    fireEvent.click(trash);
+    await waitFor(() => expect(props.onTrash).toHaveBeenCalledOnce());
+  });
+
+  it('clears the extra tick when the choice changes', () => {
+    setup({ fileNames: many(20) });
+    const trashChoice = screen.getByRole('radio', { name: /Alle 20 Modelle in den Papierkorb/ });
+    fireEvent.click(trashChoice);
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('radio', { name: /Nur Bündel auflösen/ }));
+    fireEvent.click(trashChoice);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Alle 20 Modelle in den Papierkorb' })).toBeDisabled();
+  });
+
   it('returns the focus to the opener on Escape', () => {
     const props = setup();
     fireEvent.keyDown(document, { key: 'Escape' });

@@ -17,6 +17,8 @@ interface UseBulkSelectionArgs {
   refreshTrash: () => void;
   bulkAddToCollection: (fileIds: string[], collectionId: string) => Promise<void>;
   bulkRemoveFromCollection: (fileIds: string[]) => Promise<void>;
+  /** Desktop: the models a bulk delete really moved to the trash, for "Undo". The web hears it from the file operations. */
+  onTrashed?: (fileIds: string[]) => void;
 }
 
 export function useBulkSelection({
@@ -26,6 +28,7 @@ export function useBulkSelection({
   refreshTags,
   bulkAddToCollection,
   bulkRemoveFromCollection,
+  onTrashed,
 }: UseBulkSelectionArgs) {
   const [selectedForBulk, setSelectedForBulk] = useState<Set<string>>(new Set());
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
@@ -122,10 +125,12 @@ export function useBulkSelection({
     if (remaining) {
       const stillThere = new Set(remaining.map(model => model.id));
       setDeleteFailures(ids.filter(id => stillThere.has(id)).map(id => nameById.get(id) ?? id));
+      // Only what the reloaded list no longer shows went to the trash; without that list nothing is offered.
+      if (!isReadOnly()) onTrashed?.(ids.filter(id => !stillThere.has(id)));
     }
     if (deleteFailed) throw deleteError;
     if (refreshFailed) throw refreshError;
-  }, [models, selectedForBulk, refetchAfterPartialDelete]);
+  }, [models, selectedForBulk, refetchAfterPartialDelete, onTrashed]);
 
   const bulkAddToQueue = useCallback(() => {
     if (!canEditMetadata()) return Promise.resolve();

@@ -79,10 +79,28 @@ it('confirms catalog removal separately from deletion and focuses Cancel', async
     printed={false} onTogglePrintStatus={() => {}} fileId="42" currentName="Cube.stl" onRename={async () => {}} /></LanguageProvider>);
   fireEvent.click(screen.getByText('Aus Katalog entfernen'));
   expect(screen.getByText('„Cube.stl“ aus dem Katalog entfernen?')).toBeTruthy();
-  expect(screen.getByText(/Die Datei bleibt unverändert auf der Festplatte/)).toBeTruthy();
+  expect(screen.getByText(/Auf der Festplatte bleibt alles unverändert/)).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByText('Abbrechen'));
   fireEvent.click(screen.getByText('Entfernen'));
   expect(onRemove).toHaveBeenCalledOnce();
+});
+
+it.each([19, 20])('context menu removal of %i models highlights the count and asks for the tick from 20 on (issue #100)', async (n) => {
+  const onRemove = vi.fn().mockResolvedValue(undefined);
+  const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+  render(<LanguageProvider><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+    onDelete={() => {}} onRemove={onRemove} inQueue={false} onToggleQueue={() => {}}
+    printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={ids} currentName="Cube.stl" onRename={async () => {}} initialView="confirmRemove" /></LanguageProvider>);
+  expect(screen.getByTestId('bulk-delete-count')).toHaveTextContent(new RegExp(`^${n}$`));
+  const remove = screen.getByRole('button', { name: 'Entfernen' });
+  if (n >= 20) {
+    expect(remove).toBeDisabled();
+    fireEvent.click(remove);
+    expect(onRemove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${n} Modelle endgültig aus dem Katalog entfernen` }));
+  } else expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(remove);
+  await waitFor(() => expect(onRemove).toHaveBeenCalledOnce());
 });
 
 function renderKeyboardMenu() {

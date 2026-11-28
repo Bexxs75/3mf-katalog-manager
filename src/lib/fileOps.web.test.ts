@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.hoisted(() => vi.stubEnv('VITE_TARGET', 'web'));
 import { authenticationFailed, canManageFiles, getSession, getSnapshot, login } from './webSession';
 import { invoke } from './transport';
-import { emptyWebTrash, fileOp, fileOpsBatch, subscribeFileOpsRefresh, trashFolderWeb } from './fileOps';
+import { emptyWebTrash, fileOp, fileOpsBatch, restoreFilesWeb, subscribeFileOpsApplied, subscribeFileOpsRefresh, subscribeFileOpsTrashed, trashFolderWeb } from './fileOps';
 let calls: {command:string; args:Record<string, unknown>}[];
 let enabled = true;
 let respond: (command:string) => Response;
@@ -92,7 +92,7 @@ it('trashes a folder in blocks, pauses between them and reports the outcome in t
   const result = await pending;
   expect(calls.map(c => c.command)).toEqual(['trash_folder_start', 'trash_folder_block', 'trash_folder_block', 'trash_folder_block']);
   expect(calls[0].args).toEqual({ folderId: '7' }); expect(calls[1].args).toEqual({ token: 'folder-token' });
-  expect(result).toEqual({ trashedModelCount: 3, failed: [{ fileId: '2', path: '', reason: 'cross_device' }], removedFolderCount: 3, keptOnDisk: [] });
+  expect(result).toEqual({ trashedModelCount: 3, trashedFileIds: ['1', '3', '5'], failed: [{ fileId: '2', path: '', reason: 'cross_device' }], removedFolderCount: 3, keptOnDisk: [] });
   expect(progress.mock.calls.map(call => call.join('/'))).toEqual(['0/202', '200/202', '201/202', '202/202']);
 });
 it('stops a folder trash that makes no progress instead of repeating the block', async () => {
@@ -105,5 +105,52 @@ it('stops a folder trash that makes no progress instead of repeating the block',
 it('does not trash a folder without file management permission', async () => {
   enabled = false; await getSession();
   await expect(trashFolderWeb('7')).rejects.toMatchObject({ expected: true });
+  expect(calls).toHaveLength(0);
+});
+
+it('tells once per run which models a delete moved to the trash, also when a later chunk fails', async () => {
+  const trashedRuns: string[][] = []; const off = subscribeFileOpsTrashed(ids => trashedRuns.push([...ids]));
+  await fileOpsBatch('delete_files', ['1', '2']);
+  expect(trashedRuns).toEqual([['1', '2']]);
+  // Two chunks: the first is applied, the second is refused; only the first one's models are in the trash.
+  trashedRuns.length = 0;
+  respond = () => calls.length === 2 ? Response.json(null) : Response.json({ kind: 'conflict' }, { status: 409 });
+  calls = [{ command: 'placeholder', args: {} }];
+  const ids = Array.from({ length: 201 }, (_, i) => String(i + 1));
+  await expect(fileOpsBatch('delete_files', ids)).rejects.toBeDefined();
+  expect(trashedRuns).toEqual([ids.slice(0, 200)]);
+  // Other batches are no business of the undo.
+  trashedRuns.length = 0; respond = () => Response.json([{ id: '1', ok: true }]);
+  await fileOpsBatch('move_files_to_folder', ['1'], { folderId: '9' });
+  expect(trashedRuns).toEqual([]);
+  off();
+});
+it('reports only the models of a partly refused delete chunk that the server moved', async () => {
+  const trashedRuns: string[][] = []; const off = subscribeFileOpsTrashed(ids => trashedRuns.push([...ids]));
+  respond = () => Response.json([{ id: '1', ok: true }, { id: '2', ok: false, kind: 'cross_device' }]);
+  await expect(fileOpsBatch('delete_files', ['1', '2'])).rejects.toBeDefined();
+  expect(trashedRuns).toEqual([['1']]);
+  off();
+});
+it('restores models one request each, keeps going after a refusal and reloads once', async () => {
+  const refresh = vi.fn(); const offRefresh = subscribeFileOpsRefresh(refresh);
+  const applied: string[][] = []; const offApplied = subscribeFileOpsApplied(ids => applied.push([...ids]));
+  respond = () => calls.length === 2 ? Response.json({ kind: 'trash_missing' }, { status: 409 })
+    : calls.length === 3 ? Response.json({ companions_kept_in_trash: 2 }) : Response.json(null);
+  const results = await restoreFilesWeb(['1', '2', '3', '1']);
+  expect(calls.map(c => [c.command, c.args.fileId])).toEqual([['restore_file', '1'], ['restore_file', '2'], ['restore_file', '3']]);
+  expect(results.map(r => [r.id, r.status])).toEqual([['1', 'restored'], ['2', 'failed'], ['3', 'restored']]);
+  expect(results[1].reason).toEqual(expect.any(String)); expect(results[1].reason).not.toBe('');
+  expect(results[2].companionsKeptInTrash).toBe(2);
+  expect(applied).toEqual([['1', '3']]); expect(refresh).toHaveBeenCalledOnce();
+  offRefresh(); offApplied();
+});
+it('does not restore without file management permission and stops when it is lost on the way', async () => {
+  respond = () => Response.json({ kind: 'restart_required' }, { status: 503 });
+  const results = await restoreFilesWeb(['1', '2']);
+  expect(calls).toHaveLength(1); expect(results.map(r => r.status)).toEqual(['failed', 'failed']);
+  expect(canManageFiles()).toBe(false);
+  calls = [];
+  await expect(restoreFilesWeb(['1'])).rejects.toMatchObject({ expected: true });
   expect(calls).toHaveLength(0);
 });

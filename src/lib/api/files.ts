@@ -1,5 +1,6 @@
 import { invoke } from '../transport';
 import type { ModelFile, ModelFileSummary, ModelImages, PlateOverview } from '../../types';
+import type { RestoreFileResult } from '../moveUndo';
 
 // Slim catalog overview, see ModelFileSummary.
 export function listFileSummaries() {
@@ -51,6 +52,10 @@ export function deleteFiles(fileIds: string[]) {
 }
 export function restoreFile(fileId: string) {
   return invoke('restore_file', { fileId });
+}
+// Desktop only: several models in one call, one result each. The web restores one by one (restoreFilesWeb).
+export function restoreFiles(fileIds: string[]) {
+  return invoke<RestoreFileResult[]>('restore_files', { fileIds });
 }
 export function deleteFilePermanently(fileId: string) {
   return invoke('delete_file_permanently', { fileId });

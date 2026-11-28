@@ -15,7 +15,10 @@ services:
       # to the server's address; for access from outside use a VPN or a reverse proxy with HTTPS.
       # With a proxy in front of the server, remove this ports entry (the proxy reaches the server
       # over the Compose network) and trust only the proxy's fixed address in
-      # KATALOG_TRUSTED_PROXIES (/32), never a whole network; see README.
+      # KATALOG_TRUSTED_PROXIES (/32), never a whole network. Full example (KATALOG_TRUST_PROXY=1,
+      # KATALOG_TRUSTED_PROXIES, KATALOG_ALLOWED_HOSTS, proxy headers, --force-recreate):
+      # README.md, section "Behind an HTTPS reverse proxy" / "Hinter einem Reverse-Proxy mit HTTPS".
+      # Misspelt KATALOG_* names are reported at start-up as WARNUNG (docker compose logs).
       - "${KATALOG_BIND_IP:-127.0.0.1}:${KATALOG_PORT:-8080}:8080"
     volumes:
       - ./config:/config

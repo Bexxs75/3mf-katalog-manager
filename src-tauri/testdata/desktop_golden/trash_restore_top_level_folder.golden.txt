@@ -6,6 +6,9 @@
         "failed": [],
         "keptOnDisk": [],
         "removedFolderCount": 2,
+        "trashedFileIds": [
+          "1"
+        ],
         "trashedModelCount": 1
       }
     },

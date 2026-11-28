@@ -456,4 +456,6 @@ mod golden_trash_tests;
 #[cfg(test)]
 mod rename_log_tests;
 #[cfg(test)]
+mod restore_files_tests;
+#[cfg(test)]
 mod test_log;

@@ -1,8 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { listFileImages } from '../lib/api/files';
-import { clearModelImages, getModelImages, invalidateModelImages, useModelImages } from './useModelImages';
+import { clearModelImages, getModelImages, invalidateModelImages, MAX_ATTEMPTS, useModelImages } from './useModelImages';
 vi.mock('../lib/api/files', () => ({ listFileImages: vi.fn() }));
+vi.mock('../lib/api/diagnostics', () => ({ getVerboseLogging: vi.fn(async () => ({ enabled: false })) }));
+vi.mock('@tauri-apps/plugin-log', () => ({ debug: vi.fn(async () => {}), error: vi.fn(async () => {}), info: vi.fn(async () => {}) }));
 beforeEach(() => {
   clearModelImages();
   vi.mocked(listFileImages).mockReset().mockImplementation(async ids => ids.map(id => ({ id, thumbnailImage: id, renderSnapshotImage: null, customImage: null })));
@@ -63,4 +65,57 @@ it('asks again for entries the server deferred because of its size budget', asyn
   expect(result.current.get('a')?.thumbnailImage).toBe('a');
   expect(vi.mocked(listFileImages).mock.calls.map(([batch]) => batch)).toEqual([['a', 'b'], ['b']]);
   expect(result.current.get('b')?.deferred).toBeUndefined();
+});
+
+// Issue #103: a card must not stay without its picture when an answer fails or leaves IDs out.
+it('asks again after a failed batch instead of leaving the card without picture', async () => {
+  vi.mocked(listFileImages).mockRejectedValueOnce(new Error('busy'));
+  const { result } = renderHook(() => useModelImages(['a', 'b']));
+  await waitFor(() => expect(result.current.get('b')?.thumbnailImage).toBe('b'), { timeout: 2000 });
+  expect(listFileImages).toHaveBeenCalledTimes(2);
+});
+it('asks again for IDs an answer left out', async () => {
+  vi.mocked(listFileImages).mockResolvedValueOnce([{ id: 'a', thumbnailImage: 'a', renderSnapshotImage: null, customImage: null }]);
+  const { result } = renderHook(() => useModelImages(['a', 'b']));
+  await waitFor(() => expect(result.current.get('b')?.thumbnailImage).toBe('b'), { timeout: 2000 });
+  expect(vi.mocked(listFileImages).mock.calls.map(([batch]) => batch)).toEqual([['a', 'b'], ['b']]);
+});
+it('does not lose an ID it skipped because another request carried it, when that request fails', async () => {
+  let fail!: (error: Error) => void;
+  vi.mocked(listFileImages).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+  const first = renderHook(() => useModelImages(['x']));
+  await waitFor(() => expect(fail).toBeDefined());
+  first.unmount();
+  const second = renderHook(() => useModelImages(['x']));
+  // The second consumer starts while the first request is still open and skips 'x'.
+  await new Promise(resolve => setTimeout(resolve, 50));
+  await act(async () => { fail(new Error('gone')); });
+  await waitFor(() => expect(second.result.current.get('x')?.thumbnailImage).toBe('x'), { timeout: 2000 });
+});
+it('gives up after MAX_ATTEMPTS for a picture that keeps missing', async () => {
+  vi.mocked(listFileImages).mockImplementation(async ids => ids.filter(id => id !== 'never').map(id => ({ id, thumbnailImage: id, renderSnapshotImage: null, customImage: null })));
+  const { result } = renderHook(() => useModelImages(['ok', 'never']));
+  await waitFor(() => expect(result.current.get('ok')).toBeDefined());
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  const askedForNever = vi.mocked(listFileImages).mock.calls.filter(([batch]) => batch.includes('never')).length;
+  expect(askedForNever).toBe(MAX_ATTEMPTS);
+  expect(result.current.has('never')).toBe(false);
+}, 6000);
+it('traces requests, answers and gaps only while the diagnostics switch is on', async () => {
+  const spy = vi.spyOn(console, 'debug').mockImplementation(() => {});
+  try {
+    renderHook(() => useModelImages(['quiet']));
+    await waitFor(() => expect(getModelImages('quiet')).toBeDefined());
+    expect(spy).not.toHaveBeenCalled();
+    localStorage.setItem('katalog.debugImages', '1');
+    vi.mocked(listFileImages).mockResolvedValueOnce([]);
+    renderHook(() => useModelImages(['loud']));
+    await waitFor(() => expect(spy.mock.calls.some(([line]) => String(line).includes('"missing":["loud"]'))).toBe(true));
+    const lines = spy.mock.calls.map(([line]) => String(line));
+    expect(lines.some(line => /^\[model-images\] \d{4}-\d\d-\d\dT.* request \{"ids":\["loud"\]\}$/.test(line))).toBe(true);
+    expect(lines.some(line => line.includes('retry-scheduled'))).toBe(true);
+  } finally {
+    localStorage.removeItem('katalog.debugImages');
+    spy.mockRestore();
+  }
 });

@@ -27,7 +27,7 @@ describe('folder catalog removal', () => {
     fireEvent.keyDown(row, { key: 'F10', shiftKey: true });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Aus Katalog entfernen' }));
     expect(await screen.findByText('der Ordner „Parts“ mit 2 Unterordnern')).toBeTruthy();
-    expect(screen.getByText('4 Modelle samt Tags und Einträgen im Druckprotokoll')).toBeTruthy();
+    expect(screen.getByTestId('folder-remove-models')).toHaveTextContent('4 Modelle samt Tags, Druckprotokoll und Sammlungszuordnungen');
     fireEvent.click(screen.getByRole('button', { name: 'Aus Katalog entfernen' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('remove_folder_from_catalog', { folderId: '1' }));
     await waitFor(() => expect(onRemoved).toHaveBeenCalledOnce());
@@ -40,7 +40,7 @@ describe('folder catalog removal', () => {
     fireEvent.contextMenu(screen.getByText('Parts'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Aus Katalog entfernen' }));
     await screen.findByRole('dialog');
-    await screen.findByText('4 Modelle samt Tags und Einträgen im Druckprotokoll');
+    await screen.findByTestId('folder-remove-models');
     fireEvent.click(screen.getByRole('button', { name: 'Aus Katalog entfernen' }));
     expect(await screen.findByText(/Das ist der Speicherort des Katalogs/)).toBeTruthy();
     expect(screen.queryByText('Problem melden')).toBeNull();
@@ -51,7 +51,7 @@ describe('folder catalog removal', () => {
     const row = screen.getByText('Parts').closest('[tabindex]')!;
     fireEvent.contextMenu(row);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Aus Katalog entfernen' }));
-    await screen.findByText('4 Modelle samt Tags und Einträgen im Druckprotokoll');
+    await screen.findByTestId('folder-remove-models');
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(row);
@@ -83,18 +83,70 @@ describe('reset catalog', () => {
   });
 });
 
-it('bulk toolbar confirms removal and calls its removal action', async () => {
+function renderRemovalToolbar(selectedCount: number) {
   const noop = () => {}; const onRemove = vi.fn().mockResolvedValue(undefined);
-  render(<Provider><BulkActionToolbar selectedCount={3} confirmBulkDelete={false} onConfirmBulkDeleteChange={noop}
+  render(<Provider><BulkActionToolbar selectedCount={selectedCount} confirmBulkDelete={false} onConfirmBulkDeleteChange={noop}
     onSelectAllVisible={noop} onClearSelection={noop} onBulkAddToQueue={noop} addToCollectionMenuOpen={false}
     onAddToCollectionMenuOpenChange={noop} collections={[]} onBulkAddToCollection={noop} activeCollection={null}
     onBulkRemoveFromCollection={noop} onBulkSetPrintStatus={noop} onBulkDelete={noop} onBulkRemove={onRemove}
     allTags={[]} tagsInAllSelection={[]} addTagMenuOpen={false} onAddTagMenuOpenChange={noop} tagDraft="" onTagDraftChange={noop} onSubmitBulkAddTag={noop}
     removeTagMenuOpen={false} onRemoveTagMenuOpenChange={noop} tagsInSelection={[]} onBulkRemoveTag={noop} /></Provider>);
   clickBulkMore('Aus Katalog entfernen');
-  expect(screen.getByText('3 Modelle aus dem Katalog entfernen?')).toBeTruthy();
+  return onRemove;
+}
+
+it('bulk toolbar confirms removal and calls its removal action', async () => {
+  const onRemove = renderRemovalToolbar(3);
+  expect(screen.getByTestId('bulk-remove-question')).toHaveTextContent('3 Modelle aus dem Katalog entfernen?');
+  expect(screen.getByTestId('bulk-delete-count')).toHaveTextContent(/^3$/);
+  expect(screen.getByText(de.removeModelHint)).toBeTruthy();
+  expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(screen.getByText('Entfernen'));
   expect(onRemove).toHaveBeenCalledOnce();
+});
+
+it('bulk toolbar removal of 20 models needs the extra tick (issue #100)', async () => {
+  const onRemove = renderRemovalToolbar(20);
+  const remove = screen.getByRole('button', { name: 'Entfernen' });
+  expect(remove).toBeDisabled();
+  fireEvent.click(remove);
+  expect(onRemove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 20 Modelle endgültig aus dem Katalog entfernen' }));
+  fireEvent.click(remove);
+  await waitFor(() => expect(onRemove).toHaveBeenCalledOnce());
+});
+
+it('the removal hint names what is lost for good and that the disk stays unchanged', () => {
+  expect(de.removeModelHint).toMatch(/Tags, Druckprotokoll und Sammlungszuordnungen gehen verloren/);
+  expect(de.removeModelHint).toMatch(/Festplatte bleibt alles unverändert/);
+});
+
+describe('folder catalog removal safeguard (issue #100)', () => {
+  async function openFolderRemoval(modelCount: number) {
+    vi.mocked(invoke).mockResolvedValueOnce({ name: 'Parts', subfolderCount: 0, modelCount }).mockResolvedValueOnce({ modelCount, folderCount: 1 });
+    render(<Provider><FolderTree folders={folders} totalModelCount={modelCount} activeFolderId="all" onSelect={() => {}} onRemoved={() => {}} /></Provider>);
+    fireEvent.contextMenu(screen.getByText('Parts'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Aus Katalog entfernen' }));
+    await screen.findByTestId('folder-remove-models');
+    return screen.getByRole('button', { name: 'Aus Katalog entfernen' });
+  }
+  it('highlights the count and warns what is lost; below 20 no tick', async () => {
+    const remove = await openFolderRemoval(19);
+    expect(screen.getByTestId('bulk-delete-count')).toHaveTextContent(/^19$/);
+    expect(screen.getByText(de.removeModelHint)).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(remove);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('remove_folder_from_catalog', { folderId: '1' }));
+  });
+  it('from 20 models on removes only after the extra tick', async () => {
+    const remove = await openFolderRemoval(20);
+    expect(remove).toBeDisabled();
+    fireEvent.click(remove);
+    expect(invoke).not.toHaveBeenCalledWith('remove_folder_from_catalog', expect.anything());
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 20 Modelle endgültig aus dem Katalog entfernen' }));
+    fireEvent.click(remove);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('remove_folder_from_catalog', { folderId: '1' }));
+  });
 });
 
 

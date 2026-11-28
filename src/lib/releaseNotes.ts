@@ -5,6 +5,71 @@ export const currentVersion = version;
 export interface ReleaseGroups { new: string[]; improved: string[]; fixed: string[] }
 export interface ReleaseNote { date: string; notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups } }
 export const releaseNotes: Record<string, ReleaseNote> = {
+  "0.19.1": {
+    "date": "2026-11-28",
+    "notes": {
+      "en": {
+        "new": [
+          "Moving models to the trash can be undone: the notice offers \"Undo\", and Ctrl+Z does the same; the trash has \"Restore all\".",
+          "Before \"Remove from catalog\" removes 20 or more models, the desktop app backs up the whole catalog automatically and tells you where the backup is.",
+          "The disk comparison no longer stops when a catalog folder was deleted: you can skip it or remove it with its entries."
+        ],
+        "improved": [
+          "Deleting and removing ask more carefully: the number is highlighted, from 20 models a tick box is required, and the hint says what is lost.",
+          "The web server warns at start-up about misspelt KATALOG_* variables; the Docker guide has a reverse-proxy example."
+        ],
+        "fixed": [
+          "Ctrl+A in a folder selects only the models of that folder, no longer those of its subfolders.",
+          "Preview images that were missing after removing a model are requested again."
+        ]
+      },
+      "de": {
+        "new": [
+          "„In den Papierkorb“ lässt sich rückgängig machen: Der Hinweis bietet „Rückgängig“ an, Strg+Z tut dasselbe; der Papierkorb hat „Alle wiederherstellen“.",
+          "Bevor „Aus Katalog entfernen“ 20 oder mehr Modelle entfernt, sichert die Desktop-App automatisch den ganzen Katalog und nennt den Ablageort.",
+          "Der Festplattenabgleich bricht nicht mehr ab, wenn ein Katalogordner gelöscht wurde: Du kannst ihn überspringen oder samt Einträgen entfernen."
+        ],
+        "improved": [
+          "Löschen und Entfernen fragen sorgfältiger: Die Anzahl ist hervorgehoben, ab 20 Modellen ist ein Häkchen nötig, und der Hinweis nennt, was verloren geht.",
+          "Der Webserver warnt beim Start vor falsch geschriebenen KATALOG_*-Variablen; die Docker-Anleitung hat ein Reverse-Proxy-Beispiel."
+        ],
+        "fixed": [
+          "Strg+A in einem Ordner markiert nur die Modelle dieses Ordners, nicht mehr die seiner Unterordner.",
+          "Vorschaubilder, die nach dem Entfernen eines Modells fehlten, werden erneut angefordert."
+        ]
+      },
+      "es": {
+        "new": [
+          "Mover modelos a la papelera se puede deshacer: el aviso ofrece «Deshacer» y Ctrl+Z hace lo mismo; la papelera tiene «Restaurar todo».",
+          "Antes de que «Quitar del catálogo» elimine 20 o más modelos, la aplicación de escritorio hace una copia de seguridad de todo el catálogo y indica dónde está.",
+          "La comparación con el disco ya no se detiene cuando se borró una carpeta del catálogo: puedes omitirla o quitarla con sus entradas."
+        ],
+        "improved": [
+          "Borrar y quitar preguntan con más cuidado: el número aparece resaltado, a partir de 20 modelos hace falta una casilla y el aviso dice qué se pierde.",
+          "El servidor web avisa al arrancar de variables KATALOG_* mal escritas; la guía de Docker tiene un ejemplo de proxy inverso."
+        ],
+        "fixed": [
+          "Ctrl+A en una carpeta selecciona solo los modelos de esa carpeta, ya no los de sus subcarpetas.",
+          "Las vistas previas que faltaban tras quitar un modelo se vuelven a solicitar."
+        ]
+      },
+      "fr": {
+        "new": [
+          "Le déplacement de modèles vers la corbeille peut être annulé : l'avis propose « Annuler » et Ctrl+Z fait de même ; la corbeille a « Tout restaurer ».",
+          "Avant que « Retirer du catalogue » ne retire 20 modèles ou plus, l'application de bureau sauvegarde automatiquement tout le catalogue et indique où se trouve la sauvegarde.",
+          "La comparaison avec le disque ne s'arrête plus lorsqu'un dossier du catalogue a été supprimé : on peut l'ignorer ou le retirer avec ses entrées."
+        ],
+        "improved": [
+          "Supprimer et retirer demandent plus de précautions : le nombre est mis en évidence, une case est requise à partir de 20 modèles et l'avis indique ce qui est perdu.",
+          "Le serveur web signale au démarrage les variables KATALOG_* mal écrites ; le guide Docker contient un exemple de proxy inverse."
+        ],
+        "fixed": [
+          "Ctrl+A dans un dossier sélectionne uniquement les modèles de ce dossier, plus ceux de ses sous-dossiers.",
+          "Les aperçus manquants après le retrait d'un modèle sont demandés à nouveau."
+        ]
+      }
+    }
+  },
   "0.19.0": {
     "date": "2026-11-26",
     "notes": {

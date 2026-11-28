@@ -52,6 +52,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -82,8 +83,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -129,6 +132,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -171,6 +175,7 @@
             "<ROOT>/models/Sub"
           ],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -197,6 +202,13 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [
+            {
+              "kind": "unreachable",
+              "modelCount": 3,
+              "path": "<ROOT>/models"
+            }
+          ],
           "unreachableRoots": [
             "<ROOT>/models"
           ]
@@ -225,6 +237,13 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [
+            {
+              "kind": "unreachable",
+              "modelCount": 3,
+              "path": "<ROOT>/models"
+            }
+          ],
           "unreachableRoots": [
             "<ROOT>/models"
           ]
@@ -268,6 +287,7 @@
             "<ROOT>/models/"
           ],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -279,7 +299,7 @@
       "ok": {
         "fsCalls": {
           "Canonicalize": 4,
-          "SymlinkMetadata": 9
+          "SymlinkMetadata": 10
         },
         "logs": [],
         "value": {
@@ -292,6 +312,13 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [
+            {
+              "kind": "unreachable",
+              "modelCount": 3,
+              "path": "<ROOT>/models"
+            }
+          ],
           "unreachableRoots": [
             "<ROOT>/models"
           ]
@@ -340,6 +367,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -386,6 +414,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -432,6 +461,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -490,6 +520,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -518,8 +549,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -582,6 +615,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -593,9 +627,9 @@
       "ok": {
         "fsCalls": {
           "Canonicalize": 7,
-          "Metadata": 7,
+          "Metadata": 9,
           "ReadDir": 4,
-          "SymlinkMetadata": 32
+          "SymlinkMetadata": 35
         },
         "logs": [],
         "syncError": {
@@ -665,6 +699,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -692,10 +727,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 2,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "7"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -734,6 +771,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -760,8 +798,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -818,6 +858,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -845,10 +886,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "10"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -874,6 +917,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -897,8 +941,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -937,6 +983,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -963,8 +1010,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -1021,6 +1070,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1032,9 +1082,9 @@
       "ok": {
         "fsCalls": {
           "Canonicalize": 16,
-          "Metadata": 17,
+          "Metadata": 21,
           "ReadDir": 13,
-          "SymlinkMetadata": 60
+          "SymlinkMetadata": 64
         },
         "logs": [],
         "syncError": {
@@ -1098,6 +1148,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1125,10 +1176,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "13"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -1167,6 +1220,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1193,8 +1247,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -1251,6 +1307,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1328,6 +1385,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1355,10 +1413,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "16"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -1397,6 +1457,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1423,8 +1484,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -1481,6 +1544,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1558,6 +1622,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1585,10 +1650,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "19"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -1627,6 +1694,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1653,8 +1721,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -1711,6 +1781,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1788,6 +1859,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1815,10 +1887,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "22"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -1857,6 +1931,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -1883,8 +1958,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -1941,6 +2018,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2018,6 +2096,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2045,10 +2124,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "25"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -2087,6 +2168,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2113,8 +2195,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -2171,6 +2255,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2248,6 +2333,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2275,10 +2361,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "28"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -2317,6 +2405,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2343,8 +2432,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -2401,6 +2492,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2412,9 +2504,9 @@
       "ok": {
         "fsCalls": {
           "Canonicalize": 39,
-          "Metadata": 39,
+          "Metadata": 49,
           "ReadDir": 28,
-          "SymlinkMetadata": 135
+          "SymlinkMetadata": 146
         },
         "logs": [],
         "syncError": {
@@ -2478,6 +2570,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2505,10 +2598,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "31"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -2547,6 +2642,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2573,8 +2669,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -2631,6 +2729,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2706,6 +2805,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2733,10 +2833,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "34"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -2775,6 +2877,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2801,8 +2904,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -2859,6 +2964,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2934,6 +3040,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -2961,10 +3068,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "37"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -3003,6 +3112,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3029,8 +3139,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -3087,6 +3199,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3098,9 +3211,9 @@
       "ok": {
         "fsCalls": {
           "Canonicalize": 52,
-          "Metadata": 54,
+          "Metadata": 67,
           "ReadDir": 40,
-          "SymlinkMetadata": 177
+          "SymlinkMetadata": 190
         },
         "logs": [],
         "syncError": {
@@ -3164,6 +3277,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3191,10 +3305,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "40"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -3233,6 +3349,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3259,8 +3376,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -3317,6 +3436,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3344,10 +3464,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "43"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -3373,6 +3495,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3396,8 +3519,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -3436,6 +3561,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3462,8 +3588,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -3520,6 +3648,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3547,10 +3676,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "46"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -3576,6 +3707,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3599,8 +3731,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -3639,6 +3773,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3665,8 +3800,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -3723,6 +3860,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3750,10 +3888,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "49"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -3779,6 +3919,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3802,8 +3943,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -3842,6 +3985,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -3868,8 +4012,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -3926,6 +4072,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4001,6 +4148,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4028,10 +4176,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "52"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -4070,6 +4220,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4096,8 +4247,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -4154,6 +4307,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4181,10 +4335,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "55"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -4210,6 +4366,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4233,8 +4390,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -4273,6 +4432,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4299,8 +4459,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -4357,6 +4519,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4384,10 +4547,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "58"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -4413,6 +4578,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4436,8 +4602,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -4476,6 +4644,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4502,8 +4671,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -4560,6 +4731,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4587,10 +4759,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "61"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -4616,6 +4790,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4639,8 +4814,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -4679,6 +4856,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4705,8 +4883,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -4763,6 +4943,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4790,10 +4971,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "64"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -4819,6 +5002,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4842,8 +5026,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -4882,6 +5068,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4908,8 +5095,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -4966,6 +5155,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -4993,10 +5183,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "67"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -5022,6 +5214,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5045,8 +5238,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -5085,6 +5280,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5111,8 +5307,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -5169,6 +5367,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5196,10 +5395,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "70"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -5225,6 +5426,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5248,8 +5450,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -5288,6 +5492,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5314,8 +5519,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -5372,6 +5579,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5447,6 +5655,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5474,10 +5683,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "73"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -5516,6 +5727,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5542,8 +5754,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -5600,6 +5814,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5675,6 +5890,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5702,10 +5918,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "76"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -5744,6 +5962,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5770,8 +5989,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -5828,6 +6049,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5839,9 +6061,9 @@
       "ok": {
         "fsCalls": {
           "Canonicalize": 103,
-          "Metadata": 103,
+          "Metadata": 129,
           "ReadDir": 77,
-          "SymlinkMetadata": 343
+          "SymlinkMetadata": 369
         },
         "logs": [],
         "syncError": {
@@ -5905,6 +6127,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -5932,10 +6155,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "79"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -5974,6 +6199,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6000,8 +6226,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -6058,6 +6286,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6069,9 +6298,9 @@
       "ok": {
         "fsCalls": {
           "Canonicalize": 107,
-          "Metadata": 107,
+          "Metadata": 134,
           "ReadDir": 81,
-          "SymlinkMetadata": 356
+          "SymlinkMetadata": 383
         },
         "logs": [],
         "syncError": {
@@ -6135,6 +6364,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6162,10 +6392,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "82"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -6204,6 +6436,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6230,8 +6463,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -6288,6 +6523,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6363,6 +6599,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6390,10 +6627,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "85"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -6432,6 +6671,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6458,8 +6698,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -6516,6 +6758,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6543,10 +6786,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "88"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -6572,6 +6817,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6595,8 +6841,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -6635,6 +6883,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6661,8 +6910,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -6719,6 +6970,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6746,10 +6998,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "91"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -6775,6 +7029,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6798,8 +7053,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -6838,6 +7095,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6864,8 +7122,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -6922,6 +7182,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -6949,10 +7210,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "94"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -6978,6 +7241,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -7001,8 +7265,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -7041,6 +7307,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -7067,8 +7334,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -7125,6 +7394,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -7152,10 +7422,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "97"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -7181,6 +7453,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -7204,8 +7477,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -7244,6 +7519,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -7270,8 +7546,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -7328,6 +7606,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -7355,10 +7634,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 1,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "100"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -7384,6 +7665,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -7407,8 +7689,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },

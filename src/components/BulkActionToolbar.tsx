@@ -17,6 +17,7 @@ import { usePrintDataReread } from '../hooks/usePrintDataReread';
 import { REMOVAL_PASSWORD_FROM } from '../lib/api/diskSync';
 import { PrintDataRereadJob } from './PrintDataRereadJob';
 import { DateRenameDialog, type DateRenameOutcome } from './DateRenameDialog';
+import { BulkDeleteTick, HighlightedCount, useBulkDeleteTick } from './BulkDeleteSafeguard';
 
 /** Bundle group entries; each handler gets the element focus should return to. */
 export interface BulkBundleActions {
@@ -168,6 +169,10 @@ export function BulkActionToolbar({
   const [group, setGroup] = useState<'quick' | 'organize' | 'bundle'>('organize');
 
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // From BULK_DELETE_EXTRA_CONFIRM_FROM models on, deleting needs a deliberate extra tick.
+  const bulkDeleteTick = useBulkDeleteTick(selectedCount, confirmBulkDelete);
+  // Removing from the catalog is final (tags, print log, collections are gone), so it gets the same safeguard.
+  const removeTick = useBulkDeleteTick(selectedCount, confirmRemove);
   const [removePassword, setRemovePassword] = useState('');
   // In the web version one call removing this many entries or more needs the password.
   const removeNeedsPassword = import.meta.env.VITE_TARGET === 'web' && selectedCount >= REMOVAL_PASSWORD_FROM;
@@ -376,13 +381,14 @@ export function BulkActionToolbar({
     <div role="toolbar" aria-label={t('bulkToolbarLabel')} className="flex-none flex flex-wrap items-center gap-x-2 gap-y-1.5 px-4 py-2 min-h-12 border-b border-[var(--line)] bg-[var(--panel-2)] [&_button]:whitespace-nowrap">
       {canEdit && confirmRemove ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-small font-medium text-[var(--ink)]">{formatCount(t('removeModelsQuestion'), selectedCount)}</span>
+          <span className="text-small font-semibold text-[var(--ink)]" data-testid="bulk-remove-question"><HighlightedCount sentence={formatCount(t('removeModelsQuestion'), selectedCount)} count={selectedCount} /></span>
           <span className="text-small text-[var(--ink-2)]">{t(isReadOnly() ? 'webRemoveModelHint' : 'removeModelHint')}</span>
+          <BulkDeleteTick count={selectedCount} ticked={removeTick.ticked} onChange={removeTick.setTicked} disabled={busy} label="removeCatalogTickLabel" />
           {removeNeedsPassword && <label className="flex items-center gap-2 text-small">{t('webFilePassword')}<input type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" className="h-8 border px-2 bg-[var(--panel)]" value={removePassword} disabled={busy} onChange={event => setRemovePassword(event.target.value)} /></label>}
           {error && <span role="alert" className="font-medium tabular-nums text-[length:var(--font-size-meta)] text-[var(--accent)]"><ErrorText error={error} /></span>}
           <button ref={cancelRef} className="h-8 px-3 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" disabled={busy} onClick={() => { setConfirmRemove(false); setRemovePassword(''); }}>{t('cancel')}</button>
-          <button className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer disabled:opacity-50" disabled={busy || (removeNeedsPassword && !removePassword)} {...lockProps} onClick={async () => {
-            if (!onBulkRemove || !canEditMetadata() || busy || (removeNeedsPassword && !removePassword)) return;
+          <button className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer disabled:opacity-50" disabled={busy || removeTick.blocked || (removeNeedsPassword && !removePassword)} {...lockProps} onClick={async () => {
+            if (!onBulkRemove || !canEditMetadata() || busy || removeTick.blocked || (removeNeedsPassword && !removePassword)) return;
             setBusy(true); setError(null);
             const secret = removePassword; setRemovePassword('');
             try { await (removeNeedsPassword ? onBulkRemove(secret) : onBulkRemove()); setConfirmRemove(false); }
@@ -392,9 +398,11 @@ export function BulkActionToolbar({
         </div>
       ) : !isReadOnly() && confirmBulkDelete ? (
         <>
-          <span className="text-small font-medium text-[var(--ink)]">
-            {formatCount(t('bulkDeleteConfirmQuestion'), selectedCount)}
+          <span className="text-small font-semibold text-[var(--ink)]" data-testid="bulk-delete-question">
+            <HighlightedCount sentence={formatCount(t('bulkDeleteConfirmQuestion'), selectedCount)} count={selectedCount} />
           </span>
+          <span className="text-small text-[var(--ink-2)]">{t('bulkDeleteTrashHint')}</span>
+          <BulkDeleteTick count={selectedCount} ticked={bulkDeleteTick.ticked} onChange={bulkDeleteTick.setTicked} />
           <button
             ref={cancelRef}
             onClick={() => onConfirmBulkDeleteChange(false)}
@@ -404,7 +412,8 @@ export function BulkActionToolbar({
           </button>
           <button {...lockProps}
             onClick={onBulkDelete}
-            className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
+            disabled={bulkDeleteTick.blocked}
+            className="disabled:opacity-50 disabled:cursor-not-allowed hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
           >
             {t('modelMenuTrash')}
           </button>

@@ -20,6 +20,8 @@ interface TrashViewProps {
   onConfirmEmptyTrashChange: (value: boolean) => void;
   onEmptyTrash: () => void;
   onRestore: (id: string) => void;
+  /** Desktop: brings every model in the trash back in one go. */
+  onRestoreAll?: () => void;
   onDeletePermanently: (id: string) => void;
   displayPreference: DisplayPreference;
   /** Bundles of the catalog: a file in the trash stays a member and says which bundle it was part of. */
@@ -35,6 +37,7 @@ export function TrashView({
   onConfirmEmptyTrashChange,
   onEmptyTrash,
   onRestore,
+  onRestoreAll,
   onDeletePermanently,
   displayPreference,
   bundles,
@@ -80,13 +83,21 @@ export function TrashView({
               </button>}</>
             </div>
           ) : (
-            <>{!isReadOnly() && <button
+            <>{!isReadOnly() && <div className="flex items-center gap-2">
+              {onRestoreAll && <button
+                onClick={onRestoreAll}
+                disabled={trashModels.length === 0} {...lockProps}
+                className="h-8 px-3 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer disabled:opacity-50 hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              >
+                {t('trashRestoreAll')}
+              </button>}
+              <button
               onClick={() => onConfirmEmptyTrashChange(true)}
               disabled={trashModels.length === 0} {...lockProps}
               className="h-8 px-3 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer disabled:opacity-50 hover:border-[var(--accent)] hover:text-[var(--accent)]"
             >
               {t('emptyTrashButton')}
-            </button>}</>
+            </button></div>}</>
           )}
         </div>
         <div className="flex-1 overflow-y-auto overscroll-contain p-4">
