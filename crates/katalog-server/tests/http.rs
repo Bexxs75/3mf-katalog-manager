@@ -36,6 +36,7 @@ impl Time {
 }
 struct Fixture {
     app: Router,
+    proxies: katalog_server::config::TrustedProxies,
     time: Arc<Time>,
     dir: PathBuf,
     catalog_digest: Vec<u8>,
@@ -88,6 +89,7 @@ async fn fixture_with(forced: bool, proxy: bool, trusted: &str) -> Fixture {
     };
     let auth_path = dir.join("web-auth.json");
     password::write_auth(&auth_path, &auth).unwrap();
+    let proxies = if proxy { katalog_server::config::TrustedProxies::parse(trusted).unwrap() } else { Default::default() };
     let config = Config {
         source_roots: vec![], printer_allow: Default::default(),
         slicer_links: None, file_ops: false, file_ops_daily_limit: 2000, companion_max_bytes: 1024 * 1024 * 1024, file_ops_ack: vec![], file_roots: vec![],
@@ -100,7 +102,7 @@ async fn fixture_with(forced: bool, proxy: bool, trusted: &str) -> Fixture {
         bind: "127.0.0.1:8080".parse().unwrap(),
         allowed_hosts: Some(vec!["localhost:8080".into(), "[::1]:8080".into()]),
         trust_proxy: proxy,
-        trusted_proxies: if proxy { katalog_server::config::TrustedProxies::parse(trusted).unwrap() } else { Default::default() },
+        trusted_proxies: proxies.clone(),
         allow_no_auth: false,
         password: None,
         password_file: None,
@@ -113,6 +115,7 @@ async fn fixture_with(forced: bool, proxy: bool, trusted: &str) -> Fixture {
     });
     Fixture {
         app,
+        proxies,
         time,
         dir,
         catalog_digest,
@@ -780,4 +783,45 @@ async fn ipv6_proxies_and_clients_use_the_slash_64_lockout() {
     assert_eq!(call(&f.app, "/api/login", json!({"password":PASSWORD}), &xff("198.51.100.50"), "2001:db8:ffff::bad").await.0, 429);
     // An IPv4-mapped peer address matches an IPv4 proxy entry.
     assert_eq!(raw(&f.app, "GET", "/api/health", Body::empty(), &[], "::ffff:10.0.0.3").await.0, 400);
+}
+
+struct NamedProxy(std::sync::Mutex<&'static str>);
+impl katalog_server::config::Resolver for NamedProxy {
+    fn resolve(&self, name: &str) -> Result<Vec<std::net::IpAddr>, String> {
+        assert_eq!(name, "node64-app");
+        Ok(vec![self.0.lock().unwrap().parse().unwrap()])
+    }
+}
+
+#[tokio::test]
+async fn a_peer_resolved_from_a_name_is_trusted_and_every_other_peer_loses_its_headers() {
+    let _lock = SERIAL.lock().await;
+    let f = fixture_with(false, true, "node64-app").await;
+    let dns = NamedProxy(std::sync::Mutex::new("10.0.0.3"));
+    let login_from = |peer: &'static str| {
+        let app = f.app.clone();
+        async move {
+            raw(
+                &app,
+                "POST",
+                "/api/login",
+                Body::from(json!({"password":PASSWORD}).to_string()),
+                &[("content-type", "application/json"), ("origin", "https://localhost:8080"), ("x-forwarded-proto", "https"), ("x-forwarded-for", "192.0.2.1")],
+                peer,
+            )
+            .await
+            .0
+        }
+    };
+    // Before the first resolution the name trusts nothing: the HTTPS header is dropped, the Origin check fails.
+    assert_eq!(login_from("proxy").await, 403);
+    f.proxies.refresh(&dns);
+    assert_eq!(login_from("proxy").await, 200);
+    // Another peer (same /24) is not the resolved address: its forwarded headers are deleted.
+    assert_eq!(login_from("other").await, 403);
+    // The container got a new address: the new one counts, the old one no longer does.
+    *dns.0.lock().unwrap() = "10.0.0.4";
+    f.proxies.refresh(&dns);
+    assert_eq!(login_from("other").await, 200);
+    assert_eq!(login_from("proxy").await, 403);
 }
