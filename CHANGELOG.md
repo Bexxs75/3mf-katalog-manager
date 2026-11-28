@@ -9,12 +9,24 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-11-28
+
 ### Added
 
 - Moving models to the trash can be undone: after "Move to trash" (one model, a selection, with the keyboard, from the context menu, or a whole folder) the notice offers "Undo", and Ctrl+Z (Cmd+Z on macOS) does the same. Exactly these models come back to their folders, with tags, collections, bundle, print log and companion files. If some cannot come back, the notice says how many did and why the rest did not; a model whose old name is taken in the meantime comes back under a new name in the desktop app. Works in the web interface as well.
 - The trash of the desktop app has "Restore all", which brings back everything in the trash at once.
 - Before "Remove from catalog" removes 20 or more models at once (models, a selection or a folder), the desktop app now backs up the whole catalog automatically and tells you afterwards where the backup is; it can be restored under Settings → Maintenance. The newest three of these backups are kept. If the backup cannot be written, nothing is removed.
 - Web server (Docker): unknown `KATALOG_*` environment variables, such as a misspelt `KATALOG_TRUSTED_PROXY`, are now reported at start-up with a warning and a suggestion ("Meinst du KATALOG_TRUST_PROXY?"); so are an empty or invalid `KATALOG_TRUST_PROXY` and `KATALOG_TRUSTED_PROXIES` set without `KATALOG_TRUST_PROXY=1`. Before, such names were ignored silently and sign-in behind an HTTPS proxy failed at the Origin check. The server still starts. The Docker web guide has a complete reverse-proxy example with troubleshooting.
+- The disk comparison no longer stops when a catalog folder was deleted or is not connected: the other folders are still compared, and the dialog lists the folder under "Not synced". You can skip it or remove it with its models from the catalog (the models go to the trash; for a folder that merely looks unplugged, such as a USB stick, a second confirmation is needed).
+
+### Changed
+
+- Deleting and removing ask more carefully: the dialogs highlight the number of models, say that models stay in the trash for 7 days, and from 20 models a tick box is required. "Remove from catalog" names what is lost for good (tags, print log, collection memberships) and that the files on disk stay unchanged. Deleting a bundle asks the same way.
+
+### Fixed
+
+- Ctrl+A in a folder selects only the models of that folder, no longer those of its subfolders.
+- Preview images that were missing after removing a model are requested again (at most three tries per image). A verbose log (Settings → Info → Verbose log) records the requests for diagnosis.
 
 ## [0.19.0] - 2026-11-26
 
@@ -962,12 +974,24 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-11-28
+
 ### Hinzugefügt
 
 - „In den Papierkorb“ lässt sich rückgängig machen: Nach dem Löschen (ein Modell, eine Auswahl, per Tastatur, über das Kontextmenü oder ein ganzer Ordner) bietet der Hinweis „Rückgängig“ an, und Strg+Z (Cmd+Z unter macOS) tut dasselbe. Genau diese Modelle kommen in ihre Ordner zurück, mit Tags, Sammlungen, Bündel, Druckprotokoll und Begleitdateien. Können nicht alle zurück, nennt der Hinweis, wie viele es geschafft haben und warum der Rest nicht; ein Modell, dessen alter Name inzwischen vergeben ist, kommt in der Desktop-App unter neuem Namen zurück. Funktioniert auch in der Weboberfläche.
 - Der Papierkorb der Desktop-App hat „Alle wiederherstellen“: holt alles auf einmal aus dem Papierkorb zurück.
 - Bevor „Aus Katalog entfernen“ 20 oder mehr Modelle auf einmal entfernt (Modelle, eine Auswahl oder einen Ordner), sichert die Desktop-App jetzt automatisch den ganzen Katalog und nennt danach den Ablageort; einspielen lässt sich die Sicherung unter Einstellungen → Wartung. Die neuesten drei dieser Sicherungen bleiben erhalten. Kann die Sicherung nicht geschrieben werden, wird nichts entfernt.
 - Webserver (Docker): Unbekannte `KATALOG_*`-Umgebungsvariablen, etwa ein falsch geschriebenes `KATALOG_TRUSTED_PROXY`, meldet der Start jetzt mit Warnung und Vorschlag („Meinst du KATALOG_TRUST_PROXY?“); ebenso ein leeres oder ungültiges `KATALOG_TRUST_PROXY` und ein gesetztes `KATALOG_TRUSTED_PROXIES` ohne `KATALOG_TRUST_PROXY=1`. Bisher wurden solche Namen still ignoriert, und hinter einem HTTPS-Proxy scheiterte die Anmeldung an der Origin-Prüfung. Der Server startet weiterhin. Die Docker-Web-Anleitung hat ein vollständiges Reverse-Proxy-Beispiel mit Fehlersuche.
+- Der Festplattenabgleich bricht nicht mehr ab, wenn ein Katalogordner gelöscht wurde oder nicht verbunden ist: Die übrigen Ordner werden weiter verglichen, und der Dialog führt den Ordner unter „Nicht abgeglichen“. Du kannst ihn überspringen oder samt Modellen aus dem Katalog entfernen (die Modelle gehen in den Papierkorb; bei einem Ordner, der nur abgezogen wirkt, etwa einem USB-Stick, ist eine zweite Bestätigung nötig).
+
+### Geändert
+
+- Löschen und Entfernen fragen sorgfältiger: Die Dialoge heben die Anzahl der Modelle hervor, nennen die 7 Tage im Papierkorb, und ab 20 Modellen ist ein Häkchen nötig. „Aus Katalog entfernen“ nennt, was endgültig verloren geht (Tags, Druckprotokoll, Sammlungszuordnungen) und dass die Dateien auf der Festplatte unverändert bleiben. Das Löschen eines Bündels fragt genauso.
+
+### Behoben
+
+- Strg+A in einem Ordner markiert nur die Modelle dieses Ordners, nicht mehr die seiner Unterordner.
+- Vorschaubilder, die nach dem Entfernen eines Modells fehlten, werden erneut angefordert (höchstens drei Versuche je Bild). Ein ausführliches Protokoll (Einstellungen → Info → Ausführliches Protokoll) hält die Anfragen zur Diagnose fest.
 
 ## [0.19.0] - 2026-11-26
 
