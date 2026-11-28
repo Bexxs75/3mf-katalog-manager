@@ -222,6 +222,7 @@
     "archiveTypeUnknown",
     "onlyWebAddresses",
     "logPreviewExpired",
+    "removalBackupFailed",
     "updateBackupFolderMissing",
     "gcodeFileUnreadable",
     "bgcodeNotBgcode",

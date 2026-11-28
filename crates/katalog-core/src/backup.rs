@@ -92,6 +92,64 @@ fn create_named(conn: &Connection, dir: &Path, name: &str) -> Result<PathBuf, St
     Ok(path)
 }
 
+/// From this many models on, removing models from the catalog takes a backup first: the removal
+/// deletes their tags, collections and print log for good, and nothing else could bring them back.
+pub const REMOVAL_BACKUP_THRESHOLD: usize = 20;
+const REMOVAL_SUFFIX: &str = "_vor-Entfernen";
+
+fn is_removal_backup(name: &str) -> bool {
+    name.starts_with(PREFIX) && name.contains(REMOVAL_SUFFIX) && name.ends_with(".zip")
+}
+
+/// Writes a complete catalog backup into `dir` before models are removed from the catalog. It is
+/// the same archive "Back up catalog" writes (database without secrets plus `settings_json`), so
+/// it can be restored in the settings. Only the newest [`KEEP`] of these archives stay.
+/// Any error means there is no backup, and the caller must not remove anything.
+pub fn create_before_removal(conn: &Connection, dir: &Path, settings_json: &str) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    crate::safe_file::harden_permissions(dir);
+    let stem = format!("{PREFIX}{}{REMOVAL_SUFFIX}", chrono::Local::now().format("%Y-%m-%d_%H%M"));
+    // Never replace an earlier archive: a second removal within the minute gets its own name.
+    let mut dest = dir.join(format!("{stem}.zip"));
+    let mut suffix = 1;
+    while std::fs::symlink_metadata(&dest).is_ok() {
+        suffix += 1;
+        dest = dir.join(format!("{stem}_{suffix}.zip"));
+    }
+    let (snapshot_path, snapshot_file) =
+        crate::safe_file::create_private_temp(dir, ".removal-snapshot", ".db").map_err(|e| e.to_string())?;
+    drop(snapshot_file);
+    let written = crate::catalog_export::snapshot(conn, &snapshot_path)
+        .and_then(|()| crate::catalog_export::write_zip_atomically(&snapshot_path, settings_json, &dest).map_err(|e| e.to_string()));
+    let _ = std::fs::remove_file(&snapshot_path);
+    written?;
+    crate::safe_file::harden_permissions(&dest);
+    // A surplus archive that cannot be deleted must not undo the backup that just succeeded.
+    if let Err(e) = prune_removal_backups(dir, KEEP, &dest) {
+        log::warn!(target: "backup", "Alte Sicherungen vor dem Entfernen konnten nicht aufgeräumt werden: {e}");
+    }
+    Ok(dest)
+}
+
+/// Keeps the newest `keep` removal backups, `newest` among them; nothing else in `dir` is touched.
+fn prune_removal_backups(dir: &Path, keep: usize, newest: &Path) -> std::io::Result<()> {
+    let mut older = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path == newest || !entry.file_type()?.is_file() || !is_removal_backup(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
+        older.push((entry.metadata()?.modified()?, path));
+    }
+    older.sort();
+    let excess = (older.len() + 1).saturating_sub(keep);
+    for (_, path) in older.into_iter().take(excess) {
+        std::fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
 // Keep the unprotected entry point available for callers pruning outside create().
 #[allow(dead_code)]
 pub fn prune(dir: &Path, keep: usize) -> std::io::Result<()> {

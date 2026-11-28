@@ -9,6 +9,10 @@
           "<ROOT>/catalog/A/B"
         ],
         "removedFolderCount": 2,
+        "trashedFileIds": [
+          "1",
+          "2"
+        ],
         "trashedModelCount": 2
       }
     },

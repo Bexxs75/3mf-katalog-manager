@@ -24,7 +24,7 @@ const ERROR_DURATION_MS = 8000;
 // Long enough to find the button, read the hint and decide.
 const UNDO_DURATION_MS = 15000;
 
-type ReasonKey = 'moveReasonSourceMissing' | 'moveReasonFolderMissing' | 'moveReasonGone' | 'moveReasonSensitive' | 'moveReasonError' | 'undoReasonNameExists';
+type ReasonKey = 'moveReasonSourceMissing' | 'moveReasonFolderMissing' | 'moveReasonGone' | 'moveReasonSensitive' | 'moveReasonError' | 'undoReasonNameExists' | 'undoReasonNotInTrash';
 const REASONS: Record<string, ReasonKey> = {
   source_missing: 'moveReasonSourceMissing',
   target_missing: 'moveReasonFolderMissing',
@@ -34,6 +34,7 @@ const REASONS: Record<string, ReasonKey> = {
   sensitive_path: 'moveReasonSensitive',
   error: 'moveReasonError',
   name_exists: 'undoReasonNameExists',
+  not_in_trash: 'undoReasonNotInTrash',
 };
 const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
@@ -50,6 +51,8 @@ interface Props {
   failure?: AppError;
   /** Result of moving files (one or many), replaces the plain "from → to" line. */
   batch?: MoveBatchInfo;
+  /** Models were moved to the app trash; replaces the plain "from → to" line. */
+  trashed?: { count: number };
   /** Result of an undo step. */
   undo?: UndoOutcome;
   /** Shows the "Undo" button; the undo itself is the caller's. */
@@ -77,7 +80,7 @@ export function UndoControl({ onUndo }: { onUndo: () => void }) {
  * folder; disappears after a few seconds (`onDone`), errors later. A new move restarts the
  * timer. With `error`, `to` carries the error message (no arrow, red accent).
  */
-export function MoveToast({ from, to, error = false, unexpected = false, failure, collection, blocked, batch, undo, onUndo, onDone }: Props) {
+export function MoveToast({ from, to, error = false, unexpected = false, failure, collection, blocked, batch, trashed, undo, onUndo, onDone }: Props) {
   const t = useT();
   const formatCount = useFormatCount();
   const formatError = useFormatError();
@@ -88,7 +91,7 @@ export function MoveToast({ from, to, error = false, unexpected = false, failure
   useEffect(() => {
     const timer = setTimeout(onDone, duration);
     return () => clearTimeout(timer);
-  }, [from, to, error, failure, collection, blocked, batch, undo, duration, onDone]);
+  }, [from, to, error, failure, collection, blocked, batch, trashed, undo, duration, onDone]);
 
   const reasonText = (reason?: string, failure?: AppError) => failure ? displayName(formatError(failure))
     : reason ? (REASONS[reason] ? t(REASONS[reason]) : reason) : t('moveReasonError');
@@ -110,8 +113,20 @@ export function MoveToast({ from, to, error = false, unexpected = false, failure
       message = `${parts.join(', ')}${summary.failed > 0 ? ` (${reasonText(summary.firstFailReason)})` : ''}.`;
     }
     if (batch.total > 1) names = `${batch.names.map(displayName).join(', ')}${batch.total > batch.names.length ? ', …' : ''}`;
+  } else if (trashed) {
+    message = `${formatCount(t('trashFolderDone'), trashed.count)}.`;
   } else if (undo) {
-    if (undo.kind === 'files') {
+    if (undo.kind === 'restore') {
+      const done = undo.count ?? 0;
+      const parts = [undo.ok ? formatCount(t('undoDoneRestore'), done)
+        : done > 0
+          ? fill(t('undoFilesPartial'), { done: String(done), total: String(undo.total ?? 0), reason: reasonText(undo.reason, undo.failure) })
+          : fill(t('undoFailed'), { reason: reasonText(undo.reason, undo.failure) })];
+      // Said so nobody looks for the old name, or misses a picture that stayed behind.
+      if (undo.renamed) parts.push(formatCount(t('undoRestoreRenamed'), undo.renamed));
+      if (undo.companionsKept) parts.push(formatCount(t('undoRestoreCompanionsKept'), undo.companionsKept));
+      message = parts.join(' ');
+    } else if (undo.kind === 'files') {
       message = undo.ok ? formatCount(t('undoDoneFiles'), undo.count ?? 0)
         : (undo.count ?? 0) > 0
           ? fill(t('undoFilesPartial'), { done: String(undo.count), total: String(undo.total ?? 0), reason: reasonText(undo.reason, undo.failure) })

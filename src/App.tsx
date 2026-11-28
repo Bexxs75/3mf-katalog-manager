@@ -2,7 +2,7 @@ import { isSlicedOutput } from './lib/fileKind';
 import { contextSelection, selectionState, runModelSelection } from './lib/modelMenuActions';
 import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { useWhatsNew } from './hooks/useWhatsNew';
-import { subscribeFileOpsApplied, subscribeFileOpsRefresh } from './lib/fileOps';
+import { subscribeFileOpsApplied, subscribeFileOpsRefresh, subscribeFileOpsTrashed } from './lib/fileOps';
 import { MIN_BUNDLE_MEMBERS } from './lib/bundles';
 import { selectAllIds } from './lib/catalogFilters';
 import { canEditMetadata, canManageFiles, useCanEditMetadata, useCanManageFiles } from './lib/webSession';
@@ -68,6 +68,8 @@ import { TrashView } from './components/TrashView';
 import { CatalogWorkspace } from './components/CatalogWorkspace';
 import { UpgradeNoticeDialog } from './components/UpgradeNoticeDialog';
 import { NoticeStack } from './components/NoticeStack';
+import { RemovalBackupNotice } from './components/RemovalBackupNotice';
+import { noteRemovalBackup } from './lib/removalBackup';
 import { StartSyncBanner } from './components/StartSyncBanner';
 import { useStartSync } from './hooks/useStartSync';
 import { requestDiskSync } from './lib/api/diskSync';
@@ -209,7 +211,11 @@ export default function App() {
   const backup = useCatalogBackup();
   const cleanup = useCatalogCleanup();
   const removeDuplicates = useDuplicateRemoval(store.refetchAfterPartialDelete);
+  // Set once the undo steps exist (below): every way into the trash reports its models here, so the notice can offer "Undo".
+  const recordTrashed = useRef<(ids: string[]) => void>(() => {});
+  const onBulkTrashed = useCallback((ids: string[]) => recordTrashed.current(ids), []);
   const bulk = useBulkSelection({
+    onTrashed: onBulkTrashed,
     models: store.models,
     setModels: store.setModels,
     refreshFolders: store.refreshFolders,
@@ -223,6 +229,8 @@ export default function App() {
     refreshFolders: store.refreshFolders,
     refreshFiles: store.refreshFiles,
   }, collections, catalogBaseDir, bulk.selectedForBulk);
+  recordTrashed.current = dragDrop.recordTrashed;
+  useEffect(() => subscribeFileOpsTrashed(ids => recordTrashed.current(ids)), []);
 
   const dragOut = useDragOutTransition({ active: dragDrop.draggedFileId !== null, ids: dragDrop.draggedFileIds, models: store.models, onHandOver: dragDrop.cancelFileDrag });
 
@@ -347,7 +355,7 @@ export default function App() {
   const [renameToast, setRenameToast] = useState<{ from: string; to: string; count: number } | null>(null);
   const dismissRenameToast = useCallback(() => setRenameToast(null), []);
   const hasMoveToast = !!dragDrop.moveToast;
-  useEffect(() => { if (hasMoveToast) setRenameToast(null); }, [hasMoveToast, dragDrop.moveToast]);
+  useEffect(() => { if (hasMoveToast) { setRenameToast(null); setTrashToast(null); } }, [hasMoveToast, dragDrop.moveToast]);
   // Same reload as after move_folder: folder paths changed, and so did the paths of the models below it.
   const onFolderRenamed = (info: { id: string; from: string; to: string; count: number }) => {
     if (!web) dragDrop.recordFolderRename({ folderId: info.id, oldName: info.from, newName: info.to });
@@ -361,8 +369,17 @@ export default function App() {
   const dismissTrashToast = useCallback(() => setTrashToast(null), []);
   // Models left the catalog list and entered the trash, so lists, selection and trash all reload.
   const onFolderTrashed = (result: FolderTrashResult) => {
+    // One toast at a time; the folder notice carries the "Undo" for the models that went with it.
+    dragDrop.dismissMoveToast();
+    dragDrop.recordTrashed(result.trashedFileIds ?? [], { silent: true });
     setTrashToast(result);
     refreshAfterRemoval();
+  };
+  // Single models (detail view, context menu) on the desktop; the web reports through its file operations.
+  const trashModels = async (ids: string[]) => {
+    const done: string[] = [];
+    try { await runModelSelection(ids, async (id) => { await store.deleteModel(id); done.push(id); }); }
+    finally { if (!web && canManageFiles()) dragDrop.recordTrashed(done); }
   };
   // One notice at a time: the newest "Undo" is the one a shortcut reaches.
   const dismissOtherToasts = useCallback(() => { dragDrop.dismissMoveToast(); setRenameToast(null); setTrashToast(null); }, [dragDrop.dismissMoveToast]);
@@ -410,7 +427,7 @@ export default function App() {
   const removeCatalogModels = async (fileIds: string[], password?: string) => {
     if (!canEditMetadata()) return;
     try {
-      await invoke('remove_files_from_catalog', password === undefined ? { fileIds } : { fileIds, password });
+      noteRemovalBackup(await invoke('remove_files_from_catalog', password === undefined ? { fileIds } : { fileIds, password }));
       store.setModels((models) => models.filter((model) => !fileIds.includes(model.id)));
       if (isReadOnly()) {
         store.setSelectedId(null);
@@ -798,6 +815,7 @@ export default function App() {
               onConfirmEmptyTrashChange={setConfirmEmptyTrash}
               onEmptyTrash={() => store.emptyTrashAction().then(() => setConfirmEmptyTrash(false))}
               onRestore={store.restoreModel}
+              onRestoreAll={web ? undefined : () => void dragDrop.restoreFromTrash(store.trashModels.map(model => model.id))}
               onDeletePermanently={store.deleteModelPermanently}
               displayPreference={displayPreference}
               bundles={bundles}
@@ -899,7 +917,7 @@ export default function App() {
               setDetailModelId={setDetailModelId}
               addTag={store.addTag}
               removeTag={store.removeTag}
-              deleteModel={store.deleteModel}
+              deleteModel={(id) => void trashModels([id])}
               togglePrintStatus={store.togglePrintStatus}
               toggleFavorite={store.toggleFavorite}
               addToQueue={store.addToQueue}
@@ -1019,7 +1037,7 @@ export default function App() {
                 setPendingStlModels(models.slice(1)); setStlExportModel(models[0]);
               } : undefined}
               stlModel={contextStlModels.find(model => ['step', 'stp'].includes(modelFileType(model))) ?? contextStlModels[0] ?? contextModel}
-              onDelete={() => runModelSelection(contextFileIds, id => store.deleteModel(id))}
+              onDelete={() => trashModels(contextFileIds)}
               onRemove={(password) => removeCatalogModels(contextFileIds, password)}
               inQueue={selectionState(contextModels.map(model => model.queuePosition !== null))}
               onToggleQueue={() => {
@@ -1115,6 +1133,7 @@ export default function App() {
             <BulkDeleteFailureBanner names={bulk.deleteFailures} onClose={bulk.dismissDeleteFailures} />
             <StartSyncBanner notice={startSync.notice} onView={() => { startSync.dismiss(); requestDiskSync(); }} onClose={() => { startSync.dismiss(); setTimeout(() => document.querySelector<HTMLElement>('[data-catalog-main]')?.focus(), 0); }} />
             <DateRenameBanner outcome={dateRenameOutcome} onClose={dismissDateRenameNotice} />
+            <RemovalBackupNotice />
             <UpdateToast view={update} />
             {mainView === 'catalog' && <DragDropTip modelCount={store.models.length} folderCount={store.folders.length} />}
           </NoticeStack>
@@ -1145,6 +1164,7 @@ export default function App() {
               blocked={dragDrop.moveToast.blocked}
               failure={dragDrop.moveToast.failure}
               batch={dragDrop.moveToast.batch}
+              trashed={dragDrop.moveToast.trashed}
               undo={dragDrop.moveToast.undo}
               onUndo={dragDrop.moveToast.canUndo && !fileImport.jobActive ? () => {
                 // The button is about to disappear; park focus in the catalog instead of losing it.
@@ -1160,7 +1180,8 @@ export default function App() {
           )}
           {renameToast && <RenameToast from={renameToast.from} to={renameToast.to} count={renameToast.count} onDone={dismissRenameToast}
             onUndo={web || fileImport.jobActive ? undefined : () => { focusCatalogMain(); dismissRenameToast(); void dragDrop.undo(); }} />}
-          {trashToast && <FolderTrashToast result={trashToast} onDone={dismissTrashToast} />}
+          {trashToast && <FolderTrashToast result={trashToast} onDone={dismissTrashToast}
+            onUndo={fileImport.jobActive || !trashToast.trashedFileIds?.length ? undefined : () => { focusCatalogMain(); dismissTrashToast(); void dragDrop.undo(); }} />}
           {bundleActions.toast && <BundleToast text={bundleActions.toast.text} onUndo={bundleActions.undoable ? bundleActions.runUndo : undefined} onDone={bundleActions.dismissToast} />}
           {bundleActions.dialog && (
             <BundleDialog request={bundleActions.dialog} models={store.models} bundles={bundles} returnFocus={bundleActions.returnFocus}

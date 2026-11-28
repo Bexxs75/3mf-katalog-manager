@@ -14,6 +14,10 @@
           "<ROOT>/catalog/A"
         ],
         "removedFolderCount": 1,
+        "trashedFileIds": [
+          "1",
+          "2"
+        ],
         "trashedModelCount": 2
       }
     },
@@ -25,6 +29,9 @@
         "failed": [],
         "keptOnDisk": [],
         "removedFolderCount": 1,
+        "trashedFileIds": [
+          "3"
+        ],
         "trashedModelCount": 1
       }
     },

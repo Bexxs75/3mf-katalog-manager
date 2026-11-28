@@ -9,6 +9,12 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
+### Added
+
+- Moving models to the trash can be undone: after "Move to trash" (one model, a selection, with the keyboard, from the context menu, or a whole folder) the notice offers "Undo", and Ctrl+Z (Cmd+Z on macOS) does the same. Exactly these models come back to their folders, with tags, collections, bundle, print log and companion files. If some cannot come back, the notice says how many did and why the rest did not; a model whose old name is taken in the meantime comes back under a new name in the desktop app. Works in the web interface as well.
+- The trash of the desktop app has "Restore all", which brings back everything in the trash at once.
+- Before "Remove from catalog" removes 20 or more models at once (models, a selection or a folder), the desktop app now backs up the whole catalog automatically and tells you afterwards where the backup is; it can be restored under Settings → Maintenance. The newest three of these backups are kept. If the backup cannot be written, nothing is removed.
+
 ## [0.19.0] - 2026-11-26
 
 ### Added
@@ -954,6 +960,12 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Ve
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
 
 ## [Unreleased]
+
+### Hinzugefügt
+
+- „In den Papierkorb“ lässt sich rückgängig machen: Nach dem Löschen (ein Modell, eine Auswahl, per Tastatur, über das Kontextmenü oder ein ganzer Ordner) bietet der Hinweis „Rückgängig“ an, und Strg+Z (Cmd+Z unter macOS) tut dasselbe. Genau diese Modelle kommen in ihre Ordner zurück, mit Tags, Sammlungen, Bündel, Druckprotokoll und Begleitdateien. Können nicht alle zurück, nennt der Hinweis, wie viele es geschafft haben und warum der Rest nicht; ein Modell, dessen alter Name inzwischen vergeben ist, kommt in der Desktop-App unter neuem Namen zurück. Funktioniert auch in der Weboberfläche.
+- Der Papierkorb der Desktop-App hat „Alle wiederherstellen“: holt alles auf einmal aus dem Papierkorb zurück.
+- Bevor „Aus Katalog entfernen“ 20 oder mehr Modelle auf einmal entfernt (Modelle, eine Auswahl oder einen Ordner), sichert die Desktop-App jetzt automatisch den ganzen Katalog und nennt danach den Ablageort; einspielen lässt sich die Sicherung unter Einstellungen → Wartung. Die neuesten drei dieser Sicherungen bleiben erhalten. Kann die Sicherung nicht geschrieben werden, wird nichts entfernt.
 
 ## [0.19.0] - 2026-11-26
 

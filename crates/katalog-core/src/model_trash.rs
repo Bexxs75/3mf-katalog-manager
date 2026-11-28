@@ -15,6 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
+use serde::Serialize;
 
 use crate::companion_actions::{self as actions, CompanionFs, StdCompanionFs};
 use crate::db::{self, error::DbError};
@@ -158,6 +159,79 @@ pub fn restore_file(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models:
         actions::restore_with_model(fs.companions(), conn, id, deleted_at, sensitive_dirs);
     }
     Ok(())
+}
+
+/// Outcome of one model in [`restore_files`].
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreFileResult {
+    pub id: String,
+    /// `restored`, `renamed` (back in its folder under a new name, because the old name is taken
+    /// there) or `failed` (the model is still in the trash, unless the reason is `not_in_trash`).
+    pub status: &'static str,
+    /// For `failed`: `invalid_id`, `not_found`, `not_in_trash`, `source_missing` (the file is gone
+    /// from the trash), `sensitive_path` or `error`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Companion files that went to the trash with the model and could not follow it back.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub companions_kept_in_trash: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
+}
+
+impl RestoreFileResult {
+    fn failed(id: &str, reason: &str) -> Self {
+        Self { id: id.to_string(), status: "failed", reason: Some(reason.to_string()), companions_kept_in_trash: 0 }
+    }
+}
+
+/// Brings several models back in one go (undo of "move to trash", "restore all"). Every model
+/// goes through [`restore_file`], so each one keeps its own transaction and its own move-back
+/// compensation: a model that cannot come back stays in the trash and never stops the others.
+/// A repeated ID is handled once.
+pub fn restore_files(fs: &dyn ModelTrashFs, conn: &Connection, file_ids: Vec<String>, sensitive_dirs: &[PathBuf]) -> Vec<RestoreFileResult> {
+    let mut seen = std::collections::HashSet::new();
+    file_ids
+        .iter()
+        .filter(|file_id| seen.insert(file_id.as_str()))
+        .map(|file_id| restore_one_of_batch(fs, conn, file_id, sensitive_dirs))
+        .collect()
+}
+
+fn restore_one_of_batch(fs: &dyn ModelTrashFs, conn: &Connection, file_id: &str, sensitive_dirs: &[PathBuf]) -> RestoreFileResult {
+    let Ok(id) = file_id.parse::<i64>() else {
+        return RestoreFileResult::failed(file_id, "invalid_id");
+    };
+    let file = match db::get_file(conn, id) {
+        Ok(Some(file)) => file,
+        Ok(None) => return RestoreFileResult::failed(file_id, "not_found"),
+        Err(e) => {
+            log::error!(target: "trash", "restore: could not load file ID {id}: {e}");
+            return RestoreFileResult::failed(file_id, "error");
+        }
+    };
+    let Some(deleted_at) = file.deleted_at.clone() else {
+        return RestoreFileResult::failed(file_id, "not_in_trash");
+    };
+    if file.trash_path.as_deref().is_some_and(|trash_path| !fs.exists(Path::new(trash_path))) {
+        return RestoreFileResult::failed(file_id, "source_missing");
+    }
+    if let Err(e) = restore_file(fs, conn, &file, id, sensitive_dirs) {
+        log::warn!(target: "trash", "restore skipped: {} ({e})", file.path);
+        let reason = if e.message.contains("geschuetzt") { "sensitive_path" } else { "error" };
+        return RestoreFileResult::failed(file_id, reason);
+    }
+    let renamed = db::get_file(conn, id).ok().flatten().is_some_and(|restored| restored.path != file.path);
+    let companions_kept_in_trash = db::companions::list_trashed_with_model(conn, id, &deleted_at).map_or(0, |rows| rows.len());
+    RestoreFileResult {
+        id: file_id.to_string(),
+        status: if renamed { "renamed" } else { "restored" },
+        reason: None,
+        companions_kept_in_trash,
+    }
 }
 
 fn restore_model(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::FileRecord, id: i64, sensitive_dirs: &[PathBuf]) -> CmdResult<()> {
@@ -627,6 +701,88 @@ mod tests {
         restore_file(&StdModelTrashFs, &f.conn, &f.file(id), id, &[]).unwrap();
         assert!(f.base.join("m (wiederhergestellt).3mf").exists());
         assert_eq!(f.file(id).path, f.base.join("m (wiederhergestellt).3mf").to_string_lossy());
+    }
+
+    fn outcome(results: &[RestoreFileResult]) -> Vec<(String, &'static str, Option<String>)> {
+        results.iter().map(|r| (r.id.clone(), r.status, r.reason.clone())).collect()
+    }
+
+    #[test]
+    fn the_batch_restore_brings_every_model_back_and_handles_a_repeated_id_once() {
+        let f = Fx::new("rbatch");
+        let (a, path_a) = f.trashed("x/a.3mf");
+        let (b, path_b) = f.trashed("b.3mf");
+        let results = restore_files(&StdModelTrashFs, &f.conn, vec![a.to_string(), b.to_string(), a.to_string()], &[]);
+        assert_eq!(outcome(&results), vec![(a.to_string(), "restored", None), (b.to_string(), "restored", None)]);
+        assert!(path_a.exists() && path_b.exists());
+        assert!(f.file(a).deleted_at.is_none() && f.file(b).deleted_at.is_none());
+        assert_eq!(std::fs::read_dir(&f.trash).unwrap().count(), 0, "nothing stays in the trash");
+    }
+
+    #[test]
+    fn the_batch_restore_reports_a_taken_name_as_renamed_and_never_replaces_the_occupant() {
+        let f = Fx::new("rname");
+        let (a, path) = f.trashed("m.3mf");
+        let (b, _) = f.trashed("n.3mf");
+        std::fs::write(&path, b"occupant").unwrap();
+        let results = restore_files(&StdModelTrashFs, &f.conn, vec![a.to_string(), b.to_string()], &[]);
+        assert_eq!(outcome(&results), vec![(a.to_string(), "renamed", None), (b.to_string(), "restored", None)]);
+        assert_eq!(std::fs::read(&path).unwrap(), b"occupant");
+        assert_eq!(f.file(a).path, f.base.join("m (wiederhergestellt).3mf").to_string_lossy());
+        assert_eq!(std::fs::read(f.base.join("m (wiederhergestellt).3mf")).unwrap(), b"model");
+    }
+
+    #[test]
+    fn the_batch_restore_reports_each_failure_with_its_reason_and_goes_on() {
+        let f = Fx::new("rpartial");
+        let (active, _) = f.model("active.3mf");
+        let (gone, _) = f.trashed("gone.3mf");
+        std::fs::remove_file(f.file(gone).trash_path.unwrap()).unwrap();
+        let (blocked, blocked_path) = f.trashed("blocked.3mf");
+        let (fine, fine_path) = f.trashed("fine.3mf");
+        // Only `blocked` and `fine` reach the move; the first of the two fails.
+        let fs = FaultFs::default().fail("move_file", 1, PermissionDenied);
+        let ids = vec!["x".to_string(), "9999".to_string(), active.to_string(), gone.to_string(), blocked.to_string(), fine.to_string()];
+        let results = restore_files(&fs, &f.conn, ids, &[]);
+        let reason = |text: &str| Some(text.to_string());
+        assert_eq!(
+            outcome(&results),
+            vec![
+                ("x".to_string(), "failed", reason("invalid_id")),
+                ("9999".to_string(), "failed", reason("not_found")),
+                (active.to_string(), "failed", reason("not_in_trash")),
+                (gone.to_string(), "failed", reason("source_missing")),
+                (blocked.to_string(), "failed", reason("error")),
+                (fine.to_string(), "restored", None),
+            ]
+        );
+        assert!(f.file(active).deleted_at.is_none(), "an active model is left alone");
+        assert!(f.file(gone).deleted_at.is_some(), "the entry stays in the trash");
+        assert!(f.file(blocked).deleted_at.is_some() && !blocked_path.exists());
+        assert!(Path::new(&f.file(blocked).trash_path.unwrap()).exists(), "the failing model keeps its trash file");
+        assert!(f.file(fine).deleted_at.is_none() && fine_path.exists());
+    }
+
+    #[test]
+    fn the_batch_restore_recreates_a_folder_that_is_gone() {
+        let f = Fx::new("rfolder");
+        let (a, path_a) = f.trashed("gone/sub/a.3mf");
+        let (b, path_b) = f.trashed("gone/sub/b.3mf");
+        std::fs::remove_dir_all(f.base.join("gone")).unwrap();
+        let results = restore_files(&StdModelTrashFs, &f.conn, vec![a.to_string(), b.to_string()], &[]);
+        assert_eq!(outcome(&results), vec![(a.to_string(), "restored", None), (b.to_string(), "restored", None)]);
+        assert!(path_a.exists() && path_b.exists());
+    }
+
+    #[test]
+    fn the_batch_restore_refuses_to_recreate_a_folder_in_a_protected_place() {
+        let f = Fx::new("rsensitive");
+        let (a, path) = f.trashed("gone/a.3mf");
+        std::fs::remove_dir_all(f.base.join("gone")).unwrap();
+        let results = restore_files(&StdModelTrashFs, &f.conn, vec![a.to_string()], std::slice::from_ref(&f.base));
+        assert_eq!(outcome(&results), vec![(a.to_string(), "failed", Some("sensitive_path".to_string()))]);
+        assert!(!f.base.join("gone").exists() && !path.exists());
+        assert!(f.file(a).deleted_at.is_some());
     }
 
     #[test]
