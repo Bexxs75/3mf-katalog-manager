@@ -2196,6 +2196,7 @@ export interface Translations {
   bugReportLogPreviewLabel: string;
   unexpectedErrorTitle: string;
   unexpectedErrorText: string;
+  unexpectedErrorWebText: string;
   reportProblemLink: string;
   errorBoundaryReload: string;
   sfDescription: string;
