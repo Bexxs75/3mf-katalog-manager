@@ -1478,7 +1478,7 @@ export const de: Translations = {
   bundleDeleteDissolve: { one: "Nur Bündel auflösen", other: "Nur Bündel auflösen" },
   bundleDeleteDissolveHint: "Die Dateien bleiben unverändert im Katalog. Name, Art, Reihenfolge und Beschriftungen des Bündels gehen verloren, über „Rückgängig“ lässt sich das Bündel wiederherstellen.",
   bundleDeleteTrash: { one: "Das Modell in den Papierkorb", other: "Alle {count} Modelle in den Papierkorb" },
-  bundleDeleteTrashHint: "Sie bleiben im App-Papierkorb und lassen sich wiederherstellen. Das Bündel bleibt dabei bestehen.",
+  bundleDeleteTrashHint: "Das Bündel bleibt dabei bestehen.",
   bundleToastCreated: "Bündel „{name}“ angelegt: {count} Modelle.",
   bundleToastSaved: "Bündel „{name}“ gespeichert.",
   bundleToastAdded: { one: "{count} Modell zu „{name}“ hinzugefügt.", other: "{count} Modelle zu „{name}“ hinzugefügt." },

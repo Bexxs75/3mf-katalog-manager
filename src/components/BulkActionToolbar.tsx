@@ -17,6 +17,7 @@ import { usePrintDataReread } from '../hooks/usePrintDataReread';
 import { REMOVAL_PASSWORD_FROM } from '../lib/api/diskSync';
 import { PrintDataRereadJob } from './PrintDataRereadJob';
 import { DateRenameDialog, type DateRenameOutcome } from './DateRenameDialog';
+import { BulkDeleteTick, HighlightedCount, useBulkDeleteTick } from './BulkDeleteSafeguard';
 
 /** Bundle group entries; each handler gets the element focus should return to. */
 export interface BulkBundleActions {
@@ -120,16 +121,6 @@ function navigateActionMenu(event: ReactKeyboardEvent<HTMLDivElement>) {
   entries[index].focus({ preventScroll: true });
 }
 
-/** Shows the count inside a confirmation sentence in bold accent colour, so it cannot be overlooked. */
-function highlightCount(sentence: string, count: string) {
-  const at = sentence.indexOf(count);
-  if (at < 0) return sentence;
-  return <>{sentence.slice(0, at)}<strong data-testid="bulk-delete-count" className="font-bold tabular-nums text-[var(--accent)]">{count}</strong>{sentence.slice(at + count.length)}</>;
-}
-
-/** Selections of at least this many models need an extra tick before the bulk trash button works. */
-export const BULK_DELETE_EXTRA_CONFIRM_FROM = 20;
-
 export function BulkActionToolbar({
   selectedCount,
   favorite = false, queue = false, printed = false, onBulkToggleFavorite, onBulkRemoveFromQueue,
@@ -179,10 +170,7 @@ export function BulkActionToolbar({
 
   const [confirmRemove, setConfirmRemove] = useState(false);
   // From BULK_DELETE_EXTRA_CONFIRM_FROM models on, deleting needs a deliberate extra tick.
-  const [bulkDeleteTicked, setBulkDeleteTicked] = useState(false);
-  // The tick belongs to one opened confirmation with one count; any change clears it.
-  useEffect(() => { setBulkDeleteTicked(false); }, [confirmBulkDelete, selectedCount]);
-  const bulkDeleteNeedsTick = selectedCount >= BULK_DELETE_EXTRA_CONFIRM_FROM;
+  const bulkDeleteTick = useBulkDeleteTick(selectedCount, confirmBulkDelete);
   const [removePassword, setRemovePassword] = useState('');
   // In the web version one call removing this many entries or more needs the password.
   const removeNeedsPassword = import.meta.env.VITE_TARGET === 'web' && selectedCount >= REMOVAL_PASSWORD_FROM;
@@ -408,15 +396,10 @@ export function BulkActionToolbar({
       ) : !isReadOnly() && confirmBulkDelete ? (
         <>
           <span className="text-small font-semibold text-[var(--ink)]" data-testid="bulk-delete-question">
-            {highlightCount(formatCount(t('bulkDeleteConfirmQuestion'), selectedCount), new Intl.NumberFormat(language).format(selectedCount))}
+            <HighlightedCount sentence={formatCount(t('bulkDeleteConfirmQuestion'), selectedCount)} count={selectedCount} />
           </span>
           <span className="text-small text-[var(--ink-2)]">{t('bulkDeleteTrashHint')}</span>
-          {bulkDeleteNeedsTick && (
-            <label className="flex items-center gap-2 text-small font-medium text-[var(--ink)] cursor-pointer">
-              <input type="checkbox" checked={bulkDeleteTicked} onChange={(e) => setBulkDeleteTicked(e.target.checked)} />
-              {t('bulkDeleteTickLabel').replace('{count}', new Intl.NumberFormat(language).format(selectedCount))}
-            </label>
-          )}
+          <BulkDeleteTick count={selectedCount} ticked={bulkDeleteTick.ticked} onChange={bulkDeleteTick.setTicked} />
           <button
             ref={cancelRef}
             onClick={() => onConfirmBulkDeleteChange(false)}
@@ -426,7 +409,7 @@ export function BulkActionToolbar({
           </button>
           <button {...lockProps}
             onClick={onBulkDelete}
-            disabled={bulkDeleteNeedsTick && !bulkDeleteTicked}
+            disabled={bulkDeleteTick.blocked}
             className="disabled:opacity-50 disabled:cursor-not-allowed hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
           >
             {t('modelMenuTrash')}

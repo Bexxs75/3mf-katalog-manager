@@ -1478,7 +1478,7 @@ export const es: Translations = {
   bundleDeleteDissolve: { one: "Solo disolver el lote", other: "Solo disolver los lotes" },
   bundleDeleteDissolveHint: "Los archivos permanecen sin cambios en el catálogo. Se pierden el nombre, el tipo, el orden y las etiquetas del lote; con «Deshacer» se recupera el lote.",
   bundleDeleteTrash: { one: "Mover el modelo a la papelera", other: "Mover los {count} modelos a la papelera" },
-  bundleDeleteTrashHint: "Se quedan en la papelera de la aplicación y se pueden restaurar. El lote se mantiene.",
+  bundleDeleteTrashHint: "El lote se mantiene.",
   bundleToastCreated: "Lote «{name}» creado: {count} modelos.",
   bundleToastSaved: "Lote «{name}» guardado.",
   bundleToastAdded: { one: "{count} modelo añadido a «{name}».", other: "{count} modelos añadidos a «{name}»." },

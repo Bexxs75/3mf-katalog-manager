@@ -1478,7 +1478,7 @@ export const fr: Translations = {
   bundleDeleteDissolve: { one: "Seulement dissoudre le lot", other: "Seulement dissoudre les lots" },
   bundleDeleteDissolveHint: "Les fichiers restent inchangés dans le catalogue. Le nom, le type, l'ordre et les étiquettes du lot sont perdus; « Annuler » restaure le lot.",
   bundleDeleteTrash: { one: "Mettre le modèle à la corbeille", other: "Mettre les {count} modèles à la corbeille" },
-  bundleDeleteTrashHint: "Ils restent dans la corbeille de l'application et peuvent être restaurés. Le lot est conservé.",
+  bundleDeleteTrashHint: "Le lot est conservé.",
   bundleToastCreated: "Lot « {name} » créé : {count} modèles.",
   bundleToastSaved: "Lot « {name} » enregistré.",
   bundleToastAdded: { one: "{count} modèle ajouté à « {name} ».", other: "{count} modèles ajoutés à « {name} »." },

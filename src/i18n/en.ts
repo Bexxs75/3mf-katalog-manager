@@ -1478,7 +1478,7 @@ export const en: Translations = {
   bundleDeleteDissolve: { one: "Only dissolve the bundle", other: "Only dissolve the bundles" },
   bundleDeleteDissolveHint: "The files stay unchanged in the catalog. Name, kind, order and labels of the bundle are lost; “Undo” brings the bundle back.",
   bundleDeleteTrash: { one: "Move the model to the trash", other: "Move all {count} models to the trash" },
-  bundleDeleteTrashHint: "They stay in the app trash and can be restored. The bundle stays in place.",
+  bundleDeleteTrashHint: "The bundle stays in place.",
   bundleToastCreated: "Bundle “{name}” created: {count} models.",
   bundleToastSaved: "Bundle “{name}” saved.",
   bundleToastAdded: { one: "{count} model added to “{name}”.", other: "{count} models added to “{name}”." },
