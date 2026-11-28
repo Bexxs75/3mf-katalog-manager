@@ -2350,7 +2350,7 @@ export const de: Translations = {
   errWebCsrfInvalid: "Ungültiges CSRF-Token",
   errWebHostNotAllowed: "Host nicht zugelassen",
   errWebHostHeaderInvalid: "Ungültiger Host-Header",
-  errWebOriginNotAllowed: "Origin nicht zugelassen",
+  errWebOriginNotAllowed: "Origin nicht zugelassen. Hinter einem Reverse-Proxy müssen KATALOG_TRUST_PROXY=1 gesetzt sein und die Absender-Adresse des Proxys in KATALOG_TRUSTED_PROXIES stehen (IP, CIDR oder Hostname; siehe Anleitung zum Web-Image, Abschnitt Reverse-Proxy).",
   errWebProxyHeaderInvalid: "Proxy-Header X-Forwarded-For fehlt oder ist ungültig",
   errWebMethodNotAllowed: "Methode nicht erlaubt",
   errWebNotFound: "Nicht gefunden",

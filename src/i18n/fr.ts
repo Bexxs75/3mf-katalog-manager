@@ -2350,7 +2350,7 @@ export const fr: Translations = {
   errWebCsrfInvalid: "Jeton CSRF non valide",
   errWebHostNotAllowed: "Hôte non autorisé",
   errWebHostHeaderInvalid: "En-tête Host non valide",
-  errWebOriginNotAllowed: "Origin non autorisé",
+  errWebOriginNotAllowed: "Origin non autorisé. Derrière un proxy inverse, KATALOG_TRUST_PROXY=1 doit être défini et l'adresse d'origine du proxy doit figurer dans KATALOG_TRUSTED_PROXIES (IP, CIDR ou nom d'hôte ; voir le guide de l'image web, section proxy inverse).",
   errWebProxyHeaderInvalid: "L’en-tête de proxy X-Forwarded-For est absent ou non valide",
   errWebMethodNotAllowed: "Méthode non autorisée",
   errWebNotFound: "Introuvable",
