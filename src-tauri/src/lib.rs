@@ -518,6 +518,7 @@ pub fn run() {
             commands::reset_catalog,
             commands::list_trash,
             commands::restore_file,
+            commands::restore_files,
             commands::delete_file_permanently,
             commands::empty_trash,
             commands::list_collections,

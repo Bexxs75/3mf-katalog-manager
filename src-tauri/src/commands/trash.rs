@@ -112,6 +112,19 @@ pub fn restore_file(state: State<AppState>, file_id: String) -> CmdResult<()> {
         .ok_or_else(|| "file not found".to_string())?;
     restore_file_with_conn(&conn, &file, id, &state.sensitive_dirs)
 }
+/// Core logic of `restore_files`, without `State`, so it's testable.
+pub(super) fn restore_files_with_conn(conn: &Connection, file_ids: Vec<String>, sensitive_dirs: &[PathBuf]) -> Vec<core::RestoreFileResult> {
+    core::restore_files(&ModelTrashFsAdapter::new(&RealFs), conn, file_ids, sensitive_dirs)
+}
+/// Brings several models back from the trash under one catalog gate and one database lock
+/// ("Undo" after moving to the trash, "Restore all"). One result per model; a model that cannot
+/// come back stays in the trash and does not stop the others.
+#[tauri::command]
+pub fn restore_files(state: State<AppState>, file_ids: Vec<String>) -> CmdResult<Vec<core::RestoreFileResult>> {
+    let _catalog_share = state.import_jobs.gate.exclusive()?;
+    let conn = lock_db(&state)?;
+    Ok(restore_files_with_conn(&conn, file_ids, &state.sensitive_dirs))
+}
 #[tauri::command]
 pub fn delete_file_permanently(state: State<AppState>, file_id: String) -> CmdResult<()> {
     let _catalog_share = state.import_jobs.gate.exclusive()?;

@@ -239,6 +239,8 @@ export interface FolderTrashFailure {
 
 export interface FolderTrashResult {
   trashedModelCount: number;
+  /** The models that went to the trash, for "Undo". */
+  trashedFileIds?: string[];
   failed: FolderTrashFailure[];
   removedFolderCount: number;
   /** Folders of the tree that still exist on disk. */

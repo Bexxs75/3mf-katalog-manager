@@ -33,6 +33,8 @@ pub struct FolderTrashFailure {
 #[serde(rename_all = "camelCase")]
 pub struct FolderTrashResult {
     trashed_model_count: i64,
+    /// The models that went to the app trash; "Undo" brings exactly these back.
+    trashed_file_ids: Vec<String>,
     /// Models that could not be moved to the app trash; they stay where they are.
     failed: Vec<FolderTrashFailure>,
     removed_folder_count: i64,
@@ -88,6 +90,7 @@ fn trash_folder_with_conn(
     )?;
     Ok(FolderTrashResult {
         trashed_model_count: result.trashed_model_count,
+        trashed_file_ids: result.trashed_file_ids,
         failed: result
             .failed
             .into_iter()

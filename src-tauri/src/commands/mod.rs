@@ -390,6 +390,8 @@ mod golden_companion_tests;
 #[cfg(test)]
 mod golden_trash_tests;
 #[cfg(test)]
+mod restore_files_tests;
+#[cfg(test)]
 mod golden_rename_tests;
 #[cfg(test)]
 mod test_log;

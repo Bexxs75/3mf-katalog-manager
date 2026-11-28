@@ -77,7 +77,7 @@ it('offers moving the folder to the trash, shows the counts and the web note, an
   expect(dialog.textContent).toMatch(/3 models/); expect(dialog.textContent).toMatch(/stay on the server/);
   expect(calls).toEqual([{ command: 'folder_trash_summary', args: { folderId: '2' } }]);
   fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }));
-  await waitFor(() => expect(onTrashed).toHaveBeenCalledWith({ trashedModelCount: 3, failed: [], removedFolderCount: 3, keptOnDisk: [] }));
+  await waitFor(() => expect(onTrashed).toHaveBeenCalledWith({ trashedModelCount: 3, trashedFileIds: ['1', '2', '3'], failed: [], removedFolderCount: 3, keptOnDisk: [] }));
   expect(calls.slice(1)).toEqual([{ command: 'trash_folder_start', args: { folderId: '2' } }, { command: 'trash_folder_block', args: { token: 'tok' } }]);
 });
 it('refuses the catalog base folder in the trash dialog without a confirm button', async () => {

@@ -916,6 +916,11 @@ export interface Translations {
   undoDoneRename: string;
   undoFailed: string;
   undoFilesPartial: string;
+  undoReasonNotInTrash: string;
+  undoDoneRestore: PluralForms;
+  undoRestoreRenamed: PluralForms;
+  undoRestoreCompanionsKept: PluralForms;
+  trashRestoreAll: string;
   dropHereMany: PluralForms;
   dzDropMany: PluralForms;
   dzNoTarget: string;

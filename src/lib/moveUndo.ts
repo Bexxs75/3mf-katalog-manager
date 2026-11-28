@@ -8,7 +8,9 @@ export const MAX_UNDO_STEPS = 20;
 export type UndoStep =
   | { kind: 'moveFiles'; items: { fileId: string; fromFolderId: string }[] }
   | { kind: 'moveFolder'; folderId: string; name: string; fromParentId: string }
-  | { kind: 'renameFolder'; folderId: string; oldName: string; newName: string };
+  | { kind: 'renameFolder'; folderId: string; oldName: string; newName: string }
+  /** Models that went to the app trash together; the undo brings exactly these back. */
+  | { kind: 'trashFiles'; fileIds: string[] };
 
 export function pushUndoStep(stack: readonly UndoStep[], step: UndoStep): UndoStep[] {
   return [...stack, step].slice(-MAX_UNDO_STEPS);
@@ -61,12 +63,37 @@ export interface MoveBatchInfo {
   summary: MoveSummary;
 }
 
+/** One model of a batch restore, as `restore_files` reports it. */
+export interface RestoreFileResult {
+  id: string;
+  /** "renamed": back in its folder under a new name, because the old name is taken there. */
+  status: 'restored' | 'renamed' | 'failed';
+  /** A reason code of the reason table, or (web) the server's refusal as text. */
+  reason?: string;
+  companionsKeptInTrash?: number;
+}
+
+export function restoreOutcome(results: readonly RestoreFileResult[], total: number): UndoOutcome {
+  const back = results.filter((result) => result.status !== 'failed');
+  return {
+    kind: 'restore', ok: back.length === total, count: back.length, total,
+    renamed: back.filter((result) => result.status === 'renamed').length,
+    companionsKept: back.reduce((sum, result) => sum + (result.companionsKeptInTrash ?? 0), 0),
+    reason: results.find((result) => result.status === 'failed')?.reason,
+  };
+}
+
 export interface UndoOutcome {
-  kind: 'files' | 'folderMove' | 'rename';
+  /** "restore": models brought back from the trash (undo of a delete, or "Restore all"). */
+  kind: 'files' | 'folderMove' | 'rename' | 'restore';
   ok: boolean;
-  /** Files put back (kind "files"). */
+  /** Files put back (kind "files") or brought back from the trash (kind "restore"). */
   count?: number;
   total?: number;
+  /** Of `count`: back under a new name because the old one is taken (kind "restore"). */
+  renamed?: number;
+  /** Companion files that stayed in the trash although their model came back (kind "restore"). */
+  companionsKept?: number;
   /** Folder name for folder steps; for a rename the name before the undo. */
   name?: string;
   /** For a rename: the name restored by the undo. */
@@ -86,6 +113,8 @@ export interface MoveToastState {
   collection?: 'added' | 'already';
   blocked?: FolderMoveBlock;
   batch?: MoveBatchInfo;
+  /** Models were moved to the app trash; replaces the "from → to" line. */
+  trashed?: { count: number };
   undo?: UndoOutcome;
   /** An undo step was recorded for this action, so the toast offers it. */
   canUndo?: boolean;

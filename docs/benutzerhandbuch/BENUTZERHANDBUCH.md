@@ -389,7 +389,7 @@ without clearing the query. Open "Keyboard shortcuts and tips" with `?`, the hel
 header or Settings → General → Controls. Settings → General → Controls → "Single-key shortcuts" disables shortcuts
 such as `/` and `?`; Ctrl/Cmd shortcuts remain available. With single-key shortcuts enabled, `M`
 moves the selected models to a folder. `F2` renames the focused folder in the folder tree, and
-Ctrl+Z (Cmd+Z on macOS) undoes the last move or folder rename (see
+Ctrl+Z (Cmd+Z on macOS) undoes the last move, folder rename or move to the trash (see
 [Moving models and managing folders](#moving-models-and-managing-folders)).
 
 Screen readers announce model cards and list rows with the name and the selection state, and
@@ -432,7 +432,8 @@ spare part, lamp and small. The German name is what is stored; names you typed b
   folder or the file is missing on disk). Moved files keep the permissions and modification time
   of the original.
 - **Undo:** "Undo" in the notice, or Ctrl+Z (Cmd+Z on macOS), takes back moving models, moving
-  folders and renaming folders, several steps in a row, as long as the app is running.
+  folders, renaming folders and moving models to the trash, several steps in a row, as long as
+  the app is running.
 - **Rename a folder:** in the folder tree, right-click a folder and choose "Rename", or press
   `F2`. The folder is renamed on disk too, and its models are carried along. The name must not
   contain "/" or "\". Renaming or moving a folder also carries files whose catalog entry is not
@@ -1158,6 +1159,15 @@ during that time:
 ![Trash with two deleted models](bilder/en/13-papierkorb.png)
 
 "Empty trash" top right removes everything it contains immediately and permanently.
+
+Deleted by mistake? Right after moving models to the trash (one model, a selection or a whole
+folder), the notice at the bottom offers "Undo" for 15 seconds, and Ctrl+Z (Cmd+Z on macOS) does
+the same afterwards: exactly these models come back to their folders, with their tags,
+collections, bundle, print log and companion files. If the old name is taken in the meantime, the
+desktop app brings the model back as "name (wiederhergestellt)" and says so; in the web interface
+it stays in the trash. A model that cannot come back stays in the trash and the notice says why.
+In the desktop app, "Restore all" next to "Empty trash" brings back everything in the trash at
+once.
 
 Models of a folder that you moved to the trash with "Move to trash …" and models you removed with
 the sync appear here as well. Restoring a model recreates its folder if it no longer exists, so
@@ -1998,7 +2008,8 @@ Im Suchfeld verlässt Escape das Feld, ohne den Suchtext zu löschen. "Tastenkü
 Einstellungen → Allgemein → Bedienung → "Einzeltasten-Kürzel" schaltet Kürzel wie `/` und `?` ab.
 Strg/Cmd-Kürzel bleiben verfügbar. Sind Einzeltasten-Kürzel eingeschaltet, verschiebt `M` die
 ausgewählten Modelle in einen Ordner. `F2` benennt den fokussierten Ordner im Ordnerbaum um, und
-Strg+Z (Cmd+Z unter macOS) macht das letzte Verschieben oder Umbenennen eines Ordners rückgängig
+Strg+Z (Cmd+Z unter macOS) macht das letzte Verschieben, Umbenennen eines Ordners oder „In den
+Papierkorb“ rückgängig
 (siehe [Modelle verschieben und Ordner verwalten](#modelle-verschieben-und-ordner-verwalten)).
 
 Screenreader sagen Modellkarten und Listenzeilen mit Namen und Auswahlstatus an und nennen die
@@ -2043,8 +2054,8 @@ Name; von Hand getippte Namen wie „lid“ oder „couvercle“ werden mit „d
   der Festplatte fehlt). Verschobene Dateien behalten Berechtigungen und Änderungszeit der
   Originaldatei.
 - **Rückgängig:** „Rückgängig“ im Hinweis oder Strg+Z (Cmd+Z unter macOS) nimmt das Verschieben
-  von Modellen, das Verschieben von Ordnern und das Umbenennen von Ordnern zurück, auch mehrere
-  Schritte hintereinander, solange die App läuft.
+  von Modellen, das Verschieben von Ordnern, das Umbenennen von Ordnern und „In den Papierkorb“
+  zurück, auch mehrere Schritte hintereinander, solange die App läuft.
 - **Ordner umbenennen:** Im Ordnerbaum einen Ordner per Rechtsklick auf „Umbenennen“ wählen oder
   `F2` drücken. Der Ordner wird auch auf der Festplatte umbenannt, seine Modelle wandern mit. Der
   Name darf weder „/“ noch „\“ enthalten. Beim Umbenennen oder Verschieben eines Ordners wandern
@@ -2827,6 +2838,15 @@ lassen sich in dieser Zeit wiederherstellen:
 ![Papierkorb mit zwei gelöschten Modellen](bilder/13-papierkorb.png)
 
 Über "Papierkorb leeren" oben rechts entfernst du alle enthaltenen Modelle sofort und endgültig.
+
+Versehentlich gelöscht? Direkt nach „In den Papierkorb“ (ein Modell, eine Auswahl oder ein ganzer
+Ordner) bietet der Hinweis unten 15 Sekunden lang „Rückgängig“ an, und Strg+Z (Cmd+Z unter macOS)
+tut danach dasselbe: Genau diese Modelle kommen in ihre Ordner zurück, mit Tags, Sammlungen,
+Bündel, Druckprotokoll und Begleitdateien. Ist der alte Name inzwischen vergeben, holt die
+Desktop-App das Modell als „Name (wiederhergestellt)“ zurück und sagt das dazu; in der
+Weboberfläche bleibt es im Papierkorb. Ein Modell, das nicht zurückkommen kann, bleibt im
+Papierkorb, und der Hinweis nennt den Grund. In der Desktop-App holt „Alle wiederherstellen“
+neben „Papierkorb leeren“ alles auf einmal aus dem Papierkorb zurück.
 
 Hier erscheinen auch Modelle eines Ordners, den du mit „In den Papierkorb legen …“ gelöscht hast,
 und Modelle, die der Abgleich entfernt hat. Stellst du ein Modell wieder her, legt die App seinen
