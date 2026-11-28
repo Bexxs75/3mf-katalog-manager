@@ -2154,6 +2154,7 @@ export const de: Translations = {
   bugReportLogPreviewLabel: 'Vorschau des Protokolls',
   unexpectedErrorTitle: 'Etwas ist schiefgelaufen',
   unexpectedErrorText: 'Der Fehler steht im Protokoll.',
+  unexpectedErrorWebText: "Details stehen in der Browser-Konsole (F12). Bitte melde den Fehler mit diesem Text.",
   reportProblemLink: 'Problem melden',
   errorBoundaryReload: 'Neu laden',
   sfDescription: "Ordner, in denen neue Modelle auftauchen (z. B. Downloads). Die App durchsucht sie, wenn du „Quellordner nach neuen Dateien durchsuchen“ wählst.",
