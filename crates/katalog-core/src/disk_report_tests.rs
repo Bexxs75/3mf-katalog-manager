@@ -113,6 +113,24 @@ fn an_unreachable_root_is_flagged_and_skipped() {
     assert_eq!(r.roots[0].status, RootStatus::Unreachable);
 }
 
+/// Issue #99 on the web: a deleted folder root is named as not checked, the other root is
+/// still compared, and nothing below the deleted one is offered as missing.
+#[test]
+fn a_deleted_root_does_not_hold_up_the_other_root() {
+    let base = dir("dr-two-roots");
+    let (a, b) = (base.join("a"), base.join("b"));
+    touch(&a.join("there.3mf"));
+    touch(&a.join("new.3mf"));
+    let snapshot = Snapshot {
+        models: vec![model(1, &a.join("there.3mf"), true), model(2, &a.join("gone.3mf"), true), model(3, &b.join("x.3mf"), true)],
+        companions: vec![],
+    };
+    let r = report(&snapshot, &[&a, &b]);
+    assert_eq!(r.roots.iter().map(|r| (r.name.as_str(), r.status)).collect::<Vec<_>>(), vec![("a", RootStatus::Ok), ("b", RootStatus::Unreachable)]);
+    assert_eq!(r.missing_models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["2"]);
+    assert_eq!(r.new_files.iter().map(|f| f.relative_path.as_str()).collect::<Vec<_>>(), vec!["new.3mf"]);
+}
+
 #[test]
 fn nested_roots_do_not_duplicate_entries() {
     let outer = dir("dr-nest");

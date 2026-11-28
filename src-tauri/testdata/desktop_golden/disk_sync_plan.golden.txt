@@ -100,6 +100,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -144,8 +145,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -274,6 +277,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 1,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -311,10 +315,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 3,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "7"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -375,6 +381,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 1,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }

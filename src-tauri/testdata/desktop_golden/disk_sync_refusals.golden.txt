@@ -76,6 +76,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -110,8 +111,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -201,6 +204,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -231,8 +235,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -257,10 +263,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "4"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -316,6 +324,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -426,6 +435,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -458,11 +468,13 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 2,
           "renamedIds": [
             "4",
             "6"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -564,6 +576,7 @@
           ],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -587,10 +600,12 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 1,
           "renamedIds": [
             "5"
-          ]
+          ],
+          "skippedRoots": []
         }
       }
     },
@@ -656,6 +671,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -679,8 +695,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 4,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -738,6 +756,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -749,21 +768,36 @@
       "ok": {
         "fsCalls": {
           "Canonicalize": 8,
-          "Metadata": 7,
-          "ReadDir": 4,
-          "SymlinkMetadata": 34
+          "Metadata": 11,
+          "ReadDir": 5,
+          "SymlinkMetadata": 38
         },
         "logs": [],
         "value": {
           "duplicateFiles": [],
           "knownCopyCount": 0,
           "missingFiles": [],
-          "missingFolders": [],
+          "missingFolders": [
+            {
+              "id": "2",
+              "modelCount": 0,
+              "path": "<ROOT>/models/Basis",
+              "relativePath": "Basis",
+              "root": "<ROOT>/models"
+            }
+          ],
           "newFiles": [],
           "newFolders": [],
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [
+            {
+              "kind": "deleted",
+              "modelCount": 1,
+              "path": "<ROOT>/outside"
+            }
+          ],
           "unreachableRoots": [
             "<ROOT>/outside"
           ]
@@ -792,6 +826,13 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [
+            {
+              "kind": "empty",
+              "modelCount": 4,
+              "path": "<ROOT>/models"
+            }
+          ],
           "unreachableRoots": [
             "<ROOT>/models"
           ]
@@ -804,15 +845,23 @@
     "result": {
       "ok": {
         "fsCalls": {
-          "Canonicalize": 7,
+          "Canonicalize": 13,
           "Metadata": 1,
           "ReadDir": 1,
-          "SymlinkMetadata": 24
+          "SymlinkMetadata": 32
         },
         "logs": [],
-        "syncError": {
-          "code": "diskSyncRootUnreachable",
-          "paths": [
+        "value": {
+          "failedPaths": [],
+          "fileIds": [],
+          "folderIds": [],
+          "knownCopyCount": 0,
+          "notedCopyCount": 0,
+          "removedCount": 0,
+          "removedRoots": [],
+          "renamedCount": 0,
+          "renamedIds": [],
+          "skippedRoots": [
             "<ROOT>/models"
           ]
         }
@@ -825,7 +874,9 @@
       "ok": {
         "fsCalls": {
           "Canonicalize": 7,
-          "SymlinkMetadata": 24
+          "Metadata": 1,
+          "ReadDir": 1,
+          "SymlinkMetadata": 25
         },
         "logs": [],
         "value": {
@@ -838,6 +889,13 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [
+            {
+              "kind": "unreachable",
+              "modelCount": 4,
+              "path": "<ROOT>/models"
+            }
+          ],
           "unreachableRoots": [
             "<ROOT>/models"
           ]
