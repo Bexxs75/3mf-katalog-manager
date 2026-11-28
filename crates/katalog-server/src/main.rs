@@ -76,6 +76,9 @@ async fn run() -> Result<(), String> {
     let trusted_proxies = config.trusted_proxies.clone();
     if config.trust_proxy {
         eprintln!("Proxy-Header (X-Forwarded-For/-Proto) gelten nur von den Peers aus KATALOG_TRUSTED_PROXIES; alle anderen Peers werden mit ihrer eigenen Adresse behandelt.");
+        for warning in config.trusted_proxies.loopback_warnings(bind) {
+            eprintln!("WARNUNG: KATALOG_TRUSTED_PROXIES: {warning}");
+        }
         for net in config.trusted_proxies.broad_entries() {
             eprintln!("WARNUNG: KATALOG_TRUSTED_PROXIES enthält das breite Netz {net}. Wer aus diesem Netz verbindet, kann X-Forwarded-For frei setzen und damit die Anmeldesperre pro Client umgehen. Empfohlen: nur die feste Adresse des Proxys (IPv4 /32, IPv6 /128).");
         }
