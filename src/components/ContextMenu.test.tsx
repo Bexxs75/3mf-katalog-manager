@@ -103,6 +103,24 @@ it.each([19, 20])('context menu removal of %i models highlights the count and as
   await waitFor(() => expect(onRemove).toHaveBeenCalledOnce());
 });
 
+it.each([19, 20])('context menu trash of %i models asks for the tick from 20 on, on the button and on the submit (issue #100)', async (n) => {
+  const onDelete = vi.fn().mockResolvedValue(undefined);
+  const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+  render(<LanguageProvider><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+    onDelete={onDelete} onRemove={vi.fn()} inQueue={false} onToggleQueue={() => {}}
+    printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={ids} currentName="Cube.stl" onRename={async () => {}} initialView="confirmDelete" /></LanguageProvider>);
+  const trash = screen.getByRole('button', { name: 'In den Papierkorb' });
+  if (n >= 20) {
+    expect(trash).toBeDisabled();
+    fireEvent.click(trash);
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${n} Modelle in den Papierkorb legen` }));
+    expect(trash).toBeEnabled();
+  } else expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(trash);
+  await waitFor(() => expect(onDelete).toHaveBeenCalledOnce());
+});
+
 function renderKeyboardMenu() {
   const onDelete = vi.fn();
   const onRemove = vi.fn().mockResolvedValue(undefined);

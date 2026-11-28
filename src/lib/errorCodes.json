@@ -223,6 +223,7 @@
     "onlyWebAddresses",
     "logPreviewExpired",
     "removalBackupFailed",
+    "removalBackupTooLarge",
     "updateBackupFolderMissing",
     "gcodeFileUnreadable",
     "bgcodeNotBgcode",
