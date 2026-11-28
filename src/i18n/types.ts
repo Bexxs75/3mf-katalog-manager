@@ -381,6 +381,17 @@ export interface Translations {
   diskSyncFolderModels: PluralForms;
   diskSyncRemoved: PluralForms;
   diskSyncSkipped: PluralForms;
+  diskSyncUnavailableHeading: string;
+  diskSyncUnavailableCount: PluralForms;
+  diskSyncUnavailableDeleted: string;
+  diskSyncUnavailableUnreachable: string;
+  diskSyncUnavailableEmpty: string;
+  diskSyncRootSkip: string;
+  diskSyncRootRemove: PluralForms;
+  diskSyncRootRemoveAnyway: string;
+  diskSyncRootConfirm: PluralForms;
+  diskSyncRootRemoveHint: string;
+  diskSyncSkippedRoots: string;
   diskSyncTrashBlocked: PluralForms;
   diskSyncSelectAll: string;
   diskSyncSelectNone: string;
