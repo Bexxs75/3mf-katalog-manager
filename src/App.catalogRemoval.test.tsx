@@ -86,7 +86,7 @@ it('removes a bulk selection through the new command and clears the toolbar', as
   await act(async () => { render(<LanguageProviderWithDiagnostics><UiDensityProvider><App /></UiDensityProvider></LanguageProviderWithDiagnostics>); });
   fireEvent.click(screen.getAllByRole('checkbox')[0]);
   clickBulkMore('Aus Katalog entfernen');
-  expect(screen.getByText('1 Modell aus dem Katalog entfernen?')).toBeTruthy();
+  expect(screen.getByTestId('bulk-remove-question')).toHaveTextContent('1 Modell aus dem Katalog entfernen?');
   fireEvent.click(screen.getByText('Entfernen'));
   await waitFor(() => expect(screen.queryAllByText('Cube.stl')).toHaveLength(0));
   expect(screen.queryByRole('menuitem', { name: 'Aus Katalog entfernen' })).toBeNull();

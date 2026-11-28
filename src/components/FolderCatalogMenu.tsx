@@ -16,6 +16,7 @@ import { toAppError, type AppError } from '../lib/errors';
 import { ErrorText } from '../diagnostics/ErrorText';
 import { CatalogActionDialog, catalogActionBase, catalogActionButton } from './CatalogActionDialog';
 import { FolderTrashDialog } from './FolderTrashDialog';
+import { BulkDeleteTick, HighlightedCount, useBulkDeleteTick } from './BulkDeleteSafeguard';
 import type { FolderTrashResult } from '../types';
 
 type MenuProps = { folderId: string; name: string; x: number; y: number; onClose: () => void; onRemoved: () => void; onTrashed?: (result: FolderTrashResult) => void; onRename?: () => void; returnFocus: RefObject<HTMLElement | null>; folders?: Folder[] };
@@ -33,6 +34,8 @@ function DesktopFolderCatalogMenu({ folderId, name, x, y, onClose, onRemoved, on
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
+  // Removing from the catalog is final; from 20 models on it needs the extra tick (issue #100).
+  const removeTick = useBulkDeleteTick(summary?.modelCount ?? 0, dialog);
   const closeRef = useRef(onClose); closeRef.current = onClose;
   useEffect(() => {
     if (dialog || trashDialog) return;
@@ -68,14 +71,16 @@ function DesktopFolderCatalogMenu({ folderId, name, x, y, onClose, onRemoved, on
   return <CatalogActionDialog title={t('removeFolderQuestion').replace('{name}', displayName(summary?.name ?? name))} onClose={() => { if (!busy) onClose(); }} returnFocus={returnFocus}>
     {summary && <ul className="list-disc pl-5 space-y-1">
       <li>{formatCount(t('removeFolderList'), summary.subfolderCount).replace('{name}', displayName(summary.name))}</li>
-      <li>{formatCount(t('removeFolderModels'), summary.modelCount)}</li>
+      <li data-testid="folder-remove-models"><HighlightedCount sentence={formatCount(t('removeFolderModels'), summary.modelCount)} count={summary.modelCount} /></li>
     </ul>}
-    <p className="text-[var(--good)] font-semibold">{t('removeFolderSafe')}</p>
+    <p className="font-semibold">{t('removeModelHint')}</p>
     <p>{t('removeFolderReimport')}</p>
+    {summary && <BulkDeleteTick count={summary.modelCount} ticked={removeTick.ticked} onChange={removeTick.setTicked} disabled={busy} label="removeCatalogTickLabel" />}
     {error && <div role="alert"><ErrorText error={error} /></div>}
     <div className="flex gap-2 justify-end">
       <button data-initial-focus className={catalogActionButton} disabled={busy} onClick={onClose}>{t('cancel')}</button>
-      <button className={`${catalogActionBase} hover:bg-[var(--panel-2)] hover:text-[var(--ink)] border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]`} disabled={busy || !summary} {...lockProps} onClick={async () => {
+      <button className={`${catalogActionBase} hover:bg-[var(--panel-2)] hover:text-[var(--ink)] border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]`} disabled={busy || !summary || removeTick.blocked} {...lockProps} onClick={async () => {
+        if (removeTick.blocked) return;
         setBusy(true); setError(null);
         try { await invoke('remove_folder_from_catalog', { folderId }); onRemoved(); onClose(); }
         catch (e) { setError(toAppError(e)); setBusy(false); }
@@ -97,6 +102,7 @@ function WebFolderCatalogMenu({ folderId, name, x, y, onClose, onRemoved, onTras
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState('');
+  const removeTick = useBulkDeleteTick(summary?.modelCount ?? 0, action);
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (action || trashDialog || !canManage) return;
@@ -127,7 +133,7 @@ function WebFolderCatalogMenu({ folderId, name, x, y, onClose, onRemoved, onTras
   const needsPassword = action === 'remove' && !!summary && summary.modelCount > 0;
   const submit = async () => {
     if (busy || jobActive || !canManageFiles()) return;
-    if (action === 'remove' && !summary) return;
+    if (action === 'remove' && (!summary || removeTick.blocked)) return;
     if (needsPassword && !password) return;
     if (action === 'move' && !targets.some(folder => folder.id === target)) return;
     setBusy(true); setError(null);
@@ -146,11 +152,12 @@ function WebFolderCatalogMenu({ folderId, name, x, y, onClose, onRemoved, onTras
     {action === 'move' && <label>{t('webFileTarget')}<Select data-initial-focus value={target} disabled={busy} onValueChange={value => setTarget(value)} className="block w-full border p-2 bg-[var(--panel)]"><option value="">—</option>{targets.map(folder => <option key={folder.id} value={folder.id}>{displayName(folder.name)}</option>)}</Select></label>}
     {(action === 'move' || action === 'rename') && <p>{t('folderOpContents')}</p>}
     {action === 'remove' && <>
-      {summary ? <ul><li>{formatCount(t('removeFolderList'), summary.subfolderCount).replace('{name}', displayName(summary.name))}</li><li>{formatCount(t('removeFolderModels'), summary.modelCount)}</li></ul> : <p>{t('folderOpLoading')}</p>}
-      <p>{t('removeFolderSafe')}</p><p>{t('removeFolderReimport')}</p>
+      {summary ? <ul><li>{formatCount(t('removeFolderList'), summary.subfolderCount).replace('{name}', displayName(summary.name))}</li><li data-testid="folder-remove-models"><HighlightedCount sentence={formatCount(t('removeFolderModels'), summary.modelCount)} count={summary.modelCount} /></li></ul> : <p>{t('folderOpLoading')}</p>}
+      <p className="font-semibold">{t('removeModelHint')}</p><p>{t('removeFolderReimport')}</p>
+      {summary && <BulkDeleteTick count={summary.modelCount} ticked={removeTick.ticked} onChange={removeTick.setTicked} disabled={busy} label="removeCatalogTickLabel" />}
       {needsPassword && <div><p>{t('removeFolderPasswordHint')}</p><label className="block">{t('webFilePassword')}<input type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" value={password} disabled={busy} onChange={event => setPassword(event.target.value)} className="block w-full border p-2 bg-[var(--panel)]" /></label></div>}
     </>}
     {error && <p role="alert">{error}</p>}
-    <div className="flex justify-end gap-2"><button className={catalogActionButton} disabled={busy} onClick={onClose}>{t('cancel')}</button><button className={catalogActionButton} disabled={busy || jobActive || (action === 'remove' && !summary) || (needsPassword && !password) || (action === 'move' && !target) || ((action === 'create' || action === 'rename') && !draft.trim())} onClick={() => void submit()}>{t('folderOpConfirm')}</button></div>
+    <div className="flex justify-end gap-2"><button className={catalogActionButton} disabled={busy} onClick={onClose}>{t('cancel')}</button><button className={catalogActionButton} disabled={busy || jobActive || (action === 'remove' && (!summary || removeTick.blocked)) || (needsPassword && !password) || (action === 'move' && !target) || ((action === 'create' || action === 'rename') && !draft.trim())} onClick={() => void submit()}>{t('folderOpConfirm')}</button></div>
   </CatalogActionDialog>;
 }

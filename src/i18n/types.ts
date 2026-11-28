@@ -874,7 +874,6 @@ export interface Translations {
   removeFolderQuestion: string;
   removeFolderList: PluralForms;
   removeFolderModels: PluralForms;
-  removeFolderSafe: string;
   removeFolderPasswordHint: string;
   removeFolderReimport: string;
   renameFolder: string;
@@ -1748,6 +1747,7 @@ export interface Translations {
   bulkDeleteConfirmQuestion: PluralForms;
   bulkDeleteTrashHint: string;
   bulkDeleteTickLabel: string;
+  removeCatalogTickLabel: string;
   bulkDeleteFailed: PluralForms;
   bulkDeleteFailedMore: string;
   bulkDeleteFailedDismiss: string;

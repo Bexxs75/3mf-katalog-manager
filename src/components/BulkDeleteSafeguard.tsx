@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLanguage, useT } from '../i18n/LanguageContext';
 
-/** Moving at least this many models to the trash at once needs an extra tick (issue #100). */
+/** Trashing or removing at least this many models at once needs an extra tick (issue #100). */
 export const BULK_DELETE_EXTRA_CONFIRM_FROM = 20;
 
 /** Shows the count inside a confirmation sentence in bold accent colour, so it cannot be overlooked. */
@@ -24,15 +24,18 @@ export function useBulkDeleteTick(count: number, resetKey: unknown) {
   return { needsTick, ticked, setTicked, blocked: needsTick && !ticked };
 }
 
-/** The extra checkbox; renders nothing below the threshold. */
-export function BulkDeleteTick({ count, ticked, onChange, disabled }: { count: number; ticked: boolean; onChange: (ticked: boolean) => void; disabled?: boolean }) {
+/** The extra checkbox; renders nothing below the threshold. `label` names the action it confirms. */
+export function BulkDeleteTick({ count, ticked, onChange, disabled, label = 'bulkDeleteTickLabel' }: {
+  count: number; ticked: boolean; onChange: (ticked: boolean) => void; disabled?: boolean;
+  label?: 'bulkDeleteTickLabel' | 'removeCatalogTickLabel';
+}) {
   const t = useT();
   const { language } = useLanguage();
   if (count < BULK_DELETE_EXTRA_CONFIRM_FROM) return null;
   return (
     <label className="flex items-center gap-2 text-small font-medium text-[var(--ink)] cursor-pointer">
       <input type="checkbox" checked={ticked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      {t('bulkDeleteTickLabel').replace('{count}', new Intl.NumberFormat(language).format(count))}
+      {t(label).replace('{count}', new Intl.NumberFormat(language).format(count))}
     </label>
   );
 }
