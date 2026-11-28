@@ -1,7 +1,14 @@
 name: Build Linux AppImage (with STEP preview)
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      preview:
+        type: boolean
+        default: true
+      version:
+        type: string
+        default: "0.20.0-1"
   # Also called by release.yml, which builds every variant in one run, and by
   # preview.yml, which builds the separately installed test app.
   workflow_call:
