@@ -41,13 +41,10 @@ describe('ContextMenu "Teilen …"', () => {
     expect(await screen.findByRole('button', { name: de.splitterMenuSplit })).toBeInTheDocument();
   });
 
-  it.each([
-    ['not installed', status({ state: 'notInstalled', installedVersion: null })],
-    ['not available here', status({ available: false })],
-  ])('still shows the entry when the add-on is %s (the splitter area explains it)', async (_name, value) => {
-    vi.mocked(api.getAddonStatus).mockResolvedValue(value);
+  it('does not depend on any add-on status', async () => {
     renderMenu();
-    expect(await screen.findByRole('button', { name: de.splitterMenuSplit })).toBeInTheDocument();
+    await screen.findByRole('button', { name: de.splitterMenuSplit });
+    expect(api.getAddonStatus).not.toHaveBeenCalled();
   });
 
   it('has no entry for several files', async () => {

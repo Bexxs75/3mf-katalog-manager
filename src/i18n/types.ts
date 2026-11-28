@@ -2778,7 +2778,6 @@ export interface Translations {
   settingsSecAddons: string;
   settingsHelpAddons: string;
   splitterName: string;
-  splitterMenuSplit: string;
   addonSplitterDesc: string;
   addonDownloadNote: string;
   addonStatusLabel: string;
@@ -2824,6 +2823,7 @@ export interface Translations {
   splitterAreaEmptyText: string;
   splitterAreaUnavailableTitle: string;
   splitterAreaUnavailableText: string;
+  splitterMenuSplit: string;
   splitterRetry: string;
   splitterGoToAddons: string;
   splitterClose: string;

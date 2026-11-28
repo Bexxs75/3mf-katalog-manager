@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { SplitterWorkspace } from './SplitterWorkspace';
 
 // The window around the content is gone; the content is tested in a plain shell.
-function SplitterDialog(props: { fileId: string; modelName: string; onClose: () => void; onSaved?: (s: splitter.SavedParts) => void }) {
+function SplitterDialog(props: { fileId: string; modelName: string; onClose?: () => void; areaMode?: boolean; onSaved?: (s: splitter.SavedParts) => void }) {
   return <SplitterWorkspace {...props} shell={({ body, footer }: { body: ReactNode; footer: ReactNode }) => <section aria-label={de.splitTitle}>{body}{footer}</section>} />;
 }
 import { de } from '../i18n/de';
@@ -285,4 +285,17 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   expect(splitter.discardSplit).toHaveBeenCalledWith('s1');
   expect(splitter.discardSplit).toHaveBeenCalledWith('connectors-session');
   expect(splitter.discardSplit).toHaveBeenCalledWith('fit-session');
+});
+
+it('in the splitter area a failing engine start shows the message with retry, greys out the tools and offers no add-on link', async () => {
+  vi.mocked(addons.getSplitterEngineInfo).mockReset().mockRejectedValueOnce({ message: 'engineStartFailed' }).mockResolvedValue(info);
+  render(<LanguageProvider><SplitterDialog fileId="7" modelName="Turm.3mf" areaMode /></LanguageProvider>);
+  expect(await screen.findByText(de.splitterAreaUnavailableTitle)).toBeInTheDocument();
+  expect(screen.getByText(de.splitterAreaUnavailableText)).toBeInTheDocument();
+  for (const tab of screen.getAllByRole('tab')) expect(tab).toBeDisabled();
+  expect(screen.queryByText(de.splitterGoToAddons)).toBeNull();
+  expect(screen.queryByRole('button', { name: de.splitterClose })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: de.splitterRetry }));
+  await waitFor(() => expect(screen.queryByText(de.splitterAreaUnavailableTitle)).toBeNull());
+  expect(await screen.findByRole('button', { name: de.splitRun })).toBeEnabled();
 });

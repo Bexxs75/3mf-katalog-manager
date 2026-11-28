@@ -63,8 +63,8 @@ interface Props {
   onSaved?: (saved: SavedParts) => void;
   /** Wraps body and footer: the dialog puts them in its window, the area puts them on the page. */
   shell: (parts: SplitterShellParts) => ReactNode;
-  /** Area only: when the engine does not start, the tools are greyed out and this opens the add-on settings. */
-  onGoToAddons?: () => void;
+  /** Area only: when the engine does not start, the tools are greyed out and a message with a retry is shown. */
+  areaMode?: boolean;
 }
 
 /**
@@ -73,7 +73,7 @@ interface Props {
  * export) takes the place of the tabs. Previous sessions remain available for connectors
  * until the component unmounts. Used by the dialog and by the splitter area.
  */
-export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, onGoToAddons }: Props) {
+export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, areaMode }: Props) {
   const t = useT();
   const id = useId();
   const [engine, setEngine] = useState<Engine>({ status: 'loading' });
@@ -148,7 +148,7 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
   const canCut = engine.status === 'ready' && engine.info.commands.includes('cut_plane');
   const running = phase.kind === 'running' || operationBusy;
 
-  const toolsBlocked = !!onGoToAddons && engine.status === 'failed';
+  const toolsBlocked = !!areaMode && engine.status === 'failed';
   const retry = useCallback(() => { (closeRef.current ?? setupFocusRef.current)?.focus(); setAttempt(n => n + 1); }, []);
 
   const startCut = () => {
@@ -250,7 +250,6 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
       ) : (
         <>
           {(engine.status === 'failed' || geometry.status === 'failed') && <button type="button" className={catalogActionButton} onClick={retry}>{t('splitterRetry')}</button>}
-          {toolsBlocked && <button type="button" className={catalogActionButton} onClick={onGoToAddons}>{t('splitterGoToAddons')}</button>}
           {running
             ? <button type="button" className={catalogActionButton} onClick={() => void cancelSplit()}>{t('splitCancelRun')}</button>
             : tool === 'plane' ? <button ref={setupFocusRef} type="button" className={primaryButton} onClick={startCut}
@@ -284,7 +283,11 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
 
           <div className="min-w-0 space-y-3">
             {engine.status === 'loading' && <p role="status" className="m-0 text-small">{t('splitterStarting')}</p>}
-            {engine.status === 'failed' && <p role="alert" className="m-0 text-small text-[var(--crit)] break-words">{t('splitEngineUnavailable')}</p>}
+            {toolsBlocked && <div role="alert" className="space-y-1">
+              <p className="m-0 text-small font-semibold">{t('splitterAreaUnavailableTitle')}</p>
+              <p className="m-0 text-small text-[var(--ink-2)]">{t('splitterAreaUnavailableText')}</p>
+            </div>}
+            {engine.status === 'failed' && !toolsBlocked && <p role="alert" className="m-0 text-small text-[var(--crit)] break-words">{t('splitEngineUnavailable')}</p>}
             {engine.status === 'ready' && !canCut && <p role="alert" className="m-0 text-small text-[var(--crit)]">{t('splitNoCutCommand')}</p>}
 
             {phase.kind === 'running' && (

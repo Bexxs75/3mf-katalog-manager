@@ -959,7 +959,7 @@ export default function App() {
               onOpenBundleSuggestions={suggestions.openDialog}
             />
           ) : mainView === 'splitter' ? (
-            <SplitterView models={store.models} initialModel={splitterPreselect} onGoToAddons={() => openSettingsAt('addons')}
+            <SplitterView models={store.models} initialModel={splitterPreselect}
               onSaved={saved => { if (saved.imported) store.mergeImported(saved.imported); refreshBundles().catch(error => console.error('[bundles] refresh failed:', error)); }} />
           ) : mainView === 'thingiverse' ? (
             <ThingiverseView onOpenSettings={() => openSettingsAt('thingiverse')} />

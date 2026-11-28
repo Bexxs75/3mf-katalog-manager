@@ -1,37 +1,31 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useT } from '../i18n/LanguageContext';
-import { useAddonStatus } from '../hooks/useAddonStatus';
 import { displayName } from '../lib/displayName';
 import type { SavedParts } from '../lib/api/splitter';
 import type { ModelFile } from '../types';
-import { catalogActionButton } from './CatalogActionDialog';
 import { isSplittableType } from './SplitModelButton';
 import { SplitterWorkspace } from './SplitterWorkspace';
+
+type Chosen = { id: string; name: string };
 
 interface Props {
   models: ModelFile[];
   /** Model chosen by "Split model" in the detail view. */
-  initialModel?: { id: string; name: string } | null;
+  initialModel?: Chosen | null;
   onSaved?: (saved: SavedParts) => void;
-  onGoToAddons: () => void;
 }
 
 const TOOL_LABELS = ['splitToolPlane', 'splitToolColor', 'splitToolFit', 'splitToolConnectors'] as const;
 
 /**
- * The splitter as its own area: model list on the left, the splitter content next to it. The add-on being
- * missing is shown here instead of hiding the area, with the tools greyed out.
+ * The splitter as its own area: model list on the left, the splitter content next to it. The engine ships with
+ * the app; if it does not start, the content shows the message and greys out the tools.
  */
-export function SplitterView({ models, initialModel, onSaved, onGoToAddons }: Props) {
+export function SplitterView({ models, initialModel, onSaved }: Props) {
   const t = useT();
-  const { status, loading, error, refresh } = useAddonStatus();
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<{ id: string; name: string } | null>(initialModel ?? null);
+  const [selected, setSelected] = useState<Chosen | null>(initialModel ?? null);
   useEffect(() => { if (initialModel) setSelected(initialModel); }, [initialModel]);
-
-  const ready = !!status && status.available && status.state === 'installed';
-  const unavailable = !ready && !loading && (!!error || !!status);
-  const retry = useCallback(() => { void refresh(); }, [refresh]);
 
   const list = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -63,14 +57,6 @@ export function SplitterView({ models, initialModel, onSaved, onGoToAddons }: Pr
       </aside>
 
       <main className="flex-1 min-w-0 min-h-0 overflow-y-auto p-4">
-        {unavailable && <section aria-labelledby="splitter-unavailable" className="mb-4 p-3 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel-2)] space-y-2">
-          <h3 id="splitter-unavailable" role="alert" className="m-0 text-body font-semibold">{t('splitterAreaUnavailableTitle')}</h3>
-          <p className="m-0 text-small text-[var(--ink-2)]">{t('splitterAreaUnavailableText')}</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={catalogActionButton} onClick={retry}>{t('splitterRetry')}</button>
-            <button type="button" className={catalogActionButton} onClick={onGoToAddons}>{t('splitterGoToAddons')}</button>
-          </div>
-        </section>}
         {!selected
           ? <section aria-labelledby="splitter-empty" className="space-y-3 max-w-[560px]">
             <h3 id="splitter-empty" className="m-0 text-body font-semibold">{t('splitterAreaEmptyTitle')}</h3>
@@ -79,14 +65,8 @@ export function SplitterView({ models, initialModel, onSaved, onGoToAddons }: Pr
               {TOOL_LABELS.map((label, n) => <li key={label} className="px-2 py-1 text-small font-semibold rounded-[3px] border border-[var(--line)] bg-[var(--panel-2)] text-[var(--ink-3)]"><span className="text-caption mr-1">{n + 1}</span>{t(label)}</li>)}
             </ul>
           </section>
-          : unavailable
-            ? <ul aria-label={t('splitToolsLabel')} className="m-0 p-0 list-none grid grid-cols-2 gap-2 max-w-[400px]">
-              {TOOL_LABELS.map((label, n) => <li key={label}><button type="button" disabled className="w-full min-h-9 px-2 py-1 text-left text-small font-semibold rounded-[3px] border border-[var(--line)] bg-[var(--panel-2)] text-[var(--ink-3)] opacity-60"><span className="text-caption mr-1">{n + 1}</span>{t(label)}</button></li>)}
-            </ul>
-            : ready
-              ? <SplitterWorkspace key={selected.id} fileId={selected.id} modelName={selected.name} onSaved={onSaved} onGoToAddons={onGoToAddons}
-                shell={({ body, footer }) => <div className="space-y-4">{body}{footer}</div>} />
-              : <p role="status" className="m-0 text-small">{t('splitterStarting')}</p>}
+          : <SplitterWorkspace key={selected.id} fileId={selected.id} modelName={selected.name} onSaved={onSaved} areaMode
+                shell={({ body, footer }) => <div className="space-y-4">{body}{footer}</div>} />}
       </main>
     </div>
   );
