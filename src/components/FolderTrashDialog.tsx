@@ -4,6 +4,7 @@ import { useImportLock } from '../hooks/ImportLockContext';
 import { useT, useFormatCount } from '../i18n/LanguageContext';
 import { toAppError, type AppError } from '../lib/errors';
 import { ErrorText } from '../diagnostics/ErrorText';
+import type { FolderTrashPartialError } from '../lib/fileOps';
 import { folderTrashSummary, trashFolder } from '../lib/api/folders';
 import { isReadOnly } from '../lib/readOnly';
 import type { FolderTrashResult, FolderTrashSummary } from '../types';
@@ -52,7 +53,16 @@ export function FolderTrashDialog({ folderId, name, onClose, onTrashed, returnFo
         if (trashTick.blocked) return;
         setBusy(true); setError(null);
         try { const result = await trashFolder(folderId, (done, total) => setProgress({ done, total })); onTrashed(result); onClose(); }
-        catch (e) { setError(toAppError(e)); setBusy(false); }
+        catch (e) {
+          // Blocks that went through before a later one failed are already in the trash: they get their
+          // notice and "Undo" now (once), and the refusal stays visible for the rest.
+          const partial = (e as Partial<FolderTrashPartialError> | null)?.partial;
+          setError(toAppError(e)); setBusy(false);
+          if (partial) {
+            onTrashed(partial);
+            folderTrashSummary(folderId).then(setSummary).catch(() => {});
+          }
+        }
       }}>{t('trashFolderConfirm')}</button>}
     </div>
   </CatalogActionDialog>;

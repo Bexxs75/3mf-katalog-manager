@@ -156,6 +156,19 @@ describe('folder trash dialog', () => {
     fireEvent.click(confirm);
     await waitFor(() => expect(onTrashed).toHaveBeenCalledOnce());
   });
+  it('gives the models of earlier blocks their notice once and still shows the error when a later block failed', async () => {
+    const partial: FolderTrashResult = { trashedModelCount: 200, trashedFileIds: ['1', '2'], failed: [], removedFolderCount: 0, keptOnDisk: [] };
+    mockBackend({ summary: { modelCount: 250 }, trash: () => Promise.reject({ expected: true, message: 'Block 2 abgelehnt', partial }) });
+    const { row, onTrashed } = setup();
+    await openDialog(row);
+    await screen.findByText('2 Unterordner');
+    tick(250);
+    fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb legen' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Block 2 abgelehnt');
+    expect(onTrashed).toHaveBeenCalledTimes(1);
+    expect(onTrashed).toHaveBeenCalledWith(partial);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
   it('cancel closes without trashing and returns focus to the folder row', async () => {
     mockBackend();
     const { row, onTrashed } = setup();
