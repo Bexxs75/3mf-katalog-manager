@@ -9,8 +9,9 @@ import { SplitErrorText } from './useSplitOperation';
 import { SplitPreview } from './SplitPreview';
 import type { ConnectorMarker } from '../../lib/connectorPlan';
 
-export function SplitResultPreview({ result, planes, spread, highlighted, markers }: {
+export function SplitResultPreview({ result, planes, spread, highlighted, markers, only, onOnly }: {
   result: SplitOutput; planes: CutPlane[]; spread: number; highlighted: number | null; markers?: ConnectorMarker[];
+  only?: 'a' | 'b' | null; onOnly?: (only: 'a' | 'b' | null) => void;
 }) {
   const t = useT();
   const [attempt, setAttempt] = useState(0);
@@ -48,7 +49,8 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
         direction = normalize(partCenter.map((value, k) => value - center[k]) as Vec3);
         if (direction.every(value => value === 0)) direction = [Math.cos(index * 2 * Math.PI / count), Math.sin(index * 2 * Math.PI / count), 0];
       }
-      const item = { index: 'parts' in result ? result.parts[index].index : index, firstMesh, meshCount: part.length, direction };
+      const side = 'parts' in result && planes.length ? result.parts[index].sides[0] : undefined;
+      const item = { index: 'parts' in result ? result.parts[index].index : index, firstMesh, meshCount: part.length, direction, side };
       firstMesh += part.length;
       return item;
     });
@@ -56,5 +58,5 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
   }, [state, result, planes, count]);
   if (error) return <div role="alert" className="p-4 text-small text-[var(--crit)]"><SplitErrorText error={error} /><button className={`${catalogActionButton} block mt-2`} onClick={() => setAttempt(n => n + 1)}>{t('splitterRetry')}</button></div>;
   if (!geometry) return <div role="status" className="p-4 text-small"><p>{t('splitLoadingParts')} · {done}/{count}</p><progress aria-label={t('splitLoadingParts')} className="w-full" max={count || 1} value={done} /></div>;
-  return <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={spread} showCaps={false} resultParts={geometry.parts} highlighted={highlighted} markers={markers} />;
+  return <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={spread} showCaps={false} resultParts={geometry.parts} highlighted={highlighted} markers={markers} only={only} onOnly={onOnly} />;
 }

@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useT } from '../i18n/LanguageContext';
 import { displayName } from '../lib/displayName';
+import { resolveDisplayImage } from '../lib/resolveDisplayImage';
+import { useModelImages } from '../hooks/useModelImages';
 import type { SavedParts } from '../lib/api/splitter';
 import { leaveKind, planLeave, type LeaveChoice, type LeaveGuard, type SplitterControl, type SplitterGuardState } from '../lib/splitterGuard';
 import type { ModelFile } from '../types';
 import { isSplittableType } from './SplitModelButton';
 import { SplitterWorkspace } from './SplitterWorkspace';
 import { SplitterLeaveDialog } from './splitter/SplitterLeaveDialog';
-import { TASKS } from './splitter/SplitTaskTiles';
+import { SplitterModelPicker } from './splitter/SplitterModelPicker';
+import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
+import type { Tool } from './splitter/ToolAction';
 
 type Chosen = { id: string; name: string };
 type Pending = { kind: 'running' | 'unsaved'; proceed: () => void };
 
 interface Props {
   models: ModelFile[];
-  /** Model chosen by "Split model" in the detail view. */
+  /** Model chosen by "Open in splitter" in the catalog. */
   initialModel?: Chosen | null;
   onSaved?: (saved: SavedParts) => void;
   /** After saving to the catalog: show the new models there. */
@@ -24,17 +28,17 @@ interface Props {
 }
 
 /**
- * The splitter as its own area: model list on the left (collapsible on narrow windows), the splitter
- * content next to it with a fixed action bar. The engine ships with the app; if it does not start, the
- * content shows the message and greys out the tools. Switching model or leaving with a running calculation
- * or an unsaved result asks first.
+ * The splitter as its own area. It works on one model: opened from the catalog ("Open in splitter")
+ * or picked here in a small dialog. Without a model it shows a large empty 3D area with the picker
+ * button and the tools greyed out. Changing the model or leaving with a running calculation or an
+ * unsaved result asks first.
  */
 export function SplitterView({ models, initialModel, onSaved, onShowInCatalog, leaveGuardRef }: Props) {
   const t = useT();
-  const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<Chosen | null>(initialModel ?? null);
-  const [listOpen, setListOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
   useEffect(() => { if (initialModel) setSelected(initialModel); }, [initialModel]);
+  const pickButton = useRef<HTMLButtonElement>(null);
 
   const control = useRef<SplitterControl | null>(null);
   const guardState = useRef<SplitterGuardState>({ running: false, unsaved: false });
@@ -72,65 +76,42 @@ export function SplitterView({ models, initialModel, onSaved, onShowInCatalog, l
   };
 
   const pick = (model: Chosen) => {
-    if (selected?.id === model.id) { setListOpen(false); return; }
-    requestLeave(() => { setSelected(model); setListOpen(false); });
+    setPicking(false);
+    if (selected?.id === model.id) return;
+    requestLeave(() => setSelected(model));
   };
 
-  const list = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return models
-      .filter(m => isSplittableType(m.fileType) && (!needle || displayName(m.name).toLowerCase().includes(needle)))
-      .sort((a, b) => displayName(a.name).localeCompare(displayName(b.name)));
-  }, [models, query]);
+  const splittable = useMemo(() => models
+    .filter(m => isSplittableType(m.fileType))
+    .sort((a, b) => displayName(a.name).localeCompare(displayName(b.name))), [models]);
+  const current = selected ? models.find(m => m.id === selected.id) : undefined;
+  const images = useModelImages(selected ? [selected.id] : []);
+  const image = current ? resolveDisplayImage(current, 'thumbnail', images.get(current.id)) : null;
+  const noModel = Object.fromEntries(TASKS.map(task => [task.id, 'splitToolNeedsModel'])) as Record<Tool, 'splitToolNeedsModel'>;
 
   return (
-    <div className="relative flex-1 min-h-0 flex flex-row">
-      <aside aria-label={t('splitterAreaPick')}
-        className={`${listOpen ? 'flex absolute inset-y-0 left-0 z-20 shadow-[var(--shadow)] min-[1100px]:static min-[1100px]:shadow-none' : 'hidden min-[1100px]:flex'} flex-none w-[280px] flex-col min-h-0 border-r border-[var(--line)] bg-[var(--panel)]`}>
-        <div className="p-3 space-y-2 border-b border-[var(--line)]">
-          <h2 className="m-0 text-body font-semibold">{t('railSplitter')}</h2>
-          <input type="search" value={query} onChange={e => setQuery(e.target.value)} aria-label={t('splitterAreaSearch')} placeholder={t('splitterAreaSearch')}
-            className="w-full h-8 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-small text-[var(--ink)]" />
-        </div>
-        {list.length === 0
-          ? <p className="m-0 p-3 text-small text-[var(--ink-2)]">{t('splitterAreaNoModels')}</p>
-          : <ul className="m-0 p-1 list-none overflow-y-auto min-h-0 flex-1">
-            {list.map(m => (
-              <li key={m.id}>
-                <button type="button" aria-pressed={selected?.id === m.id} onClick={() => pick({ id: m.id, name: m.name })}
-                  className={`w-full text-left px-2 py-1.5 rounded-[3px] text-small break-words cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${selected?.id === m.id ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold' : 'text-[var(--ink)] hover:bg-[var(--panel-2)]'}`}>
-                  {displayName(m.name)}
-                </button>
-              </li>
-            ))}
-          </ul>}
-      </aside>
-
-      <main className="flex-1 min-w-0 min-h-0 flex flex-col">
-        <div className="flex-none min-[1100px]:hidden px-4 py-2 border-b border-[var(--line)]">
-          <button type="button" aria-expanded={listOpen} onClick={() => setListOpen(open => !open)}
-            className="h-8 px-3 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-small font-semibold text-[var(--ink)] cursor-pointer hover:border-[var(--accent)]">
-            {t('splitterAreaPick')}{selected ? ` · ${displayName(selected.name)}` : ''}
-          </button>
-        </div>
-        {!selected
-          ? <section aria-labelledby="splitter-empty" className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 max-w-[560px]">
-            <h3 id="splitter-empty" className="m-0 text-body font-semibold">{t('splitterAreaEmptyTitle')}</h3>
-            <p className="m-0 text-small text-[var(--ink-2)]">{t('splitterAreaEmptyText')}</p>
-            <ul aria-label={t('splitToolsLabel')} className="m-0 p-0 list-none grid gap-2 border-0">
-              {TASKS.map(task => <li key={task.id} className="px-3 py-2 rounded-[3px] border border-[var(--line)] bg-[var(--panel-2)]">
-                <span className="block text-small font-semibold text-[var(--ink)]">{t(task.label)}</span>
-                <span className="block text-small text-[var(--ink-2)]">{t(task.hint)}</span>
-              </li>)}
-            </ul>
+    <div className="relative flex-1 min-h-0 flex flex-col">
+      {!selected
+        ? <div className="flex-1 min-h-0 flex flex-col overflow-y-auto min-[900px]:flex-row min-[900px]:overflow-hidden">
+          <section aria-labelledby="splitter-empty" className="relative flex-none min-h-[360px] min-[900px]:flex-1 min-[900px]:min-h-0 p-4 flex bg-[var(--plate,var(--panel-2))]">
+            <button ref={pickButton} type="button" onClick={() => setPicking(true)} aria-describedby="splitter-empty-text"
+              className="group flex-1 min-h-0 flex flex-col items-center justify-center gap-4 p-6 rounded-[6px] border-2 border-dashed border-[var(--line-strong)] bg-transparent text-center cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
+              <svg aria-hidden="true" viewBox="0 0 48 48" className="w-16 h-16 text-[var(--ink-3)] group-hover:text-[var(--accent)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+                <path d="M24 5l16 9v18l-16 9-16-9V14z" /><path d="M8 14l16 9 16-9M24 23v18" /><path d="M24 2v6" strokeDasharray="2 3" />
+              </svg>
+              <span id="splitter-empty" className="block text-title font-semibold text-[var(--ink)]">{t('splitterAreaEmptyTitle')}</span>
+              <span id="splitter-empty-text" className="block max-w-[520px] text-small text-[var(--ink-2)]">{t('splitterAreaEmptyText')}</span>
+              <span className="inline-flex items-center h-10 px-5 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink,white)] text-body font-semibold">{t('splitterPickFromCatalog')}</span>
+              <span className="block text-caption text-[var(--ink-2)]">{t('splitterEmptyOrHint')}</span>
+            </button>
           </section>
-          : <SplitterWorkspace key={selected.id} fileId={selected.id} modelName={selected.name} onSaved={onSaved} areaMode
-              controlRef={control} onGuardChange={onGuardChange} onShowInCatalog={onShowInCatalog}
-              shell={({ body, footer }) => <>
-                <div className="flex-1 min-h-0 overflow-y-auto p-4">{body}</div>
-                <div className="flex-none px-4 py-3 border-t border-[var(--line)] bg-[var(--panel)]">{footer}</div>
-              </>} />}
-      </main>
+          <aside aria-label={t('splitSidebarLabel')} className="flex-none p-3 space-y-4 min-[900px]:w-[360px] border-t min-[900px]:border-t-0 min-[900px]:border-l border-[var(--line)] bg-[var(--panel)]">
+            <SplitToolTiles selected={null} onPick={() => {}} locked={noModel} />
+          </aside>
+        </div>
+        : <SplitterWorkspace key={selected.id} fileId={selected.id} modelName={selected.name} modelImage={image} onSaved={onSaved}
+            controlRef={control} onGuardChange={onGuardChange} onShowInCatalog={onShowInCatalog} onChangeModel={() => setPicking(true)} />}
+      {picking && <SplitterModelPicker models={splittable} selectedId={selected?.id} onPick={pick} onClose={() => setPicking(false)} />}
       {pending && <SplitterLeaveDialog kind={pending.kind} busy={leaving} onChoose={choice => void choose(choice)} />}
     </div>
   );

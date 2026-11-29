@@ -73,6 +73,10 @@ describe('PlaneCutPanel with the preview', () => {
 
   it('keeps the tilt in a collapsed "Angled cut" block that explains the direction', () => {
     show(<Both />);
+    // Tilt, caps, kept parts and spread wait under "Advanced", closed for a plain plane.
+    const advanced = screen.getByText(de.splitAdvanced).closest('details')!;
+    expect(advanced).not.toHaveAttribute('open');
+    advanced.open = true;
     const toggle = screen.getByRole('button', { name: de.splitTiltBlock });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByLabelText(de.splitTilt)).not.toBeVisible();
@@ -89,6 +93,7 @@ describe('PlaneCutPanel with the preview', () => {
 
   it('opens the block for a tilted plane and names the tilt while closed', () => {
     show(<Both tilt={20} />);
+    expect(screen.getByText(de.splitAdvanced).closest('details')).toHaveAttribute('open');
     const toggle = screen.getByRole('button', { name: new RegExp(de.splitTiltBlock) });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(toggle);

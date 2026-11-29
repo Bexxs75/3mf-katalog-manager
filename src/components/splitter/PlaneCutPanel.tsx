@@ -8,6 +8,7 @@ import { applyKeyMove, keyMove } from '../../lib/planeDrag';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { Icon } from '../Icon';
 import { setPlaneEditor, type PlaneEditor } from './planeEditorBridge';
+import { Advanced } from './ToolFields';
 
 export type KeepParts = 'both' | 'a' | 'b';
 
@@ -54,6 +55,8 @@ export function PlaneCutPanel({ box, settings, onChange }: Props) {
   const missesModel = !crossesBox(cutPlaneOf(selected, box), box);
   const rootRef = useRef<HTMLDivElement>(null);
   const [tiltOpen, setTiltOpen] = useState(selected.tilt !== 0);
+  // Decided once: closing the block while a value inside it is being changed would be confusing.
+  const [advancedInUse] = useState(() => planes.some(p => p.tilt !== 0) || !settings.cap || settings.keep !== 'both' || settings.spread > 0);
 
   // A tilted plane shows its tilt when it is selected; a straight one leaves the block as it was.
   useEffect(() => { if (selected.tilt !== 0) setTiltOpen(true); }, [selected.id, selected.tilt]);
@@ -145,63 +148,65 @@ export function PlaneCutPanel({ box, settings, onChange }: Props) {
         {missesModel && <p role="status" className="m-0 mt-2 text-small text-[var(--warn,var(--crit))]">{t('splitPlaneMisses')}</p>}
       </div>
 
-      <div className="rounded-[3px] border border-[var(--line)]">
-        <button type="button" aria-expanded={tiltOpen} aria-controls={`${id}-tilt-block`} onClick={() => setTiltOpen(open => !open)}
-          className="w-full min-h-8 px-2 flex items-center gap-2 text-left text-small font-semibold rounded-[3px] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
-          <span className={`inline-flex text-[var(--ink-2)] transition-transform ${tiltOpen ? '' : '-rotate-90'}`}><Icon name="chevron" size={14} /></span>
-          <span className="flex-1">{t('splitTiltBlock')}</span>
-          {selected.tilt !== 0 && <span className="font-normal text-caption text-[var(--ink-2)] tabular-nums">{t('splitTiltBlockActive').replace('{0}', String(selected.tilt))}</span>}
-        </button>
-        <div id={`${id}-tilt-block`} hidden={!tiltOpen} className="px-2 pb-3 pt-1 space-y-3">
-          <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitTiltBlockHint')}</p>
-          <div>
-            <label className={labelClass} htmlFor={`${id}-tilt`}>{t('splitTilt')}</label>
-            <div className="flex items-center gap-2">
-              <input id={`${id}-tilt`} type="number" className={`${fieldClass} w-20`} min={-MAX_TILT} max={MAX_TILT} step={1} aria-describedby={`${id}-tilt-hint`}
-                value={selected.tilt} onChange={e => update({ tilt: clamp(Math.round(numberFrom(e.target.value, selected.tilt)), -MAX_TILT, MAX_TILT) })} />
-              <span className="text-small text-[var(--ink-2)]">°</span>
-              <button type="button" className={catalogActionButton} disabled={selected.tilt === 0} onClick={() => update({ tilt: 0 })}>{t('splitTiltReset')}</button>
+      <Advanced defaultOpen={advancedInUse}>
+        <div className="rounded-[3px] border border-[var(--line)]">
+          <button type="button" aria-expanded={tiltOpen} aria-controls={`${id}-tilt-block`} onClick={() => setTiltOpen(open => !open)}
+            className="w-full min-h-8 px-2 flex items-center gap-2 text-left text-small font-semibold rounded-[3px] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
+            <span className={`inline-flex text-[var(--ink-2)] transition-transform ${tiltOpen ? '' : '-rotate-90'}`}><Icon name="chevron" size={14} /></span>
+            <span className="flex-1">{t('splitTiltBlock')}</span>
+            {selected.tilt !== 0 && <span className="font-normal text-caption text-[var(--ink-2)] tabular-nums">{t('splitTiltBlockActive').replace('{0}', String(selected.tilt))}</span>}
+          </button>
+          <div id={`${id}-tilt-block`} hidden={!tiltOpen} className="px-2 pb-3 pt-1 space-y-3">
+            <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitTiltBlockHint')}</p>
+            <div>
+              <label className={labelClass} htmlFor={`${id}-tilt`}>{t('splitTilt')}</label>
+              <div className="flex items-center gap-2">
+                <input id={`${id}-tilt`} type="number" className={`${fieldClass} w-20`} min={-MAX_TILT} max={MAX_TILT} step={1} aria-describedby={`${id}-tilt-hint`}
+                  value={selected.tilt} onChange={e => update({ tilt: clamp(Math.round(numberFrom(e.target.value, selected.tilt)), -MAX_TILT, MAX_TILT) })} />
+                <span className="text-small text-[var(--ink-2)]">°</span>
+                <button type="button" className={catalogActionButton} disabled={selected.tilt === 0} onClick={() => update({ tilt: 0 })}>{t('splitTiltReset')}</button>
+              </div>
+              <p id={`${id}-tilt-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitTiltAngleHint').replace('{0}', String(MAX_TILT))}</p>
             </div>
-            <p id={`${id}-tilt-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitTiltAngleHint').replace('{0}', String(MAX_TILT))}</p>
-          </div>
-          <div>
-            <label className={labelClass} htmlFor={`${id}-direction`}>{t('splitTiltTurn')}</label>
-            <div className="flex items-center gap-2">
-              <input id={`${id}-direction`} type="number" className={`${fieldClass} w-20`} min={0} max={359} step={15} disabled={selected.tilt === 0} aria-describedby={`${id}-direction-hint`}
-                value={selected.tiltDirection} onChange={e => update({ tiltDirection: ((Math.round(numberFrom(e.target.value, selected.tiltDirection)) % 360) + 360) % 360 })} />
-              <span className="text-small text-[var(--ink-2)]">°</span>
+            <div>
+              <label className={labelClass} htmlFor={`${id}-direction`}>{t('splitTiltTurn')}</label>
+              <div className="flex items-center gap-2">
+                <input id={`${id}-direction`} type="number" className={`${fieldClass} w-20`} min={0} max={359} step={15} disabled={selected.tilt === 0} aria-describedby={`${id}-direction-hint`}
+                  value={selected.tiltDirection} onChange={e => update({ tiltDirection: ((Math.round(numberFrom(e.target.value, selected.tiltDirection)) % 360) + 360) % 360 })} />
+                <span className="text-small text-[var(--ink-2)]">°</span>
+              </div>
+              <p id={`${id}-direction-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">
+                {t('splitTiltTurnHint').replace('{0}', towards0).replace('{1}', towards90).replace('{2}', towards180)}</p>
             </div>
-            <p id={`${id}-direction-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">
-              {t('splitTiltTurnHint').replace('{0}', towards0).replace('{1}', towards90).replace('{2}', towards180)}</p>
           </div>
         </div>
-      </div>
 
-      <div className="space-y-1">
-        <label className="flex items-start gap-2 text-small">
-          <input type="checkbox" className="mt-0.5" checked={settings.cap} onChange={e => onChange({ ...settings, cap: e.target.checked })} aria-describedby={`${id}-cap-hint`} />
-          <span className="font-semibold">{t('splitCap')}</span>
-        </label>
-        <p id={`${id}-cap-hint`} className="m-0 ml-6 text-caption text-[var(--ink-2)]">{t('splitCapHint')}</p>
-      </div>
-
-      <fieldset className="m-0 p-0 border-0">
-        <legend className={labelClass}>{t('splitKeep')}</legend>
-        <div className="flex flex-wrap gap-3 text-small">
-          {(['both', 'a', 'b'] as KeepParts[]).map(keep => (
-            <label key={keep} className="flex items-center gap-1">
-              <input type="radio" name={`${id}-keep`} checked={settings.keep === keep} onChange={() => onChange({ ...settings, keep })} />
-              {t(keep === 'both' ? 'splitKeepBoth' : keep === 'a' ? 'splitKeepA' : 'splitKeepB')}
-            </label>
-          ))}
+        <div className="space-y-1">
+          <label className="flex items-start gap-2 text-small">
+            <input type="checkbox" className="mt-0.5" checked={settings.cap} onChange={e => onChange({ ...settings, cap: e.target.checked })} aria-describedby={`${id}-cap-hint`} />
+            <span className="font-semibold">{t('splitCap')}</span>
+          </label>
+          <p id={`${id}-cap-hint`} className="m-0 ml-6 text-caption text-[var(--ink-2)]">{t('splitCapHint')}</p>
         </div>
-      </fieldset>
 
-      <div>
-        <label className={labelClass} htmlFor={`${id}-spread`}>{t('splitSpread')}</label>
-        <input id={`${id}-spread`} type="range" className="w-full accent-[var(--accent)]" min={0} max={Math.round(Math.max(...box.max.map((v, k) => v - box.min[k]), 10) / 2)} step={1}
-          value={settings.spread} onChange={e => onChange({ ...settings, spread: Number(e.target.value) })} />
-      </div>
+        <fieldset className="m-0 p-0 border-0">
+          <legend className={labelClass}>{t('splitKeep')}</legend>
+          <div className="flex flex-wrap gap-3 text-small">
+            {(['both', 'a', 'b'] as KeepParts[]).map(keep => (
+              <label key={keep} className="flex items-center gap-1">
+                <input type="radio" name={`${id}-keep`} checked={settings.keep === keep} onChange={() => onChange({ ...settings, keep })} />
+                {t(keep === 'both' ? 'splitKeepBoth' : keep === 'a' ? 'splitKeepA' : 'splitKeepB')}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <div>
+          <label className={labelClass} htmlFor={`${id}-spread`}>{t('splitSpread')}</label>
+          <input id={`${id}-spread`} type="range" className="w-full accent-[var(--accent)]" min={0} max={Math.round(Math.max(...box.max.map((v, k) => v - box.min[k]), 10) / 2)} step={1}
+            value={settings.spread} onChange={e => onChange({ ...settings, spread: Number(e.target.value) })} />
+        </div>
+      </Advanced>
     </div>
   );
 }

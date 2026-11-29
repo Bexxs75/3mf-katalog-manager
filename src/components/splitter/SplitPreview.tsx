@@ -33,7 +33,8 @@ export interface PaintView {
 
 interface Props {
   paint?: PaintView;
-  resultParts?: { index: number; firstMesh: number; meshCount: number; direction: Vec3 }[];
+  /** `side` is the part's side of the first plane (1 = A, -1 = B) when the result came from planes. */
+  resultParts?: { index: number; firstMesh: number; meshCount: number; direction: Vec3; side?: number }[];
   highlighted?: number | null;
   meshes: ParsedMesh[];
   box: Box;
@@ -51,6 +52,10 @@ interface Props {
    * only draws the cut planes; they do not divide the model.
    */
   fitParts?: FitPlanPart[];
+  /** Show only the parts on side A or B of the selected plane (a view filter, nothing is cut away). */
+  only?: 'a' | 'b' | null;
+  /** With it, the A/B legend becomes the switch for `only`. */
+  onOnly?: (only: 'a' | 'b' | null) => void;
 }
 
 interface Label { element: HTMLSpanElement; point: THREE.Vector3 }
@@ -150,7 +155,7 @@ function vec(v: THREE.Vector3): Vec3 { return [v.x, v.y, v.z]; }
  * cap. While the plane form is open the selected plane carries an arrow that can
  * be dragged along its axis, and the preview itself takes the arrow keys.
  */
-export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted, paint, markers, fitParts }: Props) {
+export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted, paint, markers, fitParts, only = null, onOnly }: Props) {
   const t = useT();
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -439,6 +444,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       });
     } else if (resultParts) {
       for (const part of resultParts) {
+        if (only && part.side && (part.side > 0 ? 'a' : 'b') !== only) continue;
         const group = new THREE.Group();
         group.position.set(...part.direction).multiplyScalar(spread);
         const material = new THREE.MeshStandardMaterial({ color: FILAMENT_PALETTE[(part.index * 5 + 4) % FILAMENT_PALETTE.length], roughness: 0.55, metalness: 0.05, flatShading: true, side: THREE.DoubleSide });
@@ -476,6 +482,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         sides.forEach((side, k) => offset.addScaledVector(new THREE.Vector3(...previewPlanes[k].normal), (side * spread) / 2));
         const clipping = sides.map((side, k) => keepPlane(previewPlanes[k], side, new THREE.Matrix4().makeTranslation(offset.x, offset.y, offset.z).premultiply(toWorld)));
         const isA = (sides[sideIndex] ?? 1) > 0;
+        if (only && cells.length > 1 && (isA ? 'a' : 'b') !== only) return;
         // Further parts on the same side get lighter and darker shades, so neighbours stay apart.
         const step = isA ? shade.a++ : shade.b++;
         const tone = new THREE.Color(isA ? PART_A : PART_B).offsetHSL(0, 0, step === 0 ? 0 : (step % 2 ? 0.09 : -0.09) * Math.ceil(step / 2));
@@ -585,7 +592,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       ctx.frameScale = frameScale;
     }
     ctx.invalidate();
-  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts]);
+  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts, only]);
 
   const showView = (view: PreviewView) => {
     const ctx = sceneRef.current;
@@ -628,21 +635,29 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       <div ref={labelsRef} className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true" />
       {noWebGL && <p className="absolute inset-0 m-0 p-4 flex items-center justify-center text-center text-small text-[var(--ink-2)]">{t('splitPreviewNoWebGL')}</p>}
       {!noWebGL && (
-        <div role="toolbar" aria-label={t('splitViewToolbar')} className="absolute right-2 top-2 flex flex-wrap justify-end gap-1">
+        <div role="toolbar" aria-label={t('splitViewToolbar')} aria-orientation="vertical" className="absolute right-3 bottom-3 z-10 flex flex-col items-stretch gap-1">
           {views.map(([view, label]) => <button key={view} type="button" className={toolButton} onClick={() => showView(view)}>{t(label)}</button>)}
           {spec && <button type="button" className={toolButton} disabled={!editable || spec.position === middle} onClick={() => moveSelectedPlane(middle)}>{t('splitPositionMiddle')}</button>}
         </div>
       )}
-      <div className="absolute left-2 bottom-2 right-2 flex flex-col items-start gap-1 pointer-events-none">
+      <div className="absolute left-3 bottom-3 right-20 flex flex-col items-start gap-1 pointer-events-none">
         {/* Read out with the preview; shown while it has the focus, so it does not cover the model all the time. */}
         {editable && <p id={`${id}-hint`} className={focused ? 'm-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]' : 'sr-only'}>{t('splitPreviewMoveHint')}</p>}
-        {split && !noWebGL && (
+        {onOnly && (split || !!resultParts?.some(part => part.side)) && !noWebGL ? (
+          <div role="group" aria-label={t('splitShowParts')} className="pointer-events-auto flex flex-wrap rounded-[4px] border border-[var(--line-strong)] bg-[var(--panel)] p-0.5 gap-0.5 shadow-sm">
+            {([[null, 'splitShowAll', null], ['a', 'splitLegendA', LABEL_A], ['b', 'splitLegendB', LABEL_B]] as const).map(([value, label, swatchColour]) => (
+              <button key={label} type="button" aria-pressed={only === value} onClick={() => onOnly(value)}
+                className={`min-h-7 px-2 rounded-[3px] text-caption font-semibold cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${only === value ? 'bg-[var(--accent-soft)] text-[var(--ink)] shadow-[inset_0_0_0_1px_var(--accent)]' : 'text-[var(--ink-2)] hover:text-[var(--ink)]'}`}>
+                {swatchColour && <span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: swatchColour }} />}{t(label)}
+              </button>
+            ))}
+          </div>
+        ) : split && !noWebGL && (
           <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)] flex flex-wrap gap-x-3">
             <span><span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: LABEL_A }} />{t('splitLegendA')}</span>
             <span><span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: LABEL_B }} />{t('splitLegendB')}</span>
           </p>
         )}
-        {painted && !noWebGL && !!paint?.onPick && <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{t('splitPreviewColorHint')}</p>}
         {!!markers?.length && !noWebGL && (
           <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">
             <span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-full align-middle bg-[var(--ink)] ring-1 ring-[var(--panel)]" />{t('splitPreviewConnectors')}

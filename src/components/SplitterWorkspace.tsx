@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useT } from '../i18n/LanguageContext';
 import type { Translations } from '../i18n/types';
 import { displayName } from '../lib/displayName';
@@ -27,7 +27,7 @@ import { PartCheckPanel } from './splitter/PartCheckPanel';
 import { useNumberFormat } from './splitter/useFormat';
 import { SplitErrorText } from './splitter/useSplitOperation';
 import { SplitResultPanel, initialSelection } from './splitter/SplitResultPanel';
-import { SplitTaskTiles, TASKS } from './splitter/SplitTaskTiles';
+import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
 import { ToolActionContext, type Tool, type ToolActionRegistry } from './splitter/ToolAction';
 
 type Key = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
@@ -39,32 +39,29 @@ type Phase =
   | { kind: 'running'; progress: SplitProgress | null }
   | { kind: 'failed'; error: AppError }
   | { kind: 'result'; result: SplitOutput };
+type Side = 'a' | 'b' | null;
 
-const primaryButton = `${catalogActionBase} border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink,white)]`;
+const primaryButton = `${catalogActionBase} border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink,white)] hover:brightness-110`;
+const overlayButton = `${catalogActionButton} shadow-sm`;
+const iconButton = 'inline-flex items-center justify-center w-8 h-8 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] shadow-sm cursor-pointer hover:border-[var(--accent)] disabled:opacity-40 disabled:cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
 
 const STAGES: Record<string, Key> = { prepare: 'splitStagePrepare', read: 'splitStageRead', cut: 'splitStageCut', write: 'splitStageWrite' };
+const HINTS: Record<Tool, Key> = { plane: 'splitHintPlane', color: 'splitHintColor', fit: 'splitHintFit', connectors: 'splitHintConnectors', check: 'splitHintCheck' };
 
-export interface SplitterShellParts {
-  /** Preview, status line and tools/result. */
-  body: ReactNode;
-  /** Action row (run, save, export, close). */
-  footer: ReactNode;
-  /** A cut or a save is running: the shell must not close. */
-  busy: boolean;
-}
+/** Changes of the plane settings closer together than this are one step for undo (a drag, a slider). */
+const UNDO_MERGE_MS = 600;
+const UNDO_DEPTH = 50;
 
 interface Props {
   fileId: string;
   /** File name of the model the splitter was opened for. */
   modelName: string;
-  /** Without it there is no close button (the area in the left rail has none). */
-  onClose?: () => void;
+  /** Catalog picture of the model for the chip, when there is one. */
+  modelImage?: string | null;
+  /** "Change model": the area opens its picker and asks before anything would be lost. */
+  onChangeModel?: () => void;
   /** New catalog models were made from the parts. */
   onSaved?: (saved: SavedParts) => void;
-  /** Wraps body and footer: the dialog puts them in its window, the area puts them on the page. */
-  shell: (parts: SplitterShellParts) => ReactNode;
-  /** Area only: when the engine does not start, the tools are greyed out and a message with a retry is shown. */
-  areaMode?: boolean;
   /** The area reads this to save or cancel before it switches model or leaves. */
   controlRef?: MutableRefObject<SplitterControl | null>;
   /** Tells the area what would be lost on leaving (running calculation, unsaved result). */
@@ -73,22 +70,28 @@ interface Props {
   onShowInCatalog?: (fileIds: string[]) => void;
 }
 
+function UndoIcon({ flip }: { flip?: boolean }) {
+  return <svg aria-hidden="true" viewBox="0 0 20 20" className={`w-4 h-4 ${flip ? '-scale-x-100' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M7 4L3 8l4 4" /><path d="M3 8h9a5 5 0 0 1 0 10H9" />
+  </svg>;
+}
+
 /**
- * The content of the splitter: a 3D preview with the cut planes on the left, the
- * tools as tabs on the right. After a cut the result (parts list, saving,
- * export) takes the place of the tabs. Previous sessions remain available for connectors
- * until the component unmounts. Used by the dialog and by the splitter area.
+ * The splitter for one model: the 3D view takes the room, all controls sit in a fixed sidebar on the
+ * right (model, tool tiles, the chosen tool's settings, the main button at the bottom). After a
+ * calculation the result (parts, saving, connectors, check) takes the place of the settings and the
+ * export sits on the 3D view. Previous sessions remain available for connectors until it unmounts.
  */
-export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, areaMode, controlRef, onGuardChange, onShowInCatalog }: Props) {
+export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel, onSaved, controlRef, onGuardChange, onShowInCatalog }: Props) {
   const t = useT();
   const num = useNumberFormat();
   const id = useId();
   const [engine, setEngine] = useState<Engine>({ status: 'loading' });
   const [geometry, setGeometry] = useState<Geometry>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [tool, setTool] = useState<Tool | null>(null);
-  const [visited, setVisited] = useState<Set<Tool>>(new Set());
-  const selectTool = (next: Tool | null) => { setTool(next); if (next) setVisited(previous => new Set([...previous, next])); };
+  // The straight cut is ready from the start: most models are split that way, and the plane shows what the tool does.
+  const [tool, setTool] = useState<Tool>('plane');
+  const [visited, setVisited] = useState<Set<Tool>>(() => new Set<Tool>(['plane']));
   const [checkSignal, setCheckSignal] = useState(0);
   const [toolDisabled, setToolDisabled] = useState<Partial<Record<Tool, boolean>>>({});
   const toolActions = useRef<Partial<Record<Tool, () => void>>>({});
@@ -104,9 +107,11 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
   const [connectorMarkers, setConnectorMarkers] = useState<ConnectorMarker[] | null>(null);
   const [fitPreview, setFitPreview] = useState<FitPreview | null>(null);
   const [resultSpread, setResultSpread] = useState(0);
+  const [only, setOnly] = useState<Side>(null);
   const sourceChosen = useRef<Set<number>>(new Set());
   const sourcePlanes = useRef<CutPlane[]>([]);
   const [settings, setSettings] = useState<PlaneCutSettings | null>(null);
+  const history = useRef<{ past: PlaneCutSettings[]; future: PlaneCutSettings[]; at: number }>({ past: [], future: [], at: 0 });
   const [phase, setPhase] = useState<Phase>({ kind: 'setup' });
   const [operationBusy, setOperationBusy] = useState(false);
   const [lastResult, setLastResult] = useState<SplitOutput | null>(null);
@@ -117,9 +122,7 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
   const [saving, setSaving] = useState<'catalog' | 'export' | null>(null);
   const [saveError, setSaveError] = useState<AppError | null>(null);
   const [saved, setSaved] = useState<SavedParts | null>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const footerRef = useRef<HTMLDivElement>(null);
   const runningRef = useRef(false);
   const resultHeadingRef = useRef<HTMLHeadingElement>(null);
   const setupFocusRef = useRef<HTMLButtonElement>(null);
@@ -155,7 +158,7 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
     return () => { current = false; };
   }, [fileId, attempt]);
 
-  // A session nobody saved is deleted when the window closes.
+  // A session nobody saved is deleted when the splitter closes.
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -164,6 +167,39 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
       for (const session of sessionsRef.current) void discardSplit(session).catch(() => {});
     };
   }, []);
+
+  /** Every change of the plane settings (form or drag in the preview) can be undone. */
+  const changeSettings = useCallback((next: PlaneCutSettings) => {
+    setSettings(previous => {
+      if (previous && previous !== next) {
+        const h = history.current;
+        const now = Date.now();
+        // Each call of the updater sees the same `previous`; only the first one of a burst records it.
+        if (now - h.at > UNDO_MERGE_MS && h.past[h.past.length - 1] !== previous) h.past = [...h.past.slice(-(UNDO_DEPTH - 1)), previous];
+        h.at = now;
+        h.future = [];
+      }
+      return next;
+    });
+  }, []);
+  const undo = () => {
+    const h = history.current;
+    const previous = h.past[h.past.length - 1];
+    if (!previous || !settings) return;
+    h.past = h.past.slice(0, -1);
+    h.future = [settings, ...h.future];
+    h.at = 0;
+    setSettings(previous);
+  };
+  const redo = () => {
+    const h = history.current;
+    const next = h.future[0];
+    if (!next || !settings) return;
+    h.future = h.future.slice(1);
+    h.past = [...h.past, settings];
+    h.at = 0;
+    setSettings(next);
+  };
 
   const box = geometry.status === 'ready' ? geometry.box : null;
   const cutPlanes = useMemo(() => (settings && box ? settings.planes.map(p => cutPlaneOf(p, box)) : []), [settings, box]);
@@ -179,8 +215,8 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
   const plannedView = useMemo(() => (planned ? fitPlanView(planned) : null), [planned]);
   const plannedMarkers = tool === 'fit' ? fitPreview?.markers : connectorMarkers;
 
-  const toolsBlocked = !!areaMode && engine.status === 'failed';
-  const retry = useCallback(() => { (closeRef.current ?? setupFocusRef.current)?.focus(); setAttempt(n => n + 1); }, []);
+  const toolsBlocked = engine.status === 'failed';
+  const retry = useCallback(() => { setupFocusRef.current?.focus(); setAttempt(n => n + 1); }, []);
 
   const startCut = () => {
     if (!settings || !canCut) return;
@@ -226,6 +262,14 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
     requestAnimationFrame(() => setupFocusRef.current?.focus());
   };
 
+  /** A tile: from a result or an error it goes back to the settings of that tool. */
+  const selectTool = (next: Tool) => {
+    if (phase.kind === 'result') backToSettings();
+    else if (phase.kind === 'failed') setPhase({ kind: 'setup' });
+    setTool(next);
+    setVisited(previous => previous.has(next) ? previous : new Set([...previous, next]));
+  };
+
   const save = (target: 'catalog' | 'export'): Promise<boolean> => {
     if (phase.kind !== 'result' || !chosen.size) return Promise.resolve(false);
     const indices = [...chosen].sort((a, b) => a - b);
@@ -257,20 +301,18 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
 
   const toPlane = () => { selectTool('plane'); requestAnimationFrame(() => setupFocusRef.current?.focus()); };
   const toConnectors = () => { backToSettings(); selectTool('connectors'); };
-  const showCheck = () => setCheckSignal(n => n + 1);
+  const showCheck = () => { selectTool('check'); setCheckSignal(n => n + 1); };
 
-  // The main action and the way out are the same place for every task; Enter and Esc trigger them.
+  // The main action and the way back are the same place for every tool; Enter and Esc trigger them.
   const resultPhase = phase.kind === 'result' && !running;
   const canAddConnectors = phase.kind === 'result' && !connectorsLocked && !('files' in phase.result && phase.result.withConnectors);
   const planeReady = canCut && !!settings && geometry.status === 'ready';
-  const primary: { label: Key; disabled: boolean; run: () => void } | null = resultPhase
+  const primary: { label: Key; disabled: boolean; run: () => void } = resultPhase
     ? { label: 'splitSaveToCatalog', disabled: !chosen.size || !!saving, run: () => void save('catalog') }
     : tool === 'plane' ? { label: 'splitRun', disabled: running || !planeReady, run: startCut }
-      : tool ? { label: tool === 'connectors' ? 'splitSetConnectors' : 'splitRun', disabled: running || !!toolDisabled[tool] || toolsBlocked, run: () => toolActions.current[tool]?.() }
-        : null;
+      : { label: tool === 'connectors' ? 'splitSetConnectors' : tool === 'check' ? 'splitCheckModel' : 'splitRun', disabled: running || !!toolDisabled[tool] || toolsBlocked, run: () => toolActions.current[tool]?.() };
   const cancel: { label: Key; run: () => void } | null = running ? { label: 'splitCancelRun', run: () => void cancelSplit() }
-    : resultPhase ? { label: 'splitBackToSettings', run: backToSettings }
-      : tool ? { label: 'splitCancel', run: () => selectTool(null) } : null;
+    : resultPhase ? { label: 'splitBackToSettings', run: backToSettings } : null;
   const keyRef = useRef({ primary, cancel, saving });
   keyRef.current = { primary, cancel, saving };
   useEffect(() => {
@@ -278,11 +320,11 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('[role="dialog"]')) return;
-      const inside = !target || target === document.body || !!bodyRef.current?.contains(target) || !!footerRef.current?.contains(target);
+      const inside = !target || target === document.body || !!bodyRef.current?.contains(target);
       if (!inside) return;
       const { primary: main, cancel: way, saving: busySaving } = keyRef.current;
       if (event.key === 'Escape' && way && !busySaving) { event.preventDefault(); way.run(); }
-      else if (event.key === 'Enter' && main && !main.disabled) {
+      else if (event.key === 'Enter' && !main.disabled) {
         const tag = target?.tagName;
         const typing = tag === 'INPUT' && ['text', 'number', 'search'].includes((target as HTMLInputElement).type);
         if (typing || target === document.body) { event.preventDefault(); main.run(); }
@@ -292,108 +334,145 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  const footer = (
-    <div ref={footerRef} className="flex flex-wrap items-center gap-2">
-      {resultPhase && <>
-        {'files' in phase.result && phase.result.withConnectors && lastResult && <button type="button" className={catalogActionButton} disabled={!!saving} onClick={() => {
-          setPhase({ kind: 'result', result: lastResult }); setChosen(new Set(sourceChosen.current)); setHighlighted(null); setSaved(null); setSaveError(null);
-          requestAnimationFrame(() => resultHeadingRef.current?.focus());
-        }}>{t('splitBackToCut')}</button>}
-        <fieldset className="m-0 p-0 border-0 flex items-center gap-3 text-small">
-          <legend className="sr-only">{t('splitFormat')}</legend>
-          {(['3mf', 'stl'] as PartFormat[]).map(f => (
-            <label key={f} className="flex items-center gap-1" title={t(f === '3mf' ? 'splitFormat3mfHint' : 'splitFormatStlHint')}>
-              <input type="radio" name={`${id}-format`} checked={format === f} onChange={() => setFormat(f)} />
-              {f.toUpperCase()}
-            </label>
-          ))}
-        </fieldset>
-        <button type="button" className={catalogActionButton} disabled={!chosen.size || !!saving} onClick={() => void save('export')}>{t('splitExport')}</button>
-      </>}
-      {(engine.status === 'failed' || geometry.status === 'failed') && <button type="button" className={catalogActionButton} onClick={retry}>{t('splitterRetry')}</button>}
-      <span className="flex-1" />
-      {onClose && <button ref={closeRef} type="button" data-initial-focus className={catalogActionButton} onClick={onClose} disabled={running || !!saving}>{t('splitterClose')}</button>}
-      {cancel && <button type="button" className={catalogActionButton} disabled={!!saving} onClick={cancel.run}>{t(cancel.label)}</button>}
-      {primary && <button ref={setupFocusRef} type="button" className={primaryButton} disabled={primary.disabled} onClick={primary.run}>{t(primary.label)}</button>}
-    </div>
-  );
+  // Tiles that cannot be used now say why.
+  const locked: Partial<Record<Tool, Key>> = {};
+  if (toolsBlocked) for (const task of TASKS) locked[task.id] = 'splitToolUnavailable';
+  else {
+    if (engine.status === 'ready' && !canCut) locked.plane = 'splitNoCutCommand';
+    if (connectorsLocked) locked.connectors = lastResult ? 'splitTaskConnectorsAfterFit' : 'splitTaskConnectorsLocked';
+  }
+  const activeTool = phase.kind === 'result' ? null : tool;
 
-  const body = (
-    <div ref={bodyRef} className="space-y-4">
-      <MeshCheckPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} disabled={running || !!saving} runSignal={checkSignal} />
-      <p className="m-0 text-small text-[var(--ink-2)] break-words">
-        {displayName(modelName)}
-        {size && <> · <span className="tabular-nums">{size} mm</span></>}
-        {geometry.status === 'ready' && <> · <span className="tabular-nums">{t('splitTriangles').replace('{0}', num(geometry.triangles))}</span></>}
-        {' · '}{t('splitOriginalUnchanged')}
-      </p>
+  // The A/B switch belongs to a plane: while placing it and on the parts it made.
+  const sidesShown = phase.kind === 'result'
+    ? 'parts' in phase.result && sourcePlanes.current.length > 0
+    : tool === 'plane' && !plannedView;
+  const onOnly = sidesShown ? setOnly : undefined;
 
-      <div className="grid items-stretch gap-4 md:grid-cols-[minmax(0,1fr)_minmax(280px,400px)]">
-        <div className="relative min-w-0 min-h-[300px] md:min-h-[460px] rounded-[3px] border border-[var(--line)] overflow-hidden">
-          <div className="absolute inset-0">
-          {phase.kind === 'result' ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} />
-            : plannedView && geometry.status === 'ready'
-              ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={plannedView.planes} selected={-1} spread={0} showCaps fitParts={plannedView.parts} markers={plannedMarkers ?? undefined} />
-            // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
-            : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} />
-            : geometry.status === 'ready' && settings
-            ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={tool === 'plane' ? cutPlanes : []} selected={selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
-              paint={tool === 'color' ? { palette: geometry.palette, selected: colorSelection === 'all' ? null : Number(colorSelection), hovered: colorHover,
-                onPick: filament => setColorSelection(current => current === String(filament) ? 'all' : String(filament)) } : undefined} />
-            : geometry.status === 'failed'
-              ? <p role="alert" className="m-0 p-4 text-small text-[var(--crit)]"><ErrorText error={geometry.error} /></p>
-              : <p role="status" className="m-0 p-4 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>}
-          </div>
-          {resultPhase && canAddConnectors && <button type="button" className={`${catalogActionButton} absolute left-2 top-2 shadow`} disabled={!!saving} onClick={toConnectors}>{t('splitResultAddConnectors')}</button>}
+  const hint: Key = phase.kind === 'running' ? 'splitHintRunning' : phase.kind === 'result' ? 'splitHintResult' : HINTS[tool];
+  const undoState = history.current;
+  const showUndo = phase.kind !== 'result' && tool === 'plane' && !!settings;
+
+  const preview = phase.kind === 'result'
+    ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} only={sidesShown ? only : null} onOnly={onOnly} />
+    : plannedView && geometry.status === 'ready'
+      ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={plannedView.planes} selected={-1} spread={0} showCaps fitParts={plannedView.parts} markers={plannedMarkers ?? undefined} />
+      // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
+      : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} />
+        : geometry.status === 'ready' && settings
+          ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={tool === 'plane' ? cutPlanes : []} selected={selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
+            only={sidesShown ? only : null} onOnly={onOnly}
+            paint={tool === 'color' ? { palette: geometry.palette, selected: colorSelection === 'all' ? null : Number(colorSelection), hovered: colorHover,
+              onPick: filament => setColorSelection(current => current === String(filament) ? 'all' : String(filament)) } : undefined} />
+          : geometry.status === 'failed'
+            ? <p role="alert" className="m-0 p-4 pt-24 text-small text-[var(--crit)]"><ErrorText error={geometry.error} /></p>
+            : <p role="status" className="m-0 p-4 pt-24 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>;
+
+  return (
+    <div ref={bodyRef} className="flex-1 min-h-0 flex flex-col overflow-y-auto min-[900px]:flex-row min-[900px]:overflow-hidden">
+      <section aria-label={t('splitPreviewLabel')} className="relative flex-none h-[56vh] min-h-[320px] min-w-0 min-[900px]:flex-1 min-[900px]:h-auto min-[900px]:min-h-0 bg-[var(--plate,var(--panel-2))]">
+        <div className="absolute inset-0">{preview}</div>
+
+        <div className="absolute left-3 top-3 z-10 flex flex-col items-start gap-2 max-w-[min(360px,calc(100%-24px))] pointer-events-none">
+          {showUndo && <div className="flex gap-1 pointer-events-auto">
+            <button type="button" className={iconButton} aria-label={t('splitUndo')} title={t('splitUndo')} disabled={running || !undoState.past.length} onClick={undo}><UndoIcon /></button>
+            <button type="button" className={iconButton} aria-label={t('splitRedo')} title={t('splitRedo')} disabled={running || !undoState.future.length} onClick={redo}><UndoIcon flip /></button>
+          </div>}
+          {resultPhase && <button type="button" className={`${overlayButton} pointer-events-auto inline-flex items-center gap-1.5`} disabled={!!saving} onClick={backToSettings}>
+            <UndoIcon />{t('splitBackToSettings')}</button>}
+          <p className="m-0 px-3 py-2 rounded-[4px] border border-[var(--line)] bg-[var(--panel)] text-small text-[var(--ink-2)] shadow-sm">{t(hint)}</p>
         </div>
 
-        <div className="min-w-0 space-y-3">
+        {resultPhase && <div role="group" aria-label={t('splitResultActions')} className="absolute right-3 top-3 z-10 flex flex-wrap items-center justify-end gap-2 max-w-[calc(100%-24px)]">
+          <fieldset className="m-0 px-1 h-8 border border-[var(--line-strong)] rounded-[3px] bg-[var(--panel)] shadow-sm flex items-center gap-1 text-small">
+            <legend className="sr-only">{t('splitFormat')}</legend>
+            {(['3mf', 'stl'] as PartFormat[]).map(f => (
+              <label key={f} className={`h-6 px-2 rounded-[2px] flex items-center gap-1 cursor-pointer font-semibold ${format === f ? 'bg-[var(--accent-soft)] text-[var(--ink)]' : 'text-[var(--ink-2)]'}`} title={t(f === '3mf' ? 'splitFormat3mfHint' : 'splitFormatStlHint')}>
+                <input type="radio" className="sr-only" name={`${id}-format`} checked={format === f} onChange={() => setFormat(f)} />
+                {f.toUpperCase()}
+              </label>
+            ))}
+          </fieldset>
+          <button type="button" className={overlayButton} disabled={!chosen.size || !!saving} onClick={() => void save('export')}>{t('splitExport')}</button>
+        </div>}
+      </section>
+
+      <aside aria-label={t('splitSidebarLabel')} className="flex-none flex flex-col min-[900px]:w-[360px] min-[900px]:min-h-0 border-t min-[900px]:border-t-0 min-[900px]:border-l border-[var(--line)] bg-[var(--panel)]">
+        <div className="p-3 space-y-4 min-[900px]:flex-1 min-[900px]:min-h-0 min-[900px]:overflow-y-auto">
+          <section aria-label={t('splitModelChip')} className="space-y-1">
+          <div className="rounded-[4px] border border-[var(--line)] bg-[var(--panel-2)] p-2 flex items-center gap-3">
+            <div className="w-12 h-12 shrink-0 rounded-[3px] overflow-hidden border border-[var(--line)] bg-[var(--panel)] flex items-center justify-center text-[var(--ink-3)]">
+              {modelImage ? <img src={modelImage} alt="" className="w-full h-full object-cover" /> : <svg aria-hidden="true" viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg>}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="m-0 text-small font-semibold text-[var(--ink)] truncate" title={displayName(modelName)}>{displayName(modelName)}</p>
+              <p className="m-0 text-caption text-[var(--ink-2)] tabular-nums">
+                {size ? `${size} mm` : t('splitLoadingModel')}
+                {geometry.status === 'ready' && <> · {t('splitTriangles').replace('{0}', num(geometry.triangles))}</>}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2 text-caption">
+            <span className="text-[var(--ink-2)]">{t('splitOriginalUnchanged')}</span>
+            {onChangeModel && <button type="button" className="min-h-7 px-1 border-0 bg-transparent text-small font-semibold text-[var(--accent)] underline-offset-2 hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              disabled={running || !!saving} onClick={onChangeModel}>{t('splitModelChange')}</button>}
+          </div>
+          </section>
+
+          <SplitToolTiles selected={activeTool} onPick={selectTool} locked={locked} busy={running} />
+
           {engine.status === 'loading' && <p role="status" className="m-0 text-small">{t('splitterStarting')}</p>}
-          {toolsBlocked && <div role="alert" className="space-y-1">
+          {toolsBlocked && <div role="alert" className="space-y-2 rounded-[4px] border border-[var(--crit)] p-3">
             <p className="m-0 text-small font-semibold">{t('splitterAreaUnavailableTitle')}</p>
             <p className="m-0 text-small text-[var(--ink-2)]">{t('splitterAreaUnavailableText')}</p>
+            <button type="button" className={catalogActionButton} onClick={retry}>{t('splitterRetry')}</button>
           </div>}
-          {engine.status === 'failed' && !toolsBlocked && <p role="alert" className="m-0 text-small text-[var(--crit)] break-words">{t('splitEngineUnavailable')}</p>}
-          {engine.status === 'ready' && !canCut && <p role="alert" className="m-0 text-small text-[var(--crit)]">{t('splitNoCutCommand')}</p>}
+          {geometry.status === 'failed' && !toolsBlocked && <button type="button" className={catalogActionButton} onClick={retry}>{t('splitterRetry')}</button>}
 
           {phase.kind === 'running' && (
             <div role="status" aria-live="polite" className="space-y-2">
               <p className="m-0 text-small font-semibold">{t('splitRunning')}</p>
               <p className="m-0 text-small">{t(STAGES[progress?.stage ?? 'prepare'] ?? 'splitStageCut')}{percent !== null && <span className="tabular-nums"> · {percent} %</span>}</p>
-              <progress className="w-full" max={100} value={percent ?? undefined} aria-label={t('splitProgressLabel')} />
+              <progress className="w-full accent-[var(--accent)]" max={100} value={percent ?? undefined} aria-label={t('splitProgressLabel')} />
             </div>
           )}
           {phase.kind === 'failed' && (
-            <div role="alert" className="space-y-2">
+            <div role="alert" className="space-y-2 rounded-[4px] border border-[var(--crit)] p-3">
               <p className="m-0 text-small font-semibold">{t('splitFailedTitle')}</p>
               <p className="m-0 text-small text-[var(--crit)] break-words"><SplitErrorText error={phase.error} /></p>
               <button type="button" className={catalogActionButton} onClick={showCheck} disabled={running}>{t('splitCheckModel')}</button>
             </div>
           )}
 
-          {phase.kind === 'result' && <div className="space-y-3">
-            <label className="block text-small">{t('splitSpread')} · {resultSpread} mm
-              <input type="range" min={0} max={box ? Math.max(...sizeOf(box)) : 100} step={0.1} value={resultSpread} onChange={e => setResultSpread(Number(e.target.value))} className="block w-full accent-[var(--accent)]" />
-            </label>
+          {phase.kind === 'result' && <div className="space-y-4 pt-3 border-t border-[var(--line)]">
             <SplitResultPanel onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
               name={name} onName={setName} placeholder={displayName(modelName).replace(/\.[^.]+$/, '')} link={link} onLink={setLink}
               saving={saving} saved={saved} error={saveError ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} />
+            <label className="block text-small">{t('splitSpread')} · <span className="tabular-nums">{resultSpread} mm</span>
+              <input type="range" min={0} max={box ? Math.max(...sizeOf(box)) : 100} step={0.1} value={resultSpread} onChange={e => setResultSpread(Number(e.target.value))} className="block w-full accent-[var(--accent)]" />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {canAddConnectors && !running && <button type="button" className={catalogActionButton} disabled={!!saving} onClick={toConnectors}>{t('splitResultAddConnectors')}</button>}
+              {'files' in phase.result && phase.result.withConnectors && lastResult && <button type="button" className={catalogActionButton} disabled={!!saving} onClick={() => {
+                setPhase({ kind: 'result', result: lastResult }); setChosen(new Set(sourceChosen.current)); setHighlighted(null); setSaved(null); setSaveError(null);
+                requestAnimationFrame(() => resultHeadingRef.current?.focus());
+              }}>{t('splitBackToCut')}</button>}
+            </div>
             {'files' in phase.result && !phase.result.withConnectors && <PartCheckPanel key={phase.result.sessionId} fileId={fileId} sessionId={phase.result.sessionId} files={phase.result.files}
               onResult={acceptResult} onBusy={setOperationBusy} disabled={running || !!saving} />}
           </div>}
 
-          <div hidden={phase.kind === 'result'} className="space-y-3">
-            {tool === null && <div><SplitTaskTiles onPick={selectTool} disabled={running || toolsBlocked}
-              locked={connectorsLocked ? { connectors: lastResult ? 'splitTaskConnectorsAfterFit' : 'splitTaskConnectorsLocked' } : undefined} /></div>}
-            {tool !== null && <div className="flex items-baseline gap-2">
-              <button type="button" className="p-0 border-0 bg-transparent text-small text-[var(--accent)] underline cursor-pointer disabled:opacity-50 disabled:cursor-default" onClick={() => selectTool(null)} disabled={running}>{t('splitTaskChange')}</button>
-              <h3 className="m-0 text-body font-semibold">{t(TASKS.find(x => x.id === tool)!.label)}</h3>
-            </div>}
+          <div hidden={phase.kind === 'result'} className="space-y-3 pt-3 border-t border-[var(--line)]">
+            <h3 className="m-0 text-body font-semibold">{t(TASKS.find(x => x.id === tool)!.label)}</h3>
             <ToolActionContext.Provider value={registry}>
-              {TASKS.filter(x => visited.has(x.id)).map(x => <div key={x.id} hidden={tool !== x.id} className="rounded-[3px]">
+              {/* The check stays mounted: a failed cut asks it to run from elsewhere. */}
+              <div hidden={tool !== 'check'}>
+                <MeshCheckPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} disabled={running || !!saving || toolsBlocked} runSignal={checkSignal} />
+              </div>
+              {TASKS.filter(x => x.id !== 'check' && visited.has(x.id)).map(x => <div key={x.id} hidden={tool !== x.id}>
                 <fieldset disabled={running || toolsBlocked || phase.kind === 'result'} className="m-0 p-0 border-0 min-w-0">
                 {x.id === 'plane' && (box && settings
-                  ? <PlaneCutPanel box={box} settings={settings} onChange={setSettings} />
+                  ? <PlaneCutPanel box={box} settings={settings} onChange={changeSettings} />
                   : <p className="m-0 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>)}
                 {x.id === 'color' && <ColorSplitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} onHover={setColorHover} />}
                 {x.id === 'fit' && <FitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}
@@ -404,8 +483,12 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
             </ToolActionContext.Provider>
           </div>
         </div>
-      </div>
+
+        <div className="sticky bottom-0 min-[900px]:static flex-none p-3 border-t border-[var(--line)] bg-[var(--panel)] flex items-center gap-2">
+          {cancel && !resultPhase && <button type="button" className={`${catalogActionButton} flex-1 h-10 leading-tight`} disabled={!!saving} onClick={cancel.run}>{t(cancel.label)}</button>}
+          <button ref={setupFocusRef} type="button" data-primary className={`${primaryButton} flex-1 h-10 leading-tight`} disabled={primary.disabled} onClick={primary.run}>{t(primary.label)}</button>
+        </div>
+      </aside>
     </div>
   );
-  return <>{shell({ body, footer, busy: running || !!saving })}</>;
 }
