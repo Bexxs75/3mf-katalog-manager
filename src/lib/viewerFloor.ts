@@ -21,16 +21,18 @@ export function createViewerFloor(element: HTMLElement) {
     transparent: true,
     toneMapped: false,
     depthWrite: false,
-    uniforms: { gridColor: { value: gridColor(element) } },
+    uniforms: { gridColor: { value: gridColor(element) }, cells: { value: 24 }, modelSpan: { value: 1 } },
     vertexShader: `varying vec2 floorUv;
       void main() { floorUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `varying vec2 floorUv;
       uniform vec3 gridColor;
+      uniform float cells;
+      uniform float modelSpan;
       void main() {
-        vec2 coord = floorUv * 24.0;
+        vec2 coord = floorUv * cells;
         vec2 line = abs(fract(coord - 0.5) - 0.5) / max(fwidth(coord), vec2(0.0001));
         float grid = 1.0 - min(min(line.x, line.y), 1.0);
-        float radius = length((floorUv - 0.5) * 2.0);
+        float radius = length((floorUv - 0.5) * 2.0) / modelSpan;
         float fade = 1.0 - smoothstep(0.45, 1.0, radius);
         float shadow = (1.0 - smoothstep(0.0, 0.65, radius)) * 0.17;
         float alpha = grid * fade * 0.65;
@@ -54,18 +56,23 @@ export function createViewerFloor(element: HTMLElement) {
 export function placeViewerFloor(floor: THREE.Mesh, box: THREE.Box3, minimum = 0) {
   if (box.isEmpty()) { floor.visible = false; return; }
   const size = box.getSize(new THREE.Vector3());
-  const floorSize = Math.max(Math.max(size.x, size.y, size.z, 1) * 1.6, minimum);
+  const modelFloor = Math.max(size.x, size.y, size.z, 1) * 1.6;
+  const floorSize = Math.max(modelFloor, minimum);
   const center = box.getCenter(new THREE.Vector3());
   floor.scale.set(floorSize, floorSize, 1);
+  // A wider floor keeps the cell size, the fade-out and the contact shadow of the model-sized one.
+  const uniforms = (floor.material as THREE.ShaderMaterial).uniforms;
+  uniforms.cells.value = 24 * floorSize / modelFloor;
+  uniforms.modelSpan.value = modelFloor / floorSize;
   floor.position.set(center.x, box.min.y - floorSize * 0.0001, center.z);
   floor.visible = true;
 }
 
 /** Keep the grid colour in step with the light/dark theme; returns the disconnect function. */
-export function watchViewerFloorTheme(container: HTMLElement, floor: ReturnType<typeof createViewerFloor>, invalidate: () => void) {
+export function watchViewerFloorTheme(container: HTMLElement, floor: ReturnType<typeof createViewerFloor>, onChange: () => void) {
   const observer = new MutationObserver(() => {
     floor.material.uniforms.gridColor.value.copy(gridColor(container));
-    invalidate();
+    onChange();
   });
   const appRoot = container.closest('[data-app]');
   if (appRoot) observer.observe(appRoot, { attributes: true, attributeFilter: ['data-app'] });
