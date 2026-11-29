@@ -107,7 +107,7 @@ export const en: Translations = {
   modelMenuDeleteKey: "Delete",
   modelMenuTrashKey: "Shift+Delete",
   modelMenuRemoveQuestion: "Remove {count} models from the catalog?",
-  modelMenuTrashQuestion: "Move {count} models to trash?",
+  modelMenuTrashQuestion: { one: "Move {count} model to trash?", other: "Move {count} models to trash?" },
 
   errUiSettingsUnavailable: 'The interface settings could not be saved or loaded. Changes remain available in this session.',
   errUiSettingsInvalid: 'The interface settings have an invalid format or exceed the size limit.',

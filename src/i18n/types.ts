@@ -113,7 +113,7 @@ export interface Translations {
   modelMenuDeleteKey: string;
   modelMenuTrashKey: string;
   modelMenuRemoveQuestion: string;
-  modelMenuTrashQuestion: string;
+  modelMenuTrashQuestion: PluralForms;
 
   errUiSettingsUnavailable: string;
   errUiSettingsInvalid: string;

@@ -107,7 +107,7 @@ export const fr: Translations = {
   modelMenuDeleteKey: "Suppr",
   modelMenuTrashKey: "Maj+Suppr",
   modelMenuRemoveQuestion: "Retirer {count} modèles du catalogue ?",
-  modelMenuTrashQuestion: "Mettre {count} modèles à la corbeille ?",
+  modelMenuTrashQuestion: { one: "Mettre {count} modèle à la corbeille ?", other: "Mettre {count} modèles à la corbeille ?" },
 
   errUiSettingsUnavailable: 'Impossible d’enregistrer ou de charger les paramètres de l’interface. Les modifications restent disponibles pour cette session.',
   errUiSettingsInvalid: 'Le format des paramètres de l’interface est incorrect ou leur taille dépasse la limite.',

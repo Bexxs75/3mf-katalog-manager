@@ -107,7 +107,7 @@ export const es: Translations = {
   modelMenuDeleteKey: "Supr",
   modelMenuTrashKey: "Mayús+Supr",
   modelMenuRemoveQuestion: "¿Quitar {count} modelos del catálogo?",
-  modelMenuTrashQuestion: "¿Mover {count} modelos a la papelera?",
+  modelMenuTrashQuestion: { one: "¿Mover {count} modelo a la papelera?", other: "¿Mover {count} modelos a la papelera?" },
 
   errUiSettingsUnavailable: 'No se pudieron guardar o cargar los ajustes de la interfaz. Los cambios se mantienen en esta sesión.',
   errUiSettingsInvalid: 'Los ajustes de la interfaz tienen un formato no válido o superan el límite de tamaño.',

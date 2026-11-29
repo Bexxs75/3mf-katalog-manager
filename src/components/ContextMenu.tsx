@@ -10,7 +10,7 @@ import { RevealFileButton } from './RevealFileButton';
 import { useStlEntry } from '../hooks/useStlEntry';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { useLanguage, useT } from '../i18n/LanguageContext';
+import { useFormatCount, useLanguage, useT } from '../i18n/LanguageContext';
 import { BulkDeleteTick, HighlightedCount, useBulkDeleteTick } from './BulkDeleteSafeguard';
 import { splitFileName } from '../lib/fileName';
 import { toAppError, type AppError } from '../lib/errors';
@@ -95,6 +95,7 @@ function ModelContextMenu({
   const { lockProps } = useImportLock();
   const { container } = useRuntimeEnvironment();
   const t = useT();
+  const formatCount = useFormatCount();
   const stlState = useStlEntry(onSaveAsStl && stlModel ? stlModel : {});
   const formatError = useFormatError();
   const [submenu, setSubmenu] = useState<'organize' | 'bundle' | null>(null);
@@ -251,7 +252,7 @@ function ModelContextMenu({
         </div>
       ) : view === 'confirmDelete' ? (
         <div className="px-3 py-2.5">
-          <div className="text-small font-medium text-[var(--ink)] pb-2">{t('modelMenuTrashQuestion').replace('{count}', String(count))}</div>
+          <div className="text-small font-medium text-[var(--ink)] pb-2">{formatCount(t('modelMenuTrashQuestion'), count)}</div>
           <div className="pb-2"><BulkDeleteTick count={count} ticked={removeTick.ticked} onChange={removeTick.setTicked} /></div>
           <div className="flex gap-1.5">
             <button

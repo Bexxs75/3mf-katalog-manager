@@ -107,7 +107,7 @@ export const de: Translations = {
   modelMenuDeleteKey: "Entf",
   modelMenuTrashKey: "Umschalt+Entf",
   modelMenuRemoveQuestion: "{count} Modelle aus dem Katalog entfernen?",
-  modelMenuTrashQuestion: "{count} Modelle in den Papierkorb verschieben?",
+  modelMenuTrashQuestion: { one: "{count} Modell in den Papierkorb verschieben?", other: "{count} Modelle in den Papierkorb verschieben?" },
 
   errUiSettingsUnavailable: 'Die Oberflächen-Einstellungen konnten nicht gespeichert oder geladen werden. Änderungen bleiben in dieser Sitzung erhalten.',
   errUiSettingsInvalid: 'Die Oberflächen-Einstellungen haben ein ungültiges Format oder überschreiten die Größenbegrenzung.',
