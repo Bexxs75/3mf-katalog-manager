@@ -5,6 +5,7 @@ import type { GeometryColor } from '../../lib/parseModelGeometry';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
 import { useNumberFormat } from './useFormat';
+import { useToolAction } from './ToolAction';
 import { fileResult, OperationStatus, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
 
 const reasons: Record<string, TextKey> = {
@@ -34,6 +35,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette }: ToolProps
     const response = await operation.run('color_split', { selection: selection === 'all' ? { kind: 'all' } : { kind: 'color', filament: Number(selection) }, method: 'patch', inlayDepthMm: depth, mergeInverted: merge });
     if (response) { const result = fileResult(response); if (result) onResult(result); }
   }
+  const embedded = useToolAction('color', operation.busy || !painted, () => void split());
   async function smooth() {
     const response = await operation.run('smooth_paint', { strength });
     if (response) { const result = fileResult(response); if (result) onResult(result); }
@@ -73,7 +75,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette }: ToolProps
         <NumberField label={t('splitInlayDepth')} value={depth} onChange={setDepth} min={0.2} max={3} unit="mm" />
         <label className="flex gap-2 text-small"><input type="checkbox" checked={merge} onChange={e => setMerge(e.target.checked)} />{t('splitMergeInverted')}</label>
         <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitColorOptionsHint')}</p>
-        <button className={catalogActionButton} type="submit" disabled={!painted}>{t('splitRun')}</button>
+        {!embedded && <button className={catalogActionButton} type="submit" disabled={!painted}>{t('splitRun')}</button>}
       </fieldset>
     </form>
     <fieldset disabled={operation.busy || !painted} className="border-0 p-0 m-0 space-y-2">

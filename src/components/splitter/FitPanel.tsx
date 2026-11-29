@@ -7,6 +7,7 @@ import { toAppError, type AppError } from '../../lib/errors';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
 import { useNumberFormat } from './useFormat';
+import { useToolAction } from './ToolAction';
 import { fileResult, OperationStatus, SplitErrorText, useSplitOperation, type ToolProps } from './useSplitOperation';
 
 export function FitPanel({ fileId, onResult, onBusy }: ToolProps) {
@@ -30,6 +31,8 @@ export function FitPanel({ fileId, onResult, onBusy }: ToolProps) {
   const printer = printers?.find(p => p.id === printerId);
   const dimensions = !!printer && [printer.bedXMm, printer.bedYMm, printer.bedZMm].every(v => v !== null && Number.isFinite(v) && v > 0);
   const marginValid = Number.isFinite(margin) && margin >= 0 && margin <= 20;
+  const cannotRun = !dimensions || !marginValid || !!plan?.alreadyFits || (plan !== null && !plan.plans.every(p => p.plan.allFit));
+  const embedded = useToolAction('fit', operation.busy || cannotRun, () => void run(true));
   async function run(execute: boolean) {
     if (!dimensions || !marginValid) return;
     const response = await operation.run(execute ? 'fit_to_printer' : 'plan_fit', { printerId, marginMm: margin, options: { orientation } });
@@ -58,7 +61,7 @@ export function FitPanel({ fileId, onResult, onBusy }: ToolProps) {
         <option value="free">{t('splitFitFree')}</option><option value="fixed">{t('splitFitUpright')}</option>
       </select>
       <div className="flex flex-wrap gap-2"><button className={catalogActionButton} disabled={!dimensions || !marginValid} onClick={() => void run(false)}>{t('splitShowPlan')}</button>
-        <button className={catalogActionButton} disabled={!dimensions || !marginValid || plan?.alreadyFits || (plan !== null && !plan.plans.every(p => p.plan.allFit))} onClick={() => void run(true)}>{t('splitRun')}</button></div>
+        {!embedded && <button className={catalogActionButton} disabled={cannotRun} onClick={() => void run(true)}>{t('splitRun')}</button>}</div>
     </fieldset>
     {plan && <section aria-label={t('splitShowPlan')} className="space-y-2" aria-live="polite">
       {plan.alreadyFits ? <p>{t('splitAlreadyFits')}</p> : <>

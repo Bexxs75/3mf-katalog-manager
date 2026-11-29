@@ -2,6 +2,7 @@ import { useId, type ReactNode, type RefObject } from 'react';
 import { FILAMENT_PALETTE } from '../../lib/filamentColors';
 import { useT } from '../../i18n/LanguageContext';
 import type { SavedParts, SplitPart, SplitOutput } from '../../lib/api/splitter';
+import { catalogActionButton } from '../CatalogActionDialog';
 import { partLabel } from '../../lib/splitPlanes';
 import { useNumberFormat } from './useFormat';
 import type { KeepParts } from './PlaneCutPanel';
@@ -29,10 +30,12 @@ interface Props {
   saving: 'catalog' | 'export' | null;
   saved: SavedParts | null;
   error: ReactNode;
+  /** After saving to the catalog: show the new models there. */
+  onShowInCatalog?: (fileIds: string[]) => void;
 }
 
 /** The result of a cut; it takes the place of the tool tabs until the user goes back. */
-export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onChosen, name, onName, placeholder, link, onLink, saving, saved, error }: Props) {
+export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onChosen, name, onName, placeholder, link, onLink, saving, saved, error, onShowInCatalog }: Props) {
   const t = useT();
   const num = useNumberFormat();
   const id = useId();
@@ -97,6 +100,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
               : t('splitSavedExport').replace('{0}', String(saved.fileNames.length)).replace('{1}', saved.folder)}
           </p>
         )}
+        {saved && !saving && saved.fileIds.length > 0 && onShowInCatalog && <button type="button" className={`mt-2 ${catalogActionButton}`} onClick={() => onShowInCatalog(saved.fileIds)}>{t('splitShowInCatalog')}</button>}
         {error && !saving && <p role="alert" className="m-0 text-[var(--crit)]">{error}</p>}
       </div>
     </section>

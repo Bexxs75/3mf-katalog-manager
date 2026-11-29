@@ -4,6 +4,7 @@ import type { ConnectorSourcePart, SplitOutput } from '../../lib/api/splitter';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
 import { useNumberFormat } from './useFormat';
+import { useToolAction } from './ToolAction';
 import { fileResult, OperationStatus, useSplitOperation, type ToolProps } from './useSplitOperation';
 
 export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPlane }: ToolProps & {
@@ -62,6 +63,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
     });
     if (response) { const result = fileResult(response); if (result) onResult({ ...result, withConnectors: true }); }
   }
+  const embedded = useToolAction('connectors', operation.busy || !ready, () => void run());
   if (!source) return <div className="space-y-3 text-small"><p>{t('splitFirstCut')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
   if ('files' in source && source.placedOnBed) return <div className="space-y-3 text-small"><p role="note">{t('splitConnAfterFit')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
   return <div className="space-y-3 text-small">
@@ -112,7 +114,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
         <NumberField label={t('splitConnMinWall')} value={wall} onChange={setWall} min={0} unit="mm" />
         <NumberField label={t('splitConnSpacing')} value={spacing} onChange={setSpacing} min={0} unit="mm" />
         </div>}
-        <button className={catalogActionButton} type="submit" disabled={!ready}>{t('splitSetConnectors')}</button>
+        {!embedded && <button className={catalogActionButton} type="submit" disabled={!ready}>{t('splitSetConnectors')}</button>}
       </fieldset>
     </form>
   </div>;

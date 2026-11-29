@@ -1,11 +1,12 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
 import type { ReactNode } from 'react';
 import { SplitterWorkspace } from './SplitterWorkspace';
+import type { SplitterControl, SplitterGuardState as GuardState } from '../lib/splitterGuard';
 
 // The window around the content is gone; the content is tested in a plain shell.
-function SplitterDialog(props: { fileId: string; modelName: string; onClose?: () => void; areaMode?: boolean; onSaved?: (s: splitter.SavedParts) => void }) {
+function SplitterDialog(props: { fileId: string; modelName: string; onClose?: () => void; areaMode?: boolean; onSaved?: (s: splitter.SavedParts) => void; onShowInCatalog?: (ids: string[]) => void; onGuardChange?: (s: GuardState) => void; controlRef?: React.MutableRefObject<SplitterControl | null> }) {
   return <SplitterWorkspace {...props} shell={({ body, footer }: { body: ReactNode; footer: ReactNode }) => <section aria-label={de.splitTitle}>{body}{footer}</section>} />;
 }
 import { de } from '../i18n/de';
@@ -40,11 +41,18 @@ const result: splitter.SplitResult = {
 };
 
 function open() {
-  const props = { onClose: vi.fn(), onSaved: vi.fn() };
+  const props = { onClose: vi.fn(), onSaved: vi.fn(), onShowInCatalog: vi.fn() };
   render(<LanguageProvider><SplitterDialog fileId="7" modelName="Turm.3mf" {...props} /></LanguageProvider>);
   return props;
 }
 
+const taskName = (label: string) => new RegExp(`^${label}`);
+/** Starts a task from the tiles, or switches from the task that is open. */
+function goTo(label: string) {
+  const back = screen.queryByRole('button', { name: de.splitTaskChange });
+  if (back) fireEvent.click(back);
+  fireEvent.click(screen.getByRole('button', { name: taskName(label) }));
+}
 const planesOf = () => JSON.parse(screen.getByTestId('preview').dataset.planes!);
 
 beforeEach(() => {
@@ -61,21 +69,30 @@ beforeEach(() => {
 });
 
 describe('SplitterWorkspace', () => {
-  it('opens with one plane through the middle of the model and the plane tool selected', async () => {
+  it('opens with the question what to do, then one plane through the middle of the model', async () => {
     open();
     expect(screen.getByRole('region', { name: de.splitTitle })).toBeInTheDocument();
     await screen.findByTestId('preview');
     expect(invoke).toHaveBeenCalledWith('get_model_geometry', { fileId: '7' });
+    expect(screen.getByRole('heading', { name: de.splitTasksTitle })).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(planesOf()).toEqual([]);
+    expect(screen.getByRole('button', { name: taskName(de.splitToolPlane) })).toHaveTextContent(de.splitTaskPlaneHint);
+    const connectors = screen.getByRole('button', { name: taskName(de.splitToolConnectors) });
+    expect(connectors).toBeDisabled();
+    expect(connectors).toHaveTextContent(de.splitTaskConnectorsLocked);
+    expect(screen.queryByRole('button', { name: de.splitRun })).toBeNull();
+    goTo(de.splitToolPlane);
     expect(planesOf()).toEqual([{ origin: [10, 5, 20], normal: [0, 0, 1] }]);
     expect(screen.getByText(/20 × 10 × 40 mm/)).toBeInTheDocument();
-    const tabs = screen.getAllByRole('tab');
-    expect(tabs.map(t => t.textContent)).toEqual([`1${de.splitToolPlane}`, `2${de.splitToolColor}`, `3${de.splitToolFit}`, `4${de.splitToolConnectors}`]);
-    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('button', { name: de.splitRun })).toBeEnabled();
+    expect(screen.getByRole('button', { name: de.splitCancel })).toBeInTheDocument();
   });
 
   it('moves, tilts and adds planes, and the preview follows', async () => {
     open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
     const position = await screen.findByLabelText(de.splitPosition);
     fireEvent.change(position, { target: { value: '30' } });
     expect(planesOf()[0].origin).toEqual([10, 5, 30]);
@@ -94,22 +111,34 @@ describe('SplitterWorkspace', () => {
     expect(screen.getByRole('button', { name: de.splitPlaneRemoveLabel.replace('{0}', '1') })).toBeDisabled();
   });
 
-  it('switches tools with the arrow keys and explains connectors without a cut', async () => {
+  it('switches tasks through the tiles and explains why connectors are locked without a cut', async () => {
     open();
     await screen.findByTestId('preview');
-    const [plane] = screen.getAllByRole('tab');
-    plane.focus();
-    fireEvent.keyDown(plane, { key: 'ArrowRight' });
-    const color = screen.getByRole('tab', { name: new RegExp(de.splitToolColor) });
-    expect(color).toHaveAttribute('aria-selected', 'true');
-    expect(color).toHaveFocus();
+    goTo(de.splitToolColor);
     await screen.findByText(de.splitNoPaint);
+    expect(screen.getByRole('heading', { name: de.splitToolColor })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
-    fireEvent.keyDown(color, { key: 'End' });
-    expect(screen.getByRole('tab', { name: new RegExp(de.splitToolConnectors) })).toHaveFocus();
-    expect(screen.getByText(de.splitFirstCut)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: de.splitToolPlane }));
-    expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: de.splitTaskChange }));
+    expect(screen.getByRole('button', { name: taskName(de.splitToolConnectors) })).toHaveTextContent(de.splitTaskConnectorsLocked);
+    goTo(de.splitToolPlane);
+    expect(screen.getByRole('heading', { name: de.splitToolPlane })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: de.splitCancel }));
+    expect(screen.getByRole('heading', { name: de.splitTasksTitle })).toBeInTheDocument();
+  });
+
+  it('runs the main action with Enter in a field and goes back with Escape', async () => {
+    vi.mocked(splitter.cutPlane).mockResolvedValue(result);
+    open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
+    const position = await screen.findByLabelText(de.splitPosition);
+    fireEvent.keyDown(position, { key: 'Enter' });
+    expect(splitter.cutPlane).toHaveBeenCalledOnce();
+    await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByRole('heading', { name: de.splitTasksTitle })).toBeInTheDocument();
   });
 
   it('cuts with progress, then the result replaces the tabs and parts are saved to the catalog', async () => {
@@ -117,13 +146,15 @@ describe('SplitterWorkspace', () => {
     let report!: (p: splitter.SplitProgress) => void;
     vi.mocked(splitter.cutPlane).mockImplementation((_f, _p, _c, onProgress) => { report = onProgress; return new Promise(r => { finish = r; }); });
     const props = open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
     fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
     expect(splitter.cutPlane).toHaveBeenCalledWith('7', [{ origin: [10, 5, 20], normal: [0, 0, 1] }], true, expect.any(Function));
     act(() => report({ stage: 'cut', done: 1, total: 4 }));
     expect(screen.getByText(new RegExp(de.splitStageCut))).toHaveTextContent('25 %');
     expect(screen.getByRole('button', { name: de.splitterClose })).toBeDisabled();
     await act(async () => finish(result));
-    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('heading', { name: de.splitTasksTitle })).toBeNull();
     expect(screen.getByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') })).toBeInTheDocument();
     const boxes = screen.getAllByRole('checkbox', { name: /Teil/ });
     expect(boxes.map(b => (b as HTMLInputElement).checked)).toEqual([true, true]);
@@ -136,21 +167,39 @@ describe('SplitterWorkspace', () => {
     expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('s1', [0], '3mf', true, 'Turm oben');
     expect(await screen.findByText(de.splitSavedCatalogBundle.replace('{0}', '1'))).toBeInTheDocument();
     expect(props.onSaved).toHaveBeenCalledWith(saved);
+    // The result stays saved: "Show in catalog" hands over the new files.
+    expect(screen.getByRole('button', { name: de.splitShowInCatalog })).toBeInTheDocument();
   });
 
   it('names the engine reason of a failed cut and offers to try again', async () => {
     vi.mocked(splitter.cutPlane).mockRejectedValue({ message: 'splitterFailed', expected: true, params: ['splitterErrNothingToCut'] });
     open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
     fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(de.splitFailedTitle);
     expect(alert).toHaveTextContent(de.splitterErrNothingToCut);
-    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled();
+  });
+
+  it('offers a model check after a failed cut and runs it', async () => {
+    vi.mocked(splitter.cutPlane).mockRejectedValue({ message: 'splitterFailed', expected: true, params: ['splitterErrGeometryFailed'] });
+    open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    const alert = await screen.findByRole('alert');
+    const check = within(alert).getByRole('button', { name: de.splitCheckModel });
+    fireEvent.click(check);
+    await waitFor(() => expect(splitter.runSplitOp).toHaveBeenCalledWith('7', 'check_mesh', {}, expect.any(Function)));
   });
 
   it('returns to the settings after a cancel, without an error', async () => {
     vi.mocked(splitter.cutPlane).mockRejectedValue({ message: 'cancelled', expected: true });
     open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
     fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
     await waitFor(() => expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled());
     expect(screen.queryByRole('alert')).toBeNull();
@@ -160,6 +209,8 @@ describe('SplitterWorkspace', () => {
     vi.mocked(splitter.cutPlane).mockResolvedValue(result);
     vi.mocked(splitter.exportSplitParts).mockResolvedValue({ folder: '/out', fileNames: ['a', 'b'], fileIds: [], bundleId: null, imported: null });
     const props = open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
     fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
     await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
     fireEvent.click(screen.getByRole('radio', { name: 'STL' }));
@@ -168,7 +219,7 @@ describe('SplitterWorkspace', () => {
     expect(await screen.findByText(de.splitSavedExport.replace('{0}', '2').replace('{1}', '/out'))).toBeInTheDocument();
     expect(props.onSaved).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
-    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled();
   });
 
   it('offers retry without an add-on installation prompt when the engine is unavailable', async () => {
@@ -184,6 +235,7 @@ describe('SplitterWorkspace', () => {
     open();
     expect(await screen.findByText(de.splitNoCutCommand)).toBeInTheDocument();
     await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
     expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
   });
 });
@@ -191,10 +243,12 @@ describe('SplitterWorkspace', () => {
 it('saves generic output by files index and retains the cut for the connector fallback', async () => {
   vi.mocked(splitter.cutPlane).mockResolvedValue(result);
   const p = open();
+  await screen.findByTestId('preview');
+  goTo(de.splitToolPlane);
   fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
   await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
-  fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
-  fireEvent.click(screen.getByRole('tab', { name: /Verbinder/ }));
+  // From the result, connectors are one click away.
+  fireEvent.click(screen.getByRole('button', { name: de.splitToolConnectors }));
   expect(screen.getByText(de.splitCapsMissing)).toBeInTheDocument();
   expect(screen.queryByText(de.splitFirstCut)).toBeNull();
   expect(splitter.discardSplit).not.toHaveBeenCalled();
@@ -205,7 +259,6 @@ it('saves generic output by files index and retains the cut for the connector fa
   vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: 'edited', files: ['z.3mf', 'a.3mf'], result: { files: ['a.3mf', 'z.3mf'], objects: [] } });
   fireEvent.click(screen.getByRole('button', { name: de.splitRepair }));
   await screen.findByRole('checkbox', { name: /z\.3mf/ });
-  expect(screen.queryByRole('tablist')).toBeNull();
   fireEvent.click(screen.getByRole('checkbox', { name: /z\.3mf/ }));
   vi.mocked(splitter.exportSplitParts).mockResolvedValue(null);
   fireEvent.click(screen.getByRole('button', { name: de.splitExport }));
@@ -222,10 +275,11 @@ it('locks the other tools while a header mesh check is running', async () => {
   vi.mocked(splitter.runSplitOp).mockImplementation(() => new Promise(r => { resolve = r; }));
   open();
   await screen.findByTestId('preview');
+  goTo(de.splitToolPlane);
   fireEvent.click(screen.getByRole('button', { name: de.splitCheckModel }));
   expect(screen.getByRole('progressbar')).toBeInTheDocument();
   expect(screen.getByLabelText(de.splitPosition)).toBeDisabled();
-  expect(screen.getByRole('tab', { name: /Nach Farbe/ })).toBeDisabled();
+  expect(screen.getByRole('button', { name: de.splitTaskChange })).toBeDisabled();
   expect(screen.getByRole('button', { name: de.splitterClose })).toBeDisabled();
   expect(screen.getByRole('button', { name: de.splitCancelRun })).toBeEnabled();
   await act(async () => resolve({ sessionId: null, files: [], result: { objects: [] } }));
@@ -237,15 +291,17 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   const cut = { ...result, parts: result.parts.map((part, index) => ({ ...part, ...source.connectorParts[index] })) };
   vi.mocked(splitter.cutPlane).mockResolvedValue(cut);
   const view = render(<LanguageProvider><SplitterDialog fileId="7" modelName="Turm.3mf" onClose={vi.fn()} /></LanguageProvider>);
+  await screen.findByTestId('preview');
+  goTo(de.splitToolPlane);
   fireEvent.change(await screen.findByLabelText(de.splitPosition), { target: { value: '27' } });
   vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed });
-  fireEvent.click(screen.getByRole('tab', { name: new RegExp(de.splitToolColor) }));
+  goTo(de.splitToolColor);
   await screen.findByText(de.splitRatingYellow);
   fireEvent.change(screen.getByLabelText(de.splitInlayDepth), { target: { value: '1.7' } });
   fireEvent.change(screen.getByLabelText(de.splitColorSelection), { target: { value: '2' } });
   fireEvent.click(screen.getByLabelText(de.splitMergeInverted));
   vi.mocked(invoke).mockResolvedValueOnce([{ id: 'printer', name: 'Test printer', bedXMm: 200, bedYMm: 200, bedZMm: 200 }]);
-  fireEvent.click(screen.getByRole('tab', { name: new RegExp(de.splitToolFit) }));
+  goTo(de.splitToolFit);
   await screen.findByText('Test printer');
   fireEvent.change(screen.getByLabelText(de.splitFitMargin), { target: { value: '6' } });
   fireEvent.change(screen.getByLabelText(de.splitFitOrientation), { target: { value: 'fixed' } });
@@ -253,15 +309,15 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
   expect(await screen.findByRole('checkbox', { name: /fit.3mf/ })).toHaveAccessibleName(/12 × 13 × 14 mm.*456/);
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
-  expect(screen.getByRole('tab', { name: new RegExp(de.splitToolFit) })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('heading', { name: de.splitToolFit })).toBeInTheDocument();
   expect(screen.getByLabelText(de.splitFitMargin)).toHaveValue(6);
   expect(screen.getByLabelText(de.splitFitOrientation)).toHaveValue('fixed');
-  fireEvent.click(screen.getByRole('tab', { name: new RegExp(de.splitToolPlane) }));
+  goTo(de.splitToolPlane);
   expect(screen.getByLabelText(de.splitPosition)).toHaveValue(27);
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
   await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
-  fireEvent.click(screen.getByRole('tab', { name: new RegExp(de.splitToolConnectors) }));
+  goTo(de.splitToolConnectors);
   fireEvent.change(screen.getByLabelText(de.splitConnSize), { target: { value: '3.5' } });
   fireEvent.change(screen.getByLabelText(de.splitConnAxialClearance), { target: { value: '0.45' } });
   vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: 'connectors-session', files: ['connected.3mf'], fileInfo: [{ file: 'connected.3mf', triangles: 789, sizeMm: [15, 16, 17] }], result: { parts: [] } });
@@ -274,10 +330,10 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   expect(screen.getAllByRole('checkbox', { name: /Teil/ })).toHaveLength(2);
   expect(screen.queryByRole('checkbox', { name: /connected.3mf/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
-  expect(screen.getByRole('tab', { name: new RegExp(de.splitToolConnectors) })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('heading', { name: de.splitToolConnectors })).toBeInTheDocument();
   expect(screen.getByLabelText(de.splitConnSize)).toHaveValue(3.5);
   expect(screen.getByLabelText(de.splitConnAxialClearance)).toHaveValue(0.45);
-  fireEvent.click(screen.getByRole('tab', { name: new RegExp(de.splitToolColor) }));
+  goTo(de.splitToolColor);
   expect(screen.getByLabelText(de.splitInlayDepth)).toHaveValue(1.7);
   expect(screen.getByLabelText(de.splitColorSelection)).toHaveValue('2');
   expect(screen.getByLabelText(de.splitMergeInverted)).not.toBeChecked();
@@ -292,10 +348,61 @@ it('in the splitter area a failing engine start shows the message with retry, gr
   render(<LanguageProvider><SplitterDialog fileId="7" modelName="Turm.3mf" areaMode /></LanguageProvider>);
   expect(await screen.findByText(de.splitterAreaUnavailableTitle)).toBeInTheDocument();
   expect(screen.getByText(de.splitterAreaUnavailableText)).toBeInTheDocument();
-  for (const tab of screen.getAllByRole('tab')) expect(tab).toBeDisabled();
+  for (const tile of within(screen.getByRole('list', { name: de.splitToolsLabel })).getAllByRole('button')) expect(tile).toBeDisabled();
   expect(screen.queryByText(de.splitterGoToAddons)).toBeNull();
   expect(screen.queryByRole('button', { name: de.splitterClose })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: de.splitterRetry }));
   await waitFor(() => expect(screen.queryByText(de.splitterAreaUnavailableTitle)).toBeNull());
+  await waitFor(() => expect(screen.getByRole('button', { name: taskName(de.splitToolPlane) })).toBeEnabled());
+  goTo(de.splitToolPlane);
   expect(await screen.findByRole('button', { name: de.splitRun })).toBeEnabled();
+});
+
+
+describe('guard and control for the surrounding area', () => {
+  it('reports an unsaved result and a running calculation, and saves on request', async () => {
+    let finish!: (r: splitter.SplitResult) => void;
+    vi.mocked(splitter.cutPlane).mockImplementation(() => new Promise(r => { finish = r; }));
+    const onGuardChange = vi.fn();
+    const controlRef = { current: null as SplitterControl | null };
+    render(<LanguageProvider><SplitterDialog fileId="7" modelName="Turm.3mf" areaMode onGuardChange={onGuardChange} controlRef={controlRef} /></LanguageProvider>);
+    await screen.findByTestId('preview');
+    expect(onGuardChange).toHaveBeenLastCalledWith({ running: false, unsaved: false });
+    goTo(de.splitToolPlane);
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    expect(onGuardChange).toHaveBeenLastCalledWith({ running: true, unsaved: false });
+    await act(async () => finish(result));
+    expect(onGuardChange).toHaveBeenLastCalledWith({ running: false, unsaved: true });
+    const saved: splitter.SavedParts = { folder: '/k', fileNames: ['a'], fileIds: ['9'], bundleId: null, imported: null };
+    vi.mocked(splitter.saveSplitToCatalog).mockResolvedValue(saved);
+    let ok = false;
+    await act(async () => { ok = await controlRef.current!.save(); });
+    expect(ok).toBe(true);
+    expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('s1', [0, 1], '3mf', true, '');
+    expect(onGuardChange).toHaveBeenLastCalledWith({ running: false, unsaved: false });
+  });
+
+  it('cancels a running calculation when it is closed', async () => {
+    vi.mocked(splitter.cutPlane).mockImplementation(() => new Promise(() => {}));
+    const view = render(<LanguageProvider><SplitterDialog fileId="7" modelName="Turm.3mf" areaMode /></LanguageProvider>);
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    view.unmount();
+    expect(splitter.cancelSplit).toHaveBeenCalled();
+  });
+
+  it('hands the new catalog files over for "Show in catalog"', async () => {
+    vi.mocked(splitter.cutPlane).mockResolvedValue(result);
+    const onShowInCatalog = vi.fn();
+    render(<LanguageProvider><SplitterDialog fileId="7" modelName="Turm.3mf" areaMode onShowInCatalog={onShowInCatalog} /></LanguageProvider>);
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
+    vi.mocked(splitter.saveSplitToCatalog).mockResolvedValue({ folder: '/k', fileNames: ['a', 'b'], fileIds: ['9', '10'], bundleId: null, imported: null });
+    fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
+    fireEvent.click(await screen.findByRole('button', { name: de.splitShowInCatalog }));
+    expect(onShowInCatalog).toHaveBeenCalledWith(['9', '10']);
+  });
 });

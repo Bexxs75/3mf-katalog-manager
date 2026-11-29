@@ -20,6 +20,7 @@ import { PlateOverviewContext } from './hooks/PlateOverviewContext';
 import { useDuplicateRemoval } from './hooks/useDuplicateRemoval';
 import { PlateOverviewDialog } from './components/PlateOverviewDialog';
 import { SplitterView } from './components/SplitterView';
+import type { LeaveGuard } from './lib/splitterGuard';
 import { SplitterNavigationContext } from './hooks/SplitterNavigationContext';
 import { StlExportDialog } from './components/StlExportDialog';
 import { modelFileType } from './lib/stlExport';
@@ -469,7 +470,13 @@ export default function App() {
 
   const [printerContext, setPrinterContext] = useState<PrinterNavigation>({});
   const [splitterPreselect, setSplitterPreselect] = useState<{ id: string; name: string } | null>(null);
+  /** The splitter area asks here before it is left with a running calculation or an unsaved result. */
+  const splitterLeaveGuard = useRef<LeaveGuard | null>(null);
   const changeMainView = (v: MainView, context: PrinterNavigation = {}) => {
+    if (mainView === 'splitter' && v !== 'splitter' && splitterLeaveGuard.current?.(() => applyMainView(v, context))) return;
+    applyMainView(v, context);
+  };
+  const applyMainView = (v: MainView, context: PrinterNavigation) => {
     if (v === 'downloads' && !container) return;
     if (v === 'thingiverse' && !thingiverseAllowed) return;
     if (v === 'splitter' && import.meta.env.VITE_TARGET === 'web') return;
@@ -959,7 +966,8 @@ export default function App() {
               onOpenBundleSuggestions={suggestions.openDialog}
             />
           ) : mainView === 'splitter' ? (
-            <SplitterView models={store.models} initialModel={splitterPreselect}
+            <SplitterView models={store.models} initialModel={splitterPreselect} leaveGuardRef={splitterLeaveGuard}
+              onShowInCatalog={fileIds => { changeMainView('catalog'); store.setSelectedId(fileIds[0] ?? null); }}
               onSaved={saved => { if (saved.imported) store.mergeImported(saved.imported); refreshBundles().catch(error => console.error('[bundles] refresh failed:', error)); }} />
           ) : mainView === 'thingiverse' ? (
             <ThingiverseView onOpenSettings={() => openSettingsAt('thingiverse')} />
