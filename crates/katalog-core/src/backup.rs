@@ -727,6 +727,81 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Issue #121: the name only has minute precision. Two removals in the same minute must not
+    /// replace each other, and the retention rule (newest `KEEP`) must count the `_<n>` names.
+    #[test]
+    fn removal_backups_of_the_same_minute_do_not_overwrite_each_other_and_are_counted_by_the_rotation() {
+        let stem_of = |path: &Path| path.file_name().unwrap().to_string_lossy().replace("_vor-Entfernen", "")[..32].to_string();
+        // The clock may roll over to the next minute mid-test; then the scenario is not the one under test, so try again.
+        for attempt in 0..5 {
+            let dir = tmp(&format!("removal-same-minute-{attempt}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let conn = crate::db::connect_in_memory().unwrap();
+            let older = dir.join("Katalog-Sicherung_2020-01-01_0000_vor-Entfernen.zip");
+            std::fs::write(&older, b"older minute").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+
+            let first = create_before_removal(&conn, &dir, r#"{"n":1}"#).unwrap();
+            let first_bytes = std::fs::read(&first).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let second = create_before_removal(&conn, &dir, r#"{"n":2}"#).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let third = create_before_removal(&conn, &dir, r#"{"n":3}"#).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let fourth = create_before_removal(&conn, &dir, r#"{"n":4}"#).unwrap();
+            let all = [&first, &second, &third, &fourth];
+            if all.iter().any(|path| stem_of(path) != stem_of(&first)) {
+                std::fs::remove_dir_all(&dir).unwrap();
+                continue;
+            }
+
+            // Same minute: four different names (plain, _2, _3, _4), all valid removal-backup names.
+            let names: Vec<String> = all.iter().map(|path| path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+            let base = names[0].trim_end_matches(".zip").to_string();
+            assert_eq!(names, [format!("{base}.zip"), format!("{base}_2.zip"), format!("{base}_3.zip"), format!("{base}_4.zip")]);
+            assert!(names.iter().all(|name| is_removal_backup(name)), "{names:?}");
+
+            // Rotation: five archives were there (older minute + four of this minute), the newest KEEP stay.
+            let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| is_removal_backup(name))
+                .collect();
+            left.sort();
+            assert_eq!(left.len(), KEEP, "{left:?}");
+            assert_eq!(left, [names[1].clone(), names[2].clone(), names[3].clone()]);
+            assert!(!older.exists() && !first.exists());
+            // The archive written last is intact and is not the one written first (nothing was overwritten with it).
+            assert!(fourth.is_file() && std::fs::metadata(&fourth).unwrap().len() > 0);
+            assert_ne!(std::fs::read(&fourth).unwrap(), first_bytes);
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        panic!("the clock rolled over to a new minute in every attempt");
+    }
+
+    /// Issue #121, second half: an archive of the same minute that exists already is never replaced.
+    #[test]
+    fn an_existing_archive_of_the_current_minute_is_kept_untouched() {
+        for attempt in 0..5 {
+            let dir = tmp(&format!("removal-existing-{attempt}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let conn = crate::db::connect_in_memory().unwrap();
+            let first = create_before_removal(&conn, &dir, "{}").unwrap();
+            let before = std::fs::read(&first).unwrap();
+            let second = create_before_removal(&conn, &dir, "{}").unwrap();
+            if first.file_name().unwrap().to_string_lossy().replace(".zip", "")[..32]
+                != second.file_name().unwrap().to_string_lossy().replace("_2.zip", "")[..32] {
+                std::fs::remove_dir_all(&dir).unwrap();
+                continue;
+            }
+            assert_ne!(first, second);
+            assert_eq!(std::fs::read(&first).unwrap(), before, "the earlier archive must stay byte-identical");
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        panic!("the clock rolled over to a new minute in every attempt");
+    }
+
     #[test]
     fn a_catalog_database_over_the_restore_limit_gets_no_backup_and_leaves_nothing_behind() {
         let dir = tmp("removal-too-large");
