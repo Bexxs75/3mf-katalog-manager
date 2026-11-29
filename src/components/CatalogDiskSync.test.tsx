@@ -119,20 +119,25 @@ describe('catalog disk sync', () => {
     class FakeSheet { replaceSync(css: string) { rules.push(css); } }
     vi.stubGlobal('CSSStyleSheet', FakeSheet);
     Object.defineProperty(document, 'adoptedStyleSheets', { value: [], writable: true, configurable: true });
+    let unmountView = () => {};
     try {
       const applied = { fileIds: ['7'], folderIds: ['f1'], failedPaths: [], removedCount: 0 };
       vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce(applied);
-      renderSync();
+      const { unmount } = render(<LanguageProvider><CatalogDiskSync onApplied={vi.fn().mockResolvedValue(undefined)} /></LanguageProvider>);
+      unmountView = unmount;
       fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
       await screen.findByRole('dialog');
       await act(async () => {});
       fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
       await waitFor(() => expect(rules).toHaveLength(1));
-      expect(rules[0]).toContain('[data-model-id="7"]');
+      expect(rules[0]).toContain('[data-model-id="' + CSS.escape('7') + '"]');
       expect(rules[0]).toContain('[data-sync-folder-id="f1"]');
       expect(document.adoptedStyleSheets).toHaveLength(1);
       expect(document.querySelector('style')).toBeNull();
+      unmountView();
+      expect(document.adoptedStyleSheets).toHaveLength(0);
     } finally {
+      unmountView();
       vi.unstubAllGlobals();
       Reflect.deleteProperty(document, 'adoptedStyleSheets');
     }
