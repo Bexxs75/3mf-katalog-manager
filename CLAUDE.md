@@ -15,6 +15,12 @@ npx tsc --noEmit && npx vitest run
 - Run tests against a throw-away catalog only (set `XDG_DATA_HOME` to a temp folder). Never point the app or a test at a real catalog: the database stores absolute paths and cleanup actions delete real files.
 - Before a release build, delete `node_modules/.vite` and `dist` (stale Vite cache gives old builds).
 
+## Test builds (mandatory)
+
+- Every pre-release or test AppImage/installer of an unreleased branch is built **only** with `tools/build-test-bundle.sh`. It applies `src-tauri/tauri.test.conf.json` (identifier `com.thebexxs.mfkatalogmanager.test`), so the build has its own catalog, settings, trash, backups, logs and single-instance lock. Never build such a bundle with a plain `npm run tauri build`.
+- A build whose identifier ends in `.test` never touches the start-menu entry and never updates itself (`src-tauri/src/testbuild.rs`). Keep it that way: any new path, lock or integration must derive from the Tauri identifier, not from a hard-coded `com.thebexxs...` or `~/.local/share/...`.
+- Never start a test build against real data; try it with an empty `XDG_DATA_HOME`.
+
 ## Conventions that are easy to miss
 
 - Code comments are English and explain **why**. No ticket numbers, finding IDs, version numbers or review rounds in comments.
