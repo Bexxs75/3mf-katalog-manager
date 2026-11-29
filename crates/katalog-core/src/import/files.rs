@@ -1006,7 +1006,7 @@ mod web_reader_tests {
         let good = package(&[("3D/3dmodel.model", xml)]);
         let limited = WebImportLimits { max_triangles: 0, ..WebImportLimits::default() };
         assert_eq!(read_web_model(fixture(&good), Path::new("x.3mf"), "x.3mf", limited).err().as_deref(), Some("resource_limit"));
-        let broken = package(&[("3D/3dmodel.model", b"<model><resources>")]);
+        let broken = b"this is not a zip archive".to_vec();
         assert_eq!(read_web_model(fixture(&broken), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).err().as_deref(), Some("invalid"));
     }
 
