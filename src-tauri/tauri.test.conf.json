@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "3MF Katalog Manager TEST",
+  "identifier": "com.thebexxs.mfkatalogmanager.test",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": ["3mf"],
+        "name": "3MF model (Test)",
+        "description": "3MF model (Test)",
+        "mimeType": "model/3mf",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["stl"],
+        "name": "STL model (Test)",
+        "description": "STL model (Test)",
+        "mimeType": "model/stl",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["obj"],
+        "name": "OBJ model (Test)",
+        "description": "OBJ model (Test)",
+        "mimeType": "model/obj",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["step", "stp"],
+        "name": "STEP model (Test)",
+        "description": "STEP model (Test)",
+        "mimeType": "model/step",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}

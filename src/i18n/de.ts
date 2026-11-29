@@ -3109,4 +3109,7 @@ export const de: Translations = {
   errAddonWriteFailed: "Das Paket konnte nicht auf die Festplatte geschrieben werden. Prüfe Schreibrechte und freien Platz und versuche es erneut.",
   errAddonNotInstalled: "Der Modell-Splitter ist nicht installiert. Installiere ihn in den Einstellungen unter „Zusatzpakete“.",
   errAddonEngineFailed: "Der Modell-Splitter ließ sich nicht starten oder antwortet nicht. Installiere ihn bei Bedarf unter „Zusatzpakete“ neu.",
+  testBuildBar: "TESTVERSION – eigene Daten",
+  testBuildNotice: "Dies ist eine Testversion mit eigenem, leerem Katalog. Dein echter Katalog wird weder gelesen noch verändert, und es gibt weder einen Startmenü-Eintrag noch Updates.",
+  testBuildNoticeClose: "Verstanden",
 };

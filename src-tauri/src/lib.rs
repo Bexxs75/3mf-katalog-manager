@@ -23,6 +23,7 @@ pub use katalog_core::threemf;
 mod addons;
 mod startup;
 mod startup_error;
+mod testbuild;
 mod tray;
 mod updater;
 
@@ -145,6 +146,7 @@ fn report_sliced_and_exit_code(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
+    testbuild::init(&context.config().identifier);
     // A slicer reports a sliced file (`--report-sliced <file>`): leave a ticket in the inbox and end.
     // Before the window and before any database access, so it works while the program is open, closed or busy.
     let args: Vec<String> = std::env::args_os()

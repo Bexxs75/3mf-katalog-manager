@@ -128,6 +128,13 @@ fn is_transport_error(e: &tauri_plugin_updater::Error) -> bool {
     )
 }
 
+fn refuse_in_test_build() -> CmdResult<()> {
+    if crate::testbuild::active() {
+        return Err(CmdError::expected("A test build cannot be updated."));
+    }
+    Ok(())
+}
+
 fn current_os() -> &'static str {
     crate::diagnostics::form_url::current_os()
 }
@@ -229,8 +236,19 @@ pub async fn check_app_update<R: tauri::Runtime>(
     environment: State<'_, RuntimeEnvironment>,
 ) -> CmdResult<UpdateInfoDto> {
     environment.require_desktop(DesktopFeature::Updater)?;
-    let channel = read_channel(&state)?;
     let current = env!("CARGO_PKG_VERSION");
+    if crate::testbuild::active() {
+        // Never offer a released version to a test build and never contact the update server.
+        return Ok(UpdateInfoDto {
+            current_version: current.to_string(),
+            available_version: None,
+            release_url: None,
+            can_install: false,
+            last_update: None,
+            check_failed: false,
+        });
+    }
+    let channel = read_channel(&state)?;
     let stored = {
         let conn = lock_db(&state)?;
         get_setting(&conn, updater::LAST_UPDATE_KEY)
@@ -280,6 +298,7 @@ pub async fn download_app_update<R: tauri::Runtime>(
     environment: State<'_, RuntimeEnvironment>,
 ) -> CmdResult<String> {
     environment.require_desktop(DesktopFeature::Updater)?;
+    refuse_in_test_build()?;
     let url = effective_update_endpoint(read_channel(&state)?);
     let update = fetch_update(&app, &url)
         .await
@@ -338,6 +357,7 @@ pub fn install_app_update<R: tauri::Runtime>(
     environment: State<'_, RuntimeEnvironment>,
 ) -> CmdResult<()> {
     environment.require_desktop(DesktopFeature::Updater)?;
+    refuse_in_test_build()?;
     let dir = app
         .path()
         .app_data_dir()

@@ -3151,6 +3151,9 @@ export interface Translations {
   errAddonWriteFailed: string;
   errAddonNotInstalled: string;
   errAddonEngineFailed: string;
+  testBuildBar: string;
+  testBuildNotice: string;
+  testBuildNoticeClose: string;
 }
 
 export function formatCount(forms: PluralForms, n: number, language: Language = 'de'): string {
