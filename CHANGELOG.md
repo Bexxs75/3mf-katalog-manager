@@ -14,6 +14,8 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 ### Changed
 
 - Docker web guide: the STEP preview section now notes that Docker inside an LXC container (e.g. Proxmox) needs Landlock enabled in the host kernel and not blocked by a seccomp profile; otherwise only the STEP preview stays off.
+- Web server (Docker): with `KATALOG_TRUST_PROXY=1`, the container's own health check no longer triggers the start-up warning "Proxy-Header von 127.0.0.1 ignoriert" (it sends a forwarded-for header from the loopback address itself). Requests from other addresses, and from loopback to other paths, are still reported.
+- Docker web guide (reverse proxy): the host-name variant now sits with step 1 and uses the neutral example name `caddy`; a note explains that the name cannot be resolved for up to 30 seconds when the catalog starts before the proxy (warning in the log, 403 on sign-in; `depends_on` avoids it).
 
 ### Fixed
 
@@ -1010,6 +1012,8 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 ### Geändert
 
 - Docker-Web-Anleitung: Der Abschnitt zur STEP-Vorschau weist darauf hin, dass Docker in einem LXC-Container (z. B. Proxmox) Landlock im Host-Kernel braucht, das von keinem Seccomp-Profil blockiert wird; sonst bleibt nur die STEP-Vorschau aus.
+- Webserver (Docker): Mit `KATALOG_TRUST_PROXY=1` löst der eigene Healthcheck des Containers die Startwarnung „Proxy-Header von 127.0.0.1 ignoriert“ nicht mehr aus (er sendet selbst einen Forwarded-For-Header von der Loopback-Adresse). Anfragen von anderen Adressen und von Loopback an andere Pfade werden weiter gemeldet.
+- Docker-Web-Anleitung (Reverse-Proxy): Die Hostnamen-Variante steht jetzt bei Schritt 1 und nutzt den neutralen Beispielnamen `caddy`; ein Hinweis erklärt, dass der Name bis zu 30 Sekunden nicht auflösbar ist, wenn der Katalog vor dem Proxy startet (Warnung im Log, 403 bei der Anmeldung; `depends_on` vermeidet das).
 
 ### Behoben
 

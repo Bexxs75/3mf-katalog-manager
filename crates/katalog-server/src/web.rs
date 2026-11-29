@@ -501,6 +501,23 @@ fn client_key(ip: std::net::IpAddr) -> String {
     }
 }
 /// Address of the directly connected peer (test stand-in or real socket).
+/// `katalog-server health` sends a forwarded-for header from the loopback address; warning that
+/// 127.0.0.1 is not a trusted proxy would only mislead (and invite trusting every local process).
+fn is_own_health_check(path: &str, peer: std::net::IpAddr) -> bool {
+    path == "/api/health" && peer.to_canonical().is_loopback()
+}
+#[cfg(test)]
+mod own_health_check_tests {
+    use super::is_own_health_check;
+    #[test]
+    fn only_loopback_requests_to_the_health_path_are_exempt_from_the_warning() {
+        let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+        assert!(is_own_health_check("/api/health", ip("127.0.0.1")));
+        assert!(is_own_health_check("/api/health", ip("::ffff:127.0.0.1")));
+        assert!(!is_own_health_check("/api/session", ip("127.0.0.1")));
+        assert!(!is_own_health_check("/api/health", ip("172.18.0.1")));
+    }
+}
 fn peer_ip(req: &Request) -> Option<std::net::IpAddr> {
     if let Some(p) = req.extensions().get::<ClientAddress>() {
         return p.0.parse::<std::net::IpAddr>().ok().or_else(|| p.0.parse::<SocketAddr>().ok().map(|s| s.ip()));
@@ -604,7 +621,8 @@ async fn protect(State(app): State<Arc<App>>, mut req: Request, next: Next) -> R
     // are dropped before any code (client address, HTTPS, host check) can read them.
     if app.config.trust_proxy && !via_trusted_proxy(&app, &req) {
         let forwarded = req.headers().keys().any(|k| k.as_str().starts_with("x-forwarded-") || k.as_str() == "forwarded");
-        if let Some(line) = forwarded.then(|| peer_ip(&req)).flatten().and_then(|ip| app.config.trusted_proxies.note_untrusted(ip)) {
+        let own_health_check = peer_ip(&req).is_some_and(|ip| is_own_health_check(req.uri().path(), ip));
+        if let Some(line) = (forwarded && !own_health_check).then(|| peer_ip(&req)).flatten().and_then(|ip| app.config.trusted_proxies.note_untrusted(ip)) {
             eprintln!("{line}");
         }
         for name in ["x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-forwarded-port", "forwarded", "x-real-ip"] {
