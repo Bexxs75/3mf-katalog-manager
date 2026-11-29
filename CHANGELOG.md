@@ -9,6 +9,15 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-11-29
+
+### Fixed
+
+- Web and desktop: after "Sync with disk", the highlight of the newly found files and folders works again. It was blocked by the security policy of the page and is now applied without an inline style element.
+- Web: when an upload is rejected because it exceeds a server limit (too many triangles or vertices, too large unpacked), the message now says so instead of "The file could not be read". The server log also records the parser's reason and the file name (`import` target) for every rejected upload, so a rejected file can be diagnosed. This does not by itself make a rejected file importable: the cause of a Bambu Studio 3MF being rejected is not established yet.
+- The trash question in the context menu uses the singular for one model ("1 Modell" / "1 model") in all four languages.
+- The log message "could not harden file permissions" is no longer filed under `startup`, because it is also raised from the removal and backup paths.
+
 ## [0.19.2] - 2026-11-28
 
 ### Added
@@ -991,6 +1000,15 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Ve
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
 
 ## [Unreleased]
+
+## [0.19.3] - 2026-11-29
+
+### Behoben
+
+- Web und Desktop: Nach „Mit Festplatte abgleichen“ funktioniert die Hervorhebung der neu gefundenen Dateien und Ordner wieder. Sie wurde von der Sicherheitsrichtlinie der Seite blockiert und wird jetzt ohne eingebettetes Style-Element gesetzt.
+- Web: Wird ein Upload abgelehnt, weil er ein Serverlimit überschreitet (zu viele Dreiecke oder Punkte, entpackt zu groß), sagt die Meldung das jetzt, statt „Die Datei konnte nicht gelesen werden“. Außerdem protokolliert der Server für jeden abgelehnten Upload den Grund des Parsers und den Dateinamen (Ziel `import`), sodass sich eine abgelehnte Datei diagnostizieren lässt. Das macht eine abgelehnte Datei nicht von selbst importierbar: Die Ursache, warum eine Bambu-Studio-3MF abgelehnt wird, ist noch nicht belegt.
+- Die Papierkorb-Frage im Kontextmenü verwendet bei einem Modell die Einzahl („1 Modell“) in allen vier Sprachen.
+- Die Logmeldung „could not harden file permissions“ steht nicht mehr unter `startup`, weil sie auch aus dem Entfernen- und Sicherungspfad kommt.
 
 ## [0.19.2] - 2026-11-28
 

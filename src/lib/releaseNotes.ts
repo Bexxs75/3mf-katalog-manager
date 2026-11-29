@@ -5,6 +5,51 @@ export const currentVersion = version;
 export interface ReleaseGroups { new: string[]; improved: string[]; fixed: string[] }
 export interface ReleaseNote { date: string; notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups } }
 export const releaseNotes: Record<string, ReleaseNote> = {
+  "0.19.3": {
+    "date": "2026-11-29",
+    "notes": {
+      "en": {
+        "new": [],
+        "improved": [
+          "Web: an upload rejected for exceeding a server limit now says so, and the server log records why a file was rejected."
+        ],
+        "fixed": [
+          "After \"Compare with disk\", the highlight of newly found files and folders works again.",
+          "The trash question in the context menu uses the singular for one model."
+        ]
+      },
+      "de": {
+        "new": [],
+        "improved": [
+          "Web: Ein Upload, der ein Serverlimit überschreitet, wird jetzt so benannt, und das Serverlog hält fest, warum eine Datei abgelehnt wurde."
+        ],
+        "fixed": [
+          "Nach „Mit Festplatte abgleichen“ funktioniert die Hervorhebung neu gefundener Dateien und Ordner wieder.",
+          "Die Papierkorb-Frage im Kontextmenü verwendet bei einem Modell die Einzahl."
+        ]
+      },
+      "es": {
+        "new": [],
+        "improved": [
+          "Web: una subida rechazada por superar un límite del servidor ahora lo indica, y el registro del servidor anota por qué se rechazó un archivo."
+        ],
+        "fixed": [
+          "Tras «Sincronizar con el disco», vuelve a funcionar el resaltado de los archivos y carpetas nuevos.",
+          "La pregunta de la papelera en el menú contextual usa el singular para un modelo."
+        ]
+      },
+      "fr": {
+        "new": [],
+        "improved": [
+          "Web : un envoi refusé parce qu'il dépasse une limite du serveur le dit désormais, et le journal du serveur indique pourquoi un fichier a été refusé."
+        ],
+        "fixed": [
+          "Après « Synchroniser avec le disque », la mise en évidence des fichiers et dossiers nouveaux fonctionne de nouveau.",
+          "La question de la corbeille dans le menu contextuel utilise le singulier pour un modèle."
+        ]
+      }
+    }
+  },
   "0.19.2": {
     "date": "2026-11-28",
     "notes": {
