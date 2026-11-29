@@ -3109,4 +3109,7 @@ export const es: Translations = {
   errAddonWriteFailed: "No se pudo escribir el paquete en el disco. Comprueba los permisos de escritura y el espacio libre e inténtalo de nuevo.",
   errAddonNotInstalled: "El divisor de modelos no está instalado. Instálalo en los ajustes, en «Complementos».",
   errAddonEngineFailed: "No se pudo iniciar el divisor de modelos o no responde. Si hace falta, reinstálalo en «Complementos».",
+  testBuildBar: "VERSIÓN DE PRUEBA – datos propios",
+  testBuildNotice: "Esta es una versión de prueba con su propio catálogo vacío. Tu catálogo real no se lee ni se modifica, y no hay entrada en el menú de inicio ni actualizaciones.",
+  testBuildNoticeClose: "Entendido",
 };

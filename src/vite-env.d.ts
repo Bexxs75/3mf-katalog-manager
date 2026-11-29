@@ -1,3 +1,3 @@
 /// <reference types="vite/client" />
 
-interface ImportMetaEnv { readonly VITE_TARGET?: 'desktop' | 'web' }
+interface ImportMetaEnv { readonly VITE_TARGET?: 'desktop' | 'web'; readonly VITE_TESTBUILD?: string }

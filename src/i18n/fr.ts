@@ -3109,4 +3109,7 @@ export const fr: Translations = {
   errAddonWriteFailed: "Le paquet n’a pas pu être écrit sur le disque. Vérifiez les droits d’écriture et l’espace libre, puis réessayez.",
   errAddonNotInstalled: "Le découpeur de modèles n’est pas installé. Installez-le dans les paramètres, sous « Modules complémentaires ».",
   errAddonEngineFailed: "Le découpeur de modèles n’a pas pu démarrer ou ne répond pas. Au besoin, réinstallez-le sous « Modules complémentaires ».",
+  testBuildBar: "VERSION DE TEST – données séparées",
+  testBuildNotice: "Ceci est une version de test avec son propre catalogue vide. Votre vrai catalogue n’est ni lu ni modifié, et il n’y a ni entrée dans le menu de démarrage ni mises à jour.",
+  testBuildNoticeClose: "Compris",
 };

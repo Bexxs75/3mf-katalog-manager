@@ -71,6 +71,7 @@ import { CatalogWorkspace } from './components/CatalogWorkspace';
 import { UpgradeNoticeDialog } from './components/UpgradeNoticeDialog';
 import { NoticeStack } from './components/NoticeStack';
 import { StartSyncBanner } from './components/StartSyncBanner';
+import { TestBuildBanner } from './components/TestBuildBanner';
 import { useStartSync } from './hooks/useStartSync';
 import { requestDiskSync } from './lib/api/diskSync';
 import { UpdateToast } from './components/UpdateToast';
@@ -758,6 +759,7 @@ export default function App() {
       )}
       {whatsNew.versions.length > 0 && <WhatsNewDialog versions={whatsNew.versions} onClose={whatsNew.close} />}
       {tipsOpen && <KeyboardTipsDialog onClose={() => setTipsOpen(false)} />}
+      <TestBuildBanner />
       <Header
         onDiskSyncScanned={store.refreshFolders}
         onDiskSyncApplied={result => { suggestions.notifyAdded(result.fileIds); return reloadAfterDiskSync(); }}

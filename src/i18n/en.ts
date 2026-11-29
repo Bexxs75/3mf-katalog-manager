@@ -3109,4 +3109,7 @@ export const en: Translations = {
   errAddonWriteFailed: "The package could not be written to disk. Check write permissions and free space, then try again.",
   errAddonNotInstalled: "The model splitter is not installed. Install it in the settings under “Add-ons”.",
   errAddonEngineFailed: "The model splitter could not be started or does not respond. If needed, reinstall it under “Add-ons”.",
+  testBuildBar: "TEST VERSION – separate data",
+  testBuildNotice: "This is a test version with its own, empty catalog. Your real catalog is neither read nor changed, and there is no start-menu entry and no updates.",
+  testBuildNoticeClose: "Got it",
 };
