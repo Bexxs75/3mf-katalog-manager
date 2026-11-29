@@ -9,6 +9,11 @@ pub struct ConnectorInput {
     pub object_id: Option<u32>,
     pub part_id: String,
     pub caps: Vec<CapInfo>,
+    /// Row-vector 3MF transform from model coordinates to the bed, for a part that lies on the
+    /// print bed (after fit to printer). Its caps stay in model coordinates: the part is moved
+    /// back for the connectors and laid on the bed again afterwards.
+    #[serde(default)]
+    pub placement: Option<[f64; 12]>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -111,11 +116,18 @@ pub struct AddConnectorsArgs {
     /// Ridge and groove along the cut face outline, with or without connectors.
     #[serde(default)]
     pub rim: Option<RimSpec>,
+    /// JSON in splitter_fit::PrinterSpec format; required when a part has a `placement`, so the
+    /// parts can be laid on the bed again with their pegs and ridges.
+    #[serde(default)]
+    pub printer: Option<serde_json::Value>,
+    /// Parts placed on the bed keep their up direction (fit to printer with fixed orientation).
+    #[serde(default)]
+    pub upright: bool,
 }
-fn wall() -> f64 {
+pub(crate) fn wall() -> f64 {
     1.2
 }
-fn spacing() -> f64 {
+pub(crate) fn spacing() -> f64 {
     2.0
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -126,6 +138,10 @@ pub struct ConnectorPartResult {
     pub dowel: bool,
     pub watertight: bool,
     pub volume_mm3: f64,
+    /// Where the file lies on the bed (row-vector 3MF transform from model coordinates), for
+    /// parts that came with a placement and for their dowels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<[f64; 12]>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AddConnectorsResult {

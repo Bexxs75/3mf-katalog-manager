@@ -1,10 +1,10 @@
 use crate::{
-    jobs,
+    bed, jobs,
     ops_mesh::{self, Input},
     project, ProgressSink,
 };
 use serde_json::{json, Value};
-use splitter_3mf::document::BuildObject;
+use splitter_3mf::{document::BuildObject, transform::Transform};
 use splitter_connectors as c;
 use splitter_mesh::{
     math::{dist, dot},
@@ -157,33 +157,53 @@ fn region(mesh: &Mesh, cap: &CapInfo, frame: &c::Frame) -> Result<c::Region2, En
     Ok(region)
 }
 
-/// The cap `id` and the index of the one part that holds it.
-fn owner<'a>(
-    parts: &'a [wire::ConnectorInput],
-    id: &str,
-) -> Result<(usize, &'a CapInfo), EngineError> {
-    let found: Vec<_> = parts
-        .iter()
-        .enumerate()
-        .flat_map(|(i, p)| {
-            p.caps
-                .iter()
-                .filter(|c| c.cap_id == id)
-                .map(move |c| (i, c))
-        })
-        .collect();
-    if found.len() != 1 {
-        return Err(ops_mesh::bad("cap_not_found"));
-    }
-    Ok(found[0])
-}
-
 /// The request's settings in the connector crate's terms, checked before any file is read.
 struct Settings {
     spec: c::ConnectorSpec,
     rim: Option<c::RimSpec>,
     connectors: bool,
     params: c::PlacementParams,
+    /// The printer, when parts lie on the bed and have to be laid on it again.
+    bed: Option<Bed>,
+}
+
+struct Bed {
+    printer: splitter_fit::PrinterSpec,
+    upright: bool,
+}
+
+impl Settings {
+    /// Pegs fixed to side A or a ridge: something sticks out of side A's face.
+    fn protrudes(&self) -> bool {
+        (self.connectors && self.spec.peg == c::PegKind::Partial) || self.rim.is_some()
+    }
+}
+
+fn bed_of(args: &wire::AddConnectorsArgs) -> Result<Option<Bed>, EngineError> {
+    if args.parts.iter().all(|p| p.placement.is_none()) {
+        return Ok(None);
+    }
+    if args
+        .parts
+        .iter()
+        .filter_map(|p| p.placement)
+        .any(|t| !bed::is_rigid(&Transform(t)))
+    {
+        return Err(ops_mesh::bad("invalid_part_placement"));
+    }
+    let printer: splitter_fit::PrinterSpec = serde_json::from_value(
+        args.printer
+            .clone()
+            .ok_or_else(|| ops_mesh::bad("printer_required"))?,
+    )
+    .map_err(|_| ops_mesh::bad("invalid_printer"))?;
+    printer
+        .validate()
+        .map_err(|_| ops_mesh::bad("invalid_printer"))?;
+    Ok(Some(Bed {
+        printer,
+        upright: args.upright,
+    }))
 }
 
 fn settings(args: &wire::AddConnectorsArgs) -> Result<Settings, EngineError> {
@@ -234,58 +254,45 @@ fn settings(args: &wire::AddConnectorsArgs) -> Result<Settings, EngineError> {
         rim,
         connectors,
         params,
+        bed: bed_of(args)?,
     })
 }
 
-/// A part read from its file: the selected object and its welded mesh.
-struct Part {
-    input: Input,
-    object: BuildObject,
-    mesh: Mesh,
-}
-
-fn read_part(
-    part: &wire::ConnectorInput,
-    max: u64,
-    cancel: &AtomicBool,
-) -> Result<Part, EngineError> {
-    let input = Input::read(&part.input, max, cancel)?;
-    let mut objects = input.selected(part.object_id)?;
-    if objects.len() != 1 {
-        return Err(ops_mesh::bad("connector_object_ambiguous"));
+/// The cap `id` and the index of the one part that holds it.
+fn owner<'a>(
+    parts: &'a [wire::ConnectorInput],
+    id: &str,
+) -> Result<(usize, &'a CapInfo), EngineError> {
+    let found: Vec<_> = parts
+        .iter()
+        .enumerate()
+        .flat_map(|(i, p)| {
+            p.caps
+                .iter()
+                .filter(|c| c.cap_id == id)
+                .map(move |c| (i, c))
+        })
+        .collect();
+    if found.len() != 1 {
+        return Err(ops_mesh::bad("cap_not_found"));
     }
-    let object = objects.remove(0);
-    let mesh = splitter_mesh::weld_vertices(&input.mesh(&object)?, 0.0);
-    Ok(Part {
-        input,
-        object,
-        mesh,
-    })
+    Ok(found[0])
 }
 
-/// One selected face pair: the parts it joins (`a` carries the pegs) and both regions.
-struct Face {
+/// One selected face pair by its caps: `a` is the part that gets the pegs (or the ridge).
+struct Owner<'a> {
     a: usize,
+    ca: &'a CapInfo,
     b: usize,
-    frame: c::Frame,
-    ra: c::Region2,
-    rb: c::Region2,
+    cb: &'a CapInfo,
 }
 
-/// Reads every part a selected pair touches and verifies all pairs before Boolean operations
-/// alter any outline. The map holds the parts by their index in the request.
-fn read_faces(
-    args: &wire::AddConnectorsArgs,
-    max: u64,
-    cancel: &AtomicBool,
-) -> Result<(BTreeMap<usize, Part>, Vec<Face>), EngineError> {
-    if !args.parts.iter().all(|p| {
-        std::path::Path::new(&p.input)
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
-    }) {
-        return Err(project::unsupported("connector_requires_3mf"));
-    }
+/// Checks every selected pair before any file is read. For parts that lie on the bed, side A
+/// moves to the part whose face does not point down, so pegs and ridges do not hang into the bed.
+fn owners<'a>(
+    args: &'a wire::AddConnectorsArgs,
+    s: &Settings,
+) -> Result<Vec<Owner<'a>>, EngineError> {
     let mut seen = BTreeSet::new();
     let mut owners = Vec::new();
     for pair in &args.pairs {
@@ -307,11 +314,98 @@ fn read_faces(
         if !mutual || ca.plane != cb.plane || dot(ca.normal, cb.normal) > -1.0 + 1e-7 {
             return Err(ops_mesh::bad("cap_pair_mismatch"));
         }
-        owners.push((ia, ca, ib, cb));
+        let mut o = Owner {
+            a: ia,
+            ca,
+            b: ib,
+            cb,
+        };
+        // Manual positions are given in side A's face, so they keep the side they name.
+        if s.protrudes() && pair.positions.is_none() {
+            if let (Some(pa), Some(pb)) = (args.parts[ia].placement, args.parts[ib].placement) {
+                let (ua, ub) = (bed::up_of(&Transform(pa)), bed::up_of(&Transform(pb)));
+                if !bed::may_protrude(ca.normal, ua) && dot(cb.normal, ub) > dot(ca.normal, ua) {
+                    o = Owner {
+                        a: ib,
+                        ca: cb,
+                        b: ia,
+                        cb: ca,
+                    };
+                }
+            }
+        }
+        owners.push(o);
+    }
+    Ok(owners)
+}
+
+/// A part read from its file: the selected object and its welded mesh in model coordinates.
+struct Part {
+    input: Input,
+    object: BuildObject,
+    mesh: Mesh,
+}
+
+fn read_part(
+    part: &wire::ConnectorInput,
+    max: u64,
+    cancel: &AtomicBool,
+) -> Result<Part, EngineError> {
+    let input = Input::read(&part.input, max, cancel)?;
+    let mut objects = input.selected(part.object_id)?;
+    if objects.len() != 1 {
+        return Err(ops_mesh::bad("connector_object_ambiguous"));
+    }
+    let object = objects.remove(0);
+    let mut mesh = splitter_mesh::weld_vertices(&input.mesh(&object)?, 0.0);
+    // A part on the bed goes back to where its caps were measured.
+    if let Some(t) = part.placement {
+        let back = Transform(t)
+            .inverse()
+            .ok_or_else(|| ops_mesh::bad("invalid_part_placement"))?;
+        move_mesh(&mut mesh, &back);
+    }
+    Ok(Part {
+        input,
+        object,
+        mesh,
+    })
+}
+
+fn move_mesh(mesh: &mut Mesh, t: &Transform) {
+    for p in &mut mesh.positions {
+        *p = t.apply(*p);
+    }
+}
+
+/// One selected face pair: the parts it joins (`a` carries the pegs) and both regions.
+struct Face {
+    a: usize,
+    b: usize,
+    cap_a: String,
+    cap_b: String,
+    frame: c::Frame,
+    ra: c::Region2,
+    rb: c::Region2,
+}
+
+/// Every part a selected pair touches, read from its file, by its index in the request.
+fn load_parts(
+    args: &wire::AddConnectorsArgs,
+    owners: &[Owner<'_>],
+    max: u64,
+    cancel: &AtomicBool,
+) -> Result<BTreeMap<usize, Part>, EngineError> {
+    if !args.parts.iter().all(|p| {
+        std::path::Path::new(&p.input)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
+    }) {
+        return Err(project::unsupported("connector_requires_3mf"));
     }
     let mut parts = BTreeMap::new();
-    for &(ia, _, ib, _) in &owners {
-        for i in [ia, ib] {
+    for o in owners {
+        for i in [o.a, o.b] {
             if let std::collections::btree_map::Entry::Vacant(slot) = parts.entry(i) {
                 let part = read_part(&args.parts[i], max, cancel)?;
                 if !splitter_mesh::analyze(&part.mesh).is_clean() {
@@ -321,13 +415,21 @@ fn read_faces(
             }
         }
     }
+    Ok(parts)
+}
+
+/// Both regions of every pair, verified before Boolean operations alter any outline.
+fn faces<'m>(
+    owners: &[Owner<'_>],
+    mesh: &dyn Fn(usize) -> &'m Mesh,
+) -> Result<Vec<Face>, EngineError> {
     let mut faces = Vec::new();
-    for (ia, ca, ib, cb) in owners {
-        let frame = c::Frame::from_normal(ca.centroid, ca.normal)
+    for o in owners {
+        let frame = c::Frame::from_normal(o.ca.centroid, o.ca.normal)
             .ok_or_else(|| ops_mesh::bad("invalid_cap"))?;
-        let ra = region(&parts[&ia].mesh, ca, &frame)?;
-        let rb = region(&parts[&ib].mesh, cb, &frame)?;
-        let tol = cap_tolerance(ca.area_mm2);
+        let ra = region(mesh(o.a), o.ca, &frame)?;
+        let rb = region(mesh(o.b), o.cb, &frame)?;
+        let tol = cap_tolerance(o.ca.area_mm2);
         if (ra.area() - rb.area()).abs() > tol * tol.max(1.0)
             || ra.loops().flatten().any(|&p| rb.boundary_distance(p) > tol)
             || rb.loops().flatten().any(|&p| ra.boundary_distance(p) > tol)
@@ -335,14 +437,38 @@ fn read_faces(
             return Err(ops_mesh::bad("cap_pair_mismatch"));
         }
         faces.push(Face {
-            a: ia,
-            b: ib,
+            a: o.a,
+            b: o.b,
+            cap_a: o.ca.cap_id.clone(),
+            cap_b: o.cb.cap_id.clone(),
             frame,
             ra,
             rb,
         });
     }
-    Ok((parts, faces))
+    Ok(faces)
+}
+
+/// The other cut faces of a part: flat after the connectors, so the part may lie on them.
+fn flat_caps(part: &wire::ConnectorInput, busy: &BTreeSet<&str>) -> Vec<([f64; 3], f64)> {
+    part.caps
+        .iter()
+        .filter(|c| !busy.contains(c.cap_id.as_str()))
+        .map(|c| (c.normal, c.area_mm2))
+        .collect()
+}
+
+/// What sticks out of a part after the connectors: tips (planning only), the outward normals of
+/// those faces, and the faces by cap id.
+#[derive(Default)]
+struct Grown<'a> {
+    tips: Vec<[f64; 3]>,
+    protruding: Vec<[f64; 3]>,
+    faces: BTreeSet<&'a str>,
+}
+
+fn placement_blocked(part: usize) -> EngineError {
+    ops_mesh::failed("connector_placement_blocked").param("part", part)
 }
 
 /// Connector positions on one face pair, the same for planning and for the real run.
@@ -412,7 +538,8 @@ fn rim_depth_fits(mb: &Mesh, frame: &c::Frame, r: &c::RimSpec, min_wall_mm: f64)
 
 /// Checks the request like `run` and returns where the connectors would go, without any
 /// Boolean operation and without writing a file. Sockets that would break through another
-/// face of a part and rims without material behind the groove are refused here already.
+/// face of a part, rims without material behind the groove and parts on the bed that would no
+/// longer fit it are refused here already.
 pub(crate) fn plan(
     args: wire::AddConnectorsArgs,
     max: u64,
@@ -420,14 +547,52 @@ pub(crate) fn plan(
     progress: &mut ProgressSink<'_>,
 ) -> Result<Value, EngineError> {
     let s = settings(&args)?;
+    let owners = owners(&args, &s)?;
     progress.set_stage("read");
     progress.report(0, None);
-    let (parts, faces) = read_faces(&args, max, cancel)?;
+    let parts = load_parts(&args, &owners, max, cancel)?;
+    let meshes = parts.into_iter().map(|(k, p)| (k, p.mesh)).collect();
+    let pairs = plan_loaded(&args, &s, &owners, &meshes, cancel)?;
+    Ok(json!(wire::PlanConnectorsResult { pairs }))
+}
+
+/// `plan` for parts the caller holds in memory: welded meshes in model coordinates by their
+/// index in `args.parts`. Fit to printer uses it to check connectors before it cuts anything.
+pub(crate) fn plan_parts(
+    args: &wire::AddConnectorsArgs,
+    meshes: &BTreeMap<usize, Mesh>,
+    cancel: &AtomicBool,
+) -> Result<Vec<wire::PlannedPair>, EngineError> {
+    let s = settings(args)?;
+    let owners = owners(args, &s)?;
+    for o in &owners {
+        for i in [o.a, o.b] {
+            if !meshes
+                .get(&i)
+                .is_some_and(|m| splitter_mesh::analyze(m).is_clean())
+            {
+                return Err(ops_mesh::failed("connector_input_not_watertight"));
+            }
+        }
+    }
+    plan_loaded(args, &s, &owners, meshes, cancel)
+}
+
+fn plan_loaded(
+    args: &wire::AddConnectorsArgs,
+    s: &Settings,
+    owners: &[Owner<'_>],
+    meshes: &BTreeMap<usize, Mesh>,
+    cancel: &AtomicBool,
+) -> Result<Vec<wire::PlannedPair>, EngineError> {
+    let faces = faces(owners, &|i| &meshes[&i])?;
+    // Per part on the bed: what will stick out of it (tips and face normals) and which faces.
+    let mut grown: BTreeMap<usize, Grown<'_>> = BTreeMap::new();
     let mut pairs = Vec::new();
     for (pair, face) in args.pairs.iter().zip(&faces) {
         jobs::check_cancel(cancel)?;
-        let placements = placements(face, pair, &s)?;
-        let (ma, mb) = (&parts[&face.a].mesh, &parts[&face.b].mesh);
+        let placements = placements(face, pair, s)?;
+        let (ma, mb) = (&meshes[&face.a], &meshes[&face.b]);
         for p in &placements {
             let mut sides = vec![(c::Side::SocketPart, mb)];
             if s.spec.peg == c::PegKind::Body {
@@ -446,9 +611,29 @@ pub(crate) fn plan(
                 return Err(ops_mesh::failed("rim_depth_collision"));
             }
         }
+        if s.bed.is_some() && s.protrudes() && args.parts[face.a].placement.is_some() {
+            let entry = grown.entry(face.a).or_default();
+            entry.protruding.push(face.frame.n);
+            entry.faces.insert(face.cap_a.as_str());
+            if s.connectors && s.spec.peg == c::PegKind::Partial {
+                // The peg tip with its cross-section, a little wider for square pegs.
+                let r = 0.75 * s.spec.size_mm;
+                for p in &placements {
+                    for d in [[0.0, 0.0], [r, 0.0], [-r, 0.0], [0.0, r], [0.0, -r]] {
+                        let at = [p.pos[0] + d[0], p.pos[1] + d[1]];
+                        entry.tips.push(face.frame.to_world(at, s.spec.length_mm));
+                    }
+                }
+            }
+            if let Some(r) = &s.rim {
+                for &q in face.ra.outer() {
+                    entry.tips.push(face.frame.to_world(q, r.height_mm));
+                }
+            }
+        }
         pairs.push(wire::PlannedPair {
-            cap_a: pair.cap_a.clone(),
-            cap_b: pair.cap_b.clone(),
+            cap_a: face.cap_a.clone(),
+            cap_b: face.cap_b.clone(),
             points: placements
                 .iter()
                 .map(|p| face.frame.to_world(p.pos, 0.0))
@@ -456,7 +641,24 @@ pub(crate) fn plan(
             normal: face.frame.n,
         });
     }
-    Ok(json!(wire::PlanConnectorsResult { pairs }))
+    if let Some(b) = &s.bed {
+        for (k, g) in grown {
+            let Some(t) = args.parts[k].placement else {
+                continue;
+            };
+            let mut points = meshes[&k].positions.clone();
+            points.extend(g.tips);
+            let flat = flat_caps(&args.parts[k], &g.faces);
+            let features = bed::Features {
+                points: &points,
+                protruding: &g.protruding,
+                flat: &flat,
+            };
+            bed::place(&features, Some(&Transform(t)), &b.printer, b.upright)
+                .ok_or_else(|| placement_blocked(k))?;
+        }
+    }
+    Ok(pairs)
 }
 
 /// A part file with its loose dowels: built together so their origin count and part ids agree.
@@ -515,6 +717,42 @@ fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<Vec<Vec<u8>>, Eng
     Ok(files)
 }
 
+/// The file with every build item moved on by `delta` (model coordinates of the bed before the
+/// connectors -> the bed now).
+fn moved(bytes: Vec<u8>, delta: &Transform, max: u64) -> Result<Vec<u8>, EngineError> {
+    if delta.is_identity() {
+        return Ok(bytes);
+    }
+    let mut doc = splitter_3mf::Document::read_from(
+        std::io::Cursor::new(bytes),
+        &splitter_3mf::Limits {
+            max_archive_bytes: max,
+            max_triangles: crate::mesh_io::MAX_TRIANGLES,
+            max_resolved_triangles: crate::mesh_io::MAX_TRIANGLES,
+            ..Default::default()
+        },
+    )
+    .map_err(project::invalid)?;
+    let transforms = doc
+        .build_objects()
+        .map_err(project::invalid)?
+        .into_iter()
+        .map(|o| (o.object_id, o.transform.then(delta)))
+        .collect();
+    project::set_transforms(&mut doc, &transforms)?;
+    doc.write().map_err(|_| {
+        EngineError::new(splitter_protocol::ErrorKind::Io).detail("project_write_failed")
+    })
+}
+
+/// The change from the old bed position of a part to its new one.
+fn delta(old: &Transform, new: &Transform) -> Result<Transform, EngineError> {
+    Ok(old
+        .inverse()
+        .ok_or_else(|| ops_mesh::bad("invalid_part_placement"))?
+        .then(new))
+}
+
 pub(crate) fn run(
     args: wire::AddConnectorsArgs,
     max: u64,
@@ -523,11 +761,18 @@ pub(crate) fn run(
 ) -> Result<Value, EngineError> {
     jobs::check_output_dir(&args.output_dir)?;
     let s = settings(&args)?;
+    let owners = owners(&args, &s)?;
     progress.set_stage("read");
     progress.report(0, None);
-    let (mut parts, faces) = read_faces(&args, max, cancel)?;
+    let mut parts = load_parts(&args, &owners, max, cancel)?;
+    let faces = {
+        let parts = &parts;
+        faces(&owners, &|i| &parts[&i].mesh)?
+    };
     // Loose dowels with the index of the part that carries their pegs' side A.
     let mut dowels: Vec<(usize, Mesh)> = Vec::new();
+    // Per part: normals of its faces with pegs or a ridge, and those faces.
+    let mut grown: BTreeMap<usize, Grown<'_>> = BTreeMap::new();
     progress.set_stage("connectors");
     for (i, (pair, face)) in args.pairs.iter().zip(&faces).enumerate() {
         jobs::check_cancel(cancel)?;
@@ -537,6 +782,11 @@ pub(crate) fn run(
             && dowels.len() + placements.len() + args.parts.len() > splitter_protocol::MAX_PARTS
         {
             return Err(EngineError::new(splitter_protocol::ErrorKind::TooManyParts));
+        }
+        if s.protrudes() {
+            let entry = grown.entry(face.a).or_default();
+            entry.protruding.push(face.frame.n);
+            entry.faces.insert(face.cap_a.as_str());
         }
         if s.connectors {
             let (ma, mb) = (&parts[&face.a].mesh, &parts[&face.b].mesh);
@@ -598,29 +848,92 @@ pub(crate) fn run(
     {
         return Err(ops_mesh::failed("connector_result_not_watertight"));
     }
+    // Parts on the bed: where each lies now (pegs may have turned it), and every dowel lying
+    // flat. Meshes go back into the old bed coordinates, which the part's file is built for.
+    let mut placed: BTreeMap<usize, Transform> = BTreeMap::new();
+    let mut dowel_placed: Vec<Option<Transform>> = vec![None; dowels.len()];
+    if let Some(b) = &s.bed {
+        let none = Grown::default();
+        for (&k, part) in &parts {
+            let Some(t) = args.parts[k].placement else {
+                continue;
+            };
+            let g = grown.get(&k).unwrap_or(&none);
+            let flat = flat_caps(&args.parts[k], &g.faces);
+            let features = bed::Features {
+                points: &part.mesh.positions,
+                protruding: &g.protruding,
+                flat: &flat,
+            };
+            let new = bed::place(&features, Some(&Transform(t)), &b.printer, b.upright)
+                .ok_or_else(|| placement_blocked(k))?;
+            placed.insert(k, new);
+        }
+        for (d, (owner, mesh)) in dowels.iter().enumerate() {
+            if args.parts[*owner].placement.is_none() {
+                continue;
+            }
+            let features = bed::Features {
+                points: &mesh.positions,
+                protruding: &[],
+                flat: &[],
+            };
+            dowel_placed[d] = Some(
+                bed::place(&features, None, &b.printer, false)
+                    .ok_or_else(|| placement_blocked(*owner))?,
+            );
+        }
+    }
+    for (&k, part) in parts.iter_mut() {
+        if let Some(t) = args.parts[k].placement {
+            move_mesh(&mut part.mesh, &Transform(t));
+        }
+    }
+    for (owner, mesh) in dowels.iter_mut() {
+        if let Some(t) = args.parts[*owner].placement {
+            move_mesh(mesh, &Transform(t));
+        }
+    }
     // Every part in request order, then all dowels; untouched parts keep their file as it is.
     let mut files = Vec::new();
     let mut results = Vec::new();
     let mut dowel_files = Vec::new();
     let mut dowel_results = Vec::new();
+    let mut next_dowel = 0;
     for (k, input) in args.parts.iter().enumerate() {
         jobs::check_cancel(cancel)?;
+        let old = input.placement.map(Transform);
         if let Some(part) = parts.get(&k) {
-            let own: Vec<&Mesh> = dowels
+            let own: Vec<(usize, &Mesh)> = dowels
                 .iter()
-                .filter(|(o, _)| *o == k)
-                .map(|(_, m)| m)
+                .enumerate()
+                .filter(|(_, (o, _))| *o == k)
+                .map(|(d, (_, m))| (d, m))
                 .collect();
-            let mut encoded = encode_with_dowels(part, &own)?.into_iter();
-            files.push(encoded.next().expect("part file"));
+            let meshes: Vec<&Mesh> = own.iter().map(|(_, m)| *m).collect();
+            let mut encoded = encode_with_dowels(part, &meshes)?.into_iter();
+            let new = placed.get(&k).copied().or(old);
+            let mut file = encoded.next().expect("part file");
+            if let (Some(old), Some(new)) = (old, new) {
+                file = moved(file, &delta(&old, &new)?, max)?;
+            }
+            files.push(file);
             results.push((
                 Some(part.object.object_id),
                 false,
                 true,
                 part.mesh.signed_volume(),
+                new,
             ));
-            dowel_files.extend(encoded);
-            dowel_results.extend(own.iter().map(|m| (None, true, true, m.signed_volume())));
+            for ((d, m), mut file) in own.iter().zip(encoded) {
+                let new = dowel_placed[*d];
+                if let (Some(old), Some(new)) = (old, new) {
+                    file = moved(file, &delta(&old, &new)?, max)?;
+                }
+                dowel_files.push(file);
+                dowel_results.push((None, true, true, m.signed_volume(), new));
+                next_dowel += 1;
+            }
         } else {
             let part = read_part(input, max, cancel)?;
             files.push(std::fs::read(&input.input).map_err(|e| jobs::io_error(&e))?);
@@ -630,9 +943,11 @@ pub(crate) fn run(
                 false,
                 clean,
                 part.mesh.signed_volume(),
+                old,
             ));
         }
     }
+    debug_assert_eq!(next_dowel, dowels.len());
     files.extend(dowel_files);
     results.extend(dowel_results);
     let names = ops_mesh::write_files(&args.output_dir, &files, cancel, progress)?;
@@ -640,12 +955,13 @@ pub(crate) fn run(
         .into_iter()
         .zip(results)
         .map(
-            |(file, (object_id, dowel, watertight, volume))| wire::ConnectorPartResult {
+            |(file, (object_id, dowel, watertight, volume, placement))| wire::ConnectorPartResult {
                 file,
                 object_id,
                 dowel,
                 watertight,
                 volume_mm3: volume.abs(),
+                placement: placement.map(|t| t.0),
             },
         )
         .collect();
