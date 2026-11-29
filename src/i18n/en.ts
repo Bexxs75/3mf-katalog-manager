@@ -128,6 +128,7 @@ export const en: Translations = {
   webUploadArchives: "The browser does not unpack this archive format. RAR is only unpacked in the desktop app; ZIP, 7z and tar work in the browser, too.",
   webUploadSkipped: { one: "{count} file skipped", other: "{count} files skipped" },
   webUploadReasonUnreadable: "The file could not be read.",
+  webUploadReasonTooLarge: "The file exceeds a server limit (too large or too complex) and was not imported.",
   webUploadReasonDatabase: "The database rejected the model.",
   webUploadArchiveTooMany: "The archive holds more models than may be open at once (200).",
   webUploadArchiveMemory: "The 7z archive would need too much memory to unpack (server limit).",

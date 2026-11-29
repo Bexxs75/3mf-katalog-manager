@@ -128,6 +128,7 @@ export const de: Translations = {
   webUploadArchives: "Dieses Archivformat wird im Browser nicht entpackt. RAR wird nur in der Desktop-App entpackt; ZIP, 7z und tar gehen auch im Browser.",
   webUploadSkipped: { one: "{count} Datei übersprungen", other: "{count} Dateien übersprungen" },
   webUploadReasonUnreadable: "Die Datei konnte nicht gelesen werden.",
+  webUploadReasonTooLarge: "Die Datei überschreitet ein Serverlimit (zu groß oder zu aufwendig) und wurde nicht importiert.",
   webUploadReasonDatabase: "Die Datenbank hat das Modell abgelehnt.",
   webUploadArchiveTooMany: "Das Archiv enthält mehr Modelle, als gleichzeitig offen sein dürfen (200).",
   webUploadArchiveMemory: "Das 7z-Archiv bräuchte beim Entpacken zu viel Arbeitsspeicher (Serverlimit).",

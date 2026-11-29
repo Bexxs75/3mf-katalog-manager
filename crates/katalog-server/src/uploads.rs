@@ -585,7 +585,7 @@ impl ImportReader for Reader {
             .find(|e| self.rt.store.path(e) == path)
             .ok_or("invalid")?;
         let file = self.rt.store.checked_file(entry).map_err(|_| "invalid")?;
-        files::read_web_model(file, path, &entry.name, self.limits).map_err(|_| "invalid".into())
+        files::read_web_model(file, path, &entry.name, self.limits).map_err(Into::into)
     }
 }
 struct Database<'a> {
@@ -879,7 +879,11 @@ fn run_inner(app: &App, rt: &Arc<Runtime>, job: &Job, entries: &mut Vec<Entry>) 
                     new_file,
                 });
             }
-            Err(_) => record(&mut records, entry, "invalid", None, None, None, Some("invalid")),
+            // A limit is a property of this server, not of the file; say so instead of "unreadable".
+            Err(e) => {
+                let kind = if e.message == "resource_limit" { "resource_limit" } else { "invalid" };
+                record(&mut records, entry, "invalid", None, None, None, Some(kind));
+            }
         }
         if (index + 1) % 20 == 0 || batch_bytes >= 16 * 1024 * 1024 {
             flush(&mut database, rt, job, entries, &mut batch, &mut records)?;

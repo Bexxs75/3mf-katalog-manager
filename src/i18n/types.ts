@@ -139,6 +139,7 @@ export interface Translations {
   webUploadModelsTaken: PluralForms;
   webUploadSkipped: PluralForms;
   webUploadReasonUnreadable: string;
+  webUploadReasonTooLarge: string;
   webUploadReasonDatabase: string;
   webUploadArchiveTooMany: string;
   webUploadArchiveMemory: string;

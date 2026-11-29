@@ -333,6 +333,12 @@ impl Default for WebImportLimits {
     }
 }
 
+/// The stable reason kind is all the client gets; the parser's own message goes to the log so a
+/// rejected upload can still be diagnosed.
+fn log_web_parse_failure(name: &str, error: &dyn std::fmt::Display) {
+    log::warn!(target: "import", "could not read \"{name}\": {error}");
+}
+
 /// Parse only the supplied descriptor. `path` is a logical DB path, never opened.
 /// The caller verifies O_NOFOLLOW, journal identity and link count before calling.
 /// Errors are stable kinds and contain no filesystem paths or parser input.
@@ -391,7 +397,13 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
         slice_info_json,
     ) = match extension.as_deref() {
         Some("3mf") => {
-            let doc = threemf::parse_web_reader(&mut file, WebImportLimits { max_unpacked_bytes: limits.max_unpacked_bytes.min(1024 * 1024 * 1024), ..limits }).map_err(|_| "invalid")?;
+            let doc = threemf::parse_web_reader(&mut file, WebImportLimits { max_unpacked_bytes: limits.max_unpacked_bytes.min(1024 * 1024 * 1024), ..limits }).map_err(|e| {
+                log_web_parse_failure(name, &e);
+                match e {
+                    threemf::error::ThreeMfError::ResourceLimitExceeded(_) | threemf::error::ThreeMfError::EntryTooLarge { .. } => "resource_limit",
+                    _ => "invalid",
+                }
+            })?;
             plate_dimensions_json = doc.plate_dimensions.as_ref().and_then(|p| serde_json::to_string(p).ok());
             tagging_extent_mm = doc.tagging_extent_mm;
             print_info = print_info_record(doc.print_info.as_ref());
@@ -414,7 +426,10 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
             )
         }
         Some("stl") => {
-            let doc = stl::parse_stl_bytes_limited(&bytes, limits.max_vertices, limits.max_triangles).map_err(|_| "invalid")?;
+            let doc = stl::parse_stl_bytes_limited(&bytes, limits.max_vertices, limits.max_triangles).map_err(|e| {
+                log_web_parse_failure(name, &e);
+                "invalid"
+            })?;
             (
                 FileType::Stl,
                 doc.dimensions_mm,
@@ -442,7 +457,10 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
             )
         }
         Some("obj") => {
-            let doc = obj::parse_obj_bytes_limited(&bytes, limits.max_vertices, Some(limits.max_triangles as u64)).map_err(|_| "invalid")?;
+            let doc = obj::parse_obj_bytes_limited(&bytes, limits.max_vertices, Some(limits.max_triangles as u64)).map_err(|e| {
+                log_web_parse_failure(name, &e);
+                if matches!(e, obj::ObjError::TooLarge) { "resource_limit" } else { "invalid" }
+            })?;
             (
                 FileType::Obj,
                 doc.dimensions_mm,
@@ -973,6 +991,23 @@ mod web_reader_tests {
         for limits in [WebImportLimits { max_unpacked_bytes: 10, ..WebImportLimits::default() }, WebImportLimits { max_vertices: 2, ..WebImportLimits::default() }, WebImportLimits { max_triangles: 0, ..WebImportLimits::default() }] {
             assert!(read_web_model(fixture(&bytes), Path::new("x.3mf"), "x.3mf", limits).is_err());
         }
+    }
+    #[test]
+    fn web_reader_names_a_limit_but_not_a_broken_package() {
+        let package = |entries: &[(&str, &[u8])]| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for (name, data) in entries {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(data).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        let xml: &[u8] = br#"<model unit="millimeter"><resources><object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#;
+        let good = package(&[("3D/3dmodel.model", xml)]);
+        let limited = WebImportLimits { max_triangles: 0, ..WebImportLimits::default() };
+        assert_eq!(read_web_model(fixture(&good), Path::new("x.3mf"), "x.3mf", limited).err().as_deref(), Some("resource_limit"));
+        let broken = package(&[("3D/3dmodel.model", b"<model><resources>")]);
+        assert_eq!(read_web_model(fixture(&broken), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).err().as_deref(), Some("invalid"));
     }
 
 }
