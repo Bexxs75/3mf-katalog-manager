@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '../../lib/transport';
 import { de } from '../../i18n/de';
+import { LanguageProviderWithDiagnostics } from '../../test/renderWithDiagnostics';
 import { MeshCheckPanel } from './MeshCheckPanel';
 import { failed, props, show } from './testSupport';
 
@@ -52,4 +53,33 @@ it('shows empty, running and error states and allows retry', async () => {
   fireEvent.click(screen.getByRole('button', { name: de.splitCheckModel }));
   expect(await screen.findByText(de.splitCheckEmpty)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: de.splitRepair })).toBeDisabled();
+});
+
+const closed = { sessionId: null, files: [], result: { objects: [{ objectId: 1, report: { holes: [], open_edges: { count: 0 }, parts: [{}], self_intersections: { count: 0 }, watertight: true } }] } };
+
+it('says in one sentence that the model is fine and offers no repair', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(closed);
+  open();
+  fireEvent.click(screen.getByRole('button', { name: de.splitCheckModel }));
+  expect(await screen.findByText(de.splitCheckGreen)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: de.splitRepairContinue })).toBeNull();
+});
+
+it('says the model is open with the counts and repairs and continues in one click', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(report).mockResolvedValueOnce({ sessionId: 'repair', files: ['repaired.3mf'], result: {} });
+  const p = open();
+  fireEvent.click(screen.getByRole('button', { name: de.splitCheckModel }));
+  expect(await screen.findByText(de.splitCheckRed.replace('{0}', '2').replace('{1}', '6'))).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: de.splitRepairContinue }));
+  await waitFor(() => expect(p.onResult).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'repair' })));
+  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'repair_mesh', args: { holeFill: 'all', minPartVolume: null } }));
+});
+
+it('runs a check when asked from outside', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(closed);
+  const p = props();
+  const view = show(<MeshCheckPanel {...p} disabled={false} runSignal={0} />);
+  expect(invoke).not.toHaveBeenCalled();
+  view.rerender(<LanguageProviderWithDiagnostics><MeshCheckPanel {...p} disabled={false} runSignal={1} /></LanguageProviderWithDiagnostics>);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('splitter_run', expect.objectContaining({ op: 'check_mesh' })));
 });
