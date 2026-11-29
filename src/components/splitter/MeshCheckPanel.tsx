@@ -5,6 +5,7 @@ import { catalogActionButton } from '../CatalogActionDialog';
 import { meshVerdict } from '../../lib/splitMeshVerdict';
 import { useNumberFormat } from './useFormat';
 import { NumberField } from './ToolFields';
+import { useToolAction } from './ToolAction';
 import { fileResult, OperationStatus, useSplitOperation, type ToolProps } from './useSplitOperation';
 
 const dotClass = { green: 'bg-green-600', yellow: 'bg-amber-500', red: 'bg-red-600' } as const;
@@ -32,6 +33,8 @@ export function MeshCheckPanel({ fileId, onResult, onBusy, disabled, runSignal =
     root.current?.scrollIntoView?.({ block: 'nearest' });
     void check();
   }, [runSignal]);
+  // In the splitter the main button runs the check; on its own the panel keeps its button.
+  const embedded = useToolAction('check', disabled || operation.busy, () => void check());
   const verdict = report ? meshVerdict(report) : null;
   async function edit(simplify: boolean) {
     const response = simplify ? await operation.run('simplify_mesh', { keepPercent: percent })
@@ -39,7 +42,8 @@ export function MeshCheckPanel({ fileId, onResult, onBusy, disabled, runSignal =
     if (response) { const result = fileResult(response); if (result) { setReport(null); onResult(result); } }
   }
   return <section ref={root} className="space-y-3 text-small" aria-label={t('splitCheckModel')}>
-    <button className={catalogActionButton} disabled={disabled || operation.busy} onClick={() => void check()}>{t('splitCheckModel')}</button>
+    <p className="m-0 text-[var(--ink-2)]">{t('splitTaskCheckHint')}</p>
+    {!embedded && <button className={catalogActionButton} disabled={disabled || operation.busy} onClick={() => void check()}>{t('splitCheckModel')}</button>}
     <OperationStatus {...operation} />
     {report && <div className="space-y-3 rounded-[3px] border border-[var(--line)] p-3">
       <p className="text-[var(--ink-2)]">{t('splitCheckOriginal')}</p>
