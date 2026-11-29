@@ -727,11 +727,17 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The timestamp part of a removal-backup name (`Katalog-Sicherung_YYYY-MM-DD_HHMM`), cut off at the marker.
+    fn minute_stamp_of(path: &Path) -> String {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        name.split("_vor-Entfernen").next().unwrap().to_string()
+    }
+
     /// Issue #121: the name only has minute precision. Two removals in the same minute must not
     /// replace each other, and the retention rule (newest `KEEP`) must count the `_<n>` names.
     #[test]
     fn removal_backups_of_the_same_minute_do_not_overwrite_each_other_and_are_counted_by_the_rotation() {
-        let stem_of = |path: &Path| path.file_name().unwrap().to_string_lossy().replace("_vor-Entfernen", "")[..32].to_string();
+        let stem_of = minute_stamp_of;
         // The clock may roll over to the next minute mid-test; then the scenario is not the one under test, so try again.
         for attempt in 0..5 {
             let dir = tmp(&format!("removal-same-minute-{attempt}"));
@@ -789,8 +795,7 @@ mod tests {
             let first = create_before_removal(&conn, &dir, "{}").unwrap();
             let before = std::fs::read(&first).unwrap();
             let second = create_before_removal(&conn, &dir, "{}").unwrap();
-            if first.file_name().unwrap().to_string_lossy().replace(".zip", "")[..32]
-                != second.file_name().unwrap().to_string_lossy().replace("_2.zip", "")[..32] {
+            if minute_stamp_of(&first) != minute_stamp_of(&second) {
                 std::fs::remove_dir_all(&dir).unwrap();
                 continue;
             }
