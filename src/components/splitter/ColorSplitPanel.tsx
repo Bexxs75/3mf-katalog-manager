@@ -14,13 +14,21 @@ const reasons: Record<string, TextKey> = {
   jagged_borders: 'splitReasonJagged', crumbs_merged: 'splitReasonCrumbs',
 };
 
-export function ColorSplitPanel({ fileId, onResult, onBusy, palette }: ToolProps & { palette: GeometryColor[] }) {
+/**
+ * `selection` ('all' or a filament number) and `onHover` let the preview share the choice; without them the
+ * panel keeps the selection itself.
+ */
+export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover }: ToolProps & {
+  palette: GeometryColor[]; selection?: string; onSelection?: (selection: string) => void; onHover?: (filament: number | null) => void;
+}) {
   const t = useT();
   const num = useNumberFormat();
   const id = useId();
   const operation = useSplitOperation(fileId, onBusy);
   const [analysis, setAnalysis] = useState<AnalyzeColorsResult | null>(null);
-  const [selection, setSelection] = useState('all');
+  const [own, setOwn] = useState('all');
+  const selection = shared ?? own;
+  const setSelection = (value: string) => { setOwn(value); onSelection?.(value); };
   const [depth, setDepth] = useState(0.8);
   const [merge, setMerge] = useState(true);
   const [strength, setStrength] = useState(0.5);
@@ -54,9 +62,16 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette }: ToolProps
         <ul className="list-none p-0 space-y-1">{object.reasons.map(reason => <li key={reason}>{t(reasons[reason] ?? 'splitRatingUnknown')}</li>)}</ul>
         <ul className="list-none p-0 space-y-1">{totals.map(({ filament, islands, areaMm2 }) => {
           const color = palette.find(c => c.filament === filament);
-          return <li key={filament} className="flex gap-2 items-center">
-            <span aria-hidden="true" className="w-5 h-5 shrink-0 rounded-sm border border-[var(--line-strong)]" style={{ backgroundColor: color?.color ?? 'var(--panel-2)' }} />
-            <span>{t('splitFilament').replace('{0}', String(filament))}{color ? ` · ${color.name}` : ` · ${t('splitColorUnknown')}`}<span className="block text-caption tabular-nums">{num(areaMm2, 1)} mm² · {t('splitIslands').replace('{0}', String(islands))}</span></span>
+          const chosen = selection === String(filament);
+          // The row picks this colour for splitting (again: all colours); hovering it lights the area up in the preview.
+          return <li key={filament}>
+            <button type="button" aria-pressed={chosen} title={t('splitColorPickHint')}
+              onClick={() => setSelection(chosen ? 'all' : String(filament))}
+              onMouseEnter={() => onHover?.(filament)} onMouseLeave={() => onHover?.(null)} onFocus={() => onHover?.(filament)} onBlur={() => onHover?.(null)}
+              className={`w-full flex gap-2 items-center text-left p-1 rounded-[3px] border bg-transparent text-[var(--ink)] cursor-pointer hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${chosen ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-transparent'}`}>
+              <span aria-hidden="true" className="w-5 h-5 shrink-0 rounded-sm border border-[var(--line-strong)]" style={{ backgroundColor: color?.color ?? 'var(--panel-2)' }} />
+              <span>{t('splitFilament').replace('{0}', String(filament))}{color ? ` · ${color.name}` : ` · ${t('splitColorUnknown')}`}<span className="block text-caption tabular-nums">{num(areaMm2, 1)} mm² · {t('splitIslands').replace('{0}', String(islands))}</span></span>
+            </button>
           </li>;
         })}</ul>
         {object.savings && <p className="text-caption tabular-nums">{t('splitSavings').replace('{0}', String(object.savings.before.changes - object.savings.after.changes)).replace('{1}', num(object.savings.savedTimeSeconds / 60, 1, true)).replace('{2}', num(object.savings.savedFilamentGrams, 1, true)).replace('{3}', String(object.savings.plates))}</p>}

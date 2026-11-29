@@ -3012,6 +3012,13 @@ export interface Translations {
   splitColorMethod: string;
   splitColorMethodPatch: string;
   splitColorMethodInterlock: string;
+  splitColorPickHint: string;
+  splitPreviewColorHint: string;
+  splitPartsCheck: string;
+  splitPartStatusOk: string;
+  splitPartStatusIssues: string;
+  splitRepairPart: string;
+  splitRepairPartHint: string;
   splitFitIntro: string;
   splitFitMargin: string;
   splitFitOrientation: string;

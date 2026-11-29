@@ -21,6 +21,7 @@ import { ColorSplitPanel } from './splitter/ColorSplitPanel';
 import { FitPanel } from './splitter/FitPanel';
 import { ConnectorsPanel } from './splitter/ConnectorsPanel';
 import { MeshCheckPanel } from './splitter/MeshCheckPanel';
+import { PartCheckPanel } from './splitter/PartCheckPanel';
 import { useNumberFormat } from './splitter/useFormat';
 import { SplitErrorText } from './splitter/useSplitOperation';
 import { SplitResultPanel, initialSelection } from './splitter/SplitResultPanel';
@@ -94,6 +95,9 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
     unregister: id => { delete toolActions.current[id]; },
     setDisabled: (id, disabled) => setToolDisabled(previous => previous[id] === disabled ? previous : { ...previous, [id]: disabled }),
   }), []);
+  // The colour split: the chosen colour ('all' or a filament) and the one under the pointer, shared with the preview.
+  const [colorSelection, setColorSelection] = useState('all');
+  const [colorHover, setColorHover] = useState<number | null>(null);
   const [highlighted, setHighlighted] = useState<number | null>(null);
   const [resultSpread, setResultSpread] = useState(0);
   const sourceChosen = useRef<Set<number>>(new Set());
@@ -318,7 +322,9 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
         <div className="relative min-w-0 min-h-[300px] md:min-h-[460px] rounded-[3px] border border-[var(--line)] overflow-hidden">
           <div className="absolute inset-0">
           {phase.kind === 'result' ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} /> : geometry.status === 'ready' && settings
-            ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={tool === 'plane' ? cutPlanes : []} selected={selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap} />
+            ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={tool === 'plane' ? cutPlanes : []} selected={selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
+              paint={tool === 'color' ? { palette: geometry.palette, selected: colorSelection === 'all' ? null : Number(colorSelection), hovered: colorHover,
+                onPick: filament => setColorSelection(current => current === String(filament) ? 'all' : String(filament)) } : undefined} />
             : geometry.status === 'failed'
               ? <p role="alert" className="m-0 p-4 text-small text-[var(--crit)]"><ErrorText error={geometry.error} /></p>
               : <p role="status" className="m-0 p-4 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>}
@@ -356,6 +362,8 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
             <SplitResultPanel onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
               name={name} onName={setName} placeholder={displayName(modelName).replace(/\.[^.]+$/, '')} link={link} onLink={setLink}
               saving={saving} saved={saved} error={saveError ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} />
+            {'files' in phase.result && !phase.result.withConnectors && <PartCheckPanel key={phase.result.sessionId} fileId={fileId} sessionId={phase.result.sessionId} files={phase.result.files}
+              onResult={acceptResult} onBusy={setOperationBusy} disabled={running || !!saving} />}
           </div>}
 
           <div hidden={phase.kind === 'result'} className="space-y-3">
@@ -371,7 +379,7 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
                 {x.id === 'plane' && (box && settings
                   ? <PlaneCutPanel box={box} settings={settings} onChange={setSettings} />
                   : <p className="m-0 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>)}
-                {x.id === 'color' && <ColorSplitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} />}
+                {x.id === 'color' && <ColorSplitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} onHover={setColorHover} />}
                 {x.id === 'fit' && <FitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} />}
                 {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} chosen={sourceChosen.current} onPlane={toPlane} />}
                 </fieldset>
