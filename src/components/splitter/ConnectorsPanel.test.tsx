@@ -150,3 +150,24 @@ it('displays running and error states of the run', async () => {
   expect(screen.getAllByRole('alert')[0]).toHaveTextContent(de.splitterErrGeometryFailed);
   expect(setButton()).toBeEnabled();
 });
+
+it('after fitting: sends where every part lies and the printer, and says the parts go back on the bed', async () => {
+  const placement = [0, -1, 0, 1, 0, 0, 0, 0, 1, 50, 60, 0];
+  const fitted: FileSplitResult = { ...source, placedOnBed: true, connectorParts: source.connectorParts.map(part => ({ ...part, placement })),
+    fit: { result: { runId: 'run', alreadyFits: false, parts: 2, plans: [], files: [] }, printerId: '91', marginMm: 3, upright: true } };
+  const p = props();
+  show(<ConnectorsPanel {...p} source={fitted} onPlane={vi.fn()} />);
+  expect(screen.queryByText(de.splitConnAfterFit)).toBeNull();
+  expect(screen.getByText(de.splitConnAfterFitBed)).toBeInTheDocument();
+  await waitFor(() => expect(calls('plan_connectors')).toHaveLength(1));
+  const [plan] = calls('plan_connectors');
+  expect(plan.args).toEqual(expect.objectContaining({ printerId: '91', marginMm: 3, upright: true,
+    parts: fitted.connectorParts.map(part => ({ input: `session:previous/${part.file}`, partId: part.partId, objectId: part.objectId, caps: part.caps, placement })) }));
+  fireEvent.click(setButton());
+  await waitFor(() => expect(p.onResult).toHaveBeenCalledWith(expect.objectContaining({ withConnectors: true })));
+});
+
+it('keeps the lock for parts on the bed that came without a fit plan', () => {
+  show(<ConnectorsPanel {...props()} source={{ ...source, placedOnBed: true }} onPlane={vi.fn()} />);
+  expect(screen.getByText(de.splitConnAfterFit)).toBeInTheDocument();
+});

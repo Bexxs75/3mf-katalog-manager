@@ -18,7 +18,8 @@ import { SplitResultPreview } from './splitter/SplitResultPreview';
 import { SplitPreview } from './splitter/SplitPreview';
 import { PlaneCutPanel, type PlaneCutSettings } from './splitter/PlaneCutPanel';
 import { ColorSplitPanel } from './splitter/ColorSplitPanel';
-import { FitPanel } from './splitter/FitPanel';
+import { FitPanel, type FitPreview } from './splitter/FitPanel';
+import { fitPlanView } from '../lib/fitPlanView';
 import { ConnectorsPanel } from './splitter/ConnectorsPanel';
 import type { ConnectorMarker } from '../lib/connectorPlan';
 import { MeshCheckPanel } from './splitter/MeshCheckPanel';
@@ -101,6 +102,7 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
   const [colorHover, setColorHover] = useState<number | null>(null);
   const [highlighted, setHighlighted] = useState<number | null>(null);
   const [connectorMarkers, setConnectorMarkers] = useState<ConnectorMarker[] | null>(null);
+  const [fitPreview, setFitPreview] = useState<FitPreview | null>(null);
   const [resultSpread, setResultSpread] = useState(0);
   const sourceChosen = useRef<Set<number>>(new Set());
   const sourcePlanes = useRef<CutPlane[]>([]);
@@ -169,7 +171,13 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
   const canCut = engine.status === 'ready' && engine.info.commands.includes('cut_plane');
   const running = phase.kind === 'running' || operationBusy;
   runningRef.current = running;
-  const connectorsLocked = !lastResult || ('files' in lastResult && !!lastResult.placedOnBed);
+  // Parts on the bed after fitting can take connectors when the fit plan and printer came along.
+  const fitSource = lastResult && 'files' in lastResult ? lastResult.fit : undefined;
+  const connectorsLocked = !lastResult || ('files' in lastResult && !!lastResult.placedOnBed && !fitSource);
+  // A fit plan is shown on the model itself: every part in its colour, the connectors on its faces.
+  const planned = tool === 'fit' ? fitPreview?.result : tool === 'connectors' ? fitSource?.result : undefined;
+  const plannedView = useMemo(() => (planned ? fitPlanView(planned) : null), [planned]);
+  const plannedMarkers = tool === 'fit' ? fitPreview?.markers : connectorMarkers;
 
   const toolsBlocked = !!areaMode && engine.status === 'failed';
   const retry = useCallback(() => { (closeRef.current ?? setupFocusRef.current)?.focus(); setAttempt(n => n + 1); }, []);
@@ -324,6 +332,8 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
         <div className="relative min-w-0 min-h-[300px] md:min-h-[460px] rounded-[3px] border border-[var(--line)] overflow-hidden">
           <div className="absolute inset-0">
           {phase.kind === 'result' ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} />
+            : plannedView && geometry.status === 'ready'
+              ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={plannedView.planes} selected={-1} spread={0} showCaps fitParts={plannedView.parts} markers={plannedMarkers ?? undefined} />
             // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
             : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} />
             : geometry.status === 'ready' && settings
@@ -386,7 +396,7 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
                   ? <PlaneCutPanel box={box} settings={settings} onChange={setSettings} />
                   : <p className="m-0 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>)}
                 {x.id === 'color' && <ColorSplitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} onHover={setColorHover} />}
-                {x.id === 'fit' && <FitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} />}
+                {x.id === 'fit' && <FitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}
                 {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} onPlane={toPlane}
                   active={tool === 'connectors' && phase.kind !== 'result' && phase.kind !== 'running'} onMarkers={setConnectorMarkers} />}
                 </fieldset>

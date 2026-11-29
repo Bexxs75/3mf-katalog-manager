@@ -14,6 +14,7 @@ import {
 import { getPlaneEditor, moveSelectedPlane, usePlaneEditor } from './planeEditorBridge';
 import { useDefaultBed } from './useDefaultBed';
 import type { ConnectorMarker } from '../../lib/connectorPlan';
+import type { FitPlanPart } from '../../lib/fitPlanView';
 
 /** More parts than this are not drawn one by one: every part is a full clipped copy of the model. */
 export const MAX_PREVIEW_PARTS = 16;
@@ -45,6 +46,11 @@ interface Props {
   showCaps: boolean;
   /** Planned connectors, drawn over the parts: the cut faces they sit on are hidden inside the model. */
   markers?: ConnectorMarker[];
+  /**
+   * The parts of a fit plan, each kept by the cuts on its own way through the plan. `planes` then
+   * only draws the cut planes; they do not divide the model.
+   */
+  fitParts?: FitPlanPart[];
 }
 
 interface Label { element: HTMLSpanElement; point: THREE.Vector3 }
@@ -144,7 +150,7 @@ function vec(v: THREE.Vector3): Vec3 { return [v.x, v.y, v.z]; }
  * cap. While the plane form is open the selected plane carries an arrow that can
  * be dragged along its axis, and the preview itself takes the arrow keys.
  */
-export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted, paint, markers }: Props) {
+export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted, paint, markers, fitParts }: Props) {
   const t = useT();
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -158,7 +164,8 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
   const editor = usePlaneEditor();
   const bed = useDefaultBed(!resultParts);
 
-  const spec = editor && !resultParts && planes.length > 0 && editor.settings.planes.length === planes.length
+  const fitted = !resultParts && !!fitParts?.length;
+  const spec = editor && !resultParts && !fitted && planes.length > 0 && editor.settings.planes.length === planes.length
     ? editor.settings.planes.find(p => p.id === editor.settings.selectedId) ?? null
     : null;
   const editable = !!spec && !editor!.disabled;
@@ -398,8 +405,8 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     const extent = Math.max(size[0], size[1], size[2], 1) * 1.25;
 
     // Every non-empty piece of the box is one part; with too many, only the selected plane divides the preview.
-    let previewPlanes = planes;
-    let cells: PreviewCell[] | null = planes.length ? previewCells(planes, box, MAX_PREVIEW_PARTS) : [{ sides: [], center: centerOf(box) }];
+    let previewPlanes = fitted ? [] : planes;
+    let cells: PreviewCell[] | null = previewPlanes.length ? previewCells(previewPlanes, box, MAX_PREVIEW_PARTS) : [{ sides: [], center: centerOf(box) }];
     const tooMany = cells === null;
     if (cells === null) {
       previewPlanes = planes[selected] ? [planes[selected]] : [];
@@ -409,7 +416,28 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     setPartial(tooMany && !resultParts);
     setSplit(!resultParts && cells.length > 1);
 
-    if (resultParts) {
+    if (fitted && fitParts) {
+      // Every planned part in its own colour, the same the result shows; its cut faces in the cap colour.
+      fitParts.forEach((part, n) => {
+        const clipping = part.clips.map(clip => keepPlane(clip.plane, clip.side, toWorld));
+        const surface = new THREE.MeshStandardMaterial({ color: FILAMENT_PALETTE[(n * 5 + 4) % FILAMENT_PALETTE.length], roughness: 0.55, metalness: 0.05, flatShading: true, clippingPlanes: clipping, side: THREE.FrontSide });
+        const inside = new THREE.MeshBasicMaterial({ color: capColour, clippingPlanes: clipping, side: THREE.BackSide });
+        const group = new THREE.Group();
+        for (const geometry of ctx.geometries) {
+          group.add(new THREE.Mesh(geometry, surface));
+          if (part.clips.length) group.add(new THREE.Mesh(geometry, inside));
+        }
+        ctx.dynamic.add(group);
+        if (labelLayer) {
+          const element = document.createElement('span');
+          element.textContent = part.label;
+          element.className = 'absolute left-0 top-0 px-1.5 rounded-[3px] text-small font-bold leading-5 text-white shadow';
+          element.style.background = part.fits ? LABEL_A : 'var(--crit)';
+          labelLayer.appendChild(element);
+          ctx.labels.push({ element, point: new THREE.Vector3(...part.anchor) });
+        }
+      });
+    } else if (resultParts) {
       for (const part of resultParts) {
         const group = new THREE.Group();
         group.position.set(...part.direction).multiplyScalar(spread);
@@ -542,7 +570,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       }
     }
 
-    if (bed && !resultParts) {
+    if (bed && !resultParts && !fitted) {
       const outline = new THREE.BufferGeometry().setFromPoints(bedOutline(bed, box).map(p => new THREE.Vector3(...p)));
       const loop = new THREE.LineLoop(outline, new THREE.LineDashedMaterial({ color: colour(container, '--ink-3', '#888888'), dashSize: 4, gapSize: 3 }));
       loop.computeLineDistances();
@@ -557,7 +585,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       ctx.frameScale = frameScale;
     }
     ctx.invalidate();
-  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, painted, paint?.palette, paint?.selected, paint?.hovered, markers]);
+  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts]);
 
   const showView = (view: PreviewView) => {
     const ctx = sceneRef.current;
@@ -582,7 +610,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
   const middle = spec ? Math.round(centerOf(box)[spec.axis === 'x' ? 0 : spec.axis === 'y' ? 1 : 2] * 10) / 10 : 0;
   const views: [PreviewView, 'splitView3d' | 'splitViewTop' | 'splitViewFront' | 'splitViewSide'][] = [['iso', 'splitView3d'], ['top', 'splitViewTop'], ['front', 'splitViewFront'], ['side', 'splitViewSide']];
   const toolButton = 'min-h-7 min-w-7 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-caption font-semibold cursor-pointer hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-50 disabled:cursor-default';
-  const bedText = bed && !resultParts
+  const bedText = bed && !resultParts && !fitted
     ? (bed.round
       ? t('splitBedOutlineRound').replace('{0}', bed.name).replace('{1}', String(Math.round(bed.width)))
       : t('splitBedOutline').replace('{0}', bed.name).replace('{1}', String(Math.round(bed.width))).replace('{2}', String(Math.round(bed.depth))))
