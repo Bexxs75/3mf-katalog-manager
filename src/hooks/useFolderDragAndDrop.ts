@@ -93,12 +93,13 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
   }, []);
 
   // "Restore all" in the trash: the same batch as the undo, without an undo step of its own.
-  const restoreFromTrash = useCallback(async (fileIds: string[]) => {
-    if (!canManageFiles() || fileIds.length === 0 || undoBusy.current) return;
+  const restoreFromTrash = useCallback(async (fileIds: string[]): Promise<UndoOutcome | undefined> => {
+    if (!canManageFiles() || fileIds.length === 0 || undoBusy.current) return undefined;
     undoBusy.current = true;
     try {
       const outcome = await restoreTrashed(fileIds);
       setMoveToast({ from: '', to: '', undo: outcome, error: !outcome.ok });
+      return outcome;
     } finally {
       undoBusy.current = false;
     }

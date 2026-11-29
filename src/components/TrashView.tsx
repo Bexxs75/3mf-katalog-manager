@@ -1,11 +1,13 @@
+import { REASONS } from './MoveToast';
 import { WebFileActions } from './WebFileActions';
 import { isReadOnly } from '../lib/readOnly';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { ModelGrid } from './ModelGrid';
 import { ModelList } from './ModelList';
 import { DetailPanel } from './DetailPanel';
-import { useT } from '../i18n/LanguageContext';
+import { useT, useFormatCount } from '../i18n/LanguageContext';
 import { useMemo } from 'react';
+import { displayName } from '../lib/displayName';
 import { BundleCardsContext } from '../hooks/BundleCardsContext';
 import { indexBundles } from '../lib/bundles';
 import type { Bundle, ModelFile, ViewMode } from '../types';
@@ -23,6 +25,8 @@ interface TrashViewProps {
   /** Desktop: brings every model in the trash back in one go. */
   onRestoreAll?: () => void;
   onDeletePermanently: (id: string) => void;
+  /** Entries the last "Restore all" left in the trash, with the backend reason. Only those still in the trash are shown. */
+  restoreFailures?: { id: string; reason?: string }[];
   displayPreference: DisplayPreference;
   /** Bundles of the catalog: a file in the trash stays a member and says which bundle it was part of. */
   bundles?: Bundle[];
@@ -39,11 +43,17 @@ export function TrashView({
   onRestore,
   onRestoreAll,
   onDeletePermanently,
+  restoreFailures = [],
   displayPreference,
   bundles,
 }: TrashViewProps) {
   const { lockProps } = useImportLock();
   const t = useT();
+  const formatCount = useFormatCount();
+  const stuck = restoreFailures.flatMap(failure => {
+    const model = trashModels.find(candidate => candidate.id === failure.id);
+    return model ? [{ ...failure, model }] : [];
+  });
   // The trash doesn't support folder grouping (deleted files no longer
   // "belong" to an active folder context) - falls back to the respective
   // flat display if the shared toggle is set to a grouped option
@@ -100,6 +110,19 @@ export function TrashView({
             </button></div>}</>
           )}
         </div>
+        {stuck.length > 0 && <div role="alert" className="flex-none px-4 py-3 border-b border-[var(--line)] text-small text-[var(--ink)]">
+          <p className="font-semibold">{formatCount(t('trashRestoreFailedTitle'), stuck.length)}</p>
+          <ul className="mt-1 space-y-1">
+            {stuck.map(({ id, reason, model }) => <li key={id} className="flex items-center gap-2">
+              <span className="min-w-0 truncate">{displayName(model.name)} – {t(REASONS[reason ?? ''] ?? 'moveReasonError')}</span>
+              {reason === 'source_missing' && !isReadOnly() && <button {...lockProps} onClick={() => onDeletePermanently(id)}
+                title={t('trashEntryRemoveHint')} aria-label={t('trashEntryRemove').replace('{name}', displayName(model.name))}
+                className="h-7 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)]">
+                {t('trashEntryRemoveShort')}
+              </button>}
+            </li>)}
+          </ul>
+        </div>}
         <div className="flex-1 overflow-y-auto overscroll-contain p-4">
           {trashModels.length === 0 ? (
             <p className="font-medium tabular-nums text-small text-[var(--ink-3)]">{t('trashEmptyState')}</p>

@@ -24,8 +24,8 @@ const ERROR_DURATION_MS = 8000;
 // Long enough to find the button, read the hint and decide.
 const UNDO_DURATION_MS = 15000;
 
-type ReasonKey = 'moveReasonSourceMissing' | 'moveReasonFolderMissing' | 'moveReasonGone' | 'moveReasonSensitive' | 'moveReasonError' | 'undoReasonNameExists' | 'undoReasonNotInTrash';
-const REASONS: Record<string, ReasonKey> = {
+export type ReasonKey = 'moveReasonSourceMissing' | 'moveReasonFolderMissing' | 'moveReasonGone' | 'moveReasonSensitive' | 'moveReasonError' | 'undoReasonNameExists' | 'undoReasonNotInTrash';
+export const REASONS: Record<string, ReasonKey> = {
   source_missing: 'moveReasonSourceMissing',
   target_missing: 'moveReasonFolderMissing',
   invalid_id: 'moveReasonGone',

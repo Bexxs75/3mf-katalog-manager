@@ -306,6 +306,8 @@ export default function App() {
     setOpenFiles(null);
     if (release) for (const file of files) void releaseExternalSource(file.sourceId).catch(error => console.warn('[open] releasing a source failed:', error));
   };
+  // Trash entries the last "Restore all" could not bring back; shown in the trash with the reason.
+  const [trashRestoreFailures, setTrashRestoreFailures] = useState<{ id: string; reason?: string }[]>([]);
   const [moveDialog, setMoveDialog] = useState<{ ids: string[] } | null>(null);
   const moveReturnFocus = useRef<HTMLElement | null>(null);
   const focusCatalogMain = () => document.querySelector<HTMLElement>('[data-catalog-main]')?.focus();
@@ -816,7 +818,8 @@ export default function App() {
               onConfirmEmptyTrashChange={setConfirmEmptyTrash}
               onEmptyTrash={() => store.emptyTrashAction().then(() => setConfirmEmptyTrash(false))}
               onRestore={store.restoreModel}
-              onRestoreAll={web ? undefined : () => void dragDrop.restoreFromTrash(store.trashModels.map(model => model.id))}
+              onRestoreAll={web ? undefined : () => void dragDrop.restoreFromTrash(store.trashModels.map(model => model.id)).then(outcome => setTrashRestoreFailures(outcome?.failed ?? []))}
+              restoreFailures={trashRestoreFailures}
               onDeletePermanently={store.deleteModelPermanently}
               displayPreference={displayPreference}
               bundles={bundles}
