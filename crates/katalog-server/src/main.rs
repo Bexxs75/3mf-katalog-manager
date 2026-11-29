@@ -10,6 +10,7 @@ fn main() {
     if args.first().map(String::as_str) == Some("step-worker") {
         std::process::exit(katalog_server::step_worker::worker_main(&args[1..]));
     }
+    katalog_server::logger::init();
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(e) => {
