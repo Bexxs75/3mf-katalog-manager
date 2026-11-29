@@ -119,12 +119,13 @@ export interface CheckMeshResult {
 }
 export interface SplitOpArgs {
   analyze_colors: Record<string, never>;
-  check_mesh: { objectId?: number };
+  /** `input`: a file of a result (`session:<id>/<file>`); without it the opened model. */
+  check_mesh: { objectId?: number; input?: string };
   color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch'; inlayDepthMm: number; mergeInverted: boolean };
   smooth_paint: { strength: number; maxMoveMm?: number; method?: 'laplace' | 'taubin' };
   plan_fit: { printerId: string; marginMm?: number; options: { orientation: 'free' | 'fixed' } };
   fit_to_printer: SplitOpArgs['plan_fit'];
-  repair_mesh: { holeFill: 'all' | 'none'; minPartVolume: number | null };
+  repair_mesh: { holeFill: 'all' | 'none'; minPartVolume: number | null; input?: string };
   simplify_mesh: { keepPercent: number };
   add_connectors: {
     parts: [{ input: string; partId: string; objectId?: number | null; caps: CapInfo[] }, { input: string; partId: string; objectId?: number | null; caps: CapInfo[] }];

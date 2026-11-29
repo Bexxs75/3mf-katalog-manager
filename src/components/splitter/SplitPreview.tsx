@@ -5,7 +5,7 @@ import { FILAMENT_PALETTE } from '../../lib/filamentColors';
 import { useT } from '../../i18n/LanguageContext';
 import { createRenderLoop } from '../../lib/renderLoop';
 import { isWebGLUnavailable, markWebGLUnavailable } from '../../lib/webglAvailability';
-import type { ParsedMesh } from '../../lib/parseModelGeometry';
+import type { GeometryColor, ParsedMesh } from '../../lib/parseModelGeometry';
 import { centerOf, partLabel, positionRange, sectionSegments, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
 import {
   applyKeyMove, axisVector, bedOutline, cellAnchors, closestOnLine, draggedPosition, keyMove, mmPerPixel, modelToWorld,
@@ -20,7 +20,17 @@ export const MAX_PREVIEW_PARTS = 16;
 /** Above this many triangles the section outline is left out while dragging, so the plane keeps up with the pointer. */
 const OUTLINE_WHILE_DRAGGING_LIMIT = 250_000;
 
+/** Show the painted colours of the model; `selected`/`hovered` are filament numbers, the others are dimmed. */
+export interface PaintView {
+  palette: GeometryColor[];
+  selected: number | null;
+  hovered: number | null;
+  /** A click on a coloured area of the model (not a drag) reports its filament. */
+  onPick?: (filament: number) => void;
+}
+
 interface Props {
+  paint?: PaintView;
   resultParts?: { index: number; firstMesh: number; meshCount: number; direction: Vec3 }[];
   highlighted?: number | null;
   meshes: ParsedMesh[];
@@ -131,7 +141,7 @@ function vec(v: THREE.Vector3): Vec3 { return [v.x, v.y, v.z]; }
  * cap. While the plane form is open the selected plane carries an arrow that can
  * be dragged along its axis, and the preview itself takes the arrow keys.
  */
-export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted }: Props) {
+export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted, paint }: Props) {
   const t = useT();
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -153,6 +163,10 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
   // Read by the pointer handlers, which live as long as the renderer.
   const live = useRef({ editable, spec, range, selected, planes });
   live.current = { editable, spec, range, selected, planes };
+  // The painted colours are only drawn for a model without a cut and with colour ranges.
+  const painted = !!paint && !resultParts && planes.length === 0 && paint.palette.length > 0 && meshes.some(m => m.groups?.length);
+  const pick = useRef<{ painted: boolean; palette: GeometryColor[]; onPick?: (filament: number) => void }>({ painted: false, palette: [] });
+  pick.current = { painted, palette: paint?.palette ?? [], onPick: paint?.onPick };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -197,6 +211,8 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       geometry.setAttribute('position', new THREE.BufferAttribute(mesh.position, 3));
       if (mesh.normal) geometry.setAttribute('normal', new THREE.BufferAttribute(mesh.normal, 3));
       geometry.setIndex(new THREE.BufferAttribute(mesh.index, 1));
+      // Colour ranges as in the catalog viewer: material 0 is the plain surface, then one per palette colour.
+      for (const range of mesh.groups ?? []) geometry.addGroup(range.start, range.count, range.colorIndex === null ? 0 : range.colorIndex + 1);
       if (!mesh.normal) geometry.computeVertexNormals();
       return geometry;
     });
@@ -257,6 +273,26 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       ray(event);
       return raycaster.intersectObject(ctx.handle, true).length > 0;
     };
+    // A click (press and release close together, so not an orbit drag) on a painted area picks its colour.
+    let press: { x: number; y: number } | null = null;
+    const onPressStart = (event: PointerEvent) => { press = event.button === 0 ? { x: event.clientX, y: event.clientY } : null; };
+    const onPressEnd = (event: PointerEvent) => {
+      const start = press;
+      press = null;
+      const { painted: active, palette, onPick } = pick.current;
+      if (!start || !active || !onPick || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return;
+      ray(event);
+      dynamic.updateMatrixWorld(true);
+      const hit = raycaster.intersectObjects(dynamic.children, true).find(h => h.object.userData.paintMesh && h.faceIndex != null);
+      if (!hit) return;
+      const first = hit.faceIndex! * 3;
+      const range = (hit.object as THREE.Mesh).geometry.groups.find(g => first >= g.start && first < g.start + g.count);
+      const filament = range && range.materialIndex ? palette[range.materialIndex - 1]?.filament : undefined;
+      if (filament !== undefined) onPick(filament);
+    };
+    renderer.domElement.addEventListener('pointerdown', onPressStart);
+    renderer.domElement.addEventListener('pointerup', onPressEnd);
+
     type Drag = { pointerId: number; start: number; grabT: number | null; startY: number; origin: Vec3; axis: Vec3; perPx: number };
     let drag: Drag | null = null;
     let pending: number | null = null;
@@ -321,6 +357,8 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     container.addEventListener('pointercancel', endDrag, true);
 
     return () => {
+      renderer.domElement.removeEventListener('pointerdown', onPressStart);
+      renderer.domElement.removeEventListener('pointerup', onPressEnd);
       container.removeEventListener('pointerdown', onPointerDown, true);
       container.removeEventListener('pointermove', onPointerMove, true);
       container.removeEventListener('pointerup', endDrag, true);
@@ -387,6 +425,20 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     } else {
       const anchors = cells.length > 1 ? cellAnchors(cells, previewPlanes, meshes.map(m => m.position)) : [];
       const shade = { a: 0, b: 0 };
+      // The model's own colours; the chosen (or hovered) colour stays strong, the others fade.
+      const focus = paint?.hovered ?? paint?.selected ?? null;
+      const dim = colour(container, '--ink-3', '#888888');
+      const paintMaterials = painted && paint ? [
+        new THREE.MeshStandardMaterial({ color: 0xbdbdbd, roughness: 0.55, metalness: 0.05, flatShading: true, side: THREE.FrontSide }),
+        ...paint.palette.map(entry => {
+          const on = focus !== null && entry.filament === focus;
+          const base = new THREE.Color(entry.color);
+          return new THREE.MeshStandardMaterial({
+            color: focus !== null && !on ? base.clone().lerp(dim, 0.65) : base, roughness: 0.55, metalness: 0.05, flatShading: true, side: THREE.FrontSide,
+            emissive: on ? base : new THREE.Color(0x000000), emissiveIntensity: on ? 0.35 : 0,
+          });
+        }),
+      ] : null;
       cells.forEach((cell, n) => {
         const { sides } = cell;
         const offset = new THREE.Vector3();
@@ -402,7 +454,9 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         const group = new THREE.Group();
         group.position.copy(offset);
         for (const geometry of ctx.geometries) {
-          group.add(new THREE.Mesh(geometry, surface));
+          const mesh = new THREE.Mesh(geometry, paintMaterials ?? surface);
+          mesh.userData.paintMesh = !!paintMaterials;
+          group.add(mesh);
           if (showCaps && sides.length) group.add(new THREE.Mesh(geometry, inside));
         }
         ctx.dynamic.add(group);
@@ -480,7 +534,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       ctx.frameScale = frameScale;
     }
     ctx.invalidate();
-  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed]);
+  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, painted, paint?.palette, paint?.selected, paint?.hovered]);
 
   const showView = (view: PreviewView) => {
     const ctx = sceneRef.current;
@@ -537,6 +591,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
             <span><span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: LABEL_B }} />{t('splitLegendB')}</span>
           </p>
         )}
+        {painted && !noWebGL && !!paint?.onPick && <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{t('splitPreviewColorHint')}</p>}
         {bedText && !noWebGL && <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{bedText}</p>}
         {partial && <p role="status" className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{t('splitPreviewSelectedOnly').replace('{0}', String(MAX_PREVIEW_PARTS))}</p>}
       </div>

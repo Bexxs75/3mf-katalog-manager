@@ -61,3 +61,21 @@ it('shows analysis failure and retries; smoothing has progress and returns its f
   await act(async () => finish({ sessionId: 'smooth', files: ['painted.3mf'], result: {} }));
   expect(p.onResult).toHaveBeenCalledWith(expect.objectContaining({ files: ['painted.3mf'] }));
 });
+
+it('picks a colour from its list row (again: all) and reports the hovered colour to the preview', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed });
+  const onSelection = vi.fn();
+  const onHover = vi.fn();
+  show(<ColorSplitPanel {...props()} palette={[{ filament: 1, name: 'Rot', color: '#ff0000' }]} selection="2" onSelection={onSelection} onHover={onHover} />);
+  await screen.findByText(de.splitRatingYellow);
+  const rows = screen.getAllByRole('button', { name: new RegExp(de.splitFilament.replace('{0}', '\\d')) });
+  expect(rows[1]).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(rows[0]);
+  expect(onSelection).toHaveBeenLastCalledWith('1');
+  fireEvent.click(rows[1]);
+  expect(onSelection).toHaveBeenLastCalledWith('all');
+  fireEvent.mouseEnter(rows[0]);
+  expect(onHover).toHaveBeenLastCalledWith(1);
+  fireEvent.mouseLeave(rows[0]);
+  expect(onHover).toHaveBeenLastCalledWith(null);
+});
