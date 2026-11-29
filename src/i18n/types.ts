@@ -2838,6 +2838,7 @@ export interface Translations {
   splitAllColors: string;
   splitInlayDepth: string;
   splitMergeInverted: string;
+  splitColorOptionsHint: string;
   splitSmooth: string;
   splitStrength: string;
   splitLoadingPrinters: string;
@@ -2945,7 +2946,6 @@ export interface Translations {
   splitResultTitle: string;
   splitResultHint: string;
   splitResultNotExact: string;
-  splitResultBackend: string;
   splitPartName: string;
   splitPartVolume: string;
   splitPartClosed: string;

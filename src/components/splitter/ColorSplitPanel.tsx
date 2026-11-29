@@ -72,6 +72,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette }: ToolProps
         </fieldset>
         <NumberField label={t('splitInlayDepth')} value={depth} onChange={setDepth} min={0.2} max={3} unit="mm" />
         <label className="flex gap-2 text-small"><input type="checkbox" checked={merge} onChange={e => setMerge(e.target.checked)} />{t('splitMergeInverted')}</label>
+        <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitColorOptionsHint')}</p>
         <button className={catalogActionButton} type="submit" disabled={!painted}>{t('splitRun')}</button>
       </fieldset>
     </form>

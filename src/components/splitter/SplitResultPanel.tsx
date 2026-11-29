@@ -99,7 +99,6 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
         )}
         {error && !saving && <p role="alert" className="m-0 text-[var(--crit)]">{error}</p>}
       </div>
-      {!fileOutput && <p className="m-0 text-caption text-[var(--ink-3)]">{t('splitResultBackend').replace('{0}', result.backend)}</p>}
     </section>
   );
 }
