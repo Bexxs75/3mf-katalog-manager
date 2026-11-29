@@ -78,7 +78,7 @@ fn validate_imported_path_length(path: &str, known_folders: &[String]) -> Result
     validate_imported_local_path(path, known_folders)
 }
 
-const MAX_IMPORT_DB_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_IMPORT_DB_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_IMPORT_SETTINGS_BYTES: u64 = 1024 * 1024;
 
 /// Web uploads accept exactly the portable backup pair. Header consistency also

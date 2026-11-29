@@ -2196,6 +2196,7 @@ export interface Translations {
   bugReportLogPreviewLabel: string;
   unexpectedErrorTitle: string;
   unexpectedErrorText: string;
+  unexpectedErrorWebText: string;
   reportProblemLink: string;
   errorBoundaryReload: string;
   sfDescription: string;
@@ -2605,6 +2606,7 @@ export interface Translations {
   errOnlyWebAddresses: string;
   errLogPreviewExpired: string;
   errRemovalBackupFailed: string;
+  errRemovalBackupTooLarge: string;
   kcDialogHint: string;
   kcNoted: PluralForms;
   kcCount: PluralForms;

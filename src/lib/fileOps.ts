@@ -197,6 +197,8 @@ export async function companionFileOp(command: 'remove_companion' | 'restore_com
   }
 }
 
+/** What `trashFolderWeb` throws after at least one block succeeded: the refusal plus the models already in the trash. */
+export type FolderTrashPartialError = ReturnType<typeof fileOpsError> & { partial: FolderTrashResult };
 interface FolderTrashBlock { results: ItemResult[]; remaining: number; removedFolderCount?: number; keptFolderCount?: number; folderError?: string }
 /**
  * Moves a folder's models to the server trash block by block (at most 200 per block) and reports
@@ -211,27 +213,33 @@ export async function trashFolderWeb(folderId: string, onProgress: (done: number
   let remaining = total;
   const result: FolderTrashResult = { trashedModelCount: 0, trashedFileIds: [], failed: [], removedFolderCount: 0, keptOnDisk: [] };
   onProgress(0, total);
-  for (let first = true; ; first = false) {
-    if (!canManageFiles() || getSnapshot().csrfToken !== initiatingToken) throw fileOpsError({ kind: 'revoked' });
-    if (!first) await new Promise(resolve => setTimeout(resolve, 2000));
-    let block: FolderTrashBlock;
-    try { block = await fileOp<FolderTrashBlock>('trash_folder_block', { token: start.token }); }
-    // A refused block (limit, wait) ends the run; what is already in the trash stays there and the folder can be trashed again.
-    catch (reason) { throw fileOpsError(reason); }
-    if (!block || !Array.isArray(block.results) || !validRemaining(block.remaining)) { const error = fileOpsError({ kind: 'not_started' }); reportOnce(error); throw error; }
-    for (const item of block.results) {
-      if (item.ok) { result.trashedModelCount += 1; if (/^\d+$/.test(item.id)) result.trashedFileIds!.push(item.id); }
-      else if (item.kind !== 'not_started') result.failed.push({ fileId: item.id, path: '', reason: item.kind ?? 'generic' });
+  // A later block that fails must not hide what earlier blocks already moved: the error carries it as `partial`.
+  try {
+    for (let first = true; ; first = false) {
+      if (!canManageFiles() || getSnapshot().csrfToken !== initiatingToken) throw fileOpsError({ kind: 'revoked' });
+      if (!first) await new Promise(resolve => setTimeout(resolve, 2000));
+      let block: FolderTrashBlock;
+      try { block = await fileOp<FolderTrashBlock>('trash_folder_block', { token: start.token }); }
+      // A refused block (limit, wait) ends the run; what is already in the trash stays there and the folder can be trashed again.
+      catch (reason) { throw fileOpsError(reason); }
+      if (!block || !Array.isArray(block.results) || !validRemaining(block.remaining)) { const error = fileOpsError({ kind: 'not_started' }); reportOnce(error); throw error; }
+      for (const item of block.results) {
+        if (item.ok) { result.trashedModelCount += 1; if (/^\d+$/.test(item.id)) result.trashedFileIds!.push(item.id); }
+        else if (item.kind !== 'not_started') result.failed.push({ fileId: item.id, path: '', reason: item.kind ?? 'generic' });
+      }
+      result.removedFolderCount += block.removedFolderCount ?? 0;
+      onProgress(total - block.remaining, total);
+      if (block.remaining === 0) {
+        if (block.folderError) { const error = fileOpsError({ kind: block.folderError }); reportOnce(error); throw error; }
+        return result;
+      }
+      // A block that moved nothing must not loop forever.
+      if (block.remaining >= remaining && !block.results.some(item => item.ok || item.kind !== 'not_started')) { const error = fileOpsError({ kind: 'not_started' }); reportOnce(error); throw error; }
+      remaining = block.remaining;
     }
-    result.removedFolderCount += block.removedFolderCount ?? 0;
-    onProgress(total - block.remaining, total);
-    if (block.remaining === 0) {
-      if (block.folderError) { const error = fileOpsError({ kind: block.folderError }); reportOnce(error); throw error; }
-      return result;
-    }
-    // A block that moved nothing must not loop forever.
-    if (block.remaining >= remaining && !block.results.some(item => item.ok || item.kind !== 'not_started')) { const error = fileOpsError({ kind: 'not_started' }); reportOnce(error); throw error; }
-    remaining = block.remaining;
+  } catch (error) {
+    if (result.trashedModelCount === 0) throw error;
+    throw { ...(error as object), partial: result } as FolderTrashPartialError;
   }
 }
 

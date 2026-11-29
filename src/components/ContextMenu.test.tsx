@@ -103,6 +103,24 @@ it.each([19, 20])('context menu removal of %i models highlights the count and as
   await waitFor(() => expect(onRemove).toHaveBeenCalledOnce());
 });
 
+it.each([19, 20])('context menu trash of %i models asks for the tick from 20 on, on the button and on the submit (issue #100)', async (n) => {
+  const onDelete = vi.fn().mockResolvedValue(undefined);
+  const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+  render(<LanguageProvider><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+    onDelete={onDelete} onRemove={vi.fn()} inQueue={false} onToggleQueue={() => {}}
+    printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={ids} currentName="Cube.stl" onRename={async () => {}} initialView="confirmDelete" /></LanguageProvider>);
+  const trash = screen.getByRole('button', { name: 'In den Papierkorb' });
+  if (n >= 20) {
+    expect(trash).toBeDisabled();
+    fireEvent.click(trash);
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${n} Modelle in den Papierkorb legen` }));
+    expect(trash).toBeEnabled();
+  } else expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(trash);
+  await waitFor(() => expect(onDelete).toHaveBeenCalledOnce());
+});
+
 function renderKeyboardMenu() {
   const onDelete = vi.fn();
   const onRemove = vi.fn().mockResolvedValue(undefined);
@@ -289,3 +307,20 @@ describe('model action menu', () => {
     expect(target === 'textbox' ? screen.getByRole('textbox') : screen.getByRole('button', { name: target })).toBeVisible();
   });
 });
+
+it.each([['confirmDelete', 'In den Papierkorb', 'in den Papierkorb legen'], ['confirmRemove', 'Entfernen', 'endgültig aus dem Katalog entfernen']] as const)(
+  'keeps the %s button locked during an import, below 20 models and with the tick set (R192-03)', (view, label, tickText) => {
+    for (const n of [19, 20]) {
+      const onDelete = vi.fn().mockResolvedValue(undefined); const onRemove = vi.fn().mockResolvedValue(undefined);
+      const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+      const { unmount } = render(<LanguageProvider><ImportLockContext.Provider value={true}><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+        onDelete={onDelete} onRemove={onRemove} inQueue={false} onToggleQueue={() => {}}
+        printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={ids} currentName="Cube.stl" onRename={async () => {}} initialView={view} /></ImportLockContext.Provider></LanguageProvider>);
+      const button = screen.getByRole('button', { name: label });
+      if (n >= 20) fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${n} Modelle ${tickText}` }));
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      expect(onDelete).not.toHaveBeenCalled(); expect(onRemove).not.toHaveBeenCalled();
+      unmount();
+    }
+  });

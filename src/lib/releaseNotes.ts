@@ -5,6 +5,67 @@ export const currentVersion = version;
 export interface ReleaseGroups { new: string[]; improved: string[]; fixed: string[] }
 export interface ReleaseNote { date: string; notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups } }
 export const releaseNotes: Record<string, ReleaseNote> = {
+  "0.19.2": {
+    "date": "2026-11-28",
+    "notes": {
+      "en": {
+        "new": [
+          "Web server (Docker): KATALOG_TRUSTED_PROXIES now accepts host names such as a Compose service name; the server warns about loopback entries and unresolvable names.",
+          "Web: if the interface crashes, the error text is now written to the browser console (F12)."
+        ],
+        "improved": [
+          "The tick box from 20 models on now also applies to the trash in the context menu, the folder trash dialog and the web trash.",
+          "If the catalog is too large for the automatic backup before \"Remove from catalog\", nothing is removed and a notice explains why."
+        ],
+        "fixed": [
+          "The clean-up of automatic removal backups deletes only the files it created itself, never other ZIP files in the folder.",
+          "The context menu's trash dialog now respects the lock during an import."
+        ]
+      },
+      "de": {
+        "new": [
+          "Webserver (Docker): KATALOG_TRUSTED_PROXIES nimmt jetzt Hostnamen an, etwa einen Compose-Dienstnamen; der Server warnt vor Loopback-Einträgen und nicht auflösbaren Namen.",
+          "Web: Stürzt die Oberfläche ab, steht der Fehlertext jetzt in der Browser-Konsole (F12)."
+        ],
+        "improved": [
+          "Das Häkchen ab 20 Modellen gilt jetzt auch im Papierkorb des Kontextmenüs, im Ordner-Papierkorb-Dialog und im Web-Papierkorb.",
+          "Ist der Katalog für die automatische Sicherung vor „Aus Katalog entfernen“ zu groß, wird nichts entfernt, und eine Meldung erklärt es."
+        ],
+        "fixed": [
+          "Die Aufräumregel für die automatischen Sicherungen vor dem Entfernen löscht nur die selbst erzeugten Dateien, nie andere ZIP-Dateien im Ordner.",
+          "Der Papierkorb-Dialog des Kontextmenüs beachtet jetzt die Sperre während eines Imports."
+        ]
+      },
+      "es": {
+        "new": [
+          "Servidor web (Docker): KATALOG_TRUSTED_PROXIES acepta ahora nombres de host, por ejemplo el nombre de un servicio de Compose; el servidor avisa de entradas de loopback y de nombres que no se pueden resolver.",
+          "Web: si la interfaz falla, el texto del error se escribe ahora en la consola del navegador (F12)."
+        ],
+        "improved": [
+          "La casilla a partir de 20 modelos se aplica ahora también a la papelera del menú contextual, al diálogo de papelera de carpeta y a la papelera web.",
+          "Si el catálogo es demasiado grande para la copia de seguridad automática antes de «Quitar del catálogo», no se quita nada y un aviso lo explica."
+        ],
+        "fixed": [
+          "La limpieza de las copias de seguridad automáticas antes de quitar solo borra los archivos que ella misma creó, nunca otros archivos ZIP de la carpeta.",
+          "El diálogo de papelera del menú contextual respeta ahora el bloqueo durante una importación."
+        ]
+      },
+      "fr": {
+        "new": [
+          "Serveur web (Docker) : KATALOG_TRUSTED_PROXIES accepte désormais des noms d'hôte, par exemple un nom de service Compose ; le serveur signale les entrées de bouclage et les noms non résolubles.",
+          "Web : si l'interface plante, le texte de l'erreur est désormais écrit dans la console du navigateur (F12)."
+        ],
+        "improved": [
+          "La case à cocher à partir de 20 modèles s'applique désormais aussi à la corbeille du menu contextuel, à la boîte de dialogue de corbeille de dossier et à la corbeille web.",
+          "Si le catalogue est trop volumineux pour la sauvegarde automatique avant « Retirer du catalogue », rien n'est retiré et un avis l'explique."
+        ],
+        "fixed": [
+          "Le nettoyage des sauvegardes automatiques avant retrait ne supprime que les fichiers qu'il a créés lui-même, jamais d'autres fichiers ZIP du dossier.",
+          "La boîte de dialogue de corbeille du menu contextuel respecte désormais le verrou pendant un import."
+        ]
+      }
+    }
+  },
   "0.19.1": {
     "date": "2026-11-28",
     "notes": {

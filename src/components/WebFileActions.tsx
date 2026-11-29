@@ -9,6 +9,7 @@ import { webFileNameParts } from '../lib/webFileName';
 import type { Folder } from '../types';
 import { CatalogActionDialog, catalogActionButton } from './CatalogActionDialog';
 import { useImportLock } from '../hooks/ImportLockContext';
+import { BulkDeleteTick, useBulkDeleteTick } from './BulkDeleteSafeguard';
 
 type Action = 'rename' | 'move' | 'trash' | 'restore' | 'permanent' | 'empty';
 export { webFileNameParts };
@@ -70,6 +71,8 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
   const snapshotNames = useRef<{ names: string[]; hidden: number }>({ names: [], hidden: 0 });
   const cancelRequested = useRef(false);
   const [cancelling, setCancelling] = useState(false);
+  // From 20 files on the trash needs the extra tick (issue #100); the IDs are fixed when the dialog opens.
+  const trashTick = useBulkDeleteTick(action === 'trash' ? ids.current.length : 0, action);
   const previousRequest = useRef(false);
   useEffect(() => {
     if (requestTrashConfirm && !previousRequest.current && allowed) {
@@ -120,7 +123,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
     return names.length === list.length ? Object.fromEntries(list.map((id, i) => [id, names[i]]).filter(([id, label]) => label !== id)) : {};
   };
   const submit = async () => {
-    if (!action || submitting.current || !canManageFiles() || lockProps.disabled) return;
+    if (!action || submitting.current || !canManageFiles() || lockProps.disabled || (action === 'trash' && trashTick.blocked)) return;
     submitting.current = true; cancelRequested.current = false; setCancelling(false); setBusy(true); setError(null);
     const secret = password; setPassword('');
     try {
@@ -159,6 +162,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
           <ul className="list-disc pl-5">{snapshotNames.current.names.slice(0, 5).map((fileName, index) => <li key={index}>{fileName}</li>)}</ul>
           {ids.current.length > 5 && <p>{c.more.replace('{n}', String(ids.current.length - 5))}</p>}
         </div>}
+        {action === 'trash' && <BulkDeleteTick count={ids.current.length} ticked={trashTick.ticked} onChange={trashTick.setTicked} disabled={busy} />}
         {action === 'rename' && <label className="block">{c.rename}<input className="block w-full border p-2" value={base} disabled={busy} onChange={e => setBase(e.target.value)} /><span>{webFileNameParts(name ?? '').extension}</span></label>}
         {action === 'move' && <label className="block">{c.target}<Select className="block w-full border p-2" value={target} disabled={busy || loading} onValueChange={value => setTarget(value)}><option value="">—</option>{folders.map(folder => folder.moveTarget === false
           ? <option key={folder.id} value={folder.id} disabled>{folder.name} (#{folder.id}) — {c.moveBlocked}</option>
@@ -177,7 +181,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
         {notice && <p role="status">{notice}</p>}
         <div className="flex justify-end gap-2">
           <button data-initial-focus type="button" className={catalogActionButton} disabled={cancelling} onClick={close}>{t('cancel')}</button>
-          {!notice && <button type="button" className={catalogActionButton} disabled={busy || loading || !allowed || lockProps.disabled || (action === 'rename' && !base.trim()) || (action === 'move' && !target) || ((action === 'permanent' || action === 'empty') && !password) || (action === 'empty' && (!summary || summary.count + (summary.looseCompanionCount ?? 0) === 0))} onClick={() => void submit()}>{labels[action]}</button>}
+          {!notice && <button type="button" className={catalogActionButton} disabled={busy || loading || !allowed || lockProps.disabled || (action === 'trash' && trashTick.blocked) || (action === 'rename' && !base.trim()) || (action === 'move' && !target) || ((action === 'permanent' || action === 'empty') && !password) || (action === 'empty' && (!summary || summary.count + (summary.looseCompanionCount ?? 0) === 0))} onClick={() => void submit()}>{labels[action]}</button>}
         </div>
       </div>
     </CatalogActionDialog>}

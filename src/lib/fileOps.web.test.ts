@@ -102,6 +102,27 @@ it('stops a folder trash that makes no progress instead of repeating the block',
   await vi.runAllTimersAsync(); await settled;
   expect(calls.filter(c => c.command === 'trash_folder_block')).toHaveLength(1);
 });
+it('keeps what earlier blocks moved when a later block fails, so the caller can still offer Undo', async () => {
+  vi.useFakeTimers();
+  respond = command => {
+    if (command === 'trash_folder_start') return Response.json({ token: 't', remaining: 202 });
+    return calls.filter(c => c.command === 'trash_folder_block').length === 1
+      ? Response.json({ results: [{ id: '1', ok: true }, { id: '2', ok: true }], remaining: 2 })
+      : Response.json({ kind: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '900' } });
+  };
+  const pending = trashFolderWeb('7'); const settled = expect(pending).rejects.toMatchObject({
+    expected: true,
+    partial: { trashedModelCount: 2, trashedFileIds: ['1', '2'], failed: [], removedFolderCount: 0, keptOnDisk: [] },
+  });
+  await vi.runAllTimersAsync(); await settled;
+  await expect(pending).rejects.toHaveProperty('message');
+});
+it('carries no partial result when the first block already fails', async () => {
+  vi.useFakeTimers();
+  respond = command => command === 'trash_folder_start' ? Response.json({ token: 't', remaining: 2 }) : Response.json({ kind: 'conflict' }, { status: 409 });
+  const pending = trashFolderWeb('7'); const settled = expect(pending).rejects.not.toHaveProperty('partial');
+  await vi.runAllTimersAsync(); await settled;
+});
 it('does not trash a folder without file management permission', async () => {
   enabled = false; await getSession();
   await expect(trashFolderWeb('7')).rejects.toMatchObject({ expected: true });

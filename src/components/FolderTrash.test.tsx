@@ -6,6 +6,7 @@ import { FolderTree as FolderTreeComponent } from './FolderTree';
 import { useFolderExpansion } from '../hooks/useFolderExpansion';
 import { ImportLockContext } from '../hooks/ImportLockContext';
 import { FolderTrashToast } from './FolderTrashToast';
+import { FolderTrashDialog } from './FolderTrashDialog';
 import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import { es } from '../i18n/es';
@@ -47,6 +48,7 @@ const openDialog = async (row: HTMLElement) => {
   fireEvent.click(screen.getByRole('menuitem', { name: 'In den Papierkorb legen …' }));
   return screen.findByRole('dialog');
 };
+const tick = (count: number) => fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${count} Modelle in den Papierkorb legen` }));
 beforeEach(() => vi.mocked(invoke).mockReset());
 
 describe('folder trash menu entry', () => {
@@ -105,6 +107,7 @@ describe('folder trash dialog', () => {
     const { row, onTrashed, onSelect } = setup({ activeFolderId: '2' });
     await openDialog(row);
     await screen.findByText('2 Unterordner');
+    tick(37);
     fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb legen' }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('trash_folder', { folderId: '1' }));
     await waitFor(() => expect(onTrashed).toHaveBeenCalledWith(done));
@@ -117,6 +120,7 @@ describe('folder trash dialog', () => {
     const { row, onTrashed, onSelect } = setup({ activeFolderId: '3' });
     await openDialog(row);
     await screen.findByText('2 Unterordner');
+    tick(37);
     fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb legen' }));
     await waitFor(() => expect(onTrashed).toHaveBeenCalled());
     expect(onSelect).not.toHaveBeenCalled();
@@ -127,6 +131,7 @@ describe('folder trash dialog', () => {
     const { row, onTrashed } = setup();
     await openDialog(row);
     await screen.findByText('2 Unterordner');
+    tick(37);
     fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb legen' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Abbrechen' })).toBeDisabled());
     expect(screen.getByRole('button', { name: 'In den Papierkorb legen' })).toBeDisabled();
@@ -135,6 +140,35 @@ describe('folder trash dialog', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Abbrechen' })).not.toBeDisabled();
     expect(onTrashed).not.toHaveBeenCalled();
+  });
+  it.each([19, 20])('asks for the extra tick from 20 models on, button and submit locked until set (%i models)', async (n) => {
+    mockBackend({ summary: { modelCount: n } });
+    const { row, onTrashed } = setup();
+    await openDialog(row);
+    await screen.findByText('2 Unterordner');
+    const confirm = screen.getByRole('button', { name: 'In den Papierkorb legen' });
+    if (n >= 20) {
+      expect(confirm).toBeDisabled();
+      fireEvent.click(confirm);
+      expect(invoke).not.toHaveBeenCalledWith('trash_folder', expect.anything());
+      tick(n);
+      expect(confirm).toBeEnabled();
+    } else expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onTrashed).toHaveBeenCalledOnce());
+  });
+  it('gives the models of earlier blocks their notice once and still shows the error when a later block failed', async () => {
+    const partial: FolderTrashResult = { trashedModelCount: 200, trashedFileIds: ['1', '2'], failed: [], removedFolderCount: 0, keptOnDisk: [] };
+    mockBackend({ summary: { modelCount: 250 }, trash: () => Promise.reject({ expected: true, message: 'Block 2 abgelehnt', partial }) });
+    const { row, onTrashed } = setup();
+    await openDialog(row);
+    await screen.findByText('2 Unterordner');
+    tick(250);
+    fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb legen' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Block 2 abgelehnt');
+    expect(onTrashed).toHaveBeenCalledTimes(1);
+    expect(onTrashed).toHaveBeenCalledWith(partial);
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
   it('cancel closes without trashing and returns focus to the folder row', async () => {
     mockBackend();
@@ -172,5 +206,20 @@ describe('folder trash texts', () => {
       expect(dict[key].one).toContain('{count}');
       expect(dict[key].other).toContain('{count}');
     }
+  });
+});
+
+describe('folder trash dialog during an import (R192-03)', () => {
+  it.each([5, 37])('keeps the confirm button locked for %i models, also with the tick set', async (count) => {
+    mockBackend({ summary: { modelCount: count } });
+    render(<Provider><ImportLockContext.Provider value={true}>
+      <FolderTrashDialog folderId="1" name="Parts" onClose={vi.fn()} onTrashed={vi.fn()} returnFocus={{ current: null }} />
+    </ImportLockContext.Provider></Provider>);
+    await screen.findByText('2 Unterordner');
+    if (count >= 20) tick(count);
+    const confirm = screen.getByRole('button', { name: /In den Papierkorb legen/ });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(vi.mocked(invoke).mock.calls.map((c) => c[0])).not.toContain('trash_folder');
   });
 });

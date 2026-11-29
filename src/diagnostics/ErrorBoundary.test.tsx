@@ -42,6 +42,7 @@ describe('ErrorBoundary + CrashFallback', () => {
     expect(screen.getByText('Problem melden')).toBeInTheDocument();
     expect(screen.getByText('Neu laden')).toBeInTheDocument();
     expect(logError).toHaveBeenCalledWith(expect.stringContaining('kaboom'));
+    expect(screen.getByText('Der Fehler steht im Protokoll.')).toBeInTheDocument();
 
     const themedRoot = document.querySelector('[data-app]');
     expect(themedRoot).not.toBeNull();

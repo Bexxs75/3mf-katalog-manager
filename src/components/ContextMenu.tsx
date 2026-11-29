@@ -110,7 +110,7 @@ function ModelContextMenu({
   const closeSubmenu = () => { setSubmenu(null); submenuTrigger.current?.focus(); };
   const [view, setView] = useState<View>(web || initialView === 'move' ? 'menu' : initialView);
   const { language } = useLanguage();
-  // Removing from the catalog is final; from 20 models on it needs the extra tick (issue #100).
+  // Removing from the catalog is final and trashing is bulk; from 20 models on either needs the extra tick (issue #100).
   const removeTick = useBulkDeleteTick(count, view);
   const [baseNameDraft, setBaseNameDraft] = useState(initialView === 'rename' ? splitFileName(currentName).base : '');
   // Derived when the rename view opens; the extension is not editable.
@@ -248,8 +248,8 @@ function ModelContextMenu({
           {renameError && <div role="alert" className="pb-1.5 font-medium tabular-nums text-compact-meta text-[var(--accent)] break-words">{renameError}{renameUnexpected && <> <ReportProblemLink /></>}</div>}
           <div className="flex gap-1.5">
             <button className="flex-1 h-7 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-caption font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" disabled={renaming} onClick={() => setView('menu')}>{t('cancel')}</button>
-            <button className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-7 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-caption font-semibold cursor-pointer disabled:opacity-50" disabled={renaming || removeTick.blocked} {...lockProps} onClick={async () => {
-              if (!onRemove || removeTick.blocked) return;
+            <button className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-7 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-caption font-semibold cursor-pointer disabled:opacity-50" {...lockProps} disabled={lockProps.disabled || renaming || removeTick.blocked} onClick={async () => {
+              if (!onRemove || lockProps.disabled || removeTick.blocked) return;
               setRenaming(true); setMenuError(null);
               try { await onRemove(); onClose(); }
               catch (e) { setMenuError({ error: toAppError(e), renameFailed: false }); setRenaming(false); }
@@ -259,6 +259,7 @@ function ModelContextMenu({
       ) : view === 'confirmDelete' ? (
         <div className="px-3 py-2.5">
           <div className="text-small font-medium text-[var(--ink)] pb-2">{t('modelMenuTrashQuestion').replace('{count}', String(count))}</div>
+          <div className="pb-2"><BulkDeleteTick count={count} ticked={removeTick.ticked} onChange={removeTick.setTicked} /></div>
           <div className="flex gap-1.5">
             <button
               onClick={() => setView('menu')}
@@ -267,10 +268,12 @@ function ModelContextMenu({
               {t('cancel')}
             </button>
             <button {...lockProps}
+              disabled={lockProps.disabled || removeTick.blocked}
               onClick={() => {
+                if (lockProps.disabled || removeTick.blocked) return;
                 void run(onDelete);
               }}
-              className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-7 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-caption font-semibold cursor-pointer"
+              className="disabled:opacity-50 hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-7 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-caption font-semibold cursor-pointer"
             >
               {t('modelMenuTrash')}
             </button>
