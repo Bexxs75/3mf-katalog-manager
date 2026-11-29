@@ -80,10 +80,13 @@ interface Scene {
 }
 
 // Side A and side B of the selected plane, as in "Only A" / "Only B".
-const PART_A = 0xd0603f;
-const PART_B = 0x4f7fa8;
-const LABEL_A = '#9c3a20';
-const LABEL_B = '#335f86';
+// Warm orange against cool blue, and different in lightness as well as hue (readable with red-green
+// weakness); each theme gets the variant that stands out from its own floor and background.
+const SIDE_COLOURS = {
+  light: { a: 0xe8601c, b: 0x4a95e8, labelA: '#a8400f', labelB: '#1f4f99' },
+  dark: { a: 0xffa040, b: 0x3d8bff, labelA: '#a8400f', labelB: '#1f4f99' },
+};
+const hex = (value: number) => `#${value.toString(16).padStart(6, '0')}`;
 
 let swatch: CanvasRenderingContext2D | null | undefined;
 
@@ -169,6 +172,8 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
   const [partial, setPartial] = useState(false);
   const [split, setSplit] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [dark, setDark] = useState(false);
+  const sideColours = dark ? SIDE_COLOURS.dark : SIDE_COLOURS.light;
   const editor = usePlaneEditor();
   const bed = useDefaultBed(!resultParts);
 
@@ -264,7 +269,10 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       render: () => { renderer.render(scene, camera); placeLabels(); },
     });
     controls.addEventListener?.('change', invalidate);
-    const stopThemeWatch = watchViewerFloorTheme(container, floor, invalidate);
+    // The themes decide by the plate behind the canvas: a dark plate gets the lighter part colours.
+    const syncTheme = () => setDark(colour(container, '--plate', '#cccccc').getHSL({ h: 0, s: 0, l: 0 }).l < 0.4);
+    syncTheme();
+    const stopThemeWatch = watchViewerFloorTheme(container, floor, () => { syncTheme(); invalidate(); });
     const resize = () => {
       const { clientWidth: width, clientHeight: height } = container;
       if (!width || !height) return;
@@ -447,8 +455,8 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         if (labelLayer) {
           const element = document.createElement('span');
           element.textContent = part.label;
-          element.className = 'absolute left-0 top-0 px-1.5 rounded-[3px] text-small font-bold leading-5 text-white shadow';
-          element.style.background = part.fits ? LABEL_A : 'var(--crit)';
+          element.className = 'absolute left-0 top-0 px-1.5 rounded-[3px] text-small font-bold leading-5 text-white shadow ring-1 ring-white/60';
+          element.style.background = part.fits ? sideColours.labelA : 'var(--crit)';
           labelLayer.appendChild(element);
           ctx.labels.push({ element, point: new THREE.Vector3(...part.anchor) });
         }
@@ -498,7 +506,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         if (only && cells.length > 1 && (isA ? 'a' : 'b') !== only) return;
         // Further parts on the same side get lighter and darker shades, so neighbours stay apart.
         const step = isA ? shade.a++ : shade.b++;
-        const tone = new THREE.Color(isA ? PART_A : PART_B).offsetHSL(0, 0, step === 0 ? 0 : (step % 2 ? 0.09 : -0.09) * Math.ceil(step / 2));
+        const tone = new THREE.Color(isA ? sideColours.a : sideColours.b).offsetHSL(0, 0, step === 0 ? 0 : (step % 2 ? 0.09 : -0.09) * Math.ceil(step / 2));
         const surface = new THREE.MeshStandardMaterial({ color: tone, roughness: 0.55, metalness: 0.05, flatShading: true, clippingPlanes: clipping, side: THREE.FrontSide });
         // Back faces seen through an opening stand in for the cap that closes it.
         const inside = new THREE.MeshBasicMaterial({ color: capColour, clippingPlanes: clipping, side: THREE.BackSide });
@@ -514,8 +522,8 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         if (labelLayer && anchors[n]) {
           const element = document.createElement('span');
           element.textContent = tooMany || previewPlanes.length === 1 ? (isA ? 'A' : 'B') : partLabel(sides);
-          element.className = 'absolute left-0 top-0 px-1.5 rounded-[3px] text-small font-bold leading-5 text-white shadow';
-          element.style.background = isA ? LABEL_A : LABEL_B;
+          element.className = 'absolute left-0 top-0 px-1.5 rounded-[3px] text-small font-bold leading-5 text-white shadow ring-1 ring-white/60';
+          element.style.background = isA ? sideColours.labelA : sideColours.labelB;
           labelLayer.appendChild(element);
           ctx.labels.push({ element, point: new THREE.Vector3(...anchors[n]).add(offset) });
         }
@@ -622,7 +630,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       ctx.frameScale = frameScale;
     }
     ctx.invalidate();
-  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts, only]);
+  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, sideColours, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts, only]);
 
   const showView = (view: PreviewView) => {
     const ctx = sceneRef.current;
@@ -675,7 +683,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         {editable && <p id={`${id}-hint`} className={focused ? 'm-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]' : 'sr-only'}>{t('splitPreviewMoveHint')}</p>}
         {onOnly && (split || !!resultParts?.some(part => part.side)) && !noWebGL ? (
           <div role="group" aria-label={t('splitShowParts')} className="pointer-events-auto flex flex-wrap rounded-[4px] border border-[var(--line-strong)] bg-[var(--panel)] p-0.5 gap-0.5 shadow-sm">
-            {([[null, 'splitShowAll', null], ['a', 'splitLegendA', LABEL_A], ['b', 'splitLegendB', LABEL_B]] as const).map(([value, label, swatchColour]) => (
+            {([[null, 'splitShowAll', null], ['a', 'splitLegendA', hex(sideColours.a)], ['b', 'splitLegendB', hex(sideColours.b)]] as const).map(([value, label, swatchColour]) => (
               <button key={label} type="button" aria-pressed={only === value} onClick={() => onOnly(value)}
                 className={`min-h-7 px-2 rounded-[3px] text-caption font-semibold cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${only === value ? 'bg-[var(--accent-soft)] text-[var(--ink)] shadow-[inset_0_0_0_1px_var(--accent)]' : 'text-[var(--ink-2)] hover:text-[var(--ink)]'}`}>
                 {swatchColour && <span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: swatchColour }} />}{t(label)}
@@ -684,8 +692,8 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
           </div>
         ) : split && !noWebGL && (
           <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)] flex flex-wrap gap-x-3">
-            <span><span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: LABEL_A }} />{t('splitLegendA')}</span>
-            <span><span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: LABEL_B }} />{t('splitLegendB')}</span>
+            <span><span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: hex(sideColours.a) }} />{t('splitLegendA')}</span>
+            <span><span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: hex(sideColours.b) }} />{t('splitLegendB')}</span>
           </p>
         )}
         {!!markers?.length && !noWebGL && (
