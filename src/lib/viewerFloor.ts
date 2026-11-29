@@ -44,3 +44,41 @@ export function createViewerFloor(element: HTMLElement) {
   floor.visible = false;
   return floor;
 }
+
+/**
+ * Size and place the floor under a bounding box (Y-up world), exactly as the
+ * catalog viewer does: 1.6 times the largest extent, a hair below the lowest
+ * point so a model standing on it never z-fights with the grid. `minimum`
+ * widens the floor, e.g. to cover a print bed that is larger than the model.
+ */
+export function placeViewerFloor(floor: THREE.Mesh, box: THREE.Box3, minimum = 0) {
+  if (box.isEmpty()) { floor.visible = false; return; }
+  const size = box.getSize(new THREE.Vector3());
+  const floorSize = Math.max(Math.max(size.x, size.y, size.z, 1) * 1.6, minimum);
+  const center = box.getCenter(new THREE.Vector3());
+  floor.scale.set(floorSize, floorSize, 1);
+  floor.position.set(center.x, box.min.y - floorSize * 0.0001, center.z);
+  floor.visible = true;
+}
+
+/** Keep the grid colour in step with the light/dark theme; returns the disconnect function. */
+export function watchViewerFloorTheme(container: HTMLElement, floor: ReturnType<typeof createViewerFloor>, invalidate: () => void) {
+  const observer = new MutationObserver(() => {
+    floor.material.uniforms.gridColor.value.copy(gridColor(container));
+    invalidate();
+  });
+  const appRoot = container.closest('[data-app]');
+  if (appRoot) observer.observe(appRoot, { attributes: true, attributeFilter: ['data-app'] });
+  return () => observer.disconnect();
+}
+
+/** The catalog viewer's lighting rig (hemisphere, key and weak fill); shared so every 3D view reads the same. */
+export function addViewerLights(scene: THREE.Scene) {
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x706458, 1.0));
+  const key = new THREE.DirectionalLight(0xffffff, 1.1);
+  key.position.set(2, 3, 0.5);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.15);
+  fill.position.set(-1, -0.4, -1);
+  scene.add(fill);
+}
