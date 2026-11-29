@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FILAMENT_PALETTE } from '../../lib/filamentColors';
@@ -6,10 +6,19 @@ import { useT } from '../../i18n/LanguageContext';
 import { createRenderLoop } from '../../lib/renderLoop';
 import { isWebGLUnavailable, markWebGLUnavailable } from '../../lib/webglAvailability';
 import type { ParsedMesh } from '../../lib/parseModelGeometry';
-import { centerOf, sectionSegments, sideCombinations, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
+import { centerOf, partLabel, positionRange, sectionSegments, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
+import {
+  applyKeyMove, axisVector, bedOutline, cellAnchors, closestOnLine, draggedPosition, keyMove, mmPerPixel, modelToWorld,
+  previewCells, screenDragPosition, viewDirection, type PreviewCell, type PreviewView,
+} from '../../lib/planeDrag';
+import { getPlaneEditor, moveSelectedPlane, usePlaneEditor } from './planeEditorBridge';
+import { useDefaultBed } from './useDefaultBed';
 
-/** More planes than this are drawn as widgets only: 2^n clipped copies get too heavy. */
-export const MAX_PREVIEW_PLANES = 3;
+/** More parts than this are not drawn one by one: every part is a full clipped copy of the model. */
+export const MAX_PREVIEW_PARTS = 16;
+
+/** Above this many triangles the section outline is left out while dragging, so the plane keeps up with the pointer. */
+const OUTLINE_WHILE_DRAGGING_LIMIT = 250_000;
 
 interface Props {
   resultParts?: { index: number; firstMesh: number; meshCount: number; direction: Vec3 }[];
@@ -25,6 +34,8 @@ interface Props {
   showCaps: boolean;
 }
 
+interface Label { element: HTMLSpanElement; point: THREE.Vector3 }
+
 interface Scene {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
@@ -34,13 +45,40 @@ interface Scene {
   root: THREE.Group;
   geometries: THREE.BufferGeometry[];
   dynamic: THREE.Group;
+  /** The drag arrow of the selected plane, null when the planes cannot be edited here. */
+  handle: THREE.Object3D | null;
+  labels: Label[];
   invalidate: () => void;
   frameScale: number;
 }
 
+// Side A and side B of the selected plane, as in "Only A" / "Only B".
+const PART_A = 0xd0603f;
+const PART_B = 0x4f7fa8;
+const LABEL_A = '#9c3a20';
+const LABEL_B = '#335f86';
+
+let swatch: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * A theme colour as three.js understands it. The themes use oklch(), which
+ * THREE.Color cannot parse; a 1×1 canvas converts any CSS colour to sRGB.
+ */
 const colour = (container: HTMLElement, token: string, fallback: string) => {
   const value = getComputedStyle(container).getPropertyValue(token).trim();
-  try { return new THREE.Color(value || fallback); } catch { return new THREE.Color(fallback); }
+  if (!value) return new THREE.Color(fallback);
+  try {
+    if (swatch === undefined) swatch = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    if (swatch) {
+      swatch.clearRect(0, 0, 1, 1);
+      swatch.fillStyle = fallback;
+      swatch.fillStyle = value;
+      swatch.fillRect(0, 0, 1, 1);
+      const [r, g, b] = swatch.getImageData(0, 0, 1, 1).data;
+      return new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+    }
+  } catch { /* fall through to the fallback */ }
+  return new THREE.Color(fallback);
 };
 
 /** A three.js plane (world space) that keeps side `side` of `plane` (model space). */
@@ -62,16 +100,59 @@ function disposeGroup(group: THREE.Group) {
   }
 }
 
+/** Double arrow along `axis`, drawn over the model; a thicker invisible tube makes it easy to hit. */
+function dragArrow(length: number, colourValue: THREE.Color) {
+  const group = new THREE.Group();
+  const material = new THREE.MeshBasicMaterial({ color: colourValue, depthTest: false, transparent: true });
+  const shaftRadius = length * 0.035;
+  const headLength = length * 0.22;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(shaftRadius, shaftRadius, length - 2 * headLength, 12), material);
+  const up = new THREE.Mesh(new THREE.ConeGeometry(shaftRadius * 3, headLength, 16), material);
+  up.position.y = length / 2 - headLength / 2;
+  const down = new THREE.Mesh(new THREE.ConeGeometry(shaftRadius * 3, headLength, 16), material);
+  down.position.y = -(length / 2 - headLength / 2);
+  down.rotation.x = Math.PI;
+  const grip = new THREE.Mesh(new THREE.SphereGeometry(shaftRadius * 2.6, 16, 12), material);
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(shaftRadius * 5, shaftRadius * 5, length, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  for (const mesh of [shaft, up, down, grip, hit]) {
+    mesh.userData.ownGeometry = true;
+    mesh.renderOrder = 3;
+    group.add(mesh);
+  }
+  return group;
+}
+
+function vec(v: THREE.Vector3): Vec3 { return [v.x, v.y, v.z]; }
+
 /**
  * 3D preview of the plane cut: the model as it will be divided, every part a
- * clipped copy pulled apart along the plane normals, the planes as translucent
- * squares and their section outline as the edge of the cap.
+ * clipped copy pulled apart along the plane normals and marked A or B, the
+ * planes as translucent squares and their section outline as the edge of the
+ * cap. While the plane form is open the selected plane carries an arrow that can
+ * be dragged along its axis, and the preview itself takes the arrow keys.
  */
 export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted }: Props) {
   const t = useT();
+  const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
+  const labelsRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<Scene | null>(null);
   const [noWebGL, setNoWebGL] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [partial, setPartial] = useState(false);
+  const [split, setSplit] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const editor = usePlaneEditor();
+  const bed = useDefaultBed(!resultParts);
+
+  const spec = editor && !resultParts && planes.length > 0 && editor.settings.planes.length === planes.length
+    ? editor.settings.planes.find(p => p.id === editor.settings.selectedId) ?? null
+    : null;
+  const editable = !!spec && !editor!.disabled;
+  const range = spec ? positionRange(box, spec.axis) : ([0, 0] as [number, number]);
+  // Read by the pointer handlers, which live as long as the renderer.
+  const live = useRef({ editable, spec, range, selected, planes });
+  live.current = { editable, spec, range, selected, planes };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -123,13 +204,29 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     const size = sizeOf(box);
     const radius = Math.max(size[0], size[1], size[2], 1) * 0.9;
     const distance = radius / Math.sin((camera.fov * Math.PI) / 360);
-    camera.position.set(distance * 0.8, distance * 0.6, distance * 0.9);
+    camera.position.set(...modelToWorld(viewDirection('iso'))).multiplyScalar(distance * 1.39);
     camera.near = distance / 100;
     camera.far = distance * 100;
     camera.updateProjectionMatrix();
     controls.target.set(0, 0, 0);
 
-    const { invalidate, stop } = createRenderLoop({ update: () => controls.update(), render: () => renderer.render(scene, camera) });
+    const labels: Label[] = [];
+    const projected = new THREE.Vector3();
+    const placeLabels = () => {
+      const { clientWidth: width, clientHeight: height } = container;
+      for (const label of labels) {
+        projected.copy(label.point).applyMatrix4(dynamic.matrixWorld).project(camera);
+        const visible = projected.z < 1 && Math.abs(projected.x) <= 1.05 && Math.abs(projected.y) <= 1.05;
+        label.element.style.display = visible ? '' : 'none';
+        // Nearer labels on top, so looking down a stack shows the part in front.
+        label.element.style.zIndex = String(Math.round((1 - projected.z) * 1e6));
+        label.element.style.transform = `translate(${((projected.x + 1) / 2) * width}px, ${((1 - projected.y) / 2) * height}px) translate(-50%, -50%)`;
+      }
+    };
+    const { invalidate, stop } = createRenderLoop({
+      update: () => controls.update(),
+      render: () => { renderer.render(scene, camera); placeLabels(); },
+    });
     controls.addEventListener?.('change', invalidate);
     const resize = () => {
       const { clientWidth: width, clientHeight: height } = container;
@@ -143,9 +240,92 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
     observer?.observe(container);
     resize();
-    sceneRef.current = { renderer, scene, camera, controls, root, geometries, dynamic, invalidate, frameScale: 1 };
+    const ctx: Scene = { renderer, scene, camera, controls, root, geometries, dynamic, handle: null, labels, invalidate, frameScale: 1 };
+    sceneRef.current = ctx;
+
+    // Dragging the arrow: listened to in the capture phase on the container, so
+    // the orbit controls on the canvas never see a press that grabbed the arrow.
+    const raycaster = new THREE.Raycaster();
+    const ray = (event: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      return raycaster.ray;
+    };
+    const overHandle = (event: PointerEvent) => {
+      if (!ctx.handle || !live.current.editable) return false;
+      ray(event);
+      return raycaster.intersectObject(ctx.handle, true).length > 0;
+    };
+    type Drag = { pointerId: number; start: number; grabT: number | null; startY: number; origin: Vec3; axis: Vec3; perPx: number };
+    let drag: Drag | null = null;
+    let pending: number | null = null;
+    let frame = 0;
+    const flush = () => {
+      frame = 0;
+      if (pending !== null) moveSelectedPlane(pending);
+      pending = null;
+    };
+    const axisParam = (event: PointerEvent, d: Drag) => {
+      const r = ray(event);
+      return closestOnLine(d.origin, d.axis, vec(r.origin), vec(r.direction));
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const { editable: canEdit, spec: current, planes: currentPlanes, selected: index } = live.current;
+      if (event.button !== 0 || !canEdit || !current || !currentPlanes[index] || !overHandle(event)) return;
+      event.stopPropagation();
+      event.preventDefault();
+      dynamic.updateMatrixWorld(true);
+      const origin = new THREE.Vector3(...currentPlanes[index].origin).applyMatrix4(dynamic.matrixWorld);
+      const axis = new THREE.Vector3(...axisVector(current.axis)).transformDirection(dynamic.matrixWorld);
+      const d: Drag = {
+        pointerId: event.pointerId, start: current.position, grabT: null, startY: event.clientY, origin: vec(origin), axis: vec(axis),
+        perPx: mmPerPixel(camera.position.distanceTo(controls.target), camera.fov, camera.zoom, container.clientHeight),
+      };
+      d.grabT = axisParam(event, d);
+      drag = d;
+      controls.enabled = false;
+      container.setPointerCapture?.(event.pointerId);
+      container.focus({ preventScroll: true });
+      container.style.cursor = 'grabbing';
+      setDragging(true);
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (!drag) {
+        if (event.buttons === 0) container.style.cursor = overHandle(event) ? 'grab' : '';
+        return;
+      }
+      if (event.pointerId !== drag.pointerId) return;
+      event.stopPropagation();
+      const { range: limits } = live.current;
+      const now = drag.grabT === null ? null : axisParam(event, drag);
+      pending = drag.grabT !== null && now !== null
+        ? draggedPosition(drag.start, drag.grabT, now, limits)
+        : screenDragPosition(drag.start, drag.startY, event.clientY, drag.perPx, limits);
+      // One edit per frame: every edit rebuilds the clipped copies.
+      if (!frame) frame = requestAnimationFrame(flush);
+    };
+    const endDrag = (event: PointerEvent) => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      event.stopPropagation();
+      container.releasePointerCapture?.(event.pointerId);
+      drag = null;
+      controls.enabled = true;
+      container.style.cursor = '';
+      if (frame) { cancelAnimationFrame(frame); flush(); }
+      setDragging(false);
+    };
+    container.addEventListener('pointerdown', onPointerDown, true);
+    container.addEventListener('pointermove', onPointerMove, true);
+    container.addEventListener('pointerup', endDrag, true);
+    container.addEventListener('pointercancel', endDrag, true);
 
     return () => {
+      container.removeEventListener('pointerdown', onPointerDown, true);
+      container.removeEventListener('pointermove', onPointerMove, true);
+      container.removeEventListener('pointerup', endDrag, true);
+      container.removeEventListener('pointercancel', endDrag, true);
+      if (frame) cancelAnimationFrame(frame);
       observer?.disconnect();
       stop();
       controls.removeEventListener?.('change', invalidate);
@@ -163,19 +343,31 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
   useEffect(() => {
     const ctx = sceneRef.current;
     const container = containerRef.current;
+    const labelLayer = labelsRef.current;
     if (!ctx || !container) return;
     disposeGroup(ctx.dynamic);
+    ctx.handle = null;
+    ctx.labels.length = 0;
+    labelLayer?.replaceChildren();
     ctx.root.updateMatrixWorld(true);
     const toWorld = ctx.dynamic.matrixWorld;
     const accent = colour(container, '--accent', '#d0603f');
-    const partA = new THREE.Color(0xd0603f);
-    const partB = new THREE.Color(0x4f7fa8);
     const capColour = colour(container, '--ink-2', '#777777');
     const size = sizeOf(box);
     const extent = Math.max(size[0], size[1], size[2], 1) * 1.25;
 
-    const previewPlanes = planes.length <= MAX_PREVIEW_PLANES ? planes : [];
-    const combos = previewPlanes.length ? sideCombinations(previewPlanes, box) : [[]];
+    // Every non-empty piece of the box is one part; with too many, only the selected plane divides the preview.
+    let previewPlanes = planes;
+    let cells: PreviewCell[] | null = planes.length ? previewCells(planes, box, MAX_PREVIEW_PARTS) : [{ sides: [], center: centerOf(box) }];
+    const tooMany = cells === null;
+    if (cells === null) {
+      previewPlanes = planes[selected] ? [planes[selected]] : [];
+      cells = previewCells(previewPlanes, box, MAX_PREVIEW_PARTS) ?? [{ sides: [], center: centerOf(box) }];
+    }
+    const sideIndex = tooMany ? 0 : selected;
+    setPartial(tooMany && !resultParts);
+    setSplit(!resultParts && cells.length > 1);
+
     if (resultParts) {
       for (const part of resultParts) {
         const group = new THREE.Group();
@@ -192,22 +384,37 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         }
         ctx.dynamic.add(group);
       }
-    }
-    for (const sides of resultParts ? [] : combos) {
-      const offset = new THREE.Vector3();
-      sides.forEach((side, k) => offset.addScaledVector(new THREE.Vector3(...previewPlanes[k].normal), (side * spread) / 2));
-      const clipping = sides.map((side, k) => keepPlane(previewPlanes[k], side, new THREE.Matrix4().makeTranslation(offset.x, offset.y, offset.z).premultiply(toWorld)));
-      const front = sides.filter(s => s > 0).length >= sides.length / 2;
-      const surface = new THREE.MeshStandardMaterial({ color: sides.length ? (front ? partA : partB) : partA, roughness: 0.55, metalness: 0.05, flatShading: true, clippingPlanes: clipping, side: THREE.FrontSide });
-      // Back faces seen through an opening stand in for the cap that closes it.
-      const inside = new THREE.MeshBasicMaterial({ color: capColour, clippingPlanes: clipping, side: THREE.BackSide });
-      const group = new THREE.Group();
-      group.position.copy(offset);
-      for (const geometry of ctx.geometries) {
-        group.add(new THREE.Mesh(geometry, surface));
-        if (showCaps && sides.length) group.add(new THREE.Mesh(geometry, inside));
-      }
-      ctx.dynamic.add(group);
+    } else {
+      const anchors = cells.length > 1 ? cellAnchors(cells, previewPlanes, meshes.map(m => m.position)) : [];
+      const shade = { a: 0, b: 0 };
+      cells.forEach((cell, n) => {
+        const { sides } = cell;
+        const offset = new THREE.Vector3();
+        sides.forEach((side, k) => offset.addScaledVector(new THREE.Vector3(...previewPlanes[k].normal), (side * spread) / 2));
+        const clipping = sides.map((side, k) => keepPlane(previewPlanes[k], side, new THREE.Matrix4().makeTranslation(offset.x, offset.y, offset.z).premultiply(toWorld)));
+        const isA = (sides[sideIndex] ?? 1) > 0;
+        // Further parts on the same side get lighter and darker shades, so neighbours stay apart.
+        const step = isA ? shade.a++ : shade.b++;
+        const tone = new THREE.Color(isA ? PART_A : PART_B).offsetHSL(0, 0, step === 0 ? 0 : (step % 2 ? 0.09 : -0.09) * Math.ceil(step / 2));
+        const surface = new THREE.MeshStandardMaterial({ color: tone, roughness: 0.55, metalness: 0.05, flatShading: true, clippingPlanes: clipping, side: THREE.FrontSide });
+        // Back faces seen through an opening stand in for the cap that closes it.
+        const inside = new THREE.MeshBasicMaterial({ color: capColour, clippingPlanes: clipping, side: THREE.BackSide });
+        const group = new THREE.Group();
+        group.position.copy(offset);
+        for (const geometry of ctx.geometries) {
+          group.add(new THREE.Mesh(geometry, surface));
+          if (showCaps && sides.length) group.add(new THREE.Mesh(geometry, inside));
+        }
+        ctx.dynamic.add(group);
+        if (labelLayer && anchors[n]) {
+          const element = document.createElement('span');
+          element.textContent = tooMany || previewPlanes.length === 1 ? (isA ? 'A' : 'B') : partLabel(sides);
+          element.className = 'absolute left-0 top-0 px-1.5 rounded-[3px] text-small font-bold leading-5 text-white shadow';
+          element.style.background = isA ? LABEL_A : LABEL_B;
+          labelLayer.appendChild(element);
+          ctx.labels.push({ element, point: new THREE.Vector3(...anchors[n]).add(offset) });
+        }
+      });
     }
 
     planes.forEach((plane, k) => {
@@ -230,8 +437,11 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       edges.position.copy(square.position);
       ctx.dynamic.add(square, edges);
       if (isSelected) {
+        const triangles = meshes.reduce((sum, mesh) => sum + mesh.index.length / 3, 0);
         const points: number[] = [];
-        for (const mesh of meshes) points.push(...sectionSegments(mesh.position, mesh.index, plane));
+        if (!dragging || triangles <= OUTLINE_WHILE_DRAGGING_LIMIT) {
+          for (const mesh of meshes) points.push(...sectionSegments(mesh.position, mesh.index, plane));
+        }
         if (points.length) {
           const outline = new THREE.BufferGeometry();
           outline.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
@@ -239,8 +449,30 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
           line.userData.ownGeometry = true;
           ctx.dynamic.add(line);
         }
+        if (editable && spec) {
+          // The arrow sits at the edge of the square, clear of the model, on the plane itself.
+          const axis = new THREE.Vector3(...axisVector(spec.axis));
+          const across = new THREE.Vector3(...(spec.axis === 'x' ? [0, -1, 0] : spec.axis === 'y' ? [1, 0, 0] : [1, 0, 0]) as Vec3);
+          const at = new THREE.Vector3(...plane.origin).addScaledVector(across, extent * 0.5);
+          const along = normal.dot(axis);
+          if (Math.abs(along) > 1e-6) at.addScaledVector(axis, -normal.dot(at.clone().sub(new THREE.Vector3(...plane.origin))) / along);
+          const arrow = dragArrow(Math.max(size[0], size[1], size[2], 1) * 0.35, accent);
+          arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+          arrow.position.copy(at);
+          ctx.dynamic.add(arrow);
+          ctx.handle = arrow;
+        }
       }
     });
+
+    if (bed && !resultParts) {
+      const outline = new THREE.BufferGeometry().setFromPoints(bedOutline(bed, box).map(p => new THREE.Vector3(...p)));
+      const loop = new THREE.LineLoop(outline, new THREE.LineDashedMaterial({ color: colour(container, '--ink-3', '#888888'), dashSize: 4, gapSize: 3 }));
+      loop.computeLineDistances();
+      loop.userData.ownGeometry = true;
+      ctx.dynamic.add(loop);
+    }
+
     if (resultParts) {
       const maxDirection = Math.max(0, ...resultParts.map(part => Math.hypot(...part.direction)));
       const frameScale = 1 + 2 * maxDirection * spread / Math.max(...size, 1);
@@ -248,13 +480,66 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       ctx.frameScale = frameScale;
     }
     ctx.invalidate();
-  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted]);
+  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed]);
+
+  const showView = (view: PreviewView) => {
+    const ctx = sceneRef.current;
+    if (!ctx) return;
+    const distance = ctx.camera.position.distanceTo(ctx.controls.target);
+    ctx.controls.target.set(0, 0, 0);
+    ctx.camera.position.set(...modelToWorld(viewDirection(view))).multiplyScalar(distance);
+    ctx.camera.lookAt(ctx.controls.target);
+    ctx.controls.update();
+    ctx.invalidate();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!editable || !spec || !getPlaneEditor()) return;
+    const move = keyMove(event.key, event.shiftKey);
+    if (!move) return;
+    event.preventDefault();
+    moveSelectedPlane(applyKeyMove(spec.position, move, range));
+  };
+
+  const axisName = spec ? t(spec.axis === 'x' ? 'splitAxisX' : spec.axis === 'y' ? 'splitAxisY' : 'splitAxisZ') : '';
+  const middle = spec ? Math.round(centerOf(box)[spec.axis === 'x' ? 0 : spec.axis === 'y' ? 1 : 2] * 10) / 10 : 0;
+  const views: [PreviewView, 'splitView3d' | 'splitViewTop' | 'splitViewFront' | 'splitViewSide'][] = [['iso', 'splitView3d'], ['top', 'splitViewTop'], ['front', 'splitViewFront'], ['side', 'splitViewSide']];
+  const toolButton = 'min-h-7 min-w-7 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-caption font-semibold cursor-pointer hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-50 disabled:cursor-default';
+  const bedText = bed && !resultParts
+    ? (bed.round
+      ? t('splitBedOutlineRound').replace('{0}', bed.name).replace('{1}', String(Math.round(bed.width)))
+      : t('splitBedOutline').replace('{0}', bed.name).replace('{1}', String(Math.round(bed.width))).replace('{2}', String(Math.round(bed.depth))))
+    : null;
 
   return (
     <div className="relative h-full min-h-[280px] bg-[var(--plate,var(--panel-2))]">
-      <div ref={containerRef} className="absolute inset-0" role="img" aria-label={t('splitPreviewLabel')} />
+      {/* One element either way: the canvas lives inside it for as long as the renderer does. */}
+      <div ref={containerRef} className="absolute inset-0 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent)]" {...(editable && spec ? {
+        tabIndex: 0, role: 'slider', 'aria-label': t('splitPreviewMoveLabel').replace('{0}', String(selected + 1)), 'aria-describedby': `${id}-hint`,
+        'aria-orientation': 'vertical' as const, 'aria-valuemin': range[0], 'aria-valuemax': range[1], 'aria-valuenow': spec.position,
+        'aria-valuetext': t('splitPreviewMoveValue').replace('{0}', axisName).replace('{1}', String(spec.position)), onKeyDown,
+        onFocus: () => setFocused(true), onBlur: () => setFocused(false),
+      } : { role: 'img', 'aria-label': t('splitPreviewLabel') })} />
+      <div ref={labelsRef} className="absolute inset-0 pointer-events-none overflow-hidden" aria-hidden="true" />
       {noWebGL && <p className="absolute inset-0 m-0 p-4 flex items-center justify-center text-center text-small text-[var(--ink-2)]">{t('splitPreviewNoWebGL')}</p>}
-      {planes.length > MAX_PREVIEW_PLANES && <p className="absolute left-2 bottom-2 m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{t('splitPreviewTooManyPlanes').replace('{0}', String(MAX_PREVIEW_PLANES))}</p>}
+      {!noWebGL && (
+        <div role="toolbar" aria-label={t('splitViewToolbar')} className="absolute right-2 top-2 flex flex-wrap justify-end gap-1">
+          {views.map(([view, label]) => <button key={view} type="button" className={toolButton} onClick={() => showView(view)}>{t(label)}</button>)}
+          {spec && <button type="button" className={toolButton} disabled={!editable || spec.position === middle} onClick={() => moveSelectedPlane(middle)}>{t('splitPositionMiddle')}</button>}
+        </div>
+      )}
+      <div className="absolute left-2 bottom-2 right-2 flex flex-col items-start gap-1 pointer-events-none">
+        {/* Read out with the preview; shown while it has the focus, so it does not cover the model all the time. */}
+        {editable && <p id={`${id}-hint`} className={focused ? 'm-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]' : 'sr-only'}>{t('splitPreviewMoveHint')}</p>}
+        {split && !noWebGL && (
+          <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)] flex flex-wrap gap-x-3">
+            <span><span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: LABEL_A }} />{t('splitLegendA')}</span>
+            <span><span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: LABEL_B }} />{t('splitLegendB')}</span>
+          </p>
+        )}
+        {bedText && !noWebGL && <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{bedText}</p>}
+        {partial && <p role="status" className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{t('splitPreviewSelectedOnly').replace('{0}', String(MAX_PREVIEW_PARTS))}</p>}
+      </div>
     </div>
   );
 }
