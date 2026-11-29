@@ -9,18 +9,20 @@ import { SplitModelButton } from './SplitModelButton';
 import { SplitterNavigationContext } from '../hooks/SplitterNavigationContext';
 
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn(() => Promise.resolve()), info: vi.fn(() => Promise.resolve()) }));
-// The content itself is covered by the dialog tests; here only what the area hands over matters.
+// The content itself is covered by the workspace tests; here only what the area hands over matters.
 const control = { save: vi.fn(), cancelRun: vi.fn() };
 vi.mock('./SplitterWorkspace', () => ({
-  SplitterWorkspace: ({ fileId, modelName, shell, areaMode, controlRef, onGuardChange }: { fileId: string; modelName: string; areaMode?: boolean; controlRef?: { current: unknown }; onGuardChange?: (s: { running: boolean; unsaved: boolean }) => void; shell: (p: { body: React.ReactNode; footer: React.ReactNode; busy: boolean }) => React.ReactNode }) => {
+  SplitterWorkspace: ({ fileId, modelName, controlRef, onGuardChange, onChangeModel }: { fileId: string; modelName: string; controlRef?: { current: unknown }; onGuardChange?: (s: { running: boolean; unsaved: boolean }) => void; onChangeModel?: () => void }) => {
     if (controlRef) controlRef.current = control;
-    return <div data-testid="workspace" data-file={fileId} data-area={String(!!areaMode)}>
+    return <div data-testid="workspace" data-file={fileId}>
+      <p>{modelName}</p>
       <button onClick={() => onGuardChange?.({ running: false, unsaved: true })}>make unsaved</button>
       <button onClick={() => onGuardChange?.({ running: true, unsaved: false })}>make running</button>
-      {shell({ body: <p>{modelName}</p>, footer: <span>footer</span>, busy: false })}
+      <button onClick={onChangeModel}>{de.splitModelChange}</button>
     </div>;
   },
 }));
+vi.mock('../hooks/useModelImages', () => ({ useModelImages: () => new Map() }));
 
 const model = (id: string, name: string, fileType = '3mf') => ({ id, name, fileType } as ModelFile);
 const models = [model('1', 'Turm.3mf'), model('2', 'Anker.stl', 'stl'), model('3', 'Plan.gcode', 'gcode')];
@@ -28,44 +30,69 @@ const models = [model('1', 'Turm.3mf'), model('2', 'Anker.stl', 'stl'), model('3
 function renderView(props: Partial<Parameters<typeof SplitterView>[0]> = {}) {
   render(<LanguageProvider><SplitterView models={models} {...props} /></LanguageProvider>);
 }
+const picker = () => screen.getByRole('dialog', { name: de.splitterAreaPick });
+/** Opens the picker from the empty area or with "Change model" and picks a model by clicking it. */
+function pickModel(name: string) {
+  const empty = screen.queryByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) });
+  fireEvent.click(empty ?? screen.getByRole('button', { name: de.splitModelChange }));
+  fireEvent.click(within(picker()).getByRole('option', { name: new RegExp(name.replace('.', '\\.')) }));
+}
 
 beforeEach(() => {
   localStorage.setItem('3mf-katalog-language', 'de');
 });
 
 describe('SplitterView', () => {
-  it('(c) without a model shows what the splitter can do and lists only 3MF/STL models', async () => {
+  it('(c) without a model shows one large picker area, the tools greyed out, and no model list', async () => {
     renderView();
-    expect(await screen.findByRole('heading', { name: de.splitterAreaEmptyTitle })).toBeInTheDocument();
+    const area = await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) });
+    expect(area).toHaveTextContent(de.splitterPickFromCatalog);
     expect(screen.getByText(de.splitterAreaEmptyText)).toBeInTheDocument();
     expect(screen.queryByTestId('workspace')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Turm.3mf' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Anker.stl' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Plan/ })).toBeNull();
+    expect(screen.queryByRole('option')).toBeNull();
+    for (const tile of within(screen.getByRole('list', { name: de.splitToolsLabel })).getAllByRole('button')) {
+      expect(tile).toHaveAttribute('aria-disabled', 'true');
+      expect(tile).toHaveAccessibleDescription(de.splitToolNeedsModel);
+    }
   });
 
-  it('filters the model list by the search text', async () => {
+  it('the picker lists only 3MF/STL models, searches and works with the keyboard', async () => {
     renderView();
-    fireEvent.change(await screen.findByRole('searchbox', { name: de.splitterAreaSearch }), { target: { value: 'ank' } });
-    expect(screen.queryByRole('button', { name: 'Turm.3mf' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Anker.stl' })).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zzz' } });
-    expect(screen.getByText(de.splitterAreaNoModels)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) }));
+    const dialog = picker();
+    expect(within(dialog).getAllByRole('option').map(o => o.textContent)).toEqual(['Anker.stlstl', 'Turm.3mf3mf']);
+    const search = within(dialog).getByRole('combobox', { name: de.splitterAreaSearch });
+    expect(search).toHaveFocus();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(within(dialog).getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
+    fireEvent.change(search, { target: { value: 'ank' } });
+    expect(within(dialog).getAllByRole('option')).toHaveLength(1);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByTestId('workspace')).toHaveAttribute('data-file', '2');
+  });
+
+  it('says so when the search finds nothing and closes with Escape', async () => {
+    renderView();
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) }));
+    fireEvent.change(within(picker()).getByRole('combobox'), { target: { value: 'zzz' } });
+    expect(within(picker()).getByText(de.splitterAreaNoModels)).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('(a) opens the splitter content for the chosen model without any add-on check', async () => {
     renderView();
-    const item = await screen.findByRole('button', { name: 'Anker.stl' });
-    fireEvent.click(item);
+    await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) });
+    pickModel('Anker.stl');
     expect(await screen.findByTestId('workspace')).toHaveAttribute('data-file', '2');
-    expect(item).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('workspace')).toHaveAttribute('data-area', 'true');
   });
 
-  it('preselects the model handed over by the "Modell teilen" button', async () => {
+  it('preselects the model handed over by "Open in splitter"', async () => {
     renderView({ initialModel: { id: '1', name: 'Turm.3mf' } });
     expect(await screen.findByTestId('workspace')).toHaveAttribute('data-file', '1');
-    expect(screen.getByRole('button', { name: 'Turm.3mf' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: de.splitModelChange }));
+    expect(within(picker()).getByRole('option', { name: /Turm/ })).toHaveAttribute('aria-selected', 'true');
   });
 });
 
@@ -78,7 +105,7 @@ describe('SplitterView leave question', () => {
 
   it('switches the model at once when nothing would be lost', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Anker.stl' }));
+    pickModel('Anker.stl');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByTestId('workspace')).toHaveAttribute('data-file', '2');
   });
@@ -86,7 +113,7 @@ describe('SplitterView leave question', () => {
   it('asks before switching away from an unsaved result and stays on cancel', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'make unsaved' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Anker.stl' }));
+    pickModel('Anker.stl');
     const dialog = await screen.findByRole('dialog', { name: de.splitLeaveTitleUnsaved });
     fireEvent.click(within(dialog).getByRole('button', { name: de.splitCancel }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -97,7 +124,7 @@ describe('SplitterView leave question', () => {
   it('discards the result and switches', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'make unsaved' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Anker.stl' }));
+    pickModel('Anker.stl');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: de.splitLeaveDiscard }));
     await waitFor(() => expect(screen.getByTestId('workspace')).toHaveAttribute('data-file', '2'));
     expect(control.save).not.toHaveBeenCalled();
@@ -106,7 +133,7 @@ describe('SplitterView leave question', () => {
   it('saves first and switches only after the save worked', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'make unsaved' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Anker.stl' }));
+    pickModel('Anker.stl');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: de.splitLeaveSave }));
     await waitFor(() => expect(screen.getByTestId('workspace')).toHaveAttribute('data-file', '2'));
     expect(control.save).toHaveBeenCalledOnce();
@@ -116,7 +143,7 @@ describe('SplitterView leave question', () => {
     control.save.mockResolvedValue(false);
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'make unsaved' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Anker.stl' }));
+    pickModel('Anker.stl');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: de.splitLeaveSave }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByTestId('workspace')).toHaveAttribute('data-file', '1');
@@ -125,7 +152,7 @@ describe('SplitterView leave question', () => {
   it('stops a running calculation when the user leaves anyway, with no save offered', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'make running' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Anker.stl' }));
+    pickModel('Anker.stl');
     const dialog = await screen.findByRole('dialog', { name: de.splitLeaveTitleRunning });
     expect(within(dialog).queryByRole('button', { name: de.splitLeaveSave })).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: de.splitLeaveStopRun }));
@@ -149,7 +176,7 @@ describe('SplitterView leave question', () => {
   it('closes the question with Escape', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'make unsaved' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Anker.stl' }));
+    pickModel('Anker.stl');
     await screen.findByRole('dialog');
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
