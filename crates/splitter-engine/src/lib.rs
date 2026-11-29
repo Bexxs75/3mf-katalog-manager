@@ -318,12 +318,17 @@ impl Session {
                     ),
                 };
             }
-            cmd::ADD_CONNECTORS => {
+            cmd::ADD_CONNECTORS | cmd::PLAN_CONNECTORS => {
+                let plan = command == cmd::PLAN_CONNECTORS;
                 return match args::<splitter_protocol::AddConnectorsArgs>(raw) {
                     Ok(args) => {
                         let max = self.config.max_file_bytes;
                         self.start_job(id, "read", move |cancel, progress| {
-                            ops_add_connectors::run(args, max, cancel, progress)
+                            if plan {
+                                ops_add_connectors::plan(args, max, cancel, progress)
+                            } else {
+                                ops_add_connectors::run(args, max, cancel, progress)
+                            }
                         })
                     }
                     Err(_) => self.out.error(
@@ -445,6 +450,7 @@ impl Session {
             cmd::REPAIR_MESH,
             cmd::SIMPLIFY_MESH,
             cmd::ADD_CONNECTORS,
+            cmd::PLAN_CONNECTORS,
         ]
         .iter()
         .map(|c| c.to_string())

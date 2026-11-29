@@ -65,6 +65,9 @@ pub mod cmd {
     pub const REPAIR_MESH: &str = "repair_mesh";
     pub const SIMPLIFY_MESH: &str = "simplify_mesh";
     pub const ADD_CONNECTORS: &str = "add_connectors";
+    /// Same arguments as [`ADD_CONNECTORS`] without `outputDir`: checks them and returns
+    /// the connector positions without changing or writing any part.
+    pub const PLAN_CONNECTORS: &str = "plan_connectors";
 
     pub const HELLO: &str = "hello";
     pub const VERSION: &str = "version";
