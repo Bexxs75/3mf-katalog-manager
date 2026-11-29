@@ -114,6 +114,29 @@ describe('catalog disk sync', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
     await waitFor(() => expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ fileIds: ['7'] })));
   });
+  it('highlights new files with a constructed stylesheet, never a style element (strict CSP)', async () => {
+    const rules: string[] = [];
+    class FakeSheet { replaceSync(css: string) { rules.push(css); } }
+    vi.stubGlobal('CSSStyleSheet', FakeSheet);
+    Object.defineProperty(document, 'adoptedStyleSheets', { value: [], writable: true, configurable: true });
+    try {
+      const applied = { fileIds: ['7'], folderIds: ['f1'], failedPaths: [], removedCount: 0 };
+      vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce(applied);
+      renderSync();
+      fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
+      await screen.findByRole('dialog');
+      await act(async () => {});
+      fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
+      await waitFor(() => expect(rules).toHaveLength(1));
+      expect(rules[0]).toContain('[data-model-id="7"]');
+      expect(rules[0]).toContain('[data-sync-folder-id="f1"]');
+      expect(document.adoptedStyleSheets).toHaveLength(1);
+      expect(document.querySelector('style')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(document, 'adoptedStyleSheets');
+    }
+  });
   it('keeps the success toast when refreshing after apply fails', async () => {
     vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce({ fileIds: ['7'], folderIds: [], failedPaths: [], removedCount: 0 });
     renderSync(vi.fn().mockRejectedValue(new Error('refresh failed')));
