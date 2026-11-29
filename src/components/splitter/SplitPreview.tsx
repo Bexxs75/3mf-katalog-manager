@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FILAMENT_PALETTE } from '../../lib/filamentColors';
 import { useT } from '../../i18n/LanguageContext';
 import { createRenderLoop } from '../../lib/renderLoop';
+import { addViewerLights, createViewerFloor, placeViewerFloor, watchViewerFloorTheme } from '../../lib/viewerFloor';
 import { isWebGLUnavailable, markWebGLUnavailable } from '../../lib/webglAvailability';
 import type { GeometryColor, ParsedMesh } from '../../lib/parseModelGeometry';
 import { centerOf, partLabel, positionRange, sectionSegments, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
@@ -69,6 +70,8 @@ interface Scene {
   root: THREE.Group;
   geometries: THREE.BufferGeometry[];
   dynamic: THREE.Group;
+  /** The catalog viewer's grid floor, under every part (and the print bed). */
+  floor: ReturnType<typeof createViewerFloor>;
   /** The drag arrow of the selected plane, null when the planes cannot be edited here. */
   handle: THREE.Object3D | null;
   labels: Label[];
@@ -204,10 +207,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x706458, 1.0));
-    const key = new THREE.DirectionalLight(0xffffff, 1.1);
-    key.position.set(2, 3, 0.5);
-    scene.add(key);
+    addViewerLights(scene);
 
     // Same orientation as the catalog viewer: Z-up model, turntable around its upright axis.
     const root = new THREE.Group();
@@ -220,6 +220,11 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     scene.add(root);
     const dynamic = new THREE.Group();
     inner.add(dynamic);
+    // The same floor as the catalog viewer; it stays in world space, so it needs no rotation here.
+    const floor = createViewerFloor(container);
+    // Drawn before the transparent cut plane and markers so those stay readable on top of it.
+    floor.renderOrder = -1;
+    scene.add(floor);
 
     const geometries = meshes.map(mesh => {
       const geometry = new THREE.BufferGeometry();
@@ -259,6 +264,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       render: () => { renderer.render(scene, camera); placeLabels(); },
     });
     controls.addEventListener?.('change', invalidate);
+    const stopThemeWatch = watchViewerFloorTheme(container, floor, invalidate);
     const resize = () => {
       const { clientWidth: width, clientHeight: height } = container;
       if (!width || !height) return;
@@ -271,7 +277,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
     observer?.observe(container);
     resize();
-    const ctx: Scene = { renderer, scene, camera, controls, root, geometries, dynamic, handle: null, labels, invalidate, frameScale: 1 };
+    const ctx: Scene = { renderer, scene, camera, controls, root, geometries, dynamic, floor, handle: null, labels, invalidate, frameScale: 1 };
     sceneRef.current = ctx;
 
     // Dragging the arrow: listened to in the capture phase on the container, so
@@ -382,6 +388,9 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       observer?.disconnect();
       stop();
       controls.removeEventListener?.('change', invalidate);
+      stopThemeWatch();
+      floor.geometry.dispose();
+      floor.material.dispose();
       controls.dispose();
       disposeGroup(dynamic);
       geometries.forEach(g => g.dispose());
@@ -418,6 +427,8 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       cells = previewCells(previewPlanes, box, MAX_PREVIEW_PARTS) ?? [{ sides: [], center: centerOf(box) }];
     }
     const sideIndex = tooMany ? 0 : selected;
+    // Model-space offsets of every part (shown or not), so the floor does not jump when one side is hidden.
+    const offsets: Vec3[] = [];
     setPartial(tooMany && !resultParts);
     setSplit(!resultParts && cells.length > 1);
 
@@ -444,6 +455,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       });
     } else if (resultParts) {
       for (const part of resultParts) {
+        offsets.push(part.direction.map(value => value * spread) as Vec3);
         if (only && part.side && (part.side > 0 ? 'a' : 'b') !== only) continue;
         const group = new THREE.Group();
         group.position.set(...part.direction).multiplyScalar(spread);
@@ -480,6 +492,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         const { sides } = cell;
         const offset = new THREE.Vector3();
         sides.forEach((side, k) => offset.addScaledVector(new THREE.Vector3(...previewPlanes[k].normal), (side * spread) / 2));
+        offsets.push([offset.x, offset.y, offset.z]);
         const clipping = sides.map((side, k) => keepPlane(previewPlanes[k], side, new THREE.Matrix4().makeTranslation(offset.x, offset.y, offset.z).premultiply(toWorld)));
         const isA = (sides[sideIndex] ?? 1) > 0;
         if (only && cells.length > 1 && (isA ? 'a' : 'b') !== only) return;
@@ -584,6 +597,23 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       loop.userData.ownGeometry = true;
       ctx.dynamic.add(loop);
     }
+
+    // Floor on the lowest point of all parts, or on the bed plane; wide enough for the bed outline.
+    const lowest = new THREE.Box3();
+    // The bed outline sits at the floor's centre; widen the floor so the whole outline lies in the full-strength grid.
+    const bedSpan = bed && !resultParts && !fitted ? Math.max(bed.width, bed.round ? bed.width : bed.depth) * 1.2 : 0;
+    for (const [dx, dy, dz] of offsets.length ? offsets : [[0, 0, 0] as Vec3]) {
+      lowest.expandByPoint(new THREE.Vector3(box.min[0] + dx, box.min[1] + dy, box.min[2] + dz));
+      lowest.expandByPoint(new THREE.Vector3(box.max[0] + dx, box.max[1] + dy, box.max[2] + dz));
+    }
+    if (!lowest.isEmpty()) {
+      // Model space (Z up) to the Y-up world through the model group's transform.
+      const a = lowest.min.clone().applyMatrix4(toWorld);
+      const b = lowest.max.clone().applyMatrix4(toWorld);
+      placeViewerFloor(ctx.floor, new THREE.Box3(
+        new THREE.Vector3(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.min(a.z, b.z)),
+        new THREE.Vector3(Math.max(a.x, b.x), Math.max(a.y, b.y), Math.max(a.z, b.z))), bedSpan);
+    } else ctx.floor.visible = false;
 
     if (resultParts) {
       const maxDirection = Math.max(0, ...resultParts.map(part => Math.hypot(...part.direction)));

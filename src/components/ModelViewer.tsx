@@ -18,7 +18,7 @@ import type { ParsedMesh, GeometryColor, GeometryPlate } from '../lib/parseModel
 import { toAppError, type AppError } from '../lib/errors';
 import { hasStepPreview } from '../lib/api/stepPreview';
 import { ViewerErrorCard, type ViewerActions } from './ViewerErrorCard';
-import { createViewerFloor, gridColor } from '../lib/viewerFloor';
+import { addViewerLights, createViewerFloor, placeViewerFloor, watchViewerFloorTheme } from '../lib/viewerFloor';
 
 interface Props extends ViewerActions {
   surfaceClassName?: string;
@@ -146,11 +146,7 @@ function fitViewer(ctx: ViewerContext) {
   frameObject(object, ctx.camera, ctx.controls);
   const box = visibleBounds(object);
   if (box.isEmpty()) { ctx.floor.visible = false; return; }
-  const size = box.getSize(new THREE.Vector3());
-  const floorSize = Math.max(size.x, size.y, size.z, 1) * 1.6;
-  ctx.floor.scale.set(floorSize, floorSize, 1);
-  ctx.floor.position.set(0, box.min.y - floorSize * 0.0001, 0);
-  ctx.floor.visible = true;
+  placeViewerFloor(ctx.floor, box);
 }
 
 export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourceId, needsSnapshot, onSnapshotCaptured, onError, onContextLost, showRotationControls, model, onOpenInSlicer, onRemoveFromCatalog }: Props) {
@@ -235,13 +231,7 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x706458, 1.0));
-    const key = new THREE.DirectionalLight(0xffffff, 1.1);
-    key.position.set(2, 3, 0.5);
-    scene.add(key);
-    const fill = new THREE.DirectionalLight(0xffffff, 0.15);
-    fill.position.set(-1, -0.4, -1);
-    scene.add(fill);
+    addViewerLights(scene);
 
     // Coral close to the app accent, stands out from the background in both themes.
     const material = new THREE.MeshStandardMaterial({
@@ -261,12 +251,7 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
     controls.addEventListener?.('change', invalidate);
     renderer.domElement.addEventListener('webglcontextrestored', invalidate);
 
-    const themeObserver = new MutationObserver(() => {
-      floor.material.uniforms.gridColor.value.copy(gridColor(container));
-      invalidate();
-    });
-    const appRoot = container.closest('[data-app]');
-    if (appRoot) themeObserver.observe(appRoot, { attributes: true, attributeFilter: ['data-app'] });
+    const stopThemeWatch = watchViewerFloorTheme(container, floor, invalidate);
 
     const resize = () => {
       const { clientWidth, clientHeight } = container;
@@ -286,7 +271,7 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
       stop();
       controls.removeEventListener?.('change', invalidate);
       renderer.domElement.removeEventListener('webglcontextrestored', invalidate);
-      themeObserver.disconnect();
+      stopThemeWatch();
       floor.geometry.dispose();
       floor.material.dispose();
       if (ctxRef.current) rememberDFGLUTs(ctxRef.current);
