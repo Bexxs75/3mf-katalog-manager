@@ -11,6 +11,10 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [0.19.3] - 2026-11-29
 
+### Changed
+
+- Docker web guide: the STEP preview section now notes that Docker inside an LXC container (e.g. Proxmox) needs Landlock enabled in the host kernel and not blocked by a seccomp profile; otherwise only the STEP preview stays off.
+
 ### Fixed
 
 - Web and desktop: after "Sync with disk", the highlight of the newly found files and folders works again. It was blocked by the security policy of the page and is now applied without an inline style element.
@@ -1002,6 +1006,10 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 ## [Unreleased]
 
 ## [0.19.3] - 2026-11-29
+
+### Geändert
+
+- Docker-Web-Anleitung: Der Abschnitt zur STEP-Vorschau weist darauf hin, dass Docker in einem LXC-Container (z. B. Proxmox) Landlock im Host-Kernel braucht, das von keinem Seccomp-Profil blockiert wird; sonst bleibt nur die STEP-Vorschau aus.
 
 ### Behoben
 
