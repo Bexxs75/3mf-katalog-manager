@@ -534,7 +534,13 @@ pub async fn splitter_run(
             std::fs::create_dir_all(&run_out).map_err(|e| {
                 CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
             })?;
-            let input = if command == splitter_protocol::cmd::ADD_CONNECTORS {
+            // The connector requests name their session files themselves.
+            let input = if [
+                splitter_protocol::cmd::ADD_CONNECTORS,
+                splitter_protocol::cmd::PLAN_CONNECTORS,
+            ]
+            .contains(&command)
+            {
                 None
             } else {
                 Some(engine_input(&source, &work_dir)?)

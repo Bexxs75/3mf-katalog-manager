@@ -32,6 +32,7 @@ pub(crate) fn operation(op: &str) -> Option<(&'static str, Output)> {
         "repair_mesh" => (cmd::REPAIR_MESH, Output::Folder),
         "simplify_mesh" => (cmd::SIMPLIFY_MESH, Output::Folder),
         "add_connectors" => (cmd::ADD_CONNECTORS, Output::Folder),
+        "plan_connectors" => (cmd::PLAN_CONNECTORS, Output::None),
         "smooth_paint" => (cmd::SMOOTH_PAINT, Output::File),
         _ => return None,
     })

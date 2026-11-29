@@ -128,13 +128,16 @@ export interface SplitOpArgs {
   repair_mesh: { holeFill: 'all' | 'none'; minPartVolume: number | null; input?: string };
   simplify_mesh: { keepPercent: number };
   add_connectors: {
-    parts: [{ input: string; partId: string; objectId?: number | null; caps: CapInfo[] }, { input: string; partId: string; objectId?: number | null; caps: CapInfo[] }];
+    /** Every part of the result; a pair takes side A from the part holding `capA`. */
+    parts: { input: string; partId: string; objectId?: number | null; caps: CapInfo[] }[];
     pairs: { capA: string; capB: string }[];
     spec: { shape: 'none' | 'triangular_prism' | 'cylinder' | 'cuboid'; peg: 'partial' | 'body'; sizeMm: number; lengthMm: number; clearanceMm: number; axialClearanceMm?: number };
     count: { kind: 'area'; cm2: number } | { kind: 'fixed'; count: number };
     minWallMm: number; minSpacingMm: number;
     rim?: { widthMm: number; heightMm: number; edgeDistanceMm: number; clearanceMm: number; axialClearanceMm: number };
   };
+  /** Same checks as add_connectors; answers with the positions and writes nothing. */
+  plan_connectors: SplitOpArgs['add_connectors'];
 }
 export interface SplitOpResults {
   analyze_colors: AnalyzeColorsResult;
@@ -146,6 +149,7 @@ export interface SplitOpResults {
   repair_mesh: { files: string[]; objects: { objectId: number }[] };
   simplify_mesh: SplitOpResults['repair_mesh'];
   add_connectors: { parts: { file: string; objectId: number | null; dowel: boolean; watertight: boolean; volumeMm3: number }[] };
+  plan_connectors: { pairs: { capA: string; capB: string; points: [number, number, number][]; normal: [number, number, number] }[] };
 }
 export type SplitOp = keyof SplitOpArgs;
 export interface SplitFileInfo { file: string; triangles: number; sizeMm: [number, number, number] }

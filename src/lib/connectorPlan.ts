@@ -1,0 +1,97 @@
+import type { CapInfo, ConnectorSourcePart, SplitOpArgs } from './api/splitter';
+import type { Vec3 } from './splitPlanes';
+
+/** The three kinds the panel offers: a peg fixed to one part, a loose dowel, a ridge with groove. */
+export type ConnectorKind = 'pin' | 'dowel' | 'rim';
+export type ConnectorFit = 'loose' | 'normal' | 'tight';
+
+/** Gap on each side, in mm. The values are a starting point; printers differ. */
+export const FIT_CLEARANCE_MM: Record<ConnectorFit, number> = { loose: 0.3, normal: 0.2, tight: 0.1 };
+
+/** One cut face shared by two parts. `partA` gets the pegs (or the ridge). */
+export interface FacePair { capA: string; capB: string; partA: number; partB: number; areaMm2: number; normal: Vec3 }
+
+/**
+ * Every face two parts share, listed once. Side A is the part that comes first, so a part
+ * between two others gets pegs on one face and sockets on the other.
+ */
+export function facePairs(parts: ConnectorSourcePart[]): FacePair[] {
+  const pairs: FacePair[] = [];
+  parts.forEach((part, a) => {
+    if (!part.partId) return;
+    for (const cap of part.caps) {
+      const b = parts.findIndex(other => other.partId === cap.pair?.partId);
+      if (b <= a) continue;
+      const other = parts[b].caps.find(c => c.capId === cap.pair?.capId);
+      if (!other || other.pair?.capId !== cap.capId || other.pair.partId !== part.partId) continue;
+      pairs.push({ capA: cap.capId, capB: other.capId, partA: a, partB: b, areaMm2: cap.areaMm2, normal: cap.normal });
+    }
+  });
+  return pairs;
+}
+
+export interface AutoSize { sizeMm: number; lengthMm: number; rimWidthMm: number; rimHeightMm: number; rimEdgeMm: number }
+
+const half = (v: number) => Math.round(v * 2) / 2;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * Connector size from the smallest selected face: about a fifth of its width (√area), between
+ * 3 and 10 mm, and a depth a little more than the size. `thicknessMm` (the thinnest part
+ * measured along the face normal) keeps the socket inside the part with some wall behind it.
+ * One size serves every face of the run, so the smallest face decides.
+ */
+export function autoSize(minAreaMm2: number, thicknessMm = Infinity): AutoSize {
+  const width = Math.sqrt(Math.max(0, minAreaMm2));
+  const sizeMm = clamp(half(width * 0.2), 3, 10);
+  const lengthMm = clamp(Math.min(half(sizeMm * 1.2), half(thicknessMm / 2 - 1)), 1.5, 12);
+  const rimWidthMm = clamp(half(width * 0.06), 1.5, 3);
+  const rimHeightMm = clamp(Math.min(half(rimWidthMm * 1.25), half(thicknessMm / 2 - 1)), 1, 4);
+  return { sizeMm, lengthMm, rimWidthMm, rimHeightMm, rimEdgeMm: rimWidthMm };
+}
+
+/** Extent of an axis-aligned box along `normal`: an upper bound for the part's thickness there. */
+export function extentAlong(size: Vec3, normal: Vec3): number {
+  return size.reduce((sum, value, k) => sum + Math.abs(value * normal[k]), 0);
+}
+
+/** What the user set: the kind, the fit and anything changed under "Advanced" (absent = automatic). */
+export interface ConnectorChoice {
+  kind: ConnectorKind;
+  fit: ConnectorFit;
+  shape: 'cylinder' | 'triangular_prism' | 'cuboid';
+  /** Pegs or dowels with a rim around them. */
+  withRim: boolean;
+  custom: Partial<AutoSize & { clearanceMm: number; axialClearanceMm: number }>;
+  count: { kind: 'area'; cm2: number } | { kind: 'fixed'; count: number };
+  minWallMm: number;
+  minSpacingMm: number;
+}
+
+export type ConnectorSettings = Omit<SplitOpArgs['add_connectors'], 'parts' | 'pairs'>;
+
+/** The engine settings for a choice; automatic values fill in what the user left alone. */
+export function connectorSettings(choice: ConnectorChoice, auto: AutoSize): ConnectorSettings {
+  const value = { ...auto, ...choice.custom };
+  const clearanceMm = choice.custom.clearanceMm ?? FIT_CLEARANCE_MM[choice.fit];
+  const axialClearanceMm = choice.custom.axialClearanceMm ?? clearanceMm;
+  const rim = choice.kind === 'rim' || choice.withRim;
+  return {
+    spec: { shape: choice.kind === 'rim' ? 'none' : choice.shape, peg: choice.kind === 'dowel' ? 'body' : 'partial', sizeMm: value.sizeMm, lengthMm: value.lengthMm, clearanceMm, axialClearanceMm },
+    count: choice.count, minWallMm: choice.minWallMm, minSpacingMm: choice.minSpacingMm,
+    ...(rim && { rim: { widthMm: value.rimWidthMm, heightMm: value.rimHeightMm, edgeDistanceMm: value.rimEdgeMm, clearanceMm, axialClearanceMm } }),
+  };
+}
+
+/** The engine's answer to `plan_connectors`. */
+export interface ConnectorPlan { pairs: { capA: string; capB: string; points: Vec3[]; normal: Vec3 }[] }
+
+/** A connector as the preview draws it: a disc of its real size on the cut face. */
+export interface ConnectorMarker { point: Vec3; normal: Vec3; radiusMm: number }
+
+export function markersOf(plan: ConnectorPlan, sizeMm: number): ConnectorMarker[] {
+  return plan.pairs.flatMap(pair => pair.points.map(point => ({ point, normal: pair.normal, radiusMm: sizeMm / 2 })));
+}
+
+/** The caps as the engine wants them (the fit planner adds a display label the engine rejects). */
+export const plainCaps = (caps: CapInfo[]): CapInfo[] => caps.map(cap => { const { label: _label, ...plain } = cap as CapInfo & { label?: string }; return plain; });

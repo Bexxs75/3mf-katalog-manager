@@ -1,14 +1,48 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../../i18n/LanguageContext';
-import type { ConnectorSourcePart, SplitOutput } from '../../lib/api/splitter';
+import { runSplitOp, type ConnectorSourcePart, type SplitOutput } from '../../lib/api/splitter';
+import { toAppError, type AppError } from '../../lib/errors';
+import {
+  autoSize, connectorSettings, extentAlong, facePairs, FIT_CLEARANCE_MM, markersOf, plainCaps,
+  type ConnectorChoice, type ConnectorFit, type ConnectorKind, type ConnectorMarker,
+} from '../../lib/connectorPlan';
+import type { Vec3 } from '../../lib/splitPlanes';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
 import { useNumberFormat } from './useFormat';
 import { useToolAction } from './ToolAction';
-import { fileResult, OperationStatus, useSplitOperation, type ToolProps } from './useSplitOperation';
+import { fileResult, OperationStatus, SplitErrorText, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
 
-export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPlane }: ToolProps & {
-  source: SplitOutput | null; chosen: Set<number>; onPlane: () => void;
+/** Waits this long after the last change before asking the engine for the positions again. */
+const PLAN_DELAY_MS = 350;
+
+type Plan = { status: 'idle' } | { status: 'running' } | { status: 'ready'; markers: ConnectorMarker[]; faces: number } | { status: 'failed'; error: AppError };
+
+const KINDS: { id: ConnectorKind; label: TextKey; hint: TextKey; icon: ReactNode }[] = [
+  { id: 'pin', label: 'splitConnKindPin', hint: 'splitConnKindPinHint', icon: <>
+    <path d="M3 5h12v14H3z" /><path d="M21 5h10v14H21z" /><path d="M15 10h9v4h-9" /><path d="M21 9.5h3.5v5H21" strokeDasharray="1.5 1.5" />
+  </> },
+  { id: 'dowel', label: 'splitConnKindDowel', hint: 'splitConnKindDowelHint', icon: <>
+    <path d="M3 5h11v14H3z" /><path d="M20 5h11v14H20z" /><rect x="9" y="10" width="16" height="4" rx="2" fill="currentColor" fillOpacity="0.25" />
+  </> },
+  { id: 'rim', label: 'splitConnKindRim', hint: 'splitConnKindRimHint', icon: <>
+    <path d="M3 5h12v3h3v8h-3v3H3z" /><path d="M31 5H20v3h-1.5v8H20v3h11z" />
+  </> },
+];
+const FITS: { id: ConnectorFit; label: TextKey }[] = [
+  { id: 'loose', label: 'splitConnFitLoose' }, { id: 'normal', label: 'splitConnFitNormal' }, { id: 'tight', label: 'splitConnFitTight' },
+];
+
+/**
+ * Connectors for all cut faces of the last result in one run: the kind as three pictures, the fit
+ * as three steps, the size taken from the faces. Everything else waits under "Advanced". While the
+ * panel is open, the engine plans the positions and the preview shows them before anything is cut.
+ */
+export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, active = true, onMarkers }: ToolProps & {
+  source: SplitOutput | null; onPlane: () => void;
+  /** Plan only while the panel is shown; a hidden panel must not occupy the engine. */
+  active?: boolean;
+  onMarkers?: (markers: ConnectorMarker[] | null) => void;
 }) {
   const t = useT();
   const num = useNumberFormat();
@@ -17,104 +51,179 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
   const parts = useMemo(() => !source ? [] : 'files' in source
     ? source.connectorParts.length ? source.connectorParts : source.files.map(file => ({ file, partId: null, caps: [] } as ConnectorSourcePart))
     : source.parts.map(p => ({ file: p.file ?? '', partId: p.partId ?? null, objectId: p.objectId, caps: p.caps ?? [] })), [source]);
-  const selected = parts.map((_, i) => i).filter(i => source && 'files' in source ? chosen.has(source.files.indexOf(parts[i].file)) : chosen.has(i));
-  const [aIndex, setA] = useState(selected[0] ?? 0);
-  const [bIndex, setB] = useState(selected[1] ?? 1);
-  const [joint, setJoint] = useState<'pegs' | 'rim' | 'both'>('pegs');
-  const [rimWidth, setRimWidth] = useState(1.6);
-  const [rimHeight, setRimHeight] = useState(2);
-  const [rimEdge, setRimEdge] = useState(1.5);
-  const [rimClearance, setRimClearance] = useState(0.2);
-  const [rimAxial, setRimAxial] = useState(0.2);
-  const [shape, setShape] = useState<'triangular_prism' | 'cylinder' | 'cuboid'>('cylinder');
-  const [peg, setPeg] = useState<'partial' | 'body'>('partial');
-  const [size, setSize] = useState(5);
-  const [length, setLength] = useState(5);
-  const [clearance, setClearance] = useState(0.2);
-  const [axialClearance, setAxialClearance] = useState(0.2);
+  const sizes = useMemo(() => parts.map((part, index): Vec3 | null => {
+    if (!source) return null;
+    if ('files' in source) return source.fileInfo?.find(info => info.file === part.file)?.sizeMm ?? null;
+    const p = source.parts[index];
+    return [0, 1, 2].map(k => p.bboxMax[k] - p.bboxMin[k]) as Vec3;
+  }), [parts, source]);
+  const allPairs = useMemo(() => facePairs(parts), [parts]);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
-  useEffect(() => { setA(selected[0] ?? 0); setB(selected[1] ?? 1); setExcluded(new Set()); }, [source]);
-  const [auto, setAuto] = useState(true);
+  const [kind, setKind] = useState<ConnectorKind>('pin');
+  const [fit, setFit] = useState<ConnectorFit>('normal');
+  const [shape, setShape] = useState<ConnectorChoice['shape']>('cylinder');
+  const [withRim, setWithRim] = useState(false);
+  const [customSize, setCustomSize] = useState(false);
+  const [custom, setCustom] = useState<ConnectorChoice['custom']>({});
+  const [autoCount, setAutoCount] = useState(true);
   const [count, setCount] = useState(2);
   const [area, setArea] = useState(4);
   const [wall, setWall] = useState(1.2);
   const [spacing, setSpacing] = useState(2);
-  const a = parts[aIndex], b = parts[bIndex];
-  const availablePairs = a?.caps.flatMap(cap => cap.pair?.partId === b?.partId && b.caps.some(other => other.capId === cap.pair?.capId)
-    ? [{ capA: cap.capId, capB: cap.pair.capId, areaMm2: cap.areaMm2 }] : []) ?? [];
-  const pairs = availablePairs.filter(pair => !excluded.has(pair.capA)).map(({ capA, capB }) => ({ capA, capB }));
-  const partName = (part: ConnectorSourcePart | undefined) => t('splitSimplePart').replace('{0}', String(source && 'files' in source ? source.files.indexOf(part?.file ?? '') + 1 : parts.indexOf(part!) + 1));
-  const heights = [a, b].flatMap(part => {
-    if (!source || !part) return [];
-    if ('files' in source) return source.fileInfo?.filter(info => info.file === part.file).map(info => info.sizeMm[2]) ?? [];
-    return source.parts.filter(p => p.file === part.file).map(p => p.bboxMax[2] - p.bboxMin[2]);
-  });
-  const sizeWarning = availablePairs.some(pair => !excluded.has(pair.capA) && size > Math.sqrt(pair.areaMm2) / 2);
-  const lengthWarning = heights.some(height => length > height / 2);
-  const ready = !!(a?.file && b?.file && a.partId && b.partId && a.partId !== b.partId && pairs.length);
+  useEffect(() => { setExcluded(new Set()); }, [source]);
+
+  const pairs = allPairs.filter(pair => !excluded.has(pair.capA));
+  const thickness = Math.min(Infinity, ...pairs.flatMap(pair => [pair.partA, pair.partB].map(i => sizes[i] ? extentAlong(sizes[i]!, pair.normal) : Infinity)));
+  const auto = autoSize(pairs.length ? Math.min(...pairs.map(pair => pair.areaMm2)) : 0, thickness);
+  // Clearances follow the fit until the user types an own value.
+  const choice: ConnectorChoice = {
+    kind, fit, shape, withRim, count: autoCount ? { kind: 'area', cm2: area } : { kind: 'fixed', count }, minWallMm: wall, minSpacingMm: spacing,
+    custom: customSize ? custom : { clearanceMm: custom.clearanceMm, axialClearanceMm: custom.axialClearanceMm },
+  };
+  const settings = connectorSettings(choice, auto);
+  const usable = parts.filter(part => part.file && part.partId);
+  const ready = !!source && pairs.length > 0 && usable.length >= 2;
+  const request = ready ? {
+    parts: usable.map(part => ({ input: `session:${source.sessionId}/${part.file}`, partId: part.partId!, objectId: part.objectId, caps: plainCaps(part.caps) })),
+    pairs: pairs.map(({ capA, capB }) => ({ capA, capB })),
+    ...settings,
+  } : null;
+  const requestKey = request ? JSON.stringify(request) : '';
+
+  // Plan the positions shortly after the last change; the run waits for a plan still on its way.
+  const [plan, setPlan] = useState<Plan>({ status: 'idle' });
+  const planning = useRef<Promise<unknown>>(Promise.resolve());
+  const onMarkersRef = useRef(onMarkers);
+  onMarkersRef.current = onMarkers;
+  useEffect(() => {
+    if (!active || !request || operation.busy) { setPlan({ status: 'idle' }); onMarkersRef.current?.(null); return; }
+    let current = true;
+    setPlan({ status: 'running' });
+    const timer = setTimeout(() => {
+      const job = planning.current.then(() => current ? runSplitOp(fileId, 'plan_connectors', request, () => {}) : null);
+      planning.current = job.catch(() => {});
+      job.then(response => {
+        if (!current || !response) return;
+        const plan = { pairs: response.result?.pairs ?? [] };
+        const markers = markersOf(plan, request.spec.sizeMm);
+        setPlan({ status: 'ready', markers, faces: plan.pairs.length });
+        onMarkersRef.current?.(markers);
+      }, error => {
+        if (!current) return;
+        setPlan({ status: 'failed', error: toAppError(error) });
+        onMarkersRef.current?.(null);
+      });
+    }, PLAN_DELAY_MS);
+    return () => { current = false; clearTimeout(timer); };
+    // The key stands for the request; the object itself is new on every render.
+  }, [active, requestKey, fileId, operation.busy]);
+  useEffect(() => () => onMarkersRef.current?.(null), []);
+
+  // An engine refusal (face too small, socket breaks through) would fail the run the same way.
+  const refused = plan.status === 'failed' && plan.error.message === 'splitterFailed';
   async function run() {
-    if (!ready || !source || !a.partId || !b.partId) return;
-    const input = (part: ConnectorSourcePart, partId: string) => ({ input: `session:${source.sessionId}/${part.file}`, partId, objectId: part.objectId, caps: part.caps.map(cap => { const { label: _label, ...plain } = cap as typeof cap & { label?: string }; return plain; }) });
-    const response = await operation.run('add_connectors', {
-      parts: [input(a, a.partId), input(b, b.partId)], pairs,
-      spec: { shape: joint === 'rim' ? 'none' : shape, peg, sizeMm: size, lengthMm: length, clearanceMm: clearance, axialClearanceMm: axialClearance },
-      count: auto ? { kind: 'area', cm2: area } : { kind: 'fixed', count }, minWallMm: wall, minSpacingMm: spacing,
-      ...(joint !== 'pegs' && { rim: { widthMm: rimWidth, heightMm: rimHeight, edgeDistanceMm: rimEdge, clearanceMm: rimClearance, axialClearanceMm: rimAxial } }),
-    });
+    if (!request || refused) return;
+    await planning.current;
+    const response = await operation.run('add_connectors', request);
     if (response) { const result = fileResult(response); if (result) onResult({ ...result, withConnectors: true }); }
   }
-  const embedded = useToolAction('connectors', operation.busy || !ready, () => void run());
+  const embedded = useToolAction('connectors', operation.busy || !ready || refused, () => void run());
+
   if (!source) return <div className="space-y-3 text-small"><p>{t('splitFirstCut')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
   if ('files' in source && source.placedOnBed) return <div className="space-y-3 text-small"><p role="note">{t('splitConnAfterFit')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
+
+  const mm = (v: number) => num(v, 1);
+  const rim = settings.rim;
+  const sizeText = [
+    kind !== 'rim' && t('splitConnPegSummary').replace('{0}', mm(settings.spec.sizeMm)).replace('{1}', mm(settings.spec.lengthMm)),
+    rim && t('splitConnRimSummary').replace('{0}', mm(rim.widthMm)).replace('{1}', mm(rim.heightMm)),
+  ].filter(Boolean).join(' · ');
+  const setValue = (key: keyof ConnectorChoice['custom']) => (value: number) => setCustom(previous => ({ ...previous, [key]: value }));
+  const partName = (index: number) => t('splitSimplePart').replace('{0}', String('files' in source ? source.files.indexOf(parts[index].file) + 1 : index + 1));
+  const tile = 'flex gap-2 items-start p-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] cursor-pointer hover:border-[var(--accent)] has-[:checked]:border-[var(--accent)] has-[:checked]:bg-[var(--accent-soft)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--accent)]';
+  const clearance = settings.spec.clearanceMm;
+  const axial = settings.spec.axialClearanceMm ?? clearance;
+
   return <div className="space-y-3 text-small">
-    <p className="text-[var(--ink-2)]">{t('splitConnIntro')}</p>
-    <p>{t('splitConnResultScope')}</p>
+    <p className="m-0 text-[var(--ink-2)]">{t('splitConnIntroAll')}</p>
+    {!allPairs.length && <p role="note" className="m-0">{t('splitCapsMissing')}</p>}
     <OperationStatus {...operation} />
     <form onSubmit={e => { e.preventDefault(); void run(); }}>
       <fieldset disabled={operation.busy} className="border-0 p-0 m-0 min-w-0 space-y-3">
-        {(['a', 'b'] as const).map(side => <label key={side} className="block">{t(side === 'a' ? 'splitPartA' : 'splitPartB')}
-          <select className={`${fieldClass} w-full mt-1`} value={side === 'a' ? aIndex : bIndex} onChange={e => { (side === 'a' ? setA : setB)(Number(e.target.value)); setExcluded(new Set()); }}>
-            {parts.map((part, index) => <option key={index} value={index}>{partName(part)}{part.file ? ` · ${part.file}` : ''}</option>)}
-          </select>
-        </label>)}
-        {availablePairs.length ? <ul className="list-none p-0 space-y-2">{availablePairs.map((pair, index) => <li key={pair.capA}>
-          <label className="flex items-start gap-2"><input type="checkbox" checked={!excluded.has(pair.capA)} onChange={e => setExcluded(previous => {
-            const next = new Set(previous); if (e.target.checked) next.delete(pair.capA); else next.add(pair.capA); return next;
-          })} /><span>{t('splitCutFace').replace('{0}', String(index + 1))} · {num(pair.areaMm2 / 100, 1)} cm² · {partName(a)} ↔ {partName(b)}</span></label>
-        </li>)}</ul> : <p role="note">{t('splitCapsMissing')}</p>}
-        <label className="block">{t('splitJoint')}<select className={`${fieldClass} w-full mt-1`} value={joint} onChange={e => setJoint(e.target.value as typeof joint)}>
-          <option value="pegs">{t('splitJointPegs')}</option><option value="rim">{t('splitJointRim')}</option><option value="both">{t('splitJointBoth')}</option>
-        </select></label>
-        {joint !== 'pegs' && <div className="space-y-3">
-          <p role="note" className="text-[var(--ink-2)]">{t('splitRimNote')}</p>
-          <NumberField label={t('splitRimWidth')} value={rimWidth} onChange={setRimWidth} min={0.4} max={30} unit="mm" />
-          <NumberField label={t('splitRimHeight')} value={rimHeight} onChange={setRimHeight} min={0.4} max={30} unit="mm" />
-          <NumberField label={t('splitRimEdge')} value={rimEdge} onChange={setRimEdge} min={0} max={60} unit="mm" />
-          <NumberField label={t('splitRimClearance')} value={rimClearance} onChange={setRimClearance} min={0} max={1} step={0.05} unit="mm" />
-          <NumberField label={t('splitRimAxialClearance')} value={rimAxial} onChange={setRimAxial} min={0} max={1} step={0.05} unit="mm" />
-        </div>}
-        {joint !== 'rim' && <div className="space-y-3">
-        {sizeWarning && <p role="note">{t('splitConnSizeWarning')}</p>}
-        {lengthWarning && <p role="note">{t('splitConnLengthWarning')}</p>}
-        <label className="block">{t('splitConnShape')}<select className={`${fieldClass} w-full mt-1`} value={shape} onChange={e => setShape(e.target.value as typeof shape)}>
-          <option value="triangular_prism">{t('splitConnTriangle')}</option><option value="cylinder">{t('splitConnCylinder')}</option><option value="cuboid">{t('splitConnCuboid')}</option>
-        </select></label>
-        <label className="block">{t('splitConnPeg')}<select className={`${fieldClass} w-full mt-1`} value={peg} onChange={e => setPeg(e.target.value as typeof peg)}>
-          <option value="partial">{t('splitConnPegPartial')}</option><option value="body">{t('splitConnPegBody')}</option>
-        </select></label>
-        <NumberField label={t('splitConnSize')} value={size} onChange={setSize} min={2} max={60} unit="mm" />
-        <NumberField label={t('splitConnLength')} value={length} onChange={setLength} min={1.5} max={60} unit="mm" />
-        <NumberField label={t('splitConnClearance')} value={clearance} onChange={setClearance} min={0} max={1} step={0.05} unit="mm" />
-        <NumberField label={t('splitConnAxialClearance')} value={axialClearance} onChange={setAxialClearance} min={0} max={1} step={0.05} unit="mm" />
-        <fieldset className="border-0 p-0 m-0"><legend>{t('splitConnCount')}</legend>
-          <label className="flex gap-2"><input type="radio" name={`${id}-count`} checked={auto} onChange={() => setAuto(true)} />{t('splitConnAuto')}</label>
-          <label className="flex gap-2"><input type="radio" name={`${id}-count`} checked={!auto} onChange={() => setAuto(false)} />{t('splitConnFixed')}</label>
+        <fieldset className="border-0 p-0 m-0 min-w-0">
+          <legend className="mb-1 font-semibold">{t('splitConnKind')}</legend>
+          <div className="grid gap-2 grid-cols-1 sm:grid-cols-3 md:grid-cols-1 lg:grid-cols-3">
+            {KINDS.map(k => <label key={k.id} className={`${tile} lg:flex-col lg:items-center lg:text-center`}>
+              <input type="radio" className="sr-only" name={`${id}-kind`} value={k.id} checked={kind === k.id} onChange={() => setKind(k.id)} aria-labelledby={`${id}-${k.id}-name`} aria-describedby={`${id}-${k.id}`} />
+              <svg aria-hidden="true" viewBox="0 0 34 24" className="shrink-0 w-12 h-9 text-[var(--ink)]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">{k.icon}</svg>
+              <span className="min-w-0"><span id={`${id}-${k.id}-name`} className="block font-semibold">{t(k.label)}</span>
+                <span id={`${id}-${k.id}`} className="block text-caption text-[var(--ink-2)]">{t(k.hint)}</span></span>
+            </label>)}
+          </div>
         </fieldset>
-        {auto ? <NumberField label={t('splitConnAreaPer')} value={area} onChange={setArea} min={0.1} unit="cm²" /> : <NumberField label={t('splitConnCount')} value={count} onChange={setCount} min={1} max={64} step={1} />}
-        <NumberField label={t('splitConnMinWall')} value={wall} onChange={setWall} min={0} unit="mm" />
-        <NumberField label={t('splitConnSpacing')} value={spacing} onChange={setSpacing} min={0} unit="mm" />
+        <fieldset className="border-0 p-0 m-0 min-w-0">
+          <legend className="mb-1 font-semibold">{t('splitConnFit')}</legend>
+          <div className="flex flex-wrap gap-2">
+            {FITS.map(f => <label key={f.id} className={`${tile} flex-1 min-w-[6.5rem] flex-col !gap-0`}>
+              <input type="radio" className="sr-only" name={`${id}-fit`} checked={fit === f.id} aria-labelledby={`${id}-${f.id}-name`} aria-describedby={`${id}-${f.id}`} onChange={() => { setFit(f.id); setCustom(({ clearanceMm: _c, axialClearanceMm: _a, ...rest }) => rest); }} />
+              <span id={`${id}-${f.id}-name`} className="font-semibold">{t(f.label)}</span>
+              <span id={`${id}-${f.id}`} className="text-caption text-[var(--ink-2)] tabular-nums">{t('splitConnFitGap').replace('{0}', num(FIT_CLEARANCE_MM[f.id], 1))}</span>
+            </label>)}
+          </div>
+          <p className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitConnFitNote')}</p>
+        </fieldset>
+        {ready && <p className="m-0">{t(customSize ? 'splitConnCustomSize' : 'splitConnAutoSize').replace('{0}', sizeText)}</p>}
+        {ready && <div aria-live="polite" className="min-h-5">
+          {plan.status === 'running' && <p role="status" className="m-0 text-[var(--ink-2)]">{t('splitConnPlanning')}</p>}
+          {plan.status === 'ready' && <p role="status" className="m-0">{kind === 'rim'
+            ? t('splitConnPlanRim').replace('{0}', String(plan.faces))
+            : t('splitConnPlanCount').replace('{0}', String(plan.markers.length)).replace('{1}', String(plan.faces))}</p>}
+          {plan.status === 'failed' && <p role="alert" className="m-0 text-[var(--crit)] break-words">{refused && <>{t('splitConnPlanFailed')} </>}<SplitErrorText error={plan.error} /></p>}
         </div>}
-        {!embedded && <button className={catalogActionButton} type="submit" disabled={!ready}>{t('splitSetConnectors')}</button>}
+        <details className="rounded-[3px] border border-[var(--line)] px-2 py-1 [&[open]]:pb-3">
+          <summary className="cursor-pointer py-1 font-semibold">{t('splitConnAdvanced')}</summary>
+          <div className="space-y-3 mt-2">
+            {allPairs.length > 0 && <fieldset className="border-0 p-0 m-0 min-w-0">
+              <legend className="mb-1">{t('splitConnFaces')} · {t('splitConnFacesSummary').replace('{0}', String(pairs.length)).replace('{1}', String(allPairs.length))}</legend>
+              <ul className="list-none m-0 p-0 space-y-1">{allPairs.map((pair, index) => <li key={pair.capA}>
+                <label className="flex items-start gap-2"><input type="checkbox" checked={!excluded.has(pair.capA)} onChange={e => setExcluded(previous => {
+                  const next = new Set(previous); if (e.target.checked) next.delete(pair.capA); else next.add(pair.capA); return next;
+                })} /><span>{t('splitCutFace').replace('{0}', String(index + 1))} · {num(pair.areaMm2 / 100, 1)} cm² · {partName(pair.partA)} ↔ {partName(pair.partB)}</span></label>
+              </li>)}</ul>
+            </fieldset>}
+            <fieldset className="border-0 p-0 m-0 min-w-0 space-y-1"><legend className="mb-1">{t('splitConnSizeMode')}</legend>
+              <label className="flex gap-2"><input type="radio" name={`${id}-size`} checked={!customSize} onChange={() => setCustomSize(false)} />{t('splitConnSizeAuto')}</label>
+              <label className="flex gap-2"><input type="radio" name={`${id}-size`} checked={customSize} onChange={() => { setCustomSize(true); setCustom(previous => ({ ...auto, ...previous })); }} />{t('splitConnSizeCustom')}</label>
+            </fieldset>
+            {kind !== 'rim' && <>
+              <NumberField label={t('splitConnSize')} value={settings.spec.sizeMm} onChange={customSize ? setValue('sizeMm') : undefined} disabled={!customSize} min={2} max={60} unit="mm" />
+              <NumberField label={t('splitConnLength')} value={settings.spec.lengthMm} onChange={customSize ? setValue('lengthMm') : undefined} disabled={!customSize} min={1.5} max={60} unit="mm" />
+            </>}
+            {rim && <>
+              <NumberField label={t('splitRimWidth')} value={rim.widthMm} onChange={customSize ? setValue('rimWidthMm') : undefined} disabled={!customSize} min={0.4} max={30} unit="mm" />
+              <NumberField label={t('splitRimHeight')} value={rim.heightMm} onChange={customSize ? setValue('rimHeightMm') : undefined} disabled={!customSize} min={0.4} max={30} unit="mm" />
+              <NumberField label={t('splitRimEdge')} value={rim.edgeDistanceMm} onChange={customSize ? setValue('rimEdgeMm') : undefined} disabled={!customSize} min={0} max={60} unit="mm" />
+            </>}
+            <NumberField label={t('splitConnClearance')} value={clearance} onChange={setValue('clearanceMm')} min={0} max={1} step={0.05} unit="mm" />
+            <NumberField label={t('splitConnAxialClearance')} value={axial} onChange={setValue('axialClearanceMm')} min={0} max={1} step={0.05} unit="mm" />
+            {kind !== 'rim' && <>
+              <label className="block">{t('splitConnShape')}<select className={`${fieldClass} w-full mt-1`} value={shape} onChange={e => setShape(e.target.value as typeof shape)}>
+                <option value="cylinder">{t('splitConnCylinder')}</option><option value="triangular_prism">{t('splitConnTriangle')}</option><option value="cuboid">{t('splitConnCuboid')}</option>
+              </select></label>
+              <label className="flex gap-2"><input type="checkbox" checked={withRim} onChange={e => setWithRim(e.target.checked)} />{t('splitConnWithRim')}</label>
+              <fieldset className="border-0 p-0 m-0 space-y-1"><legend className="mb-1">{t('splitConnCount')}</legend>
+                <label className="flex gap-2"><input type="radio" name={`${id}-count`} checked={autoCount} onChange={() => setAutoCount(true)} />{t('splitConnAuto')}</label>
+                <label className="flex gap-2"><input type="radio" name={`${id}-count`} checked={!autoCount} onChange={() => setAutoCount(false)} />{t('splitConnFixed')}</label>
+              </fieldset>
+              {autoCount ? <NumberField label={t('splitConnAreaPer')} value={area} onChange={setArea} min={0.1} unit="cm²" /> : <NumberField label={t('splitConnCount')} value={count} onChange={setCount} min={1} max={64} step={1} />}
+              <NumberField label={t('splitConnSpacing')} value={spacing} onChange={setSpacing} min={0} unit="mm" />
+            </>}
+            <NumberField label={t('splitConnMinWall')} value={wall} onChange={setWall} min={0} unit="mm" />
+            {rim && <p role="note" className="m-0 text-[var(--ink-2)]">{t('splitRimNote')}</p>}
+          </div>
+        </details>
+        <p className="m-0 text-[var(--ink-2)]">{t('splitConnScopeAll')}</p>
+        {!embedded && <button className={catalogActionButton} type="submit" disabled={!ready || refused}>{t('splitSetConnectors')}</button>}
       </fieldset>
     </form>
   </div>;

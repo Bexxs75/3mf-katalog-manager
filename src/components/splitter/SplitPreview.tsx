@@ -13,6 +13,7 @@ import {
 } from '../../lib/planeDrag';
 import { getPlaneEditor, moveSelectedPlane, usePlaneEditor } from './planeEditorBridge';
 import { useDefaultBed } from './useDefaultBed';
+import type { ConnectorMarker } from '../../lib/connectorPlan';
 
 /** More parts than this are not drawn one by one: every part is a full clipped copy of the model. */
 export const MAX_PREVIEW_PARTS = 16;
@@ -42,6 +43,8 @@ interface Props {
   spread: number;
   /** Show the inside of every opening in the cap colour (the caps the cut will add). */
   showCaps: boolean;
+  /** Planned connectors, drawn over the parts: the cut faces they sit on are hidden inside the model. */
+  markers?: ConnectorMarker[];
 }
 
 interface Label { element: HTMLSpanElement; point: THREE.Vector3 }
@@ -141,7 +144,7 @@ function vec(v: THREE.Vector3): Vec3 { return [v.x, v.y, v.z]; }
  * cap. While the plane form is open the selected plane carries an arrow that can
  * be dragged along its axis, and the preview itself takes the arrow keys.
  */
-export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted, paint }: Props) {
+export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted, paint, markers }: Props) {
   const t = useT();
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -519,6 +522,26 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       }
     });
 
+    if (markers?.length) {
+      // A disc of the connector's real size on the face plus a dot that stays visible edge-on.
+      const fill = new THREE.MeshBasicMaterial({ color: colour(container, '--ink', '#222222'), transparent: true, opacity: 0.8, depthTest: false, side: THREE.DoubleSide });
+      const ring = new THREE.LineBasicMaterial({ color: colour(container, '--panel', '#ffffff'), depthTest: false });
+      const dotRadius = Math.max(size[0], size[1], size[2], 1) * 0.008;
+      for (const marker of markers) {
+        const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...marker.normal).normalize());
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(marker.radiusMm, 32), fill);
+        const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(new THREE.EllipseCurve(0, 0, marker.radiusMm, marker.radiusMm).getPoints(32).map(p => new THREE.Vector3(p.x, p.y, 0))), ring);
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(Math.min(dotRadius, marker.radiusMm * 0.6), 12, 8), fill);
+        for (const item of [disc, edge, dot]) {
+          item.userData.ownGeometry = true;
+          item.renderOrder = 2;
+          item.quaternion.copy(quaternion);
+          item.position.set(...marker.point);
+          ctx.dynamic.add(item);
+        }
+      }
+    }
+
     if (bed && !resultParts) {
       const outline = new THREE.BufferGeometry().setFromPoints(bedOutline(bed, box).map(p => new THREE.Vector3(...p)));
       const loop = new THREE.LineLoop(outline, new THREE.LineDashedMaterial({ color: colour(container, '--ink-3', '#888888'), dashSize: 4, gapSize: 3 }));
@@ -534,7 +557,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       ctx.frameScale = frameScale;
     }
     ctx.invalidate();
-  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, painted, paint?.palette, paint?.selected, paint?.hovered]);
+  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, painted, paint?.palette, paint?.selected, paint?.hovered, markers]);
 
   const showView = (view: PreviewView) => {
     const ctx = sceneRef.current;
@@ -592,6 +615,11 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
           </p>
         )}
         {painted && !noWebGL && !!paint?.onPick && <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{t('splitPreviewColorHint')}</p>}
+        {!!markers?.length && !noWebGL && (
+          <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">
+            <span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-full align-middle bg-[var(--ink)] ring-1 ring-[var(--panel)]" />{t('splitPreviewConnectors')}
+          </p>
+        )}
         {bedText && !noWebGL && <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{bedText}</p>}
         {partial && <p role="status" className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{t('splitPreviewSelectedOnly').replace('{0}', String(MAX_PREVIEW_PARTS))}</p>}
       </div>

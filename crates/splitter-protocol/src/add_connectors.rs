@@ -93,8 +93,12 @@ pub struct RimSpec {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AddConnectorsArgs {
-    pub parts: [ConnectorInput; 2],
-    #[serde(alias = "output_dir")]
+    /// Every part of the result, at least two. A pair takes its side A from the part that
+    /// holds `capA`; parts without a selected face are passed through unchanged, so the
+    /// result always holds the whole model.
+    pub parts: Vec<ConnectorInput>,
+    /// Required by `add_connectors`; `plan_connectors` writes nothing and leaves it out.
+    #[serde(default, alias = "output_dir")]
     pub output_dir: String,
     pub pairs: Vec<ConnectorPair>,
     pub spec: ConnectorSpec,
@@ -126,4 +130,20 @@ pub struct ConnectorPartResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AddConnectorsResult {
     pub parts: Vec<ConnectorPartResult>,
+}
+
+/// Where `add_connectors` with the same arguments would put the connectors of one face pair.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedPair {
+    pub cap_a: String,
+    pub cap_b: String,
+    /// Connector centres on the cut face, in model coordinates (empty for a rim alone).
+    pub points: Vec<[f64; 3]>,
+    /// Face normal of side A, so a preview can draw each connector as a disc on the face.
+    pub normal: [f64; 3],
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlanConnectorsResult {
+    pub pairs: Vec<PlannedPair>,
 }

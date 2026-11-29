@@ -433,3 +433,141 @@ fn repair_never_hides_missing_manifold_with_voxels() {
     assert_eq!(error.detail.as_deref(), Some("manifold_unavailable"));
     assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
 }
+
+/// A cube cut twice gives three parts and two face pairs; every pair is listed once.
+fn three_part_args(dir: &TestDir) -> Value {
+    let path = save(dir, &models::cube(30.0));
+    let planes =
+        json!([{"origin": [0,0,10], "normal": [0,0,1]}, {"origin": [0,0,20], "normal": [0,0,1]}]);
+    let result = call(
+        "cut_plane",
+        json!({"input": path, "outputDir": dir.0.join("out"), "planes": planes}),
+    )
+    .unwrap();
+    let cut: splitter_protocol::CutPlaneResult = serde_json::from_value(result).unwrap();
+    assert_eq!(cut.parts.len(), 3);
+    let inputs: Vec<_> = cut.parts.iter().map(|p| json!({"input": dir.0.join("out").join(&p.file), "partId": p.part_id, "caps": p.caps})).collect();
+    let mut pairs = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for part in &cut.parts {
+        for cap in &part.caps {
+            let other = cap.pair.as_ref().unwrap();
+            if seen.insert(other.cap_id.clone()) && seen.insert(cap.cap_id.clone()) {
+                pairs.push(json!({"capA": cap.cap_id, "capB": other.cap_id}));
+            }
+        }
+    }
+    assert_eq!(pairs.len(), 2);
+    std::fs::create_dir(dir.0.join("connected")).unwrap();
+    json!({"parts": inputs, "outputDir": dir.0.join("connected"), "pairs": pairs,
+        "spec": {"shape": "cylinder", "peg": "partial", "sizeMm": 4, "lengthMm": 3, "clearanceMm": 0.2}, "count": {"kind":"area", "cm2": 4}})
+}
+
+#[test]
+fn plan_returns_connector_centres_on_every_face_and_writes_nothing() {
+    let dir = TestDir::new("connect-plan");
+    let mut args = three_part_args(&dir);
+    args.as_object_mut().unwrap().remove("outputDir");
+    let plan = call("plan_connectors", args.clone()).unwrap();
+    let pairs = plan["pairs"].as_array().unwrap();
+    assert_eq!(pairs.len(), 2);
+    let mut heights = Vec::new();
+    for pair in pairs {
+        let points = pair["points"].as_array().unwrap();
+        assert!(!points.is_empty(), "{pair}");
+        for p in points {
+            let p: Vec<f64> = serde_json::from_value(p.clone()).unwrap();
+            assert!(
+                p[0] > 0.0 && p[0] < 30.0 && p[1] > 0.0 && p[1] < 30.0,
+                "{p:?}"
+            );
+            heights.push(p[2]);
+        }
+        assert!((pair["normal"][2].as_f64().unwrap().abs() - 1.0).abs() < 1e-9);
+    }
+    // Every centre lies on one of the two cut planes, and both planes get connectors.
+    assert!(
+        heights
+            .iter()
+            .all(|z| (z - 10.0).abs() < 1e-6 || (z - 20.0).abs() < 1e-6),
+        "{heights:?}"
+    );
+    assert!(
+        heights.iter().any(|z| (z - 10.0).abs() < 1e-6)
+            && heights.iter().any(|z| (z - 20.0).abs() < 1e-6)
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.0.join("connected")).unwrap().count(),
+        0
+    );
+    // The plan refuses what the real run would refuse.
+    let mut bad = args.clone();
+    bad["spec"]["sizeMm"] = json!(40);
+    assert!(format!("{:?}", call("plan_connectors", bad).unwrap_err())
+        .contains("connector_face_too_small"));
+    let mut bad = args.clone();
+    bad["spec"]["lengthMm"] = json!(12);
+    assert!(
+        format!("{:?}", call("plan_connectors", bad).unwrap_err()).contains("connector_collision")
+    );
+    let mut bad = args;
+    bad["pairs"][1] = bad["pairs"][0].clone();
+    assert!(
+        format!("{:?}", call("plan_connectors", bad).unwrap_err()).contains("duplicate_cap_pair")
+    );
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn connectors_on_all_faces_of_three_parts_in_one_run() {
+    let dir = TestDir::new("connect-three");
+    let mut args = three_part_args(&dir);
+    // Without clearance every socket takes exactly the volume its peg adds.
+    args["spec"]["clearanceMm"] = json!(0);
+    let result = call("add_connectors", args).unwrap();
+    let parts = result["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 3);
+    let total: f64 = parts.iter().map(|p| p["volumeMm3"].as_f64().unwrap()).sum();
+    assert!((total - 27000.0).abs() < 1e-3, "{total}");
+    for part in parts {
+        assert_eq!(part["watertight"], true);
+        let source = load(&dir.0.join("connected").join(part["file"].as_str().unwrap()));
+        splitter_testkit::assert_watertight(&source.mesh(&source.objects[0]).unwrap());
+    }
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn a_part_without_selected_face_is_passed_through() {
+    let dir = TestDir::new("connect-pass");
+    let mut args = three_part_args(&dir);
+    let first = args["pairs"][0].clone();
+    args["pairs"] = json!([first]);
+    let result = call("add_connectors", args.clone()).unwrap();
+    let parts = result["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 3);
+    let untouched: Vec<_> = args["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| {
+            !p["caps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["capId"] == first["capA"] || c["capId"] == first["capB"])
+        })
+        .map(|(i, p)| (i, p["input"].as_str().unwrap().to_owned()))
+        .collect();
+    assert_eq!(untouched.len(), 1);
+    let (index, input) = &untouched[0];
+    let copied = dir
+        .0
+        .join("connected")
+        .join(parts[*index]["file"].as_str().unwrap());
+    assert_eq!(
+        std::fs::read(copied).unwrap(),
+        std::fs::read(input).unwrap()
+    );
+}
