@@ -889,6 +889,7 @@ export const fr: Translations = {
   trashFolderQuestion: "Mettre « {name} » à la corbeille ?",
   trashFolderSubfolders: { one: "{count} sous-dossier", other: "{count} sous-dossiers" },
   trashFolderModels: { one: "{count} modèle va dans la corbeille de l’application (7 jours, récupérable)", other: "{count} modèles vont dans la corbeille de l’application (7 jours, récupérables)" },
+  trashFolderModelsWithSubfolders: { one: "{count} modèle, y compris ceux des sous-dossiers, va dans la corbeille de l’application (7 jours, récupérable)", other: "{count} modèles, y compris ceux des sous-dossiers, vont dans la corbeille de l’application (7 jours, récupérables)" },
   trashFolderOthers: { one: "{count} autre fichier (p. ex. images, notes) reste sur le disque et n’est pas touché", other: "{count} autres fichiers (p. ex. images, notes) restent sur le disque et ne sont pas touchés" },
   trashFolderOthersAtLeast: { one: "au moins {count} autre fichier (p. ex. images, notes) reste sur le disque et n’est pas touché", other: "au moins {count} autres fichiers (p. ex. images, notes) restent sur le disque et ne sont pas touchés" },
   trashFolderEmptyNote: "Le dossier lui-même n’est supprimé du disque que lorsqu’il est vide.",

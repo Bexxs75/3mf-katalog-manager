@@ -39,7 +39,7 @@ export function FolderTrashDialog({ folderId, name, onClose, onTrashed, returnFo
       : summary && <>
         <ul className="list-disc pl-5 space-y-1">
           <li>{formatCount(t('trashFolderSubfolders'), summary.subfolderCount)}</li>
-          <li>{formatCount(t('trashFolderModels'), summary.modelCount)}</li>
+          <li>{formatCount(t(summary.subfolderCount > 0 ? 'trashFolderModelsWithSubfolders' : 'trashFolderModels'), summary.modelCount)}</li>
           {summary.otherFileCount > 0 && <li>{formatCount(t(summary.otherFileCountTruncated ? 'trashFolderOthersAtLeast' : 'trashFolderOthers'), summary.otherFileCount)}</li>}
         </ul>
         <p>{t(isReadOnly() ? 'trashFolderWebNote' : 'trashFolderEmptyNote')}</p>

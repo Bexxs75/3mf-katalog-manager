@@ -889,6 +889,7 @@ export const en: Translations = {
   trashFolderQuestion: "Move “{name}” to the trash?",
   trashFolderSubfolders: { one: "{count} subfolder", other: "{count} subfolders" },
   trashFolderModels: { one: "{count} model goes to the app trash (7 days, restorable)", other: "{count} models go to the app trash (7 days, restorable)" },
+  trashFolderModelsWithSubfolders: { one: "{count} model, including those in subfolders, goes to the app trash (7 days, restorable)", other: "{count} models, including those in subfolders, go to the app trash (7 days, restorable)" },
   trashFolderOthers: { one: "{count} other file (e.g. images, notes) stays on disk and is not touched", other: "{count} other files (e.g. images, notes) stay on disk and are not touched" },
   trashFolderOthersAtLeast: { one: "at least {count} other file (e.g. images, notes) stays on disk and is not touched", other: "at least {count} other files (e.g. images, notes) stay on disk and are not touched" },
   trashFolderEmptyNote: "The folder itself is only removed from disk once it is empty.",

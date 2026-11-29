@@ -889,6 +889,7 @@ export const de: Translations = {
   trashFolderQuestion: "„{name}“ in den Papierkorb legen?",
   trashFolderSubfolders: { one: "{count} Unterordner", other: "{count} Unterordner" },
   trashFolderModels: { one: "{count} Modell kommt in den App-Papierkorb (7 Tage, wiederherstellbar)", other: "{count} Modelle kommen in den App-Papierkorb (7 Tage, wiederherstellbar)" },
+  trashFolderModelsWithSubfolders: { one: "{count} Modell, einschließlich der Modelle in Unterordnern, kommt in den App-Papierkorb (7 Tage, wiederherstellbar)", other: "{count} Modelle, einschließlich der Modelle in Unterordnern, kommen in den App-Papierkorb (7 Tage, wiederherstellbar)" },
   trashFolderOthers: { one: "{count} andere Datei (z. B. Bilder, Notizen) bleibt auf der Festplatte liegen und wird nicht angefasst", other: "{count} andere Dateien (z. B. Bilder, Notizen) bleiben auf der Festplatte liegen und werden nicht angefasst" },
   trashFolderOthersAtLeast: { one: "mindestens {count} andere Datei (z. B. Bilder, Notizen) bleibt auf der Festplatte liegen und wird nicht angefasst", other: "mindestens {count} andere Dateien (z. B. Bilder, Notizen) bleiben auf der Festplatte liegen und werden nicht angefasst" },
   trashFolderEmptyNote: "Der Ordner selbst wird erst von der Festplatte entfernt, wenn er leer ist.",

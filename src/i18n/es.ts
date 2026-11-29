@@ -889,6 +889,7 @@ export const es: Translations = {
   trashFolderQuestion: "¿Mover «{name}» a la papelera?",
   trashFolderSubfolders: { one: "{count} subcarpeta", other: "{count} subcarpetas" },
   trashFolderModels: { one: "{count} modelo va a la papelera de la aplicación (7 días, recuperable)", other: "{count} modelos van a la papelera de la aplicación (7 días, recuperables)" },
+  trashFolderModelsWithSubfolders: { one: "{count} modelo, incluidos los de las subcarpetas, va a la papelera de la aplicación (7 días, recuperable)", other: "{count} modelos, incluidos los de las subcarpetas, van a la papelera de la aplicación (7 días, recuperables)" },
   trashFolderOthers: { one: "{count} otro archivo (p. ej. imágenes, notas) permanece en el disco y no se toca", other: "{count} otros archivos (p. ej. imágenes, notas) permanecen en el disco y no se tocan" },
   trashFolderOthersAtLeast: { one: "al menos {count} otro archivo (p. ej. imágenes, notas) permanece en el disco y no se toca", other: "al menos {count} otros archivos (p. ej. imágenes, notas) permanecen en el disco y no se tocan" },
   trashFolderEmptyNote: "La propia carpeta solo se elimina del disco cuando está vacía.",

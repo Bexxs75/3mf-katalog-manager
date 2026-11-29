@@ -899,6 +899,7 @@ export interface Translations {
   trashFolderQuestion: string;
   trashFolderSubfolders: PluralForms;
   trashFolderModels: PluralForms;
+  trashFolderModelsWithSubfolders: PluralForms;
   trashFolderOthers: PluralForms;
   trashFolderOthersAtLeast: PluralForms;
   trashFolderEmptyNote: string;
