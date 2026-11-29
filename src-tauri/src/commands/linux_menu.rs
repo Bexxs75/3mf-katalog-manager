@@ -32,6 +32,10 @@ struct Context {
 }
 
 fn context() -> Option<Context> {
+    // A test build must never write or rewrite the start-menu entry of the real app.
+    if crate::testbuild::active() {
+        return None;
+    }
     let appimage_env = std::env::var("APPIMAGE").ok();
     let appimage =
         menu::appimage_path(cfg!(target_os = "linux"), appimage_env.as_deref())?.to_string();

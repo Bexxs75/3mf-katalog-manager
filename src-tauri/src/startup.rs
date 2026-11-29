@@ -101,6 +101,10 @@ pub fn create_window(app: &tauri::App) -> tauri::Result<()> {
     let maximized = saved.unwrap_or(config.maximized);
     app.manage(WantMaximized(maximized));
     let window = tauri::WebviewWindowBuilder::from_config(app, config)?
+        .title(crate::testbuild::window_title(
+            &config.title,
+            &app.config().identifier,
+        ))
         .maximized(maximized)
         .visible(false)
         .background_color(background(&marker, None))
