@@ -1,5 +1,5 @@
 //! Fit commands keep geometry types out of the catalog's protocol dependency.
-use crate::CapInfo;
+use crate::{CapInfo, ConnectorCount, ConnectorSpec, PlannedPair, RimSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -14,6 +14,41 @@ pub struct FitToPrinterArgs {
     /// JSON in splitter_fit::FitOptions format; omitted fields use its defaults.
     #[serde(default = "empty_options")]
     pub options: Value,
+    /// `plan_fit` only: also plan connectors on every cut face, as `add_connectors` would set
+    /// them on the parts this plan gives, and report whether that works.
+    #[serde(default)]
+    pub connectors: Option<FitConnectors>,
+    /// Write 3MF parts even for an STL source (connectors need them).
+    #[serde(default)]
+    pub project_parts: bool,
+}
+
+/// The connector settings of `add_connectors` without the parts and faces.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FitConnectors {
+    pub spec: ConnectorSpec,
+    #[serde(default)]
+    pub count: ConnectorCount,
+    #[serde(default = "crate::add_connectors::wall")]
+    pub min_wall_mm: f64,
+    #[serde(default = "crate::add_connectors::spacing")]
+    pub min_spacing_mm: f64,
+    #[serde(default)]
+    pub rim: Option<RimSpec>,
+}
+
+/// Connectors planned on the parts of a fit plan, in model coordinates.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FitConnectorPlan {
+    pub pairs: Vec<PlannedPair>,
+    /// Detail key of the reason the connectors cannot be set this way; the plan itself stays valid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The part (index in the plan's part order over all objects) the reason concerns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_part: Option<usize>,
 }
 fn empty_options() -> Value {
     serde_json::json!({})
@@ -68,6 +103,8 @@ pub struct FitToPrinterResult {
     pub parts: usize,
     pub plans: Vec<FitObjectPlan>,
     pub files: Vec<FitPartInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connectors: Option<FitConnectorPlan>,
 }
 
 #[cfg(test)]
@@ -81,12 +118,14 @@ mod tests {
         .unwrap();
         assert_eq!(args.options, serde_json::json!({}));
         assert!(args.output_dir.is_none());
+        assert!(args.connectors.is_none() && !args.project_parts);
         let result = FitToPrinterResult {
             run_id: "run".into(),
             already_fits: true,
             parts: 0,
             plans: vec![],
             files: vec![],
+            connectors: None,
         };
         let wire = serde_json::to_value(&result).unwrap();
         assert_eq!(wire["alreadyFits"], true);

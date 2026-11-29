@@ -3,9 +3,10 @@ import { useT } from '../../i18n/LanguageContext';
 import { runSplitOp, type ConnectorSourcePart, type SplitOutput } from '../../lib/api/splitter';
 import { toAppError, type AppError } from '../../lib/errors';
 import {
-  autoSize, connectorSettings, extentAlong, facePairs, FIT_CLEARANCE_MM, markersOf, plainCaps,
+  autoSize, connectorSettings, extentAlong, facePairs, FIT_CLEARANCE_MM, markersOf, requestParts,
   type ConnectorChoice, type ConnectorFit, type ConnectorKind, type ConnectorMarker,
 } from '../../lib/connectorPlan';
+import { extentOnBed, rowsOf3mf } from '../../lib/fitPlanView';
 import type { Vec3 } from '../../lib/splitPlanes';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
@@ -18,7 +19,7 @@ const PLAN_DELAY_MS = 350;
 
 type Plan = { status: 'idle' } | { status: 'running' } | { status: 'ready'; markers: ConnectorMarker[]; faces: number } | { status: 'failed'; error: AppError };
 
-const KINDS: { id: ConnectorKind; label: TextKey; hint: TextKey; icon: ReactNode }[] = [
+export const KINDS: { id: ConnectorKind; label: TextKey; hint: TextKey; icon: ReactNode }[] = [
   { id: 'pin', label: 'splitConnKindPin', hint: 'splitConnKindPinHint', icon: <>
     <path d="M3 5h12v14H3z" /><path d="M21 5h10v14H21z" /><path d="M15 10h9v4h-9" /><path d="M21 9.5h3.5v5H21" strokeDasharray="1.5 1.5" />
   </> },
@@ -29,9 +30,12 @@ const KINDS: { id: ConnectorKind; label: TextKey; hint: TextKey; icon: ReactNode
     <path d="M3 5h12v3h3v8h-3v3H3z" /><path d="M31 5H20v3h-1.5v8H20v3h11z" />
   </> },
 ];
-const FITS: { id: ConnectorFit; label: TextKey }[] = [
+export const FITS: { id: ConnectorFit; label: TextKey }[] = [
   { id: 'loose', label: 'splitConnFitLoose' }, { id: 'normal', label: 'splitConnFitNormal' }, { id: 'tight', label: 'splitConnFitTight' },
 ];
+
+/** A picture tile that holds a visually hidden radio button. */
+export const tile = 'flex gap-2 items-start p-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] cursor-pointer hover:border-[var(--accent)] has-[:checked]:border-[var(--accent)] has-[:checked]:bg-[var(--accent-soft)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--accent)]';
 
 /**
  * Connectors for all cut faces of the last result in one run: the kind as three pictures, the fit
@@ -50,7 +54,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   const operation = useSplitOperation(fileId, onBusy);
   const parts = useMemo(() => !source ? [] : 'files' in source
     ? source.connectorParts.length ? source.connectorParts : source.files.map(file => ({ file, partId: null, caps: [] } as ConnectorSourcePart))
-    : source.parts.map(p => ({ file: p.file ?? '', partId: p.partId ?? null, objectId: p.objectId, caps: p.caps ?? [] })), [source]);
+    : source.parts.map((p): ConnectorSourcePart => ({ file: p.file ?? '', partId: p.partId ?? null, objectId: p.objectId, caps: p.caps ?? [] })), [source]);
   const sizes = useMemo(() => parts.map((part, index): Vec3 | null => {
     if (!source) return null;
     if ('files' in source) return source.fileInfo?.find(info => info.file === part.file)?.sizeMm ?? null;
@@ -73,7 +77,14 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   useEffect(() => { setExcluded(new Set()); }, [source]);
 
   const pairs = allPairs.filter(pair => !excluded.has(pair.capA));
-  const thickness = Math.min(Infinity, ...pairs.flatMap(pair => [pair.partA, pair.partB].map(i => sizes[i] ? extentAlong(sizes[i]!, pair.normal) : Infinity)));
+  // A part on the bed has its box in bed coordinates; the face normal is turned onto the bed first.
+  const extent = (i: number, normal: Vec3) => {
+    const size = sizes[i];
+    if (!size) return Infinity;
+    const placement = parts[i].placement;
+    return placement ? extentOnBed(size, rowsOf3mf(placement), normal) : extentAlong(size, normal);
+  };
+  const thickness = Math.min(Infinity, ...pairs.flatMap(pair => [pair.partA, pair.partB].map(i => extent(i, pair.normal))));
   const auto = autoSize(pairs.length ? Math.min(...pairs.map(pair => pair.areaMm2)) : 0, thickness);
   // Clearances follow the fit until the user types an own value.
   const choice: ConnectorChoice = {
@@ -82,11 +93,14 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   };
   const settings = connectorSettings(choice, auto);
   const usable = parts.filter(part => part.file && part.partId);
-  const ready = !!source && pairs.length > 0 && usable.length >= 2;
+  // After fitting, the engine lays the parts on the same printer's bed again.
+  const fitted = source && 'files' in source ? source.fit : undefined;
+  const ready = !!source && pairs.length > 0 && usable.length >= 2 && (!('files' in source && source.placedOnBed) || !!fitted);
   const request = ready ? {
-    parts: usable.map(part => ({ input: `session:${source.sessionId}/${part.file}`, partId: part.partId!, objectId: part.objectId, caps: plainCaps(part.caps) })),
+    parts: requestParts(source.sessionId, usable),
     pairs: pairs.map(({ capA, capB }) => ({ capA, capB })),
     ...settings,
+    ...(fitted && { printerId: fitted.printerId, marginMm: fitted.marginMm, upright: fitted.upright }),
   } : null;
   const requestKey = request ? JSON.stringify(request) : '';
 
@@ -130,7 +144,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   const embedded = useToolAction('connectors', operation.busy || !ready || refused, () => void run());
 
   if (!source) return <div className="space-y-3 text-small"><p>{t('splitFirstCut')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
-  if ('files' in source && source.placedOnBed) return <div className="space-y-3 text-small"><p role="note">{t('splitConnAfterFit')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
+  if ('files' in source && source.placedOnBed && !fitted) return <div className="space-y-3 text-small"><p role="note">{t('splitConnAfterFit')}</p><button className={catalogActionButton} onClick={onPlane}>{t('splitToolPlane')}</button></div>;
 
   const mm = (v: number) => num(v, 1);
   const rim = settings.rim;
@@ -140,12 +154,12 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   ].filter(Boolean).join(' · ');
   const setValue = (key: keyof ConnectorChoice['custom']) => (value: number) => setCustom(previous => ({ ...previous, [key]: value }));
   const partName = (index: number) => t('splitSimplePart').replace('{0}', String('files' in source ? source.files.indexOf(parts[index].file) + 1 : index + 1));
-  const tile = 'flex gap-2 items-start p-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] cursor-pointer hover:border-[var(--accent)] has-[:checked]:border-[var(--accent)] has-[:checked]:bg-[var(--accent-soft)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--accent)]';
   const clearance = settings.spec.clearanceMm;
   const axial = settings.spec.axialClearanceMm ?? clearance;
 
   return <div className="space-y-3 text-small">
     <p className="m-0 text-[var(--ink-2)]">{t('splitConnIntroAll')}</p>
+    {fitted && <p role="note" className="m-0">{t('splitConnAfterFitBed')}</p>}
     {!allPairs.length && <p role="note" className="m-0">{t('splitCapsMissing')}</p>}
     <OperationStatus {...operation} />
     <form onSubmit={e => { e.preventDefault(); void run(); }}>

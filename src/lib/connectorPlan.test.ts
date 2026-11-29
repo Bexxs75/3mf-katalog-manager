@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConnectorSourcePart } from './api/splitter';
-import { autoSize, connectorSettings, extentAlong, facePairs, FIT_CLEARANCE_MM, markersOf, plainCaps, type ConnectorChoice } from './connectorPlan';
+import { autoSize, connectorReasonKey, connectorSettings, extentAlong, facePairs, fitConnectorParts, FIT_CLEARANCE_MM, markersOf, plainCaps, requestParts, type ConnectorChoice } from './connectorPlan';
 
 const cap = (capId: string, partId: string, otherCap: string, areaMm2 = 400, normal: [number, number, number] = [0, 0, 1]) =>
   ({ capId, plane: 0, areaMm2, centroid: [0, 0, 0] as [number, number, number], normal, pair: { partId, capId: otherCap } });
@@ -98,5 +98,16 @@ describe('markers', () => {
   });
   it('drops the display label of the fit planner from caps', () => {
     expect(plainCaps([{ ...cap('ab', 'b', 'ba'), label: 'A1' } as never])).toEqual([cap('ab', 'b', 'ba')]);
+  });
+});
+
+describe('fit sources', () => {
+  it('names the reasons of the engine and requests parts with their placement', () => {
+    expect(connectorReasonKey('connector_placement_blocked')).toBe('splitterErrConnectorPlacement');
+    expect(connectorReasonKey('something_else')).toBe('splitterErrGeometryFailed');
+    const cap = { capId: 'c', plane: 0, areaMm2: 1, centroid: [0, 0, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number], pair: null };
+    const parts = fitConnectorParts({ runId: 'r', alreadyFits: false, parts: 1, plans: [], files: [{ file: 'part-01.3mf', partId: 'p', objectId: 3, placement: [1], caps: [{ ...cap, label: 'A1' }] }] });
+    expect(parts).toEqual([{ file: 'part-01.3mf', partId: 'p', objectId: 3, caps: [cap], placement: [1] }]);
+    expect(requestParts('s', [...parts, { file: '', partId: null, caps: [] }])).toEqual([{ input: 'session:s/part-01.3mf', partId: 'p', objectId: 3, caps: [cap], placement: [1] }]);
   });
 });

@@ -1,13 +1,13 @@
 //! Fit planning and execution through the kernel, preserving project and paint data.
-use crate::{caps, geometry, jobs, mesh_io, project, ProgressSink};
+use crate::{bed, caps, geometry, jobs, mesh_io, ops_add_connectors, project, ProgressSink};
 use serde_json::{json, Value};
 use splitter_3mf::{transform::Transform, Document};
 use splitter_fit::{CutPlan, FitOptions, PlanWarning, PrinterSpec, Slicer};
 use splitter_kernel::{CapAttr, FaceTag, GeomKernel, OwnPlaneKernel, Piece};
 use splitter_mesh::Mesh;
 use splitter_protocol::{
-    EngineError, ErrorKind, FitCapInfo, FitObjectPlan, FitPartGeometry, FitPartInfo,
-    FitToPrinterArgs, FitToPrinterResult, MAX_PARTS,
+    add_connectors as wire, EngineError, ErrorKind, FitCapInfo, FitConnectorPlan, FitConnectors,
+    FitObjectPlan, FitPartGeometry, FitPartInfo, FitToPrinterArgs, FitToPrinterResult, MAX_PARTS,
 };
 use std::{
     cell::RefCell,
@@ -167,15 +167,6 @@ impl Slicer for Executor<'_> {
     }
 }
 
-fn placement(p: &splitter_fit::Placement) -> Transform {
-    let r = p.rotation;
-    let t = p.translation;
-    Transform([
-        r[0][0], r[1][0], r[2][0], r[0][1], r[1][1], r[2][1], r[0][2], r[1][2], r[2][2], t[0],
-        t[1], t[2],
-    ])
-}
-
 fn validate_options(o: &FitOptions) -> Result<(), EngineError> {
     if o.max_parts == 0 || o.max_parts > MAX_PARTS {
         return Err(EngineError::new(ErrorKind::TooManyParts).param("max", MAX_PARTS));
@@ -208,6 +199,7 @@ pub(crate) fn run(
     cancel: &AtomicBool,
     progress: &mut ProgressSink<'_>,
 ) -> Result<Value, EngineError> {
+    let printer_json = args.printer.clone();
     let printer: PrinterSpec = serde_json::from_value(args.printer)
         .map_err(|_| EngineError::new(ErrorKind::BadRequest).detail("invalid_printer"))?;
     printer.validate().map_err(|e| {
@@ -233,6 +225,8 @@ pub(crate) fn run(
     let is_project = Path::new(&args.input)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("3mf"));
+    // Connectors work on 3MF parts only, so a fit for them writes 3MF even for an STL source.
+    let write_3mf = is_project || args.project_parts;
     if !is_project
         && !Path::new(&args.input)
             .extension()
@@ -340,79 +334,38 @@ pub(crate) fn run(
             })
             .collect(),
         files: vec![],
+        connectors: None,
     };
-    if preview || already_fits {
+    if already_fits {
         return Ok(json!(result));
     }
-    let mut split_parts = Vec::new();
-    let mut pieces = Vec::new();
-    let mut placements = Vec::new();
-    let mut ids = Vec::new();
-    let mut labels = Vec::new();
-    for ((object, mesh), plan) in objects.iter().zip(meshes).zip(&plans) {
-        progress.set_stage("cut");
-        progress.report(pieces.len() as u64, Some(total as u64));
-        jobs::check_cancel(cancel)?;
-        let executor = Executor {
-            kernel: &kernel,
-            cancel,
-            plan,
-            attrs: RefCell::new(Attributes::default()),
-        };
-        let encoded = executor.attrs.borrow_mut().encode(Piece::from_mesh(mesh));
-        let execution = splitter_fit::execute_plan(plan, &encoded, &executor, 0);
-        jobs::check_cancel(cancel)?;
-        let executed = execution.map_err(|_| failed("execute_plan_failed"))?;
-        let mut object_pieces = Vec::new();
-        for (i, mesh) in executed.into_iter().enumerate() {
-            let piece = executor.attrs.borrow().decode(mesh);
-            let mut regions = caps::regions_with(&piece, i, |n| {
-                plan.faces
-                    .iter()
-                    .find(|f| f.number == n)
-                    .expect("plan face")
-                    .cut
-            });
-            let prefix = format!("{run_id}/{}", object.object_id);
-            for (_, cap) in &mut regions {
-                cap.cap_id = format!("{prefix}/{}", cap.cap_id);
+    if preview {
+        // Connectors need the real cut faces: cut in memory, write nothing.
+        if let Some(connectors) = &args.connectors {
+            if plans.iter().all(|p| p.all_fit) {
+                let executed = execute(
+                    &doc, &objects, meshes, &plans, &kernel, &printer, cancel, progress, &run_id,
+                )?;
+                let upright = options.orientation == splitter_fit::OrientationMode::Fixed;
+                result.connectors = Some(plan_connectors(
+                    &executed,
+                    connectors,
+                    printer_json,
+                    upright,
+                    cancel,
+                )?);
             }
-            let part_labels = regions
-                .iter()
-                .map(|(number, cap)| {
-                    let face = plan.faces.iter().find(|f| f.number == *number).unwrap();
-                    let side = if splitter_fit::geom::dot(cap.normal, face.normal) > 0.0 {
-                        "A"
-                    } else {
-                        "B"
-                    };
-                    format!("{side}{number}")
-                })
-                .collect::<Vec<_>>();
-            let mesh = project::from_shared(piece.mesh);
-            split_parts.push(project::split_part(&doc, object, &mesh)?);
-            placements.push(placement(
-                plan.parts[i].placement.as_ref().expect("all parts fit"),
-            ));
-            let mut placed = mesh.clone();
-            project::transform(&mut placed, *placements.last().expect("placement"));
-            if !fits_placed(&placed, &printer) {
-                return Err(failed("part_does_not_fit")
-                    .param("objectId", object.object_id)
-                    .param("part", i));
-            }
-            ids.push(object.object_id);
-            labels.push(part_labels);
-            object_pieces.push(geometry::Piece {
-                part_id: format!("{prefix}/part-{i}"),
-                caps: regions.into_iter().map(|(_, cap)| cap).collect(),
-                mesh,
-                sides: vec![],
-            });
         }
-        caps::pair(&mut object_pieces);
-        pieces.extend(object_pieces);
+        return Ok(json!(result));
     }
+    let Executed {
+        split_parts,
+        pieces,
+        labels,
+        placements,
+    } = execute(
+        &doc, &objects, meshes, &plans, &kernel, &printer, cancel, progress, &run_id,
+    )?;
     let (mut split_doc, report) = splitter_3mf::split::apply_split(
         doc,
         &split_parts,
@@ -429,7 +382,7 @@ pub(crate) fn run(
         .iter()
         .map(|p| (p.object_id, p.origin_transform.then(&placements[p.part])))
         .collect();
-    set_transforms(&mut split_doc, &transforms)?;
+    project::set_transforms(&mut split_doc, &transforms)?;
     let generated = report.parts.iter().map(|p| p.object_id).collect();
     let output = output.expect("execution output");
     let mut created = Vec::new();
@@ -440,11 +393,11 @@ pub(crate) fn run(
             let name = format!(
                 "part-{:02}.{}",
                 i + 1,
-                if is_project { "3mf" } else { "stl" }
+                if write_3mf { "3mf" } else { "stl" }
             );
             let mut placed = piece.mesh.clone();
             project::transform(&mut placed, placements[i]);
-            let bytes = if is_project {
+            let bytes = if write_3mf {
                 let keep = report
                     .parts
                     .iter()
@@ -476,7 +429,7 @@ pub(crate) fn run(
                     file: name,
                     part_id: Some(piece.part_id.clone()),
                     // The id the written part file uses, so later steps (connectors) find the object again.
-                    object_id: is_project
+                    object_id: write_3mf
                         .then(|| {
                             report
                                 .parts
@@ -529,74 +482,177 @@ pub(crate) fn run(
 
 fn fits_placed(mesh: &geometry::Mesh, printer: &PrinterSpec) -> bool {
     let m = mesh_io::measure(mesh);
-    let eps = 1e-6;
-    if m.bbox_min[2].abs() > eps || m.bbox_max[2] > printer.height + eps {
-        return false;
-    }
-    let lo = [
-        m.bbox_min[0] - printer.margin,
-        m.bbox_min[1] - printer.margin,
-    ];
-    let hi = [
-        m.bbox_max[0] + printer.margin,
-        m.bbox_max[1] + printer.margin,
-    ];
-    let inside = match printer.bed {
-        splitter_fit::BedShape::Rect { width, depth } => {
-            lo[0] >= -eps && lo[1] >= -eps && hi[0] <= width + eps && hi[1] <= depth + eps
-        }
-        splitter_fit::BedShape::Circle { diameter } => [lo[0], hi[0]].iter().all(|x| {
-            [lo[1], hi[1]]
-                .iter()
-                .all(|y| x * x + y * y <= diameter * diameter / 4.0 + eps)
-        }),
-    };
-    inside
-        && printer
-            .keep_outs
-            .iter()
-            .all(|k| splitter_fit::printer::overlap_area(&k.outline, [lo, hi]) <= eps)
+    bed::fits_box(m.bbox_min, m.bbox_max, printer)
 }
 
-fn set_transforms(
-    doc: &mut Document,
-    transforms: &BTreeMap<u32, Transform>,
-) -> Result<(), EngineError> {
-    let root = doc.root_model_path().to_owned();
-    let model = doc.model_mut(&root).expect("root model");
-    let unit = model.unit().to_mm();
-    for item in model.build_mut().elements_mut() {
-        if let Some(t) = item
-            .attr("objectid")
-            .and_then(|s| s.parse().ok())
-            .and_then(|id| transforms.get(&id))
-        {
-            let mut t = *t;
-            for x in &mut t.0[9..] {
-                *x /= unit;
+/// The parts of every object's plan, cut in model coordinates, with numbered and paired caps.
+struct Executed {
+    split_parts: Vec<splitter_3mf::SplitPart>,
+    pieces: Vec<geometry::Piece>,
+    labels: Vec<Vec<String>>,
+    /// Model -> bed, per part.
+    placements: Vec<Transform>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute(
+    doc: &Document,
+    objects: &[splitter_3mf::document::BuildObject],
+    meshes: Vec<Mesh>,
+    plans: &[CutPlan],
+    kernel: &dyn GeomKernel,
+    printer: &PrinterSpec,
+    cancel: &AtomicBool,
+    progress: &mut ProgressSink<'_>,
+    run_id: &str,
+) -> Result<Executed, EngineError> {
+    let total: usize = plans.iter().map(|p| p.parts.len()).sum();
+    let mut split_parts = Vec::new();
+    let mut pieces = Vec::new();
+    let mut placements = Vec::new();
+    let mut labels = Vec::new();
+    for ((object, mesh), plan) in objects.iter().zip(meshes).zip(plans) {
+        progress.set_stage("cut");
+        progress.report(pieces.len() as u64, Some(total as u64));
+        jobs::check_cancel(cancel)?;
+        let executor = Executor {
+            kernel,
+            cancel,
+            plan,
+            attrs: RefCell::new(Attributes::default()),
+        };
+        let encoded = executor.attrs.borrow_mut().encode(Piece::from_mesh(mesh));
+        let execution = splitter_fit::execute_plan(plan, &encoded, &executor, 0);
+        jobs::check_cancel(cancel)?;
+        let executed = execution.map_err(|_| failed("execute_plan_failed"))?;
+        let mut object_pieces = Vec::new();
+        for (i, mesh) in executed.into_iter().enumerate() {
+            let piece = executor.attrs.borrow().decode(mesh);
+            let mut regions = caps::regions_with(&piece, i, |n| {
+                plan.faces
+                    .iter()
+                    .find(|f| f.number == n)
+                    .expect("plan face")
+                    .cut
+            });
+            let prefix = format!("{run_id}/{}", object.object_id);
+            for (_, cap) in &mut regions {
+                cap.cap_id = format!("{prefix}/{}", cap.cap_id);
             }
-            item.set_attr("transform", t.to_string());
+            let part_labels = regions
+                .iter()
+                .map(|(number, cap)| {
+                    let face = plan.faces.iter().find(|f| f.number == *number).unwrap();
+                    let side = if splitter_fit::geom::dot(cap.normal, face.normal) > 0.0 {
+                        "A"
+                    } else {
+                        "B"
+                    };
+                    format!("{side}{number}")
+                })
+                .collect::<Vec<_>>();
+            let mesh = project::from_shared(piece.mesh);
+            split_parts.push(project::split_part(doc, object, &mesh)?);
+            placements.push(bed::transform_of(
+                plan.parts[i].placement.as_ref().expect("all parts fit"),
+            ));
+            let mut placed = mesh.clone();
+            project::transform(&mut placed, *placements.last().expect("placement"));
+            if !fits_placed(&placed, printer) {
+                return Err(failed("part_does_not_fit")
+                    .param("objectId", object.object_id)
+                    .param("part", i));
+            }
+            labels.push(part_labels);
+            object_pieces.push(geometry::Piece {
+                part_id: format!("{prefix}/part-{i}"),
+                caps: regions.into_iter().map(|(_, cap)| cap).collect(),
+                mesh,
+                sides: vec![],
+            });
+        }
+        caps::pair(&mut object_pieces);
+        pieces.extend(object_pieces);
+    }
+    Ok(Executed {
+        split_parts,
+        pieces,
+        labels,
+        placements,
+    })
+}
+
+/// Plans connectors on every shared cut face of the executed parts, as `add_connectors` would
+/// set them on the written files. A reason they cannot be set this way is part of the answer.
+fn plan_connectors(
+    executed: &Executed,
+    settings: &FitConnectors,
+    printer: Value,
+    upright: bool,
+    cancel: &AtomicBool,
+) -> Result<FitConnectorPlan, EngineError> {
+    let pieces = &executed.pieces;
+    let mut pairs = Vec::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        for cap in &piece.caps {
+            let Some(other) = &cap.pair else { continue };
+            if pieces
+                .iter()
+                .position(|p| p.part_id == other.part_id)
+                .is_some_and(|j| j > i)
+            {
+                pairs.push(wire::ConnectorPair {
+                    cap_a: cap.cap_id.clone(),
+                    cap_b: other.cap_id.clone(),
+                    positions: None,
+                });
+            }
         }
     }
-    if let Some(bytes) = doc.package.get(splitter_3mf::split::SPLIT_INFO) {
-        let mut info: Value =
-            serde_json::from_slice(bytes).map_err(|_| failed("invalid_split_info"))?;
-        if let Some(parts) = info["parts"].as_array_mut() {
-            for part in parts {
-                if let Some(t) = part["object_id"]
-                    .as_u64()
-                    .and_then(|id| transforms.get(&(id as u32)))
-                {
-                    part["transform"] = json!(t.0);
-                }
-            }
-        }
-        doc.package.set(
-            splitter_3mf::split::SPLIT_INFO,
-            serde_json::to_vec(&info).expect("split info"),
-        );
+    let args = wire::AddConnectorsArgs {
+        parts: pieces
+            .iter()
+            .zip(&executed.placements)
+            .map(|(p, t)| wire::ConnectorInput {
+                input: String::new(),
+                object_id: None,
+                part_id: p.part_id.clone(),
+                caps: p.caps.clone(),
+                placement: Some(t.0),
+            })
+            .collect(),
+        output_dir: String::new(),
+        pairs,
+        spec: settings.spec.clone(),
+        count: settings.count.clone(),
+        min_wall_mm: settings.min_wall_mm,
+        min_spacing_mm: settings.min_spacing_mm,
+        rim: settings.rim.clone(),
+        printer: Some(printer),
+        upright,
+    };
+    let meshes = pieces
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            (
+                i,
+                splitter_mesh::weld_vertices(&project::to_shared(&p.mesh), 0.0),
+            )
+        })
+        .collect();
+    match ops_add_connectors::plan_parts(&args, &meshes, cancel) {
+        Ok(pairs) => Ok(FitConnectorPlan {
+            pairs,
+            ..Default::default()
+        }),
+        Err(e) if e.code == ErrorKind::Cancelled => Err(e),
+        Err(e) => Ok(FitConnectorPlan {
+            pairs: vec![],
+            error: Some(e.detail.unwrap_or_else(|| e.message_key.clone())),
+            error_part: e.params.get("part").and_then(|p| p.parse().ok()),
+        }),
     }
-    Ok(())
 }
 
 #[cfg(all(test, feature = "manifold"))]

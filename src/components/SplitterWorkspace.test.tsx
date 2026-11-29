@@ -26,8 +26,8 @@ vi.mock('../lib/parseModelGeometry', () => ({
 }));
 // The 3D view is tested through its math; here it only has to receive the planes.
 vi.mock('./splitter/SplitPreview', () => ({
-  SplitPreview: ({ planes, selected, markers }: { planes: { origin: number[]; normal: number[] }[]; selected: number; markers?: unknown[] }) => (
-    <div data-testid="preview" data-planes={JSON.stringify(planes)} data-selected={selected} data-markers={JSON.stringify(markers ?? null)} />
+  SplitPreview: ({ planes, selected, markers, fitParts }: { planes: { origin: number[]; normal: number[] }[]; selected: number; markers?: unknown[]; fitParts?: unknown[] }) => (
+    <div data-testid="preview" data-planes={JSON.stringify(planes)} data-selected={selected} data-markers={JSON.stringify(markers ?? null)} data-fit-parts={fitParts?.length ?? 0} />
   ),
 }));
 
@@ -286,6 +286,34 @@ it('shows the planned connector positions on the cut parts before anything is ca
   // Leaving the step takes the markers away again.
   fireEvent.click(screen.getByRole('button', { name: de.splitTaskChange }));
   await waitFor(() => expect(screen.getByTestId('preview').dataset.markers).toBe('null'));
+});
+
+it('shows a fit plan on the model and opens the connectors after fitting', async () => {
+  const { fit, source } = await import('./splitter/testSupport');
+  vi.mocked(invoke).mockImplementation(((command: string) => command === 'list_printers'
+    ? Promise.resolve([{ id: '91', name: 'Box', bedShape: 'rect', bedXMm: 200, bedYMm: 200, bedZMm: 200, keepOuts: [] }])
+    : Promise.resolve(new ArrayBuffer(0))) as unknown as typeof invoke);
+  const placement = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+  vi.mocked(splitter.runSplitOp).mockImplementation(((_: string, op: string) => Promise.resolve(op === 'plan_fit'
+    ? { sessionId: null, files: [], result: fit }
+    : op === 'fit_to_printer'
+      ? { sessionId: 'fit', files: source.files, result: { ...fit, files: source.connectorParts.map(part => ({ ...part, placement, caps: part.caps.map(cap => ({ ...cap, label: 'A12' })) })) } }
+      : { sessionId: null, files: [], result: { pairs: [] } })) as unknown as typeof splitter.runSplitOp);
+  open();
+  await screen.findByTestId('preview');
+  goTo(de.splitToolFit);
+  await screen.findByText('Box', { selector: 'option' });
+  fireEvent.click(screen.getByRole('button', { name: de.splitShowPlan }));
+  await waitFor(() => expect(screen.getByTestId('preview').dataset.fitParts).toBe('2'));
+  expect(planesOf()).toEqual([{ origin: [0, 0, 1], normal: [0, 0, 1] }]);
+  const runs = screen.getAllByRole('button', { name: de.splitRun });
+  fireEvent.click(runs[runs.length - 1]);
+  await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
+  fireEvent.click(screen.getByRole('button', { name: de.splitResultAddConnectors }));
+  expect(screen.getByRole('heading', { name: de.splitToolConnectors })).toBeInTheDocument();
+  expect(screen.getByText(de.splitConnAfterFitBed)).toBeInTheDocument();
+  // The connectors are planned on the fit plan's parts in the model.
+  expect(screen.getByTestId('preview').dataset.fitParts).toBe('2');
 });
 
 it('locks the other tools while a header mesh check is running', async () => {

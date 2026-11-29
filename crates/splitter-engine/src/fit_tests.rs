@@ -401,6 +401,8 @@ fn fit_cancellation_cleans_written_parts() {
         output_dir: Some(dir.0.join("out").to_string_lossy().into_owned()),
         printer: json!(printer()),
         options: options(),
+        connectors: None,
+        project_parts: false,
     };
     let error = crate::ops_fit_to_printer::run(args, false, 1024 * 1024, &cancel, &mut progress)
         .unwrap_err();

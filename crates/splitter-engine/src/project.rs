@@ -1,5 +1,6 @@
 //! Project adaptation stays here; the geometry backend only sees world-space meshes.
 use crate::geometry::Mesh;
+use serde_json::{json, Value};
 use splitter_3mf::document::{BuildObject, ResolvedObject};
 use splitter_3mf::model::Resource;
 use splitter_3mf::paint::{paint_kind, PaintKind};
@@ -7,7 +8,7 @@ use splitter_3mf::transform::Transform;
 use splitter_3mf::xml::{self, XmlNode};
 use splitter_3mf::{Document, SplitPart};
 use splitter_protocol::{EngineError, ErrorKind};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn invalid(_: splitter_3mf::Error) -> EngineError {
     EngineError::new(ErrorKind::MeshUnreadable).detail("invalid_project")
@@ -253,4 +254,47 @@ pub(crate) fn select(
     }
     out.write()
         .map_err(|_| EngineError::new(ErrorKind::Io).detail("project_write_failed"))
+}
+
+/// Sets the build transform (millimetres, source -> bed) of every listed object, also in the
+/// split information.
+pub(crate) fn set_transforms(
+    doc: &mut Document,
+    transforms: &BTreeMap<u32, Transform>,
+) -> Result<(), EngineError> {
+    let root = doc.root_model_path().to_owned();
+    let model = doc.model_mut(&root).expect("root model");
+    let unit = model.unit().to_mm();
+    for item in model.build_mut().elements_mut() {
+        if let Some(t) = item
+            .attr("objectid")
+            .and_then(|s| s.parse().ok())
+            .and_then(|id| transforms.get(&id))
+        {
+            let mut t = *t;
+            for x in &mut t.0[9..] {
+                *x /= unit;
+            }
+            item.set_attr("transform", t.to_string());
+        }
+    }
+    if let Some(bytes) = doc.package.get(splitter_3mf::split::SPLIT_INFO) {
+        let mut info: Value = serde_json::from_slice(bytes)
+            .map_err(|_| EngineError::new(ErrorKind::Io).detail("invalid_split_info"))?;
+        if let Some(parts) = info["parts"].as_array_mut() {
+            for part in parts {
+                if let Some(t) = part["object_id"]
+                    .as_u64()
+                    .and_then(|id| transforms.get(&(id as u32)))
+                {
+                    part["transform"] = json!(t.0);
+                }
+            }
+        }
+        doc.package.set(
+            splitter_3mf::split::SPLIT_INFO,
+            serde_json::to_vec(&info).expect("split info"),
+        );
+    }
+    Ok(())
 }

@@ -1,4 +1,4 @@
-import type { CapInfo, ConnectorSourcePart, SplitOpArgs } from './api/splitter';
+import type { CapInfo, ConnectorSourcePart, FitResult, SplitOpArgs } from './api/splitter';
 import type { Vec3 } from './splitPlanes';
 
 /** The three kinds the panel offers: a peg fixed to one part, a loose dowel, a ridge with groove. */
@@ -95,3 +95,27 @@ export function markersOf(plan: ConnectorPlan, sizeMm: number): ConnectorMarker[
 
 /** The caps as the engine wants them (the fit planner adds a display label the engine rejects). */
 export const plainCaps = (caps: CapInfo[]): CapInfo[] => caps.map(cap => { const { label: _label, ...plain } = cap as CapInfo & { label?: string }; return plain; });
+
+/** The default choice of the connector step for a kind and a fit, with everything else automatic. */
+export const simpleChoice = (kind: ConnectorKind, fit: ConnectorFit): ConnectorChoice => ({
+  kind, fit, shape: 'cylinder', withRim: false, custom: {}, count: { kind: 'area', cm2: 4 }, minWallMm: 1.2, minSpacingMm: 2,
+});
+
+/** The parts of a fit result as the connector step takes them: model-space caps and where each lies on the bed. */
+export const fitConnectorParts = (result: FitResult): ConnectorSourcePart[] =>
+  result.files.map(file => ({ file: file.file, partId: file.partId, objectId: file.objectId, caps: plainCaps(file.caps), placement: file.placement }));
+
+/** The `parts` of a connector request for files of the session `sessionId`. */
+export const requestParts = (sessionId: string, parts: ConnectorSourcePart[]): SplitOpArgs['add_connectors']['parts'] =>
+  parts.filter(part => part.file && part.partId).map(part => ({
+    input: `session:${sessionId}/${part.file}`, partId: part.partId!, objectId: part.objectId, caps: plainCaps(part.caps),
+    ...(part.placement && { placement: part.placement }),
+  }));
+
+const REASONS: Record<string, string> = {
+  rim_face_too_small: 'splitterErrRimFaceTooSmall', rim_depth_collision: 'splitterErrRimDepth',
+  connector_face_too_small: 'splitterErrConnectorFaceTooSmall', connector_collision: 'splitterErrConnectorCollision',
+  connector_placement_blocked: 'splitterErrConnectorPlacement',
+};
+/** The text key for the reason the engine gives when connectors do not work (as the app maps its errors). */
+export const connectorReasonKey = (detail: string | undefined): string => REASONS[detail ?? ''] ?? 'splitterErrGeometryFailed';
