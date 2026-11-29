@@ -400,7 +400,7 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
             let doc = threemf::parse_web_reader(&mut file, WebImportLimits { max_unpacked_bytes: limits.max_unpacked_bytes.min(1024 * 1024 * 1024), ..limits }).map_err(|e| {
                 log_web_parse_failure(name, &e);
                 match e {
-                    threemf::error::ThreeMfError::ResourceLimitExceeded(_) | threemf::error::ThreeMfError::EntryTooLarge { .. } => "resource_limit",
+                    threemf::error::ThreeMfError::ResourceLimitExceeded(_) | threemf::error::ThreeMfError::EntryTooLarge { .. } | threemf::error::ThreeMfError::MaxDepthExceeded => "resource_limit",
                     _ => "invalid",
                 }
             })?;
@@ -428,7 +428,7 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
         Some("stl") => {
             let doc = stl::parse_stl_bytes_limited(&bytes, limits.max_vertices, limits.max_triangles).map_err(|e| {
                 log_web_parse_failure(name, &e);
-                "invalid"
+                if matches!(e, stl::StlError::TooLarge) { "resource_limit" } else { "invalid" }
             })?;
             (
                 FileType::Stl,
@@ -1008,6 +1008,33 @@ mod web_reader_tests {
         assert_eq!(read_web_model(fixture(&good), Path::new("x.3mf"), "x.3mf", limited).err().as_deref(), Some("resource_limit"));
         let broken = b"this is not a zip archive".to_vec();
         assert_eq!(read_web_model(fixture(&broken), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).err().as_deref(), Some("invalid"));
+    }
+    #[test]
+    fn web_reader_names_stl_and_nesting_limits_but_not_broken_geometry() {
+        let stl = b"solid x\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendsolid x\n";
+        let tight = WebImportLimits { max_triangles: 0, ..WebImportLimits::default() };
+        assert_eq!(read_web_model(fixture(stl), Path::new("x.stl"), "x.stl", tight).err().as_deref(), Some("resource_limit"));
+        let mut binary = vec![0u8; 80];
+        binary.extend_from_slice(&2u32.to_le_bytes());
+        binary.extend_from_slice(&[0u8; 100]);
+        let one = WebImportLimits { max_triangles: 1, ..WebImportLimits::default() };
+        assert_eq!(read_web_model(fixture(&binary), Path::new("x.stl"), "x.stl", one).err().as_deref(), Some("resource_limit"));
+        assert_eq!(read_web_model(fixture(b"solid x\nendsolid x\n"), Path::new("x.stl"), "x.stl", WebImportLimits::default()).err().as_deref(), Some("invalid"));
+
+        let package = |xml: String| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+            zip.finish().unwrap().into_inner()
+        };
+        let wrap = |resources: String| format!(r#"<model unit="millimeter"><resources>{resources}</resources><build><item objectid="1"/></build></model>"#);
+        let mut deep = String::new();
+        for i in 1..=300 { deep.push_str(&format!(r#"<object id="{i}"><components><component objectid="{}"/></components></object>"#, i + 1)); }
+        deep.push_str(r#"<object id="301"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>"#);
+        let deep = package(wrap(deep));
+        assert_eq!(read_web_model(fixture(&deep), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).err().as_deref(), Some("resource_limit"));
+        let cycle = package(wrap(r#"<object id="1"><components><component objectid="2"/></components></object><object id="2"><components><component objectid="1"/></components></object>"#.into()));
+        assert_eq!(read_web_model(fixture(&cycle), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).err().as_deref(), Some("invalid"));
     }
 
 }
