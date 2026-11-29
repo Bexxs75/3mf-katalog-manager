@@ -16,7 +16,7 @@ it('analyzes on open, names suitability and sends camelCase colour arguments', a
   await screen.findByText(de.splitRatingYellow);
   expect(invoke).toHaveBeenCalledWith('splitter_run', expect.objectContaining({ fileId: '7', op: 'analyze_colors', args: {} }));
   expect(screen.getByText(de.splitReasonJagged)).toBeInTheDocument();
-  expect(screen.getByText(/100 Wechsel · 9.0 min · 10.0 g/)).toBeInTheDocument();
+  expect(screen.getByText(/100 Wechsel · 9,0 min · 10,0 g/)).toBeInTheDocument();
   expect(screen.getByLabelText(de.splitColorMethodInterlock)).toBeDisabled();
   expect(screen.getByLabelText(de.splitInlayDepth)).toHaveValue(0.8);
   expect(screen.getByLabelText(de.splitMergeInverted)).toBeChecked();

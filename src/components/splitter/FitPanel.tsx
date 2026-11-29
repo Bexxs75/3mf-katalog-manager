@@ -6,10 +6,12 @@ import type { Printer } from '../../types';
 import { toAppError, type AppError } from '../../lib/errors';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
+import { useNumberFormat } from './useFormat';
 import { fileResult, OperationStatus, SplitErrorText, useSplitOperation, type ToolProps } from './useSplitOperation';
 
 export function FitPanel({ fileId, onResult, onBusy }: ToolProps) {
   const t = useT();
+  const num = useNumberFormat();
   const id = useId();
   const operation = useSplitOperation(fileId, onBusy);
   const [printers, setPrinters] = useState<Printer[] | null>(null);
@@ -65,7 +67,7 @@ export function FitPanel({ fileId, onResult, onBusy }: ToolProps) {
       </>}
       {plan.plans.map(p => <div key={p.objectId}><h3 className="font-semibold">{t('splitObject').replace('{0}', String(p.objectId))}</h3>
         <ul className="list-none p-0">{p.plan.parts.map(part => <li key={part.index}>{t('splitSimplePart').replace('{0}', String(part.index + 1))} · {t(part.fits ? 'splitFits' : 'splitDoesNotFit')}</li>)}</ul>
-        <ul className="list-none p-0">{p.plan.faces.map(face => <li key={face.number}>{[...new Set(face.labels.map(l => l.label))].join(' ↔ ')} · {face.areaMm2.toLocaleString()} mm²</li>)}</ul>
+        <ul className="list-none p-0">{p.plan.faces.map(face => <li key={face.number}>{[...new Set(face.labels.map(l => l.label))].join(' ↔ ')} · {num(face.areaMm2)} mm²</li>)}</ul>
       </div>)}
     </section>}
   </div>;

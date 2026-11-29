@@ -3,6 +3,7 @@ import { FILAMENT_PALETTE } from '../../lib/filamentColors';
 import { useT } from '../../i18n/LanguageContext';
 import type { SavedParts, SplitPart, SplitOutput } from '../../lib/api/splitter';
 import { partLabel } from '../../lib/splitPlanes';
+import { useNumberFormat } from './useFormat';
 import type { KeepParts } from './PlaneCutPanel';
 
 /** Parts ticked after a cut: all, or only the ones on side A / B of the first plane. */
@@ -11,7 +12,6 @@ export function initialSelection(parts: SplitPart[], keep: KeepParts): Set<numbe
   return new Set(parts.filter(p => !wanted || p.sides[0] === wanted).map(p => p.index));
 }
 
-const cm3 = (mm3: number) => (mm3 / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 });
 const dims = (part: SplitPart) => [0, 1, 2].map(k => Math.round(part.bboxMax[k] - part.bboxMin[k])).join(' × ');
 
 interface Props {
@@ -34,6 +34,7 @@ interface Props {
 /** The result of a cut; it takes the place of the tool tabs until the user goes back. */
 export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onChosen, name, onName, placeholder, link, onLink, saving, saved, error }: Props) {
   const t = useT();
+  const num = useNumberFormat();
   const id = useId();
   const fileOutput = 'files' in result;
   const toggle = (index: number, on: boolean) => {
@@ -55,7 +56,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
             <input type="checkbox" className="mt-0.5" checked={chosen.has(index)} onChange={e => toggle(index, e.target.checked)} />
             <span aria-hidden="true" className="w-3 h-3 mt-1 shrink-0 border border-[var(--line-strong)]" style={{ background: FILAMENT_PALETTE[(index * 5 + 4) % FILAMENT_PALETTE.length] }} />
             <span className="min-w-0 break-all">{t('splitSimplePart').replace('{0}', String(index + 1))} · {file}{result.fileInfo?.find(info => info.file === file) && <span className="block text-caption tabular-nums text-[var(--ink-2)]">
-              {result.fileInfo.find(info => info.file === file)!.sizeMm.map(n => Math.round(n * 10) / 10).join(' × ')} mm · {t('splitTriangles').replace('{0}', result.fileInfo.find(info => info.file === file)!.triangles.toLocaleString())}
+              {result.fileInfo.find(info => info.file === file)!.sizeMm.map(n => Math.round(n * 10) / 10).join(' × ')} mm · {t('splitTriangles').replace('{0}', num(result.fileInfo.find(info => info.file === file)!.triangles))}
             </span>}</span>
           </label>
         </li>) : result.parts.map(part => (
@@ -66,7 +67,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
               <span className="min-w-0 flex-1">
                 <span className="font-semibold">{t('splitPartName').replace('{0}', String(part.index + 1)).replace('{1}', partLabel(part.sides))}</span>
                 <span className="block text-caption text-[var(--ink-2)] tabular-nums">
-                  {dims(part)} mm · {t('splitPartVolume').replace('{0}', cm3(part.volumeMm3))} · {t('splitTriangles').replace('{0}', part.triangles.toLocaleString())}
+                  {dims(part)} mm · {t('splitPartVolume').replace('{0}', num(part.volumeMm3 / 1000, 1))} · {t('splitTriangles').replace('{0}', num(part.triangles))}
                 </span>
                 <span className={`block text-caption ${part.watertight ? 'text-[var(--ink-2)]' : 'text-[var(--crit)]'}`}>
                   {t(part.watertight ? 'splitPartClosed' : 'splitPartOpen')}

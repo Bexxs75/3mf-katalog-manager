@@ -3,12 +3,14 @@ import { useT } from '../../i18n/LanguageContext';
 import type { ConnectorSourcePart, SplitOutput } from '../../lib/api/splitter';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
+import { useNumberFormat } from './useFormat';
 import { fileResult, OperationStatus, useSplitOperation, type ToolProps } from './useSplitOperation';
 
 export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPlane }: ToolProps & {
   source: SplitOutput | null; chosen: Set<number>; onPlane: () => void;
 }) {
   const t = useT();
+  const num = useNumberFormat();
   const id = useId();
   const operation = useSplitOperation(fileId, onBusy);
   const parts = useMemo(() => !source ? [] : 'files' in source
@@ -76,7 +78,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, chosen, onPl
         {availablePairs.length ? <ul className="list-none p-0 space-y-2">{availablePairs.map((pair, index) => <li key={pair.capA}>
           <label className="flex items-start gap-2"><input type="checkbox" checked={!excluded.has(pair.capA)} onChange={e => setExcluded(previous => {
             const next = new Set(previous); if (e.target.checked) next.delete(pair.capA); else next.add(pair.capA); return next;
-          })} /><span>{t('splitCutFace').replace('{0}', String(index + 1))} · {(pair.areaMm2 / 100).toLocaleString()} cm² · {partName(a)} ↔ {partName(b)}</span></label>
+          })} /><span>{t('splitCutFace').replace('{0}', String(index + 1))} · {num(pair.areaMm2 / 100, 1)} cm² · {partName(a)} ↔ {partName(b)}</span></label>
         </li>)}</ul> : <p role="note">{t('splitCapsMissing')}</p>}
         <label className="block">{t('splitJoint')}<select className={`${fieldClass} w-full mt-1`} value={joint} onChange={e => setJoint(e.target.value as typeof joint)}>
           <option value="pegs">{t('splitJointPegs')}</option><option value="rim">{t('splitJointRim')}</option><option value="both">{t('splitJointBoth')}</option>

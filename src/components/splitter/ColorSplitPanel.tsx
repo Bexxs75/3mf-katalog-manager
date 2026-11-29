@@ -4,6 +4,7 @@ import type { AnalyzeColorsResult } from '../../lib/api/splitter';
 import type { GeometryColor } from '../../lib/parseModelGeometry';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
+import { useNumberFormat } from './useFormat';
 import { fileResult, OperationStatus, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
 
 const reasons: Record<string, TextKey> = {
@@ -14,6 +15,7 @@ const reasons: Record<string, TextKey> = {
 
 export function ColorSplitPanel({ fileId, onResult, onBusy, palette }: ToolProps & { palette: GeometryColor[] }) {
   const t = useT();
+  const num = useNumberFormat();
   const id = useId();
   const operation = useSplitOperation(fileId, onBusy);
   const [analysis, setAnalysis] = useState<AnalyzeColorsResult | null>(null);
@@ -52,10 +54,10 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette }: ToolProps
           const color = palette.find(c => c.filament === filament);
           return <li key={filament} className="flex gap-2 items-center">
             <span aria-hidden="true" className="w-5 h-5 shrink-0 rounded-sm border border-[var(--line-strong)]" style={{ backgroundColor: color?.color ?? 'var(--panel-2)' }} />
-            <span>{t('splitFilament').replace('{0}', String(filament))}{color ? ` · ${color.name}` : ` · ${t('splitColorUnknown')}`}<span className="block text-caption tabular-nums">{areaMm2.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm² · {t('splitIslands').replace('{0}', String(islands))}</span></span>
+            <span>{t('splitFilament').replace('{0}', String(filament))}{color ? ` · ${color.name}` : ` · ${t('splitColorUnknown')}`}<span className="block text-caption tabular-nums">{num(areaMm2, 1)} mm² · {t('splitIslands').replace('{0}', String(islands))}</span></span>
           </li>;
         })}</ul>
-        {object.savings && <p className="text-caption tabular-nums">{t('splitSavings').replace('{0}', String(object.savings.before.changes - object.savings.after.changes)).replace('{1}', (object.savings.savedTimeSeconds / 60).toFixed(1)).replace('{2}', object.savings.savedFilamentGrams.toFixed(1)).replace('{3}', String(object.savings.plates))}</p>}
+        {object.savings && <p className="text-caption tabular-nums">{t('splitSavings').replace('{0}', String(object.savings.before.changes - object.savings.after.changes)).replace('{1}', num(object.savings.savedTimeSeconds / 60, 1, true)).replace('{2}', num(object.savings.savedFilamentGrams, 1, true)).replace('{3}', String(object.savings.plates))}</p>}
       </section>;
     })}
     <form onSubmit={e => { e.preventDefault(); if (painted) void split(); }}>

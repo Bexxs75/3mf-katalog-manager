@@ -20,6 +20,7 @@ import { ColorSplitPanel } from './splitter/ColorSplitPanel';
 import { FitPanel } from './splitter/FitPanel';
 import { ConnectorsPanel } from './splitter/ConnectorsPanel';
 import { MeshCheckPanel } from './splitter/MeshCheckPanel';
+import { useNumberFormat } from './splitter/useFormat';
 import { SplitErrorText } from './splitter/useSplitOperation';
 import { SplitResultPanel, initialSelection } from './splitter/SplitResultPanel';
 
@@ -75,6 +76,7 @@ interface Props {
  */
 export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, areaMode }: Props) {
   const t = useT();
+  const num = useNumberFormat();
   const id = useId();
   const [engine, setEngine] = useState<Engine>({ status: 'loading' });
   const [geometry, setGeometry] = useState<Geometry>({ status: 'loading' });
@@ -266,7 +268,7 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
       <p className="m-0 text-small text-[var(--ink-2)] break-words">
         {displayName(modelName)}
         {size && <> · <span className="tabular-nums">{size} mm</span></>}
-        {geometry.status === 'ready' && <> · <span className="tabular-nums">{t('splitTriangles').replace('{0}', geometry.triangles.toLocaleString())}</span></>}
+        {geometry.status === 'ready' && <> · <span className="tabular-nums">{t('splitTriangles').replace('{0}', num(geometry.triangles))}</span></>}
         {' · '}{t('splitOriginalUnchanged')}
       </p>
 
