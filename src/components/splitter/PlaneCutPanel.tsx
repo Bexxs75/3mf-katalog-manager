@@ -1,10 +1,13 @@
-import { useId } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from '../../i18n/LanguageContext';
 import {
   MAX_PLANES, MAX_TILT, centerOf, changeAxis, clamp, cutPlaneOf, crossesBox, defaultPlane, axisIndex, positionRange, roundMm,
   type Axis, type Box, type PlaneSpec,
 } from '../../lib/splitPlanes';
+import { applyKeyMove, keyMove } from '../../lib/planeDrag';
 import { catalogActionButton } from '../CatalogActionDialog';
+import { Icon } from '../Icon';
+import { setPlaneEditor, type PlaneEditor } from './planeEditorBridge';
 
 export type KeepParts = 'both' | 'a' | 'b';
 
@@ -33,6 +36,13 @@ function numberFrom(text: string, fallback: number) {
   return Number.isFinite(value) ? value : fallback;
 }
 
+/** Directions that tilt direction 0°, 90° and 180° lean to, as signed axis names (see `normalOf`). */
+const TILT_TOWARDS: Record<Axis, [string, string, string]> = {
+  x: ['+Y', '+Z', '−Y'],
+  y: ['+Z', '+X', '−Z'],
+  z: ['+X', '+Y', '−X'],
+};
+
 /** Settings of the "Plane cut" tool: the list of planes and the form of the selected one. */
 export function PlaneCutPanel({ box, settings, onChange }: Props) {
   const t = useT();
@@ -42,6 +52,18 @@ export function PlaneCutPanel({ box, settings, onChange }: Props) {
   const index = planes.indexOf(selected);
   const [min, max] = positionRange(box, selected.axis);
   const missesModel = !crossesBox(cutPlaneOf(selected, box), box);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [tiltOpen, setTiltOpen] = useState(selected.tilt !== 0);
+
+  // A tilted plane shows its tilt when it is selected; a straight one leaves the block as it was.
+  useEffect(() => { if (selected.tilt !== 0) setTiltOpen(true); }, [selected.id, selected.tilt]);
+
+  // Lend the preview our state on every render, so a drag there edits exactly this.
+  useLayoutEffect(() => {
+    const editor: PlaneEditor = { box, settings, onChange, disabled: !!rootRef.current?.closest('fieldset:disabled') };
+    setPlaneEditor(editor);
+  });
+  useLayoutEffect(() => () => setPlaneEditor(null), []);
 
   const update = (patch: Partial<PlaneSpec>) =>
     onChange({ ...settings, planes: planes.map(p => (p.id === selected.id ? { ...p, ...patch } : p)) });
@@ -60,8 +82,17 @@ export function PlaneCutPanel({ box, settings, onChange }: Props) {
   const planeName = (plane: PlaneSpec, n: number) =>
     t('splitPlaneItem').replace('{0}', String(n + 1)).replace('{1}', axisName(plane.axis)).replace('{2}', String(roundMm(plane.position)));
 
+  const onSliderKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    // The native 0.1 mm step is too fine for the keyboard: 1 mm, Shift 10 mm, as in the preview.
+    const move = keyMove(event.key, event.shiftKey);
+    if (!move) return;
+    event.preventDefault();
+    update({ position: applyKeyMove(selected.position, move, [min, max]) });
+  };
+  const [towards0, towards90, towards180] = TILT_TOWARDS[selected.axis];
+
   return (
-    <div className="space-y-4">
+    <div ref={rootRef} className="space-y-4">
       <p className="m-0 text-small text-[var(--ink-2)]">{planes.length > 1 ? t('splitPlaneIntroMany') : t('splitPlaneIntro')}</p>
 
       <fieldset className="m-0 p-0 border-0">
@@ -100,7 +131,7 @@ export function PlaneCutPanel({ box, settings, onChange }: Props) {
         <label className={labelClass} htmlFor={`${id}-position`}>{t('splitPosition')}</label>
         <div className="flex items-center gap-2">
           <input id={`${id}-position-range`} type="range" className="flex-1 min-w-0 accent-[var(--accent)]" min={min} max={max} step={0.1}
-            value={clamp(selected.position, min, max)} aria-label={t('splitPositionSlider')}
+            value={clamp(selected.position, min, max)} aria-label={t('splitPositionSlider')} onKeyDown={onSliderKey}
             onChange={e => update({ position: roundMm(Number(e.target.value)) })} />
           <input id={`${id}-position`} type="number" inputMode="decimal" className={`${fieldClass} w-24`} step={0.1} min={min} max={max}
             value={selected.position} onChange={e => update({ position: roundMm(numberFrom(e.target.value, selected.position)) })} />
@@ -110,24 +141,38 @@ export function PlaneCutPanel({ box, settings, onChange }: Props) {
           <button type="button" className={catalogActionButton} onClick={() => update({ position: roundMm(centerOf(box)[axisIndex(selected.axis)]) })}>{t('splitPositionMiddle')}</button>
           <span className="text-caption text-[var(--ink-3)] tabular-nums">{t('splitPositionRange').replace('{0}', String(min)).replace('{1}', String(max))}</span>
         </div>
+        <p className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitDragHint')}</p>
         {missesModel && <p role="status" className="m-0 mt-2 text-small text-[var(--warn,var(--crit))]">{t('splitPlaneMisses')}</p>}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className={labelClass} htmlFor={`${id}-tilt`}>{t('splitTilt')}</label>
-          <div className="flex items-center gap-2">
-            <input id={`${id}-tilt`} type="number" className={`${fieldClass} w-20`} min={-MAX_TILT} max={MAX_TILT} step={1}
-              value={selected.tilt} onChange={e => update({ tilt: clamp(Math.round(numberFrom(e.target.value, selected.tilt)), -MAX_TILT, MAX_TILT) })} />
-            <span className="text-small text-[var(--ink-2)]">°</span>
+      <div className="rounded-[3px] border border-[var(--line)]">
+        <button type="button" aria-expanded={tiltOpen} aria-controls={`${id}-tilt-block`} onClick={() => setTiltOpen(open => !open)}
+          className="w-full min-h-8 px-2 flex items-center gap-2 text-left text-small font-semibold rounded-[3px] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
+          <span className={`inline-flex text-[var(--ink-2)] transition-transform ${tiltOpen ? '' : '-rotate-90'}`}><Icon name="chevron" size={14} /></span>
+          <span className="flex-1">{t('splitTiltBlock')}</span>
+          {selected.tilt !== 0 && <span className="font-normal text-caption text-[var(--ink-2)] tabular-nums">{t('splitTiltBlockActive').replace('{0}', String(selected.tilt))}</span>}
+        </button>
+        <div id={`${id}-tilt-block`} hidden={!tiltOpen} className="px-2 pb-3 pt-1 space-y-3">
+          <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitTiltBlockHint')}</p>
+          <div>
+            <label className={labelClass} htmlFor={`${id}-tilt`}>{t('splitTilt')}</label>
+            <div className="flex items-center gap-2">
+              <input id={`${id}-tilt`} type="number" className={`${fieldClass} w-20`} min={-MAX_TILT} max={MAX_TILT} step={1} aria-describedby={`${id}-tilt-hint`}
+                value={selected.tilt} onChange={e => update({ tilt: clamp(Math.round(numberFrom(e.target.value, selected.tilt)), -MAX_TILT, MAX_TILT) })} />
+              <span className="text-small text-[var(--ink-2)]">°</span>
+              <button type="button" className={catalogActionButton} disabled={selected.tilt === 0} onClick={() => update({ tilt: 0 })}>{t('splitTiltReset')}</button>
+            </div>
+            <p id={`${id}-tilt-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitTiltAngleHint').replace('{0}', String(MAX_TILT))}</p>
           </div>
-        </div>
-        <div>
-          <label className={labelClass} htmlFor={`${id}-direction`}>{t('splitTiltDirection')}</label>
-          <div className="flex items-center gap-2">
-            <input id={`${id}-direction`} type="number" className={`${fieldClass} w-20`} min={0} max={359} step={15} disabled={selected.tilt === 0}
-              value={selected.tiltDirection} onChange={e => update({ tiltDirection: ((Math.round(numberFrom(e.target.value, selected.tiltDirection)) % 360) + 360) % 360 })} />
-            <span className="text-small text-[var(--ink-2)]">°</span>
+          <div>
+            <label className={labelClass} htmlFor={`${id}-direction`}>{t('splitTiltTurn')}</label>
+            <div className="flex items-center gap-2">
+              <input id={`${id}-direction`} type="number" className={`${fieldClass} w-20`} min={0} max={359} step={15} disabled={selected.tilt === 0} aria-describedby={`${id}-direction-hint`}
+                value={selected.tiltDirection} onChange={e => update({ tiltDirection: ((Math.round(numberFrom(e.target.value, selected.tiltDirection)) % 360) + 360) % 360 })} />
+              <span className="text-small text-[var(--ink-2)]">°</span>
+            </div>
+            <p id={`${id}-direction-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">
+              {t('splitTiltTurnHint').replace('{0}', towards0).replace('{1}', towards90).replace('{2}', towards180)}</p>
           </div>
         </div>
       </div>
