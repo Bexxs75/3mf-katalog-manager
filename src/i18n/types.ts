@@ -934,9 +934,7 @@ export interface Translations {
   undoRestoreCompanionsKept: PluralForms;
   trashRestoreAll: string;
   trashRestoreFailedTitle: PluralForms;
-  trashEntryRemove: string;
-  trashEntryRemoveShort: string;
-  trashEntryRemoveHint: string;
+  trashSourceMissingWay: string;
   removalBackupDone: string;
   removalBackupRestoreHint: string;
   dropHereMany: PluralForms;

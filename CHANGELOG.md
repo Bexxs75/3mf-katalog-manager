@@ -11,7 +11,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [0.19.4] - 2026-11-29
 ### Changed
-- Trash (desktop): after "Restore all", entries that could not be restored are listed with the reason (for example "file missing"); an entry whose file is missing can be removed on its own with "Remove" (only the catalog entry, never other files). The note stays until you leave the app.
+- Trash (desktop): after "Restore all", entries that could not be restored are listed with the reason (for example "file missing"); for a missing file the note points to "Delete permanently" in the detail panel (which also deletes this entry's companion files in the trash). The note only covers entries that are still in the trash.
 - The folder trash dialog now says that the model count includes the models in subfolders.
 - Docker web guide (reverse proxy): `tls internal` for a LAN-only name in Caddy, and the port belongs in `KATALOG_ALLOWED_HOSTS` when the proxy does not listen on 443.
 ### Fixed
@@ -1016,7 +1016,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ## [0.19.4] - 2026-11-29
 ### Geändert
-- Papierkorb (Desktop): Nach „Alle wiederherstellen“ werden Einträge, die sich nicht wiederherstellen ließen, mit Grund aufgelistet (zum Beispiel „Datei fehlt“); ein Eintrag mit fehlender Datei lässt sich einzeln mit „Entfernen“ löschen (nur der Katalogeintrag, nie andere Dateien). Der Hinweis bleibt, bis die App verlassen wird.
+- Papierkorb (Desktop): Nach „Alle wiederherstellen“ werden Einträge, die sich nicht wiederherstellen ließen, mit Grund aufgelistet (zum Beispiel „Datei fehlt“); bei fehlender Datei verweist der Hinweis auf „Endgültig löschen“ im Detailbereich (löscht auch die Begleitdateien dieses Eintrags im Papierkorb). Der Hinweis gilt nur für Einträge, die noch im Papierkorb liegen.
 - Der Ordner-Papierkorb-Dialog nennt jetzt, dass die Modellzahl die Modelle in Unterordnern einschließt.
 - Docker-Web-Anleitung (Reverse-Proxy): `tls internal` für einen reinen LAN-Namen in Caddy, und bei einem Proxy ohne Port 443 gehört der Port in `KATALOG_ALLOWED_HOSTS`.
 ### Behoben

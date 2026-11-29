@@ -186,20 +186,14 @@ it('restores everything from the trash view with "Alle wiederherstellen"', async
   expect(await screen.findByText('2 Modelle aus dem Papierkorb zurückgeholt.')).toBeVisible();
 });
 
-it('keeps an entry whose file is missing visible after "Alle wiederherstellen" and removes just that entry (Fix #120)', async () => {
+it('keeps an entry whose file is missing visible after "Alle wiederherstellen", names the way out and offers no separate remove (Fix #120)', async () => {
   trashed = new Set(['1', '2']);
   restoreAnswer = (ids) => ids.map((id) => id === '2' ? { id, status: 'failed', reason: 'source_missing' } : { id, status: 'restored' });
-  vi.mocked(invoke).mockImplementation(((impl) => async (cmd: string, args?: unknown) => {
-    if (cmd === 'delete_file_permanently') { trashed.delete((args as { fileId: string }).fileId); return null; }
-    return impl(cmd, args as never);
-  })(vi.mocked(invoke).getMockImplementation()!) as never);
   await act(async () => { render(<LanguageProviderWithDiagnostics><UiDensityProvider><App /></UiDensityProvider></LanguageProviderWithDiagnostics>); });
   await act(async () => { fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.trashHeading) })); });
   await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Alle wiederherstellen' })); });
-  const notice = (await screen.findAllByRole('alert')).find(element => element.textContent?.includes('nicht wiederhergestellt'))!;
-  expect(notice).toHaveTextContent('1 Eintrag konnte nicht wiederhergestellt werden:');
+  const notice = await screen.findByRole('region', { name: '1 Eintrag konnte nicht wiederhergestellt werden:' });
   expect(notice).toHaveTextContent('Clip.3mf – Datei fehlt auf der Festplatte');
-  await act(async () => { fireEvent.click(within(notice).getByRole('button', { name: 'Eintrag „Clip.3mf“ entfernen' })); });
-  await waitFor(() => expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'delete_file_permanently').map(([, args]) => args)).toEqual([{ fileId: '2' }]));
-  await waitFor(() => expect(screen.queryByText(/nicht wiederhergestellt/)).toBeNull());
+  expect(notice).toHaveTextContent('„Endgültig löschen“');
+  expect(notice.querySelector('button')).toBeNull();
 });

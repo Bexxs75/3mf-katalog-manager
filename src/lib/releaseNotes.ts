@@ -11,7 +11,7 @@ export const releaseNotes: Record<string, ReleaseNote> = {
       "en": {
         "new": [],
         "improved": [
-          "Trash: after \"Restore all\", entries that could not be restored are listed with the reason and can be removed one by one.",
+          "Trash: after \"Restore all\", entries that could not be restored are listed with the reason (with a pointer to \"Delete permanently\").",
           "The folder trash dialog says the model count includes the models in subfolders."
         ],
         "fixed": [
@@ -21,7 +21,7 @@ export const releaseNotes: Record<string, ReleaseNote> = {
       "de": {
         "new": [],
         "improved": [
-          "Papierkorb: Nach „Alle wiederherstellen“ werden nicht wiederherstellbare Einträge mit Grund aufgelistet und lassen sich einzeln entfernen.",
+          "Papierkorb: Nach „Alle wiederherstellen“ werden nicht wiederherstellbare Einträge mit Grund aufgelistet (Hinweis auf „Endgültig löschen“).",
           "Der Ordner-Papierkorb-Dialog nennt, dass die Modellzahl die Modelle in Unterordnern einschließt."
         ],
         "fixed": [
@@ -31,7 +31,7 @@ export const releaseNotes: Record<string, ReleaseNote> = {
       "es": {
         "new": [],
         "improved": [
-          "Papelera: tras «Restaurar todo», las entradas que no se pudieron restaurar se listan con el motivo y se pueden quitar una a una.",
+          "Papelera: tras «Restaurar todo», las entradas que no se pudieron restaurar se listan con el motivo (con referencia a «Eliminar definitivamente»).",
           "El diálogo de la papelera de carpeta indica que el número de modelos incluye los de las subcarpetas."
         ],
         "fixed": [
@@ -41,7 +41,7 @@ export const releaseNotes: Record<string, ReleaseNote> = {
       "fr": {
         "new": [],
         "improved": [
-          "Corbeille : après « Tout restaurer », les entrées non restaurables sont listées avec le motif et peuvent être retirées une à une.",
+          "Corbeille : après « Tout restaurer », les entrées non restaurables sont listées avec le motif (avec renvoi à « Supprimer définitivement »).",
           "La boîte de dialogue de la corbeille de dossier indique que le nombre de modèles inclut ceux des sous-dossiers."
         ],
         "fixed": [
