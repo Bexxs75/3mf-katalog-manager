@@ -228,6 +228,7 @@ export default function App() {
   const dragDrop = useFolderDragAndDrop(store.models, store.folders, {
     refreshFolders: store.refreshFolders,
     refreshFiles: store.refreshFiles,
+    onMoved: bulk.deselectBulk,
   }, collections, catalogBaseDir, bulk.selectedForBulk);
   recordTrashed.current = dragDrop.recordTrashed;
   useEffect(() => subscribeFileOpsTrashed(ids => recordTrashed.current(ids)), []);

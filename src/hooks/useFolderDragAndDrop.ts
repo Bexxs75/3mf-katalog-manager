@@ -24,6 +24,8 @@ function failureToast(from: string, e: unknown): MoveToastState {
 interface Refreshers {
   refreshFolders: () => void;
   refreshFiles: () => void;
+  /** Called with the ids that really moved, so the caller can drop them from its selection. */
+  onMoved?: (ids: string[]) => void;
 }
 
 interface CollectionTargets {
@@ -31,7 +33,7 @@ interface CollectionTargets {
   addModelToCollection: (fileId: string, collectionId: string) => Promise<unknown>;
 }
 
-export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { refreshFolders, refreshFiles }: Refreshers, collectionTargets?: CollectionTargets, catalogBaseDir: string | null = null, selectedIds?: ReadonlySet<string>) {
+export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { refreshFolders, refreshFiles, onMoved }: Refreshers, collectionTargets?: CollectionTargets, catalogBaseDir: string | null = null, selectedIds?: ReadonlySet<string>) {
   const canManage = useCanManageFiles();
   // Mouse-based dragging instead of HTML5 DnD: under Tauri/WebKitGTK
   // dragDropEnabled intercepts native drag sessions at window level.
@@ -203,6 +205,7 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
       try {
         await foldersApi.moveFilesToFolderWeb(ids, folderId);
         dismissDragDropTip();
+        onMoved?.(ids);
         // A failed batch throws before this point, so only a fully applied move can be undone.
         if (items.length > 0) recordUndo({ kind: 'moveFiles', items });
         setMoveToast({ from: label, to: target.name, canUndo: items.length > 0 });
@@ -218,6 +221,7 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
         dismissDragDropTip();
         refreshFolders();
         refreshFiles();
+        onMoved?.(results.filter((r) => r.status === 'moved').map((r) => r.id));
       }
       const items = undoItemsFromResults(results);
       if (items.length > 0) recordUndo({ kind: 'moveFiles', items });
@@ -228,7 +232,7 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
       console.error('[folders] moving files failed:', e);
       setMoveToast(failureToast(nameOf(ids[0]), e));
     }
-  }, [folders, models, recordUndo, refreshFolders, refreshFiles]);
+  }, [folders, models, recordUndo, refreshFolders, refreshFiles, onMoved]);
 
   // Runs the opposite action without checking anything first: the backend
   // knows the real disk state, and a refusal is reported instead of guessed.
