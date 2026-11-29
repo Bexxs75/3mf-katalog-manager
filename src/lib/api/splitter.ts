@@ -82,6 +82,8 @@ export interface ConnectorSourcePart {
   partId: string | null;
   objectId?: number | null;
   caps: CapInfo[];
+  /** Row-vector 3MF transform model -> bed of a part that lies on the bed (after fitting). */
+  placement?: number[];
 }
 
 export interface AnalyzeColorsResult {
@@ -100,16 +102,31 @@ export interface AnalyzeColorsResult {
     };
   }[];
 }
+type V3 = [number, number, number];
+/** The engine's cut plan of one object, in model coordinates (the fields the window uses). */
+export interface FitPlan {
+  partCount: number; allFit: boolean;
+  cuts: { index: number; node: number; plane: { point: V3; normal: V3 } }[];
+  /** The cut tree: a node is cut by `cut` into its children; `side` A lies behind that cut's normal. */
+  nodes: { id: number; parent: number | null; side: 'A' | 'B' | null; cut: number | null; part: number | null; centroid: V3 }[];
+  parts: { index: number; node: number; fits: boolean;
+    /** bed = rotation · p + translation; the part covers `footprint` × `height` on the bed. */
+    placement: { rotation: number[][]; footprint: [number, number]; height: number } | null }[];
+  faces: { number: number; areaMm2: number; normal: V3; labels: { label: string; part: number; areaMm2?: number }[] }[];
+}
+/** Connectors planned on the parts of a fit plan; `error` is the engine's reason they do not work. */
+export interface FitConnectorPlan {
+  pairs: { capA: string; capB: string; points: V3[]; normal: V3 }[];
+  error?: string;
+  errorPart?: number;
+}
 export interface FitResult {
   runId: string;
   alreadyFits: boolean;
   parts: number;
-  plans: { objectId: number; plan: {
-    partCount: number; allFit: boolean;
-    parts: { index: number; fits: boolean }[];
-    faces: { number: number; areaMm2: number; labels: { label: string; part: number }[] }[];
-  } }[];
+  plans: { objectId: number; plan: FitPlan }[];
   files: (ConnectorSourcePart & { placement: number[]; caps: (CapInfo & { label: string })[] })[];
+  connectors?: FitConnectorPlan;
 }
 export interface CheckMeshResult {
   objects: { objectId: number; report: {
@@ -123,18 +140,21 @@ export interface SplitOpArgs {
   check_mesh: { objectId?: number; input?: string };
   color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch'; inlayDepthMm: number; mergeInverted: boolean };
   smooth_paint: { strength: number; maxMoveMm?: number; method?: 'laplace' | 'taubin' };
-  plan_fit: { printerId: string; marginMm?: number; options: { orientation: 'free' | 'fixed' } };
-  fit_to_printer: SplitOpArgs['plan_fit'];
+  plan_fit: { printerId: string; marginMm?: number; options: { orientation: 'free' | 'fixed' }; connectors?: Omit<SplitOpArgs['add_connectors'], 'parts' | 'pairs' | 'printerId' | 'marginMm' | 'upright'> };
+  /** `projectParts`: 3MF parts even for an STL model (connectors need them). */
+  fit_to_printer: Omit<SplitOpArgs['plan_fit'], 'connectors'> & { projectParts?: boolean };
   repair_mesh: { holeFill: 'all' | 'none'; minPartVolume: number | null; input?: string };
   simplify_mesh: { keepPercent: number };
   add_connectors: {
     /** Every part of the result; a pair takes side A from the part holding `capA`. */
-    parts: { input: string; partId: string; objectId?: number | null; caps: CapInfo[] }[];
+    parts: { input: string; partId: string; objectId?: number | null; caps: CapInfo[]; placement?: number[] }[];
     pairs: { capA: string; capB: string }[];
     spec: { shape: 'none' | 'triangular_prism' | 'cylinder' | 'cuboid'; peg: 'partial' | 'body'; sizeMm: number; lengthMm: number; clearanceMm: number; axialClearanceMm?: number };
     count: { kind: 'area'; cm2: number } | { kind: 'fixed'; count: number };
     minWallMm: number; minSpacingMm: number;
     rim?: { widthMm: number; heightMm: number; edgeDistanceMm: number; clearanceMm: number; axialClearanceMm: number };
+    /** Parts with a placement are laid on this printer's bed again; `upright` keeps them standing. */
+    printerId?: string; marginMm?: number; upright?: boolean;
   };
   /** Same checks as add_connectors; answers with the positions and writes nothing. */
   plan_connectors: SplitOpArgs['add_connectors'];
@@ -148,7 +168,7 @@ export interface SplitOpResults {
   fit_to_printer: FitResult;
   repair_mesh: { files: string[]; objects: { objectId: number }[] };
   simplify_mesh: SplitOpResults['repair_mesh'];
-  add_connectors: { parts: { file: string; objectId: number | null; dowel: boolean; watertight: boolean; volumeMm3: number }[] };
+  add_connectors: { parts: { file: string; objectId: number | null; dowel: boolean; watertight: boolean; volumeMm3: number; placement?: number[] }[] };
   plan_connectors: { pairs: { capA: string; capB: string; points: [number, number, number][]; normal: [number, number, number] }[] };
 }
 export type SplitOp = keyof SplitOpArgs;
@@ -172,7 +192,10 @@ export interface FileSplitResult {
   withConnectors?: boolean;
   /** Parts lie one by one on the print bed (after fitting); they no longer touch at their cut faces. */
   placedOnBed?: boolean;
+  /** After fitting: the plan and printer, so connectors can lay the parts on the same bed again. */
+  fit?: FitSource;
 }
+export interface FitSource { result: FitResult; printerId: string; marginMm: number; upright: boolean }
 export type SplitOutput = SplitResult | FileSplitResult;
 
 export const getSplitGeometry = (sessionId: string, file: string): Promise<ArrayBuffer> =>

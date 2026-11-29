@@ -3078,6 +3078,15 @@ export interface Translations {
   splitConnPlanFailed: string;
   splitPreviewConnectors: string;
   splitResultAddConnectors: string;
+  splitFitConnectors: string;
+  splitFitConnectorsHint: string;
+  splitFitConnectorsSize: string;
+  splitFitPlanSummary: string;
+  splitFitPlanSummaryRim: string;
+  splitFitConnectorsBlocked: string;
+  splitFitConnectorsPart: string;
+  splitConnAfterFitBed: string;
+  splitterErrConnectorPlacement: string;
   splitterErrBadRequest: string;
   splitterErrUnknownCommand: string;
   splitterErrProtocolUnsupported: string;
