@@ -7,9 +7,10 @@ import { boundsOf, centerOf, normalize, type CutPlane, type Vec3 } from '../../l
 import { catalogActionButton } from '../CatalogActionDialog';
 import { SplitErrorText } from './useSplitOperation';
 import { SplitPreview } from './SplitPreview';
+import type { ConnectorMarker } from '../../lib/connectorPlan';
 
-export function SplitResultPreview({ result, planes, spread, highlighted }: {
-  result: SplitOutput; planes: CutPlane[]; spread: number; highlighted: number | null;
+export function SplitResultPreview({ result, planes, spread, highlighted, markers }: {
+  result: SplitOutput; planes: CutPlane[]; spread: number; highlighted: number | null; markers?: ConnectorMarker[];
 }) {
   const t = useT();
   const [attempt, setAttempt] = useState(0);
@@ -55,5 +56,5 @@ export function SplitResultPreview({ result, planes, spread, highlighted }: {
   }, [state, result, planes, count]);
   if (error) return <div role="alert" className="p-4 text-small text-[var(--crit)]"><SplitErrorText error={error} /><button className={`${catalogActionButton} block mt-2`} onClick={() => setAttempt(n => n + 1)}>{t('splitterRetry')}</button></div>;
   if (!geometry) return <div role="status" className="p-4 text-small"><p>{t('splitLoadingParts')} · {done}/{count}</p><progress aria-label={t('splitLoadingParts')} className="w-full" max={count || 1} value={done} /></div>;
-  return <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={spread} showCaps={false} resultParts={geometry.parts} highlighted={highlighted} />;
+  return <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={spread} showCaps={false} resultParts={geometry.parts} highlighted={highlighted} markers={markers} />;
 }

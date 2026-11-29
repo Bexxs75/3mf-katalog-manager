@@ -26,8 +26,8 @@ vi.mock('../lib/parseModelGeometry', () => ({
 }));
 // The 3D view is tested through its math; here it only has to receive the planes.
 vi.mock('./splitter/SplitPreview', () => ({
-  SplitPreview: ({ planes, selected }: { planes: { origin: number[]; normal: number[] }[]; selected: number }) => (
-    <div data-testid="preview" data-planes={JSON.stringify(planes)} data-selected={selected} />
+  SplitPreview: ({ planes, selected, markers }: { planes: { origin: number[]; normal: number[] }[]; selected: number; markers?: unknown[] }) => (
+    <div data-testid="preview" data-planes={JSON.stringify(planes)} data-selected={selected} data-markers={JSON.stringify(markers ?? null)} />
   ),
 }));
 
@@ -247,8 +247,8 @@ it('saves generic output by files index and retains the cut for the connector fa
   goTo(de.splitToolPlane);
   fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
   await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
-  // From the result, connectors are one click away.
-  fireEvent.click(screen.getByRole('button', { name: de.splitToolConnectors }));
+  // From the result picture, connectors are one click away.
+  fireEvent.click(screen.getByRole('button', { name: de.splitResultAddConnectors }));
   expect(screen.getByText(de.splitCapsMissing)).toBeInTheDocument();
   expect(screen.queryByText(de.splitFirstCut)).toBeNull();
   expect(splitter.discardSplit).not.toHaveBeenCalled();
@@ -268,6 +268,24 @@ it('saves generic output by files index and retains the cut for the connector fa
   fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
   expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('edited', [1], '3mf', true, '');
   await waitFor(() => expect(p.onSaved).toHaveBeenCalled());
+});
+
+it('shows the planned connector positions on the cut parts before anything is calculated', async () => {
+  const { source } = await import('./splitter/testSupport');
+  vi.mocked(splitter.cutPlane).mockResolvedValue({ ...result, parts: result.parts.map((part, index) => ({ ...part, ...source.connectorParts[index] })) });
+  vi.mocked(splitter.runSplitOp).mockResolvedValue({ sessionId: null, files: [], result: { pairs: [{ capA: 'cap-a', capB: 'cap-b', points: [[5, 5, 20]], normal: [0, 0, 1] }] } });
+  open();
+  await screen.findByTestId('preview');
+  goTo(de.splitToolPlane);
+  fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+  await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
+  fireEvent.click(screen.getByRole('button', { name: de.splitResultAddConnectors }));
+  expect(screen.getByRole('heading', { name: de.splitToolConnectors })).toBeInTheDocument();
+  await waitFor(() => expect(JSON.parse(screen.getByTestId('preview').dataset.markers!)).toEqual([{ point: [5, 5, 20], normal: [0, 0, 1], radiusMm: 1.5 }]));
+  expect(splitter.runSplitOp).toHaveBeenCalledWith('7', 'plan_connectors', expect.objectContaining({ pairs: [{ capA: 'cap-a', capB: 'cap-b' }] }), expect.any(Function));
+  // Leaving the step takes the markers away again.
+  fireEvent.click(screen.getByRole('button', { name: de.splitTaskChange }));
+  await waitFor(() => expect(screen.getByTestId('preview').dataset.markers).toBe('null'));
 });
 
 it('locks the other tools while a header mesh check is running', async () => {
@@ -318,6 +336,7 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
   goTo(de.splitToolConnectors);
+  fireEvent.click(screen.getByLabelText(de.splitConnSizeCustom));
   fireEvent.change(screen.getByLabelText(de.splitConnSize), { target: { value: '3.5' } });
   fireEvent.change(screen.getByLabelText(de.splitConnAxialClearance), { target: { value: '0.45' } });
   vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: 'connectors-session', files: ['connected.3mf'], fileInfo: [{ file: 'connected.3mf', triangles: 789, sizeMm: [15, 16, 17] }], result: { parts: [] } });

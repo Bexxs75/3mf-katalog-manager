@@ -20,6 +20,7 @@ import { PlaneCutPanel, type PlaneCutSettings } from './splitter/PlaneCutPanel';
 import { ColorSplitPanel } from './splitter/ColorSplitPanel';
 import { FitPanel } from './splitter/FitPanel';
 import { ConnectorsPanel } from './splitter/ConnectorsPanel';
+import type { ConnectorMarker } from '../lib/connectorPlan';
 import { MeshCheckPanel } from './splitter/MeshCheckPanel';
 import { useNumberFormat } from './splitter/useFormat';
 import { SplitErrorText } from './splitter/useSplitOperation';
@@ -95,6 +96,7 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
     setDisabled: (id, disabled) => setToolDisabled(previous => previous[id] === disabled ? previous : { ...previous, [id]: disabled }),
   }), []);
   const [highlighted, setHighlighted] = useState<number | null>(null);
+  const [connectorMarkers, setConnectorMarkers] = useState<ConnectorMarker[] | null>(null);
   const [resultSpread, setResultSpread] = useState(0);
   const sourceChosen = useRef<Set<number>>(new Set());
   const sourcePlanes = useRef<CutPlane[]>([]);
@@ -247,6 +249,7 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
 
   // The main action and the way out are the same place for every task; Enter and Esc trigger them.
   const resultPhase = phase.kind === 'result' && !running;
+  const canAddConnectors = phase.kind === 'result' && !connectorsLocked && !('files' in phase.result && phase.result.withConnectors);
   const planeReady = canCut && !!settings && geometry.status === 'ready';
   const primary: { label: Key; disabled: boolean; run: () => void } | null = resultPhase
     ? { label: 'splitSaveToCatalog', disabled: !chosen.size || !!saving, run: () => void save('catalog') }
@@ -284,7 +287,6 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
           setPhase({ kind: 'result', result: lastResult }); setChosen(new Set(sourceChosen.current)); setHighlighted(null); setSaved(null); setSaveError(null);
           requestAnimationFrame(() => resultHeadingRef.current?.focus());
         }}>{t('splitBackToCut')}</button>}
-        {!connectorsLocked && !('files' in phase.result && phase.result.withConnectors) && <button type="button" className={catalogActionButton} disabled={!!saving} onClick={toConnectors}>{t('splitToolConnectors')}</button>}
         <fieldset className="m-0 p-0 border-0 flex items-center gap-3 text-small">
           <legend className="sr-only">{t('splitFormat')}</legend>
           {(['3mf', 'stl'] as PartFormat[]).map(f => (
@@ -317,12 +319,16 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
       <div className="grid items-stretch gap-4 md:grid-cols-[minmax(0,1fr)_minmax(280px,400px)]">
         <div className="relative min-w-0 min-h-[300px] md:min-h-[460px] rounded-[3px] border border-[var(--line)] overflow-hidden">
           <div className="absolute inset-0">
-          {phase.kind === 'result' ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} /> : geometry.status === 'ready' && settings
+          {phase.kind === 'result' ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} />
+            // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
+            : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} />
+            : geometry.status === 'ready' && settings
             ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={tool === 'plane' ? cutPlanes : []} selected={selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap} />
             : geometry.status === 'failed'
               ? <p role="alert" className="m-0 p-4 text-small text-[var(--crit)]"><ErrorText error={geometry.error} /></p>
               : <p role="status" className="m-0 p-4 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>}
           </div>
+          {resultPhase && canAddConnectors && <button type="button" className={`${catalogActionButton} absolute left-2 top-2 shadow`} disabled={!!saving} onClick={toConnectors}>{t('splitResultAddConnectors')}</button>}
         </div>
 
         <div className="min-w-0 space-y-3">
@@ -373,7 +379,8 @@ export function SplitterWorkspace({ fileId, modelName, onClose, onSaved, shell, 
                   : <p className="m-0 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>)}
                 {x.id === 'color' && <ColorSplitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} />}
                 {x.id === 'fit' && <FitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} />}
-                {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} chosen={sourceChosen.current} onPlane={toPlane} />}
+                {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} onPlane={toPlane}
+                  active={tool === 'connectors' && phase.kind !== 'result' && phase.kind !== 'running'} onMarkers={setConnectorMarkers} />}
                 </fieldset>
               </div>)}
             </ToolActionContext.Provider>
