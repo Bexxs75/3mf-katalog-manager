@@ -51,3 +51,13 @@ it('reads whole-file color flags and filament slots, defaulting to false', () =>
     expect(old.paintSimplified).toBe(false);
   }
 });
+it('reads the splitter view fields: triangles of the file and whether it was simplified', () => {
+  const result = decodeModelGeometry(geometryBuffer({ meshes: [mesh], palette: [], sourceTriangles: 5_673_026, simplified: true }));
+  expect(result.sourceTriangles).toBe(5_673_026);
+  expect(result.simplified).toBe(true);
+  for (const header of [{ meshes: [mesh], palette: [] }, [mesh]]) {
+    const old = decodeModelGeometry(geometryBuffer(header));
+    expect(old.sourceTriangles).toBeUndefined();
+    expect(old.simplified).toBe(false);
+  }
+});

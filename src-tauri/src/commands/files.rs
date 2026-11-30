@@ -1126,6 +1126,33 @@ pub(crate) fn geometry_bytes_for_path(path: &Path) -> CmdResult<Vec<u8>> {
         katalog_core::read::get_model_geometry(path, None).map_err(Into::into)
     }
 }
+/// The splitter's view of a model file: like [`geometry_bytes_for_path`], but large models come
+/// simplified to `budget` triangles instead of being refused (the header says so).
+pub(crate) fn splitter_geometry_bytes_for_path(path: &Path, budget: usize) -> CmdResult<Vec<u8>> {
+    let extension = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if matches!(extension.as_str(), "stp" | "step") {
+        let mut meshes = step_geometry(path)?;
+        if meshes
+            .iter()
+            .all(|m| m.indices.is_empty() || m.positions.is_empty())
+        {
+            return Err(
+                CmdError::coded(ErrorCode::GeometryEmpty).with_code(GeometryErrorCode::Unreadable)
+            );
+        }
+        let done = katalog_core::preview_simplify::simplify_to_budget(&mut meshes, budget);
+        Ok(katalog_core::read::encode_render_meshes_with(
+            &meshes,
+            Some(done),
+        ))
+    } else {
+        katalog_core::read::get_splitter_geometry(path, budget).map_err(Into::into)
+    }
+}
 // Encodes the extracted geometry as a single binary stream for
 // tauri::ipc::Response: 4 bytes header length (u32 LE), then a JSON header
 // padded with spaces to a multiple of 4 bytes, followed by the raw

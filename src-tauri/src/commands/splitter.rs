@@ -622,11 +622,14 @@ pub fn splitter_cancel(splitter: State<'_, SplitterState>) {
 /// Deletes the files of a session the user closed without saving.
 /// Geometry of one file of a session, in the format of `get_model_geometry`, so the window can
 /// show what a run produced before anything is saved. Only files the session itself lists.
+/// `budget` is this file's share of the view's triangles: larger parts come simplified (the header
+/// says so), so a cut of a large model can be looked at as a whole.
 #[tauri::command]
 pub async fn splitter_session_geometry(
     splitter: State<'_, SplitterState>,
     session_id: String,
     file: String,
+    budget: Option<usize>,
 ) -> CmdResult<tauri::ipc::Response> {
     let path = splitter.with_session(&session_id, |s| {
         if !s.parts.iter().any(|p| p.file == file) {
@@ -634,10 +637,38 @@ pub async fn splitter_session_geometry(
         }
         Ok(s.dir.join("out").join(&file))
     })?;
-    let bytes =
-        tauri::async_runtime::spawn_blocking(move || super::files::geometry_bytes_for_path(&path))
-            .await
-            .map_err(|e| e.to_string())??;
+    let budget = view_budget(budget);
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        super::files::splitter_geometry_bytes_for_path(&path, budget)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// The window's share, never more than the whole view and never zero.
+fn view_budget(requested: Option<usize>) -> usize {
+    let whole = katalog_core::read::SPLITTER_PREVIEW_TRIANGLES;
+    requested.unwrap_or(whole).clamp(1_000, whole)
+}
+
+/// The model to split, for the splitter's view: in the format of `get_model_geometry`, but a model
+/// above the view's budget comes simplified instead of being refused. The cut reads the original.
+#[tauri::command]
+pub async fn splitter_model_geometry(
+    state: State<'_, AppState>,
+    file_id: String,
+) -> CmdResult<tauri::ipc::Response> {
+    let source = {
+        let conn = lock_db(&state)?;
+        katalog_core::read::load_geometry_source(&conn, &file_id)?
+    };
+    let budget = view_budget(None);
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        super::files::splitter_geometry_bytes_for_path(&source.path, budget)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
 }
 

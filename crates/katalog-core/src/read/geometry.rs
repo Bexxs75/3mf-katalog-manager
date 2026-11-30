@@ -34,7 +34,7 @@ pub fn get_model_geometry(path: &Path, allowed_roots: Option<&[PathBuf]>) -> Rea
 /// The mesh list of a 3MF, OBJ or STL file (what the preview shows), for
 /// converting it. STEP is handled by the desktop adapter (OCCT).
 pub fn load_render_meshes(path: &Path) -> ReadResult<Vec<RenderMesh>> {
-    load_geometry_with_obj_limit(path, MAX_PREVIEW_TRIANGLES, None)
+    load_geometry_with_limit(path, MAX_PREVIEW_TRIANGLES, None)
 }
 
 /// The mesh list like [`load_render_meshes`], for the web: the file must lie below `allowed_roots`
@@ -45,7 +45,7 @@ pub fn load_render_meshes_with_limits(
     web_limits: Option<crate::import::files::WebImportLimits>,
 ) -> ReadResult<Vec<RenderMesh>> {
     let target = resolve_within_roots(path, allowed_roots)?;
-    load_geometry_with_obj_limit(&target, MAX_PREVIEW_TRIANGLES, web_limits)
+    load_geometry_with_limit(&target, MAX_PREVIEW_TRIANGLES, web_limits)
 }
 
 /// `web_limits` replaces the desktop 3MF parser budgets (2/3 GiB) with the web ones.
@@ -55,11 +55,27 @@ pub fn get_model_geometry_with_limits(
     web_limits: Option<crate::import::files::WebImportLimits>,
 ) -> ReadResult<Vec<u8>> {
     let target = resolve_within_roots(path, allowed_roots)?;
-    Ok(encode_render_meshes(&load_geometry_with_obj_limit(
+    Ok(encode_render_meshes(&load_geometry_with_limit(
         &target,
         MAX_PREVIEW_TRIANGLES,
         web_limits,
     )?))
+}
+
+/// Triangles the splitter reads for its view before simplifying them; the engine itself cuts up to
+/// 50 million. Reading takes about 400 bytes per triangle (5.7 million: about 2.4 GiB), so beyond
+/// this the view would need more memory than an ordinary desktop has to spare.
+pub const SPLITTER_SOURCE_TRIANGLES: u64 = 10_000_000;
+/// Triangles the splitter's view draws at most (it draws every part as a clipped copy of the model).
+pub const SPLITTER_PREVIEW_TRIANGLES: usize = 1_500_000;
+
+/// The geometry of a model for the splitter's view, in the format of [`get_model_geometry`]: models
+/// above `budget` triangles (at most [`SPLITTER_SOURCE_TRIANGLES`]) come simplified, and the header
+/// says so (`sourceTriangles`, `simplified`). The cut reads the original file, not this.
+pub fn get_splitter_geometry(path: &Path, budget: usize) -> ReadResult<Vec<u8>> {
+    let mut meshes = load_geometry_with_limit(path, SPLITTER_SOURCE_TRIANGLES, None)?;
+    let done = crate::preview_simplify::simplify_to_budget(&mut meshes, budget);
+    Ok(encode_render_meshes_with(&meshes, Some(done)))
 }
 
 /// Opens a model file for a reader in another process (the STEP worker gets the handle, never the
@@ -98,6 +114,15 @@ pub(super) fn resolve_within_roots(
 }
 
 pub fn encode_render_meshes(meshes: &[RenderMesh]) -> Vec<u8> {
+    encode_render_meshes_with(meshes, None)
+}
+
+/// [`encode_render_meshes`] for a view that may have been simplified: the header then also carries
+/// `sourceTriangles` (as read) and `simplified`.
+pub fn encode_render_meshes_with(
+    meshes: &[RenderMesh],
+    simplification: Option<crate::preview_simplify::Simplification>,
+) -> Vec<u8> {
     let mut palette: Vec<crate::geometry::RenderColor> = Vec::new();
     let mut palette_indices = std::collections::HashMap::new();
     let headers: Vec<serde_json::Value> = meshes
@@ -146,6 +171,10 @@ pub fn encode_render_meshes(meshes: &[RenderMesh]) -> Vec<u8> {
     }
     if meshes.iter().any(|m| m.paint_simplified) {
         header["paintSimplified"] = true.into();
+    }
+    if let Some(done) = simplification {
+        header["sourceTriangles"] = done.source_triangles.into();
+        header["simplified"] = done.simplified().into();
     }
     if plates.len() >= 2 {
         header["plates"] = serde_json::json!(plates
@@ -226,13 +255,13 @@ fn geometry_3mf_error(e: threemf::ThreeMfError) -> ReadError {
 
 // Retains the existing safe-file budget and open-handle type check, while
 // distinguishing its size failures without inspecting error text.
-fn read_geometry_bytes(path: &Path, extension: &str) -> ReadResult<Vec<u8>> {
+fn read_geometry_bytes(path: &Path, extension: &str, max_triangles: u64) -> ReadResult<Vec<u8>> {
     use std::io::Read;
     let mut file = crate::safe_file::open_regular(path).map_err(geometry_io_error)?;
     check_preview_size(
         &mut file,
         extension,
-        MAX_PREVIEW_TRIANGLES,
+        max_triangles,
         MAX_ASCII_STL_PREVIEW_BYTES,
         MAX_OBJ_PREVIEW_BYTES,
     )?;
@@ -312,12 +341,13 @@ fn check_preview_size(
 
 #[cfg(test)]
 pub fn load_geometry(path: &Path) -> ReadResult<Vec<RenderMesh>> {
-    load_geometry_with_obj_limit(path, MAX_PREVIEW_TRIANGLES, None)
+    load_geometry_with_limit(path, MAX_PREVIEW_TRIANGLES, None)
 }
 
-fn load_geometry_with_obj_limit(
+/// `max_triangles` bounds what is read (STL header, OBJ while parsing, 3MF per file and in total).
+fn load_geometry_with_limit(
     path: &Path,
-    max_obj_triangles: u64,
+    max_triangles: u64,
     web_limits: Option<crate::import::files::WebImportLimits>,
 ) -> ReadResult<Vec<RenderMesh>> {
     use super::GeometryErrorCode as Code;
@@ -328,13 +358,15 @@ fn load_geometry_with_obj_limit(
         .to_lowercase();
     let unreadable = |e: String| ReadError::from(e).with_code(Code::Unreadable);
     let meshes = match extension.as_str() {
-        "stl" => vec![
-            stl::parse_stl_geometry(&read_geometry_bytes(path, &extension)?)
-                .map_err(|e| unreadable(e.to_string()))?,
-        ],
+        "stl" => {
+            vec![
+                stl::parse_stl_geometry(&read_geometry_bytes(path, &extension, max_triangles)?)
+                    .map_err(|e| unreadable(e.to_string()))?,
+            ]
+        }
         "obj" => vec![obj::parse_obj_geometry(
-            &read_geometry_bytes(path, &extension)?,
-            max_obj_triangles,
+            &read_geometry_bytes(path, &extension, max_triangles)?,
+            max_triangles,
         )
         .map_err(|e| match e {
             obj::ObjError::TooLarge => preview_too_large(),
@@ -342,7 +374,10 @@ fn load_geometry_with_obj_limit(
         })?],
         "3mf" => match web_limits {
             Some(limits) => threemf::extract_render_meshes_from_path_web(path, limits),
-            None => threemf::extract_render_meshes_from_path(path),
+            None => threemf::extract_render_meshes_from_path_capped(
+                path,
+                usize::try_from(max_triangles).unwrap_or(usize::MAX),
+            ),
         }
         .map_err(geometry_3mf_error)?,
         _ => {
@@ -601,16 +636,14 @@ mod tests {
         let vertices = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n";
         std::fs::write(&path, format!("{vertices}{}", "f 1 2 3\n".repeat(2))).unwrap();
         assert_eq!(
-            load_geometry_with_obj_limit(&path, 3, None).unwrap()[0]
+            load_geometry_with_limit(&path, 3, None).unwrap()[0]
                 .indices
                 .len(),
             2
         );
         std::fs::write(&path, format!("{vertices}{}", "f 1 2 3\n".repeat(4))).unwrap();
         assert_eq!(
-            load_geometry_with_obj_limit(&path, 3, None)
-                .unwrap_err()
-                .code,
+            load_geometry_with_limit(&path, 3, None).unwrap_err().code,
             Some(Code::TooLarge)
         );
         assert!(obj::parse_obj_file(&path).is_ok());
@@ -621,22 +654,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            load_geometry_with_obj_limit(&path, 3, None)
-                .unwrap_err()
-                .code,
+            load_geometry_with_limit(&path, 3, None).unwrap_err().code,
             Some(Code::TooLarge)
         );
         std::fs::write(&path, format!("{vertices}f 1 2 4 3\n")).unwrap();
         assert_eq!(
-            load_geometry_with_obj_limit(&path, 2, None).unwrap()[0]
+            load_geometry_with_limit(&path, 2, None).unwrap()[0]
                 .indices
                 .len(),
             2
         );
         assert_eq!(
-            load_geometry_with_obj_limit(&path, 1, None)
-                .unwrap_err()
-                .code,
+            load_geometry_with_limit(&path, 1, None).unwrap_err().code,
             Some(Code::TooLarge)
         );
         std::fs::remove_dir_all(dir).unwrap();
@@ -720,6 +749,107 @@ endsolid x
         bytes.extend_from_slice(&[0u8; 2]);
         std::fs::write(&path, bytes).unwrap();
         assert_eq!(load_geometry(&path).unwrap().len(), 1);
+    }
+
+    /// A binary STL of a flat `n` × `n` grid (2·n² triangles).
+    fn sheet_stl(path: &Path, n: u32) {
+        let mut bytes = vec![0u8; 80];
+        bytes.extend_from_slice(&(2 * n * n).to_le_bytes());
+        let corner = |x: u32, y: u32| [x as f32, y as f32, 0.0];
+        for y in 0..n {
+            for x in 0..n {
+                for tri in [
+                    [corner(x, y), corner(x + 1, y), corner(x + 1, y + 1)],
+                    [corner(x, y), corner(x + 1, y + 1), corner(x, y + 1)],
+                ] {
+                    bytes.extend_from_slice(&[0u8; 12]);
+                    for v in tri {
+                        for c in v {
+                            bytes.extend_from_slice(&c.to_le_bytes());
+                        }
+                    }
+                    bytes.extend_from_slice(&[0u8; 2]);
+                }
+            }
+        }
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    fn header_of(bytes: &[u8]) -> serde_json::Value {
+        let len = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
+        serde_json::from_slice(&bytes[4..4 + len]).unwrap()
+    }
+
+    #[test]
+    fn splitter_geometry_simplifies_above_its_budget_and_says_so() {
+        let dir = crate::unique_test_dir("splitter_geometry_budget");
+        let path = dir.join("sheet.stl");
+        sheet_stl(&path, 100);
+        let bytes = get_splitter_geometry(&path, 2_000).unwrap();
+        let header = header_of(&bytes);
+        assert_eq!(header["sourceTriangles"], 20_000);
+        assert_eq!(header["simplified"], true);
+        let shown: usize = decode_for_test(&bytes).iter().map(|m| m.2.len() / 3).sum();
+        assert!(shown > 0 && shown <= 2_000, "{shown}");
+
+        let full = header_of(&get_splitter_geometry(&path, 1_000_000).unwrap());
+        assert_eq!(full["sourceTriangles"], 20_000);
+        assert_eq!(full["simplified"], false);
+        // The catalog's own preview keeps its header without these fields.
+        let catalog = header_of(&get_model_geometry(&path, None).unwrap());
+        assert!(catalog.get("sourceTriangles").is_none());
+    }
+
+    #[test]
+    fn splitter_geometry_reads_a_binary_stl_above_the_preview_ceiling_header() {
+        // The header check alone: a count above 3 million passes the splitter's ceiling.
+        let dir = crate::unique_test_dir("splitter_geometry_ceiling");
+        let path = dir.join("big.stl");
+        let count = MAX_PREVIEW_TRIANGLES as u32 + 1;
+        let mut file = std::fs::File::create(&path).unwrap();
+        use std::io::Write;
+        let mut head = vec![0u8; 80];
+        head.extend_from_slice(&count.to_le_bytes());
+        file.write_all(&head).unwrap();
+        file.set_len(84 + 50 * u64::from(count)).unwrap();
+        drop(file);
+        let mut file = std::fs::File::open(&path).unwrap();
+        assert!(check_preview_size(&mut file, "stl", MAX_PREVIEW_TRIANGLES, 1, 1).is_err());
+        assert!(check_preview_size(&mut file, "stl", SPLITTER_SOURCE_TRIANGLES, 1, 1).is_ok());
+        drop(file);
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    /// `KATALOG_LARGE_MODEL=/path/model.3mf [KATALOG_LARGE_BUDGET=750000] cargo test -p katalog-core -- --ignored large_model`
+    #[test]
+    #[ignore = "needs a large model file from KATALOG_LARGE_MODEL"]
+    fn large_model_loads_simplified_for_the_splitter() {
+        let Ok(path) = std::env::var("KATALOG_LARGE_MODEL") else {
+            return;
+        };
+        let path = Path::new(&path);
+        let catalog = get_model_geometry(path, None).is_ok();
+        let budget = std::env::var("KATALOG_LARGE_BUDGET")
+            .ok()
+            .and_then(|b| b.parse().ok())
+            .unwrap_or(SPLITTER_PREVIEW_TRIANGLES);
+        let started = std::time::Instant::now();
+        let bytes = get_splitter_geometry(path, budget).unwrap();
+        let header = header_of(&bytes);
+        let shown: usize = decode_for_test(&bytes).iter().map(|m| m.2.len() / 3).sum();
+        eprintln!(
+            "{}: {} of {} triangles, {} bytes, {:?}, catalog preview reads it: {catalog}",
+            path.display(),
+            shown,
+            header["sourceTriangles"],
+            bytes.len(),
+            started.elapsed()
+        );
+        assert!(shown <= budget);
+        assert_eq!(
+            header["simplified"],
+            header["sourceTriangles"].as_u64() > Some(budget as u64)
+        );
     }
 
     #[test]

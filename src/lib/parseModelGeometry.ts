@@ -21,6 +21,9 @@ export interface ModelGeometry {
   colorsUnresolved: boolean;
   // Subdivided painted triangles show only their main color.
   paintSimplified: boolean;
+  // Splitter view: the triangles of the file as read, and whether fewer are shown (simplified).
+  sourceTriangles?: number;
+  simplified: boolean;
 }
 interface MeshHeaderEntry {
   vertexCount: number;
@@ -52,5 +55,6 @@ export function decodeModelGeometry(buffer: ArrayBuffer): ModelGeometry {
   }
   const flags = Array.isArray(raw) ? {} : raw;
   return { meshes, palette, plates: flags.plates ?? [],
-    colorsUnresolved: flags.colorsUnresolved === true, paintSimplified: flags.paintSimplified === true };
+    colorsUnresolved: flags.colorsUnresolved === true, paintSimplified: flags.paintSimplified === true,
+    sourceTriangles: typeof flags.sourceTriangles === 'number' ? flags.sourceTriangles : undefined, simplified: flags.simplified === true };
 }

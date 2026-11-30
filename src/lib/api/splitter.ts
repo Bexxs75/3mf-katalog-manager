@@ -217,5 +217,13 @@ export function platesOf(files: { file: string; placement?: number[] | null; pla
 }
 export type SplitOutput = SplitResult | FileSplitResult;
 
-export const getSplitGeometry = (sessionId: string, file: string): Promise<ArrayBuffer> =>
-  isWeb() ? unavailable() : invoke<ArrayBuffer>('splitter_session_geometry', { sessionId, file });
+/** Triangles the splitter's 3D view draws at most; larger models and results come simplified. */
+export const SPLIT_VIEW_TRIANGLES = 1_500_000;
+
+/** One file of a session; `budget` is its share of the view's triangles (above it, it comes simplified). */
+export const getSplitGeometry = (sessionId: string, file: string, budget?: number): Promise<ArrayBuffer> =>
+  isWeb() ? unavailable() : invoke<ArrayBuffer>('splitter_session_geometry', budget === undefined ? { sessionId, file } : { sessionId, file, budget });
+
+/** The model to split, simplified for the view when it is large; the cut itself reads the original. */
+export const getSplitterModelGeometry = (fileId: string): Promise<ArrayBuffer> =>
+  isWeb() ? unavailable() : invoke<ArrayBuffer>('splitter_model_geometry', { fileId });

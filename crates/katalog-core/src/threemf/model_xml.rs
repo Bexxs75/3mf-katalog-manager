@@ -435,18 +435,19 @@ pub fn parse_model_xml(xml: &str) -> Result<ParsedModel, ThreeMfError> {
 }
 
 pub fn parse_model_xml_reader<R: BufRead>(source: R) -> Result<ParsedModel, ThreeMfError> {
-    parse_model_xml_reader_with_preview(source, false)
+    parse_model_xml_reader_with_preview(source, None)
 }
 
+/// `preview_cap` is the triangle ceiling of a preview read (`None`: not a preview).
 pub(super) fn parse_model_xml_reader_with_preview<R: BufRead>(
     source: R,
-    preview: bool,
+    preview_cap: Option<usize>,
 ) -> Result<ParsedModel, ThreeMfError> {
     let mut limits = mesh_limits();
-    if preview {
-        limits.1 = limits.1.min(MAX_PREVIEW_TRIANGLES);
+    if let Some(cap) = preview_cap {
+        limits.1 = limits.1.min(cap);
     }
-    parse_model_xml_reader_with_limits(source, limits, preview)
+    parse_model_xml_reader_with_limits(source, limits, preview_cap.is_some())
 }
 
 /// `paint` keeps per-triangle paint strings, which only the preview needs.

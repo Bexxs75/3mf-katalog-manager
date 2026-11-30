@@ -9,6 +9,7 @@ use zip::ZipArchive;
 use super::error::ThreeMfError;
 use super::model_xml::{
     parse_model_xml_reader, parse_model_xml_reader_with_preview, Object, ParsedModel,
+    MAX_PREVIEW_TRIANGLES,
 };
 
 const RELS_PATH: &str = "_rels/.rels";
@@ -91,12 +92,21 @@ impl PackageParts {
 }
 
 pub fn read_package<R: Read + Seek>(reader: R) -> Result<PackageParts, ThreeMfError> {
-    read_package_inner(reader, false, None)
+    read_package_inner(reader, None, None)
 }
 
 /// Geometry needs the original limit error; metadata import retains its fallback.
 pub fn read_geometry_package<R: Read + Seek>(reader: R) -> Result<PackageParts, ThreeMfError> {
-    read_package_inner(reader, true, None)
+    read_package_inner(reader, Some(MAX_PREVIEW_TRIANGLES), None)
+}
+
+/// Geometry read like [`read_geometry_package`], with `max_triangles` per model file instead of the
+/// preview ceiling (for a view that simplifies what it reads).
+pub fn read_geometry_package_capped<R: Read + Seek>(
+    reader: R,
+    max_triangles: usize,
+) -> Result<PackageParts, ThreeMfError> {
+    read_package_inner(reader, Some(max_triangles), None)
 }
 
 /// Geometry read with the web budgets instead of the desktop ones.
@@ -104,14 +114,14 @@ pub(crate) fn read_web_geometry_package<R: Read + Seek>(
     reader: R,
     limits: crate::import::files::WebImportLimits,
 ) -> Result<PackageParts, ThreeMfError> {
-    read_package_inner(reader, true, Some(limits))
+    read_package_inner(reader, Some(MAX_PREVIEW_TRIANGLES), Some(limits))
 }
 
 pub(crate) fn read_web_package<R: Read + Seek>(
     reader: R,
     limits: crate::import::files::WebImportLimits,
 ) -> Result<PackageParts, ThreeMfError> {
-    read_package_inner(reader, false, Some(limits))
+    read_package_inner(reader, None, Some(limits))
 }
 
 /// Bound central-directory allocation before zip constructs its in-memory index.
@@ -178,9 +188,11 @@ fn check_zip_entry_count(reader: &mut (impl Read + Seek)) -> Result<(), ThreeMfE
 
 fn read_package_inner<R: Read + Seek>(
     mut reader: R,
-    geometry: bool,
+    preview_cap: Option<usize>,
     web: Option<crate::import::files::WebImportLimits>,
 ) -> Result<PackageParts, ThreeMfError> {
+    // A geometry read carries the triangle ceiling of its view; the metadata read has none.
+    let geometry = preview_cap.is_some();
     check_zip_entry_count(&mut reader)?;
     let mut archive = ZipArchive::new(reader)?;
 
@@ -245,7 +257,7 @@ fn read_package_inner<R: Read + Seek>(
         &model_path,
         MAX_MODEL_XML_BYTES,
         &mut total_unpacked,
-        geometry,
+        preview_cap,
         &mut mesh_remaining,
     ) {
         Ok(model) => model,
@@ -261,7 +273,7 @@ fn read_package_inner<R: Read + Seek>(
             DEFAULT_MODEL_PATH,
             MAX_MODEL_XML_BYTES,
             &mut total_unpacked,
-            geometry,
+            preview_cap,
             &mut mesh_remaining,
         ) {
             Ok(model) => model,
@@ -302,7 +314,7 @@ fn read_package_inner<R: Read + Seek>(
             &path,
             MAX_MODEL_XML_BYTES,
             &mut total_unpacked,
-            geometry,
+            preview_cap,
             &mut mesh_remaining,
         ) {
             Ok(model) => model,
@@ -459,7 +471,8 @@ fn read_model_entry<R: Read + Seek>(
     total: &mut u64,
     preview: bool,
 ) -> Result<ParsedModel, ThreeMfError> {
-    read_model_entry_limited(archive, path, max, total, preview, &mut None)
+    let cap = preview.then_some(MAX_PREVIEW_TRIANGLES);
+    read_model_entry_limited(archive, path, max, total, cap, &mut None)
 }
 
 fn read_model_entry_limited<R: Read + Seek>(
@@ -467,9 +480,10 @@ fn read_model_entry_limited<R: Read + Seek>(
     path: &str,
     max: u64,
     total: &mut u64,
-    preview: bool,
+    preview_cap: Option<usize>,
     mesh_remaining: &mut Option<(usize, usize)>,
 ) -> Result<ParsedModel, ThreeMfError> {
+    let preview = preview_cap.is_some();
     let file = archive.by_name(path)?;
     reject_oversized_entry(path, file.size(), max)?;
     let mut source = ModelReader {
@@ -487,7 +501,7 @@ fn read_model_entry_limited<R: Read + Seek>(
             preview,
         )
     } else if preview {
-        parse_model_xml_reader_with_preview(BufReader::new(&mut source), true)
+        parse_model_xml_reader_with_preview(BufReader::new(&mut source), preview_cap)
     } else {
         parse_model_xml_reader(BufReader::new(&mut source))
     };

@@ -9,8 +9,9 @@ import { show } from './testSupport';
 vi.mock('../../lib/transport', () => ({ invoke: vi.fn() }));
 vi.mock('./SplitPreview', () => ({ SplitPreview: (props: unknown) => <div data-testid="geometry">{JSON.stringify(props)}</div> }));
 beforeEach(() => vi.mocked(invoke).mockReset());
-function buffer(x: number) {
-  const header = JSON.stringify([{ vertexCount: 3, hasNormal: false, indexCount: 3 }]);
+function buffer(x: number, simplified = false) {
+  const meshes = [{ vertexCount: 3, hasNormal: false, indexCount: 3 }];
+  const header = JSON.stringify(simplified ? { meshes, palette: [], sourceTriangles: 9, simplified } : meshes);
   const bytes = new TextEncoder().encode(header + ' '.repeat((4 - header.length % 4) % 4));
   const data = new ArrayBuffer(4 + bytes.length + 48);
   new DataView(data).setUint32(0, bytes.length, true);
@@ -25,8 +26,9 @@ it('loads and decodes each session file in file order with radial spread and hig
   vi.mocked(invoke).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(buffer(10));
   const view = show(<SplitResultPreview result={result} planes={[]} spread={8} highlighted={1} />);
   expect(screen.getByRole('progressbar', { name: de.splitLoadingParts })).toBeVisible();
-  expect(invoke).toHaveBeenCalledWith('splitter_session_geometry', { sessionId: 's', file: 'a.3mf' });
-  expect(invoke).toHaveBeenCalledWith('splitter_session_geometry', { sessionId: 's', file: 'b.3mf' });
+  // Both parts share the view's triangles.
+  expect(invoke).toHaveBeenCalledWith('splitter_session_geometry', { sessionId: 's', file: 'a.3mf', budget: 750_000 });
+  expect(invoke).toHaveBeenCalledWith('splitter_session_geometry', { sessionId: 's', file: 'b.3mf', budget: 750_000 });
   await act(async () => finish(buffer(0)));
   const geometry = JSON.parse(screen.getByTestId('geometry').textContent!);
   expect(geometry.resultParts.map((p: { direction: number[] }) => p.direction)).toEqual([[-1, 0, 0], [1, 0, 0]]);
@@ -65,4 +67,18 @@ it('ignores late responses from a replaced result', async () => {
   await screen.findByTestId('geometry');
   await act(async () => finish(buffer(0)));
   await waitFor(() => expect(JSON.parse(screen.getByTestId('geometry').textContent!).meshes[0].position['0']).toBe(20));
+});
+
+it('says when a part is shown simplified', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(buffer(0, true)).mockResolvedValueOnce(buffer(10));
+  show(<SplitResultPreview result={result} planes={[]} spread={0} highlighted={null} />);
+  await screen.findByTestId('geometry');
+  expect(screen.getByRole('note')).toHaveTextContent(de.splitResultPreviewSimplified);
+});
+
+it('shows no note when every part is complete', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(buffer(0)).mockResolvedValueOnce(buffer(10));
+  show(<SplitResultPreview result={result} planes={[]} spread={0} highlighted={null} />);
+  await screen.findByTestId('geometry');
+  expect(screen.queryByRole('note')).toBeNull();
 });

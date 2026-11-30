@@ -17,6 +17,7 @@ pub mod gcode;
 pub mod geometry;
 pub mod model_trash;
 pub mod obj;
+pub mod preview_simplify;
 pub mod printer_link;
 pub mod rescan;
 pub mod safe_file;
