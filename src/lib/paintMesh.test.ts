@@ -118,3 +118,44 @@ describe('strokes', () => {
     expect(strokesFit([{ mode: 'bucket', color: 1, seed: [0, 0, 0] }])).toBe(true);
   });
 });
+
+describe('smart fill as the engine does it', () => {
+  /** A 10 mm square with a small pyramid (base `base` mm) in its middle: steep faces inside a flat one. */
+  function dimple(base: number): ParsedMesh {
+    const lo = 5 - base / 2, hi = 5 + base / 2;
+    const position = new Float32Array([0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0, lo, lo, 0, hi, lo, 0, hi, hi, 0, lo, hi, 0, 5, 5, base / 2]);
+    const index = new Uint32Array([
+      0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7, // the flat ring
+      4, 5, 8, 5, 6, 8, 6, 7, 8, 7, 4, 8, // the pyramid
+    ]);
+    return { position, normal: null, index };
+  }
+  const flatSeed = (mesh: PaintMesh) => { for (let t = 0; t < mesh.count; t++) if (mesh.normals[t * 3 + 2] > 0.99) return t; return -1; };
+
+  it('closes a crumb the fill encloses, not a larger area', () => {
+    // Pyramid faces stand at 45°: the fill up to 10° stops there. 1 mm base = 1.4 mm² of faces.
+    const small = buildPaintMesh([dimple(1)], [], { targetEdgeMm: 0.5 });
+    const all = fillRegion(small, flatSeed(small), { maxEdgeAngleDeg: 10 });
+    expect(all.length).toBe(small.count);
+    // 3 mm base = 12.7 mm²: a shape of its own, it stays.
+    const large = buildPaintMesh([dimple(3)], [], { targetEdgeMm: 0.5 });
+    const ring = fillRegion(large, flatSeed(large), { maxEdgeAngleDeg: 10 });
+    expect(ring.length).toBeLessThan(large.count);
+    expect(ring.every(t => large.normals[t * 3 + 2] > 0.99)).toBe(true);
+    // The bucket fill (same colour) never closes anything.
+    const bucket = buildPaintMesh([dimple(1)], [], { targetEdgeMm: 0.5 });
+    paintFill(bucket, flatSeed(bucket), 2, { maxEdgeAngleDeg: 10 });
+    expect(areaOf(bucket, 2)).toBeGreaterThan(100);
+  });
+
+  it('gives every piece the normal of its source triangle', () => {
+    // A sliver far from the origin: normals from its pieces' single-precision corners would scatter by
+    // degrees, and a fill up to 10° would leak across it or stop inside it.
+    const sliver: ParsedMesh = { position: new Float32Array([350, 100, 0, 370, 100, 0, 360, 100.0005, 0.0003]), normal: null, index: new Uint32Array([0, 1, 2]) };
+    const mesh = buildPaintMesh([sliver], [], { targetEdgeMm: 0.5 });
+    expect(mesh.count).toBeGreaterThan(100);
+    for (let t = 1; t < mesh.count; t++) for (let k = 0; k < 3; k++) expect(mesh.normals[t * 3 + k]).toBe(mesh.normals[k]);
+    expect(Math.hypot(mesh.normals[0], mesh.normals[1], mesh.normals[2])).toBeCloseTo(1, 5);
+    expect(fillRegion(mesh, 0, { maxEdgeAngleDeg: 1 }).length).toBe(mesh.count);
+  });
+});

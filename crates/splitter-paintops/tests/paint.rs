@@ -250,3 +250,35 @@ fn session_undo_and_redo_restore_every_state() {
     let mut wrong = start;
     assert_eq!(edit.revert(&mut wrong), Err(EditError::MeshMismatch));
 }
+
+#[test]
+fn smart_fill_closes_the_crumbs_it_encloses() {
+    // Top face of a box in colour 1 with one triangle (0.78 mm²) left in colour 2.
+    let mut mesh = grid_box([10.0, 10.0, 10.0], [8, 8, 8]);
+    let topo = Topology::build(&mesh);
+    let seed = nearest_triangle(&mesh, [5.1, 5.3, 10.0]);
+    let crumb = nearest_triangle(&mesh, [2.1, 2.3, 10.0]);
+    fill(&mut mesh, &topo, seed, 1, &FillOptions::plane(1.0, 0.01));
+    paint_triangles(&mut mesh, &[crumb], 2);
+    let top = 8 * 8 * 2;
+    let within = |limit: Option<f64>| {
+        select_region(
+            &mesh,
+            &topo,
+            seed,
+            &FillOptions {
+                fill_enclosed_mm2: limit,
+                ..FillOptions::same_color()
+            },
+        )
+        .len()
+    };
+    assert_eq!(within(None), top - 1);
+    assert_eq!(within(Some(0.5)), top - 1, "larger than the limit: stays");
+    // Enclosed and small: joins. The rest of the box borders the face too, but is far larger.
+    assert_eq!(within(Some(1.0)), top);
+    // The smart fill of the paint tool does this up to 2 mm².
+    assert_eq!(FillOptions::smart(10.0).fill_enclosed_mm2, Some(SMART_ENCLOSED_MM2));
+    let region = select_region(&mesh, &topo, seed, &FillOptions::smart(10.0));
+    assert_eq!(region.len(), top);
+}

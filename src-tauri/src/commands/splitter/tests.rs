@@ -64,6 +64,7 @@ fn write_any(
         format,
         Path::new("/nonexistent/original.stl"),
         Naming::NextFree,
+        &[],
     )
 }
 
@@ -86,17 +87,17 @@ fn part(file: &str) -> CutPartInfo {
 fn part_names_never_reuse_a_taken_name() {
     let dir = TempDir::new("names");
     assert_eq!(
-        part_names(&dir.0, "Vase", 2, "3mf").unwrap(),
+        part_names(&dir.0, "Vase", 2, "3mf", &[]).unwrap(),
         ["Vase_Teil01.3mf", "Vase_Teil02.3mf"]
     );
     std::fs::write(dir.0.join("Vase_Teil02.3mf"), b"x").unwrap();
     assert_eq!(
-        part_names(&dir.0, "Vase", 2, "3mf").unwrap(),
+        part_names(&dir.0, "Vase", 2, "3mf", &[]).unwrap(),
         ["Vase-2_Teil01.3mf", "Vase-2_Teil02.3mf"]
     );
     // Another extension is another name.
-    assert_eq!(part_names(&dir.0, "Vase", 1, "stl").unwrap(), ["Vase.stl"]);
-    let many = part_names(&dir.0, "M", 120, "stl").unwrap();
+    assert_eq!(part_names(&dir.0, "Vase", 1, "stl", &[]).unwrap(), ["Vase.stl"]);
+    let many = part_names(&dir.0, "M", 120, "stl", &[]).unwrap();
     assert_eq!(
         (many[0].as_str(), many[119].as_str()),
         ("M_Teil001.stl", "M_Teil120.stl")
@@ -724,6 +725,26 @@ mod run_ops {
             assert_eq!(error.message, "reqInvalidArguments", "{key}");
         }
         assert!(engine_args(json!([1]), Output::None, None, &out, "x").is_err());
+        // A file of an earlier session (resolved from `session:<id>/<file>`) stays the input:
+        // the painting just applied goes on into the colour split.
+        let sessions = TempDir::new("args-sessions");
+        let run_out = sessions.0.join("s2").join("out");
+        let earlier = sessions.0.join("s1").join("out").join("painted.3mf");
+        let args = engine_args(
+            json!({ "input": earlier.to_string_lossy() }),
+            Output::Folder,
+            Some(&input),
+            &run_out,
+            "x.3mf",
+        )
+        .unwrap();
+        assert_eq!(args["input"], earlier.to_string_lossy().as_ref());
+        // ... but no file outside the sessions folder, and never as an output.
+        let outside = sessions.0.parent().unwrap().join("elsewhere.3mf");
+        for (key, value) in [("input", &outside), ("output", &earlier), ("outputDir", &earlier)] {
+            let own = json!({ key: value.to_string_lossy() });
+            assert!(engine_args(own, Output::Folder, Some(&input), &run_out, "x").is_err(), "{key}");
+        }
     }
 
     #[test]
@@ -884,6 +905,7 @@ fn saving_under_the_originals_name_never_touches_the_original() {
         PartFormat::Stl,
         &original,
         Naming::Exact,
+        &[],
     )
     .unwrap_err();
     assert_eq!(error.message, "splitterTargetIsSource");
@@ -898,6 +920,7 @@ fn saving_under_the_originals_name_never_touches_the_original() {
         PartFormat::Stl,
         &original,
         Naming::NextFree,
+        &[],
     )
     .unwrap();
     assert_eq!(written[0].file_name().unwrap(), "Vase-2.stl");
@@ -913,6 +936,7 @@ fn saving_under_the_originals_name_never_touches_the_original() {
         PartFormat::Stl,
         &original,
         Naming::Exact,
+        &[],
     )
     .unwrap_err();
     assert_eq!(
@@ -954,6 +978,7 @@ fn the_original_is_recognised_through_links_and_other_spellings() {
         PartFormat::ThreeMf,
         &original,
         Naming::Exact,
+        &[],
     )
     .unwrap_err();
     assert_eq!(error.message, "splitterTargetIsSource");
@@ -963,7 +988,7 @@ fn the_original_is_recognised_through_links_and_other_spellings() {
 #[test]
 fn the_save_plan_lists_names_and_suggests_a_free_one() {
     let dir = TempDir::new("plan");
-    let free = save_names(&dir.0, "Vase-geteilt", 2, "3mf");
+    let free = save_names(&dir.0, "Vase-geteilt", 2, "3mf", &[]);
     assert_eq!(
         free,
         SaveNamesDto {
@@ -977,12 +1002,12 @@ fn the_save_plan_lists_names_and_suggests_a_free_one() {
     );
     std::fs::write(dir.0.join("Vase-geteilt_Teil02.3mf"), b"x").unwrap();
     std::fs::write(dir.0.join("Vase-geteilt-2_Teil01.3mf"), b"x").unwrap();
-    let taken = save_names(&dir.0, "Vase-geteilt", 2, "3mf");
+    let taken = save_names(&dir.0, "Vase-geteilt", 2, "3mf", &[]);
     assert_eq!(taken.taken, ["Vase-geteilt_Teil02.3mf"]);
     assert_eq!(taken.suggestion.as_deref(), Some("Vase-geteilt-3"));
     // One file: no part number.
     assert_eq!(
-        save_names(&dir.0, "Vase-angepasst", 1, "stl").file_names,
+        save_names(&dir.0, "Vase-angepasst", 1, "stl", &[]).file_names,
         ["Vase-angepasst.stl"]
     );
 }
@@ -1197,4 +1222,47 @@ fn a_negative_volume_that_cannot_be_taken_away_names_its_reason() {
     );
     assert_eq!(error.message, "splitterFailed");
     assert_eq!(error.params, vec!["splitterErrNegativeVolume".to_string()]);
+}
+
+#[test]
+fn labelled_parts_carry_their_label_in_the_file_name() {
+    let dir = TempDir::new("labels");
+    let labels = vec!["Farbe 1 (Weiß)".to_string(), "Farbe 3 (Rot)".to_string()];
+    assert_eq!(
+        part_names(&dir.0, "Dorf-geteilt", 2, "3mf", &labels).unwrap(),
+        [
+            "Dorf-geteilt – Farbe 1 (Weiß).3mf",
+            "Dorf-geteilt – Farbe 3 (Rot).3mf"
+        ]
+    );
+    // A taken name moves the whole set to the next series, as with numbered parts.
+    std::fs::write(dir.0.join("Dorf-geteilt – Farbe 3 (Rot).3mf"), b"x").unwrap();
+    let plan = save_names(&dir.0, "Dorf-geteilt", 2, "3mf", &labels);
+    assert_eq!(plan.taken, ["Dorf-geteilt – Farbe 3 (Rot).3mf"]);
+    assert_eq!(plan.suggestion.as_deref(), Some("Dorf-geteilt-2"));
+    assert_eq!(
+        part_names(&dir.0, "Dorf-geteilt", 2, "3mf", &labels).unwrap()[0],
+        "Dorf-geteilt-2 – Farbe 1 (Weiß).3mf"
+    );
+    // Twice the same label stays two files; signs no file name may hold are left out.
+    let same = vec!["Farbe 2".to_string(), "Farbe 2".to_string(), "a/b:c".to_string()];
+    let names = part_names(&dir.0, "M", 3, "stl", &same).unwrap();
+    assert_eq!(names[0], "M – Farbe 2.stl");
+    assert_eq!(names[1], "M – Farbe 2 2.stl");
+    assert!(!names[2].contains('/') && !names[2].contains(':') && names[2].starts_with("M – "));
+    // Labels that do not fit the files (wrong number, empty) fall back to the numbers.
+    assert_eq!(
+        part_names(&dir.0, "M", 2, "stl", &same).unwrap(),
+        ["M_Teil01.stl", "M_Teil02.stl"]
+    );
+    assert_eq!(
+        part_names(&dir.0, "M", 2, "stl", &["x".to_string(), " ".to_string()]).unwrap(),
+        ["M_Teil01.stl", "M_Teil02.stl"]
+    );
+    // One file needs no label; parts that share a file share the label of the first.
+    assert_eq!(part_names(&dir.0, "M", 1, "stl", &labels[..1]).unwrap(), ["M.stl"]);
+    let parts = [part("a.3mf"), part("a.3mf"), part("b.3mf")];
+    let three = vec!["A".to_string(), "A2".to_string(), "B".to_string()];
+    assert_eq!(labels_per_file(&parts, &three), ["A", "B"]);
+    assert!(labels_per_file(&parts, &labels).is_empty());
 }

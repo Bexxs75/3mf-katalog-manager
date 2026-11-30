@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { useT } from '../../i18n/LanguageContext';
-import type { AnalyzeColorsResult, ConnectorSourcePart, FileSplitResult, SplitOpArgs, SplitOpResponse, SplitOpResults } from '../../lib/api/splitter';
+import type { AnalyzeColorsResult, ConnectorSourcePart, FileSplitResult, PartDetail, SplitOpArgs, SplitOpResponse, SplitOpResults } from '../../lib/api/splitter';
+import { colorNameKey } from '../../lib/colorNames';
 import type { GeometryColor } from '../../lib/parseModelGeometry';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
@@ -12,16 +13,33 @@ import { fileResult, OperationStatus, useSplitOperation, type TextKey, type Tool
 const warningTexts: Record<string, TextKey> = {
   mixed_parts: 'splitWarnMixed', unsplit_component: 'splitWarnMixed', flat_parts_dropped: 'splitWarnFlatDropped',
   empty_shells_dropped: 'splitWarnEmptyDropped', inlay_refused: 'splitWarnInlayRefused',
+  small_parts_merged: 'splitWarnSmallMerged', thin_parts: 'splitWarnThinParts', base_in_pieces: 'splitWarnBaseInPieces', small_islands_merged: 'splitWarnIslandsMerged',
 };
 
+/** Density the weights of the parts are estimated with (PLA), g/cm³. */
+export const PART_DENSITY = 1.24;
+
 /** The split's parts as the result list and the connectors tool need them: colours by file, flat cut faces. */
-export function colorSplitResult(response: SplitOpResponse<SplitOpResults['color_split']>): FileSplitResult | null {
+export function colorSplitResult(response: SplitOpResponse<SplitOpResults['color_split']>, label?: (filament: number, color?: string) => string): FileSplitResult | null {
   const result = fileResult(response);
   const parts = response.result?.parts ?? [];
   if (!result) return result;
   const notes = [...new Set((response.result?.warnings ?? []).map(w => warningTexts[w]).filter((k): k is TextKey => !!k))];
   if (!parts.length) return notes.length ? { ...result, notes } : result;
   const partColors = Object.fromEntries(parts.map(part => [part.file, { filament: part.filament, color: part.color, name: part.name }]));
+  // Colour layers: a file holds one colour of every object; its numbers are the sums over them.
+  if (parts.some(part => part.role)) {
+    const partDetails: Record<string, PartDetail> = {};
+    for (const part of parts) {
+      const own = partDetails[part.file] ??= { role: part.role ?? 'color', volumeMm3: 0, solids: 0 };
+      own.volumeMm3 += part.volumeMm3 ?? 0;
+      own.solids += part.solids ?? 1;
+      if (part.minThicknessMm != null) own.minThicknessMm = Math.min(own.minThicknessMm ?? Infinity, part.minThicknessMm);
+      if (part.thinAreaMm2 != null) own.thinAreaMm2 = (own.thinAreaMm2 ?? 0) + part.thinAreaMm2;
+    }
+    const labels = label ? Object.fromEntries(parts.map(part => [part.file, label(part.filament, part.color)])) : undefined;
+    return { ...result, connectorParts: [], partColors, partDetails, ...(labels ? { labels } : {}), ...(notes.length ? { notes } : {}) };
+  }
   // A file of the parts holds one object; the connectors read it without naming the source figure's id.
   const connectorParts: ConnectorSourcePart[] = parts.some(part => part.caps?.length)
     ? parts.map(part => ({ file: part.file, partId: part.partId, objectId: null, caps: part.caps ?? [] }))
@@ -39,7 +57,11 @@ const reasons: Record<string, TextKey> = {
  * `selection` ('all' or a filament number) and `onHover` let the preview share the choice; without them the
  * panel keeps the selection itself.
  */
-export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, onConnectors }: ToolProps & {
+export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, canLayer = false, input, onConnectors }: ToolProps & {
+  /** The engine cuts colours out as layers with depth, one file per colour (`color_split.layer`). */
+  canLayer?: boolean;
+  /** Work on a file of a result (`session:<id>/<file>`, e.g. the painting just applied) instead of the opened model. */
+  input?: string;
   palette: GeometryColor[]; selection?: string; onSelection?: (selection: string) => void; onHover?: (filament: number | null) => void;
   /** The engine offers keys and sockets on the cut faces (`color_split.interlock`). */
   canInterlock?: boolean;
@@ -59,30 +81,52 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   const [depth, setDepth] = useState(0.8);
   const [merge, setMerge] = useState(true);
   const [strength, setStrength] = useState(0.5);
-  const [method, setMethod] = useState<'patch' | 'interlock'>('patch');
+  const [picked, setMethod] = useState<'layer' | 'patch' | 'interlock' | null>(null);
+  // Printable colour parts are the default wherever the engine offers them.
+  const method = picked ?? (canLayer ? 'layer' : 'patch');
+  const layer = canLayer && method === 'layer';
+  const [layerDepth, setLayerDepth] = useState(1.2);
+  const [minWall, setMinWall] = useState(0.8);
+  const [minVolume, setMinVolume] = useState(5);
+  const [byIsland, setByIsland] = useState(false);
+  const [layerMerge, setLayerMerge] = useState(true);
   const [keyDepth, setKeyDepth] = useState(2);
   const [keyClearance, setKeyClearance] = useState(0.15);
   const [mergeSmall, setMergeSmall] = useState(false);
   const [mergeBelow, setMergeBelow] = useState(2);
   const [connect, setConnect] = useState(false);
-  const merging = canParts && mergeSmall && mergeBelow > 0;
+  const merging = layer ? layerMerge && mergeBelow > 0 : canParts && mergeSmall && mergeBelow > 0;
+  const source = input ? { input } : {};
+  const colorLabel = (filament: number, color?: string) => {
+    const name = colorNameKey(color ?? palette.find(c => c.filament === filament)?.color);
+    return name ? t('splitColorLabelNamed').replace('{0}', String(filament)).replace('{1}', t(name)) : t('splitColorLabel').replace('{0}', String(filament));
+  };
   // What counts as a tiny island: the merge limit the user set, else 2 mm² (about 1.4 × 1.4 mm).
   const smallLimit = canParts && mergeBelow > 0 ? mergeBelow : 2;
   const mergeArgs = (): { mergeBelowMm2?: number } => merging ? { mergeBelowMm2: mergeBelow } : {};
   async function analyze() {
-    const response = await operation.run('analyze_colors', mergeArgs());
+    const response = await operation.run('analyze_colors', { ...mergeArgs(), ...source });
     if (response) setAnalysis(response.result);
   }
   // A fresh analysis whenever this tool opens, and when small islands are merged differently (their count changes).
-  useEffect(() => { void analyze(); }, [fileId, merging, merging ? mergeBelow : 0]);
+  useEffect(() => { void analyze(); }, [fileId, input, merging, merging ? mergeBelow : 0]);
   const filaments = [...new Set(analysis?.objects.flatMap(o => o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)) ?? [])];
   const painted = !!analysis?.objects.some(o => new Set(o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)).size > 1);
   async function split() {
+    if (layer) {
+      const response = await operation.run('color_split', {
+        selection: selection === 'all' ? { kind: 'all' } : { kind: 'color', filament: Number(selection) },
+        method: 'layer', layerDepthMm: layerDepth, minWallMm: minWall, minPartVolumeMm3: minVolume, grouping: byIsland ? 'island' : 'color', ...mergeArgs(), ...source,
+      });
+      const result = response && colorSplitResult(response, colorLabel);
+      if (result) onResult({ ...result, minWallMm: minWall });
+      return;
+    }
     const interlock = canInterlock && method === 'interlock';
     const args: SplitOpArgs['color_split'] = {
       selection: selection === 'all' ? { kind: 'all' } : { kind: 'color', filament: Number(selection) },
       method: interlock ? 'interlock' : 'patch', inlayDepthMm: depth, mergeInverted: merge,
-      ...(interlock ? { keyDepthMm: keyDepth, keyClearanceMm: keyClearance } : {}), ...mergeArgs(),
+      ...(interlock ? { keyDepthMm: keyDepth, keyClearanceMm: keyClearance } : {}), ...mergeArgs(), ...source,
     };
     const response = await operation.run('color_split', args);
     if (!response) return;
@@ -99,7 +143,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
     if (response) { const result = fileResult(response); if (result) onResult(result); }
   }
   return <div className="space-y-3">
-    <p className="text-small text-[var(--ink-2)]">{t('splitColorIntro')}</p>
+    <p className="text-small text-[var(--ink-2)]">{t(input ? 'splitColorsAfterPaintHint' : 'splitColorIntro')}</p>
     <OperationStatus {...operation} />
 
     {!analysis && !operation.busy && <button className={catalogActionButton} onClick={() => void analyze()}>{t('splitterRetry')}</button>}
@@ -141,18 +185,30 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
           <option value="all">{t('splitAllColors')}</option>{filaments.map(f => <option key={f} value={f}>{t('splitFilament').replace('{0}', String(f))}</option>)}
         </select>
         <fieldset className="border-0 p-0 m-0 space-y-1 text-small"><legend className="font-semibold">{t('splitColorMethod')}</legend>
-          <label className="flex gap-2"><input type="radio" name={`${id}-method`} checked={!canInterlock || method === 'patch'} onChange={() => setMethod('patch')} />{t('splitColorMethodPatch')}</label>
+          {canLayer && <label className="flex gap-2"><input type="radio" name={`${id}-method`} checked={layer} onChange={() => setMethod('layer')} aria-describedby={`${id}-layer`} />{t('splitColorMethodLayer')}</label>}
+          <label className="flex gap-2"><input type="radio" name={`${id}-method`} checked={!layer && (!canInterlock || method !== 'interlock')} onChange={() => setMethod('patch')} />{t('splitColorMethodPatch')}</label>
           <label className={`flex gap-2 ${canInterlock ? '' : 'text-[var(--ink-2)]'}`}><input type="radio" name={`${id}-method`} disabled={!canInterlock} checked={canInterlock && method === 'interlock'} onChange={() => setMethod('interlock')} />{t(canInterlock ? 'splitColorMethodKeys' : 'splitColorMethodInterlock')}</label>
         </fieldset>
+        {layer && <div className="space-y-2">
+          <p id={`${id}-layer`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerHint')}</p>
+          <NumberField label={t('splitLayerDepth')} value={layerDepth} onChange={setLayerDepth} min={0.2} max={20} step={0.1} unit="mm" describedBy={`${id}-depth`} />
+          <NumberField label={t('splitLayerMinWall')} value={minWall} onChange={setMinWall} min={0} max={10} step={0.1} unit="mm" describedBy={`${id}-depth`} />
+          <p id={`${id}-depth`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerDepthHint')}</p>
+          <NumberField label={t('splitLayerMinVolume')} value={minVolume} onChange={setMinVolume} min={0} max={100000} step={1} unit="mm³" describedBy={`${id}-tiny`} />
+          <p id={`${id}-tiny`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerMinVolumeHint')}</p>
+          <label className="flex gap-2 text-small"><input type="checkbox" checked={layerMerge} onChange={e => setLayerMerge(e.target.checked)} />{t('splitLayerSmallIslands')}</label>
+          <label className="flex gap-2 text-small"><input type="checkbox" checked={byIsland} onChange={e => setByIsland(e.target.checked)} />{t('splitLayerByIsland')}</label>
+          <p role="note" className="m-0 px-2 py-1.5 rounded-[3px] border border-[var(--line)] bg-[var(--panel-2)] text-caption text-[var(--ink-2)]">{t('splitLayerAmsHint')}</p>
+        </div>}
         {canInterlock && method === 'interlock' && <div className="space-y-2 pl-6">
           <NumberField label={t('splitKeyDepth')} value={keyDepth} onChange={setKeyDepth} min={0.4} max={20} unit="mm" describedBy={`${id}-keys`} />
           <NumberField label={t('splitKeyClearance')} value={keyClearance} onChange={setKeyClearance} min={0} max={1} step={0.05} unit="mm" describedBy={`${id}-keys`} />
           <p id={`${id}-keys`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitKeysHint')}</p>
         </div>}
-        <NumberField label={t('splitInlayDepth')} value={depth} onChange={setDepth} min={0.2} max={3} unit="mm" />
-        <label className="flex gap-2 text-small"><input type="checkbox" checked={merge} onChange={e => setMerge(e.target.checked)} />{t('splitMergeInverted')}</label>
-        <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitColorOptionsHint')}</p>
-        {canParts && <div className="space-y-2">
+        {!layer && <NumberField label={t('splitInlayDepth')} value={depth} onChange={setDepth} min={0.2} max={3} unit="mm" />}
+        {!layer && <label className="flex gap-2 text-small"><input type="checkbox" checked={merge} onChange={e => setMerge(e.target.checked)} />{t('splitMergeInverted')}</label>}
+        {!layer && <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitColorOptionsHint')}</p>}
+        {canParts && !layer && <div className="space-y-2">
           <label className="flex gap-2 text-small"><input type="checkbox" checked={mergeSmall} onChange={e => setMergeSmall(e.target.checked)} aria-describedby={`${id}-small`} />{t('splitMergeSmall')}</label>
           {mergeSmall && <div className="pl-6"><NumberField label={t('splitMergeBelow')} value={mergeBelow} onChange={setMergeBelow} min={0.1} max={10000} step={0.1} unit="mm²" describedBy={`${id}-small`} /></div>}
           <p id={`${id}-small`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitMergeSmallHint')}</p>
@@ -162,11 +218,11 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
         {!embedded && <button className={catalogActionButton} type="submit" disabled={!painted}>{t('splitRun')}</button>}
       </fieldset>
     </form>
-    <fieldset disabled={operation.busy || !painted} className="border-0 p-0 m-0 space-y-2">
+    {!input && <fieldset disabled={operation.busy || !painted} className="border-0 p-0 m-0 space-y-2">
       <legend className="font-semibold text-small">{t('splitSmooth')}</legend>
       <label htmlFor={`${id}-strength`} className="text-small">{t('splitStrength')} · {Math.round(strength * 100)} %</label>
       <input id={`${id}-strength`} className="w-full accent-[var(--accent)]" type="range" min={0} max={1} step={0.05} value={strength} onChange={e => setStrength(Number(e.target.value))} />
       <button type="button" className={catalogActionButton} onClick={() => void smooth()}>{t('splitSmooth')}</button>
-    </fieldset>
+    </fieldset>}
   </div>;
 }

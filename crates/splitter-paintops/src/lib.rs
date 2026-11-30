@@ -33,6 +33,7 @@ pub use locate::TriLocator;
 pub use metrics::{area_by_color, boundary_stats, measure, total_area, BoundaryStats, Measures};
 pub use paint::{
     brush, fill, height_band, paint_triangles, select_region, Brush, BrushEdge, BrushShape,
+    SMART_ENCLOSED_MM2,
     CoarseRule, ColorRule, FillOptions, HeightBand, UNPAINTED,
 };
 pub use session::Session;

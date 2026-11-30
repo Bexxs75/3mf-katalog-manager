@@ -166,6 +166,18 @@ export function buildPaintMesh(meshes: ParsedMesh[], palette: GeometryColor[], o
     }
     colors.fill(filament[s], base, base + k * k);
   }
+  // 4b. One normal per source triangle, in double precision: its pieces lie in one plane, and a normal
+  // from their rounded single-precision corners would wobble on slivers (a smart fill then leaks
+  // through a sharp step that the engine, which works on the source triangles, stops at).
+  const sourceNormal = new Float64Array(sourceCount * 3);
+  for (let s = 0; s < sourceCount; s++) {
+    const a = corners[s * 3] * 3, b = corners[s * 3 + 1] * 3, c = corners[s * 3 + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+    const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz);
+    if (len > 0) { sourceNormal[s * 3] = nx / len; sourceNormal[s * 3 + 1] = ny / len; sourceNormal[s * 3 + 2] = nz / len; }
+  }
   // 5. Neighbours: inside a source triangle from the grid, across its edges by overlapping pieces.
   const pairs: number[] = [];
   for (let n = 0; n < sourceCount; n++) {
@@ -225,17 +237,17 @@ export function buildPaintMesh(meshes: ParsedMesh[], palette: GeometryColor[], o
     adjacency[fillAt[a]++] = b;
     adjacency[fillAt[b]++] = a;
   }
-  // 6. Normals and centres.
+  // 6. Normals (of the source triangle; none for a triangle without area) and centres.
   const normals = new Float32Array(count * 3);
   const centroids = new Float32Array(count * 3);
+  for (let n = 0; n < sourceCount; n++) {
+    const s = order[n];
+    for (let i = first[n]; i < first[n + 1]; i++) {
+      normals[i * 3] = sourceNormal[s * 3]; normals[i * 3 + 1] = sourceNormal[s * 3 + 1]; normals[i * 3 + 2] = sourceNormal[s * 3 + 2];
+    }
+  }
   for (let i = 0; i < count; i++) {
     const o = i * 9;
-    const ux = positions[o + 3] - positions[o], uy = positions[o + 4] - positions[o + 1], uz = positions[o + 5] - positions[o + 2];
-    const vx = positions[o + 6] - positions[o], vy = positions[o + 7] - positions[o + 1], vz = positions[o + 8] - positions[o + 2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    normals[i * 3] = nx; normals[i * 3 + 1] = ny; normals[i * 3 + 2] = nz;
     for (let d = 0; d < 3; d++) centroids[i * 3 + d] = (positions[o + d] + positions[o + 3 + d] + positions[o + 6 + d]) / 3;
   }
   return { positions, normals, centroids, colors, count, adjacencyStart, adjacency, sourceTriangles: sourceCount, coarse, box: { min, max } };
@@ -351,7 +363,54 @@ export function fillRegion(mesh: PaintMesh, seed: number, rule: { sameColor: tru
       stack.push(n);
     }
   }
+  if ('maxEdgeAngleDeg' in rule) fillEnclosed(mesh, inside, out);
   return out;
+}
+
+/** What a smart fill closes: areas it encloses completely, below this size in mm² (as the engine does). */
+export const SMART_ENCLOSED_MM2 = 2;
+
+function pieceArea(mesh: PaintMesh, t: number): number {
+  const p = mesh.positions, o = t * 9;
+  const ux = p[o + 3] - p[o], uy = p[o + 4] - p[o + 1], uz = p[o + 5] - p[o + 2];
+  const vx = p[o + 6] - p[o], vy = p[o + 7] - p[o + 1], vz = p[o + 8] - p[o + 2];
+  return 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+}
+
+/**
+ * Adds the crumbs next to the region that it encloses completely (behind a tiny step or a sliver), so no
+ * pinholes of the old colour stay inside the painted area. An area at an open edge is not enclosed.
+ */
+function fillEnclosed(mesh: PaintMesh, inside: Uint8Array, out: number[]) {
+  // Search that reached each piece (0 = none); areas that were too large keep their mark.
+  const mark = new Uint32Array(mesh.count);
+  let search = 0;
+  const regionEnd = out.length;
+  for (let r = 0; r < regionEnd; r++) {
+    const t = out[r];
+    for (let a = mesh.adjacencyStart[t]; a < mesh.adjacencyStart[t + 1]; a++) {
+      const start = mesh.adjacency[a];
+      if (inside[start] || mark[start]) continue;
+      search++;
+      const found = [start];
+      mark[start] = search;
+      let area = 0, enclosed = true;
+      for (let next = 0; next < found.length; next++) {
+        const cur = found[next];
+        area += pieceArea(mesh, cur);
+        if (area >= SMART_ENCLOSED_MM2 || found.length > 100_000) { enclosed = false; break; }
+        // A piece at an open edge has fewer than three neighbours.
+        if (mesh.adjacencyStart[cur + 1] - mesh.adjacencyStart[cur] < 3) enclosed = false;
+        for (let b = mesh.adjacencyStart[cur]; b < mesh.adjacencyStart[cur + 1]; b++) {
+          const nb = mesh.adjacency[b];
+          if (inside[nb] || mark[nb] === search) continue;
+          if (mark[nb]) enclosed = false;
+          else { mark[nb] = search; found.push(nb); }
+        }
+      }
+      if (enclosed) for (const f of found) { inside[f] = 1; out.push(f); }
+    }
+  }
 }
 
 export function paintFill(mesh: PaintMesh, seed: number, color: number, rule: { sameColor: true } | { maxEdgeAngleDeg: number }): PaintChange {

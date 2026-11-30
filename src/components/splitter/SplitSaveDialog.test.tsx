@@ -101,3 +101,13 @@ it('names the bundle the original already belongs to', async () => {
   expect(await within(dialog).findByText(de.splitSaveBundleExisting.replace('{0}', 'Vasen-Set'))).toBeInTheDocument();
   expect(within(dialog).queryByLabelText(de.splitSaveBundleName)).toBeNull();
 });
+
+it('asks for the names of colour parts with their labels and lists them', async () => {
+  vi.mocked(splitter.planSplitSave).mockResolvedValue(plan({ fileNames: ['Dorf-geteilt – Farbe 1 (Weiß).3mf', 'Dorf-geteilt – Farbe 3 (Rot).3mf'] }));
+  const labels = ['Farbe 1 (Weiß)', 'Farbe 3 (Rot)'];
+  show(<SplitSaveDialog target="catalog" sessionId="s1" indices={[0, 1]} format="3mf" defaultName="Dorf-geteilt" defaultBundleName="Dorf" defaultLink busy={false} error={null}
+    onCancel={vi.fn()} onConfirm={vi.fn()} labels={labels} />);
+  const dialog = screen.getByRole('dialog');
+  expect(await within(dialog).findByText('Dorf-geteilt – Farbe 3 (Rot).3mf')).toBeInTheDocument();
+  expect(splitter.planSplitSave).toHaveBeenCalledWith('s1', [0, 1], '3mf', 'Dorf-geteilt', null, labels);
+});

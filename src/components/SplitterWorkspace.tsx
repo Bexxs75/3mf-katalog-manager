@@ -97,6 +97,13 @@ function UndoIcon({ flip }: { flip?: boolean }) {
  * calculation the result (parts, saving, connectors, check) takes the place of the settings and the
  * export sits on the 3D view. Previous sessions remain available for connectors until it unmounts.
  */
+/** One label per chosen file when the result names its files (colour parts), else nothing. */
+function saveLabels(result: SplitOutput, indices: number[]): string[] | undefined {
+  if (!('files' in result) || !result.labels) return undefined;
+  const labels = indices.map(index => result.labels?.[result.files[index]] ?? '');
+  return labels.every(Boolean) ? labels : undefined;
+}
+
 export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel, onSaved, controlRef, onGuardChange, onShowInCatalog }: Props) {
   const t = useT();
   const num = useNumberFormat();
@@ -270,6 +277,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const canInterlock = engine.status === 'ready' && engine.info.commands.includes('color_split.interlock');
   const canColorParts = engine.status === 'ready' && engine.info.commands.includes('color_split.parts');
   const canPaint = engine.status === 'ready' && engine.info.commands.includes('paint_apply');
+  const canColorLayer = engine.status === 'ready' && engine.info.commands.includes('color_split.layer');
   const paintable = /\.3mf$/i.test(modelName);
   const running = phase.kind === 'running' || operationBusy;
   runningRef.current = running;
@@ -365,12 +373,13 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     if (phase.kind !== 'result' || !saveDialog) return;
     const target = saveDialog.target;
     const indices = [...chosen].sort((a, b) => a - b);
+    const labels = saveLabels(phase.result, indices);
     setSaving(target);
     setSaveError(null);
     if (target === 'catalog') setLink(choice.linkOriginal);
     const job = target === 'catalog'
-      ? saveSplitToCatalog(phase.result.sessionId, indices, '3mf', { name: choice.name, folder: choice.folder, linkOriginal: choice.linkOriginal, bundleName: choice.bundleName })
-      : exportSplitParts(phase.result.sessionId, indices, format, { name: choice.name, folder: choice.folder });
+      ? saveSplitToCatalog(phase.result.sessionId, indices, '3mf', { name: choice.name, folder: choice.folder, linkOriginal: choice.linkOriginal, bundleName: choice.bundleName, ...(labels ? { labels } : {}) })
+      : exportSplitParts(phase.result.sessionId, indices, format, { name: choice.name, folder: choice.folder, ...(labels ? { labels } : {}) });
     void job.then(done => {
       if (!done) { closeSaveDialog(false); return; }
       setSaved(done);
@@ -595,6 +604,14 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                 requestAnimationFrame(() => resultHeadingRef.current?.focus());
               }}>{t('splitBackToCut')}</button>}
             </div>
+            {/* A painting just applied can go straight on into printable colour parts. */}
+            {tool === 'paint' && 'files' in phase.result && phase.result.files.length === 1 && !phase.result.partDetails && canColorLayer && <section className="space-y-2 pt-3 border-t border-[var(--line)]" aria-label={t('splitColorsAfterPaint')}>
+              <h3 className="m-0 text-body font-semibold">{t('splitColorsAfterPaint')}</h3>
+              <fieldset disabled={running || !!saving} className="m-0 p-0 border-0 min-w-0">
+                <ColorSplitPanel key={phase.result.sessionId} fileId={fileId} input={`session:${phase.result.sessionId}/${phase.result.files[0]}`} onResult={acceptResult} onBusy={setOperationBusy}
+                  palette={geometry.status === 'ready' ? geometry.palette : []} canInterlock={canInterlock} canParts={canColorParts} canLayer />
+              </fieldset>
+            </section>}
             {'files' in phase.result && !phase.result.withConnectors && <PartCheckPanel key={phase.result.sessionId} fileId={fileId} sessionId={phase.result.sessionId} files={phase.result.files}
               onResult={acceptResult} onBusy={setOperationBusy} disabled={running || !!saving} />}
           </div>}
@@ -613,7 +630,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                   ? <PlaneCutPanel box={box} settings={settings} onChange={changeSettings} />
                   : loadFailure ? <p className="m-0 text-small text-[var(--ink-2)]">{t('splitRunModelFailed')}</p>
                     : <p role="status" className="m-0 text-small text-[var(--ink-2)]">{loadingText}</p>)}
-                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} onConnectors={openConnectors} onHover={setColorHover} />}
+                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} canLayer={canColorLayer} onConnectors={openConnectors} onHover={setColorHover} />}
                 {x.id === 'paint' && paintStore && geometry.status === 'ready' && <PaintPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} store={paintStore}
                   active={tool === 'paint' && phase.kind !== 'result' && !running} simplified={geometry.simplified} sourceTriangles={geometry.sourceTriangles} />}
                 {x.id === 'fit' && <FitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}
@@ -635,7 +652,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
       {saveDialog && phase.kind === 'result' && <SplitSaveDialog target={saveDialog.target} sessionId={phase.result.sessionId} indices={[...chosen].sort((a, b) => a - b)} format={saveDialog.target === 'catalog' ? '3mf' : format}
         defaultName={defaultSaveName} defaultBundleName={modelStem} defaultLink={link} busy={!!saving}
         error={saveError ? <SplitErrorText error={saveError} /> : null} onCancel={() => { setSaveError(null); closeSaveDialog(false); }} onConfirm={confirmSave}
-        onSetConnectors={saveDialog.askConnectors ? () => { setSaveError(null); closeSaveDialog(false); toConnectors(); } : undefined} />}
+        onSetConnectors={saveDialog.askConnectors ? () => { setSaveError(null); closeSaveDialog(false); toConnectors(); } : undefined}
+        labels={saveLabels(phase.result, [...chosen].sort((a, b) => a - b))} />}
     </div>
   );
 }

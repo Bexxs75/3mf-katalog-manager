@@ -8,7 +8,7 @@ import { fieldClass, NumberField } from './ToolFields';
 import { useToolAction } from './ToolAction';
 import { FigureScopeContext } from './FigureScope';
 import { fileResult, OperationStatus, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
-import { ANGLE_RANGE, BRUSH_RANGE, MAX_PAINT_SLOTS, usePaintStore, type PaintStore } from './paintStore';
+import { ANGLE_RANGE, BRUSH_RANGE, MAX_PAINT_SLOTS, paintingDiffers, usePaintStore, type PaintStore } from './paintStore';
 
 const MODES: { id: PaintMode; label: TextKey; hint: TextKey; icon: IconName; key: string }[] = [
   { id: 'brush', label: 'splitPaintModeBrush', hint: 'splitPaintBrushHint', icon: 'paint-brush', key: 'b' },
@@ -108,6 +108,12 @@ function PaintPanelBody({ fileId, onResult, onBusy, store, active, simplified, s
     const result = fileResult(response);
     if (!result) return;
     const notes = [...new Set((response.result?.warnings ?? []).map(w => warningTexts[w]).filter((k): k is TextKey => !!k))];
+    // The engine paints the full model; where that came out differently than the preview showed, say so.
+    if (!simplified && response.result?.objects) {
+      const applied = new Map<number, number>();
+      for (const object of response.result.objects) for (const f of object.filaments) applied.set(f.filament, (applied.get(f.filament) ?? 0) + f.areaMm2);
+      if (paintingDiffers(store.areas(), applied, store.strokes.map(stroke => stroke.color))) notes.push('splitPaintDiffers');
+    }
     onResult(notes.length ? { ...result, notes } : result);
   }
   const embedded = useToolAction('paint', operation.busy || !store.dirty || !mesh, () => void apply());

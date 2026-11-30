@@ -39,7 +39,13 @@ pub struct FillOptions {
     /// Largest distance of a triangle's corners from the plane of the start
     /// triangle in mm.
     pub plane_tolerance_mm: Option<f64>,
+    /// Areas the region encloses completely (crumbs behind a tiny step or sliver) join it when
+    /// they are smaller than this, in mm².
+    pub fill_enclosed_mm2: Option<f64>,
 }
+
+/// What [`FillOptions::smart`] closes: enclosed areas below this, in mm².
+pub const SMART_ENCLOSED_MM2: f64 = 2.0;
 
 impl FillOptions {
     /// All connected triangles with the colour of the start triangle.
@@ -57,6 +63,15 @@ impl FillOptions {
         }
     }
 
+    /// The smart fill of the paint tool: the smooth patch, plus the crumbs it encloses (up to
+    /// [`SMART_ENCLOSED_MM2`]), so no pinholes of the old colour stay inside the painted area.
+    pub fn smart(max_edge_angle_deg: f64) -> Self {
+        Self {
+            fill_enclosed_mm2: Some(SMART_ENCLOSED_MM2),
+            ..Self::smooth_patch(max_edge_angle_deg)
+        }
+    }
+
     /// The flat face the start triangle lies in ("plane region").
     pub fn plane(angle_tolerance_deg: f64, plane_tolerance_mm: f64) -> Self {
         Self {
@@ -64,6 +79,7 @@ impl FillOptions {
             max_edge_angle_deg: None,
             max_seed_angle_deg: Some(angle_tolerance_deg),
             plane_tolerance_mm: Some(plane_tolerance_mm),
+            fill_enclosed_mm2: None,
         }
     }
 
@@ -127,7 +143,68 @@ pub fn select_region(mesh: &Mesh, topo: &Topology, seed: u32, opts: &FillOptions
             stack.push(nb);
         }
     }
+    if let Some(limit) = opts.fill_enclosed_mm2 {
+        fill_enclosed(mesh, topo, &mut inside, limit);
+    }
     (0..n as u32).filter(|&t| inside[t as usize]).collect()
+}
+
+/// Most triangles one enclosed area may have.
+const ENCLOSED_TRIANGLES: usize = 100_000;
+
+/// Adds the areas next to the region that it encloses completely and that are smaller than
+/// `limit` mm². An area at an open or non-manifold edge is not enclosed.
+fn fill_enclosed(mesh: &Mesh, topo: &Topology, inside: &mut [bool], limit: f64) {
+    let n = inside.len();
+    // Search that reached each triangle (0 = none). Areas that turned out too large or open keep
+    // their mark: whatever touches them later is not enclosed either.
+    let mut mark = vec![0u32; n];
+    let mut search = 0u32;
+    let region: Vec<u32> = (0..n as u32).filter(|&t| inside[t as usize]).collect();
+    let mut found: Vec<u32> = Vec::new();
+    for t in region {
+        for k in 0..3 {
+            let start = topo.neighbors[t as usize][k];
+            if start == NONE || inside[start as usize] || mark[start as usize] != 0 {
+                continue;
+            }
+            search += 1;
+            found.clear();
+            found.push(start);
+            mark[start as usize] = search;
+            let mut area = 0.0;
+            let mut enclosed = true;
+            let mut next = 0;
+            while next < found.len() {
+                let cur = found[next] as usize;
+                next += 1;
+                let [a, b, c] = mesh.corners(cur);
+                area += 0.5 * crate::vec3::norm(tri_normal2(a, b, c));
+                if area >= limit || found.len() > ENCLOSED_TRIANGLES {
+                    enclosed = false;
+                    break;
+                }
+                for j in 0..3 {
+                    let nb = topo.neighbors[cur][j];
+                    if nb == NONE {
+                        enclosed = false;
+                    } else if inside[nb as usize] || mark[nb as usize] == search {
+                        // region, or already part of this area
+                    } else if mark[nb as usize] != 0 {
+                        enclosed = false;
+                    } else {
+                        mark[nb as usize] = search;
+                        found.push(nb);
+                    }
+                }
+            }
+            if enclosed {
+                for &f in &found {
+                    inside[f as usize] = true;
+                }
+            }
+        }
+    }
 }
 
 /// Gives the listed triangles a colour.

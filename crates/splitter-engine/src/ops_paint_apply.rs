@@ -198,7 +198,7 @@ pub(crate) fn apply(
                         let options = match stroke {
                             PaintStroke::Smart {
                                 max_edge_angle_deg, ..
-                            } => FillOptions::smooth_patch(*max_edge_angle_deg),
+                            } => FillOptions::smart(*max_edge_angle_deg),
                             _ => FillOptions::same_color(),
                         };
                         sessions[i].fill(t, *color, &options);

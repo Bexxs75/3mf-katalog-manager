@@ -142,6 +142,22 @@ export class PaintStore {
     this.changed();
   }
 
+  /** Painted area per filament in the preview, mm² (for the comparison with what the engine applied). */
+  areas(): Map<number, number> {
+    const out = new Map<number, number>();
+    const mesh = this.mesh;
+    if (!mesh) return out;
+    const p = mesh.positions;
+    for (let t = 0; t < mesh.count; t++) {
+      const o = t * 9;
+      const ux = p[o + 3] - p[o], uy = p[o + 4] - p[o + 1], uz = p[o + 5] - p[o + 2];
+      const vx = p[o + 6] - p[o], vy = p[o + 7] - p[o + 1], vz = p[o + 8] - p[o + 2];
+      const area = 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+      out.set(mesh.colors[t], (out.get(mesh.colors[t]) ?? 0) + area);
+    }
+    return out;
+  }
+
   /** Room for one more stroke in the request? */
   private fits(extra: PaintStroke) { return strokesFit([...this.strokes, extra]); }
 
@@ -244,3 +260,16 @@ export function usePaintStore(store: PaintStore | null) {
 }
 const noopSubscribe = () => () => {};
 const zero = () => 0;
+
+/**
+ * Does the painting the engine applied (area per filament, mm²) differ from the preview's? Only the
+ * colours that were painted with count. Brush rims are cut exactly by the engine and by whole pieces in
+ * the preview, so small differences are normal: 5 mm² or 3 % of the smaller area are let through.
+ */
+export function paintingDiffers(preview: Map<number, number>, applied: Map<number, number>, painted: Iterable<number>): boolean {
+  for (const filament of new Set(painted)) {
+    const a = preview.get(filament) ?? 0, b = applied.get(filament) ?? 0;
+    if (Math.abs(a - b) > Math.max(5, 0.03 * Math.min(a, b))) return true;
+  }
+  return false;
+}

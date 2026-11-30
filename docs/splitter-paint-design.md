@@ -115,3 +115,66 @@ Dateien ohne Projekteinstellungen (reine 3MF, Prusa) bekommen nur die Bemalung; 
   neben dem Modell zoomt.
 * Mausfrei: Höhenbereich über Regler (Höhe, Dicke) + Knopf „Band malen“; Füllungen per Klick;
   Palette und Modi per Tastatur (Pfeiltasten in der Gruppe).
+
+## 6. Nachtrag 30.11.2026: Bemalung vollständig übernehmen, druckbare Farbteile (#48)
+
+Anlass: `Weihnachtsdorf Lichterhäuser-bemalt.3mf` (Dächer mit Smart-Füllung bemalt, in Bambu Studio
+geöffnet und wieder exportiert; die Datei trägt je Dreieck einen ganzen Blattzustand, `4` = Filament 1,
+`0C` = Filament 3, keine unterteilten Facetten).
+
+### 6.1 Warum die Bemalung nicht komplett ankam
+
+Vorschau und Engine füllen unabhängig voneinander. Die Vorschau rechnete die Normale je
+**Teilstück** aus dessen gerundeten Ecken (einfache Genauigkeit, Weltkoordinaten um 350 mm). Auf
+schmalen Splitterdreiecken streut diese Normale um Grad; die Smart-Füllung (10°) lief dadurch in der
+Vorschau über eine kleine Stufe im Dach, an der die Engine (Normale je Quelldreieck, doppelte
+Genauigkeit) zu Recht anhält. Messung an der Datei (32 Dachbereiche über 20 mm², je ein Klick, Vorschau
+gegen Engine): 1 Abweichung, Giebelhaus-Dachseite – Vorschau 2202 mm², Engine 805 mm²; genau diese 805 mm²
+stehen rot in der Nutzerdatei, 1397 mm² daneben fehlen.
+
+Behoben:
+
+* Vorschau: Normale je Quelldreieck in doppelter Genauigkeit, alle Teilstücke erben sie
+  (`buildPaintMesh`). Nach der Korrektur 0 Abweichungen von 34, größte Differenz 0,5 mm².
+* Smart-Füllung in Vorschau und Engine gleich: eingeschlossene Krümel unter 2 mm²
+  (`SMART_ENCLOSED_MM2`, `FillOptions::smart`) werden mitgefüllt. Vorher blieben in einer gefüllten
+  Dachfläche (Kapelle) 19 unbemalte Inseln unter 5 mm² stehen, die meisten 0,1 mm² – die späteren „Teile mit 0,0 g“.
+* „Bemalung übernehmen“ vergleicht die Fläche je bemalter Farbe (Vorschau gegen Antwort der Engine)
+  und meldet eine Abweichung über 5 mm² bzw. 3 % als Hinweis am Ergebnis (`paintingDiffers`).
+
+Eine Dachseite aus mehreren Bändern (Stufen dazwischen) braucht weiterhin einen Klick je Band oder
+einen größeren Kantenwinkel; die Vorschau zeigt das jetzt so, wie es gespeichert wird.
+
+### 6.2 Warum hauchdünne Plättchen entstanden
+
+`color_split` (Methoden `patch`/`interlock`) schneidet die **Oberfläche** an der Farbgrenze aus und
+schließt den Rand mit einer Deckfläche. Für eine bemalte Dachfläche heißt das: Fläche plus Deckel
+direkt darunter = Körper ohne Dicke; über einem Hohlraum (Lichterhaus) läuft der Deckel quer durch
+das Innere. Gemessen an der Nutzerdatei: 23 Teile, darunter ein „Dach“ mit 2110 mm² Fläche und
+22 mm³ (0,01 mm dick, 0,027 g), acht Teile mit 0,000 g und zwei „Dächer“ mit 14,8 g und 16,0 g, die
+den Dachraum als Vollkörper enthalten (das Haus dazu nur noch 5,8 g bzw. 1,9 g).
+
+### 6.3 Methode `layer` (Fähigkeit `color_split.layer`, braucht Manifold)
+
+`splitter_kernel::layer::split_color_layers`:
+
+1. Je bemaltem Dreieck ein Prisma von knapp über der Oberfläche bis zur Schichttiefe; die Ecken
+   wandern entlang der geglätteten Normale der bemalten Fläche (verlängert um 1/Neigung, damit die
+   Tiefe unter jeder angrenzenden Fläche stimmt). Nachbarprismen teilen ihre Ecken; alle vereinigt
+   sind das Werkzeug der Farbe.
+2. Farbteil = Modell ∩ Werkzeug, Rest = Modell − Farbteil: derselbe Schnitt, also passgenau ohne
+   Spalt, Volumensumme = Original.
+3. Dünne Wand: Strahl vom Dreieck nach innen; bliebe unter der Schicht weniger als die kleinste Wand
+   (`minWallMm`), geht die ganze Wand an die Farbe. Die 1,7 mm dicken Dächer werden so je ein
+   Dachteil statt zwei Häute.
+4. Körper unter `minPartVolumeMm3` werden kein Teil: Farbkrümel bleiben beim Grundteil, Reste des
+   Schnitts gehen an die Farbe. Kleinteile, die das Modell schon hatte, bleiben beim Grundteil.
+5. Je Teil: Körperzahl, Volumen, dünnste Stelle (2-%-Quantil der Wanddicke über die Fläche) und
+   Fläche unter der kleinsten Wand.
+
+Ausgabe: eine Datei je Farbe (`grouping: "island"`: je Körper), jeder Körper ein eigenes Objekt auf
+dem Druckbett; liegen Körper einer Datei ineinander, kommen sie nebeneinander. Nicht enthalten:
+Passungsspiel zwischen Farb- und Grundteil (heute spaltfrei), Verzahnung für Farbschichten.
+
+Ergebnis an der Nutzerdatei (Tiefe 1,2 mm, Wand 0,8 mm): 2 Dateien statt 23 – Farbe 1 mit den vier
+Grundteilen (bei einem liegt der abgelöste Schornstein daneben), Farbe 3 mit fünf Dachkörpern (9,9 g + 6,0 g + 7,9 g), dünnste Stelle 1,2–1,4 mm.

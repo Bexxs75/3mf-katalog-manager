@@ -48,3 +48,18 @@ describe('paint palette', () => {
     expect(store.settings.filament).toBe(3);
   });
 });
+
+describe('paintingDiffers', () => {
+  it('lets brush rims through and names a fill the engine stopped earlier', async () => {
+    const { paintingDiffers } = await import('./paintStore');
+    // The roof: the preview showed 2202 mm² in colour 3, the engine painted 805 mm².
+    expect(paintingDiffers(new Map([[1, 20000], [3, 2202.4]]), new Map([[1, 21397], [3, 805.4]]), [3])).toBe(true);
+    // The same area within a brush rim's tolerance (5 mm² or 3 %).
+    expect(paintingDiffers(new Map([[1, 20000], [3, 100]]), new Map([[1, 19997], [3, 103]]), [3])).toBe(false);
+    expect(paintingDiffers(new Map([[3, 2000]]), new Map([[3, 2050]]), [3, 3])).toBe(false);
+    expect(paintingDiffers(new Map([[3, 2000]]), new Map([[3, 2070]]), [3])).toBe(true);
+    // A colour the engine did not paint at all; colours nobody painted with do not count.
+    expect(paintingDiffers(new Map([[2, 40]]), new Map(), [2])).toBe(true);
+    expect(paintingDiffers(new Map([[1, 500]]), new Map([[1, 900]]), [2])).toBe(false);
+  });
+});

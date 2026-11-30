@@ -99,12 +99,16 @@ pub(crate) fn engine_args(
         }
         return Err(CmdError::coded(ErrorCode::ReqInvalidArguments));
     };
-    // The interface never sends a path of its own.
+    // The interface never sends a path of its own: only `session:<id>/<file>`, which
+    // `resolve_session_paths` has turned into a file below the sessions folder by now.
+    let sessions = out_dir.parent().and_then(Path::parent);
     for key in ["input", "outputDir", "output"] {
-        if map
-            .get(key)
-            .is_some_and(|v| v.as_str().is_some_and(|s| !s.starts_with("session:")))
-        {
+        if map.get(key).is_some_and(|v| {
+            v.as_str().is_some_and(|s| {
+                !s.starts_with("session:")
+                    && !(key == "input" && sessions.is_some_and(|root| Path::new(s).starts_with(root)))
+            })
+        }) {
             return Err(CmdError::coded(ErrorCode::ReqInvalidArguments));
         }
     }

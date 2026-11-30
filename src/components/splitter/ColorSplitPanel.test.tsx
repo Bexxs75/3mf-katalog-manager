@@ -157,3 +157,62 @@ it('names a damaged mesh and how to fix it', async () => {
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
   expect(await screen.findByRole('alert')).toHaveTextContent(de.splitterErrColorMeshOpen);
 });
+
+it('offers printable colour parts first where the engine has them, with depth, wall and the multi-colour alternative', async () => {
+  const layers = { runId: 'r', warnings: ['small_parts_merged', 'thin_parts'], cuts: [], mergedSmall: 3, parts: [
+    { file: 'part-01.3mf', partId: 'a', objectId: 4, filament: 1, color: '#FFFFFF', name: 'PLA', role: 'base', volumeMm3: 9000, solids: 1, minThicknessMm: 0.6, thinAreaMm2: 500 },
+    { file: 'part-02.3mf', partId: 'b', objectId: 4, filament: 3, color: '#C0392B', name: 'PLA', role: 'color', volumeMm3: 7958, solids: 2, minThicknessMm: 1.34, thinAreaMm2: 45 },
+    { file: 'part-01.3mf', partId: 'c', objectId: 6, filament: 1, color: '#FFFFFF', name: 'PLA', role: 'base', volumeMm3: 11000, solids: 2, minThicknessMm: 0.9, thinAreaMm2: 280 },
+    { file: 'part-02.3mf', partId: 'd', objectId: 6, filament: 3, color: '#C0392B', name: 'PLA', role: 'color', volumeMm3: 4839, solids: 2, minThicknessMm: 1.2, thinAreaMm2: 58 },
+  ] };
+  vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed }).mockResolvedValueOnce({ sessionId: 'new', files: ['part-01.3mf', 'part-02.3mf'], result: layers });
+  const p = props();
+  show(<ColorSplitPanel {...p} palette={[]} canLayer canParts canInterlock />);
+  await screen.findByText(de.splitRatingYellow);
+  // Tiny colour areas go to their neighbour by default, so the analysis counts them that way too.
+  expect(invoke).toHaveBeenCalledWith('splitter_run', expect.objectContaining({ op: 'analyze_colors', args: { mergeBelowMm2: 2 } }));
+  expect(screen.getByLabelText(de.splitColorMethodLayer)).toBeChecked();
+  expect(screen.getByLabelText(de.splitLayerDepth)).toHaveValue(1.2);
+  expect(screen.getByLabelText(de.splitLayerMinWall)).toHaveValue(0.8);
+  expect(screen.getByText(de.splitLayerAmsHint)).toBeInTheDocument();
+  // The surface-patch options belong to the other methods.
+  expect(screen.queryByLabelText(de.splitInlayDepth)).toBeNull();
+  expect(screen.queryByLabelText(de.splitConnectPins)).toBeNull();
+  fireEvent.change(screen.getByLabelText(de.splitLayerDepth), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(p.onResult).toHaveBeenCalled());
+  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: {
+    selection: { kind: 'all' }, method: 'layer', layerDepthMm: 2, minWallMm: 0.8, minPartVolumeMm3: 5, grouping: 'color', mergeBelowMm2: 2 } }));
+  const result = p.onResult.mock.calls[0][0];
+  // One file per colour: named after it, with the sums over the objects and the thinnest spot of all.
+  expect(result.labels).toEqual({ 'part-01.3mf': 'Farbe 1 (Weiß)', 'part-02.3mf': 'Farbe 3 (Rot)' });
+  expect(result.partDetails['part-02.3mf']).toEqual({ role: 'color', volumeMm3: 12797, solids: 4, minThicknessMm: 1.2, thinAreaMm2: 103 });
+  expect(result.partDetails['part-01.3mf']).toMatchObject({ role: 'base', solids: 3, minThicknessMm: 0.6 });
+  expect(result.minWallMm).toBe(0.8);
+  expect(result.notes).toEqual(['splitWarnSmallMerged', 'splitWarnThinParts']);
+  // Back to the old way: its options return.
+  fireEvent.click(screen.getByLabelText(de.splitColorMethodPatch));
+  expect(screen.getByLabelText(de.splitInlayDepth)).toBeInTheDocument();
+  expect(screen.queryByLabelText(de.splitLayerDepth)).toBeNull();
+});
+
+it('splits the painting of a result file: analysis and split name the session file, every island on request', async () => {
+  // Two analyses (the second after the choice about tiny areas changed), then the split.
+  vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed }).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed });
+  const p = props();
+  show(<ColorSplitPanel {...p} palette={[]} canLayer input="session:s1/painted.3mf" />);
+  await screen.findByText(de.splitRatingYellow);
+  expect(invoke).toHaveBeenCalledWith('splitter_run', expect.objectContaining({ op: 'analyze_colors', args: { mergeBelowMm2: 2, input: 'session:s1/painted.3mf' } }));
+  expect(screen.getByText(de.splitColorsAfterPaintHint)).toBeInTheDocument();
+  // Smoothing works on the opened model, not on a result.
+  expect(screen.queryByRole('button', { name: de.splitSmooth })).toBeNull();
+  fireEvent.click(screen.getByLabelText(de.splitLayerByIsland));
+  fireEvent.click(screen.getByLabelText(de.splitLayerSmallIslands));
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+  vi.mocked(invoke).mockResolvedValueOnce({ sessionId: 'new', files: ['part-01.3mf'], result: { runId: 'r', warnings: [], cuts: [], parts: [] } });
+  await waitFor(() => expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(p.onResult).toHaveBeenCalled());
+  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: {
+    selection: { kind: 'all' }, method: 'layer', layerDepthMm: 1.2, minWallMm: 0.8, minPartVolumeMm3: 5, grouping: 'island', input: 'session:s1/painted.3mf' } }));
+});

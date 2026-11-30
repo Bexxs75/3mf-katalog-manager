@@ -93,6 +93,8 @@ export interface SaveTarget {
   name: string;
   /** Folder to write into: the original's folder, a catalog folder or one picked in the folder dialog. */
   folder: string;
+  /** What each chosen part is (one per index, e.g. its colour): several files are then `<name> – <label>.3mf`. */
+  labels?: string[];
 }
 
 export interface SaveCatalogOptions extends SaveTarget {
@@ -104,10 +106,11 @@ export interface SaveCatalogOptions extends SaveTarget {
 export const saveSplitToCatalog = (sessionId: string, indices: number[], format: PartFormat, options: SaveCatalogOptions): Promise<SavedParts> =>
   isWeb() ? unavailable() : invoke<SavedParts>('splitter_save_to_catalog', {
     sessionId, indices, format, linkOriginal: options.linkOriginal, name: options.name || null, folder: options.folder, bundleName: options.bundleName || null,
+    ...(options.labels?.length ? { labels: options.labels } : {}),
   });
 
 export const exportSplitParts = (sessionId: string, indices: number[], format: PartFormat, target: SaveTarget): Promise<SavedParts | null> =>
-  isWeb() ? unavailable() : invoke<SavedParts | null>('splitter_export_parts', { sessionId, indices, format, name: target.name || null, folder: target.folder });
+  isWeb() ? unavailable() : invoke<SavedParts | null>('splitter_export_parts', { sessionId, indices, format, name: target.name || null, folder: target.folder, ...(target.labels?.length ? { labels: target.labels } : {}) });
 
 /** What a save would write, without writing anything (`splitter_plan_save`). */
 export interface SavePlan {
@@ -125,8 +128,8 @@ export interface SavePlan {
   existingBundle: string | null;
 }
 
-export const planSplitSave = (sessionId: string, indices: number[], format: PartFormat, name: string, folder: string | null): Promise<SavePlan> =>
-  isWeb() ? unavailable() : invoke<SavePlan>('splitter_plan_save', { sessionId, indices, format, name: name || null, folder });
+export const planSplitSave = (sessionId: string, indices: number[], format: PartFormat, name: string, folder: string | null, labels?: string[]): Promise<SavePlan> =>
+  isWeb() ? unavailable() : invoke<SavePlan>('splitter_plan_save', { sessionId, indices, format, name: name || null, folder, ...(labels?.length ? { labels } : {}) });
 
 export interface CapInfo {
   capId: string;
@@ -203,12 +206,18 @@ export interface CheckMeshResult {
 }
 export interface SplitOpArgs {
   /** `mergeBelowMm2`: islands below this area take their neighbour's colour (`color_split.parts`). */
-  analyze_colors: { mergeBelowMm2?: number };
+  analyze_colors: { mergeBelowMm2?: number; input?: string };
   /** `input`: a file of a result (`session:<id>/<file>`); without it the opened model. */
   check_mesh: { objectId?: number; input?: string };
   /** `interlock` and its key sizes only with `color_split.interlock`, `mergeBelowMm2` only with `color_split.parts`. */
-  color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch' | 'interlock'; inlayDepthMm: number; mergeInverted: boolean;
-    keyDepthMm?: number; keyClearanceMm?: number; mergeBelowMm2?: number };
+  /**
+   * `layer` (only with `color_split.layer`): every colour a solid of `layerDepthMm` under its painted surface, one file per
+   * colour (`grouping: 'island'`: every solid its own file); walls that would keep less than `minWallMm` go to the colour
+   * as a whole, solids below `minPartVolumeMm3` to their neighbour. `input`: a file of a result (`session:<id>/<file>`).
+   */
+  color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch' | 'interlock' | 'layer'; inlayDepthMm?: number; mergeInverted?: boolean;
+    keyDepthMm?: number; keyClearanceMm?: number; mergeBelowMm2?: number;
+    layerDepthMm?: number; minWallMm?: number; minPartVolumeMm3?: number; grouping?: 'color' | 'island'; input?: string };
   smooth_paint: { strength: number; maxMoveMm?: number; method?: 'laplace' | 'taubin' };
   /** Replays the paint strokes on the full model and writes a new 3MF; `filaments` sets or adds slot colours. */
   paint_apply: { strokes: PaintStroke[]; filaments: { filament: number; color: string }[] };
@@ -239,7 +248,10 @@ export interface SplitOpArgs {
 export interface SplitOpResults {
   analyze_colors: AnalyzeColorsResult;
   check_mesh: CheckMeshResult;
-  color_split: { runId: string; parts: { file: string; partId: string; objectId: number; filament: number; color?: string; name?: string; caps?: CapInfo[] }[]; cuts: { cutId: string; partA: string; partsB: string[] }[]; warnings: string[] };
+  /** `role`, `solids`, `minThicknessMm`, `thinAreaMm2` and `mergedSmall` only from the method `layer`. */
+  color_split: { runId: string; parts: { file: string; partId: string; objectId: number; filament: number; color?: string; name?: string; caps?: CapInfo[];
+    volumeMm3?: number; role?: 'base' | 'color'; solids?: number; minThicknessMm?: number; thinAreaMm2?: number }[];
+    cuts: { cutId: string; partA: string; partsB: string[] }[]; warnings: string[]; mergedSmall?: number };
   smooth_paint: { runId: string; file: string; objects: { objectId: number }[] };
   paint_apply: { runId: string; file: string; objects: { objectId: number; triangles: number; filaments: { filament: number; areaMm2: number }[] }[];
     filaments: { filament: number; color: string }[]; warnings: string[] };
@@ -280,8 +292,16 @@ export interface FileSplitResult {
   partColors?: Record<string, PartColor>;
   /** Text keys of notes about the result (what the engine left out or could not do). */
   notes?: string[];
+  /** After a split into colour layers: what each file (by name) holds. */
+  partDetails?: Record<string, PartDetail>;
+  /** What each file (by name) is, for the list and the file names: "Colour 3 (red)". */
+  labels?: Record<string, string>;
+  /** The smallest wall the parts were checked against, mm. */
+  minWallMm?: number;
 }
 export interface PartColor { filament: number; color?: string; name?: string }
+/** A file of colour layers: base or colour, its volume, separate solids and thinnest spot (of all its objects). */
+export interface PartDetail { role: 'base' | 'color'; volumeMm3: number; solids: number; minThicknessMm?: number; thinAreaMm2?: number }
 export interface FitSource { result: FitResult; printerId: string; marginMm: number; upright: boolean; partGapMm?: number }
 /** The smallest gap the engine keeps between two parts on a plate, mm (splitter_fit::arrange). */
 export const MIN_PART_GAP_MM = 1;

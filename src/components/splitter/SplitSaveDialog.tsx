@@ -38,6 +38,8 @@ interface Props {
   onConfirm: (choice: SaveChoice) => void;
   /** Set when the parts have no connectors yet but could take them: the dialog asks first and leads there. */
   onSetConnectors?: () => void;
+  /** What each chosen part is (one per index, e.g. "Colour 3 (red)"): it becomes part of the file names. */
+  labels?: string[];
 }
 
 /**
@@ -46,7 +48,7 @@ interface Props {
  * name that exists (offering a free one) before anything is written. For the catalog it also says
  * that the original and the parts become a bundle, which can be switched off or named.
  */
-export function SplitSaveDialog({ target, sessionId, indices, format, defaultName, defaultBundleName, defaultLink, busy, error, onCancel, onConfirm, onSetConnectors }: Props) {
+export function SplitSaveDialog({ target, sessionId, indices, format, defaultName, defaultBundleName, defaultLink, busy, error, onCancel, onConfirm, onSetConnectors, labels }: Props) {
   const t = useT();
   const id = useId();
   const [name, setName] = useState(defaultName);
@@ -63,7 +65,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
     let live = true;
     setChecking(true);
     const timer = setTimeout(() => {
-      planSplitSave(sessionId, indices, format, name.trim(), folder).then(next => {
+      (labels?.length ? planSplitSave(sessionId, indices, format, name.trim(), folder, labels) : planSplitSave(sessionId, indices, format, name.trim(), folder)).then(next => {
         if (!live) return;
         setPlan(next); setPlanError(null); setChecking(false);
       }, reason => {
@@ -105,7 +107,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
           <label htmlFor={`${id}-name`} className="block text-small font-semibold mb-1">{t('splitSaveFileName')}</label>
           <input id={`${id}-name`} data-initial-focus type="text" value={name} maxLength={120} onChange={e => setName(e.target.value)}
             aria-describedby={`${id}-name-hint`} aria-invalid={taken.length > 0 || undefined} className={field} />
-          <p id={`${id}-name-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitSaveFileNameHint')}</p>
+          <p id={`${id}-name-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t(labels?.length ? 'splitResultNamesColorHint' : 'splitSaveFileNameHint')}</p>
         </div>
 
         <div>

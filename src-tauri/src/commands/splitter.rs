@@ -131,6 +131,8 @@ fn split_error(client: Option<&EngineClient>, error: ClientError) -> CmdError {
                 Some("connector_placement_blocked") => "splitterErrConnectorPlacement".to_string(),
                 Some("invalid_color_partition") => "splitterErrColorPartition".to_string(),
                 Some("color_mesh_open") => "splitterErrColorMeshOpen".to_string(),
+                Some("color_layers_too_small") => "splitterErrColorLayersTooSmall".to_string(),
+                Some("color_layer_too_many") => "splitterErrColorLayerTooMany".to_string(),
                 Some("negative_volume_failed") => "splitterErrNegativeVolume".to_string(),
                 Some("invalid_paint_strokes") => "splitterErrPaintStrokes".to_string(),
                 Some("paint_triangle_limit") => "splitterErrPaintTooFine".to_string(),
@@ -806,8 +808,15 @@ fn safe_stem(stem: &str) -> String {
 }
 
 /// The names of series `series` (1 = the stem itself, 2 = `<stem>-2`, ...): one file is
-/// `<stem>.ext`, several are `<stem>_Teil01.ext`, `<stem>_Teil02.ext`, ...
-fn series_names(stem: &str, series: usize, count: usize, extension: &str) -> Vec<String> {
+/// `<stem>.ext`, several are `<stem>_Teil01.ext`, `<stem>_Teil02.ext`, ... With one label per
+/// file (what the part is, e.g. its colour) several files are `<stem> – <label>.ext` instead.
+fn series_names(
+    stem: &str,
+    series: usize,
+    count: usize,
+    extension: &str,
+    labels: &[String],
+) -> Vec<String> {
     let base = if series == 1 {
         stem.to_string()
     } else {
@@ -816,10 +825,40 @@ fn series_names(stem: &str, series: usize, count: usize, extension: &str) -> Vec
     if count == 1 {
         return vec![format!("{base}.{extension}")];
     }
+    if let Some(labels) = file_labels(labels, count) {
+        return labels
+            .iter()
+            .map(|label| format!("{base} – {label}.{extension}"))
+            .collect();
+    }
     let width = count.to_string().len().max(2);
     (1..=count)
         .map(|n| format!("{base}_Teil{n:0width$}.{extension}"))
         .collect()
+}
+
+/// The labels as parts of file names: one per file, none empty, each different (a label that
+/// comes twice gets its number). `None` when they cannot name the files.
+fn file_labels(labels: &[String], count: usize) -> Option<Vec<String>> {
+    if labels.len() != count {
+        return None;
+    }
+    let mut out: Vec<String> = Vec::with_capacity(count);
+    for label in labels {
+        let short: String = label.chars().take(60).collect();
+        let safe = katalog_core::archive::safe_folder_name(&short);
+        if safe.is_empty() {
+            return None;
+        }
+        let mut name = safe.clone();
+        let mut n = 1;
+        while out.iter().any(|o| o.eq_ignore_ascii_case(&name)) {
+            n += 1;
+            name = format!("{safe} {n}");
+        }
+        out.push(name);
+    }
+    Some(out)
 }
 
 fn all_free(folder: &Path, names: &[String]) -> bool {
@@ -835,10 +874,11 @@ pub(crate) fn part_names(
     stem: &str,
     count: usize,
     extension: &str,
+    labels: &[String],
 ) -> Option<Vec<String>> {
     let stem = safe_stem(stem);
     (1..=99)
-        .map(|series| series_names(&stem, series, count, extension))
+        .map(|series| series_names(&stem, series, count, extension, labels))
         .find(|names| all_free(folder, names))
 }
 
@@ -852,9 +892,15 @@ pub struct SaveNamesDto {
     pub suggestion: Option<String>,
 }
 
-pub(crate) fn save_names(folder: &Path, stem: &str, count: usize, extension: &str) -> SaveNamesDto {
+pub(crate) fn save_names(
+    folder: &Path,
+    stem: &str,
+    count: usize,
+    extension: &str,
+    labels: &[String],
+) -> SaveNamesDto {
     let stem = safe_stem(stem);
-    let file_names = series_names(&stem, 1, count, extension);
+    let file_names = series_names(&stem, 1, count, extension, labels);
     let taken: Vec<String> = file_names
         .iter()
         .filter(|n| std::fs::symlink_metadata(folder.join(n)).is_ok())
@@ -864,7 +910,12 @@ pub(crate) fn save_names(folder: &Path, stem: &str, count: usize, extension: &st
         None
     } else {
         (2..=99)
-            .find(|&series| all_free(folder, &series_names(&stem, series, count, extension)))
+            .find(|&series| {
+                all_free(
+                    folder,
+                    &series_names(&stem, series, count, extension, labels),
+                )
+            })
             .map(|series| format!("{stem}-{series}"))
     };
     SaveNamesDto {
@@ -906,6 +957,24 @@ pub(crate) enum Naming {
     NextFree,
 }
 
+/// One label per written file from one label per chosen part (the first part of a file names
+/// it); empty when the labels do not match the parts.
+pub(crate) fn labels_per_file<P: std::borrow::Borrow<CutPartInfo>>(
+    parts: &[P],
+    labels: &[String],
+) -> Vec<String> {
+    if labels.len() != parts.len() {
+        return Vec::new();
+    }
+    let mut seen = std::collections::HashSet::new();
+    parts
+        .iter()
+        .zip(labels)
+        .filter(|(p, _)| seen.insert(p.borrow().file.clone()))
+        .map(|(_, label)| label.clone())
+        .collect()
+}
+
 /// Writes the chosen parts of a session into `folder` as new files. Several parts
 /// of a multi-object project can live in one engine file; each file is written once.
 /// Nothing is ever written onto `source`, the model that was split, nor onto any other file.
@@ -917,6 +986,7 @@ pub(crate) fn write_parts(
     format: PartFormat,
     source: &Path,
     naming: Naming,
+    labels: &[String],
 ) -> CmdResult<Vec<PathBuf>> {
     let mut seen = std::collections::HashSet::new();
     let files: Vec<&str> = parts
@@ -924,11 +994,12 @@ pub(crate) fn write_parts(
         .map(|p| p.file.as_str())
         .filter(|f| seen.insert(*f))
         .collect();
+    let labels = labels_per_file(parts, labels);
     let names = match naming {
-        Naming::NextFree => part_names(folder, stem, files.len(), format.extension())
+        Naming::NextFree => part_names(folder, stem, files.len(), format.extension(), &labels)
             .ok_or_else(|| CmdError::coded(ErrorCode::SplitterTargetTaken))?,
         Naming::Exact => {
-            let plan = save_names(folder, stem, files.len(), format.extension());
+            let plan = save_names(folder, stem, files.len(), format.extension(), &labels);
             if let Some(name) = plan.taken.first() {
                 if is_same_file(&folder.join(name), source) {
                     return Err(CmdError::coded(ErrorCode::SplitterTargetIsSource));
@@ -1117,6 +1188,7 @@ pub async fn splitter_plan_save(
     format: PartFormat,
     name: Option<String>,
     folder: Option<String>,
+    labels: Option<Vec<String>>,
 ) -> CmdResult<SavePlanDto> {
     let (_, file_id, parts, source, _) = save_source(&state, &splitter, &session_id, &indices)?;
     let (folder, existing_bundle) = {
@@ -1127,7 +1199,13 @@ pub async fn splitter_plan_save(
         )
     };
     let stem = base_name(name.as_deref(), &source);
-    let names = save_names(&folder, &stem, file_count(&parts), format.extension());
+    let names = save_names(
+        &folder,
+        &stem,
+        file_count(&parts),
+        format.extension(),
+        &labels_per_file(&parts, &labels.unwrap_or_default()),
+    );
     // The original itself is never a target; the dialog says so instead of "file exists".
     let hits_original = names
         .taken
@@ -1168,6 +1246,7 @@ pub async fn splitter_save_to_catalog(
     name: Option<String>,
     folder: Option<String>,
     bundle_name: Option<String>,
+    labels: Option<Vec<String>>,
 ) -> CmdResult<SavedPartsDto> {
     let (session_dir, file_id, parts, source, display) =
         save_source(&state, &splitter, &session_id, &indices)?;
@@ -1189,6 +1268,7 @@ pub async fn splitter_save_to_catalog(
     }
     let written = tauri::async_runtime::spawn_blocking({
         let (folder, stem, source) = (folder.clone(), stem.clone(), source.clone());
+        let labels = labels.unwrap_or_default();
         move || {
             write_parts(
                 &session_dir,
@@ -1198,6 +1278,7 @@ pub async fn splitter_save_to_catalog(
                 format,
                 &source,
                 naming,
+                &labels,
             )
         }
     })
@@ -1337,6 +1418,7 @@ pub async fn splitter_export_parts(
     format: PartFormat,
     name: Option<String>,
     folder: Option<String>,
+    labels: Option<Vec<String>>,
 ) -> CmdResult<Option<SavedPartsDto>> {
     let (session_dir, _, parts, source, _) = save_source(&state, &splitter, &session_id, &indices)?;
     let (folder, naming) = if folder.is_some() {
@@ -1375,6 +1457,7 @@ pub async fn splitter_export_parts(
     let stem = base_name(name.as_deref(), &source);
     let written = tauri::async_runtime::spawn_blocking({
         let folder = folder.clone();
+        let labels = labels.unwrap_or_default();
         move || {
             write_parts(
                 &session_dir,
@@ -1384,6 +1467,7 @@ pub async fn splitter_export_parts(
                 format,
                 &source,
                 naming,
+                &labels,
             )
         }
     })
