@@ -14,6 +14,21 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Model splitter add-on (frame): a new "Add-ons" section in the settings installs, updates and removes the optional splitter package (downloaded only on click, signature-checked, with progress and cancel). Once installed, the model context menu offers "Split …", which opens a window that starts the splitter and shows its version; the splitting tools follow later. Without the package the catalog looks and behaves exactly as before.
 - Model splitter, plane cut: "Split …" now opens the "Split model" window with a 3D preview and the tools as tabs. The plane cut works: one or more planes along X, Y or Z, placed with a slider or in millimetres and tilted if needed; the preview shows the planes, the resulting parts (optionally pulled apart) and the cut outline. The cut faces are closed so every part is printable. The result lists the parts with size and volume; chosen parts are saved as new catalog models next to the original (by default linked with it as a "parts" bundle, the original file is never changed) or exported as 3MF or STL. Progress and cancel are shown while the parts are computed. "Separate by colour", "Fit to printer" and "Connectors" already show their settings and follow in a later version.
 
+## [0.19.3] - 2026-11-29
+
+### Changed
+
+- Docker web guide: the STEP preview section now notes that Docker inside an LXC container (e.g. Proxmox) needs Landlock enabled in the host kernel and not blocked by a seccomp profile; otherwise only the STEP preview stays off.
+- Web server (Docker): with `KATALOG_TRUST_PROXY=1`, the container's own health check no longer triggers the start-up warning "Proxy-Header von 127.0.0.1 ignoriert" (it sends a forwarded-for header from the loopback address itself). Requests from other addresses, and from loopback to other paths, are still reported.
+- Docker web guide (reverse proxy): the host-name variant now sits with step 1 and uses the neutral example name `caddy`; a note explains that the name cannot be resolved for up to 30 seconds when the catalog starts before the proxy (warning in the log, 403 on sign-in; `depends_on` avoids it).
+
+### Fixed
+
+- Web and desktop: after "Sync with disk", the highlight of the newly found files and folders works again. It was blocked by the security policy of the page and is now applied without an inline style element.
+- Web: when an upload is rejected because it exceeds a server limit (too many triangles or vertices, too large unpacked), the message now says so instead of "The file could not be read". The server log also records the parser's reason and the file name (`import` target) for every rejected upload, so a rejected file can be diagnosed. This does not by itself make a rejected file importable: the cause of a Bambu Studio 3MF being rejected is not established yet. This also covers a binary or ASCII STL over the triangle limit and a 3MF whose component nesting is too deep. The standalone server now writes warnings and errors to stderr (`docker compose logs`); before, these log lines went nowhere.
+- The trash question in the context menu uses the singular for one model ("1 Modell" / "1 model") in all four languages.
+- The log message "could not harden file permissions" is no longer filed under `startup`, because it is also raised from the removal and backup paths.
+
 ## [0.19.2] - 2026-11-28
 
 ### Added
@@ -1001,6 +1016,21 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 - Zusatzpaket Modell-Splitter (Gerüst): Ein neuer Abschnitt „Zusatzpakete“ in den Einstellungen installiert, aktualisiert und entfernt das optionale Splitter-Paket (Download nur nach Klick, mit Signaturprüfung, Fortschritt und Abbrechen). Ist es installiert, bietet das Kontextmenü der Modelle „Teilen …“; das öffnet ein Fenster, das den Splitter startet und seine Version zeigt; die Werkzeuge zum Teilen folgen später. Ohne das Paket sieht der Katalog genauso aus und verhält sich wie bisher.
 - Modell-Splitter, Ebenenschnitt: „Teilen …“ öffnet jetzt das Fenster „Modell teilen“ mit 3D-Vorschau und den Werkzeugen als Tabs. Der Ebenenschnitt funktioniert: eine oder mehrere Ebenen entlang X, Y oder Z, per Schieber oder in Millimetern gesetzt und bei Bedarf geneigt; die Vorschau zeigt die Ebenen, die entstehenden Teile (auf Wunsch auseinandergezogen) und die Schnittkontur. Die Schnittflächen werden geschlossen, jedes Teil ist druckbar. Das Ergebnis listet die Teile mit Maßen und Volumen; ausgewählte Teile werden als neue Katalogmodelle neben dem Original gespeichert (standardmäßig als Bündel „Teile“ mit ihm verknüpft, die Originaldatei bleibt unverändert) oder als 3MF bzw. STL exportiert. Während der Berechnung gibt es Fortschritt und Abbrechen. „Nach Farbe trennen“, „An Drucker anpassen“ und „Verbinder“ zeigen schon ihre Einstellungen und folgen in einer späteren Version.
+
+## [0.19.3] - 2026-11-29
+
+### Geändert
+
+- Docker-Web-Anleitung: Der Abschnitt zur STEP-Vorschau weist darauf hin, dass Docker in einem LXC-Container (z. B. Proxmox) Landlock im Host-Kernel braucht, das von keinem Seccomp-Profil blockiert wird; sonst bleibt nur die STEP-Vorschau aus.
+- Webserver (Docker): Mit `KATALOG_TRUST_PROXY=1` löst der eigene Healthcheck des Containers die Startwarnung „Proxy-Header von 127.0.0.1 ignoriert“ nicht mehr aus (er sendet selbst einen Forwarded-For-Header von der Loopback-Adresse). Anfragen von anderen Adressen und von Loopback an andere Pfade werden weiter gemeldet.
+- Docker-Web-Anleitung (Reverse-Proxy): Die Hostnamen-Variante steht jetzt bei Schritt 1 und nutzt den neutralen Beispielnamen `caddy`; ein Hinweis erklärt, dass der Name bis zu 30 Sekunden nicht auflösbar ist, wenn der Katalog vor dem Proxy startet (Warnung im Log, 403 bei der Anmeldung; `depends_on` vermeidet das).
+
+### Behoben
+
+- Web und Desktop: Nach „Mit Festplatte abgleichen“ funktioniert die Hervorhebung der neu gefundenen Dateien und Ordner wieder. Sie wurde von der Sicherheitsrichtlinie der Seite blockiert und wird jetzt ohne eingebettetes Style-Element gesetzt.
+- Web: Wird ein Upload abgelehnt, weil er ein Serverlimit überschreitet (zu viele Dreiecke oder Punkte, entpackt zu groß), sagt die Meldung das jetzt, statt „Die Datei konnte nicht gelesen werden“. Außerdem protokolliert der Server für jeden abgelehnten Upload den Grund des Parsers und den Dateinamen (Ziel `import`), sodass sich eine abgelehnte Datei diagnostizieren lässt. Das macht eine abgelehnte Datei nicht von selbst importierbar: Die Ursache, warum eine Bambu-Studio-3MF abgelehnt wird, ist noch nicht belegt. Das gilt auch für eine STL über dem Dreiecksbudget und eine 3MF mit zu tiefer Komponenten-Verschachtelung. Der eigenständige Server schreibt Warnungen und Fehler jetzt auf stderr (`docker compose logs`); bisher gingen diese Logzeilen ins Leere.
+- Die Papierkorb-Frage im Kontextmenü verwendet bei einem Modell die Einzahl („1 Modell“) in allen vier Sprachen.
+- Die Logmeldung „could not harden file permissions“ steht nicht mehr unter `startup`, weil sie auch aus dem Entfernen- und Sicherungspfad kommt.
 
 ## [0.19.2] - 2026-11-28
 

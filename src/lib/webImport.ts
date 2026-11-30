@@ -14,7 +14,7 @@ const REASON_KEYS: Record<string, UploadTextKey> = {
   archive_too_many_models: 'webUploadArchiveTooMany', archive_memory_limit: 'webUploadArchiveMemory',
   archive_timeout: 'webUploadArchiveTimeout', archive_format_unsupported: 'webUploadArchives', import_or_discard_first: 'webUploadConflict',
   no_space: 'webUploadNoSpace', upload_io: 'webUploadFailed',
-  invalid: 'webUploadReasonUnreadable', database: 'webUploadReasonDatabase',
+  invalid: 'webUploadReasonUnreadable', resource_limit: 'webUploadReasonTooLarge', database: 'webUploadReasonDatabase',
 };
 export const reasonKey = (kind: string | null | undefined): UploadTextKey | null => (kind && REASON_KEYS[kind]) || null;
 export interface WebUpload { uploadId: string; name: string; size: number; time: number; state: 'uploaded' | 'duplicate' | 'invalid' | 'imported'; result: unknown; archive?: boolean }

@@ -107,7 +107,7 @@ export const fr: Translations = {
   modelMenuDeleteKey: "Suppr",
   modelMenuTrashKey: "Maj+Suppr",
   modelMenuRemoveQuestion: "Retirer {count} modèles du catalogue ?",
-  modelMenuTrashQuestion: "Mettre {count} modèles à la corbeille ?",
+  modelMenuTrashQuestion: { one: "Mettre {count} modèle à la corbeille ?", other: "Mettre {count} modèles à la corbeille ?" },
 
   errUiSettingsUnavailable: 'Impossible d’enregistrer ou de charger les paramètres de l’interface. Les modifications restent disponibles pour cette session.',
   errUiSettingsInvalid: 'Le format des paramètres de l’interface est incorrect ou leur taille dépasse la limite.',
@@ -128,6 +128,7 @@ export const fr: Translations = {
   webUploadArchives: "Le navigateur ne décompresse pas ce format d’archive. RAR n’est décompressé que dans l’application de bureau ; ZIP, 7z et tar fonctionnent aussi dans le navigateur.",
   webUploadSkipped: { one: "{count} fichier ignoré", other: "{count} fichiers ignorés" },
   webUploadReasonUnreadable: "Le fichier n’a pas pu être lu.",
+  webUploadReasonTooLarge: "Le fichier dépasse une limite du serveur (trop volumineux ou trop complexe) et n’a pas été importé.",
   webUploadReasonDatabase: "La base de données a refusé le modèle.",
   webUploadArchiveTooMany: "L’archive contient plus de modèles qu’il ne peut y en avoir d’ouverts à la fois (200).",
   webUploadArchiveMemory: "L’archive 7z nécessiterait trop de mémoire pour être décompressée (limite du serveur).",

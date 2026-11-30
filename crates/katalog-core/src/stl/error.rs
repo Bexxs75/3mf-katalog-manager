@@ -4,6 +4,8 @@ use std::fmt;
 pub enum StlError {
     Io(std::io::Error),
     Parse(String),
+    /// The mesh has more vertices or triangles than the caller allows.
+    TooLarge,
 }
 
 impl fmt::Display for StlError {
@@ -11,6 +13,7 @@ impl fmt::Display for StlError {
         match self {
             StlError::Io(e) => write!(f, "I/O error: {e}"),
             StlError::Parse(msg) => write!(f, "STL parse error: {msg}"),
+            StlError::TooLarge => write!(f, "STL mesh exceeds the vertex or triangle limit"),
         }
     }
 }

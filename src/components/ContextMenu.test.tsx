@@ -121,6 +121,14 @@ it.each([19, 20])('context menu trash of %i models asks for the tick from 20 on,
   await waitFor(() => expect(onDelete).toHaveBeenCalledOnce());
 });
 
+it.each([[1, '1 Modell in den Papierkorb verschieben?'], [3, '3 Modelle in den Papierkorb verschieben?']])('the trash question uses the singular for one model (%i)', (n, text) => {
+  const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+  render(<LanguageProvider><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+    onDelete={vi.fn()} onRemove={vi.fn()} inQueue={false} onToggleQueue={() => {}}
+    printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={ids} currentName="Cube.stl" onRename={async () => {}} initialView="confirmDelete" /></LanguageProvider>);
+  expect(screen.getByText(text)).toBeVisible();
+});
+
 function renderKeyboardMenu() {
   const onDelete = vi.fn();
   const onRemove = vi.fn().mockResolvedValue(undefined);

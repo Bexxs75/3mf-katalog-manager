@@ -3,6 +3,7 @@ pub mod config;
 pub mod env_check;
 pub mod health;
 pub mod invoke;
+pub mod logger;
 pub mod password;
 pub mod step_worker;
 mod web;

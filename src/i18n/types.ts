@@ -113,7 +113,7 @@ export interface Translations {
   modelMenuDeleteKey: string;
   modelMenuTrashKey: string;
   modelMenuRemoveQuestion: string;
-  modelMenuTrashQuestion: string;
+  modelMenuTrashQuestion: PluralForms;
 
   errUiSettingsUnavailable: string;
   errUiSettingsInvalid: string;
@@ -139,6 +139,7 @@ export interface Translations {
   webUploadModelsTaken: PluralForms;
   webUploadSkipped: PluralForms;
   webUploadReasonUnreadable: string;
+  webUploadReasonTooLarge: string;
   webUploadReasonDatabase: string;
   webUploadArchiveTooMany: string;
   webUploadArchiveMemory: string;

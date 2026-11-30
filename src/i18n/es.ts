@@ -107,7 +107,7 @@ export const es: Translations = {
   modelMenuDeleteKey: "Supr",
   modelMenuTrashKey: "Mayús+Supr",
   modelMenuRemoveQuestion: "¿Quitar {count} modelos del catálogo?",
-  modelMenuTrashQuestion: "¿Mover {count} modelos a la papelera?",
+  modelMenuTrashQuestion: { one: "¿Mover {count} modelo a la papelera?", other: "¿Mover {count} modelos a la papelera?" },
 
   errUiSettingsUnavailable: 'No se pudieron guardar o cargar los ajustes de la interfaz. Los cambios se mantienen en esta sesión.',
   errUiSettingsInvalid: 'Los ajustes de la interfaz tienen un formato no válido o superan el límite de tamaño.',
@@ -128,6 +128,7 @@ export const es: Translations = {
   webUploadArchives: "El navegador no descomprime este formato. RAR solo se descomprime en la aplicación de escritorio; ZIP, 7z y tar también funcionan en el navegador.",
   webUploadSkipped: { one: "{count} archivo omitido", other: "{count} archivos omitidos" },
   webUploadReasonUnreadable: "No se pudo leer el archivo.",
+  webUploadReasonTooLarge: "El archivo supera un límite del servidor (demasiado grande o complejo) y no se importó.",
   webUploadReasonDatabase: "La base de datos rechazó el modelo.",
   webUploadArchiveTooMany: "El archivo comprimido contiene más modelos de los que pueden estar abiertos a la vez (200).",
   webUploadArchiveMemory: "El archivo 7z necesitaría demasiada memoria para descomprimirse (límite del servidor).",

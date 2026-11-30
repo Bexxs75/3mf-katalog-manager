@@ -10,6 +10,7 @@ fn main() {
     if args.first().map(String::as_str) == Some("step-worker") {
         std::process::exit(katalog_server::step_worker::worker_main(&args[1..]));
     }
+    katalog_server::logger::init();
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -92,7 +93,9 @@ async fn run() -> Result<(), String> {
         }
     }
     // Host names are resolved now (result in the log) and then kept fresh in the background.
-    trusted_proxies.start_resolver(std::sync::Arc::new(katalog_server::config::SystemResolver)).await;
+    trusted_proxies
+        .start_resolver(std::sync::Arc::new(katalog_server::config::SystemResolver))
+        .await;
     let app = katalog_server::initialize(config).await?;
     let listener = tokio::net::TcpListener::bind(bind)
         .await
