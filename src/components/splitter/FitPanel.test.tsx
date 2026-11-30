@@ -149,3 +149,21 @@ it('names the plates and points out every part that does not lie flat', async ()
   await waitFor(() => expect(p.onResult).toHaveBeenCalled());
   expect(p.onResult.mock.calls[0][0].plates).toEqual(Object.fromEntries(source.connectorParts.map((part, i) => [part.file, i])));
 });
+
+it('scrolls a new plan into view, since it is written below the settings', async () => {
+  const scroll = vi.fn();
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scroll;
+  try {
+    vi.mocked(invoke).mockResolvedValueOnce([printer]).mockResolvedValueOnce({ sessionId: null, files: [], result: fit });
+    open();
+    await screen.findByText('Round', { selector: 'option' });
+    expect(scroll).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: de.splitShowPlan }));
+    const plan = await screen.findByRole('region', { name: de.splitShowPlan });
+    await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' }));
+    expect(scroll.mock.contexts[scroll.mock.contexts.length - 1]).toBe(plan);
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});

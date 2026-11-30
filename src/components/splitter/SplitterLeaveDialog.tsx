@@ -12,7 +12,7 @@ export function SplitterLeaveDialog({ kind, busy, onChoose }: { kind: Exclude<Le
     <CatalogActionDialog title={t(unsaved ? 'splitLeaveTitleUnsaved' : 'splitLeaveTitleRunning')} busy={busy} onClose={() => onChoose('stay')}>
       <p className="m-0">{t(unsaved ? 'splitLeaveTextUnsaved' : 'splitLeaveTextRunning')}</p>
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className={catalogActionButton} disabled={busy} data-initial-focus onClick={() => onChoose('stay')}>{t('splitCancel')}</button>
+        <button type="button" className={catalogActionButton} disabled={busy} data-initial-focus onClick={() => onChoose('stay')}>{t('splitLeaveStay')}</button>
         <button type="button" className={catalogActionButton} disabled={busy} onClick={() => onChoose('discard')}>{t(unsaved ? 'splitLeaveDiscard' : 'splitLeaveStopRun')}</button>
         {unsaved && <button type="button" className={primaryButton} disabled={busy} onClick={() => onChoose('save')}>{t('splitLeaveSave')}</button>}
       </div>

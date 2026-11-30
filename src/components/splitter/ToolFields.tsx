@@ -20,11 +20,11 @@ export function NumberField({ label, value, onChange, min, max, step = 0.1, unit
 }
 
 /** Settings most people never need; closed until opened, or opened from the start when one of them is in use. */
-export function Advanced({ children, defaultOpen }: { children: ReactNode; defaultOpen?: boolean }) {
+export function Advanced({ children, defaultOpen, label }: { children: ReactNode; defaultOpen?: boolean; label?: string }) {
   const t = useT();
   return <details open={defaultOpen} className="group rounded-[3px] border border-[var(--line)] px-2 [&[open]]:pb-3">
     <summary className="flex items-center min-h-8 cursor-pointer text-small font-semibold list-none [&::-webkit-details-marker]:hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
-      <span aria-hidden="true" className="inline-flex mr-1.5 text-[var(--ink-2)] transition-transform -rotate-90 group-open:rotate-0"><Icon name="chevron" size={14} /></span>{t('splitAdvanced')}
+      <span aria-hidden="true" className="inline-flex mr-1.5 text-[var(--ink-2)] transition-transform -rotate-90 group-open:rotate-0"><Icon name="chevron" size={14} /></span>{label ?? t('splitAdvanced')}
     </summary>
     <div className="space-y-4 pt-2">{children}</div>
   </details>;

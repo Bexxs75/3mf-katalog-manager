@@ -2859,6 +2859,7 @@ export interface Translations {
   splitLeaveTextRunning: string;
   splitLeaveSave: string;
   splitLeaveDiscard: string;
+  splitLeaveStay: string;
   splitLeaveStopRun: string;
   splitSmooth: string;
   splitStrength: string;
@@ -2987,6 +2988,7 @@ export interface Translations {
   splitPosition: string;
   splitPositionSlider: string;
   splitPositionMiddle: string;
+  splitPositionMiddleHint: string;
   splitPositionRange: string;
   splitPlaneMisses: string;
   splitTilt: string;

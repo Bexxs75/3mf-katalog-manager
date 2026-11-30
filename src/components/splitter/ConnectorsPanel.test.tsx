@@ -55,6 +55,10 @@ it('offers three kinds and three fits, with the size set automatically', () => {
   expect(screen.getByRole('radio', { name: new RegExp(`^${de.splitConnFitNormal}$`) })).toBeChecked();
   // The detail fields wait under "Advanced".
   expect(screen.getByText(de.splitConnAdvanced).closest('details')).not.toHaveAttribute('open');
+  // An icon instead of the native marker (WebKitGTK draws that as an emoji square).
+  const summary = screen.getByText(de.splitConnAdvanced).closest('summary')!;
+  expect(summary).toHaveClass('list-none');
+  expect(summary.querySelector('svg')).not.toBeNull();
   expect(screen.getByText(/Größe automatisch: 3 mm breit, 3,5 mm tief je Seite/)).toBeInTheDocument();
 });
 

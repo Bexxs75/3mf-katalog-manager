@@ -1,16 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useT } from '../../i18n/LanguageContext';
-import { platesOf, runSplitOp, type ConnectorSourcePart, type SplitOutput } from '../../lib/api/splitter';
+import { platesOf, runSplitOp, type SplitOutput } from '../../lib/api/splitter';
 import { toAppError, type AppError } from '../../lib/errors';
 import {
-  autoSize, connectorSettings, extentAlong, facePairs, FIT_CLEARANCE_MM, markersOf, maxTiltDeg, MAX_TILT_DEG, requestParts,
+  autoSize, connectorSettings, extentAlong, facePairs, FIT_CLEARANCE_MM, markersOf, maxTiltDeg, MAX_TILT_DEG, requestParts, sourcePartsOf,
   type ConnectorChoice, type ConnectorFit, type ConnectorKind, type ConnectorMarker,
 } from '../../lib/connectorPlan';
 import { extentOnBed, rowsOf3mf } from '../../lib/fitPlanView';
 import type { Vec3 } from '../../lib/splitPlanes';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { Icon, type IconName } from '../Icon';
-import { fieldClass, NumberField } from './ToolFields';
+import { Advanced, fieldClass, NumberField } from './ToolFields';
 import { useNumberFormat } from './useFormat';
 import { useToolAction } from './ToolAction';
 import { TILE_ICON_SIZE, TILE_ICON_STROKE } from './SplitTaskTiles';
@@ -50,9 +50,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   const num = useNumberFormat();
   const id = useId();
   const operation = useSplitOperation(fileId, onBusy);
-  const parts = useMemo(() => !source ? [] : 'files' in source
-    ? source.connectorParts.length ? source.connectorParts : source.files.map(file => ({ file, partId: null, caps: [] } as ConnectorSourcePart))
-    : source.parts.map((p): ConnectorSourcePart => ({ file: p.file ?? '', partId: p.partId ?? null, objectId: p.objectId, caps: p.caps ?? [] })), [source]);
+  const parts = useMemo(() => sourcePartsOf(source), [source]);
   const sizes = useMemo(() => parts.map((part, index): Vec3 | null => {
     if (!source) return null;
     if ('files' in source) return source.fileInfo?.find(info => info.file === part.file)?.sizeMm ?? null;
@@ -224,9 +222,8 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
             <button type="button" className={catalogActionButton} onClick={() => { setTilted(true); setTiltAuto(true); }}>{t('splitConnTryTilt')}</button>
           </div>}
         </div>}
-        <details className="rounded-[3px] border border-[var(--line)] px-2 py-1 [&[open]]:pb-3">
-          <summary className="cursor-pointer py-1 font-semibold">{t('splitConnAdvanced')}</summary>
-          <div className="space-y-3 mt-2">
+        <Advanced label={t('splitConnAdvanced')}>
+          <div className="space-y-3">
             {allPairs.length > 0 && <fieldset className="border-0 p-0 m-0 min-w-0">
               <legend className="mb-1">{t('splitConnFaces')} · {t('splitConnFacesSummary').replace('{0}', String(pairs.length)).replace('{1}', String(allPairs.length))}</legend>
               <ul className="list-none m-0 p-0 space-y-1">{allPairs.map((pair, index) => <li key={pair.capA}>
@@ -265,7 +262,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
             <NumberField label={t('splitConnMinWall')} value={wall} onChange={setWall} min={0} unit="mm" />
             {rim && <p role="note" className="m-0 text-[var(--ink-2)]">{t('splitRimNote')}</p>}
           </div>
-        </details>
+        </Advanced>
         <p className="m-0 text-[var(--ink-2)]">{t('splitConnScopeAll')}</p>
         {!embedded && <button className={catalogActionButton} type="submit" disabled={!ready || refused}>{t('splitSetConnectors')}</button>}
       </fieldset>

@@ -57,9 +57,11 @@ export function SplitterModelPicker({ models, selectedId, onPick, onClose }: Pro
           aria-label={t('splitterAreaSearch')} placeholder={t('splitterAreaSearch')}
           className="w-full h-9 px-3 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-body text-[var(--ink)] outline-none focus:border-[var(--accent)]" />
         <p className="m-0 text-caption text-[var(--ink-2)]" aria-live="polite">{t('splitterPickCount').replace('{0}', String(hits.length))}</p>
+        {/* A fixed height: the dialog stays where it is while the search narrows the list down. */}
+        <div data-testid="split-picker-frame" className="h-[min(60vh,480px)]">
         {hits.length === 0
           ? <p className="m-0 py-6 text-center text-small text-[var(--ink-2)]">{t('splitterAreaNoModels')}</p>
-          : <ul ref={listRef} id={`${id}-list`} role="listbox" aria-label={t('splitterAreaPick')} className="m-0 p-1 list-none max-h-[min(60vh,480px)] overflow-y-auto rounded-[3px] border border-[var(--line)] space-y-0.5">
+          : <ul ref={listRef} id={`${id}-list`} role="listbox" aria-label={t('splitterAreaPick')} className="m-0 p-1 list-none max-h-full overflow-y-auto rounded-[3px] border border-[var(--line)] space-y-0.5">
             {hits.map((m, index) => {
               const image = index < IMAGE_ROWS ? resolveDisplayImage(m, 'thumbnail', images.get(m.id)) : null;
               return <li key={m.id} id={optionId(index)} data-index={index} role="option" aria-selected={index === active}
@@ -74,6 +76,7 @@ export function SplitterModelPicker({ models, selectedId, onPick, onClose }: Pro
               </li>;
             })}
           </ul>}
+        </div>
       </div>
     </CatalogActionDialog>
   );

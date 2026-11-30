@@ -36,6 +36,9 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
   const [kind, setKind] = useState<ConnectorKind>('pin');
   const [fit, setFit] = useState<ConnectorFit>('normal');
   const [plan, setPlan] = useState<FitResult | null>(null);
+  // A new plan is written below the settings, often below the visible part of the sidebar: it is scrolled into view.
+  const planRef = useRef<HTMLElement>(null);
+  useEffect(() => { if (plan) planRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [plan]);
   useEffect(() => {
     let current = true;
     setLoadError(null);
@@ -140,7 +143,7 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
             <div className="flex flex-wrap gap-2">
               {KINDS.map(k => <label key={k.id} className={`${tile} flex-1 min-w-[6.5rem] items-center`} title={t(k.hint)}>
                 <input type="radio" className="sr-only" name={`${id}-kind`} checked={kind === k.id} onChange={() => change(setKind)(k.id)} aria-labelledby={`${id}-${k.id}-name`} aria-describedby={`${id}-${k.id}`} />
-                <Icon name={k.icon} size={28} strokeWidth={1.5} className="text-[var(--ink)]" />
+                <Icon name={k.icon} size={32} strokeWidth={1.5} className="text-[var(--ink)]" />
                 <span id={`${id}-${k.id}-name`} className="font-semibold">{t(k.label)}</span>
                 <span id={`${id}-${k.id}`} className="sr-only">{t(k.hint)}</span>
               </label>)}
@@ -162,7 +165,7 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
       <div className="flex flex-wrap gap-2"><button className={catalogActionButton} disabled={!dimensions || !marginValid} onClick={() => void run(false)}>{t('splitShowPlan')}</button>
         {!embedded && <button className={catalogActionButton} disabled={cannotRun} onClick={() => void run(true)}>{t('splitRun')}</button>}</div>
     </fieldset>
-    {plan && <section aria-label={t('splitShowPlan')} className="space-y-2" aria-live="polite">
+    {plan && <section ref={planRef} aria-label={t('splitShowPlan')} className="space-y-2" aria-live="polite">
       {plan.alreadyFits ? <p>{t('splitAlreadyFits')}</p> : <>
         <p className="font-semibold" role="status">{withConnectors && plan.connectors && !reason
           ? (kind === 'rim'

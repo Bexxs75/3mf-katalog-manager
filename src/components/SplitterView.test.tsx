@@ -75,8 +75,12 @@ describe('SplitterView', () => {
   it('says so when the search finds nothing and closes with Escape', async () => {
     renderView();
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) }));
+    // The list sits in a frame of fixed height, so the dialog does not jump while the search narrows it.
+    const frame = within(picker()).getByTestId('split-picker-frame');
+    expect(frame.className).toMatch(/(^|\s)h-\[/);
     fireEvent.change(within(picker()).getByRole('combobox'), { target: { value: 'zzz' } });
     expect(within(picker()).getByText(de.splitterAreaNoModels)).toBeInTheDocument();
+    expect(within(picker()).getByTestId('split-picker-frame')).toBe(frame);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
@@ -115,7 +119,7 @@ describe('SplitterView leave question', () => {
     fireEvent.click(screen.getByRole('button', { name: 'make unsaved' }));
     pickModel('Anker.stl');
     const dialog = await screen.findByRole('dialog', { name: de.splitLeaveTitleUnsaved });
-    fireEvent.click(within(dialog).getByRole('button', { name: de.splitCancel }));
+    fireEvent.click(within(dialog).getByRole('button', { name: de.splitLeaveStay }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByTestId('workspace')).toHaveAttribute('data-file', '1');
     expect(control.save).not.toHaveBeenCalled();
@@ -155,6 +159,9 @@ describe('SplitterView leave question', () => {
     pickModel('Anker.stl');
     const dialog = await screen.findByRole('dialog', { name: de.splitLeaveTitleRunning });
     expect(within(dialog).queryByRole('button', { name: de.splitLeaveSave })).toBeNull();
+    // "Bleiben" next to "Abbrechen und gehen", not a second "Abbrechen" that means the opposite.
+    expect(within(dialog).getByRole('button', { name: de.splitLeaveStay })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: de.splitCancel })).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: de.splitLeaveStopRun }));
     await waitFor(() => expect(screen.getByTestId('workspace')).toHaveAttribute('data-file', '2'));
     expect(control.cancelRun).toHaveBeenCalledOnce();

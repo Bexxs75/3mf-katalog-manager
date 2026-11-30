@@ -4,7 +4,7 @@ import type { CheckMeshResult } from '../../lib/api/splitter';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { meshVerdict } from '../../lib/splitMeshVerdict';
 import { useNumberFormat } from './useFormat';
-import { NumberField } from './ToolFields';
+import { Advanced, NumberField } from './ToolFields';
 import { useToolAction } from './ToolAction';
 import { fileResult, OperationStatus, useSplitOperation, type ToolProps } from './useSplitOperation';
 
@@ -53,7 +53,7 @@ export function MeshCheckPanel({ fileId, onResult, onBusy, disabled, runSignal =
           <span>{t(verdictKey[verdict.level]).replace('{0}', num(verdict.holes)).replace('{1}', num(verdict.openEdges))}</span></p>
         {verdict.level !== 'green' && <button type="button" className={catalogActionButton} disabled={disabled || operation.busy} onClick={() => void edit(false)}>{t('splitRepairContinue')}</button>}
       </div>}
-      <details className="space-y-3"><summary className="cursor-pointer font-semibold">{t('splitCheckDetails')}</summary>
+      <Advanced label={t('splitCheckDetails')}>
       {report.objects.map(({ objectId, report: r }) => <section key={objectId} aria-label={t('splitObject').replace('{0}', String(objectId))}>
         <h3 className="font-semibold">{t('splitObject').replace('{0}', String(objectId))}</h3>
         <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
@@ -76,7 +76,7 @@ export function MeshCheckPanel({ fileId, onResult, onBusy, disabled, runSignal =
           <button type="submit" className={catalogActionButton}>{t('splitSimplify')}</button>
         </fieldset>
       </form>
-      </details>
+      </Advanced>
     </div>}
   </section>;
 }

@@ -826,7 +826,8 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       {!noWebGL && (
         <div role="toolbar" aria-label={t('splitViewToolbar')} aria-orientation="vertical" className="absolute right-3 bottom-3 z-10 flex flex-col items-stretch gap-1">
           {views.map(([view, label, icon]) => <button key={view} type="button" className={`${toolButton} inline-flex items-center gap-1.5`} onClick={() => showView(view)}><Icon name={icon} size={16} />{t(label)}</button>)}
-          {spec && <button type="button" className={toolButton} disabled={!editable || spec.position === middle} onClick={() => moveSelectedPlane(middle)}>{t('splitPositionMiddle')}</button>}
+          {/* Not a view but a move of the plane: set a little apart, aligned like the views. */}
+          {spec && <button type="button" className={`${toolButton} mt-1 inline-flex items-center gap-1.5`} title={t('splitPositionMiddleHint')} disabled={!editable || spec.position === middle} onClick={() => moveSelectedPlane(middle)}><Icon name="split-plane" size={16} />{t('splitPositionMiddle')}</button>}
         </div>
       )}
       <div className="absolute left-3 bottom-3 right-20 flex flex-col items-start gap-1 pointer-events-none">
