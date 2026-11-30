@@ -49,13 +49,24 @@ export interface SavedParts {
 const isWeb = () => import.meta.env.VITE_TARGET === 'web';
 const unavailable = () => Promise.reject({ message: 'addonUnavailable', expected: true });
 
-export function cutPlane(fileId: string, planes: CutPlane[], cap: boolean, onProgress: (p: SplitProgress) => void): Promise<SplitResult> {
+/**
+ * `objectIds`: cut only these figures (build objects) of the model; the result holds only their
+ * parts. Leave it out for the whole model (and for an engine that cannot limit to figures).
+ */
+export function cutPlane(fileId: string, planes: CutPlane[], cap: boolean, onProgress: (p: SplitProgress) => void, objectIds?: number[]): Promise<SplitResult> {
   // Inline comparison: the build removes the Channel use from the web bundle only when it can fold the condition.
   if (import.meta.env.VITE_TARGET === 'web') return unavailable();
   const channel = new Channel<SplitProgress>();
   channel.onmessage = onProgress;
-  return invoke<SplitResult>('splitter_cut_plane', { fileId, planes, cap, onProgress: channel });
+  return invoke<SplitResult>('splitter_cut_plane', { fileId, planes, cap, onProgress: channel, ...(objectIds?.length ? { objectIds } : {}) });
 }
+
+/** A figure (build object) of a model as the engine names it; `plate` is 1-based. */
+export interface SplitFigure { objectId: number; name: string | null; plate: number | null }
+
+/** The figures of the model; empty for a format with only one (STL, OBJ, ...). */
+export const listSplitFigures = (fileId: string): Promise<SplitFigure[]> =>
+  isWeb() ? Promise.resolve([]) : invoke<SplitFigure[]>('splitter_list_objects', { fileId });
 
 export const cancelSplit = (): Promise<void> => (isWeb() ? Promise.resolve() : invoke<void>('splitter_cancel'));
 
@@ -219,12 +230,13 @@ export type SplitOp = keyof SplitOpArgs;
 export interface SplitFileInfo { file: string; triangles: number; sizeMm: [number, number, number] }
 export interface SplitOpResponse<T> { sessionId: string | null; result: T; files: string[]; fileInfo?: SplitFileInfo[] }
 
-export function runSplitOp<O extends SplitOp>(fileId: string, op: O, args: SplitOpArgs[O], onProgress: (p: SplitProgress) => void): Promise<SplitOpResponse<SplitOpResults[O]>> {
+/** `objectIds`: as for {@link cutPlane}; the catalog applies them to the opened model only. */
+export function runSplitOp<O extends SplitOp>(fileId: string, op: O, args: SplitOpArgs[O], onProgress: (p: SplitProgress) => void, objectIds?: number[]): Promise<SplitOpResponse<SplitOpResults[O]>> {
   // Inline comparison: the build removes the Channel use from the web bundle only when it can fold the condition.
   if (import.meta.env.VITE_TARGET === 'web') return unavailable();
   const channel = new Channel<SplitProgress>();
   channel.onmessage = onProgress;
-  return invoke('splitter_run', { fileId, op, args, onProgress: channel });
+  return invoke('splitter_run', { fileId, op, args, onProgress: channel, ...(objectIds?.length ? { objectIds } : {}) });
 }
 
 /** Save/export indices always refer to files, never to the engine's object records. */

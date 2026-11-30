@@ -134,6 +134,14 @@ export function positionRange(box: Box, axis: Axis): [number, number] {
   return [roundMm(box.min[k]), roundMm(box.max[k])];
 }
 
+/** A plane of one box moved into another at the same relative place (the middle stays the middle). */
+export function moveIntoBox(spec: PlaneSpec, from: Box, to: Box): PlaneSpec {
+  const [fromMin, fromMax] = positionRange(from, spec.axis);
+  const [toMin, toMax] = positionRange(to, spec.axis);
+  const share = fromMax > fromMin ? (spec.position - fromMin) / (fromMax - fromMin) : 0.5;
+  return { ...spec, position: roundMm(toMin + clamp(share, 0, 1) * (toMax - toMin)) };
+}
+
 /** Switching the axis keeps the relative position (25 % of the height stays 25 % of the width). */
 export function changeAxis(spec: PlaneSpec, axis: Axis, box: Box): PlaneSpec {
   const [fromMin, fromMax] = positionRange(box, spec.axis);

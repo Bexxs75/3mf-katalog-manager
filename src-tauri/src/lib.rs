@@ -589,6 +589,7 @@ pub fn run() {
             commands::splitter_engine_info,
             commands::splitter_cut_plane,
             commands::splitter_run,
+            commands::splitter_list_objects,
             commands::splitter_cancel,
             commands::splitter_discard,
             commands::splitter_session_geometry,

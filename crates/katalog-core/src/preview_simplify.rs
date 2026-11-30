@@ -231,6 +231,7 @@ fn cluster(mesh: &RenderMesh, origin: [f64; 3], cell: f64) -> RenderMesh {
         normals: None,
         groups,
         object_name: mesh.object_name.clone(),
+        build_object: mesh.build_object,
         plate: mesh.plate,
         plate_name: mesh.plate_name.clone(),
         palette: mesh.palette.clone(),

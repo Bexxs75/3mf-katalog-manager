@@ -6,11 +6,12 @@ import { toAppError, type AppError } from '../lib/errors';
 import { decodeModelGeometry, type GeometryColor, type ParsedMesh } from '../lib/parseModelGeometry';
 import { getSplitterEngineInfo, type EngineInfo } from '../lib/api/addons';
 import {
-  cancelSplit, cutPlane, discardSplit, exportSplitParts, getSplitterModelGeometry, saveSplitToCatalog,
-  type PartFormat, type SavedParts, type SplitProgress, type SplitOutput,
+  cancelSplit, cutPlane, discardSplit, exportSplitParts, getSplitterModelGeometry, listSplitFigures, saveSplitToCatalog,
+  type PartFormat, type SavedParts, type SplitFigure, type SplitProgress, type SplitOutput,
 } from '../lib/api/splitter';
+import { FIGURE_COMMANDS, chosenBox, figureOfMesh, figureRows, pickFigure, scopeIds } from '../lib/splitFigures';
 import type { SplitterControl, SplitterGuardState } from '../lib/splitterGuard';
-import { boundsOf, cutPlaneOf, defaultPlane, sizeOf, type CutPlane, type Box } from '../lib/splitPlanes';
+import { boundsOf, cutPlaneOf, defaultPlane, moveIntoBox, sizeOf, type CutPlane, type Box } from '../lib/splitPlanes';
 import { ErrorText } from '../diagnostics/ErrorText';
 import { catalogActionBase, catalogActionButton } from './CatalogActionDialog';
 import { SplitResultPreview } from './splitter/SplitResultPreview';
@@ -29,6 +30,8 @@ import { SplitResultPanel, initialSelection } from './splitter/SplitResultPanel'
 import { SplitSaveDialog, type SaveChoice } from './splitter/SplitSaveDialog';
 import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
 import { ToolActionContext, type Tool, type ToolActionRegistry } from './splitter/ToolAction';
+import { FigurePicker } from './splitter/FigurePicker';
+import { FigureScopeContext } from './splitter/FigureScope';
 
 type Key = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
 
@@ -138,6 +141,10 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const setupFocusRef = useRef<HTMLButtonElement>(null);
   const sessionsRef = useRef(new Set<string>());
   const mountedRef = useRef(true);
+  // A file with several figures: which of them the tools work on (null: all), and the one pointed at.
+  const [figures, setFigures] = useState<SplitFigure[]>([]);
+  const [chosenFigures, setChosenFigures] = useState<Set<number> | null>(null);
+  const [figureHover, setFigureHover] = useState<number | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -176,6 +183,17 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     }, error => { if (current) { settle(); setGeometry({ status: 'failed', error: toAppError(error) }); } });
     return () => { current = false; settle(); };
   }, [fileId, attempt]);
+
+  // Only an engine that can limit an operation to figures gets asked for them (older ones work on the whole file).
+  const canChooseFigures = engine.status === 'ready' && FIGURE_COMMANDS.every(c => engine.info.commands.includes(c));
+  useEffect(() => {
+    setChosenFigures(null);
+    setFigureHover(null);
+    if (!canChooseFigures) { setFigures([]); return; }
+    let current = true;
+    listSplitFigures(fileId).then(list => { if (current) setFigures(list); }, () => { if (current) setFigures([]); });
+    return () => { current = false; };
+  }, [fileId, attempt, canChooseFigures]);
 
   // A session nobody saved is deleted when the splitter closes.
   useEffect(() => {
@@ -220,7 +238,23 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     setSettings(next);
   };
 
-  const box = geometry.status === 'ready' ? geometry.box : null;
+  const meshes = geometry.status === 'ready' ? geometry.meshes : null;
+  const figureRowsList = useMemo(() => (meshes ? figureRows(figures, meshes, n => t('splitFigureUnnamed').replace('{0}', String(n))) : []), [figures, meshes, t]);
+  const ofMesh = useMemo(() => (meshes ? figureOfMesh(meshes) : []), [meshes]);
+  const figureChoice = figureRowsList.length ? chosenFigures : null;
+  // The whole model for the view; the chosen figures for the planes and everything they measure.
+  const viewBox = geometry.status === 'ready' ? geometry.box : null;
+  const box = useMemo(() => (meshes && viewBox ? chosenBox(meshes, figureChoice, viewBox) : null), [meshes, viewBox, figureChoice]);
+  const scope = useMemo(() => scopeIds(figureRowsList, figureChoice), [figureRowsList, figureChoice]);
+  const scopeKey = scope?.join(',') ?? 'all';
+  const chooseFigures = (next: Set<number> | null) => {
+    if (!meshes || !viewBox || !box) return;
+    const to = chosenBox(meshes, figureRowsList.length ? next : null, viewBox);
+    // The planes keep their place relative to the figures (the middle stays the middle).
+    setSettings(previous => previous && { ...previous, planes: previous.planes.map(p => moveIntoBox(p, box, to)) });
+    setChosenFigures(next);
+    setFitPreview(null);
+  };
   const cutPlanes = useMemo(() => (settings && box ? settings.planes.map(p => cutPlaneOf(p, box)) : []), [settings, box]);
   const selectedIndex = settings ? Math.max(0, settings.planes.findIndex(p => p.id === settings.selectedId)) : 0;
   const canCut = engine.status === 'ready' && engine.info.commands.includes('cut_plane');
@@ -245,7 +279,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     setSaved(null);
     setSaveError(null);
     setPhase({ kind: 'running', progress: null });
-    cutPlane(fileId, cutPlanes, settings.cap, progress => setPhase(p => (p.kind === 'running' ? { kind: 'running', progress } : p))).then(result => {
+    // The figures go along only when some are left out: the whole model is cut as before.
+    const figures: [number[]] | [] = scope ? [scope] : [];
+    cutPlane(fileId, cutPlanes, settings.cap, progress => setPhase(p => (p.kind === 'running' ? { kind: 'running', progress } : p)), ...figures).then(result => {
       if (!mountedRef.current) { void discardSplit(result.sessionId).catch(() => {}); return; }
       sessionsRef.current.add(result.sessionId);
       setLastResult(result);
@@ -333,7 +369,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     return () => { controlRef.current = null; };
   }, [controlRef]);
 
-  const size = box ? sizeOf(box).map(v => Math.round(v)).join(' × ') : null;
+  const size = viewBox ? sizeOf(viewBox).map(v => Math.round(v)).join(' × ') : null;
   const progress = phase.kind === 'running' ? phase.progress : null;
   const percent = progress?.total ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null;
 
@@ -406,15 +442,20 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const undoState = history.current;
   const showUndo = phase.kind !== 'result' && tool === 'plane' && !!settings;
 
+  const figureView = figureRowsList.length && phase.kind !== 'result' ? {
+    ofMesh, chosen: figureChoice, hovered: figureHover, onHover: setFigureHover,
+    onPick: running ? undefined : (objectId: number, add: boolean) => chooseFigures(pickFigure(figureRowsList, figureChoice, objectId, add)),
+  } : undefined;
   const preview = phase.kind === 'result'
     ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} only={sidesShown ? only : null} onOnly={onOnly} />
     : plannedView && geometry.status === 'ready'
-      ? <SplitPreview meshes={geometry.meshes} box={onBed && plannedView.bedBox ? plannedView.bedBox : geometry.box} planes={onBed && plannedView.bedBox ? [] : plannedView.planes} selected={-1} spread={0} showCaps fitParts={plannedView.parts} markers={plannedMarkers ?? undefined}
+      ? <SplitPreview meshes={geometry.meshes} box={onBed && plannedView.bedBox ? plannedView.bedBox : box ?? geometry.box} viewBox={onBed && plannedView.bedBox ? undefined : geometry.box} figures={figureView}
+          planes={onBed && plannedView.bedBox ? [] : plannedView.planes} selected={-1} spread={0} showCaps fitParts={plannedView.parts} markers={plannedMarkers ?? undefined}
           fitBed={plannedView.bedBox ? { on: onBed, onChange: setFitOnBed, plates: plannedView.plates, plateStride: plannedView.plateStride, outline: tool === 'fit' ? fitPreview?.bed : undefined } : undefined} />
       // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
       : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} />
-        : geometry.status === 'ready' && settings
-          ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={tool === 'plane' ? cutPlanes : []} selected={selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
+        : geometry.status === 'ready' && settings && box
+          ? <SplitPreview meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={tool === 'plane' ? cutPlanes : []} selected={selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
             only={sidesShown ? only : null} onOnly={onOnly}
             paint={tool === 'color' ? { palette: geometry.palette, selected: colorSelection === 'all' ? null : Number(colorSelection), hovered: colorHover,
               onPick: filament => setColorSelection(current => current === String(filament) ? 'all' : String(filament)) } : undefined} />
@@ -478,6 +519,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           </div>
           </section>
 
+          {figureRowsList.length > 0 && <FigurePicker rows={figureRowsList} chosen={figureChoice} onChosen={chooseFigures} hovered={figureHover} onHover={setFigureHover}
+            disabled={running || !!saving || phase.kind === 'result'} />}
+
           <SplitToolTiles selected={activeTool} onPick={selectTool} locked={locked} busy={running} />
 
           {engine.status === 'loading' && <p role="status" className="m-0 text-small">{t('splitterStarting')}</p>}
@@ -522,10 +566,11 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
           <div hidden={phase.kind === 'result'} className="space-y-3 pt-3 border-t border-[var(--line)]">
             <h3 className="m-0 text-body font-semibold">{t(TASKS.find(x => x.id === tool)!.label)}</h3>
+            <FigureScopeContext.Provider value={scope}>
             <ToolActionContext.Provider value={registry}>
               {/* The check stays mounted: a failed cut asks it to run from elsewhere. */}
               <div hidden={tool !== 'check'}>
-                <MeshCheckPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} disabled={running || !!saving || toolsBlocked} runSignal={checkSignal} />
+                <MeshCheckPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} disabled={running || !!saving || toolsBlocked} runSignal={checkSignal} />
               </div>
               {TASKS.filter(x => x.id !== 'check' && visited.has(x.id)).map(x => <div key={x.id} hidden={tool !== x.id}>
                 <fieldset disabled={running || toolsBlocked || phase.kind === 'result'} className="m-0 p-0 border-0 min-w-0">
@@ -533,13 +578,14 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                   ? <PlaneCutPanel box={box} settings={settings} onChange={changeSettings} />
                   : loadFailure ? <p className="m-0 text-small text-[var(--ink-2)]">{t('splitRunModelFailed')}</p>
                     : <p role="status" className="m-0 text-small text-[var(--ink-2)]">{loadingText}</p>)}
-                {x.id === 'color' && <ColorSplitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} onHover={setColorHover} />}
-                {x.id === 'fit' && <FitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}
+                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} onHover={setColorHover} />}
+                {x.id === 'fit' && <FitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}
                 {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} onPlane={toPlane}
                   active={tool === 'connectors' && phase.kind !== 'result' && phase.kind !== 'running'} onMarkers={setConnectorMarkers} />}
                 </fieldset>
               </div>)}
             </ToolActionContext.Provider>
+            </FigureScopeContext.Provider>
           </div>
         </div>
 

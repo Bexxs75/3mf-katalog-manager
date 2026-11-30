@@ -38,6 +38,8 @@ pub mod simplify_mesh;
 pub use simplify_mesh::*;
 pub mod add_connectors;
 pub use add_connectors::*;
+pub mod objects;
+pub use objects::*;
 
 /// Newest protocol version this crate speaks.
 pub const PROTOCOL_VERSION: u32 = 2;
@@ -87,6 +89,12 @@ pub mod cmd {
     pub const COLOR_SPLIT: &str = "color_split";
     pub const SMOOTH_PAINT: &str = "smooth_paint";
     pub const CUT_PLANE: &str = "cut_plane";
+    /// The build objects (figures) of a file ([`super::ListObjectsArgs`]).
+    pub const LIST_OBJECTS: &str = "list_objects";
+    /// Writes a 3MF with only some of its build objects ([`super::SelectObjectsArgs`]), so an
+    /// operation can work on single figures. Together with [`LIST_OBJECTS`] it tells the catalog
+    /// that it may offer the choice of figures.
+    pub const SELECT_OBJECTS: &str = "select_objects";
     pub const DEBUG_WAIT: &str = "debug.wait";
     pub const DEBUG_CRASH: &str = "debug.crash";
     pub const DEBUG_GARBAGE: &str = "debug.garbage";

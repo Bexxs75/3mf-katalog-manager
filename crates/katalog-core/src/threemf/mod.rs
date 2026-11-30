@@ -198,6 +198,10 @@ pub fn extract_render_meshes_capped(
             &mut budget,
             scope,
         )?;
+        let build_object = item.object_id.parse::<u32>().ok();
+        for mesh in &mut collected.meshes[start..] {
+            mesh.build_object = build_object;
+        }
         if let Some(number) = package.plate_assignments.objects.get(&item.object_id) {
             for mesh in &mut collected.meshes[start..] {
                 mesh.plate = Some(*number);
@@ -1695,6 +1699,42 @@ mod render_material_tests {
             slicer_colors: Default::default(),
         };
         extract_render_meshes(&package).unwrap()
+    }
+
+    #[test]
+    fn every_mesh_names_the_build_object_it_belongs_to() {
+        let xml = r#"<model><resources>
+        <object id="1" name="Kopf"><mesh><vertices><vertex x="0"/><vertex x="1"/><vertex y="1"/></vertices>
+        <triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>
+        <object id="2" name="Arm"><mesh><vertices><vertex x="0"/><vertex x="1"/><vertex y="1"/></vertices>
+        <triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>
+        <object id="5" name="Figur"><components><component objectid="1"/><component objectid="2"/></components></object>
+        <object id="7" name="Sockel"><mesh><vertices><vertex x="0"/><vertex x="1"/><vertex y="1"/></vertices>
+        <triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>
+        </resources><build><item objectid="5"/><item objectid="7"/></build></model>"#;
+        let package = PackageParts {
+            root_model: model_xml::parse_model_xml(xml).unwrap(),
+            referenced_models: Default::default(),
+            thumbnail: None,
+            plate_count: None,
+            plate_assignments: Default::default(),
+            slice_info: None,
+            print_info: None,
+            slicer_colors: Default::default(),
+        };
+        let meshes = extract_render_meshes(&package).unwrap();
+        let ids: Vec<_> = meshes.iter().map(|m| m.build_object).collect();
+        assert_eq!(ids, [Some(5), Some(5), Some(7)]);
+        let bytes = crate::read::encode_render_meshes_with(&meshes, None);
+        let length = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+        let header: serde_json::Value = serde_json::from_slice(&bytes[4..4 + length]).unwrap();
+        let sent: Vec<_> = header["meshes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["objectId"].as_u64())
+            .collect();
+        assert_eq!(sent, [Some(5), Some(5), Some(7)]);
     }
 
     #[test]

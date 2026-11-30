@@ -10,6 +10,8 @@ export interface ParsedMesh {
   index: Uint32Array;
   plate?: number | null;
   objectName?: string;
+  /** 3MF: the build object (figure) this mesh belongs to, as the splitter engine names it. */
+  objectId?: number;
   groups?: GeometryGroup[];
 }
 export interface GeometryPlate { number: number; name: string | null }
@@ -31,6 +33,7 @@ interface MeshHeaderEntry {
   indexCount: number;
   plate?: number | null;
   objectName?: string;
+  objectId?: number;
   groups?: GeometryGroup[];
 }
 export function decodeModelGeometry(buffer: ArrayBuffer): ModelGeometry {
@@ -51,7 +54,8 @@ export function decodeModelGeometry(buffer: ArrayBuffer): ModelGeometry {
     }
     const index = new Uint32Array(buffer, offset, header.indexCount);
     offset += index.byteLength;
-    meshes.push({ position, normal, index, objectName: header.objectName, groups: header.groups, plate: header.plate });
+    meshes.push({ position, normal, index, objectName: header.objectName, groups: header.groups, plate: header.plate,
+      ...(typeof header.objectId === 'number' && { objectId: header.objectId }) });
   }
   const flags = Array.isArray(raw) ? {} : raw;
   return { meshes, palette, plates: flags.plates ?? [],

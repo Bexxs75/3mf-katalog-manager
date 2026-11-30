@@ -1028,3 +1028,137 @@ fn a_new_parts_bundle_takes_the_typed_name_or_the_originals() {
         120
     );
 }
+
+mod figures {
+    use super::*;
+    use crate::commands::splitter::ops::{
+        figure_ids, input_for_figures, list_figures, MAX_FIGURES,
+    };
+    use std::io::Write;
+
+    /// A 3MF with two cubes ("Links" at x 0, "Rechts" at x 30) as separate build objects.
+    fn two_figures(path: &Path) {
+        let cube = |id: u32, name: &str| {
+            let v: String = (0..8)
+                .map(|i| {
+                    format!(
+                        r#"<vertex x="{}" y="{}" z="{}"/>"#,
+                        (i & 1) * 10,
+                        (i >> 1 & 1) * 10,
+                        (i >> 2 & 1) * 10
+                    )
+                })
+                .collect();
+            let t: String = [
+                [0, 2, 1],
+                [1, 2, 3],
+                [4, 5, 6],
+                [5, 7, 6],
+                [0, 1, 4],
+                [1, 5, 4],
+                [2, 6, 3],
+                [3, 6, 7],
+                [0, 4, 2],
+                [2, 4, 6],
+                [1, 3, 5],
+                [3, 7, 5],
+            ]
+            .iter()
+            .map(|[a, b, c]| format!(r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#))
+            .collect();
+            format!(
+                r#"<object id="{id}" name="{name}" type="model"><mesh><vertices>{v}</vertices><triangles>{t}</triangles></mesh></object>"#
+            )
+        };
+        let model = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>{}{}</resources><build><item objectid="1"/><item objectid="2" transform="1 0 0 0 1 0 0 0 1 30 0 0"/></build></model>"#,
+            cube(1, "Links"),
+            cube(2, "Rechts")
+        );
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("[Content_Types].xml", options).unwrap();
+        zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>"#).unwrap();
+        zip.start_file("_rels/.rels", options).unwrap();
+        zip.write_all(br#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>"#).unwrap();
+        zip.start_file("3D/3dmodel.model", options).unwrap();
+        zip.write_all(model.as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn the_chosen_figures_are_checked_and_sorted() {
+        assert_eq!(figure_ids(None).unwrap(), Vec::<u32>::new());
+        assert_eq!(figure_ids(Some(vec![4, 2, 4])).unwrap(), vec![2, 4]);
+        assert!(figure_ids(Some((0..=MAX_FIGURES as u32).collect())).is_err());
+    }
+
+    #[test]
+    fn without_figures_or_for_a_mesh_file_the_input_stays() {
+        let dir = TempDir::new("figures-none");
+        let stl = dir.0.join("cube.stl");
+        cube_stl(&stl);
+        let cancel = AtomicBool::new(false);
+        // No engine is started for these: the program does not even exist.
+        let missing = dir.0.join("no-engine");
+        let same = input_for_figures(&missing, &stl, &dir.0, &[1], &cancel, &mut |_| {}).unwrap();
+        assert_eq!(same, stl);
+        let threemf = dir.0.join("two.3mf");
+        two_figures(&threemf);
+        let all = input_for_figures(&missing, &threemf, &dir.0, &[], &cancel, &mut |_| {}).unwrap();
+        assert_eq!(all, threemf);
+        assert!(!dir.0.join("figures").exists());
+    }
+
+    /// With `MFK_SPLITTER_ENGINE` set: the engine lists both figures, a cut of one figure cuts
+    /// only that one, and the model file is not touched.
+    #[test]
+    fn a_cut_of_one_figure_leaves_the_other_out() {
+        let Ok(program) = std::env::var("MFK_SPLITTER_ENGINE") else {
+            return;
+        };
+        let program = Path::new(&program);
+        let dir = TempDir::new("figures-cut");
+        let model = dir.0.join("two.3mf");
+        two_figures(&model);
+        let original = std::fs::read(&model).unwrap();
+        let cancel = AtomicBool::new(false);
+        let listed = list_figures(program, &model, &cancel).unwrap();
+        let names: Vec<_> = listed.iter().map(|o| o.name.clone().unwrap()).collect();
+        assert_eq!(names, ["Links", "Rechts"]);
+        let planes = vec![CutPlane {
+            origin: [0.0, 0.0, 5.0],
+            normal: [0.0, 0.0, 1.0],
+        }];
+        let whole = run_cut(
+            program,
+            &model,
+            &dir.0.join("whole"),
+            planes.clone(),
+            true,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        let right = listed[1].object_id;
+        let one = run_cut_figures(
+            program,
+            &model,
+            &dir.0.join("one"),
+            planes,
+            true,
+            &[right],
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(whole.parts.len(), 4, "both figures cut in two");
+        assert_eq!(one.parts.len(), 2, "only the chosen figure");
+        assert!(
+            one.parts.iter().all(|p| p.bbox_min[0] >= 29.0),
+            "{:?}",
+            one.parts
+        );
+        assert_eq!(std::fs::read(&model).unwrap(), original);
+    }
+}

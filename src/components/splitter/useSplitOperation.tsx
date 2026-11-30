@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useT } from '../../i18n/LanguageContext';
 import type { Translations } from '../../i18n/types';
 import { ErrorText } from '../../diagnostics/ErrorText';
 import { toAppError, type AppError } from '../../lib/errors';
 import { discardSplit, runSplitOp, type FileSplitResult, type SplitOp, type SplitOpArgs, type SplitOpResponse, type SplitOpResults, type SplitProgress } from '../../lib/api/splitter';
 import errorKeys from '../../lib/splitterErrorKeys.json';
+import { FigureScopeContext } from './FigureScope';
 
 export type TextKey = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
 export interface ToolProps { fileId: string; onResult: (result: FileSplitResult) => void; onBusy: (busy: boolean) => void }
@@ -24,13 +25,16 @@ export function useSplitOperation(fileId: string, onBusy: (busy: boolean) => voi
   const [error, setError] = useState<AppError | null>(null);
   const active = useRef(false);
   const mounted = useRef(true);
+  const figures = useContext(FigureScopeContext);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   async function run<O extends SplitOp>(op: O, args: SplitOpArgs[O]): Promise<SplitOpResponse<SplitOpResults[O]> | undefined> {
     if (active.current) return;
     active.current = true;
     setBusy(true); setProgress(null); setError(null); onBusy(true);
     try {
-      const response = await runSplitOp(fileId, op, args, p => { if (mounted.current) setProgress(p); });
+      // Only with a choice of figures: older calls (and their tests) keep their four arguments.
+      const scope: [number[]] | [] = figures ? [figures] : [];
+      const response = await runSplitOp(fileId, op, args, p => { if (mounted.current) setProgress(p); }, ...scope);
       if (!mounted.current) {
         if (response.sessionId) void discardSplit(response.sessionId).catch(() => {});
         return;
