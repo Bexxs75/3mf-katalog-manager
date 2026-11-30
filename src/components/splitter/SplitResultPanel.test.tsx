@@ -32,14 +32,18 @@ it('shows the filament of every colour part and the notes about the result', () 
 });
 
 it('lists colour layers by colour with weight, solids and thinnest spot, and warns about thin ones', () => {
-  show(<SplitResultPanel headingRef={createRef()} chosen={new Set([0, 1])} onChosen={vi.fn()} saving={null} saved={null} error={null} result={{
-    sessionId: 's', files: ['part-01.3mf', 'part-02.3mf'], connectorParts: [], minWallMm: 0.8,
-    partColors: { 'part-01.3mf': { filament: 1, color: '#ffffff', name: 'PLA' }, 'part-02.3mf': { filament: 3, color: '#c0392b' } },
-    labels: { 'part-01.3mf': 'Farbe 1 (Weiß)', 'part-02.3mf': 'Farbe 3 (Rot)' },
-    partDetails: { 'part-01.3mf': { role: 'base', volumeMm3: 29192, solids: 4, minThicknessMm: 0.56, thinAreaMm2: 1377 }, 'part-02.3mf': { role: 'color', volumeMm3: 19181, solids: 5, minThicknessMm: 1.2, thinAreaMm2: 109 } },
+  show(<SplitResultPanel headingRef={createRef()} chosen={new Set([0, 1, 2])} onChosen={vi.fn()} saving={null} saved={null} error={null} result={{
+    sessionId: 's', files: ['part-01.3mf', 'part-02.3mf', 'part-03.3mf'], connectorParts: [], minWallMm: 0.8,
+    partColors: { 'part-01.3mf': { filament: 1, color: '#ffffff', name: 'PLA' }, 'part-02.3mf': { filament: 3, color: '#c0392b' }, 'part-03.3mf': { filament: 4, color: '#2e86de' } },
+    labels: { 'part-01.3mf': 'Farbe 1 (Weiß)', 'part-02.3mf': 'Farbe 3 (Rot)', 'part-03.3mf': 'Farbe 4 (Blau)' },
+    partDetails: { 'part-01.3mf': { role: 'base', volumeMm3: 29192, solids: 4, minThicknessMm: 0.56, thinAreaMm2: 1377 }, 'part-02.3mf': { role: 'color', volumeMm3: 19181, solids: 5, minThicknessMm: 1.2, thinAreaMm2: 109 },
+      'part-03.3mf': { role: 'color', volumeMm3: 400, solids: 1, minThicknessMm: 0.5, thinAreaMm2: 300 } },
   }} />);
   const base = screen.getByRole('checkbox', { name: /^Farbe 1 \(Weiß\) · Grundteil · PLA/ });
-  expect(base.closest('label')).toHaveTextContent('ca. 36,2 g · 4 Körper · dünnste Stelle 0,6 mm (dünner als 0,8 mm)');
+  // The base's thin spots are the model's own details: shown, not flagged.
+  expect(base.closest('label')).toHaveTextContent('ca. 36,2 g · 4 Körper · dünnste Stelle 0,6 mm');
+  expect(base.closest('label')).not.toHaveTextContent('dünner als');
+  expect(screen.getByRole('checkbox', { name: /^Farbe 4 \(Blau\)/ }).closest('label')).toHaveTextContent('dünnste Stelle 0,5 mm (dünner als 0,8 mm)');
   const red = screen.getByRole('checkbox', { name: /^Farbe 3 \(Rot\)/ });
   expect(red.closest('label')).toHaveTextContent('ca. 23,8 g · 5 Körper · dünnste Stelle 1,2 mm');
   expect(red.closest('label')).not.toHaveTextContent('dünner als');

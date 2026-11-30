@@ -51,7 +51,7 @@ impl Default for LayerConfig {
         Self {
             depth: 1.2,
             min_wall: 0.8,
-            min_volume: 5.0,
+            min_volume: 50.0,
             base_color: None,
             only: None,
             max_painted_triangles: 250_000,

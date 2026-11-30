@@ -3126,7 +3126,7 @@ export const en: Translations = {
   splitLayerMinWall: "Smallest wall",
   splitLayerDepthHint: "How deep the colour reaches into the model. Where less than the smallest wall would remain below it (a thin roof, a thin plate), the whole wall goes to the colour. Rule of thumb for a 0.4 mm nozzle: 1.2 mm depth, 0.8 mm wall.",
   splitLayerMinVolume: "Merge tiny solids below",
-  splitLayerMinVolumeHint: "Colour solids below this volume do not become parts; they stay with the base part. 5 mm³ weigh about 0.006 g.",
+  splitLayerMinVolumeHint: "Colour solids below this volume do not become parts; they stay with the base part. 50 mm³ weigh about 0.06 g.",
   splitLayerByIsland: "Every colour island as its own file",
   splitLayerSmallIslands: "Give tiny colour areas to their neighbour",
   splitLayerAmsHint: "With an AMS or other multi-colour printing you need not separate: the painted file prints as one part with colour changes. Separating pays off when you print every colour on its own and assemble the parts.",

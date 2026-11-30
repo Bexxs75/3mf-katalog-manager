@@ -3126,7 +3126,7 @@ export const fr: Translations = {
   splitLayerMinWall: "Paroi minimale",
   splitLayerDepthHint: "Profondeur de la couleur dans le modèle. Là où il resterait moins que la paroi minimale en dessous (toit mince, plaque mince), toute la paroi revient à la couleur. Repère pour une buse de 0,4 mm : 1,2 mm de profondeur, 0,8 mm de paroi.",
   splitLayerMinVolume: "Fusionner les volumes minuscules sous",
-  splitLayerMinVolumeHint: "Les volumes de couleur sous ce seuil ne deviennent pas des pièces ; ils restent avec la pièce de base. 5 mm³ pèsent environ 0,006 g.",
+  splitLayerMinVolumeHint: "Les volumes de couleur sous ce seuil ne deviennent pas des pièces ; ils restent avec la pièce de base. 50 mm³ pèsent environ 0,06 g.",
   splitLayerByIsland: "Chaque îlot de couleur dans son propre fichier",
   splitLayerSmallIslands: "Donner les zones de couleur minuscules au voisin",
   splitLayerAmsHint: "Avec un AMS ou une autre impression multicolore, inutile de séparer : le fichier peint s’imprime en une pièce avec changements de couleur. Séparer vaut la peine si vous imprimez chaque couleur à part et assemblez les pièces.",

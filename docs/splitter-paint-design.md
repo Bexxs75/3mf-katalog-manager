@@ -175,7 +175,7 @@ den Dachraum als Vollkörper enthalten (das Haus dazu nur noch 5,8 g bzw. 1,9 g)
 3. Dünne Wand: Strahl vom Dreieck nach innen; bliebe unter der Schicht weniger als die kleinste Wand
    (`minWallMm`), geht die ganze Wand an die Farbe. Die 1,7 mm dicken Dächer werden so je ein
    Dachteil statt zwei Häute.
-4. Körper unter `minPartVolumeMm3` werden kein Teil: Farbkrümel bleiben beim Grundteil, Reste des
+4. Körper unter `minPartVolumeMm3` (Vorgabe 50 mm³, etwa 0,06 g) werden kein Teil: Farbkrümel bleiben beim Grundteil, Reste des
    Schnitts gehen an die Farbe. Kleinteile, die das Modell schon hatte, bleiben beim Grundteil.
 5. Je Teil: Körperzahl, Volumen, dünnste Stelle (2-%-Quantil der Wanddicke über die Fläche) und
    Fläche unter der kleinsten Wand.

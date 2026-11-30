@@ -81,7 +81,7 @@ fn min_wall() -> f64 {
     0.8
 }
 fn min_part_volume() -> f64 {
-    5.0
+    50.0
 }
 fn by_color() -> String {
     "color".into()

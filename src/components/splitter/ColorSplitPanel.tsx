@@ -87,7 +87,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   const layer = canLayer && method === 'layer';
   const [layerDepth, setLayerDepth] = useState(1.2);
   const [minWall, setMinWall] = useState(0.8);
-  const [minVolume, setMinVolume] = useState(5);
+  const [minVolume, setMinVolume] = useState(50);
   const [byIsland, setByIsland] = useState(false);
   const [layerMerge, setLayerMerge] = useState(true);
   const [keyDepth, setKeyDepth] = useState(2);

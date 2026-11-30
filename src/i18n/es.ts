@@ -3126,7 +3126,7 @@ export const es: Translations = {
   splitLayerMinWall: "Pared mínima",
   splitLayerDepthHint: "Hasta dónde entra el color en el modelo. Donde debajo quedaría menos que la pared mínima (tejado fino, placa fina), toda la pared pasa al color. Referencia para boquilla de 0,4 mm: 1,2 mm de profundidad, 0,8 mm de pared.",
   splitLayerMinVolume: "Unir sólidos diminutos por debajo de",
-  splitLayerMinVolumeHint: "Los sólidos de color por debajo de este volumen no se convierten en piezas; se quedan con la pieza base. 5 mm³ pesan unos 0,006 g.",
+  splitLayerMinVolumeHint: "Los sólidos de color por debajo de este volumen no se convierten en piezas; se quedan con la pieza base. 50 mm³ pesan unos 0,06 g.",
   splitLayerByIsland: "Cada isla de color en su propio archivo",
   splitLayerSmallIslands: "Dar las zonas de color diminutas al vecino",
   splitLayerAmsHint: "Con AMS u otra impresión multicolor no hace falta separar: el archivo pintado se imprime como una pieza con cambios de color. Separar compensa si imprimes cada color por separado y montas las piezas.",

@@ -182,7 +182,7 @@ it('offers printable colour parts first where the engine has them, with depth, w
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
   await waitFor(() => expect(p.onResult).toHaveBeenCalled());
   expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: {
-    selection: { kind: 'all' }, method: 'layer', layerDepthMm: 2, minWallMm: 0.8, minPartVolumeMm3: 5, grouping: 'color', mergeBelowMm2: 2 } }));
+    selection: { kind: 'all' }, method: 'layer', layerDepthMm: 2, minWallMm: 0.8, minPartVolumeMm3: 50, grouping: 'color', mergeBelowMm2: 2 } }));
   const result = p.onResult.mock.calls[0][0];
   // One file per colour: named after it, with the sums over the objects and the thinnest spot of all.
   expect(result.labels).toEqual({ 'part-01.3mf': 'Farbe 1 (Weiß)', 'part-02.3mf': 'Farbe 3 (Rot)' });
@@ -214,5 +214,5 @@ it('splits the painting of a result file: analysis and split name the session fi
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
   await waitFor(() => expect(p.onResult).toHaveBeenCalled());
   expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: {
-    selection: { kind: 'all' }, method: 'layer', layerDepthMm: 1.2, minWallMm: 0.8, minPartVolumeMm3: 5, grouping: 'island', input: 'session:s1/painted.3mf' } }));
+    selection: { kind: 'all' }, method: 'layer', layerDepthMm: 1.2, minWallMm: 0.8, minPartVolumeMm3: 50, grouping: 'island', input: 'session:s1/painted.3mf' } }));
 });

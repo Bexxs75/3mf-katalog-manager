@@ -54,7 +54,8 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
       <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultHint')} {t(fileOutput && result.labels ? 'splitResultNamesColorHint' : 'splitResultNamesHint')}</p>
       <ul className="m-0 p-0 list-none space-y-1">
         {fileOutput ? result.files.map((file, index) => { const look = result.partColors?.[file]; const detail = result.partDetails?.[file]; const label = result.labels?.[file];
-          const thin = detail?.minThicknessMm != null && result.minWallMm != null && detail.minThicknessMm < result.minWallMm - 0.01;
+          // Thin spots of the base are the model's own details; only a colour part that came out thin is flagged.
+          const thin = detail?.role === 'color' && detail.minThicknessMm != null && result.minWallMm != null && detail.minThicknessMm < result.minWallMm - 0.01;
           return <li key={index} onMouseEnter={() => onHighlight?.(index)} onMouseLeave={e => { if (!e.currentTarget.contains(document.activeElement)) onHighlight?.(null); }} onFocus={() => onHighlight?.(index)} onBlur={() => onHighlight?.(null)}>
           <label className="flex items-start gap-2 px-2 py-1.5 rounded-[3px] border border-[var(--line)] text-small">
             <input type="checkbox" className="mt-0.5" checked={chosen.has(index)} onChange={e => toggle(index, e.target.checked)} />

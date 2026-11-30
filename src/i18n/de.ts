@@ -3126,7 +3126,7 @@ export const de: Translations = {
   splitLayerMinWall: "Kleinste Wand",
   splitLayerDepthHint: "So tief reicht die Farbe ins Modell. Bliebe darunter weniger als die kleinste Wand stehen (dünnes Dach, dünne Platte), geht die ganze Wand an die Farbe. Richtwert bei 0,4-mm-Düse: 1,2 mm Tiefe, 0,8 mm Wand.",
   splitLayerMinVolume: "Kleinstteile zuschlagen unter",
-  splitLayerMinVolumeHint: "Farbkörper unter diesem Volumen werden kein eigenes Teil, sondern bleiben beim Grundteil. 5 mm³ wiegen etwa 0,006 g.",
+  splitLayerMinVolumeHint: "Farbkörper unter diesem Volumen werden kein eigenes Teil, sondern bleiben beim Grundteil. 50 mm³ wiegen etwa 0,06 g.",
   splitLayerByIsland: "Jede Farbinsel als eigene Datei",
   splitLayerSmallIslands: "Winzige Farbflächen dem Nachbarn geben",
   splitLayerAmsHint: "Mit AMS oder anderem Mehrfarbdruck musst du nicht trennen: Die bemalte Datei druckt als ein Teil mit Farbwechseln. Trennen lohnt sich, wenn du jede Farbe einzeln druckst und die Teile zusammensetzt.",
