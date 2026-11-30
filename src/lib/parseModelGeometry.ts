@@ -26,6 +26,8 @@ export interface ModelGeometry {
   // Splitter view: the triangles of the file as read, and whether fewer are shown (simplified).
   sourceTriangles?: number;
   simplified: boolean;
+  // Splitter view: every filament slot of the slicer project, also those no triangle uses.
+  filaments?: GeometryColor[];
 }
 interface MeshHeaderEntry {
   vertexCount: number;
@@ -60,5 +62,6 @@ export function decodeModelGeometry(buffer: ArrayBuffer): ModelGeometry {
   const flags = Array.isArray(raw) ? {} : raw;
   return { meshes, palette, plates: flags.plates ?? [],
     colorsUnresolved: flags.colorsUnresolved === true, paintSimplified: flags.paintSimplified === true,
-    sourceTriangles: typeof flags.sourceTriangles === 'number' ? flags.sourceTriangles : undefined, simplified: flags.simplified === true };
+    sourceTriangles: typeof flags.sourceTriangles === 'number' ? flags.sourceTriangles : undefined, simplified: flags.simplified === true,
+    ...(Array.isArray(flags.filaments) && { filaments: flags.filaments as GeometryColor[] }) };
 }

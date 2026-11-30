@@ -335,6 +335,23 @@ impl Document {
         true
     }
 
+    /// Gives a plain 3MF (no slicer project of any kind) a filament list with these colours, so
+    /// its paint shows in colour wherever the Bambu/Orca list is read. `false` for every file
+    /// that already has slicer settings: those are changed with [`Self::set_filament_colours`]
+    /// or, for PrusaSlicer, left alone.
+    pub fn add_filament_list(&mut self, colours: &[(u32, String)]) -> bool {
+        if self.structure() != Structure::Core
+            || self.package.contains(bambu::PROJECT_SETTINGS)
+            || self.package.contains(bambu::PRUSA_CONFIG)
+        {
+            return false;
+        }
+        let json = bambu::new_filament_settings(colours);
+        self.package
+            .set(bambu::PROJECT_SETTINGS, json.to_text().into_bytes());
+        true
+    }
+
     /// Slice results per plate (print time, filament use); empty if the project is not sliced.
     pub fn sliced_plates(&self) -> Result<Vec<bambu::SlicedPlate>> {
         Ok(self

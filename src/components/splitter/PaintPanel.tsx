@@ -17,7 +17,7 @@ const MODES: { id: PaintMode; label: TextKey; hint: TextKey; icon: IconName; key
   { id: 'height_range', label: 'splitPaintModeHeight', hint: 'splitPaintHeightHint', icon: 'paint-height', key: 'h' },
 ];
 
-const warningTexts: Record<string, TextKey> = { seed_missed: 'splitPaintSeedMissed', filament_colours_not_written: 'splitPaintColorsNotWritten' };
+const warningTexts: Record<string, TextKey> = { seed_missed: 'splitPaintSeedMissed', filament_colours_not_written: 'splitPaintColorsNotWritten', filament_list_created: 'splitPaintListCreated' };
 
 /** Rough distance of two colours (RGB), so "add" proposes one that is not already there. */
 function colorDistance(a: string, b: string) {

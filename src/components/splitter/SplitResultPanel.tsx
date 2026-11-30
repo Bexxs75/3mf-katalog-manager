@@ -1,6 +1,6 @@
 import { useId, type ReactNode, type RefObject } from 'react';
 import { FILAMENT_PALETTE } from '../../lib/filamentColors';
-import { useT } from '../../i18n/LanguageContext';
+import { useFormatCount, useT } from '../../i18n/LanguageContext';
 import type { SavedParts, SplitPart, SplitOutput } from '../../lib/api/splitter';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { partLabel } from '../../lib/splitPlanes';
@@ -33,6 +33,7 @@ interface Props {
 /** The result of a cut; it takes the place of the tool tabs until the user goes back. */
 export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onChosen, saving, saved, error, onShowInCatalog }: Props) {
   const t = useT();
+  const count = useFormatCount();
   const num = useNumberFormat();
   const id = useId();
   const fileOutput = 'files' in result;
@@ -44,7 +45,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-3">
       <h3 ref={headingRef} id={`${id}-title`} tabIndex={-1} className="m-0 text-body font-semibold">
-        {t('splitResultTitle').replace('{0}', String(fileOutput ? result.files.length : result.parts.length))}
+        {count(t('splitResultTitle'), fileOutput ? result.files.length : result.parts.length)}
       </h3>
       {fileOutput && result.withConnectors && <p className="text-small font-semibold">{t('splitWithConnectors')}</p>}
       {fileOutput && !!result.notes?.length && <div role="note" className="text-small space-y-1"><p className="m-0 font-semibold">{t('splitColorWarnings')}</p>
@@ -90,7 +91,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
         {saved && !saving && (
           <p role="status" className="m-0">
             {saved.fileIds.length
-              ? t(saved.bundleId ? 'splitSavedCatalogBundle' : 'splitSavedCatalog').replace('{0}', String(saved.fileIds.length))
+              ? count(t(saved.bundleId ? 'splitSavedCatalogBundle' : 'splitSavedCatalog'), saved.fileIds.length)
               : t('splitSavedExport').replace('{0}', String(saved.fileNames.length)).replace('{1}', saved.folder)}
           </p>
         )}

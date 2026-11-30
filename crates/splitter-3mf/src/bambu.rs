@@ -512,9 +512,51 @@ pub fn set_filament_colours(json: &mut Json, colours: &[(u32, String)]) -> bool 
     true
 }
 
+/// Colour of a slot the caller left out when a new filament list is made (the slicers' white).
+const NEW_SLOT_COLOUR: &str = "#FFFFFF";
+
+/// A new `project_settings.config` for a file without one: only the filament list (colour and
+/// material per slot), slots 1 to the highest one named. Readers that know the Bambu/Orca
+/// layout (this crate, the catalog) then show the paint in its colours. It holds no printer or
+/// process settings on purpose: those belong to the user's slicer, not to a painted model.
+pub fn new_filament_settings(colours: &[(u32, String)]) -> Json {
+    let slots = colours.iter().map(|(n, _)| *n).max().unwrap_or(0).max(1);
+    let colour_of = |slot: u32| {
+        colours
+            .iter()
+            .rev()
+            .find(|(n, _)| *n == slot)
+            .map_or(NEW_SLOT_COLOUR.to_owned(), |(_, c)| c.to_ascii_uppercase())
+    };
+    let list = |value: &dyn Fn(u32) -> String| {
+        Json::Array((1..=slots).map(|n| Json::String(value(n))).collect())
+    };
+    Json::Object(vec![
+        ("from".into(), Json::String("project".into())),
+        ("name".into(), Json::String("project_settings".into())),
+        ("filament_colour".into(), list(&colour_of)),
+        ("filament_type".into(), list(&|_| "PLA".to_owned())),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_filament_settings_cover_every_slot() {
+        let json = new_filament_settings(&[(3, "#1e88e5".into()), (1, "#d9d9d9".into())]);
+        let f = filaments_from_project_settings(&json);
+        assert_eq!(f.len(), 3);
+        assert_eq!(f[0].colour.as_deref(), Some("#D9D9D9"));
+        assert_eq!(f[1].colour.as_deref(), Some("#FFFFFF"));
+        assert_eq!(f[2].colour.as_deref(), Some("#1E88E5"));
+        assert_eq!(f[2].material.as_deref(), Some("PLA"));
+        // the list grows like any project list afterwards
+        let mut json = json;
+        assert!(set_filament_colours(&mut json, &[(4, "#000000".into())]));
+        assert_eq!(filaments_from_project_settings(&json).len(), 4);
+    }
 
     #[test]
     fn plate_grid_matches_slicer_layout() {

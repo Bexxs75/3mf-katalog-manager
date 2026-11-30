@@ -2088,6 +2088,32 @@ mod slicer_color_tests {
             .all(|m| !m.colors_unresolved && !m.paint_simplified));
     }
 
+    /// A plain 3MF painted in the splitter: paint states on an inline mesh, no
+    /// `model_settings.config`, and only the filament list the splitter writes.
+    #[test]
+    fn plain_file_with_splitter_filament_list_shows_its_paint() {
+        let root = format!(
+            r#"<model {NS}><resources><object id="1" type="model">{}</object></resources><build><item objectid="1"/></build></model>"#,
+            mesh(&["", r#"paint_color="8""#, r#"paint_color="0C""#])
+        );
+        let list = r##"{"from": "project", "name": "project_settings", "filament_colour": ["#D9D9D9", "#1E88E5", "#43A047"], "filament_type": ["PLA", "PLA", "PLA"]}"##;
+        let meshes = render(&[
+            ("3D/3dmodel.model", root.as_str()),
+            ("Metadata/project_settings.config", list),
+        ]);
+        let mut found = colors(&meshes[0]);
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                (Some("#1e88e5"), 1),
+                (Some("#43a047"), 1),
+                (Some("#d9d9d9"), 1)
+            ]
+        );
+        assert!(!meshes[0].colors_unresolved);
+    }
+
     #[test]
     fn subdivided_paint_shows_the_main_color_and_says_so() {
         // Three-side split: three quarters state 4, one quarter unpainted.

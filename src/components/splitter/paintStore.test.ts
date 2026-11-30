@@ -20,8 +20,15 @@ describe('paint palette', () => {
     expect(initialSlots([]).map(s => s.filament)).toEqual([1]);
   });
 
+  it('the project list wins over the colours the model shows, unused slots included', () => {
+    // A Bambu file whose triangles all use slot 2: slot 1 is only known from the project list.
+    const slots = initialSlots([{ name: 'PLA', color: '#6f5034', filament: 2 }], [{ name: 'PLA', color: '#00b1b7', filament: 1 }, { name: 'PLA', color: '#6f5034', filament: 2 }]);
+    expect(slots.map(s => [s.filament, s.color])).toEqual([[1, '#00b1b7'], [2, '#6f5034']]);
+  });
+
   it('a single-colour model gets a second colour, sent only once it is used', async () => {
-    const store = new PaintStore([quad], [], box);
+    const project = [{ name: 'PLA', color: '#ffffff', filament: 1 }];
+    const store = new PaintStore([quad], project, box, project);
     expect(store.slots).toHaveLength(2);
     expect(store.settings.filament).toBe(2);
     expect(store.filamentColors).toEqual([]);
@@ -39,8 +46,21 @@ describe('paint palette', () => {
     expect(store.canRedo).toBe(true);
   });
 
+  it('a file without filament list sends the whole palette up to the highest slot in use', async () => {
+    const store = new PaintStore([quad], [], box);
+    expect(store.hasFilamentList).toBe(false);
+    await ready(store);
+    store.addSlot('#43a047');
+    store.band(5);
+    // slot 2 was offered but never used: it still keeps the numbers of the list in order
+    expect(store.filamentColors).toEqual([{ filament: 1, color: '#D9D9D9' }, { filament: 2, color: '#2E86DE' }, { filament: 3, color: '#43A047' }]);
+    store.undo();
+    expect(store.filamentColors).toEqual([{ filament: 1, color: '#D9D9D9' }]);
+  });
+
   it('an edited project colour is sent even without strokes', () => {
-    const store = new PaintStore([quad], [{ name: 'a', color: '#ffffff', filament: 1 }, { name: 'b', color: '#000000', filament: 2 }], box);
+    const project = [{ name: 'a', color: '#ffffff', filament: 1 }, { name: 'b', color: '#000000', filament: 2 }];
+    const store = new PaintStore([quad], project, box, project);
     store.editSlot(1, '#123456');
     expect(store.dirty).toBe(true);
     expect(store.filamentColors).toEqual([{ filament: 1, color: '#123456' }]);

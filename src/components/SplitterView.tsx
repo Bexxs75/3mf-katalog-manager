@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useT } from '../i18n/LanguageContext';
 import { displayName } from '../lib/displayName';
+import { modelFileType } from '../lib/stlExport';
 import { resolveDisplayImage } from '../lib/resolveDisplayImage';
 import { useModelImages } from '../hooks/useModelImages';
 import type { SavedParts } from '../lib/api/splitter';
@@ -83,7 +84,8 @@ export function SplitterView({ models, initialModel, onSaved, onShowInCatalog, l
   };
 
   const splittable = useMemo(() => models
-    .filter(m => isSplittableType(m.fileType))
+    // A model loaded in full has no `fileType`; its name tells the type then.
+    .filter(m => isSplittableType(modelFileType(m)))
     .sort((a, b) => displayName(a.name).localeCompare(displayName(b.name))), [models]);
   const current = selected ? models.find(m => m.id === selected.id) : undefined;
   const images = useModelImages(selected ? [selected.id] : []);

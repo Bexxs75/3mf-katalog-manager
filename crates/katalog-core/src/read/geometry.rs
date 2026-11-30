@@ -75,7 +75,17 @@ pub const SPLITTER_PREVIEW_TRIANGLES: usize = 1_500_000;
 pub fn get_splitter_geometry(path: &Path, budget: usize) -> ReadResult<Vec<u8>> {
     let mut meshes = load_geometry_with_limit(path, SPLITTER_SOURCE_TRIANGLES, None)?;
     let done = crate::preview_simplify::simplify_to_budget(&mut meshes, budget);
-    Ok(encode_render_meshes_with(&meshes, Some(done)))
+    let is_3mf = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("3mf"));
+    // The paint palette offers every slot of the project, also those no triangle uses yet.
+    let filaments = if is_3mf {
+        threemf::slicer_colors::project_filaments(path)
+    } else {
+        Vec::new()
+    };
+    Ok(encode_meshes(&meshes, Some(done), &filaments))
 }
 
 /// Opens a model file for a reader in another process (the STEP worker gets the handle, never the
@@ -122,6 +132,16 @@ pub fn encode_render_meshes(meshes: &[RenderMesh]) -> Vec<u8> {
 pub fn encode_render_meshes_with(
     meshes: &[RenderMesh],
     simplification: Option<crate::preview_simplify::Simplification>,
+) -> Vec<u8> {
+    encode_meshes(meshes, simplification, &[])
+}
+
+/// The encoder behind both: a non-empty `filaments` list (the project's filament slots) goes into
+/// the header as `filaments`.
+fn encode_meshes(
+    meshes: &[RenderMesh],
+    simplification: Option<crate::preview_simplify::Simplification>,
+    filaments: &[crate::geometry::RenderColor],
 ) -> Vec<u8> {
     let mut palette: Vec<crate::geometry::RenderColor> = Vec::new();
     let mut palette_indices = std::collections::HashMap::new();
@@ -178,6 +198,9 @@ pub fn encode_render_meshes_with(
     if let Some(done) = simplification {
         header["sourceTriangles"] = done.source_triangles.into();
         header["simplified"] = done.simplified().into();
+    }
+    if !filaments.is_empty() {
+        header["filaments"] = serde_json::json!(filaments);
     }
     if plates.len() >= 2 {
         header["plates"] = serde_json::json!(plates
@@ -975,6 +998,44 @@ endsolid x
         )
         .unwrap();
         assert!(header.get("plates").is_none());
+    }
+
+    #[test]
+    fn splitter_geometry_lists_every_project_filament() {
+        use std::io::Write;
+        // Every triangle in filament 2: the render palette knows only slot 2, the header all.
+        let model = r#"<?xml version="1.0"?><model unit="millimeter"><resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2" paint_color="8"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#;
+        let settings =
+            r##"{"filament_colour": ["#00B1B7", "#6F5034"], "filament_type": ["PLA", "PETG"]}"##;
+        let dir = crate::unique_test_dir("splitter_geometry_filaments");
+        let write = |name: &str, with_settings: bool| {
+            let path = dir.join(name);
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file("3D/3dmodel.model", options).unwrap();
+            zip.write_all(model.as_bytes()).unwrap();
+            if with_settings {
+                zip.start_file("Metadata/project_settings.config", options)
+                    .unwrap();
+                zip.write_all(settings.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+            path
+        };
+        let header = header_of(&get_splitter_geometry(&write("bambu.3mf", true), 1_000).unwrap());
+        assert_eq!(header["palette"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            header["filaments"],
+            serde_json::json!([
+                {"name": "PLA", "color": "#00b1b7", "filament": 1},
+                {"name": "PETG", "color": "#6f5034", "filament": 2}
+            ])
+        );
+        let plain = header_of(&get_splitter_geometry(&write("plain.3mf", false), 1_000).unwrap());
+        assert!(plain.get("filaments").is_none());
+        // The catalog's own preview keeps its header as it was.
+        let catalog = header_of(&get_model_geometry(&dir.join("bambu.3mf"), None).unwrap());
+        assert!(catalog.get("filaments").is_none());
     }
 
     #[test]
