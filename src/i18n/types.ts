@@ -2921,6 +2921,10 @@ export interface Translations {
   splitTitle: string;
   splitOriginalUnchanged: string;
   splitTriangles: string;
+  splitModifiersLeftOut: string;
+  splitNegativeVolumesApplied: string;
+  splitFigureTrianglesPreview: string;
+  splitMemoryWarning: string;
   splitFigures: string;
   splitFiguresChosen: string;
   splitFiguresAll: string;
@@ -3203,6 +3207,7 @@ export interface Translations {
   splitterErrCancelled: string;
   splitterErrBusy: string;
   splitterErrUnsupported: string;
+  splitterErrNegativeVolume: string;
   splitterErrInternal: string;
   splitterErrMeshUnreadable: string;
   splitterErrInvalidPlane: string;
@@ -3214,6 +3219,7 @@ export interface Translations {
   splitterErrUnknown: string;
   errSplitterFailed: string;
   errSplitterBusy: string;
+  errSplitterOutOfMemory: string;
   errSplitterSessionGone: string;
   errSplitterSourceUnreadable: string;
   errSplitterWriteFailed: string;

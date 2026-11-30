@@ -13,10 +13,16 @@ describe('figureRows', () => {
   it('lists the engine figures with their triangles and numbers names that repeat', () => {
     const rows = figureRows([{ objectId: 3, name: 'Disc', plate: 1 }, { objectId: 4, name: 'Disc', plate: 2 }, { objectId: 6, name: null, plate: null }], meshes, unnamed);
     expect(rows).toEqual([
-      { objectId: 3, label: 'Disc (1)', plate: 1, triangles: 2 },
-      { objectId: 4, label: 'Disc (2)', plate: 2, triangles: 1 },
-      { objectId: 6, label: 'Figur 3', plate: null, triangles: 1 },
+      { objectId: 3, label: 'Disc (1)', plate: 1, triangles: 2, exact: false },
+      { objectId: 4, label: 'Disc (2)', plate: 2, triangles: 1, exact: false },
+      { objectId: 6, label: 'Figur 3', plate: null, triangles: 1, exact: false },
     ]);
+  });
+
+  it('takes the triangles of the file from the engine, not the simplified ones of the view', () => {
+    const rows = figureRows([{ objectId: 3, name: 'Flexy', plate: 1, triangles: 5_673_026 }, { objectId: 4, name: 'Magnet', plate: 1, triangles: 0 },
+      { objectId: 6, name: 'Alt', plate: null, triangles: null }], meshes, unnamed);
+    expect(rows.map(r => [r.triangles, r.exact])).toEqual([[5_673_026, true], [0, true], [1, false]]);
   });
 
   it('offers nothing for one figure or a view without figure ids', () => {

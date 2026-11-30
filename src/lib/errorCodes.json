@@ -245,6 +245,7 @@
     "splitterTargetTaken",
     "splitterTargetExists",
     "splitterTargetIsSource",
+    "splitterOutOfMemory",
     "archiveTargetNotApproved",
     "archiveTargetMissing",
     "archiveTypeUnknown",

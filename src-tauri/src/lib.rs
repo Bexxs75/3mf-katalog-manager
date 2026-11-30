@@ -591,6 +591,7 @@ pub fn run() {
             commands::splitter_run,
             commands::splitter_list_objects,
             commands::splitter_cancel,
+            commands::splitter_memory_available,
             commands::splitter_discard,
             commands::splitter_session_geometry,
             commands::splitter_model_geometry,

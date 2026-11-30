@@ -57,8 +57,12 @@ pub enum ClientError {
     Timeout,
     /// The request was cancelled; the engine confirmed or was killed.
     Cancelled,
-    /// The engine exited (or closed its output) while a request was open.
-    Crashed { exit_code: Option<i32> },
+    /// The engine exited (or closed its output) while a request was open. `signal` is the
+    /// signal that ended it (Unix only), e.g. 9 when the kernel's out-of-memory killer struck.
+    Crashed {
+        exit_code: Option<i32>,
+        signal: Option<i32>,
+    },
     /// The engine sent something that is not a protocol line; it was killed.
     Protocol(String),
     /// No protocol version both sides speak.
@@ -80,6 +84,51 @@ impl ClientError {
             Self::Engine(e) => e.code.as_str(),
         }
     }
+
+    /// Whether the engine most likely died for lack of memory. A process that runs out of memory
+    /// rarely gets to say so: the kernel ends it by signal (Linux sends SIGKILL from its
+    /// out-of-memory killer), an allocation failure aborts it with a line on standard error, and
+    /// Windows ends it with a "no memory" status. A panic is a bug, not memory, even though the
+    /// engine aborts on it too. `stderr` is the tail of the engine's standard error.
+    pub fn out_of_memory(&self, stderr: &[String]) -> bool {
+        let Self::Crashed { exit_code, signal } = self else {
+            return false;
+        };
+        if stderr.iter().any(|l| l.contains("memory allocation of")) {
+            return true;
+        }
+        if stderr.iter().any(|l| l.contains("panicked at")) {
+            return false;
+        }
+        if signal.is_some() {
+            return true;
+        }
+        // STATUS_NO_MEMORY and STATUS_COMMIT_LIMIT (the page file is full).
+        matches!(
+            exit_code.map(|c| c as u32),
+            Some(0xC000_0017) | Some(0xC000_012D)
+        )
+    }
+}
+
+/// Exit code and (Unix) signal of a finished process.
+fn exit_details(status: Option<ExitStatus>) -> (Option<i32>, Option<i32>) {
+    let code = status.and_then(|s| s.code());
+    #[cfg(unix)]
+    let signal = {
+        use std::os::unix::process::ExitStatusExt;
+        status.and_then(|s| s.signal())
+    };
+    #[cfg(not(unix))]
+    let signal = None;
+    (code, signal)
+}
+
+impl ClientError {
+    fn crashed(status: Option<ExitStatus>) -> Self {
+        let (exit_code, signal) = exit_details(status);
+        Self::Crashed { exit_code, signal }
+    }
 }
 
 impl std::fmt::Display for ClientError {
@@ -89,9 +138,14 @@ impl std::fmt::Display for ClientError {
             Self::Timeout => f.write_str("engine did not answer in time"),
             Self::Cancelled => f.write_str("cancelled"),
             Self::Crashed {
+                signal: Some(signal),
+                ..
+            } => write!(f, "engine was ended by signal {signal}"),
+            Self::Crashed {
                 exit_code: Some(code),
+                ..
             } => write!(f, "engine exited with code {code}"),
-            Self::Crashed { exit_code: None } => f.write_str("engine exited unexpectedly"),
+            Self::Crashed { .. } => f.write_str("engine exited unexpectedly"),
             Self::Protocol(reason) => write!(f, "engine broke the protocol: {reason}"),
             Self::Incompatible { .. } => f.write_str("engine speaks no common protocol version"),
             Self::Engine(e) => write!(f, "engine error: {e}"),
@@ -292,7 +346,10 @@ impl EngineClient {
     fn send(&mut self, request: &Request) -> Result<(), ClientError> {
         let line = encode_line(request);
         let Some(stdin) = self.stdin.as_mut() else {
-            return Err(ClientError::Crashed { exit_code: None });
+            return Err(ClientError::Crashed {
+                exit_code: None,
+                signal: None,
+            });
         };
         if stdin
             .write_all(line.as_bytes())
@@ -301,9 +358,7 @@ impl EngineClient {
         {
             // A closed pipe means the engine is gone; report it like a crash.
             let status = self.reap(Duration::from_millis(500));
-            return Err(ClientError::Crashed {
-                exit_code: status.and_then(|s| s.code()),
-            });
+            return Err(ClientError::crashed(status));
         }
         Ok(())
     }
@@ -387,9 +442,7 @@ impl EngineClient {
                 }
                 Ok(Incoming::Eof) | Err(RecvTimeoutError::Disconnected) => {
                     let status = self.reap(Duration::from_secs(1));
-                    return Err(ClientError::Crashed {
-                        exit_code: status.and_then(|s| s.code()),
-                    });
+                    return Err(ClientError::crashed(status));
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }

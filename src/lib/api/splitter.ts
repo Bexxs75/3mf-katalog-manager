@@ -61,12 +61,25 @@ export function cutPlane(fileId: string, planes: CutPlane[], cap: boolean, onPro
   return invoke<SplitResult>('splitter_cut_plane', { fileId, planes, cap, onProgress: channel, ...(objectIds?.length ? { objectIds } : {}) });
 }
 
-/** A figure (build object) of a model as the engine names it; `plate` is 1-based. */
-export interface SplitFigure { objectId: number; name: string | null; plate: number | null }
+/**
+ * A figure (build object) of a model as the engine names it; `plate` is 1-based. `triangles` are
+ * the ones of the file (older engines leave them out).
+ */
+export interface SplitFigure {
+  objectId: number; name: string | null; plate: number | null; triangles?: number | null;
+  /** Modifiers, support blockers and enforcers the operations leave out. */
+  modifierVolumes?: number | null;
+  /** Negative volumes the operations take away from the figure. */
+  negativeVolumes?: number | null;
+}
 
 /** The figures of the model; empty for a format with only one (STL, OBJ, ...). */
 export const listSplitFigures = (fileId: string): Promise<SplitFigure[]> =>
   isWeb() ? Promise.resolve([]) : invoke<SplitFigure[]>('splitter_list_objects', { fileId });
+
+/** Memory the computer has free in bytes; null where the app cannot tell (web, systems other than Linux). */
+export const getSplitterMemoryAvailable = (): Promise<number | null> =>
+  isWeb() ? Promise.resolve(null) : invoke<number | null>('splitter_memory_available');
 
 export const cancelSplit = (): Promise<void> => (isWeb() ? Promise.resolve() : invoke<void>('splitter_cancel'));
 

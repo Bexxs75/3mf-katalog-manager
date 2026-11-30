@@ -11,8 +11,13 @@ export interface FigureRow {
   /** The figure's name; several figures of the same name get their number in the file. */
   label: string;
   plate: number | null;
-  /** Triangles the view draws of it (0 when the view has none of its meshes). */
+  /**
+   * Triangles of the figure in the file; from an engine that does not count them, the ones the
+   * view draws (simplified for large models; 0 when the view has none of its meshes).
+   */
   triangles: number;
+  /** Whether `triangles` are the file's own (false: the view's, maybe simplified). */
+  exact: boolean;
 }
 
 /**
@@ -32,7 +37,9 @@ export function figureRows(figures: SplitFigure[], meshes: ParsedMesh[], unnamed
     const name = names[i];
     const n = (seen.get(name) ?? 0) + 1;
     seen.set(name, n);
-    return { objectId: f.objectId, label: count.get(name)! > 1 ? `${name} (${n})` : name, plate: f.plate ?? null, triangles: triangles.get(f.objectId) ?? 0 };
+    const exact = typeof f.triangles === 'number';
+    return { objectId: f.objectId, label: count.get(name)! > 1 ? `${name} (${n})` : name, plate: f.plate ?? null,
+      triangles: exact ? f.triangles! : triangles.get(f.objectId) ?? 0, exact };
   });
 }
 

@@ -10,8 +10,8 @@ import { fr } from '../../i18n/fr';
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn().mockResolvedValue(undefined), warn: vi.fn().mockResolvedValue(undefined), info: vi.fn().mockResolvedValue(undefined), debug: vi.fn().mockResolvedValue(undefined) }));
 
 const rows = [
-  { objectId: 3, label: 'Kopf', plate: 1, triangles: 1200 },
-  { objectId: 4, label: 'Arm', plate: 2, triangles: 0 },
+  { objectId: 3, label: 'Kopf', plate: 1, triangles: 1200, exact: true },
+  { objectId: 4, label: 'Arm', plate: 2, triangles: 0, exact: true },
 ];
 
 function show(chosen: Set<number> | null, extra: { disabled?: boolean } = {}) {
@@ -45,6 +45,11 @@ describe('FigurePicker', () => {
     expect(onChosen).toHaveBeenLastCalledWith(null);
   });
 
+  it('marks counts that only come from the simplified preview', () => {
+    render(<LanguageProvider><FigurePicker rows={[{ ...rows[0], triangles: 754_909, exact: false }, rows[1]]} chosen={null} onChosen={vi.fn()} hovered={null} onHover={vi.fn()} /></LanguageProvider>);
+    expect(screen.getByRole('checkbox', { name: /Kopf/ })).toHaveAccessibleName(/Platte 1 · ca\. 754\.909 Dreiecke in der Vorschau/);
+  });
+
   it('pointing at a figure reports it for the 3D view', () => {
     const { onHover } = show(null);
     const list = screen.getByRole('list');
@@ -62,7 +67,7 @@ describe('FigurePicker', () => {
 
   it('has its texts in every language', () => {
     for (const dict of [de, en, fr, es]) {
-      for (const key of ['splitFigures', 'splitFiguresChosen', 'splitFiguresAll', 'splitFiguresHint', 'splitFiguresPickHint', 'splitFigureUnnamed', 'splitFigurePlate', 'splitFigureLast'] as const) {
+      for (const key of ['splitFigures', 'splitFiguresChosen', 'splitFiguresAll', 'splitFiguresHint', 'splitFiguresPickHint', 'splitFigureUnnamed', 'splitFigurePlate', 'splitFigureLast', 'splitFigureTrianglesPreview'] as const) {
         expect(dict[key], key).toBeTruthy();
       }
       expect(dict.splitFiguresChosen).toContain('{1}');

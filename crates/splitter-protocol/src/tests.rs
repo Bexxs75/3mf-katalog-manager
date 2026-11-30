@@ -277,3 +277,35 @@ fn mesh_operations_wire_defaults_and_strict_options() {
     )
     .is_err());
 }
+
+#[test]
+fn a_death_by_signal_or_failed_allocation_counts_as_out_of_memory() {
+    use crate::client::ClientError;
+    let crashed = |exit_code, signal| ClientError::Crashed { exit_code, signal };
+    let none: [String; 0] = [];
+    // The out-of-memory killer's SIGKILL, and any other signal without a panic message.
+    assert!(crashed(None, Some(9)).out_of_memory(&none));
+    assert!(crashed(None, Some(11)).out_of_memory(&none));
+    // An allocation failure aborts with its own line, whatever the status says.
+    let alloc = ["memory allocation of 2147483648 bytes failed".to_string()];
+    assert!(crashed(None, Some(6)).out_of_memory(&alloc));
+    assert!(crashed(Some(134), None).out_of_memory(&alloc));
+    // Windows: STATUS_NO_MEMORY and STATUS_COMMIT_LIMIT.
+    assert!(crashed(Some(0xC000_0017_u32 as i32), None).out_of_memory(&none));
+    assert!(crashed(Some(0xC000_012D_u32 as i32), None).out_of_memory(&none));
+    // A panic aborts too, but it is a bug and keeps its own message.
+    let panic = ["thread 'main' panicked at src/lib.rs:1:1:".to_string()];
+    assert!(!crashed(None, Some(6)).out_of_memory(&panic));
+    // An ordinary exit code, an unknown end and other errors are no memory problem.
+    assert!(!crashed(Some(101), None).out_of_memory(&none));
+    assert!(!crashed(None, None).out_of_memory(&none));
+    assert!(!ClientError::Timeout.out_of_memory(&alloc));
+    assert_eq!(
+        crashed(None, Some(9)).to_string(),
+        "engine was ended by signal 9"
+    );
+    assert_eq!(
+        crashed(Some(3), None).to_string(),
+        "engine exited with code 3"
+    );
+}

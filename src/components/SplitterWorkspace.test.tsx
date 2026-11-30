@@ -70,6 +70,7 @@ beforeEach(() => {
   vi.mocked(invoke).mockReset().mockResolvedValue(new ArrayBuffer(8));
   decoded.extra = {};
   vi.mocked(splitter.getSplitterModelGeometry).mockReset().mockResolvedValue(new ArrayBuffer(8));
+  vi.mocked(splitter.getSplitterMemoryAvailable).mockReset().mockResolvedValue(null);
   vi.mocked(splitter.getSplitGeometry).mockReset().mockResolvedValue(new ArrayBuffer(8));
   vi.mocked(splitter.cutPlane).mockReset();
   vi.mocked(splitter.runSplitOp).mockReset().mockResolvedValue({ sessionId: null, files: [], result: { objects: [] } });
@@ -300,6 +301,15 @@ describe('SplitterWorkspace with large models', () => {
     expect(screen.getByRole('note')).toHaveTextContent(de.splitPreviewSimplified.replace('{0}', '2').replace('{1}', de0(5_673_026)));
     expect(screen.getByRole('region', { name: de.splitModelChip })).toHaveTextContent(de.splitTriangles.replace('{0}', de0(5_673_026)));
     expect(await screen.findByRole('button', { name: de.splitRun })).toBeEnabled();
+  });
+
+  it('warns before the cut when the file would most likely not fit in the free memory', async () => {
+    decoded.extra = { sourceTriangles: 5_673_026, simplified: true };
+    vi.mocked(splitter.getSplitterMemoryAvailable).mockResolvedValue(1.5e9);
+    open();
+    const warning = await screen.findByText(/Wenig freier Arbeitsspeicher/);
+    expect(warning).toHaveTextContent(`Für ${de0(5_673_026)} Dreiecke braucht der Splitter etwa 2,4 GB, frei sind 1,5 GB`);
+    expect(warning).toHaveAttribute('role', 'note');
   });
 
   it('explains a model that is too large even for the splitter, without loading on or a retry', async () => {
@@ -609,6 +619,15 @@ describe('SplitterWorkspace with several figures in the file', () => {
     expect(screen.getByRole('checkbox', { name: /Sockel/ })).toBeDisabled();
     fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
     expect(splitter.cutPlane).toHaveBeenCalledWith('7', [{ origin: [110, 5, 20], normal: [0, 0, 1] }], true, expect.any(Function), [4]);
+  });
+
+  it('says that modifiers are left out and negative volumes taken away', async () => {
+    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue(figureInfo);
+    vi.mocked(splitter.listSplitFigures).mockResolvedValue([{ objectId: 3, name: 'Kopf', plate: 1, triangles: 12, negativeVolumes: 2 }, { objectId: 4, name: 'Sockel', plate: 1, modifierVolumes: 1 }]);
+    open();
+    expect(await screen.findByText(de.splitNegativeVolumesApplied.replace('{0}', '2'))).toBeInTheDocument();
+    expect(screen.getByText(de.splitModifiersLeftOut.replace('{0}', '1'))).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Kopf/ })).toHaveAccessibleName(/12 Dreiecke/);
   });
 
   it('a click on a figure in the view chooses it, and the tools work on it', async () => {
