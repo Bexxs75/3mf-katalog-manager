@@ -18,6 +18,9 @@ import { SplitResultPreview } from './splitter/SplitResultPreview';
 import { SplitPreview } from './splitter/SplitPreview';
 import { PlaneCutPanel, type PlaneCutSettings } from './splitter/PlaneCutPanel';
 import { ColorSplitPanel } from './splitter/ColorSplitPanel';
+import { PaintPanel } from './splitter/PaintPanel';
+import { PaintPreview } from './splitter/PaintPreview';
+import { PaintStore } from './splitter/paintStore';
 import { FitPanel, type FitPreview } from './splitter/FitPanel';
 import { fitPlanView } from '../lib/fitPlanView';
 import { ConnectorsPanel } from './splitter/ConnectorsPanel';
@@ -53,7 +56,7 @@ const overlayButton = `${catalogActionButton} shadow-sm`;
 const iconButton = 'inline-flex items-center justify-center w-8 h-8 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] shadow-sm cursor-pointer hover:border-[var(--accent)] disabled:opacity-40 disabled:cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
 
 const STAGES: Record<string, Key> = { prepare: 'splitStagePrepare', read: 'splitStageRead', cut: 'splitStageCut', write: 'splitStageWrite' };
-const HINTS: Record<Tool, Key> = { plane: 'splitHintPlane', color: 'splitHintColor', fit: 'splitHintFit', connectors: 'splitHintConnectors', check: 'splitHintCheck' };
+const HINTS: Record<Tool, Key> = { plane: 'splitHintPlane', color: 'splitHintColor', paint: 'splitHintPaint', fit: 'splitHintFit', connectors: 'splitHintConnectors', check: 'splitHintCheck' };
 
 /** Changes of the plane settings closer together than this are one step for undo (a drag, a slider). */
 const UNDO_MERGE_MS = 600;
@@ -242,6 +245,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   };
 
   const meshes = geometry.status === 'ready' ? geometry.meshes : null;
+  // The painting lives as long as the model is open: switching tools keeps it.
+  const paintStore = useMemo(() => (geometry.status === 'ready' ? new PaintStore(geometry.meshes, geometry.palette, geometry.box) : null), [geometry]);
   const figureRowsList = useMemo(() => (meshes ? figureRows(figures, meshes, n => t('splitFigureUnnamed').replace('{0}', String(n))) : []), [figures, meshes, t]);
   const ofMesh = useMemo(() => (meshes ? figureOfMesh(meshes) : []), [meshes]);
   const figureChoice = figureRowsList.length ? chosenFigures : null;
@@ -264,6 +269,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const canTilt = engine.status === 'ready' && (engine.info.features ?? []).includes('connector_tilt');
   const canInterlock = engine.status === 'ready' && engine.info.commands.includes('color_split.interlock');
   const canColorParts = engine.status === 'ready' && engine.info.commands.includes('color_split.parts');
+  const canPaint = engine.status === 'ready' && engine.info.commands.includes('paint_apply');
+  const paintable = /\.3mf$/i.test(modelName);
   const running = phase.kind === 'running' || operationBusy;
   runningRef.current = running;
   // Parts on the bed after fitting can take connectors when the fit plan and printer came along.
@@ -374,7 +381,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const modelStem = displayName(modelName).replace(/\.[^.]+$/, '');
   // One adjusted file (fit, repair) is "-angepasst", a set of parts "-geteilt".
   const resultFiles = phase.kind === 'result' ? ('files' in phase.result ? phase.result.files.length : phase.result.parts.length) : 0;
-  const defaultSaveName = `${modelStem}-${t(phase.kind === 'result' && 'files' in phase.result && resultFiles === 1 ? 'splitSuffixAdjusted' : 'splitSuffixSplit')}`;
+  const defaultSaveName = `${modelStem}-${t(phase.kind === 'result' && 'files' in phase.result && resultFiles === 1 ? (tool === 'paint' ? 'splitSuffixPainted' : 'splitSuffixAdjusted') : 'splitSuffixSplit')}`;
   const saveRef = useRef(save);
   saveRef.current = save;
   const unsaved = phase.kind === 'result' && !saved;
@@ -405,7 +412,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const primary: { label: Key; disabled: boolean; run: () => void } = resultPhase
     ? { label: savedToCatalog ? 'splitSavedToCatalogButton' : 'splitSaveToCatalog', disabled: !chosen.size || !!saving || savedToCatalog, run: () => void save('catalog') }
     : tool === 'plane' ? { label: 'splitRun', disabled: running || !planeReady, run: startCut }
-      : { label: tool === 'connectors' ? 'splitSetConnectors' : tool === 'check' ? 'splitCheckModel' : 'splitRun', disabled: running || !!toolDisabled[tool] || toolsBlocked, run: () => toolActions.current[tool]?.() };
+      : { label: tool === 'connectors' ? 'splitSetConnectors' : tool === 'check' ? 'splitCheckModel' : tool === 'paint' ? 'splitPaintApply' : 'splitRun', disabled: running || !!toolDisabled[tool] || toolsBlocked, run: () => toolActions.current[tool]?.() };
   const cancel: { label: Key; run: () => void } | null = running ? { label: 'splitCancelRun', run: () => void cancelSplit() }
     : resultPhase ? { label: 'splitBackToSettings', run: backToSettings } : null;
   const keyRef = useRef({ primary, cancel, saving });
@@ -434,6 +441,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   if (toolsBlocked) for (const task of TASKS) locked[task.id] = 'splitToolUnavailable';
   else {
     if (engine.status === 'ready' && !canCut) locked.plane = 'splitNoCutCommand';
+    if (engine.status === 'ready' && !canPaint) locked.paint = 'splitPaintNeedsEngine';
+    else if (!paintable) locked.paint = 'splitPaintNeeds3mf';
     if (connectorsLocked) locked.connectors = lastResult ? 'splitTaskConnectorsAfterFit' : 'splitTaskConnectorsLocked';
   }
   const activeTool = phase.kind === 'result' ? null : tool;
@@ -468,7 +477,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     onPick: running ? undefined : (objectId: number, add: boolean) => chooseFigures(pickFigure(figureRowsList, figureChoice, objectId, add)),
   } : undefined;
   const preview = phase.kind === 'result'
-    ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} only={sidesShown ? only : null} onOnly={onOnly} />
+    ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} only={sidesShown ? only : null} onOnly={onOnly} painted={tool === 'paint'} />
+    : tool === 'paint' && paintStore && geometry.status === 'ready'
+      ? <PaintPreview store={paintStore} viewBox={geometry.box} active={!running && !saving} />
     : plannedView && geometry.status === 'ready'
       ? <SplitPreview meshes={geometry.meshes} box={onBed && plannedView.bedBox ? plannedView.bedBox : box ?? geometry.box} viewBox={onBed && plannedView.bedBox ? undefined : geometry.box} figures={figureView}
           planes={onBed && plannedView.bedBox ? [] : plannedView.planes} selected={-1} spread={0} showCaps fitParts={plannedView.parts} markers={plannedMarkers ?? undefined}
@@ -603,6 +614,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                   : loadFailure ? <p className="m-0 text-small text-[var(--ink-2)]">{t('splitRunModelFailed')}</p>
                     : <p role="status" className="m-0 text-small text-[var(--ink-2)]">{loadingText}</p>)}
                 {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} onConnectors={openConnectors} onHover={setColorHover} />}
+                {x.id === 'paint' && paintStore && geometry.status === 'ready' && <PaintPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} store={paintStore}
+                  active={tool === 'paint' && phase.kind !== 'result' && !running} simplified={geometry.simplified} sourceTriangles={geometry.sourceTriangles} />}
                 {x.id === 'fit' && <FitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}
                 {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} onPlane={toPlane}
                   active={tool === 'connectors' && phase.kind !== 'result' && phase.kind !== 'running'} onMarkers={setConnectorMarkers} canTilt={canTilt} />}

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
 
-export type Tool = 'plane' | 'color' | 'fit' | 'connectors' | 'check';
+export type Tool = 'plane' | 'color' | 'paint' | 'fit' | 'connectors' | 'check';
 
 /** The workspace owns the fixed action bar; each tool panel registers what its main button does. */
 export interface ToolActionRegistry {

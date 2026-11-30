@@ -1,3 +1,4 @@
+import type { PaintStroke } from '../paintMesh';
 import { Channel } from '@tauri-apps/api/core';
 import { invoke } from '../transport';
 import type { CutPlane } from '../splitPlanes';
@@ -209,6 +210,8 @@ export interface SplitOpArgs {
   color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch' | 'interlock'; inlayDepthMm: number; mergeInverted: boolean;
     keyDepthMm?: number; keyClearanceMm?: number; mergeBelowMm2?: number };
   smooth_paint: { strength: number; maxMoveMm?: number; method?: 'laplace' | 'taubin' };
+  /** Replays the paint strokes on the full model and writes a new 3MF; `filaments` sets or adds slot colours. */
+  paint_apply: { strokes: PaintStroke[]; filaments: { filament: number; color: string }[] };
   /** `partGapMm`: gap between parts on a plate; the engine keeps at least `MIN_PART_GAP_MM`. */
   plan_fit: { printerId: string; marginMm?: number; options: { orientation: 'free' | 'fixed'; partGapMm?: number }; connectors?: Omit<SplitOpArgs['add_connectors'], 'parts' | 'pairs' | 'printerId' | 'marginMm' | 'upright' | 'partGapMm'> };
   /** `projectParts`: 3MF parts even for an STL model (connectors need them). */
@@ -238,6 +241,8 @@ export interface SplitOpResults {
   check_mesh: CheckMeshResult;
   color_split: { runId: string; parts: { file: string; partId: string; objectId: number; filament: number; color?: string; name?: string; caps?: CapInfo[] }[]; cuts: { cutId: string; partA: string; partsB: string[] }[]; warnings: string[] };
   smooth_paint: { runId: string; file: string; objects: { objectId: number }[] };
+  paint_apply: { runId: string; file: string; objects: { objectId: number; triangles: number; filaments: { filament: number; areaMm2: number }[] }[];
+    filaments: { filament: number; color: string }[]; warnings: string[] };
   plan_fit: FitResult;
   fit_to_printer: FitResult;
   repair_mesh: { files: string[]; objects: { objectId: number }[] };

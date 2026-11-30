@@ -1,0 +1,246 @@
+import { useSyncExternalStore } from 'react';
+import { FILAMENT_PALETTE } from '../../lib/filamentColors';
+import type { GeometryColor, ParsedMesh } from '../../lib/parseModelGeometry';
+import {
+  buildPaintMesh, extendPath, paintBrush, paintFill, paintHeightBand, redoChange, roundPoint, strokesFit, undoChange,
+  type PaintChange, type PaintMesh, type PaintMode, type PaintStroke,
+} from '../../lib/paintMesh';
+import type { Vec3 } from '../../lib/splitPlanes';
+
+/** A filament slot of the palette; `added`/`edited` slots go to the engine with their colour. */
+export interface PaintSlot { filament: number; color: string; name?: string; added?: boolean; edited?: boolean }
+export interface PaintSettings {
+  mode: PaintMode;
+  filament: number;
+  /** Brush diameter, mm. */
+  brushMm: number;
+  angleDeg: number;
+  /** Middle and thickness of the height band, mm. */
+  bandZ: number;
+  bandMm: number;
+}
+interface Entry { stroke: PaintStroke; change: PaintChange }
+/** What the preview has to redraw: some triangles, or every colour (a slot changed its colour). */
+export type PaintRedraw = { triangles: Uint32Array } | { all: true };
+
+/** Most slots the palette offers (the slicers' paint states go up to 16 filaments in practice). */
+export const MAX_PAINT_SLOTS = 16;
+export const BRUSH_RANGE: [number, number] = [0.2, 40];
+export const ANGLE_RANGE: [number, number] = [1, 60];
+const DEFAULT_BASE = '#d9d9d9';
+
+const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, v));
+
+/** The palette at the start: the project's filament slots, at least slot 1. */
+export function initialSlots(palette: GeometryColor[]): PaintSlot[] {
+  const seen = new Map<number, PaintSlot>();
+  for (const entry of palette) {
+    if (!entry.filament || seen.has(entry.filament) || entry.filament > MAX_PAINT_SLOTS) continue;
+    seen.set(entry.filament, { filament: entry.filament, color: /^#[0-9a-f]{6}/i.test(entry.color) ? entry.color.slice(0, 7) : DEFAULT_BASE, name: entry.name || undefined });
+  }
+  if (!seen.size) seen.set(1, { filament: 1, color: /^#[0-9a-f]{6}/i.test(palette[0]?.color ?? '') ? palette[0].color.slice(0, 7) : DEFAULT_BASE });
+  // Gaps (slot 1 and 3 used, 2 not) get a colour of their own so the numbers stay the slicer's.
+  const max = Math.max(...seen.keys());
+  for (let n = 1; n <= max; n++) if (!seen.has(n)) seen.set(n, { filament: n, color: FILAMENT_PALETTE[(n - 1) % FILAMENT_PALETTE.length] });
+  return [...seen.values()].sort((a, b) => a.filament - b.filament);
+}
+
+/**
+ * The paint session of the splitter: the preview mesh with its colours, the palette, the settings of
+ * the tool and the strokes with their undo history. Lives as long as the model is open, so switching
+ * tools keeps the painting. The engine gets the strokes (`strokes`) when the painting is applied.
+ */
+export class PaintStore {
+  mesh: PaintMesh | null = null;
+  preparing = false;
+  slots: PaintSlot[];
+  settings: PaintSettings;
+  private past: Entry[] = [];
+  private future: Entry[] = [];
+  private live: Entry | null = null;
+  private version = 0;
+  private listeners = new Set<() => void>();
+  private redraws = new Set<(redraw: PaintRedraw) => void>();
+
+  constructor(private readonly meshes: ParsedMesh[], private readonly palette: GeometryColor[], readonly box: { min: Vec3; max: Vec3 }) {
+    this.slots = initialSlots(palette);
+    // A single-colour model starts with a second colour to paint with (sent only once it is used).
+    if (this.slots.length === 1) this.slots.push({ filament: this.slots[0].filament + 1, color: this.slots[0].color.toLowerCase() === '#2e86de' ? '#e67e22' : '#2e86de', added: true });
+    const height = box.max[2] - box.min[2];
+    this.settings = {
+      mode: 'brush', filament: this.slots[1]?.filament ?? this.slots[0].filament, brushMm: 3, angleDeg: 10,
+      bandZ: Math.round(((box.min[2] + box.max[2]) / 2) * 10) / 10, bandMm: Math.max(0.2, Math.round((height / 20) * 10) / 10),
+    };
+  }
+
+  /** Builds the preview mesh after the "preparing" note had a chance to show. */
+  prepare() {
+    if (this.mesh || this.preparing) return;
+    this.preparing = true;
+    this.changed();
+    setTimeout(() => {
+      const slotsBefore = this.slots.length;
+      // Colours from the model's colour ranges, by filament number of the palette entries.
+      this.mesh = buildPaintMesh(this.meshes, this.palette, { defaultFilament: this.slots[0].filament });
+      for (let t = 0; t < this.mesh.count; t++) {
+        const f = this.mesh.colors[t];
+        if (f && f <= MAX_PAINT_SLOTS && !this.slots.some(s => s.filament === f)) this.slots = [...this.slots, { filament: f, color: FILAMENT_PALETTE[(f - 1) % FILAMENT_PALETTE.length] }].sort((a, b) => a.filament - b.filament);
+      }
+      this.preparing = false;
+      if (this.slots.length !== slotsBefore) this.emit({ all: true });
+      this.changed();
+    }, 30);
+  }
+
+  subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  snapshot = () => this.version;
+  onRedraw(listener: (redraw: PaintRedraw) => void) { this.redraws.add(listener); return () => { this.redraws.delete(listener); }; }
+  private changed() { this.version++; for (const l of this.listeners) l(); }
+  private emit(redraw: PaintRedraw) { for (const l of this.redraws) l(redraw); }
+
+  get canUndo() { return this.past.length > 0; }
+  get canRedo() { return this.future.length > 0; }
+  get steps() { return this.past.length; }
+  /** The strokes in order, as the engine takes them. */
+  get strokes(): PaintStroke[] { return this.past.map(e => e.stroke); }
+  /** Slots whose colour the project does not have yet (added) or that the user changed. */
+  get filamentColors() {
+    const used = new Set(this.past.map(e => e.stroke.color));
+    return this.slots.filter(s => (s.added && used.has(s.filament)) || (!s.added && s.edited)).map(s => ({ filament: s.filament, color: s.color.toUpperCase() }));
+  }
+  get dirty() { return this.past.length > 0 || this.slots.some(s => !s.added && s.edited); }
+  colorOf(filament: number) { return this.slots.find(s => s.filament === filament)?.color ?? DEFAULT_BASE; }
+
+  set(patch: Partial<PaintSettings>) {
+    const next = { ...this.settings, ...patch };
+    next.brushMm = Math.round(clamp(next.brushMm, BRUSH_RANGE) * 100) / 100;
+    next.angleDeg = Math.round(clamp(next.angleDeg, ANGLE_RANGE) * 10) / 10;
+    const height = Math.max(0.1, this.box.max[2] - this.box.min[2]);
+    next.bandMm = Math.round(clamp(next.bandMm, [0.1, height]) * 100) / 100;
+    next.bandZ = Math.round(clamp(next.bandZ, [this.box.min[2], this.box.max[2]]) * 100) / 100;
+    this.settings = next;
+    this.changed();
+  }
+
+  /** Picks the n-th slot (1-based position in the palette, as the number keys do). */
+  pickSlot(position: number) {
+    const slot = this.slots[position - 1];
+    if (slot) this.set({ filament: slot.filament });
+  }
+
+  addSlot(color: string): number | null {
+    if (this.slots.length >= MAX_PAINT_SLOTS) return null;
+    const filament = Math.max(0, ...this.slots.map(s => s.filament)) + 1;
+    this.slots = [...this.slots, { filament, color, added: true }];
+    this.set({ filament });
+    return filament;
+  }
+
+  editSlot(filament: number, color: string) {
+    this.slots = this.slots.map(s => (s.filament === filament ? { ...s, color, edited: !s.added || s.edited, name: undefined } : s));
+    this.emit({ all: true });
+    this.changed();
+  }
+
+  /** Room for one more stroke in the request? */
+  private fits(extra: PaintStroke) { return strokesFit([...this.strokes, extra]); }
+
+  private push(entry: Entry) {
+    this.past.push(entry);
+    this.future = [];
+    this.emit({ triangles: entry.change.triangles });
+    this.changed();
+  }
+
+  /** A brush stroke starts under the pointer (`triangle` = the preview triangle hit). */
+  beginStroke(point: Vec3, triangle: number, normal: Vec3): boolean {
+    if (!this.mesh || this.live) return false;
+    const { filament: color, brushMm } = this.settings;
+    const stroke: PaintStroke = { mode: 'brush', color, radiusMm: brushMm / 2, path: [roundPoint(point)], normal: roundPoint(normal) };
+    if (!this.fits(stroke)) return false;
+    const change = paintBrush(this.mesh, [triangle], stroke.path, stroke.radiusMm, color);
+    this.live = { stroke, change };
+    this.emit({ triangles: change.triangles });
+    return true;
+  }
+
+  extendStroke(point: Vec3, triangle: number) {
+    const entry = this.live;
+    if (!entry || !this.mesh || entry.stroke.mode !== 'brush') return;
+    const path = entry.stroke.path;
+    const last = path[path.length - 1];
+    if (!extendPath(path, point, entry.stroke.radiusMm)) return;
+    const step = paintBrush(this.mesh, [triangle], [last, path[path.length - 1]], entry.stroke.radiusMm, entry.stroke.color);
+    if (!step.triangles.length) return;
+    entry.change = {
+      triangles: concat(entry.change.triangles, step.triangles), before: concatBytes(entry.change.before, step.before), color: entry.change.color,
+    };
+    this.emit({ triangles: step.triangles });
+  }
+
+  endStroke() {
+    const entry = this.live;
+    this.live = null;
+    if (!entry) return;
+    if (entry.change.triangles.length) this.push(entry);
+  }
+
+  /** Bucket (same colour) or smart fill (up to sharp edges) from the triangle hit. */
+  fill(point: Vec3, triangle: number, normal: Vec3) {
+    if (!this.mesh) return;
+    const { filament: color, mode, angleDeg } = this.settings;
+    const stroke: PaintStroke = mode === 'smart'
+      ? { mode: 'smart', color, seed: roundPoint(point), normal: roundPoint(normal), maxEdgeAngleDeg: angleDeg }
+      : { mode: 'bucket', color, seed: roundPoint(point), normal: roundPoint(normal) };
+    if (!this.fits(stroke)) return;
+    const change = paintFill(this.mesh, triangle, color, mode === 'smart' ? { maxEdgeAngleDeg: angleDeg } : { sameColor: true });
+    if (change.triangles.length) this.push({ stroke, change });
+  }
+
+  /** Paints the band of the settings, or one centred on `z` (a click into the model). */
+  band(z = this.settings.bandZ) {
+    if (!this.mesh) return;
+    const half = this.settings.bandMm / 2;
+    const stroke: PaintStroke = { mode: 'height_range', color: this.settings.filament, zMinMm: Math.round((z - half) * 1000) / 1000, zMaxMm: Math.round((z + half) * 1000) / 1000 };
+    if (!this.fits(stroke)) return;
+    if (z !== this.settings.bandZ) this.set({ bandZ: z });
+    const change = paintHeightBand(this.mesh, stroke.zMinMm, stroke.zMaxMm, stroke.color);
+    if (change.triangles.length) this.push({ stroke, change });
+  }
+
+  /** The request would get too large: the panel says to apply first. */
+  get full() { return !strokesFit([...this.strokes, { mode: 'bucket', color: 1, seed: [0, 0, 0] }]); }
+
+  undo() {
+    const entry = this.past.pop();
+    if (!entry || !this.mesh) return;
+    undoChange(this.mesh, entry.change);
+    this.future.unshift(entry);
+    this.emit({ triangles: entry.change.triangles });
+    this.changed();
+  }
+
+  redo() {
+    const entry = this.future.shift();
+    if (!entry || !this.mesh) return;
+    redoChange(this.mesh, entry.change);
+    this.past.push(entry);
+    this.emit({ triangles: entry.change.triangles });
+    this.changed();
+  }
+
+  /** Takes every step back; "Redo" brings them back one by one. */
+  reset() {
+    while (this.past.length) this.undo();
+  }
+}
+
+function concat(a: Uint32Array, b: Uint32Array) { const out = new Uint32Array(a.length + b.length); out.set(a); out.set(b, a.length); return out; }
+function concatBytes(a: Uint8Array, b: Uint8Array) { const out = new Uint8Array(a.length + b.length); out.set(a); out.set(b, a.length); return out; }
+
+/** Re-renders a component on every change of the store. */
+export function usePaintStore(store: PaintStore | null) {
+  useSyncExternalStore(store?.subscribe ?? noopSubscribe, store?.snapshot ?? zero, store?.snapshot ?? zero);
+}
+const noopSubscribe = () => () => {};
+const zero = () => 0;

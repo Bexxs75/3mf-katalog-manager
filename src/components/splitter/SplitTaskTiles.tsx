@@ -9,15 +9,15 @@ type Key = { [K in keyof Translations]: Translations[K] extends string ? K : nev
 export const TASKS: { id: Tool; label: Key; hint: Key }[] = [
   { id: 'plane', label: 'splitToolPlane', hint: 'splitTaskPlaneHint' },
   { id: 'color', label: 'splitToolColor', hint: 'splitTaskColorHint' },
+  { id: 'paint', label: 'splitToolPaint', hint: 'splitTaskPaintHint' },
   { id: 'fit', label: 'splitToolFit', hint: 'splitTaskFitHint' },
   { id: 'connectors', label: 'splitToolConnectors', hint: 'splitTaskConnectorsHint' },
   { id: 'check', label: 'splitToolCheck', hint: 'splitTaskCheckHint' },
 ];
 
 // Drawn in the current text colour; the accent marks the part of the picture the tool is about.
-// `split-paint` is ready for a paint tool; it gets a tile once that tool exists.
 const ICONS: Record<Tool, IconName> = {
-  plane: 'split-plane', color: 'split-color', fit: 'split-fit', connectors: 'split-connectors', check: 'split-check',
+  plane: 'split-plane', color: 'split-color', paint: 'split-paint', fit: 'split-fit', connectors: 'split-connectors', check: 'split-check',
 };
 
 /** The tile icons are larger than the 24 px set, so they draw with a thinner line. */

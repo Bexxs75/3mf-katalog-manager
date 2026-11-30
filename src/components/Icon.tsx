@@ -9,6 +9,7 @@ export type IconName =
   | 'slicer' | 'sort' | 'spool' | 'supports' | 'tag' | 'temperature' | 'trash' | 'zoom'
   // Model splitter: the part a tool is about is drawn in a group with the class `ac` (accent colour).
   | 'split' | 'split-plane' | 'split-color' | 'split-fit' | 'split-connectors' | 'split-check' | 'split-paint'
+  | 'paint-brush' | 'paint-bucket' | 'paint-smart' | 'paint-height'
   | 'conn-pin' | 'conn-dowel' | 'conn-rim' | 'conn-tilt' | 'axis-x' | 'axis-y' | 'axis-z'
   | 'view-3d' | 'view-top' | 'view-front' | 'view-side' | 'figures' | 'save-parts';
 

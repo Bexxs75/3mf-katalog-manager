@@ -88,7 +88,10 @@ describe('SplitterWorkspace', () => {
     expect(splitter.getSplitterModelGeometry).toHaveBeenCalledWith('7');
     expect(screen.queryByRole('note')).toBeNull();
     expect(within(screen.getByRole('list', { name: de.splitToolsLabel })).getAllByRole('button').map(b => b.textContent))
-      .toEqual([de.splitToolPlane, de.splitToolColor, de.splitToolFit, de.splitToolConnectors, de.splitToolCheck]);
+      .toEqual([de.splitToolPlane, de.splitToolColor, de.splitToolPaint, de.splitToolFit, de.splitToolConnectors, de.splitToolCheck]);
+    // An engine without `paint_apply` keeps the paint tile locked and says why.
+    await waitFor(() => expect(tile(de.splitToolPaint)).toHaveAttribute('aria-disabled', 'true'));
+    expect(tile(de.splitToolPaint)).toHaveAccessibleDescription(de.splitPaintNeedsEngine);
     expect(tile(de.splitToolPlane)).toHaveAttribute('aria-pressed', 'true');
     expect(tile(de.splitToolPlane)).toHaveAccessibleDescription(de.splitTaskPlaneHint);
     await waitFor(() => expect(planesOf()).toEqual([{ origin: [10, 5, 20], normal: [0, 0, 1] }]));
@@ -731,5 +734,46 @@ describe('connectors before saving', () => {
     fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
     const dialog = await screen.findByRole('dialog', { name: de.splitSaveTitleCatalog });
     expect(within(dialog).queryByRole('note')).toBeNull();
+  });
+});
+
+describe('SplitterWorkspace – painting', () => {
+  it('paints a height band without the mouse and applies it as a new file', async () => {
+    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, commands: [...info.commands, 'paint_apply'] });
+    vi.mocked(splitter.runSplitOp).mockResolvedValue({ sessionId: 'p1', files: ['Turm-bemalt.3mf'], result: { runId: 'r', file: 'Turm-bemalt.3mf', objects: [], filaments: [], warnings: ['filament_colours_not_written'] } });
+    open();
+    await screen.findByTestId('preview');
+    await waitFor(() => expect(tile(de.splitToolPaint)).not.toHaveAttribute('aria-disabled'));
+    goTo(de.splitToolPaint);
+    expect(screen.getByRole('heading', { name: de.splitToolPaint })).toBeInTheDocument();
+    // A single-colour model gets a second colour to paint with, already chosen.
+    const palette = screen.getByRole('radiogroup', { name: de.splitPaintColor });
+    expect(within(palette).getAllByRole('radio')).toHaveLength(2);
+    expect(within(palette).getAllByRole('radio')[1]).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: de.splitPaintMode })).getByRole('radio', { name: new RegExp(de.splitPaintModeHeight) }));
+    const paint = screen.getByRole('button', { name: de.splitPaintBandApply });
+    await waitFor(() => expect(paint).toBeEnabled());
+    const apply = screen.getByRole('button', { name: de.splitPaintApply });
+    expect(apply).toBeDisabled();
+    fireEvent.click(paint);
+    expect(screen.getByText(de.splitPaintSteps.replace('{0}', '1'))).toBeInTheDocument();
+    // Undo and redo with the keys.
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    expect(screen.getByText(de.splitPaintNothing)).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'y', ctrlKey: true });
+    await waitFor(() => expect(apply).toBeEnabled());
+    fireEvent.click(apply);
+    await waitFor(() => expect(splitter.runSplitOp).toHaveBeenCalled());
+    const [, op, args] = vi.mocked(splitter.runSplitOp).mock.calls[0];
+    expect(op).toBe('paint_apply');
+    expect(args).toEqual({ strokes: [{ mode: 'height_range', color: 2, zMinMm: 19, zMaxMm: 21 }], filaments: [{ filament: 2, color: '#2E86DE' }] });
+    expect(await screen.findByText(de.splitPaintColorsNotWritten)).toBeInTheDocument();
+  });
+
+  it('keeps the tile locked for an STL model', async () => {
+    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, commands: [...info.commands, 'paint_apply'] });
+    render(<LanguageProvider><SplitterWorkspace fileId="8" modelName="Turm.stl" /></LanguageProvider>);
+    await screen.findByTestId('preview');
+    await waitFor(() => expect(tile(de.splitToolPaint)).toHaveAccessibleDescription(de.splitPaintNeeds3mf));
   });
 });

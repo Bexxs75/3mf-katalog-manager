@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest';
+import type { ParsedMesh } from './parseModelGeometry';
+import {
+  buildPaintMesh, extendPath, fillRegion, paintBrush, paintFill, paintHeightBand, redoChange, strokesFit, undoChange,
+  MAX_TOTAL_POINTS, type PaintMesh, type PaintStroke,
+} from './paintMesh';
+
+/** A closed cube of `size` mm from the origin, 12 triangles, outward facing. */
+function cube(size = 10): ParsedMesh {
+  const s = size;
+  const position = new Float32Array([0, 0, 0, s, 0, 0, s, s, 0, 0, s, 0, 0, 0, s, s, 0, s, s, s, s, 0, s, s]);
+  const index = new Uint32Array([
+    0, 2, 1, 0, 3, 2, // bottom
+    4, 5, 6, 4, 6, 7, // top
+    0, 1, 5, 0, 5, 4, // front
+    1, 2, 6, 1, 6, 5, // right
+    2, 3, 7, 2, 7, 6, // back
+    3, 0, 4, 3, 4, 7, // left
+  ]);
+  return { position, normal: null, index };
+}
+
+function area(mesh: PaintMesh, t: number) {
+  const p = mesh.positions, o = t * 9;
+  const u = [p[o + 3] - p[o], p[o + 4] - p[o + 1], p[o + 5] - p[o + 2]];
+  const v = [p[o + 6] - p[o], p[o + 7] - p[o + 1], p[o + 8] - p[o + 2]];
+  return Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+}
+const areaOf = (mesh: PaintMesh, color: number) => { let a = 0; for (let t = 0; t < mesh.count; t++) if (mesh.colors[t] === color) a += area(mesh, t); return a; };
+const topSeed = (mesh: PaintMesh) => { for (let t = 0; t < mesh.count; t++) if (mesh.normals[t * 3 + 2] > 0.99 && Math.abs(mesh.centroids[t * 3] - 5) < 1 && Math.abs(mesh.centroids[t * 3 + 1] - 5) < 1) return t; return -1; };
+
+describe('buildPaintMesh', () => {
+  it('splits long edges, keeps the area and finds every neighbour', () => {
+    const mesh = buildPaintMesh([cube()], [], { targetEdgeMm: 1 });
+    expect(mesh.sourceTriangles).toBe(12);
+    expect(mesh.count).toBeGreaterThan(12 * 100);
+    let total = 0;
+    for (let t = 0; t < mesh.count; t++) total += area(mesh, t);
+    expect(total).toBeCloseTo(600, 3);
+    // A closed surface split conformingly: every piece has at least three neighbours.
+    for (let t = 0; t < mesh.count; t++) expect(mesh.adjacencyStart[t + 1] - mesh.adjacencyStart[t]).toBeGreaterThanOrEqual(3);
+    expect(Array.from(mesh.colors).every(c => c === 1)).toBe(true);
+  });
+
+  it('stays within the budget', () => {
+    const mesh = buildPaintMesh([cube()], [], { targetEdgeMm: 0.1, budget: 5_000 });
+    expect(mesh.count).toBeLessThanOrEqual(5_000);
+    expect(mesh.coarse).toBe(true);
+  });
+
+  it('reads the filament of colour ranges from the palette', () => {
+    const painted = { ...cube(), groups: [{ start: 0, count: 6, colorIndex: 1 }, { start: 6, count: 30, colorIndex: 0 }] };
+    const mesh = buildPaintMesh([painted], [{ name: 'a', color: '#ffffff', filament: 1 }, { name: 'b', color: '#ff0000', filament: 3 }], { targetEdgeMm: 100 });
+    expect(mesh.count).toBe(12);
+    const bottom = Array.from(mesh.colors).filter(c => c === 3).length;
+    expect(bottom).toBe(2);
+  });
+});
+
+describe('painting the preview', () => {
+  it('smart fill stops at the cube edges, bucket fill at the colour', () => {
+    const mesh = buildPaintMesh([cube()], [], { targetEdgeMm: 1 });
+    const seed = topSeed(mesh);
+    expect(seed).toBeGreaterThanOrEqual(0);
+    paintFill(mesh, seed, 2, { maxEdgeAngleDeg: 10 });
+    expect(areaOf(mesh, 2)).toBeCloseTo(100, 3);
+    // Bucket on the rest (colour 1) paints the five other faces.
+    const side = Array.from({ length: mesh.count }, (_, t) => t).find(t => mesh.colors[t] === 1)!;
+    expect(fillRegion(mesh, side, { sameColor: true }).length).toBe(Array.from(mesh.colors).filter(c => c === 1).length);
+    paintFill(mesh, side, 4, { sameColor: true });
+    expect(areaOf(mesh, 4)).toBeCloseTo(500, 3);
+  });
+
+  it('a dab paints about a disc and can be undone and redone', () => {
+    const mesh = buildPaintMesh([cube(20)], [], { targetEdgeMm: 0.25 });
+    let seed = -1;
+    let best = Infinity;
+    for (let t = 0; t < mesh.count; t++) {
+      if (mesh.normals[t * 3 + 2] < 0.99) continue;
+      const d = Math.hypot(mesh.centroids[t * 3] - 10, mesh.centroids[t * 3 + 1] - 10);
+      if (d < best) { best = d; seed = t; }
+    }
+    const center: [number, number, number] = [10, 10, 20];
+    const change = paintBrush(mesh, [seed], [center], 3, 2);
+    expect(areaOf(mesh, 2)).toBeGreaterThan(Math.PI * 9 * 0.8);
+    expect(areaOf(mesh, 2)).toBeLessThan(Math.PI * 9 * 1.2);
+    undoChange(mesh, change);
+    expect(areaOf(mesh, 2)).toBe(0);
+    redoChange(mesh, change);
+    expect(areaOf(mesh, 2)).toBeGreaterThan(0);
+  });
+
+  it('a stroke stays on the surface it started on', () => {
+    const mesh = buildPaintMesh([cube(10)], [], { targetEdgeMm: 0.5 });
+    const seed = topSeed(mesh);
+    paintBrush(mesh, [seed], [[2, 5, 10], [8, 5, 10]], 1, 5);
+    for (let t = 0; t < mesh.count; t++) if (mesh.colors[t] === 5) expect(mesh.centroids[t * 3 + 2]).toBeGreaterThan(9);
+  });
+
+  it('a height band paints every face between the heights', () => {
+    const mesh = buildPaintMesh([cube(10)], [], { targetEdgeMm: 0.5 });
+    paintHeightBand(mesh, 4, 6, 7);
+    // Four side faces × 10 mm wide × 2 mm high.
+    expect(areaOf(mesh, 7)).toBeGreaterThan(80 * 0.9);
+    expect(areaOf(mesh, 7)).toBeLessThan(80 * 1.15);
+  });
+});
+
+describe('strokes', () => {
+  it('thins out stroke paths and checks the request limits', () => {
+    const path: [number, number, number][] = [];
+    expect(extendPath(path, [0, 0, 0], 2)).toBe(true);
+    expect(extendPath(path, [0.2, 0, 0], 2)).toBe(false);
+    expect(extendPath(path, [1.0004, 0, 0], 2)).toBe(true);
+    expect(path[1]).toEqual([1, 0, 0]);
+    const many: PaintStroke[] = Array.from({ length: 2 }, () => ({ mode: 'brush', color: 1, radiusMm: 1, path: Array.from({ length: MAX_TOTAL_POINTS / 2 + 1 }, () => [0, 0, 0]) }));
+    expect(strokesFit(many)).toBe(false);
+    expect(strokesFit([{ mode: 'bucket', color: 1, seed: [0, 0, 0] }])).toBe(true);
+  });
+});
