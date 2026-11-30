@@ -20,7 +20,7 @@ interface Props {
 const railBtnBase =
   'relative w-[42px] h-[42px] rounded-[10px] border border-transparent grid place-items-center cursor-pointer text-[var(--ink-3)] hover:text-[var(--ink)] hover:bg-[var(--panel-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
 const railBtnActive =
-  'text-[var(--accent)] bg-[var(--accent-soft)] border-[color-mix(in_oklch,var(--accent)_30%,transparent)]';
+  'ui-icon-accent-on text-[var(--accent)] bg-[var(--accent-soft)] border-[color-mix(in_oklch,var(--accent)_30%,transparent)]';
 
 export function Rail({ mainView, onMainViewChange, trashCount, settingsOpen, onSettingsOpenChange, thingiverseEnabled = false, splitterEnabled = false }: Props) {
   const t = useT();
@@ -66,7 +66,7 @@ export function Rail({ mainView, onMainViewChange, trashCount, settingsOpen, onS
         {splitterEnabled && <button type="button" onClick={() => onMainViewChange('splitter')}
           title={t('railSplitter')} aria-label={t('railSplitter')}
           className={`${railBtnBase} ${mainView === 'splitter' ? railBtnActive : ''}`}>
-          <Icon name="layers" />
+          <Icon name="split" />
         </button>}
         {thingiverseEnabled && <button type="button" onClick={() => onMainViewChange('thingiverse')}
           title={t('tvRail')} aria-label={t('tvRail')}

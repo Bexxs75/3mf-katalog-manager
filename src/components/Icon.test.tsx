@@ -12,8 +12,8 @@ const sources = Object.fromEntries(Object.entries(sourceFiles).map(([path, sourc
 const names = Object.keys(sources).map((file) => file.slice(0, -4)) as IconName[];
 
 describe('Icon', () => {
-  it('covers exactly the 49 approved source names', () => {
-    expect(names).toHaveLength(49);
+  it('covers exactly the 69 approved source names', () => {
+    expect(names).toHaveLength(69);
     expect(Object.keys(icons).sort()).toEqual([...names].sort());
   });
 
@@ -43,6 +43,21 @@ describe('Icon', () => {
     expect(container.querySelector('svg')).toHaveAttribute('fill', 'currentColor');
     expect(container.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     expect(container.querySelector('path')).toHaveAttribute('d', expect.any(String));
+  });
+
+  it.each(names.filter(name => /^(split|conn-|axis-|view-|figures|save-parts)/.test(name)))(
+    'marks the subject of splitter icon %s with the accent class only', (name) => {
+      const { container } = render(<Icon name={name} />);
+      expect(container.querySelectorAll('.ac').length).toBeGreaterThan(0);
+      expect(sources[`${name}.svg`]).not.toContain('var(--accent');
+    },
+  );
+
+  it('draws thinner for large tiles and lets the accent part follow the text colour on demand', () => {
+    const { container } = render(<Icon name="split-plane" size={40} strokeWidth={1.3} mono />);
+    expect(container.firstChild).toHaveAttribute('stroke-width', '1.3');
+    expect(container.firstChild).toHaveClass('ui-icon', 'ui-icon-mono');
+    expect(render(<Icon name="split-plane" />).container.firstChild).not.toHaveClass('ui-icon-mono');
   });
 
   it('accepts a custom size and className', () => {

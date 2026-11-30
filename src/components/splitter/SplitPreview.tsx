@@ -16,6 +16,7 @@ import { getPlaneEditor, moveSelectedPlane, usePlaneEditor } from './planeEditor
 import { useDefaultBed } from './useDefaultBed';
 import type { ConnectorMarker } from '../../lib/connectorPlan';
 import type { FitPlanPart } from '../../lib/fitPlanView';
+import { Icon, type IconName } from '../Icon';
 
 /** More parts than this are not drawn one by one: every part is a full clipped copy of the model. */
 export const MAX_PREVIEW_PARTS = 16;
@@ -802,7 +803,8 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
 
   const axisName = spec ? t(spec.axis === 'x' ? 'splitAxisX' : spec.axis === 'y' ? 'splitAxisY' : 'splitAxisZ') : '';
   const middle = spec ? Math.round(centerOf(box)[spec.axis === 'x' ? 0 : spec.axis === 'y' ? 1 : 2] * 10) / 10 : 0;
-  const views: [PreviewView, 'splitView3d' | 'splitViewTop' | 'splitViewFront' | 'splitViewSide'][] = [['iso', 'splitView3d'], ['top', 'splitViewTop'], ['front', 'splitViewFront'], ['side', 'splitViewSide']];
+  // The icons light the face the camera looks at: front is the -Y face, side the +X face (see viewDirection).
+  const views: [PreviewView, 'splitView3d' | 'splitViewTop' | 'splitViewFront' | 'splitViewSide', IconName][] = [['iso', 'splitView3d', 'view-3d'], ['top', 'splitViewTop', 'view-top'], ['front', 'splitViewFront', 'view-front'], ['side', 'splitViewSide', 'view-side']];
   const toolButton = 'min-h-7 min-w-7 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-caption font-semibold cursor-pointer hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-50 disabled:cursor-default';
   const bedText = bed && !resultParts && !fitted
     ? (bed.round
@@ -823,7 +825,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       {noWebGL && <p className="absolute inset-0 m-0 p-4 flex items-center justify-center text-center text-small text-[var(--ink-2)]">{t('splitPreviewNoWebGL')}</p>}
       {!noWebGL && (
         <div role="toolbar" aria-label={t('splitViewToolbar')} aria-orientation="vertical" className="absolute right-3 bottom-3 z-10 flex flex-col items-stretch gap-1">
-          {views.map(([view, label]) => <button key={view} type="button" className={toolButton} onClick={() => showView(view)}>{t(label)}</button>)}
+          {views.map(([view, label, icon]) => <button key={view} type="button" className={`${toolButton} inline-flex items-center gap-1.5`} onClick={() => showView(view)}><Icon name={icon} size={16} />{t(label)}</button>)}
           {spec && <button type="button" className={toolButton} disabled={!editable || spec.position === middle} onClick={() => moveSelectedPlane(middle)}>{t('splitPositionMiddle')}</button>}
         </div>
       )}

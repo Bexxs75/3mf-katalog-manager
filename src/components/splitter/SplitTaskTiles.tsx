@@ -1,4 +1,5 @@
-import { useId, type ReactNode } from 'react';
+import { useId } from 'react';
+import { Icon, type IconName } from '../Icon';
 import { useT } from '../../i18n/LanguageContext';
 import type { Translations } from '../../i18n/types';
 import type { Tool } from './ToolAction';
@@ -14,33 +15,17 @@ export const TASKS: { id: Tool; label: Key; hint: Key }[] = [
 ];
 
 // Drawn in the current text colour; the accent marks the part of the picture the tool is about.
-const ICONS: Record<Tool, ReactNode> = {
-  plane: <>
-    <path d="M4 10l7-4h0v20l-7-4z" /><path d="M21 6l7 4v12l-7 4z" />
-    <path d="M16 3v26" stroke="var(--accent)" strokeDasharray="2.5 2" />
-  </>,
-  color: <>
-    <circle cx="16" cy="16" r="11" />
-    <path d="M16 5a11 11 0 0 1 0 22z" fill="var(--accent)" stroke="var(--accent)" />
-  </>,
-  fit: <>
-    <path d="M3 25h26" /><path d="M5 25l3-5h16l3 5" />
-    <rect x="10" y="7" width="12" height="10" rx="1" />
-    <path d="M16 3v3M13.5 4.5L16 2l2.5 2.5" stroke="var(--accent)" />
-  </>,
-  connectors: <>
-    <path d="M3 9h9v14H3z" /><path d="M20 9h9v14h-9z" />
-    <path d="M12 14h5v4h-5" stroke="var(--accent)" fill="var(--accent)" />
-    <path d="M20 13.5h-2v5h2" />
-  </>,
-  check: <>
-    <circle cx="13" cy="13" r="8" /><path d="M19 19l8 8" />
-    <path d="M9 13l3 3 5-6" stroke="var(--accent)" />
-  </>,
+// `split-paint` is ready for a paint tool; it gets a tile once that tool exists.
+const ICONS: Record<Tool, IconName> = {
+  plane: 'split-plane', color: 'split-color', fit: 'split-fit', connectors: 'split-connectors', check: 'split-check',
 };
 
-export function SplitToolIcon({ tool, className }: { tool: Tool; className?: string }) {
-  return <svg aria-hidden="true" viewBox="0 0 32 32" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{ICONS[tool]}</svg>;
+/** The tile icons are larger than the 24 px set, so they draw with a thinner line. */
+export const TILE_ICON_SIZE = 40;
+export const TILE_ICON_STROKE = 1.3;
+
+export function SplitToolIcon({ tool, className, size = TILE_ICON_SIZE }: { tool: Tool; className?: string; size?: number }) {
+  return <Icon name={ICONS[tool]} size={size} strokeWidth={size > 28 ? TILE_ICON_STROKE : 1.8} className={className} />;
 }
 
 interface Props {
@@ -77,7 +62,7 @@ export function SplitToolTiles({ selected, onPick, locked, busy }: Props) {
                 : on
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)] shadow-[inset_0_0_0_1px_var(--accent)] cursor-pointer'
                   : 'border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]'}`}>
-              <SplitToolIcon tool={task.id} className={`w-8 h-8 shrink-0 ${reason ? 'opacity-50' : ''}`} />
+              <SplitToolIcon tool={task.id} className={reason ? 'opacity-50' : undefined} />
               <span>{t(task.label)}</span>
             </button>
             <span id={`${id}-${task.id}`} hidden>{t(reason ?? task.hint)}</span>

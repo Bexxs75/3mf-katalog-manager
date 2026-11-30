@@ -184,6 +184,13 @@ html { font-family: 'Barlow', Helvetica, sans-serif; }
 input:where(:not([type="checkbox"], [type="radio"], [type="color"])):focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
 input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ui-icon { display: inline-block; vertical-align: middle; flex-shrink: 0; }
+/* The part of a splitter icon the tool is about. Where the whole icon already turns accent
+   (active rail button, hovered empty state), a line colour alone no longer sets it apart (the
+   light theme's accent is nearly as dark as the ink), so that part is filled instead. On an
+   accent-filled button it follows the button text. */
+.ui-icon .ac { stroke: var(--accent); }
+.ui-icon-accent-on .ui-icon .ac, .ui-icon-accent-hover:hover .ui-icon .ac { fill: currentColor; fill-opacity: 0.45; }
+.ui-icon.ui-icon-mono .ac { stroke: currentColor; }
 
 :root {
   --fs-caption: 11.5px;

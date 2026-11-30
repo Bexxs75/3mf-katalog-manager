@@ -5,6 +5,7 @@ import { planSplitSave, type PartFormat, type SavePlan } from '../../lib/api/spl
 import { toAppError } from '../../lib/errors';
 import { ErrorText } from '../../diagnostics/ErrorText';
 import { catalogActionBase, catalogActionButton, CatalogActionDialog } from '../CatalogActionDialog';
+import { Icon } from '../Icon';
 
 const primaryButton = `${catalogActionBase} border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink,white)] hover:brightness-110`;
 const field = 'w-full h-8 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small';
@@ -145,7 +146,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
 
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className={catalogActionButton} disabled={busy} onClick={onCancel}>{t('splitCancel')}</button>
-          <button type="submit" className={primaryButton} disabled={!ready}>{t(catalog ? 'splitSaveConfirmCatalog' : 'splitSaveConfirmExport')}</button>
+          <button type="submit" className={`${primaryButton} inline-flex items-center gap-1.5`} disabled={!ready}>{catalog && <Icon name="save-parts" size={18} mono />}{t(catalog ? 'splitSaveConfirmCatalog' : 'splitSaveConfirmExport')}</button>
         </div>
       </form>
     </CatalogActionDialog>

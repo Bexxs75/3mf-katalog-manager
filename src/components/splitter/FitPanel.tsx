@@ -10,6 +10,7 @@ import {
 } from '../../lib/connectorPlan';
 import { fitAutoSize } from '../../lib/fitPlanView';
 import { catalogActionButton } from '../CatalogActionDialog';
+import { Icon } from '../Icon';
 import { FITS, KINDS, tile } from './ConnectorsPanel';
 import { fieldClass, NumberField } from './ToolFields';
 import { useNumberFormat } from './useFormat';
@@ -139,7 +140,7 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
             <div className="flex flex-wrap gap-2">
               {KINDS.map(k => <label key={k.id} className={`${tile} flex-1 min-w-[6.5rem] items-center`} title={t(k.hint)}>
                 <input type="radio" className="sr-only" name={`${id}-kind`} checked={kind === k.id} onChange={() => change(setKind)(k.id)} aria-labelledby={`${id}-${k.id}-name`} aria-describedby={`${id}-${k.id}`} />
-                <svg aria-hidden="true" viewBox="0 0 34 24" className="shrink-0 w-8 h-6 text-[var(--ink)]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">{k.icon}</svg>
+                <Icon name={k.icon} size={28} strokeWidth={1.5} className="text-[var(--ink)]" />
                 <span id={`${id}-${k.id}-name`} className="font-semibold">{t(k.label)}</span>
                 <span id={`${id}-${k.id}`} className="sr-only">{t(k.hint)}</span>
               </label>)}

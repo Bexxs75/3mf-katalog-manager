@@ -32,6 +32,7 @@ import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
 import { ToolActionContext, type Tool, type ToolActionRegistry } from './splitter/ToolAction';
 import { FigurePicker } from './splitter/FigurePicker';
 import { FigureScopeContext } from './splitter/FigureScope';
+import { Icon } from './Icon';
 
 type Key = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
 
@@ -82,9 +83,7 @@ interface Props {
 }
 
 function UndoIcon({ flip }: { flip?: boolean }) {
-  return <svg aria-hidden="true" viewBox="0 0 20 20" className={`w-4 h-4 ${flip ? '-scale-x-100' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M7 4L3 8l4 4" /><path d="M3 8h9a5 5 0 0 1 0 10H9" />
-  </svg>;
+  return <Icon name="restore" size={16} className={flip ? '-scale-x-100' : undefined} />;
 }
 
 /**
@@ -512,7 +511,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           <section aria-label={t('splitModelChip')} className="space-y-1">
           <div className="rounded-[4px] border border-[var(--line)] bg-[var(--panel-2)] p-2 flex items-center gap-3">
             <div className="w-12 h-12 shrink-0 rounded-[3px] overflow-hidden border border-[var(--line)] bg-[var(--panel)] flex items-center justify-center text-[var(--ink-3)]">
-              {modelImage ? <img src={modelImage} alt="" className="w-full h-full object-cover" /> : <svg aria-hidden="true" viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg>}
+              {modelImage ? <img src={modelImage} alt="" className="w-full h-full object-cover" /> : <Icon name="model" size={24} />}
             </div>
             <div className="min-w-0 flex-1">
               <p className="m-0 text-small font-semibold text-[var(--ink)] truncate" title={displayName(modelName)}>{displayName(modelName)}</p>
@@ -602,7 +601,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
         <div className="sticky bottom-0 min-[900px]:static flex-none p-3 border-t border-[var(--line)] bg-[var(--panel)] flex items-center gap-2">
           {cancel && !resultPhase && <button type="button" className={`${catalogActionButton} flex-1 h-10 leading-tight`} disabled={!!saving} onClick={cancel.run}>{t(cancel.label)}</button>}
           <button ref={setupFocusRef} type="button" data-primary className={`${primaryButton} flex-1 h-10 leading-tight`} disabled={primary.disabled}
-            title={primaryReason ? t(primaryReason) : undefined} onClick={primary.run}>{t(primary.label)}</button>
+            title={primaryReason ? t(primaryReason) : undefined} onClick={primary.run}>{resultPhase && <Icon name="save-parts" size={18} mono className="mr-1.5" />}{t(primary.label)}</button>
         </div>
       </aside>
       {saveDialog && phase.kind === 'result' && <SplitSaveDialog target={saveDialog.target} sessionId={phase.result.sessionId} indices={[...chosen].sort((a, b) => a - b)} format={format}

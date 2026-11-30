@@ -5,6 +5,7 @@ import { resolveDisplayImage } from '../../lib/resolveDisplayImage';
 import { useModelImages } from '../../hooks/useModelImages';
 import { CatalogActionDialog } from '../CatalogActionDialog';
 import type { ModelFile } from '../../types';
+import { Icon } from '../Icon';
 
 /** Pictures are fetched for the first rows only; the rest show a placeholder until the search narrows them down. */
 const IMAGE_ROWS = 40;
@@ -66,7 +67,7 @@ export function SplitterModelPicker({ models, selectedId, onPick, onClose }: Pro
                 className={`flex items-center gap-3 px-2 py-1.5 rounded-[3px] cursor-pointer text-small ${index === active ? 'bg-[var(--accent-soft)] text-[var(--ink)]' : 'text-[var(--ink)]'}`}>
                 <span className="w-10 h-10 shrink-0 rounded-[3px] overflow-hidden border border-[var(--line)] bg-[var(--panel-2)] flex items-center justify-center text-[var(--ink-3)]">
                   {image ? <img src={image} alt="" className="w-full h-full object-cover" />
-                    : <svg aria-hidden="true" viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg>}
+                    : <Icon name="model" size={20} />}
                 </span>
                 <span className="min-w-0 flex-1 break-words">{displayName(m.name)}</span>
                 <span className="shrink-0 text-caption font-semibold text-[var(--ink-3)] uppercase">{m.fileType}</span>

@@ -12,6 +12,7 @@ import { SplitterLeaveDialog } from './splitter/SplitterLeaveDialog';
 import { SplitterModelPicker } from './splitter/SplitterModelPicker';
 import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
 import type { Tool } from './splitter/ToolAction';
+import { Icon } from './Icon';
 
 type Chosen = { id: string; name: string };
 type Pending = { kind: 'running' | 'unsaved'; proceed: () => void };
@@ -95,10 +96,8 @@ export function SplitterView({ models, initialModel, onSaved, onShowInCatalog, l
         ? <div className="flex-1 min-h-0 flex flex-col overflow-y-auto min-[900px]:flex-row min-[900px]:overflow-hidden">
           <section aria-labelledby="splitter-empty" className="relative flex-none min-h-[360px] min-[900px]:flex-1 min-[900px]:min-h-0 p-4 flex bg-[var(--plate,var(--panel-2))]">
             <button ref={pickButton} type="button" onClick={() => setPicking(true)} aria-describedby="splitter-empty-text"
-              className="group flex-1 min-h-0 flex flex-col items-center justify-center gap-4 p-6 rounded-[6px] border-2 border-dashed border-[var(--line-strong)] bg-transparent text-center cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
-              <svg aria-hidden="true" viewBox="0 0 48 48" className="w-16 h-16 text-[var(--ink-3)] group-hover:text-[var(--accent)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
-                <path d="M24 5l16 9v18l-16 9-16-9V14z" /><path d="M8 14l16 9 16-9M24 23v18" /><path d="M24 2v6" strokeDasharray="2 3" />
-              </svg>
+              className="group ui-icon-accent-hover flex-1 min-h-0 flex flex-col items-center justify-center gap-4 p-6 rounded-[6px] border-2 border-dashed border-[var(--line-strong)] bg-transparent text-center cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
+              <span className="inline-flex text-[var(--ink-3)] group-hover:text-[var(--accent)]"><Icon name="split" size={64} strokeWidth={1.2} /></span>
               <span id="splitter-empty" className="block text-title font-semibold text-[var(--ink)]">{t('splitterAreaEmptyTitle')}</span>
               <span id="splitter-empty-text" className="block max-w-[520px] text-small text-[var(--ink-2)]">{t('splitterAreaEmptyText')}</span>
               <span className="inline-flex items-center h-10 px-5 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink,white)] text-body font-semibold">{t('splitterPickFromCatalog')}</span>

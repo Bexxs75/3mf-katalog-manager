@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useT } from '../../i18n/LanguageContext';
 import { platesOf, runSplitOp, type ConnectorSourcePart, type SplitOutput } from '../../lib/api/splitter';
 import { toAppError, type AppError } from '../../lib/errors';
@@ -9,9 +9,11 @@ import {
 import { extentOnBed, rowsOf3mf } from '../../lib/fitPlanView';
 import type { Vec3 } from '../../lib/splitPlanes';
 import { catalogActionButton } from '../CatalogActionDialog';
+import { Icon, type IconName } from '../Icon';
 import { fieldClass, NumberField } from './ToolFields';
 import { useNumberFormat } from './useFormat';
 import { useToolAction } from './ToolAction';
+import { TILE_ICON_SIZE, TILE_ICON_STROKE } from './SplitTaskTiles';
 import { fileResult, OperationStatus, SplitErrorText, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
 
 /** Waits this long after the last change before asking the engine for the positions again. */
@@ -19,16 +21,10 @@ const PLAN_DELAY_MS = 350;
 
 type Plan = { status: 'idle' } | { status: 'running' } | { status: 'ready'; markers: ConnectorMarker[]; faces: number; tiltDeg: number } | { status: 'failed'; error: AppError };
 
-export const KINDS: { id: ConnectorKind; label: TextKey; hint: TextKey; icon: ReactNode }[] = [
-  { id: 'pin', label: 'splitConnKindPin', hint: 'splitConnKindPinHint', icon: <>
-    <path d="M3 5h12v14H3z" /><path d="M21 5h10v14H21z" /><path d="M15 10h9v4h-9" /><path d="M21 9.5h3.5v5H21" strokeDasharray="1.5 1.5" />
-  </> },
-  { id: 'dowel', label: 'splitConnKindDowel', hint: 'splitConnKindDowelHint', icon: <>
-    <path d="M3 5h11v14H3z" /><path d="M20 5h11v14H20z" /><rect x="9" y="10" width="16" height="4" rx="2" fill="currentColor" fillOpacity="0.25" />
-  </> },
-  { id: 'rim', label: 'splitConnKindRim', hint: 'splitConnKindRimHint', icon: <>
-    <path d="M3 5h12v3h3v8h-3v3H3z" /><path d="M31 5H20v3h-1.5v8H20v3h11z" />
-  </> },
+export const KINDS: { id: ConnectorKind; label: TextKey; hint: TextKey; icon: IconName }[] = [
+  { id: 'pin', label: 'splitConnKindPin', hint: 'splitConnKindPinHint', icon: 'conn-pin' },
+  { id: 'dowel', label: 'splitConnKindDowel', hint: 'splitConnKindDowelHint', icon: 'conn-dowel' },
+  { id: 'rim', label: 'splitConnKindRim', hint: 'splitConnKindRimHint', icon: 'conn-rim' },
 ];
 export const FITS: { id: ConnectorFit; label: TextKey }[] = [
   { id: 'loose', label: 'splitConnFitLoose' }, { id: 'normal', label: 'splitConnFitNormal' }, { id: 'tight', label: 'splitConnFitTight' },
@@ -176,7 +172,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
           <div className="grid gap-2 grid-cols-1 sm:grid-cols-3 md:grid-cols-1 lg:grid-cols-3">
             {KINDS.map(k => <label key={k.id} className={`${tile} lg:flex-col lg:items-center lg:text-center`}>
               <input type="radio" className="sr-only" name={`${id}-kind`} value={k.id} checked={kind === k.id} onChange={() => setKind(k.id)} aria-labelledby={`${id}-${k.id}-name`} aria-describedby={`${id}-${k.id}`} />
-              <svg aria-hidden="true" viewBox="0 0 34 24" className="shrink-0 w-12 h-9 text-[var(--ink)]" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round">{k.icon}</svg>
+              <Icon name={k.icon} size={TILE_ICON_SIZE} strokeWidth={TILE_ICON_STROKE} className="text-[var(--ink)]" />
               <span className="min-w-0"><span id={`${id}-${k.id}-name`} className="block font-semibold">{t(k.label)}</span>
                 <span id={`${id}-${k.id}`} className="block text-caption text-[var(--ink-2)]">{t(k.hint)}</span></span>
             </label>)}
@@ -196,10 +192,12 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
         {showTilt && <fieldset className="border-0 p-0 m-0 min-w-0">
           <legend className="mb-1 font-semibold">{t('splitConnAxis')}</legend>
           <div className="flex flex-wrap gap-2">
-            {([false, true] as const).map(isTilted => <label key={String(isTilted)} className={`${tile} flex-1 min-w-[8rem] flex-col !gap-0`}>
+            {([false, true] as const).map(isTilted => <label key={String(isTilted)} className={`${tile} flex-1 min-w-[8rem] items-center`}>
               <input type="radio" className="sr-only" name={`${id}-axis`} checked={tilted === isTilted} aria-labelledby={`${id}-axis-${isTilted}-name`} aria-describedby={`${id}-axis-${isTilted}`} onChange={() => setTilted(isTilted)} />
-              <span id={`${id}-axis-${isTilted}-name`} className="font-semibold">{t(isTilted ? 'splitConnAxisTilted' : 'splitConnAxisNormal')}</span>
-              <span id={`${id}-axis-${isTilted}`} className="text-caption text-[var(--ink-2)]">{t(isTilted ? 'splitConnAxisTiltedHint' : 'splitConnAxisNormalHint')}</span>
+              {/* Upright is the plain pin; tilted is the same pin leaning over. */}
+              <Icon name={isTilted ? 'conn-tilt' : 'conn-pin'} size={32} strokeWidth={TILE_ICON_STROKE} className="text-[var(--ink)]" />
+              <span className="min-w-0"><span id={`${id}-axis-${isTilted}-name`} className="block font-semibold">{t(isTilted ? 'splitConnAxisTilted' : 'splitConnAxisNormal')}</span>
+                <span id={`${id}-axis-${isTilted}`} className="block text-caption text-[var(--ink-2)]">{t(isTilted ? 'splitConnAxisTiltedHint' : 'splitConnAxisNormalHint')}</span></span>
             </label>)}
           </div>
           {tilted && <div className="space-y-1 mt-2">

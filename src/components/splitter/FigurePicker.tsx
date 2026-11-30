@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { useT } from '../../i18n/LanguageContext';
 import { toggleFigure, type FigureRow } from '../../lib/splitFigures';
+import { Icon } from '../Icon';
 import { useNumberFormat } from './useFormat';
 
 interface Props {
@@ -28,7 +29,7 @@ export function FigurePicker({ rows, chosen, onChosen, hovered, onHover, disable
     <section aria-labelledby={`${id}-title`} className="space-y-2" onMouseLeave={() => onHover(null)}>
       <div className="flex items-baseline justify-between gap-2">
         <h3 id={`${id}-title`} className="m-0 text-body font-semibold">
-          {t('splitFigures')} <span className="text-caption font-normal text-[var(--ink-2)] tabular-nums">· {t('splitFiguresChosen').replace('{0}', num(count)).replace('{1}', num(rows.length))}</span>
+          <Icon name="figures" size={18} className="mr-1.5 -mt-0.5" />{t('splitFigures')} <span className="text-caption font-normal text-[var(--ink-2)] tabular-nums">· {t('splitFiguresChosen').replace('{0}', num(count)).replace('{1}', num(rows.length))}</span>
         </h3>
         <button type="button" disabled={disabled || !chosen} onClick={() => onChosen(null)}
           className="min-h-7 px-1 border-0 bg-transparent text-small font-semibold text-[var(--accent)] underline-offset-2 hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">

@@ -121,10 +121,10 @@ export function PlaneCutPanel({ box, settings, onChange }: Props) {
         <legend className={labelClass}>{t('splitAxis')}</legend>
         <div className="flex gap-2" role="radiogroup" aria-label={t('splitAxis')}>
           {AXES.map(axis => (
-            <label key={axis} className={`flex-1 flex items-center justify-center gap-1 h-8 rounded-[3px] border cursor-pointer text-small font-semibold ${selected.axis === axis ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-[var(--line-strong)]'}`}>
+            <label key={axis} className={`flex-1 flex items-center justify-center gap-1.5 h-8 rounded-[3px] border cursor-pointer text-small font-semibold ${selected.axis === axis ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-[var(--line-strong)]'}`}>
               <input type="radio" className="sr-only" name={`${id}-axis`} checked={selected.axis === axis}
                 onChange={() => onChange({ ...settings, planes: planes.map(p => (p.id === selected.id ? changeAxis(p, axis, box) : p)) })} />
-              {axisName(axis)}
+              <Icon name={`axis-${axis}`} size={18} />{axisName(axis)}
             </label>
           ))}
         </div>
