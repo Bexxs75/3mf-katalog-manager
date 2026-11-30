@@ -1,12 +1,33 @@
 import { useEffect, useId, useState } from 'react';
 import { useT } from '../../i18n/LanguageContext';
-import type { AnalyzeColorsResult } from '../../lib/api/splitter';
+import type { AnalyzeColorsResult, ConnectorSourcePart, FileSplitResult, SplitOpArgs, SplitOpResponse, SplitOpResults } from '../../lib/api/splitter';
 import type { GeometryColor } from '../../lib/parseModelGeometry';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { fieldClass, NumberField } from './ToolFields';
 import { useNumberFormat } from './useFormat';
 import { useToolAction } from './ToolAction';
 import { fileResult, OperationStatus, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
+
+// What the engine reports about a finished split, in the user's words; unknown codes are not shown.
+const warningTexts: Record<string, TextKey> = {
+  mixed_parts: 'splitWarnMixed', unsplit_component: 'splitWarnMixed', flat_parts_dropped: 'splitWarnFlatDropped',
+  empty_shells_dropped: 'splitWarnEmptyDropped', inlay_refused: 'splitWarnInlayRefused',
+};
+
+/** The split's parts as the result list and the connectors tool need them: colours by file, flat cut faces. */
+export function colorSplitResult(response: SplitOpResponse<SplitOpResults['color_split']>): FileSplitResult | null {
+  const result = fileResult(response);
+  const parts = response.result?.parts ?? [];
+  if (!result) return result;
+  const notes = [...new Set((response.result?.warnings ?? []).map(w => warningTexts[w]).filter((k): k is TextKey => !!k))];
+  if (!parts.length) return notes.length ? { ...result, notes } : result;
+  const partColors = Object.fromEntries(parts.map(part => [part.file, { filament: part.filament, color: part.color, name: part.name }]));
+  // A file of the parts holds one object; the connectors read it without naming the source figure's id.
+  const connectorParts: ConnectorSourcePart[] = parts.some(part => part.caps?.length)
+    ? parts.map(part => ({ file: part.file, partId: part.partId, objectId: null, caps: part.caps ?? [] }))
+    : [];
+  return { ...result, connectorParts, partColors, ...(notes.length ? { notes } : {}) };
+}
 
 const reasons: Record<string, TextKey> = {
   single_color: 'splitNoPaint', not_closed: 'splitReasonOpen', many_islands: 'splitReasonMany',
@@ -18,8 +39,14 @@ const reasons: Record<string, TextKey> = {
  * `selection` ('all' or a filament number) and `onHover` let the preview share the choice; without them the
  * panel keeps the selection itself.
  */
-export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover }: ToolProps & {
+export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, onConnectors }: ToolProps & {
   palette: GeometryColor[]; selection?: string; onSelection?: (selection: string) => void; onHover?: (filament: number | null) => void;
+  /** The engine offers keys and sockets on the cut faces (`color_split.interlock`). */
+  canInterlock?: boolean;
+  /** The engine merges small islands, names filament colours and measures flat cut faces for connectors (`color_split.parts`). */
+  canParts?: boolean;
+  /** After a split with "connect with pins": open the connectors tool on the parts. */
+  onConnectors?: () => void;
 }) {
   const t = useT();
   const num = useNumberFormat();
@@ -32,16 +59,39 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   const [depth, setDepth] = useState(0.8);
   const [merge, setMerge] = useState(true);
   const [strength, setStrength] = useState(0.5);
+  const [method, setMethod] = useState<'patch' | 'interlock'>('patch');
+  const [keyDepth, setKeyDepth] = useState(2);
+  const [keyClearance, setKeyClearance] = useState(0.15);
+  const [mergeSmall, setMergeSmall] = useState(false);
+  const [mergeBelow, setMergeBelow] = useState(2);
+  const [connect, setConnect] = useState(false);
+  const merging = canParts && mergeSmall && mergeBelow > 0;
+  // What counts as a tiny island: the merge limit the user set, else 2 mm² (about 1.4 × 1.4 mm).
+  const smallLimit = canParts && mergeBelow > 0 ? mergeBelow : 2;
+  const mergeArgs = (): { mergeBelowMm2?: number } => merging ? { mergeBelowMm2: mergeBelow } : {};
   async function analyze() {
-    const response = await operation.run('analyze_colors', {});
+    const response = await operation.run('analyze_colors', mergeArgs());
     if (response) setAnalysis(response.result);
   }
-  useEffect(() => { void analyze(); }, [fileId]); // A fresh analysis whenever this tool opens.
+  // A fresh analysis whenever this tool opens, and when small islands are merged differently (their count changes).
+  useEffect(() => { void analyze(); }, [fileId, merging, merging ? mergeBelow : 0]);
   const filaments = [...new Set(analysis?.objects.flatMap(o => o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)) ?? [])];
   const painted = !!analysis?.objects.some(o => new Set(o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)).size > 1);
   async function split() {
-    const response = await operation.run('color_split', { selection: selection === 'all' ? { kind: 'all' } : { kind: 'color', filament: Number(selection) }, method: 'patch', inlayDepthMm: depth, mergeInverted: merge });
-    if (response) { const result = fileResult(response); if (result) onResult(result); }
+    const interlock = canInterlock && method === 'interlock';
+    const args: SplitOpArgs['color_split'] = {
+      selection: selection === 'all' ? { kind: 'all' } : { kind: 'color', filament: Number(selection) },
+      method: interlock ? 'interlock' : 'patch', inlayDepthMm: depth, mergeInverted: merge,
+      ...(interlock ? { keyDepthMm: keyDepth, keyClearanceMm: keyClearance } : {}), ...mergeArgs(),
+    };
+    const response = await operation.run('color_split', args);
+    if (!response) return;
+    const result = colorSplitResult(response);
+    if (!result) return;
+    const pins = connect && canParts;
+    const notes = [...(result.notes ?? []), ...(pins && !result.connectorParts.length ? ['splitConnectNone' as const] : [])];
+    onResult(notes.length ? { ...result, notes } : result);
+    if (pins && result.connectorParts.length) onConnectors?.();
   }
   const embedded = useToolAction('color', operation.busy || !painted, () => void split());
   async function smooth() {
@@ -51,17 +101,24 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   return <div className="space-y-3">
     <p className="text-small text-[var(--ink-2)]">{t('splitColorIntro')}</p>
     <OperationStatus {...operation} />
+
     {!analysis && !operation.busy && <button className={catalogActionButton} onClick={() => void analyze()}>{t('splitterRetry')}</button>}
     {analysis && !painted && <p role="note" className="text-small">{t('splitNoPaint')}</p>}
     {analysis?.objects.map(object => {
       const totals = object.filaments?.length ? object.filaments : [...new Set(object.islands.map(i => i.filament))].map(filament => { const own = object.islands.filter(i => i.filament === filament); return { filament, islands: own.length, areaMm2: own.reduce((sum, i) => sum + i.areaMm2, 0) }; });
+      // Tiny islands per colour, when the engine listed every island (long lists come shortened).
+      const complete = object.islands.length >= object.islandCount;
+      const small = (filament: number) => complete ? object.islands.filter(i => i.filament === filament && i.areaMm2 < smallLimit).length : 0;
       const rating = object.rating === 'green' ? 'splitRatingGreen' : object.rating === 'yellow' ? 'splitRatingYellow' : object.rating === 'red' ? 'splitRatingRed' : 'splitRatingUnknown';
       return <section key={object.objectId} className="space-y-2 text-small" aria-label={t('splitObject').replace('{0}', String(object.objectId))}>
         <h3 className="font-semibold">{t('splitObject').replace('{0}', String(object.objectId))}</h3>
         <p className="flex gap-2 items-center"><span aria-hidden="true" className={`w-3 h-3 shrink-0 rounded-full border border-current ${object.rating === 'green' ? 'bg-green-600' : object.rating === 'yellow' ? 'bg-amber-500' : object.rating === 'red' ? 'bg-red-600' : 'bg-[var(--ink-3)]'}`} />{t(rating)}</p>
         <ul className="list-none p-0 space-y-1">{object.reasons.map(reason => <li key={reason}>{t(reasons[reason] ?? 'splitRatingUnknown')}</li>)}</ul>
-        <ul className="list-none p-0 space-y-1">{totals.map(({ filament, islands, areaMm2 }) => {
-          const color = palette.find(c => c.filament === filament);
+        <ul className="list-none p-0 space-y-1">{totals.map(({ filament, islands, areaMm2, ...own }) => {
+          // The engine reads the colour from the project itself; the view's palette is the fallback.
+          const known = palette.find(c => c.filament === filament);
+          const engine = own as { color?: string; name?: string };
+          const color = engine.color || known ? { color: engine.color ?? known?.color ?? '', name: engine.name ?? known?.name ?? '' } : undefined;
           const chosen = selection === String(filament);
           // The row picks this colour for splitting (again: all colours); hovering it lights the area up in the preview.
           return <li key={filament}>
@@ -69,8 +126,8 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
               onClick={() => setSelection(chosen ? 'all' : String(filament))}
               onMouseEnter={() => onHover?.(filament)} onMouseLeave={() => onHover?.(null)} onFocus={() => onHover?.(filament)} onBlur={() => onHover?.(null)}
               className={`w-full flex gap-2 items-center text-left p-1 rounded-[3px] border bg-transparent text-[var(--ink)] cursor-pointer hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${chosen ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-transparent'}`}>
-              <span aria-hidden="true" className="w-5 h-5 shrink-0 rounded-sm border border-[var(--line-strong)]" style={{ backgroundColor: color?.color ?? 'var(--panel-2)' }} />
-              <span>{t('splitFilament').replace('{0}', String(filament))}{color ? ` · ${color.name}` : ` · ${t('splitColorUnknown')}`}<span className="block text-caption tabular-nums">{num(areaMm2, 1)} mm² · {t('splitIslands').replace('{0}', String(islands))}</span></span>
+              <span aria-hidden="true" className="w-5 h-5 shrink-0 rounded-sm border border-[var(--line-strong)]" style={{ backgroundColor: color?.color || 'var(--panel-2)' }} />
+              <span>{t('splitFilament').replace('{0}', String(filament))}{color ? (color.name ? ` · ${color.name}` : '') : ` · ${t('splitColorUnknown')}`}<span className="block text-caption tabular-nums">{num(areaMm2, 1)} mm² · {t('splitIslands').replace('{0}', String(islands))}{small(filament) > 0 && ` · ${t('splitIslandsSmall').replace('{0}', String(small(filament))).replace('{1}', num(smallLimit, 1))}`}</span></span>
             </button>
           </li>;
         })}</ul>
@@ -84,12 +141,24 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
           <option value="all">{t('splitAllColors')}</option>{filaments.map(f => <option key={f} value={f}>{t('splitFilament').replace('{0}', String(f))}</option>)}
         </select>
         <fieldset className="border-0 p-0 m-0 space-y-1 text-small"><legend className="font-semibold">{t('splitColorMethod')}</legend>
-          <label className="flex gap-2"><input type="radio" name={`${id}-method`} checked readOnly />{t('splitColorMethodPatch')}</label>
-          <label className="flex gap-2 text-[var(--ink-2)]"><input type="radio" name={`${id}-method`} disabled />{t('splitColorMethodInterlock')}</label>
+          <label className="flex gap-2"><input type="radio" name={`${id}-method`} checked={!canInterlock || method === 'patch'} onChange={() => setMethod('patch')} />{t('splitColorMethodPatch')}</label>
+          <label className={`flex gap-2 ${canInterlock ? '' : 'text-[var(--ink-2)]'}`}><input type="radio" name={`${id}-method`} disabled={!canInterlock} checked={canInterlock && method === 'interlock'} onChange={() => setMethod('interlock')} />{t(canInterlock ? 'splitColorMethodKeys' : 'splitColorMethodInterlock')}</label>
         </fieldset>
+        {canInterlock && method === 'interlock' && <div className="space-y-2 pl-6">
+          <NumberField label={t('splitKeyDepth')} value={keyDepth} onChange={setKeyDepth} min={0.4} max={20} unit="mm" describedBy={`${id}-keys`} />
+          <NumberField label={t('splitKeyClearance')} value={keyClearance} onChange={setKeyClearance} min={0} max={1} step={0.05} unit="mm" describedBy={`${id}-keys`} />
+          <p id={`${id}-keys`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitKeysHint')}</p>
+        </div>}
         <NumberField label={t('splitInlayDepth')} value={depth} onChange={setDepth} min={0.2} max={3} unit="mm" />
         <label className="flex gap-2 text-small"><input type="checkbox" checked={merge} onChange={e => setMerge(e.target.checked)} />{t('splitMergeInverted')}</label>
         <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitColorOptionsHint')}</p>
+        {canParts && <div className="space-y-2">
+          <label className="flex gap-2 text-small"><input type="checkbox" checked={mergeSmall} onChange={e => setMergeSmall(e.target.checked)} aria-describedby={`${id}-small`} />{t('splitMergeSmall')}</label>
+          {mergeSmall && <div className="pl-6"><NumberField label={t('splitMergeBelow')} value={mergeBelow} onChange={setMergeBelow} min={0.1} max={10000} step={0.1} unit="mm²" describedBy={`${id}-small`} /></div>}
+          <p id={`${id}-small`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitMergeSmallHint')}</p>
+          <label className="flex gap-2 text-small"><input type="checkbox" checked={connect} onChange={e => setConnect(e.target.checked)} aria-describedby={`${id}-pins`} />{t('splitConnectPins')}</label>
+          <p id={`${id}-pins`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitConnectPinsHint')}</p>
+        </div>}
         {!embedded && <button className={catalogActionButton} type="submit" disabled={!painted}>{t('splitRun')}</button>}
       </fieldset>
     </form>

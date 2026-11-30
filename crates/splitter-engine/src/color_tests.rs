@@ -195,7 +195,10 @@ fn invalid_options_and_selection_leave_no_files() {
     let dir = TestDir::new("color-invalid");
     fixture(&dir, &cube(), false);
     for (key, v, expected) in [
-        ("method", json!("interlock"), ErrorKind::Unsupported),
+        ("method", json!("zigzag"), ErrorKind::Unsupported),
+        ("keyDepthMm", json!(0.1), ErrorKind::BadRequest),
+        ("keyClearanceMm", json!(-0.1), ErrorKind::BadRequest),
+        ("mergeBelowMm2", json!(-1.0), ErrorKind::BadRequest),
         ("inlay_depth_mm", json!(-1.0), ErrorKind::BadRequest),
         (
             "selection",
@@ -488,4 +491,230 @@ fn already_separate_monochrome_objects_export_without_caps() {
     assert_eq!(result.parts.len(), 2);
     assert!(result.cuts.is_empty());
     assert!(result.parts.iter().all(|p| p.watertight && !p.mixed));
+}
+
+fn moved(mut mesh: splitter_mesh::Mesh, by: [f64; 3]) -> splitter_mesh::Mesh {
+    for p in &mut mesh.positions {
+        for k in 0..3 {
+            p[k] += by[k];
+        }
+    }
+    mesh
+}
+fn joined(a: &splitter_mesh::Mesh, b: &splitter_mesh::Mesh) -> splitter_mesh::Mesh {
+    let mut out = a.clone();
+    let base = out.positions.len() as u32;
+    out.positions.extend(&b.positions);
+    out.triangles
+        .extend(b.triangles.iter().map(|t| t.map(|v| v + base)));
+    out.tri_attr.extend(&b.tri_attr);
+    out
+}
+fn split_value(dir: &TestDir, extra: Value) -> Result<ColorSplitResult, EngineError> {
+    let mut args = split_args(dir);
+    for (k, v) in extra.as_object().unwrap() {
+        args[k] = v.clone();
+    }
+    match invoke("color_split", args) {
+        Message::Result { data, .. } => Ok(serde_json::from_value(data).unwrap()),
+        Message::Error { error, .. } => Err(error),
+        other => panic!("{other:?}"),
+    }
+}
+fn total_volume(r: &ColorSplitResult) -> f64 {
+    r.parts.iter().map(|p| p.volume_mm3).sum()
+}
+
+#[test]
+fn shells_touching_along_an_edge_split_by_colour() {
+    // Sculpted figures are often closed shells that touch along an edge: four faces there.
+    let mesh = joined(&cube(), &moved(cube(), [10.0, 10.0, 0.0]));
+    let dir = TestDir::new("color-touching");
+    fixture(&dir, &mesh, false);
+    let r = split_value(&dir, json!({})).unwrap();
+    assert_eq!(r.parts.len(), 4);
+    assert!(r.parts.iter().all(|p| p.watertight && !p.mixed));
+    assert!((total_volume(&r) - 2000.0).abs() < 1e-6);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+}
+
+#[test]
+fn back_to_back_inner_walls_do_not_stop_the_split() {
+    // An extra face and its reverse on top of an outer face: an inner wall without volume.
+    let mut mesh = cube();
+    let t = mesh.triangles[0];
+    let c = mesh.tri_attr[0];
+    mesh.triangles.extend([t, [t[0], t[2], t[1]]]);
+    mesh.tri_attr.extend([c, c]);
+    let dir = TestDir::new("color-inner-wall");
+    fixture(&dir, &mesh, false);
+    let r = split_value(&dir, json!({})).unwrap();
+    assert_eq!(r.parts.len(), 2);
+    assert!((total_volume(&r) - 1000.0).abs() < 1e-6);
+}
+
+#[test]
+fn flat_colour_areas_are_left_out_with_a_note() {
+    // Top face painted on its own: without inlay its part has no thickness.
+    let mut mesh = cube();
+    for t in 0..mesh.triangles.len() {
+        if mesh.corners(t).iter().all(|p| p[2] > 9.99) {
+            mesh.tri_attr[t] = 3;
+        }
+    }
+    let dir = TestDir::new("color-flat");
+    fixture(&dir, &mesh, false);
+    let r = split_value(&dir, json!({"inlayDepthMm": 0.0})).unwrap();
+    assert_eq!(r.parts.len(), 2);
+    assert!(
+        r.warnings.contains(&"flat_parts_dropped".to_string()),
+        "{:?}",
+        r.warnings
+    );
+    assert!((total_volume(&r) - 1000.0).abs() < 1e-6);
+    let ids: BTreeSet<_> = r.parts.iter().map(|p| p.part_id.clone()).collect();
+    for cut in &r.cuts {
+        assert!(ids.contains(&cut.part_a));
+        assert!(cut.parts_b.iter().all(|b| ids.contains(b)));
+    }
+    // With an inlay the area gets material and stays a part.
+    let dir = TestDir::new("color-flat-inlay");
+    fixture(&dir, &mesh, false);
+    let r = split_value(&dir, json!({"inlayDepthMm": 0.8})).unwrap();
+    assert_eq!(r.parts.len(), 3);
+}
+
+#[test]
+fn an_open_painted_mesh_is_named_as_such() {
+    let dir = TestDir::new("color-open-named");
+    let mut mesh = cube();
+    mesh.triangles.pop();
+    mesh.tri_attr.pop();
+    fixture(&dir, &mesh, false);
+    let error = split_value(&dir, json!({})).unwrap_err();
+    assert_eq!(error.code, ErrorKind::GeometryFailed);
+    assert_eq!(error.detail.as_deref(), Some("color_mesh_open"));
+}
+
+#[test]
+fn filament_colours_and_names_come_from_the_project() {
+    let dir = TestDir::new("color-looks");
+    let mut doc = document(&cube(), false);
+    doc.package.set(
+        splitter_3mf::bambu::PROJECT_SETTINGS,
+        br##"{"filament_colour":["#FF0000","#00ff00"],"filament_type":["PLA","PETG"],
+        "filament_settings_id":["Bambu PLA Basic @BBL X1C",""]}"##
+            .to_vec(),
+    );
+    std::fs::write(dir.0.join("input.3mf"), doc.write().unwrap()).unwrap();
+    let a: AnalyzeColorsResult = serde_json::from_value(value(
+        "analyze_colors",
+        json!({"input":dir.0.join("input.3mf")}),
+    ))
+    .unwrap();
+    let looks: Vec<_> = a.objects[0]
+        .filaments
+        .iter()
+        .map(|f| (f.filament, f.color.clone(), f.name.clone()))
+        .collect();
+    assert_eq!(
+        looks,
+        vec![
+            (1, Some("#FF0000".into()), Some("Bambu PLA Basic".into())),
+            (2, Some("#00ff00".into()), Some("PETG".into())),
+        ]
+    );
+    let r = split_value(&dir, json!({})).unwrap();
+    for p in &r.parts {
+        let expected = if p.filament == 1 {
+            "#FF0000"
+        } else {
+            "#00ff00"
+        };
+        assert_eq!(p.color.as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn interlocking_parts_get_a_key_and_a_socket() {
+    let dir = TestDir::new("color-keys");
+    fixture(&dir, &cube(), false);
+    let tight = split_value(
+        &dir,
+        json!({"method":"interlock","keyDepthMm":2.0,"keyClearanceMm":0.0}),
+    )
+    .unwrap();
+    assert_eq!(tight.parts.len(), 2);
+    assert!(
+        tight.cuts.iter().any(|c| c.kind == "interlock"),
+        "{:?}",
+        tight.cuts
+    );
+    assert!(tight.parts.iter().all(|p| p.watertight));
+    assert!((total_volume(&tight) - 1000.0).abs() < 1e-6);
+    // A key smaller than its socket: the gap is the only volume that goes missing.
+    let dir = TestDir::new("color-keys-play");
+    fixture(&dir, &cube(), false);
+    let loose = split_value(&dir, json!({"method":"interlock","keyClearanceMm":0.2})).unwrap();
+    let gap = 1000.0 - total_volume(&loose);
+    assert!(gap > 0.1 && gap < 20.0, "{gap}");
+    assert!(loose.parts.iter().all(|p| p.watertight));
+}
+
+#[test]
+fn small_islands_take_their_neighbours_colour_when_asked() {
+    let mut mesh = cube();
+    // One side triangle (25 mm²) of the lower half gets a third colour.
+    let t = (0..mesh.triangles.len())
+        .find(|&t| mesh.tri_attr[t] == 1 && mesh.corners(t).iter().all(|p| p[0] == 0.0))
+        .unwrap();
+    mesh.tri_attr[t] = 3;
+    let dir = TestDir::new("color-crumbs");
+    fixture(&dir, &mesh, false);
+    let count = |merge: f64| -> usize {
+        let a: AnalyzeColorsResult = serde_json::from_value(value(
+            "analyze_colors",
+            json!({"input":dir.0.join("input.3mf"), "mergeBelowMm2": merge}),
+        ))
+        .unwrap();
+        a.objects[0].island_count
+    };
+    assert_eq!(count(0.0), 3);
+    assert_eq!(count(30.0), 2);
+    let r = split_value(&dir, json!({"mergeBelowMm2": 30.0})).unwrap();
+    assert_eq!(r.parts.len(), 2);
+    assert!(r.parts.iter().all(|p| p.filament != 3));
+}
+
+#[test]
+fn flat_cut_faces_are_offered_for_connectors() {
+    let dir = TestDir::new("color-caps");
+    fixture(&dir, &cube(), false);
+    let r = split_value(&dir, json!({})).unwrap();
+    let (a, b) = (&r.parts[0], &r.parts[1]);
+    assert_eq!((a.caps.len(), b.caps.len()), (1, 1));
+    let (ca, cb) = (&a.caps[0], &b.caps[0]);
+    assert!((ca.area_mm2 - 100.0).abs() < 1e-6 && (cb.area_mm2 - 100.0).abs() < 1e-6);
+    assert_eq!(ca.plane, cb.plane);
+    assert!((ca.normal[2] + cb.normal[2]).abs() < 1e-9 && ca.normal[2].abs() > 0.999);
+    assert!((ca.centroid[2] - 5.0).abs() < 1e-9);
+    assert_eq!(ca.pair.as_ref().unwrap().cap_id, cb.cap_id);
+    assert_eq!(cb.pair.as_ref().unwrap().part_id, a.part_id);
+    // The connector planner finds both faces again in the part files.
+    let parts: Vec<_> = [a, b]
+        .iter()
+        .map(|p| json!({"input": dir.0.join("out").join(&p.file), "partId": p.part_id, "caps": p.caps}))
+        .collect();
+    let plan = value(
+        "plan_connectors",
+        json!({"parts": parts, "pairs": [{"capA": ca.cap_id, "capB": cb.cap_id}],
+            "spec": {"shape": "cylinder", "peg": "partial", "sizeMm": 3, "lengthMm": 2, "clearanceMm": 0.2},
+            "count": {"kind": "fixed", "count": 1}, "minWallMm": 1.0, "minSpacingMm": 2.0}),
+    );
+    assert_eq!(plan["pairs"].as_array().unwrap().len(), 1, "{plan}");
+    // Keyed faces are not flat: no connectors are offered there.
+    let dir = TestDir::new("color-caps-keys");
+    fixture(&dir, &cube(), false);
+    let r = split_value(&dir, json!({"method":"interlock"})).unwrap();
+    assert!(r.parts.iter().all(|p| p.caps.is_empty()));
 }

@@ -88,6 +88,13 @@ pub mod cmd {
     pub const ANALYZE_COLORS: &str = "analyze_colors";
     pub const COLOR_SPLIT: &str = "color_split";
     pub const SMOOTH_PAINT: &str = "smooth_paint";
+    /// Not a command but an ability of [`COLOR_SPLIT`], listed with the commands: the method
+    /// `interlock` (a key on one part, a socket in the other) with `keyDepthMm`/`keyClearanceMm`.
+    pub const COLOR_SPLIT_INTERLOCK: &str = "color_split.interlock";
+    /// Ability of [`COLOR_SPLIT`] and [`ANALYZE_COLORS`]: `mergeBelowMm2` (small islands take
+    /// their neighbour's colour), filament colours and names, and `caps` on the parts for
+    /// [`ADD_CONNECTORS`].
+    pub const COLOR_SPLIT_PARTS: &str = "color_split.parts";
     pub const CUT_PLANE: &str = "cut_plane";
     /// The build objects (figures) of a file ([`super::ListObjectsArgs`]).
     pub const LIST_OBJECTS: &str = "list_objects";

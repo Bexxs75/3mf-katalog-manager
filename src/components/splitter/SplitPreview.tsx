@@ -54,7 +54,7 @@ interface Props {
   /** What the camera frames and the floor covers, when it is more than `box` (the chosen figures). */
   viewBox?: Box;
   /** `side` is the part's side of the first plane (1 = A, -1 = B) when the result came from planes. */
-  resultParts?: { index: number; firstMesh: number; meshCount: number; direction: Vec3; side?: number }[];
+  resultParts?: { index: number; firstMesh: number; meshCount: number; direction: Vec3; side?: number; color?: string }[];
   highlighted?: number | null;
   meshes: ParsedMesh[];
   box: Box;
@@ -576,7 +576,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
         if (only && part.side && (part.side > 0 ? 'a' : 'b') !== only) continue;
         const group = new THREE.Group();
         group.position.set(...part.direction).multiplyScalar(spread);
-        const material = new THREE.MeshStandardMaterial({ color: FILAMENT_PALETTE[(part.index * 5 + 4) % FILAMENT_PALETTE.length], roughness: 0.55, metalness: 0.05, flatShading: true, side: THREE.DoubleSide });
+        const material = new THREE.MeshStandardMaterial({ color: part.color?.slice(0, 7) || FILAMENT_PALETTE[(part.index * 5 + 4) % FILAMENT_PALETTE.length], roughness: 0.55, metalness: 0.05, flatShading: true, side: THREE.DoubleSide });
         for (const geometry of ctx.geometries.slice(part.firstMesh, part.firstMesh + part.meshCount)) {
           group.add(new THREE.Mesh(geometry, material));
           if (highlighted === part.index) {

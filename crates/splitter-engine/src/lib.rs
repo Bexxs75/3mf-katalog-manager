@@ -467,6 +467,8 @@ impl Session {
             cmd::CHECKSUM,
             cmd::ANALYZE_COLORS,
             cmd::COLOR_SPLIT,
+            cmd::COLOR_SPLIT_INTERLOCK,
+            cmd::COLOR_SPLIT_PARTS,
             cmd::SMOOTH_PAINT,
             cmd::FIT_TO_PRINTER,
             cmd::PLAN_FIT,

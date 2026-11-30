@@ -128,6 +128,8 @@ fn split_error(client: Option<&EngineClient>, error: ClientError) -> CmdError {
                 Some("connector_face_too_small") => "splitterErrConnectorFaceTooSmall".to_string(),
                 Some("connector_collision") => "splitterErrConnectorCollision".to_string(),
                 Some("connector_placement_blocked") => "splitterErrConnectorPlacement".to_string(),
+                Some("invalid_color_partition") => "splitterErrColorPartition".to_string(),
+                Some("color_mesh_open") => "splitterErrColorMeshOpen".to_string(),
                 _ => e.message_key.to_string(),
             };
             CmdError::coded_with(ErrorCode::SplitterFailed, [key])

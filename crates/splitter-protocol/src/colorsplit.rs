@@ -2,8 +2,12 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AnalyzeColorsArgs {
     pub input: String,
+    /// As [`ColorSplitArgs::merge_below_mm2`].
+    #[serde(default, alias = "merge_below_mm2")]
+    pub merge_below_mm2: f64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -43,9 +47,26 @@ pub struct ColorSplitArgs {
     pub inlay_depth_mm: f64,
     #[serde(default = "yes", alias = "merge_inverted")]
     pub merge_inverted: bool,
+    /// `method: "interlock"`: height of the key that grows out of one part into a socket in
+    /// the other, mm.
+    #[serde(default = "key_depth", alias = "key_depth_mm")]
+    pub key_depth_mm: f64,
+    /// `method: "interlock"`: play of the key in its socket on every side and at its top, mm.
+    #[serde(default = "key_clearance", alias = "key_clearance_mm")]
+    pub key_clearance_mm: f64,
+    /// Islands below this area (mm²) take the colour of the neighbour they share the longest
+    /// border with before splitting; `0` keeps every island (also for `analyze_colors`).
+    #[serde(default, alias = "merge_below_mm2")]
+    pub merge_below_mm2: f64,
 }
 fn patch() -> String {
     "patch".into()
+}
+fn key_depth() -> f64 {
+    2.0
+}
+fn key_clearance() -> f64 {
+    0.15
 }
 fn depth() -> f64 {
     0.8
@@ -70,6 +91,12 @@ pub struct ColorFilamentInfo {
     pub filament: u32,
     pub islands: usize,
     pub area_mm2: f64,
+    /// The project's colour of this filament slot (`#RRGGBB` or `#RRGGBBAA`), when it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// The project's filament name (preset without printer, else material), when it names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -139,6 +166,15 @@ pub struct ColorPartInfo {
     pub volume_mm3: f64,
     pub outer_area_mm2: f64,
     pub watertight: bool,
+    /// Colour and name of `filament` in the project, as in [`ColorFilamentInfo`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Flat cut faces this part shares with exactly one other part, for connectors
+    /// (`add_connectors`); `plane` numbers the cut within this answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub caps: Vec<crate::CapInfo>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

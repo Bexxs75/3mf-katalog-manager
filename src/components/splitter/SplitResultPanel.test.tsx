@@ -15,3 +15,14 @@ it('uses files order for selection and does not fabricate mesh statistics', () =
   expect(screen.queryByText(de.splitPartOpen)).toBeNull();
   expect(screen.queryByText(de.splitResultNotExact)).toBeNull();
 });
+
+it('shows the filament of every colour part and the notes about the result', () => {
+  show(<SplitResultPanel headingRef={createRef()} result={{ sessionId: 's', files: ['part-01.3mf', 'part-02.3mf'], connectorParts: [], notes: ['splitWarnFlatDropped'],
+    partColors: { 'part-01.3mf': { filament: 1, color: '#844200', name: 'Bambu PLA Matte' }, 'part-02.3mf': { filament: 4 } } }}
+  chosen={new Set([0, 1])} onChosen={vi.fn()} saving={null} saved={null} error={null} />);
+  expect(screen.getByRole('checkbox', { name: /Filament 1 · Bambu PLA Matte · part-01\.3mf/ })).toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: /Filament 4 · part-02\.3mf/ })).toBeInTheDocument();
+  expect(screen.getByRole('note')).toHaveTextContent(de.splitWarnFlatDropped);
+  const swatch = screen.getByRole('checkbox', { name: /part-01/ }).nextElementSibling as HTMLElement;
+  expect(swatch.style.background).toBe('rgb(132, 66, 0)');
+});
