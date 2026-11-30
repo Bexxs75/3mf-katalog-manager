@@ -162,6 +162,12 @@ Installationen von 0.14 oder älter müssen einmal von Hand aktualisiert werden 
 
 Hilfe ist willkommen, und nicht nur beim Code: [Teste die nächste Version vorab](https://3mfkatalog.de/vorab-testen.html) (eigener Katalog, berührt deine Installation nicht; ein Testassistent führt dich durch), teste deinen Drucker auf der [Testseite](https://3mfkatalog.de/druckertest.html), prüfe eine Übersetzung, probier die Installation auf deinem System aus oder melde einen Fehler. Siehe [CONTRIBUTING.md](CONTRIBUTING.md), Issues mit dem Label [good first issue](https://github.com/Bexxs75/3mf-katalog-manager/labels/good%20first%20issue) und die [Übersetzungsanleitung](docs/TRANSLATING.md).
 
+## Unterstützen
+
+Der 3MF Katalog Manager ist kostenlos, Open Source und braucht kein Konto. Wenn er dir Zeit spart, kannst du die Entwicklung freiwillig unterstützen. Für die Nutzung der App ist das nie nötig.
+
+[![Auf Ko-fi unterstützen](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/thebexxs)
+
 ## Stand und Roadmap
 
 Dieses Projekt befindet sich in aktiver Entwicklung. Der lokale Katalog (Import, Parsing, Tagging, Suche, 3D-Vorschau, Mehrsprachigkeit, Theming) und "In Slicer öffnen" sind funktionsfähig. Folgendes ist noch **nicht** umgesetzt:
