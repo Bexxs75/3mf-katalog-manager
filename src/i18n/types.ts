@@ -3069,6 +3069,12 @@ export interface Translations {
   splitFormatStlHint: string;
   splitExport: string;
   splitSaveToCatalog: string;
+  splitSavedToCatalogButton: string;
+  splitSaveNoConnectors: string;
+  splitSaveNoConnectorsHint: string;
+  splitSaveSetConnectors: string;
+  splitSaveAnyway: string;
+  splitResultNamesHint: string;
   splitSavingCatalog: string;
   splitSavingExport: string;
   splitSavedCatalog: string;

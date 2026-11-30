@@ -49,13 +49,13 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
       {fileOutput && !!result.notes?.length && <div role="note" className="text-small space-y-1"><p className="m-0 font-semibold">{t('splitColorWarnings')}</p>
         <ul className="m-0 pl-4 space-y-1">{result.notes.map(key => <li key={key}>{t(key as TextKey)}</li>)}</ul></div>}
       {!fileOutput && !result.exact && <p role="note" className="m-0 px-3 py-2 rounded-[3px] border border-[var(--crit)] text-small">{t('splitResultNotExact')}</p>}
-      <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultHint')}</p>
+      <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultHint')} {t('splitResultNamesHint')}</p>
       <ul className="m-0 p-0 list-none space-y-1">
         {fileOutput ? result.files.map((file, index) => { const look = result.partColors?.[file]; return <li key={index} onMouseEnter={() => onHighlight?.(index)} onMouseLeave={e => { if (!e.currentTarget.contains(document.activeElement)) onHighlight?.(null); }} onFocus={() => onHighlight?.(index)} onBlur={() => onHighlight?.(null)}>
           <label className="flex items-start gap-2 px-2 py-1.5 rounded-[3px] border border-[var(--line)] text-small">
             <input type="checkbox" className="mt-0.5" checked={chosen.has(index)} onChange={e => toggle(index, e.target.checked)} />
             <span aria-hidden="true" className="w-3 h-3 mt-1 shrink-0 border border-[var(--line-strong)]" style={{ background: look?.color || FILAMENT_PALETTE[(index * 5 + 4) % FILAMENT_PALETTE.length] }} />
-            <span className="min-w-0 break-all">{t('splitSimplePart').replace('{0}', String(index + 1))}{look && ` · ${t('splitFilament').replace('{0}', String(look.filament))}${look.name ? ` · ${look.name}` : ''}`} · {file}{result.fileInfo?.find(info => info.file === file) && <span className="block text-caption tabular-nums text-[var(--ink-2)]">
+            <span className="min-w-0 flex-1 break-words" title={file}><span className="font-semibold">{t('splitSimplePart').replace('{0}', String(index + 1))}</span>{look && ` · ${t('splitFilament').replace('{0}', String(look.filament))}${look.name ? ` · ${look.name}` : ''}`}{result.fileInfo?.find(info => info.file === file) && <span className="block text-caption tabular-nums text-[var(--ink-2)]">
               {result.fileInfo.find(info => info.file === file)!.sizeMm.map(n => Math.round(n * 10) / 10).join(' × ')} mm · {t('splitTriangles').replace('{0}', num(result.fileInfo.find(info => info.file === file)!.triangles))}
             </span>}</span>
           </label>

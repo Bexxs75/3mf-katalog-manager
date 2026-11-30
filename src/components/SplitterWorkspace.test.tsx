@@ -218,6 +218,24 @@ describe('SplitterWorkspace', () => {
     expect(props.onSaved).toHaveBeenCalledWith(saved);
     // The result stays saved: "Show in catalog" hands over the new files.
     expect(screen.getByRole('button', { name: de.splitShowInCatalog })).toBeInTheDocument();
+    // Saved once: the main button says so and cannot save the same parts a second time.
+    expect(screen.queryByRole('button', { name: de.splitSaveToCatalog })).toBeNull();
+    expect(screen.getByRole('button', { name: de.splitSavedToCatalogButton })).toBeDisabled();
+  });
+
+  it('stores 3MF in the catalog even when STL is chosen for the export', async () => {
+    vi.mocked(splitter.cutPlane).mockResolvedValue(result);
+    vi.mocked(splitter.saveSplitToCatalog).mockResolvedValue({ folder: '/k', fileNames: ['a', 'b'], fileIds: ['9', '10'], bundleId: null, imported: null });
+    open();
+    await screen.findByTestId('preview');
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
+    fireEvent.click(screen.getByRole('radio', { name: 'STL' }));
+    fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
+    await confirmSave(de.splitSaveConfirmCatalog);
+    expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('s1', [0, 1], '3mf', expect.anything());
+    expect(vi.mocked(splitter.planSplitSave).mock.calls.every(call => call[2] === '3mf')).toBe(true);
+    expect(screen.getByRole('radio', { name: 'STL' })).toBeChecked();
   });
 
   it('names the engine reason of a failed cut and offers to try again', async () => {
@@ -362,8 +380,9 @@ it('saves generic output by files index and retains the cut for the connector fa
   goTo(de.splitToolPlane);
   fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
   await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
-  // From the result picture, connectors are one click away.
-  fireEvent.click(screen.getByRole('button', { name: de.splitResultAddConnectors }));
+  // Parts without shared cut faces cannot take connectors: no button for it on the result, the tool says why.
+  expect(screen.queryByRole('button', { name: de.splitResultAddConnectors })).toBeNull();
+  goTo(de.splitToolConnectors);
   expect(screen.getByText(de.splitCapsMissing)).toBeInTheDocument();
   expect(screen.queryByText(de.splitFirstCut)).toBeNull();
   expect(splitter.discardSplit).not.toHaveBeenCalled();
@@ -374,8 +393,8 @@ it('saves generic output by files index and retains the cut for the connector fa
   await screen.findByText(de.splitHoles);
   vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: 'edited', files: ['z.3mf', 'a.3mf'], result: { files: ['a.3mf', 'z.3mf'], objects: [] } });
   fireEvent.click(screen.getByRole('button', { name: de.splitRepair }));
-  await screen.findByRole('checkbox', { name: /z\.3mf/ });
-  fireEvent.click(screen.getByRole('checkbox', { name: /z\.3mf/ }));
+  await screen.findByRole('checkbox', { name: /^Teil 1/ });
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Teil 1/ }));
   vi.mocked(splitter.exportSplitParts).mockResolvedValue(null);
   fireEvent.click(screen.getByRole('button', { name: de.splitExport }));
   await confirmSave(de.splitSaveConfirmExport);
@@ -472,7 +491,7 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   fireEvent.change(screen.getByLabelText(de.splitFitOrientation), { target: { value: 'fixed' } });
   vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: 'fit-session', files: ['fit.3mf'], fileInfo: [{ file: 'fit.3mf', triangles: 456, sizeMm: [12, 13, 14] }], result: fit });
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
-  expect(await screen.findByRole('checkbox', { name: /fit.3mf/ })).toHaveAccessibleName(/12 × 13 × 14 mm.*456/);
+  expect(await screen.findByRole('checkbox', { name: /^Teil 1.*12 × 13 × 14 mm.*456/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
   expect(screen.getByRole('heading', { name: de.splitToolFit })).toBeInTheDocument();
   expect(screen.getByLabelText(de.splitFitMargin)).toHaveValue(6);
@@ -489,12 +508,12 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   vi.mocked(splitter.runSplitOp).mockResolvedValueOnce({ sessionId: 'connectors-session', files: ['connected.3mf'], fileInfo: [{ file: 'connected.3mf', triangles: 789, sizeMm: [15, 16, 17] }], result: { parts: [] } });
   fireEvent.click(screen.getByRole('button', { name: de.splitSetConnectors }));
   expect(await screen.findByText(de.splitWithConnectors)).toBeVisible();
-  expect(screen.getByRole('checkbox', { name: /connected.3mf/ })).toHaveAccessibleName(/15 × 16 × 17 mm.*789/);
+  expect(screen.getByRole('checkbox', { name: /^Teil 1.*15 × 16 × 17 mm.*789/ })).toBeInTheDocument();
   expect(splitter.discardSplit).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToCut }));
   expect(screen.queryByText(de.splitWithConnectors)).toBeNull();
   expect(screen.getAllByRole('checkbox', { name: /Teil/ })).toHaveLength(2);
-  expect(screen.queryByRole('checkbox', { name: /connected.3mf/ })).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: /789/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
   expect(screen.getByRole('heading', { name: de.splitToolConnectors })).toBeInTheDocument();
   expect(screen.getByLabelText(de.splitConnSize)).toHaveValue(3.5);
@@ -651,5 +670,66 @@ describe('SplitterWorkspace with several figures in the file', () => {
     expect(splitter.listSplitFigures).not.toHaveBeenCalled();
     expect(screen.queryByRole('checkbox', { name: /Kopf/ })).toBeNull();
     expect(screen.getByTestId('preview').dataset.figures).toBe('none');
+  });
+});
+
+describe('connectors before saving', () => {
+  const withCaps = async () => {
+    const { source } = await import('./splitter/testSupport');
+    return { ...result, parts: result.parts.map((part, index) => ({ ...part, ...source.connectorParts[index] })) };
+  };
+  async function cutAndSave(engineCommands: string[]) {
+    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, commands: engineCommands });
+    vi.mocked(splitter.cutPlane).mockResolvedValue(await withCaps());
+    vi.mocked(splitter.runSplitOp).mockResolvedValue({ sessionId: null, files: [], result: { pairs: [] } });
+    open();
+    await screen.findByTestId('preview');
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
+    fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
+    return screen.findByRole('dialog', { name: de.splitSaveTitleCatalog });
+  }
+
+  it('asks once per result whether connectors should go on first, and leads to them', async () => {
+    let dialog = await cutAndSave(['ping', 'cut_plane', 'add_connectors', 'plan_connectors']);
+    expect(within(dialog).getByRole('note', { name: de.splitSaveNoConnectors })).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: de.splitSaveAnyway })).toBeEnabled());
+    // Cancelled once, the next save of the same result does not ask again.
+    fireEvent.click(within(dialog).getByRole('button', { name: de.splitCancel }));
+    fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
+    dialog = await screen.findByRole('dialog', { name: de.splitSaveTitleCatalog });
+    expect(within(dialog).queryByRole('note', { name: de.splitSaveNoConnectors })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: de.splitSaveConfirmCatalog })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: de.splitCancel }));
+    // A new cut is a new result and asks again; "Verbinder setzen" opens the connector tool.
+    fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
+    vi.mocked(splitter.cutPlane).mockResolvedValue({ ...(await withCaps()), sessionId: 's2' });
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
+    fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
+    dialog = await screen.findByRole('dialog', { name: de.splitSaveTitleCatalog });
+    fireEvent.click(within(dialog).getByRole('button', { name: de.splitSaveSetConnectors }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('heading', { name: de.splitToolConnectors })).toBeInTheDocument();
+    expect(splitter.saveSplitToCatalog).not.toHaveBeenCalled();
+  });
+
+  it('does not ask when the engine cannot set connectors', async () => {
+    const dialog = await cutAndSave(['ping', 'cut_plane']);
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: de.splitSaveConfirmCatalog })).toBeEnabled());
+    expect(within(dialog).queryByRole('note')).toBeNull();
+  });
+
+  it('does not ask when only one part is saved', async () => {
+    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, commands: ['ping', 'cut_plane', 'add_connectors'] });
+    vi.mocked(splitter.cutPlane).mockResolvedValue(await withCaps());
+    open();
+    await screen.findByTestId('preview');
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
+    fireEvent.click(screen.getAllByRole('checkbox', { name: /Teil/ })[1]);
+    fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
+    const dialog = await screen.findByRole('dialog', { name: de.splitSaveTitleCatalog });
+    expect(within(dialog).queryByRole('note')).toBeNull();
   });
 });

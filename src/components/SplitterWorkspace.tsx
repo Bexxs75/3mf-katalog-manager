@@ -21,7 +21,7 @@ import { ColorSplitPanel } from './splitter/ColorSplitPanel';
 import { FitPanel, type FitPreview } from './splitter/FitPanel';
 import { fitPlanView } from '../lib/fitPlanView';
 import { ConnectorsPanel } from './splitter/ConnectorsPanel';
-import type { ConnectorMarker } from '../lib/connectorPlan';
+import { hasConnectorFaces, type ConnectorMarker } from '../lib/connectorPlan';
 import { MeshCheckPanel } from './splitter/MeshCheckPanel';
 import { PartCheckPanel } from './splitter/PartCheckPanel';
 import { useNumberFormat } from './splitter/useFormat';
@@ -130,12 +130,14 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const [lastResult, setLastResult] = useState<SplitOutput | null>(null);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   // The save dialog is open for the catalog or for an export; `done` answers the caller (button or leave guard).
-  const [saveDialog, setSaveDialog] = useState<{ target: 'catalog' | 'export'; done: (saved: boolean) => void } | null>(null);
+  const [saveDialog, setSaveDialog] = useState<{ target: 'catalog' | 'export'; done: (saved: boolean) => void; askConnectors: boolean } | null>(null);
   const [link, setLink] = useState(true);
   const [format, setFormat] = useState<PartFormat>('3mf');
   const [saving, setSaving] = useState<'catalog' | 'export' | null>(null);
   const [saveError, setSaveError] = useState<AppError | null>(null);
   const [saved, setSaved] = useState<SavedParts | null>(null);
+  // Results whose save dialog already asked about connectors (asked once per result).
+  const connectorHintShown = useRef(new Set<string>());
   const bodyRef = useRef<HTMLDivElement>(null);
   const runningRef = useRef(false);
   const resultHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -343,7 +345,10 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const save = (target: 'catalog' | 'export'): Promise<boolean> => {
     if (phase.kind !== 'result' || !chosen.size || saveDialog) return Promise.resolve(false);
     setSaveError(null);
-    return new Promise<boolean>(done => setSaveDialog({ target, done }));
+    // A plane cut saved without connectors asks once whether they should go on first.
+    const askConnectors = connectorsWorth && !connectorHintShown.current.has(phase.result.sessionId);
+    if (askConnectors) connectorHintShown.current.add(phase.result.sessionId);
+    return new Promise<boolean>(done => setSaveDialog({ target, done, askConnectors }));
   };
   const closeSaveDialog = (savedNow: boolean) => {
     saveDialog?.done(savedNow);
@@ -357,7 +362,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     setSaveError(null);
     if (target === 'catalog') setLink(choice.linkOriginal);
     const job = target === 'catalog'
-      ? saveSplitToCatalog(phase.result.sessionId, indices, format, { name: choice.name, folder: choice.folder, linkOriginal: choice.linkOriginal, bundleName: choice.bundleName })
+      ? saveSplitToCatalog(phase.result.sessionId, indices, '3mf', { name: choice.name, folder: choice.folder, linkOriginal: choice.linkOriginal, bundleName: choice.bundleName })
       : exportSplitParts(phase.result.sessionId, indices, format, { name: choice.name, folder: choice.folder });
     void job.then(done => {
       if (!done) { closeSaveDialog(false); return; }
@@ -390,10 +395,15 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
   // The main action and the way back are the same place for every tool; Enter and Esc trigger them.
   const resultPhase = phase.kind === 'result' && !running;
-  const canAddConnectors = phase.kind === 'result' && !connectorsLocked && !('files' in phase.result && phase.result.withConnectors);
+  const canAddConnectors = phase.kind === 'result' && !connectorsLocked && !('files' in phase.result && phase.result.withConnectors) && hasConnectorFaces(phase.result);
+  // Catalog parts only once: after saving, the button says so until there is a new result.
+  const savedToCatalog = !!saved?.fileIds.length;
+  // Connectors make sense on a plane cut into two or more parts that share cut faces, with an engine that sets them.
+  const connectorsWorth = phase.kind === 'result' && canAddConnectors && 'parts' in phase.result && chosen.size >= 2
+    && engine.status === 'ready' && engine.info.commands.includes('add_connectors');
   const planeReady = canCut && !!settings && geometry.status === 'ready';
   const primary: { label: Key; disabled: boolean; run: () => void } = resultPhase
-    ? { label: 'splitSaveToCatalog', disabled: !chosen.size || !!saving, run: () => void save('catalog') }
+    ? { label: savedToCatalog ? 'splitSavedToCatalogButton' : 'splitSaveToCatalog', disabled: !chosen.size || !!saving || savedToCatalog, run: () => void save('catalog') }
     : tool === 'plane' ? { label: 'splitRun', disabled: running || !planeReady, run: startCut }
       : { label: tool === 'connectors' ? 'splitSetConnectors' : tool === 'check' ? 'splitCheckModel' : 'splitRun', disabled: running || !!toolDisabled[tool] || toolsBlocked, run: () => toolActions.current[tool]?.() };
   const cancel: { label: Key; run: () => void } | null = running ? { label: 'splitCancelRun', run: () => void cancelSplit() }
@@ -495,7 +505,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
         </div>
 
         {resultPhase && <div role="group" aria-label={t('splitResultActions')} className="absolute right-3 top-3 z-10 flex flex-wrap items-center justify-end gap-2 max-w-[calc(100%-24px)]">
-          <fieldset className="m-0 px-1 h-8 border border-[var(--line-strong)] rounded-[3px] bg-[var(--panel)] shadow-sm flex items-center gap-1 text-small">
+          <fieldset title={t('splitFormat')} className="m-0 px-1 h-8 border border-[var(--line-strong)] rounded-[3px] bg-[var(--panel)] shadow-sm flex items-center gap-1 text-small">
             <legend className="sr-only">{t('splitFormat')}</legend>
             {(['3mf', 'stl'] as PartFormat[]).map(f => (
               <label key={f} className={`h-6 px-2 rounded-[2px] flex items-center gap-1 cursor-pointer font-semibold ${format === f ? 'bg-[var(--accent-soft)] text-[var(--ink)]' : 'text-[var(--ink-2)]'}`} title={t(f === '3mf' ? 'splitFormat3mfHint' : 'splitFormatStlHint')}>
@@ -609,9 +619,10 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             title={primaryReason ? t(primaryReason) : undefined} onClick={primary.run}>{resultPhase && <Icon name="save-parts" size={18} mono className="mr-1.5" />}{t(primary.label)}</button>
         </div>
       </aside>
-      {saveDialog && phase.kind === 'result' && <SplitSaveDialog target={saveDialog.target} sessionId={phase.result.sessionId} indices={[...chosen].sort((a, b) => a - b)} format={format}
+      {saveDialog && phase.kind === 'result' && <SplitSaveDialog target={saveDialog.target} sessionId={phase.result.sessionId} indices={[...chosen].sort((a, b) => a - b)} format={saveDialog.target === 'catalog' ? '3mf' : format}
         defaultName={defaultSaveName} defaultBundleName={modelStem} defaultLink={link} busy={!!saving}
-        error={saveError ? <SplitErrorText error={saveError} /> : null} onCancel={() => { setSaveError(null); closeSaveDialog(false); }} onConfirm={confirmSave} />}
+        error={saveError ? <SplitErrorText error={saveError} /> : null} onCancel={() => { setSaveError(null); closeSaveDialog(false); }} onConfirm={confirmSave}
+        onSetConnectors={saveDialog.askConnectors ? () => { setSaveError(null); closeSaveDialog(false); toConnectors(); } : undefined} />}
     </div>
   );
 }

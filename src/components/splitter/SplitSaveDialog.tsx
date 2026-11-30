@@ -36,6 +36,8 @@ interface Props {
   error: ReactNode;
   onCancel: () => void;
   onConfirm: (choice: SaveChoice) => void;
+  /** Set when the parts have no connectors yet but could take them: the dialog asks first and leads there. */
+  onSetConnectors?: () => void;
 }
 
 /**
@@ -44,7 +46,7 @@ interface Props {
  * name that exists (offering a free one) before anything is written. For the catalog it also says
  * that the original and the parts become a bundle, which can be switched off or named.
  */
-export function SplitSaveDialog({ target, sessionId, indices, format, defaultName, defaultBundleName, defaultLink, busy, error, onCancel, onConfirm }: Props) {
+export function SplitSaveDialog({ target, sessionId, indices, format, defaultName, defaultBundleName, defaultLink, busy, error, onCancel, onConfirm, onSetConnectors }: Props) {
   const t = useT();
   const id = useId();
   const [name, setName] = useState(defaultName);
@@ -91,6 +93,12 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
   return (
     <CatalogActionDialog title={t(catalog ? 'splitSaveTitleCatalog' : 'splitSaveTitleExport')} busy={busy} onClose={onCancel}>
       <form className="space-y-4" onSubmit={submit} aria-describedby={`${id}-explain`}>
+        {onSetConnectors && <div role="note" aria-labelledby={`${id}-conn`} className="space-y-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel-2)] px-3 py-2 text-small">
+          <p id={`${id}-conn`} className="m-0 font-semibold">{t('splitSaveNoConnectors')}</p>
+          <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitSaveNoConnectorsHint')}</p>
+          <button type="button" className={`${catalogActionButton} inline-flex items-center gap-1.5`} disabled={busy} onClick={onSetConnectors}>
+            <Icon name="split-connectors" size={16} />{t('splitSaveSetConnectors')}</button>
+        </div>}
         <p id={`${id}-explain`} className="m-0 text-small">{t(catalog ? 'splitSaveExplainCatalog' : 'splitSaveExplainExport').replace('{0}', original)}</p>
 
         <div>
@@ -146,7 +154,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
 
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className={catalogActionButton} disabled={busy} onClick={onCancel}>{t('splitCancel')}</button>
-          <button type="submit" className={`${primaryButton} inline-flex items-center gap-1.5`} disabled={!ready}>{catalog && <Icon name="save-parts" size={18} mono />}{t(catalog ? 'splitSaveConfirmCatalog' : 'splitSaveConfirmExport')}</button>
+          <button type="submit" className={`${primaryButton} inline-flex items-center gap-1.5`} disabled={!ready}>{catalog && <Icon name="save-parts" size={18} mono />}{t(onSetConnectors ? 'splitSaveAnyway' : catalog ? 'splitSaveConfirmCatalog' : 'splitSaveConfirmExport')}</button>
         </div>
       </form>
     </CatalogActionDialog>

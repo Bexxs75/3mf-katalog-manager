@@ -1,4 +1,4 @@
-import type { CapInfo, ConnectorSourcePart, FitResult, SplitOpArgs } from './api/splitter';
+import type { CapInfo, ConnectorSourcePart, FitResult, SplitOpArgs, SplitOutput } from './api/splitter';
 import type { Vec3 } from './splitPlanes';
 
 /** The three kinds the panel offers: a peg fixed to one part, a loose dowel, a ridge with groove. */
@@ -10,6 +10,16 @@ export const FIT_CLEARANCE_MM: Record<ConnectorFit, number> = { loose: 0.3, norm
 
 /** One cut face shared by two parts. `partA` gets the pegs (or the ridge). */
 export interface FacePair { capA: string; capB: string; partA: number; partB: number; areaMm2: number; normal: Vec3 }
+
+/** The parts of a result as the connector tools see them (file, part id, cut faces). */
+export function sourcePartsOf(source: SplitOutput | null): ConnectorSourcePart[] {
+  if (!source) return [];
+  if ('files' in source) return source.connectorParts.length ? source.connectorParts : source.files.map(file => ({ file, partId: null, caps: [] } as ConnectorSourcePart));
+  return source.parts.map((p): ConnectorSourcePart => ({ file: p.file ?? '', partId: p.partId ?? null, objectId: p.objectId, caps: p.caps ?? [] }));
+}
+
+/** Whether connectors can go onto a result at all: two of its parts share a cut face. */
+export const hasConnectorFaces = (source: SplitOutput | null): boolean => facePairs(sourcePartsOf(source)).length > 0;
 
 /**
  * Every face two parts share, listed once. Side A is the part that comes first, so a part
