@@ -13,7 +13,7 @@ vi.mock('../lib/api/addons');
 vi.mock('../lib/api/splitter');
 vi.mock('../lib/transport', () => ({ invoke: vi.fn() }));
 // What the backend says about simplifying the view (the header fields), per test.
-const decoded = vi.hoisted(() => ({ extra: {} as { sourceTriangles?: number; simplified?: boolean } }));
+const decoded = vi.hoisted(() => ({ extra: {} as { sourceTriangles?: number; simplified?: boolean; meshes?: unknown[] } }));
 vi.mock('../lib/parseModelGeometry', () => ({
   decodeModelGeometry: () => ({
     meshes: [{ position: new Float32Array([0, 0, 0, 20, 0, 0, 20, 10, 40, 0, 10, 40]), normal: null, index: new Uint32Array([0, 1, 2, 0, 2, 3]) }],
@@ -22,9 +22,12 @@ vi.mock('../lib/parseModelGeometry', () => ({
 }));
 // The 3D view is tested through its math; here it only has to receive the planes.
 vi.mock('./splitter/SplitPreview', () => ({
-  SplitPreview: ({ planes, selected, markers, fitParts, only, onOnly }: { planes: { origin: number[]; normal: number[] }[]; selected: number; markers?: unknown[]; fitParts?: unknown[]; only?: string | null; onOnly?: (v: 'a' | 'b' | null) => void }) => (
-    <div data-testid="preview" data-planes={JSON.stringify(planes)} data-selected={selected} data-markers={JSON.stringify(markers ?? null)} data-fit-parts={fitParts?.length ?? 0} data-only={String(only ?? null)}>
+  SplitPreview: ({ planes, selected, markers, fitParts, only, onOnly, figures }: { planes: { origin: number[]; normal: number[] }[]; selected: number; markers?: unknown[]; fitParts?: unknown[]; only?: string | null; onOnly?: (v: 'a' | 'b' | null) => void;
+    figures?: { ofMesh: (number | null)[]; chosen: Set<number> | null; hovered: number | null; onPick?: (id: number, add: boolean) => void } }) => (
+    <div data-testid="preview" data-planes={JSON.stringify(planes)} data-selected={selected} data-markers={JSON.stringify(markers ?? null)} data-fit-parts={fitParts?.length ?? 0} data-only={String(only ?? null)}
+      data-figures={figures ? JSON.stringify({ ofMesh: figures.ofMesh, chosen: figures.chosen && [...figures.chosen], hovered: figures.hovered }) : 'none'}>
       {onOnly && <button type="button" onClick={() => onOnly('b')}>only-b</button>}
+      {figures?.onPick && <button type="button" onClick={() => figures.onPick!(4, false)}>pick-4</button>}
     </div>
   ),
 }));
@@ -546,5 +549,60 @@ describe('guard and control for the surrounding area', () => {
     fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
     fireEvent.click(await screen.findByRole('button', { name: de.splitShowInCatalog }));
     expect(onShowInCatalog).toHaveBeenCalledWith(['9', '10']);
+  });
+});
+
+describe('SplitterWorkspace with several figures in the file', () => {
+  const figureInfo: addons.EngineInfo = { ...info, commands: ['ping', 'cut_plane', 'list_objects', 'select_objects'] };
+  // Figure 3 from x 0 to 20, figure 4 from x 100 to 120; both 40 mm high.
+  const twoFigures = [
+    { position: new Float32Array([0, 0, 0, 20, 0, 0, 20, 10, 40]), normal: null, index: new Uint32Array([0, 1, 2]), objectId: 3 },
+    { position: new Float32Array([100, 0, 0, 120, 0, 0, 120, 10, 40]), normal: null, index: new Uint32Array([0, 1, 2]), objectId: 4 },
+  ];
+  beforeEach(() => {
+    decoded.extra = { meshes: twoFigures };
+    vi.mocked(splitter.listSplitFigures).mockReset().mockResolvedValue([{ objectId: 3, name: 'Kopf', plate: 1 }, { objectId: 4, name: 'Sockel', plate: 1 }]);
+  });
+
+  it('lists the figures, and a cut of one figure sends only that one', async () => {
+    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue(figureInfo);
+    vi.mocked(splitter.cutPlane).mockResolvedValue(result);
+    open();
+    const kopf = await screen.findByRole('checkbox', { name: /Kopf/ });
+    expect(splitter.listSplitFigures).toHaveBeenCalledWith('7');
+    expect(kopf).toBeChecked();
+    expect(screen.getByTestId('preview').dataset.figures).toBe(JSON.stringify({ ofMesh: [3, 4], chosen: null, hovered: null }));
+    // The whole model: the plane in the middle of everything.
+    await waitFor(() => expect(planesOf()[0].origin).toEqual([60, 5, 20]));
+    fireEvent.click(kopf);
+    // Only the base is left: the plane moves into it, the view shows the head faint.
+    await waitFor(() => expect(planesOf()[0].origin).toEqual([110, 5, 20]));
+    expect(JSON.parse(screen.getByTestId('preview').dataset.figures!).chosen).toEqual([4]);
+    expect(screen.getByRole('checkbox', { name: /Sockel/ })).toBeDisabled();
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    expect(splitter.cutPlane).toHaveBeenCalledWith('7', [{ origin: [110, 5, 20], normal: [0, 0, 1] }], true, expect.any(Function), [4]);
+  });
+
+  it('a click on a figure in the view chooses it, and the tools work on it', async () => {
+    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue(figureInfo);
+    open();
+    await screen.findByRole('checkbox', { name: /Kopf/ });
+    fireEvent.click(await screen.findByRole('button', { name: 'pick-4' }));
+    expect(screen.getByRole('checkbox', { name: /Kopf/ })).not.toBeChecked();
+    goTo(de.splitToolCheck);
+    fireEvent.click(screen.getByRole('button', { name: de.splitCheckModel }));
+    await waitFor(() => expect(splitter.runSplitOp).toHaveBeenCalledWith('7', 'check_mesh', {}, expect.any(Function), [4]));
+    // Back to all figures: the tools get the whole file again.
+    fireEvent.click(screen.getByRole('button', { name: de.splitFiguresAll }));
+    expect(screen.getByRole('checkbox', { name: /Kopf/ })).toBeChecked();
+  });
+
+  it('an older engine without the figure commands offers no choice', async () => {
+    open();
+    await screen.findByTestId('preview');
+    await waitFor(() => expect(planesOf()[0].origin).toEqual([60, 5, 20]));
+    expect(splitter.listSplitFigures).not.toHaveBeenCalled();
+    expect(screen.queryByRole('checkbox', { name: /Kopf/ })).toBeNull();
+    expect(screen.getByTestId('preview').dataset.figures).toBe('none');
   });
 });

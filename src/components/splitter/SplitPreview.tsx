@@ -32,8 +32,27 @@ export interface PaintView {
   onPick?: (filament: number) => void;
 }
 
+/** The figures of a file with several: the chosen ones are worked on, the others are drawn faint. */
+export interface FigureView {
+  /** Figure (object id) of every mesh, in `meshes` order; null for a mesh of no figure. */
+  ofMesh: (number | null)[];
+  /** The chosen figures; `null` means all. */
+  chosen: ReadonlySet<number> | null;
+  /** Outlined: the figure under the pointer, here or in the list. */
+  hovered: number | null;
+  onHover?: (id: number | null) => void;
+  /** A click (not a drag) on a figure; `add` with Ctrl, Shift or Cmd held. */
+  onPick?: (id: number, add: boolean) => void;
+}
+
+/** Up to this many triangles the view finds the figure under the pointer while it moves. */
+const HOVER_PICK_TRIANGLES = 300_000;
+
 interface Props {
   paint?: PaintView;
+  figures?: FigureView;
+  /** What the camera frames and the floor covers, when it is more than `box` (the chosen figures). */
+  viewBox?: Box;
   /** `side` is the part's side of the first plane (1 = A, -1 = B) when the result came from planes. */
   resultParts?: { index: number; firstMesh: number; meshCount: number; direction: Vec3; side?: number }[];
   highlighted?: number | null;
@@ -176,7 +195,7 @@ function vec(v: THREE.Vector3): Vec3 { return [v.x, v.y, v.z]; }
  * cap. While the plane form is open the selected plane carries an arrow that can
  * be dragged along its axis, and the preview itself takes the arrow keys.
  */
-export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted, paint, markers, fitParts, fitBed, only = null, onOnly }: Props) {
+export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, showCaps, resultParts, highlighted, paint, figures, markers, fitParts, fitBed, only = null, onOnly }: Props) {
   const t = useT();
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -205,6 +224,10 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
   const painted = !!paint && !resultParts && planes.length === 0 && paint.palette.length > 0 && meshes.some(m => m.groups?.length);
   const pick = useRef<{ painted: boolean; palette: GeometryColor[]; onPick?: (filament: number) => void }>({ painted: false, palette: [] });
   pick.current = { painted, palette: paint?.palette ?? [], onPick: paint?.onPick };
+  const figurePick = useRef<{ onPick?: FigureView['onPick']; onHover?: FigureView['onHover'] }>({});
+  figurePick.current = { onPick: figures?.onPick, onHover: figures?.onHover };
+  // The camera and floor follow the whole model; `box` may be only the chosen figures.
+  const viewFrame = viewBox ?? box;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -232,7 +255,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     // Same orientation as the catalog viewer: Z-up model, turntable around its upright axis.
     const root = new THREE.Group();
     root.rotateX(-Math.PI / 2);
-    const center = centerOf(box);
+    const center = centerOf(viewFrame);
     root.position.set(0, 0, 0);
     const inner = new THREE.Group();
     inner.position.set(-center[0], -center[1], -center[2]);
@@ -257,7 +280,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       return geometry;
     });
 
-    const size = sizeOf(box);
+    const size = sizeOf(viewFrame);
     const radius = Math.max(size[0], size[1], size[2], 1) * 0.9;
     const distance = radius / Math.sin((camera.fov * Math.PI) / 360);
     camera.position.set(...modelToWorld(viewDirection('iso'))).multiplyScalar(distance * 1.39);
@@ -324,16 +347,50 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       const start = press;
       press = null;
       const { painted: active, palette, onPick } = pick.current;
-      if (!start || !active || !onPick || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return;
+      const { onPick: onFigure } = figurePick.current;
+      if (!start || (!(active && onPick) && !onFigure) || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return;
       ray(event);
       dynamic.updateMatrixWorld(true);
-      const hit = raycaster.intersectObjects(dynamic.children, true).find(h => h.object.userData.paintMesh && h.faceIndex != null);
+      // The nearest model surface: a faint figure in front of a painted one takes the click.
+      const hit = raycaster.intersectObjects(dynamic.children, true).find(h => h.faceIndex != null && (h.object.userData.paintMesh || typeof h.object.userData.figure === 'number'));
       if (!hit) return;
-      const first = hit.faceIndex! * 3;
-      const range = (hit.object as THREE.Mesh).geometry.groups.find(g => first >= g.start && first < g.start + g.count);
-      const filament = range && range.materialIndex ? palette[range.materialIndex - 1]?.filament : undefined;
-      if (filament !== undefined) onPick(filament);
+      if (active && onPick && hit.object.userData.paintMesh) {
+        const first = hit.faceIndex! * 3;
+        const range = (hit.object as THREE.Mesh).geometry.groups.find(g => first >= g.start && first < g.start + g.count);
+        const filament = range && range.materialIndex ? palette[range.materialIndex - 1]?.filament : undefined;
+        if (filament !== undefined) { onPick(filament); return; }
+      }
+      if (onFigure && typeof hit.object.userData.figure === 'number') onFigure(hit.object.userData.figure, event.ctrlKey || event.shiftKey || event.metaKey);
     };
+    // The figure under the pointer, looked up once per frame and only for models small enough.
+    const pickable = meshes.reduce((sum, mesh) => sum + mesh.index.length / 3, 0) <= HOVER_PICK_TRIANGLES;
+    let hoverFrame = 0;
+    let hoverEvent: PointerEvent | null = null;
+    let hoverId: number | null = null;
+    const setHover = (next: number | null) => {
+      if (next === hoverId) return;
+      hoverId = next;
+      figurePick.current.onHover?.(next);
+    };
+    const findHover = () => {
+      hoverFrame = 0;
+      const event = hoverEvent;
+      if (!event || !figurePick.current.onHover) return;
+      ray(event);
+      dynamic.updateMatrixWorld(true);
+      const hit = raycaster.intersectObjects(dynamic.children, true).find(h => h.faceIndex != null && typeof h.object.userData.figure === 'number');
+      const next = hit ? hit.object.userData.figure as number : null;
+      setHover(next);
+      container.style.cursor = next !== null && figurePick.current.onPick ? 'pointer' : '';
+    };
+    const hoverFigure = (event: PointerEvent) => {
+      if (!pickable || !figurePick.current.onHover) return false;
+      hoverEvent = event;
+      if (!hoverFrame) hoverFrame = requestAnimationFrame(findHover);
+      return true;
+    };
+    const onLeave = () => { if (hoverFrame) cancelAnimationFrame(hoverFrame); hoverFrame = 0; hoverEvent = null; setHover(null); };
+    container.addEventListener('pointerleave', onLeave);
     renderer.domElement.addEventListener('pointerdown', onPressStart);
     renderer.domElement.addEventListener('pointerup', onPressEnd);
 
@@ -372,7 +429,10 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     };
     const onPointerMove = (event: PointerEvent) => {
       if (!drag) {
-        if (event.buttons === 0) container.style.cursor = overHandle(event) ? 'grab' : '';
+        if (event.buttons === 0) {
+          if (overHandle(event)) container.style.cursor = 'grab';
+          else if (!hoverFigure(event)) container.style.cursor = '';
+        }
         return;
       }
       if (event.pointerId !== drag.pointerId) return;
@@ -407,7 +467,9 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       container.removeEventListener('pointermove', onPointerMove, true);
       container.removeEventListener('pointerup', endDrag, true);
       container.removeEventListener('pointercancel', endDrag, true);
+      container.removeEventListener('pointerleave', onLeave);
       if (frame) cancelAnimationFrame(frame);
+      if (hoverFrame) cancelAnimationFrame(hoverFrame);
       observer?.disconnect();
       stop();
       controls.removeEventListener?.('change', invalidate);
@@ -422,7 +484,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       container.removeChild(renderer.domElement);
       sceneRef.current = null;
     };
-  }, [meshes, box]);
+  }, [meshes, viewFrame]);
 
   // Parts, planes and outlines follow every edit without rebuilding the renderer.
   useEffect(() => {
@@ -440,6 +502,11 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     const capColour = colour(container, '--ink-2', '#777777');
     const size = sizeOf(box);
     const extent = Math.max(size[0], size[1], size[2], 1) * 1.25;
+    // Only the chosen figures are cut, coloured and planned; the others are drawn faint further down.
+    const figureOf = (i: number) => figures?.ofMesh[i] ?? null;
+    const isActive = (i: number) => { const f = figureOf(i); return f === null || !figures?.chosen || figures.chosen.has(f); };
+    const activeMeshes = meshes.filter((_, i) => isActive(i));
+    const hoveredFigure = figures?.hovered ?? null;
 
     // Every non-empty piece of the box is one part; with too many, only the selected plane divides the preview.
     let previewPlanes = fitted ? [] : planes;
@@ -471,10 +538,11 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
           group.matrixAutoUpdate = false;
           group.matrix.copy(place);
         }
-        for (const geometry of ctx.geometries) {
+        ctx.geometries.forEach((geometry, i) => {
+          if (!isActive(i)) return;
           group.add(new THREE.Mesh(geometry, surface));
           if (part.clips.length) group.add(new THREE.Mesh(geometry, inside));
-        }
+        });
         ctx.dynamic.add(group);
         if (labelLayer) {
           const element = document.createElement('span');
@@ -521,7 +589,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         ctx.dynamic.add(group);
       }
     } else {
-      const anchors = cells.length > 1 ? cellAnchors(cells, previewPlanes, meshes.map(m => m.position)) : [];
+      const anchors = cells.length > 1 ? cellAnchors(cells, previewPlanes, activeMeshes.map(m => m.position)) : [];
       const shade = { a: 0, b: 0 };
       // The model's own colours; the chosen (or hovered) colour stays strong, the others fade.
       const focus = paint?.hovered ?? paint?.selected ?? null;
@@ -551,14 +619,19 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         const surface = new THREE.MeshStandardMaterial({ color: tone, roughness: 0.55, metalness: 0.05, flatShading: true, clippingPlanes: clipping, side: THREE.FrontSide });
         // Back faces seen through an opening stand in for the cap that closes it.
         const inside = new THREE.MeshBasicMaterial({ color: capColour, clippingPlanes: clipping, side: THREE.BackSide });
+        // The figure under the pointer glows in the accent colour.
+        const lit = hoveredFigure !== null && !paintMaterials ? surface.clone() : null;
+        if (lit) { lit.emissive = accent.clone(); lit.emissiveIntensity = 0.45; }
         const group = new THREE.Group();
         group.position.copy(offset);
-        for (const geometry of ctx.geometries) {
-          const mesh = new THREE.Mesh(geometry, paintMaterials ?? surface);
+        ctx.geometries.forEach((geometry, i) => {
+          if (!isActive(i)) return;
+          const mesh = new THREE.Mesh(geometry, paintMaterials ?? (lit && figureOf(i) === hoveredFigure ? lit : surface));
           mesh.userData.paintMesh = !!paintMaterials;
+          if (figures) mesh.userData.figure = figureOf(i);
           group.add(mesh);
           if (showCaps && sides.length) group.add(new THREE.Mesh(geometry, inside));
-        }
+        });
         ctx.dynamic.add(group);
         if (labelLayer && anchors[n]) {
           const element = document.createElement('span');
@@ -594,7 +667,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         const triangles = meshes.reduce((sum, mesh) => sum + mesh.index.length / 3, 0);
         const points: number[] = [];
         if (!dragging || triangles <= OUTLINE_WHILE_DRAGGING_LIMIT) {
-          for (const mesh of meshes) points.push(...sectionSegments(mesh.position, mesh.index, plane));
+          for (const mesh of activeMeshes) points.push(...sectionSegments(mesh.position, mesh.index, plane));
         }
         if (points.length) {
           const outline = new THREE.BufferGeometry();
@@ -619,6 +692,20 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       }
     });
 
+    if (figures && !resultParts && !(fitted && fitBed?.on)) {
+      // Figures that are not chosen: faint and uncut, so the chosen ones stand out where they sit.
+      const faint = (tint: THREE.Color, opacity: number) => new THREE.MeshStandardMaterial({ color: tint, transparent: true, opacity, depthWrite: false, roughness: 0.7, metalness: 0, flatShading: true, side: THREE.FrontSide });
+      const ghost = faint(colour(container, '--ink-2', '#888888'), 0.3);
+      const ghostLit = faint(accent, 0.5);
+      ctx.geometries.forEach((geometry, i) => {
+        if (isActive(i)) return;
+        const mesh = new THREE.Mesh(geometry, figureOf(i) === hoveredFigure ? ghostLit : ghost);
+        mesh.userData.figure = figureOf(i);
+        mesh.renderOrder = 1;
+        ctx.dynamic.add(mesh);
+      });
+    }
+
     if (markers?.length && !fitBed?.on) {
       // A disc of the connector's real size on the face plus a dot that stays visible edge-on.
       const fill = new THREE.MeshBasicMaterial({ color: colour(container, '--ink', '#222222'), transparent: true, opacity: 0.8, depthTest: false, side: THREE.DoubleSide });
@@ -640,7 +727,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     }
 
     if (bed && !resultParts && !fitted) {
-      const outline = new THREE.BufferGeometry().setFromPoints(bedOutline(bed, box).map(p => new THREE.Vector3(...p)));
+      const outline = new THREE.BufferGeometry().setFromPoints(bedOutline(bed, viewFrame).map(p => new THREE.Vector3(...p)));
       const loop = new THREE.LineLoop(outline, new THREE.LineDashedMaterial({ color: colour(container, '--ink-3', '#888888'), dashSize: 4, gapSize: 3 }));
       loop.computeLineDistances();
       loop.userData.ownGeometry = true;
@@ -654,6 +741,11 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
     for (const [dx, dy, dz] of offsets.length ? offsets : [[0, 0, 0] as Vec3]) {
       lowest.expandByPoint(new THREE.Vector3(box.min[0] + dx, box.min[1] + dy, box.min[2] + dz));
       lowest.expandByPoint(new THREE.Vector3(box.max[0] + dx, box.max[1] + dy, box.max[2] + dz));
+    }
+    // The faint figures stand on the same floor.
+    if (viewFrame !== box && !resultParts && !(fitted && fitBed?.on)) {
+      lowest.expandByPoint(new THREE.Vector3(...viewFrame.min));
+      lowest.expandByPoint(new THREE.Vector3(...viewFrame.max));
     }
     if (!lowest.isEmpty()) {
       // Model space (Z up) to the Y-up world through the model group's transform.
@@ -671,7 +763,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       ctx.frameScale = frameScale;
     }
     ctx.invalidate();
-  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, sideColours, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts, fitBed?.on, fitBed?.plates, fitBed?.plateStride, fitBed?.outline?.width, fitBed?.outline?.depth, fitBed?.outline?.round, only]);
+  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, sideColours, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts, fitBed?.on, fitBed?.plates, fitBed?.plateStride, fitBed?.outline?.width, fitBed?.outline?.depth, fitBed?.outline?.round, only, viewFrame, figures?.ofMesh, figures?.chosen, figures?.hovered]);
 
   const showView = (view: PreviewView) => {
     const ctx = sceneRef.current;

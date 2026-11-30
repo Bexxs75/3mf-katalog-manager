@@ -181,6 +181,76 @@ pub(crate) fn run_request(
     Ok(answer)
 }
 
+/// The figures the window chose (`objectIds`), checked: a few distinct ids, or none for "all".
+pub(crate) fn figure_ids(ids: Option<Vec<u32>>) -> CmdResult<Vec<u32>> {
+    let mut ids = ids.unwrap_or_default();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.len() > MAX_FIGURES {
+        return Err(CmdError::coded(ErrorCode::ReqInvalidArguments));
+    }
+    Ok(ids)
+}
+
+/// Most figures one request may name; files with more are worked on whole.
+pub(crate) const MAX_FIGURES: usize = 4096;
+
+/// The engine input limited to the figures `object_ids`: the engine writes a 3MF with only those
+/// into `work_dir/figures`, and the operation reads that file. With no ids, or for a mesh file
+/// (one figure), the input stays as it is.
+pub(crate) fn input_for_figures(
+    program: &Path,
+    input: &Path,
+    work_dir: &Path,
+    object_ids: &[u32],
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(super::SplitProgress),
+) -> CmdResult<PathBuf> {
+    let is_3mf = input
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("3mf"));
+    if object_ids.is_empty() || !is_3mf {
+        return Ok(input.to_path_buf());
+    }
+    let dir = work_dir.join("figures");
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
+    })?;
+    let args = json!(splitter_protocol::SelectObjectsArgs {
+        input: input.to_string_lossy().into_owned(),
+        output_dir: dir.to_string_lossy().into_owned(),
+        object_ids: object_ids.to_vec(),
+    });
+    let answer = run_request(program, cmd::SELECT_OBJECTS, args, cancel, progress)?;
+    let done: splitter_protocol::SelectObjectsResult = serde_json::from_value(answer)
+        .map_err(|_| super::split_error(None, ClientError::Protocol(cmd::SELECT_OBJECTS.into())))?;
+    let file = dir.join(&done.file);
+    if !plain_name(&done.file) || !file.is_file() {
+        return Err(super::split_error(
+            None,
+            ClientError::Protocol(cmd::SELECT_OBJECTS.into()),
+        ));
+    }
+    Ok(file)
+}
+
+/// The figures of the model file (3MF build objects) as the engine names them; one entry for a
+/// mesh file. Read-only.
+pub(crate) fn list_figures(
+    program: &Path,
+    input: &Path,
+    cancel: &AtomicBool,
+) -> CmdResult<Vec<splitter_protocol::ObjectInfo>> {
+    let args = json!(splitter_protocol::ListObjectsArgs {
+        input: input.to_string_lossy().into_owned(),
+    });
+    let answer = run_request(program, cmd::LIST_OBJECTS, args, cancel, &mut |_| {})?;
+    let listed: splitter_protocol::ListObjectsResult = serde_json::from_value(answer)
+        .map_err(|_| super::split_error(None, ClientError::Protocol(cmd::LIST_OBJECTS.into())))?;
+    Ok(listed.objects)
+}
+
 /// The `printer` argument from a catalog printer: the engine plans with the same
 /// bed shape, size and keep-out zones the printer manager shows.
 pub(crate) fn printer_spec(conn: &Connection, printer_id: &str) -> CmdResult<Value> {

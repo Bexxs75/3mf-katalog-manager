@@ -28,6 +28,7 @@ mod ops_check_mesh;
 mod ops_colorsplit;
 mod ops_fit_to_printer;
 mod ops_mesh;
+mod ops_objects;
 mod ops_repair_mesh;
 mod ops_simplify_mesh;
 mod ops_smooth_paint;
@@ -358,6 +359,28 @@ impl Session {
                     Err(e) => self.out.error(Some(id), e),
                 };
             }
+            cmd::LIST_OBJECTS => {
+                return match args::<splitter_protocol::ListObjectsArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_objects::list(args, max, cancel, progress)
+                        })
+                    }
+                    Err(e) => self.out.error(Some(id), e),
+                };
+            }
+            cmd::SELECT_OBJECTS => {
+                return match args::<splitter_protocol::SelectObjectsArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_objects::select(args, max, cancel, progress)
+                        })
+                    }
+                    Err(e) => self.out.error(Some(id), e),
+                };
+            }
             cmd::ANALYZE_COLORS => {
                 return match args::<splitter_protocol::AnalyzeColorsArgs>(raw) {
                     Ok(args) => {
@@ -452,6 +475,8 @@ impl Session {
             cmd::SIMPLIFY_MESH,
             cmd::ADD_CONNECTORS,
             cmd::PLAN_CONNECTORS,
+            cmd::LIST_OBJECTS,
+            cmd::SELECT_OBJECTS,
         ]
         .iter()
         .map(|c| c.to_string())

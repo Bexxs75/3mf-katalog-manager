@@ -56,6 +56,9 @@ pub struct RenderMesh {
     pub indices: Vec<[u32; 3]>,
     pub normals: Option<Vec<[f32; 3]>>,
     pub object_name: Option<String>,
+    /// Object id of the build item this mesh belongs to (3MF): every mesh of one figure has the
+    /// same id, the one the splitter engine names that figure by.
+    pub build_object: Option<u32>,
     pub plate: Option<u32>,
     pub plate_name: Option<String>,
     pub groups: Vec<RenderGroup>,

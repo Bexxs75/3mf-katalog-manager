@@ -258,6 +258,30 @@ pub(crate) fn run_cut(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(SplitProgress),
 ) -> CmdResult<CutPlaneResult> {
+    run_cut_figures(
+        program,
+        source,
+        work_dir,
+        planes,
+        cap,
+        &[],
+        cancel,
+        progress,
+    )
+}
+
+/// [`run_cut`] on the figures `object_ids` of the model only (none: the whole model).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_cut_figures(
+    program: &Path,
+    source: &Path,
+    work_dir: &Path,
+    planes: Vec<CutPlane>,
+    cap: bool,
+    object_ids: &[u32],
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(SplitProgress),
+) -> CmdResult<CutPlaneResult> {
     let out = work_dir.join("out");
     std::fs::create_dir_all(&out).map_err(|e| {
         CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
@@ -268,6 +292,7 @@ pub(crate) fn run_cut(
         total: None,
     });
     let input = engine_input(source, work_dir)?;
+    let input = ops::input_for_figures(program, &input, work_dir, object_ids, cancel, progress)?;
     if cancel.load(Ordering::Relaxed) {
         return Err(CmdError::expected("cancelled"));
     }
@@ -330,9 +355,11 @@ pub async fn splitter_cut_plane(
     file_id: String,
     planes: Vec<CutPlane>,
     cap: Option<bool>,
+    object_ids: Option<Vec<u32>>,
     on_progress: Channel<SplitProgress>,
 ) -> CmdResult<SplitResultDto> {
     check_planes(&planes)?;
+    let object_ids = ops::figure_ids(object_ids)?;
     let id: i64 = file_id
         .parse()
         .map_err(|_| CmdError::coded(ErrorCode::InvalidCatalogId))?;
@@ -361,12 +388,13 @@ pub async fn splitter_cut_plane(
     let cap = cap.unwrap_or(true);
     let work_dir = dir.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        run_cut(
+        run_cut_figures(
             &program,
             &source,
             &work_dir,
             planes,
             cap,
+            &object_ids,
             &cancel,
             &mut |p| {
                 let _ = on_progress.send(p);
@@ -479,10 +507,14 @@ pub async fn splitter_run(
     file_id: String,
     op: String,
     args: serde_json::Value,
+    object_ids: Option<Vec<u32>>,
     on_progress: Channel<SplitProgress>,
 ) -> CmdResult<SplitRunDto> {
     let (command, output) =
         ops::operation(&op).ok_or_else(|| CmdError::coded(ErrorCode::ReqInvalidArguments))?;
+    let object_ids = ops::figure_ids(object_ids)?;
+    // Figures limit the opened model only, never files of an earlier result the window names.
+    let names_input = args.get("input").is_some();
     let id: i64 = file_id
         .parse()
         .map_err(|_| CmdError::coded(ErrorCode::InvalidCatalogId))?;
@@ -544,7 +576,18 @@ pub async fn splitter_run(
             {
                 None
             } else {
-                Some(engine_input(&source, &work_dir)?)
+                let input = engine_input(&source, &work_dir)?;
+                let figures: &[u32] = if names_input { &[] } else { &object_ids };
+                Some(ops::input_for_figures(
+                    &program,
+                    &input,
+                    &work_dir,
+                    figures,
+                    &cancel,
+                    &mut |p| {
+                        let _ = on_progress.send(p);
+                    },
+                )?)
             };
             let args = ops::engine_args(args, output, input.as_deref(), &run_out, "painted.3mf")?;
             let answer = ops::run_request(&program, command, args, &cancel, &mut |p| {
@@ -612,6 +655,43 @@ pub async fn splitter_run(
         files,
         file_info,
     })
+}
+
+/// The figures (build objects) of the model `file_id` as the engine names them, for choosing which
+/// of them the window works on. Empty for formats other than 3MF (one figure, nothing to choose)
+/// and for an engine that cannot limit an operation to figures.
+#[tauri::command]
+pub async fn splitter_list_objects(
+    state: State<'_, AppState>,
+    environment: State<'_, RuntimeEnvironment>,
+    file_id: String,
+) -> CmdResult<Vec<splitter_protocol::ObjectInfo>> {
+    let id: i64 = file_id
+        .parse()
+        .map_err(|_| CmdError::coded(ErrorCode::InvalidCatalogId))?;
+    let source = {
+        let conn = lock_db(&state)?;
+        let file = db::get_file(&conn, id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| CmdError::coded(ErrorCode::ModelNotFoundOrTrashed))?;
+        PathBuf::from(file.current_path())
+    };
+    if !has_extension(&source, "3mf") {
+        return Ok(Vec::new());
+    }
+    if !source.is_file() {
+        return Err(CmdError::coded_with(
+            ErrorCode::FileMissingOnDisk,
+            [source.to_string_lossy()],
+        ));
+    }
+    let program = engine_program(&environment)?;
+    // Read-only and independent of a running cut: it neither takes nor cancels the busy flag.
+    tauri::async_runtime::spawn_blocking(move || {
+        ops::list_figures(&program, &source, &AtomicBool::new(false))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

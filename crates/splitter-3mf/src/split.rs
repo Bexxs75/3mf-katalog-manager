@@ -202,7 +202,7 @@ fn clean_name(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }
 
-fn reachable(doc: &Document, start: &[(String, u32)]) -> BTreeSet<(String, u32)> {
+pub(crate) fn reachable(doc: &Document, start: &[(String, u32)]) -> BTreeSet<(String, u32)> {
     let mut seen: BTreeSet<(String, u32)> = BTreeSet::new();
     let mut todo: Vec<(String, u32)> = start.to_vec();
     while let Some((path, id)) = todo.pop() {

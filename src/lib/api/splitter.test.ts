@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { invoke } from '../transport';
-import { getSplitGeometry, getSplitterModelGeometry, runSplitOp } from './splitter';
+import { cutPlane, getSplitGeometry, getSplitterModelGeometry, listSplitFigures, runSplitOp } from './splitter';
 vi.mock('../transport', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ Channel: class { onmessage = () => {}; } }));
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
@@ -39,4 +39,18 @@ it('loads the model for the splitter view through its own command, never on the 
   vi.stubEnv('VITE_TARGET', 'web');
   await expect(getSplitterModelGeometry('42')).rejects.toEqual({ message: 'addonUnavailable', expected: true });
   expect(invoke).not.toHaveBeenCalled();
+});
+
+it('limits a cut or an operation to figures only when some are chosen, and lists the figures', async () => {
+  vi.mocked(invoke).mockReset().mockResolvedValue([]);
+  await cutPlane('7', [], true, () => {}, [4]);
+  expect(invoke).toHaveBeenLastCalledWith('splitter_cut_plane', expect.objectContaining({ fileId: '7', objectIds: [4] }));
+  await cutPlane('7', [], true, () => {}, []);
+  expect(vi.mocked(invoke).mock.lastCall?.[1]).not.toHaveProperty('objectIds');
+  await runSplitOp('7', 'check_mesh', {}, () => {}, [3, 6]);
+  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'check_mesh', objectIds: [3, 6] }));
+  await runSplitOp('7', 'check_mesh', {}, () => {});
+  expect(vi.mocked(invoke).mock.lastCall?.[1]).not.toHaveProperty('objectIds');
+  await listSplitFigures('7');
+  expect(invoke).toHaveBeenLastCalledWith('splitter_list_objects', { fileId: '7' });
 });

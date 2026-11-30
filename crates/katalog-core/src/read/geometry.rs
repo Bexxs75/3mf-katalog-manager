@@ -146,6 +146,9 @@ pub fn encode_render_meshes_with(
             if let Some(name) = &m.object_name {
                 header["objectName"] = name.clone().into();
             }
+            if let Some(id) = m.build_object {
+                header["objectId"] = id.into();
+            }
             if !m.groups.is_empty() {
                 header["groups"] = serde_json::json!(m
                     .groups

@@ -1062,3 +1062,33 @@ fn origin_record_falls_back_to_the_settings_and_works_without_them() {
             || text.contains("<metadata name=\"splitter:origin\" preserve=\"1\">{\"v\":1")
     );
 }
+
+#[test]
+fn retain_objects_keeps_one_figure_of_a_bambu_project() {
+    let d = doc(&bambu_project());
+    let kept = splitter_3mf::select::retain_objects(d, &[4].into_iter().collect()).unwrap();
+    let again = doc(&kept.write().unwrap());
+    let objects = again.build_objects().unwrap();
+    assert_eq!(objects.len(), 1);
+    assert_eq!(objects[0].object_id, 4);
+    assert_eq!(objects[0].name.as_deref(), Some("Keil"));
+    // The plate of the kept figure stays, the other figure's model part is gone with its records.
+    assert_eq!(objects[0].plate, Some(2));
+    assert!(!again.package.contains("3D/Objects/object_1.model"));
+    assert!(again.package.contains("3D/Objects/object_2.model"));
+    let settings = String::from_utf8(
+        again
+            .package
+            .get("Metadata/model_settings.config")
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(!settings.contains("Würfel"));
+    assert!(settings.contains("Keil"));
+    assert!(
+        !String::from_utf8_lossy(again.package.get("3D/_rels/3dmodel.model.rels").unwrap())
+            .contains("object_1.model")
+    );
+    assert_eq!(check_consistency(&again), Vec::<String>::new());
+}
