@@ -3005,6 +3005,7 @@ export interface Translations {
   splitPaintNeedsEngine: string;
   splitPaintSeedMissed: string;
   splitPaintColorsNotWritten: string;
+  splitPaintListCreated: string;
   splitSuffixPainted: string;
   splitterErrPaintStrokes: string;
   splitterErrPaintTooFine: string;
@@ -3019,7 +3020,7 @@ export interface Translations {
   splitResultActions: string;
   splitterPickFromCatalog: string;
   splitterEmptyOrHint: string;
-  splitterPickCount: string;
+  splitterPickCount: PluralForms;
   splitPlaneIntro: string;
   splitPlaneIntroMany: string;
   splitPlanesLegend: string;
@@ -3080,7 +3081,7 @@ export interface Translations {
   splitStageCut: string;
   splitStageWrite: string;
   splitFailedTitle: string;
-  splitResultTitle: string;
+  splitResultTitle: PluralForms;
   splitResultHint: string;
   splitResultNotExact: string;
   splitPartName: string;
@@ -3126,8 +3127,8 @@ export interface Translations {
   splitResultNamesHint: string;
   splitSavingCatalog: string;
   splitSavingExport: string;
-  splitSavedCatalog: string;
-  splitSavedCatalogBundle: string;
+  splitSavedCatalog: PluralForms;
+  splitSavedCatalogBundle: PluralForms;
   splitSavedExport: string;
   splitColorIntro: string;
   splitColorMethod: string;

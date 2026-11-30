@@ -78,6 +78,26 @@ pub fn read_slicer_colors<R: Read + Seek>(archive: &mut ZipArchive<R>) -> (Slice
     (colors, bytes)
 }
 
+/// Every filament slot of a Bambu Studio / OrcaSlicer project, used or not, in slot order
+/// (`filament` = slot number). Tools that offer the slots to choose from (the splitter's paint
+/// palette) need the unused ones too, which the render palette leaves out. Empty when the file
+/// is no such project or cannot be read; slots without a usable colour are skipped.
+pub fn project_filaments(path: &std::path::Path) -> Vec<RenderColor> {
+    let Ok(file) = crate::safe_file::open_regular(path) else {
+        return Vec::new();
+    };
+    let Ok(mut archive) = ZipArchive::new(std::io::BufReader::new(file)) else {
+        return Vec::new();
+    };
+    super::container::read_entry_to_string(
+        &mut archive,
+        PROJECT_SETTINGS_PATH,
+        super::container::MAX_CONFIG_XML_BYTES,
+    )
+    .map(|json| parse_filament_colors(&json).into_iter().flatten().collect())
+    .unwrap_or_default()
+}
+
 /// Extruders that an object or part of `model_settings.config` uses, explicitly or by the
 /// slicer default (object entry, else extruder 1). `None` when the file names no object at all:
 /// nothing is then known about the use, and nothing is guessed.

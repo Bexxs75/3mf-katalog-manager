@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useT } from '../../i18n/LanguageContext';
+import { useFormatCount, useT } from '../../i18n/LanguageContext';
 import { displayName } from '../../lib/displayName';
+import { modelFileType } from '../../lib/stlExport';
 import { resolveDisplayImage } from '../../lib/resolveDisplayImage';
 import { useModelImages } from '../../hooks/useModelImages';
 import { CatalogActionDialog } from '../CatalogActionDialog';
@@ -23,6 +24,7 @@ interface Props {
  */
 export function SplitterModelPicker({ models, selectedId, onPick, onClose }: Props) {
   const t = useT();
+  const count = useFormatCount();
   const id = useId();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -56,7 +58,7 @@ export function SplitterModelPicker({ models, selectedId, onPick, onClose }: Pro
           role="combobox" aria-expanded aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={hits.length ? optionId(active) : undefined}
           aria-label={t('splitterAreaSearch')} placeholder={t('splitterAreaSearch')}
           className="w-full h-9 px-3 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-body text-[var(--ink)] outline-none focus:border-[var(--accent)]" />
-        <p className="m-0 text-caption text-[var(--ink-2)]" aria-live="polite">{t('splitterPickCount').replace('{0}', String(hits.length))}</p>
+        <p className="m-0 text-caption text-[var(--ink-2)]" aria-live="polite">{count(t('splitterPickCount'), hits.length)}</p>
         {/* A fixed height: the dialog stays where it is while the search narrows the list down. */}
         <div data-testid="split-picker-frame" className="h-[min(60vh,480px)]">
         {hits.length === 0
@@ -72,7 +74,7 @@ export function SplitterModelPicker({ models, selectedId, onPick, onClose }: Pro
                     : <Icon name="model" size={20} />}
                 </span>
                 <span className="min-w-0 flex-1 break-words">{displayName(m.name)}</span>
-                <span className="shrink-0 text-caption font-semibold text-[var(--ink-3)] uppercase">{m.fileType}</span>
+                <span className="shrink-0 text-caption font-semibold text-[var(--ink-3)] uppercase">{modelFileType(m)}</span>
               </li>;
             })}
           </ul>}

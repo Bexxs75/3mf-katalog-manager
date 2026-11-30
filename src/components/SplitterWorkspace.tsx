@@ -43,7 +43,7 @@ type Key = { [K in keyof Translations]: Translations[K] extends string ? K : nev
 
 type Engine = { status: 'loading' } | { status: 'ready'; info: EngineInfo } | { status: 'failed'; error: AppError };
 /** `triangles` are the ones drawn, `sourceTriangles` the ones of the file (the cut uses those). */
-type Geometry = { status: 'loading' } | { status: 'ready'; meshes: ParsedMesh[]; palette: GeometryColor[]; box: Box; triangles: number; sourceTriangles: number; simplified: boolean } | { status: 'failed'; error: AppError };
+type Geometry = { status: 'loading' } | { status: 'ready'; meshes: ParsedMesh[]; palette: GeometryColor[]; filaments: GeometryColor[]; box: Box; triangles: number; sourceTriangles: number; simplified: boolean } | { status: 'failed'; error: AppError };
 type Phase =
   | { kind: 'setup' }
   | { kind: 'running'; progress: SplitProgress | null }
@@ -176,11 +176,11 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     getSplitterModelGeometry(fileId).then(buffer => {
       if (!current) return;
       settle();
-      const { meshes, palette, sourceTriangles, simplified } = decodeModelGeometry(buffer);
+      const { meshes, palette, filaments, sourceTriangles, simplified } = decodeModelGeometry(buffer);
       const box = boundsOf(meshes.map(m => m.position));
       if (!box) { setGeometry({ status: 'failed', error: { message: 'stlNothingToExport', unexpected: false } }); return; }
       const triangles = meshes.reduce((n, m) => n + m.index.length / 3, 0);
-      setGeometry({ status: 'ready', meshes, palette, box, triangles, sourceTriangles: sourceTriangles ?? triangles, simplified });
+      setGeometry({ status: 'ready', meshes, palette, filaments: filaments ?? [], box, triangles, sourceTriangles: sourceTriangles ?? triangles, simplified });
       setSettings(previous => {
         if (previous) return previous;
         const plane = defaultPlane(box);
@@ -246,7 +246,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
   const meshes = geometry.status === 'ready' ? geometry.meshes : null;
   // The painting lives as long as the model is open: switching tools keeps it.
-  const paintStore = useMemo(() => (geometry.status === 'ready' ? new PaintStore(geometry.meshes, geometry.palette, geometry.box) : null), [geometry]);
+  const paintStore = useMemo(() => (geometry.status === 'ready' ? new PaintStore(geometry.meshes, geometry.palette, geometry.box, geometry.filaments) : null), [geometry]);
   const figureRowsList = useMemo(() => (meshes ? figureRows(figures, meshes, n => t('splitFigureUnnamed').replace('{0}', String(n))) : []), [figures, meshes, t]);
   const ofMesh = useMemo(() => (meshes ? figureOfMesh(meshes) : []), [meshes]);
   const figureChoice = figureRowsList.length ? chosenFigures : null;

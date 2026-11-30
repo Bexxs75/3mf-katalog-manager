@@ -257,7 +257,13 @@ pub(crate) fn apply(
             .iter()
             .map(|f| (f.filament, f.color.clone()))
             .collect();
-        if !doc.set_filament_colours(&colours) {
+        if doc.set_filament_colours(&colours) {
+            // Colours went into the project's own list.
+        } else if doc.add_filament_list(&colours) {
+            // A plain 3MF gets a list of its own; slicers that only take project settings
+            // from their own files still ask for the colours, which the panel says.
+            warn("filament_list_created", &mut warnings);
+        } else {
             warn("filament_colours_not_written", &mut warnings);
         }
     }

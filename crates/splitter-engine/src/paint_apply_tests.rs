@@ -195,7 +195,7 @@ fn bucket_recolours_the_painted_region_and_smart_takes_one_side() {
 }
 
 #[test]
-fn missing_seed_warns_once_and_plain_files_skip_colours() {
+fn missing_seed_warns_once_and_plain_files_get_a_list() {
     let dir = TestDir::new("paint-warn");
     fixture(&dir, false);
     let miss = json!({"mode":"bucket","color":2,"seed":[500.0,5.0,5.0]});
@@ -206,8 +206,40 @@ fn missing_seed_warns_once_and_plain_files_skip_colours() {
         json!([miss, miss, top_stroke()]),
         json!([{"filament":2,"color":"#1E88E5"}]),
     );
-    assert_eq!(r.warnings, ["seed_missed", "filament_colours_not_written"]);
+    assert_eq!(r.warnings, ["seed_missed", "filament_list_created"]);
     assert!(area(&r, 2) > 0.0);
+}
+
+#[test]
+fn plain_file_gets_a_filament_list_with_the_palette() {
+    let dir = TestDir::new("paint-plain-list");
+    fixture(&dir, false);
+    let r = apply(
+        &dir,
+        "in.3mf",
+        "out.3mf",
+        json!([top_stroke(), {"mode":"height_range","color":3,"zMinMm":0.0,"zMaxMm":2.0}]),
+        json!([{"filament":1,"color":"#d9d9d9"},{"filament":2,"color":"#1E88E5"},{"filament":3,"color":"#43A047"}]),
+    );
+    assert_eq!(r.warnings, ["filament_list_created"]);
+    let colours: Vec<_> = r.filaments.iter().map(|f| f.color.as_str()).collect();
+    assert_eq!(colours, ["#D9D9D9", "#1E88E5", "#43A047"]);
+    let doc = Document::read(&std::fs::read(dir.0.join("out.3mf")).unwrap()).unwrap();
+    // still a plain 3MF: the list alone does not make it a slicer project
+    assert_eq!(doc.structure(), splitter_3mf::document::Structure::Core);
+    assert_eq!(doc.filaments().len(), 3);
+    assert_eq!(doc.filaments()[2].colour.as_deref(), Some("#43A047"));
+    // painting the result again changes the new list like any project list
+    let r2 = apply(
+        &dir,
+        "out.3mf",
+        "out2.3mf",
+        json!([{"mode":"height_range","color":4,"zMinMm":4.0,"zMaxMm":5.0}]),
+        json!([{"filament":4,"color":"#E53935"}]),
+    );
+    assert!(r2.warnings.is_empty(), "{:?}", r2.warnings);
+    assert_eq!(r2.filaments.len(), 4);
+    assert_eq!(r2.filaments[3].color, "#E53935");
 }
 
 #[test]

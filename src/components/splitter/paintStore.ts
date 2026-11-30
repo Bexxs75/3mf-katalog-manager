@@ -31,10 +31,14 @@ const DEFAULT_BASE = '#d9d9d9';
 
 const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, v));
 
-/** The palette at the start: the project's filament slots, at least slot 1. */
-export function initialSlots(palette: GeometryColor[]): PaintSlot[] {
+/**
+ * The palette at the start: the project's filament slots, at least slot 1. `project` lists every
+ * slot of the slicer project (also unused ones) and wins over the colours the model shows, so the
+ * palette shows the colours the file has.
+ */
+export function initialSlots(palette: GeometryColor[], project: GeometryColor[] = []): PaintSlot[] {
   const seen = new Map<number, PaintSlot>();
-  for (const entry of palette) {
+  for (const entry of [...project, ...palette]) {
     if (!entry.filament || seen.has(entry.filament) || entry.filament > MAX_PAINT_SLOTS) continue;
     seen.set(entry.filament, { filament: entry.filament, color: /^#[0-9a-f]{6}/i.test(entry.color) ? entry.color.slice(0, 7) : DEFAULT_BASE, name: entry.name || undefined });
   }
@@ -62,8 +66,12 @@ export class PaintStore {
   private listeners = new Set<() => void>();
   private redraws = new Set<(redraw: PaintRedraw) => void>();
 
-  constructor(private readonly meshes: ParsedMesh[], private readonly palette: GeometryColor[], readonly box: { min: Vec3; max: Vec3 }) {
-    this.slots = initialSlots(palette);
+  /** Whether the file has a filament list of a slicer project; without one the engine writes the whole palette. */
+  readonly hasFilamentList: boolean;
+
+  constructor(private readonly meshes: ParsedMesh[], private readonly palette: GeometryColor[], readonly box: { min: Vec3; max: Vec3 }, project: GeometryColor[] = []) {
+    this.hasFilamentList = project.length > 0;
+    this.slots = initialSlots(palette, project);
     // A single-colour model starts with a second colour to paint with (sent only once it is used).
     if (this.slots.length === 1) this.slots.push({ filament: this.slots[0].filament + 1, color: this.slots[0].color.toLowerCase() === '#2e86de' ? '#e67e22' : '#2e86de', added: true });
     const height = box.max[2] - box.min[2];
@@ -103,10 +111,19 @@ export class PaintStore {
   get steps() { return this.past.length; }
   /** The strokes in order, as the engine takes them. */
   get strokes(): PaintStroke[] { return this.past.map(e => e.stroke); }
-  /** Slots whose colour the project does not have yet (added) or that the user changed. */
+  /**
+   * Slots whose colour the project does not have yet (added) or that the user changed. A file
+   * without a filament list gets the whole palette up to the highest slot in use, so the new
+   * list holds the colours shown here.
+   */
   get filamentColors() {
     const used = new Set(this.past.map(e => e.stroke.color));
-    return this.slots.filter(s => (s.added && used.has(s.filament)) || (!s.added && s.edited)).map(s => ({ filament: s.filament, color: s.color.toUpperCase() }));
+    const pick = (s: PaintSlot) => ({ filament: s.filament, color: s.color.toUpperCase() });
+    if (!this.hasFilamentList) {
+      const last = Math.max(0, ...this.slots.filter(s => !s.added || used.has(s.filament)).map(s => s.filament));
+      return this.slots.filter(s => s.filament <= last).map(pick);
+    }
+    return this.slots.filter(s => (s.added && used.has(s.filament)) || (!s.added && s.edited)).map(pick);
   }
   get dirty() { return this.past.length > 0 || this.slots.some(s => !s.added && s.edited); }
   colorOf(filament: number) { return this.slots.find(s => s.filament === filament)?.color ?? DEFAULT_BASE; }

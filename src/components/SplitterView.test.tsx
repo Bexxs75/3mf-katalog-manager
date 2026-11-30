@@ -72,6 +72,15 @@ describe('SplitterView', () => {
     expect(await screen.findByTestId('workspace')).toHaveAttribute('data-file', '2');
   });
 
+  it('names the type of models loaded in full by their ending and counts in the singular', async () => {
+    // A model whose detail was opened is loaded in full and has no `fileType` any more.
+    const full = [{ id: '4', name: 'Kugel.3mf' } as ModelFile, { id: '5', name: 'Platte.step' } as ModelFile];
+    renderView({ models: full });
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) }));
+    expect(within(picker()).getAllByRole('option').map(o => o.textContent)).toEqual(['Kugel.3mf3mf']);
+    expect(within(picker()).getByText('1 Modell')).toBeInTheDocument();
+  });
+
   it('says so when the search finds nothing and closes with Escape', async () => {
     renderView();
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) }));

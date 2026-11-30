@@ -94,8 +94,16 @@ Palette = Filament-Slots des Projekts (1, 2, …; bei einfarbigen Dateien Slot 1
 neue/geänderte Farben in `Metadata/project_settings.config` (Bambu/Orca): `filament_colour` wird
 gesetzt, alle filamentbezogenen Listen der alten Länge werden mit einer Kopie des letzten Eintrags
 verlängert, `flush_volumes_matrix` (n×n) und `flush_volumes_vector` (2n) passend erweitert.
-Dateien ohne Projekteinstellungen (reine 3MF, Prusa) bekommen nur die Bemalung; die Warnung
-`filament_colours_not_written` sagt das der Oberfläche.
+Eine reine 3MF ohne Projekteinstellungen bekommt eine neue `project_settings.config` nur mit der
+Filamentliste (`filament_colour`, `filament_type`; die Oberfläche schickt dafür die ganze Palette bis
+zum höchsten genutzten Platz); Katalog und Splitter-Vorschau lesen sie und zeigen die Farben. Die Datei
+bleibt eine reine 3MF (kein `model_settings.config`, kein `Application`-Eintrag „BambuStudio“): Bambu
+Studio übernimmt Projekteinstellungen nur aus eigenen Dateien und braucht dann vollständige,
+auf System-Profilen beruhende Einstellungen (Probe mit der Bambu-Studio-CLI 02.09: Minimalprojekt mit
+`Application` „BambuStudio“ stürzt ab, ohne wird die Datei als „other vendor“ mit Bemalung, aber
+Standardfarbe geladen). Die Warnung `filament_list_created` sagt das der Oberfläche. PrusaSlicer-Dateien
+bekommen nur die Bemalung (`filament_colours_not_written`). Die Palette zeigt bei Projekten alle
+Filamentplätze des Projekts (Kopf `filaments` der Splitter-Geometrie), auch ungenutzte.
 
 ## 4. Leistungsgrenzen
 
