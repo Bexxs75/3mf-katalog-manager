@@ -2878,6 +2878,7 @@ export const en: Translations = {
   splitTitle: "Split model",
   splitOriginalUnchanged: "The original stays unchanged",
   splitTriangles: "{0} triangles",
+  splitFigureTrianglesPreview: "about {0} triangles in the preview",
   splitMemoryWarning: "Little free memory: for {0} triangles the splitter needs about {1} GB, {2} GB are free. The cut may stop. Close other programs, simplify the model or choose only one figure.",
   splitFigures: "Figures",
   splitFiguresChosen: "{0} of {1} chosen",

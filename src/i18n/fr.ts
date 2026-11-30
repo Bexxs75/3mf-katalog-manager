@@ -2878,6 +2878,7 @@ export const fr: Translations = {
   splitTitle: "Diviser le modèle",
   splitOriginalUnchanged: "L’original reste inchangé",
   splitTriangles: "{0} triangles",
+  splitFigureTrianglesPreview: "environ {0} triangles dans l’aperçu",
   splitMemoryWarning: "Peu de mémoire libre : pour {0} triangles, le diviseur a besoin d’environ {1} Go, {2} Go sont libres. La découpe peut s’interrompre. Fermez d’autres programmes, simplifiez le modèle ou ne choisissez qu’une seule figure.",
   splitFigures: "Figurines",
   splitFiguresChosen: "{0} sur {1} choisies",

@@ -61,8 +61,11 @@ export function cutPlane(fileId: string, planes: CutPlane[], cap: boolean, onPro
   return invoke<SplitResult>('splitter_cut_plane', { fileId, planes, cap, onProgress: channel, ...(objectIds?.length ? { objectIds } : {}) });
 }
 
-/** A figure (build object) of a model as the engine names it; `plate` is 1-based. */
-export interface SplitFigure { objectId: number; name: string | null; plate: number | null }
+/**
+ * A figure (build object) of a model as the engine names it; `plate` is 1-based. `triangles` are
+ * the ones of the file (older engines leave them out).
+ */
+export interface SplitFigure { objectId: number; name: string | null; plate: number | null; triangles?: number | null }
 
 /** The figures of the model; empty for a format with only one (STL, OBJ, ...). */
 export const listSplitFigures = (fileId: string): Promise<SplitFigure[]> =>

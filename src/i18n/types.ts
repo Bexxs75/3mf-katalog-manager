@@ -2920,6 +2920,7 @@ export interface Translations {
   splitTitle: string;
   splitOriginalUnchanged: string;
   splitTriangles: string;
+  splitFigureTrianglesPreview: string;
   splitMemoryWarning: string;
   splitFigures: string;
   splitFiguresChosen: string;

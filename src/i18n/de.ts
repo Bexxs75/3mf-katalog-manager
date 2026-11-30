@@ -2878,6 +2878,7 @@ export const de: Translations = {
   splitTitle: "Modell teilen",
   splitOriginalUnchanged: "Original bleibt unverändert",
   splitTriangles: "{0} Dreiecke",
+  splitFigureTrianglesPreview: "ca. {0} Dreiecke in der Vorschau",
   splitMemoryWarning: "Wenig freier Arbeitsspeicher: Für {0} Dreiecke braucht der Splitter etwa {1} GB, frei sind {2} GB. Der Schnitt kann abbrechen. Schließe andere Programme, vereinfache das Modell oder wähle nur eine Figur.",
   splitFigures: "Figuren",
   splitFiguresChosen: "{0} von {1} gewählt",

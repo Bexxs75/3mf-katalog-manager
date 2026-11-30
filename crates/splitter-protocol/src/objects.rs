@@ -23,6 +23,10 @@ pub struct ObjectInfo {
     /// Build plate (1-based, as the slicer counts); none for files without plates.
     #[serde(default)]
     pub plate: Option<u32>,
+    /// Triangles of the figure's printable parts as the file holds them (before paint is
+    /// subdivided); none from older engines or when the figure could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triangles: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,16 +69,27 @@ mod tests {
             ObjectInfo {
                 object_id: 3,
                 name: None,
-                plate: None
+                plate: None,
+                triangles: None,
             }
         );
         let text = serde_json::to_string(&ObjectInfo {
             object_id: 2,
             name: Some("Kopf".into()),
             plate: Some(1),
+            triangles: None,
         })
         .unwrap();
         assert_eq!(text, r#"{"objectId":2,"name":"Kopf","plate":1}"#);
+        // The count is an addition: older readers ignore it, older engines leave it out.
+        let counted = serde_json::to_value(ObjectInfo {
+            object_id: 2,
+            name: None,
+            plate: None,
+            triangles: Some(5_673_026),
+        })
+        .unwrap();
+        assert_eq!(counted["triangles"], 5_673_026);
     }
 
     #[test]

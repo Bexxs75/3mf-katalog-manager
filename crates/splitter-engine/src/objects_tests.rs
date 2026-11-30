@@ -47,6 +47,13 @@ fn lists_every_figure_with_its_name() {
         .collect();
     assert_eq!(names, ["Würfel", "Großer Würfel", "Kugel"]);
     assert!(objects.iter().all(|o| o["objectId"].as_u64().is_some()));
+    // The real triangles of the file, not the simplified ones of the view.
+    let triangles: Vec<_> = objects
+        .iter()
+        .map(|o| o["triangles"].as_u64().unwrap())
+        .collect();
+    let sphere = models::icosphere(5.0, 1).triangles.len() as u64;
+    assert_eq!(triangles, [12, 12, sphere]);
 }
 
 #[test]

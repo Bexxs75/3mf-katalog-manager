@@ -41,7 +41,7 @@ export function FigurePicker({ rows, chosen, onChosen, hovered, onHover, disable
           const on = isChosen(row.objectId);
           const last = on && count === 1;
           const details = [row.plate !== null ? t('splitFigurePlate').replace('{0}', String(row.plate)) : null,
-            row.triangles ? t('splitTriangles').replace('{0}', num(row.triangles)) : null].filter(Boolean).join(' · ');
+            row.triangles ? t(row.exact ? 'splitTriangles' : 'splitFigureTrianglesPreview').replace('{0}', num(row.triangles)) : null].filter(Boolean).join(' · ');
           return (
             <li key={row.objectId} onMouseEnter={() => onHover(row.objectId)}
               className={`${hovered === row.objectId ? 'bg-[var(--accent-soft)]' : on ? 'bg-[var(--panel)]' : 'bg-[var(--panel-2)]'}`}>

@@ -33,7 +33,8 @@ pub(crate) fn list(
             objects: vec![ObjectInfo {
                 object_id: 1,
                 name: None,
-                plate: None
+                plate: None,
+                triangles: None,
             }],
         }));
     }
@@ -42,12 +43,19 @@ pub(crate) fn list(
         objects: input
             .objects
             .iter()
-            .map(|o| ObjectInfo {
-                object_id: o.object_id,
-                name: o.name.clone(),
-                plate: o.plate,
+            .map(|o| {
+                jobs::check_cancel(cancel)?;
+                // The figure as the operations read it; a figure that cannot be resolved is still
+                // listed, just without a count (the operation reports why).
+                let resolved = input.doc.resolve_object_in(&o.model_path, o.object_id).ok();
+                Ok(ObjectInfo {
+                    object_id: o.object_id,
+                    name: o.name.clone(),
+                    plate: o.plate,
+                    triangles: resolved.as_ref().map(|r| r.mesh.triangles.len() as u64),
+                })
             })
-            .collect(),
+            .collect::<Result<Vec<_>, EngineError>>()?,
     }))
 }
 
