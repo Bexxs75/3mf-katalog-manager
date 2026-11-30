@@ -762,7 +762,11 @@ fn colour_layers_give_one_printable_file_per_colour() {
     for object in &colour {
         let doc = Document::read(&std::fs::read(out.join("part-02.3mf")).unwrap()).unwrap();
         let mesh = project::painted_mesh(&doc, object).unwrap();
-        let low = mesh.positions.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+        let low = mesh
+            .positions
+            .iter()
+            .map(|p| p[2])
+            .fold(f64::INFINITY, f64::min);
         assert!(low.abs() < 1e-6, "{low}");
     }
     assert_eq!(build_objects(&out.join("part-01.3mf")).len(), 2);
@@ -822,7 +826,9 @@ fn lying(path: &std::path::Path) -> (Vec<(f64, f64)>, bool) {
             let (lo, hi) = mesh
                 .positions
                 .iter()
-                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| {
+                    (a.min(p[2]), b.max(p[2]))
+                });
             let resting: f64 = mesh
                 .triangles
                 .iter()
@@ -882,6 +888,119 @@ fn loose_colour_solids_lie_flat_and_stay_whole() {
     assert!(rests[0].1 > 700.0, "{rests:?}");
 }
 
+/// Every build item of a written file: (plate it is on, world box in X/Y), plus the plate grid.
+#[cfg(feature = "manifold")]
+fn on_plates(path: &std::path::Path) -> (splitter_3mf::bambu::PlateGrid, Vec<(u32, [f64; 4])>) {
+    let doc = Document::read(&std::fs::read(path).unwrap()).unwrap();
+    let grid = doc.plate_grid().unwrap();
+    let items = doc
+        .build_objects()
+        .unwrap()
+        .iter()
+        .map(|b| {
+            let mesh = doc.resolve_object(b.object_id).unwrap().mesh;
+            let mut r = [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ];
+            for p in &mesh.positions {
+                let q = b.transform.apply(*p);
+                r = [
+                    r[0].min(q[0]),
+                    r[1].min(q[1]),
+                    r[2].max(q[0]),
+                    r[3].max(q[1]),
+                ];
+            }
+            (b.plate.unwrap(), r)
+        })
+        .collect();
+    assert!(splitter_3mf::verify::plate_position_mismatches(&doc).is_empty());
+    (grid, items)
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn colour_layers_stay_on_the_plates_of_the_printer() {
+    // A Bambu project with a 100 × 100 mm bed and two plates: the house stands on plate 2, near
+    // its right edge (plate 2 spans X 120..220). Its roof, laid flat, would land in the house.
+    let dir = TestDir::new("color-layer-plates");
+    let mut doc = document(&gable(&[4, 5, 6, 7]), false);
+    let id = doc.build_objects().unwrap()[0].object_id;
+    project::set_transforms(
+        &mut doc,
+        &BTreeMap::from([(
+            id,
+            splitter_3mf::Transform::IDENTITY.translated([175.0, 10.0, 0.0]),
+        )]),
+    )
+    .unwrap();
+    doc.package.set(
+        splitter_3mf::bambu::PROJECT_SETTINGS,
+        br##"{"printable_area":["0x0","100x0","100x100","0x100"],"filament_colour":["#FFFFFF","#C0392B"],"raft_first_layer_expansion":"-1"}"##.to_vec(),
+    );
+    doc.package.set(
+        splitter_3mf::bambu::MODEL_SETTINGS,
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<config>
+ <object id="{id}"><metadata key="name" value="Haus"/><metadata key="extruder" value="1"/></object>
+ <plate><metadata key="plater_id" value="1"/><metadata key="plater_name" value="leer"/></plate>
+ <plate><metadata key="plater_id" value="2"/><metadata key="plater_name" value="Haus"/>
+  <model_instance><metadata key="object_id" value="{id}"/><metadata key="instance_id" value="0"/><metadata key="identify_id" value="7"/></model_instance>
+ </plate>
+</config>"#
+        )
+        .into_bytes(),
+    );
+    std::fs::write(dir.0.join("input.3mf"), doc.write().unwrap()).unwrap();
+    let r = split_value(&dir, json!({"method":"layer"})).unwrap();
+    assert!(
+        !r.warnings.contains(&"part_larger_than_bed".to_owned()),
+        "{r:?}"
+    );
+    for file in ["part-01.3mf", "part-02.3mf"] {
+        let path = dir.0.join("out").join(file);
+        let (grid, items) = on_plates(&path);
+        // The empty plate 1 of the source is gone: the parts start on plate 1, which keeps the
+        // name of the plate they came from.
+        assert_eq!(grid.plate_count, 1, "{file}");
+        let doc = Document::read(&std::fs::read(&path).unwrap()).unwrap();
+        let settings = doc.model_settings().unwrap().unwrap();
+        assert_eq!(settings.plates.len(), 1);
+        assert_eq!(settings.plates[0].name, "Haus");
+        for (k, (plate, b)) in items.iter().enumerate() {
+            assert_eq!(*plate, 1);
+            let o = grid.origin(*plate);
+            assert!(
+                b[0] >= o[0] - 1e-6 && b[2] <= o[0] + 100.0 + 1e-6,
+                "{file} {k} {b:?}"
+            );
+            assert!(
+                b[1] >= o[1] - 1e-6 && b[3] <= o[1] + 100.0 + 1e-6,
+                "{file} {k} {b:?}"
+            );
+        }
+        for a in 0..items.len() {
+            for c in a + 1..items.len() {
+                let (x, y) = (items[a].1, items[c].1);
+                assert!(
+                    x[2] <= y[0] || y[2] <= x[0] || x[3] <= y[1] || y[3] <= x[1],
+                    "{file}: {a} and {c} overlap"
+                );
+            }
+        }
+        // Project settings go through as they are (Bambu Studio writes -1 = automatic here).
+        let settings = doc
+            .package
+            .get(splitter_3mf::bambu::PROJECT_SETTINGS)
+            .unwrap();
+        assert!(String::from_utf8_lossy(settings).contains(r#""raft_first_layer_expansion":"-1""#));
+    }
+}
+
 #[cfg(feature = "manifold")]
 #[test]
 fn colour_layers_by_island_and_their_limits() {
@@ -889,8 +1008,11 @@ fn colour_layers_by_island_and_their_limits() {
     // Two cubes side by side in one object: two colour solids.
     let mesh = joined(&cube(), &moved(cube(), [30.0, 0.0, 0.0]));
     fixture(&dir, &mesh, false);
-    let r = split_value(&dir, json!({"method":"layer","grouping":"island","layerDepthMm":2.0}))
-        .unwrap();
+    let r = split_value(
+        &dir,
+        json!({"method":"layer","grouping":"island","layerDepthMm":2.0}),
+    )
+    .unwrap();
     let colour: Vec<_> = r.parts.iter().filter(|p| p.filament == 2).collect();
     assert_eq!(colour.len(), 2);
     assert_ne!(colour[0].file, colour[1].file);
@@ -901,11 +1023,20 @@ fn colour_layers_by_island_and_their_limits() {
     // One file per colour: the two shells would lie apart anyway, nothing is moved.
     let r = split_value(&dir, json!({"method":"layer","layerDepthMm":2.0})).unwrap();
     assert_eq!(r.parts.iter().filter(|p| p.filament == 2).count(), 1);
-    assert_eq!(r.parts.iter().find(|p| p.filament == 2).unwrap().solids, Some(2));
+    assert_eq!(
+        r.parts.iter().find(|p| p.filament == 2).unwrap().solids,
+        Some(2)
+    );
     assert_eq!(build_objects(&dir.0.join("out/part-02.3mf")).len(), 2);
     for (extra, detail) in [
-        (json!({"method":"layer","layerDepthMm":0.0}), "invalid_layer_depth"),
-        (json!({"method":"layer","minWallMm":-1.0}), "invalid_min_wall"),
+        (
+            json!({"method":"layer","layerDepthMm":0.0}),
+            "invalid_layer_depth",
+        ),
+        (
+            json!({"method":"layer","minWallMm":-1.0}),
+            "invalid_min_wall",
+        ),
         (json!({"method":"layer","grouping":"x"}), "invalid_grouping"),
         (
             json!({"method":"layer","selection":{"kind":"color","filament":7}}),

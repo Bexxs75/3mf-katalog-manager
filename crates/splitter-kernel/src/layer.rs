@@ -69,6 +69,10 @@ pub struct Thickness {
     pub thin_area: f64,
     /// Surface the measurement covers, mm².
     pub measured_area: f64,
+    /// Part of `thin_area` on the model's own surface where the model itself has less than
+    /// [`LayerConfig::min_wall`] of material (a thin roof edge, a window bar): no layer depth makes
+    /// that thicker. The rest of `thin_area` comes from the cut.
+    pub model_thin_area: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -145,7 +149,11 @@ fn first_hit(m: &Manifold, origin: Vec3, direction: Vec3, reach: f64) -> Option<
         .min_by(f64::total_cmp)
 }
 
-fn measure(m: &Manifold, mesh: &Mesh, min_wall: f64) -> Thickness {
+/// Wall thickness of part `m` (mesh `piece`), measured on its largest faces. `model` is the whole
+/// model: a thin spot on the model's own surface where the model is just as thin there counts
+/// into [`Thickness::model_thin_area`].
+fn measure(m: &Manifold, piece: &Piece, model: &Manifold, min_wall: f64) -> Thickness {
+    let mesh = &piece.mesh;
     let mut order: Vec<(f64, usize)> = (0..mesh.triangles.len())
         .map(|t| (mesh.triangle_area(t), t))
         .filter(|(a, _)| *a > 1e-4)
@@ -153,6 +161,7 @@ fn measure(m: &Manifold, mesh: &Mesh, min_wall: f64) -> Thickness {
     order.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     order.truncate(THICKNESS_SAMPLES);
     let mut samples: Vec<(f64, f64)> = Vec::with_capacity(order.len());
+    let mut model_thin_area = 0.0;
     for (area, t) in order {
         let [a, b, c] = mesh.corners(t);
         let n = normalize(cross(sub(b, a), sub(c, a)));
@@ -163,6 +172,12 @@ fn measure(m: &Manifold, mesh: &Mesh, min_wall: f64) -> Thickness {
         let inside = sub(centre, scale(n, 1e-4));
         if let Some(d) = first_hit(m, inside, scale(n, -1.0), THICKNESS_REACH) {
             samples.push((d, area));
+            if d < min_wall
+                && piece.faces.get(t).is_some_and(|f| f.is_surface())
+                && first_hit(model, inside, scale(n, -1.0), min_wall).is_some_and(|w| w < min_wall)
+            {
+                model_thin_area += area;
+            }
         }
     }
     let measured_area: f64 = samples.iter().map(|s| s.1).sum();
@@ -187,6 +202,7 @@ fn measure(m: &Manifold, mesh: &Mesh, min_wall: f64) -> Thickness {
             .map(|s| s.1)
             .sum(),
         measured_area,
+        model_thin_area,
     }
 }
 
@@ -294,6 +310,7 @@ fn tool(
 
 fn finish(
     m: &Manifold,
+    model: &Manifold,
     runs: &crate::manifold_kernel::RunMap,
     color: u32,
     base: bool,
@@ -314,7 +331,7 @@ fn finish(
             piece.mesh.tri_attr[t] = color;
         }
     }
-    let thickness = measure(&whole, &piece.mesh, min_wall);
+    let thickness = measure(&whole, &piece, model, min_wall);
     Ok(Some(LayerPart {
         color,
         base,
@@ -354,9 +371,8 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
                 .map(|(c, _)| *c)
         })
         .expect("at least one colour");
-    by_color.retain(|c, _| {
-        *c == base_color || cfg.only.as_ref().is_none_or(|list| list.contains(c))
-    });
+    by_color
+        .retain(|c, _| *c == base_color || cfg.only.as_ref().is_none_or(|list| list.contains(c)));
     let painted: usize = by_color
         .iter()
         .filter(|(c, _)| **c != base_color)
@@ -443,11 +459,18 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
     } else {
         base_keep.extend(debris);
     }
-    if let Some(part) = finish(&compose(&base_keep), &runs, base_color, true, cfg.min_wall)? {
+    if let Some(part) = finish(
+        &compose(&base_keep),
+        &model,
+        &runs,
+        base_color,
+        true,
+        cfg.min_wall,
+    )? {
         split.parts.push(part);
     }
     for (color, keep) in &kept {
-        if let Some(part) = finish(keep, &runs, *color, false, cfg.min_wall)? {
+        if let Some(part) = finish(keep, &model, &runs, *color, false, cfg.min_wall)? {
             split.parts.push(part);
         }
     }
@@ -552,7 +575,11 @@ mod tests {
         assert!((base.volume - 1700.0).abs() < 0.5, "{}", base.volume);
         assert!((top.volume + base.volume - split.input_volume).abs() < 1e-3);
         assert!(watertight(&top.piece.mesh) && watertight(&base.piece.mesh));
-        assert!((top.thickness.thinnest - 1.5).abs() < 0.05, "{:?}", top.thickness);
+        assert!(
+            (top.thickness.thinnest - 1.5).abs() < 0.05,
+            "{:?}",
+            top.thickness
+        );
         assert!(top.thickness.thin_area < 1.0);
         // The painted surface is on the colour part, in its colour; inner faces carry it too.
         assert!((top.outer_area - (200.0 + 2.0 * (20.0 + 10.0) * 1.5)).abs() < 1.0);
@@ -586,10 +613,22 @@ mod tests {
         assert_eq!(split.parts.len(), 2);
         let (base, top) = (&split.parts[0], &split.parts[1]);
         // Half of the top is painted: that half of the plate is colour through and through.
-        assert!((top.volume - 10.0 * 10.0 * 1.6).abs() < 0.5, "{}", top.volume);
-        assert!((base.volume - 10.0 * 10.0 * 1.6).abs() < 0.5, "{}", base.volume);
+        assert!(
+            (top.volume - 10.0 * 10.0 * 1.6).abs() < 0.5,
+            "{}",
+            top.volume
+        );
+        assert!(
+            (base.volume - 10.0 * 10.0 * 1.6).abs() < 0.5,
+            "{}",
+            base.volume
+        );
         assert!(split.through_triangles > 0);
-        assert!((top.thickness.thinnest - 1.6).abs() < 0.05, "{:?}", top.thickness);
+        assert!(
+            (top.thickness.thinnest - 1.6).abs() < 0.05,
+            "{:?}",
+            top.thickness
+        );
         assert!(watertight(&top.piece.mesh) && watertight(&base.piece.mesh));
     }
 
@@ -601,7 +640,9 @@ mod tests {
         for t in 0..mesh.triangles.len() {
             if mesh.tri_attr[t] == 2 {
                 let [a, b, c] = mesh.corners(t);
-                let keep = [a, b, c].iter().all(|p| p[0] <= 2.5 + 1e-9 && p[1] <= 1.25 + 1e-9);
+                let keep = [a, b, c]
+                    .iter()
+                    .all(|p| p[0] <= 2.5 + 1e-9 && p[1] <= 1.25 + 1e-9);
                 if !keep {
                     mesh.tri_attr[t] = 1;
                 } else {
@@ -633,6 +674,31 @@ mod tests {
         assert_eq!(split.parts.len(), 2);
         let layer = &split.parts[1];
         assert!(layer.thickness.thinnest < 0.35 && layer.thickness.thin_area > 3.0);
+        // Thin because of the cut: the model is 10 mm thick there.
+        assert!(
+            layer.thickness.model_thin_area < 1e-6,
+            "{:?}",
+            layer.thickness
+        );
+    }
+
+    #[test]
+    fn thin_spots_of_the_model_itself_are_told_apart() {
+        // A 0.5 mm plate, half of its top painted: the colour goes through, and it is thin
+        // because the model is; no layer depth changes that.
+        let mesh = painted_box([20.0, 10.0, 0.5], 4, false);
+        let split = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                min_volume: 1.0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let top = split.parts.iter().find(|p| !p.base).unwrap();
+        let t = top.thickness;
+        assert!(t.thinnest < 0.55 && t.thin_area > 150.0, "{t:?}");
+        assert!(t.model_thin_area > 0.9 * t.thin_area, "{t:?}");
     }
 
     #[test]

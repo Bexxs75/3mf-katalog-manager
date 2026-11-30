@@ -248,9 +248,10 @@ export interface SplitOpArgs {
 export interface SplitOpResults {
   analyze_colors: AnalyzeColorsResult;
   check_mesh: CheckMeshResult;
-  /** `role`, `solids`, `minThicknessMm`, `thinAreaMm2` and `mergedSmall` only from the method `layer`. */
-  color_split: { runId: string; parts: { file: string; partId: string; objectId: number; filament: number; color?: string; name?: string; caps?: CapInfo[];
-    volumeMm3?: number; role?: 'base' | 'color'; solids?: number; minThicknessMm?: number; thinAreaMm2?: number }[];
+  /** `role`, `solids`, `minThicknessMm`, `thinAreaMm2`, `modelThinAreaMm2` and `mergedSmall` only from the method `layer`;
+   * `modelThinAreaMm2` is the share of `thinAreaMm2` where the model itself is that thin. */
+  color_split: { runId: string; parts: { file: string; partId: string; objectId: number; objectName?: string; filament: number; color?: string; name?: string; caps?: CapInfo[];
+    volumeMm3?: number; role?: 'base' | 'color'; solids?: number; minThicknessMm?: number; thinAreaMm2?: number; modelThinAreaMm2?: number }[];
     cuts: { cutId: string; partA: string; partsB: string[] }[]; warnings: string[]; mergedSmall?: number };
   smooth_paint: { runId: string; file: string; objects: { objectId: number }[] };
   paint_apply: { runId: string; file: string; objects: { objectId: number; triangles: number; filaments: { filament: number; areaMm2: number }[] }[];
@@ -301,7 +302,10 @@ export interface FileSplitResult {
 }
 export interface PartColor { filament: number; color?: string; name?: string }
 /** A file of colour layers: base or colour, its volume, separate solids and thinnest spot (of all its objects). */
-export interface PartDetail { role: 'base' | 'color'; volumeMm3: number; solids: number; minThicknessMm?: number; thinAreaMm2?: number }
+export interface PartDetail { role: 'base' | 'color'; volumeMm3: number; solids: number; minThicknessMm?: number; thinAreaMm2?: number;
+  /** Colour parts: every object's part with its thinnest spot and whether the model itself is that thin there (more than half of the thin area). */
+  bodies?: ThinBody[] }
+export interface ThinBody { name: string; minThicknessMm: number; model: boolean }
 export interface FitSource { result: FitResult; printerId: string; marginMm: number; upright: boolean; partGapMm?: number }
 /** The smallest gap the engine keeps between two parts on a plate, mm (splitter_fit::arrange). */
 export const MIN_PART_GAP_MM = 1;

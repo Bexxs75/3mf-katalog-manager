@@ -3188,6 +3188,9 @@ export interface Translations {
   splitPartSolids: string;
   splitPartThinnest: string;
   splitPartThinWarn: string;
+  splitPartThinBodies: string;
+  splitPartThinModel: string;
+  splitPartThinCut: string;
   splitterErrColorLayersTooSmall: string;
   splitterErrColorLayerTooMany: string;
   splitPaintDiffers: string;

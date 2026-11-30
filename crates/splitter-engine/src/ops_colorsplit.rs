@@ -642,6 +642,8 @@ pub(crate) fn split(
                 solids: None,
                 min_thickness_mm: None,
                 thin_area_mm2: None,
+                model_thin_area_mm2: None,
+                object_name: None,
             });
         }
         if result.parts.len() > MAX_PARTS {

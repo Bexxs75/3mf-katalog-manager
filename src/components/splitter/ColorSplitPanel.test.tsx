@@ -161,7 +161,7 @@ it('names a damaged mesh and how to fix it', async () => {
 it('offers printable colour parts first where the engine has them, with depth, wall and the multi-colour alternative', async () => {
   const layers = { runId: 'r', warnings: ['small_parts_merged', 'thin_parts'], cuts: [], mergedSmall: 3, parts: [
     { file: 'part-01.3mf', partId: 'a', objectId: 4, filament: 1, color: '#FFFFFF', name: 'PLA', role: 'base', volumeMm3: 9000, solids: 1, minThicknessMm: 0.6, thinAreaMm2: 500 },
-    { file: 'part-02.3mf', partId: 'b', objectId: 4, filament: 3, color: '#C0392B', name: 'PLA', role: 'color', volumeMm3: 7958, solids: 2, minThicknessMm: 1.34, thinAreaMm2: 45 },
+    { file: 'part-02.3mf', partId: 'b', objectId: 4, objectName: 'Kapelle', filament: 3, color: '#C0392B', name: 'PLA', role: 'color', volumeMm3: 7958, solids: 2, minThicknessMm: 1.34, thinAreaMm2: 45, modelThinAreaMm2: 30 },
     { file: 'part-01.3mf', partId: 'c', objectId: 6, filament: 1, color: '#FFFFFF', name: 'PLA', role: 'base', volumeMm3: 11000, solids: 2, minThicknessMm: 0.9, thinAreaMm2: 280 },
     { file: 'part-02.3mf', partId: 'd', objectId: 6, filament: 3, color: '#C0392B', name: 'PLA', role: 'color', volumeMm3: 4839, solids: 2, minThicknessMm: 1.2, thinAreaMm2: 58 },
   ] };
@@ -186,7 +186,9 @@ it('offers printable colour parts first where the engine has them, with depth, w
   const result = p.onResult.mock.calls[0][0];
   // One file per colour: named after it, with the sums over the objects and the thinnest spot of all.
   expect(result.labels).toEqual({ 'part-01.3mf': 'Farbe 1 (Weiß)', 'part-02.3mf': 'Farbe 3 (Rot)' });
-  expect(result.partDetails['part-02.3mf']).toEqual({ role: 'color', volumeMm3: 12797, solids: 4, minThicknessMm: 1.2, thinAreaMm2: 103 });
+  // Each object's colour part with its thinnest spot: there the model itself is thin (Kapelle), or the cut made it so.
+  expect(result.partDetails['part-02.3mf']).toEqual({ role: 'color', volumeMm3: 12797, solids: 4, minThicknessMm: 1.2, thinAreaMm2: 103,
+    bodies: [{ name: 'Kapelle', minThicknessMm: 1.34, model: true }, { name: '#6', minThicknessMm: 1.2, model: false }] });
   expect(result.partDetails['part-01.3mf']).toMatchObject({ role: 'base', solids: 3, minThicknessMm: 0.6 });
   expect(result.minWallMm).toBe(0.8);
   expect(result.notes).toEqual(['splitWarnSmallMerged', 'splitWarnThinParts']);

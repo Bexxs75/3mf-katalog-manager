@@ -65,6 +65,10 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
                 {t('splitPartWeight').replace('{0}', num(detail.volumeMm3 / 1000 * PART_DENSITY, detail.volumeMm3 < 8000 ? 2 : 1))} · {t('splitPartSolids').replace('{0}', String(detail.solids))}
                 {detail.minThicknessMm != null && <> · <span className={thin ? 'font-semibold text-[var(--crit)]' : undefined}>{t('splitPartThinnest').replace('{0}', num(detail.minThicknessMm, 1))}{thin && ` (${t('splitPartThinWarn').replace('{0}', num(result.minWallMm!, 1))})`}</span></>}
               </span>}
+              {thin && !!detail?.bodies?.length && <span className="block text-caption text-[var(--ink-2)]">
+                {t('splitPartThinBodies').replace('{0}', detail.bodies.filter(body => body.minThicknessMm < result.minWallMm! - 0.01)
+                  .map(body => `${body.name} ${num(body.minThicknessMm, 1)} mm (${t(body.model ? 'splitPartThinModel' : 'splitPartThinCut')})`).join('; '))}
+              </span>}
               {result.fileInfo?.find(info => info.file === file) && <span className="block text-caption tabular-nums text-[var(--ink-2)]">
               {result.fileInfo.find(info => info.file === file)!.sizeMm.map(n => Math.round(n * 10) / 10).join(' × ')} mm · {t('splitTriangles').replace('{0}', num(result.fileInfo.find(info => info.file === file)!.triangles))}
             </span>}</span>

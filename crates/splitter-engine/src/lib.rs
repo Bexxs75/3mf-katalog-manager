@@ -25,15 +25,17 @@ mod jobs;
 pub mod mesh_io;
 mod ops_add_connectors;
 mod ops_check_mesh;
+mod ops_colorlayer;
 mod ops_colorsplit;
 mod ops_fit_to_printer;
 mod ops_mesh;
 mod ops_objects;
-mod ops_colorlayer;
 mod ops_paint_apply;
 mod ops_repair_mesh;
 mod ops_simplify_mesh;
 mod ops_smooth_paint;
+#[cfg_attr(not(feature = "manifold"), allow(dead_code))]
+mod plate_layout;
 mod project;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

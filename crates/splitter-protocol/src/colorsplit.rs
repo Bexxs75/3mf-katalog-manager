@@ -214,6 +214,13 @@ pub struct ColorPartInfo {
     /// `method: "layer"`: surface in mm² with less than `minWallMm` of material behind it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thin_area_mm2: Option<f64>,
+    /// `method: "layer"`: part of `thin_area_mm2` where the model itself is thinner than
+    /// `minWallMm` (a thin edge or bar of the model, not a result of the cut).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_thin_area_mm2: Option<f64>,
+    /// Name of the object the part comes from, as the project names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_name: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

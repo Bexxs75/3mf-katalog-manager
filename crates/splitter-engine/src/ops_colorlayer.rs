@@ -48,8 +48,9 @@ mod with_kernel {
         pieces: Vec<splitter_mesh::Mesh>,
         volume: f64,
         outer_area: f64,
-        /// Thinnest spot (mm) and area below the smallest wall (mm²), when measured.
-        thickness: Option<(f64, f64)>,
+        /// Thinnest spot (mm), area below the smallest wall and the share of it where the model
+        /// itself is that thin (mm²), when measured.
+        thickness: Option<(f64, f64, f64)>,
     }
 
     fn watertight(mesh: &splitter_mesh::Mesh) -> bool {
@@ -84,7 +85,11 @@ mod with_kernel {
         progress: &mut ProgressSink<'_>,
     ) -> Result<Value, EngineError> {
         let bad = |key: &str| EngineError::new(ErrorKind::BadRequest).detail(key);
-        let (depth, wall, small) = (args.layer_depth_mm, args.min_wall_mm, args.min_part_volume_mm3);
+        let (depth, wall, small) = (
+            args.layer_depth_mm,
+            args.min_wall_mm,
+            args.min_part_volume_mm3,
+        );
         if !depth.is_finite() || !(0.2..=20.0).contains(&depth) {
             return Err(bad("invalid_layer_depth"));
         }
@@ -181,7 +186,11 @@ mod with_kernel {
                         pieces,
                         volume: part.volume,
                         outer_area: part.outer_area,
-                        thickness: Some((part.thickness.thinnest, part.thickness.thin_area)),
+                        thickness: Some((
+                            part.thickness.thinnest,
+                            part.thickness.thin_area,
+                            part.thickness.model_thin_area,
+                        )),
                     });
                 }
             } else {
@@ -258,6 +267,8 @@ mod with_kernel {
                         solids: Some(own.len()),
                         min_thickness_mm: thickness.map(|t| t.0),
                         thin_area_mm2: thickness.map(|t| t.1),
+                        model_thin_area_mm2: thickness.map(|t| t.2),
+                        object_name: object.name.clone(),
                     });
                     for mesh in own {
                         let mut out =
@@ -322,7 +333,45 @@ mod with_kernel {
             },
         )
         .map_err(|_| common::failed("project_split_failed"))?;
-        // Solids of one file that would lie in each other on the bed go side by side.
+        let generated: BTreeSet<u32> = report.parts.iter().map(|p| p.object_id).collect();
+        let file_objects = |i: usize| -> BTreeSet<u32> {
+            report
+                .parts
+                .iter()
+                .filter(|p| solids[p.part].file == i)
+                .map(|p| p.object_id)
+                .collect()
+        };
+        if doc.structure() == splitter_3mf::document::Structure::Bambu {
+            // Each file on the plates of the printer: parts that lie in each other or over the
+            // plate edge move, plates the file does not use go.
+            progress.set_stage("write");
+            let mut created = Vec::new();
+            let mut answer = answer;
+            let outcome = (|| {
+                for (n, &i) in order.iter().enumerate() {
+                    jobs::check_cancel(cancel)?;
+                    let keep = file_objects(i);
+                    let mut own = doc.clone();
+                    let layout = crate::plate_layout::place_on_plates(&mut own, &keep)?;
+                    if layout.is_some_and(|l| !l.too_large.is_empty()) {
+                        // Alone on a plate of its own; the slicer will name it.
+                        if let Some(list) = answer["warnings"].as_array_mut() {
+                            if !list.iter().any(|w| w == "part_larger_than_bed") {
+                                list.push("part_larger_than_bed".into());
+                            }
+                        }
+                    }
+                    let bytes = project::select(&own, &keep, &generated)?;
+                    common::write_new(&dir.join(&file_name[i]), &bytes, cancel, &mut created)?;
+                    progress.report(n as u64 + 1, Some(order.len() as u64));
+                }
+                jobs::check_cancel(cancel)?;
+                Ok(answer)
+            })();
+            return common::cleanup(outcome, created);
+        }
+        // Without plates: solids of one file that would lie in each other go side by side.
         let mut groups: BTreeMap<(usize, Option<u32>), Vec<usize>> = BTreeMap::new();
         for (k, written) in report.parts.iter().enumerate() {
             groups
@@ -349,8 +398,7 @@ mod with_kernel {
             }
             // The largest keeps its place, the others follow in a row along X.
             let mut by_size: Vec<usize> = (0..list.len()).collect();
-            let footprint =
-                |b: &([f64; 3], [f64; 3])| (b.1[0] - b.0[0]) * (b.1[1] - b.0[1]);
+            let footprint = |b: &([f64; 3], [f64; 3])| (b.1[0] - b.0[0]) * (b.1[1] - b.0[1]);
             by_size.sort_by(|&a, &b| footprint(&boxes[b]).total_cmp(&footprint(&boxes[a])));
             let first = boxes[by_size[0]];
             let mut x = first.1[0] + GAP;
@@ -359,7 +407,9 @@ mod with_kernel {
                 let written = &report.parts[list[j]];
                 moved.insert(
                     written.object_id,
-                    written.transform.translated([x - lo[0], first.0[1] - lo[1], 0.0]),
+                    written
+                        .transform
+                        .translated([x - lo[0], first.0[1] - lo[1], 0.0]),
                 );
                 x += hi[0] - lo[0] + GAP;
             }
@@ -367,18 +417,12 @@ mod with_kernel {
         if !moved.is_empty() {
             project::set_transforms(&mut doc, &moved)?;
         }
-        let generated: BTreeSet<u32> = report.parts.iter().map(|p| p.object_id).collect();
         progress.set_stage("write");
         let mut created = Vec::new();
         let outcome = (|| {
             for (n, &i) in order.iter().enumerate() {
                 jobs::check_cancel(cancel)?;
-                let keep: BTreeSet<u32> = report
-                    .parts
-                    .iter()
-                    .filter(|p| solids[p.part].file == i)
-                    .map(|p| p.object_id)
-                    .collect();
+                let keep = file_objects(i);
                 let bytes = project::select(&doc, &keep, &generated)?;
                 common::write_new(&dir.join(&file_name[i]), &bytes, cancel, &mut created)?;
                 progress.report(n as u64 + 1, Some(order.len() as u64));

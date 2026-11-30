@@ -394,47 +394,170 @@ pub fn prusa_objects(root: &XmlElement) -> Vec<PrusaObject> {
         .collect()
 }
 
-/// Settings that hold one entry per filament slot besides the `filament_*` keys.
+/// Settings that hold one entry (or one group of entries) per filament slot besides the
+/// `filament_*` keys: the filament options of Bambu Studio 02.09 (`s_Preset_filament_options` in
+/// `Preset.cpp`) and the ones this list had before. A list that is not grown makes the Bambu Studio
+/// command line crash on a project with an added filament (seen with 02.09.02.62).
 const FILAMENT_LISTS: &[&str] = &[
-    "nozzle_temperature",
-    "nozzle_temperature_initial_layer",
-    "nozzle_temperature_range_low",
-    "nozzle_temperature_range_high",
-    "hot_plate_temp",
-    "hot_plate_temp_initial_layer",
+    "activate_air_filtration",
+    "additional_cooling_fan_speed",
+    "additional_fan_full_speed_layer",
+    "bed_type",
+    "chamber_temperatures",
+    "circle_compensation_speed",
+    "close_additional_fan_first_x_layers",
+    "close_fan_the_first_x_layers",
+    "close_optional_fan_first_x_layers",
+    "compatible_printers",
+    "compatible_printers_condition",
+    "compatible_prints",
+    "compatible_prints_condition",
+    "complete_print_exhaust_fan_speed",
     "cool_plate_temp",
     "cool_plate_temp_initial_layer",
+    "cooling_perimeter_transition_distance",
+    "cooling_slowdown_logic",
+    "counter_coef_1",
+    "counter_coef_2",
+    "counter_coef_3",
+    "counter_limit_max",
+    "counter_limit_min",
+    "default_filament_colour",
+    "diameter_limit",
+    "during_print_exhaust_fan_speed",
+    "effect_plate_temp",
+    "effect_plate_temp_initial_layer",
+    "enable_overhang_bridge_fan",
+    "enable_pressure_advance",
     "eng_plate_temp",
     "eng_plate_temp_initial_layer",
-    "textured_plate_temp",
-    "textured_plate_temp_initial_layer",
-    "supertack_plate_temp",
-    "supertack_plate_temp_initial_layer",
-    "textured_cool_plate_temp",
-    "textured_cool_plate_temp_initial_layer",
-    "close_fan_the_first_x_layers",
     "fan_cooling_layer_time",
     "fan_max_speed",
     "fan_min_speed",
+    "filament_adaptive_volumetric_speed",
+    "filament_adhesiveness_category",
+    "filament_bridge_speed",
+    "filament_change_length",
+    "filament_change_length_nc",
+    "filament_cooling_before_tower",
+    "filament_cost",
+    "filament_density",
+    "filament_deretraction_speed",
+    "filament_dev_ams_drying_ams_limitations",
+    "filament_dev_ams_drying_heat_distortion_temperature",
+    "filament_dev_ams_drying_temperature",
+    "filament_dev_ams_drying_time",
+    "filament_dev_chamber_drying_bed_temperature",
+    "filament_dev_chamber_drying_time",
+    "filament_dev_drying_cooling_temperature",
+    "filament_dev_drying_softening_temperature",
+    "filament_diameter",
+    "filament_enable_overhang_speed",
+    "filament_end_gcode",
+    "filament_extruder_compatibility",
+    "filament_extruder_variant",
+    "filament_flow_ratio",
+    "filament_flush_temp",
+    "filament_flush_temp_fast",
+    "filament_flush_volumetric_speed",
+    "filament_idle_travel_cooling_enabled",
+    "filament_ids",
+    "filament_is_support",
+    "filament_long_retractions_when_cut",
+    "filament_max_volumetric_speed",
+    "filament_metal_stickiness",
+    "filament_minimal_purge_on_wipe_tower",
+    "filament_notes",
+    "filament_overhang_1_4_speed",
+    "filament_overhang_2_4_speed",
+    "filament_overhang_3_4_speed",
+    "filament_overhang_4_4_speed",
+    "filament_overhang_totally_speed",
+    "filament_pre_cooling_temperature",
+    "filament_pre_cooling_temperature_nc",
+    "filament_pre_heating_enabled",
+    "filament_preheat_temperature_delta",
+    "filament_prime_tower_speed_factor_curve",
+    "filament_prime_volume",
+    "filament_prime_volume_nc",
+    "filament_printable",
+    "filament_ramming_travel_time",
+    "filament_ramming_travel_time_nc",
+    "filament_ramming_volumetric_speed",
+    "filament_ramming_volumetric_speed_nc",
+    "filament_retract_before_wipe",
+    "filament_retract_length_nc",
+    "filament_retract_length_toolchange",
+    "filament_retract_restart_extra",
+    "filament_retract_restart_extra_toolchange",
+    "filament_retract_when_changing_layer",
+    "filament_retraction_distances_when_cut",
+    "filament_retraction_length",
+    "filament_retraction_minimum_travel",
+    "filament_retraction_speed",
+    "filament_scarf_gap",
+    "filament_scarf_height",
+    "filament_scarf_length",
+    "filament_scarf_seam_type",
+    "filament_shrink",
+    "filament_soluble",
+    "filament_start_gcode",
+    "filament_tower_interface_pre_extrusion_dist",
+    "filament_tower_interface_pre_extrusion_length",
+    "filament_tower_interface_print_temp",
+    "filament_tower_interface_purge_volume",
+    "filament_tower_ironing_area",
+    "filament_type",
+    "filament_velocity_adaptation_factor",
+    "filament_vendor",
+    "filament_wipe",
+    "filament_wipe_distance",
+    "filament_z_hop",
+    "filament_z_hop_types",
+    "fins_extrude_safe_temp",
+    "first_x_layer_fan_speed",
+    "first_x_layer_optional_fan_speed",
+    "first_x_layer_part_fan_speed",
+    "full_fan_speed_layer",
+    "hole_coef_1",
+    "hole_coef_2",
+    "hole_coef_3",
+    "hole_limit_max",
+    "hole_limit_min",
+    "hot_plate_temp",
+    "hot_plate_temp_initial_layer",
+    "impact_strength_z",
+    "inherits",
+    "ironing_fan_speed",
+    "long_retractions_when_ec",
+    "min_temperature_when_ec",
+    "no_slow_down_for_cooling_on_outwalls",
+    "nozzle_temperature",
+    "nozzle_temperature_initial_layer",
+    "nozzle_temperature_range_high",
+    "nozzle_temperature_range_low",
+    "optional_cooling_fan_speed",
+    "optional_fan_full_speed_layer",
     "overhang_fan_speed",
     "overhang_fan_threshold",
+    "overhang_threshold_participating_cooling",
+    "override_process_overhang_speed",
+    "pre_start_fan_time",
+    "pressure_advance",
     "reduce_fan_stop_start_freq",
+    "required_nozzle_HRC",
+    "retraction_distances_when_ec",
     "slow_down_for_layer_cooling",
     "slow_down_layer_time",
     "slow_down_min_speed",
+    "supertack_plate_temp",
+    "supertack_plate_temp_initial_layer",
     "temperature_vitrification",
-    "additional_cooling_fan_speed",
-    "activate_air_filtration",
-    "complete_print_exhaust_fan_speed",
-    "during_print_exhaust_fan_speed",
-    "full_fan_speed_layer",
-    "required_nozzle_HRC",
-    "default_filament_colour",
-    "enable_overhang_bridge_fan",
-    "enable_pressure_advance",
-    "pressure_advance",
-    "chamber_temperatures",
-    "filament_ids",
+    "textured_cool_plate_temp",
+    "textured_cool_plate_temp_initial_layer",
+    "textured_plate_temp",
+    "textured_plate_temp_initial_layer",
+    "volumetric_speed_coefficients",
 ];
 
 fn like(sample: &Json, text: String) -> Json {
@@ -445,7 +568,8 @@ fn like(sample: &Json, text: String) -> Json {
 }
 
 /// Sets filament colours in a Bambu/Orca `project_settings.config`: `filament_colour` grows to the
-/// highest slot, every per-filament list of the old length grows with copies of its last entry and
+/// highest slot, every per-filament list (one entry or one group of entries per filament) grows
+/// with copies of the last filament's entries and
 /// the flush matrix and vector get the matching size. Returns `false` when the settings have no
 /// `filament_colour` list.
 pub fn set_filament_colours(json: &mut Json, colours: &[(u32, String)]) -> bool {
@@ -491,11 +615,29 @@ pub fn set_filament_colours(json: &mut Json, colours: &[(u32, String)]) -> bool 
                 for _ in old..new {
                     list.extend(pair.iter().cloned());
                 }
-            } else if list.len() == old
+            } else if key == "filament_self_index" && list.len() == old {
+                // Bambu numbers the slots itself: 1, 2, 3 …
+                let sample = list[0].clone();
+                *list = (1..=new).map(|n| like(&sample, n.to_string())).collect();
+            } else if (key == "different_settings_to_system" || key == "inherits_group")
+                && list.len() == old + 2
+            {
+                // One entry for the process, one per filament, one for the printer.
+                let entry = list[old].clone();
+                for _ in old..new {
+                    list.insert(list.len() - 1, entry.clone());
+                }
+            } else if !list.is_empty()
+                && list.len() % old == 0
                 && (key.starts_with("filament_") || FILAMENT_LISTS.contains(&key.as_str()))
             {
-                let last = list[old - 1].clone();
-                list.resize(new, last);
+                // One entry per filament, or a group of them (Bambu's AMS drying lists hold 4
+                // or 8 values per filament): the last filament's entries are copied.
+                let group = list.len() / old;
+                let last: Vec<Json> = list[list.len() - group..].to_vec();
+                for _ in old..new {
+                    list.extend(last.iter().cloned());
+                }
             }
         }
     }
@@ -577,7 +719,7 @@ mod tests {
 
     #[test]
     fn filament_colours_grow_lists_and_flush_matrix() {
-        let mut json = Json::parse(r##"{"filament_colour":["#FFFFFF"],"filament_type":["PLA"],"nozzle_temperature":["220"],"flush_volumes_matrix":["0"],"flush_volumes_vector":["140","140"],"printable_area":["0x0","180x0","180x180","0x180"],"nozzle_diameter":["0.4"],"filament_settings_id":["A"]}"##).unwrap();
+        let mut json = Json::parse(r##"{"filament_colour":["#FFFFFF"],"filament_type":["PLA"],"nozzle_temperature":["220"],"flush_volumes_matrix":["0"],"flush_volumes_vector":["140","140"],"printable_area":["0x0","180x0","180x180","0x180"],"nozzle_diameter":["0.4"],"filament_settings_id":["A"],"filament_self_index":["1"],"filament_dev_ams_drying_time":["8","12"],"volumetric_speed_coefficients":["0 0"],"different_settings_to_system":["p","f1","m"]}"##).unwrap();
         assert!(set_filament_colours(&mut json, &[(3, "#1e88e5".into())]));
         fn len(json: &Json, k: &str) -> usize {
             json.get(k).unwrap().as_array().unwrap().len()
@@ -590,6 +732,26 @@ mod tests {
         assert_eq!(len(&json, "flush_volumes_vector"), 6);
         assert_eq!(len(&json, "nozzle_diameter"), 1);
         assert_eq!(len(&json, "printable_area"), 4);
+        // Lists Bambu Studio's command line crashes on when they stay short.
+        let texts = |k: &str| -> Vec<String> {
+            json.get(k)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(texts("filament_self_index"), ["1", "2", "3"]);
+        assert_eq!(
+            texts("filament_dev_ams_drying_time"),
+            ["8", "12", "8", "12", "8", "12"]
+        );
+        assert_eq!(texts("volumetric_speed_coefficients").len(), 3);
+        assert_eq!(
+            texts("different_settings_to_system"),
+            ["p", "f1", "f1", "f1", "m"]
+        );
         let m: Vec<_> = json
             .get("flush_volumes_matrix")
             .unwrap()

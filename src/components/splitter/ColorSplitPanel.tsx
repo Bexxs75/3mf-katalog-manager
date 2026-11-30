@@ -37,6 +37,11 @@ export function colorSplitResult(response: SplitOpResponse<SplitOpResults['color
       own.solids += part.solids ?? 1;
       if (part.minThicknessMm != null) own.minThicknessMm = Math.min(own.minThicknessMm ?? Infinity, part.minThicknessMm);
       if (part.thinAreaMm2 != null) own.thinAreaMm2 = (own.thinAreaMm2 ?? 0) + part.thinAreaMm2;
+      // Which object of the file is thin, and whether the model itself is that thin there or the cut made it so.
+      if (part.role === 'color' && part.minThicknessMm != null) {
+        (own.bodies ??= []).push({ name: part.objectName || `#${part.objectId}`, minThicknessMm: part.minThicknessMm,
+          model: !!part.thinAreaMm2 && (part.modelThinAreaMm2 ?? 0) > part.thinAreaMm2 / 2 });
+      }
     }
     const labels = label ? Object.fromEntries(parts.map(part => [part.file, label(part.filament, part.color)])) : undefined;
     return { ...result, connectorParts: [], partColors, partDetails, ...(labels ? { labels } : {}), ...(notes.length ? { notes } : {}) };

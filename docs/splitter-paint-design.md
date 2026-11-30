@@ -203,3 +203,30 @@ Grundteilen (bei einem liegt der abgelöste Schornstein daneben), Farbe 3 mit f�
   Projekt die Werte nennt.
 * Im Katalog erkennt `describeMembers` Original und Teile an den Namen, die der Splitter vergibt
   (`<Original> – Farbe n (Name)`, `<Original>_Teilnn`), auch bei früher gespeicherten Bündeln.
+
+### 6.5 Nachtrag: Platten, Filamentlisten, dünne Stellen (#50)
+
+* **Platten (`splitter-engine/src/plate_layout.rs`):** Nach der Farbschicht-Trennung bleibt jedes Teil
+  dort, wo das Original stand, solange es ganz auf seiner Platte liegt und von allen anderen Teilen
+  mindestens 5 mm Abstand hat. Sonst rückt es auf einen freien Platz derselben Platte, dann einer
+  anderen Platte der Datei, dann auf eine neue Platte (Abstand 2 mm zum Rand). Teile, größer als das
+  Bett, bekommen eine eigene Platte (Warnung `part_larger_than_bed`). Leere Platten fallen weg; die
+  Weltlagen werden mit dem Plattenraster der neuen Plattenzahl gerechnet (die Spaltenzahl hängt von
+  ihr ab), `model_settings.config` bekommt neue `<plate>`-Einträge mit den alten Platten-Metadaten.
+  Vorher schob die alte Reihen-Logik Teile über den Plattenrand (Bambu-CLI: „Some objects are located
+  over the boundary of the heated bed.“) und ließ leere Platten stehen („One of the plate is empty“).
+  5 mm, weil zwei Dachhälften 0,8 mm nebeneinander in Bambu Studio „G-code path conflicts“ ergaben.
+* **Filamentlisten (`splitter-3mf/src/bambu.rs`, `set_filament_colours`):** Beim Bemalen mit einem
+  neuen Filament wuchsen nur 39 der Filament-Listen. Bambu Studio 02.09.02.62 stürzt auf der
+  Kommandozeile mit einer solchen Datei ab (Speicherzugriffsfehler). Jetzt wachsen alle
+  Filament-Optionen von Bambu Studio (`s_Preset_filament_options`), auch Listen mit mehreren Werten
+  je Filament (AMS-Trocknung), `filament_self_index` zählt weiter, und `different_settings_to_system`
+  /`inherits_group` (Prozess, je Filament, Drucker) bekommen je neues Filament einen Eintrag.
+* **`raft_first_layer_expansion = -1`:** stammt aus der Quelle; Bambu Studio schreibt es selbst so
+  (dort Untergrenze −1, „-1 = automatisch“). OrcaSlicer kennt −1 nicht (Untergrenze 0, Vorgabe 2).
+  Der Splitter reicht Projekteinstellungen unverändert durch; es wird nichts umgeschrieben.
+* **Dünne Stellen:** `Thickness::model_thin_area` misst, welcher Teil der dünnen Fläche am Modell
+  selbst so dünn ist (zweiter Strahl im ungeteilten Modell). Das Ergebnis nennt je Körper die dünnste
+  Stelle und ob sie vom Modell kommt oder an der Farbgrenze entsteht (wo über eine scharfe Kante
+  gemalt wurde). Versuche, die Farbkörper dort zu verdicken oder das Material dem Grundteil zu geben,
+  machten die dünnste Stelle in echten Dateien dünner und wurden verworfen.
