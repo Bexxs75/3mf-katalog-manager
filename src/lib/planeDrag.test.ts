@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  COARSE_STEP_MM, FINE_STEP_MM, applyKeyMove, bedOutline, cellAnchors, closestOnLine, defaultBed, draggedPosition, keyMove,
+  COARSE_STEP_MM, FINE_STEP_MM, applyKeyMove, bedOutline, bedOutlineFits, cellAnchors, closestOnLine, defaultBed, draggedPosition, keyMove,
   mmPerPixel, modelToWorld, previewCells, screenDragPosition, viewDirection,
 } from './planeDrag';
 import { cutPlaneOf, defaultPlane, type Box } from './splitPlanes';
@@ -114,6 +114,16 @@ describe('print bed', () => {
       { name: 'X1', bedXMm: 256, bedYMm: 256 },
       { name: 'Delta', bedXMm: 200, bedYMm: 200, bedShape: 'circle' },
     ])).toEqual({ name: 'X1', width: 256, depth: 256, round: false });
+  });
+
+  it('leaves out the outline of a bed far larger than the model, which would run out of the picture', () => {
+    // box is 20 × 10 × 40 mm: a bed up to 1.5 × 40 = 60 mm is drawn.
+    expect(bedOutlineFits({ name: 'P', width: 60, depth: 50, round: false }, box)).toBe(true);
+    expect(bedOutlineFits({ name: 'P', width: 61, depth: 50, round: false }, box)).toBe(false);
+    expect(bedOutlineFits({ name: 'X1', width: 256, depth: 256, round: false }, box)).toBe(false);
+    expect(bedOutlineFits({ name: 'Deep', width: 100, depth: 200, round: false }, box)).toBe(false);
+    expect(bedOutlineFits({ name: 'Delta', width: 200, depth: 0, round: true }, box)).toBe(false);
+    expect(bedOutlineFits({ name: 'X1', width: 256, depth: 256, round: false }, { min: [0, 0, 0], max: [300, 50, 50] })).toBe(true);
   });
 
   it('draws the outline under the model, centred on it', () => {

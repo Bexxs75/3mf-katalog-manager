@@ -3023,6 +3023,8 @@ export interface Translations {
   splitLegendB: string;
   splitBedOutline: string;
   splitBedOutlineRound: string;
+  splitBedLarge: string;
+  splitBedLargeRound: string;
   splitPreviewSelectedOnly: string;
   splitRun: string;
   splitRunning: string;

@@ -2981,6 +2981,8 @@ export const es: Translations = {
   splitLegendB: "B: el otro lado",
   splitBedOutline: "Cama de impresión {0}: {1} × {2} mm (contorno centrado bajo el modelo)",
   splitBedOutlineRound: "Cama de impresión {0}: ⌀ {1} mm (contorno centrado bajo el modelo)",
+  splitBedLarge: "Cama de impresión {0}: {1} × {2} mm (mucho mayor que el modelo, contorno oculto)",
+  splitBedLargeRound: "Cama de impresión {0}: ⌀ {1} mm (mucho mayor que el modelo, contorno oculto)",
   splitPreviewSelectedOnly: "Más de {0} partes: la vista previa solo muestra A y B del plano elegido. El corte usa todos los planos.",
   splitRun: "Dividir",
   splitRunning: "Calculando las partes …",

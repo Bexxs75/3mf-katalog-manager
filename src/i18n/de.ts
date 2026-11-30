@@ -2981,6 +2981,8 @@ export const de: Translations = {
   splitLegendB: "B: Gegenseite",
   splitBedOutline: "Druckbett {0}: {1} × {2} mm (Umriss mittig unter dem Modell)",
   splitBedOutlineRound: "Druckbett {0}: ⌀ {1} mm (Umriss mittig unter dem Modell)",
+  splitBedLarge: "Druckbett {0}: {1} × {2} mm (viel größer als das Modell, Umriss ausgeblendet)",
+  splitBedLargeRound: "Druckbett {0}: ⌀ {1} mm (viel größer als das Modell, Umriss ausgeblendet)",
   splitPreviewSelectedOnly: "Mehr als {0} Teile: Die Vorschau zeigt nur A und B der gewählten Ebene. Geschnitten wird mit allen Ebenen.",
   splitRun: "Teilen",
   splitRunning: "Teile werden berechnet …",

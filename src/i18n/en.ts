@@ -2981,6 +2981,8 @@ export const en: Translations = {
   splitLegendB: "B: the other side",
   splitBedOutline: "Print bed {0}: {1} × {2} mm (outline centred under the model)",
   splitBedOutlineRound: "Print bed {0}: ⌀ {1} mm (outline centred under the model)",
+  splitBedLarge: "Print bed {0}: {1} × {2} mm (much larger than the model, outline hidden)",
+  splitBedLargeRound: "Print bed {0}: ⌀ {1} mm (much larger than the model, outline hidden)",
   splitPreviewSelectedOnly: "More than {0} parts: the preview shows only A and B of the selected plane. The cut uses all planes.",
   splitRun: "Split",
   splitRunning: "Computing the parts …",

@@ -195,6 +195,18 @@ export function defaultBed(printers: { name: string; bedXMm: number | null; bedY
 }
 
 /**
+ * The view frames the model, so a bed much larger than the model would run far past the edges
+ * of the picture: its outline is drawn only while it stays within this many model sizes.
+ */
+export const BED_OUTLINE_MAX_RATIO = 1.5;
+
+/** Whether the bed outline fits the picture framed on `box` (see {@link BED_OUTLINE_MAX_RATIO}). */
+export function bedOutlineFits(bed: DefaultBed, box: Box): boolean {
+  const model = Math.max(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2], 1);
+  return Math.max(bed.width, bed.round ? bed.width : bed.depth) <= BED_OUTLINE_MAX_RATIO * model;
+}
+
+/**
  * Closed outline of the bed under the model (z = bottom of the model), centred
  * on the model: where the model lands on the bed is up to the slicer, so the
  * outline is a size reference, not a placement.

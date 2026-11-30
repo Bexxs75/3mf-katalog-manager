@@ -2981,6 +2981,8 @@ export const fr: Translations = {
   splitLegendB: "B : l’autre côté",
   splitBedOutline: "Plateau {0} : {1} × {2} mm (contour centré sous le modèle)",
   splitBedOutlineRound: "Plateau {0} : ⌀ {1} mm (contour centré sous le modèle)",
+  splitBedLarge: "Plateau {0} : {1} × {2} mm (bien plus grand que le modèle, contour masqué)",
+  splitBedLargeRound: "Plateau {0} : ⌀ {1} mm (bien plus grand que le modèle, contour masqué)",
   splitPreviewSelectedOnly: "Plus de {0} pièces : l’aperçu ne montre que A et B du plan choisi. La coupe utilise tous les plans.",
   splitRun: "Diviser",
   splitRunning: "Calcul des pièces …",

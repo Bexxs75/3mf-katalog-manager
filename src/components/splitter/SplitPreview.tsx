@@ -9,7 +9,7 @@ import { isWebGLUnavailable, markWebGLUnavailable } from '../../lib/webglAvailab
 import type { GeometryColor, ParsedMesh } from '../../lib/parseModelGeometry';
 import { centerOf, partLabel, positionRange, sectionSegments, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
 import {
-  applyKeyMove, axisVector, bedOutline, cellAnchors, closestOnLine, draggedPosition, keyMove, mmPerPixel, modelToWorld,
+  applyKeyMove, axisVector, bedOutline, bedOutlineFits, cellAnchors, closestOnLine, draggedPosition, keyMove, mmPerPixel, modelToWorld,
   previewCells, screenDragPosition, viewDirection, type PreviewCell, type PreviewView,
 } from '../../lib/planeDrag';
 import { getPlaneEditor, moveSelectedPlane, usePlaneEditor } from './planeEditorBridge';
@@ -743,7 +743,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       }
     }
 
-    if (bed && !resultParts && !fitted) {
+    if (bed && !resultParts && !fitted && bedOutlineFits(bed, viewFrame)) {
       const outline = new THREE.BufferGeometry().setFromPoints(bedOutline(bed, viewFrame).map(p => new THREE.Vector3(...p)));
       const loop = new THREE.LineLoop(outline, new THREE.LineDashedMaterial({ color: colour(container, '--ink-3', '#888888'), dashSize: 4, gapSize: 3 }));
       loop.computeLineDistances();
@@ -754,7 +754,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
     // Floor on the lowest point of all parts, or on the bed plane; wide enough for the bed outline.
     const lowest = new THREE.Box3();
     // The bed outline sits at the floor's centre; widen the floor so the whole outline lies in the full-strength grid.
-    const bedSpan = bed && !resultParts && !fitted ? Math.max(bed.width, bed.round ? bed.width : bed.depth) * 1.2 : 0;
+    const bedSpan = bed && !resultParts && !fitted && bedOutlineFits(bed, viewFrame) ? Math.max(bed.width, bed.round ? bed.width : bed.depth) * 1.2 : 0;
     for (const [dx, dy, dz] of offsets.length ? offsets : [[0, 0, 0] as Vec3]) {
       lowest.expandByPoint(new THREE.Vector3(box.min[0] + dx, box.min[1] + dy, box.min[2] + dz));
       lowest.expandByPoint(new THREE.Vector3(box.max[0] + dx, box.max[1] + dy, box.max[2] + dz));
@@ -806,10 +806,12 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
   // The icons light the face the camera looks at: front is the -Y face, side the +X face (see viewDirection).
   const views: [PreviewView, 'splitView3d' | 'splitViewTop' | 'splitViewFront' | 'splitViewSide', IconName][] = [['iso', 'splitView3d', 'view-3d'], ['top', 'splitViewTop', 'view-top'], ['front', 'splitViewFront', 'view-front'], ['side', 'splitViewSide', 'view-side']];
   const toolButton = 'min-h-7 min-w-7 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-caption font-semibold cursor-pointer hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-50 disabled:cursor-default';
+  // A bed far larger than the model is only named: its outline would run out of the picture.
+  const bedDrawn = !!bed && bedOutlineFits(bed, viewFrame);
   const bedText = bed && !resultParts && !fitted
     ? (bed.round
-      ? t('splitBedOutlineRound').replace('{0}', bed.name).replace('{1}', String(Math.round(bed.width)))
-      : t('splitBedOutline').replace('{0}', bed.name).replace('{1}', String(Math.round(bed.width))).replace('{2}', String(Math.round(bed.depth))))
+      ? t(bedDrawn ? 'splitBedOutlineRound' : 'splitBedLargeRound').replace('{0}', bed.name).replace('{1}', String(Math.round(bed.width)))
+      : t(bedDrawn ? 'splitBedOutline' : 'splitBedLarge').replace('{0}', bed.name).replace('{1}', String(Math.round(bed.width))).replace('{2}', String(Math.round(bed.depth))))
     : null;
 
   return (
