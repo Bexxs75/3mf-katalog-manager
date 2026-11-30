@@ -14,10 +14,10 @@
 //!    the best is returned with planes, tree, parts, placements and numbered cut faces in the
 //!    model's original coordinates.
 
-use crate::fit::{fit_points, BedRotation, Placement};
+use crate::fit::{fit_part, fit_points, BedRotation, NoFit, Placement};
 use crate::geom::{
-    apply, basis, cross, dot, mul, norm, normalize, rot_z, scale, sub, sym_eigen, transpose, Mat3,
-    Plane, IDENTITY, V3,
+    apply, basis, cross, dot, mul, norm, normalize, rot_z, rotation_between, scale, sub, sym_eigen,
+    transpose, Mat3, Plane, IDENTITY, V3,
 };
 use crate::mesh_ops::{components, rotated, triangle_area, volume_centroid, weld_exact};
 use crate::printer::{PrinterSpec, SpecError};
@@ -66,6 +66,9 @@ pub struct Weights {
     pub balance: f64,
     /// Bonus (in units of build height) for printing a part on one of its cut faces.
     pub cut_face_down: f64,
+    /// Per part that only fits tilted or standing on a small face (free orientation), in
+    /// units of parts: a plan with flat parts wins unless it needs this many more parts each.
+    pub tilted: f64,
 }
 
 impl Default for Weights {
@@ -77,6 +80,7 @@ impl Default for Weights {
             height: 0.05,
             balance: 0.01,
             cut_face_down: 0.25,
+            tilted: 2.0,
         }
     }
 }
@@ -98,6 +102,9 @@ pub struct FitOptions {
     /// Try other global orientations (see [`OrientationMode`]).
     pub search_orientation: bool,
     pub weights: Weights,
+    /// Gap between two parts on a build plate, mm; never less than
+    /// [`crate::arrange::MIN_PART_GAP_MM`]. Used by [`crate::arrange::arrange`].
+    pub part_gap_mm: f64,
 }
 
 impl Default for FitOptions {
@@ -112,6 +119,7 @@ impl Default for FitOptions {
             samples: 160,
             search_orientation: true,
             weights: Weights::default(),
+            part_gap_mm: crate::arrange::DEFAULT_PART_GAP_MM,
         }
     }
 }
@@ -399,9 +407,33 @@ struct Raw {
     warnings: Vec<PlanWarning>,
 }
 
+/// Outward unit normals of the cut faces on a part, largest face first.
+fn cut_normals(mesh: &Mesh) -> Vec<V3> {
+    let mut faces: HashMap<u32, (f64, V3)> = HashMap::new();
+    for t in 0..mesh.triangles.len() {
+        let a = mesh.attr(t);
+        if attr_face(a).is_some() {
+            let [p, q, r] = mesh.corners(t);
+            let n = cross(sub(q, p), sub(r, p));
+            let e = faces.entry(a).or_insert((0.0, [0.0; 3]));
+            e.0 += 0.5 * norm(n);
+            e.1 = crate::geom::add(e.1, n);
+        }
+    }
+    let mut fl: Vec<(u32, f64, V3)> = faces.into_iter().map(|(k, (a, n))| (k, a, n)).collect();
+    fl.sort_by(|x, y| y.1.total_cmp(&x.1).then(x.0.cmp(&y.0)));
+    fl.into_iter()
+        .map(|(_, _, n)| normalize(n))
+        .filter(|n| norm(*n) > 0.5)
+        .collect()
+}
+
 struct Planner<'a, S: Slicer> {
     spec: &'a PrinterSpec,
     opts: &'a FitOptions,
+    /// Plans upright (fixed orientation) but lays every part flat afterwards when it can:
+    /// the free-orientation variant for a model turned onto one of its large faces.
+    lay_free: bool,
     slicer: &'a S,
     cap: Capacity,
     ref_area: f64,
@@ -517,32 +549,36 @@ impl<'a, S: Slicer> Planner<'a, S> {
         out
     }
 
+    /// Lays a part on the bed. Upright planning (fixed orientation) decides with model +Z up;
+    /// with `lay_free` the part is then laid flat if it can be (see [`fit_part`]), otherwise it
+    /// keeps +Z up. Free orientation lays the part flat on its best resting face and tilts it
+    /// only when no flat way fits.
+    fn fit(&self, mesh: &Mesh) -> Result<Placement, NoFit> {
+        let ups = self.ups(mesh);
+        let rot = self.opts.bed_rotation;
+        let bonus = self.opts.weights.cut_face_down;
+        if self.opts.orientation == OrientationMode::Fixed {
+            let upright = fit_points(&mesh.positions, self.spec, &ups, rot)?;
+            if !self.lay_free {
+                return Ok(upright);
+            }
+            let cuts = cut_normals(mesh);
+            return Ok(fit_part(mesh, self.spec, &cuts, bonus, &ups, rot).unwrap_or(upright));
+        }
+        let cuts = cut_normals(mesh);
+        fit_part(mesh, self.spec, &cuts, bonus, &ups, rot)
+    }
+
     fn ups(&self, mesh: &Mesh) -> Vec<(V3, f64)> {
         if self.opts.orientation == OrientationMode::Fixed {
             return vec![(z_up(), 0.0)];
         }
         // Cut faces (largest first) laid down, then the six axis directions.
-        let mut faces: HashMap<u32, (f64, V3)> = HashMap::new();
-        for t in 0..mesh.triangles.len() {
-            let a = mesh.attr(t);
-            if attr_face(a).is_some() {
-                let [p, q, r] = mesh.corners(t);
-                let n = cross(sub(q, p), sub(r, p));
-                let e = faces.entry(a).or_insert((0.0, [0.0; 3]));
-                e.0 += 0.5 * norm(n);
-                e.1 = crate::geom::add(e.1, n);
-            }
-        }
-        let mut fl: Vec<(u32, f64, V3)> = faces.into_iter().map(|(k, (a, n))| (k, a, n)).collect();
-        fl.sort_by(|x, y| y.1.total_cmp(&x.1).then(x.0.cmp(&y.0)));
         let bonus = self.opts.weights.cut_face_down;
-        let mut ups: Vec<(V3, f64)> = Vec::new();
-        for (_, _, n) in fl {
-            let n = normalize(n);
-            if norm(n) > 0.5 {
-                ups.push((scale(n, -1.0), bonus));
-            }
-        }
+        let mut ups: Vec<(V3, f64)> = cut_normals(mesh)
+            .into_iter()
+            .map(|n| (scale(n, -1.0), bonus))
+            .collect();
         for a in [
             [0.0, 0.0, 1.0],
             [0.0, 0.0, -1.0],
@@ -677,14 +713,7 @@ impl<'a, S: Slicer> Planner<'a, S> {
         let mut queue: VecDeque<usize> = VecDeque::from([0]);
         let mut limit_warned = false;
         while let Some(id) = queue.pop_front() {
-            let ups = self.ups(&raw.nodes[id].mesh);
-            let fit = fit_points(
-                &raw.nodes[id].mesh.positions,
-                self.spec,
-                &ups,
-                self.opts.bed_rotation,
-            );
-            let overshoot = match fit {
+            let overshoot = match self.fit(&raw.nodes[id].mesh) {
                 Ok(pl) => {
                     raw.nodes[id].part = Some(raw.parts.len());
                     raw.parts.push((id, Some(pl), 0.0));
@@ -1006,6 +1035,42 @@ fn orientation_candidates(mesh: &Mesh, opts: &FitOptions) -> Vec<Mat3> {
     out
 }
 
+/// Rotations that put one of the model's largest stable flat faces on the bed (at most two
+/// faces), each also turned about Z onto the footprint's main axis.
+fn flat_frames(mesh: &Mesh) -> Vec<Mat3> {
+    let rests = splitter_layout::rest_candidates(
+        mesh,
+        &splitter_layout::RestOptions {
+            max_candidates: 24,
+            ..Default::default()
+        },
+    )
+    .unwrap_or_default();
+    let best = rests.iter().map(|r| r.contact_area).fold(0.0, f64::max);
+    let mut out: Vec<Mat3> = Vec::new();
+    for r in rests
+        .iter()
+        .filter(|r| r.stable && r.contact_area >= crate::fit::FLAT_CONTACT_SHARE * best)
+        .take(2)
+    {
+        let down = rotation_between(r.normal, [0.0, 0.0, -1.0]);
+        let xy: Vec<V3> = mesh
+            .positions
+            .iter()
+            .map(|&p| {
+                let q = apply(&down, p);
+                [q[0], q[1], 0.0]
+            })
+            .collect();
+        let pa = principal_axes(&xy);
+        out.push(down);
+        if pa[0][0].hypot(pa[0][1]) > 0.5 {
+            out.push(mul(&rot_z(-pa[0][1].atan2(pa[0][0])), &down));
+        }
+    }
+    out
+}
+
 /// Plans the cuts that make every part fit the printer. Deterministic for equal input.
 pub fn plan_fit<S: Slicer + Sync>(
     mesh: &Mesh,
@@ -1036,27 +1101,65 @@ pub fn plan_fit<S: Slicer + Sync>(
     }
     variants.push(opts.clone());
     let cap = Capacity::new(spec, opts.bed_rotation);
-    let planners: Vec<Planner<S>> = variants
-        .iter()
-        .map(|o| Planner {
+    fn planner<'a, S: Slicer>(
+        spec: &'a PrinterSpec,
+        opts: &'a FitOptions,
+        lay_free: bool,
+        slicer: &'a S,
+        cap: &Capacity,
+        ref_area: f64,
+    ) -> Planner<'a, S> {
+        Planner {
             spec,
-            opts: o,
+            opts,
+            lay_free,
             slicer,
             cap: cap.clone(),
             ref_area,
-        })
+        }
+    }
+    let planners: Vec<Planner<S>> = variants
+        .iter()
+        .map(|o| planner(spec, o, false, slicer, &cap, ref_area))
         .collect();
     let rotations = orientation_candidates(&base, opts);
-    let jobs: Vec<(&Planner<S>, &Mat3)> = planners
+    let mut jobs: Vec<(&Planner<S>, Mat3)> = planners
         .iter()
-        .flat_map(|p| rotations.iter().map(move |r| (p, r)))
+        .flat_map(|p| rotations.iter().map(move |r| (p, *r)))
         .collect();
+    // Free orientation: also plan the model turned onto each of its largest flat faces and cut
+    // upright there, so parts of slabs and boxes are cut to lie flat instead of standing on edge.
+    let flat_variants: Vec<FitOptions> = variants
+        .iter()
+        .map(|o| FitOptions {
+            orientation: OrientationMode::Fixed,
+            ..o.clone()
+        })
+        .collect();
+    let flat_planners: Vec<Planner<S>> = if opts.orientation == OrientationMode::Free {
+        flat_variants
+            .iter()
+            .map(|o| planner(spec, o, true, slicer, &cap, ref_area))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let flat_rotations = if opts.search_orientation {
+        flat_frames(&base)
+    } else {
+        Vec::new()
+    };
+    for p in &flat_planners {
+        for r in &flat_rotations {
+            jobs.push((p, *r));
+        }
+    }
     // Jobs are independent: plan them on scoped threads (at most 8), then pick the best in job
     // order, so the result does not depend on scheduling.
     let plans: Vec<CutPlan> = std::thread::scope(|scope| {
         let handles: Vec<_> = jobs
             .iter()
-            .map(|&(planner, r)| {
+            .map(|(planner, r)| {
                 let base = &base;
                 scope.spawn(move || {
                     finish(
@@ -1074,10 +1177,13 @@ pub fn plan_fit<S: Slicer + Sync>(
             .map(|h| h.join().expect("planner thread panicked"))
             .collect()
     });
+    // A model that fits as a whole is never cut, even if it would then lie flatter.
+    let whole = |p: &CutPlan| p.all_fit && p.cuts.is_empty();
     let mut best: Option<CutPlan> = None;
     for plan in plans {
         let better = match &best {
             None => true,
+            Some(b) if whole(&plan) != whole(b) => whole(&plan),
             Some(b) => plan.score < b.score - 1e-9,
         };
         if better {
@@ -1220,7 +1326,13 @@ fn finish(raw: Raw, r: &Mat3, spec: &PrinterSpec, opts: &FitOptions, ref_area: f
         / n_parts.max(1.0);
     let thin_cuts = cuts.iter().filter(|c| c.thin_regions > 0).count() as f64;
     let unfit = parts.iter().filter(|p| !p.fits).count() as f64;
+    // A tilted part costs `w.tilted` parts: a plan whose parts lie flat wins.
+    let tilted = parts
+        .iter()
+        .filter(|p| p.placement.as_ref().is_some_and(|pl| pl.tilted))
+        .count() as f64;
     let score = w.parts * n_parts
+        + w.tilted * tilted
         + w.cut_area * total_area / ref_area
         + w.thin * thin_cuts
         + w.height * mean_h / spec.height

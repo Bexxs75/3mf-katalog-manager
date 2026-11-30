@@ -1,15 +1,17 @@
 import { expect, it } from 'vitest';
 import { fit } from '../components/splitter/testSupport';
-import { extentOnBed, fitAutoSize, fitPlanView, rowsOf3mf } from './fitPlanView';
+import { bedMatrix, besidePlates, extentOnBed, fitAutoSize, fitPlanView, PLATE_SPACING_MM, rowsOf3mf } from './fitPlanView';
 
 it('keeps every planned part by the cuts on its way through the plan', () => {
   const view = fitPlanView(fit);
   const plane = { origin: [0, 0, 1], normal: [0, 0, 1] };
   expect(view.planes).toEqual([plane]);
   expect(view.parts).toEqual([
-    { clips: [{ plane, side: -1 }], anchor: [0, 0, 0.5], label: '1', fits: true },
-    { clips: [{ plane, side: 1 }], anchor: [0, 0, 1.5], label: '2', fits: true },
+    { clips: [{ plane, side: -1 }], anchor: [0, 0, 0.5], label: '1', fits: true, tilted: false, plate: 0, toBed: null },
+    { clips: [{ plane, side: 1 }], anchor: [0, 0, 1.5], label: '2', fits: true, tilted: false, plate: 0, toBed: null },
   ]);
+  // An older engine sent no translation: no bed view.
+  expect(view.bedBox).toBeNull();
 });
 
 it('follows nested cuts only on their own branch', () => {
@@ -34,4 +36,34 @@ it('measures a part on the bed along a model direction', () => {
 
 it('sizes the connectors from the plan like the connector step does', () => {
   expect(fitAutoSize(fit)).toEqual(expect.objectContaining({ sizeMm: 3, lengthMm: 1.5 }));
+});
+
+it('lays the parts out on their plates for the bed view, plates side by side', () => {
+  const base = fit.plans[0].plan;
+  const turned = [[0, -1, 0], [1, 0, 0], [0, 0, 1]];
+  const parts = [
+    { ...base.parts[0], placement: { rotation: turned, translation: [10, 2, 0] as [number, number, number], position: [2, 2] as [number, number], footprint: [10, 10] as [number, number], height: 1, plate: 0 } },
+    { ...base.parts[1], placement: { rotation: turned, translation: [10, 2, -1] as [number, number, number], position: [2, 2] as [number, number], footprint: [10, 10] as [number, number], height: 1, plate: 1, tilted: true } },
+  ];
+  const view = fitPlanView({ ...fit, plans: [{ objectId: 1, plan: { ...base, parts } }] });
+  expect(view.plates).toBe(2);
+  expect(view.plateStride).toBe(12 + PLATE_SPACING_MM);
+  expect(view.parts.map(p => [p.plate, p.tilted])).toEqual([[0, false], [1, true]]);
+  // The second plate lies one stride to the right; the box covers both.
+  expect(view.parts[1].toBed?.slice(12, 15)).toEqual([10 + view.plateStride, 2, -1]);
+  expect(view.bedBox).toEqual({ min: [2, 2, 0], max: [12 + view.plateStride, 12, 1] });
+  // Column-major: the first column is where model X goes (bed Y here).
+  expect(bedMatrix(parts[0].placement, 0)?.slice(0, 4)).toEqual([0, 1, 0, 0]);
+});
+
+it('sets the parts of later plates beside the first plate, so none overlaps in the preview', () => {
+  const square = (x: number) => ({ position: new Float32Array([x, 0, 0, x + 10, 0, 0, x, 10, 0]), normal: null, index: new Uint32Array([0, 1, 2]) });
+  // Both parts lie at the same spot of the bed, one on each plate.
+  const parts = [[square(0)], [square(0)]];
+  expect(besidePlates(parts, [0, 0])).toBe(parts);
+  const moved = besidePlates(parts, [0, 1]);
+  expect(moved[0]).toBe(parts[0]);
+  expect(Array.from(moved[1][0].position.filter((_, i) => i % 3 === 0))).toEqual([10 + PLATE_SPACING_MM, 20 + PLATE_SPACING_MM, 10 + PLATE_SPACING_MM]);
+  // The input stays untouched.
+  expect(parts[1][0].position[0]).toBe(0);
 });

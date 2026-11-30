@@ -1,8 +1,9 @@
 //! Does a part fit on the bed, and where? Exact on the part's convex footprint.
 
-use crate::geom::{apply, mul, rot_z, rotation_between, Mat3, V3};
+use crate::geom::{apply, dot, mul, rot_z, rotation_between, Mat3, V3};
 use crate::printer::PrinterSpec;
 use serde::{Deserialize, Serialize};
+use splitter_mesh::Mesh;
 
 /// Rotation of a part about the vertical axis when it is laid on the bed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -30,6 +31,14 @@ pub struct Placement {
     /// Footprint extents (x, y) on the bed, mm.
     pub footprint: [f64; 2],
     pub height: f64,
+    /// The part does not lie flat on one of its large, stable faces: it only fits the printer
+    /// tilted or standing on a small face. The interface points this out.
+    #[serde(default)]
+    pub tilted: bool,
+    /// Build plate the part was arranged on (see [`crate::arrange`]), 0-based. Every plate uses
+    /// the same bed coordinates.
+    #[serde(default)]
+    pub plate: usize,
 }
 
 /// Lower convex hull + upper hull (Andrew's monotone chain), CCW, no collinear points.
@@ -65,12 +74,12 @@ pub fn hull2d(mut p: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     h
 }
 
-/// Bed angles to try, in preference order: 0/90 degrees, then the angles that align a hull
-/// edge (longest first) with the bed X axis — the minimum-area bounding rectangle is always
-/// edge-aligned, so parts cut by oblique planes still lie "straight" — and, for
-/// [`BedRotation::Free`], every whole degree.
+/// Bed angles to try, in preference order: the angles that align a hull edge with the bed X
+/// axis, smallest bounding rectangle first — the minimum-area bounding rectangle is always
+/// edge-aligned, so parts lie "straight" however the part was turned to lie on its face —
+/// then 0/90 degrees and, for [`BedRotation::Free`], every whole degree.
 fn angles(rot: BedRotation, hull: &[[f64; 2]]) -> Vec<f64> {
-    let mut a = vec![0.0, 90.0];
+    let mut a = Vec::new();
     let n = hull.len();
     let mut edges: Vec<(f64, f64)> = (0..n)
         .map(|i| {
@@ -82,10 +91,19 @@ fn angles(rot: BedRotation, hull: &[[f64; 2]]) -> Vec<f64> {
         })
         .collect();
     edges.sort_by(|x, y| y.0.total_cmp(&x.0).then(x.1.total_cmp(&y.1)));
-    for (_, ang) in edges.into_iter().take(16) {
+    let mut aligned: Vec<(f64, f64)> = edges
+        .into_iter()
+        .take(16)
+        .map(|(_, ang)| (rect_area(hull, ang), ang))
+        .collect();
+    // Smallest rectangle first; equal areas keep the longer edge first (stable sort).
+    aligned.sort_by(|x, y| x.0.total_cmp(&y.0));
+    for (_, ang) in aligned {
         a.push(ang);
         a.push((ang + 90.0).rem_euclid(180.0));
     }
+    a.push(0.0);
+    a.push(90.0);
     if rot == BedRotation::Free {
         for k in 1..90 {
             a.push(k as f64);
@@ -99,6 +117,22 @@ fn angles(rot: BedRotation, hull: &[[f64; 2]]) -> Vec<f64> {
         }
     }
     out
+}
+
+/// Area of the axis-aligned bounding rectangle of `hull` turned by `deg` degrees, rounded to
+/// 1e-6 mm² so that equal rectangles compare equal.
+fn rect_area(hull: &[[f64; 2]], deg: f64) -> f64 {
+    let (s, c) = deg.to_radians().sin_cos();
+    let mut lo = [f64::INFINITY; 2];
+    let mut hi = [f64::NEG_INFINITY; 2];
+    for q in hull {
+        let r = [c * q[0] - s * q[1], s * q[0] + c * q[1]];
+        for k in 0..2 {
+            lo[k] = lo[k].min(r[k]);
+            hi[k] = hi[k].max(r[k]);
+        }
+    }
+    (((hi[0] - lo[0]) * (hi[1] - lo[1])) * 1e6).round() / 1e6
 }
 
 /// Smallest total overshoot (mm, summed over axes) if the part does not fit.
@@ -166,6 +200,8 @@ pub fn fit_points(
                         position: pos,
                         footprint: [w, d],
                         height: h,
+                        tilted: false,
+                        plate: 0,
                     },
                 ));
                 break;
@@ -178,6 +214,63 @@ pub fn fit_points(
     Err(NoFit {
         overshoot: if best.is_finite() { best } else { 0.0 },
     })
+}
+
+/// A resting face shares at least this fraction of the best resting face's contact area to
+/// count as lying flat.
+pub const FLAT_CONTACT_SHARE: f64 = 0.5;
+
+/// How a part is laid on the bed when it may turn freely.
+///
+/// 1. Its resting faces (the flat faces on its convex outline, from
+///    [`splitter_layout::rest_candidates`]: contact area, overhang, height, stability) that are
+///    stable and touch the bed with at least [`FLAT_CONTACT_SHARE`] of the best face's contact,
+///    best first (a cut face gets `cut_bonus`); the first one that fits the printer wins.
+/// 2. Only when none fits: every other direction (`fallback`, e.g. cut faces and the axes, and
+///    the remaining resting faces) as [`fit_points`] ranks them; the placement is marked
+///    `tilted` (unless the part has no stable flat face at all).
+pub fn fit_part(
+    mesh: &Mesh,
+    spec: &PrinterSpec,
+    cut_normals: &[V3],
+    cut_bonus: f64,
+    fallback: &[(V3, f64)],
+    rot: BedRotation,
+) -> Result<Placement, NoFit> {
+    let opts = splitter_layout::RestOptions {
+        max_candidates: 24,
+        ..Default::default()
+    };
+    let rests = splitter_layout::rest_candidates(mesh, &opts).unwrap_or_default();
+    let best_contact = rests.iter().map(|r| r.contact_area).fold(0.0, f64::max);
+    let cos_tol = 1f64.to_radians().cos();
+    let mut flat: Vec<(f64, V3)> = rests
+        .iter()
+        .filter(|r| r.stable && r.contact_area >= FLAT_CONTACT_SHARE * best_contact)
+        .map(|r| {
+            let on_cut = cut_normals.iter().any(|&n| dot(n, r.normal) >= cos_tol);
+            let up = [-r.normal[0], -r.normal[1], -r.normal[2]];
+            (r.score + if on_cut { cut_bonus } else { 0.0 }, up)
+        })
+        .collect();
+    // Stable sort: equal scores keep the rest order (larger contact first).
+    flat.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, up) in &flat {
+        if let Ok(p) = fit_points(&mesh.positions, spec, &[(*up, 0.0)], rot) {
+            return Ok(p);
+        }
+    }
+    let mut ups: Vec<(V3, f64)> = fallback.to_vec();
+    ups.extend(
+        rests
+            .iter()
+            .map(|r| ([-r.normal[0], -r.normal[1], -r.normal[2]], 0.0)),
+    );
+    let mut p = fit_points(&mesh.positions, spec, &ups, rot)?;
+    // Every flat way was tried above, so this is not one of them. Without any flat face (no
+    // stable resting face at all) there is nothing better to point out.
+    p.tilted = !flat.is_empty();
+    Ok(p)
 }
 
 #[cfg(test)]

@@ -123,11 +123,17 @@ pub struct AddConnectorsArgs {
     /// Parts placed on the bed keep their up direction (fit to printer with fixed orientation).
     #[serde(default)]
     pub upright: bool,
+    /// Gap between two parts (and dowels) on a build plate, mm; never less than 1 mm.
+    #[serde(default = "part_gap")]
+    pub part_gap_mm: f64,
 }
 pub(crate) fn wall() -> f64 {
     1.2
 }
 pub(crate) fn spacing() -> f64 {
+    2.0
+}
+pub(crate) fn part_gap() -> f64 {
     2.0
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -142,6 +148,9 @@ pub struct ConnectorPartResult {
     /// parts that came with a placement and for their dowels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placement: Option<[f64; 12]>,
+    /// Build plate of a placed part or dowel, 0-based (all plates share the bed coordinates).
+    #[serde(default)]
+    pub plate: usize,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AddConnectorsResult {

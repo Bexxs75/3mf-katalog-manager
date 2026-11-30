@@ -3043,6 +3043,15 @@ export interface Translations {
   splitRepairPartHint: string;
   splitFitIntro: string;
   splitFitMargin: string;
+  splitFitPartGap: string;
+  splitFitPartGapHint: string;
+  splitFitPlates: string;
+  splitFitTilted: string;
+  splitFitTiltedNote: string;
+  splitPlanView: string;
+  splitPlanViewModel: string;
+  splitPlanViewBed: string;
+  splitPlateLabel: string;
   splitFitOrientation: string;
   splitFitUpright: string;
   splitFitFree: string;

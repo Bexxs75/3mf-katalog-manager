@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../../i18n/LanguageContext';
 import { listPrinters } from '../../lib/api/printers';
-import { discardSplit, type FitResult, type FitSource } from '../../lib/api/splitter';
+import { discardSplit, MIN_PART_GAP_MM, platesOf, type FitResult, type FitSource } from '../../lib/api/splitter';
 import type { Printer } from '../../types';
 import { toAppError, type AppError } from '../../lib/errors';
 import {
@@ -16,8 +16,8 @@ import { useNumberFormat } from './useFormat';
 import { useToolAction } from './ToolAction';
 import { fileResult, OperationStatus, SplitErrorText, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
 
-/** What the preview shows while the fit is planned: the plan and the connectors on it. */
-export interface FitPreview { result: FitResult; markers: ConnectorMarker[] | null }
+/** What the preview shows while the fit is planned: the plan, the connectors on it and the bed. */
+export interface FitPreview { result: FitResult; markers: ConnectorMarker[] | null; bed?: { width: number; depth: number; round: boolean } }
 
 export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { onPreview?: (preview: FitPreview | null) => void }) {
   const t = useT();
@@ -29,6 +29,7 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
   const [attempt, setAttempt] = useState(0);
   const [printerId, setPrinterId] = useState('');
   const [margin, setMargin] = useState(2);
+  const [partGap, setPartGap] = useState(2);
   const [orientation, setOrientation] = useState<'free' | 'fixed'>('free');
   const [withConnectors, setWithConnectors] = useState(false);
   const [kind, setKind] = useState<ConnectorKind>('pin');
@@ -42,12 +43,12 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
   }, [attempt]);
   const printer = printers?.find(p => p.id === printerId);
   const dimensions = !!printer && [printer.bedXMm, printer.bedYMm, printer.bedZMm].every(v => v !== null && Number.isFinite(v) && v > 0);
-  const marginValid = Number.isFinite(margin) && margin >= 0 && margin <= 20;
+  const marginValid = Number.isFinite(margin) && margin >= 0 && margin <= 20 && Number.isFinite(partGap) && partGap >= 0 && partGap <= 50;
   const allFit = plan !== null && plan.plans.every(p => p.plan.allFit);
   const blocked = withConnectors && !!plan?.connectors?.error;
   const cannotRun = !dimensions || !marginValid || !!plan?.alreadyFits || (plan !== null && !allFit) || blocked;
   const embedded = useToolAction('fit', operation.busy || cannotRun, () => void run(true));
-  const base = { printerId, marginMm: margin, options: { orientation } };
+  const base = { printerId, marginMm: margin, options: { orientation, partGapMm: partGap } };
   const upright = orientation === 'fixed';
   const settingsFor = (result: FitResult) => connectorSettings(simpleChoice(kind, fit), fitAutoSize(result));
   const markers = plan?.connectors && !plan.connectors.error && withConnectors
@@ -55,7 +56,8 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
 
   const onPreviewRef = useRef(onPreview);
   onPreviewRef.current = onPreview;
-  useEffect(() => { onPreviewRef.current?.(plan && !plan.alreadyFits ? { result: plan, markers } : null); }, [plan, markers?.length, withConnectors]);
+  const bedOutline = printer && dimensions ? { width: printer.bedXMm!, depth: printer.bedYMm!, round: printer.bedShape === 'circle' } : undefined;
+  useEffect(() => { onPreviewRef.current?.(plan && !plan.alreadyFits ? { result: plan, markers, bed: bedOutline } : null); }, [plan, markers?.length, withConnectors]);
   useEffect(() => () => onPreviewRef.current?.(null), []);
   const change = <V,>(set: (value: V) => void) => (value: V) => { set(value); setPlan(null); };
 
@@ -86,23 +88,27 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
     const result = fileResult(response);
     if (!result) { setPlan(response.result); return; }
     const parts = fitConnectorParts(response.result);
-    const source: FitSource = { result: planned ?? response.result, printerId, marginMm: margin, upright };
-    const fitted = { ...result, connectorParts: parts, placedOnBed: true, fit: source };
+    // Only an engine that arranges plates (it answers with `plates`) knows the part gap; an older
+    // one would refuse the unknown field when the connectors lay the parts out again.
+    const arranges = response.result.plates !== undefined;
+    const source: FitSource = { result: planned ?? response.result, printerId, marginMm: margin, upright, ...(arranges && { partGapMm: partGap }) };
+    const fitted = { ...result, connectorParts: parts, placedOnBed: true, fit: source, plates: platesOf(response.result.files) };
     if (!withConnectors || !planned) { setPlan(response.result); onResult(fitted); return; }
     const connected = await operation.run('add_connectors', {
       parts: requestParts(result.sessionId, parts), pairs: facePairs(parts).map(({ capA, capB }) => ({ capA, capB })),
-      ...settingsFor(planned), printerId, marginMm: margin, upright,
+      ...settingsFor(planned), printerId, marginMm: margin, upright, ...(arranges && { partGapMm: partGap }),
     });
     const joined = connected && fileResult(connected);
     // A failed connector run keeps nothing: the plan said it would work, so the message counts.
     if (!joined) { void discardSplit(result.sessionId).catch(() => {}); return; }
     onResult(fitted);
-    onResult({ ...joined, withConnectors: true });
+    onResult({ ...joined, withConnectors: true, plates: platesOf(connected.result.parts) });
   }
 
   const partCount = plan ? plan.plans.reduce((sum, p) => sum + p.plan.partCount, 0) : 0;
   const faceCount = plan ? plan.plans.reduce((sum, p) => sum + p.plan.faces.length, 0) : 0;
   const reason = plan?.connectors?.error;
+  const anyTilted = !!plan?.plans.some(p => p.plan.parts.some(part => part.placement?.tilted));
   return <div className="space-y-3 text-small">
     <p className="text-[var(--ink-2)]">{t('splitFitIntro')}</p>
     <OperationStatus {...operation} />
@@ -118,6 +124,8 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
       {printer && !dimensions && <p role="note">{t('splitPrinterDimensionsMissing')}</p>}
       {printer && dimensions && <p className="tabular-nums">{printer.bedShape === 'circle' ? t('splitRoundBed').replace('{0}', String(printer.bedXMm)) : `${printer.bedXMm} × ${printer.bedYMm} mm`} · {printer.bedZMm} mm<br />{t('splitKeepOuts').replace('{0}', String(printer.keepOuts?.length ?? 0))}</p>}
       <NumberField label={t('splitFitMargin')} value={margin} onChange={change(setMargin)} min={0} max={20} unit="mm" />
+      <NumberField label={t('splitFitPartGap')} value={partGap} onChange={change(setPartGap)} min={0} max={50} unit="mm" describedBy={`${id}-gap-hint`} />
+      <p id={`${id}-gap-hint`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitFitPartGapHint').replace('{0}', num(Math.max(MIN_PART_GAP_MM, Number.isFinite(partGap) ? partGap : 0), 1))}</p>
       <label htmlFor={`${id}-orientation`} className="block font-semibold">{t('splitFitOrientation')}</label>
       <select id={`${id}-orientation`} className={`${fieldClass} w-full`} value={orientation} onChange={e => change(setOrientation)(e.target.value as 'free' | 'fixed')}>
         <option value="free">{t('splitFitFree')}</option><option value="fixed">{t('splitFitUpright')}</option>
@@ -160,12 +168,15 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
             ? t('splitFitPlanSummaryRim').replace('{0}', String(partCount)).replace('{1}', String(faceCount))
             : t('splitFitPlanSummary').replace('{0}', String(partCount)).replace('{1}', String(markers?.length ?? 0)))
           : t('splitPlanParts').replace('{0}', String(partCount))}</p>
-        <p>{t(allFit ? 'splitAllFit' : 'splitNotAllFit')}</p>
+        <p>{t(allFit ? 'splitAllFit' : 'splitNotAllFit')}{allFit && plan.plates ? <> · {t('splitFitPlates').replace('{0}', String(plan.plates))}</> : null}</p>
+        {anyTilted && <p role="note" className="m-0 px-2 py-1 rounded-[3px] bg-[var(--warn-soft)] text-[var(--ink)]">{t('splitFitTiltedNote')}</p>}
         {withConnectors && reason && <p role="alert" className="m-0 text-[var(--crit)] break-words">{t('splitFitConnectorsBlocked')} {t(connectorReasonKey(reason) as TextKey)}
           {plan.connectors?.errorPart !== undefined && <> {t('splitFitConnectorsPart').replace('{0}', String(plan.connectors.errorPart + 1))}</>}</p>}
       </>}
       {plan.plans.map(p => <div key={p.objectId}><h3 className="font-semibold">{t('splitObject').replace('{0}', String(p.objectId))}</h3>
-        <ul className="list-none p-0">{p.plan.parts.map(part => <li key={part.index}>{t('splitSimplePart').replace('{0}', String(part.index + 1))} · {t(part.fits ? 'splitFits' : 'splitDoesNotFit')}</li>)}</ul>
+        <ul className="list-none p-0">{p.plan.parts.map(part => <li key={part.index}>{t('splitSimplePart').replace('{0}', String(part.index + 1))} · {t(part.fits ? 'splitFits' : 'splitDoesNotFit')}
+          {part.placement && (plan.plates ?? 1) > 1 && <> · {t('splitPlateLabel').replace('{0}', String((part.placement.plate ?? 0) + 1))}</>}
+          {part.placement?.tilted && <> · <strong>{t('splitFitTilted')}</strong></>}</li>)}</ul>
         <ul className="list-none p-0">{p.plan.faces.map(face => <li key={face.number}>{[...new Set(face.labels.map(l => l.label))].join(' ↔ ')} · {num(face.areaMm2)} mm²</li>)}</ul>
       </div>)}
     </section>}

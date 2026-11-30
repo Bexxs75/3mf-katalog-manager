@@ -9,6 +9,7 @@
 // Index loops are the clearest form for the small fixed-size geometry kernels here.
 #![allow(clippy::needless_range_loop)]
 
+pub mod arrange;
 pub mod fit;
 pub mod geom;
 pub mod mesh_ops;

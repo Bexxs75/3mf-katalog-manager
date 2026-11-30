@@ -79,6 +79,10 @@ pub struct FitPartInfo {
     pub caps: Vec<FitCapInfo>,
     /// Row-vector 3MF transform from source world coordinates to bed coordinates.
     pub placement: [f64; 12],
+    /// Build plate the part lies on, 0-based; every plate uses the same bed coordinates and
+    /// parts on one plate keep the part gap apart. Older engines did not send it (all 0).
+    #[serde(default)]
+    pub plate: usize,
 }
 
 /// Flattening CutPartInfo directly would serialize two `caps` keys.
@@ -105,6 +109,9 @@ pub struct FitToPrinterResult {
     pub files: Vec<FitPartInfo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connectors: Option<FitConnectorPlan>,
+    /// Build plates the parts were arranged on (at least 1 once anything was planned).
+    #[serde(default)]
+    pub plates: usize,
 }
 
 #[cfg(test)]
@@ -126,9 +133,20 @@ mod tests {
             plans: vec![],
             files: vec![],
             connectors: None,
+            plates: 1,
         };
         let wire = serde_json::to_value(&result).unwrap();
         assert_eq!(wire["alreadyFits"], true);
+        assert_eq!(wire["plates"], 1);
+        // A result without plates (older engine) still reads.
+        let mut old = wire.clone();
+        old.as_object_mut().unwrap().remove("plates");
+        assert_eq!(
+            serde_json::from_value::<FitToPrinterResult>(old)
+                .unwrap()
+                .plates,
+            0
+        );
         assert_eq!(wire["parts"], 0);
         assert!(
             serde_json::from_value::<FitToPrinterResult>(wire)

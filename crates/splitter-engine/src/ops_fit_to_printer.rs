@@ -172,6 +172,9 @@ fn validate_options(o: &FitOptions) -> Result<(), EngineError> {
         return Err(EngineError::new(ErrorKind::TooManyParts).param("max", MAX_PARTS));
     }
     let w = &o.weights;
+    if !o.part_gap_mm.is_finite() || !(0.0..=100.0).contains(&o.part_gap_mm) {
+        return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_fit_options"));
+    }
     if !(2..=4096).contains(&o.samples)
         || !o.min_part_mm.is_finite()
         || o.min_part_mm <= 0.0
@@ -183,6 +186,7 @@ fn validate_options(o: &FitOptions) -> Result<(), EngineError> {
             w.height,
             w.balance,
             w.cut_face_down,
+            w.tilted,
         ]
         .iter()
         .any(|x| !x.is_finite() || *x < 0.0)
@@ -319,6 +323,19 @@ pub(crate) fn run(
         meshes.push(mesh);
         plans.push(plan);
     }
+    // All parts of all objects on as few plates as needed, never overlapping (at least the
+    // minimum gap apart, even when no gap is asked for).
+    let plates = {
+        let mut placed: Vec<&mut splitter_fit::Placement> = plans
+            .iter_mut()
+            .flat_map(|p| {
+                p.parts
+                    .iter_mut()
+                    .filter_map(|part| part.placement.as_mut())
+            })
+            .collect();
+        splitter_fit::arrange::arrange(&mut placed, &printer, options.part_gap_mm)
+    };
     let already_fits = plans.iter().all(|p| p.all_fit && p.cuts.is_empty());
     let run_id = jobs::new_run_id();
     let mut result = FitToPrinterResult {
@@ -335,6 +352,7 @@ pub(crate) fn run(
             .collect(),
         files: vec![],
         connectors: None,
+        plates,
     };
     if already_fits {
         return Ok(json!(result));
@@ -358,6 +376,14 @@ pub(crate) fn run(
         }
         return Ok(json!(result));
     }
+    let plates_of: Vec<usize> = plans
+        .iter()
+        .flat_map(|p| {
+            p.parts
+                .iter()
+                .map(|part| part.placement.as_ref().map_or(0, |pl| pl.plate))
+        })
+        .collect();
     let Executed {
         split_parts,
         pieces,
@@ -455,6 +481,7 @@ pub(crate) fn run(
                     })
                     .collect(),
                 placement: placements[i].0,
+                plate: plates_of[i],
             });
             progress.report(i as u64 + 1, Some(pieces.len() as u64));
         }
@@ -630,6 +657,8 @@ fn plan_connectors(
         rim: settings.rim.clone(),
         printer: Some(printer),
         upright,
+        // Only the plan is checked here; nothing is laid out.
+        part_gap_mm: splitter_fit::arrange::DEFAULT_PART_GAP_MM,
     };
     let meshes = pieces
         .iter()

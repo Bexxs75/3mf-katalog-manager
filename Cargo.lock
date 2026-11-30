@@ -4834,6 +4834,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "splitter-layout",
  "splitter-mesh",
  "splitter-testkit",
 ]

@@ -53,10 +53,25 @@ interface Props {
    * only draws the cut planes; they do not divide the model.
    */
   fitParts?: FitPlanPart[];
+  /**
+   * With fit parts: switch between the parts in the model and the parts as they lie on the bed
+   * (each by its `toBed`). `box` must then be the box of what is shown.
+   */
+  fitBed?: FitBedView;
   /** Show only the parts on side A or B of the selected plane (a view filter, nothing is cut away). */
   only?: 'a' | 'b' | null;
   /** With it, the A/B legend becomes the switch for `only`. */
   onOnly?: (only: 'a' | 'b' | null) => void;
+}
+
+/** The bed view of a fit plan: on or off, and the plates to outline (bed coordinates, mm). */
+export interface FitBedView {
+  on: boolean;
+  onChange: (on: boolean) => void;
+  plates: number;
+  plateStride: number;
+  /** The printer's bed: a rectangle from the origin, or a circle round it. */
+  outline?: { width: number; depth: number; round: boolean };
 }
 
 interface Label { element: HTMLSpanElement; point: THREE.Vector3 }
@@ -161,7 +176,7 @@ function vec(v: THREE.Vector3): Vec3 { return [v.x, v.y, v.z]; }
  * cap. While the plane form is open the selected plane carries an arrow that can
  * be dragged along its axis, and the preview itself takes the arrow keys.
  */
-export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted, paint, markers, fitParts, only = null, onOnly }: Props) {
+export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, resultParts, highlighted, paint, markers, fitParts, fitBed, only = null, onOnly }: Props) {
   const t = useT();
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -442,11 +457,20 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
 
     if (fitted && fitParts) {
       // Every planned part in its own colour, the same the result shows; its cut faces in the cap colour.
+      // On the bed every part moves to its placement; the clip planes move with it.
+      const onBed = !!fitBed?.on;
       fitParts.forEach((part, n) => {
-        const clipping = part.clips.map(clip => keepPlane(clip.plane, clip.side, toWorld));
+        if (onBed && !part.toBed) return;
+        const place = onBed && part.toBed ? new THREE.Matrix4().fromArray(part.toBed) : null;
+        const partToWorld = place ? toWorld.clone().multiply(place) : toWorld;
+        const clipping = part.clips.map(clip => keepPlane(clip.plane, clip.side, partToWorld));
         const surface = new THREE.MeshStandardMaterial({ color: FILAMENT_PALETTE[(n * 5 + 4) % FILAMENT_PALETTE.length], roughness: 0.55, metalness: 0.05, flatShading: true, clippingPlanes: clipping, side: THREE.FrontSide });
         const inside = new THREE.MeshBasicMaterial({ color: capColour, clippingPlanes: clipping, side: THREE.BackSide });
         const group = new THREE.Group();
+        if (place) {
+          group.matrixAutoUpdate = false;
+          group.matrix.copy(place);
+        }
         for (const geometry of ctx.geometries) {
           group.add(new THREE.Mesh(geometry, surface));
           if (part.clips.length) group.add(new THREE.Mesh(geometry, inside));
@@ -454,13 +478,30 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
         ctx.dynamic.add(group);
         if (labelLayer) {
           const element = document.createElement('span');
-          element.textContent = part.label;
+          // A part that does not lie flat says so in its label, not only by colour.
+          element.textContent = part.tilted ? `${part.label} · ${t('splitFitTilted')}` : part.label;
           element.className = 'absolute left-0 top-0 px-1.5 rounded-[3px] text-small font-bold leading-5 text-white shadow ring-1 ring-white/60';
-          element.style.background = part.fits ? sideColours.labelA : 'var(--crit)';
+          element.style.background = !part.fits ? 'var(--crit)' : part.tilted ? 'var(--warn)' : sideColours.labelA;
           labelLayer.appendChild(element);
-          ctx.labels.push({ element, point: new THREE.Vector3(...part.anchor) });
+          const point = new THREE.Vector3(...part.anchor);
+          if (place) point.applyMatrix4(place);
+          ctx.labels.push({ element, point });
         }
       });
+      if (onBed && fitBed?.outline) {
+        // Every plate's outline, side by side as the parts lie.
+        const { width, depth, round } = fitBed.outline;
+        for (let k = 0; k < Math.max(1, fitBed.plates); k++) {
+          const dx = k * fitBed.plateStride;
+          const points = round
+            ? Array.from({ length: 64 }, (_, i) => new THREE.Vector3(dx + Math.cos(i / 32 * Math.PI) * width / 2, Math.sin(i / 32 * Math.PI) * width / 2, 0))
+            : [[0, 0], [width, 0], [width, depth], [0, depth]].map(([x, y]) => new THREE.Vector3(dx + x, y, 0));
+          const loop = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineDashedMaterial({ color: colour(container, '--ink-3', '#888888'), dashSize: 4, gapSize: 3 }));
+          loop.computeLineDistances();
+          loop.userData.ownGeometry = true;
+          ctx.dynamic.add(loop);
+        }
+      }
     } else if (resultParts) {
       for (const part of resultParts) {
         offsets.push(part.direction.map(value => value * spread) as Vec3);
@@ -578,7 +619,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       }
     });
 
-    if (markers?.length) {
+    if (markers?.length && !fitBed?.on) {
       // A disc of the connector's real size on the face plus a dot that stays visible edge-on.
       const fill = new THREE.MeshBasicMaterial({ color: colour(container, '--ink', '#222222'), transparent: true, opacity: 0.8, depthTest: false, side: THREE.DoubleSide });
       const ring = new THREE.LineBasicMaterial({ color: colour(container, '--panel', '#ffffff'), depthTest: false });
@@ -630,7 +671,7 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
       ctx.frameScale = frameScale;
     }
     ctx.invalidate();
-  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, sideColours, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts, only]);
+  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, sideColours, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts, fitBed?.on, fitBed?.plates, fitBed?.plateStride, fitBed?.outline?.width, fitBed?.outline?.depth, fitBed?.outline?.round, only]);
 
   const showView = (view: PreviewView) => {
     const ctx = sceneRef.current;
@@ -696,7 +737,18 @@ export function SplitPreview({ meshes, box, planes, selected, spread, showCaps, 
             <span><span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-sm align-middle" style={{ background: hex(sideColours.b) }} />{t('splitLegendB')}</span>
           </p>
         )}
-        {!!markers?.length && !noWebGL && (
+        {fitted && fitBed && !noWebGL && (
+          <div role="group" aria-label={t('splitPlanView')} className="pointer-events-auto flex flex-wrap rounded-[4px] border border-[var(--line-strong)] bg-[var(--panel)] p-0.5 gap-0.5 shadow-sm">
+            {([[false, 'splitPlanViewModel'], [true, 'splitPlanViewBed']] as const).map(([value, label]) => (
+              <button key={label} type="button" aria-pressed={fitBed.on === value} onClick={() => fitBed.onChange(value)}
+                className={`min-h-7 px-2 rounded-[3px] text-caption font-semibold cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${fitBed.on === value ? 'bg-[var(--accent-soft)] text-[var(--ink)] shadow-[inset_0_0_0_1px_var(--accent)]' : 'text-[var(--ink-2)] hover:text-[var(--ink)]'}`}>
+                {t(label)}
+              </button>
+            ))}
+          </div>
+        )}
+        {fitted && fitBed?.on && fitBed.plates > 1 && !noWebGL && <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{t('splitFitPlates').replace('{0}', String(fitBed.plates))}</p>}
+        {!!markers?.length && !fitBed?.on && !noWebGL && (
           <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">
             <span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-full align-middle bg-[var(--ink)] ring-1 ring-[var(--panel)]" />{t('splitPreviewConnectors')}
           </p>

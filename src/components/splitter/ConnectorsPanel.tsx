@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../../i18n/LanguageContext';
-import { runSplitOp, type ConnectorSourcePart, type SplitOutput } from '../../lib/api/splitter';
+import { platesOf, runSplitOp, type ConnectorSourcePart, type SplitOutput } from '../../lib/api/splitter';
 import { toAppError, type AppError } from '../../lib/errors';
 import {
   autoSize, connectorSettings, extentAlong, facePairs, FIT_CLEARANCE_MM, markersOf, requestParts,
@@ -100,7 +100,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
     parts: requestParts(source.sessionId, usable),
     pairs: pairs.map(({ capA, capB }) => ({ capA, capB })),
     ...settings,
-    ...(fitted && { printerId: fitted.printerId, marginMm: fitted.marginMm, upright: fitted.upright }),
+    ...(fitted && { printerId: fitted.printerId, marginMm: fitted.marginMm, upright: fitted.upright, ...(fitted.partGapMm !== undefined && { partGapMm: fitted.partGapMm }) }),
   } : null;
   const requestKey = request ? JSON.stringify(request) : '';
 
@@ -139,7 +139,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
     if (!request || refused) return;
     await planning.current;
     const response = await operation.run('add_connectors', request);
-    if (response) { const result = fileResult(response); if (result) onResult({ ...result, withConnectors: true }); }
+    if (response) { const result = fileResult(response); if (result) onResult({ ...result, withConnectors: true, plates: platesOf(response.result.parts) }); }
   }
   const embedded = useToolAction('connectors', operation.busy || !ready || refused, () => void run());
 

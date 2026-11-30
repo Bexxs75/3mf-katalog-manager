@@ -884,6 +884,46 @@ pub(crate) fn run(
             );
         }
     }
+    // Parts that take no part in a pair keep their file, but still need room on the plate.
+    let mut untouched: BTreeMap<usize, Part> = BTreeMap::new();
+    let mut plates: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut dowel_plates: Vec<usize> = vec![0; dowels.len()];
+    if let Some(b) = &s.bed {
+        for (k, input) in args.parts.iter().enumerate() {
+            if input.placement.is_some() && !parts.contains_key(&k) {
+                untouched.insert(k, read_part(input, max, cancel)?);
+            }
+        }
+        // Every part and dowel on the plates again, none overlapping (pegs and dowels changed
+        // the footprints, and new dowels were laid in a corner).
+        let mut items: Vec<(&[[f64; 3]], Transform)> = Vec::new();
+        let mut owners: Vec<(bool, usize)> = Vec::new();
+        for (&k, t) in &placed {
+            items.push((&parts[&k].mesh.positions, *t));
+            owners.push((false, k));
+        }
+        for (&k, part) in &untouched {
+            let t = Transform(args.parts[k].placement.expect("placed part"));
+            items.push((&part.mesh.positions, t));
+            owners.push((false, k));
+        }
+        for (d, t) in dowel_placed.iter().enumerate() {
+            if let Some(t) = t {
+                items.push((&dowels[d].1.positions, *t));
+                owners.push((true, d));
+            }
+        }
+        let on = bed::arrange(&mut items, &b.printer, args.part_gap_mm);
+        for (((dowel, k), (_, t)), plate) in owners.into_iter().zip(items).zip(on) {
+            if dowel {
+                dowel_placed[k] = Some(t);
+                dowel_plates[k] = plate;
+            } else {
+                placed.insert(k, t);
+                plates.insert(k, plate);
+            }
+        }
+    }
     for (&k, part) in parts.iter_mut() {
         if let Some(t) = args.parts[k].placement {
             move_mesh(&mut part.mesh, &Transform(t));
@@ -924,6 +964,7 @@ pub(crate) fn run(
                 true,
                 part.mesh.signed_volume(),
                 new,
+                plates.get(&k).copied().unwrap_or(0),
             ));
             for ((d, m), mut file) in own.iter().zip(encoded) {
                 let new = dowel_placed[*d];
@@ -931,19 +972,30 @@ pub(crate) fn run(
                     file = moved(file, &delta(&old, &new)?, max)?;
                 }
                 dowel_files.push(file);
-                dowel_results.push((None, true, true, m.signed_volume(), new));
+                dowel_results.push((None, true, true, m.signed_volume(), new, dowel_plates[*d]));
                 next_dowel += 1;
             }
         } else {
-            let part = read_part(input, max, cancel)?;
-            files.push(std::fs::read(&input.input).map_err(|e| jobs::io_error(&e))?);
+            let part = match untouched.remove(&k) {
+                Some(part) => part,
+                None => read_part(input, max, cancel)?,
+            };
+            let mut file = std::fs::read(&input.input).map_err(|e| jobs::io_error(&e))?;
+            let new = placed.get(&k).copied().or(old);
+            if let (Some(old), Some(new)) = (old, new) {
+                if old != new {
+                    file = moved(file, &delta(&old, &new)?, max)?;
+                }
+            }
+            files.push(file);
             let clean = splitter_mesh::analyze(&part.mesh).is_clean();
             results.push((
                 Some(part.object.object_id),
                 false,
                 clean,
                 part.mesh.signed_volume(),
-                old,
+                new,
+                plates.get(&k).copied().unwrap_or(0),
             ));
         }
     }
@@ -955,13 +1007,16 @@ pub(crate) fn run(
         .into_iter()
         .zip(results)
         .map(
-            |(file, (object_id, dowel, watertight, volume, placement))| wire::ConnectorPartResult {
-                file,
-                object_id,
-                dowel,
-                watertight,
-                volume_mm3: volume.abs(),
-                placement: placement.map(|t| t.0),
+            |(file, (object_id, dowel, watertight, volume, placement, plate))| {
+                wire::ConnectorPartResult {
+                    file,
+                    object_id,
+                    dowel,
+                    watertight,
+                    volume_mm3: volume.abs(),
+                    placement: placement.map(|t| t.0),
+                    plate,
+                }
             },
         )
         .collect();

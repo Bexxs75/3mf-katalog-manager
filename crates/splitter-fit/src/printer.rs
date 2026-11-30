@@ -269,15 +269,43 @@ impl PrinterSpec {
     /// slanted edge may be missed (conservative). Round bed without keep-outs: exact (centred);
     /// with keep-outs a candidate grid is searched (conservative).
     pub fn place(&self, w: f64, d: f64) -> Option<[f64; 2]> {
+        self.place_among(w, d, &[], 0.0)
+    }
+
+    /// Like [`PrinterSpec::place`], but the footprint also keeps at least `gap` mm from every
+    /// footprint in `others` (minimum and maximum corners, bed coordinates, without margin).
+    /// Rectangular bed: positions are tried bottom-left first (lowest Y, then lowest X).
+    pub fn place_among(
+        &self,
+        w: f64,
+        d: f64,
+        others: &[[[f64; 2]; 2]],
+        gap: f64,
+    ) -> Option<[f64; 2]> {
         const EPS: f64 = 1e-6;
         let m = self.margin;
         let (iw, id) = (w + 2.0 * m, d + 2.0 * m);
         let free = |x: f64, y: f64| {
             let r = [[x, y], [x + iw, y + id]];
+            let (px, py) = (x + m, y + m);
             !self
                 .keep_outs
                 .iter()
                 .any(|k| overlap_area(&k.outline, r) > EPS * (1.0 + iw * id))
+                && others.iter().all(|o| {
+                    // Apart along X or along Y by at least the gap (touching at the gap is fine).
+                    px >= o[1][0] + gap - EPS
+                        || px + w <= o[0][0] - gap + EPS
+                        || py >= o[1][1] + gap - EPS
+                        || py + d <= o[0][1] - gap + EPS
+                })
+        };
+        // Positions right of / above every other footprint and left of / below it.
+        let near = |xs: &mut Vec<f64>, ys: &mut Vec<f64>| {
+            for o in others {
+                xs.extend([o[1][0] + gap - m, o[0][0] - gap - w - m]);
+                ys.extend([o[1][1] + gap - m, o[0][1] - gap - d - m]);
+            }
         };
         match self.bed {
             BedShape::Rect { width, depth } => {
@@ -292,6 +320,7 @@ impl PrinterSpec {
                     xs.extend([hi[0], lo[0] - iw]);
                     ys.extend([hi[1], lo[1] - id]);
                 }
+                near(&mut xs, &mut ys);
                 let clean = |v: &mut Vec<f64>, max: f64| {
                     v.retain(|&a| a >= -EPS && a <= max + EPS);
                     for a in v.iter_mut() {
@@ -332,6 +361,7 @@ impl PrinterSpec {
                     xs.extend([hi[0], lo[0] - iw]);
                     ys.extend([hi[1], lo[1] - id]);
                 }
+                near(&mut xs, &mut ys);
                 let steps = 32;
                 for i in 0..=steps {
                     let f = -r + 2.0 * r * i as f64 / steps as f64;

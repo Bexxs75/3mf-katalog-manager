@@ -213,6 +213,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   // A fit plan is shown on the model itself: every part in its colour, the connectors on its faces.
   const planned = tool === 'fit' ? fitPreview?.result : tool === 'connectors' ? fitSource?.result : undefined;
   const plannedView = useMemo(() => (planned ? fitPlanView(planned) : null), [planned]);
+  // The plan's parts as they will lie on the bed (default), or where they sit in the model.
+  const [fitOnBed, setFitOnBed] = useState(true);
+  const onBed = fitOnBed && !!plannedView?.bedBox;
   const plannedMarkers = tool === 'fit' ? fitPreview?.markers : connectorMarkers;
 
   const toolsBlocked = engine.status === 'failed';
@@ -356,7 +359,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const preview = phase.kind === 'result'
     ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} only={sidesShown ? only : null} onOnly={onOnly} />
     : plannedView && geometry.status === 'ready'
-      ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={plannedView.planes} selected={-1} spread={0} showCaps fitParts={plannedView.parts} markers={plannedMarkers ?? undefined} />
+      ? <SplitPreview meshes={geometry.meshes} box={onBed && plannedView.bedBox ? plannedView.bedBox : geometry.box} planes={onBed && plannedView.bedBox ? [] : plannedView.planes} selected={-1} spread={0} showCaps fitParts={plannedView.parts} markers={plannedMarkers ?? undefined}
+          fitBed={plannedView.bedBox ? { on: onBed, onChange: setFitOnBed, plates: plannedView.plates, plateStride: plannedView.plateStride, outline: tool === 'fit' ? fitPreview?.bed : undefined } : undefined} />
       // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
       : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} />
         : geometry.status === 'ready' && settings

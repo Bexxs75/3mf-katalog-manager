@@ -212,8 +212,9 @@ fn connector_args_for(
 #[test]
 fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
     let volume = models::cylinder_volume(25.0, 150.0, 48);
-    // At 60 mm the halves lie on their side; at 120 mm both stand on their cut face, so the part
-    // with the pegs has to be laid down another way.
+    // The pieces stand flat on their cut faces (at 60 mm three pieces rather than two halves
+    // lying on their round side), so a part whose pegs would point into the bed is laid down
+    // another way.
     for height in [60.0, 120.0] {
         for (name, spec) in [
             ("pin", pin(6.0)),
@@ -242,8 +243,8 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
             let dowels = result.parts.iter().filter(|p| p.dowel).count();
             assert_eq!(result.parts.len(), fitted.files.len() + dowels);
             assert_eq!(dowels, if name == "dowel" { pairs } else { 0 });
-            // Standing halves: the one with the pegs is laid down anew. Elsewhere a part may only
-            // move over the bed, so a peg sticking out sideways stays on it.
+            // Standing pieces: the one with pegs pointing down is laid down anew. Elsewhere a part
+            // may only move over the bed, so a peg sticking out sideways stays on it.
             let up = |t: [f64; 12]| crate::bed::up_of(&splitter_3mf::transform::Transform(t));
             let turned = result
                 .parts
@@ -254,7 +255,8 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
                     a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < 0.999
                 })
                 .count();
-            let expected = usize::from(name == "pin" && height > 70.0);
+            assert_eq!(fitted.files.len(), if height < 70.0 { 3 } else { 2 });
+            let expected = usize::from(name == "pin");
             assert_eq!(turned, expected, "{name} at {height} mm");
             // Without clearance, every peg fills its socket exactly.
             let total: f64 = result.parts.iter().map(|p| p.volume_mm3).sum();
@@ -263,6 +265,8 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
                 "{name}: {total} vs {volume}"
             );
             let spec = spec_printer;
+            // Parts and dowels on one plate never overlap: their boxes keep the minimum gap.
+            let mut boxes: Vec<(usize, [f64; 3], [f64; 3])> = Vec::new();
             for part in &result.parts {
                 assert!(part.watertight);
                 let placement = part.placement.expect("every file lies on the bed");
@@ -276,6 +280,7 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
                 splitter_testkit::assert_watertight(&splitter_mesh::weld_vertices(&mesh, 0.0));
                 assert!((mesh.signed_volume().abs() - part.volume_mm3).abs() < 1e-3);
                 let (lo, hi) = mesh.bounding_box().unwrap();
+                boxes.push((part.plate, lo, hi));
                 assert!(lo[2].abs() < 1e-4, "{name} {}: {lo:?}", part.file);
                 assert!(crate::bed::fits_box(
                     [lo[0] + 1e-4, lo[1] + 1e-4, 0.0],
@@ -314,6 +319,15 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
                     for (x, y) in object.transform.0.iter().zip(expected.0) {
                         assert!((x - y).abs() < 1e-6);
                     }
+                }
+            }
+            for (i, a) in boxes.iter().enumerate() {
+                for b in &boxes[i + 1..] {
+                    let apart = a.0 != b.0
+                        || (0..2).any(|k| {
+                            a.1[k] >= b.2[k] + 1.0 - 1e-4 || b.1[k] >= a.2[k] + 1.0 - 1e-4
+                        });
+                    assert!(apart, "{name} at {height} mm: {a:?} {b:?}");
                 }
             }
         }

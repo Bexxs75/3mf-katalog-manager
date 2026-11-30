@@ -110,8 +110,12 @@ export interface FitPlan {
   /** The cut tree: a node is cut by `cut` into its children; `side` A lies behind that cut's normal. */
   nodes: { id: number; parent: number | null; side: 'A' | 'B' | null; cut: number | null; part: number | null; centroid: V3 }[];
   parts: { index: number; node: number; fits: boolean;
-    /** bed = rotation · p + translation; the part covers `footprint` × `height` on the bed. */
-    placement: { rotation: number[][]; footprint: [number, number]; height: number } | null }[];
+    /**
+     * bed = rotation · p + translation; the part covers `footprint` × `height` on the bed from
+     * `position`. `plate`: build plate (all plates share the bed coordinates). `tilted`: it does
+     * not lie flat on a large face, because it only fits the printer that way.
+     */
+    placement: { rotation: number[][]; translation?: V3; position?: [number, number]; footprint: [number, number]; height: number; tilted?: boolean; plate?: number } | null }[];
   faces: { number: number; areaMm2: number; normal: V3; labels: { label: string; part: number; areaMm2?: number }[] }[];
 }
 /** Connectors planned on the parts of a fit plan; `error` is the engine's reason they do not work. */
@@ -125,8 +129,10 @@ export interface FitResult {
   alreadyFits: boolean;
   parts: number;
   plans: { objectId: number; plan: FitPlan }[];
-  files: (ConnectorSourcePart & { placement: number[]; caps: (CapInfo & { label: string })[] })[];
+  files: (ConnectorSourcePart & { placement: number[]; plate?: number; caps: (CapInfo & { label: string })[] })[];
   connectors?: FitConnectorPlan;
+  /** Build plates the parts are arranged on; parts on a plate never overlap. */
+  plates?: number;
 }
 export interface CheckMeshResult {
   objects: { objectId: number; report: {
@@ -140,7 +146,8 @@ export interface SplitOpArgs {
   check_mesh: { objectId?: number; input?: string };
   color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch'; inlayDepthMm: number; mergeInverted: boolean };
   smooth_paint: { strength: number; maxMoveMm?: number; method?: 'laplace' | 'taubin' };
-  plan_fit: { printerId: string; marginMm?: number; options: { orientation: 'free' | 'fixed' }; connectors?: Omit<SplitOpArgs['add_connectors'], 'parts' | 'pairs' | 'printerId' | 'marginMm' | 'upright'> };
+  /** `partGapMm`: gap between parts on a plate; the engine keeps at least `MIN_PART_GAP_MM`. */
+  plan_fit: { printerId: string; marginMm?: number; options: { orientation: 'free' | 'fixed'; partGapMm?: number }; connectors?: Omit<SplitOpArgs['add_connectors'], 'parts' | 'pairs' | 'printerId' | 'marginMm' | 'upright' | 'partGapMm'> };
   /** `projectParts`: 3MF parts even for an STL model (connectors need them). */
   fit_to_printer: Omit<SplitOpArgs['plan_fit'], 'connectors'> & { projectParts?: boolean };
   repair_mesh: { holeFill: 'all' | 'none'; minPartVolume: number | null; input?: string };
@@ -155,6 +162,8 @@ export interface SplitOpArgs {
     rim?: { widthMm: number; heightMm: number; edgeDistanceMm: number; clearanceMm: number; axialClearanceMm: number };
     /** Parts with a placement are laid on this printer's bed again; `upright` keeps them standing. */
     printerId?: string; marginMm?: number; upright?: boolean;
+    /** Gap between parts and dowels on a plate when they are laid out again. */
+    partGapMm?: number;
   };
   /** Same checks as add_connectors; answers with the positions and writes nothing. */
   plan_connectors: SplitOpArgs['add_connectors'];
@@ -168,7 +177,7 @@ export interface SplitOpResults {
   fit_to_printer: FitResult;
   repair_mesh: { files: string[]; objects: { objectId: number }[] };
   simplify_mesh: SplitOpResults['repair_mesh'];
-  add_connectors: { parts: { file: string; objectId: number | null; dowel: boolean; watertight: boolean; volumeMm3: number; placement?: number[] }[] };
+  add_connectors: { parts: { file: string; objectId: number | null; dowel: boolean; watertight: boolean; volumeMm3: number; placement?: number[]; plate?: number }[] };
   plan_connectors: { pairs: { capA: string; capB: string; points: [number, number, number][]; normal: [number, number, number] }[] };
 }
 export type SplitOp = keyof SplitOpArgs;
@@ -194,8 +203,18 @@ export interface FileSplitResult {
   placedOnBed?: boolean;
   /** After fitting: the plan and printer, so connectors can lay the parts on the same bed again. */
   fit?: FitSource;
+  /** Parts on the bed: the build plate of each file (by name); the preview sets plates side by side. */
+  plates?: Record<string, number>;
 }
-export interface FitSource { result: FitResult; printerId: string; marginMm: number; upright: boolean }
+export interface FitSource { result: FitResult; printerId: string; marginMm: number; upright: boolean; partGapMm?: number }
+/** The smallest gap the engine keeps between two parts on a plate, mm (splitter_fit::arrange). */
+export const MIN_PART_GAP_MM = 1;
+
+/** The build plate of every placed file by name, or nothing when no file lies on a bed. */
+export function platesOf(files: { file: string; placement?: number[] | null; plate?: number }[] | undefined): Record<string, number> | undefined {
+  const placed = (files ?? []).filter(f => f.placement);
+  return placed.length ? Object.fromEntries(placed.map(f => [f.file, f.plate ?? 0])) : undefined;
+}
 export type SplitOutput = SplitResult | FileSplitResult;
 
 export const getSplitGeometry = (sessionId: string, file: string): Promise<ArrayBuffer> =>

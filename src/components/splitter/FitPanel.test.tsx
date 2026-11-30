@@ -21,14 +21,20 @@ it('loads catalog printers, displays bed details and plans numbered faces with p
   expect(screen.getByLabelText(de.splitFitMargin)).toHaveValue(2);
   fireEvent.change(screen.getByLabelText(de.splitFitMargin), { target: { value: '7' } });
   fireEvent.change(screen.getByLabelText(de.splitFitOrientation), { target: { value: 'fixed' } });
+  // The part gap is visible, starts at 2 mm and says that 0 mm still keeps 1 mm.
+  expect(screen.getByLabelText(de.splitFitPartGap)).toHaveValue(2);
+  fireEvent.change(screen.getByLabelText(de.splitFitPartGap), { target: { value: '0' } });
+  expect(screen.getByLabelText(de.splitFitPartGap)).toHaveAccessibleDescription(de.splitFitPartGapHint.replace('{0}', '1'));
   fireEvent.click(screen.getByRole('button', { name: de.splitShowPlan }));
   expect(await screen.findByText(/A12 ↔ B12/)).toBeInTheDocument();
   expect(screen.getByText(de.splitAllFit)).toBeInTheDocument();
-  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'plan_fit', args: { printerId: '91', marginMm: 7, options: { orientation: 'fixed' } } }));
+  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'plan_fit', args: { printerId: '91', marginMm: 7, options: { orientation: 'fixed', partGapMm: 0 } } }));
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
   await waitFor(() => expect(p.onResult).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'fit', files: source.files, placedOnBed: true,
     connectorParts: source.connectorParts.map(part => ({ ...part, placement: undefined })), fit: { result: fit, printerId: '91', marginMm: 7, upright: true } })));
-  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'fit_to_printer', args: { printerId: '91', marginMm: 7, options: { orientation: 'fixed' } } }));
+  // This engine answered without plates (an older one): the connectors get no part gap it would refuse.
+  expect(p.onResult.mock.calls[0][0].fit).not.toHaveProperty('partGapMm');
+  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'fit_to_printer', args: { printerId: '91', marginMm: 7, options: { orientation: 'fixed', partGapMm: 0 } } }));
 });
 
 it.each([{ printers: [] }, { printers: [{ ...printer, bedXMm: null }] }])('explains missing printers or dimensions', async ({ printers }) => {
@@ -74,7 +80,7 @@ function engine(connectors: FitResult['connectors']) {
   vi.mocked(invoke).mockImplementation(((command: string, call?: Call) => {
     if (command === 'list_printers') return Promise.resolve([printer]);
     if (call?.op === 'plan_fit') return Promise.resolve({ sessionId: null, files: [], result: call.args.connectors ? { ...fit, connectors } : fit });
-    if (call?.op === 'fit_to_printer') return Promise.resolve({ sessionId: 'fit', files: source.files, result: { ...fit, files: fitFiles } });
+    if (call?.op === 'fit_to_printer') return Promise.resolve({ sessionId: 'fit', files: source.files, result: { ...fit, files: fitFiles, plates: 1 } });
     if (call?.op === 'add_connectors') return Promise.resolve({ sessionId: 'joined', files: ['part-01.3mf', 'part-02.3mf'], result: { parts: [] } });
     return Promise.resolve(undefined);
   }) as unknown as typeof invoke);
@@ -95,12 +101,12 @@ it('plans connectors with the fit, shows the summary and the markers, then fits 
   expect(checked.args.connectors).toEqual({ spec: { shape: 'cylinder', peg: 'partial', sizeMm: 3, lengthMm: 1.5, clearanceMm: 0.1, axialClearanceMm: 0.1 },
     count: { kind: 'area', cm2: 4 }, minWallMm: 1.2, minSpacingMm: 2 });
   await waitFor(() => expect(onPreview).toHaveBeenLastCalledWith({ result: { ...fit, connectors: planned }, markers: [
-    { point: [1, 1, 1], normal: [0, 0, 1], radiusMm: 1.5 }, { point: [-1, -1, 1], normal: [0, 0, 1], radiusMm: 1.5 }] }));
+    { point: [1, 1, 1], normal: [0, 0, 1], radiusMm: 1.5 }, { point: [-1, -1, 1], normal: [0, 0, 1], radiusMm: 1.5 }], bed: expect.objectContaining({ round: true }) }));
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
   await waitFor(() => expect(p.onResult).toHaveBeenCalledTimes(2));
-  expect(calls('fit_to_printer')[0].args).toEqual({ printerId: '91', marginMm: 2, options: { orientation: 'free' }, projectParts: true });
+  expect(calls('fit_to_printer')[0].args).toEqual({ printerId: '91', marginMm: 2, options: { orientation: 'free', partGapMm: 2 }, projectParts: true });
   expect(calls('add_connectors')[0].args).toEqual(expect.objectContaining({
-    printerId: '91', marginMm: 2, upright: false, pairs: [{ capA: 'cap-a', capB: 'cap-b' }],
+    printerId: '91', marginMm: 2, upright: false, partGapMm: 2, pairs: [{ capA: 'cap-a', capB: 'cap-b' }],
     parts: source.connectorParts.map(part => ({ input: `session:fit/${part.file}`, partId: part.partId, objectId: part.objectId, caps: part.caps, placement })),
   }));
   expect(p.onResult.mock.calls[0][0]).toEqual(expect.objectContaining({ sessionId: 'fit', placedOnBed: true }));
@@ -120,4 +126,26 @@ it('says early why connectors do not work on a plan and does not cut', async () 
   expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
   expect(calls('fit_to_printer')).toHaveLength(0);
   expect(p.onResult).not.toHaveBeenCalled();
+});
+
+it('names the plates and points out every part that does not lie flat', async () => {
+  const plan = fit.plans[0].plan;
+  const parts = plan.parts.map((part, i) => ({ ...part, placement: { ...part.placement!, plate: i, tilted: i === 1 } }));
+  const laid: FitResult = { ...fit, plates: 2, plans: [{ objectId: 42, plan: { ...plan, parts } }] };
+  vi.mocked(invoke).mockResolvedValueOnce([printer]).mockResolvedValueOnce({ sessionId: null, files: [], result: laid })
+    .mockResolvedValueOnce({ sessionId: 'fit', files: source.files, result: { ...laid, files: source.connectorParts.map((part, i) => ({ ...part, placement: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], plate: i })) } });
+  const p = open();
+  await screen.findByText('Round', { selector: 'option' });
+  fireEvent.click(screen.getByRole('button', { name: de.splitShowPlan }));
+  expect(await screen.findByText(de.splitFitTiltedNote)).toBeInTheDocument();
+  expect(screen.getByText(new RegExp(de.splitFitPlates.replace('{0}', '2')))).toBeInTheDocument();
+  const items = screen.getAllByRole('listitem').filter(li => li.textContent?.startsWith(de.splitSimplePart.replace('{0}', '')));
+  expect(items[0]).toHaveTextContent(de.splitPlateLabel.replace('{0}', '1'));
+  expect(items[0]).not.toHaveTextContent(de.splitFitTilted);
+  expect(items[1]).toHaveTextContent(de.splitPlateLabel.replace('{0}', '2'));
+  expect(items[1]).toHaveTextContent(de.splitFitTilted);
+  // The result knows each file's plate, so its preview sets the plates side by side.
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(p.onResult).toHaveBeenCalled());
+  expect(p.onResult.mock.calls[0][0].plates).toEqual(Object.fromEntries(source.connectorParts.map((part, i) => [part.file, i])));
 });

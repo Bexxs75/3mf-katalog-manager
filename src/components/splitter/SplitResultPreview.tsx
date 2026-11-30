@@ -7,6 +7,7 @@ import { boundsOf, centerOf, normalize, type CutPlane, type Vec3 } from '../../l
 import { catalogActionButton } from '../CatalogActionDialog';
 import { SplitErrorText } from './useSplitOperation';
 import { SplitPreview } from './SplitPreview';
+import { besidePlates } from '../../lib/fitPlanView';
 import type { ConnectorMarker } from '../../lib/connectorPlan';
 
 export function SplitResultPreview({ result, planes, spread, highlighted, markers, only, onOnly }: {
@@ -34,12 +35,16 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
   }, [result, attempt]);
   const geometry = useMemo(() => {
     if (!state || state.result !== result) return null;
-    const meshes = state.parts.flat();
+    // Parts on several build plates: each plate beside the last, as they will be printed.
+    const plateMap = 'files' in result ? result.plates : undefined;
+    const fileNames = 'files' in result ? result.files : [];
+    const laid = plateMap ? besidePlates(state.parts, fileNames.map(file => plateMap[file] ?? 0)) : state.parts;
+    const meshes = laid.flat();
     const box = boundsOf(meshes.map(mesh => mesh.position));
     if (!box) return null;
     const center = centerOf(box);
     let firstMesh = 0;
-    const parts = state.parts.map((part, index) => {
+    const parts = laid.map((part, index) => {
       const partCenter = centerOf(boundsOf(part.map(mesh => mesh.position))!);
       let direction: Vec3;
       if ('parts' in result && planes.length) {

@@ -11,6 +11,7 @@ unsafe_code = "forbid"
 
 [dependencies]
 splitter-mesh = { path = "../splitter-mesh" }
+splitter-layout = { path = "../splitter-layout" }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

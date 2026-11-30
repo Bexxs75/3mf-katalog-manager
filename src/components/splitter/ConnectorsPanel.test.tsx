@@ -154,14 +154,14 @@ it('displays running and error states of the run', async () => {
 it('after fitting: sends where every part lies and the printer, and says the parts go back on the bed', async () => {
   const placement = [0, -1, 0, 1, 0, 0, 0, 0, 1, 50, 60, 0];
   const fitted: FileSplitResult = { ...source, placedOnBed: true, connectorParts: source.connectorParts.map(part => ({ ...part, placement })),
-    fit: { result: { runId: 'run', alreadyFits: false, parts: 2, plans: [], files: [] }, printerId: '91', marginMm: 3, upright: true } };
+    fit: { result: { runId: 'run', alreadyFits: false, parts: 2, plans: [], files: [] }, printerId: '91', marginMm: 3, upright: true, partGapMm: 4 } };
   const p = props();
   show(<ConnectorsPanel {...p} source={fitted} onPlane={vi.fn()} />);
   expect(screen.queryByText(de.splitConnAfterFit)).toBeNull();
   expect(screen.getByText(de.splitConnAfterFitBed)).toBeInTheDocument();
   await waitFor(() => expect(calls('plan_connectors')).toHaveLength(1));
   const [plan] = calls('plan_connectors');
-  expect(plan.args).toEqual(expect.objectContaining({ printerId: '91', marginMm: 3, upright: true,
+  expect(plan.args).toEqual(expect.objectContaining({ printerId: '91', marginMm: 3, upright: true, partGapMm: 4,
     parts: fitted.connectorParts.map(part => ({ input: `session:previous/${part.file}`, partId: part.partId, objectId: part.objectId, caps: part.caps, placement })) }));
   fireEvent.click(setButton());
   await waitFor(() => expect(p.onResult).toHaveBeenCalledWith(expect.objectContaining({ withConnectors: true })));

@@ -94,7 +94,7 @@ pub(crate) struct Features<'a> {
 }
 
 /// The bed transform for a part. `old` (its placement before the connectors) stays when it is
-/// still allowed and the part still fits; otherwise the part is laid on a flat cut face (largest
+/// still allowed and the part still fits, if need be moved over the bed; otherwise the part is laid on a flat cut face (largest
 /// first) or one of the six axis directions, as the fit planner does. `upright` keeps model Z up.
 /// `None`: no allowed way fits the printer.
 pub(crate) fn place(
@@ -112,6 +112,19 @@ pub(crate) fn place(
             let (lo, hi) = bounds(part.points, old);
             if fits_box(lo, hi, printer) {
                 return Some(*old);
+            }
+            // Same orientation, only moved over the bed: grown parts (pegs sticking out
+            // sideways) may no longer fit where they lay, but still fit elsewhere.
+            if lo[2].abs() <= 1e-6 {
+                if let Some(pos) = printer.place(hi[0] - lo[0], hi[1] - lo[1]) {
+                    let mut moved = *old;
+                    moved.0[9] += pos[0] - lo[0];
+                    moved.0[10] += pos[1] - lo[1];
+                    let (lo, hi) = bounds(part.points, &moved);
+                    if fits_box(lo, hi, printer) {
+                        return Some(moved);
+                    }
+                }
             }
         }
     }
@@ -149,6 +162,39 @@ pub(crate) fn place(
     let t = transform_of(&placement);
     let (lo, hi) = bounds(part.points, &t);
     fits_box(lo, hi, printer).then_some(t)
+}
+
+/// Moves every placed part (points in model coordinates, transform onto the bed) in X/Y so
+/// that their footprints on a plate keep `gap` (at least 1 mm) apart, on as few plates as
+/// needed. Orientation and height stay. Returns each item's plate.
+pub(crate) fn arrange(
+    items: &mut [(&[V3], Transform)],
+    printer: &PrinterSpec,
+    gap: f64,
+) -> Vec<usize> {
+    let mut placements: Vec<splitter_fit::Placement> = items
+        .iter()
+        .map(|(points, t)| {
+            let (lo, hi) = bounds(points, t);
+            splitter_fit::Placement {
+                up: up_of(t),
+                rotation: [[0.0; 3]; 3],
+                translation: [t.0[9], t.0[10], t.0[11]],
+                bed_angle_deg: 0.0,
+                position: [lo[0], lo[1]],
+                footprint: [hi[0] - lo[0], hi[1] - lo[1]],
+                height: hi[2] - lo[2],
+                tilted: false,
+                plate: 0,
+            }
+        })
+        .collect();
+    splitter_fit::arrange::arrange(&mut placements.iter_mut().collect::<Vec<_>>(), printer, gap);
+    for ((_, t), p) in items.iter_mut().zip(&placements) {
+        t.0[9] = p.translation[0];
+        t.0[10] = p.translation[1];
+    }
+    placements.iter().map(|p| p.plate).collect()
 }
 
 #[cfg(test)]
@@ -205,6 +251,48 @@ mod tests {
         assert!(lo[2].abs() < 1e-9 && fits_box(lo, hi, &printer()));
         // Upright parts may not turn: the peg points down whatever happens.
         assert!(place(&part, Some(&old), &printer(), true).is_none());
+    }
+
+    #[test]
+    fn arranged_parts_and_dowels_keep_the_gap() {
+        let a = cube(45.0);
+        let b = cube(45.0);
+        let dowel = cube(8.0);
+        // All three at the same spot, as each was laid on its own.
+        let mut items: Vec<(&[V3], Transform)> = vec![
+            (&a, Transform::translation([0.0, 0.0, 0.0])),
+            (&b, Transform::translation([0.0, 0.0, 0.0])),
+            (&dowel, Transform::translation([0.0, 0.0, 0.0])),
+        ];
+        let plates = arrange(&mut items, &printer(), 0.0);
+        assert_eq!(plates, vec![0, 0, 0]);
+        let boxes: Vec<(V3, V3)> = items.iter().map(|(p, t)| bounds(p, t)).collect();
+        for i in 0..boxes.len() {
+            assert!(fits_box(boxes[i].0, boxes[i].1, &printer()));
+            for j in i + 1..boxes.len() {
+                let (a, b) = (boxes[i], boxes[j]);
+                let apart =
+                    (0..2).any(|k| a.0[k] >= b.1[k] + 1.0 - 1e-6 || b.0[k] >= a.1[k] + 1.0 - 1e-6);
+                assert!(apart, "{i} {j}: {a:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn moves_a_grown_part_over_the_bed_before_turning_it() {
+        // A peg sticking out sideways past the bed edge where the part lay.
+        let mut points = cube(20.0);
+        points.push([26.0, 10.0, 10.0]);
+        let old = Transform::translation([75.0, 10.0, 0.0]);
+        let part = Features {
+            points: &points,
+            protruding: &[[1.0, 0.0, 0.0]],
+            flat: &[([0.0, 0.0, -1.0], 400.0)],
+        };
+        let t = place(&part, Some(&old), &printer(), false).unwrap();
+        assert_eq!(up_of(&t), up_of(&old));
+        let (lo, hi) = bounds(&points, &t);
+        assert!(fits_box(lo, hi, &printer()));
     }
 
     #[test]
