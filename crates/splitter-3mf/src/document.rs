@@ -321,6 +321,20 @@ impl Document {
         Json::parse(std::str::from_utf8(data).ok()?)
     }
 
+    /// Sets filament colours in `Metadata/project_settings.config` (Bambu/Orca) and grows every
+    /// per-filament list when a slot is new. `false` if the project has no such settings.
+    pub fn set_filament_colours(&mut self, colours: &[(u32, String)]) -> bool {
+        let Some(mut json) = self.project_settings() else {
+            return false;
+        };
+        if !bambu::set_filament_colours(&mut json, colours) {
+            return false;
+        }
+        self.package
+            .set(bambu::PROJECT_SETTINGS, json.to_text().into_bytes());
+        true
+    }
+
     /// Slice results per plate (print time, filament use); empty if the project is not sliced.
     pub fn sliced_plates(&self) -> Result<Vec<bambu::SlicedPlate>> {
         Ok(self

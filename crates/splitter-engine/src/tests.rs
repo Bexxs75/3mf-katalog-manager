@@ -674,3 +674,5 @@ mod modifier_tests;
 mod objects_tests;
 #[path = "ops_tests.rs"]
 mod ops_tests;
+#[path = "paint_apply_tests.rs"]
+mod paint_apply_tests;

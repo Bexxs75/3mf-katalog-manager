@@ -29,6 +29,7 @@ mod ops_colorsplit;
 mod ops_fit_to_printer;
 mod ops_mesh;
 mod ops_objects;
+mod ops_paint_apply;
 mod ops_repair_mesh;
 mod ops_simplify_mesh;
 mod ops_smooth_paint;
@@ -414,6 +415,17 @@ impl Session {
                     Err(e) => self.out.error(Some(id), e),
                 };
             }
+            cmd::PAINT_APPLY => {
+                return match args::<splitter_protocol::PaintApplyArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_paint_apply::apply(args, max, cancel, progress)
+                        })
+                    }
+                    Err(e) => self.out.error(Some(id), e),
+                };
+            }
             cmd::DEBUG_WAIT if self.config.debug => {
                 let ms = raw.get("ms").and_then(Value::as_u64).unwrap_or(1000);
                 return self.start_job(id, "wait", move |cancel, progress| {
@@ -470,6 +482,7 @@ impl Session {
             cmd::COLOR_SPLIT_INTERLOCK,
             cmd::COLOR_SPLIT_PARTS,
             cmd::SMOOTH_PAINT,
+            cmd::PAINT_APPLY,
             cmd::FIT_TO_PRINTER,
             cmd::PLAN_FIT,
             cmd::CHECK_MESH,

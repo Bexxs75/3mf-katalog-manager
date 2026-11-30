@@ -34,6 +34,7 @@ pub(crate) fn operation(op: &str) -> Option<(&'static str, Output)> {
         "add_connectors" => (cmd::ADD_CONNECTORS, Output::Folder),
         "plan_connectors" => (cmd::PLAN_CONNECTORS, Output::None),
         "smooth_paint" => (cmd::SMOOTH_PAINT, Output::File),
+        "paint_apply" => (cmd::PAINT_APPLY, Output::File),
         _ => return None,
     })
 }

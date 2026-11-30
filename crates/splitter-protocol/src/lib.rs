@@ -28,9 +28,11 @@ use std::io::{self, BufRead};
 pub mod check_mesh;
 pub mod client;
 pub mod colorsplit;
+pub mod paint_apply;
 pub mod smooth_paint;
 pub use check_mesh::*;
 pub use colorsplit::*;
+pub use paint_apply::*;
 pub use smooth_paint::*;
 pub mod repair_mesh;
 pub use repair_mesh::*;
@@ -88,6 +90,9 @@ pub mod cmd {
     pub const ANALYZE_COLORS: &str = "analyze_colors";
     pub const COLOR_SPLIT: &str = "color_split";
     pub const SMOOTH_PAINT: &str = "smooth_paint";
+    /// Replays paint strokes (brush, bucket, smart fill, height range) on a 3MF and writes a new
+    /// 3MF ([`super::PaintApplyArgs`]); optionally sets filament colours.
+    pub const PAINT_APPLY: &str = "paint_apply";
     /// Not a command but an ability of [`COLOR_SPLIT`], listed with the commands: the method
     /// `interlock` (a key on one part, a socket in the other) with `keyDepthMm`/`keyClearanceMm`.
     pub const COLOR_SPLIT_INTERLOCK: &str = "color_split.interlock";

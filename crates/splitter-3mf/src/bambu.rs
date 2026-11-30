@@ -394,6 +394,124 @@ pub fn prusa_objects(root: &XmlElement) -> Vec<PrusaObject> {
         .collect()
 }
 
+/// Settings that hold one entry per filament slot besides the `filament_*` keys.
+const FILAMENT_LISTS: &[&str] = &[
+    "nozzle_temperature",
+    "nozzle_temperature_initial_layer",
+    "nozzle_temperature_range_low",
+    "nozzle_temperature_range_high",
+    "hot_plate_temp",
+    "hot_plate_temp_initial_layer",
+    "cool_plate_temp",
+    "cool_plate_temp_initial_layer",
+    "eng_plate_temp",
+    "eng_plate_temp_initial_layer",
+    "textured_plate_temp",
+    "textured_plate_temp_initial_layer",
+    "supertack_plate_temp",
+    "supertack_plate_temp_initial_layer",
+    "textured_cool_plate_temp",
+    "textured_cool_plate_temp_initial_layer",
+    "close_fan_the_first_x_layers",
+    "fan_cooling_layer_time",
+    "fan_max_speed",
+    "fan_min_speed",
+    "overhang_fan_speed",
+    "overhang_fan_threshold",
+    "reduce_fan_stop_start_freq",
+    "slow_down_for_layer_cooling",
+    "slow_down_layer_time",
+    "slow_down_min_speed",
+    "temperature_vitrification",
+    "additional_cooling_fan_speed",
+    "activate_air_filtration",
+    "complete_print_exhaust_fan_speed",
+    "during_print_exhaust_fan_speed",
+    "full_fan_speed_layer",
+    "required_nozzle_HRC",
+    "default_filament_colour",
+    "enable_overhang_bridge_fan",
+    "enable_pressure_advance",
+    "pressure_advance",
+    "chamber_temperatures",
+    "filament_ids",
+];
+
+fn like(sample: &Json, text: String) -> Json {
+    match sample {
+        Json::Number(_) => text.parse().map(Json::Number).unwrap_or(Json::String(text)),
+        _ => Json::String(text),
+    }
+}
+
+/// Sets filament colours in a Bambu/Orca `project_settings.config`: `filament_colour` grows to the
+/// highest slot, every per-filament list of the old length grows with copies of its last entry and
+/// the flush matrix and vector get the matching size. Returns `false` when the settings have no
+/// `filament_colour` list.
+pub fn set_filament_colours(json: &mut Json, colours: &[(u32, String)]) -> bool {
+    let Json::Object(members) = json else {
+        return false;
+    };
+    let old = match members.iter().find(|(k, _)| k == "filament_colour") {
+        Some((_, Json::Array(a))) if !a.is_empty() => a.len(),
+        _ => return false,
+    };
+    let new = colours
+        .iter()
+        .map(|(n, _)| *n as usize)
+        .max()
+        .unwrap_or(0)
+        .max(old);
+    if new > old {
+        for (key, value) in members.iter_mut() {
+            let Json::Array(list) = value else { continue };
+            if key == "flush_volumes_matrix" && list.len() == old * old {
+                let sample = list[0].clone();
+                let fill = (0..old * old)
+                    .filter(|i| i / old != i % old)
+                    .filter_map(|i| list[i].as_f64())
+                    .fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.max(v))))
+                    .unwrap_or(280.0);
+                let (fill, zero) = (format!("{fill}"), "0".to_owned());
+                let mut grown = Vec::with_capacity(new * new);
+                for r in 0..new {
+                    for c in 0..new {
+                        grown.push(if r < old && c < old {
+                            list[r * old + c].clone()
+                        } else if r == c {
+                            like(&sample, zero.clone())
+                        } else {
+                            like(&sample, fill.clone())
+                        });
+                    }
+                }
+                *list = grown;
+            } else if key == "flush_volumes_vector" && list.len() == old * 2 {
+                let pair = [list[old * 2 - 2].clone(), list[old * 2 - 1].clone()];
+                for _ in old..new {
+                    list.extend(pair.iter().cloned());
+                }
+            } else if list.len() == old
+                && (key.starts_with("filament_") || FILAMENT_LISTS.contains(&key.as_str()))
+            {
+                let last = list[old - 1].clone();
+                list.resize(new, last);
+            }
+        }
+    }
+    for (n, colour) in colours {
+        if *n == 0 {
+            continue;
+        }
+        if let Some((_, Json::Array(list))) =
+            members.iter_mut().find(|(k, _)| k == "filament_colour")
+        {
+            list[*n as usize - 1] = Json::String(colour.to_ascii_uppercase());
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,6 +531,43 @@ mod tests {
         assert_eq!(g(4).origin(3), [0.0, -307.2]);
         assert_eq!(g(4).plate_at([400.0, -200.0]), Some(4));
         assert_eq!(g(4).plate_at([128.0, 128.0]), Some(1));
+    }
+
+    #[test]
+    fn filament_colours_grow_lists_and_flush_matrix() {
+        let mut json = Json::parse(r##"{"filament_colour":["#FFFFFF"],"filament_type":["PLA"],"nozzle_temperature":["220"],"flush_volumes_matrix":["0"],"flush_volumes_vector":["140","140"],"printable_area":["0x0","180x0","180x180","0x180"],"nozzle_diameter":["0.4"],"filament_settings_id":["A"]}"##).unwrap();
+        assert!(set_filament_colours(&mut json, &[(3, "#1e88e5".into())]));
+        fn len(json: &Json, k: &str) -> usize {
+            json.get(k).unwrap().as_array().unwrap().len()
+        }
+        assert_eq!(len(&json, "filament_colour"), 3);
+        assert_eq!(len(&json, "filament_type"), 3);
+        assert_eq!(len(&json, "filament_settings_id"), 3);
+        assert_eq!(len(&json, "nozzle_temperature"), 3);
+        assert_eq!(len(&json, "flush_volumes_matrix"), 9);
+        assert_eq!(len(&json, "flush_volumes_vector"), 6);
+        assert_eq!(len(&json, "nozzle_diameter"), 1);
+        assert_eq!(len(&json, "printable_area"), 4);
+        let m: Vec<_> = json
+            .get("flush_volumes_matrix")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(m, ["0", "280", "280", "280", "0", "280", "280", "280", "0"]);
+        let f = filaments_from_project_settings(&json);
+        assert_eq!(f[2].colour.as_deref(), Some("#1E88E5"));
+        assert_eq!(f[1].colour.as_deref(), Some("#FFFFFF"));
+        // existing slot: only the colour changes
+        assert!(set_filament_colours(&mut json, &[(1, "#000000".into())]));
+        assert_eq!(len(&json, "filament_colour"), 3);
+        assert_eq!(len(&json, "flush_volumes_matrix"), 9);
+        assert!(!set_filament_colours(
+            &mut Json::parse("{}").unwrap(),
+            &[(1, "#000000".into())]
+        ));
     }
 
     #[test]

@@ -40,7 +40,12 @@ fn color_commands_over_real_sidecar() {
     let caps = client
         .request("capabilities", Value::Null, request())
         .unwrap();
-    for name in ["analyze_colors", "color_split", "smooth_paint"] {
+    for name in [
+        "analyze_colors",
+        "color_split",
+        "smooth_paint",
+        "paint_apply",
+    ] {
         assert!(caps["commands"].as_array().unwrap().contains(&json!(name)));
     }
     let analysis = client

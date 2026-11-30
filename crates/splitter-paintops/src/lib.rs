@@ -17,6 +17,7 @@
 pub mod boundary;
 pub mod edit;
 mod hash;
+pub mod locate;
 pub mod metrics;
 pub mod models;
 pub mod paint;
@@ -28,6 +29,7 @@ mod vec3;
 
 pub use boundary::{extract_chains, Chain};
 pub use edit::{Edit, EditError, History, TriRecord};
+pub use locate::TriLocator;
 pub use metrics::{area_by_color, boundary_stats, measure, total_area, BoundaryStats, Measures};
 pub use paint::{
     brush, fill, height_band, paint_triangles, select_region, Brush, BrushEdge, BrushShape,

@@ -688,6 +688,7 @@ mod run_ops {
             Some((_, Output::Folder))
         ));
         assert!(matches!(operation("smooth_paint"), Some((_, Output::File))));
+        assert!(matches!(operation("paint_apply"), Some((_, Output::File))));
     }
 
     #[test]

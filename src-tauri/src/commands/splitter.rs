@@ -132,6 +132,8 @@ fn split_error(client: Option<&EngineClient>, error: ClientError) -> CmdError {
                 Some("invalid_color_partition") => "splitterErrColorPartition".to_string(),
                 Some("color_mesh_open") => "splitterErrColorMeshOpen".to_string(),
                 Some("negative_volume_failed") => "splitterErrNegativeVolume".to_string(),
+                Some("invalid_paint_strokes") => "splitterErrPaintStrokes".to_string(),
+                Some("paint_triangle_limit") => "splitterErrPaintTooFine".to_string(),
                 _ => e.message_key.to_string(),
             };
             CmdError::coded_with(ErrorCode::SplitterFailed, [key])
