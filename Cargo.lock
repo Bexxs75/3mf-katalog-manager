@@ -4819,6 +4819,7 @@ dependencies = [
  "splitter-connectors",
  "splitter-fit",
  "splitter-kernel",
+ "splitter-layout",
  "splitter-mesh",
  "splitter-paint",
  "splitter-paintops",

@@ -769,6 +769,119 @@ fn colour_layers_give_one_printable_file_per_colour() {
     assert_eq!(std::fs::read_dir(&out).unwrap().count(), 2);
 }
 
+/// A gable roof on its own: 40 mm wide, 20 mm high, 30 mm long, both sides at 45°. The roof
+/// sides (triangles 4-5 left, 6-7 right) carry colour 2 where `painted` says so.
+#[cfg(feature = "manifold")]
+fn gable(painted: &[usize]) -> splitter_mesh::Mesh {
+    let positions = vec![
+        [0.0, 0.0, 0.0],
+        [40.0, 0.0, 0.0],
+        [20.0, 0.0, 20.0],
+        [0.0, 30.0, 0.0],
+        [40.0, 30.0, 0.0],
+        [20.0, 30.0, 20.0],
+    ];
+    let triangles = vec![
+        [0, 1, 2],
+        [3, 5, 4],
+        [0, 3, 4],
+        [0, 4, 1],
+        [0, 2, 5],
+        [0, 5, 3],
+        [1, 4, 5],
+        [1, 5, 2],
+    ];
+    let tri_attr = (0..triangles.len())
+        .map(|t| if painted.contains(&t) { 2 } else { 1 })
+        .collect();
+    splitter_mesh::Mesh {
+        positions,
+        triangles,
+        tri_attr,
+    }
+}
+
+/// Height and the area resting on Z = 0 of every object of a written part file, and whether
+/// any of them still carries colour paint.
+#[cfg(feature = "manifold")]
+fn lying(path: &std::path::Path) -> (Vec<(f64, f64)>, bool) {
+    let doc = Document::read(&std::fs::read(path).unwrap()).unwrap();
+    let mut painted = false;
+    let rests = build_objects(path)
+        .iter()
+        .map(|object| {
+            let resolved = doc
+                .resolve_object_in(&object.model_path, object.object_id)
+                .unwrap();
+            painted |= resolved
+                .columns
+                .iter()
+                .any(|c| c.name == "paint_color" && c.count() > 0);
+            let mesh = project::painted_mesh(&doc, object).unwrap();
+            let z = |i: u32| mesh.positions[i as usize][2];
+            let (lo, hi) = mesh
+                .positions
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[2]), b.max(p[2])));
+            let resting: f64 = mesh
+                .triangles
+                .iter()
+                .filter(|t| t.iter().all(|&i| (z(i) - lo).abs() < 1e-6))
+                .map(|t| {
+                    let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+                    let (u, v) = (
+                        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+                        [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+                    );
+                    let n = [
+                        u[1] * v[2] - u[2] * v[1],
+                        u[2] * v[0] - u[0] * v[2],
+                        u[0] * v[1] - u[1] * v[0],
+                    ];
+                    0.5 * (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt()
+                })
+                .sum();
+            assert!(lo.abs() < 1e-6, "{lo}");
+            (hi - lo, resting)
+        })
+        .collect();
+    (rests, painted)
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn loose_colour_solids_lie_flat_and_stay_whole() {
+    // One painted roof side: a plate at 45°. It goes flat onto its broad side.
+    let dir = TestDir::new("color-layer-flat-one");
+    fixture(&dir, &gable(&[4, 5]), false);
+    let r = split_value(&dir, json!({"method":"layer"})).unwrap();
+    let colour = r.parts.iter().find(|p| p.filament == 2).unwrap();
+    assert_eq!(colour.solids, Some(1), "{r:?}");
+    assert!((total_volume(&r) - 12_000.0).abs() < 1.0, "{r:?}");
+    let (rests, painted) = lying(&dir.0.join("out").join(&colour.file));
+    assert_eq!(rests.len(), 1);
+    let (height, resting) = rests[0];
+    assert!(height < 1.5, "plate still stands: {height} mm high");
+    assert!(resting > 700.0, "{resting} mm² on the bed");
+    assert!(!painted, "a colour file prints in its one filament");
+    // The house stays as it was modelled: on its floor.
+    let base = r.parts.iter().find(|p| p.filament == 1).unwrap();
+    let (rests, painted) = lying(&dir.0.join("out").join(&base.file));
+    assert!(rests[0].0 > 19.0 && rests[0].1 > 1_000.0, "{rests:?}");
+    assert!(!painted);
+
+    // Both sides painted: the roof is one solid joined at the ridge. It is not torn apart and
+    // lies on one of its sides instead of standing on the two narrow eaves.
+    let dir = TestDir::new("color-layer-flat-both");
+    fixture(&dir, &gable(&[4, 5, 6, 7]), false);
+    let r = split_value(&dir, json!({"method":"layer"})).unwrap();
+    let colour = r.parts.iter().find(|p| p.filament == 2).unwrap();
+    assert_eq!(colour.solids, Some(1), "{r:?}");
+    let (rests, _) = lying(&dir.0.join("out").join(&colour.file));
+    assert_eq!(rests.len(), 1);
+    assert!(rests[0].1 > 700.0, "{rests:?}");
+}
+
 #[cfg(feature = "manifold")]
 #[test]
 fn colour_layers_by_island_and_their_limits() {

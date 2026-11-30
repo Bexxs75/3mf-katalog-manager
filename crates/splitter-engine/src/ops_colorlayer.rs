@@ -57,6 +57,13 @@ mod with_kernel {
         topo.boundary_edges().is_empty() && topo.non_manifold_edges().is_empty()
     }
 
+    fn settle(mesh: splitter_mesh::Mesh) -> splitter_mesh::Mesh {
+        match splitter_layout::settle_flat(&mesh) {
+            Some(matrix) => splitter_layout::transform::apply(&mesh, &matrix),
+            None => mesh,
+        }
+    }
+
     fn bbox(mesh: &splitter_mesh::Mesh, t: &Transform) -> ([f64; 3], [f64; 3]) {
         let mut lo = [f64::INFINITY; 3];
         let mut hi = [f64::NEG_INFINITY; 3];
@@ -161,9 +168,12 @@ mod with_kernel {
                         result.warnings.push("thin_parts".into());
                     }
                     cut_any |= !part.base;
+                    // A colour solid is a loose part: a roof side cut out of a house stands at
+                    // the roof pitch, so it goes flat onto its broad side. Each solid turns as
+                    // a whole; the model's own parts keep the orientation they were made in.
                     let pieces: Vec<splitter_mesh::Mesh> = layer::separate_solids(&part.piece)
                         .into_iter()
-                        .map(|p| p.mesh)
+                        .map(|p| if part.base { p.mesh } else { settle(p.mesh) })
                         .collect();
                     parts.push(ObjectPart {
                         colour: part.color,
@@ -304,6 +314,10 @@ mod with_kernel {
             &splitter_3mf::SplitOptions {
                 run_id: Some(run_id),
                 drop_to_bed: Some(true),
+                // One file per colour prints in that one filament: leftover crumbs of paint
+                // would make the slicer ask for a second one.
+                single_colour: true,
+                keep_cover: false,
                 ..Default::default()
             },
         )

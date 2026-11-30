@@ -98,6 +98,10 @@ pub struct SplitOptions {
     /// Distance in mm between parts that are arranged on a plate.
     pub gap: f64,
     pub thumbnails: Thumbnails,
+    /// Keep the project's cover picture (`Auxiliaries/.thumbnails/…`, e.g. from a model platform).
+    /// It shows the whole model: right for a file that still holds all of it, wrong for a file
+    /// that holds only some parts, where a catalog would show every part with the same picture.
+    pub keep_cover: bool,
     /// Id of this split run in the `splitter:origin` records. `None` derives a deterministic id
     /// from the source file and the part meshes.
     pub run_id: Option<String>,
@@ -114,6 +118,7 @@ impl Default for SplitOptions {
             name_pattern: "{name} – Teil {n}".to_owned(),
             gap: 5.0,
             thumbnails: Thumbnails::Remove,
+            keep_cover: true,
             run_id: None,
         }
     }
@@ -1243,8 +1248,10 @@ fn remove_stale(
         .into_iter()
         .filter(|r| r.rel_type.to_ascii_lowercase().contains("thumbnail"))
         // Cover pictures of the project (`Auxiliaries/…`, e.g. from a model platform) show the
-        // model, not a plate; they stay valid after a split.
-        .filter(|r| !r.target.to_ascii_lowercase().starts_with("auxiliaries/"))
+        // model, not a plate; they stay valid as long as the file holds the whole model.
+        .filter(|r| {
+            !(options.keep_cover && r.target.to_ascii_lowercase().starts_with("auxiliaries/"))
+        })
         .map(|r| r.target)
         .collect();
     let stale: Vec<String> = doc
@@ -1252,6 +1259,8 @@ fn remove_stale(
         .names()
         .filter(|n| {
             by_position.iter().any(|b| b.eq_ignore_ascii_case(n))
+                || (!options.keep_cover
+                    && n.to_ascii_lowercase().starts_with("auxiliaries/.thumbnails/"))
                 || (structure == Structure::Bambu && is_plate_file(n))
                 || thumb_targets.iter().any(|t| t.eq_ignore_ascii_case(n))
         })

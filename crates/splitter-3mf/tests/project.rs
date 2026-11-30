@@ -145,6 +145,49 @@ fn cube_parts(d: &Document) -> Vec<SplitPart> {
 }
 
 #[test]
+fn parts_drop_the_cover_of_the_whole_model_on_request() {
+    use splitter_3mf::opc;
+    let mut d = doc(&bambu_project());
+    let cover = "Auxiliaries/.thumbnails/thumbnail_3mf.png";
+    d.package.set(cover, PNG.to_vec());
+    d.package
+        .set("Auxiliaries/.thumbnails/thumbnail_small.png", PNG.to_vec());
+    let limits = Limits::small();
+    opc::add_relationship(
+        &mut d.package,
+        opc::ROOT_RELS,
+        cover,
+        opc::REL_THUMBNAIL,
+        &limits,
+    );
+    let bytes = d.write().unwrap();
+    let d = doc(&bytes);
+    let parts = cube_parts(&d);
+    let has_cover_rel = |r: &Document| {
+        opc::relationships(&r.package, opc::ROOT_RELS, &limits)
+            .iter()
+            .any(|rel| rel.target.to_ascii_lowercase().contains(".thumbnails/"))
+    };
+    // A file that still shows the whole model keeps the cover (the default).
+    let (out, _) = write_split(&d, &parts, &SplitOptions::default()).unwrap();
+    let kept = doc(&out);
+    assert!(kept.package.contains(cover) && has_cover_rel(&kept));
+    // Parts get no cover: the catalog renders a picture of each part instead.
+    let options = SplitOptions {
+        keep_cover: false,
+        ..SplitOptions::default()
+    };
+    let (out, report) = write_split(&d, &parts, &options).unwrap();
+    let r = doc(&out);
+    assert_eq!(check_consistency(&r), Vec::<String>::new());
+    assert!(!r.package.contains(cover), "{:?}", report.removed_entries);
+    assert!(!r.package.contains("Auxiliaries/.thumbnails/thumbnail_small.png"));
+    assert!(!has_cover_rel(&r));
+    // Other pictures of the model description stay.
+    assert!(r.package.contains("Auxiliaries/Model Pictures/foto.webp"));
+}
+
+#[test]
 fn split_in_place_keeps_project_consistent() {
     let bytes = bambu_project();
     let d = doc(&bytes);

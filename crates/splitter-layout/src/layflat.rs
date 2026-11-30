@@ -356,6 +356,34 @@ pub fn best_rest(
     Ok((best, t))
 }
 
+/// How much more a face must carry than the current footing before a part is turned onto it.
+/// Below this, the part keeps the orientation it was modelled in.
+const SETTLE_GAIN: f64 = 1.5;
+
+/// Matrix that lays a loose part (one solid) on its largest flat, stable face, or `None` when the
+/// part already stands well. A roof plate cut out of a model stands on its narrow edge at the
+/// pitch of the roof; on the bed it belongs flat on its broad side. A part whose current footing
+/// carries at least 1/[`SETTLE_GAIN`] of the best face keeps its orientation, so parts that
+/// already stand on a base are not turned over.
+pub fn settle_flat(mesh: &Mesh) -> Option<Mat4> {
+    let opts = RestOptions {
+        weights: RestWeights::largest_face(),
+        ..RestOptions::default()
+    };
+    let cands = rest_candidates(mesh, &opts).ok()?;
+    let best = cands.iter().find(|c| c.stable)?;
+    let cos_tol = opts.angle_tolerance_deg.to_radians().cos();
+    if dot(best.normal, DOWN) >= cos_tol {
+        return None;
+    }
+    let current = cands
+        .iter()
+        .filter(|c| dot(c.normal, DOWN) >= cos_tol)
+        .map(|c| c.contact_area)
+        .fold(0.0, f64::max);
+    (best.contact_area > current * SETTLE_GAIN).then_some(best.matrix)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,6 +425,36 @@ mod tests {
         assert!(best.overhang_area < 1e-9);
         let (_, hi) = t.mesh.bounding_box().unwrap();
         assert!((hi[2] - 30.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_tilted_roof_plate_settles_on_its_broad_side() {
+        // 30 x 20 mm plate, 1.7 mm thick, standing at a roof pitch of 40°.
+        let plate = cuboid([0.0; 3], [30.0, 20.0, 1.7]);
+        let tilted = rotate(&plate, Rotation::EulerDeg([40.0, 0.0, 0.0]), Pivot::BoxCenter).mesh;
+        let (lo, hi) = tilted.bounding_box().unwrap();
+        assert!(hi[2] - lo[2] > 10.0);
+        let m = settle_flat(&tilted).expect("the plate is turned");
+        let flat = apply(&tilted, &m);
+        let (lo, hi) = flat.bounding_box().unwrap();
+        assert!(lo[2].abs() < 1e-9 && (hi[2] - lo[2] - 1.7).abs() < 1e-6, "{lo:?} {hi:?}");
+        assert!((flat.signed_volume() - plate.signed_volume()).abs() < 1e-6);
+        // It stays where it was on the bed (turned about its own centre).
+        let centre = |m: &Mesh| {
+            let (lo, hi) = m.bounding_box().unwrap();
+            [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]
+        };
+        let (a, b) = (centre(&tilted), centre(&flat));
+        assert!((a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn parts_that_already_stand_well_are_not_turned() {
+        // A plate lying flat, and a box standing on a footing as large as its largest side.
+        assert_eq!(settle_flat(&cuboid([0.0; 3], [30.0, 20.0, 1.7])), None);
+        assert_eq!(settle_flat(&cuboid([0.0; 3], [20.0, 20.0, 25.0])), None);
+        // An upright wall on its narrow edge lies down.
+        assert!(settle_flat(&cuboid([0.0; 3], [30.0, 2.0, 20.0])).is_some());
     }
 
     #[test]

@@ -669,6 +669,8 @@ pub(crate) fn split(
         &splitter_3mf::SplitOptions {
             run_id: Some(run_id),
             drop_to_bed: Some(false),
+            // Each file holds parts only; the cover of the whole model would show on every one.
+            keep_cover: false,
             ..Default::default()
         },
     )

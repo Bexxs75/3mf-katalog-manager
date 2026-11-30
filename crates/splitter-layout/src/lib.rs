@@ -20,8 +20,8 @@ pub mod transform;
 pub mod verify;
 
 pub use layflat::{
-    best_rest, lay_flat_on_normal, lay_flat_on_triangle, rest_candidates, RestCandidate,
-    RestOptions, RestWeights,
+    best_rest, lay_flat_on_normal, lay_flat_on_triangle, rest_candidates, settle_flat,
+    RestCandidate, RestOptions, RestWeights,
 };
 pub use math::{Axis, Mat4, Quat};
 pub use pack::{

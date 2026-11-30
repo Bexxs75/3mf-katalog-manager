@@ -355,6 +355,8 @@ pub(crate) fn cut_plane(
         let options = splitter_3mf::SplitOptions {
             run_id: Some(run_id.clone()),
             drop_to_bed: Some(false),
+            // Each file holds parts only; the cover of the whole model would show on every one.
+            keep_cover: false,
             ..Default::default()
         };
         Some(
