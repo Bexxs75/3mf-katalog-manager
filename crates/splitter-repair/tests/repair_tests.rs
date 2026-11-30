@@ -608,3 +608,43 @@ fn repair_union_kernel_gets_the_parts_and_voxel_is_fallback() {
     );
     assert!(res.assessment.notes.iter().any(|n| n.contains("no kernel")));
 }
+
+#[test]
+fn separate_shells_splits_touching_bodies_without_moving_them() {
+    // Two cubes that share one edge, plus a back-to-back face pair on top of an outer face.
+    let a = cube(10.0, 1);
+    let mut m = a.clone();
+    let base = m.positions.len() as u32;
+    m.positions
+        .extend(a.positions.iter().map(|p| [p[0] + 10.0, p[1] + 10.0, p[2]]));
+    m.triangles
+        .extend(a.triangles.iter().map(|t| t.map(|v| v + base)));
+    let mut welded = splitter_mesh::weld_vertices(&m, 0.0);
+    welded.tri_attr = (0..welded.triangles.len() as u32).collect();
+    let t = welded.triangles[0];
+    welded.triangles.extend([t, [t[0], t[2], t[1]]]);
+    welded.tri_attr.extend([900, 901]);
+    let positions_before = welded.positions.clone();
+    let volume = welded.signed_volume();
+    let report = separate_shells(&mut welded);
+    assert_eq!(report.duplicate_faces, 2);
+    assert!(report.nonmanifold_edges >= 1, "{report:?}");
+    assert!(report.vertices_added >= 2, "{report:?}");
+    // Nothing moved: old vertices keep their place, new ones are copies.
+    assert_eq!(
+        &welded.positions[..positions_before.len()],
+        &positions_before[..]
+    );
+    assert!(welded.positions[positions_before.len()..]
+        .iter()
+        .all(|p| positions_before.contains(p)));
+    assert!((welded.signed_volume() - volume).abs() < 1e-9);
+    // Paint follows its triangle; one face of the wall pair cancels the reversed copy.
+    assert_eq!(welded.tri_attr.len(), welded.triangles.len());
+    assert_eq!(welded.triangles.len(), 2 * a.triangles.len());
+    assert!(!welded.tri_attr.contains(&901));
+    // Every edge now has two faces running opposite ways (the shells only share positions).
+    let topo = splitter_mesh::Topology::build(&welded);
+    assert!((0..topo.edge_count() as u32)
+        .all(|e| topo.edge_valence(e) == 2 && !topo.is_inconsistent(e)));
+}

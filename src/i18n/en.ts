@@ -3031,6 +3031,8 @@ export const en: Translations = {
   splitColorMethod: "Close the cut face",
   splitColorMethodPatch: "Fill smoothly",
   splitColorMethodInterlock: "Interlocking (later)",
+  splitterErrColorMeshOpen: "The model has holes or open edges right where the colours change, so it cannot be separated by colour. Remedy: close the model with “Check & repair” first, then separate again.",
+  splitterErrColorPartition: "The colour separation gave no cleanly closed parts. This is usually a damaged mesh (holes, intersecting or duplicate faces). Remedy: repair the model with “Check & repair” and separate again, or give small colour islands the neighbouring colour.",
   splitColorPickHint: "Choose this colour for splitting (click again: all colours)",
   splitPartsCheck: "Check parts",
   splitPartStatusOk: "Part is fine.",

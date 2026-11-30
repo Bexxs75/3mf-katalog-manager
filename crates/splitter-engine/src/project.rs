@@ -184,9 +184,18 @@ pub(crate) fn select(
     keep: &BTreeSet<u32>,
     generated: &BTreeSet<u32>,
 ) -> Result<Vec<u8>, EngineError> {
-    let mut out = doc.clone();
-    let root = out.root_model_path().to_owned();
     let removed: BTreeSet<_> = generated.difference(keep).copied().collect();
+    let kept: BTreeSet<u32> = doc
+        .build_objects()
+        .map_err(invalid)?
+        .iter()
+        .map(|b| b.object_id)
+        .filter(|id| !removed.contains(id))
+        .collect();
+    // Also drops the objects and model files only the other parts used; otherwise every part
+    // file would carry the meshes of all parts.
+    let mut out = splitter_3mf::select::retain_objects(doc.clone(), &kept).map_err(invalid)?;
+    let root = out.root_model_path().to_owned();
     let model = out.model_mut(&root).expect("root model");
     model.build_mut().children.retain(|n| match n {
         XmlNode::Element(e) if xml::local_name(&e.name) == "item" => !e

@@ -3073,6 +3073,8 @@ export interface Translations {
   splitColorMethod: string;
   splitColorMethodPatch: string;
   splitColorMethodInterlock: string;
+  splitterErrColorMeshOpen: string;
+  splitterErrColorPartition: string;
   splitColorPickHint: string;
   splitPartsCheck: string;
   splitPartStatusOk: string;

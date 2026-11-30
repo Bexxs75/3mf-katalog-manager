@@ -3031,6 +3031,8 @@ export const es: Translations = {
   splitColorMethod: "Cerrar la cara de corte",
   splitColorMethodPatch: "Rellenar de forma lisa",
   splitColorMethodInterlock: "Encaje (más adelante)",
+  splitterErrColorMeshOpen: "El modelo tiene agujeros o bordes abiertos justo donde cambian los colores, así que no se puede separar por colores. Solución: cerrar primero el modelo con «Comprobar y reparar» y volver a separar.",
+  splitterErrColorPartition: "La separación por colores no dio partes cerradas limpiamente. Suele deberse a una malla dañada (agujeros, caras que se cruzan o duplicadas). Solución: reparar el modelo con «Comprobar y reparar» y volver a separar, o dar a las islas pequeñas el color vecino.",
   splitColorPickHint: "Elegir este color para separar (clic de nuevo: todos los colores)",
   splitPartsCheck: "Comprobar piezas",
   splitPartStatusOk: "La pieza está bien.",

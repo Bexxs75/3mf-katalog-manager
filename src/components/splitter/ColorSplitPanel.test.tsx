@@ -79,3 +79,12 @@ it('picks a colour from its list row (again: all) and reports the hovered colour
   fireEvent.mouseLeave(rows[0]);
   expect(onHover).toHaveBeenLastCalledWith(null);
 });
+
+it('names a damaged mesh and how to fix it', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed })
+    .mockRejectedValueOnce({ message: 'splitterFailed', expected: true, params: ['splitterErrColorMeshOpen'] });
+  show(<ColorSplitPanel {...props()} palette={[]} />);
+  await screen.findByText(de.splitRatingYellow);
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(de.splitterErrColorMeshOpen);
+});

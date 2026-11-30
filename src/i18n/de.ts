@@ -3031,6 +3031,8 @@ export const de: Translations = {
   splitColorMethod: "Schnittfläche schließen",
   splitColorMethodPatch: "Glatt füllen",
   splitColorMethodInterlock: "Verzahnung (später)",
+  splitterErrColorMeshOpen: "Das Modell hat Löcher oder offene Kanten genau dort, wo die Farben wechseln; so lässt es sich nicht nach Farben trennen. Abhilfe: das Modell zuerst mit „Prüfen & reparieren“ schließen und dann erneut trennen.",
+  splitterErrColorPartition: "Die Farbtrennung ergab keine sauber geschlossenen Teile. Ursache ist meist ein beschädigtes Netz (Löcher, sich durchdringende oder doppelte Flächen). Abhilfe: Modell mit „Prüfen & reparieren“ reparieren und erneut trennen, oder kleine Farbinseln der Nachbarfarbe zuschlagen.",
   splitColorPickHint: "Diese Farbe zum Trennen wählen (nochmal klicken: alle Farben)",
   splitPartsCheck: "Teile prüfen",
   splitPartStatusOk: "Teil ist in Ordnung.",

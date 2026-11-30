@@ -126,7 +126,7 @@ pub struct RepairResult {
     pub assessment: Assessment,
 }
 
-fn ensure_attr(m: &mut Mesh) {
+pub(crate) fn ensure_attr(m: &mut Mesh) {
     if m.tri_attr.len() != m.triangles.len() {
         m.tri_attr = vec![0; m.triangles.len()];
     }
@@ -484,7 +484,13 @@ fn fix_degenerate(m: &mut Mesh, tol: f64, min_area: f64) -> (usize, usize) {
 
 /// Removes duplicate faces: same orientation → keep the first; opposite orientation
 /// → drop the pair (an inner double wall between two touching solids).
-fn remove_duplicates(m: &mut Mesh) -> usize {
+pub(crate) fn remove_duplicates(m: &mut Mesh) -> usize {
+    remove_duplicate_faces(m, true)
+}
+
+/// Drops back-to-back face pairs and, with `repeats`, all but one copy of faces repeated with
+/// the same orientation.
+pub(crate) fn remove_duplicate_faces(m: &mut Mesh, repeats: bool) -> usize {
     let nt = m.triangles.len();
     let mut groups: HashMap<[u32; 3], Vec<u32>> = HashMap::new();
     for t in 0..nt {
@@ -524,8 +530,10 @@ fn remove_duplicates(m: &mut Mesh) -> usize {
             .chain(neg[pairs..].iter())
             .copied()
             .collect();
-        for &t in rest.iter().skip(1) {
-            keep[t as usize] = false;
+        if repeats {
+            for &t in rest.iter().skip(1) {
+                keep[t as usize] = false;
+            }
         }
     }
     retain_tris(m, &keep)

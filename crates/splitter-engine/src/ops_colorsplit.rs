@@ -56,7 +56,11 @@ pub(crate) fn mesh(
     object: &BuildObject,
 ) -> Result<splitter_mesh::Mesh, EngineError> {
     let mut mesh = project::to_shared(&project::painted_mesh(doc, object)?);
+    // Sculpted figures often consist of closed shells that touch along an edge or in a
+    // point. The colour split needs a 2-manifold surface; separating the shells there changes
+    // no position, so the parts still add up to the input exactly.
     cs::resolve_unpainted(&mut mesh, object.extruder.unwrap_or(1));
+    splitter_repair::separate_shells(&mut mesh);
     if mesh.triangles.is_empty()
         || !mesh.is_valid_indexing()
         || mesh.positions.iter().flatten().any(|v| !v.is_finite())
@@ -80,11 +84,97 @@ pub(crate) fn failed(key: &str) -> EngineError {
     EngineError::new(ErrorKind::GeometryFailed).detail(key)
 }
 
-fn verified(mesh: &splitter_mesh::Mesh, islands: &cs::Islands, split: &cs::SplitResult) -> bool {
-    cs::check_partition(mesh, islands, split).is_exact()
-        && split.parts.iter().all(|p| {
-            p.watertight && !p.unsplit && !p.inverted && p.volume.is_finite() && p.volume > 0.0
-        })
+/// Checks a split and returns the parts that go out, or why the split cannot be used.
+///
+/// The parts must add up to the input exactly and every part with cut faces must be a
+/// closed, outward-facing solid. Pieces that could not be split (open or self-touching
+/// leftovers) go out as they were in the input, like the slicer would have printed them.
+/// Parts without volume cannot be printed and are left out: closed shells of the input
+/// that enclose nothing (inner walls, inside-out crumbs) and flat colour areas whose cut
+/// face lies on the surface.
+fn accept(
+    mesh: &splitter_mesh::Mesh,
+    islands: &cs::Islands,
+    mut split: cs::SplitResult,
+) -> Result<(cs::SplitResult, Vec<String>), EngineError> {
+    let check = cs::check_partition(mesh, islands, &split);
+    if !check.is_exact() {
+        let reason = if check.open_parts > 0 {
+            "open_parts"
+        } else if check.missing_outer + check.duplicate_outer + check.altered_outer > 0 {
+            "surface_changed"
+        } else if check.unmatched_cut_triangles > 0 {
+            "unmatched_cuts"
+        } else if check.negative_parts > 0 {
+            "inverted_parts"
+        } else {
+            "volume_mismatch"
+        };
+        return Err(failed("invalid_color_partition").param("reason", reason));
+    }
+    let mut warnings = Vec::new();
+    let mut keep = Vec::with_capacity(split.parts.len());
+    for p in &split.parts {
+        if p.unsplit {
+            keep.push(true);
+            continue;
+        }
+        if !p.watertight || p.inverted || !p.volume.is_finite() {
+            return Err(failed("invalid_color_partition").param(
+                "reason",
+                if p.inverted {
+                    "inverted_parts"
+                } else {
+                    "open_parts"
+                },
+            ));
+        }
+        let flat = p.volume <= 1e-9 * (p.outer_area + p.cut_area).powf(1.5);
+        if flat {
+            warnings.push(if p.cut_ids.is_empty() {
+                "empty_shells_dropped"
+            } else {
+                "flat_parts_dropped"
+            });
+        }
+        keep.push(!flat);
+    }
+    if keep.iter().all(|&k| k) {
+        return Ok((split, warnings.into_iter().map(String::from).collect()));
+    }
+    let mut renumber = vec![usize::MAX; keep.len()];
+    let mut next = 0;
+    for (i, &k) in keep.iter().enumerate() {
+        if k {
+            renumber[i] = next;
+            next += 1;
+        }
+    }
+    let mut index = 0;
+    split.parts.retain(|_| {
+        index += 1;
+        keep[index - 1]
+    });
+    for p in &mut split.parts {
+        p.neighbors.retain(|&n| keep[n]);
+        for n in &mut p.neighbors {
+            *n = renumber[*n];
+        }
+    }
+    split.cuts.retain_mut(|c| {
+        c.parts_b.retain(|&b| keep[b]);
+        for b in &mut c.parts_b {
+            *b = renumber[*b];
+        }
+        if !keep[c.part_a] || c.parts_b.is_empty() {
+            return false;
+        }
+        c.part_a = renumber[c.part_a];
+        true
+    });
+    warnings.sort_unstable();
+    warnings.dedup();
+    Ok((split, warnings.into_iter().map(String::from).collect()))
 }
 fn split_config() -> cs::SplitConfig {
     cs::SplitConfig {
@@ -155,7 +245,15 @@ pub(crate) fn analyze(
         let split = cs::split_by_color(&mesh, &islands, &split_config())
             .map_err(|_| failed("color_split_failed"))?;
         let mut warnings = warnings(&split);
-        let savings = if verified(&mesh, &islands, &split) && !split.parts.iter().any(|p| p.mixed) {
+        let accepted = accept(&mesh, &islands, split);
+        if let Ok((_, dropped)) = &accepted {
+            warnings.extend(dropped.iter().cloned());
+        }
+        let savings = if let Some((split, _)) = accepted
+            .as_ref()
+            .ok()
+            .filter(|(s, _)| !s.parts.iter().any(|p| p.mixed || p.unsplit))
+        {
             let s = cs::estimate_savings(&mesh, &islands.colors, &split.parts, &Default::default());
             Some(ColorSavings {
                 before: estimate(&s.before),
@@ -302,6 +400,7 @@ pub(crate) fn split(
         warnings: Vec::new(),
     };
     let mut output_parts = Vec::new();
+    let mut unsplit = false;
     let mut matched = matches!(args.selection, ColorSelection::All);
     progress.set_stage("color_split");
     for (index, object) in objects.iter().enumerate() {
@@ -336,10 +435,10 @@ pub(crate) fn split(
         let split = cs::split_by_color(&mesh, &islands, &config)
             .map_err(|_| failed("color_split_failed"))?;
         jobs::check_cancel(cancel)?;
-        if !verified(&mesh, &islands, &split) {
-            return Err(failed("invalid_color_partition"));
-        }
+        let (split, dropped) = accept(&mesh, &islands, split)?;
+        unsplit |= split.parts.iter().any(|p| p.unsplit && p.mixed);
         result.warnings.extend(warnings(&split));
+        result.warnings.extend(dropped);
         let part_id = |i| format!("{run_id}/{}/p{i}", object.object_id);
         let cut_id = |i| format!("{run_id}/{}/c{i}", object.object_id);
         for c in &split.cuts {
@@ -391,6 +490,10 @@ pub(crate) fn split(
         return Err(EngineError::new(ErrorKind::BadRequest).detail("unknown_color"));
     }
     if result.parts.len() < 2 {
+        // Painted, but the colours sit on a piece that could not be cut: an open mesh.
+        if unsplit {
+            return Err(failed("color_mesh_open"));
+        }
         return Err(EngineError::new(ErrorKind::NothingToCut));
     }
     result.warnings.sort();

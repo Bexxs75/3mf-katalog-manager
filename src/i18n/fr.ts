@@ -3031,6 +3031,8 @@ export const fr: Translations = {
   splitColorMethod: "Fermer la face de coupe",
   splitColorMethodPatch: "Remplir en lisse",
   splitColorMethodInterlock: "Emboîtement (plus tard)",
+  splitterErrColorMeshOpen: "Le modèle a des trous ou des arêtes ouvertes là où les couleurs changent ; il ne peut donc pas être séparé par couleur. Solution : fermer d’abord le modèle avec « Vérifier et réparer », puis séparer à nouveau.",
+  splitterErrColorPartition: "La séparation des couleurs n’a pas donné de pièces proprement fermées. La cause est le plus souvent un maillage endommagé (trous, faces qui se croisent ou en double). Solution : réparer le modèle avec « Vérifier et réparer » et séparer à nouveau, ou donner aux petits îlots la couleur voisine.",
   splitColorPickHint: "Choisir cette couleur pour la séparation (re-cliquer : toutes les couleurs)",
   splitPartsCheck: "Vérifier les pièces",
   splitPartStatusOk: "La pièce est correcte.",
