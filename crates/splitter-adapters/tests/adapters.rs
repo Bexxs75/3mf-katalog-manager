@@ -47,6 +47,39 @@ mod enabled {
             .sum()
     }
 
+    /// A closed cube whose first triangle is split at the middle of an edge, with a zero-area
+    /// triangle closing the edge again: watertight and manifold, but with a sliver.
+    fn cube_with_sliver() -> Mesh {
+        let mut m = models::cube(10.0);
+        let [a, b, c] = m.triangles[0];
+        let (pa, pb) = (m.positions[a as usize], m.positions[b as usize]);
+        m.positions.push([
+            0.5 * (pa[0] + pb[0]),
+            0.5 * (pa[1] + pb[1]),
+            0.5 * (pa[2] + pb[2]),
+        ]);
+        let mid = (m.positions.len() - 1) as u32;
+        m.triangles[0] = [a, mid, c];
+        m.triangles.push([mid, b, c]);
+        m.triangles.push([a, b, mid]);
+        m
+    }
+
+    #[test]
+    fn a_difference_can_allow_slivers_of_real_files() {
+        let a = cube_with_sliver();
+        let report = splitter_mesh::analyze(&a);
+        assert!(report.is_watertight() && report.is_manifold() && report.degenerate_triangles == 1);
+        let mut b = models::cube(4.0);
+        b.translate([8.0, 8.0, 8.0]);
+        assert!(matches!(
+            ManifoldAdapter.difference(&a, &b),
+            Err(AdapterError::InvalidMesh(_))
+        ));
+        let out = ManifoldAdapter.difference_allowing_slivers(&a, &b).unwrap();
+        close(out.signed_volume(), 1000.0 - 8.0);
+    }
+
     #[test]
     fn connectors_on_testkit_models() {
         for mut a in [

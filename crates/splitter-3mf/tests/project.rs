@@ -543,6 +543,9 @@ fn reads_and_splits_prusa_project() {
         (o.skipped.len(), o.skipped[0].subtype.as_str()),
         (1, "ParameterModifier")
     );
+    // The modifier keeps its shape (for a notice or a negative volume), it is just no geometry.
+    assert!(!o.skipped[0].mesh.triangles.is_empty());
+    assert!(!o.skipped[0].is_negative());
     assert_eq!(o.mesh.tri_attr, vec![2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
     assert!((o.mesh.signed_volume() - 1000.0).abs() < 1e-9);
 

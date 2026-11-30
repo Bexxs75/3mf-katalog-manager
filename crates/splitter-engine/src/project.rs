@@ -49,27 +49,134 @@ pub(crate) fn painted_mesh(doc: &Document, object: &BuildObject) -> Result<Mesh,
     let resolved = doc
         .resolve_object_in(&object.model_path, object.object_id)
         .map_err(invalid)?;
-    if !resolved.skipped.is_empty() {
-        return Err(unsupported("project_modifiers"));
-    }
-    let mesh = decode_paint(doc, &resolved, object.extruder)?;
+    let (mesh, source) = decode_paint(doc, &resolved, object.extruder)?;
+    let mesh = subtract_negative_volumes(mesh, &source, &resolved)?;
     let mut mesh = from_shared(mesh);
     transform(&mut mesh, object.transform);
     Ok(mesh)
 }
 
+/// The shape the slicer prints. Modifiers, support blockers and support enforcers only change
+/// settings or supports, so they are left out (the figure list counts them for a notice).
+/// Negative volumes take their shape away from the object when it is printed; the same is done
+/// here, so the parts hold what the slicer would have printed and need no volumes any more.
+///
+/// The slicer treats every part of an object as a solid of its own (parts of several colours
+/// overlap freely), so each part loses the volumes that reach into it on its own; together the
+/// parts are no clean solid a boolean could take. `source` names the triangle of the resolved
+/// mesh each triangle of `mesh` comes from.
+fn subtract_negative_volumes(
+    mesh: splitter_mesh::Mesh,
+    source: &[u32],
+    resolved: &ResolvedObject,
+) -> Result<splitter_mesh::Mesh, EngineError> {
+    let negatives: Vec<_> = resolved
+        .skipped
+        .iter()
+        .filter(|s| s.is_negative() && !s.mesh.triangles.is_empty())
+        .collect();
+    if negatives.is_empty() {
+        return Ok(mesh);
+    }
+    // The walls a volume leaves behind take the filament most of the object has.
+    let fill = most_common(&mesh.tri_attr);
+    let cutters: Vec<_> = negatives
+        .iter()
+        .map(|n| {
+            let mut cutter = n.mesh.clone();
+            if let Some(fill) = fill {
+                cutter.tri_attr = vec![fill; cutter.triangles.len()];
+            }
+            let bbox = cutter.bounding_box();
+            (cutter, bbox)
+        })
+        .collect();
+    let mut by_part: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
+    for (i, &src) in source.iter().enumerate() {
+        let src = src as usize;
+        let part = resolved
+            .parts
+            .iter()
+            .position(|p| p.tri_start <= src && src < p.tri_end)
+            .unwrap_or(usize::MAX);
+        by_part.entry(part).or_default().push(i as u32);
+    }
+    let mut pieces = Vec::with_capacity(by_part.len());
+    for triangles in by_part.values() {
+        let mut piece = splitter_mesh::submesh(&mesh, triangles);
+        let bbox = piece.bounding_box();
+        for (cutter, cutter_box) in &cutters {
+            if boxes_overlap(bbox, *cutter_box) {
+                piece = subtract(piece, cutter)?;
+            }
+        }
+        pieces.push(piece);
+    }
+    Ok(splitter_mesh::merge(&pieces))
+}
+
+/// `piece` without `cutter`. Parts from real files are not always clean solids: zero-area
+/// slivers are left to Manifold, which drops them; other defects (an edge shared by two shells, a
+/// duplicate face) are repaired the way "Repair" does by default (weld, fix non-manifold edges
+/// and orientation, close small holes) before one more try.
+fn subtract(
+    piece: splitter_mesh::Mesh,
+    cutter: &splitter_mesh::Mesh,
+) -> Result<splitter_mesh::Mesh, EngineError> {
+    let adapter = splitter_adapters::ManifoldAdapter;
+    let failed = |e: splitter_adapters::AdapterError| {
+        // The reason goes to the log; the user gets the volume and the way out.
+        eprintln!("negative volume: {e}");
+        EngineError::new(ErrorKind::GeometryFailed).detail("negative_volume_failed")
+    };
+    match adapter.difference_allowing_slivers(&piece, cutter) {
+        Ok(out) => Ok(out),
+        Err(splitter_adapters::AdapterError::InvalidMesh(_)) => {
+            let mut repaired = splitter_repair::repair(&piece, &Default::default()).mesh;
+            if piece.tri_attr.is_empty() {
+                repaired.tri_attr.clear();
+            }
+            adapter
+                .difference_allowing_slivers(&repaired, cutter)
+                .map_err(failed)
+        }
+        Err(e) => Err(failed(e)),
+    }
+}
+
+type Bbox = Option<([f64; 3], [f64; 3])>;
+
+fn boxes_overlap(a: Bbox, b: Bbox) -> bool {
+    match (a, b) {
+        (Some((alo, ahi)), Some((blo, bhi))) => {
+            (0..3).all(|k| alo[k] <= bhi[k] && blo[k] <= ahi[k])
+        }
+        _ => false,
+    }
+}
+
+fn most_common(values: &[u32]) -> Option<u32> {
+    let mut counts = BTreeMap::<u32, usize>::new();
+    for &v in values {
+        *counts.entry(v).or_default() += 1;
+    }
+    counts.into_iter().max_by_key(|&(_, n)| n).map(|(v, _)| v)
+}
+
+/// The mesh with its paint applied, and for each triangle the one of `resolved.mesh` it comes from.
 fn decode_paint(
     doc: &Document,
     resolved: &ResolvedObject,
     extruder: Option<u32>,
-) -> Result<splitter_mesh::Mesh, EngineError> {
+) -> Result<(splitter_mesh::Mesh, Vec<u32>), EngineError> {
     use splitter_paint::{decode_with, subdivide};
     let column = resolved
         .columns
         .iter()
         .find(|c| paint_kind(&c.name) == Some(PaintKind::Colour));
     let Some(column) = column else {
-        return Ok(resolved.mesh.clone());
+        let source = (0..resolved.mesh.triangles.len() as u32).collect();
+        return Ok((resolved.mesh.clone(), source));
     };
     let dialect = paint_dialect(doc);
     let trees = column
@@ -111,7 +218,7 @@ fn decode_paint(
                 .unwrap_or(0);
         }
     }
-    Ok(output)
+    Ok((output, flat.source))
 }
 
 fn paint_dialect(doc: &Document) -> splitter_paint::Dialect {

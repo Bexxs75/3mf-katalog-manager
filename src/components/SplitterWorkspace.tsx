@@ -32,6 +32,7 @@ import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
 import { ToolActionContext, type Tool, type ToolActionRegistry } from './splitter/ToolAction';
 import { FigurePicker } from './splitter/FigurePicker';
 import { MemoryWarning } from './splitter/MemoryWarning';
+import { VolumesNotice } from './splitter/VolumesNotice';
 import { FigureScopeContext } from './splitter/FigureScope';
 
 type Key = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
@@ -521,6 +522,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           </section>
 
           {geometry.status === 'ready' && <MemoryWarning triangles={geometry.sourceTriangles} />}
+          <VolumesNotice figures={figures} />
 
           {figureRowsList.length > 0 && <FigurePicker rows={figureRowsList} chosen={figureChoice} onChosen={chooseFigures} hovered={figureHover} onHover={setFigureHover}
             disabled={running || !!saving || phase.kind === 'result'} />}

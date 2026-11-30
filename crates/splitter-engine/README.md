@@ -107,9 +107,17 @@ Bewusste Einschränkungen gegenüber dem Auftrag:
   durch dieselben Teilnetze; unterschiedlich transformierte Instanzen benötigen
   eine Erweiterung der instanzbezogenen Schreib-API. Auch identische Instanzen
   werden derzeit abgelehnt, damit `partId` und Dateizuordnung eindeutig bleiben.
-- Modifier/Negativvolumen/Support-Blocker werden mit `project_modifiers`
-  abgelehnt, statt still verloren zu gehen. Singuläre Transformationen werden
-  mit `singular_transform` abgelehnt.
+- Modifier, Support-Blocker und -Verstärker (Bambu/Orca `modifier_part`,
+  `support_blocker`, `support_enforcer`; Prusa `ParameterModifier`,
+  `SupportBlocker`, `SupportEnforcer`) ändern nur Einstellungen: Sie werden
+  weggelassen, die Teile enthalten nur die druckbare Form. `list_objects`
+  zählt sie je Figur in `modifierVolumes`, damit das Fenster darauf hinweist.
+- Negativvolumen (`negative_part`, Prusa `NegativeVolume`) werden wie beim
+  Drucken abgezogen, je Teil des Objekts für sich (Teile mehrerer Farben
+  überlappen sich); `list_objects` zählt sie in `negativeVolumes`. Gelingt
+  die Boolesche Operation nicht (oder fehlt Manifold), antwortet die Engine mit
+  `geometry_failed` / `negative_volume_failed`. Singuläre Transformationen
+  werden mit `singular_transform` abgelehnt.
 - Support-/Naht-/Fuzzy-Skin-Bemalung wird nicht auf neue Dreiecke übertragen;
   dieser Auftrag behandelt Farb-Bemalung.
 - Wie beim bisherigen Kernel-Adapter werden `cap: false` und `separatePieces`

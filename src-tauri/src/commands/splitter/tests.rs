@@ -1184,3 +1184,16 @@ fn an_engine_killed_while_working_reports_too_little_memory() {
     assert_eq!(exited.message, "addonEngineFailed");
     assert_eq!(exited.params, vec!["crashed".to_string()]);
 }
+
+#[test]
+fn a_negative_volume_that_cannot_be_taken_away_names_its_reason() {
+    let error = split_error(
+        None,
+        ClientError::Engine(
+            splitter_protocol::EngineError::new(splitter_protocol::ErrorKind::GeometryFailed)
+                .detail("negative_volume_failed"),
+        ),
+    );
+    assert_eq!(error.message, "splitterFailed");
+    assert_eq!(error.params, vec!["splitterErrNegativeVolume".to_string()]);
+}

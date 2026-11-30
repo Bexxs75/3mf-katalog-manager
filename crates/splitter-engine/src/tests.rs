@@ -668,6 +668,8 @@ mod color_tests;
 mod fit_connector_tests;
 #[path = "fit_tests.rs"]
 mod fit_tests;
+#[path = "modifier_tests.rs"]
+mod modifier_tests;
 #[path = "objects_tests.rs"]
 mod objects_tests;
 #[path = "ops_tests.rs"]

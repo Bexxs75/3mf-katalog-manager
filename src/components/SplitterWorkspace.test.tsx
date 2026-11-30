@@ -621,6 +621,15 @@ describe('SplitterWorkspace with several figures in the file', () => {
     expect(splitter.cutPlane).toHaveBeenCalledWith('7', [{ origin: [110, 5, 20], normal: [0, 0, 1] }], true, expect.any(Function), [4]);
   });
 
+  it('says that modifiers are left out and negative volumes taken away', async () => {
+    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue(figureInfo);
+    vi.mocked(splitter.listSplitFigures).mockResolvedValue([{ objectId: 3, name: 'Kopf', plate: 1, triangles: 12, negativeVolumes: 2 }, { objectId: 4, name: 'Sockel', plate: 1, modifierVolumes: 1 }]);
+    open();
+    expect(await screen.findByText(de.splitNegativeVolumesApplied.replace('{0}', '2'))).toBeInTheDocument();
+    expect(screen.getByText(de.splitModifiersLeftOut.replace('{0}', '1'))).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Kopf/ })).toHaveAccessibleName(/12 Dreiecke/);
+  });
+
   it('a click on a figure in the view chooses it, and the tools work on it', async () => {
     vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue(figureInfo);
     open();

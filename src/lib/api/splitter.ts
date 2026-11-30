@@ -65,7 +65,13 @@ export function cutPlane(fileId: string, planes: CutPlane[], cap: boolean, onPro
  * A figure (build object) of a model as the engine names it; `plate` is 1-based. `triangles` are
  * the ones of the file (older engines leave them out).
  */
-export interface SplitFigure { objectId: number; name: string | null; plate: number | null; triangles?: number | null }
+export interface SplitFigure {
+  objectId: number; name: string | null; plate: number | null; triangles?: number | null;
+  /** Modifiers, support blockers and enforcers the operations leave out. */
+  modifierVolumes?: number | null;
+  /** Negative volumes the operations take away from the figure. */
+  negativeVolumes?: number | null;
+}
 
 /** The figures of the model; empty for a format with only one (STL, OBJ, ...). */
 export const listSplitFigures = (fileId: string): Promise<SplitFigure[]> =>

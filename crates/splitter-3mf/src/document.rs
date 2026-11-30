@@ -66,6 +66,17 @@ pub struct SkippedPart {
     pub object_id: u32,
     pub name: Option<String>,
     pub subtype: String,
+    /// Its shape in the object's frame, millimetres, like [`ResolvedObject::mesh`]: a negative
+    /// volume takes this shape away from the object when it is printed.
+    pub mesh: Mesh,
+}
+
+impl SkippedPart {
+    /// Whether the slicer subtracts this part from the object (Bambu/Orca `negative_part`,
+    /// PrusaSlicer `NegativeVolume`). Every other skipped part only changes settings or supports.
+    pub fn is_negative(&self) -> bool {
+        matches!(self.subtype.as_str(), "negative_part" | "NegativeVolume")
+    }
 }
 
 /// An object of the root model with all its meshes merged into one, in the object's own frame.
@@ -519,9 +530,13 @@ impl Document {
             .collect();
         let unit = self.models[model_path].unit().to_mm();
         if unit != 1.0 {
-            for p in &mut out.mesh.positions {
-                for c in p.iter_mut() {
-                    *c *= unit;
+            let meshes =
+                std::iter::once(&mut out.mesh).chain(out.skipped.iter_mut().map(|s| &mut s.mesh));
+            for mesh in meshes {
+                for p in &mut mesh.positions {
+                    for c in p.iter_mut() {
+                        *c *= unit;
+                    }
                 }
             }
         }
@@ -590,6 +605,33 @@ impl Document {
             .collect();
         Package::new(entries).write()
     }
+}
+
+/// Triangles `a..b` of `mesh` with only the vertices they use, placed by `transform` (model units).
+fn placed_range(mesh: &model::MeshData, a: usize, b: usize, transform: Transform) -> Mesh {
+    let flip = transform.determinant() < 0.0;
+    let mut remap = vec![u32::MAX; mesh.vertices.len()];
+    let mut out = Mesh::default();
+    let end = b.min(mesh.triangles.len());
+    for t in &mesh.triangles[a.min(end)..end] {
+        let mut m = [0u32; 3];
+        for k in 0..3 {
+            let Some(&p) = mesh.vertices.get(t[k] as usize) else {
+                return Mesh::default();
+            };
+            let v = t[k] as usize;
+            if remap[v] == u32::MAX {
+                remap[v] = out.positions.len() as u32;
+                out.positions.push(transform.apply(p));
+            }
+            m[k] = remap[v];
+        }
+        if flip {
+            m.swap(1, 2);
+        }
+        out.triangles.push(m);
+    }
+    out
 }
 
 fn entry_without_data(e: &Entry) -> Entry {
@@ -692,6 +734,7 @@ impl<'d> Resolver<'d> {
                     object_id: id,
                     name: ps.name.clone(),
                     subtype: ps.subtype.clone(),
+                    mesh: placed_range(mesh, 0, mesh.triangles.len(), transform),
                 });
                 return Ok(());
             }
@@ -714,6 +757,7 @@ impl<'d> Resolver<'d> {
                         object_id: id,
                         name: v.name.clone(),
                         subtype: v.volume_type.clone(),
+                        mesh: placed_range(mesh, a, b, transform),
                     });
                     continue;
                 }

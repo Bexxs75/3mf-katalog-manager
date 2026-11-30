@@ -35,6 +35,8 @@ pub(crate) fn list(
                 name: None,
                 plate: None,
                 triangles: None,
+                modifier_volumes: None,
+                negative_volumes: None,
             }],
         }));
     }
@@ -48,11 +50,22 @@ pub(crate) fn list(
                 // The figure as the operations read it; a figure that cannot be resolved is still
                 // listed, just without a count (the operation reports why).
                 let resolved = input.doc.resolve_object_in(&o.model_path, o.object_id).ok();
+                let count = |negative: bool| {
+                    let n = resolved.as_ref().map_or(0, |r| {
+                        r.skipped
+                            .iter()
+                            .filter(|s| s.is_negative() == negative)
+                            .count()
+                    });
+                    (n > 0).then_some(n as u32)
+                };
                 Ok(ObjectInfo {
                     object_id: o.object_id,
                     name: o.name.clone(),
                     plate: o.plate,
                     triangles: resolved.as_ref().map(|r| r.mesh.triangles.len() as u64),
+                    modifier_volumes: count(false),
+                    negative_volumes: count(true),
                 })
             })
             .collect::<Result<Vec<_>, EngineError>>()?,

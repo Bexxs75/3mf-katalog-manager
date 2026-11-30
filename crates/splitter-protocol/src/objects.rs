@@ -27,6 +27,14 @@ pub struct ObjectInfo {
     /// subdivided); none from older engines or when the figure could not be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triangles: Option<u64>,
+    /// Modifiers, support blockers and support enforcers of the figure. They only change slicer
+    /// settings; the operations leave them out. None when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modifier_volumes: Option<u32>,
+    /// Negative volumes of the figure; the operations take them away from its shape, as the
+    /// slicer does when printing. None when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub negative_volumes: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,6 +79,8 @@ mod tests {
                 name: None,
                 plate: None,
                 triangles: None,
+                modifier_volumes: None,
+                negative_volumes: None,
             }
         );
         let text = serde_json::to_string(&ObjectInfo {
@@ -78,6 +88,8 @@ mod tests {
             name: Some("Kopf".into()),
             plate: Some(1),
             triangles: None,
+            modifier_volumes: None,
+            negative_volumes: None,
         })
         .unwrap();
         assert_eq!(text, r#"{"objectId":2,"name":"Kopf","plate":1}"#);
@@ -87,9 +99,13 @@ mod tests {
             name: None,
             plate: None,
             triangles: Some(5_673_026),
+            modifier_volumes: Some(2),
+            negative_volumes: None,
         })
         .unwrap();
         assert_eq!(counted["triangles"], 5_673_026);
+        assert_eq!(counted["modifierVolumes"], 2);
+        assert!(counted.get("negativeVolumes").is_none());
     }
 
     #[test]

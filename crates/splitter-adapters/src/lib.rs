@@ -49,6 +49,13 @@ impl UnionKernel for ManifoldAdapter {
 }
 
 impl ManifoldAdapter {
+    /// [`BooleanOps::difference`] that also takes inputs with zero-area triangles. Meshes from
+    /// real files often carry such slivers; Manifold drops them itself, so only the checks that
+    /// matter for a solid (closed, manifold, outward, no duplicate faces) stay.
+    pub fn difference_allowing_slivers(&self, a: &Mesh, b: &Mesh) -> Result<Mesh, AdapterError> {
+        boolean_with(a, b, true, true)
+    }
+
     /// Typed equivalent of `UnionKernel::union_all`. Empty input yields an empty mesh.
     /// Components are united in input/triangle order, including multiple shells in one part.
     pub fn try_union_all(&self, parts: &[Mesh]) -> Result<Mesh, AdapterError> {
@@ -71,13 +78,22 @@ impl ManifoldAdapter {
     }
 }
 
+fn boolean(a: &Mesh, b: &Mesh, difference: bool) -> Result<Mesh, AdapterError> {
+    boolean_with(a, b, difference, false)
+}
+
 #[cfg(not(feature = "manifold"))]
-fn boolean(_: &Mesh, _: &Mesh, _: bool) -> Result<Mesh, AdapterError> {
+fn boolean_with(_: &Mesh, _: &Mesh, _: bool, _: bool) -> Result<Mesh, AdapterError> {
     Err(AdapterError::Unavailable)
 }
 
 #[cfg(feature = "manifold")]
 fn validate(mesh: &Mesh) -> Result<(), AdapterError> {
+    validate_with(mesh, false)
+}
+
+#[cfg(feature = "manifold")]
+fn validate_with(mesh: &Mesh, allow_slivers: bool) -> Result<(), AdapterError> {
     // Check before Piece::from_mesh can normalize a malformed attribute array.
     if !mesh.is_valid_indexing() || mesh.positions.iter().flatten().any(|x| !x.is_finite()) {
         return Err(AdapterError::InvalidMesh(
@@ -88,17 +104,32 @@ fn validate(mesh: &Mesh) -> Result<(), AdapterError> {
         return Ok(());
     }
     let report = splitter_mesh::analyze(mesh);
-    if !report.is_clean() || !report.volume.is_finite() || !report.area.is_finite() {
+    let solid = if allow_slivers {
+        report.is_watertight()
+            && report.is_manifold()
+            && report.flipped_triangles == 0
+            && report.duplicate_triangles == 0
+            && report.non_finite_vertices == 0
+            && !report.attr_length_mismatch
+    } else {
+        report.is_clean()
+    };
+    if !solid || !report.volume.is_finite() || !report.area.is_finite() {
         return Err(AdapterError::InvalidMesh(format!("{report:?}")));
     }
     Ok(())
 }
 
 #[cfg(feature = "manifold")]
-fn boolean(a: &Mesh, b: &Mesh, difference: bool) -> Result<Mesh, AdapterError> {
+fn boolean_with(
+    a: &Mesh,
+    b: &Mesh,
+    difference: bool,
+    allow_slivers: bool,
+) -> Result<Mesh, AdapterError> {
     use splitter_kernel::{BoolOp, FaceTag, GeomKernel, ManifoldKernel, Piece};
-    validate(a)?;
-    validate(b)?;
+    validate_with(a, allow_slivers)?;
+    validate_with(b, allow_slivers)?;
     let piece = |mesh: &Mesh| -> Result<Piece, AdapterError> {
         if mesh.triangles.len() >= u32::MAX as usize {
             return Err(AdapterError::InvalidMesh("too many triangles".into()));
@@ -137,7 +168,7 @@ fn boolean(a: &Mesh, b: &Mesh, difference: bool) -> Result<Mesh, AdapterError> {
         }
         result.mesh
     };
-    validate(&out)?;
+    validate_with(&out, allow_slivers)?;
     if a.tri_attr.is_empty() && b.tri_attr.is_empty() {
         out.tri_attr.clear();
     }
