@@ -29,6 +29,7 @@ mod ops_colorsplit;
 mod ops_fit_to_printer;
 mod ops_mesh;
 mod ops_objects;
+mod ops_colorlayer;
 mod ops_paint_apply;
 mod ops_repair_mesh;
 mod ops_simplify_mesh;
@@ -498,6 +499,9 @@ impl Session {
         .collect();
         if geometry::backend().is_some_and(|b| b.offers(splitter_protocol::OP_PLANE_CUT)) {
             commands.push(cmd::CUT_PLANE.to_string());
+        }
+        if cfg!(feature = "manifold") {
+            commands.push(cmd::COLOR_SPLIT_LAYER.to_string());
         }
         if self.config.debug {
             commands.extend(

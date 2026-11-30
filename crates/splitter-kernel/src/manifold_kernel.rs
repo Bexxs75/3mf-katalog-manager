@@ -27,7 +27,7 @@ use crate::{FaceTag, Piece, Plane};
 pub struct ManifoldKernel;
 
 /// `originalID -> (tri_attr, tag)` of the runs of one or more inputs.
-type RunMap = HashMap<u32, (u32, FaceTag)>;
+pub(crate) type RunMap = HashMap<u32, (u32, FaceTag)>;
 
 pub(crate) fn to_manifold(p: &Piece, runs: &mut RunMap) -> Result<Manifold, KernelError> {
     let m = &p.mesh;

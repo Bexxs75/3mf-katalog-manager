@@ -1,0 +1,360 @@
+//! `color_split` with `method: "layer"`: every colour a solid with depth, one file per colour.
+//!
+//! The geometry is `splitter_kernel::layer`; this module reads the project, places the solids on
+//! the bed next to each other and writes the files.
+
+use crate::{ops_colorsplit as common, ProgressSink};
+use serde_json::Value;
+use splitter_protocol::*;
+use std::sync::atomic::AtomicBool;
+
+#[cfg(not(feature = "manifold"))]
+pub(crate) fn split(
+    _args: ColorSplitArgs,
+    _max: u64,
+    _cancel: &AtomicBool,
+    _progress: &mut ProgressSink<'_>,
+) -> Result<Value, EngineError> {
+    let _ = common::failed;
+    Err(crate::project::unsupported("manifold_unavailable"))
+}
+
+#[cfg(feature = "manifold")]
+pub(crate) use with_kernel::split;
+
+#[cfg(feature = "manifold")]
+mod with_kernel {
+    use super::*;
+    use crate::{jobs, project};
+    use splitter_3mf::transform::Transform;
+    use splitter_kernel::layer::{self, LayerConfig};
+    use splitter_kernel::KernelError;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// Distance between solids that are laid out next to each other, mm.
+    const GAP: f64 = 5.0;
+
+    struct Solid {
+        /// Index into the result's `parts`.
+        info: usize,
+        file: usize,
+    }
+
+    fn watertight(mesh: &splitter_mesh::Mesh) -> bool {
+        let topo = splitter_mesh::Topology::build(mesh);
+        topo.boundary_edges().is_empty() && topo.non_manifold_edges().is_empty()
+    }
+
+    fn bbox(mesh: &splitter_mesh::Mesh, t: &Transform) -> ([f64; 3], [f64; 3]) {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for p in &mesh.positions {
+            let q = t.apply(*p);
+            for k in 0..3 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
+        }
+        (lo, hi)
+    }
+
+    pub(crate) fn split(
+        args: ColorSplitArgs,
+        max: u64,
+        cancel: &AtomicBool,
+        progress: &mut ProgressSink<'_>,
+    ) -> Result<Value, EngineError> {
+        let bad = |key: &str| EngineError::new(ErrorKind::BadRequest).detail(key);
+        let (depth, wall, small) = (args.layer_depth_mm, args.min_wall_mm, args.min_part_volume_mm3);
+        if !depth.is_finite() || !(0.2..=20.0).contains(&depth) {
+            return Err(bad("invalid_layer_depth"));
+        }
+        if !wall.is_finite() || !(0.0..=10.0).contains(&wall) {
+            return Err(bad("invalid_min_wall"));
+        }
+        if !small.is_finite() || !(0.0..=100_000.0).contains(&small) {
+            return Err(bad("invalid_min_part_volume"));
+        }
+        let by_island = match args.grouping.as_str() {
+            "color" => false,
+            "island" => true,
+            _ => return Err(bad("invalid_grouping")),
+        };
+        let only = match &args.selection {
+            ColorSelection::All => None,
+            ColorSelection::Color { filament } => Some(*filament),
+            // Islands are surface areas; a layer is cut per colour.
+            _ => return Err(project::unsupported("color_split_method")),
+        };
+        let merge = common::merge_below(args.merge_below_mm2)?;
+        let dir = jobs::check_output_dir(&args.output_dir)?;
+        let (doc, objects) = common::read(&args.input, max, cancel, progress)?;
+        let looks = common::filament_looks(&doc);
+        let run_id = jobs::new_run_id();
+        let mut result = ColorSplitResult {
+            run_id: run_id.clone(),
+            parts: Vec::new(),
+            cuts: Vec::new(),
+            warnings: Vec::new(),
+            merged_small: 0,
+        };
+        let mut output_parts = Vec::new();
+        let mut solids: Vec<Solid> = Vec::new();
+        // File per colour (or per solid), in the order of the filaments.
+        let mut file_keys: Vec<(u32, usize)> = Vec::new();
+        let mut matched = only.is_none();
+        let mut cut_any = false;
+        progress.set_stage("color_split");
+        for (index, object) in objects.iter().enumerate() {
+            jobs::check_cancel(cancel)?;
+            let mesh = common::mesh(&doc, object)?;
+            let islands = common::islands(&mesh, merge);
+            if islands.merged_crumbs > 0 {
+                result.warnings.push("small_islands_merged".into());
+            }
+            let painted = islands.painted_mesh(&mesh);
+            let colours: BTreeSet<u32> = painted.tri_attr.iter().copied().collect();
+            matched |= only.is_some_and(|c| colours.contains(&c));
+            let wanted = colours.len() > 1 && only.is_none_or(|c| colours.contains(&c));
+            // (colour, base, pieces, volume, outer area, thinnest, thin area)
+            let mut parts: Vec<(u32, bool, Vec<splitter_mesh::Mesh>, f64, f64, Option<(f64, f64)>)> =
+                Vec::new();
+            if wanted {
+                let cfg = LayerConfig {
+                    depth,
+                    min_wall: wall,
+                    min_volume: small,
+                    only: only.map(|c| vec![c]),
+                    ..Default::default()
+                };
+                let split = layer::split_color_layers(&painted, &cfg).map_err(|e| match e {
+                    // Manifold takes closed solids only.
+                    KernelError::Rejected(text) if text.contains("painted triangles") => {
+                        common::failed("color_layer_too_many")
+                    }
+                    KernelError::Rejected(_) => common::failed("color_mesh_open"),
+                    _ => common::failed("color_split_failed"),
+                })?;
+                jobs::check_cancel(cancel)?;
+                let total: f64 = split.parts.iter().map(|p| p.volume).sum();
+                // Dust of the cuts may be missing, nothing else.
+                if (total - split.input_volume).abs() > (1e-3 * split.input_volume.abs()).max(0.5) {
+                    return Err(common::failed("invalid_color_partition")
+                        .param("reason", "volume_mismatch"));
+                }
+                result.merged_small += split.merged_small;
+                for part in split.parts {
+                    if part.base && part.solid_volumes.len() > 1 {
+                        result.warnings.push("base_in_pieces".into());
+                    }
+                    if !part.base && part.thickness.thinnest < wall {
+                        result.warnings.push("thin_parts".into());
+                    }
+                    cut_any |= !part.base;
+                    let pieces: Vec<splitter_mesh::Mesh> = layer::separate_solids(&part.piece)
+                        .into_iter()
+                        .map(|p| p.mesh)
+                        .collect();
+                    parts.push((
+                        part.color,
+                        part.base,
+                        pieces,
+                        part.volume,
+                        part.outer_area,
+                        Some((part.thickness.thinnest, part.thickness.thin_area)),
+                    ));
+                }
+            } else {
+                // One colour (or not the wanted one): the object goes out as it is.
+                let colour = islands
+                    .color_summary()
+                    .into_iter()
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .map_or(object.extruder.unwrap_or(1), |c| c.0);
+                let (volume, area) = (painted.signed_volume(), painted.surface_area());
+                parts.push((colour, true, vec![painted], volume, area, None));
+            }
+            for (colour, base, pieces, volume, outer_area, thickness) in parts {
+                let (color, name) = looks.get(&colour).cloned().unwrap_or_default();
+                let mut infos: Vec<usize> = Vec::new();
+                let groups = if by_island { pieces.len() } else { 1 };
+                for g in 0..groups {
+                    let own: Vec<&splitter_mesh::Mesh> = if by_island {
+                        vec![&pieces[g]]
+                    } else {
+                        pieces.iter().collect()
+                    };
+                    let file = if by_island {
+                        file_keys.push((colour, result.parts.len()));
+                        file_keys.len() - 1
+                    } else {
+                        match file_keys.iter().position(|k| k.0 == colour) {
+                            Some(i) => i,
+                            None => {
+                                file_keys.push((colour, 0));
+                                file_keys.len() - 1
+                            }
+                        }
+                    };
+                    infos.push(result.parts.len());
+                    result.parts.push(ColorPartInfo {
+                        file: String::new(),
+                        part_id: format!(
+                            "{run_id}/{}/p{}",
+                            object.object_id,
+                            result.parts.len()
+                        ),
+                        object_id: object.object_id,
+                        filament: colour,
+                        mixed: own.iter().any(|m| m.tri_attr.iter().any(|&a| a != colour)),
+                        island_ids: Vec::new(),
+                        cut_ids: Vec::new(),
+                        triangles: own.iter().map(|m| m.triangles.len()).sum(),
+                        volume_mm3: if by_island {
+                            own[0].signed_volume()
+                        } else {
+                            volume
+                        },
+                        outer_area_mm2: if by_island {
+                            own[0].surface_area()
+                        } else {
+                            outer_area
+                        },
+                        watertight: own.iter().all(|m| watertight(m)),
+                        color: color.clone(),
+                        name: name.clone(),
+                        caps: Vec::new(),
+                        role: Some(if base { "base" } else { "color" }.into()),
+                        solids: Some(own.len()),
+                        min_thickness_mm: thickness.map(|t| t.0),
+                        thin_area_mm2: thickness.map(|t| t.1),
+                    });
+                    for mesh in own {
+                        let mut out =
+                            project::split_part(&doc, object, &project::from_shared(mesh.clone()))?;
+                        out.filament = Some(colour);
+                        if !base {
+                            let source = object.name.clone().unwrap_or_default();
+                            out.name = Some(
+                                format!("{source} – Farbe {colour}")
+                                    .trim_start_matches(" – ")
+                                    .to_owned(),
+                            );
+                        }
+                        output_parts.push(out);
+                        solids.push(Solid {
+                            info: *infos.last().expect("just pushed"),
+                            file,
+                        });
+                    }
+                }
+            }
+            if output_parts.len() > MAX_PARTS {
+                return Err(EngineError::new(ErrorKind::TooManyParts).param("max", MAX_PARTS));
+            }
+            progress.report(index as u64 + 1, Some(objects.len() as u64));
+        }
+        if !matched {
+            return Err(bad("unknown_color"));
+        }
+        if !cut_any {
+            // Painted, but every colour area was too small for a part of its own.
+            if result.merged_small > 0 {
+                return Err(common::failed("color_layers_too_small"));
+            }
+            return Err(EngineError::new(ErrorKind::NothingToCut));
+        }
+        if result.merged_small > 0 {
+            result.warnings.push("small_parts_merged".into());
+        }
+        // Files in the order of the filaments (islands: as they came).
+        let mut order: Vec<usize> = (0..file_keys.len()).collect();
+        order.sort_by_key(|&i| (file_keys[i].0, file_keys[i].1, i));
+        let mut file_name = vec![String::new(); file_keys.len()];
+        for (n, &i) in order.iter().enumerate() {
+            file_name[i] = format!("part-{:02}.3mf", n + 1);
+        }
+        for solid in &solids {
+            result.parts[solid.info].file = file_name[solid.file].clone();
+        }
+        result.warnings.sort();
+        result.warnings.dedup();
+        let answer = common::response(&result)?;
+        jobs::check_cancel(cancel)?;
+        let (mut doc, report) = splitter_3mf::split::apply_split(
+            doc,
+            &output_parts,
+            &splitter_3mf::SplitOptions {
+                run_id: Some(run_id),
+                drop_to_bed: Some(true),
+                ..Default::default()
+            },
+        )
+        .map_err(|_| common::failed("project_split_failed"))?;
+        // Solids of one file that would lie in each other on the bed go side by side.
+        let mut groups: BTreeMap<(usize, Option<u32>), Vec<usize>> = BTreeMap::new();
+        for (k, written) in report.parts.iter().enumerate() {
+            groups
+                .entry((solids[written.part].file, written.plate))
+                .or_default()
+                .push(k);
+        }
+        let mut moved: BTreeMap<u32, Transform> = BTreeMap::new();
+        for list in groups.values() {
+            let boxes: Vec<([f64; 3], [f64; 3])> = list
+                .iter()
+                .map(|&k| {
+                    let w = &report.parts[k];
+                    bbox(&output_parts[w.part].mesh, &w.transform)
+                })
+                .collect();
+            let overlap = (0..boxes.len()).any(|a| {
+                (a + 1..boxes.len()).any(|b| {
+                    (0..2).all(|k| boxes[a].0[k] < boxes[b].1[k] && boxes[b].0[k] < boxes[a].1[k])
+                })
+            });
+            if !overlap {
+                continue;
+            }
+            // The largest keeps its place, the others follow in a row along X.
+            let mut by_size: Vec<usize> = (0..list.len()).collect();
+            let footprint =
+                |b: &([f64; 3], [f64; 3])| (b.1[0] - b.0[0]) * (b.1[1] - b.0[1]);
+            by_size.sort_by(|&a, &b| footprint(&boxes[b]).total_cmp(&footprint(&boxes[a])));
+            let first = boxes[by_size[0]];
+            let mut x = first.1[0] + GAP;
+            for &j in by_size.iter().skip(1) {
+                let (lo, hi) = boxes[j];
+                let written = &report.parts[list[j]];
+                moved.insert(
+                    written.object_id,
+                    written.transform.translated([x - lo[0], first.0[1] - lo[1], 0.0]),
+                );
+                x += hi[0] - lo[0] + GAP;
+            }
+        }
+        if !moved.is_empty() {
+            project::set_transforms(&mut doc, &moved)?;
+        }
+        let generated: BTreeSet<u32> = report.parts.iter().map(|p| p.object_id).collect();
+        progress.set_stage("write");
+        let mut created = Vec::new();
+        let outcome = (|| {
+            for (n, &i) in order.iter().enumerate() {
+                jobs::check_cancel(cancel)?;
+                let keep: BTreeSet<u32> = report
+                    .parts
+                    .iter()
+                    .filter(|p| solids[p.part].file == i)
+                    .map(|p| p.object_id)
+                    .collect();
+                let bytes = project::select(&doc, &keep, &generated)?;
+                common::write_new(&dir.join(&file_name[i]), &bytes, cancel, &mut created)?;
+                progress.report(n as u64 + 1, Some(order.len() as u64));
+            }
+            jobs::check_cancel(cancel)?;
+            Ok(answer)
+        })();
+        common::cleanup(outcome, created)
+    }
+}

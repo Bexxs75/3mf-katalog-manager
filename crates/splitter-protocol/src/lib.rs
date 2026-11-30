@@ -100,6 +100,9 @@ pub mod cmd {
     /// their neighbour's colour), filament colours and names, and `caps` on the parts for
     /// [`ADD_CONNECTORS`].
     pub const COLOR_SPLIT_PARTS: &str = "color_split.parts";
+    /// Ability of [`COLOR_SPLIT`]: the method `layer` (every colour a solid with depth, one file
+    /// per colour) with `layerDepthMm`, `minWallMm`, `minPartVolumeMm3`, `grouping`.
+    pub const COLOR_SPLIT_LAYER: &str = "color_split.layer";
     pub const CUT_PLANE: &str = "cut_plane";
     /// The build objects (figures) of a file ([`super::ListObjectsArgs`]).
     pub const LIST_OBJECTS: &str = "list_objects";

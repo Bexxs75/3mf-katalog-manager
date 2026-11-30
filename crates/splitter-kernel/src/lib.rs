@@ -20,6 +20,8 @@ mod cap;
 pub mod holes;
 pub mod kernel;
 #[cfg(feature = "manifold")]
+pub mod layer;
+#[cfg(feature = "manifold")]
 pub mod manifold_kernel;
 pub mod own;
 pub mod plane;

@@ -58,6 +58,33 @@ pub struct ColorSplitArgs {
     /// border with before splitting; `0` keeps every island (also for `analyze_colors`).
     #[serde(default, alias = "merge_below_mm2")]
     pub merge_below_mm2: f64,
+    /// `method: "layer"` ([`crate::cmd::COLOR_SPLIT_LAYER`]): depth of a colour under its painted
+    /// surface, mm. The colour part is the material down to this depth, the rest is the base.
+    #[serde(default = "layer_depth", alias = "layer_depth_mm")]
+    pub layer_depth_mm: f64,
+    /// `method: "layer"`: smallest wall worth printing, mm. A wall under the paint that would
+    /// keep less than this goes to the colour as a whole; thinner spots of the parts are reported.
+    #[serde(default = "min_wall", alias = "min_wall_mm")]
+    pub min_wall_mm: f64,
+    /// `method: "layer"`: solids below this volume (mm³) are given to their neighbour.
+    #[serde(default = "min_part_volume", alias = "min_part_volume_mm3")]
+    pub min_part_volume_mm3: f64,
+    /// `method: "layer"`: `"color"` (one file per colour, the default) or `"island"` (every solid
+    /// its own file).
+    #[serde(default = "by_color")]
+    pub grouping: String,
+}
+fn layer_depth() -> f64 {
+    1.2
+}
+fn min_wall() -> f64 {
+    0.8
+}
+fn min_part_volume() -> f64 {
+    5.0
+}
+fn by_color() -> String {
+    "color".into()
 }
 fn patch() -> String {
     "patch".into()
@@ -175,6 +202,18 @@ pub struct ColorPartInfo {
     /// (`add_connectors`); `plane` numbers the cut within this answer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub caps: Vec<crate::CapInfo>,
+    /// `method: "layer"`: `"base"` (what no colour layer took) or `"color"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// `method: "layer"`: separate solids of this part (the islands of its colour).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solids: Option<usize>,
+    /// `method: "layer"`: thinnest spot in mm (2 % of the surface have less material behind them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_thickness_mm: Option<f64>,
+    /// `method: "layer"`: surface in mm² with less than `minWallMm` of material behind it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thin_area_mm2: Option<f64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -183,6 +222,12 @@ pub struct ColorSplitResult {
     pub parts: Vec<ColorPartInfo>,
     pub cuts: Vec<ColorCutInfo>,
     pub warnings: Vec<String>,
+    /// `method: "layer"`: small solids that were given to a neighbour instead of becoming parts.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub merged_small: usize,
+}
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[cfg(test)]

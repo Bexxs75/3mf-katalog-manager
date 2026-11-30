@@ -718,3 +718,110 @@ fn flat_cut_faces_are_offered_for_connectors() {
     let r = split_value(&dir, json!({"method":"interlock"})).unwrap();
     assert!(r.parts.iter().all(|p| p.caps.is_empty()));
 }
+
+#[cfg(feature = "manifold")]
+fn build_objects(path: &std::path::Path) -> Vec<splitter_3mf::document::BuildObject> {
+    let doc = Document::read_from(std::fs::File::open(path).unwrap(), &Default::default()).unwrap();
+    doc.build_objects().unwrap()
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn colour_layers_give_one_printable_file_per_colour() {
+    // Two cubes, each with its upper half painted: the colour is a 1.2 mm shell, not a sheet.
+    let dir = TestDir::new("color-layer");
+    fixture(&dir, &cube(), true);
+    let r = split_value(&dir, json!({"method":"layer"})).unwrap();
+    assert_eq!(r.parts.len(), 4, "{r:?}");
+    let files: BTreeSet<_> = r.parts.iter().map(|p| p.file.clone()).collect();
+    assert_eq!(
+        files.into_iter().collect::<Vec<_>>(),
+        ["part-01.3mf", "part-02.3mf"]
+    );
+    for p in &r.parts {
+        let base = p.filament == 1;
+        assert_eq!(p.file, if base { "part-01.3mf" } else { "part-02.3mf" });
+        assert_eq!(p.role.as_deref(), Some(if base { "base" } else { "color" }));
+        assert!(p.watertight && p.solids == Some(1));
+        // A shell of 1.2 mm under 300 mm² of paint: about a third of the cube, not a sheet.
+        if base {
+            assert!((600.0..760.0).contains(&p.volume_mm3), "{p:?}");
+        } else {
+            assert!((240.0..400.0).contains(&p.volume_mm3), "{p:?}");
+            assert!((p.min_thickness_mm.unwrap() - 1.2).abs() < 0.05, "{p:?}");
+            assert_eq!(p.color.as_deref(), None);
+        }
+    }
+    assert!((total_volume(&r) - 2000.0).abs() < 1e-3);
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    // Both colour shells are in one file, each an object of its own, lying on the bed.
+    let out = dir.0.join("out");
+    let colour = build_objects(&out.join("part-02.3mf"));
+    assert_eq!(colour.len(), 2);
+    // On the bed: the lowest point of each shell is at Z = 0.
+    for object in &colour {
+        let doc = Document::read(&std::fs::read(out.join("part-02.3mf")).unwrap()).unwrap();
+        let mesh = project::painted_mesh(&doc, object).unwrap();
+        let low = mesh.positions.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+        assert!(low.abs() < 1e-6, "{low}");
+    }
+    assert_eq!(build_objects(&out.join("part-01.3mf")).len(), 2);
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 2);
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn colour_layers_by_island_and_their_limits() {
+    let dir = TestDir::new("color-layer-island");
+    // Two cubes side by side in one object: two colour solids.
+    let mesh = joined(&cube(), &moved(cube(), [30.0, 0.0, 0.0]));
+    fixture(&dir, &mesh, false);
+    let r = split_value(&dir, json!({"method":"layer","grouping":"island","layerDepthMm":2.0}))
+        .unwrap();
+    let colour: Vec<_> = r.parts.iter().filter(|p| p.filament == 2).collect();
+    assert_eq!(colour.len(), 2);
+    assert_ne!(colour[0].file, colour[1].file);
+    assert!(colour.iter().all(|p| p.solids == Some(1) && p.watertight));
+    assert!((total_volume(&r) - 2000.0).abs() < 1e-3);
+    std::fs::remove_dir_all(dir.0.join("out")).unwrap();
+    std::fs::create_dir(dir.0.join("out")).unwrap();
+    // One file per colour: the two shells would lie apart anyway, nothing is moved.
+    let r = split_value(&dir, json!({"method":"layer","layerDepthMm":2.0})).unwrap();
+    assert_eq!(r.parts.iter().filter(|p| p.filament == 2).count(), 1);
+    assert_eq!(r.parts.iter().find(|p| p.filament == 2).unwrap().solids, Some(2));
+    assert_eq!(build_objects(&dir.0.join("out/part-02.3mf")).len(), 2);
+    for (extra, detail) in [
+        (json!({"method":"layer","layerDepthMm":0.0}), "invalid_layer_depth"),
+        (json!({"method":"layer","minWallMm":-1.0}), "invalid_min_wall"),
+        (json!({"method":"layer","grouping":"x"}), "invalid_grouping"),
+        (
+            json!({"method":"layer","selection":{"kind":"color","filament":7}}),
+            "unknown_color",
+        ),
+    ] {
+        std::fs::remove_dir_all(dir.0.join("out")).unwrap();
+        std::fs::create_dir(dir.0.join("out")).unwrap();
+        let error = split_value(&dir, extra).unwrap_err();
+        assert_eq!(error.detail.as_deref(), Some(detail));
+        assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+    }
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn colour_areas_too_small_for_a_part_are_named() {
+    let dir = TestDir::new("color-layer-small");
+    fixture(&dir, &cube(), false);
+    // 281 mm³ of colour, but nothing below 400 mm³ may be a part.
+    let error = split_value(&dir, json!({"method":"layer","minPartVolumeMm3":400.0})).unwrap_err();
+    assert_eq!(error.detail.as_deref(), Some("color_layers_too_small"));
+}
+
+#[cfg(not(feature = "manifold"))]
+#[test]
+fn colour_layers_need_the_boolean_kernel() {
+    let dir = TestDir::new("color-layer-none");
+    fixture(&dir, &cube(), false);
+    let error = split_value(&dir, json!({"method":"layer"})).unwrap_err();
+    assert_eq!(error.detail.as_deref(), Some("manifold_unavailable"));
+}

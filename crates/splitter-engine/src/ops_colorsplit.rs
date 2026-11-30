@@ -72,7 +72,7 @@ pub(crate) fn mesh(
 
 /// `merge_below`: islands below this area (mm²) take their neighbour's colour, as the user
 /// asked for; `0` keeps every painted area, never silently recolouring crumbs.
-fn islands(mesh: &splitter_mesh::Mesh, merge_below: f64) -> cs::Islands {
+pub(crate) fn islands(mesh: &splitter_mesh::Mesh, merge_below: f64) -> cs::Islands {
     cs::find_islands(
         mesh,
         &if merge_below > 0.0 {
@@ -90,14 +90,14 @@ fn islands(mesh: &splitter_mesh::Mesh, merge_below: f64) -> cs::Islands {
     )
 }
 
-fn merge_below(value: f64) -> Result<f64, EngineError> {
+pub(crate) fn merge_below(value: f64) -> Result<f64, EngineError> {
     if !value.is_finite() || !(0.0..=10_000.0).contains(&value) {
         return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_merge_area"));
     }
     Ok(value)
 }
 /// Colour and display name of every filament slot of the project, by 1-based number.
-fn filament_looks(doc: &Document) -> BTreeMap<u32, (Option<String>, Option<String>)> {
+pub(crate) fn filament_looks(doc: &Document) -> BTreeMap<u32, (Option<String>, Option<String>)> {
     doc.filaments()
         .into_iter()
         .map(|f| {
@@ -518,6 +518,7 @@ pub(crate) fn split(
             clearance: play,
             ..Default::default()
         }),
+        "layer" => return crate::ops_colorlayer::split(args, max, cancel, progress),
         _ => return Err(project::unsupported("color_split_method")),
     };
     let keyed_play = matches!(&method, cs::CutMethod::Interlock(k) if k.clearance > 0.0);
@@ -545,6 +546,7 @@ pub(crate) fn split(
         parts: Vec::new(),
         cuts: Vec::new(),
         warnings: Vec::new(),
+        merged_small: 0,
     };
     let mut output_parts = Vec::new();
     let looks = filament_looks(&doc);
@@ -636,6 +638,10 @@ pub(crate) fn split(
                 color: looks.get(&p.color).and_then(|l| l.0.clone()),
                 name: looks.get(&p.color).and_then(|l| l.1.clone()),
                 caps: caps.get(&i).cloned().unwrap_or_default(),
+                role: None,
+                solids: None,
+                min_thickness_mm: None,
+                thin_area_mm2: None,
             });
         }
         if result.parts.len() > MAX_PARTS {

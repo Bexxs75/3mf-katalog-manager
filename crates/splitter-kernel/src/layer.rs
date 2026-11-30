@@ -1,0 +1,698 @@
+//! Colour layers: every painted colour becomes a solid with depth, the rest stays the base.
+//!
+//! A colour split along the paint border alone gives sheets without thickness (the painted
+//! surface plus a cap right under it) and, on hollow models, caps that run through the hollow.
+//! Here a colour is cut out as the material **under** its painted surface instead:
+//!
+//! * every painted triangle is thickened inwards into a small convex body (its corners, moved
+//!   against the triangle's normal and against the smoothed corner normals of the painted area
+//!   by the layer depth), all of them united are the "tool" of the colour;
+//! * the colour part is `model ∩ tool`, what remains is `model − colour part`. Both come from the
+//!   same boolean cut, so they fit without a gap and their volumes add up to the model;
+//! * where the wall under the paint is too thin to leave a printable rest (thinner than the depth
+//!   plus the smallest wall), the layer goes through the whole wall: a painted roof slab becomes
+//!   one roof part instead of two skins;
+//! * solids below a smallest volume are no parts of their own: colour crumbs stay with the base,
+//!   base crumbs go to a colour.
+//!
+//! Outer surface triangles keep their colour (`tri_attr`) and are tagged [`FaceTag::SURFACE`]; the
+//! new inner faces carry the colour of their part and [`FaceTag::NEW_CAP`].
+
+use std::collections::BTreeMap;
+
+use manifold_csg::Manifold;
+use splitter_mesh::math::{add, cross, dot, length, normalize, scale, sub, Vec3};
+use splitter_mesh::Mesh;
+
+use crate::kernel::KernelError;
+use crate::manifold_kernel::{from_manifold, to_manifold};
+use crate::{FaceTag, Piece};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerConfig {
+    /// Depth of a colour layer under its painted surface, mm.
+    pub depth: f64,
+    /// Smallest wall worth printing, mm. A wall under the paint that would leave less than this
+    /// goes to the colour as a whole; it is also the limit of the thin-spot check.
+    pub min_wall: f64,
+    /// Solids below this volume (mm³) are not parts of their own.
+    pub min_volume: f64,
+    /// The colour that keeps everything that is not cut out. `None`: the colour with the
+    /// largest painted area.
+    pub base_color: Option<u32>,
+    /// Only these colours are cut out; the others stay on the base as paint. `None`: all.
+    pub only: Option<Vec<u32>>,
+    /// Most painted triangles (all colours but the base) the tool is built for.
+    pub max_painted_triangles: usize,
+}
+
+impl Default for LayerConfig {
+    fn default() -> Self {
+        Self {
+            depth: 1.2,
+            min_wall: 0.8,
+            min_volume: 5.0,
+            base_color: None,
+            only: None,
+            max_painted_triangles: 250_000,
+        }
+    }
+}
+
+/// Wall thickness of a part, measured from its faces straight into the material.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Thickness {
+    /// Thinnest spot, mm: the thickness that 2 % of the measured surface stay below (single
+    /// sharp edges do not count as a spot).
+    pub thinnest: f64,
+    /// Surface (mm²) with less than [`LayerConfig::min_wall`] of material behind it.
+    pub thin_area: f64,
+    /// Surface the measurement covers, mm².
+    pub measured_area: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerPart {
+    pub color: u32,
+    /// The part that keeps everything no colour layer took.
+    pub base: bool,
+    pub piece: Piece,
+    /// Separate solids in `piece`, largest first: volume in mm³.
+    pub solid_volumes: Vec<f64>,
+    pub volume: f64,
+    /// Area of the original (outer) surface on this part, mm².
+    pub outer_area: f64,
+    pub thickness: Thickness,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LayerSplit {
+    pub base_color: u32,
+    /// The base first, then the colours ascending. Colours whose layer left nothing are missing.
+    pub parts: Vec<LayerPart>,
+    pub input_volume: f64,
+    /// Small solids that were given to a neighbour instead of becoming parts.
+    pub merged_small: usize,
+    /// Volume of those solids, mm³.
+    pub merged_volume: f64,
+    /// Painted triangles whose layer goes through the whole wall.
+    pub through_triangles: usize,
+    pub painted_triangles: usize,
+}
+
+/// Material below this volume (mm³) is numerical dust of a boolean cut, not a solid.
+const DUST: f64 = 0.01;
+/// The tool starts this far outside the surface, so its top never lies in the surface itself.
+const OUTSIDE: f64 = 0.02;
+/// Most faces the thickness is measured on, per part (the largest ones).
+const THICKNESS_SAMPLES: usize = 6000;
+/// Rays for the thickness end here, mm.
+const THICKNESS_REACH: f64 = 60.0;
+
+fn failed(e: impl std::fmt::Display) -> KernelError {
+    KernelError::Failed(format!("{e}"))
+}
+
+fn solids(m: &Manifold) -> Vec<Manifold> {
+    if m.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<(f64, Manifold)> = m
+        .decompose()
+        .into_iter()
+        .map(|s| (s.volume(), s))
+        .filter(|(v, _)| v.is_finite() && *v > DUST)
+        .collect();
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.into_iter().map(|(_, s)| s).collect()
+}
+
+fn compose(list: &[Manifold]) -> Manifold {
+    match list {
+        [] => Manifold::empty(),
+        [one] => one.clone(),
+        many => Manifold::compose(many),
+    }
+}
+
+/// Nearest hit of a ray from `origin` towards `direction` (unit), up to `reach` mm.
+fn first_hit(m: &Manifold, origin: Vec3, direction: Vec3, reach: f64) -> Option<f64> {
+    // The binding reports the distance as a share of the way from origin to end.
+    m.ray_cast(origin, add(origin, scale(direction, reach)))
+        .into_iter()
+        .map(|h| h.distance * reach)
+        .filter(|d| d.is_finite() && *d > 1e-6)
+        .min_by(f64::total_cmp)
+}
+
+fn measure(m: &Manifold, mesh: &Mesh, min_wall: f64) -> Thickness {
+    let mut order: Vec<(f64, usize)> = (0..mesh.triangles.len())
+        .map(|t| (mesh.triangle_area(t), t))
+        .filter(|(a, _)| *a > 1e-4)
+        .collect();
+    order.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    order.truncate(THICKNESS_SAMPLES);
+    let mut samples: Vec<(f64, f64)> = Vec::with_capacity(order.len());
+    for (area, t) in order {
+        let [a, b, c] = mesh.corners(t);
+        let n = normalize(cross(sub(b, a), sub(c, a)));
+        if length(n) < 0.5 {
+            continue;
+        }
+        let centre = scale(add(add(a, b), c), 1.0 / 3.0);
+        let inside = sub(centre, scale(n, 1e-4));
+        if let Some(d) = first_hit(m, inside, scale(n, -1.0), THICKNESS_REACH) {
+            samples.push((d, area));
+        }
+    }
+    let measured_area: f64 = samples.iter().map(|s| s.1).sum();
+    if samples.is_empty() || measured_area <= 0.0 {
+        return Thickness::default();
+    }
+    samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut seen = 0.0;
+    let mut thinnest = samples[samples.len() - 1].0;
+    for (d, area) in &samples {
+        seen += area;
+        if seen >= 0.02 * measured_area {
+            thinnest = *d;
+            break;
+        }
+    }
+    Thickness {
+        thinnest,
+        thin_area: samples
+            .iter()
+            .filter(|(d, _)| *d < min_wall)
+            .map(|s| s.1)
+            .sum(),
+        measured_area,
+    }
+}
+
+/// The tool of one colour: the painted triangles, thickened into the body.
+///
+/// Every triangle becomes a prism from just outside the surface down to the layer depth. The
+/// corners move along the smoothed normal of the painted area around them (lengthened so that
+/// the layer keeps its depth under every adjoining face), so neighbouring prisms share their
+/// side and bottom corners: no wedge of base material stays between them in a valley, and the
+/// bottom of the layer is as coarse as the surface above it.
+fn tool(
+    model: &Manifold,
+    mesh: &Mesh,
+    triangles: &[u32],
+    cfg: &LayerConfig,
+    through: &mut usize,
+) -> Manifold {
+    struct Corner {
+        sum: Vec3,
+        /// Smallest share of the smoothed normal along an adjoining face normal.
+        lean: f64,
+        depth: f64,
+    }
+    let limit = cfg.depth + cfg.min_wall;
+    let mut normals = Vec::with_capacity(triangles.len());
+    let mut depths = Vec::with_capacity(triangles.len());
+    let mut corner: BTreeMap<u32, Corner> = BTreeMap::new();
+    for &t in triangles {
+        let corners = mesh.corners(t as usize);
+        let weighted = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
+        let n = normalize(weighted);
+        // Wall thickness under the triangle: too little to leave a rest, take the whole wall.
+        let mut depth = cfg.depth;
+        if length(n) >= 0.5 && cfg.min_wall > 0.0 {
+            let centre = scale(add(add(corners[0], corners[1]), corners[2]), 1.0 / 3.0);
+            if let Some(wall) = first_hit(
+                model,
+                sub(centre, scale(n, 1e-4)),
+                scale(n, -1.0),
+                limit + 0.01,
+            ) {
+                if wall <= limit {
+                    depth = wall + 0.05;
+                    *through += 1;
+                }
+            }
+        }
+        for &v in &mesh.triangles[t as usize] {
+            let c = corner.entry(v).or_insert(Corner {
+                sum: [0.0; 3],
+                lean: 1.0,
+                depth: 0.0,
+            });
+            c.sum = add(c.sum, weighted);
+            c.depth = c.depth.max(depth);
+        }
+        normals.push(n);
+        depths.push(depth);
+    }
+    for (&t, &n) in triangles.iter().zip(&normals) {
+        if length(n) < 0.5 {
+            continue;
+        }
+        for &v in &mesh.triangles[t as usize] {
+            let c = corner.get_mut(&v).expect("corner of a painted triangle");
+            c.lean = c.lean.min(dot(normalize(c.sum), n));
+        }
+    }
+    let mut bodies = Vec::with_capacity(triangles.len());
+    for ((&t, &n), &depth) in triangles.iter().zip(&normals).zip(&depths) {
+        if length(n) < 0.5 {
+            continue; // no area, nothing under it
+        }
+        let corners = mesh.corners(t as usize);
+        let mut points: Vec<Vec3> = Vec::with_capacity(9);
+        for (k, &p) in corners.iter().enumerate() {
+            let c = &corner[&mesh.triangles[t as usize][k]];
+            let smooth = normalize(c.sum);
+            if c.lean > 0.35 {
+                // Shared with the neighbours; 1 / lean keeps the depth under the steepest face.
+                points.push(add(p, scale(smooth, OUTSIDE / c.lean)));
+                points.push(sub(p, scale(smooth, c.depth / c.lean)));
+            } else {
+                // A fold too sharp for one direction: straight down from this face, and along
+                // the smoothed normal where that still points into the body.
+                points.push(add(p, scale(n, OUTSIDE)));
+                points.push(sub(p, scale(n, depth)));
+                if dot(smooth, n) > 0.2 {
+                    points.push(sub(p, scale(smooth, depth)));
+                }
+            }
+        }
+        let body = Manifold::hull_pts(&points);
+        if !body.is_empty() && body.volume() > 0.0 {
+            bodies.push(body);
+        }
+    }
+    if bodies.is_empty() {
+        Manifold::empty()
+    } else {
+        // One mesh from here on, so flat stretches of the layer's bottom join into large faces.
+        Manifold::batch_union(&bodies).as_original()
+    }
+}
+
+fn finish(
+    m: &Manifold,
+    runs: &crate::manifold_kernel::RunMap,
+    color: u32,
+    base: bool,
+    min_wall: f64,
+) -> Result<Option<LayerPart>, KernelError> {
+    let list = solids(m);
+    if list.is_empty() {
+        return Ok(None);
+    }
+    let solid_volumes: Vec<f64> = list.iter().map(Manifold::volume).collect();
+    let whole = compose(&list);
+    let mut piece = from_manifold(&whole, runs)?;
+    let mut outer_area = 0.0;
+    for t in 0..piece.faces.len() {
+        if piece.faces[t].is_surface() {
+            outer_area += piece.mesh.triangle_area(t);
+        } else {
+            piece.mesh.tri_attr[t] = color;
+        }
+    }
+    let thickness = measure(&whole, &piece.mesh, min_wall);
+    Ok(Some(LayerPart {
+        color,
+        base,
+        volume: solid_volumes.iter().sum(),
+        solid_volumes,
+        outer_area,
+        thickness,
+        piece,
+    }))
+}
+
+/// Splits a closed, painted mesh (`tri_attr` = colour per triangle, no zeros) into its base and
+/// one part per other colour.
+pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, KernelError> {
+    let n = mesh.triangles.len();
+    if mesh.tri_attr.len() != n || n == 0 {
+        return Err(KernelError::Rejected("mesh without colours".into()));
+    }
+    if !(cfg.depth.is_finite() && cfg.depth > 0.0)
+        || !(cfg.min_wall.is_finite() && cfg.min_wall >= 0.0)
+        || !(cfg.min_volume.is_finite() && cfg.min_volume >= 0.0)
+    {
+        return Err(KernelError::Rejected("invalid layer settings".into()));
+    }
+    let mut area: BTreeMap<u32, f64> = BTreeMap::new();
+    let mut by_color: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for t in 0..n {
+        *area.entry(mesh.tri_attr[t]).or_default() += mesh.triangle_area(t);
+        by_color.entry(mesh.tri_attr[t]).or_default().push(t as u32);
+    }
+    let base_color = cfg
+        .base_color
+        .filter(|c| by_color.contains_key(c))
+        .or_else(|| {
+            area.iter()
+                .max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0)))
+                .map(|(c, _)| *c)
+        })
+        .expect("at least one colour");
+    by_color.retain(|c, _| {
+        *c == base_color || cfg.only.as_ref().is_none_or(|list| list.contains(c))
+    });
+    let painted: usize = by_color
+        .iter()
+        .filter(|(c, _)| **c != base_color)
+        .map(|(_, t)| t.len())
+        .sum();
+    if painted > cfg.max_painted_triangles {
+        return Err(KernelError::Rejected(format!(
+            "{painted} painted triangles are more than the colour layers are built for"
+        )));
+    }
+    let mut runs = crate::manifold_kernel::RunMap::new();
+    let model = to_manifold(&Piece::from_mesh(mesh.clone()), &mut runs)?;
+    model.status().map_err(failed)?;
+    let mut split = LayerSplit {
+        base_color,
+        input_volume: model.volume(),
+        painted_triangles: painted,
+        ..Default::default()
+    };
+    // Colour by colour out of what is left, so no material ends up in two parts.
+    let mut rest = model.clone();
+    let mut kept: Vec<(u32, Manifold)> = Vec::new();
+    for (&color, triangles) in by_color.iter().filter(|(c, _)| **c != base_color) {
+        let tool = tool(&model, mesh, triangles, cfg, &mut split.through_triangles);
+        if tool.is_empty() {
+            continue;
+        }
+        let layer = rest.intersection(&tool);
+        layer.status().map_err(failed)?;
+        let mut keep = Vec::new();
+        for solid in solids(&layer) {
+            let volume = solid.volume();
+            if volume >= cfg.min_volume {
+                keep.push(solid);
+            } else {
+                split.merged_small += 1;
+                split.merged_volume += volume;
+            }
+        }
+        if keep.is_empty() {
+            continue;
+        }
+        let keep = compose(&keep);
+        rest = rest.difference(&keep);
+        rest.status().map_err(failed)?;
+        kept.push((color, keep));
+    }
+    // The base keeps its solids of a printable size and the small ones the model already had
+    // (details that only touch the body along an edge); leftovers of the cut go to a colour.
+    let mut original_small: Vec<f64> = solids(&model)
+        .iter()
+        .map(Manifold::volume)
+        .filter(|v| *v < cfg.min_volume)
+        .collect();
+    let rest_solids = solids(&rest);
+    let mut base_keep = Vec::new();
+    let mut debris = Vec::new();
+    for (i, solid) in rest_solids.iter().enumerate() {
+        let volume = solid.volume();
+        let original = original_small
+            .iter()
+            .position(|v| (v - volume).abs() <= 0.01 * volume.max(*v));
+        if let Some(found) = original {
+            original_small.swap_remove(found);
+        }
+        if volume >= cfg.min_volume || original.is_some() || (i == 0 && kept.is_empty()) {
+            base_keep.push(solid.clone());
+        } else {
+            debris.push(solid.clone());
+        }
+    }
+    // Leftovers lie under a colour layer: the first colour takes them, if they join it cleanly.
+    if let (Some((_, first)), false) = (kept.first_mut(), debris.is_empty()) {
+        let extra: f64 = debris.iter().map(Manifold::volume).sum();
+        let joined = first.union(&compose(&debris));
+        let expected = first.volume() + extra;
+        if joined.status().is_ok() && (joined.volume() - expected).abs() <= 1e-6 * expected + 1e-3 {
+            *first = joined;
+            split.merged_small += debris.len();
+            split.merged_volume += extra;
+        } else {
+            base_keep.extend(debris);
+        }
+    } else {
+        base_keep.extend(debris);
+    }
+    if let Some(part) = finish(&compose(&base_keep), &runs, base_color, true, cfg.min_wall)? {
+        split.parts.push(part);
+    }
+    for (color, keep) in &kept {
+        if let Some(part) = finish(keep, &runs, *color, false, cfg.min_wall)? {
+            split.parts.push(part);
+        }
+    }
+    Ok(split)
+}
+
+/// The separate solids of a part as pieces of their own, largest first (for "every island on its
+/// own"). Faces keep their tags and colours.
+pub fn separate_solids(piece: &Piece) -> Vec<Piece> {
+    let comps = splitter_mesh::Topology::build(&piece.mesh).components();
+    let mut out: Vec<(f64, Piece)> = comps
+        .triangles_per_component()
+        .into_iter()
+        .map(|tris| {
+            let mesh = splitter_mesh::submesh(&piece.mesh, &tris);
+            let faces: Vec<FaceTag> = tris.iter().map(|&t| piece.faces[t as usize]).collect();
+            (mesh.signed_volume(), Piece { mesh, faces })
+        })
+        .collect();
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.into_iter().map(|(_, p)| p).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Box `size` with its top face (z = size[2]) in colour 2, the rest colour 1; every face is a
+    /// grid of `n × n` squares so the paint border lies inside faces as well.
+    fn painted_box(size: [f64; 3], n: usize, top_only: bool) -> Mesh {
+        let mut positions: Vec<Vec3> = Vec::new();
+        let mut index: BTreeMap<[i64; 3], u32> = BTreeMap::new();
+        let mut vertex = |p: Vec3, positions: &mut Vec<Vec3>| -> u32 {
+            let key = [0, 1, 2].map(|k| (p[k] * 1e6).round() as i64);
+            *index.entry(key).or_insert_with(|| {
+                positions.push(p);
+                positions.len() as u32 - 1
+            })
+        };
+        let mut triangles = Vec::new();
+        let mut attr = Vec::new();
+        // (origin, u, v) of the six faces, u × v pointing outwards.
+        let [x, y, z] = size;
+        let faces: [(Vec3, Vec3, Vec3); 6] = [
+            ([0.0, 0.0, z], [x, 0.0, 0.0], [0.0, y, 0.0]),
+            ([0.0, 0.0, 0.0], [0.0, y, 0.0], [x, 0.0, 0.0]),
+            ([0.0, 0.0, 0.0], [x, 0.0, 0.0], [0.0, 0.0, z]),
+            ([0.0, y, 0.0], [0.0, 0.0, z], [x, 0.0, 0.0]),
+            ([0.0, 0.0, 0.0], [0.0, 0.0, z], [0.0, y, 0.0]),
+            ([x, 0.0, 0.0], [0.0, y, 0.0], [0.0, 0.0, z]),
+        ];
+        for (f, (o, u, v)) in faces.iter().enumerate() {
+            for i in 0..n {
+                for j in 0..n {
+                    let at = |a: usize, b: usize| {
+                        add(
+                            add(*o, scale(*u, a as f64 / n as f64)),
+                            scale(*v, b as f64 / n as f64),
+                        )
+                    };
+                    let q = [
+                        vertex(at(i, j), &mut positions),
+                        vertex(at(i + 1, j), &mut positions),
+                        vertex(at(i + 1, j + 1), &mut positions),
+                        vertex(at(i, j + 1), &mut positions),
+                    ];
+                    triangles.push([q[0], q[1], q[2]]);
+                    triangles.push([q[0], q[2], q[3]]);
+                    // Top face: all of it, or only the half with small x.
+                    let painted = f == 0 && (top_only || i < n / 2);
+                    attr.extend([if painted { 2 } else { 1 }; 2]);
+                }
+            }
+        }
+        Mesh {
+            positions,
+            triangles,
+            tri_attr: attr,
+        }
+    }
+
+    fn watertight(mesh: &Mesh) -> bool {
+        let topo = splitter_mesh::Topology::build(mesh);
+        topo.boundary_edges().is_empty() && topo.non_manifold_edges().is_empty()
+    }
+
+    #[test]
+    fn painted_top_becomes_a_slab_of_the_layer_depth() {
+        let mesh = painted_box([20.0, 10.0, 10.0], 4, true);
+        let cfg = LayerConfig {
+            depth: 1.5,
+            min_wall: 0.8,
+            min_volume: 1.0,
+            ..Default::default()
+        };
+        let split = split_color_layers(&mesh, &cfg).unwrap();
+        assert_eq!(split.parts.len(), 2);
+        let (base, top) = (&split.parts[0], &split.parts[1]);
+        assert!(base.base && base.color == 1 && !top.base && top.color == 2);
+        // 20 × 10 × 1.5 on top, the rest below; nothing lost, nothing doubled.
+        assert!((top.volume - 300.0).abs() < 0.5, "{}", top.volume);
+        assert!((base.volume - 1700.0).abs() < 0.5, "{}", base.volume);
+        assert!((top.volume + base.volume - split.input_volume).abs() < 1e-3);
+        assert!(watertight(&top.piece.mesh) && watertight(&base.piece.mesh));
+        assert!((top.thickness.thinnest - 1.5).abs() < 0.05, "{:?}", top.thickness);
+        assert!(top.thickness.thin_area < 1.0);
+        // The painted surface is on the colour part, in its colour; inner faces carry it too.
+        assert!((top.outer_area - (200.0 + 2.0 * (20.0 + 10.0) * 1.5)).abs() < 1.0);
+        assert!(top.piece.mesh.tri_attr.iter().all(|&a| a == 2 || a == 1));
+        assert!(top
+            .piece
+            .faces
+            .iter()
+            .zip(&top.piece.mesh.tri_attr)
+            .all(|(f, a)| f.is_surface() || *a == 2));
+        assert!(base
+            .piece
+            .faces
+            .iter()
+            .zip(&base.piece.mesh.tri_attr)
+            .all(|(f, a)| f.is_surface() || *a == 1));
+    }
+
+    #[test]
+    fn a_thin_plate_goes_to_the_colour_as_a_whole() {
+        // 1.6 mm plate, painted on top: 1.2 mm of colour would leave a 0.4 mm skin.
+        let mesh = painted_box([20.0, 10.0, 1.6], 4, false);
+        let split = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                min_volume: 1.0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(split.parts.len(), 2);
+        let (base, top) = (&split.parts[0], &split.parts[1]);
+        // Half of the top is painted: that half of the plate is colour through and through.
+        assert!((top.volume - 10.0 * 10.0 * 1.6).abs() < 0.5, "{}", top.volume);
+        assert!((base.volume - 10.0 * 10.0 * 1.6).abs() < 0.5, "{}", base.volume);
+        assert!(split.through_triangles > 0);
+        assert!((top.thickness.thinnest - 1.6).abs() < 0.05, "{:?}", top.thickness);
+        assert!(watertight(&top.piece.mesh) && watertight(&base.piece.mesh));
+    }
+
+    #[test]
+    fn crumbs_stay_with_the_base_and_thin_layers_are_reported() {
+        let mut mesh = painted_box([20.0, 10.0, 10.0], 8, false);
+        // Only one small square stays painted: 2.5 × 1.25 mm, 0.3 mm deep = under 1 mm³.
+        let mut first = true;
+        for t in 0..mesh.triangles.len() {
+            if mesh.tri_attr[t] == 2 {
+                let [a, b, c] = mesh.corners(t);
+                let keep = [a, b, c].iter().all(|p| p[0] <= 2.5 + 1e-9 && p[1] <= 1.25 + 1e-9);
+                if !keep {
+                    mesh.tri_attr[t] = 1;
+                } else {
+                    first = false;
+                }
+            }
+        }
+        assert!(!first);
+        let cfg = LayerConfig {
+            depth: 0.3,
+            min_wall: 0.8,
+            min_volume: 5.0,
+            ..Default::default()
+        };
+        let split = split_color_layers(&mesh, &cfg).unwrap();
+        assert_eq!(split.parts.len(), 1, "the crumb is no part");
+        assert!(split.parts[0].base);
+        assert_eq!(split.merged_small, 1);
+        assert!((split.parts[0].volume - 2000.0).abs() < 1e-3);
+        // With a smaller limit the thin layer is a part, and the check names it.
+        let split = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                min_volume: 0.5,
+                ..cfg
+            },
+        )
+        .unwrap();
+        assert_eq!(split.parts.len(), 2);
+        let layer = &split.parts[1];
+        assert!(layer.thickness.thinnest < 0.35 && layer.thickness.thin_area > 3.0);
+    }
+
+    #[test]
+    fn two_colours_share_no_material() {
+        let mut mesh = painted_box([20.0, 10.0, 10.0], 4, true);
+        // Top in colour 2, the side x = 20 in colour 3: their layers meet along an edge.
+        for t in 0..mesh.triangles.len() {
+            let [a, b, c] = mesh.corners(t);
+            if [a, b, c].iter().all(|p| (p[0] - 20.0).abs() < 1e-9) {
+                mesh.tri_attr[t] = 3;
+            }
+        }
+        let split = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                depth: 2.0,
+                min_volume: 1.0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            split.parts.iter().map(|p| p.color).collect::<Vec<_>>(),
+            [1, 2, 3]
+        );
+        let total: f64 = split.parts.iter().map(|p| p.volume).sum();
+        assert!((total - 2000.0).abs() < 1e-3, "{total}");
+        assert!(split.parts.iter().all(|p| watertight(&p.piece.mesh)));
+        // Colour 2 was first and takes the whole top slab; colour 3 what is left of the side.
+        assert!((split.parts[1].volume - 400.0).abs() < 1.0);
+        assert!((split.parts[2].volume - 2.0 * 10.0 * 8.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn solids_of_a_part_come_apart() {
+        let mut mesh = painted_box([20.0, 10.0, 10.0], 4, true);
+        // Top and bottom painted: two slabs of colour 2 that do not touch.
+        for t in 0..mesh.triangles.len() {
+            let [a, b, c] = mesh.corners(t);
+            if [a, b, c].iter().all(|p| p[2].abs() < 1e-9) {
+                mesh.tri_attr[t] = 2;
+            }
+        }
+        let split = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                depth: 1.0,
+                min_volume: 1.0,
+                // The base is the middle, although the painted area is larger than any side.
+                base_color: Some(1),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let colour = split.parts.iter().find(|p| !p.base).unwrap();
+        assert_eq!(colour.solid_volumes.len(), 2);
+        let pieces = separate_solids(&colour.piece);
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces
+            .iter()
+            .all(|p| (p.mesh.signed_volume() - 200.0).abs() < 0.5 && watertight(&p.mesh)));
+    }
+}
