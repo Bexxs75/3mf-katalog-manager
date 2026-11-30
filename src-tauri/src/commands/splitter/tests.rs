@@ -1162,3 +1162,25 @@ mod figures {
         assert_eq!(std::fs::read(&model).unwrap(), original);
     }
 }
+
+#[test]
+fn an_engine_killed_while_working_reports_too_little_memory() {
+    let killed = split_error(
+        None,
+        ClientError::Crashed {
+            exit_code: None,
+            signal: Some(9),
+        },
+    );
+    assert_eq!(killed.message, "splitterOutOfMemory");
+    // An ordinary exit stays the old "does not respond" error with its short code.
+    let exited = split_error(
+        None,
+        ClientError::Crashed {
+            exit_code: Some(101),
+            signal: None,
+        },
+    );
+    assert_eq!(exited.message, "addonEngineFailed");
+    assert_eq!(exited.params, vec!["crashed".to_string()]);
+}

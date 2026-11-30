@@ -179,11 +179,13 @@ fn a_crash_is_an_error_value_not_a_crash_of_the_caller() {
         matches!(
             error,
             ClientError::Crashed {
-                exit_code: Some(101)
+                exit_code: Some(101),
+                signal: None
             }
         ),
         "{error:?}"
     );
+    assert!(!error.out_of_memory(&client.stderr_tail()));
     // Further requests on the dead engine fail cleanly as well.
     let error = client
         .request(
@@ -193,6 +195,39 @@ fn a_crash_is_an_error_value_not_a_crash_of_the_caller() {
         )
         .unwrap_err();
     assert!(matches!(error, ClientError::Crashed { .. }), "{error:?}");
+}
+
+/// The kernel's out-of-memory killer ends a process with SIGKILL; the client names the signal and
+/// counts it as lack of memory.
+#[cfg(unix)]
+#[test]
+fn an_engine_killed_by_the_kernel_counts_as_out_of_memory() {
+    let mut client = spawn(true);
+    let pid = client.pid();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        let _ = Command::new("kill")
+            .args(["-KILL", &pid.to_string()])
+            .status();
+    });
+    let error = client
+        .request(
+            cmd::DEBUG_WAIT,
+            json!({"ms": 60_000}),
+            RequestOptions::timeout(Duration::from_secs(20)),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            ClientError::Crashed {
+                exit_code: None,
+                signal: Some(9)
+            }
+        ),
+        "{error:?}"
+    );
+    assert!(error.out_of_memory(&client.stderr_tail()));
 }
 
 #[test]

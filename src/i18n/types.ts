@@ -2920,6 +2920,7 @@ export interface Translations {
   splitTitle: string;
   splitOriginalUnchanged: string;
   splitTriangles: string;
+  splitMemoryWarning: string;
   splitFigures: string;
   splitFiguresChosen: string;
   splitFiguresAll: string;
@@ -3181,6 +3182,7 @@ export interface Translations {
   splitterErrUnknown: string;
   errSplitterFailed: string;
   errSplitterBusy: string;
+  errSplitterOutOfMemory: string;
   errSplitterSessionGone: string;
   errSplitterSourceUnreadable: string;
   errSplitterWriteFailed: string;

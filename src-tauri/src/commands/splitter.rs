@@ -19,6 +19,7 @@ use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::Manager;
 
+mod memory;
 mod ops;
 #[cfg(test)]
 mod tests;
@@ -133,10 +134,13 @@ fn split_error(client: Option<&EngineClient>, error: ClientError) -> CmdError {
             CmdError::coded_with(ErrorCode::SplitterFailed, [key])
         }
         other => {
-            log_engine_failure(
-                &other,
-                &client.map(EngineClient::stderr_tail).unwrap_or_default(),
-            );
+            let stderr = client.map(EngineClient::stderr_tail).unwrap_or_default();
+            log_engine_failure(&other, &stderr);
+            // A cut of a model too large for the computer's memory ends with the engine killed;
+            // that is no broken installation, so it gets its own advice.
+            if other.out_of_memory(&stderr) {
+                return CmdError::coded(ErrorCode::SplitterOutOfMemory);
+            }
             CmdError::from(engine_error(&other))
         }
     }
@@ -692,6 +696,13 @@ pub async fn splitter_list_objects(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Memory the system has free in bytes, or none where it cannot be read. The window compares it
+/// with a rough need of the model before a cut.
+#[tauri::command]
+pub fn splitter_memory_available() -> Option<u64> {
+    memory::available_bytes()
 }
 
 #[tauri::command]

@@ -374,6 +374,8 @@ error_codes! {
     SplitterTargetExists => "splitterTargetExists",
     /// The save would write onto the model that was split (also through a link).
     SplitterTargetIsSource => "splitterTargetIsSource",
+    /// The engine was ended while it worked, most likely for lack of memory.
+    SplitterOutOfMemory => "splitterOutOfMemory",
     ArchiveTargetNotApproved => "archiveTargetNotApproved",
     /// params: path of the target folder.
     ArchiveTargetMissing => "archiveTargetMissing",

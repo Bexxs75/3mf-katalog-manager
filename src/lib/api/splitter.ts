@@ -68,6 +68,10 @@ export interface SplitFigure { objectId: number; name: string | null; plate: num
 export const listSplitFigures = (fileId: string): Promise<SplitFigure[]> =>
   isWeb() ? Promise.resolve([]) : invoke<SplitFigure[]>('splitter_list_objects', { fileId });
 
+/** Memory the computer has free in bytes; null where the app cannot tell (web, systems other than Linux). */
+export const getSplitterMemoryAvailable = (): Promise<number | null> =>
+  isWeb() ? Promise.resolve(null) : invoke<number | null>('splitter_memory_available');
+
 export const cancelSplit = (): Promise<void> => (isWeb() ? Promise.resolve() : invoke<void>('splitter_cancel'));
 
 export const discardSplit = (sessionId: string): Promise<void> =>
