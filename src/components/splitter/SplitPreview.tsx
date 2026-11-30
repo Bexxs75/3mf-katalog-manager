@@ -711,7 +711,23 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       const fill = new THREE.MeshBasicMaterial({ color: colour(container, '--ink', '#222222'), transparent: true, opacity: 0.8, depthTest: false, side: THREE.DoubleSide });
       const ring = new THREE.LineBasicMaterial({ color: colour(container, '--panel', '#ffffff'), depthTest: false });
       const dotRadius = Math.max(size[0], size[1], size[2], 1) * 0.008;
+      // A tilted connector also shows its axis: a thin line through the point, about as long as the peg on both sides.
+      const axisLine = new THREE.LineBasicMaterial({ color: colour(container, '--accent', '#0a6cff'), depthTest: false });
+      const axisCap = new THREE.LineBasicMaterial({ color: colour(container, '--panel', '#ffffff'), depthTest: false });
       for (const marker of markers) {
+        if (marker.axis) {
+          const axis = new THREE.Vector3(...marker.axis).normalize();
+          const cos = Math.max(0.5, Math.abs(axis.dot(new THREE.Vector3(...marker.normal).normalize())));
+          const reach = (marker.lengthMm ?? marker.radiusMm * 2) / cos;
+          const from = new THREE.Vector3(...marker.point).addScaledVector(axis, -reach);
+          const to = new THREE.Vector3(...marker.point).addScaledVector(axis, reach);
+          for (const [material, order] of [[axisCap, 3], [axisLine, 4]] as const) {
+            const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([from, to]), material);
+            line.userData.ownGeometry = true;
+            line.renderOrder = order;
+            ctx.dynamic.add(line);
+          }
+        }
         const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...marker.normal).normalize());
         const disc = new THREE.Mesh(new THREE.CircleGeometry(marker.radiusMm, 32), fill);
         const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(new THREE.EllipseCurve(0, 0, marker.radiusMm, marker.radiusMm).getPoints(32).map(p => new THREE.Vector3(p.x, p.y, 0))), ring);
@@ -843,6 +859,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
         {!!markers?.length && !fitBed?.on && !noWebGL && (
           <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">
             <span aria-hidden="true" className="inline-block w-2.5 h-2.5 mr-1 rounded-full align-middle bg-[var(--ink)] ring-1 ring-[var(--panel)]" />{t('splitPreviewConnectors')}
+            {markers.some(marker => marker.axis) && <><span aria-hidden="true" className="inline-block w-3 h-0.5 mx-1 align-middle bg-[var(--accent)]" />{t('splitPreviewConnectorAxis')}</>}
           </p>
         )}
         {bedText && !noWebGL && <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{bedText}</p>}

@@ -171,3 +171,78 @@ it('keeps the lock for parts on the bed that came without a fit plan', () => {
   show(<ConnectorsPanel {...props()} source={{ ...source, placedOnBed: true }} onPlane={vi.fn()} />);
   expect(screen.getByText(de.splitConnAfterFit)).toBeInTheDocument();
 });
+
+const lastPlan = () => calls('plan_connectors')[calls('plan_connectors').length - 1]?.args;
+const axisRadio = (label: string) => screen.getByRole('radio', { name: new RegExp(`^${label}`) });
+const tiltedPlan = { pairs: [{ ...planned.pairs[0], axis: [0.6, 0, 0.8], tiltDeg: 37 }] };
+const collision = () => Promise.reject({ message: 'splitterFailed', expected: true, params: ['splitterErrConnectorCollision'] });
+
+it('offers the direction only when the engine can tilt and the kind has a peg', () => {
+  const { unmount } = show(<ConnectorsPanel {...props()} source={source} onPlane={vi.fn()} />);
+  expect(screen.queryByText(de.splitConnAxis)).toBeNull();
+  unmount();
+  show(<ConnectorsPanel {...props()} source={source} onPlane={vi.fn()} canTilt />);
+  expect(axisRadio(de.splitConnAxisNormal)).toBeChecked();
+  expect(screen.queryByText(de.splitConnTiltAuto)).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${de.splitConnKindDowel}$`) }));
+  expect(axisRadio(de.splitConnAxisTilted)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${de.splitConnKindRim}$`) }));
+  expect(screen.queryByText(de.splitConnAxis)).toBeNull();
+});
+
+it('sends a tilted axis, with the angle only when it is fixed, and never for the rim', async () => {
+  engine({ plan_connectors: () => Promise.resolve({ sessionId: null, files: [], result: tiltedPlan }) });
+  const onMarkers = vi.fn();
+  show(<ConnectorsPanel {...props()} source={source} onPlane={vi.fn()} canTilt onMarkers={onMarkers} />);
+  fireEvent.click(axisRadio(de.splitConnAxisTilted));
+  await waitFor(() => expect(lastPlan()).toMatchObject({ axis: 'tilted' }));
+  expect(lastPlan()).not.toHaveProperty('tiltDeg');
+  await waitFor(() => expect(screen.getByText('Schräg um 37° – die Achse folgt dem Teil.')).toBeInTheDocument());
+  expect(onMarkers).toHaveBeenLastCalledWith([expect.objectContaining({ axis: [0.6, 0, 0.8], lengthMm: 3.5 }), expect.objectContaining({ axis: [0.6, 0, 0.8] })]);
+  fireEvent.click(screen.getByRole('radio', { name: de.splitConnTiltFixed }));
+  fireEvent.change(screen.getByLabelText(de.splitConnTiltAngle, { selector: 'input[type=number]' }), { target: { value: '25' } });
+  await waitFor(() => expect(lastPlan()).toMatchObject({ axis: 'tilted', tiltDeg: 25 }));
+  fireEvent.click(setButton());
+  await waitFor(() => expect(calls('add_connectors')).toHaveLength(1));
+  expect(calls('add_connectors')[0].args).toEqual(lastPlan());
+  fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${de.splitConnKindRim}$`) }));
+  await waitFor(() => expect(lastPlan()).toMatchObject({ spec: { shape: 'none' } }));
+  expect(lastPlan()).not.toHaveProperty('axis');
+  expect(lastPlan()).not.toHaveProperty('tiltDeg');
+});
+
+it('sends neither axis nor angle when the engine cannot tilt or the direction is straight', async () => {
+  show(<ConnectorsPanel {...props()} source={source} onPlane={vi.fn()} />);
+  await waitFor(() => expect(calls('plan_connectors')).toHaveLength(1));
+  expect(calls('plan_connectors')[0].args).not.toHaveProperty('axis');
+  expect(calls('plan_connectors')[0].args).not.toHaveProperty('tiltDeg');
+});
+
+it('warns about the printing of steep pegs and of tilted dowels', async () => {
+  engine({ plan_connectors: () => Promise.resolve({ sessionId: null, files: [], result: tiltedPlan }) });
+  show(<ConnectorsPanel {...props()} source={source} onPlane={vi.fn()} canTilt />);
+  fireEvent.click(axisRadio(de.splitConnAxisTilted));
+  await waitFor(() => expect(screen.getByText(de.splitConnTiltPinNote)).toBeInTheDocument());
+  fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${de.splitConnKindDowel}$`) }));
+  await waitFor(() => expect(screen.getByText(de.splitConnTiltDowelNote)).toBeInTheDocument());
+  expect(screen.queryByText(de.splitConnTiltPinNote)).toBeNull();
+});
+
+it('offers "try tilted" after a collision and switches over', async () => {
+  engine({ plan_connectors: () => calls('plan_connectors').some(c => c.args.axis === 'tilted') ? Promise.resolve({ sessionId: null, files: [], result: tiltedPlan }) : collision() });
+  show(<ConnectorsPanel {...props()} source={source} onPlane={vi.fn()} canTilt />);
+  const button = await screen.findByRole('button', { name: de.splitConnTryTilt });
+  expect(screen.getByRole('alert')).toHaveTextContent(de.splitterErrConnectorCollision);
+  fireEvent.click(button);
+  expect(axisRadio(de.splitConnAxisTilted)).toBeChecked();
+  expect(screen.getByRole('radio', { name: de.splitConnTiltAuto })).toBeChecked();
+  await waitFor(() => expect(screen.getByText(/Schräg um 37°/)).toBeInTheDocument());
+  expect(screen.queryByRole('button', { name: de.splitConnTryTilt })).toBeNull();
+});
+
+it('does not offer "try tilted" without the engine ability', async () => {
+  engine({ plan_connectors: collision });
+  show(<ConnectorsPanel {...props()} source={source} onPlane={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(de.splitterErrConnectorCollision));
+  expect(screen.queryByRole('button', { name: de.splitConnTryTilt })).toBeNull();
+});

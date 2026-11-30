@@ -264,6 +264,24 @@ impl Region2 {
         self.loops().map(signed_area).sum()
     }
 
+    /// Area centroid (outer loop minus holes); the first outline point for a degenerate region.
+    pub fn centroid(&self) -> P2 {
+        let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
+        for l in self.loops() {
+            for i in 0..l.len() {
+                let (p, q) = (l[i], l[(i + 1) % l.len()]);
+                let k = p[0] * q[1] - q[0] * p[1];
+                a += k;
+                cx += (p[0] + q[0]) * k;
+                cy += (p[1] + q[1]) * k;
+            }
+        }
+        if a.abs() < 1e-12 || !a.is_finite() {
+            return self.outer[0];
+        }
+        [cx / (3.0 * a), cy / (3.0 * a)]
+    }
+
     pub fn bbox(&self) -> (P2, P2) {
         let mut lo = self.outer[0];
         let mut hi = self.outer[0];

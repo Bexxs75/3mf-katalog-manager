@@ -210,6 +210,8 @@ export interface SplitOpArgs {
     printerId?: string; marginMm?: number; upright?: boolean;
     /** Gap between parts and dowels on a plate when they are laid out again. */
     partGapMm?: number;
+    /** Only with an engine that reports `connector_tilt`: tilted connectors (not for the rim). Absent = straight. `tiltDeg` absent = the engine picks the angle (0-45). */
+    axis?: 'tilted'; tiltDeg?: number;
   };
   /** Same checks as add_connectors; answers with the positions and writes nothing. */
   plan_connectors: SplitOpArgs['add_connectors'];
@@ -224,7 +226,7 @@ export interface SplitOpResults {
   repair_mesh: { files: string[]; objects: { objectId: number }[] };
   simplify_mesh: SplitOpResults['repair_mesh'];
   add_connectors: { parts: { file: string; objectId: number | null; dowel: boolean; watertight: boolean; volumeMm3: number; placement?: number[]; plate?: number }[] };
-  plan_connectors: { pairs: { capA: string; capB: string; points: [number, number, number][]; normal: [number, number, number] }[] };
+  plan_connectors: { pairs: { capA: string; capB: string; points: [number, number, number][]; normal: [number, number, number]; axis?: [number, number, number]; tiltDeg?: number }[] };
 }
 export type SplitOp = keyof SplitOpArgs;
 export interface SplitFileInfo { file: string; triangles: number; sizeMm: [number, number, number] }

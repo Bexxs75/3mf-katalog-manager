@@ -126,6 +126,31 @@ pub struct AddConnectorsArgs {
     /// Gap between two parts (and dowels) on a build plate, mm; never less than 1 mm.
     #[serde(default = "part_gap")]
     pub part_gap_mm: f64,
+    /// Direction of the connector axes. Only engines that list [`crate::FEATURE_CONNECTOR_TILT`]
+    /// know this field (older ones refuse unknown fields), so callers leave it out otherwise.
+    #[serde(default, skip_serializing_if = "ConnectorAxis::is_normal")]
+    pub axis: ConnectorAxis,
+    /// Tilted axes only: angle to the face normal in degrees, 0 to 45. Omitted: the angle that
+    /// follows the part through the face.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt_deg: Option<f64>,
+}
+/// How the connectors of a face stand.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorAxis {
+    /// Perpendicular to the cut face (the behaviour of every engine).
+    #[default]
+    Normal,
+    /// Leaning along the part, for thin slanted parts like a branch or a leg: the engine picks
+    /// the direction (and the angle unless `tiltDeg` is given) so that the sockets stay inside
+    /// both parts. Pegs and dowels only, not the rim.
+    Tilted,
+}
+impl ConnectorAxis {
+    pub fn is_normal(&self) -> bool {
+        *self == Self::Normal
+    }
 }
 pub(crate) fn wall() -> f64 {
     1.2
@@ -167,6 +192,13 @@ pub struct PlannedPair {
     pub points: Vec<[f64; 3]>,
     /// Face normal of side A, so a preview can draw each connector as a disc on the face.
     pub normal: [f64; 3],
+    /// Tilted connectors only: unit direction of their axes (model coordinates, from side A into
+    /// side B). Absent for perpendicular connectors and from older engines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub axis: Option<[f64; 3]>,
+    /// Angle between the axes and the face normal in degrees (0 for perpendicular connectors).
+    #[serde(default)]
+    pub tilt_deg: f64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlanConnectorsResult {

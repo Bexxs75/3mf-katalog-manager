@@ -5,8 +5,8 @@ use crate::consts::{DEFAULT_MIN_WALL_MM, HIT_TOLERANCE_MM};
 use crate::convex::ConvexSolid;
 use crate::frame::Frame;
 use crate::shape::{
-    build_solids, keepout_local, to_world, ConnectorShape, ConnectorSpec, PegKind, Placement, Side,
-    SpecError,
+    build_solids, keepout_local, to_world_tilted, ConnectorShape, ConnectorSpec, PegKind,
+    Placement, Side, SpecError,
 };
 use splitter_mesh::Mesh;
 
@@ -79,10 +79,11 @@ pub fn depth_clear(
     side: Side,
     wall: f64,
 ) -> Result<bool, SpecError> {
-    let keepout = to_world(
+    let keepout = to_world_tilted(
         &keepout_local(spec, placement.rotation, wall.max(0.0), side)?,
         frame,
         placement.pos,
+        spec.tilt,
     );
     let solid = ConvexSolid::from_mesh(&keepout).map_err(|_| SpecError::NonFinite)?;
     Ok(!solid.hits_mesh(part, HIT_TOLERANCE_MM))

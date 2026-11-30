@@ -657,6 +657,8 @@ fn plan_connectors(
         rim: settings.rim.clone(),
         printer: Some(printer),
         upright,
+        axis: Default::default(),
+        tilt_deg: None,
         // Only the plan is checked here; nothing is laid out.
         part_gap_mm: splitter_fit::arrange::DEFAULT_PART_GAP_MM,
     };

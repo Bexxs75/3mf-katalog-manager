@@ -17,6 +17,8 @@ export interface EngineInfo {
   version: string;
   protocol: number;
   commands: string[];
+  /** Optional engine abilities (e.g. `connector_tilt`); older engines send none. */
+  features?: string[];
   geometry: string | null;
   pingMs: number;
 }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ConnectorSourcePart } from './api/splitter';
-import { autoSize, connectorReasonKey, connectorSettings, extentAlong, facePairs, fitConnectorParts, FIT_CLEARANCE_MM, markersOf, plainCaps, requestParts, type ConnectorChoice } from './connectorPlan';
+import { autoSize, connectorReasonKey, connectorSettings, extentAlong, facePairs, fitConnectorParts, FIT_CLEARANCE_MM, markersOf, maxTiltDeg, plainCaps, requestParts, type ConnectorChoice } from './connectorPlan';
 
 const cap = (capId: string, partId: string, otherCap: string, areaMm2 = 400, normal: [number, number, number] = [0, 0, 1]) =>
   ({ capId, plane: 0, areaMm2, centroid: [0, 0, 0] as [number, number, number], normal, pair: { partId, capId: otherCap } });
 const choice = (over: Partial<ConnectorChoice> = {}): ConnectorChoice => ({
-  kind: 'pin', fit: 'normal', shape: 'cylinder', withRim: false, custom: {}, count: { kind: 'area', cm2: 4 }, minWallMm: 1.2, minSpacingMm: 2, ...over,
+  kind: 'pin', fit: 'normal', shape: 'cylinder', withRim: false, custom: {}, count: { kind: 'area', cm2: 4 }, minWallMm: 1.2, minSpacingMm: 2, axis: 'normal', tiltDeg: null, ...over,
 });
 
 describe('fit', () => {
@@ -58,6 +58,29 @@ describe('engine settings', () => {
     expect(rim.spec.shape).toBe('none');
     expect(rim.rim).toEqual({ widthMm: 2, heightMm: 2.5, edgeDistanceMm: 2, clearanceMm: 0.2, axialClearanceMm: 0.2 });
     expect(connectorSettings(choice(), auto)).not.toHaveProperty('rim');
+  });
+  it('sends axis and tiltDeg only for tilted pegs and dowels, never for straight ones or the rim', () => {
+    const auto = autoSize(900);
+    for (const s of [connectorSettings(choice(), auto), connectorSettings(choice({ axis: 'normal', tiltDeg: 20 }), auto), connectorSettings(choice({ kind: 'rim', axis: 'tilted', tiltDeg: 20 }), auto)]) {
+      expect(s).not.toHaveProperty('axis');
+      expect(s).not.toHaveProperty('tiltDeg');
+    }
+    const automatic = connectorSettings(choice({ axis: 'tilted' }), auto);
+    expect(automatic).toMatchObject({ axis: 'tilted' });
+    expect(automatic).not.toHaveProperty('tiltDeg');
+    expect(connectorSettings(choice({ kind: 'dowel', axis: 'tilted', tiltDeg: 30 }), auto)).toMatchObject({ axis: 'tilted', tiltDeg: 30 });
+    expect(connectorSettings(choice({ axis: 'tilted', tiltDeg: 80 }), auto)).toMatchObject({ tiltDeg: 45 });
+    expect(connectorSettings(choice({ axis: 'tilted', tiltDeg: -5 }), auto)).toMatchObject({ tiltDeg: 0 });
+  });
+  it('takes the axis and the peg length of a tilted pair into the markers', () => {
+    const plan = { pairs: [{ capA: 'a', capB: 'b', points: [[1, 2, 3]] as [number, number, number][], normal: [0, 0, 1] as [number, number, number], axis: [0.6, 0, 0.8] as [number, number, number], tiltDeg: 37 },
+      { capA: 'c', capB: 'd', points: [[4, 5, 6]] as [number, number, number][], normal: [0, 0, 1] as [number, number, number] }] };
+    expect(markersOf(plan, 4, 5)).toEqual([
+      { point: [1, 2, 3], normal: [0, 0, 1], radiusMm: 2, axis: [0.6, 0, 0.8], lengthMm: 5 },
+      { point: [4, 5, 6], normal: [0, 0, 1], radiusMm: 2 },
+    ]);
+    expect(maxTiltDeg(plan)).toBe(37);
+    expect(maxTiltDeg({ pairs: [plan.pairs[1]] })).toBe(0);
   });
   it('lets own sizes replace the automatic ones', () => {
     expect(connectorSettings(choice({ custom: { sizeMm: 8 } }), autoSize(900)).spec).toMatchObject({ sizeMm: 8, lengthMm: 7 });

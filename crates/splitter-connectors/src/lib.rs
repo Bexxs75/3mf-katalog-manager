@@ -15,6 +15,7 @@ pub mod place;
 pub mod rim;
 pub mod shape;
 pub mod solid;
+pub mod tilt;
 mod v3;
 
 pub use apply::{apply_connectors, depth_clear, Applied, ApplyError, ApplyOptions};
@@ -27,6 +28,6 @@ pub use place::{
 };
 pub use rim::{build_rim, offset_inward, RimError, RimSpec};
 pub use shape::{
-    build_solids, Clearance, ConnectorShape, ConnectorSolids, ConnectorSpec, PegKind, Placement,
-    Side, SpecError,
+    build_solids, to_world_tilted, Clearance, ConnectorShape, ConnectorSolids, ConnectorSpec,
+    PegKind, Placement, Side, SpecError,
 };

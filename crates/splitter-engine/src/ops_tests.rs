@@ -571,3 +571,170 @@ fn a_part_without_selected_face_is_passed_through() {
         std::fs::read(input).unwrap()
     );
 }
+
+/// A thin branch leaning 40 degrees, cut straight across at half height: the shape of the stem
+/// of a bird figure where every perpendicular connector broke out of the side.
+fn slanted_stem() -> splitter_mesh::Mesh {
+    let mut stem = models::cylinder(6.5, 40.0, 64);
+    let lean = 40f64.to_radians().tan();
+    for p in &mut stem.positions {
+        p[0] += lean * p[2];
+    }
+    stem
+}
+
+fn slanted_stem_args(dir: &TestDir, peg: &str) -> Value {
+    let path = save(dir, &slanted_stem());
+    let result = call("cut_plane", json!({"input": path, "outputDir": dir.0.join("out"), "planes": [{"origin": [0,0,20], "normal": [0,0,1]}]})).unwrap();
+    let cut: splitter_protocol::CutPlaneResult = serde_json::from_value(result).unwrap();
+    assert_eq!(cut.parts.len(), 2);
+    let (a, b) = (&cut.parts[0], &cut.parts[1]);
+    let inputs: Vec<_> = [a, b].iter().map(|p| json!({"input": dir.0.join("out").join(&p.file), "partId": p.part_id, "caps": p.caps})).collect();
+    std::fs::create_dir(dir.0.join("connected")).unwrap();
+    // The sizes the catalog picks for a face of this size.
+    json!({"parts": inputs, "outputDir": dir.0.join("connected"), "pairs": [{"capA": a.caps[0].cap_id, "capB": b.caps[0].cap_id}],
+        "spec": {"shape": "cylinder", "peg": peg, "sizeMm": 3, "lengthMm": 3.5, "clearanceMm": 0.2}, "count": {"kind":"area", "cm2": 4}})
+}
+
+/// The planned connector of a tilted pair checked against the uncut stem: the whole peg (or
+/// dowel, on both sides of the face) lies inside the material, with the wall around it.
+fn assert_inside_stem(pair: &Value, peg: &str) {
+    let stem = slanted_stem();
+    let axis: [f64; 3] = serde_json::from_value(pair["axis"].clone()).unwrap();
+    let normal: [f64; 3] = serde_json::from_value(pair["normal"].clone()).unwrap();
+    let cos = axis.iter().zip(normal).map(|(a, n)| a * n).sum::<f64>();
+    let tilt = pair["tiltDeg"].as_f64().unwrap();
+    assert!(
+        (cos - tilt.to_radians().cos()).abs() < 1e-9 && tilt > 20.0 && tilt <= 45.0 + 1e-9,
+        "{pair}"
+    );
+    // The axis follows the stem (40 degrees towards +x), up or down.
+    let along = (axis[0] * 40f64.to_radians().sin() + axis[2] * 40f64.to_radians().cos()).abs();
+    assert!(along > 0.97, "axis {axis:?} does not follow the stem");
+    // Two unit vectors across the axis.
+    let helper = if axis[0].abs() < 0.9 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let unit = |v: [f64; 3]| {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        [v[0] / l, v[1] / l, v[2] / l]
+    };
+    let e1 = unit(cross(axis, helper));
+    let e2 = cross(axis, e1);
+    // Peg radius 1.5 plus clearance 0.2 plus wall 1.2; 3.5 mm deep along the normal (+0.2 gap).
+    let (radius, depth) = (1.5 + 0.2 + 1.2, (3.5 + 0.2 + 1.2) / cos);
+    let from = if peg == "body" { -depth } else { 0.05 };
+    for p in pair["points"].as_array().unwrap() {
+        let c: [f64; 3] = serde_json::from_value(p.clone()).unwrap();
+        for k in 0..=10 {
+            let s = from + (depth - from) * k as f64 / 10.0;
+            for j in 0..12 {
+                let w = std::f64::consts::TAU * j as f64 / 12.0;
+                let q: [f64; 3] = std::array::from_fn(|i| {
+                    c[i] + axis[i] * s + radius * (w.cos() * e1[i] + w.sin() * e2[i])
+                });
+                assert!(
+                    splitter_mesh::orient::contains_point(&stem, q),
+                    "{q:?} at {s} mm along the axis is outside the stem"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn tilted_connectors_fit_a_thin_slanted_stem_where_upright_ones_break_out() {
+    for peg in ["partial", "body"] {
+        let dir = TestDir::new(&format!("connect-slanted-{peg}"));
+        let mut args = slanted_stem_args(&dir, peg);
+        args.as_object_mut().unwrap().remove("outputDir");
+        // Upright: the socket leaves the stem sideways.
+        assert!(
+            format!("{:?}", call("plan_connectors", args.clone()).unwrap_err())
+                .contains("connector_collision")
+        );
+        args["axis"] = json!("tilted");
+        let plan = call("plan_connectors", args.clone()).unwrap();
+        let pair = &plan["pairs"][0];
+        assert_eq!(pair["points"].as_array().unwrap().len(), 1);
+        assert_inside_stem(pair, peg);
+        // A fixed angle keeps that angle; one too steep for this stem is refused.
+        args["tiltDeg"] = json!(35);
+        let plan = call("plan_connectors", args.clone()).unwrap();
+        assert!((plan["pairs"][0]["tiltDeg"].as_f64().unwrap() - 35.0).abs() < 1e-9);
+        assert_inside_stem(&plan["pairs"][0], peg);
+        args["tiltDeg"] = json!(5);
+        assert!(
+            format!("{:?}", call("plan_connectors", args.clone()).unwrap_err())
+                .contains("connector_collision")
+        );
+        args["tiltDeg"] = json!(50);
+        assert!(format!("{:?}", call("plan_connectors", args).unwrap_err())
+            .contains("invalid_connector_tilt"));
+    }
+}
+
+#[test]
+fn upright_plans_report_no_axis_and_the_engine_lists_tilted_connectors() {
+    let dir = TestDir::new("connect-plan-axis");
+    let mut args = three_part_args(&dir);
+    args.as_object_mut().unwrap().remove("outputDir");
+    let plan = call("plan_connectors", args).unwrap();
+    for pair in plan["pairs"].as_array().unwrap() {
+        assert!(pair.get("axis").is_none(), "{pair}");
+        assert_eq!(pair["tiltDeg"], json!(0.0));
+    }
+    let caps = call("capabilities", json!({})).unwrap();
+    assert!(caps["features"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(splitter_protocol::FEATURE_CONNECTOR_TILT)));
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn tilted_connectors_cut_clean_sockets_into_a_slanted_stem() {
+    for peg in ["partial", "body"] {
+        let dir = TestDir::new(&format!("connect-slanted-run-{peg}"));
+        let mut args = slanted_stem_args(&dir, peg);
+        args["axis"] = json!("tilted");
+        let before: Vec<f64> = args["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let source = load(std::path::Path::new(p["input"].as_str().unwrap()));
+                source.mesh(&source.objects[0]).unwrap().signed_volume()
+            })
+            .collect();
+        let mut plan_args = args.clone();
+        plan_args.as_object_mut().unwrap().remove("outputDir");
+        let tilt = call("plan_connectors", plan_args).unwrap()["pairs"][0]["tiltDeg"]
+            .as_f64()
+            .unwrap();
+        let result = call("add_connectors", args).unwrap();
+        let parts = result["parts"].as_array().unwrap();
+        assert_eq!(parts.len(), if peg == "body" { 3 } else { 2 });
+        for part in parts {
+            assert_eq!(part["watertight"], true, "{part}");
+            let source = load(&dir.0.join("connected").join(part["file"].as_str().unwrap()));
+            splitter_testkit::assert_watertight(&source.mesh(&source.objects[0]).unwrap());
+        }
+        // The socket in part B takes its full volume: a socket that broke through would take less.
+        let socket = std::f64::consts::PI * 1.7f64.powi(2) * 3.7 / tilt.to_radians().cos();
+        let lost = before[1] - parts[1]["volumeMm3"].as_f64().unwrap();
+        assert!(
+            lost > 0.97 * socket && lost < 1.03 * socket,
+            "{peg}: socket took {lost} mm3, expected about {socket}"
+        );
+    }
+}

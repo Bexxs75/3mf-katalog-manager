@@ -258,6 +258,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const cutPlanes = useMemo(() => (settings && box ? settings.planes.map(p => cutPlaneOf(p, box)) : []), [settings, box]);
   const selectedIndex = settings ? Math.max(0, settings.planes.findIndex(p => p.id === settings.selectedId)) : 0;
   const canCut = engine.status === 'ready' && engine.info.commands.includes('cut_plane');
+  const canTilt = engine.status === 'ready' && (engine.info.features ?? []).includes('connector_tilt');
   const running = phase.kind === 'running' || operationBusy;
   runningRef.current = running;
   // Parts on the bed after fitting can take connectors when the fit plan and printer came along.
@@ -581,7 +582,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                 {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} onHover={setColorHover} />}
                 {x.id === 'fit' && <FitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}
                 {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} onPlane={toPlane}
-                  active={tool === 'connectors' && phase.kind !== 'result' && phase.kind !== 'running'} onMarkers={setConnectorMarkers} />}
+                  active={tool === 'connectors' && phase.kind !== 'result' && phase.kind !== 'running'} onMarkers={setConnectorMarkers} canTilt={canTilt} />}
                 </fieldset>
               </div>)}
             </ToolActionContext.Provider>

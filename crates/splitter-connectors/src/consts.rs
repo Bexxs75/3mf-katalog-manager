@@ -64,3 +64,7 @@ pub const LLOYD_ITERATIONS: usize = 32;
 
 /// Overlaps thinner than this are ignored by the depth check (numerical noise).
 pub const HIT_TOLERANCE_MM: f64 = 1e-9;
+
+/// Largest tilt of a connector axis against the face normal, degrees. Steeper pegs would hang over
+/// too far to print and their sockets would run out of thin parts sideways.
+pub const MAX_TILT_DEG: f64 = 45.0;

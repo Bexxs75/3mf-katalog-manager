@@ -2,6 +2,13 @@
 //!
 //! Local connector coordinates: the cut plane is `z = 0`, the peg part (A) occupies `z < 0`,
 //! the socket part (B) occupies `z > 0`, the connector axis is `+z`.
+//!
+//! A tilted connector ([`ConnectorSpec::tilt`]) is sheared: every cross-section stays parallel to
+//! the cut face and moves by `tilt * z` within it, so the axis runs along `n + tilt`. The local
+//! profile is stretched by `1 / cos` of the tilt along the tilt direction (and the clearance grown
+//! the same way), which keeps the cross-section perpendicular to the axis at the nominal size and
+//! the gap at the nominal clearance. Faces, sockets and keep-out volumes stay prisms over a convex
+//! profile, so the footprint on the cut face is still a convex polygon.
 
 use crate::consts::*;
 use crate::frame::Frame;
@@ -151,6 +158,11 @@ pub enum SpecError {
         min: usize,
         max: usize,
     },
+    /// The axis leans more than `max` degrees away from the face normal.
+    Tilt {
+        deg: f64,
+        max: f64,
+    },
 }
 
 impl std::fmt::Display for SpecError {
@@ -172,6 +184,7 @@ impl std::fmt::Display for SpecError {
             Self::Segments { value, min, max } => {
                 write!(f, "{value} cylinder segments outside {min}..{max}")
             }
+            Self::Tilt { deg, max } => write!(f, "connector tilt {deg} degrees above {max}"),
         }
     }
 }
@@ -194,6 +207,10 @@ pub struct ConnectorSpec {
     pub clearance: Clearance,
     /// Cylinder only: number of sides.
     pub segments: usize,
+    /// Tilt of the connector axis in face coordinates: the axis runs along `n + tilt.u * u +
+    /// tilt.v * v`, i.e. `|tilt|` is the tangent of the angle to the face normal. Zero is a
+    /// connector perpendicular to the face (the default). At most `tan(MAX_TILT_DEG)`.
+    pub tilt: P2,
 }
 
 impl Default for ConnectorSpec {
@@ -207,6 +224,7 @@ impl Default for ConnectorSpec {
             chamfer_mm: DEFAULT_CHAMFER_MM,
             clearance: Clearance::uniform(DEFAULT_CLEARANCE_MM),
             segments: DEFAULT_CYLINDER_SEGMENTS,
+            tilt: [0.0, 0.0],
         }
     }
 }
@@ -252,6 +270,8 @@ impl ConnectorSpec {
             c.quv,
             c.qvv,
             c.axial_mm,
+            self.tilt[0],
+            self.tilt[1],
         ];
         if nums.iter().any(|x| !x.is_finite()) {
             return Err(SpecError::NonFinite);
@@ -293,6 +313,13 @@ impl ConnectorSpec {
                 max: self.max_chamfer(),
             });
         }
+        let deg = self.tilt_deg();
+        if deg > MAX_TILT_DEG + 1e-9 {
+            return Err(SpecError::Tilt {
+                deg,
+                max: MAX_TILT_DEG,
+            });
+        }
         let (lo, hi) = c.lateral_range();
         // Negative-definite Q shows up as a clamped zero minimum together with a negative entry.
         if c.quu < 0.0 || c.qvv < 0.0 || c.quu * c.qvv - c.quv * c.quv < -1e-12 {
@@ -311,9 +338,48 @@ impl ConnectorSpec {
         Ok(())
     }
 
-    /// Nominal peg cross-section: convex, counter-clockwise, centred on the origin,
-    /// rotated by `rotation`. Empty for `ConnectorShape::None`.
+    /// Angle between the connector axis and the face normal, degrees.
+    pub fn tilt_deg(&self) -> f64 {
+        self.tilt[0].hypot(self.tilt[1]).atan().to_degrees()
+    }
+
+    /// Whether the axis leans away from the face normal.
+    pub fn is_tilted(&self) -> bool {
+        self.tilt != [0.0, 0.0]
+    }
+
+    /// `1 / cos` of the tilt: how much longer a cut across the tilted connector is than a cut
+    /// perpendicular to its axis.
+    pub fn tilt_stretch(&self) -> f64 {
+        (1.0 + self.tilt[0] * self.tilt[0] + self.tilt[1] * self.tilt[1]).sqrt()
+    }
+
+    /// Stretches a profile by [`Self::tilt_stretch`] along the tilt direction.
+    fn stretched(&self, profile: Vec<P2>) -> Vec<P2> {
+        let len = self.tilt[0].hypot(self.tilt[1]);
+        if len == 0.0 || !len.is_finite() {
+            return profile;
+        }
+        let d = [self.tilt[0] / len, self.tilt[1] / len];
+        let extra = self.tilt_stretch() - 1.0;
+        profile
+            .into_iter()
+            .map(|p| {
+                let along = p[0] * d[0] + p[1] * d[1];
+                [p[0] + extra * along * d[0], p[1] + extra * along * d[1]]
+            })
+            .collect()
+    }
+
+    /// Nominal peg cross-section in the cut plane: convex, counter-clockwise, centred on the
+    /// origin, rotated by `rotation` (and stretched for a tilted axis). Empty for
+    /// `ConnectorShape::None`.
     pub fn profile(&self, rotation: f64) -> Vec<P2> {
+        let flat = self.flat_profile(rotation);
+        self.stretched(flat)
+    }
+
+    fn flat_profile(&self, rotation: f64) -> Vec<P2> {
         let ring = |n: usize, r: f64, start: f64| -> Vec<P2> {
             (0..n)
                 .map(|i| {
@@ -342,8 +408,12 @@ impl ConnectorSpec {
     /// Socket cross-section: the nominal profile grown by the lateral clearance.
     pub fn socket_profile(&self, rotation: f64) -> Result<Vec<P2>, SpecError> {
         self.validate()?;
+        // A wall of a tilted socket stands at an angle to the cut plane; grown by
+        // `sqrt(1 + (m . tilt)^2)` in the plane, its gap across the axis is the clearance again.
+        let t = self.tilt;
         offset_convex(&self.profile(rotation), |mx, my| {
-            self.clearance.lateral(mx, my)
+            let k = mx * t[0] + my * t[1];
+            self.clearance.lateral(mx, my) * (1.0 + k * k).sqrt()
         })
         .ok_or(SpecError::Size {
             mm: self.size_mm,
@@ -487,7 +557,8 @@ pub fn keepout_local(
     wall: f64,
     side: Side,
 ) -> Result<Mesh, SpecError> {
-    let profile = round_offset_convex(&spec.socket_profile(rotation)?, wall);
+    // Sideways the wall is measured in the cut plane; across a tilted axis it is thinner by cos.
+    let profile = round_offset_convex(&spec.socket_profile(rotation)?, wall * spec.tilt_stretch());
     let d = spec.socket_depth() + wall;
     match side {
         Side::SocketPart => chamfered_prism(&profile, KEEPOUT_START_MM, d, 0.0, 0.0),
@@ -499,11 +570,25 @@ pub fn keepout_local(
 /// Moves a mesh from local connector coordinates to world coordinates: local `(x, y)` is added
 /// to `pos` in the face frame, local `z` runs along the frame normal.
 pub fn to_world(local: &Mesh, frame: &Frame, pos: P2) -> Mesh {
+    to_world_tilted(local, frame, pos, [0.0, 0.0])
+}
+
+/// [`to_world`] for a tilted connector: the cross-section at height `z` moves by `tilt * z`
+/// within the face (see [`ConnectorSpec::tilt`]).
+pub fn to_world_tilted(local: &Mesh, frame: &Frame, pos: P2, tilt: P2) -> Mesh {
     Mesh {
         positions: local
             .positions
             .iter()
-            .map(|p| frame.to_world([pos[0] + p[0], pos[1] + p[1]], p[2]))
+            .map(|p| {
+                frame.to_world(
+                    [
+                        pos[0] + p[0] + tilt[0] * p[2],
+                        pos[1] + p[1] + tilt[1] * p[2],
+                    ],
+                    p[2],
+                )
+            })
             .collect(),
         triangles: local.triangles.clone(),
         tri_attr: local.tri_attr.clone(),
@@ -529,7 +614,7 @@ pub fn build_solids(
     placement: &Placement,
 ) -> Result<ConnectorSolids, SpecError> {
     let (rot, o) = (placement.rotation, TOOL_OVERSHOOT_MM);
-    let w = |m: Mesh| to_world(&m, frame, placement.pos);
+    let w = |m: Mesh| to_world_tilted(&m, frame, placement.pos, spec.tilt);
     let socket_b = w(socket_local(spec, rot, o, Side::SocketPart)?);
     Ok(match spec.peg {
         PegKind::Partial => ConnectorSolids {
@@ -654,5 +739,95 @@ mod tests {
         // The face direction that is the world Z axis gets the larger clearance.
         let z_in_face = [dot(f.u, [0.0, 0.0, 1.0]), dot(f.v, [0.0, 0.0, 1.0])];
         assert!((c.lateral(z_in_face[0], z_in_face[1]) - 0.3).abs() < 1e-12);
+    }
+
+    /// Distance of `p` from the line through `o` along the unit vector `a`.
+    fn off_axis(p: [f64; 3], o: [f64; 3], a: [f64; 3]) -> f64 {
+        let d = crate::v3::sub(p, o);
+        let along = dot(d, a);
+        crate::v3::norm(crate::v3::sub(d, crate::v3::scale(a, along)))
+    }
+
+    #[test]
+    fn a_tilted_peg_keeps_its_size_and_clearance_across_the_axis() {
+        let frame = Frame::from_normal([3.0, -1.0, 2.0], [0.2, -0.3, 0.93]).unwrap();
+        for (shape, deg) in [
+            (ConnectorShape::Cylinder, 40.0),
+            (ConnectorShape::Cylinder, 45.0),
+            (ConnectorShape::Cuboid, 30.0),
+        ] {
+            let spec = ConnectorSpec {
+                shape,
+                size_mm: 4.0,
+                length_mm: 5.0,
+                chamfer_mm: 0.0,
+                clearance: Clearance::uniform(0.2),
+                tilt: crate::tilt::tilt_vector(deg, 0.7),
+                ..Default::default()
+            };
+            spec.validate().unwrap();
+            assert!((spec.tilt_deg() - deg).abs() < 1e-9);
+            let placement = Placement {
+                pos: [1.0, 2.0],
+                rotation: 0.3,
+            };
+            let solids = build_solids(&spec, &frame, &placement).unwrap();
+            let peg = solids.peg.unwrap();
+            assert!(is_watertight(&peg) && is_watertight(&solids.socket_b));
+            let a = crate::tilt::axis(&frame, spec.tilt);
+            assert!((dot(a, frame.n) - deg.to_radians().cos()).abs() < 1e-12);
+            let o = frame.to_world(placement.pos, 0.0);
+            // Across the axis the peg is as wide as asked: every cylinder edge lies at the radius.
+            if shape == ConnectorShape::Cylinder {
+                for &p in &peg.positions {
+                    assert!(
+                        (off_axis(p, o, a) - 2.0).abs() < 1e-9,
+                        "{}",
+                        off_axis(p, o, a)
+                    );
+                }
+            }
+            // Every side wall of the socket keeps the clearance to the peg, measured across the axis.
+            let socket = crate::convex::ConvexSolid::from_mesh(&solids.socket_b).unwrap();
+            let sides: Vec<_> = socket
+                .planes()
+                .iter()
+                .filter(|(n, _)| dot(*n, a).abs() < 1e-9)
+                .collect();
+            assert!(sides.len() >= 4);
+            for &p in &peg.positions {
+                if frame.to_local(p).1 < 0.0 {
+                    continue;
+                }
+                let gap = sides
+                    .iter()
+                    .map(|(n, d)| d - dot(*n, p))
+                    .fold(f64::INFINITY, f64::min);
+                assert!(gap > 0.2 - 1e-9, "{shape:?} {deg}: gap {gap}");
+            }
+        }
+        let steep = ConnectorSpec {
+            tilt: crate::tilt::tilt_vector(46.0, 0.0),
+            ..Default::default()
+        };
+        assert!(matches!(steep.validate(), Err(SpecError::Tilt { .. })));
+    }
+
+    #[test]
+    fn an_upright_spec_is_unchanged_by_the_tilt_support() {
+        let spec = ConnectorSpec::default();
+        assert!(!spec.is_tilted() && spec.tilt_stretch() == 1.0);
+        let frame = Frame::xy(1.0);
+        let p = Placement {
+            pos: [2.0, 3.0],
+            rotation: 0.4,
+        };
+        let solids = build_solids(&spec, &frame, &p).unwrap();
+        let plain = to_world(
+            &socket_local(&spec, 0.4, TOOL_OVERSHOOT_MM, Side::SocketPart).unwrap(),
+            &frame,
+            p.pos,
+        );
+        assert_eq!(solids.socket_b, plain);
     }
 }

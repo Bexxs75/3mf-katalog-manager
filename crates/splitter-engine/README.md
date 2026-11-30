@@ -408,6 +408,24 @@ Drehung in Radiant. Leere manuelle Listen, doppelte Cap-Paare und Kollisionen si
 Fehler. Die automatische Platzierung darf die angefragte Anzahl nicht still
 unterschreiten. Tiefenprüfung erfolgt bei der Anwendung gegen die aktuellen Teile.
 
+**Schräge Verbinder** (Fähigkeit `connector_tilt` in `capabilities.features`):
+`"axis":"tilted"` neigt Zapfen und Dübel (nicht die Leiste) für dünne, schräg
+wachsende Teile. Ohne `tiltDeg` folgt die Achse dem Teil: Richtung von der Mitte
+des Querschnitts von A eine Lochtiefe (plus Wand) vor der Fläche zur Mitte des
+Querschnitts von B dahinter, höchstens 45° zur Normalen. Mit `"tiltDeg": 0…45`
+gilt dieser Winkel, die Richtung folgt dem Teil. Passt ein Loch so nicht, probiert
+die Engine weitere Neigungen (5°-Schritte, 15°-Richtungen, die nächstliegenden
+zuerst) und nimmt die erste, bei der alle Löcher die Wand in beiden Teilen
+einhalten; sonst `connector_collision`. Die Körper sind geschert: Querschnitte
+bleiben parallel zur Schnittfläche, in Neigungsrichtung um `1/cos` gestreckt, so
+dass Durchmesser und Spiel quer zur Achse dem Nennmaß entsprechen; die Wand der
+Tiefenprüfung wird ebenso um `1/cos` vergrößert. `lengthMm` bleibt die Tiefe
+entlang der Normalen. Ältere Engines kennen die Felder nicht (unbekannte Felder
+werden abgelehnt) – Aufrufer senden sie nur, wenn die Fähigkeit gemeldet ist.
+`plan_connectors` liefert je Paar zusätzlich `tiltDeg` (0 = senkrecht) und bei
+schrägen Verbindern `axis` (Einheitsvektor von A nach B, Modellkoordinaten).
+Ungültiger Winkel: `invalid_connector_tilt`.
+
 Anwendung ausschließlich über `ManifoldAdapter`/`BooleanOps`. Ergebnis:
 `parts: [{file, objectId, dowel, watertight, volumeMm3}]`.
 `part-01.3mf` = A, `part-02.3mf` = B, bei `body` je Verbinder eine zusätzliche
@@ -417,7 +435,7 @@ Teile und alle Dübel werden vor dem Schreiben topologisch geprüft.
 
 Fehler: `cap_pairs_required`, `cap_not_found`, `cap_pair_mismatch`,
 `cap_geometry_mismatch`, `connector_object_ambiguous`, `connector_face_too_small`,
-`connector_collision`, `connector_boolean_failed`,
+`connector_collision`, `connector_boolean_failed`, `invalid_connector_tilt`,
 `connector_input_not_watertight`, `connector_result_not_watertight`; ohne Backend
 `unsupported` / `manifold_unavailable`. Fehlende/unbekannte Argumente liefern
 `bad_request` mit `invalid_arguments`.

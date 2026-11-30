@@ -495,6 +495,7 @@ impl Session {
             formats: vec!["stl".into(), "3mf".into()],
             commands,
             geometry: geometry::backend().map(|backend| backend.info()),
+            features: vec![splitter_protocol::FEATURE_CONNECTOR_TILT.into()],
         }
     }
 

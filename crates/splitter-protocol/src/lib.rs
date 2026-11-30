@@ -393,7 +393,14 @@ pub struct Capabilities {
     pub commands: Vec<String>,
     /// The plugged-in geometry module; `None` while the engine is only the frame.
     pub geometry: Option<GeometryInfo>,
+    /// Optional abilities of commands, such as [`FEATURE_CONNECTOR_TILT`]. Older engines send none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
+
+/// Feature an engine lists in [`Capabilities::features`] when `add_connectors` and
+/// `plan_connectors` take `axis` and `tiltDeg` and report the axes of the planned connectors.
+pub const FEATURE_CONNECTOR_TILT: &str = "connector_tilt";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PathArgs {

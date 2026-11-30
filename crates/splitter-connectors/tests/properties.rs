@@ -119,6 +119,7 @@ fn spec_strategy() -> impl Strategy<Value = (ConnectorSpec, f64)> {
                     chamfer_mm: 0.0,
                     clearance,
                     segments,
+                    tilt: [0.0, 0.0],
                 };
                 spec.chamfer_mm = chamfer_fraction * spec.max_chamfer();
                 spec.validate().unwrap();

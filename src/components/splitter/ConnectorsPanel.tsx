@@ -3,7 +3,7 @@ import { useT } from '../../i18n/LanguageContext';
 import { platesOf, runSplitOp, type ConnectorSourcePart, type SplitOutput } from '../../lib/api/splitter';
 import { toAppError, type AppError } from '../../lib/errors';
 import {
-  autoSize, connectorSettings, extentAlong, facePairs, FIT_CLEARANCE_MM, markersOf, requestParts,
+  autoSize, connectorSettings, extentAlong, facePairs, FIT_CLEARANCE_MM, markersOf, maxTiltDeg, MAX_TILT_DEG, requestParts,
   type ConnectorChoice, type ConnectorFit, type ConnectorKind, type ConnectorMarker,
 } from '../../lib/connectorPlan';
 import { extentOnBed, rowsOf3mf } from '../../lib/fitPlanView';
@@ -17,7 +17,7 @@ import { fileResult, OperationStatus, SplitErrorText, useSplitOperation, type Te
 /** Waits this long after the last change before asking the engine for the positions again. */
 const PLAN_DELAY_MS = 350;
 
-type Plan = { status: 'idle' } | { status: 'running' } | { status: 'ready'; markers: ConnectorMarker[]; faces: number } | { status: 'failed'; error: AppError };
+type Plan = { status: 'idle' } | { status: 'running' } | { status: 'ready'; markers: ConnectorMarker[]; faces: number; tiltDeg: number } | { status: 'failed'; error: AppError };
 
 export const KINDS: { id: ConnectorKind; label: TextKey; hint: TextKey; icon: ReactNode }[] = [
   { id: 'pin', label: 'splitConnKindPin', hint: 'splitConnKindPinHint', icon: <>
@@ -42,8 +42,10 @@ export const tile = 'flex gap-2 items-start p-2 rounded-[3px] border border-[var
  * as three steps, the size taken from the faces. Everything else waits under "Advanced". While the
  * panel is open, the engine plans the positions and the preview shows them before anything is cut.
  */
-export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, active = true, onMarkers }: ToolProps & {
+export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, active = true, onMarkers, canTilt = false }: ToolProps & {
   source: SplitOutput | null; onPlane: () => void;
+  /** The engine can tilt connectors (`connector_tilt`); older engines reject the fields, so without it they are never sent. */
+  canTilt?: boolean;
   /** Plan only while the panel is shown; a hidden panel must not occupy the engine. */
   active?: boolean;
   onMarkers?: (markers: ConnectorMarker[] | null) => void;
@@ -74,6 +76,9 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   const [area, setArea] = useState(4);
   const [wall, setWall] = useState(1.2);
   const [spacing, setSpacing] = useState(2);
+  const [tilted, setTilted] = useState(false);
+  const [tiltAuto, setTiltAuto] = useState(true);
+  const [tilt, setTilt] = useState(20);
   useEffect(() => { setExcluded(new Set()); }, [source]);
 
   const pairs = allPairs.filter(pair => !excluded.has(pair.capA));
@@ -89,6 +94,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   // Clearances follow the fit until the user types an own value.
   const choice: ConnectorChoice = {
     kind, fit, shape, withRim, count: autoCount ? { kind: 'area', cm2: area } : { kind: 'fixed', count }, minWallMm: wall, minSpacingMm: spacing,
+    axis: canTilt && tilted ? 'tilted' : 'normal', tiltDeg: tiltAuto ? null : Number.isFinite(tilt) ? tilt : 0,
     custom: customSize ? custom : { clearanceMm: custom.clearanceMm, axialClearanceMm: custom.axialClearanceMm },
   };
   const settings = connectorSettings(choice, auto);
@@ -119,8 +125,8 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
       job.then(response => {
         if (!current || !response) return;
         const plan = { pairs: response.result?.pairs ?? [] };
-        const markers = markersOf(plan, request.spec.sizeMm);
-        setPlan({ status: 'ready', markers, faces: plan.pairs.length });
+        const markers = markersOf(plan, request.spec.sizeMm, request.spec.lengthMm);
+        setPlan({ status: 'ready', markers, faces: plan.pairs.length, tiltDeg: maxTiltDeg(plan) });
         onMarkersRef.current?.(markers);
       }, error => {
         if (!current) return;
@@ -154,6 +160,7 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
   ].filter(Boolean).join(' · ');
   const setValue = (key: keyof ConnectorChoice['custom']) => (value: number) => setCustom(previous => ({ ...previous, [key]: value }));
   const partName = (index: number) => t('splitSimplePart').replace('{0}', String('files' in source ? source.files.indexOf(parts[index].file) + 1 : index + 1));
+  const showTilt = canTilt && kind !== 'rim';
   const clearance = settings.spec.clearanceMm;
   const axial = settings.spec.axialClearanceMm ?? clearance;
 
@@ -186,13 +193,38 @@ export function ConnectorsPanel({ fileId, onResult, onBusy, source, onPlane, act
           </div>
           <p className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitConnFitNote')}</p>
         </fieldset>
+        {showTilt && <fieldset className="border-0 p-0 m-0 min-w-0">
+          <legend className="mb-1 font-semibold">{t('splitConnAxis')}</legend>
+          <div className="flex flex-wrap gap-2">
+            {([false, true] as const).map(isTilted => <label key={String(isTilted)} className={`${tile} flex-1 min-w-[8rem] flex-col !gap-0`}>
+              <input type="radio" className="sr-only" name={`${id}-axis`} checked={tilted === isTilted} aria-labelledby={`${id}-axis-${isTilted}-name`} aria-describedby={`${id}-axis-${isTilted}`} onChange={() => setTilted(isTilted)} />
+              <span id={`${id}-axis-${isTilted}-name`} className="font-semibold">{t(isTilted ? 'splitConnAxisTilted' : 'splitConnAxisNormal')}</span>
+              <span id={`${id}-axis-${isTilted}`} className="text-caption text-[var(--ink-2)]">{t(isTilted ? 'splitConnAxisTiltedHint' : 'splitConnAxisNormalHint')}</span>
+            </label>)}
+          </div>
+          {tilted && <div className="space-y-1 mt-2">
+            <label className="flex gap-2"><input type="radio" name={`${id}-tilt`} checked={tiltAuto} onChange={() => setTiltAuto(true)} />{t('splitConnTiltAuto')}</label>
+            <label className="flex gap-2"><input type="radio" name={`${id}-tilt`} checked={!tiltAuto} onChange={() => setTiltAuto(false)} />{t('splitConnTiltFixed')}</label>
+            {!tiltAuto && <div className="space-y-1 pl-6">
+              <input type="range" className="w-full accent-[var(--accent)]" min={0} max={MAX_TILT_DEG} step={5} value={Number.isFinite(tilt) ? Math.min(MAX_TILT_DEG, Math.max(0, tilt)) : 0}
+                aria-label={t('splitConnTiltAngle')} onChange={e => setTilt(e.target.valueAsNumber)} />
+              <NumberField label={t('splitConnTiltAngle')} value={tilt} onChange={setTilt} min={0} max={MAX_TILT_DEG} step={1} unit="°" />
+            </div>}
+          </div>}
+        </fieldset>}
         {ready && <p className="m-0">{t(customSize ? 'splitConnCustomSize' : 'splitConnAutoSize').replace('{0}', sizeText)}</p>}
         {ready && <div aria-live="polite" className="min-h-5">
           {plan.status === 'running' && <p role="status" className="m-0 text-[var(--ink-2)]">{t('splitConnPlanning')}</p>}
           {plan.status === 'ready' && <p role="status" className="m-0">{kind === 'rim'
             ? t('splitConnPlanRim').replace('{0}', String(plan.faces))
             : t('splitConnPlanCount').replace('{0}', String(plan.markers.length)).replace('{1}', String(plan.faces))}</p>}
+          {plan.status === 'ready' && plan.tiltDeg > 0.5 && <p role="status" className="m-0">{t(tiltAuto ? 'splitConnPlanTilt' : 'splitConnPlanTiltFixed').replace('{0}', String(Math.round(plan.tiltDeg)))}</p>}
+          {plan.status === 'ready' && plan.tiltDeg > 0.5 && (kind === 'dowel' || plan.tiltDeg > 30) && <p role="note" className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t(kind === 'dowel' ? 'splitConnTiltDowelNote' : 'splitConnTiltPinNote')}</p>}
           {plan.status === 'failed' && <p role="alert" className="m-0 text-[var(--crit)] break-words">{refused && <>{t('splitConnPlanFailed')} </>}<SplitErrorText error={plan.error} /></p>}
+          {plan.status === 'failed' && canTilt && showTilt && !tilted && plan.error.message === 'splitterFailed' && plan.error.params?.[0] === 'splitterErrConnectorCollision' && <div className="mt-1 space-y-1">
+            <p className="m-0 text-[var(--ink-2)]">{t('splitConnTryTiltHint')}</p>
+            <button type="button" className={catalogActionButton} onClick={() => { setTilted(true); setTiltAuto(true); }}>{t('splitConnTryTilt')}</button>
+          </div>}
         </div>}
         <details className="rounded-[3px] border border-[var(--line)] px-2 py-1 [&[open]]:pb-3">
           <summary className="cursor-pointer py-1 font-semibold">{t('splitConnAdvanced')}</summary>

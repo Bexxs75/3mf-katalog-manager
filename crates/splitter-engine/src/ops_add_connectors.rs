@@ -87,6 +87,7 @@ fn spec(s: &wire::ConnectorSpec) -> Result<c::ConnectorSpec, EngineError> {
         chamfer_mm: s.chamfer_mm,
         clearance: c::Clearance::lateral_axial(s.clearance_mm, axial),
         segments: s.segments,
+        tilt: [0.0, 0.0],
     };
     spec.validate()
         .map_err(|_| ops_mesh::bad("invalid_connector_spec"))?;
@@ -165,6 +166,9 @@ struct Settings {
     params: c::PlacementParams,
     /// The printer, when parts lie on the bed and have to be laid on it again.
     bed: Option<Bed>,
+    axis: wire::ConnectorAxis,
+    /// Tilted axes: the angle asked for, degrees; `None` follows the part.
+    tilt_deg: Option<f64>,
 }
 
 struct Bed {
@@ -229,6 +233,12 @@ fn settings(args: &wire::AddConnectorsArgs) -> Result<Settings, EngineError> {
     if !connectors && rim.is_none() {
         return Err(ops_mesh::bad("invalid_connector_spec"));
     }
+    if args
+        .tilt_deg
+        .is_some_and(|d| !d.is_finite() || !(0.0..=c::consts::MAX_TILT_DEG).contains(&d))
+    {
+        return Err(ops_mesh::bad("invalid_connector_tilt"));
+    }
     let count = match args.count {
         wire::ConnectorCount::Fixed { count } if count > 0 && count <= 64 => {
             c::CountRule::Fixed(count)
@@ -255,6 +265,8 @@ fn settings(args: &wire::AddConnectorsArgs) -> Result<Settings, EngineError> {
         connectors,
         params,
         bed: bed_of(args)?,
+        axis: args.axis,
+        tilt_deg: args.tilt_deg,
     })
 }
 
@@ -471,20 +483,36 @@ fn placement_blocked(part: usize) -> EngineError {
     ops_mesh::failed("connector_placement_blocked").param("part", part)
 }
 
-/// Connector positions on one face pair, the same for planning and for the real run.
+/// Connector positions of `spec` on one face pair, the same for planning and for the real run.
 fn placements(
     face: &Face,
     pair: &wire::ConnectorPair,
     s: &Settings,
+    spec: &c::ConnectorSpec,
 ) -> Result<Vec<c::Placement>, EngineError> {
-    // Connectors stay inside the ridge, so they are placed on the face without its rim zone.
-    let (ra_c, rb_c) = match &s.rim {
+    let (ra_c, rb_c) = connector_regions(face, s)?;
+    placements_in(&ra_c, &rb_c, pair, s, spec)
+}
+
+/// Both faces of a pair without the rim zone: connectors stay inside the ridge.
+fn connector_regions(face: &Face, s: &Settings) -> Result<(c::Region2, c::Region2), EngineError> {
+    Ok(match &s.rim {
         Some(r) => (
             c::offset_inward(&face.ra, r.reach_mm()).map_err(rim_failure)?,
             c::offset_inward(&face.rb, r.reach_mm()).map_err(rim_failure)?,
         ),
         None => (face.ra.clone(), face.rb.clone()),
-    };
+    })
+}
+
+/// [`placements`] on faces already reduced by [`connector_regions`].
+fn placements_in(
+    ra_c: &c::Region2,
+    rb_c: &c::Region2,
+    pair: &wire::ConnectorPair,
+    s: &Settings,
+    spec: &c::ConnectorSpec,
+) -> Result<Vec<c::Placement>, EngineError> {
     let mut placements = Vec::new();
     if !s.connectors {
     } else if let Some(manual) = &pair.positions {
@@ -496,21 +524,19 @@ fn placements(
                 pos: p.pos,
                 rotation: p.rotation,
             };
-            for region in [&ra_c, &rb_c] {
-                c::check_manual(region, &s.spec, &s.params, &placements, candidate, &|_| {
-                    true
-                })
-                .map_err(|e| match e {
-                    c::PlacementError::TooCloseToConnector { .. } => {
-                        ops_mesh::failed("connector_collision")
-                    }
-                    _ => ops_mesh::failed("connector_face_too_small"),
-                })?;
+            for region in [ra_c, rb_c] {
+                c::check_manual(region, spec, &s.params, &placements, candidate, &|_| true)
+                    .map_err(|e| match e {
+                        c::PlacementError::TooCloseToConnector { .. } => {
+                            ops_mesh::failed("connector_collision")
+                        }
+                        _ => ops_mesh::failed("connector_face_too_small"),
+                    })?;
             }
             placements.push(candidate);
         }
     } else {
-        let placed = c::place_auto(&ra_c, &s.spec, &s.params)
+        let placed = c::place_auto(ra_c, spec, &s.params)
             .map_err(|_| ops_mesh::bad("invalid_connector_spec"))?;
         if placed.placements.len() != placed.requested || placed.placements.is_empty() {
             return Err(ops_mesh::failed("connector_face_too_small"));
@@ -518,12 +544,81 @@ fn placements(
         placements = placed.placements;
         let mut checked = Vec::new();
         for &p in &placements {
-            c::check_manual(&rb_c, &s.spec, &s.params, &checked, p, &|_| true)
+            c::check_manual(rb_c, spec, &s.params, &checked, p, &|_| true)
                 .map_err(|_| ops_mesh::failed("connector_face_too_small"))?;
             checked.push(p);
         }
     }
     Ok(placements)
+}
+
+/// Whether every socket keeps `min_wall_mm` to the other surfaces of its part (both parts for
+/// loose dowels).
+fn sockets_fit(
+    face: &Face,
+    spec: &c::ConnectorSpec,
+    placements: &[c::Placement],
+    ma: &Mesh,
+    mb: &Mesh,
+    min_wall_mm: f64,
+) -> Result<bool, EngineError> {
+    for p in placements {
+        let mut sides = vec![(c::Side::SocketPart, mb)];
+        if spec.peg == c::PegKind::Body {
+            sides.push((c::Side::PegPart, ma));
+        }
+        for (side, part) in sides {
+            if !c::depth_clear(part, &face.frame, spec, p, side, min_wall_mm)
+                .map_err(|_| ops_mesh::bad("invalid_connector_spec"))?
+            {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// The connector spec of one face (with its tilt) and the positions on it. Perpendicular
+/// connectors are placed as always; tilted ones lean along the parts first and, when their
+/// sockets do not fit that way, try the other tilts (or directions of the asked angle) until
+/// every socket stays inside both parts.
+fn layout(
+    face: &Face,
+    pair: &wire::ConnectorPair,
+    s: &Settings,
+    ma: &Mesh,
+    mb: &Mesh,
+    min_wall_mm: f64,
+    cancel: &AtomicBool,
+) -> Result<(c::ConnectorSpec, Vec<c::Placement>), EngineError> {
+    if !s.connectors || s.axis == wire::ConnectorAxis::Normal {
+        return Ok((s.spec, placements(face, pair, s, &s.spec)?));
+    }
+    let depth = s.spec.socket_depth() + min_wall_mm;
+    let preferred = c::tilt::centerline_tilt(ma, mb, &face.frame, &face.ra, depth);
+    let (ra_c, rb_c) = connector_regions(face, s)?;
+    let mut refused: Option<EngineError> = None;
+    let mut collided = false;
+    for tilt in c::tilt::tilt_candidates(preferred, s.tilt_deg) {
+        jobs::check_cancel(cancel)?;
+        let spec = c::ConnectorSpec { tilt, ..s.spec };
+        match placements_in(&ra_c, &rb_c, pair, s, &spec) {
+            Ok(p) => {
+                if sockets_fit(face, &spec, &p, ma, mb, min_wall_mm)? {
+                    return Ok((spec, p));
+                }
+                collided = true;
+            }
+            Err(e) => {
+                refused.get_or_insert(e);
+            }
+        }
+    }
+    Err(if collided {
+        ops_mesh::failed("connector_collision")
+    } else {
+        refused.unwrap_or_else(|| ops_mesh::failed("connector_face_too_small"))
+    })
 }
 
 /// Whether part B keeps enough material behind the groove of a rim.
@@ -591,20 +686,10 @@ fn plan_loaded(
     let mut pairs = Vec::new();
     for (pair, face) in args.pairs.iter().zip(&faces) {
         jobs::check_cancel(cancel)?;
-        let placements = placements(face, pair, s)?;
         let (ma, mb) = (&meshes[&face.a], &meshes[&face.b]);
-        for p in &placements {
-            let mut sides = vec![(c::Side::SocketPart, mb)];
-            if s.spec.peg == c::PegKind::Body {
-                sides.push((c::Side::PegPart, ma));
-            }
-            for (side, part) in sides {
-                if !c::depth_clear(part, &face.frame, &s.spec, p, side, args.min_wall_mm)
-                    .map_err(|_| ops_mesh::bad("invalid_connector_spec"))?
-                {
-                    return Err(ops_mesh::failed("connector_collision"));
-                }
-            }
+        let (spec, placements) = layout(face, pair, s, ma, mb, args.min_wall_mm, cancel)?;
+        if !sockets_fit(face, &spec, &placements, ma, mb, args.min_wall_mm)? {
+            return Err(ops_mesh::failed("connector_collision"));
         }
         if let Some(r) = &s.rim {
             if !rim_depth_fits(mb, &face.frame, r, args.min_wall_mm) {
@@ -617,11 +702,15 @@ fn plan_loaded(
             entry.faces.insert(face.cap_a.as_str());
             if s.connectors && s.spec.peg == c::PegKind::Partial {
                 // The peg tip with its cross-section, a little wider for square pegs.
-                let r = 0.75 * s.spec.size_mm;
+                let r = 0.75 * s.spec.size_mm * spec.tilt_stretch();
+                let l = spec.length_mm;
                 for p in &placements {
                     for d in [[0.0, 0.0], [r, 0.0], [-r, 0.0], [0.0, r], [0.0, -r]] {
-                        let at = [p.pos[0] + d[0], p.pos[1] + d[1]];
-                        entry.tips.push(face.frame.to_world(at, s.spec.length_mm));
+                        let at = [
+                            p.pos[0] + d[0] + spec.tilt[0] * l,
+                            p.pos[1] + d[1] + spec.tilt[1] * l,
+                        ];
+                        entry.tips.push(face.frame.to_world(at, l));
                     }
                 }
             }
@@ -639,6 +728,10 @@ fn plan_loaded(
                 .map(|p| face.frame.to_world(p.pos, 0.0))
                 .collect(),
             normal: face.frame.n,
+            axis: spec
+                .is_tilted()
+                .then(|| c::tilt::axis(&face.frame, spec.tilt)),
+            tilt_deg: spec.tilt_deg(),
         });
     }
     if let Some(b) = &s.bed {
@@ -776,9 +869,12 @@ pub(crate) fn run(
     progress.set_stage("connectors");
     for (i, (pair, face)) in args.pairs.iter().zip(&faces).enumerate() {
         jobs::check_cancel(cancel)?;
-        let placements = placements(face, pair, &s)?;
+        let (spec, placements) = {
+            let (ma, mb) = (&parts[&face.a].mesh, &parts[&face.b].mesh);
+            layout(face, pair, &s, ma, mb, args.min_wall_mm, cancel)?
+        };
         if s.connectors
-            && s.spec.peg == c::PegKind::Body
+            && spec.peg == c::PegKind::Body
             && dowels.len() + placements.len() + args.parts.len() > splitter_protocol::MAX_PARTS
         {
             return Err(EngineError::new(splitter_protocol::ErrorKind::TooManyParts));
@@ -795,7 +891,7 @@ pub(crate) fn run(
                 ma,
                 mb,
                 &face.frame,
-                &s.spec,
+                &spec,
                 &placements,
                 &c::ApplyOptions {
                     min_wall_mm: args.min_wall_mm,

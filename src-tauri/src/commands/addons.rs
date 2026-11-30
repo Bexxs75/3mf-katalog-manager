@@ -29,6 +29,8 @@ pub struct EngineInfoDto {
     pub commands: Vec<String>,
     /// Name of the geometry module, `None` while the engine is the frame only.
     pub geometry: Option<String>,
+    /// Optional abilities of commands (for example tilted connectors); empty for older engines.
+    pub features: Vec<String>,
     pub ping_ms: u64,
 }
 
@@ -173,6 +175,7 @@ pub fn splitter_engine_info(
         geometry: capabilities
             .geometry
             .map(|g| format!("{} {}", g.name, g.version)),
+        features: capabilities.features,
         ping_ms,
     })
 }

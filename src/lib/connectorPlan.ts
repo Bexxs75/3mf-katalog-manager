@@ -33,6 +33,8 @@ export function facePairs(parts: ConnectorSourcePart[]): FacePair[] {
 export interface AutoSize { sizeMm: number; lengthMm: number; rimWidthMm: number; rimHeightMm: number; rimEdgeMm: number }
 
 const half = (v: number) => Math.round(v * 2) / 2;
+/** Largest angle the engine accepts for a tilted connector. */
+export const MAX_TILT_DEG = 45;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /**
@@ -66,6 +68,10 @@ export interface ConnectorChoice {
   count: { kind: 'area'; cm2: number } | { kind: 'fixed'; count: number };
   minWallMm: number;
   minSpacingMm: number;
+  /** Pegs and dowels only: along the face normal, or tilted to follow a slanted part. */
+  axis: 'normal' | 'tilted';
+  /** For `tilted`: a fixed angle in degrees, or null to let the engine choose. */
+  tiltDeg: number | null;
 }
 
 export type ConnectorSettings = Omit<SplitOpArgs['add_connectors'], 'parts' | 'pairs'>;
@@ -79,26 +85,34 @@ export function connectorSettings(choice: ConnectorChoice, auto: AutoSize): Conn
   return {
     spec: { shape: choice.kind === 'rim' ? 'none' : choice.shape, peg: choice.kind === 'dowel' ? 'body' : 'partial', sizeMm: value.sizeMm, lengthMm: value.lengthMm, clearanceMm, axialClearanceMm },
     count: choice.count, minWallMm: choice.minWallMm, minSpacingMm: choice.minSpacingMm,
+    ...(choice.kind !== 'rim' && choice.axis === 'tilted' && { axis: 'tilted' as const, ...(choice.tiltDeg !== null && { tiltDeg: clamp(choice.tiltDeg, 0, MAX_TILT_DEG) }) }),
     ...(rim && { rim: { widthMm: value.rimWidthMm, heightMm: value.rimHeightMm, edgeDistanceMm: value.rimEdgeMm, clearanceMm, axialClearanceMm } }),
   };
 }
 
 /** The engine's answer to `plan_connectors`. */
-export interface ConnectorPlan { pairs: { capA: string; capB: string; points: Vec3[]; normal: Vec3 }[] }
+export interface ConnectorPlan { pairs: { capA: string; capB: string; points: Vec3[]; normal: Vec3; axis?: Vec3; tiltDeg?: number }[] }
 
-/** A connector as the preview draws it: a disc of its real size on the cut face. */
-export interface ConnectorMarker { point: Vec3; normal: Vec3; radiusMm: number }
+/** A connector as the preview draws it: a disc of its real size on the cut face, plus its axis when tilted. */
+export interface ConnectorMarker { point: Vec3; normal: Vec3; radiusMm: number; axis?: Vec3; lengthMm?: number }
 
-export function markersOf(plan: ConnectorPlan, sizeMm: number): ConnectorMarker[] {
-  return plan.pairs.flatMap(pair => pair.points.map(point => ({ point, normal: pair.normal, radiusMm: sizeMm / 2 })));
+/** `lengthMm`: depth per side; with a tilted axis the preview draws the peg's line that long. */
+export function markersOf(plan: ConnectorPlan, sizeMm: number, lengthMm?: number): ConnectorMarker[] {
+  return plan.pairs.flatMap(pair => pair.points.map(point => ({
+    point, normal: pair.normal, radiusMm: sizeMm / 2,
+    ...(pair.axis && { axis: pair.axis, ...(lengthMm !== undefined && { lengthMm }) }),
+  })));
 }
+
+/** The largest tilt of a plan in degrees (0 when every connector is straight or the engine sends no angle). */
+export const maxTiltDeg = (plan: ConnectorPlan): number => Math.max(0, ...plan.pairs.map(pair => pair.tiltDeg ?? 0));
 
 /** The caps as the engine wants them (the fit planner adds a display label the engine rejects). */
 export const plainCaps = (caps: CapInfo[]): CapInfo[] => caps.map(cap => { const { label: _label, ...plain } = cap as CapInfo & { label?: string }; return plain; });
 
 /** The default choice of the connector step for a kind and a fit, with everything else automatic. */
 export const simpleChoice = (kind: ConnectorKind, fit: ConnectorFit): ConnectorChoice => ({
-  kind, fit, shape: 'cylinder', withRim: false, custom: {}, count: { kind: 'area', cm2: 4 }, minWallMm: 1.2, minSpacingMm: 2,
+  kind, fit, shape: 'cylinder', withRim: false, custom: {}, count: { kind: 'area', cm2: 4 }, minWallMm: 1.2, minSpacingMm: 2, axis: 'normal', tiltDeg: null,
 });
 
 /** The parts of a fit result as the connector step takes them: model-space caps and where each lies on the bed. */
