@@ -348,6 +348,22 @@ async fn csrf_origin_hosts_methods_json_and_body_limits() {
             status
         );
     }
+    // Sign-in through a host (or port) missing from KATALOG_ALLOWED_HOSTS is 421, not 403 (#129).
+    let login = raw(
+        &f.app,
+        "POST",
+        "/api/login",
+        Body::from(json!({"username": "a", "password": "b"}).to_string()),
+        &[
+            ("host", "localhost:8443"),
+            ("origin", "http://localhost:8443"),
+            ("content-type", "application/json"),
+        ],
+        "a",
+    )
+    .await;
+    assert_eq!(login.0, 421);
+    assert_eq!(login.2["message"], "webHostNotAllowed");
     assert_eq!(
         raw(
             &f.app,

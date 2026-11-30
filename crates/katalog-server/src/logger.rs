@@ -10,7 +10,11 @@ fn enabled_level(level: Level) -> bool {
 }
 
 fn format_line(level: Level, target: &str, text: &str) -> String {
-    let label = if level == Level::Error { "ERROR" } else { "WARN" };
+    let label = if level == Level::Error {
+        "ERROR"
+    } else {
+        "WARN"
+    };
     format!("{label} [{target}] {text}")
 }
 
@@ -21,7 +25,10 @@ impl Log for StderrLogger {
 
     fn log(&self, record: &Record) {
         if self.enabled(record.metadata()) {
-            eprintln!("{}", format_line(record.level(), record.target(), &record.args().to_string()));
+            eprintln!(
+                "{}",
+                format_line(record.level(), record.target(), &record.args().to_string())
+            );
         }
     }
 
@@ -53,7 +60,13 @@ mod tests {
 
     #[test]
     fn line_format_names_level_and_target() {
-        assert_eq!(format_line(Level::Warn, "import", "could not read"), "WARN [import] could not read");
-        assert_eq!(format_line(Level::Error, "trash", "failed"), "ERROR [trash] failed");
+        assert_eq!(
+            format_line(Level::Warn, "import", "could not read"),
+            "WARN [import] could not read"
+        );
+        assert_eq!(
+            format_line(Level::Error, "trash", "failed"),
+            "ERROR [trash] failed"
+        );
     }
 }

@@ -842,7 +842,8 @@ mod tests {
     /// Issue #121: the name only has minute precision. Two removals in the same minute must not
     /// replace each other, and the retention rule (newest `KEEP`) must count the `_<n>` names.
     #[test]
-    fn removal_backups_of_the_same_minute_do_not_overwrite_each_other_and_are_counted_by_the_rotation() {
+    fn removal_backups_of_the_same_minute_do_not_overwrite_each_other_and_are_counted_by_the_rotation(
+    ) {
         let stem_of = minute_stamp_of;
         // The clock may roll over to the next minute mid-test; then the scenario is not the one under test, so try again.
         for attempt in 0..5 {
@@ -868,13 +869,28 @@ mod tests {
             }
 
             // Same minute: four different names (plain, _2, _3, _4), all valid removal-backup names.
-            let names: Vec<String> = all.iter().map(|path| path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+            let names: Vec<String> = all
+                .iter()
+                .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
             let base = names[0].trim_end_matches(".zip").to_string();
-            assert_eq!(names, [format!("{base}.zip"), format!("{base}_2.zip"), format!("{base}_3.zip"), format!("{base}_4.zip")]);
-            assert!(names.iter().all(|name| is_removal_backup(name)), "{names:?}");
+            assert_eq!(
+                names,
+                [
+                    format!("{base}.zip"),
+                    format!("{base}_2.zip"),
+                    format!("{base}_3.zip"),
+                    format!("{base}_4.zip")
+                ]
+            );
+            assert!(
+                names.iter().all(|name| is_removal_backup(name)),
+                "{names:?}"
+            );
 
             // Rotation: five archives were there (older minute + four of this minute), the newest KEEP stay.
-            let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap()
+            let mut left: Vec<String> = std::fs::read_dir(&dir)
+                .unwrap()
                 .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
                 .filter(|name| is_removal_backup(name))
                 .collect();
@@ -906,7 +922,11 @@ mod tests {
                 continue;
             }
             assert_ne!(first, second);
-            assert_eq!(std::fs::read(&first).unwrap(), before, "the earlier archive must stay byte-identical");
+            assert_eq!(
+                std::fs::read(&first).unwrap(),
+                before,
+                "the earlier archive must stay byte-identical"
+            );
             std::fs::remove_dir_all(&dir).unwrap();
             return;
         }
