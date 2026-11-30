@@ -10,10 +10,10 @@ import type { DisplayPreference } from '../hooks/useDisplayPreference';
 import { resolveDisplayImage } from '../lib/resolveDisplayImage';
 import { commonTags, favoriteFlips, memberTitle, notQueued, panelSummary, printStatusFlips, type PanelMember } from '../lib/bundlePanel';
 import { tagLabel } from '../lib/autoTags';
-import { modelFileType } from '../lib/stlExport';
 import type { BundleCard } from '../lib/bundles';
-import type { ModelFile, ModelImages } from '../types';
+import type { ModelFile } from '../types';
 import { useBundleText } from './BundleCardParts';
+import { BundleMembers } from './BundleMembers';
 import { Icon } from './Icon';
 import { LicenseEditor } from './LicenseEditor';
 import { TagInput } from './TagInput';
@@ -52,22 +52,6 @@ const PRIMARY = BUTTON.replace('bg-[var(--panel)] text-[var(--ink-2)]', 'bg-[var
 const SECTION = 'border-t border-[var(--line)] px-4 pt-3.5 pb-3';
 const HEADING = 'm-0 text-caption font-semibold uppercase tracking-[0.07em] text-[var(--ink-3)]';
 const ROW = 'flex items-baseline gap-3 py-1.5 border-b border-[var(--line)] text-small';
-
-function StatusPill({ printed }: { printed: boolean }) {
-  const t = useT();
-  return <span className={`flex-none inline-flex items-center h-[22px] px-2 rounded-full border text-caption font-semibold ${printed
-    ? 'border-[var(--good)] bg-[var(--good-soft)] text-[var(--good)]'
-    : 'border-[var(--line-strong)] bg-[var(--panel-2)] text-[var(--ink-2)]'}`}>
-    {printed ? t('printStatusPrinted') : t('printStatusNotPrinted')}
-  </span>;
-}
-
-function MemberThumb({ model, displayPreference, images }: { model: ModelFile; displayPreference: DisplayPreference; images: ModelImages | undefined }) {
-  const source = resolveDisplayImage(model, displayPreference, images);
-  return <span aria-hidden="true" className="relative flex-none w-10 h-10 rounded border border-[var(--line)] bg-[var(--plate)] overflow-hidden">
-    {source && <img draggable={false} src={source} alt="" className="absolute inset-0 w-full h-full object-cover" />}
-  </span>;
-}
 
 /** Panel of a bundle card: members, combined values and the actions that reach every member. */
 export function BundlePanel({ card, members, allTags, displayPreference, actions, onOpenMember, onSetPrinted, onSetFavorite, onAddTag, onSetLicense, onQueue }: Props) {
@@ -156,7 +140,7 @@ export function BundlePanel({ card, members, allTags, displayPreference, actions
       <div className="relative aspect-[4/3] mt-3 bg-[var(--plate)] border-y border-[var(--line)] overflow-hidden">
         {(() => {
           const source = resolveDisplayImage(titleModel, displayPreference, images.get(titleModel.id));
-          return source ? <img draggable={false} src={source} alt="" className="absolute inset-0 w-full h-full object-contain" />
+          return source ? <img draggable={false} src={source} alt={t('bundlePanelPictureAlt').replace('{name}', displayName(bundle.name))} className="absolute inset-0 w-full h-full object-contain" />
             : <div className="absolute inset-0 grid place-items-center"><div className="w-[52px] h-[52px] border border-dashed border-[var(--line-strong)] rotate-45" /></div>;
         })()}
       </div>
@@ -176,28 +160,10 @@ export function BundlePanel({ card, members, allTags, displayPreference, actions
 
       <section className={SECTION} aria-labelledby={`${askId}-members`}>
         <h3 id={`${askId}-members`} className={HEADING}>{t('bundleMembers')}</h3>
-        <ul className="list-none m-0 mt-2 p-0 flex flex-col" aria-labelledby={`${askId}-members`}>
-          {members.map(member => {
-            const model = member.model;
-            const details = [model.name, modelFileType(model).toUpperCase(), formatBytes(model.fileSizeBytes, language),
-              ...(model.printFacts?.printSeconds !== undefined ? [formatPrintDuration(model.printFacts.printSeconds, language, t)] : [])].join(' · ');
-            return (
-              <li key={model.id}>
-                <button type="button" data-open-member={model.id} onClick={() => onOpenMember(model.id)}
-                  className="w-full flex items-center gap-2.5 py-1.5 px-1 text-left rounded border-0 bg-transparent cursor-pointer hover:bg-[var(--panel-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
-                  <MemberThumb model={model} displayPreference={displayPreference} images={images.get(model.id)} />
-                  <span className="flex-1 min-w-0">
-                    <span className="block font-semibold text-small truncate">{displayName(memberTitle(member))}
-                      {member.isTitle && <span className="ml-1.5 align-middle text-caption font-semibold px-1.5 rounded-full border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]">{t('bundleDlgTitleBadge')}</span>}
-                    </span>
-                    <span className="block text-caption text-[var(--ink-3)] truncate" title={details}>{details}</span>
-                  </span>
-                  <StatusPill printed={model.printStatus === 'printed'} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="mt-2">
+          <BundleMembers bundle={bundle} members={members} displayPreference={displayPreference} onOpenMember={onOpenMember}
+            initialParts={9} labelledBy={`${askId}-members`} />
+        </div>
       </section>
 
       <section className={SECTION} aria-labelledby={`${askId}-summary`}>

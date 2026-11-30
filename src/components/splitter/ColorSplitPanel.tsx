@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
-import { useT } from '../../i18n/LanguageContext';
+import { formatLayerHeightMm, formatNozzleMm } from '../../i18n/format';
+import { useLanguage, useT } from '../../i18n/LanguageContext';
 import type { AnalyzeColorsResult, ConnectorSourcePart, FileSplitResult, PartDetail, SplitOpArgs, SplitOpResponse, SplitOpResults } from '../../lib/api/splitter';
 import { colorNameKey } from '../../lib/colorNames';
 import type { GeometryColor } from '../../lib/parseModelGeometry';
@@ -57,7 +58,26 @@ const reasons: Record<string, TextKey> = {
  * `selection` ('all' or a filament number) and `onHover` let the preview share the choice; without them the
  * panel keeps the selection itself.
  */
-export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, canLayer = false, input, onConnectors }: ToolProps & {
+/** Nozzle and layer height the project was set up with, when its print data names them. */
+export interface PrintProfile { nozzleMm?: number; layerHeightMm?: number }
+
+/**
+ * Starting values of the colour layer: at least five layers deep and two nozzle widths of wall
+ * (1.2 / 0.8 mm for a 0.4 mm nozzle at 0.2 mm layers), from the project when it names them.
+ */
+export function layerDefaults(profile?: PrintProfile): { depth: number; wall: number } {
+  const round = (value: number) => Math.round(value * 10) / 10;
+  const layer = profile?.layerHeightMm;
+  const nozzle = profile?.nozzleMm;
+  return {
+    depth: layer && layer > 0 && layer <= 1 ? Math.min(20, Math.max(1.2, round(5 * layer))) : 1.2,
+    wall: nozzle && nozzle > 0 && nozzle <= 2 ? Math.min(10, round(2 * nozzle)) : 0.8,
+  };
+}
+
+export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, canLayer = false, input, onConnectors, printProfile }: ToolProps & {
+  /** Nozzle and layer height of the project: the starting values of the colour layer follow them. */
+  printProfile?: PrintProfile;
   /** The engine cuts colours out as layers with depth, one file per colour (`color_split.layer`). */
   canLayer?: boolean;
   /** Work on a file of a result (`session:<id>/<file>`, e.g. the painting just applied) instead of the opened model. */
@@ -85,8 +105,14 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   // Printable colour parts are the default wherever the engine offers them.
   const method = picked ?? (canLayer ? 'layer' : 'patch');
   const layer = canLayer && method === 'layer';
-  const [layerDepth, setLayerDepth] = useState(1.2);
-  const [minWall, setMinWall] = useState(0.8);
+  const defaults = layerDefaults(printProfile);
+  const [layerDepth, setLayerDepth] = useState(defaults.depth);
+  const [minWall, setMinWall] = useState(defaults.wall);
+  const { language } = useLanguage();
+  const projectValues = [
+    printProfile?.nozzleMm ? `${t('printDataNozzle')} ${formatNozzleMm(printProfile.nozzleMm, language)}` : null,
+    printProfile?.layerHeightMm ? `${t('printDataLayerHeight')} ${formatLayerHeightMm(printProfile.layerHeightMm, language)}` : null,
+  ].filter(Boolean).join(' · ');
   const [minVolume, setMinVolume] = useState(50);
   const [byIsland, setByIsland] = useState(false);
   const [layerMerge, setLayerMerge] = useState(true);
@@ -193,7 +219,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
           <p id={`${id}-layer`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerHint')}</p>
           <NumberField label={t('splitLayerDepth')} value={layerDepth} onChange={setLayerDepth} min={0.2} max={20} step={0.1} unit="mm" describedBy={`${id}-depth`} />
           <NumberField label={t('splitLayerMinWall')} value={minWall} onChange={setMinWall} min={0} max={10} step={0.1} unit="mm" describedBy={`${id}-depth`} />
-          <p id={`${id}-depth`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerDepthHint')}</p>
+          <p id={`${id}-depth`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerDepthHint')}{projectValues && ` ${t('splitLayerFromProject').replace('{values}', projectValues)}`}</p>
           <NumberField label={t('splitLayerMinVolume')} value={minVolume} onChange={setMinVolume} min={0} max={100000} step={1} unit="mm³" describedBy={`${id}-tiny`} />
           <p id={`${id}-tiny`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerMinVolumeHint')}</p>
           <label className="flex gap-2 text-small"><input type="checkbox" checked={layerMerge} onChange={e => setLayerMerge(e.target.checked)} />{t('splitLayerSmallIslands')}</label>

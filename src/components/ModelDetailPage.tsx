@@ -320,7 +320,7 @@ export function ModelDetailPage({
         </div>
 
         <div className="w-[540px] max-w-full flex-none min-w-0 flex flex-col gap-4">
-          {bundleView && <BundleDetailSection bundle={bundleView.bundle} members={bundleView.members} currentId={model.id} onOpenMember={bundleView.onOpenMember} actions={bundleView.actions} />}
+          {bundleView && <BundleDetailSection bundle={bundleView.bundle} members={bundleView.members} currentId={model.id} onOpenMember={bundleView.onOpenMember} actions={bundleView.actions} displayPreference={displayPreference} />}
           <div className="rounded-[10px] border border-[var(--line)] bg-[var(--panel)] px-5 py-4">
             <LicenseEditor key={model.id} onDirtyChange={setLicenseDirty} value={model.license} onSave={onSetLicense ? value => onSetLicense([model.id], value) : undefined} />
             {rows.map((row) => (

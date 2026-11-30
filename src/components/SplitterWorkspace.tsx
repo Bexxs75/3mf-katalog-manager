@@ -17,7 +17,7 @@ import { catalogActionBase, catalogActionButton } from './CatalogActionDialog';
 import { SplitResultPreview } from './splitter/SplitResultPreview';
 import { SplitPreview } from './splitter/SplitPreview';
 import { PlaneCutPanel, type PlaneCutSettings } from './splitter/PlaneCutPanel';
-import { ColorSplitPanel } from './splitter/ColorSplitPanel';
+import { ColorSplitPanel, type PrintProfile } from './splitter/ColorSplitPanel';
 import { PaintPanel } from './splitter/PaintPanel';
 import { PaintPreview } from './splitter/PaintPreview';
 import { PaintStore } from './splitter/paintStore';
@@ -85,6 +85,8 @@ interface Props {
   onGuardChange?: (state: SplitterGuardState) => void;
   /** After saving to the catalog: show the new models there. */
   onShowInCatalog?: (fileIds: string[]) => void;
+  /** Nozzle and layer height of the model's project, for the starting values of the colour layer. */
+  printProfile?: PrintProfile;
 }
 
 function UndoIcon({ flip }: { flip?: boolean }) {
@@ -104,7 +106,7 @@ function saveLabels(result: SplitOutput, indices: number[]): string[] | undefine
   return labels.every(Boolean) ? labels : undefined;
 }
 
-export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel, onSaved, controlRef, onGuardChange, onShowInCatalog }: Props) {
+export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel, onSaved, controlRef, onGuardChange, onShowInCatalog, printProfile }: Props) {
   const t = useT();
   const num = useNumberFormat();
   const id = useId();
@@ -609,7 +611,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
               <h3 className="m-0 text-body font-semibold">{t('splitColorsAfterPaint')}</h3>
               <fieldset disabled={running || !!saving} className="m-0 p-0 border-0 min-w-0">
                 <ColorSplitPanel key={phase.result.sessionId} fileId={fileId} input={`session:${phase.result.sessionId}/${phase.result.files[0]}`} onResult={acceptResult} onBusy={setOperationBusy}
-                  palette={geometry.status === 'ready' ? geometry.palette : []} canInterlock={canInterlock} canParts={canColorParts} canLayer />
+                  palette={geometry.status === 'ready' ? geometry.palette : []} canInterlock={canInterlock} canParts={canColorParts} canLayer printProfile={printProfile} />
               </fieldset>
             </section>}
             {'files' in phase.result && !phase.result.withConnectors && <PartCheckPanel key={phase.result.sessionId} fileId={fileId} sessionId={phase.result.sessionId} files={phase.result.files}
@@ -630,7 +632,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                   ? <PlaneCutPanel box={box} settings={settings} onChange={changeSettings} />
                   : loadFailure ? <p className="m-0 text-small text-[var(--ink-2)]">{t('splitRunModelFailed')}</p>
                     : <p role="status" className="m-0 text-small text-[var(--ink-2)]">{loadingText}</p>)}
-                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} canLayer={canColorLayer} onConnectors={openConnectors} onHover={setColorHover} />}
+                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} canLayer={canColorLayer} printProfile={printProfile} onConnectors={openConnectors} onHover={setColorHover} />}
                 {x.id === 'paint' && paintStore && geometry.status === 'ready' && <PaintPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} store={paintStore}
                   active={tool === 'paint' && phase.kind !== 'result' && !running} simplified={geometry.simplified} sourceTriangles={geometry.sourceTriangles} />}
                 {x.id === 'fit' && <FitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}

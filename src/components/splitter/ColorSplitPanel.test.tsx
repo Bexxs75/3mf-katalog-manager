@@ -1,8 +1,8 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '../../lib/transport';
 import { de } from '../../i18n/de';
-import { ColorSplitPanel } from './ColorSplitPanel';
+import { ColorSplitPanel, layerDefaults } from './ColorSplitPanel';
 import { analyzed, failed, props, show } from './testSupport';
 
 vi.mock('../../lib/transport', () => ({ invoke: vi.fn() }));
@@ -215,4 +215,14 @@ it('splits the painting of a result file: analysis and split name the session fi
   await waitFor(() => expect(p.onResult).toHaveBeenCalled());
   expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: {
     selection: { kind: 'all' }, method: 'layer', layerDepthMm: 1.2, minWallMm: 0.8, minPartVolumeMm3: 50, grouping: 'island', input: 'session:s1/painted.3mf' } }));
+});
+
+describe('layerDefaults', () => {
+  it('follows nozzle and layer height of the project, and keeps 1.2 / 0.8 mm without them', () => {
+    expect(layerDefaults()).toEqual({ depth: 1.2, wall: 0.8 });
+    expect(layerDefaults({ nozzleMm: 0.4, layerHeightMm: 0.2 })).toEqual({ depth: 1.2, wall: 0.8 });
+    expect(layerDefaults({ nozzleMm: 0.6, layerHeightMm: 0.3 })).toEqual({ depth: 1.5, wall: 1.2 });
+    expect(layerDefaults({ nozzleMm: 0.2, layerHeightMm: 0.08 })).toEqual({ depth: 1.2, wall: 0.4 });
+    expect(layerDefaults({ layerHeightMm: 0.28 })).toEqual({ depth: 1.4, wall: 0.8 });
+  });
 });

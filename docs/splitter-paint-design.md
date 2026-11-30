@@ -186,3 +186,20 @@ Passungsspiel zwischen Farb- und Grundteil (heute spaltfrei), Verzahnung für Fa
 
 Ergebnis an der Nutzerdatei (Tiefe 1,2 mm, Wand 0,8 mm): 2 Dateien statt 23 – Farbe 1 mit den vier
 Grundteilen (bei einem liegt der abgelöste Schornstein daneben), Farbe 3 mit fünf Dachkörpern (9,9 g + 6,0 g + 7,9 g), dünnste Stelle 1,2–1,4 mm.
+
+### 6.4 Nachtrag: Bündel-Anzeige, flach legen, ein Filament je Datei (#49)
+
+* **Titelbild:** `SplitOptions::keep_cover = false` (Schnitt, Farbtrennung, Farbschicht, An Drucker
+  anpassen) entfernt `Auxiliaries/.thumbnails/*` und den Wurzel-Verweis darauf. Bisher trugen alle
+  Teile das Titelbild des Originals; ohne eigenes Bild rendert der Katalog jedes Teil
+  (Hintergrund-Renderer). Bilder der Modellbeschreibung (`Auxiliaries/Model Pictures/…`) bleiben.
+* **Flach legen:** Jeder Farbkörper wird nach dem Trennen auf seine größte stabile ebene Fläche gelegt
+  (`splitter_layout::settle_flat`), wenn sie mehr als das 1,5-Fache der heutigen Standfläche trägt;
+  Grundteile behalten ihre Lage. Gedreht wird je Körper als Ganzes, zusammenhängende Körper bleiben ganz.
+* **Ein Filament je Datei:** Die Methode `layer` schreibt mit `single_colour`: keine Bemalung mehr in
+  den Dateien. Vorher trug z. B. die Unterseite eines roten Dachs den Zustand „Filament 1“, und
+  Farbkrümel im Grundteil blieben bemalt; der Slicer sah dann zwei Farben.
+* **Vorgaben:** Schichttiefe = max(1,2 mm, 5 × Schichthöhe), kleinste Wand = 2 × Düse, wenn das
+  Projekt die Werte nennt.
+* Im Katalog erkennt `describeMembers` Original und Teile an den Namen, die der Splitter vergibt
+  (`<Original> – Farbe n (Name)`, `<Original>_Teilnn`), auch bei früher gespeicherten Bündeln.

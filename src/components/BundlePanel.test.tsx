@@ -70,9 +70,9 @@ describe('BundlePanel layout', () => {
     setup('variants', { longName });
     const list = screen.getByRole('list', { name: de.bundleMembers });
     const name = within(list).getByText(longName);
-    expect(name).toHaveClass('truncate');
-    expect(name.parentElement).toHaveClass('min-w-0');
-    expect(name.nextElementSibling).toHaveClass('truncate');
+    // The whole name stays readable: it wraps instead of being cut off.
+    expect(name).toHaveClass('min-w-0', 'break-words');
+    expect(name.closest('li')).toHaveClass('min-w-0');
     fireEvent.click(screen.getByRole('button', { name: de.bundleQueueOpen }));
     const picker = screen.getByRole('group', { name: de.bundleQueueWhich });
     expect(within(picker).getByText(longName)).toHaveClass('min-w-0', 'break-words');
@@ -92,7 +92,7 @@ describe('BundlePanel content', () => {
     expect(within(items[0]).getByText(de.bundleDlgTitleBadge)).toBeInTheDocument();
     expect(within(items[0]).getByText(de.printStatusPrinted)).toBeInTheDocument();
     expect(within(items[1]).getByText('Wall 06.3mf')).toBeInTheDocument();
-    expect(within(items[2]).getByText(de.printStatusNotPrinted)).toBeInTheDocument();
+    expect(within(items[2]).getByRole('button', { name: new RegExp(de.printStatusNotPrinted) })).toBeInTheDocument();
   });
 
   it('opens a member and the title model by their buttons', () => {

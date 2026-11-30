@@ -4,6 +4,7 @@ import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { useWhatsNew } from './hooks/useWhatsNew';
 import { subscribeFileOpsApplied, subscribeFileOpsRefresh } from './lib/fileOps';
 import { MIN_BUNDLE_MEMBERS } from './lib/bundles';
+import { splitPartIds } from './lib/bundleMembers';
 import { canEditMetadata, canManageFiles, useCanEditMetadata, useCanManageFiles } from './lib/webSession';
 import { reportMetadataError } from './lib/metadataErrors';
 import { WebImport } from './components/WebImport';
@@ -641,9 +642,10 @@ export default function App() {
   // Unconfirmed (null) is treated as "no STEP support yet" - one skipped tick
   // for a real STEP-preview build is cheaper than a guaranteed failed attempt.
   const hasStepPreview = useHasStepPreview() ?? false;
+  const splitParts = useMemo(() => splitPartIds(bundles, store.models), [bundles, store.models]);
   const snapshotIds = useMemo(
-    () => snapshotQueue(store.models, store.pendingSnapshotIds, displayPreference, hasStepPreview),
-    [store.models, store.pendingSnapshotIds, displayPreference, hasStepPreview],
+    () => snapshotQueue(store.models, store.pendingSnapshotIds, displayPreference, hasStepPreview, splitParts),
+    [store.models, store.pendingSnapshotIds, displayPreference, hasStepPreview, splitParts],
   );
 
   const [snapshotRenderer, setSnapshotRenderer] = useState({ done: 0, generation: 0 });

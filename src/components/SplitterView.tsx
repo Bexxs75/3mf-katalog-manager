@@ -111,6 +111,7 @@ export function SplitterView({ models, initialModel, onSaved, onShowInCatalog, l
           </aside>
         </div>
         : <SplitterWorkspace key={selected.id} fileId={selected.id} modelName={selected.name} modelImage={image} onSaved={onSaved}
+            printProfile={{ nozzleMm: current?.printFacts?.nozzleMm ?? current?.printInfo?.nozzleMm.value ?? undefined, layerHeightMm: current?.printFacts?.layerHeightMm ?? current?.printInfo?.layerHeightMm ?? undefined }}
             controlRef={control} onGuardChange={onGuardChange} onShowInCatalog={onShowInCatalog} onChangeModel={() => setPicking(true)} />}
       {picking && <SplitterModelPicker models={splittable} selectedId={selected?.id} onPick={pick} onClose={() => setPicking(false)} />}
       {/* While saving, the save dialog asks for name and folder; the question waits behind it. */}

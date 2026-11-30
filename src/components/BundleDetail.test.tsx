@@ -92,7 +92,7 @@ describe('BundleDetailSection', () => {
     const bundle = bundleOf('variants');
     const onOpenMember = vi.fn();
     const actions: BundleViewActions = { onEdit: vi.fn(), onDissolve: vi.fn(), onRemoveMember: vi.fn(), queueAskBundleId: null, setQueueAskBundleId: vi.fn(), ...extra };
-    render(<LanguageProvider><BundleDetailSection bundle={bundle} members={panelMembers(bundle, models)} currentId="a" onOpenMember={onOpenMember} actions={actions} /></LanguageProvider>);
+    render(<LanguageProvider><BundleDetailSection bundle={bundle} members={panelMembers(bundle, models)} currentId="a" onOpenMember={onOpenMember} actions={actions} displayPreference="thumbnail" /></LanguageProvider>);
     return { onOpenMember, actions };
   }
 
@@ -101,7 +101,7 @@ describe('BundleDetailSection', () => {
     expect(screen.getByText('Teil von „Gears“ · Varianten')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Housing/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Housing/ })).toHaveAttribute('aria-current', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Öffnen: Gear wheel' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Öffnen: Gear wheel/ }));
     expect(onOpenMember).toHaveBeenCalledWith('b');
   });
 

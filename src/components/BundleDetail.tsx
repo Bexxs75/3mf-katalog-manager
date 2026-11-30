@@ -6,7 +6,9 @@ import { useLanguage, useT } from '../i18n/LanguageContext';
 import { memberTitle, panelSummary, type PanelMember } from '../lib/bundlePanel';
 import type { Bundle, ModelFile } from '../types';
 import type { BundleViewActions } from './BundlePanel';
-import { Icon } from './Icon';
+import { BundleMembers, ColorChips, useMemberName } from './BundleMembers';
+import type { DisplayPreference } from '../hooks/useDisplayPreference';
+import { describeMembers } from '../lib/bundleMembers';
 
 /**
  * The detail page of another member replaces this one, so the page (and the button that was
@@ -40,6 +42,8 @@ export function BundleBar({ bundle, members, currentId, onOpenMember }: Props) {
   const root = useRef<HTMLElement>(null);
   const open = useOpen(onOpenMember);
   const summary = useMemo(() => panelSummary(bundle, members.map(member => member.model)), [bundle, members]);
+  const described = useMemo(() => describeMembers(bundle, members), [bundle, members]);
+  const name = useMemberName();
 
   useEffect(() => {
     if (!focusPending) return;
@@ -90,23 +94,36 @@ export function BundleBar({ bundle, members, currentId, onOpenMember }: Props) {
             </tr>
           </thead>
           <tbody>
-            {members.map((member, index) => {
+            {described.members.map((fact, index) => {
+              const member = fact.member;
               const current = member.model.id === currentId;
-              return (
+              const previous = described.members[index - 1];
+              const group = described.grouped && (index === 0 || previous.role !== fact.role) && (
+                <tr key={`group-${fact.role ?? 'other'}`}>
+                  <th scope="colgroup" colSpan={5} className={`${cell} text-left text-caption font-semibold uppercase tracking-[0.07em] text-[var(--ink-3)]`}>
+                    {fact.role === 'original' ? t('bundleGroupOriginal')
+                      : t('bundleGroupParts').replace('{count}', String(described.members.filter(other => other.role !== 'original').length))}
+                  </th>
+                </tr>
+              );
+              return [group,
                 <tr key={member.model.id} className={current ? 'bg-[var(--accent-soft)]' : undefined}>
                   <td className={cell}>
-                    <button type="button" {...(current ? { 'aria-current': 'true' as const, 'data-bundle-current': '' } : {})}
-                      onClick={() => { if (!current) open(member.model.id); }}
-                      className="border-0 bg-transparent p-0 text-left text-[var(--accent)] font-semibold cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
-                      {index + 1}. {displayName(memberTitle(member))}
-                    </button>
+                    <span className="inline-flex items-center gap-1.5">
+                      <ColorChips colors={fact.colors} />
+                      <button type="button" {...(current ? { 'aria-current': 'true' as const, 'data-bundle-current': '' } : {})}
+                        title={displayName(member.model.name)}
+                        onClick={() => { if (!current) open(member.model.id); }}
+                        className="border-0 bg-transparent p-0 text-left text-[var(--accent)] font-semibold cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
+                        {described.grouped ? name(fact) : `${index + 1}. ${name(fact)}`}
+                      </button>
+                    </span>
                   </td>
                   <td className={cell}>{member.model.materials[0]?.name ?? t('noValue')}</td>
                   <td className={cell}>{time(member.model)}</td>
                   <td className={cell}>{weight(member.model)}</td>
                   <td className={`${cell} pr-0`}>{member.model.printStatus === 'printed' ? t('printStatusPrinted') : t('printStatusNotPrinted')}</td>
-                </tr>
-              );
+                </tr>];
             })}
           </tbody>
           <tfoot>
@@ -126,10 +143,11 @@ export function BundleBar({ bundle, members, currentId, onOpenMember }: Props) {
 
 interface SectionProps extends Props {
   actions: BundleViewActions;
+  displayPreference: DisplayPreference;
 }
 
 /** "Part of ..." on the detail page of a member, with a row for each member to jump to. */
-export function BundleDetailSection({ bundle, members, currentId, onOpenMember, actions }: SectionProps) {
+export function BundleDetailSection({ bundle, members, currentId, onOpenMember, actions, displayPreference }: SectionProps) {
   const t = useT();
   const canEdit = useCanEditMetadata();
   const headingId = useId();
@@ -140,23 +158,8 @@ export function BundleDetailSection({ bundle, members, currentId, onOpenMember, 
       <p className="mt-1.5 mb-1.5 text-body">
         {t('bundleSectionPartOf').replace('{name}', displayName(bundle.name)).replace('{kind}', t(bundle.kind === 'variants' ? 'bundleKindVariants' : 'bundleKindParts'))}
       </p>
-      <ul className="list-none m-0 p-0">
-        {members.map((member, index) => {
-          const current = member.model.id === currentId;
-          return (
-            <li key={member.model.id}>
-              <button type="button" aria-current={current ? 'true' : undefined} disabled={current}
-                aria-label={current ? undefined : t('bundleSectionOpen').replace('{name}', displayName(memberTitle(member)))}
-                onClick={() => open(member.model.id)}
-                className={`w-full flex items-center gap-2 py-1.5 border-0 border-b border-[var(--line)] bg-transparent text-left text-body ${current ? 'font-bold cursor-default' : 'cursor-pointer hover:bg-[var(--panel-2)]'} focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]`}>
-                <span className="w-[22px] flex-none text-[var(--ink-3)]">{index + 1}.</span>
-                <span className="flex-1 min-w-0 truncate">{displayName(memberTitle(member))}{current && <span className="font-normal text-[var(--ink-3)]"> {t('bundleSectionThisFile')}</span>}</span>
-                {!current && <Icon name="next" size={14} />}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <BundleMembers bundle={bundle} members={members} displayPreference={displayPreference} onOpenMember={open}
+        currentId={currentId} labelledBy={headingId} wide />
       {canEdit && (
         <div className="flex flex-wrap gap-1.5 mt-2.5">
           <button type="button" className={BUTTON} onClick={event => actions.onEdit(bundle.id, event.currentTarget)}>{t('bundleEdit')}</button>

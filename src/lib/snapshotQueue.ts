@@ -47,12 +47,15 @@ export function hasInterruptedPreviewAttempt(id: string): boolean {
  * G-code is never rendered: it holds no model shape, so the geometry read would only fail.
  * STEP files are skipped entirely when this build has no STEP preview -
  * queuing them would only produce a guaranteed failure.
+ * `ownView` files are rendered even when they carry an image: parts of a split model may carry
+ * the cover of the whole model, which tells the parts apart from nothing.
  */
 export function snapshotQueue(
   models: { id: string; path: string; thumbnailImage: string | null; hasThumbnail?: boolean; fileSizeBytes?: number }[],
   pendingIds: string[],
   preference: DisplayPreference,
   hasStepPreview: boolean,
+  ownView?: ReadonlySet<string>,
 ): string[] {
   const byId = new Map(models.map((m) => [m.id, m]));
   const renderable = pendingIds.filter((id) => {
@@ -66,5 +69,5 @@ export function snapshotQueue(
   });
   if (preference === 'render') return renderable;
   const withoutImage = new Set(models.filter((m) => !(m.hasThumbnail ?? !!m.thumbnailImage)).map((m) => m.id));
-  return renderable.filter((id) => withoutImage.has(id));
+  return renderable.filter((id) => withoutImage.has(id) || ownView?.has(id));
 }

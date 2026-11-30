@@ -1169,6 +1169,12 @@ export interface Translations {
   bundlePanelTitleModel: string;
   bundleOpenTitle: string;
   bundleMembers: string;
+  bundlePanelPictureAlt: string;
+  bundleGroupOriginal: string;
+  bundleGroupParts: string;
+  bundleShowAll: string;
+  bundleShowFewer: string;
+  bundleMemberBodies: PluralForms;
   bundleSummary: string;
   bundleSumSize: string;
   bundleSumTotal: string;
@@ -3167,6 +3173,7 @@ export interface Translations {
   splitLayerDepth: string;
   splitLayerMinWall: string;
   splitLayerDepthHint: string;
+  splitLayerFromProject: string;
   splitLayerMinVolume: string;
   splitLayerMinVolumeHint: string;
   splitLayerByIsland: string;
