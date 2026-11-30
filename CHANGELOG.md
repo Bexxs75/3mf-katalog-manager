@@ -14,6 +14,14 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Model splitter add-on (frame): a new "Add-ons" section in the settings installs, updates and removes the optional splitter package (downloaded only on click, signature-checked, with progress and cancel). Once installed, the model context menu offers "Split …", which opens a window that starts the splitter and shows its version; the splitting tools follow later. Without the package the catalog looks and behaves exactly as before.
 - Model splitter, plane cut: "Split …" now opens the "Split model" window with a 3D preview and the tools as tabs. The plane cut works: one or more planes along X, Y or Z, placed with a slider or in millimetres and tilted if needed; the preview shows the planes, the resulting parts (optionally pulled apart) and the cut outline. The cut faces are closed so every part is printable. The result lists the parts with size and volume; chosen parts are saved as new catalog models next to the original (by default linked with it as a "parts" bundle, the original file is never changed) or exported as 3MF or STL. Progress and cancel are shown while the parts are computed. "Separate by colour", "Fit to printer" and "Connectors" already show their settings and follow in a later version.
 
+## [0.19.4] - 2026-11-29
+### Changed
+- Trash (desktop): after "Restore all", entries that could not be restored are listed with the reason (for example "file missing"); for a missing file the note points to "Delete permanently" in the detail panel (which also deletes this entry's companion files in the trash). The note only covers entries that are still in the trash.
+- The folder trash dialog now says that the model count includes the models in subfolders.
+- Docker web guide (reverse proxy): `tls internal` for a LAN-only name in Caddy, and the port belongs in `KATALOG_ALLOWED_HOSTS` when the proxy does not listen on 443.
+### Fixed
+- After "Move to …" or dropping models on a folder, the moved models no longer stay selected (a following "Move to trash" would have taken them along).
+
 ## [0.19.3] - 2026-11-29
 
 ### Changed
@@ -1016,6 +1024,14 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 - Zusatzpaket Modell-Splitter (Gerüst): Ein neuer Abschnitt „Zusatzpakete“ in den Einstellungen installiert, aktualisiert und entfernt das optionale Splitter-Paket (Download nur nach Klick, mit Signaturprüfung, Fortschritt und Abbrechen). Ist es installiert, bietet das Kontextmenü der Modelle „Teilen …“; das öffnet ein Fenster, das den Splitter startet und seine Version zeigt; die Werkzeuge zum Teilen folgen später. Ohne das Paket sieht der Katalog genauso aus und verhält sich wie bisher.
 - Modell-Splitter, Ebenenschnitt: „Teilen …“ öffnet jetzt das Fenster „Modell teilen“ mit 3D-Vorschau und den Werkzeugen als Tabs. Der Ebenenschnitt funktioniert: eine oder mehrere Ebenen entlang X, Y oder Z, per Schieber oder in Millimetern gesetzt und bei Bedarf geneigt; die Vorschau zeigt die Ebenen, die entstehenden Teile (auf Wunsch auseinandergezogen) und die Schnittkontur. Die Schnittflächen werden geschlossen, jedes Teil ist druckbar. Das Ergebnis listet die Teile mit Maßen und Volumen; ausgewählte Teile werden als neue Katalogmodelle neben dem Original gespeichert (standardmäßig als Bündel „Teile“ mit ihm verknüpft, die Originaldatei bleibt unverändert) oder als 3MF bzw. STL exportiert. Während der Berechnung gibt es Fortschritt und Abbrechen. „Nach Farbe trennen“, „An Drucker anpassen“ und „Verbinder“ zeigen schon ihre Einstellungen und folgen in einer späteren Version.
+
+## [0.19.4] - 2026-11-29
+### Geändert
+- Papierkorb (Desktop): Nach „Alle wiederherstellen“ werden Einträge, die sich nicht wiederherstellen ließen, mit Grund aufgelistet (zum Beispiel „Datei fehlt“); bei fehlender Datei verweist der Hinweis auf „Endgültig löschen“ im Detailbereich (löscht auch die Begleitdateien dieses Eintrags im Papierkorb). Der Hinweis gilt nur für Einträge, die noch im Papierkorb liegen.
+- Der Ordner-Papierkorb-Dialog nennt jetzt, dass die Modellzahl die Modelle in Unterordnern einschließt.
+- Docker-Web-Anleitung (Reverse-Proxy): `tls internal` für einen reinen LAN-Namen in Caddy, und bei einem Proxy ohne Port 443 gehört der Port in `KATALOG_ALLOWED_HOSTS`.
+### Behoben
+- Nach „Verschieben nach …“ oder dem Ablegen von Modellen auf einem Ordner bleiben die verschobenen Modelle nicht mehr ausgewählt (ein folgendes „In den Papierkorb“ hätte sie mitgenommen).
 
 ## [0.19.3] - 2026-11-29
 

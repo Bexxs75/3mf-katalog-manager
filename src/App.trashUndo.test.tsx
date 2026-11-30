@@ -185,3 +185,15 @@ it('restores everything from the trash view with "Alle wiederherstellen"', async
   await waitFor(() => expect(sortedIds('restore_files')).toEqual([['1', '2']]));
   expect(await screen.findByText('2 Modelle aus dem Papierkorb zurückgeholt.')).toBeVisible();
 });
+
+it('keeps an entry whose file is missing visible after "Alle wiederherstellen", names the way out and offers no separate remove (Fix #120)', async () => {
+  trashed = new Set(['1', '2']);
+  restoreAnswer = (ids) => ids.map((id) => id === '2' ? { id, status: 'failed', reason: 'source_missing' } : { id, status: 'restored' });
+  await act(async () => { render(<LanguageProviderWithDiagnostics><UiDensityProvider><App /></UiDensityProvider></LanguageProviderWithDiagnostics>); });
+  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.trashHeading) })); });
+  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Alle wiederherstellen' })); });
+  const notice = await screen.findByRole('region', { name: '1 Eintrag konnte nicht wiederhergestellt werden:' });
+  expect(notice).toHaveTextContent('Clip.3mf – Datei fehlt auf der Festplatte');
+  expect(notice).toHaveTextContent('„Endgültig löschen“');
+  expect(notice.querySelector('button')).toBeNull();
+});

@@ -72,7 +72,7 @@ describe('folder trash dialog', () => {
     const { row } = setup();
     const dialog = await openDialog(row);
     expect(await screen.findByText('2 Unterordner')).toBeTruthy();
-    expect(screen.getByText('37 Modelle kommen in den App-Papierkorb (7 Tage, wiederherstellbar)')).toBeTruthy();
+    expect(screen.getByText('37 Modelle, einschließlich der Modelle in Unterordnern, kommen in den App-Papierkorb (7 Tage, wiederherstellbar)')).toBeTruthy();
     expect(screen.getByText('4 andere Dateien (z. B. Bilder, Notizen) bleiben auf der Festplatte liegen und werden nicht angefasst')).toBeTruthy();
     expect(screen.getByText('Der Ordner selbst wird erst von der Festplatte entfernt, wenn er leer ist.')).toBeTruthy();
     expect(dialog.getAttribute('aria-labelledby')).toBeTruthy();
@@ -80,6 +80,12 @@ describe('folder trash dialog', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Abbrechen' }));
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenCalledWith('folder_trash_summary', { folderId: '1' });
+  });
+  it('keeps the plain model line when the folder has no subfolders (Fix #119)', async () => {
+    mockBackend({ summary: { subfolderCount: 0, modelCount: 1 } });
+    const { row } = setup();
+    await openDialog(row);
+    expect(await screen.findByText('1 Modell kommt in den App-Papierkorb (7 Tage, wiederherstellbar)')).toBeTruthy();
   });
   it('says "at least" for a truncated count and hides the line without other files', async () => {
     mockBackend({ summary: { otherFileCount: 1000, otherFileCountTruncated: true } });
@@ -202,7 +208,7 @@ describe('folder trash texts', () => {
   it.each([['de', de], ['en', en], ['es', es], ['fr', fr]] as const)('has all texts in %s', (_, dict) => {
     for (const key of ['trashFolder', 'trashFolderQuestion', 'trashFolderEmptyNote', 'trashFolderConfirm', 'trashFolderProtected'] as const) expect(dict[key].length).toBeGreaterThan(0);
     expect(dict.trashFolderQuestion).toContain('{name}');
-    for (const key of ['trashFolderSubfolders', 'trashFolderModels', 'trashFolderOthers', 'trashFolderOthersAtLeast', 'trashFolderDone', 'trashFolderKept', 'trashFolderFailed'] as const) {
+    for (const key of ['trashFolderSubfolders', 'trashFolderModels', 'trashFolderModelsWithSubfolders', 'trashFolderOthers', 'trashFolderOthersAtLeast', 'trashFolderDone', 'trashFolderKept', 'trashFolderFailed'] as const) {
       expect(dict[key].one).toContain('{count}');
       expect(dict[key].other).toContain('{count}');
     }

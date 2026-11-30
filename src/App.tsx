@@ -229,6 +229,7 @@ export default function App() {
   const dragDrop = useFolderDragAndDrop(store.models, store.folders, {
     refreshFolders: store.refreshFolders,
     refreshFiles: store.refreshFiles,
+    onMoved: bulk.deselectBulk,
   }, collections, catalogBaseDir, bulk.selectedForBulk);
   recordTrashed.current = dragDrop.recordTrashed;
   useEffect(() => subscribeFileOpsTrashed(ids => recordTrashed.current(ids)), []);
@@ -817,7 +818,7 @@ export default function App() {
               onConfirmEmptyTrashChange={setConfirmEmptyTrash}
               onEmptyTrash={() => store.emptyTrashAction().then(() => setConfirmEmptyTrash(false))}
               onRestore={store.restoreModel}
-              onRestoreAll={web ? undefined : () => void dragDrop.restoreFromTrash(store.trashModels.map(model => model.id))}
+              onRestoreAll={web ? undefined : () => dragDrop.restoreFromTrash(store.trashModels.map(model => model.id))}
               onDeletePermanently={store.deleteModelPermanently}
               displayPreference={displayPreference}
               bundles={bundles}

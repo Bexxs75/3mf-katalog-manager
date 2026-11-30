@@ -80,6 +80,7 @@ export function restoreOutcome(results: readonly RestoreFileResult[], total: num
     renamed: back.filter((result) => result.status === 'renamed').length,
     companionsKept: back.reduce((sum, result) => sum + (result.companionsKeptInTrash ?? 0), 0),
     reason: results.find((result) => result.status === 'failed')?.reason,
+    ...(back.length < results.length && { failed: results.filter((result) => result.status === 'failed').map((result) => ({ id: result.id, reason: result.reason })) }),
   };
 }
 
@@ -98,6 +99,8 @@ export interface UndoOutcome {
   name?: string;
   /** For a rename: the name restored by the undo. */
   restoredName?: string;
+  /** Models that stayed in the trash (kind "restore"), each with its backend reason code. */
+  failed?: { id: string; reason?: string }[];
   /** A backend reason code, shown through the reason table. */
   reason?: string;
   /** The error of a failed call, kept structured so the toast translates it. */

@@ -5,6 +5,51 @@ export const currentVersion = version;
 export interface ReleaseGroups { new: string[]; improved: string[]; fixed: string[] }
 export interface ReleaseNote { date: string; notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups } }
 export const releaseNotes: Record<string, ReleaseNote> = {
+  "0.19.4": {
+    "date": "2026-11-29",
+    "notes": {
+      "en": {
+        "new": [],
+        "improved": [
+          "Trash: after \"Restore all\", entries that could not be restored are listed with the reason (with a pointer to \"Delete permanently\").",
+          "The folder trash dialog says the model count includes the models in subfolders."
+        ],
+        "fixed": [
+          "After \"Move to …\" or dropping on a folder, the moved models no longer stay selected."
+        ]
+      },
+      "de": {
+        "new": [],
+        "improved": [
+          "Papierkorb: Nach „Alle wiederherstellen“ werden nicht wiederherstellbare Einträge mit Grund aufgelistet (Hinweis auf „Endgültig löschen“).",
+          "Der Ordner-Papierkorb-Dialog nennt, dass die Modellzahl die Modelle in Unterordnern einschließt."
+        ],
+        "fixed": [
+          "Nach „Verschieben nach …“ oder dem Ablegen auf einem Ordner bleiben die verschobenen Modelle nicht mehr ausgewählt."
+        ]
+      },
+      "es": {
+        "new": [],
+        "improved": [
+          "Papelera: tras «Restaurar todo», las entradas que no se pudieron restaurar se listan con el motivo (con referencia a «Eliminar definitivamente»).",
+          "El diálogo de la papelera de carpeta indica que el número de modelos incluye los de las subcarpetas."
+        ],
+        "fixed": [
+          "Tras «Mover a …» o soltar sobre una carpeta, los modelos movidos ya no siguen seleccionados."
+        ]
+      },
+      "fr": {
+        "new": [],
+        "improved": [
+          "Corbeille : après « Tout restaurer », les entrées non restaurables sont listées avec le motif (avec renvoi à « Supprimer définitivement »).",
+          "La boîte de dialogue de la corbeille de dossier indique que le nombre de modèles inclut ceux des sous-dossiers."
+        ],
+        "fixed": [
+          "Après « Déplacer vers … » ou un dépôt sur un dossier, les modèles déplacés ne restent plus sélectionnés."
+        ]
+      }
+    }
+  },
   "0.19.3": {
     "date": "2026-11-29",
     "notes": {

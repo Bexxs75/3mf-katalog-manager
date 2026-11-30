@@ -899,6 +899,7 @@ export interface Translations {
   trashFolderQuestion: string;
   trashFolderSubfolders: PluralForms;
   trashFolderModels: PluralForms;
+  trashFolderModelsWithSubfolders: PluralForms;
   trashFolderOthers: PluralForms;
   trashFolderOthersAtLeast: PluralForms;
   trashFolderEmptyNote: string;
@@ -932,6 +933,8 @@ export interface Translations {
   undoRestoreRenamed: PluralForms;
   undoRestoreCompanionsKept: PluralForms;
   trashRestoreAll: string;
+  trashRestoreFailedTitle: PluralForms;
+  trashSourceMissingWay: string;
   removalBackupDone: string;
   removalBackupRestoreHint: string;
   dropHereMany: PluralForms;

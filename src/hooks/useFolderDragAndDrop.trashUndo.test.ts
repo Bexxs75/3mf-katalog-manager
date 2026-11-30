@@ -77,7 +77,7 @@ describe('undo after moving models to the trash', () => {
     act(() => result.current.recordTrashed(['m1', 'm2', 'm3']));
     await act(async () => { await result.current.undo(); });
     expect(result.current.moveToast).toMatchObject({
-      undo: { kind: 'restore', ok: false, count: 2, total: 3, renamed: 1, companionsKept: 2, reason: 'source_missing' },
+      undo: { kind: 'restore', ok: false, count: 2, total: 3, renamed: 1, companionsKept: 2, reason: 'source_missing', failed: [{ id: 'm3', reason: 'source_missing' }] },
       error: true,
     });
   });

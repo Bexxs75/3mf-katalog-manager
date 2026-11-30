@@ -81,6 +81,20 @@ it('moves the selection with M and the keyboard, then takes it back with Ctrl+Z'
   expect(moveCalls()).toHaveLength(2);
 });
 
+it('clears the selection of the moved models after the move (Fix #118)', async () => {
+  await start();
+  await key({ key: 'a', ctrlKey: true });
+  expect(screen.getByText('2 ausgewählt')).toBeVisible();
+  await key({ key: 'm' });
+  const dialog = await screen.findByRole('dialog', { name: '2 Modelle verschieben nach …' });
+  const tree = within(dialog).getByRole('tree', { name: 'Zielordner' });
+  fireEvent.keyDown(tree, { key: 'ArrowDown' });
+  fireEvent.keyDown(tree, { key: 'ArrowDown' });
+  fireEvent.keyDown(tree, { key: 'Enter' });
+  await waitFor(() => expect(moveCalls()).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByText('2 ausgewählt')).toBeNull());
+});
+
 it('offers the same dialog from the selection bar and cancelling calls nothing', async () => {
   await start();
   await key({ key: 'a', ctrlKey: true });
