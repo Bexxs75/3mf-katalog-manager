@@ -3,11 +3,10 @@ import { useT } from '../i18n/LanguageContext';
 import type { Translations } from '../i18n/types';
 import { displayName } from '../lib/displayName';
 import { toAppError, type AppError } from '../lib/errors';
-import { invoke } from '../lib/transport';
 import { decodeModelGeometry, type GeometryColor, type ParsedMesh } from '../lib/parseModelGeometry';
 import { getSplitterEngineInfo, type EngineInfo } from '../lib/api/addons';
 import {
-  cancelSplit, cutPlane, discardSplit, exportSplitParts, saveSplitToCatalog,
+  cancelSplit, cutPlane, discardSplit, exportSplitParts, getSplitterModelGeometry, saveSplitToCatalog,
   type PartFormat, type SavedParts, type SplitProgress, type SplitOutput,
 } from '../lib/api/splitter';
 import type { SplitterControl, SplitterGuardState } from '../lib/splitterGuard';
@@ -33,7 +32,8 @@ import { ToolActionContext, type Tool, type ToolActionRegistry } from './splitte
 type Key = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
 
 type Engine = { status: 'loading' } | { status: 'ready'; info: EngineInfo } | { status: 'failed'; error: AppError };
-type Geometry = { status: 'loading' } | { status: 'ready'; meshes: ParsedMesh[]; palette: GeometryColor[]; box: Box; triangles: number } | { status: 'failed'; error: AppError };
+/** `triangles` are the ones drawn, `sourceTriangles` the ones of the file (the cut uses those). */
+type Geometry = { status: 'loading' } | { status: 'ready'; meshes: ParsedMesh[]; palette: GeometryColor[]; box: Box; triangles: number; sourceTriangles: number; simplified: boolean } | { status: 'failed'; error: AppError };
 type Phase =
   | { kind: 'setup' }
   | { kind: 'running'; progress: SplitProgress | null }
@@ -51,6 +51,13 @@ const HINTS: Record<Tool, Key> = { plane: 'splitHintPlane', color: 'splitHintCol
 /** Changes of the plane settings closer together than this are one step for undo (a drag, a slider). */
 const UNDO_MERGE_MS = 600;
 const UNDO_DEPTH = 50;
+
+/** After this long the loading note says that a large model takes a while. */
+export const SLOW_LOAD_MS = 8_000;
+/** After this long loading counts as failed (with a way to try again) instead of spinning on. */
+export const LOAD_TIMEOUT_MS = 3 * 60_000;
+/** Triangles the splitter reads at most (the backend's SPLITTER_SOURCE_TRIANGLES). */
+const MAX_SOURCE_TRIANGLES = 10_000_000;
 
 interface Props {
   fileId: string;
@@ -88,6 +95,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const id = useId();
   const [engine, setEngine] = useState<Engine>({ status: 'loading' });
   const [geometry, setGeometry] = useState<Geometry>({ status: 'loading' });
+  const [slowLoad, setSlowLoad] = useState(false);
   const [attempt, setAttempt] = useState(0);
   // The straight cut is ready from the start: most models are split that way, and the plane shows what the tool does.
   const [tool, setTool] = useState<Tool>('plane');
@@ -142,20 +150,29 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   useEffect(() => {
     let current = true;
     setGeometry({ status: 'loading' });
-    invoke<ArrayBuffer>('get_model_geometry', { fileId }).then(buffer => {
+    setSlowLoad(false);
+    const slow = setTimeout(() => { if (current) setSlowLoad(true); }, SLOW_LOAD_MS);
+    // The backend may still be reading when this fires; its late answer is ignored.
+    const timeout = setTimeout(() => {
+      if (current) setGeometry({ status: 'failed', error: { message: 'splitLoadTimeout', unexpected: false } });
+      current = false;
+    }, LOAD_TIMEOUT_MS);
+    const settle = () => { clearTimeout(slow); clearTimeout(timeout); };
+    getSplitterModelGeometry(fileId).then(buffer => {
       if (!current) return;
-      const { meshes, palette } = decodeModelGeometry(buffer);
+      settle();
+      const { meshes, palette, sourceTriangles, simplified } = decodeModelGeometry(buffer);
       const box = boundsOf(meshes.map(m => m.position));
       if (!box) { setGeometry({ status: 'failed', error: { message: 'stlNothingToExport', unexpected: false } }); return; }
       const triangles = meshes.reduce((n, m) => n + m.index.length / 3, 0);
-      setGeometry({ status: 'ready', meshes, palette, box, triangles });
+      setGeometry({ status: 'ready', meshes, palette, box, triangles, sourceTriangles: sourceTriangles ?? triangles, simplified });
       setSettings(previous => {
         if (previous) return previous;
         const plane = defaultPlane(box);
         return { planes: [plane], selectedId: plane.id, cap: true, keep: 'both', spread: 0 };
       });
-    }, error => { if (current) setGeometry({ status: 'failed', error: toAppError(error) }); });
-    return () => { current = false; };
+    }, error => { if (current) { settle(); setGeometry({ status: 'failed', error: toAppError(error) }); } });
+    return () => { current = false; settle(); };
   }, [fileId, attempt]);
 
   // A session nobody saved is deleted when the splitter closes.
@@ -349,6 +366,21 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     : tool === 'plane' && !plannedView;
   const onOnly = sidesShown ? setOnly : undefined;
 
+  // A model that cannot be loaded says what happened, why and what to do, instead of loading on.
+  const loadFailure = geometry.status === 'failed' ? geometry.error : null;
+  const tooLarge = loadFailure?.message === 'previewTooLarge';
+  const failureText = !loadFailure ? null
+    : tooLarge ? t('splitModelTooLargeText').replace('{0}', num(MAX_SOURCE_TRIANGLES))
+      : loadFailure.message === 'splitLoadTimeout' ? t('splitLoadTimeout').replace('{0}', num(LOAD_TIMEOUT_MS / 60_000)) : null;
+  const loadingText = t(slowLoad ? 'splitLoadingLarge' : 'splitLoadingModel');
+  // Why the main button cannot be used, as its tooltip.
+  const primaryReason: Key | null = !primary.disabled || running || resultPhase || tool !== 'plane' ? null
+    : geometry.status === 'failed' ? 'splitRunModelFailed'
+      : geometry.status === 'loading' ? 'splitRunWaitModel'
+        : engine.status === 'loading' ? 'splitterStarting'
+          : engine.status === 'failed' ? 'splitterAreaUnavailableTitle'
+            : !canCut ? 'splitNoCutCommand' : null;
+
   const hint: Key = phase.kind === 'running' ? 'splitHintRunning' : phase.kind === 'result' ? 'splitHintResult' : HINTS[tool];
   const undoState = history.current;
   const showUndo = phase.kind !== 'result' && tool === 'plane' && !!settings;
@@ -364,9 +396,12 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             only={sidesShown ? only : null} onOnly={onOnly}
             paint={tool === 'color' ? { palette: geometry.palette, selected: colorSelection === 'all' ? null : Number(colorSelection), hovered: colorHover,
               onPick: filament => setColorSelection(current => current === String(filament) ? 'all' : String(filament)) } : undefined} />
-          : geometry.status === 'failed'
-            ? <p role="alert" className="m-0 p-4 pt-24 text-small text-[var(--crit)]"><ErrorText error={geometry.error} /></p>
-            : <p role="status" className="m-0 p-4 pt-24 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>;
+          : loadFailure
+            ? <div className="p-4 pt-24"><div role="alert" className="max-w-[520px] space-y-1 rounded-[4px] border border-[var(--crit)] bg-[var(--panel)] p-3">
+              <p className="m-0 text-small font-semibold">{t(tooLarge ? 'splitModelTooLargeTitle' : 'splitLoadFailedTitle')}</p>
+              <p className="m-0 text-small text-[var(--ink-2)] break-words">{failureText ?? <ErrorText error={loadFailure} />}</p>
+            </div></div>
+            : <p role="status" className="m-0 p-4 pt-24 text-small text-[var(--ink-2)]">{loadingText}</p>;
 
   return (
     <div ref={bodyRef} className="flex-1 min-h-0 flex flex-col overflow-y-auto min-[900px]:flex-row min-[900px]:overflow-hidden">
@@ -380,7 +415,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           </div>}
           {resultPhase && <button type="button" className={`${overlayButton} pointer-events-auto inline-flex items-center gap-1.5`} disabled={!!saving} onClick={backToSettings}>
             <UndoIcon />{t('splitBackToSettings')}</button>}
-          <p className="m-0 px-3 py-2 rounded-[4px] border border-[var(--line)] bg-[var(--panel)] text-small text-[var(--ink-2)] shadow-sm">{t(hint)}</p>
+          {!loadFailure && <p className="m-0 px-3 py-2 rounded-[4px] border border-[var(--line)] bg-[var(--panel)] text-small text-[var(--ink-2)] shadow-sm">{t(hint)}</p>}
+          {geometry.status === 'ready' && geometry.simplified && phase.kind !== 'result' && <p role="note" className="m-0 px-3 py-2 rounded-[4px] border border-[var(--line)] bg-[var(--panel)] text-caption text-[var(--ink-2)] shadow-sm">
+            {t('splitPreviewSimplified').replace('{0}', num(geometry.triangles)).replace('{1}', num(geometry.sourceTriangles))}</p>}
         </div>
 
         {resultPhase && <div role="group" aria-label={t('splitResultActions')} className="absolute right-3 top-3 z-10 flex flex-wrap items-center justify-end gap-2 max-w-[calc(100%-24px)]">
@@ -407,8 +444,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             <div className="min-w-0 flex-1">
               <p className="m-0 text-small font-semibold text-[var(--ink)] truncate" title={displayName(modelName)}>{displayName(modelName)}</p>
               <p className="m-0 text-caption text-[var(--ink-2)] tabular-nums">
-                {size ? `${size} mm` : t('splitLoadingModel')}
-                {geometry.status === 'ready' && <> · {t('splitTriangles').replace('{0}', num(geometry.triangles))}</>}
+                {size ? `${size} mm` : loadFailure ? t('splitLoadFailedTitle') : loadingText}
+                {geometry.status === 'ready' && <> · {t('splitTriangles').replace('{0}', num(geometry.sourceTriangles))}</>}
               </p>
             </div>
           </div>
@@ -427,7 +464,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             <p className="m-0 text-small text-[var(--ink-2)]">{t('splitterAreaUnavailableText')}</p>
             <button type="button" className={catalogActionButton} onClick={retry}>{t('splitterRetry')}</button>
           </div>}
-          {geometry.status === 'failed' && !toolsBlocked && <button type="button" className={catalogActionButton} onClick={retry}>{t('splitterRetry')}</button>}
+          {geometry.status === 'failed' && !toolsBlocked && !tooLarge && <button type="button" className={catalogActionButton} onClick={retry}>{t('splitterRetry')}</button>}
 
           {phase.kind === 'running' && (
             <div role="status" aria-live="polite" className="space-y-2">
@@ -473,7 +510,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                 <fieldset disabled={running || toolsBlocked || phase.kind === 'result'} className="m-0 p-0 border-0 min-w-0">
                 {x.id === 'plane' && (box && settings
                   ? <PlaneCutPanel box={box} settings={settings} onChange={changeSettings} />
-                  : <p className="m-0 text-small text-[var(--ink-2)]">{t('splitLoadingModel')}</p>)}
+                  : loadFailure ? <p className="m-0 text-small text-[var(--ink-2)]">{t('splitRunModelFailed')}</p>
+                    : <p role="status" className="m-0 text-small text-[var(--ink-2)]">{loadingText}</p>)}
                 {x.id === 'color' && <ColorSplitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} onHover={setColorHover} />}
                 {x.id === 'fit' && <FitPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}
                 {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} onPlane={toPlane}
@@ -486,7 +524,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
         <div className="sticky bottom-0 min-[900px]:static flex-none p-3 border-t border-[var(--line)] bg-[var(--panel)] flex items-center gap-2">
           {cancel && !resultPhase && <button type="button" className={`${catalogActionButton} flex-1 h-10 leading-tight`} disabled={!!saving} onClick={cancel.run}>{t(cancel.label)}</button>}
-          <button ref={setupFocusRef} type="button" data-primary className={`${primaryButton} flex-1 h-10 leading-tight`} disabled={primary.disabled} onClick={primary.run}>{t(primary.label)}</button>
+          <button ref={setupFocusRef} type="button" data-primary className={`${primaryButton} flex-1 h-10 leading-tight`} disabled={primary.disabled}
+            title={primaryReason ? t(primaryReason) : undefined} onClick={primary.run}>{t(primary.label)}</button>
         </div>
       </aside>
     </div>

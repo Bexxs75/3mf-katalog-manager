@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { invoke } from '../transport';
-import { getSplitGeometry, runSplitOp } from './splitter';
+import { getSplitGeometry, getSplitterModelGeometry, runSplitOp } from './splitter';
 vi.mock('../transport', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ Channel: class { onmessage = () => {}; } }));
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
@@ -22,8 +22,21 @@ it('loads session geometry via the binary command and rejects it on the web', as
   vi.mocked(invoke).mockResolvedValue(buffer);
   expect(await getSplitGeometry('session', 'part.3mf')).toBe(buffer);
   expect(invoke).toHaveBeenCalledWith('splitter_session_geometry', { sessionId: 'session', file: 'part.3mf' });
+  expect(await getSplitGeometry('session', 'part.3mf', 500_000)).toBe(buffer);
+  expect(invoke).toHaveBeenCalledWith('splitter_session_geometry', { sessionId: 'session', file: 'part.3mf', budget: 500_000 });
   vi.clearAllMocks();
   vi.stubEnv('VITE_TARGET', 'web');
   await expect(getSplitGeometry('session', 'part.3mf')).rejects.toEqual({ message: 'addonUnavailable', expected: true });
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('loads the model for the splitter view through its own command, never on the web', async () => {
+  const buffer = new ArrayBuffer(8);
+  vi.mocked(invoke).mockResolvedValue(buffer);
+  expect(await getSplitterModelGeometry('42')).toBe(buffer);
+  expect(invoke).toHaveBeenCalledWith('splitter_model_geometry', { fileId: '42' });
+  vi.clearAllMocks();
+  vi.stubEnv('VITE_TARGET', 'web');
+  await expect(getSplitterModelGeometry('42')).rejects.toEqual({ message: 'addonUnavailable', expected: true });
   expect(invoke).not.toHaveBeenCalled();
 });

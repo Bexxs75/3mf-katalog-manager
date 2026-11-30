@@ -63,6 +63,17 @@ pub fn extract_render_meshes_from_path(path: &Path) -> Result<Vec<RenderMesh>, T
     extract_render_meshes(&package)
 }
 
+/// Like [`extract_render_meshes_from_path`], with `max_triangles` in place of the preview ceiling:
+/// for a view that simplifies large models itself (the splitter).
+pub fn extract_render_meshes_from_path_capped(
+    path: &Path,
+    max_triangles: usize,
+) -> Result<Vec<RenderMesh>, ThreeMfError> {
+    let file = crate::safe_file::open_regular(path)?;
+    let package = container::read_geometry_package_capped(file, max_triangles)?;
+    extract_render_meshes_capped(&package, max_triangles)
+}
+
 /// Same as above, but under the web budgets (unpacked bytes, vertices, triangles).
 pub fn extract_render_meshes_from_path_web(
     path: &Path,
@@ -90,15 +101,18 @@ struct WorkBudget {
     vertices_left: usize,
     triangles_left: usize,
     preview_triangles: usize,
+    /// Ceiling of `preview_triangles`.
+    preview_cap: usize,
 }
 
 impl WorkBudget {
-    fn new() -> Self {
+    fn new(preview_cap: usize) -> Self {
         Self {
             visits_left: MAX_OBJECT_VISITS,
             vertices_left: MAX_INSTANCED_VERTICES,
             triangles_left: MAX_INSTANCED_TRIANGLES,
             preview_triangles: 0,
+            preview_cap,
         }
     }
 
@@ -155,8 +169,16 @@ struct SlicerScope<'a> {
 }
 
 pub fn extract_render_meshes(package: &PackageParts) -> Result<Vec<RenderMesh>, ThreeMfError> {
+    extract_render_meshes_capped(package, model_xml::MAX_PREVIEW_TRIANGLES)
+}
+
+/// [`extract_render_meshes`] with `max_triangles` rendered triangles in place of the preview ceiling.
+pub fn extract_render_meshes_capped(
+    package: &PackageParts,
+    max_triangles: usize,
+) -> Result<Vec<RenderMesh>, ThreeMfError> {
     let mut collected = Collected::default();
-    let mut budget = WorkBudget::new();
+    let mut budget = WorkBudget::new(max_triangles);
     for item in &package.root_model.build_items {
         let transform = item.transform.unwrap_or_else(Matrix3x4::identity);
         let mut path = Vec::new();
@@ -314,7 +336,7 @@ fn collect_render_meshes<'a>(
                 budget.preview_triangles = budget
                     .preview_triangles
                     .saturating_add(mesh.triangles.len());
-                if budget.preview_triangles > model_xml::MAX_PREVIEW_TRIANGLES {
+                if budget.preview_triangles > budget.preview_cap {
                     return Err(ThreeMfError::ResourceLimitExceeded(format!(
                         "model too large for 3D preview ({} triangles)",
                         budget.preview_triangles
@@ -521,7 +543,7 @@ fn resolve_geometry(package: &PackageParts) -> Result<ResolvedGeometry, ThreeMfE
     let mut plate_boxes = BTreeMap::new();
     let mut complete_assignments = !package.plate_assignments.ambiguous;
 
-    let mut budget = WorkBudget::new();
+    let mut budget = WorkBudget::new(model_xml::MAX_PREVIEW_TRIANGLES);
     for item in &package.root_model.build_items {
         complete_assignments &= package
             .plate_assignments
@@ -1107,6 +1129,34 @@ mod tests {
         assert!(resolve_geometry(&package).is_ok());
         assert!(matches!(
             extract_render_meshes(&package),
+            Err(ThreeMfError::ResourceLimitExceeded(_))
+        ));
+    }
+
+    #[test]
+    fn a_larger_triangle_ceiling_reads_what_the_preview_refuses() {
+        let mut package = container::read_package(std::io::Cursor::new(build_test_3mf())).unwrap();
+        let mesh = package
+            .root_model
+            .objects
+            .get_mut("1")
+            .unwrap()
+            .mesh
+            .as_mut()
+            .unwrap();
+        mesh.triangles = vec![[0, 1, 2]; model_xml::MAX_PREVIEW_TRIANGLES / 2 + 1];
+        package
+            .root_model
+            .build_items
+            .push(package.root_model.build_items[0].clone());
+        assert!(extract_render_meshes(&package).is_err());
+        let meshes = extract_render_meshes_capped(&package, model_xml::MAX_PREVIEW_TRIANGLES * 2)
+            .expect("the splitter's ceiling takes both instances");
+        let triangles: usize = meshes.iter().map(|m| m.indices.len()).sum();
+        assert_eq!(triangles, (model_xml::MAX_PREVIEW_TRIANGLES / 2 + 1) * 2);
+        // The ceiling still holds.
+        assert!(matches!(
+            extract_render_meshes_capped(&package, model_xml::MAX_PREVIEW_TRIANGLES),
             Err(ThreeMfError::ResourceLimitExceeded(_))
         ));
     }
@@ -1752,7 +1802,7 @@ mod instanced_triangle_tests {
             print_info: None,
             slicer_colors: Default::default(),
         };
-        let mut budget = WorkBudget::new();
+        let mut budget = WorkBudget::new(model_xml::MAX_PREVIEW_TRIANGLES);
         // Two complete instances fit; the third must fail before volume work.
         budget.triangles_left = 20;
         let result = accumulate_object(
@@ -1770,7 +1820,7 @@ mod instanced_triangle_tests {
             Err(ThreeMfError::ResourceLimitExceeded(_))
         ));
         assert_eq!(budget.triangles_left, 0);
-        let mut budget = WorkBudget::new();
+        let mut budget = WorkBudget::new(model_xml::MAX_PREVIEW_TRIANGLES);
         budget.triangles_left = 30;
         accumulate_object(
             &package,

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
-import { SplitterWorkspace } from './SplitterWorkspace';
+import { LOAD_TIMEOUT_MS, SLOW_LOAD_MS, SplitterWorkspace } from './SplitterWorkspace';
 import type { SplitterControl } from '../lib/splitterGuard';
 import { de } from '../i18n/de';
 import * as addons from '../lib/api/addons';
@@ -12,10 +12,12 @@ vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn().mockResolvedValue(unde
 vi.mock('../lib/api/addons');
 vi.mock('../lib/api/splitter');
 vi.mock('../lib/transport', () => ({ invoke: vi.fn() }));
+// What the backend says about simplifying the view (the header fields), per test.
+const decoded = vi.hoisted(() => ({ extra: {} as { sourceTriangles?: number; simplified?: boolean } }));
 vi.mock('../lib/parseModelGeometry', () => ({
   decodeModelGeometry: () => ({
     meshes: [{ position: new Float32Array([0, 0, 0, 20, 0, 0, 20, 10, 40, 0, 10, 40]), normal: null, index: new Uint32Array([0, 1, 2, 0, 2, 3]) }],
-    palette: [], plates: [], colorsUnresolved: false, paintSimplified: false,
+    palette: [], plates: [], colorsUnresolved: false, paintSimplified: false, simplified: false, ...decoded.extra,
   }),
 }));
 // The 3D view is tested through its math; here it only has to receive the planes.
@@ -53,6 +55,8 @@ beforeEach(() => {
   localStorage.setItem('3mf-katalog-language', 'de');
   vi.mocked(addons.getSplitterEngineInfo).mockReset().mockResolvedValue(info);
   vi.mocked(invoke).mockReset().mockResolvedValue(new ArrayBuffer(8));
+  decoded.extra = {};
+  vi.mocked(splitter.getSplitterModelGeometry).mockReset().mockResolvedValue(new ArrayBuffer(8));
   vi.mocked(splitter.getSplitGeometry).mockReset().mockResolvedValue(new ArrayBuffer(8));
   vi.mocked(splitter.cutPlane).mockReset();
   vi.mocked(splitter.runSplitOp).mockReset().mockResolvedValue({ sessionId: null, files: [], result: { objects: [] } });
@@ -66,7 +70,8 @@ describe('SplitterWorkspace', () => {
   it('opens with the straight cut ready, every tool as a tile and connectors locked with the reason', async () => {
     const props = open();
     await screen.findByTestId('preview');
-    expect(invoke).toHaveBeenCalledWith('get_model_geometry', { fileId: '7' });
+    expect(splitter.getSplitterModelGeometry).toHaveBeenCalledWith('7');
+    expect(screen.queryByRole('note')).toBeNull();
     expect(within(screen.getByRole('list', { name: de.splitToolsLabel })).getAllByRole('button').map(b => b.textContent))
       .toEqual([de.splitToolPlane, de.splitToolColor, de.splitToolFit, de.splitToolConnectors, de.splitToolCheck]);
     expect(tile(de.splitToolPlane)).toHaveAttribute('aria-pressed', 'true');
@@ -257,6 +262,62 @@ describe('SplitterWorkspace', () => {
     expect(tile(de.splitToolPlane)).toHaveAttribute('aria-disabled', 'true');
     await screen.findByTestId('preview');
     expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
+    expect(screen.getByRole('button', { name: de.splitRun })).toHaveAttribute('title', de.splitNoCutCommand);
+  });
+});
+
+describe('SplitterWorkspace with large models', () => {
+  const de0 = (value: number) => value.toLocaleString('de');
+
+  it('says that the view is simplified and counts the triangles of the file', async () => {
+    decoded.extra = { sourceTriangles: 5_673_026, simplified: true };
+    open();
+    await screen.findByTestId('preview');
+    expect(screen.getByRole('note')).toHaveTextContent(de.splitPreviewSimplified.replace('{0}', '2').replace('{1}', de0(5_673_026)));
+    expect(screen.getByRole('region', { name: de.splitModelChip })).toHaveTextContent(de.splitTriangles.replace('{0}', de0(5_673_026)));
+    expect(await screen.findByRole('button', { name: de.splitRun })).toBeEnabled();
+  });
+
+  it('explains a model that is too large even for the splitter, without loading on or a retry', async () => {
+    vi.mocked(splitter.getSplitterModelGeometry).mockRejectedValue({ message: 'previewTooLarge', code: 'too_large', expected: true });
+    open();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(de.splitModelTooLargeTitle);
+    expect(alert).toHaveTextContent(de.splitModelTooLargeText.replace('{0}', de0(10_000_000)));
+    expect(screen.queryByText(de.splitLoadingModel)).toBeNull();
+    expect(screen.getByText(de.splitRunModelFailed)).toBeInTheDocument();
+    const run = screen.getByRole('button', { name: de.splitRun });
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute('title', de.splitRunModelFailed);
+    expect(screen.queryByRole('button', { name: de.splitterRetry })).toBeNull();
+  });
+
+  it('offers a retry when the model could not be read for another reason', async () => {
+    vi.mocked(splitter.getSplitterModelGeometry).mockRejectedValueOnce({ message: 'fileNotFound', expected: true });
+    open();
+    expect(await screen.findByRole('alert')).toHaveTextContent(de.splitLoadFailedTitle);
+    fireEvent.click(screen.getByRole('button', { name: de.splitterRetry }));
+    await screen.findByTestId('preview');
+    expect(splitter.getSplitterModelGeometry).toHaveBeenCalledTimes(2);
+  });
+
+  it('notes a slow load and stops waiting after the timeout, with a retry', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(splitter.getSplitterModelGeometry).mockReturnValue(new Promise(() => {}));
+      open();
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getAllByText(de.splitLoadingModel).length).toBeGreaterThan(0);
+      expect(screen.getByRole('button', { name: de.splitRun })).toHaveAttribute('title', de.splitRunWaitModel);
+      await act(async () => { vi.advanceTimersByTime(SLOW_LOAD_MS); });
+      expect(screen.getAllByText(de.splitLoadingLarge).length).toBeGreaterThan(0);
+      await act(async () => { vi.advanceTimersByTime(LOAD_TIMEOUT_MS); });
+      expect(screen.getByRole('alert')).toHaveTextContent(de.splitLoadTimeout.replace('{0}', '3'));
+      expect(screen.getByRole('button', { name: de.splitterRetry })).toBeEnabled();
+      expect(screen.getByRole('button', { name: de.splitRun })).toHaveAttribute('title', de.splitRunModelFailed);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

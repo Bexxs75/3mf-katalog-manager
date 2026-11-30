@@ -592,6 +592,7 @@ pub fn run() {
             commands::splitter_cancel,
             commands::splitter_discard,
             commands::splitter_session_geometry,
+            commands::splitter_model_geometry,
             commands::splitter_save_to_catalog,
             commands::splitter_export_parts,
             commands::open_release_url,

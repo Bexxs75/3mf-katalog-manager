@@ -2921,6 +2921,15 @@ export interface Translations {
   splitOriginalUnchanged: string;
   splitTriangles: string;
   splitLoadingModel: string;
+  splitPreviewSimplified: string;
+  splitResultPreviewSimplified: string;
+  splitLoadingLarge: string;
+  splitLoadFailedTitle: string;
+  splitModelTooLargeTitle: string;
+  splitModelTooLargeText: string;
+  splitLoadTimeout: string;
+  splitRunWaitModel: string;
+  splitRunModelFailed: string;
   splitNoCutCommand: string;
   splitToolsLabel: string;
   splitToolPlane: string;

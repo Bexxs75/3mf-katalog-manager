@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useT } from '../../i18n/LanguageContext';
-import { getSplitGeometry, type SplitOutput } from '../../lib/api/splitter';
+import { getSplitGeometry, SPLIT_VIEW_TRIANGLES, type SplitOutput } from '../../lib/api/splitter';
 import { decodeModelGeometry, type ParsedMesh } from '../../lib/parseModelGeometry';
 import { toAppError, type AppError } from '../../lib/errors';
 import { boundsOf, centerOf, normalize, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
@@ -15,7 +15,7 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
 }) {
   const t = useT();
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<{ result: SplitOutput; parts: ParsedMesh[][] } | null>(null);
+  const [state, setState] = useState<{ result: SplitOutput; parts: ParsedMesh[][]; simplified: boolean } | null>(null);
   const [error, setError] = useState<AppError | null>(null);
   const [done, setDone] = useState(0);
   const count = 'files' in result ? result.files.length : result.parts.length;
@@ -23,13 +23,15 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
     let current = true;
     setState(null); setError(null); setDone(0);
     const files = 'files' in result ? result.files : result.parts.map(part => part.file);
+    // All parts together share the view's triangles; a larger part comes simplified.
+    const budget = Math.floor(SPLIT_VIEW_TRIANGLES / Math.max(1, files.length));
     Promise.all(files.map(async file => {
       if (!file) throw { message: 'splitResultGeometryMissing', expected: true };
-      const { meshes } = decodeModelGeometry(await getSplitGeometry(result.sessionId, file));
+      const { meshes, simplified } = decodeModelGeometry(await getSplitGeometry(result.sessionId, file, budget));
       if (!boundsOf(meshes.map(mesh => mesh.position))) throw { message: 'splitResultGeometryMissing', expected: true };
       if (current) setDone(n => n + 1);
-      return meshes;
-    })).then(parts => { if (current) setState({ result, parts }); }).catch(e => { if (current) setError(toAppError(e)); });
+      return { meshes, simplified };
+    })).then(loaded => { if (current) setState({ result, parts: loaded.map(part => part.meshes), simplified: loaded.some(part => part.simplified) }); }).catch(e => { if (current) setError(toAppError(e)); });
     return () => { current = false; };
   }, [result, attempt]);
   const geometry = useMemo(() => {
@@ -58,5 +60,10 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
   }, [state, result, planes, count]);
   if (error) return <div role="alert" className="p-4 text-small text-[var(--crit)]"><SplitErrorText error={error} /><button className={`${catalogActionButton} block mt-2`} onClick={() => setAttempt(n => n + 1)}>{t('splitterRetry')}</button></div>;
   if (!geometry) return <div role="status" className="p-4 text-small"><p>{t('splitLoadingParts')} · {done}/{count}</p><progress aria-label={t('splitLoadingParts')} className="w-full" max={count || 1} value={done} /></div>;
-  return <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={spread} showCaps={false} resultParts={geometry.parts} highlighted={highlighted} markers={markers} only={only} onOnly={onOnly} />;
+  const view = <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={spread} showCaps={false} resultParts={geometry.parts} highlighted={highlighted} markers={markers} only={only} onOnly={onOnly} />;
+  if (!state?.simplified) return view;
+  return <div className="relative w-full h-full">
+    {view}
+    <p role="note" className="absolute left-3 bottom-3 z-10 m-0 px-3 py-2 max-w-[calc(100%-24px)] rounded-[4px] border border-[var(--line)] bg-[var(--panel)] text-caption text-[var(--ink-2)] shadow-sm pointer-events-none">{t('splitResultPreviewSimplified')}</p>
+  </div>;
 }
