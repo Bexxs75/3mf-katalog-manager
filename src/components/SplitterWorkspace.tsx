@@ -258,6 +258,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const cutPlanes = useMemo(() => (settings && box ? settings.planes.map(p => cutPlaneOf(p, box)) : []), [settings, box]);
   const selectedIndex = settings ? Math.max(0, settings.planes.findIndex(p => p.id === settings.selectedId)) : 0;
   const canCut = engine.status === 'ready' && engine.info.commands.includes('cut_plane');
+  const canInterlock = engine.status === 'ready' && engine.info.commands.includes('color_split.interlock');
+  const canColorParts = engine.status === 'ready' && engine.info.commands.includes('color_split.parts');
   const running = phase.kind === 'running' || operationBusy;
   runningRef.current = running;
   // Parts on the bed after fitting can take connectors when the fit plan and printer came along.
@@ -318,6 +320,13 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     if (phase.kind === 'result' && !('files' in phase.result && phase.result.withConnectors)) sourceChosen.current = new Set(chosen);
     setPhase({ kind: 'setup' });
     requestAnimationFrame(() => setupFocusRef.current?.focus());
+  };
+
+  /** After a colour split with pins: straight on to the connectors of its parts. */
+  const openConnectors = () => {
+    setPhase({ kind: 'setup' });
+    setTool('connectors');
+    setVisited(previous => previous.has('connectors') ? previous : new Set([...previous, 'connectors']));
   };
 
   /** A tile: from a result or an error it goes back to the settings of that tool. */
@@ -578,7 +587,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                   ? <PlaneCutPanel box={box} settings={settings} onChange={changeSettings} />
                   : loadFailure ? <p className="m-0 text-small text-[var(--ink-2)]">{t('splitRunModelFailed')}</p>
                     : <p role="status" className="m-0 text-small text-[var(--ink-2)]">{loadingText}</p>)}
-                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} onHover={setColorHover} />}
+                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} onConnectors={openConnectors} onHover={setColorHover} />}
                 {x.id === 'fit' && <FitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}
                 {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} onPlane={toPlane}
                   active={tool === 'connectors' && phase.kind !== 'result' && phase.kind !== 'running'} onMarkers={setConnectorMarkers} />}

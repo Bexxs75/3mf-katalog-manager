@@ -57,7 +57,9 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
         if (direction.every(value => value === 0)) direction = [Math.cos(index * 2 * Math.PI / count), Math.sin(index * 2 * Math.PI / count), 0];
       }
       const side = 'parts' in result && planes.length ? result.parts[index].sides[0] : undefined;
-      const item = { index: 'parts' in result ? result.parts[index].index : index, firstMesh, meshCount: part.length, direction, side };
+      // After a colour split every part shows its filament's colour.
+      const color = 'files' in result ? result.partColors?.[result.files[index]]?.color : undefined;
+      const item = { index: 'parts' in result ? result.parts[index].index : index, firstMesh, meshCount: part.length, direction, side, ...(color ? { color } : {}) };
       firstMesh += part.length;
       return item;
     });

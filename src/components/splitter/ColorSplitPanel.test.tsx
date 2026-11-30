@@ -80,6 +80,75 @@ it('picks a colour from its list row (again: all) and reports the hovered colour
   expect(onHover).toHaveBeenLastCalledWith(null);
 });
 
+const cap = (id: string, other: string, partId: string, z: number) => ({ capId: id, plane: 0, areaMm2: 100, centroid: [0, 0, 5] as [number, number, number], normal: [0, 0, z] as [number, number, number], pair: { partId, capId: other } });
+const splitAnswer = (caps: boolean) => ({ sessionId: 'new', files: ['part-01.3mf', 'part-02.3mf'], result: { runId: 'r', cuts: [], warnings: ['flat_parts_dropped', 'nonplanar_cuts'], parts: [
+  { file: 'part-01.3mf', partId: 'p0', objectId: 42, filament: 1, color: '#844200', name: 'Bambu PLA Matte', ...(caps ? { caps: [cap('c-a', 'c-b', 'p1', -1)] } : {}) },
+  { file: 'part-02.3mf', partId: 'p1', objectId: 42, filament: 2, color: '#000000', name: 'Bambu PLA Basic', ...(caps ? { caps: [cap('c-b', 'c-a', 'p0', 1)] } : {}) },
+] } });
+
+it('names filaments with the project colours the engine reports', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: { objects: [{ ...analyzed.objects[0], filaments: [
+    { filament: 1, islands: 1, areaMm2: 12, color: '#844200', name: 'Bambu PLA Matte' }, { filament: 2, islands: 4, areaMm2: 24 }] }] } });
+  show(<ColorSplitPanel {...props()} palette={[]} />);
+  expect(await screen.findByText(/Filament 1 · Bambu PLA Matte/)).toBeInTheDocument();
+  // Without a colour from the engine or the view, the row says so.
+  expect(screen.getByText(new RegExp(`Filament 2 · ${de.splitColorUnknown}`))).toBeInTheDocument();
+});
+
+it('offers interlocking, merging small islands and pins only when the engine can', async () => {
+  vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: analyzed });
+  show(<ColorSplitPanel {...props()} palette={[]} canInterlock canParts />);
+  await screen.findByText(de.splitRatingYellow);
+  expect(screen.queryByLabelText(de.splitKeyDepth)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText(de.splitColorMethodKeys));
+  expect(screen.getByLabelText(de.splitKeyDepth)).toHaveValue(2);
+  expect(screen.getByLabelText(de.splitKeyClearance)).toHaveValue(0.15);
+  fireEvent.click(screen.getByLabelText(de.splitMergeSmall));
+  // Merging changes the islands: the analysis runs again with the limit.
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'analyze_colors', args: { mergeBelowMm2: 2 } })));
+  expect(screen.getByLabelText(de.splitConnectPins)).not.toBeChecked();
+});
+
+it('sends interlock and merge options and opens the connectors for pins', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed }).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed })
+    .mockResolvedValueOnce(splitAnswer(true));
+  const p = props();
+  const onConnectors = vi.fn();
+  show(<ColorSplitPanel {...p} palette={[]} canInterlock canParts onConnectors={onConnectors} />);
+  await screen.findByText(de.splitRatingYellow);
+  fireEvent.click(screen.getByLabelText(de.splitColorMethodKeys));
+  fireEvent.change(screen.getByLabelText(de.splitKeyDepth), { target: { value: '3' } });
+  fireEvent.click(screen.getByLabelText(de.splitMergeSmall));
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled());
+  fireEvent.click(screen.getByLabelText(de.splitConnectPins));
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(vi.mocked(invoke).mock.calls.map(c => (c[1] as { op: string }).op)).toEqual(['analyze_colors', 'analyze_colors', 'color_split']));
+  await waitFor(() => expect(p.onResult).toHaveBeenCalled());
+  await waitFor(() => expect(onConnectors).toHaveBeenCalled());
+  expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: {
+    selection: { kind: 'all' }, method: 'interlock', inlayDepthMm: 0.8, mergeInverted: true, keyDepthMm: 3, keyClearanceMm: 0.15, mergeBelowMm2: 2 } }));
+  const result = p.onResult.mock.calls[0][0];
+  expect(result.partColors['part-02.3mf']).toEqual({ filament: 2, color: '#000000', name: 'Bambu PLA Basic' });
+  expect(result.connectorParts.map((c: { partId: string; objectId: null }) => [c.partId, c.objectId])).toEqual([['p0', null], ['p1', null]]);
+  // Only codes with a text become notes.
+  expect(result.notes).toEqual(['splitWarnFlatDropped']);
+});
+
+it('says so when pins were asked for but no face fits them', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed }).mockResolvedValueOnce(splitAnswer(false));
+  const p = props();
+  const onConnectors = vi.fn();
+  show(<ColorSplitPanel {...p} palette={[]} canParts onConnectors={onConnectors} />);
+  await screen.findByText(de.splitRatingYellow);
+  fireEvent.click(screen.getByLabelText(de.splitConnectPins));
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(p.onResult).toHaveBeenCalled());
+  expect(onConnectors).not.toHaveBeenCalled();
+  expect(p.onResult.mock.calls[0][0].notes).toEqual(['splitWarnFlatDropped', 'splitConnectNone']);
+  expect(p.onResult.mock.calls[0][0].connectorParts).toEqual([]);
+});
+
 it('names a damaged mesh and how to fix it', async () => {
   vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: analyzed })
     .mockRejectedValueOnce({ message: 'splitterFailed', expected: true, params: ['splitterErrColorMeshOpen'] });

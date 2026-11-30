@@ -5,7 +5,7 @@ use splitter_3mf::{document::BuildObject, Document};
 use splitter_colorsplit as cs;
 use splitter_protocol::*;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::Write,
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
@@ -70,16 +70,57 @@ pub(crate) fn mesh(
     Ok(mesh)
 }
 
-fn islands(mesh: &splitter_mesh::Mesh) -> cs::Islands {
-    // Preserve every painted area, including tiny islands; never silently recolour crumbs.
+/// `merge_below`: islands below this area (mm²) take their neighbour's colour, as the user
+/// asked for; `0` keeps every painted area, never silently recolouring crumbs.
+fn islands(mesh: &splitter_mesh::Mesh, merge_below: f64) -> cs::Islands {
     cs::find_islands(
         mesh,
-        &cs::IslandConfig {
-            merge_crumbs: false,
-            ..Default::default()
+        &if merge_below > 0.0 {
+            cs::IslandConfig {
+                min_island_area: merge_below,
+                merge_crumbs: true,
+                ..Default::default()
+            }
+        } else {
+            cs::IslandConfig {
+                merge_crumbs: false,
+                ..Default::default()
+            }
         },
     )
 }
+
+fn merge_below(value: f64) -> Result<f64, EngineError> {
+    if !value.is_finite() || !(0.0..=10_000.0).contains(&value) {
+        return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_merge_area"));
+    }
+    Ok(value)
+}
+/// Colour and display name of every filament slot of the project, by 1-based number.
+fn filament_looks(doc: &Document) -> BTreeMap<u32, (Option<String>, Option<String>)> {
+    doc.filaments()
+        .into_iter()
+        .map(|f| {
+            // Presets read "Bambu PLA Matte @BBL X1C": the part before the printer is the name.
+            let name = f
+                .settings_id
+                .as_deref()
+                .map(|s| s.split(" @").next().unwrap_or(s).trim())
+                .filter(|s| !s.is_empty())
+                .or(f
+                    .material
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()))
+                .map(str::to_owned);
+            let color = f
+                .colour
+                .filter(|c| c.starts_with('#') && matches!(c.len(), 7 | 9));
+            (f.index, (color, name))
+        })
+        .collect()
+}
+
 pub(crate) fn failed(key: &str) -> EngineError {
     EngineError::new(ErrorKind::GeometryFailed).detail(key)
 }
@@ -92,12 +133,19 @@ pub(crate) fn failed(key: &str) -> EngineError {
 /// Parts without volume cannot be printed and are left out: closed shells of the input
 /// that enclose nothing (inner walls, inside-out crumbs) and flat colour areas whose cut
 /// face lies on the surface.
+///
+/// `keyed_play`: keys were made smaller than their sockets on purpose, so key and socket faces
+/// do not cancel; the volume check still accounts for the gap.
 fn accept(
     mesh: &splitter_mesh::Mesh,
     islands: &cs::Islands,
     mut split: cs::SplitResult,
+    keyed_play: bool,
 ) -> Result<(cs::SplitResult, Vec<String>), EngineError> {
-    let check = cs::check_partition(mesh, islands, &split);
+    let mut check = cs::check_partition(mesh, islands, &split);
+    if keyed_play {
+        check.unmatched_cut_triangles = 0;
+    }
     if !check.is_exact() {
         let reason = if check.open_parts > 0 {
             "open_parts"
@@ -234,18 +282,20 @@ pub(crate) fn analyze(
     cancel: &AtomicBool,
     progress: &mut ProgressSink<'_>,
 ) -> Result<Value, EngineError> {
+    let merge = merge_below(args.merge_below_mm2)?;
     let (doc, objects) = read(&args.input, max, cancel, progress)?;
+    let looks = filament_looks(&doc);
     let mut result = Vec::new();
     progress.set_stage("analyze_colors");
     for (index, object) in objects.iter().enumerate() {
         jobs::check_cancel(cancel)?;
         let mesh = mesh(&doc, object)?;
-        let islands = islands(&mesh);
+        let islands = islands(&mesh, merge);
         let suitability = cs::assess(&mesh, &islands, &Default::default());
         let split = cs::split_by_color(&mesh, &islands, &split_config())
             .map_err(|_| failed("color_split_failed"))?;
         let mut warnings = warnings(&split);
-        let accepted = accept(&mesh, &islands, split);
+        let accepted = accept(&mesh, &islands, split, false);
         if let Ok((_, dropped)) = &accepted {
             warnings.extend(dropped.iter().cloned());
         }
@@ -279,10 +329,15 @@ pub(crate) fn analyze(
                 }
                 totals
                     .into_iter()
-                    .map(|(filament, (islands, area_mm2))| ColorFilamentInfo {
-                        filament,
-                        islands,
-                        area_mm2,
+                    .map(|(filament, (islands, area_mm2))| {
+                        let (color, name) = looks.get(&filament).cloned().unwrap_or_default();
+                        ColorFilamentInfo {
+                            filament,
+                            islands,
+                            area_mm2,
+                            color,
+                            name,
+                        }
                     })
                     .collect()
             },
@@ -353,6 +408,83 @@ pub(crate) fn analyze(
     }
 }
 
+fn part_id_of(run_id: &str, object_id: u32) -> impl Fn(usize) -> String + '_ {
+    move |i| format!("{run_id}/{object_id}/p{i}")
+}
+
+/// Smallest cut face offered for connectors (mm²): below it no peg fits anyway.
+const MIN_CAP_AREA_MM2: f64 = 25.0;
+
+/// Flat cut faces between exactly two parts, measured on both parts like the caps of a plane
+/// cut, so `add_connectors` can find them again in the part files. Keyed or sunk faces are not
+/// flat and are left out; `first_plane` numbers the cuts after those of earlier objects.
+fn connector_caps(
+    split: &cs::SplitResult,
+    first_plane: usize,
+    part_id: &impl Fn(usize) -> String,
+) -> BTreeMap<usize, Vec<CapInfo>> {
+    let mut caps: BTreeMap<usize, Vec<CapInfo>> = BTreeMap::new();
+    let measure = |part: &cs::ColorPart, cut: u32| -> Option<(f64, [f64; 3], [f64; 3])> {
+        let (mut area, mut centre, mut normal) = (0.0, [0.0; 3], [0.0; 3]);
+        let m = &part.mesh;
+        for (k, &c) in part.cut_ids.iter().enumerate() {
+            if c != cut {
+                continue;
+            }
+            let t = part.outer_triangles + k;
+            let a = m.triangle_area(t);
+            let corners = m.corners(t);
+            let n = m.triangle_normal(t);
+            for j in 0..3 {
+                centre[j] += a * (corners[0][j] + corners[1][j] + corners[2][j]) / 3.0;
+                normal[j] += a * n[j];
+            }
+            area += a;
+        }
+        let len = normal.iter().map(|v| v * v).sum::<f64>().sqrt();
+        (area >= MIN_CAP_AREA_MM2 && len > 0.0)
+            .then(|| (area, centre.map(|v| v / area), normal.map(|v| v / len)))
+    };
+    for (index, cut) in split.cuts.iter().enumerate() {
+        let [b] = cut.parts_b[..] else {
+            continue;
+        };
+        let (pa, pb) = (&split.parts[cut.part_a], &split.parts[b]);
+        if cut.kind != cs::CapKind::Planar || cut.folded || pa.unsplit || pb.unsplit {
+            continue;
+        }
+        let (Some(a), Some(bm)) = (measure(pa, cut.id), measure(pb, cut.id)) else {
+            continue;
+        };
+        let plane = first_plane + index;
+        let cap_id = |side: &str| format!("{}/c{}{side}", part_id(cut.part_a), cut.id);
+        let (id_a, id_b) = (cap_id("a"), cap_id("b"));
+        caps.entry(cut.part_a).or_default().push(CapInfo {
+            cap_id: id_a.clone(),
+            plane,
+            area_mm2: a.0,
+            centroid: a.1,
+            normal: a.2,
+            pair: Some(CapPair {
+                part_id: part_id(b),
+                cap_id: id_b.clone(),
+            }),
+        });
+        caps.entry(b).or_default().push(CapInfo {
+            cap_id: id_b,
+            plane,
+            area_mm2: bm.0,
+            centroid: bm.1,
+            normal: bm.2,
+            pair: Some(CapPair {
+                part_id: part_id(cut.part_a),
+                cap_id: id_a,
+            }),
+        });
+    }
+    caps
+}
+
 pub(crate) fn response(value: &impl serde::Serialize) -> Result<Value, EngineError> {
     let value = serde_json::to_value(value).map_err(|_| failed("result_serialization"))?;
     // Leave space for the line protocol envelope.
@@ -372,12 +504,27 @@ pub(crate) fn split(
     cancel: &AtomicBool,
     progress: &mut ProgressSink<'_>,
 ) -> Result<Value, EngineError> {
-    if args.method != "patch" {
-        return Err(project::unsupported("color_split_method"));
+    let (depth, play) = (args.key_depth_mm, args.key_clearance_mm);
+    if !depth.is_finite() || !(0.4..=20.0).contains(&depth) {
+        return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_key_depth"));
     }
+    if !play.is_finite() || !(0.0..=1.0).contains(&play) || play >= depth {
+        return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_key_clearance"));
+    }
+    let method = match args.method.as_str() {
+        "patch" => cs::CutMethod::Patch,
+        "interlock" => cs::CutMethod::Interlock(cs::InterlockConfig {
+            key_height: depth,
+            clearance: play,
+            ..Default::default()
+        }),
+        _ => return Err(project::unsupported("color_split_method")),
+    };
+    let keyed_play = matches!(&method, cs::CutMethod::Interlock(k) if k.clearance > 0.0);
     if !args.inlay_depth_mm.is_finite() || args.inlay_depth_mm < 0.0 {
         return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_inlay_depth"));
     }
+    let merge = merge_below(args.merge_below_mm2)?;
     let dir = jobs::check_output_dir(&args.output_dir)?;
     let (doc, objects) = read(&args.input, max, cancel, progress)?;
     let refs = match &args.selection {
@@ -400,13 +547,14 @@ pub(crate) fn split(
         warnings: Vec::new(),
     };
     let mut output_parts = Vec::new();
+    let looks = filament_looks(&doc);
     let mut unsplit = false;
     let mut matched = matches!(args.selection, ColorSelection::All);
     progress.set_stage("color_split");
     for (index, object) in objects.iter().enumerate() {
         jobs::check_cancel(cancel)?;
         let mesh = mesh(&doc, object)?;
-        let islands = islands(&mesh);
+        let islands = islands(&mesh, merge);
         let selected = match &args.selection {
             ColorSelection::All => None,
             ColorSelection::Color { filament } => Some(islands.islands_of_color(*filament)),
@@ -428,6 +576,7 @@ pub(crate) fn split(
         }
         let config = cs::SplitConfig {
             grouping: selected.map_or(cs::Grouping::ByColor, cs::Grouping::Selected),
+            method: method.clone(),
             inlay_depth: args.inlay_depth_mm,
             merge_inverted: args.merge_inverted,
             ..Default::default()
@@ -435,11 +584,16 @@ pub(crate) fn split(
         let split = cs::split_by_color(&mesh, &islands, &config)
             .map_err(|_| failed("color_split_failed"))?;
         jobs::check_cancel(cancel)?;
-        let (split, dropped) = accept(&mesh, &islands, split)?;
+        let (split, dropped) = accept(&mesh, &islands, split, keyed_play)?;
         unsplit |= split.parts.iter().any(|p| p.unsplit && p.mixed);
+        let caps = connector_caps(
+            &split,
+            result.cuts.len(),
+            &part_id_of(&run_id, object.object_id),
+        );
         result.warnings.extend(warnings(&split));
         result.warnings.extend(dropped);
-        let part_id = |i| format!("{run_id}/{}/p{i}", object.object_id);
+        let part_id = part_id_of(&run_id, object.object_id);
         let cut_id = |i| format!("{run_id}/{}/c{i}", object.object_id);
         for c in &split.cuts {
             result.cuts.push(ColorCutInfo {
@@ -479,6 +633,9 @@ pub(crate) fn split(
                 volume_mm3: p.volume,
                 outer_area_mm2: p.outer_area,
                 watertight: p.watertight,
+                color: looks.get(&p.color).and_then(|l| l.0.clone()),
+                name: looks.get(&p.color).and_then(|l| l.1.clone()),
+                caps: caps.get(&i).cloned().unwrap_or_default(),
             });
         }
         if result.parts.len() > MAX_PARTS {

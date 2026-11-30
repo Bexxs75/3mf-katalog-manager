@@ -136,7 +136,8 @@ export interface AnalyzeColorsResult {
   objects: {
     objectId: number;
     islandCount: number;
-    filaments?: { filament: number; islands: number; areaMm2: number }[];
+    /** `color`/`name`: the project's own filament colour and name (engines with `color_split.parts`). */
+    filaments?: { filament: number; islands: number; areaMm2: number; color?: string; name?: string }[];
     islands: { islandId: number; filament: number; triangles: number; areaMm2: number; zRangeMm: [number, number] }[];
     rating: string;
     reasons: string[];
@@ -187,10 +188,13 @@ export interface CheckMeshResult {
   } }[];
 }
 export interface SplitOpArgs {
-  analyze_colors: Record<string, never>;
+  /** `mergeBelowMm2`: islands below this area take their neighbour's colour (`color_split.parts`). */
+  analyze_colors: { mergeBelowMm2?: number };
   /** `input`: a file of a result (`session:<id>/<file>`); without it the opened model. */
   check_mesh: { objectId?: number; input?: string };
-  color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch'; inlayDepthMm: number; mergeInverted: boolean };
+  /** `interlock` and its key sizes only with `color_split.interlock`, `mergeBelowMm2` only with `color_split.parts`. */
+  color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch' | 'interlock'; inlayDepthMm: number; mergeInverted: boolean;
+    keyDepthMm?: number; keyClearanceMm?: number; mergeBelowMm2?: number };
   smooth_paint: { strength: number; maxMoveMm?: number; method?: 'laplace' | 'taubin' };
   /** `partGapMm`: gap between parts on a plate; the engine keeps at least `MIN_PART_GAP_MM`. */
   plan_fit: { printerId: string; marginMm?: number; options: { orientation: 'free' | 'fixed'; partGapMm?: number }; connectors?: Omit<SplitOpArgs['add_connectors'], 'parts' | 'pairs' | 'printerId' | 'marginMm' | 'upright' | 'partGapMm'> };
@@ -217,7 +221,7 @@ export interface SplitOpArgs {
 export interface SplitOpResults {
   analyze_colors: AnalyzeColorsResult;
   check_mesh: CheckMeshResult;
-  color_split: { runId: string; parts: { file: string; partId: string; objectId: number }[]; cuts: { cutId: string; partA: string; partsB: string[] }[]; warnings: string[] };
+  color_split: { runId: string; parts: { file: string; partId: string; objectId: number; filament: number; color?: string; name?: string; caps?: CapInfo[] }[]; cuts: { cutId: string; partA: string; partsB: string[] }[]; warnings: string[] };
   smooth_paint: { runId: string; file: string; objects: { objectId: number }[] };
   plan_fit: FitResult;
   fit_to_printer: FitResult;
@@ -252,7 +256,12 @@ export interface FileSplitResult {
   fit?: FitSource;
   /** Parts on the bed: the build plate of each file (by name); the preview sets plates side by side. */
   plates?: Record<string, number>;
+  /** After a colour split: the filament of each file (by name), with the project's colour and name. */
+  partColors?: Record<string, PartColor>;
+  /** Text keys of notes about the result (what the engine left out or could not do). */
+  notes?: string[];
 }
+export interface PartColor { filament: number; color?: string; name?: string }
 export interface FitSource { result: FitResult; printerId: string; marginMm: number; upright: boolean; partGapMm?: number }
 /** The smallest gap the engine keeps between two parts on a plate, mm (splitter_fit::arrange). */
 export const MIN_PART_GAP_MM = 1;
