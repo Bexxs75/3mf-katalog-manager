@@ -978,6 +978,7 @@ pub(crate) fn labels_per_file<P: std::borrow::Borrow<CutPartInfo>>(
 /// Writes the chosen parts of a session into `folder` as new files. Several parts
 /// of a multi-object project can live in one engine file; each file is written once.
 /// Nothing is ever written onto `source`, the model that was split, nor onto any other file.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn write_parts(
     session_dir: &Path,
     parts: &[&CutPartInfo],

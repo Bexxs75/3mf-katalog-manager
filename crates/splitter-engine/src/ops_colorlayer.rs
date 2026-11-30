@@ -40,6 +40,18 @@ mod with_kernel {
         file: usize,
     }
 
+    /// What one object contributes in one colour.
+    struct ObjectPart {
+        colour: u32,
+        base: bool,
+        /// Its solids, each a mesh of its own.
+        pieces: Vec<splitter_mesh::Mesh>,
+        volume: f64,
+        outer_area: f64,
+        /// Thinnest spot (mm) and area below the smallest wall (mm²), when measured.
+        thickness: Option<(f64, f64)>,
+    }
+
     fn watertight(mesh: &splitter_mesh::Mesh) -> bool {
         let topo = splitter_mesh::Topology::build(mesh);
         topo.boundary_edges().is_empty() && topo.non_manifold_edges().is_empty()
@@ -116,9 +128,7 @@ mod with_kernel {
             let colours: BTreeSet<u32> = painted.tri_attr.iter().copied().collect();
             matched |= only.is_some_and(|c| colours.contains(&c));
             let wanted = colours.len() > 1 && only.is_none_or(|c| colours.contains(&c));
-            // (colour, base, pieces, volume, outer area, thinnest, thin area)
-            let mut parts: Vec<(u32, bool, Vec<splitter_mesh::Mesh>, f64, f64, Option<(f64, f64)>)> =
-                Vec::new();
+            let mut parts: Vec<ObjectPart> = Vec::new();
             if wanted {
                 let cfg = LayerConfig {
                     depth,
@@ -155,14 +165,14 @@ mod with_kernel {
                         .into_iter()
                         .map(|p| p.mesh)
                         .collect();
-                    parts.push((
-                        part.color,
-                        part.base,
+                    parts.push(ObjectPart {
+                        colour: part.color,
+                        base: part.base,
                         pieces,
-                        part.volume,
-                        part.outer_area,
-                        Some((part.thickness.thinnest, part.thickness.thin_area)),
-                    ));
+                        volume: part.volume,
+                        outer_area: part.outer_area,
+                        thickness: Some((part.thickness.thinnest, part.thickness.thin_area)),
+                    });
                 }
             } else {
                 // One colour (or not the wanted one): the object goes out as it is.
@@ -172,18 +182,32 @@ mod with_kernel {
                     .max_by(|a, b| a.1.total_cmp(&b.1))
                     .map_or(object.extruder.unwrap_or(1), |c| c.0);
                 let (volume, area) = (painted.signed_volume(), painted.surface_area());
-                parts.push((colour, true, vec![painted], volume, area, None));
+                parts.push(ObjectPart {
+                    colour,
+                    base: true,
+                    pieces: vec![painted],
+                    volume,
+                    outer_area: area,
+                    thickness: None,
+                });
             }
-            for (colour, base, pieces, volume, outer_area, thickness) in parts {
+            for part in parts {
+                let ObjectPart {
+                    colour,
+                    base,
+                    pieces,
+                    volume,
+                    outer_area,
+                    thickness,
+                } = part;
                 let (color, name) = looks.get(&colour).cloned().unwrap_or_default();
-                let mut infos: Vec<usize> = Vec::new();
-                let groups = if by_island { pieces.len() } else { 1 };
-                for g in 0..groups {
-                    let own: Vec<&splitter_mesh::Mesh> = if by_island {
-                        vec![&pieces[g]]
-                    } else {
-                        pieces.iter().collect()
-                    };
+                // One entry (and file) per colour, or per solid when every island goes alone.
+                let sets: Vec<Vec<&splitter_mesh::Mesh>> = if by_island {
+                    pieces.iter().map(|piece| vec![piece]).collect()
+                } else {
+                    vec![pieces.iter().collect()]
+                };
+                for own in sets {
                     let file = if by_island {
                         file_keys.push((colour, result.parts.len()));
                         file_keys.len() - 1
@@ -196,14 +220,10 @@ mod with_kernel {
                             }
                         }
                     };
-                    infos.push(result.parts.len());
+                    let info = result.parts.len();
                     result.parts.push(ColorPartInfo {
                         file: String::new(),
-                        part_id: format!(
-                            "{run_id}/{}/p{}",
-                            object.object_id,
-                            result.parts.len()
-                        ),
+                        part_id: format!("{run_id}/{}/p{info}", object.object_id),
                         object_id: object.object_id,
                         filament: colour,
                         mixed: own.iter().any(|m| m.tri_attr.iter().any(|&a| a != colour)),
@@ -242,10 +262,7 @@ mod with_kernel {
                             );
                         }
                         output_parts.push(out);
-                        solids.push(Solid {
-                            info: *infos.last().expect("just pushed"),
-                            file,
-                        });
+                        solids.push(Solid { info, file });
                     }
                 }
             }
