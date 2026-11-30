@@ -595,6 +595,7 @@ pub fn run() {
             commands::splitter_model_geometry,
             commands::splitter_save_to_catalog,
             commands::splitter_export_parts,
+            commands::splitter_plan_save,
             commands::open_release_url,
             commands::open_discord_invite,
             commands::get_upgrade_notice,

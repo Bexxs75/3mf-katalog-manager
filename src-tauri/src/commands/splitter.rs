@@ -698,47 +698,129 @@ pub(crate) fn base_name(typed: Option<&str>, source: &Path) -> String {
         .unwrap_or_else(|| "model".into())
 }
 
-/// `<stem>_Teil01.ext`, ... for `count` parts; when one of these names is taken in
-/// `folder`, the next free `<stem>-2_Teil01.ext` series, so parts never replace a file.
+/// The stem as a valid file name on every system (Windows refuses `<>:"|?*` and
+/// trailing dots or spaces); `Teile` when nothing is left of it.
+fn safe_stem(stem: &str) -> String {
+    let stem = katalog_core::archive::safe_folder_name(stem);
+    if stem.is_empty() {
+        "Teile".into()
+    } else {
+        stem
+    }
+}
+
+/// The names of series `series` (1 = the stem itself, 2 = `<stem>-2`, ...): one file is
+/// `<stem>.ext`, several are `<stem>_Teil01.ext`, `<stem>_Teil02.ext`, ...
+fn series_names(stem: &str, series: usize, count: usize, extension: &str) -> Vec<String> {
+    let base = if series == 1 {
+        stem.to_string()
+    } else {
+        format!("{stem}-{series}")
+    };
+    if count == 1 {
+        return vec![format!("{base}.{extension}")];
+    }
+    let width = count.to_string().len().max(2);
+    (1..=count)
+        .map(|n| format!("{base}_Teil{n:0width$}.{extension}"))
+        .collect()
+}
+
+fn all_free(folder: &Path, names: &[String]) -> bool {
+    names
+        .iter()
+        .all(|n| std::fs::symlink_metadata(folder.join(n)).is_err())
+}
+
+/// The names for `count` parts; when one of them is taken in `folder`, the next free
+/// series (`<stem>-2...`), so parts never replace a file.
 pub(crate) fn part_names(
     folder: &Path,
     stem: &str,
     count: usize,
     extension: &str,
 ) -> Option<Vec<String>> {
-    // The stem is the name the user typed; keep it a valid file name on every system
-    // (Windows refuses `<>:"|?*` and trailing dots or spaces).
-    let stem = katalog_core::archive::safe_folder_name(stem);
-    let stem = if stem.is_empty() {
-        "Teile"
+    let stem = safe_stem(stem);
+    (1..=99)
+        .map(|series| series_names(&stem, series, count, extension))
+        .find(|names| all_free(folder, names))
+}
+
+/// What a save would write: the names for the stem as typed, the ones of them that
+/// already exist, and a free stem to suggest instead (`None` while the names are free).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveNamesDto {
+    pub file_names: Vec<String>,
+    pub taken: Vec<String>,
+    pub suggestion: Option<String>,
+}
+
+pub(crate) fn save_names(folder: &Path, stem: &str, count: usize, extension: &str) -> SaveNamesDto {
+    let stem = safe_stem(stem);
+    let file_names = series_names(&stem, 1, count, extension);
+    let taken: Vec<String> = file_names
+        .iter()
+        .filter(|n| std::fs::symlink_metadata(folder.join(n)).is_ok())
+        .cloned()
+        .collect();
+    let suggestion = if taken.is_empty() {
+        None
     } else {
-        stem.as_str()
+        (2..=99)
+            .find(|&series| all_free(folder, &series_names(&stem, series, count, extension)))
+            .map(|series| format!("{stem}-{series}"))
     };
-    let width = count.to_string().len().max(2);
-    (1..=99).find_map(|series| {
-        let base = if series == 1 {
-            stem.to_string()
-        } else {
-            format!("{stem}-{series}")
-        };
-        let names: Vec<String> = (1..=count)
-            .map(|n| format!("{base}_Teil{n:0width$}.{extension}"))
-            .collect();
-        names
-            .iter()
-            .all(|n| std::fs::symlink_metadata(folder.join(n)).is_err())
-            .then_some(names)
+    SaveNamesDto {
+        file_names,
+        taken,
+        suggestion,
+    }
+}
+
+/// The path as the file system resolves it (links followed); for a file that does not
+/// exist yet, its resolved folder plus its name.
+fn resolved(path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok().or_else(|| {
+        let parent = path.parent()?.canonicalize().ok()?;
+        Some(parent.join(path.file_name()?))
     })
+}
+
+/// Whether `target` is the file `source` (directly, through a symbolic link or a
+/// differently written path). On systems whose file names ignore case, case is ignored.
+pub(crate) fn is_same_file(target: &Path, source: &Path) -> bool {
+    let (Some(a), Some(b)) = (resolved(target), resolved(source)) else {
+        return target == source;
+    };
+    if cfg!(any(windows, target_os = "macos")) {
+        a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    } else {
+        a == b
+    }
+}
+
+/// How `write_parts` names the files.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Naming {
+    /// Exactly the names of the typed stem; a taken name is an error (the save dialog
+    /// checked them and the user confirmed these names).
+    Exact,
+    /// The next free series when a name is taken.
+    NextFree,
 }
 
 /// Writes the chosen parts of a session into `folder` as new files. Several parts
 /// of a multi-object project can live in one engine file; each file is written once.
+/// Nothing is ever written onto `source`, the model that was split, nor onto any other file.
 pub(crate) fn write_parts(
     session_dir: &Path,
     parts: &[&CutPartInfo],
     folder: &Path,
     stem: &str,
     format: PartFormat,
+    source: &Path,
+    naming: Naming,
 ) -> CmdResult<Vec<PathBuf>> {
     let mut seen = std::collections::HashSet::new();
     let files: Vec<&str> = parts
@@ -746,8 +828,29 @@ pub(crate) fn write_parts(
         .map(|p| p.file.as_str())
         .filter(|f| seen.insert(*f))
         .collect();
-    let names = part_names(folder, stem, files.len(), format.extension())
-        .ok_or_else(|| CmdError::coded(ErrorCode::SplitterTargetTaken))?;
+    let names = match naming {
+        Naming::NextFree => part_names(folder, stem, files.len(), format.extension())
+            .ok_or_else(|| CmdError::coded(ErrorCode::SplitterTargetTaken))?,
+        Naming::Exact => {
+            let plan = save_names(folder, stem, files.len(), format.extension());
+            if let Some(name) = plan.taken.first() {
+                if is_same_file(&folder.join(name), source) {
+                    return Err(CmdError::coded(ErrorCode::SplitterTargetIsSource));
+                }
+                return Err(CmdError::coded_with(
+                    ErrorCode::SplitterTargetExists,
+                    [name.clone()],
+                ));
+            }
+            plan.file_names
+        }
+    };
+    if names
+        .iter()
+        .any(|name| is_same_file(&folder.join(name), source))
+    {
+        return Err(CmdError::coded(ErrorCode::SplitterTargetIsSource));
+    }
     let mut written = Vec::with_capacity(files.len());
     let fail = |written: &[PathBuf], e: std::io::Error| {
         // Leave nothing half done behind in the user's folder.
@@ -807,9 +910,153 @@ fn selected_parts<'a>(session: &'a Session, indices: &[usize]) -> CmdResult<Vec<
         .collect()
 }
 
-/// Saves parts of a session as new catalog models next to the original, and
-/// groups the original with them as a "parts" bundle (or adds them to the bundle
-/// the original already belongs to). The original file is not changed.
+/// The session's parts, the model they came from and its catalog name.
+fn save_source(
+    state: &State<'_, AppState>,
+    splitter: &SplitterState,
+    session_id: &str,
+    indices: &[usize],
+) -> CmdResult<(PathBuf, i64, Vec<CutPartInfo>, PathBuf, String)> {
+    let (session_dir, file_id, parts) = splitter.with_session(session_id, |s| {
+        Ok((
+            s.dir.clone(),
+            s.file_id,
+            selected_parts(s, indices)?
+                .into_iter()
+                .cloned()
+                .collect::<Vec<_>>(),
+        ))
+    })?;
+    let conn = lock_db(state)?;
+    let file = db::get_file(&conn, file_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| CmdError::coded(ErrorCode::ModelNotFoundOrTrashed))?;
+    Ok((
+        session_dir,
+        file_id,
+        parts,
+        PathBuf::from(file.current_path()),
+        file.name.clone(),
+    ))
+}
+
+/// The folder a save writes into: the original's folder when none is given, otherwise a
+/// folder the user picked in the app's folder dialog, a catalog folder or the original's
+/// folder. Anything else the interface sends is refused.
+pub(crate) fn save_folder(
+    conn: &Connection,
+    approved: &super::archives::ApprovedTargets,
+    source: &Path,
+    folder: Option<&str>,
+) -> CmdResult<PathBuf> {
+    let home = source.parent().map(Path::to_path_buf);
+    let folder = match folder.filter(|f| !f.trim().is_empty()) {
+        None => home.clone().ok_or_else(|| {
+            CmdError::coded_with(ErrorCode::FileMissingOnDisk, [source.to_string_lossy()])
+        })?,
+        Some(f) => {
+            let path = PathBuf::from(f);
+            let at_home = home.as_deref().is_some_and(|h| is_same_file(&path, h));
+            if !at_home && !super::archives::target_is_approved(conn, approved, &path) {
+                return Err(CmdError::coded(ErrorCode::ArchiveTargetNotApproved));
+            }
+            path
+        }
+    };
+    if !folder.is_dir() {
+        return Err(CmdError::coded_with(
+            ErrorCode::FileMissingOnDisk,
+            [folder.to_string_lossy()],
+        ));
+    }
+    Ok(folder)
+}
+
+/// How many files the chosen parts become (several parts can share one engine file).
+fn file_count(parts: &[CutPartInfo]) -> usize {
+    parts
+        .iter()
+        .map(|p| p.file.as_str())
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+}
+
+/// The name of the bundle the original already belongs to, if any.
+pub(crate) fn original_bundle(conn: &Connection, original: i64) -> Option<String> {
+    conn.query_row(
+        "SELECT b.name FROM bundles b JOIN bundle_members m ON m.bundle_id = b.id WHERE m.file_id = ?1",
+        [original],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavePlanDto {
+    /// The folder the files would go to.
+    pub folder: String,
+    /// The original's folder (the default).
+    pub default_folder: String,
+    /// File name of the original, so the dialog can say it stays as it is.
+    pub original_file: String,
+    #[serde(flatten)]
+    pub names: SaveNamesDto,
+    /// One of the taken names is the original model itself.
+    pub hits_original: bool,
+    /// The bundle the original already belongs to; the parts would join it.
+    pub existing_bundle: Option<String>,
+}
+
+/// What a save with this name, format and folder would write, without writing anything:
+/// the save dialog shows the names, and a name that is taken before the user confirms.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn splitter_plan_save(
+    state: State<'_, AppState>,
+    splitter: State<'_, SplitterState>,
+    approved: State<'_, super::archives::ApprovedTargets>,
+    session_id: String,
+    indices: Vec<usize>,
+    format: PartFormat,
+    name: Option<String>,
+    folder: Option<String>,
+) -> CmdResult<SavePlanDto> {
+    let (_, file_id, parts, source, _) = save_source(&state, &splitter, &session_id, &indices)?;
+    let (folder, existing_bundle) = {
+        let conn = lock_db(&state)?;
+        (
+            save_folder(&conn, &approved, &source, folder.as_deref())?,
+            original_bundle(&conn, file_id),
+        )
+    };
+    let stem = base_name(name.as_deref(), &source);
+    let names = save_names(&folder, &stem, file_count(&parts), format.extension());
+    // The original itself is never a target; the dialog says so instead of "file exists".
+    let hits_original = names
+        .taken
+        .iter()
+        .any(|n| is_same_file(&folder.join(n), &source));
+    Ok(SavePlanDto {
+        folder: folder.to_string_lossy().into_owned(),
+        default_folder: source
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        original_file: source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        names,
+        hits_original,
+        existing_bundle,
+    })
+}
+
+/// Saves parts of a session as new catalog models (by default next to the original), and
+/// groups the original with them as a "parts" bundle (or adds them to the bundle the
+/// original already belongs to). The original file is never written: the parts get new
+/// names, a taken name or the original's own path is refused.
 #[tauri::command]
 // Tauri hands every command argument over as its own parameter.
 #[allow(clippy::too_many_arguments)]
@@ -817,49 +1064,35 @@ pub async fn splitter_save_to_catalog(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     splitter: State<'_, SplitterState>,
+    approved: State<'_, super::archives::ApprovedTargets>,
     session_id: String,
     indices: Vec<usize>,
     format: PartFormat,
     link_original: Option<bool>,
     name: Option<String>,
+    folder: Option<String>,
+    bundle_name: Option<String>,
 ) -> CmdResult<SavedPartsDto> {
-    let (session_dir, file_id, parts) = splitter.with_session(&session_id, |s| {
-        Ok((
-            s.dir.clone(),
-            s.file_id,
-            selected_parts(s, &indices)?
-                .into_iter()
-                .cloned()
-                .collect::<Vec<_>>(),
-        ))
-    })?;
-    let (source, display) = {
-        let conn = lock_db(&state)?;
-        let file = db::get_file(&conn, file_id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| CmdError::coded(ErrorCode::ModelNotFoundOrTrashed))?;
-        (PathBuf::from(file.current_path()), file.name.clone())
+    let (session_dir, file_id, parts, source, display) =
+        save_source(&state, &splitter, &session_id, &indices)?;
+    // With a folder the save dialog confirmed exactly these names.
+    let naming = if folder.is_some() {
+        Naming::Exact
+    } else {
+        Naming::NextFree
     };
-    let folder = source
-        .parent()
-        .filter(|p| p.is_dir())
-        .map(Path::to_path_buf)
-        .ok_or_else(|| {
-            CmdError::coded_with(ErrorCode::FileMissingOnDisk, [source.to_string_lossy()])
-        })?;
+    let folder = {
+        let conn = lock_db(&state)?;
+        save_folder(&conn, &approved, &source, folder.as_deref())?
+    };
     reject_if_sensitive_path(&folder, &state.sensitive_dirs)?;
     let stem = base_name(name.as_deref(), &source);
     if link_original.unwrap_or(true) {
-        let files = parts
-            .iter()
-            .map(|p| p.file.as_str())
-            .collect::<std::collections::HashSet<_>>()
-            .len();
         let conn = lock_db(&state)?;
-        check_bundle_capacity(&conn, file_id, files)?;
+        check_bundle_capacity(&conn, file_id, file_count(&parts))?;
     }
     let written = tauri::async_runtime::spawn_blocking({
-        let (folder, stem) = (folder.clone(), stem.clone());
+        let (folder, stem, source) = (folder.clone(), stem.clone(), source.clone());
         move || {
             write_parts(
                 &session_dir,
@@ -867,12 +1100,14 @@ pub async fn splitter_save_to_catalog(
                 &folder,
                 &stem,
                 format,
+                &source,
+                naming,
             )
         }
     })
     .await
     .map_err(|e| e.to_string())??;
-    // A drop without target folder catalogues the files where they are: next to the original.
+    // A drop without target folder catalogues the files where they are.
     // The app wrote these files itself: register them like a drop so the import accepts them.
     state.import_jobs.observe_drop(&written);
     let imported = super::legacy_models(
@@ -885,7 +1120,8 @@ pub async fn splitter_save_to_catalog(
     let file_ids: Vec<String> = imported.imported.iter().map(|m| m.id.clone()).collect();
     let (bundle_id, bundle_error) = if link_original.unwrap_or(true) && !file_ids.is_empty() {
         let conn = lock_db(&state)?;
-        match link_parts(&conn, file_id, &display, &file_ids) {
+        let bundle = bundle_name_for(bundle_name.as_deref(), &display);
+        match link_parts(&conn, file_id, &bundle, &file_ids) {
             Ok(id) => (Some(id), None),
             // The parts are saved; the interface tells the user the link is missing and why.
             Err(e) => (None, Some(e.message)),
@@ -908,8 +1144,28 @@ pub async fn splitter_save_to_catalog(
     })
 }
 
+/// Name of a new parts bundle: the one the user typed (at most 120 characters, as the
+/// catalog allows), otherwise the original's file name without extension.
+pub(crate) fn bundle_name_for(typed: Option<&str>, original: &str) -> String {
+    let typed: String = typed
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(120)
+        .collect();
+    let typed = typed.trim();
+    if !typed.is_empty() {
+        return typed.to_string();
+    }
+    Path::new(original)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "Teile".into())
+}
+
 /// Puts the new parts into the original's bundle, or makes a new "parts" bundle
-/// of the original and its parts. A failure (bundle full, ...) only costs the link.
+/// of the original and its parts named `name`. A failure (bundle full, ...) only costs the link.
 pub(crate) fn link_parts(
     conn: &Connection,
     original: i64,
@@ -931,12 +1187,15 @@ pub(crate) fn link_parts(
         None => {
             let mut members = vec![original.to_string()];
             members.extend(parts.iter().cloned());
-            let stem = Path::new(name)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_else(|| name.to_string());
-            katalog_core::write::create_bundle_with(conn, stem, "parts".into(), members, None, None)
-                .map(|b| b.id)
+            katalog_core::write::create_bundle_with(
+                conn,
+                name.to_string(),
+                "parts".into(),
+                members,
+                None,
+                None,
+            )
+            .map(|b| b.id)
         }
     };
     result
@@ -968,55 +1227,54 @@ pub(crate) fn check_bundle_capacity(
     Ok(())
 }
 
-/// Exports parts of a session into a folder the user picks; nothing is added to the catalog.
+/// Exports parts of a session into a folder; nothing is added to the catalog. Without a
+/// folder the folder dialog asks for one. The original file is never written.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn splitter_export_parts(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     splitter: State<'_, SplitterState>,
+    approved: State<'_, super::archives::ApprovedTargets>,
     session_id: String,
     indices: Vec<usize>,
     format: PartFormat,
     name: Option<String>,
+    folder: Option<String>,
 ) -> CmdResult<Option<SavedPartsDto>> {
-    let (session_dir, file_id, parts) = splitter.with_session(&session_id, |s| {
-        Ok((
-            s.dir.clone(),
-            s.file_id,
-            selected_parts(s, &indices)?
-                .into_iter()
-                .cloned()
-                .collect::<Vec<_>>(),
-        ))
-    })?;
-    let source = {
+    let (session_dir, _, parts, source, _) = save_source(&state, &splitter, &session_id, &indices)?;
+    let (folder, naming) = if folder.is_some() {
         let conn = lock_db(&state)?;
-        let file = db::get_file(&conn, file_id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| CmdError::coded(ErrorCode::ModelNotFoundOrTrashed))?;
-        PathBuf::from(file.current_path())
-    };
-    let start = source
-        .parent()
-        .filter(|p| p.is_dir())
-        .map(Path::to_path_buf);
-    // async + spawn_blocking: a synchronous dialog on the main thread deadlocks GTK.
-    let picked = tauri::async_runtime::spawn_blocking({
-        let app = app.clone();
-        move || {
-            let mut dialog = app.dialog().file();
-            if let Some(start) = start {
-                dialog = dialog.set_directory(start);
+        (
+            save_folder(&conn, &approved, &source, folder.as_deref())?,
+            Naming::Exact,
+        )
+    } else {
+        let start = source
+            .parent()
+            .filter(|p| p.is_dir())
+            .map(Path::to_path_buf);
+        // async + spawn_blocking: a synchronous dialog on the main thread deadlocks GTK.
+        let picked = tauri::async_runtime::spawn_blocking({
+            let app = app.clone();
+            move || {
+                let mut dialog = app.dialog().file();
+                if let Some(start) = start {
+                    dialog = dialog.set_directory(start);
+                }
+                dialog.blocking_pick_folder()
             }
-            dialog.blocking_pick_folder()
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?;
-    let Some(picked) = picked else {
-        return Ok(None);
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let Some(picked) = picked else {
+            return Ok(None);
+        };
+        (
+            picked.into_path().map_err(|e| e.to_string())?,
+            Naming::NextFree,
+        )
     };
-    let folder = picked.into_path().map_err(|e| e.to_string())?;
     reject_if_sensitive_path(&folder, &state.sensitive_dirs)?;
     let stem = base_name(name.as_deref(), &source);
     let written = tauri::async_runtime::spawn_blocking({
@@ -1028,6 +1286,8 @@ pub async fn splitter_export_parts(
                 &folder,
                 &stem,
                 format,
+                &source,
+                naming,
             )
         }
     })

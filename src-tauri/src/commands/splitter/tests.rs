@@ -7,10 +7,8 @@ impl TempDir {
         // Tests run in parallel inside one process: the name alone is not unique.
         static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "mfk-splitter-{name}-{}-{n}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("mfk-splitter-{name}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
@@ -50,6 +48,25 @@ fn cube_stl(path: &Path) {
     std::fs::write(path, bytes).unwrap();
 }
 
+/// `write_parts` for tests that are not about the original: it lies elsewhere.
+fn write_any(
+    session: &Path,
+    parts: &[&CutPartInfo],
+    folder: &Path,
+    stem: &str,
+    format: PartFormat,
+) -> CmdResult<Vec<PathBuf>> {
+    write_parts(
+        session,
+        parts,
+        folder,
+        stem,
+        format,
+        Path::new("/nonexistent/original.stl"),
+        Naming::NextFree,
+    )
+}
+
 fn part(file: &str) -> CutPartInfo {
     CutPartInfo {
         part_id: None,
@@ -78,10 +95,7 @@ fn part_names_never_reuse_a_taken_name() {
         ["Vase-2_Teil01.3mf", "Vase-2_Teil02.3mf"]
     );
     // Another extension is another name.
-    assert_eq!(
-        part_names(&dir.0, "Vase", 1, "stl").unwrap(),
-        ["Vase_Teil01.stl"]
-    );
+    assert_eq!(part_names(&dir.0, "Vase", 1, "stl").unwrap(), ["Vase.stl"]);
     let many = part_names(&dir.0, "M", 120, "stl").unwrap();
     assert_eq!(
         (many[0].as_str(), many[119].as_str()),
@@ -100,13 +114,13 @@ fn parts_are_written_as_stl_and_as_3mf_that_reads_back_closed() {
     let parts = [part("part-01.stl")];
     let refs: Vec<&CutPartInfo> = parts.iter().collect();
 
-    let stl = write_parts(&session, &refs, &target, "Würfel & <Co>", PartFormat::Stl).unwrap();
+    let stl = write_any(&session, &refs, &target, "Würfel & <Co>", PartFormat::Stl).unwrap();
     assert_eq!(
         std::fs::read(&stl[0]).unwrap(),
         std::fs::read(session.join("out/part-01.stl")).unwrap()
     );
 
-    let threemf = write_parts(
+    let threemf = write_any(
         &session,
         &refs,
         &target,
@@ -114,7 +128,7 @@ fn parts_are_written_as_stl_and_as_3mf_that_reads_back_closed() {
         PartFormat::ThreeMf,
     )
     .unwrap();
-    assert_eq!(threemf[0].file_name().unwrap(), "Würfel & _Co__Teil01.3mf");
+    assert_eq!(threemf[0].file_name().unwrap(), "Würfel & _Co_.3mf");
     let meshes = katalog_core::read::load_render_meshes(&threemf[0]).unwrap();
     let triangles: usize = meshes.iter().map(|m| m.indices.len()).sum();
     assert_eq!(triangles, 12);
@@ -125,7 +139,7 @@ fn parts_are_written_as_stl_and_as_3mf_that_reads_back_closed() {
     assert!(xml.contains("name=\"a&lt;b\""));
 
     // A second save next to the first takes the next free series.
-    let again = write_parts(
+    let again = write_any(
         &session,
         &refs,
         &target,
@@ -133,7 +147,7 @@ fn parts_are_written_as_stl_and_as_3mf_that_reads_back_closed() {
         PartFormat::ThreeMf,
     )
     .unwrap();
-    assert_eq!(again[0].file_name().unwrap(), "Würfel & _Co_-2_Teil01.3mf");
+    assert_eq!(again[0].file_name().unwrap(), "Würfel & _Co_-2.3mf");
 }
 
 #[test]
@@ -144,7 +158,7 @@ fn a_failed_write_leaves_no_half_set_behind() {
     cube_stl(&session.join("out/part-01.stl"));
     let parts = [part("part-01.stl"), part("missing.stl")];
     let refs: Vec<&CutPartInfo> = parts.iter().collect();
-    let error = write_parts(&session, &refs, &dir.0, "M", PartFormat::Stl).unwrap_err();
+    let error = write_any(&session, &refs, &dir.0, "M", PartFormat::Stl).unwrap_err();
     assert_eq!(error.message, "splitterWriteFailed");
     assert!(!dir.0.join("M_Teil1.stl").exists() && !dir.0.join("M_Teil01.stl").exists());
 }
@@ -158,7 +172,7 @@ fn the_engine_reads_stl_and_3mf_directly() {
     let session = dir.0.join("s");
     std::fs::create_dir_all(session.join("out")).unwrap();
     std::fs::copy(&stl, session.join("out/part-01.stl")).unwrap();
-    let written = write_parts(
+    let written = write_any(
         &session,
         &[&part("part-01.stl")],
         &dir.0,
@@ -179,13 +193,13 @@ fn parts_in_one_engine_file_are_written_once_and_a_3mf_converts_to_stl() {
     std::fs::create_dir_all(session.join("out")).unwrap();
     std::fs::copy(&stl, session.join("out/part-01.stl")).unwrap();
     let (a, b) = (part("part-01.stl"), part("part-01.stl"));
-    let three = write_parts(&session, &[&a, &b], &dir.0, "cube", PartFormat::ThreeMf).unwrap();
+    let three = write_any(&session, &[&a, &b], &dir.0, "cube", PartFormat::ThreeMf).unwrap();
     assert_eq!(three.len(), 1);
     // Engine file in 3MF, export as STL: converted, 12 triangles of the cube.
     std::fs::copy(&three[0], session.join("out/part-02.3mf")).unwrap();
     let out = dir.0.join("exp");
     std::fs::create_dir_all(&out).unwrap();
-    let stls = write_parts(
+    let stls = write_any(
         &session,
         &[&part("part-02.3mf")],
         &out,
@@ -281,7 +295,7 @@ fn parts_join_the_original_in_a_bundle() {
         |name: &str| db::test_insert_minimal_file(&conn, &format!("/tmp/{name}"), None).unwrap();
     let original = file("vase.3mf");
     let (a, b) = (file("vase_Teil01.3mf"), file("vase_Teil02.3mf"));
-    let bundle = link_parts(&conn, original, "vase.3mf", &[a.to_string(), b.to_string()])
+    let bundle = link_parts(&conn, original, "vase", &[a.to_string(), b.to_string()])
         .expect("bundle created");
     let dto = katalog_core::read::list_bundles(&conn)
         .unwrap()
@@ -295,12 +309,12 @@ fn parts_join_the_original_in_a_bundle() {
     // A later cut of the same original adds to that bundle instead of making a second one.
     let c = file("vase-2_Teil01.3mf");
     assert_eq!(
-        link_parts(&conn, original, "vase.3mf", &[c.to_string()]).unwrap(),
+        link_parts(&conn, original, "vase", &[c.to_string()]).unwrap(),
         bundle
     );
     assert_eq!(katalog_core::read::list_bundles(&conn).unwrap().len(), 1);
     // Unknown ids make the link fail with a reported reason; the parts are saved either way.
-    assert!(link_parts(&conn, original, "vase.3mf", &["999999".into()]).is_err());
+    assert!(link_parts(&conn, original, "vase", &["999999".into()]).is_err());
 }
 
 #[test]
@@ -846,4 +860,171 @@ fn a_real_engine_sweeps_real_models() {
         }
     }
     assert!(failures.is_empty(), "{failures:?}");
+}
+
+/// The user's report: "the original is overwritten". Saving next to the original under the
+/// original's own name must never touch it; the guard refuses, the original stays byte for byte.
+#[test]
+fn saving_under_the_originals_name_never_touches_the_original() {
+    let dir = TempDir::new("original");
+    let session = dir.0.join("session");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    cube_stl(&session.join("out/part-01.stl"));
+    let original = dir.0.join("Vase.stl");
+    std::fs::write(&original, b"original bytes").unwrap();
+    let refs = [&part("part-01.stl")];
+
+    // Exact names (the dialog's way): the one file would be `Vase.stl`, the original.
+    let error = write_parts(
+        &session,
+        &refs,
+        &dir.0,
+        "Vase",
+        PartFormat::Stl,
+        &original,
+        Naming::Exact,
+    )
+    .unwrap_err();
+    assert_eq!(error.message, "splitterTargetIsSource");
+    assert_eq!(std::fs::read(&original).unwrap(), b"original bytes");
+
+    // The older way without a dialog takes the next free name and leaves the original alone.
+    let written = write_parts(
+        &session,
+        &refs,
+        &dir.0,
+        "Vase",
+        PartFormat::Stl,
+        &original,
+        Naming::NextFree,
+    )
+    .unwrap();
+    assert_eq!(written[0].file_name().unwrap(), "Vase-2.stl");
+    assert_eq!(std::fs::read(&original).unwrap(), b"original bytes");
+
+    // Any other existing file is refused with its name, never replaced.
+    std::fs::write(dir.0.join("Vase-geteilt.stl"), b"other").unwrap();
+    let error = write_parts(
+        &session,
+        &refs,
+        &dir.0,
+        "Vase-geteilt",
+        PartFormat::Stl,
+        &original,
+        Naming::Exact,
+    )
+    .unwrap_err();
+    assert_eq!(
+        (error.message.as_str(), error.params.clone()),
+        ("splitterTargetExists", vec!["Vase-geteilt.stl".to_string()])
+    );
+    assert_eq!(
+        std::fs::read(dir.0.join("Vase-geteilt.stl")).unwrap(),
+        b"other"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_original_is_recognised_through_links_and_other_spellings() {
+    let dir = TempDir::new("link");
+    let real = dir.0.join("real");
+    std::fs::create_dir_all(&real).unwrap();
+    let original = real.join("Vase.3mf");
+    std::fs::write(&original, b"x").unwrap();
+    // A folder link: <dir>/via/Vase.3mf is the original.
+    std::os::unix::fs::symlink(&real, dir.0.join("via")).unwrap();
+    assert!(is_same_file(&dir.0.join("via/Vase.3mf"), &original));
+    assert!(is_same_file(&real.join("./Vase.3mf"), &original));
+    // A file link next to it points at the original as well.
+    std::os::unix::fs::symlink(&original, real.join("Link.3mf")).unwrap();
+    assert!(is_same_file(&real.join("Link.3mf"), &original));
+    assert!(!is_same_file(&real.join("Vase-geteilt.3mf"), &original));
+
+    // The guard sees a folder reached through the link as the original's folder.
+    let session = dir.0.join("session");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    std::fs::copy(&original, session.join("out/part-01.3mf")).unwrap();
+    let error = write_parts(
+        &session,
+        &[&part("part-01.3mf")],
+        &dir.0.join("via"),
+        "Vase",
+        PartFormat::ThreeMf,
+        &original,
+        Naming::Exact,
+    )
+    .unwrap_err();
+    assert_eq!(error.message, "splitterTargetIsSource");
+    assert_eq!(std::fs::read(&original).unwrap(), b"x");
+}
+
+#[test]
+fn the_save_plan_lists_names_and_suggests_a_free_one() {
+    let dir = TempDir::new("plan");
+    let free = save_names(&dir.0, "Vase-geteilt", 2, "3mf");
+    assert_eq!(
+        free,
+        SaveNamesDto {
+            file_names: vec![
+                "Vase-geteilt_Teil01.3mf".into(),
+                "Vase-geteilt_Teil02.3mf".into()
+            ],
+            taken: vec![],
+            suggestion: None,
+        }
+    );
+    std::fs::write(dir.0.join("Vase-geteilt_Teil02.3mf"), b"x").unwrap();
+    std::fs::write(dir.0.join("Vase-geteilt-2_Teil01.3mf"), b"x").unwrap();
+    let taken = save_names(&dir.0, "Vase-geteilt", 2, "3mf");
+    assert_eq!(taken.taken, ["Vase-geteilt_Teil02.3mf"]);
+    assert_eq!(taken.suggestion.as_deref(), Some("Vase-geteilt-3"));
+    // One file: no part number.
+    assert_eq!(
+        save_names(&dir.0, "Vase-angepasst", 1, "stl").file_names,
+        ["Vase-angepasst.stl"]
+    );
+}
+
+#[test]
+fn a_save_goes_only_into_folders_the_user_chose() {
+    let dir = TempDir::new("folder");
+    let conn = db::connect_in_memory().unwrap();
+    let approved = super::super::archives::ApprovedTargets::default();
+    let home = dir.0.join("models");
+    let other = dir.0.join("other");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let source = home.join("Vase.3mf");
+    assert_eq!(save_folder(&conn, &approved, &source, None).unwrap(), home);
+    assert_eq!(
+        save_folder(&conn, &approved, &source, Some(&home.to_string_lossy())).unwrap(),
+        home
+    );
+    let other_text = other.to_string_lossy().into_owned();
+    assert_eq!(
+        save_folder(&conn, &approved, &source, Some(&other_text))
+            .unwrap_err()
+            .message,
+        "archiveTargetNotApproved"
+    );
+    approved.approve(&other);
+    assert_eq!(
+        save_folder(&conn, &approved, &source, Some(&other_text)).unwrap(),
+        other
+    );
+}
+
+#[test]
+fn a_new_parts_bundle_takes_the_typed_name_or_the_originals() {
+    assert_eq!(bundle_name_for(None, "vase.3mf"), "vase");
+    assert_eq!(bundle_name_for(Some("   "), "vase.3mf"), "vase");
+    assert_eq!(
+        bundle_name_for(Some(" Vase v1.2 "), "vase.3mf"),
+        "Vase v1.2"
+    );
+    assert_eq!(
+        bundle_name_for(Some(&"x".repeat(300)), "vase.3mf").len(),
+        120
+    );
 }

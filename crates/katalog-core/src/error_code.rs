@@ -370,6 +370,10 @@ error_codes! {
     /// params: the OS error kind.
     SplitterWriteFailed => "splitterWriteFailed",
     SplitterTargetTaken => "splitterTargetTaken",
+    /// params: name of the file that already exists.
+    SplitterTargetExists => "splitterTargetExists",
+    /// The save would write onto the model that was split (also through a link).
+    SplitterTargetIsSource => "splitterTargetIsSource",
     ArchiveTargetNotApproved => "archiveTargetNotApproved",
     /// params: path of the target folder.
     ArchiveTargetMissing => "archiveTargetMissing",

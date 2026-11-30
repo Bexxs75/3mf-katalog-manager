@@ -112,7 +112,8 @@ export function SplitterView({ models, initialModel, onSaved, onShowInCatalog, l
         : <SplitterWorkspace key={selected.id} fileId={selected.id} modelName={selected.name} modelImage={image} onSaved={onSaved}
             controlRef={control} onGuardChange={onGuardChange} onShowInCatalog={onShowInCatalog} onChangeModel={() => setPicking(true)} />}
       {picking && <SplitterModelPicker models={splittable} selectedId={selected?.id} onPick={pick} onClose={() => setPicking(false)} />}
-      {pending && <SplitterLeaveDialog kind={pending.kind} busy={leaving} onChoose={choice => void choose(choice)} />}
+      {/* While saving, the save dialog asks for name and folder; the question waits behind it. */}
+      {pending && !leaving && <SplitterLeaveDialog kind={pending.kind} busy={leaving} onChoose={choice => void choose(choice)} />}
     </div>
   );
 }

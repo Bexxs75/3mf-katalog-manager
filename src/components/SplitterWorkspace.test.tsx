@@ -49,6 +49,16 @@ const tile = (label: string) => within(screen.getByRole('list', { name: de.split
 function goTo(label: string) {
   fireEvent.click(tile(label));
 }
+/** The save dialog's answer: names from the typed name, nothing taken, the original's folder. */
+function planFor(name: string, files = 2): splitter.SavePlan {
+  return { folder: '/models', defaultFolder: '/models', originalFile: 'Turm.3mf', fileNames: files === 1 ? [`${name}.3mf`] : [`${name}_Teil01.3mf`, `${name}_Teil02.3mf`], taken: [], suggestion: null, hitsOriginal: false, existingBundle: null };
+}
+/** Waits for the "save as new file" dialog and confirms it with its button. */
+async function confirmSave(label: string) {
+  const dialog = await screen.findByRole('dialog');
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: label })).toBeEnabled());
+  fireEvent.click(within(dialog).getByRole('button', { name: label }));
+}
 const planesOf = () => JSON.parse(screen.getByTestId('preview').dataset.planes!);
 
 beforeEach(() => {
@@ -64,6 +74,7 @@ beforeEach(() => {
   vi.mocked(splitter.cancelSplit).mockReset().mockResolvedValue();
   vi.mocked(splitter.saveSplitToCatalog).mockReset();
   vi.mocked(splitter.exportSplitParts).mockReset();
+  vi.mocked(splitter.planSplitSave).mockReset().mockImplementation((_s, indices, _f, name) => Promise.resolve(planFor(name, indices.length)));
 });
 
 describe('SplitterWorkspace', () => {
@@ -184,12 +195,21 @@ describe('SplitterWorkspace', () => {
     const boxes = screen.getAllByRole('checkbox', { name: /Teil/ });
     expect(boxes.map(b => (b as HTMLInputElement).checked)).toEqual([true, true]);
     fireEvent.click(boxes[1]);
-    expect(screen.getByRole('checkbox', { name: de.splitLinkOriginal })).toBeChecked();
-    fireEvent.change(screen.getByLabelText(de.splitCatalogName), { target: { value: 'Turm oben' } });
-    const saved: splitter.SavedParts = { folder: '/k', fileNames: ['Turm oben_Teil01.3mf'], fileIds: ['9'], bundleId: '3', imported: { imported: [], duplicateCount: 0, pendingArchives: [], skipped: [] } };
+    const saved: splitter.SavedParts = { folder: '/k', fileNames: ['Turm oben.3mf'], fileIds: ['9'], bundleId: '3', imported: { imported: [], duplicateCount: 0, pendingArchives: [], skipped: [] } };
     vi.mocked(splitter.saveSplitToCatalog).mockResolvedValue(saved);
+    // Saving asks first: a new file name (pre-filled), the folder, the bundle.
     fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
-    expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('s1', [0], '3mf', true, 'Turm oben');
+    expect(splitter.saveSplitToCatalog).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog', { name: de.splitSaveTitleCatalog });
+    expect(within(dialog).getByLabelText(de.splitSaveFileName)).toHaveValue(`Turm-${de.splitSuffixSplit}`);
+    expect(await within(dialog).findByText(de.splitSaveExplainCatalog.replace('{0}', 'Turm.3mf'))).toBeInTheDocument();
+    expect(within(dialog).getByRole('checkbox', { name: de.splitSaveBundle })).toBeChecked();
+    expect(within(dialog).getByLabelText(de.splitSaveBundleName)).toHaveValue('Turm');
+    fireEvent.change(within(dialog).getByLabelText(de.splitSaveFileName), { target: { value: 'Turm oben' } });
+    fireEvent.change(within(dialog).getByLabelText(de.splitSaveBundleName), { target: { value: 'Turm-Set' } });
+    expect(await within(dialog).findByText('Turm oben.3mf')).toBeInTheDocument();
+    await confirmSave(de.splitSaveConfirmCatalog);
+    expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('s1', [0], '3mf', { name: 'Turm oben', folder: '/models', linkOriginal: true, bundleName: 'Turm-Set' });
     expect(await screen.findByText(de.splitSavedCatalogBundle.replace('{0}', '1'))).toBeInTheDocument();
     expect(props.onSaved).toHaveBeenCalledWith(saved);
     // The result stays saved: "Show in catalog" hands over the new files.
@@ -240,7 +260,8 @@ describe('SplitterWorkspace', () => {
     await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
     fireEvent.click(screen.getByRole('radio', { name: 'STL' }));
     fireEvent.click(screen.getByRole('button', { name: de.splitExport }));
-    expect(splitter.exportSplitParts).toHaveBeenCalledWith('s1', [0, 1], 'stl', '');
+    await confirmSave(de.splitSaveConfirmExport);
+    expect(splitter.exportSplitParts).toHaveBeenCalledWith('s1', [0, 1], 'stl', { name: `Turm-${de.splitSuffixSplit}`, folder: '/models' });
     expect(await screen.findByText(de.splitSavedExport.replace('{0}', '2').replace('{1}', '/out'))).toBeInTheDocument();
     expect(props.onSaved).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
@@ -344,11 +365,13 @@ it('saves generic output by files index and retains the cut for the connector fa
   fireEvent.click(screen.getByRole('checkbox', { name: /z\.3mf/ }));
   vi.mocked(splitter.exportSplitParts).mockResolvedValue(null);
   fireEvent.click(screen.getByRole('button', { name: de.splitExport }));
-  expect(splitter.exportSplitParts).toHaveBeenCalledWith('edited', [1], '3mf', '');
+  await confirmSave(de.splitSaveConfirmExport);
+  expect(splitter.exportSplitParts).toHaveBeenCalledWith('edited', [1], '3mf', { name: `Turm-${de.splitSuffixSplit}`, folder: '/models' });
   await waitFor(() => expect(screen.getByRole('button', { name: de.splitSaveToCatalog })).toBeEnabled());
   vi.mocked(splitter.saveSplitToCatalog).mockResolvedValue({ folder: '/k', fileNames: ['a.3mf'], fileIds: ['8'], bundleId: 'b', imported: null });
   fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
-  expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('edited', [1], '3mf', true, '');
+  await confirmSave(de.splitSaveConfirmCatalog);
+  expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('edited', [1], '3mf', { name: `Turm-${de.splitSuffixSplit}`, folder: '/models', linkOriginal: true, bundleName: 'Turm' });
   await waitFor(() => expect(p.onSaved).toHaveBeenCalled());
 });
 
@@ -517,10 +540,14 @@ describe('guard and control for the surrounding area', () => {
     expect(onGuardChange).toHaveBeenLastCalledWith({ running: false, unsaved: true });
     const saved: splitter.SavedParts = { folder: '/k', fileNames: ['a'], fileIds: ['9'], bundleId: null, imported: null };
     vi.mocked(splitter.saveSplitToCatalog).mockResolvedValue(saved);
-    let ok = false;
-    await act(async () => { ok = await controlRef.current!.save(); });
-    expect(ok).toBe(true);
-    expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('s1', [0, 1], '3mf', true, '');
+    // The area's "save" (leave question) goes through the same dialog and answers once it is confirmed.
+    let ok: boolean | null = null;
+    let pending!: Promise<boolean>;
+    act(() => { pending = controlRef.current!.save(); });
+    void pending.then(value => { ok = value; });
+    await confirmSave(de.splitSaveConfirmCatalog);
+    await waitFor(() => expect(ok).toBe(true));
+    expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('s1', [0, 1], '3mf', { name: `Turm-${de.splitSuffixSplit}`, folder: '/models', linkOriginal: true, bundleName: 'Turm' });
     expect(onGuardChange).toHaveBeenLastCalledWith({ running: false, unsaved: false });
   });
 
@@ -544,6 +571,7 @@ describe('guard and control for the surrounding area', () => {
     await screen.findByRole('heading', { name: de.splitResultTitle.replace('{0}', '2') });
     vi.mocked(splitter.saveSplitToCatalog).mockResolvedValue({ folder: '/k', fileNames: ['a', 'b'], fileIds: ['9', '10'], bundleId: null, imported: null });
     fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
+    await confirmSave(de.splitSaveConfirmCatalog);
     fireEvent.click(await screen.findByRole('button', { name: de.splitShowInCatalog }));
     expect(onShowInCatalog).toHaveBeenCalledWith(['9', '10']);
   });

@@ -21,12 +21,6 @@ interface Props {
   result: SplitOutput;
   chosen: Set<number>;
   onChosen: (next: Set<number>) => void;
-  name: string;
-  onName: (name: string) => void;
-  /** Name used when the field stays empty. */
-  placeholder: string;
-  link: boolean;
-  onLink: (link: boolean) => void;
   saving: 'catalog' | 'export' | null;
   saved: SavedParts | null;
   error: ReactNode;
@@ -35,7 +29,7 @@ interface Props {
 }
 
 /** The result of a cut; it takes the place of the tool tabs until the user goes back. */
-export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onChosen, name, onName, placeholder, link, onLink, saving, saved, error, onShowInCatalog }: Props) {
+export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onChosen, saving, saved, error, onShowInCatalog }: Props) {
   const t = useT();
   const num = useNumberFormat();
   const id = useId();
@@ -80,17 +74,6 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
           </li>
         ))}
       </ul>
-      <div>
-        <label htmlFor={`${id}-name`} className="block text-small font-semibold mb-1">{t('splitCatalogName')}</label>
-        <input id={`${id}-name`} type="text" value={name} placeholder={placeholder} onChange={e => onName(e.target.value)} maxLength={120}
-          aria-describedby={`${id}-name-hint`} className="w-full h-8 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small" />
-        <p id={`${id}-name-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitCatalogNameHint').replace('{0}', `${name.trim() || placeholder}_Teil01`)}</p>
-      </div>
-      <label className="flex items-start gap-2 text-small">
-        <input type="checkbox" className="mt-0.5" checked={link} onChange={e => onLink(e.target.checked)} aria-describedby={`${id}-link-hint`} />
-        <span className="font-semibold">{t('splitLinkOriginal')}</span>
-      </label>
-      <p id={`${id}-link-hint`} className="m-0 ml-6 text-caption text-[var(--ink-2)]">{t('splitLinkOriginalHint')}</p>
       <div aria-live="polite" className="text-small">
         {saving && <p role="status" className="m-0">{t(saving === 'catalog' ? 'splitSavingCatalog' : 'splitSavingExport')}</p>}
         {saved && !saving && (

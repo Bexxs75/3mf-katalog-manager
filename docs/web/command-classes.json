@@ -115,6 +115,7 @@
     "splitter_model_geometry": "C",
     "splitter_save_to_catalog": "C",
     "splitter_export_parts": "C",
+    "splitter_plan_save": "C",
     "is_preview_build": "web",
     "list_all_file_tags": "web",
     "list_blocked_auto_tags": "web",

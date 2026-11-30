@@ -26,6 +26,7 @@ import { PartCheckPanel } from './splitter/PartCheckPanel';
 import { useNumberFormat } from './splitter/useFormat';
 import { SplitErrorText } from './splitter/useSplitOperation';
 import { SplitResultPanel, initialSelection } from './splitter/SplitResultPanel';
+import { SplitSaveDialog, type SaveChoice } from './splitter/SplitSaveDialog';
 import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
 import { ToolActionContext, type Tool, type ToolActionRegistry } from './splitter/ToolAction';
 
@@ -124,7 +125,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const [operationBusy, setOperationBusy] = useState(false);
   const [lastResult, setLastResult] = useState<SplitOutput | null>(null);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
-  const [name, setName] = useState('');
+  // The save dialog is open for the catalog or for an export; `done` answers the caller (button or leave guard).
+  const [saveDialog, setSaveDialog] = useState<{ target: 'catalog' | 'export'; done: (saved: boolean) => void } | null>(null);
   const [link, setLink] = useState(true);
   const [format, setFormat] = useState<PartFormat>('3mf');
   const [saving, setSaving] = useState<'catalog' | 'export' | null>(null);
@@ -290,21 +292,37 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     setVisited(previous => previous.has(next) ? previous : new Set([...previous, next]));
   };
 
+  /** Saving always asks first: name, folder and (catalog) bundle, in the "save as new file" dialog. */
   const save = (target: 'catalog' | 'export'): Promise<boolean> => {
-    if (phase.kind !== 'result' || !chosen.size) return Promise.resolve(false);
+    if (phase.kind !== 'result' || !chosen.size || saveDialog) return Promise.resolve(false);
+    setSaveError(null);
+    return new Promise<boolean>(done => setSaveDialog({ target, done }));
+  };
+  const closeSaveDialog = (savedNow: boolean) => {
+    saveDialog?.done(savedNow);
+    setSaveDialog(null);
+  };
+  const confirmSave = (choice: SaveChoice) => {
+    if (phase.kind !== 'result' || !saveDialog) return;
+    const target = saveDialog.target;
     const indices = [...chosen].sort((a, b) => a - b);
     setSaving(target);
     setSaveError(null);
+    if (target === 'catalog') setLink(choice.linkOriginal);
     const job = target === 'catalog'
-      ? saveSplitToCatalog(phase.result.sessionId, indices, format, link, name.trim())
-      : exportSplitParts(phase.result.sessionId, indices, format, name.trim());
-    return job.then(done => {
-      if (!done) return false;
+      ? saveSplitToCatalog(phase.result.sessionId, indices, format, { name: choice.name, folder: choice.folder, linkOriginal: choice.linkOriginal, bundleName: choice.bundleName })
+      : exportSplitParts(phase.result.sessionId, indices, format, { name: choice.name, folder: choice.folder });
+    void job.then(done => {
+      if (!done) { closeSaveDialog(false); return; }
       setSaved(done);
       if (target === 'catalog') onSaved?.(done);
-      return true;
-    }, error => { setSaveError(toAppError(error)); return false; }).finally(() => setSaving(null));
+      closeSaveDialog(true);
+    }, error => { setSaveError(toAppError(error)); }).finally(() => setSaving(null));
   };
+  const modelStem = displayName(modelName).replace(/\.[^.]+$/, '');
+  // One adjusted file (fit, repair) is "-angepasst", a set of parts "-geteilt".
+  const resultFiles = phase.kind === 'result' ? ('files' in phase.result ? phase.result.files.length : phase.result.parts.length) : 0;
+  const defaultSaveName = `${modelStem}-${t(phase.kind === 'result' && 'files' in phase.result && resultFiles === 1 ? 'splitSuffixAdjusted' : 'splitSuffixSplit')}`;
   const saveRef = useRef(save);
   saveRef.current = save;
   const unsaved = phase.kind === 'result' && !saved;
@@ -487,8 +505,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
           {phase.kind === 'result' && <div className="space-y-4 pt-3 border-t border-[var(--line)]">
             <SplitResultPanel onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
-              name={name} onName={setName} placeholder={displayName(modelName).replace(/\.[^.]+$/, '')} link={link} onLink={setLink}
-              saving={saving} saved={saved} error={saveError ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} />
+              saving={saving} saved={saved} error={saveError && !saveDialog ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} />
             <label className="block text-small">{t('splitSpread')} · <span className="tabular-nums">{resultSpread} mm</span>
               <input type="range" min={0} max={box ? Math.max(...sizeOf(box)) : 100} step={0.1} value={resultSpread} onChange={e => setResultSpread(Number(e.target.value))} className="block w-full accent-[var(--accent)]" />
             </label>
@@ -532,6 +549,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             title={primaryReason ? t(primaryReason) : undefined} onClick={primary.run}>{t(primary.label)}</button>
         </div>
       </aside>
+      {saveDialog && phase.kind === 'result' && <SplitSaveDialog target={saveDialog.target} sessionId={phase.result.sessionId} indices={[...chosen].sort((a, b) => a - b)} format={format}
+        defaultName={defaultSaveName} defaultBundleName={modelStem} defaultLink={link} busy={!!saving}
+        error={saveError ? <SplitErrorText error={saveError} /> : null} onCancel={() => { setSaveError(null); closeSaveDialog(false); }} onConfirm={confirmSave} />}
     </div>
   );
 }

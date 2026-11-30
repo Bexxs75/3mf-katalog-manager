@@ -62,11 +62,46 @@ export const cancelSplit = (): Promise<void> => (isWeb() ? Promise.resolve() : i
 export const discardSplit = (sessionId: string): Promise<void> =>
   isWeb() ? Promise.resolve() : invoke<void>('splitter_discard', { sessionId });
 
-export const saveSplitToCatalog = (sessionId: string, indices: number[], format: PartFormat, linkOriginal: boolean, name?: string): Promise<SavedParts> =>
-  isWeb() ? unavailable() : invoke<SavedParts>('splitter_save_to_catalog', { sessionId, indices, format, linkOriginal, name: name || null });
+/** Where and under which names a save goes; the save dialog fills it in. */
+export interface SaveTarget {
+  /** File name without extension; one file is `<name>.3mf`, several `<name>_Teil01.3mf`, … */
+  name: string;
+  /** Folder to write into: the original's folder, a catalog folder or one picked in the folder dialog. */
+  folder: string;
+}
 
-export const exportSplitParts = (sessionId: string, indices: number[], format: PartFormat, name?: string): Promise<SavedParts | null> =>
-  isWeb() ? unavailable() : invoke<SavedParts | null>('splitter_export_parts', { sessionId, indices, format, name: name || null });
+export interface SaveCatalogOptions extends SaveTarget {
+  linkOriginal: boolean;
+  /** Name of a new parts bundle (ignored when the original already is in a bundle). */
+  bundleName?: string;
+}
+
+export const saveSplitToCatalog = (sessionId: string, indices: number[], format: PartFormat, options: SaveCatalogOptions): Promise<SavedParts> =>
+  isWeb() ? unavailable() : invoke<SavedParts>('splitter_save_to_catalog', {
+    sessionId, indices, format, linkOriginal: options.linkOriginal, name: options.name || null, folder: options.folder, bundleName: options.bundleName || null,
+  });
+
+export const exportSplitParts = (sessionId: string, indices: number[], format: PartFormat, target: SaveTarget): Promise<SavedParts | null> =>
+  isWeb() ? unavailable() : invoke<SavedParts | null>('splitter_export_parts', { sessionId, indices, format, name: target.name || null, folder: target.folder });
+
+/** What a save would write, without writing anything (`splitter_plan_save`). */
+export interface SavePlan {
+  folder: string;
+  defaultFolder: string;
+  originalFile: string;
+  fileNames: string[];
+  /** Names of `fileNames` that already exist in the folder. */
+  taken: string[];
+  /** A free name to offer instead, while some names are taken. */
+  suggestion: string | null;
+  /** One of the taken names is the original model itself. */
+  hitsOriginal: boolean;
+  /** The bundle the original already belongs to; the parts join it. */
+  existingBundle: string | null;
+}
+
+export const planSplitSave = (sessionId: string, indices: number[], format: PartFormat, name: string, folder: string | null): Promise<SavePlan> =>
+  isWeb() ? unavailable() : invoke<SavePlan>('splitter_plan_save', { sessionId, indices, format, name: name || null, folder });
 
 export interface CapInfo {
   capId: string;
