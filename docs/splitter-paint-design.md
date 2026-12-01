@@ -231,7 +231,7 @@ Grundteilen (bei einem liegt der abgelöste Schornstein daneben), Farbe 3 mit f�
   gemalt wurde). Versuche, die Farbkörper dort zu verdicken oder das Material dem Grundteil zu geben,
   machten die dünnste Stelle in echten Dateien dünner und wurden verworfen.
 
-### 6.6 Nachtrag: dünne Schalen und getrennte Ergebnisvorschau (#51)
+### 6.6 Nachtrag: dünne Schalen und getrennte Ergebnisvorschau (#51, Runde 1)
 
 Die bisherige 1,5-fache Kontaktfläche ist für Schalen kein ausreichendes Kriterium:
 Details und Vertiefungen können die tatsächliche Kontaktfläche der breiten Seite unter die
@@ -280,7 +280,7 @@ nicht erreichbar. Deshalb fehlen ein neuer vollständiger Farbschicht-Lauf der D
 Bambu-CLI-Ergebnisse für alle neu erzeugten Platten. Diese Nachweise müssen vor Abnahme in einer
 Sitzung mit Docker- und Slicer-Zugriff nachgeholt werden.
 
-**Bekannte verbleibende Geometriegrenze:** Eine zusätzlich untersuchte Kopie des früheren
+**Geometriegrenze am Ende von Runde 1 (Fortsetzung in §6.7):** Eine zusätzlich untersuchte Kopie des früheren
 Ergebnisses `c-rot.3mf` enthält genau die 47,8949 mm hohe Kapellenschale. Auch mit der neuen
 Schalenregel findet die bestehende Auswahl von Flächennormalen dafür keine flachere stabile
 Lage: Seitenlagen mit 39,09 bzw. 39,13 mm Höhe und 228,38 bzw. 188,32 mm² Kontakt sind nach
@@ -290,3 +290,113 @@ Ziel 1, kein Nachweis geometrischer Unmöglichkeit. Ein Ersetzen der Stabilität
 Fortsetzung: zusätzliche stabile Auflageebenen der konvexen Hülle untersuchen; falls auch
 sie nicht helfen, eine explizit stützenabhängige Ausrichtung mit Slicer-Beleg bewerten.
 Die Änderung ist bis zu dieser Klärung und den offenen End-to-End-Nachweisen eine Teilumsetzung.
+
+### 6.7 Hüllenebenen und Nachweise (#51, Runde 2, 01.12.2026)
+
+Die fehlenden Auflagen liegen zwischen Oberflächendetails; sie müssen keine Dreiecksfläche
+des Modells sein. `settle_flat` ergänzt deshalb die bisherigen Flächennormalen um die
+Normalen der konvexen 3D-Hülle (Quickhull, ohne neue Abhängigkeit). Pro Teil werden höchstens
+48 zusätzliche Richtungen geprüft, nach Größe der Hüllendreiecke. Das begrenzt die anschließenden
+vollständigen Kontaktprüfungen auch bei fein aufgelösten runden Modellen. Benachbarte Hüllenebenen
+werden nicht gemittelt: Schon ein Bruchteil eines Grades verschiebt bei einer Schale die Auflagen.
+Die Stabilitätsprüfung verwendet weiterhin den Schwerpunkt des echten Körpers und die konvexe
+Hülle seiner aufliegenden Punkte, mit 0,05 mm Kontakttoleranz. Die Hüllengeometrie ersetzt den
+Körper weder beim Export noch bei der Schwerpunktberechnung.
+
+**Ausdrücklich geändertes Kriterium:** Nach der Dünnschalenregel aus Runde 1 wird auch eine
+stabile Lage gewählt, die mindestens 25 % niedriger ist. Die geringste Höhe gewinnt, bei
+Gleichstand die größere echte Kontaktfläche. Die räumliche Kapellenschale erreicht mit den
+untersuchten stabilen Hüllenebenen keine Halbierung; die beste untersuchte Lage senkt ihre Höhe
+um 26,2 %. Das ist eine flachere räumliche Schale, keine dünne Platte und kein Nachweis eines
+stützenfreien Drucks. Diese Erweiterung der bisherigen Halbierungsregel wurde im Arbeitsbericht
+offengelegt und bleibt Gegenstand der unabhängigen Abnahme. Die nachgelagerte 1,5-fache
+Flächenregel darf die Höhe nicht wieder erhöhen (bis auf die bestehende Kontakttoleranz).
+Sonst würde sie einen bereits gut liegenden Körper mit punktförmigen Auflagen wieder aufrichten.
+
+**Reale Geometrieprobe:** Kopie des früheren roten Ergebnisses `c-rot.3mf`, SHA-256
+`8c49b82d46ffcd2f8c6bdca20aa30a597b7a7afe6779d8d0c154a0e34c044ef8`.
+Das ist kein neu berechneter Farbschicht-Lauf der Dachquelle. Die vollständige Hülle wurde zur
+Diagnose zusätzlich mit der vorhandenen Three.js-Implementierung untersucht; deren kleinste
+stabile Lage und die Rust-Auswahl stimmen für Kapelle und Giebelhausteil überein.
+
+| Objekt-ID / Teil | Höhe vorher (mm) | Höhe nachher (mm) |
+|---|---:|---:|
+| 14 / Kapelle | 47,894886 | 35,338604 |
+| 16 / Kapelle, zweiter Körper | 18,753405 | 18,753405 |
+| 20 / Giebelhaus | 39,943060 | 1,961611 |
+| 22 / Giebelhaus, zweiter Körper | 1,791397 | 1,791397 |
+| 28 / Stuga | 38,599002 | 38,599002 |
+
+Der optionale Test `copied_christmas_roofs_settle_and_fit` prüft diese Höhen, Volumenerhalt,
+Z = 0, unveränderte Lage beim erneuten Ablegen sowie die anschließende echte
+`place_on_plates`-Anordnung: alle fünf Teile liegen mit mindestens dem vorgesehenen 5-mm-Abstand
+auf einer 180 × 180-mm-Platte. Er liest ausschließlich die übergebene Kopie und verändert sie
+nicht. Projekt-Stützeneinstellungen bleiben gleich. Die 1,5 × 72,9-mm-Fassade ist weiterhin durch
+den synthetischen Test aus Runde 1 abgedeckt; eine neu geteilte blaue Dachdatei wurde nicht erzeugt.
+
+Weitere neue Tests vergleichen Quickhull bei kleinen Punktwolken mit der vollständigen
+Aufzählung aller unterstützenden Dreipunktebenen und prüfen degenerierte Daten, deterministische
+Auswahl, Kandidatenbegrenzung, gedrehte Dachschalen, Farberhalt und die Plattenränder.
+Die Vorschau aus Runde 1 wurde unverändert übernommen und erneut getestet.
+
+**Baumstützen: weiter offen, enger eingegrenzt.** Zusätzlich zu den globalen Einstellungen aus
+§6.6 haben die Quellobjekte eigene Werte: Kapelle `support_type=tree(auto)`,
+`support_style=default`, `support_threshold_angle=25`; Giebelhaus und Stuga ebenfalls
+`support_threshold_angle=25`. Diese Overrides sind auch in der roten Kopie vorhanden. Ein
+Diagnoseversuch, der nur den globalen Winkel 30° oder `tree_slim` ändert, isoliert den effektiven
+Objektprozess daher nicht. Der historische Vergleich mit/ohne Stützen und bei 52 mm Abstand
+grenzt auf die erzeugten Stützpfade zusammen mit der Farbgeometrie ein; er beweist keinen Fehler
+eines einzelnen Parameters. Die neue Lage beseitigt das aufrechte Giebelhausteil und verringert
+die Kapellenhöhe, die neue Anordnung schließt überlappende Objekt-Hüllboxen aus. Ob damit
+`G-code path conflicts` verschwindet, ist ohne Slicer-Lauf offen. Stützen werden nicht automatisch
+deaktiviert und Quellparameter nicht überschrieben.
+
+**Blockierte Abnahme auf Anakin:** Erneut versucht: Docker endet schon bei `cargo --version`
+mit `permission denied ... /var/run/docker.sock`; der native Manifold-Test endet mit Exit 101,
+weil `manifold-csg-sys 3.5.106` beim Klonen von GitHub `Could not resolve host: github.com`
+meldet. Das ist keine Aussage, dass Manifold auf Anakin grundsätzlich unbaubar wäre.
+Die Suche nach einem lokalen Bambu-Binary in `/srv/ssd/daten/austausch/daten`, `~/Downloads`
+und `/mnt/claude` liefert keines (`~/Downloads` existiert nicht). Gemäß Runde 2 kein Download.
+Forgejo-Issue-Lesezugriffe enden mit `Operation not permitted`. Ein neuer vollständiger
+Farbschicht-Export und Bambu Studio 02.09.02.62 `--slice 0` für jede Ergebnisdatei fehlen daher.
+
+Für Claude in einer Sitzung mit Docker-Zugriff, ausschließlich aus diesem Checkout:
+
+```bash
+cd /mnt/claude/projekte/3mf-wt-splitter-ux-x
+docker run --rm -u "$(id -u)" \
+  -e CARGO_INCREMENTAL=0 -e CARGO_HOME=/tmp/cargo -e CARGO_TARGET_DIR=/tmp/target \
+  -v "$PWD:/work:ro" -w /work fix0161-rust \
+  cargo test --locked -p splitter-layout -p splitter-engine \
+    --features splitter-engine/manifold --lib
+```
+
+Cargo-Cache und Target liegen dabei im temporären Container und werden mit `--rm` entfernt.
+Der reine Geometrie-Nachweis kann unabhängig von Manifold wiederholt werden:
+
+```bash
+cd /mnt/claude/projekte/3mf-wt-splitter-ux-x
+SPLITTER_ROOF_COPY=/tmp/splitter-51-round2/red.3mf \
+CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=/tmp/splitter-51-round2/target \
+  cargo test -p splitter-engine --lib copied_christmas_roofs_settle_and_fit \
+    -- --ignored --nocapture
+```
+
+Für die Slicer-Abnahme zuerst aus einer neuen Kopie der Dachquelle mit `method=layer` alle
+Farbdateien erzeugen. Jede davon mit Bambu Studio 02.09.02.62 und `--slice 0` prüfen. Bei weiterem
+Rot-Konflikt an weiteren Kopien die neue/alte Lage, die beiden beteiligten Objekte einzeln und
+gemeinsam sowie die effektiven globalen **und** Objekt-Stützenparameter getrennt vergleichen.
+Die Originaldatei bleibt unverändert; SHA-256 vor/nach Runde 2:
+`8a7b57d4073cc499a17277ad077abfcf4b8138a2a315576f74f581174b2f5e41`.
+
+**Frontend-Nachweis:** Der reguläre vollständige Vitest-Lauf endet mit Exit 1: 448 Dateien /
+5.836 Tests bestehen, ein vorhandener Katalogtest in `PrinterStatistics.test.tsx:58` scheitert
+am Monatswechsel. Er setzt Datensätze auf „gestern“, erwartet sie aber im aktuellen Monat.
+Der Fehler ist isoliert reproduziert; am temporär gesetzten 30.11.2026 bestehen dessen acht
+Tests. Keine Änderung außerhalb des Splitters. Der Arbeitsbericht trennt den regulären Lauf
+vom zusätzlichen Lauf mit ausschließlich für diese Testdatei fixierter Uhr.
+Dieser zusätzliche vollständige Lauf endet mit Exit 0: 449 Dateien / 5.837 Tests bestanden.
+Die unveränderten Splitter-Frontendtests bestehen auch mit aktueller Uhr (16 Dateien / 146 Tests).
+Der vereinbarte Befehl `npx tsc --noEmit && cargo test -p splitter-layout -p splitter-engine --lib`
+endet mit Exit 0 (96 Engine- und 32 Layout-Tests bestanden, ein optionaler Dateitest ignoriert).
+Der optionale Dateitest wurde zusätzlich explizit ausgeführt und besteht ebenfalls.

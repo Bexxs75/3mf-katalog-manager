@@ -491,11 +491,10 @@ mod tests {
 
     #[test]
     fn flattened_facade_is_repacked_inside_plate() {
-        let upright = splitter_layout::testshapes::cuboid(
-            [170.0, 100.0, 0.0], [1.5, 30.0, 72.9],
-        );
+        let upright = splitter_layout::testshapes::cuboid([170.0, 100.0, 0.0], [1.5, 30.0, 72.9]);
         let flat = splitter_layout::transform::apply(
-            &upright, &splitter_layout::settle_flat(&upright).unwrap(),
+            &upright,
+            &splitter_layout::settle_flat(&upright).unwrap(),
         );
         let (lo, hi) = flat.bounding_box().unwrap();
         let items = [item(1, [lo[0], hi[0]], [lo[1], hi[1]])];
@@ -504,6 +503,124 @@ mod tests {
         assert_eq!(layout.moved, vec![0]);
         assert!(layout.too_large.is_empty());
         check(&items, &layout);
+    }
+
+    #[test]
+    fn hull_supported_roof_is_repacked_away_from_other_parts_and_plate_edge() {
+        let shell = splitter_layout::testshapes::prism(
+            &[
+                [-23.4, 0.0],
+                [0.0, 35.3],
+                [23.4, 0.0],
+                [22.0, 1.5],
+                [0.0, 33.3],
+                [-22.0, 1.5],
+            ],
+            0.0,
+            47.9,
+        );
+        let flat = splitter_layout::transform::apply(
+            &shell,
+            &splitter_layout::settle_flat(&shell).unwrap(),
+        );
+        let (lo, hi) = flat.bounding_box().unwrap();
+        let items = [
+            item(1, [140.0, 175.0], [130.0, 175.0]),
+            item(
+                1,
+                [lo[0] + 170.0, hi[0] + 170.0],
+                [lo[1] + 150.0, hi[1] + 150.0],
+            ),
+        ];
+        let layout = arrange(&items, grid(1));
+        assert_eq!(layout.moved, vec![1]);
+        assert!(layout.too_large.is_empty());
+        check(&items, &layout);
+    }
+
+    /// Optional local proof with the user's copied red result; no fixture is distributed.
+    #[test]
+    #[ignore = "requires SPLITTER_ROOF_COPY pointing to the copied c-rot.3mf"]
+    fn copied_christmas_roofs_settle_and_fit() {
+        use sha2::{Digest, Sha256};
+        let path = std::env::var("SPLITTER_ROOF_COPY").expect("path to a copy of c-rot.3mf");
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&bytes)),
+            "8c49b82d46ffcd2f8c6bdca20aa30a597b7a7afe6779d8d0c154a0e34c044ef8"
+        );
+        let mut doc = Document::read(&bytes).unwrap();
+        let settings = doc.project_settings();
+        let builds = doc.build_objects().unwrap();
+        let expected = [35.338604, 18.753405, 1.961611, 1.791397, 38.599002];
+        assert_eq!(builds.len(), expected.len());
+        let mut transforms = BTreeMap::new();
+        for (i, b) in builds.iter().enumerate() {
+            let mut mesh = doc
+                .resolve_object_in(&b.model_path, b.object_id)
+                .unwrap()
+                .mesh;
+            for p in &mut mesh.positions {
+                *p = b.transform.apply(*p);
+            }
+            let (lo, hi) = mesh.bounding_box().unwrap();
+            let before = hi[2] - lo[2];
+            let matrix =
+                splitter_layout::settle_flat(&mesh).unwrap_or(splitter_layout::Mat4::IDENTITY);
+            let flat = splitter_layout::transform::apply(&mesh, &matrix);
+            let (lo, hi) = flat.bounding_box().unwrap();
+            let after = hi[2] - lo[2];
+            println!(
+                "{} {:?}: {:.6} -> {:.6} mm",
+                b.object_id, b.name, before, after
+            );
+            assert!((after - expected[i]).abs() < 1e-4);
+            assert!(lo[2].abs() < 1e-6);
+            assert!((mesh.signed_volume() - flat.signed_volume()).abs() < 1e-5);
+            assert_eq!(splitter_layout::settle_flat(&flat), None);
+            let m = matrix.0;
+            let t = Transform([
+                m[0][0], m[1][0], m[2][0], m[0][1], m[1][1], m[2][1], m[0][2], m[1][2], m[2][2],
+                m[0][3], m[1][3], m[2][3],
+            ]);
+            transforms.insert(b.object_id, b.transform.then(&t));
+        }
+        crate::project::set_transforms(&mut doc, &transforms).unwrap();
+        let ids = builds.iter().map(|b| b.object_id).collect();
+        let layout = place_on_plates(&mut doc, &ids).unwrap().unwrap();
+        assert!(layout.too_large.is_empty());
+        let grid = doc.plate_grid().unwrap();
+        let mut boxes = Vec::new();
+        for b in doc.build_objects().unwrap() {
+            let mut mesh = doc
+                .resolve_object_in(&b.model_path, b.object_id)
+                .unwrap()
+                .mesh;
+            for p in &mut mesh.positions {
+                *p = b.transform.apply(*p);
+            }
+            let (lo, hi) = mesh.bounding_box().unwrap();
+            let origin = grid.origin(b.plate.unwrap());
+            for k in 0..2 {
+                assert!(lo[k] >= origin[k] - 1e-6);
+                assert!(hi[k] <= origin[k] + [grid.bed.0, grid.bed.1][k] + 1e-6);
+            }
+            boxes.push((b.plate, [lo[0], lo[1], hi[0], hi[1]]));
+        }
+        for (i, (plate, a)) in boxes.iter().enumerate() {
+            for (other, b) in &boxes[i + 1..] {
+                if plate == other {
+                    assert!(!overlaps(a, b, GAP - 1e-3));
+                }
+            }
+        }
+        assert_eq!(doc.project_settings(), settings);
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+        println!(
+            "{} parts within {} plate(s); source support settings unchanged",
+            boxes.len(),
+            layout.plate_count
+        );
     }
 
     #[test]

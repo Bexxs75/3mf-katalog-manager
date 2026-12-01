@@ -222,6 +222,14 @@ fn basis(n: Vec3) -> (Vec3, Vec3) {
 /// Candidate resting faces, best first. Candidates are the largest groups of
 /// equally oriented triangles that lie on the model's outer support plane.
 pub fn rest_candidates(mesh: &Mesh, opts: &RestOptions) -> Result<Vec<RestCandidate>, LayoutError> {
+    candidates(mesh, opts, &[])
+}
+
+fn candidates(
+    mesh: &Mesh,
+    opts: &RestOptions,
+    support_normals: &[Vec3],
+) -> Result<Vec<RestCandidate>, LayoutError> {
     if mesh.triangles.is_empty() {
         return Err(LayoutError::EmptyMesh);
     }
@@ -253,6 +261,7 @@ pub fn rest_candidates(mesh: &Mesh, opts: &RestOptions) -> Result<Vec<RestCandid
     // Deterministic order: area desc, then key.
     dirs.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
     dirs.truncate(opts.max_candidates.max(1));
+    dirs.extend(support_normals.iter().map(|&n| ([0; 3], n, 0.0)));
 
     let centroid = volume_centroid(mesh);
     let cos_tol = opts.angle_tolerance_deg.to_radians().cos();
@@ -313,10 +322,14 @@ pub fn rest_candidates(mesh: &Mesh, opts: &RestOptions) -> Result<Vec<RestCandid
     let mut cands: Vec<RestCandidate> = Vec::new();
     for c in evals.into_iter().flatten() {
         // Merge duplicates (same face split over neighbouring bins): keep the larger contact.
-        if let Some(prev) = cands
-            .iter_mut()
-            .find(|p| dot(p.normal, c.normal) >= cos_tol)
-        {
+        if let Some(prev) = cands.iter_mut().find(|p| {
+            dot(p.normal, c.normal)
+                >= if support_normals.is_empty() {
+                    cos_tol
+                } else {
+                    1.0 - 1e-12
+                }
+        }) {
             if c.contact_area > prev.contact_area {
                 *prev = c;
             }
@@ -369,15 +382,17 @@ const SETTLE_GAIN: f64 = 1.5;
 /// part already stands well. A roof plate cut out of a model stands on its narrow edge at the
 /// pitch of the roof; on the bed it belongs flat on its broad side. A part whose current footing
 /// carries at least 1/[`SETTLE_GAIN`] of the best face keeps its orientation, unless a stable
-/// thin-shell orientation at least halves its height. Surface details can make the broad side
-/// of a shell have less actual contact than its narrow edge.
+/// thin-shell orientation at least halves its height. Convex-hull support planes also qualify
+/// when they lower the height by at least 25%, including spatial shells that cannot lie thin.
+/// Surface details can make the broad side have less actual contact than its narrow edge.
 pub fn settle_flat(mesh: &Mesh) -> Option<Mat4> {
     let opts = RestOptions {
         min_contact_mm2: 0.0,
         weights: RestWeights::largest_face(),
         ..RestOptions::default()
     };
-    let cands = rest_candidates(mesh, &opts).ok()?;
+    let support_normals = crate::support_hull::normals(&mesh.positions, opts.max_candidates);
+    let cands = candidates(mesh, &opts, &support_normals).ok()?;
     let (lo, hi) = mesh.bounding_box()?;
     let height = hi[2] - lo[2];
     let thin = cands
@@ -403,7 +418,22 @@ pub fn settle_flat(mesh: &Mesh) -> Option<Mat4> {
     if let Some(thin) = thin {
         return Some(thin.matrix);
     }
+    if let Some(lower) = cands
+        .iter()
+        .filter(|c| c.stable && c.height <= height * 0.75)
+        .min_by(|a, b| {
+            a.height
+                .total_cmp(&b.height)
+                .then(b.contact_area.total_cmp(&a.contact_area))
+        })
+    {
+        return Some(lower.matrix);
+    }
     let best = cands.iter().find(|c| c.stable)?;
+    // A broad hull footing can have zero triangle contact; do not stand it upright again.
+    if best.height > height + opts.plane_tolerance_mm {
+        return None;
+    }
     let cos_tol = opts.angle_tolerance_deg.to_radians().cos();
     if dot(best.normal, DOWN) >= cos_tol {
         return None;
@@ -486,6 +516,53 @@ mod tests {
         };
         let (a, b) = (centre(&tilted), centre(&flat));
         assert!((a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn spatial_roof_shell_rests_on_hull_plane_between_its_tips() {
+        // A connected pitched shell: the two tips support it, but no surface face spans them.
+        // Like the chapel it cannot become a thin slab just by turning it.
+        let mut shell = crate::testshapes::prism(
+            &[
+                [-23.4, 0.0],
+                [0.0, 35.3],
+                [23.4, 0.0],
+                [22.0, 1.5],
+                [0.0, 33.3],
+                [-22.0, 1.5],
+            ],
+            0.0,
+            47.9,
+        );
+        shell.tri_attr = vec![3; shell.triangles.len()];
+        let opts = RestOptions {
+            min_contact_mm2: 0.0,
+            ..Default::default()
+        };
+        assert!(rest_candidates(&shell, &opts)
+            .unwrap()
+            .iter()
+            .all(|c| !c.stable || c.height > 47.9 * 0.75));
+        let matrix = settle_flat(&shell).expect("hull plane lowers the shell by over 25%");
+        let flat = apply(&shell, &matrix);
+        let (lo, hi) = flat.bounding_box().unwrap();
+        assert!(lo[2].abs() < 1e-9);
+        assert!((hi[2] - 35.3).abs() < 1e-6, "{lo:?} {hi:?}");
+        assert!((flat.signed_volume() - shell.signed_volume()).abs() < 1e-6);
+        assert_eq!(flat.triangles, shell.triangles);
+        assert_eq!(flat.tri_attr, shell.tri_attr);
+        assert_eq!(settle_flat(&flat), None);
+
+        // Rotating the same shell in XY must not hide that support plane.
+        let turned = rotate(
+            &shell,
+            Rotation::EulerDeg([0.0, 0.0, 37.0]),
+            Pivot::BoxCenter,
+        )
+        .mesh;
+        let flat = apply(&turned, &settle_flat(&turned).unwrap());
+        let (lo, hi) = flat.bounding_box().unwrap();
+        assert!((hi[2] - lo[2] - 35.3).abs() < 1e-6);
     }
 
     #[test]

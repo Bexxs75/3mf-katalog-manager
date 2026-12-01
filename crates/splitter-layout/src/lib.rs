@@ -15,6 +15,7 @@ pub mod layflat;
 pub mod math;
 pub mod pack;
 pub mod raster;
+mod support_hull;
 pub mod testshapes;
 pub mod transform;
 pub mod verify;
