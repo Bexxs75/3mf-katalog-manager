@@ -1009,7 +1009,11 @@ pub(crate) fn run(
                 owners.push((true, d));
             }
         }
-        let on = bed::arrange(&mut items, &b.printer, args.part_gap_mm);
+        let mut gap = args.part_gap_mm;
+        for part in parts.values().chain(untouched.values()) {
+            gap = gap.max(crate::plate_layout::gap_for_document(&part.input.doc)?);
+        }
+        let on = bed::arrange(&mut items, &b.printer, gap);
         for (((dowel, k), (_, t)), plate) in owners.into_iter().zip(items).zip(on) {
             if dowel {
                 dowel_placed[k] = Some(t);

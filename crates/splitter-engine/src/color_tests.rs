@@ -924,9 +924,24 @@ fn on_plates(path: &std::path::Path) -> (splitter_3mf::bambu::PlateGrid, Vec<(u3
 #[cfg(feature = "manifold")]
 #[test]
 fn colour_layers_stay_on_the_plates_of_the_printer() {
+    check_colour_layer_plates(false);
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn colour_layers_with_supports_keep_ten_mm_on_the_plates() {
+    check_colour_layer_plates(true);
+}
+
+#[cfg(feature = "manifold")]
+fn check_colour_layer_plates(supports: bool) {
     // A Bambu project with a 100 × 100 mm bed and two plates: the house stands on plate 2, near
     // its right edge (plate 2 spans X 120..220). Its roof, laid flat, would land in the house.
-    let dir = TestDir::new("color-layer-plates");
+    let dir = TestDir::new(if supports {
+        "color-layer-supports"
+    } else {
+        "color-layer-plates"
+    });
     let mut doc = document(&gable(&[4, 5, 6, 7]), false);
     let id = doc.build_objects().unwrap()[0].object_id;
     project::set_transforms(
@@ -939,7 +954,13 @@ fn colour_layers_stay_on_the_plates_of_the_printer() {
     .unwrap();
     doc.package.set(
         splitter_3mf::bambu::PROJECT_SETTINGS,
-        br##"{"printable_area":["0x0","100x0","100x100","0x100"],"filament_colour":["#FFFFFF","#C0392B"],"raft_first_layer_expansion":"-1"}"##.to_vec(),
+        serde_json::to_vec(&json!({
+            "printable_area": ["0x0", "100x0", "100x100", "0x100"],
+            "filament_colour": ["#FFFFFF", "#C0392B"],
+            "raft_first_layer_expansion": "-1",
+            "enable_support": if supports { "1" } else { "0" }
+        }))
+        .unwrap(),
     );
     doc.package.set(
         splitter_3mf::bambu::MODEL_SETTINGS,
@@ -986,9 +1007,13 @@ fn colour_layers_stay_on_the_plates_of_the_printer() {
         for a in 0..items.len() {
             for c in a + 1..items.len() {
                 let (x, y) = (items[a].1, items[c].1);
+                let gap = if supports { 10.0 } else { 5.0 } - 1e-6;
                 assert!(
-                    x[2] <= y[0] || y[2] <= x[0] || x[3] <= y[1] || y[3] <= x[1],
-                    "{file}: {a} and {c} overlap"
+                    x[2] + gap <= y[0]
+                        || y[2] + gap <= x[0]
+                        || x[3] + gap <= y[1]
+                        || y[3] + gap <= x[1],
+                    "{file}: {a} and {c} are closer than {gap} mm"
                 );
             }
         }

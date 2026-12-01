@@ -443,63 +443,65 @@ fn fit_defaults_multi_object_and_rotation_in_build_transform() {
 }
 
 #[test]
-fn fit_parts_share_a_plate_without_overlap_even_with_no_gap() {
-    let dir = TestDir::new("fit-arrange");
-    let mesh = splitter_testkit::models::cuboid([9.0, 1.0, 1.0]);
-    let path = input(&dir, &mesh, false);
-    let mut spec = PrinterSpec::rect("Plate", 5.0, 5.0, 1.1);
-    spec.margin = 0.0;
-    let mut opts = options();
-    opts["partGapMm"] = json!(0.0);
-    let result = success(request(&dir, &path, "fit_to_printer", &spec, opts));
-    assert_parts(&dir, &result, 9.0, &spec);
-    assert_eq!(result.parts, 2);
-    // Before, both halves lay in the same corner. Now they share one plate, 1 mm apart.
-    assert_eq!(result.plates, 1);
-    let (a, b) = (&result.files[0].part, &result.files[1].part);
-    assert!(result.files.iter().all(|f| f.plate == 0));
-    let apart = (0..2).any(|k| {
-        a.bbox_min[k] >= b.bbox_max[k] + 1.0 - 1e-6 || b.bbox_min[k] >= a.bbox_max[k] + 1.0 - 1e-6
-    });
-    assert!(
-        apart,
-        "{:?}-{:?} / {:?}-{:?}",
-        a.bbox_min, a.bbox_max, b.bbox_min, b.bbox_max
-    );
-    for f in &result.files {
-        assert!(f.part.bbox_min[0] >= -1e-6 && f.part.bbox_max[0] <= 5.0 + 1e-6);
-        assert!(f.part.bbox_min[1] >= -1e-6 && f.part.bbox_max[1] <= 5.0 + 1e-6);
+fn fit_parts_keep_source_gap_in_execution_and_preview() {
+    for (supports, requested_gap, expected_gap) in
+        [(false, 0.0, 5.0), (true, 0.0, 10.0), (true, 15.0, 15.0)]
+    {
+        let dir = TestDir::new("fit-arrange");
+        let mesh = splitter_testkit::models::cuboid([90.0, 10.0, 10.0]);
+        let path = input(&dir, &mesh, supports);
+        if supports {
+            let mut doc = Document::read(&std::fs::read(&path).unwrap()).unwrap();
+            doc.package.set(
+                splitter_3mf::bambu::PROJECT_SETTINGS,
+                br#"{"enable_support":"1"}"#.to_vec(),
+            );
+            std::fs::write(&path, doc.write().unwrap()).unwrap();
+        }
+        let mut spec = PrinterSpec::rect("Plate", 50.0, 50.0, 11.0);
+        spec.margin = 0.0;
+        let mut opts = options();
+        opts["partGapMm"] = json!(requested_gap);
+        let result = success(request(&dir, &path, "fit_to_printer", &spec, opts.clone()));
+        assert_parts(&dir, &result, 9000.0, &spec);
+        assert_eq!(result.parts, 2);
+        assert_eq!(result.plates, 1);
+        let (a, b) = (&result.files[0].part, &result.files[1].part);
+        assert!(result.files.iter().all(|f| f.plate == 0));
+        let apart = (0..2).any(|k| {
+            a.bbox_min[k] >= b.bbox_max[k] + expected_gap - 1e-6
+                || b.bbox_min[k] >= a.bbox_max[k] + expected_gap - 1e-6
+        });
+        assert!(
+            apart,
+            "{expected_gap}: {:?}-{:?} / {:?}-{:?}",
+            a.bbox_min, a.bbox_max, b.bbox_min, b.bbox_max
+        );
+        for f in &result.files {
+            assert!(f.part.bbox_min[0] >= -1e-6 && f.part.bbox_max[0] <= 50.0 + 1e-6);
+            assert!(f.part.bbox_min[1] >= -1e-6 && f.part.bbox_max[1] <= 50.0 + 1e-6);
+        }
+        // Preview and execution must use the same gap and placement.
+        let preview = success(request(&dir, &path, "plan_fit", &spec, opts));
+        assert_eq!(preview.plates, result.plates);
+        assert_eq!(
+            serde_json::to_value(&preview.plans).unwrap(),
+            serde_json::to_value(&result.plans).unwrap()
+        );
+        let parts = preview.plans[0].plan["parts"].as_array().unwrap();
+        let ys: Vec<f64> = parts
+            .iter()
+            .map(|p| p["placement"]["position"][1].as_f64().unwrap())
+            .collect();
+        assert!(
+            (ys[0] - ys[1]).abs() >= 10.0 + expected_gap - 1e-6,
+            "{ys:?}"
+        );
+        let mut bad = options();
+        bad["partGapMm"] = json!(-1.0);
+        assert!(matches!(
+            request(&dir, &path, "plan_fit", &spec, bad),
+            Message::Error { .. }
+        ));
     }
-    // The plan the preview shows carries the same layout.
-    let preview = success(request(
-        &dir,
-        &path,
-        "plan_fit",
-        &spec,
-        json!({"orientation":"fixed", "bedRotation":"axisOnly", "searchOrientation":false,
-        "minPartMm":0.1, "minWallMm":0.01, "samples":40, "partGapMm": 0.0}),
-    ));
-    assert_eq!(preview.plates, 1);
-    let parts = preview.plans[0].plan["parts"].as_array().unwrap();
-    let ys: Vec<f64> = parts
-        .iter()
-        .map(|p| p["placement"]["position"][1].as_f64().unwrap())
-        .collect();
-    assert!(
-        (ys[0] - ys[1]).abs() >= 2.0 - 1e-6 || {
-            let xs: Vec<f64> = parts
-                .iter()
-                .map(|p| p["placement"]["position"][0].as_f64().unwrap())
-                .collect();
-            (xs[0] - xs[1]).abs() >= 5.5 - 1e-6
-        },
-        "{ys:?}"
-    );
-    // A negative gap is refused.
-    let mut bad = options();
-    bad["partGapMm"] = json!(-1.0);
-    assert!(matches!(
-        request(&dir, &path, "plan_fit", &spec, bad),
-        Message::Error { .. }
-    ));
 }

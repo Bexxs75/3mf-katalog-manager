@@ -472,3 +472,67 @@ offen. Die Nachprüfung erfolgt wie in §6.7 beschrieben. Die aktuelle Nutzeranw
 untersagt den im eingefrorenen Plan genannten Commit; es wurde weder committet noch
 gepusht oder veröffentlicht. Die Änderungen und diese Nachweise sind zur unabhängigen
 Prüfung bestimmt, keine vollständige Slicer-Abnahme.
+
+### 6.9 Abstand für Stützen (#51, Runde 4, 01.12.2026)
+
+**Ursache und Messreihe (Claude, Bambu Studio 02.09.02.62 CLI im Docker):** Nach
+`color_split` mit `method=layer` meldete `part-02.3mf` (Rot, Farbe 3) einen
+G-Code-Pfadkonflikt zwischen Giebelhaus und Kapelle (rc 155/-101). Ohne Stützen
+bestand der Slice; Stützen nur an Giebelhaus/Stuga (Objekte 20/22/28) bestanden
+ebenfalls. Ausschlaggebend war Objekt 16 der Kapelle: 27,6 × 19,7 mm Grundfläche,
+18,7 mm hoch, X=24–51,6 / Y=2–21,7. Nur dessen Stützen abzuschalten beseitigte den
+Konflikt; Abschalten an Objekt 14 genügte nicht. Auch `normal(auto)` und
+`tree_hybrid` kollidierten; `no_brim` bzw. `outer_only` änderten nichts. Es ist
+somit weder ein reines Baumstützen- noch ein Brim-Problem. Eine Verschiebung der
+Kapelle um +5 mm in X vergrößerte den Abstand zum Giebelhaus (Objekt 22) von
+5 auf 10 mm und bestand; +10 mm, +20 mm und eine weit entfernte Lage ebenso.
+Die Stützen ragen über die Objektgrundfläche hinaus, die der Packer verwendet.
+
+**Regel:** `plate_layout::gap_for_document` liest das Quelldokument vor dem Teilen.
+Ohne erkannte aktive Stützen gelten 5 mm. Globales `enable_support` in
+`project_settings.config` (`"1"`/`"true"`, auch JSON-Zahl 1/Boolean true) wird von
+Objekt-Metadaten in `model_settings.config` überschrieben: `1`/`true` aktiviert,
+`0`/`false` deaktiviert, ein fehlender oder unbekannter Wert erbt den globalen
+Wert. Sobald mindestens ein Build-Objekt effektiv Stützen aktiviert hat, gelten
+10 mm für das Projekt. Global aktiv plus explizit deaktiviert an **allen**
+Build-Objekten ergibt wieder 5 mm; ein fehlender Objekteintrag verhindert diese
+vollständige Abschaltung.
+
+Der Abstand ist ein Parameter beim Prüfen vorhandener Positionen und beim Suchen
+freier Plätze. Teile behalten zuerst ihre ursprüngliche Platte; reicht der Platz
+nicht, folgen freie Plätze auf anderen oder neuen Platten wie bisher. Die
+Farbtrennung reicht den Quellabstand auch an die Anordnung ohne Platten weiter.
+„An Drucker anpassen“ (Vorschau und Ausführung) sowie die erneute Anordnung nach
+Verbindern verwenden `max(gewählter Abstand, Quellabstand)`; im Verbinder-Weg zählt
+das Maximum der Quelldokumente einschließlich unveränderter Teile. Damit steigt
+dort die bisherige Untergrenze von 1 mm auf 5 bzw. 10 mm. Größere gewählte
+Abstände bleiben erhalten. `paint_apply` ordnet keine Teile an. Die
+Stützeneinstellungen selbst werden nicht geändert.
+
+**Tests:** Ohne Manifold werden globale Werte und Objekt-Overrides einschließlich
+fehlender Einträge geprüft. Der Kapellentest verwendet die gemessenen Maße und
+die Ausgangslage mit genau 5 mm Abstand; der Nachbar ist ein Ersatzquader, dessen
+rechte Kante bei X=19 liegt (seine vollständigen Maße stehen nicht im Auftrag).
+Mit Stützen wird die Kapelle auf derselben Platte auf genau 10 mm Abstand gerückt,
+ohne Stützen bzw. bei vollständiger Abschaltung bleibt sie unverändert. Weitere
+Tests prüfen das Ausweichen auf eine vorhandene/neue Platte sowie identische
+Abstände in Fit-Vorschau und Ergebnis, auch bei größerem gewähltem Abstand.
+Manifold-Tests prüfen 5/10 mm nach Farbtrennung und nach Verbindern einschließlich
+loser Stifte.
+
+**Grenze:** 10 mm ist die kleinste in dieser Messreihe getestete erfolgreiche
+Lösung, kein Nachweis für beliebige Stützeneinstellungen. Eine Formel aus
+`brim_width` oder `support_object_xy_distance` ist damit nicht begründet und wird
+nicht eingeführt. Die unabhängige Prüfung des neuen Exports und der Bambu-Slice
+bleiben bei Claude; synthetische Abstandsprüfungen ersetzen diese Abnahme nicht.
+
+**Lokaler Nachweis dieser Runde:**
+`npx tsc --noEmit && cargo test -p splitter-layout -p splitter-engine --lib` endet
+mit Exit 0: TypeScript ohne Fehler, Engine 99 bestanden / 0 fehlgeschlagen /
+1 ignoriert (optionale Dateiprobe), Layout 33 bestanden / 0 fehlgeschlagen.
+`rustfmt --check` für die geänderten Rust-Dateien und `git diff --check` bestehen.
+Docker verweigert bereits den lokalen Start von `fix0161-rust` mit
+`--network none` und `cargo --version`: Exit 1, `permission denied` beim Zugriff
+auf `/var/run/docker.sock`. Die Manifold-Tests wurden hier deshalb nicht
+ausgeführt; es wurde nichts heruntergeladen. Der im Plan genannte Commit
+entfällt gemäß aktueller Nutzeranweisung; kein Commit, Push oder Veröffentlichen.

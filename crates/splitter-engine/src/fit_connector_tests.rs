@@ -225,6 +225,17 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
         ] {
             let dir = TestDir::new(&format!("fit-conn-{name}-{height}"));
             let path = save(&dir, &column(), true);
+            let gap = if height == 60.0 {
+                let mut doc = Document::read(&std::fs::read(&path).unwrap()).unwrap();
+                doc.package.set(
+                    splitter_3mf::bambu::PROJECT_SETTINGS,
+                    br#"{"enable_support":"1"}"#.to_vec(),
+                );
+                std::fs::write(&path, doc.write().unwrap()).unwrap();
+                10.0
+            } else {
+                5.0
+            };
             let spec_printer = printer_of_height(height);
             let fitted = fit(
                 &dir,
@@ -325,7 +336,7 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
                 for b in &boxes[i + 1..] {
                     let apart = a.0 != b.0
                         || (0..2).any(|k| {
-                            a.1[k] >= b.2[k] + 1.0 - 1e-4 || b.1[k] >= a.2[k] + 1.0 - 1e-4
+                            a.1[k] >= b.2[k] + gap - 1e-4 || b.1[k] >= a.2[k] + gap - 1e-4
                         });
                     assert!(apart, "{name} at {height} mm: {a:?} {b:?}");
                 }

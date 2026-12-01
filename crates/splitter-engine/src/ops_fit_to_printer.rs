@@ -263,6 +263,9 @@ pub(crate) fn run(
             .map_err(project::invalid)?
     };
     let objects = doc.build_objects().map_err(project::invalid)?;
+    let gap = options
+        .part_gap_mm
+        .max(crate::plate_layout::gap_for_document(&doc)?);
     if objects.is_empty() {
         return Err(EngineError::new(ErrorKind::MeshUnreadable).detail("empty"));
     }
@@ -334,7 +337,7 @@ pub(crate) fn run(
                     .filter_map(|part| part.placement.as_mut())
             })
             .collect();
-        splitter_fit::arrange::arrange(&mut placed, &printer, options.part_gap_mm)
+        splitter_fit::arrange::arrange(&mut placed, &printer, gap)
     };
     let already_fits = plans.iter().all(|p| p.all_fit && p.cuts.is_empty());
     let run_id = jobs::new_run_id();

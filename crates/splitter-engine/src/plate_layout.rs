@@ -13,18 +13,50 @@
 
 use splitter_3mf::bambu::PlateGrid;
 use splitter_3mf::document::{BuildObject, Structure};
+use splitter_3mf::json::Json;
 use splitter_3mf::transform::Transform;
 use splitter_3mf::xml::{self, XmlElement, XmlNode};
 use splitter_3mf::Document;
 use splitter_protocol::{EngineError, ErrorKind};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Least distance between the parts of a plate, mm. Closer parts get in each other's way in the
-/// slicer (Bambu Studio: "G-code path conflicts" between two roof sides 0.8 mm apart).
-pub(crate) const GAP: f64 = 5.0;
+/// Distance between footprints without supports, mm.
+const DEFAULT_GAP: f64 = 5.0;
+/// Smallest tested gap for the chapel's supports; other support settings may need more room.
+const SUPPORT_GAP: f64 = 10.0;
 /// Distance of moved parts from the plate edge, mm.
 const MARGIN: f64 = 2.0;
 const EPS: f64 = 1e-6;
+
+/// Read from the source before splitting: object overrides take precedence over the project.
+pub(crate) fn gap_for_document(doc: &Document) -> Result<f64, EngineError> {
+    let enabled = |value: &str| match value.trim() {
+        "1" | "true" => Some(true),
+        "0" | "false" => Some(false),
+        _ => None,
+    };
+    let global = doc
+        .project_settings()
+        .and_then(|s| match s.get("enable_support") {
+            Some(Json::String(v)) => enabled(v),
+            Some(Json::Bool(v)) => Some(*v),
+            Some(Json::Number(v)) => Some(*v == 1.0),
+            _ => None,
+        })
+        .unwrap_or(false);
+    let settings = doc.model_settings().map_err(crate::project::invalid)?;
+    let objects = doc.build_objects().map_err(crate::project::invalid)?;
+    let supports = (objects.is_empty() && global)
+        || objects.iter().any(|b| {
+            settings
+                .as_ref()
+                .and_then(|s| s.object(b.object_id))
+                .and_then(|o| o.metadata.iter().find(|(k, _)| k == "enable_support"))
+                .and_then(|(_, v)| enabled(v))
+                .unwrap_or(global)
+        });
+    Ok(if supports { SUPPORT_GAP } else { DEFAULT_GAP })
+}
 
 /// Footprint of one part in world coordinates, on the plate the project names for it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -60,15 +92,15 @@ fn overlaps(a: &[f64; 4], b: &[f64; 4], gap: f64) -> bool {
         && b[1] < a[3] + gap - EPS
 }
 
-/// Lowest-then-leftmost free spot for a `w × h` box on a plate of size `bed`, keeping `GAP` to the
+/// Lowest-then-leftmost free spot for a `w × h` box on a plate of size `bed`, keeping `gap` to the
 /// other boxes and `MARGIN` to the edge. Candidates are the plate corner and the right and top
 /// sides of the boxes already there.
-fn free_spot(bin: &Bin, w: f64, h: f64, bed: (f64, f64)) -> Option<[f64; 2]> {
+fn free_spot(bin: &Bin, w: f64, h: f64, bed: (f64, f64), gap: f64) -> Option<[f64; 2]> {
     let mut xs = vec![MARGIN];
     let mut ys = vec![MARGIN];
     for (_, b) in &bin.boxes {
-        xs.push(b[2] + GAP);
-        ys.push(b[3] + GAP);
+        xs.push(b[2] + gap);
+        ys.push(b[3] + gap);
     }
     xs.sort_by(f64::total_cmp);
     ys.sort_by(f64::total_cmp);
@@ -78,7 +110,7 @@ fn free_spot(bin: &Bin, w: f64, h: f64, bed: (f64, f64)) -> Option<[f64; 2]> {
                 continue;
             }
             let cand = [x, y, x + w, y + h];
-            if bin.boxes.iter().all(|(_, b)| !overlaps(&cand, b, GAP)) {
+            if bin.boxes.iter().all(|(_, b)| !overlaps(&cand, b, gap)) {
                 return Some([x, y]);
             }
         }
@@ -87,7 +119,7 @@ fn free_spot(bin: &Bin, w: f64, h: f64, bed: (f64, f64)) -> Option<[f64; 2]> {
 }
 
 /// Places the items of one file. `grid` is the grid the items' world positions refer to.
-pub(crate) fn arrange(items: &[Item], grid: PlateGrid) -> Layout {
+pub(crate) fn arrange(items: &[Item], grid: PlateGrid, gap: f64) -> Layout {
     let bed = grid.bed;
     let local = |k: usize| -> [f64; 4] {
         let o = grid.origin(items[k].plate);
@@ -125,7 +157,7 @@ pub(crate) fn arrange(items: &[Item], grid: PlateGrid) -> Layout {
         let b = local(k);
         let bin = &mut bins[bin_of_plate[&items[k].plate]];
         let inside = b[0] >= -EPS && b[1] >= -EPS && b[2] <= bed.0 + EPS && b[3] <= bed.1 + EPS;
-        if inside && bin.boxes.iter().all(|(_, o)| !overlaps(&b, o, GAP)) {
+        if inside && bin.boxes.iter().all(|(_, o)| !overlaps(&b, o, gap)) {
             bin.boxes.push((k, b));
             at[k] = Some((bin_of_plate[&items[k].plate], b));
         } else {
@@ -161,7 +193,7 @@ pub(crate) fn arrange(items: &[Item], grid: PlateGrid) -> Layout {
             {
                 return None;
             }
-            free_spot(&bins[i], w, h, bed).map(|p| (i, p))
+            free_spot(&bins[i], w, h, bed, gap).map(|p| (i, p))
         });
         let (i, p) = found.unwrap_or_else(|| {
             bins.push(Bin {
@@ -171,7 +203,7 @@ pub(crate) fn arrange(items: &[Item], grid: PlateGrid) -> Layout {
             let i = bins.len() - 1;
             (
                 i,
-                free_spot(&bins[i], w, h, bed).unwrap_or([MARGIN, MARGIN]),
+                free_spot(&bins[i], w, h, bed, gap).unwrap_or([MARGIN, MARGIN]),
             )
         });
         let place = [p[0], p[1], p[0] + w, p[1] + h];
@@ -219,6 +251,7 @@ const DEFAULT_BED: (f64, f64) = (256.0, 256.0);
 pub(crate) fn place_on_plates(
     doc: &mut Document,
     ids: &BTreeSet<u32>,
+    gap: f64,
 ) -> Result<Option<Layout>, EngineError> {
     use crate::project::invalid;
     if doc.structure() != Structure::Bambu {
@@ -258,7 +291,7 @@ pub(crate) fn place_on_plates(
             hi,
         });
     }
-    let layout = arrange(&items, grid);
+    let layout = arrange(&items, grid, gap);
     let transforms: BTreeMap<u32, Transform> = builds
         .iter()
         .zip(&layout.placed)
@@ -399,6 +432,130 @@ fn set_plates(
 mod tests {
     use super::*;
 
+    fn support_project(global: Option<&str>, overrides: [Option<&str>; 2]) -> Document {
+        // Chapel: measured footprint, height and position. The neighbour's footprint is a
+        // stand-in ending at X=19, so the chapel starts exactly 5 mm away at X=24.
+        let chapel = splitter_layout::testshapes::cuboid([24.0, 2.0, 0.0], [27.6, 19.7, 18.7]);
+        let neighbour = splitter_layout::testshapes::cuboid([2.0, 2.0, 0.0], [17.0, 40.0, 30.0]);
+        let mut doc =
+            Document::from_meshes(&[("Kapelle", &chapel), ("Giebelhaus", &neighbour)]).unwrap();
+        let mut project = serde_json::json!({
+            "printable_area": ["0x0", "180x0", "180x180", "0x180"]
+        });
+        if let Some(value) = global {
+            project["enable_support"] = serde_json::from_str(value).unwrap();
+        }
+        doc.package.set(
+            splitter_3mf::bambu::PROJECT_SETTINGS,
+            serde_json::to_vec(&project).unwrap(),
+        );
+        let mut settings = String::from("<config>");
+        for (object, value) in doc.build_objects().unwrap().iter().zip(overrides) {
+            // An absent entry tests inheritance even when model_settings omits the object.
+            if let Some(value) = value {
+                settings.push_str(&format!(
+                    r#"<object id="{}"><metadata key="enable_support" value="{value}"/></object>"#,
+                    object.object_id
+                ));
+            }
+        }
+        settings.push_str("</config>");
+        doc.package
+            .set(splitter_3mf::bambu::MODEL_SETTINGS, settings.into_bytes());
+        doc
+    }
+
+    #[test]
+    fn support_gap_resolves_global_and_object_overrides() {
+        for (global, overrides, expected) in [
+            (None, [None, None], 5.0),
+            (Some(r#""0""#), [None, None], 5.0),
+            (Some(r#""false""#), [None, None], 5.0),
+            (Some(r#""1""#), [None, None], 10.0),
+            (Some(r#""true""#), [None, None], 10.0),
+            (Some("true"), [None, None], 10.0),
+            (Some("1"), [None, None], 10.0),
+            (None, [Some("1"), None], 10.0),
+            (Some(r#""0""#), [None, Some("true")], 10.0),
+            (Some(r#""1""#), [Some("0"), None], 10.0),
+            (Some(r#""1""#), [Some("0"), Some("0")], 5.0),
+            (Some(r#""true""#), [Some("0"), Some("false")], 5.0),
+            (Some(r#""1""#), [Some("0"), Some("true")], 10.0),
+            (Some(r#""1""#), [Some("0"), Some("unknown")], 10.0),
+            (None, [Some("unknown"), None], 5.0),
+        ] {
+            let doc = support_project(global, overrides);
+            assert_eq!(
+                gap_for_document(&doc).unwrap(),
+                expected,
+                "{global:?} {overrides:?}"
+            );
+        }
+        let mesh = splitter_layout::testshapes::cuboid([0.0; 3], [10.0; 3]);
+        let doc = Document::from_meshes(&[("Plain", &mesh)]).unwrap();
+        assert_eq!(gap_for_document(&doc).unwrap(), 5.0);
+    }
+
+    #[test]
+    fn chapel_at_five_mm_moves_for_supports_and_stays_without_them() {
+        for (global, overrides, expected) in [
+            (None, [None, None], 5.0),
+            (Some(r#""1""#), [None, None], 10.0),
+            (None, [Some("true"), None], 10.0),
+            (Some(r#""1""#), [Some("0"), Some("0")], 5.0),
+        ] {
+            let mut doc = support_project(global, overrides);
+            let project_settings = doc.project_settings();
+            let object_settings = doc.model_settings().unwrap().unwrap().objects;
+            let builds = doc.build_objects().unwrap();
+            let ids = builds.iter().map(|b| b.object_id).collect();
+            let gap = gap_for_document(&doc).unwrap();
+            let layout = place_on_plates(&mut doc, &ids, gap).unwrap().unwrap();
+            assert_eq!(layout.plate_count, 1);
+            assert_eq!(layout.source, vec![Some(1)]);
+            assert!(layout.too_large.is_empty());
+            assert_eq!(layout.placed[1], (1, [0.0, 0.0]));
+            let moved = expected == 10.0;
+            assert_eq!(layout.moved, if moved { vec![0] } else { vec![] });
+            let after = doc.build_objects().unwrap();
+            let chapel_left = after[0].transform.apply([24.0, 2.0, 0.0]);
+            let neighbour_right = after[1].transform.apply([19.0, 2.0, 0.0]);
+            assert!((chapel_left[0] - neighbour_right[0] - expected).abs() < EPS);
+            assert_eq!(chapel_left[1], 2.0);
+            assert_eq!(doc.project_settings(), project_settings);
+            assert_eq!(
+                doc.model_settings().unwrap().unwrap().objects,
+                object_settings
+            );
+        }
+    }
+
+    #[test]
+    fn support_gap_spills_to_another_plate_or_a_new_one() {
+        let mut items = vec![
+            item(1, [2.0, 86.0], [2.0, 172.0]),
+            item(1, [91.0, 175.0], [2.0, 172.0]),
+        ];
+        let without = arrange(&items, grid(1), 5.0);
+        assert!(without.moved.is_empty());
+        assert_eq!(without.plate_count, 1);
+        let with = arrange(&items, grid(1), 10.0);
+        assert_eq!(with.moved, vec![1]);
+        assert_eq!(with.source, vec![Some(1), None]);
+        check(&items, &with);
+
+        items.push(item(2, [218.0, 258.0], [2.0, 42.0]));
+        let with = arrange(&items, grid(2), 10.0);
+        assert_eq!(with.source, vec![Some(1), Some(2)]);
+        assert_eq!(with.placed[0], (1, [0.0, 0.0]));
+        assert_eq!(with.placed[1].0, 2);
+        assert_eq!(with.placed[2], (2, [0.0, 0.0]));
+        let (a, _) = after(&items, &with, 1);
+        let (b, _) = after(&items, &with, 2);
+        assert!(!overlaps(&a, &b, 10.0));
+        check(&items, &with);
+    }
+
     fn grid(n: u32) -> PlateGrid {
         PlateGrid {
             bed: (180.0, 180.0),
@@ -461,7 +618,7 @@ mod tests {
             item(2, [248.8, 298.8], [37.4, 94.6]),
             item(2, [312.1, 372.0], [102.6, 149.4]),
         ];
-        let l = arrange(&items, grid(2));
+        let l = arrange(&items, grid(2), DEFAULT_GAP);
         assert_eq!(l.plate_count, 2);
         assert!(l.moved.is_empty());
         assert!(l.placed.iter().all(|p| p.1 == [0.0, 0.0]), "{l:?}");
@@ -479,7 +636,7 @@ mod tests {
             item(2, [368.7, 417.9], [37.4, 85.4]),
             item(2, [303.8, 363.7], [37.4, 84.2]),
         ];
-        let l = arrange(&items, grid(2));
+        let l = arrange(&items, grid(2), DEFAULT_GAP);
         assert_eq!(l.plate_count, 2, "{l:?}");
         assert_eq!(l.moved, vec![2, 3]);
         check(&items, &l);
@@ -499,7 +656,7 @@ mod tests {
         let (lo, hi) = flat.bounding_box().unwrap();
         let items = [item(1, [lo[0], hi[0]], [lo[1], hi[1]])];
         assert!(hi[0] > grid(1).bed.0);
-        let layout = arrange(&items, grid(1));
+        let layout = arrange(&items, grid(1), DEFAULT_GAP);
         assert_eq!(layout.moved, vec![0]);
         assert!(layout.too_large.is_empty());
         check(&items, &layout);
@@ -532,7 +689,7 @@ mod tests {
                 [lo[1] + 150.0, hi[1] + 150.0],
             ),
         ];
-        let layout = arrange(&items, grid(1));
+        let layout = arrange(&items, grid(1), DEFAULT_GAP);
         assert_eq!(layout.moved, vec![1]);
         assert!(layout.too_large.is_empty());
         check(&items, &layout);
@@ -587,7 +744,8 @@ mod tests {
         }
         crate::project::set_transforms(&mut doc, &transforms).unwrap();
         let ids = builds.iter().map(|b| b.object_id).collect();
-        let layout = place_on_plates(&mut doc, &ids).unwrap().unwrap();
+        let gap = gap_for_document(&doc).unwrap();
+        let layout = place_on_plates(&mut doc, &ids, gap).unwrap().unwrap();
         assert!(layout.too_large.is_empty());
         let grid = doc.plate_grid().unwrap();
         let mut boxes = Vec::new();
@@ -610,7 +768,7 @@ mod tests {
         for (i, (plate, a)) in boxes.iter().enumerate() {
             for (other, b) in &boxes[i + 1..] {
                 if plate == other {
-                    assert!(!overlaps(a, b, GAP - 1e-3));
+                    assert!(!overlaps(a, b, gap - 1e-3));
                 }
             }
         }
@@ -631,11 +789,11 @@ mod tests {
             item(1, [106.8, 132.5], [30.6, 78.5]),
             item(1, [133.3, 150.3], [30.6, 78.4]),
         ];
-        let l = arrange(&items, grid(1));
+        let l = arrange(&items, grid(1), DEFAULT_GAP);
         assert_eq!(l.moved, vec![1]);
         let (a, _) = after(&items, &l, 0);
         let (b, _) = after(&items, &l, 1);
-        assert!(!overlaps(&a, &b, GAP - 1e-3), "{a:?} {b:?}");
+        assert!(!overlaps(&a, &b, DEFAULT_GAP - 1e-3), "{a:?} {b:?}");
         check(&items, &l);
     }
 
@@ -651,7 +809,7 @@ mod tests {
                 )
             })
             .collect();
-        let l = arrange(&items, grid(3));
+        let l = arrange(&items, grid(3), DEFAULT_GAP);
         // 80 × 80 mm parts: four fit on a 180 mm plate, the fifth goes onto a new plate.
         assert_eq!(l.plate_count, 2, "{l:?}");
         assert_eq!(l.source, vec![Some(2), None]);
@@ -664,7 +822,7 @@ mod tests {
             item(1, [0.0, 50.0], [0.0, 50.0]),
             item(1, [0.0, 200.0], [60.0, 100.0]),
         ];
-        let l = arrange(&items, grid(1));
+        let l = arrange(&items, grid(1), DEFAULT_GAP);
         assert_eq!(l.too_large, vec![1]);
         assert_eq!(l.plate_count, 2);
         assert_eq!(l.placed[0], (1, [0.0, 0.0]));

@@ -31,9 +31,6 @@ mod with_kernel {
     use splitter_kernel::KernelError;
     use std::collections::{BTreeMap, BTreeSet};
 
-    /// Distance between solids that are laid out next to each other, mm.
-    const GAP: f64 = 5.0;
-
     struct Solid {
         /// Index into the result's `parts`.
         info: usize,
@@ -113,6 +110,7 @@ mod with_kernel {
         let merge = common::merge_below(args.merge_below_mm2)?;
         let dir = jobs::check_output_dir(&args.output_dir)?;
         let (doc, objects) = common::read(&args.input, max, cancel, progress)?;
+        let gap = crate::plate_layout::gap_for_document(&doc)?;
         let looks = common::filament_looks(&doc);
         let run_id = jobs::new_run_id();
         let mut result = ColorSplitResult {
@@ -353,7 +351,7 @@ mod with_kernel {
                     jobs::check_cancel(cancel)?;
                     let keep = file_objects(i);
                     let mut own = doc.clone();
-                    let layout = crate::plate_layout::place_on_plates(&mut own, &keep)?;
+                    let layout = crate::plate_layout::place_on_plates(&mut own, &keep, gap)?;
                     if layout.is_some_and(|l| !l.too_large.is_empty()) {
                         // Alone on a plate of its own; the slicer will name it.
                         if let Some(list) = answer["warnings"].as_array_mut() {
@@ -371,7 +369,7 @@ mod with_kernel {
             })();
             return common::cleanup(outcome, created);
         }
-        // Without plates: solids of one file that would lie in each other go side by side.
+        // Without plates: solids of one file closer than the gap go side by side.
         let mut groups: BTreeMap<(usize, Option<u32>), Vec<usize>> = BTreeMap::new();
         for (k, written) in report.parts.iter().enumerate() {
             groups
@@ -390,7 +388,10 @@ mod with_kernel {
                 .collect();
             let overlap = (0..boxes.len()).any(|a| {
                 (a + 1..boxes.len()).any(|b| {
-                    (0..2).all(|k| boxes[a].0[k] < boxes[b].1[k] && boxes[b].0[k] < boxes[a].1[k])
+                    (0..2).all(|k| {
+                        boxes[a].0[k] < boxes[b].1[k] + gap - 1e-6
+                            && boxes[b].0[k] < boxes[a].1[k] + gap - 1e-6
+                    })
                 })
             });
             if !overlap {
@@ -401,7 +402,7 @@ mod with_kernel {
             let footprint = |b: &([f64; 3], [f64; 3])| (b.1[0] - b.0[0]) * (b.1[1] - b.0[1]);
             by_size.sort_by(|&a, &b| footprint(&boxes[b]).total_cmp(&footprint(&boxes[a])));
             let first = boxes[by_size[0]];
-            let mut x = first.1[0] + GAP;
+            let mut x = first.1[0] + gap;
             for &j in by_size.iter().skip(1) {
                 let (lo, hi) = boxes[j];
                 let written = &report.parts[list[j]];
@@ -411,7 +412,7 @@ mod with_kernel {
                         .transform
                         .translated([x - lo[0], first.0[1] - lo[1], 0.0]),
                 );
-                x += hi[0] - lo[0] + GAP;
+                x += hi[0] - lo[0] + gap;
             }
         }
         if !moved.is_empty() {
