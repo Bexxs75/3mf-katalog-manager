@@ -230,3 +230,63 @@ Grundteilen (bei einem liegt der abgelöste Schornstein daneben), Farbe 3 mit f�
   Stelle und ob sie vom Modell kommt oder an der Farbgrenze entsteht (wo über eine scharfe Kante
   gemalt wurde). Versuche, die Farbkörper dort zu verdicken oder das Material dem Grundteil zu geben,
   machten die dünnste Stelle in echten Dateien dünner und wurden verworfen.
+
+### 6.6 Nachtrag: dünne Schalen und getrennte Ergebnisvorschau (#51)
+
+Die bisherige 1,5-fache Kontaktfläche ist für Schalen kein ausreichendes Kriterium:
+Details und Vertiefungen können die tatsächliche Kontaktfläche der breiten Seite unter die
+Kontaktfläche einer schmalen Kante drücken. An einer kopierten früheren roten Ergebnisdatei
+(`nb-rot.3mf`, SHA-256 `3ebac52734c8a2c66bf2ae37cde789b5cedcfb8f71ad50f126fb520593da4103`)
+steht ein Giebelhaus-Teil 26,78 mm hoch; eine stabile Seitenlage hat nur 1,84 mm Höhe, aber
+69,37 mm² Kontakt gegenüber 79,19 mm² in der bisherigen Lage. Die Flächenregel verhindert dort
+das Flachlegen.
+
+`settle_flat` bevorzugt jetzt eine stabile dünne Lage, wenn ihre Höhe weniger als die Hälfte
+der bisherigen Höhe und höchstens ein Viertel beider horizontaler Ausdehnungen beträgt.
+Unter diesen Kandidaten gewinnt die geringste Höhe, bei Gleichstand die größere Kontaktfläche.
+Sonst bleibt die bisherige Flächenregel erhalten. Für die Standfestigkeit zählt die konvexe
+Hülle aller aufliegenden Ecken (innerhalb der bestehenden 0,05-mm-Toleranz), auch wenn dort
+kein vollständiges Dreieck aufliegt. Nur beim automatischen Ablegen sind deshalb auch
+Kandidaten ohne vollständig aufliegendes Dreieck erlaubt; die Schwerpunktprüfung bleibt Pflicht.
+Das ist eine geometrische Ausrichtung, keine Zusage, dass eine strukturierte Unterseite ohne
+Stützen druckbar ist. Die anschließende Plattenanordnung bleibt zuständig für Rand und Abstand;
+ein Regressionstest legt eine Fassade am Plattenrand flach und prüft das erneute Einpassen.
+
+Die Ergebnisvorschau stellt Farbdateien unabhängig von ihren jeweiligen Plattennummern
+nebeneinander. Die Anordnung der Körper und Platten innerhalb jeder Datei bleibt erhalten,
+ebenso Farben, Dateireihenfolge und Hervorhebung. Schnitt- und Drucker-Anpassungsvorschauen
+behalten ihre bisherige Darstellung.
+
+**Baumstützen-Konflikt: Diagnose noch nicht abgeschlossen.** Der vorhandene VM-Beleg
+`Screenshots-VM-Test-69224db6/Bambu-CLI-Ergebnis.txt` nennt für Bambu Studio 02.09.02.62
+`--slice 0`: Rot mit Stützen rc 155/-101, ohne Stützen rc 0, auch bei 52 mm Abstand weiterhin
+Konflikt. Das ist ein früherer Beleg, kein Slicer-Test dieser Änderung. Die hier gelesene
+Quellkopie bestätigt `enable_support=1`, `support_type=tree(auto)`, `support_style=tree_slim`,
+`support_on_build_plate_only=0`, `support_threshold_angle=30`,
+`support_object_xy_distance=0.35` und `print_sequence=by layer`.
+Das grenzt den Fehler auf die Kombination aus Farbgeometrie und erzeugten Baumstützen ein;
+reine Überschneidung der Objekt-Hüllboxen erklärt den berichteten Abstandstest nicht.
+Ob die flachere Lage den Konflikt beseitigt, ist unbewiesen. Die Projekteinstellungen werden
+nicht automatisch verändert und Stützen nicht abgeschaltet.
+
+**Offene Nachweise in dieser eingeschränkten Sitzung auf Anakin:** Docker verweigert bereits
+`docker run --rm -u "$(id -u)" -e CARGO_INCREMENTAL=0 fix0161-rust cargo --version` mit
+`permission denied ... docker.sock`. Ein zusätzlicher nativer Manifold-Build scheitert im
+Buildskript von `manifold-csg-sys 3.5.106` beim Klonen von `github.com/elalish/manifold.git`
+(`Could not resolve host: github.com`). Das belegt eine Umgebungsblockade, keine grundsätzliche
+Unbaubarkeit auf Anakin. Im Austausch wurde kein Bambu-AppImage gefunden; der Fallback zum
+GitHub-Release scheitert ebenfalls an DNS. Forgejo-Issue-Texte waren mit `Operation not permitted`
+nicht erreichbar. Deshalb fehlen ein neuer vollständiger Farbschicht-Lauf der Dachkopie und
+Bambu-CLI-Ergebnisse für alle neu erzeugten Platten. Diese Nachweise müssen vor Abnahme in einer
+Sitzung mit Docker- und Slicer-Zugriff nachgeholt werden.
+
+**Bekannte verbleibende Geometriegrenze:** Eine zusätzlich untersuchte Kopie des früheren
+Ergebnisses `c-rot.3mf` enthält genau die 47,8949 mm hohe Kapellenschale. Auch mit der neuen
+Schalenregel findet die bestehende Auswahl von Flächennormalen dafür keine flachere stabile
+Lage: Seitenlagen mit 39,09 bzw. 39,13 mm Höhe und 228,38 bzw. 188,32 mm² Kontakt sind nach
+Schwerpunktprüfung instabil. Sie bleibt daher aufrecht. Dies ist ein nicht erfüllter Teil von
+Ziel 1, kein Nachweis geometrischer Unmöglichkeit. Ein Ersetzen der Stabilitätsprüfung durch
+„größte Fläche unabhängig von Standfestigkeit“ wurde nicht vorgenommen. Vorgeschlagene
+Fortsetzung: zusätzliche stabile Auflageebenen der konvexen Hülle untersuchen; falls auch
+sie nicht helfen, eine explizit stützenabhängige Ausrichtung mit Slicer-Beleg bewerten.
+Die Änderung ist bis zu dieser Klärung und den offenen End-to-End-Nachweisen eine Teilumsetzung.

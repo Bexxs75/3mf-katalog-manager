@@ -490,6 +490,23 @@ mod tests {
     }
 
     #[test]
+    fn flattened_facade_is_repacked_inside_plate() {
+        let upright = splitter_layout::testshapes::cuboid(
+            [170.0, 100.0, 0.0], [1.5, 30.0, 72.9],
+        );
+        let flat = splitter_layout::transform::apply(
+            &upright, &splitter_layout::settle_flat(&upright).unwrap(),
+        );
+        let (lo, hi) = flat.bounding_box().unwrap();
+        let items = [item(1, [lo[0], hi[0]], [lo[1], hi[1]])];
+        assert!(hi[0] > grid(1).bed.0);
+        let layout = arrange(&items, grid(1));
+        assert_eq!(layout.moved, vec![0]);
+        assert!(layout.too_large.is_empty());
+        check(&items, &layout);
+    }
+
+    #[test]
     fn parts_closer_than_the_gap_move_apart() {
         // Two roof sides of one house, 0.8 mm apart where they were cut: the slicer would report
         // G-code path conflicts between them.

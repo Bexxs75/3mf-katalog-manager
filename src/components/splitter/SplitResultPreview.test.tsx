@@ -82,3 +82,22 @@ it('shows no note when every part is complete', async () => {
   await screen.findByTestId('geometry');
   expect(screen.queryByRole('note')).toBeNull();
 });
+
+it('separates colour files with coincident geometry even when their plate numbers match', async () => {
+  vi.mocked(invoke).mockResolvedValue(buffer(100));
+  show(<SplitResultPreview result={{
+    ...result,
+    plates: { 'a.3mf': 0, 'b.3mf': 0 },
+    partColors: {
+      'a.3mf': { color: '#ff0000', filament: 1 },
+      'b.3mf': { color: '#0000ff', filament: 2 },
+    },
+  }} planes={[]} spread={0} highlighted={1} />);
+  const geometry = JSON.parse((await screen.findByTestId('geometry')).textContent!);
+  expect(geometry.meshes[0].position['0']).toBe(100);
+  expect(geometry.meshes[1].position['0']).toBe(121);
+  expect(geometry.resultParts.map((p: { color: string }) => p.color)).toEqual(['#ff0000', '#0000ff']);
+  expect(geometry.resultParts.map((p: { firstMesh: number }) => p.firstMesh)).toEqual([0, 1]);
+  expect(geometry.spread).toBe(0);
+  expect(geometry.highlighted).toBe(1);
+});

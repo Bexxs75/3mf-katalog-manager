@@ -271,7 +271,13 @@ pub fn rest_candidates(mesh: &Mesh, opts: &RestOptions) -> Result<Vec<RestCandid
             let (u, w) = basis(n);
             let mut contact_area = 0.0;
             let mut overhang = 0.0;
-            let mut contact_pts: Vec<[f64; 2]> = Vec::new();
+            // Ribs and separate contact vertices also support the centre of mass.
+            let contact_pts: Vec<[f64; 2]> = mesh
+                .positions
+                .iter()
+                .filter(|&&p| on_bed(p))
+                .map(|&p| [dot(p, u), dot(p, w)])
+                .collect();
             for (t, &(tn, a)) in na.iter().enumerate() {
                 if a <= 0.0 {
                     continue;
@@ -282,7 +288,6 @@ pub fn rest_candidates(mesh: &Mesh, opts: &RestOptions) -> Result<Vec<RestCandid
                 if all_on_bed {
                     if d >= cos_tol {
                         contact_area += a;
-                        contact_pts.extend(c.iter().map(|&p| [dot(p, u), dot(p, w)]));
                     }
                 } else if d > sin_support {
                     overhang += a;
@@ -363,14 +368,41 @@ const SETTLE_GAIN: f64 = 1.5;
 /// Matrix that lays a loose part (one solid) on its largest flat, stable face, or `None` when the
 /// part already stands well. A roof plate cut out of a model stands on its narrow edge at the
 /// pitch of the roof; on the bed it belongs flat on its broad side. A part whose current footing
-/// carries at least 1/[`SETTLE_GAIN`] of the best face keeps its orientation, so parts that
-/// already stand on a base are not turned over.
+/// carries at least 1/[`SETTLE_GAIN`] of the best face keeps its orientation, unless a stable
+/// thin-shell orientation at least halves its height. Surface details can make the broad side
+/// of a shell have less actual contact than its narrow edge.
 pub fn settle_flat(mesh: &Mesh) -> Option<Mat4> {
     let opts = RestOptions {
+        min_contact_mm2: 0.0,
         weights: RestWeights::largest_face(),
         ..RestOptions::default()
     };
     let cands = rest_candidates(mesh, &opts).ok()?;
+    let (lo, hi) = mesh.bounding_box()?;
+    let height = hi[2] - lo[2];
+    let thin = cands
+        .iter()
+        .filter(|c| c.stable && c.height < height * 0.5)
+        .filter(|c| {
+            let mut lo = [f64::INFINITY; 2];
+            let mut hi = [f64::NEG_INFINITY; 2];
+            for &p in &mesh.positions {
+                let q = c.matrix.transform_point(p);
+                for k in 0..2 {
+                    lo[k] = lo[k].min(q[k]);
+                    hi[k] = hi[k].max(q[k]);
+                }
+            }
+            c.height * 4.0 <= (hi[0] - lo[0]).min(hi[1] - lo[1])
+        })
+        .min_by(|a, b| {
+            a.height
+                .total_cmp(&b.height)
+                .then(b.contact_area.total_cmp(&a.contact_area))
+        });
+    if let Some(thin) = thin {
+        return Some(thin.matrix);
+    }
     let best = cands.iter().find(|c| c.stable)?;
     let cos_tol = opts.angle_tolerance_deg.to_radians().cos();
     if dot(best.normal, DOWN) >= cos_tol {
@@ -431,13 +463,21 @@ mod tests {
     fn a_tilted_roof_plate_settles_on_its_broad_side() {
         // 30 x 20 mm plate, 1.7 mm thick, standing at a roof pitch of 40°.
         let plate = cuboid([0.0; 3], [30.0, 20.0, 1.7]);
-        let tilted = rotate(&plate, Rotation::EulerDeg([40.0, 0.0, 0.0]), Pivot::BoxCenter).mesh;
+        let tilted = rotate(
+            &plate,
+            Rotation::EulerDeg([40.0, 0.0, 0.0]),
+            Pivot::BoxCenter,
+        )
+        .mesh;
         let (lo, hi) = tilted.bounding_box().unwrap();
         assert!(hi[2] - lo[2] > 10.0);
         let m = settle_flat(&tilted).expect("the plate is turned");
         let flat = apply(&tilted, &m);
         let (lo, hi) = flat.bounding_box().unwrap();
-        assert!(lo[2].abs() < 1e-9 && (hi[2] - lo[2] - 1.7).abs() < 1e-6, "{lo:?} {hi:?}");
+        assert!(
+            lo[2].abs() < 1e-9 && (hi[2] - lo[2] - 1.7).abs() < 1e-6,
+            "{lo:?} {hi:?}"
+        );
         assert!((flat.signed_volume() - plate.signed_volume()).abs() < 1e-6);
         // It stays where it was on the bed (turned about its own centre).
         let centre = |m: &Mesh| {
@@ -446,6 +486,62 @@ mod tests {
         };
         let (a, b) = (centre(&tilted), centre(&flat));
         assert!((a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ribbed_facade_settles_despite_smaller_contact_area() {
+        // Both broad sides are recessed; only two short ribs touch the bed.
+        let outline = [
+            [0.0, 0.0],
+            [1.5, 0.0],
+            [1.5, 1.0],
+            [1.3, 1.0],
+            [1.3, 71.9],
+            [1.5, 71.9],
+            [1.5, 72.9],
+            [0.0, 72.9],
+            [0.0, 71.9],
+            [0.2, 71.9],
+            [0.2, 1.0],
+            [0.0, 1.0],
+        ];
+        let upright = rotate(
+            &crate::testshapes::prism(&outline, 0.0, 30.0),
+            Rotation::EulerDeg([90.0, 0.0, 0.0]),
+            Pivot::BoxCenter,
+        )
+        .mesh;
+        let flat = apply(
+            &upright,
+            &settle_flat(&upright).expect("thin facade must lie flat"),
+        );
+        let (lo, hi) = flat.bounding_box().unwrap();
+        assert!(lo[2].abs() < 1e-8 && (hi[2] - 1.5).abs() < 1e-8);
+        assert!((flat.signed_volume() - upright.signed_volume()).abs() < 1e-6);
+        assert_eq!(settle_flat(&flat), None);
+    }
+
+    #[test]
+    fn isolated_contact_vertices_can_support_a_recessed_face() {
+        let mut mesh = cuboid([0.0; 3], [30.0, 1.5, 72.9]);
+        // Recess both broad faces at their centres, keeping their four corners on the bed.
+        for (triangles, corners, center) in [
+            ([4, 5], [0, 1, 5, 4], [15.0, 0.2, 36.45]),
+            ([8, 9], [2, 3, 7, 6], [15.0, 1.3, 36.45]),
+        ] {
+            let index = mesh.positions.len() as u32;
+            mesh.positions.push(center);
+            mesh.triangles[triangles[0]] = [corners[0], corners[1], index];
+            mesh.triangles[triangles[1]] = [corners[1], corners[2], index];
+            mesh.triangles.push([corners[2], corners[3], index]);
+            mesh.triangles.push([corners[3], corners[0], index]);
+        }
+        let flat = apply(
+            &mesh,
+            &settle_flat(&mesh).expect("corner contacts support the shell"),
+        );
+        let (lo, hi) = flat.bounding_box().unwrap();
+        assert!(lo[2].abs() < 1e-8 && hi[2] < 2.0, "{lo:?} {hi:?}");
     }
 
     #[test]

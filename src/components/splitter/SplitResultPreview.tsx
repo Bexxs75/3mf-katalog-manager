@@ -42,7 +42,11 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
     // Parts on several build plates: each plate beside the last, as they will be printed.
     const plateMap = 'files' in result ? result.plates : undefined;
     const fileNames = 'files' in result ? result.files : [];
-    const laid = plateMap ? besidePlates(state.parts, fileNames.map(file => plateMap[file] ?? 0)) : state.parts;
+    // Colour files have independent plate layouts, even when their plate numbers match.
+    const colourFiles = 'files' in result && !!result.partColors;
+    const laid = colourFiles
+      ? besidePlates(state.parts, fileNames.map((_, index) => index))
+      : plateMap ? besidePlates(state.parts, fileNames.map(file => plateMap[file] ?? 0)) : state.parts;
     const meshes = laid.flat();
     const box = boundsOf(meshes.map(mesh => mesh.position));
     if (!box) return null;
