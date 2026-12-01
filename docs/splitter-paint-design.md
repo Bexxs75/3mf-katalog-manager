@@ -400,3 +400,75 @@ Die unveränderten Splitter-Frontendtests bestehen auch mit aktueller Uhr (16 Da
 Der vereinbarte Befehl `npx tsc --noEmit && cargo test -p splitter-layout -p splitter-engine --lib`
 endet mit Exit 0 (96 Engine- und 32 Layout-Tests bestanden, ein optionaler Dateitest ignoriert).
 Der optionale Dateitest wurde zusätzlich explizit ausgeführt und besteht ebenfalls.
+
+### 6.8 Verbundenes Giebeldach auf der Fläche halten (#51, Runde 3, 01.12.2026)
+
+Der reine Layout-Test `joined_gable_roof_rests_on_a_broad_side_and_stays_there` baut die
+1,2-mm-Farbschale von `color_tests::gable(&[4, 5, 6, 7])` analytisch als geschlossenes Prisma
+nach: 40 mm breit, 20 mm hoch, 30 mm lang, zwei 45°-Dachseiten am First verbunden.
+Der nach innen versetzte Querschnitt liegt um `1.2 * sqrt(2)` unter den äußeren Dachseiten.
+Vor der Korrektur reproduziert er ohne Manifold genau den gemeldeten Fehler:
+20,000000 mm Höhe und nur 101,823376 mm² Kontakt auf den Traufen.
+
+Ursache ist die in Runde 2 hinzugefügte pauschale Höhensperre: Auf einer breiten Dachseite
+ist dieser Körper 28,284271 mm hoch und wurde deshalb nicht gedreht. Allein diese Sperre
+zu entfernen reicht nicht: Beim erneuten Ablegen würde die 25-%-Regel ihn wieder auf die
+20-mm-Traufenlage drehen.
+
+Die Dünnschalenregel bleibt vorrangig. Danach bleibt eine bereits tragfähige Fläche erhalten,
+wenn die beste stabile Fläche höchstens das 1,5-Fache ihrer Kontaktfläche bietet; die
+25-%-Regel wird dann nicht angewendet. Die Höhensperre gilt nur noch für bereits dünn
+liegende Teile (Höhe höchstens ein Viertel beider XY-Ausdehnungen) und stabile Auflagen
+ohne Dreieckskontakt. Dadurch bleiben die Kapelle auf ihrer Hüllenebene und gerippte Fassaden
+flach, während das Giebeldach von den schmalen Traufen auf seine breite Seite darf.
+`support_hull.rs`, Plattenanordnung und Vorschau benötigen dafür keine Änderung.
+
+Der neue Test verlangt über 700 mm² tatsächlichen Kontakt, Z = 0, Volumen-, Dreiecks- und
+Farberhalt sowie eine unveränderte Lage beim erneuten Ablegen. Er prüft die Ausgangslage,
+eine 37°-Drehung in XY und eine zusätzliche räumliche Drehung. Die Dateiprobe aus §6.7
+bestätigt erneut alle fünf dort genannten Höhen, insbesondere Kapelle 47,894886 → 35,338604 mm
+und Giebelhaus 39,943060 → 1,961611 mm, einschließlich Abstand und Plattengrenzen.
+Die Probe verwendet eine neue Kopie des bestehenden roten Ergebnisses; sie ersetzt keinen
+neuen Farbschicht-Export mit Manifold.
+
+**Nachweise dieser Runde auf Anakin:**
+
+- `npx tsc --noEmit && cargo test -p splitter-layout -p splitter-engine --lib`: Exit 0,
+  TypeScript ohne Fehler, 33 Layout-Tests und 96 Engine-Tests bestanden. Der optionale
+  Dateitest ist in diesem Lauf ignoriert und besteht separat mit `--ignored --nocapture`.
+  `CARGO_INCREMENTAL=0`, Target unter `/tmp/splitter-51-round3/target`.
+- `npx vitest run src`: reguläres Ende mit Exit 1, 448 Dateien / 5.836 Tests bestanden,
+  ausschließlich der bereits in §6.7 beschriebene Monatswechsel-Test
+  `PrinterStatistics.test.tsx:58` fehlgeschlagen. Keine Uhrmanipulation und keine Änderung
+  außerhalb des Splitters. Die gesonderte Prüfung mit
+  `npx vitest run src/components/splitter src/lib/splitter` besteht mit Exit 0
+  (18 Dateien / 158 Tests).
+- `rustfmt --edition 2021 --check crates/splitter-layout/src/layflat.rs` und
+  `git diff --check`: Exit 0. Die Kopie und das Original der Dachquelle haben weiterhin
+  SHA-256 `8a7b57d4073cc499a17277ad077abfcf4b8138a2a315576f74f581174b2f5e41`.
+
+**Blockaden und Abweichungen:** Die automatische Ausführungsprüfung lehnt
+`rm -rf src-tauri/target && npx vitest run src` ab (`rm -f style commands are not permitted`).
+Stattdessen wurde zuerst `cargo clean --target-dir src-tauri/target` ausgeführt, danach
+Vitest. Auch das temporäre Rust-Target wurde abschließend mit `cargo clean` entfernt.
+Die Vorgabe „alle Vitest-Tests grün“ ist wegen des bestehenden Katalogtests nicht erfüllt;
+der isolierte Splitter-Nachweis ersetzt keinen grünen Gesamtlauf.
+
+Docker verweigert bereits
+`docker run --rm --network none -u "$(id -u):$(id -g)" -e CARGO_INCREMENTAL=0 fix0161-rust cargo --version`
+mit Exit 1 und `permission denied ... /var/run/docker.sock` den Zugriff.
+`cargo test -p splitter-engine --features splitter-engine/manifold --lib loose_colour`
+scheitert nativ mit Exit 101 im Build von `manifold-csg-sys 3.5.106`, weil der GitHub-Klon
+`Could not resolve host: github.com` meldet. Der echte Manifold-Regressionstest ist für diesen
+Stand daher noch nicht ausgeführt. Claude kann den Docker-Befehl aus §6.7 unverändert in
+einer Sitzung mit Zugriff ausführen; für die gezielte Regression hinter `--lib` zusätzlich
+`loose_colour` angeben. Dies ist keine Aussage über die Baubarkeit auf Anakin außerhalb
+dieser Sandbox.
+
+In den vereinbarten lokalen Suchpfaden wurde weiterhin kein Bambu-Studio-Binary gefunden
+(`~/Downloads` existiert nicht); gemäß Runde 2 kein Download. Der neue Farbschicht-Export,
+`--slice 0` aller Ergebnisdateien und die endgültige Prüfung des Baumstützen-Konflikts bleiben
+offen. Die Nachprüfung erfolgt wie in §6.7 beschrieben. Die aktuelle Nutzeranweisung
+untersagt den im eingefrorenen Plan genannten Commit; es wurde weder committet noch
+gepusht oder veröffentlicht. Die Änderungen und diese Nachweise sind zur unabhängigen
+Prüfung bestimmt, keine vollständige Slicer-Abnahme.

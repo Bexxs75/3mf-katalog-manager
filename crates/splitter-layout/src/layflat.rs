@@ -383,7 +383,8 @@ const SETTLE_GAIN: f64 = 1.5;
 /// pitch of the roof; on the bed it belongs flat on its broad side. A part whose current footing
 /// carries at least 1/[`SETTLE_GAIN`] of the best face keeps its orientation, unless a stable
 /// thin-shell orientation at least halves its height. Convex-hull support planes also qualify
-/// when they lower the height by at least 25%, including spatial shells that cannot lie thin.
+/// when they lower the height by at least 25% and the current face does not already carry well,
+/// including spatial shells that cannot lie thin.
 /// Surface details can make the broad side have less actual contact than its narrow edge.
 pub fn settle_flat(mesh: &Mesh) -> Option<Mat4> {
     let opts = RestOptions {
@@ -418,6 +419,17 @@ pub fn settle_flat(mesh: &Mesh) -> Option<Mat4> {
     if let Some(thin) = thin {
         return Some(thin.matrix);
     }
+    let best = cands.iter().find(|c| c.stable)?;
+    let cos_tol = opts.angle_tolerance_deg.to_radians().cos();
+    let current = cands
+        .iter()
+        .filter(|c| dot(c.normal, DOWN) >= cos_tol)
+        .max_by(|a, b| a.contact_area.total_cmp(&b.contact_area));
+    let current_contact = current.map_or(0.0, |c| c.contact_area);
+    // Keep a broad roof side on the bed even when resting on its eaves would be lower.
+    if best.contact_area <= current_contact * SETTLE_GAIN && current_contact > 0.0 {
+        return None;
+    }
     if let Some(lower) = cands
         .iter()
         .filter(|c| c.stable && c.height <= height * 0.75)
@@ -429,21 +441,17 @@ pub fn settle_flat(mesh: &Mesh) -> Option<Mat4> {
     {
         return Some(lower.matrix);
     }
-    let best = cands.iter().find(|c| c.stable)?;
-    // A broad hull footing can have zero triangle contact; do not stand it upright again.
-    if best.height > height + opts.plane_tolerance_mm {
+    // Preserve thin slabs and stable hull-only footings, but let a gable turn off its eaves
+    // onto a much broader side even though that increases its bounding-box height.
+    let already_thin = height * 4.0 <= (hi[0] - lo[0]).min(hi[1] - lo[1]);
+    let hull_only = current.is_some_and(|c| c.stable && c.contact_area == 0.0);
+    if best.height > height + opts.plane_tolerance_mm && (already_thin || hull_only) {
         return None;
     }
-    let cos_tol = opts.angle_tolerance_deg.to_radians().cos();
     if dot(best.normal, DOWN) >= cos_tol {
         return None;
     }
-    let current = cands
-        .iter()
-        .filter(|c| dot(c.normal, DOWN) >= cos_tol)
-        .map(|c| c.contact_area)
-        .fold(0.0, f64::max);
-    (best.contact_area > current * SETTLE_GAIN).then_some(best.matrix)
+    (best.contact_area > current_contact * SETTLE_GAIN).then_some(best.matrix)
 }
 
 #[cfg(test)]
@@ -516,6 +524,49 @@ mod tests {
         };
         let (a, b) = (centre(&tilted), centre(&flat));
         assert!((a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn joined_gable_roof_rests_on_a_broad_side_and_stays_there() {
+        // Analytic 1.2 mm inward shell of color_tests::gable(&[4, 5, 6, 7]):
+        // 40 mm wide, 20 mm high, 30 mm long, joined at the ridge.
+        let inset = 1.2 * 2.0_f64.sqrt();
+        let mut shell = crate::testshapes::prism(
+            &[
+                [0.0, 0.0],
+                [20.0, 20.0],
+                [40.0, 0.0],
+                [40.0 - inset, 0.0],
+                [20.0, 20.0 - inset],
+                [inset, 0.0],
+            ],
+            0.0,
+            30.0,
+        );
+        shell.tri_attr = vec![2; shell.triangles.len()];
+        let roof = rotate(&shell, Rotation::EulerDeg([90.0, 0.0, 0.0]), Pivot::Origin).mesh;
+        for angles in [[0.0; 3], [0.0, 0.0, 37.0], [7.0, -9.0, 37.0]] {
+            let roof = rotate(&roof, Rotation::EulerDeg(angles), Pivot::BoxCenter).mesh;
+            let flat = apply(&roof, &settle_flat(&roof).unwrap_or(Mat4::IDENTITY));
+            let (lo, hi) = flat.bounding_box().unwrap();
+            let contact: f64 = (0..flat.triangles.len())
+                .filter(|&t| flat.corners(t).iter().all(|p| p[2].abs() < 1e-6))
+                .map(|t| {
+                    let [a, b, c] = flat.corners(t);
+                    crate::math::norm(cross(sub(b, a), sub(c, a))) * 0.5
+                })
+                .sum();
+            assert!(lo[2].abs() < 1e-6);
+            assert!(
+                contact > 700.0,
+                "{angles:?}: height {}, contact {contact}",
+                hi[2] - lo[2]
+            );
+            assert!((flat.signed_volume() - roof.signed_volume()).abs() < 1e-6);
+            assert_eq!(flat.triangles, roof.triangles);
+            assert_eq!(flat.tri_attr, roof.tri_attr);
+            assert_eq!(settle_flat(&flat), None, "{angles:?}");
+        }
     }
 
     #[test]
