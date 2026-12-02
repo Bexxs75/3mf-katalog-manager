@@ -31,7 +31,7 @@ use manifold_csg::{ExecutionContext, Manifold};
 use splitter_mesh::math::{add, cross, dot, length, normalize, scale, sub, Vec3};
 use splitter_mesh::Mesh;
 
-use crate::clearance::{classify, Bounds, Direction, SurfaceBounds};
+use crate::clearance::{classify, retain_pocket_components, Bounds, Direction, SurfaceBounds};
 use crate::kernel::KernelError;
 use crate::manifold_kernel::{from_manifold, to_manifold};
 use crate::{FaceTag, Piece};
@@ -223,6 +223,23 @@ fn compose(list: &[Manifold]) -> Manifold {
         [one] => one.clone(),
         many => Manifold::compose(many),
     }
+}
+
+fn remove_pocket_dust(base: &Manifold, work: &LayerWork<'_>) -> Result<Manifold, KernelError> {
+    work.check()?;
+    let mut components = Vec::new();
+    // Do not use solids(): even its sub-DUST omissions must count towards clearance_volume.
+    for solid in base.decompose() {
+        work.check()?;
+        let volume = solid.volume();
+        if !volume.is_finite() {
+            return Err(failed("non-finite pocket component volume"));
+        }
+        components.push((volume, solid));
+    }
+    retain_pocket_components(&mut components);
+    let kept: Vec<_> = components.into_iter().map(|(_, solid)| solid).collect();
+    work.eval(compose(&kept))
 }
 
 /// Nearest hit of a ray from `origin` towards `direction` (unit), up to `reach` mm.
@@ -760,7 +777,7 @@ fn split_layers(
                 let pocket = pocket(&tools[color], keep, &base_surface, cfg, limits, pocket_work)?;
                 base = pocket_work.eval(base.difference(&pocket))?;
             }
-            Ok(base)
+            remove_pocket_dust(&base, pocket_work)
         });
         match expanded {
             Ok(base) => {
@@ -783,7 +800,7 @@ fn split_layers(
             Err(_) => split.clearance_skipped = Some("geometry_failed"),
         }
     }
-    // With successful play, base debris stays on the base, as before. On fallback restore
+    // Successful play removes pocket dust and keeps larger base islands. On fallback restore
     // the complete no-play policy, including assigning debris to its nominal neighbour.
     if expanded_base.is_none() {
         if let (Some((_, first)), false) = (kept.first_mut(), debris.is_empty()) {
@@ -1228,6 +1245,78 @@ mod tests {
                 assert!(wall >= side - 1e-4 && wall <= side * 1.02 + 1e-4);
             }
         }
+    }
+
+    #[test]
+    fn pocket_play_removes_a_severed_burr_and_accounts_for_all_dust() {
+        // The unpainted ledge joins the base just below the nominal pocket floor (z=8.8).
+        // Play lowers that floor to 8.65 and severs the ledge's narrow neck at y=0.
+        let body = Manifold::cube(20.0, 10.0, 10.0, false)
+            .union(&Manifold::cube(0.3, 0.6, 0.2, false).translate(5.0, -0.5, 8.7));
+        body.status().unwrap();
+        let mut mesh = from_manifold(&body, &Default::default()).unwrap().mesh;
+        for t in 0..mesh.triangles.len() {
+            mesh.tri_attr[t] = if mesh.corners(t).iter().all(|p| (p[2] - 10.0).abs() < 1e-6) {
+                2
+            } else {
+                1
+            };
+        }
+        let cfg = LayerConfig {
+            base_color: Some(1),
+            ..Default::default()
+        };
+        let nominal = split_color_layers(&mesh, &cfg).unwrap();
+        let played = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                lateral_clearance: 0.15,
+                depth_clearance: 0.15,
+                ..cfg
+            },
+        )
+        .unwrap();
+        assert_eq!(played.clearance_skipped, None);
+        assert_eq!(nominal.parts.len(), 2);
+        assert_eq!(played.parts.len(), nominal.parts.len());
+        for (before, after) in nominal.parts.iter().zip(&played.parts) {
+            assert_eq!(before.solid_volumes.len(), 1);
+            assert_eq!(separate_solids(&after.piece).len(), 1);
+            assert!(after.solid_volumes.iter().all(|v| *v >= 1.0));
+            assert!(watertight(&after.piece.mesh));
+        }
+        assert_eq!(nominal.parts[1].piece, played.parts[1].piece);
+        assert_eq!(nominal.merged_small, played.merged_small);
+        assert!((played.parts[0].volume - 20.0 * 10.0 * 8.65).abs() < 1e-3);
+        // All of the ledge (0.03 mm³), including the severed tip, is removed from the base.
+        assert!((played.clearance_volume - (20.0 * 10.0 * 0.15 + 0.03)).abs() < 1e-3);
+        assert!(
+            (played.parts.iter().map(|p| p.volume).sum::<f64>() + played.clearance_volume
+                - played.input_volume)
+                .abs()
+                < 1e-6
+        );
+    }
+
+    #[test]
+    fn pocket_dust_removal_keeps_larger_islands_and_counts_sub_dust_fragments() {
+        let base = compose(&[
+            Manifold::cube(20.0, 10.0, 10.0, false),
+            Manifold::cube(2.0, 2.0, 2.0, false).translate(30.0, 0.0, 0.0),
+            Manifold::cube(0.2, 0.2, 0.3, false).translate(40.0, 0.0, 0.0),
+            Manifold::cube(0.1, 0.1, 0.5, false).translate(50.0, 0.0, 0.0),
+        ]);
+        with_layer_work(&AtomicBool::new(false), MAX_POCKET_TIME, |work| {
+            let filtered = remove_pocket_dust(&base, work)?;
+            assert_eq!(filtered.decompose().len(), 2);
+            assert!((filtered.volume() - 2008.0).abs() < 1e-6);
+            assert!((base.volume() - filtered.volume() - 0.017).abs() < 1e-6);
+            assert!(watertight(
+                &from_manifold(&filtered, &Default::default())?.mesh
+            ));
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]

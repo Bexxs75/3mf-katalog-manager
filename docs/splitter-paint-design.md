@@ -599,6 +599,17 @@ und getrennte Inseln werden nicht überbrückt, soweit sie größer als die begr
 sind. Zwischen zwei Farbteilen wird kein Material entfernt.
 
 Das tatsächlich entfernte Grundteilvolumen steht in `LayerSplit::clearance_volume`.
+Nach allen Pocket-Differenzen werden die Zusammenhangskomponenten des Grundteils
+geprüft. Positive Komponenten mit einem Volumen **unter `min(50 mm³, 0,001 · Vmax)`**
+werden entfernt; `Vmax` ist das Volumen des größten verbliebenen Grundteilkörpers
+dieses Eingangsobjekts. Genau auf der Schwelle liegende und größere Inseln bleiben
+erhalten. Die relative Grenze schützt kleine Modelle; der größte Körper wird durch
+diesen Filter nie entfernt. Negative Innenschalen werden nicht als Staub entfernt.
+Die Prüfung läuft innerhalb des Taschenbudgets und prüft Cancel je Komponente.
+Das Spielvolumen wird erst nach dem Filter als Differenz zum Nenn-Grundteil gemessen,
+einschließlich der entfernten Reste unter der bisherigen numerischen `DUST`-Grenze
+von 0,01 mm³. Ganze geschlossene Komponenten werden entfernt, keine einzelnen
+Dreiecke; Farbteilgeometrie und Farbteil-Nennmaß bleiben unverändert.
 Die Engine prüft `Summe(Teilvolumen) + Spielvolumen = Eingangsvolumen` innerhalb der
 bestehenden Staubtoleranz (0,1 %, mindestens 0,5 mm³) und bei angefordertem Spiel die
 Wasserdichtigkeit aller ausgegebenen Teile. Die Wandmessung und Plattenanordnung laufen
@@ -607,8 +618,15 @@ auf der Ergebnisgeometrie.
 **Bewusste Grenze beim Spiel:** Kleine beim Schnitt entstandene Grundteilreste werden bei
 aktivem Spiel nicht mehr an die erste Farbe angehängt. Außerhalb der bemalten Prismen fehlt
 für diese Reste eine eindeutige lokale Spielrichtung. Sie bleiben beim Grundteil, soweit das
-Taschenwerkzeug sie nicht entfernt. Bei 0/0 gilt weiterhin die bisherige Zusammenfassung.
-Dadurch können zusätzliche lose Grundteilkörper verbleiben; die bestehende Meldung
+Taschenwerkzeug und der nachgeschaltete Staubfilter sie nicht entfernen. Der Filter ist
+bewusst strenger als `min_volume` (standardmäßig 50 mm³) für die bisherige Zuordnung
+kleiner Nennschnitt-Teile: Die absolute Obergrenze entspricht diesem Standardwert,
+die relative Grenze schränkt sie weiter ein. Er entfernt nur Reste unter beiden Grenzen, auch bei
+`min_volume=0`. Er unterscheidet nicht nach der Entstehung einer solchen Kleinstinsel;
+auch ein bereits vorhandenes Grundteildetail unter beiden Grenzen kann entfallen.
+Der Abtrag zählt nicht als `small_parts_merged`, weil er keiner Farbe zugeschlagen wird.
+Bei 0/0 und beim Rückfall ohne Spiel gilt weiterhin die bisherige Zusammenfassung.
+Größere lose Grundteilkörper bleiben erhalten; die bestehende Meldung
 `base_in_pieces` weist darauf hin. Das Spiel kann dünne Grundteilwände schwächen oder öffnen;
 die Obergrenze ist kein Druckbarkeitsnachweis. An Falten vereinigen sich die lokal gerichteten
 Spielräume. Zwischen zwei Farbteilen wird kein zusätzlicher Spalt erzeugt. Die Laufzeit hängt
@@ -666,15 +684,36 @@ Watchdogs. Ein Engine-Test exportiert eine bemalte Kugel mit mehr als 1.024 Rich
 und prüft geschlossene Dateien oder den expliziten Rückfall mit Grund; sein Direktaufruf
 verhindert das künstliche Cancel des bisherigen 10-s-stdin-Testgatters.
 
-Das 2×-Ziel der echten Dachdatei bleibt ein eigenes Abnahmekriterium; ein bestandener
-synthetischer 60-s-Test belegt dieses Verhältnis nicht. Die unabhängigen Messwerte und
-Slicer-Abnahme bleiben **von Claude nachzutragen**.
+**Staubregression (Runde 4):** `pocket_play_removes_a_severed_burr_and_accounts_for_all_dust`
+modelliert einen dünnen Grat am Taschenrand, dessen Hals erst durch 0,15/0,15 mm Spiel
+abgetrennt wird. Geprüft werden dieselbe Körperzahl wie bei 0/0, keine Staubkörper,
+unveränderte Farbgeometrie, Wasserdichtigkeit und die vollständige Abtragsbilanz.
+Ein weiterer Manifold-Test erhält eine größere Insel und erfasst auch Fragmente unter
+0,01 mm³. Reine Rust-Tests prüfen die Komponentenfilterung ohne Manifold, einschließlich
+absoluter/relativer Schwelle, Grenzwert, kleiner Hauptkörper und leerer Eingabe.
+
+Runde 4 akzeptiert die gemeldete Laufzeit der echten Dachdatei ausdrücklich und
+beauftragt keine weitere Laufzeitoptimierung. Das frühere 2×-Ziel wird deshalb nicht
+mehr als offene Anforderung dieser Runde geführt. Die unabhängigen Messwerte und
+Slicer-Abnahme bleiben **von Claude nachzutragen**; lokale Vorher-/Nachher-Zahlen zu
+Build-Objekten und kleinstem Volumen werden im Übergabebericht belegt.
+
+**Abweichung zur erwarteten Objektzahl:** Der native Vorher-Lauf der Dachkopie enthält
+37 Kleinreste bis 1,185 mm³ und zusätzlich eine durch das Spiel abgetrennte Insel von
+396,213 mm³. Die zuerst erwogene 1-mm³-Grenze erfasst deshalb nicht alle Kleinreste.
+Die oben gewählte relative Grenze mit 50-mm³-Deckel entfernt sie, erhält aber die
+396-mm³-Insel wie gefordert. Daraus folgen sechs statt der erwarteten fünf
+Grundteil-Build-Objekte. Fünf Objekte ließen sich durch Staubfilterung allein nur erreichen,
+wenn entgegen der Anforderung auch diese größere Insel entfernt würde. Der Erhalt
+echter Inseln hat hier Vorrang; die unabhängige Beurteilung bleibt offen.
 
 | Messung für die Abnahme | Ergebnis |
 | --- | --- |
 | Dachdatei ohne Spiel / mit 0,15/0,15 mm / Verhältnis | von Claude nachzutragen |
 | Synthetischer Debug-Lauf ohne / mit Spiel | von Claude nachzutragen |
 | Abbruchlatenz der echten Dachdatei | von Claude nachzutragen |
+| Grundteil-Build-Objekte / kleinstes Volumen vor und nach Staubfilter | von Claude nachzutragen |
+| Bambu-Studio-Slicerprüfung nach Staubfilter | von Claude nachzutragen |
 
 **Verzahnung bewusst offen:** `splitter-colorsplit::CutMethod::Interlock` baut Zapfen in
 geeignete ebene Deckflächen mit eindeutiger Gegenseite. Die Farbschicht-Geometrie im Kernel
@@ -773,7 +812,8 @@ sowie ein vollständiger Vergleichslauf der Dachkopie und eine EOF-Abbruchprobe 
 Die vorläufigen Zeiten, Befehle und Ausgaben stehen im Arbeitsbericht. Die eigentliche
 Abnahmetabelle bleibt wie beauftragt **von Claude nachzutragen**.
 
-**Offene Zielabweichung:** Das 2×-Laufzeitziel wurde im lokalen nativen Debug-Vergleich
+**Historische Zielabweichung aus Runde 3 (Laufzeit in Runde 4 akzeptiert):**
+Das 2×-Laufzeitziel wurde im lokalen nativen Debug-Vergleich
 nicht erreicht. Der Lauf mit Spiel lieferte alle Teile ohne `clearance_skipped`-Rückfall.
 Vorgeschlagene Abweichung zur Prüfung: den funktionierenden, begrenzten Spielweg und den
 expliziten Rückfall getrennt von einer noch offenen 2×-Leistungsabnahme bewerten. Der

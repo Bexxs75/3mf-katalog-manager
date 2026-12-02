@@ -1,8 +1,17 @@
-//! Kernel-independent direction classification and conservative pocket profiles.
+//! Kernel-independent pocket profiles, direction classification and dust filtering.
 
 use splitter_mesh::math::{add, cross, dot, length, normalize, scale, sub, Vec3};
 
 pub(crate) const MAX_CLUSTER_ANGLE: f64 = 5.0 * std::f64::consts::PI / 180.0;
+
+/// Pocket debris must be below 0.1% of the largest body, capped at the nominal layer's
+/// default `min_volume` (50 mm³), so larger detached islands remain real parts.
+pub(crate) fn retain_pocket_components<T>(components: &mut Vec<(f64, T)>) {
+    let largest = components.iter().map(|(v, _)| *v).fold(0.0, f64::max);
+    let threshold = 50.0_f64.min(0.001 * largest);
+    // Keep inward shells (negative signed volume): removing one would fill a cavity.
+    components.retain(|(volume, _)| *volume < 0.0 || *volume >= threshold && *volume > 0.0);
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct Direction {
@@ -159,6 +168,42 @@ impl Direction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pocket_dust_filter_keeps_islands_and_threshold_boundary() {
+        let mut components = vec![
+            (0.012, "dust"),
+            (436.0, "island"),
+            (0.005, "numerical dust"),
+            (1.185, "larger dust"),
+            (90_000.0, "main"),
+            (50.0, "boundary"),
+            (-0.01, "cavity"),
+        ];
+        retain_pocket_components(&mut components);
+        assert_eq!(
+            components,
+            vec![
+                (436.0, "island"),
+                (90_000.0, "main"),
+                (50.0, "boundary"),
+                (-0.01, "cavity")
+            ]
+        );
+    }
+
+    #[test]
+    fn pocket_dust_filter_scales_down_and_never_removes_the_main_body() {
+        let mut components = vec![(100.0, ()), (0.1, ()), (0.099, ())];
+        retain_pocket_components(&mut components);
+        assert_eq!(components, vec![(100.0, ()), (0.1, ())]);
+        let mut tiny = vec![(0.005, ()), (0.0, ())];
+        retain_pocket_components(&mut tiny);
+        assert_eq!(tiny, vec![(0.005, ())]);
+        let mut empty: Vec<(f64, ())> = Vec::new();
+        retain_pocket_components(&mut empty);
+        assert!(empty.is_empty());
+    }
 
     #[test]
     fn surface_bounds_never_reject_a_possible_contact() {
