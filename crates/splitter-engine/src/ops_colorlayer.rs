@@ -156,7 +156,14 @@ mod with_kernel {
             warnings: Vec::new(),
             warning_details: Vec::new(),
             merged_small: 0,
+            pegs_placed: None,
+            pegs_islands_without: None,
+            peg_diagnostics: Vec::new(),
         };
+        if args.pegs {
+            result.pegs_placed = Some(0);
+            result.pegs_islands_without = Some(0);
+        }
         let mut output_parts = Vec::new();
         let mut solids: Vec<Solid> = Vec::new();
         // File per colour (or per solid), in the order of the filaments.
@@ -183,6 +190,11 @@ mod with_kernel {
                     min_volume: small,
                     lateral_clearance: args.lateral_clearance_mm,
                     depth_clearance: args.depth_clearance_mm,
+                    pegs: args.pegs,
+                    peg_diameter: args.peg_diameter_mm,
+                    peg_length: args.peg_length_mm,
+                    peg_clearance: args.peg_clearance_mm,
+                    peg_spacing: args.peg_spacing_mm,
                     only: only.map(|c| vec![c]),
                     ..Default::default()
                 };
@@ -205,6 +217,36 @@ mod with_kernel {
                 if let Some(reason) = split.clearance_skipped {
                     clearance_warning(&mut result, object.object_id, reason);
                 }
+                if args.pegs {
+                    result
+                        .peg_diagnostics
+                        .extend(split.peg_diagnostics.iter().map(|d| {
+                            PegDiagnostic {
+                                object_id: object.object_id,
+                                color: d.color,
+                                island: d.island,
+                                reason: d.reason.into(),
+                                rejection_counts: d
+                                    .rejection_counts
+                                    .iter()
+                                    .map(|(k, v)| (k.to_string(), *v))
+                                    .collect(),
+                                position: d.position,
+                                base_thickness_mm: d.base_thickness_mm,
+                                normal_deviation_deg: d.normal_deviation_deg,
+                            }
+                        }));
+                    *result.pegs_placed.as_mut().unwrap() += split.pegs_placed;
+                    *result.pegs_islands_without.as_mut().unwrap() += split.pegs_islands_without;
+                    if let Some(reason) = split.pegs_skipped {
+                        result.warnings.push("pegs_skipped".into());
+                        result.warning_details.push(ColorSplitWarning {
+                            code: "pegs_skipped".into(),
+                            object_id: object.object_id,
+                            reason: reason.into(),
+                        });
+                    }
+                }
                 let total: f64 = split.parts.iter().map(|p| p.volume).sum();
                 // Account for measured pocket material as well as numerical dust.
                 if (total + split.clearance_volume - split.input_volume).abs()
@@ -215,7 +257,9 @@ mod with_kernel {
                 }
                 result.merged_small += split.merged_small;
                 for part in split.parts {
-                    if (args.lateral_clearance_mm > 0.0 || args.depth_clearance_mm > 0.0)
+                    if (args.pegs
+                        || args.lateral_clearance_mm > 0.0
+                        || args.depth_clearance_mm > 0.0)
                         && !watertight(&part.piece.mesh)
                     {
                         return Err(common::failed("invalid_color_partition")

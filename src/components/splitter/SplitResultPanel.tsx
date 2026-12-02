@@ -48,6 +48,22 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
       <h3 ref={headingRef} id={`${id}-title`} tabIndex={-1} className="m-0 text-body font-semibold">
         {count(t('splitResultTitle'), fileOutput ? result.files.length : result.parts.length)}
       </h3>
+      {fileOutput && result.pegs && <p role="note" className="text-small">{t('splitPegsResult').replace('{placed}', num(result.pegs.placed)).replace('{without}', num(result.pegs.islandsWithout))}</p>}
+      {fileOutput && !!result.pegs?.diagnostics?.length && <ul className="text-small">
+        {result.pegs.diagnostics.map(d => {
+          const reasons: Record<string, TextKey> = {
+            too_small: 'splitPegTooSmall', edge_distance: 'splitPegEdgeDistance',
+            not_flat: 'splitPegNotFlat', base_too_thin: 'splitPegBaseTooThin',
+            hole_collision: 'splitPegHoleCollision', no_floor: 'splitPegNoFloor',
+            resource_limit: 'splitPegResourceLimit', geometry_failed: 'splitPegGeometryFailed',
+          };
+          return <li key={`${d.objectId}-${d.color}-${d.island}`}>
+            {t('splitPegIsland').replace('{object}', String(d.objectId)).replace('{color}', String(d.color)).replace('{island}', String(d.island + 1))}: {t(reasons[d.reason] ?? 'splitPegGeometryFailed')}
+            {d.baseThicknessMm != null && <> · {t('splitPegThickness').replace('{value}', num(d.baseThicknessMm, 2))}</>}
+            {d.normalDeviationDeg != null && <> · {t('splitPegDeviation').replace('{value}', num(d.normalDeviationDeg, 1))}</>}
+          </li>;
+        })}
+      </ul>}
       {fileOutput && result.withConnectors && <p className="text-small font-semibold">{t('splitWithConnectors')}</p>}
       {fileOutput && !!result.notes?.length && <div role="note" className="text-small space-y-1"><p className="m-0 font-semibold">{t('splitColorWarnings')}</p>
         <ul className="m-0 pl-4 space-y-1">{result.notes.map(key => <li key={key}>{t(key as TextKey)}</li>)}</ul></div>}

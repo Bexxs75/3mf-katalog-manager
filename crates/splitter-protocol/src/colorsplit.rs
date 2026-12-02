@@ -69,6 +69,17 @@ pub struct ColorSplitArgs {
     /// Additional pocket depth along the inward surface normal, 0..=1 mm.
     #[serde(default, alias = "depth_clearance_mm")]
     pub depth_clearance_mm: f64,
+    /// Optional inward pins; only used by `method: "layer"`.
+    #[serde(default)]
+    pub pegs: bool,
+    #[serde(default = "peg_diameter", alias = "peg_diameter_mm")]
+    pub peg_diameter_mm: f64,
+    #[serde(default = "key_depth", alias = "peg_length_mm")]
+    pub peg_length_mm: f64,
+    #[serde(default = "key_clearance", alias = "peg_clearance_mm")]
+    pub peg_clearance_mm: f64,
+    #[serde(default = "peg_spacing", alias = "peg_spacing_mm")]
+    pub peg_spacing_mm: f64,
     /// `method: "layer"`: smallest wall worth printing, mm. A wall under the paint that would
     /// keep less than this goes to the colour as a whole; thinner spots of the parts are reported.
     #[serde(default = "min_wall", alias = "min_wall_mm")]
@@ -80,6 +91,12 @@ pub struct ColorSplitArgs {
     /// its own file).
     #[serde(default = "by_color")]
     pub grouping: String,
+}
+fn peg_diameter() -> f64 {
+    3.0
+}
+fn peg_spacing() -> f64 {
+    15.0
 }
 fn layer_depth() -> f64 {
     1.2
@@ -242,6 +259,30 @@ pub struct ColorSplitResult {
     /// `method: "layer"`: small solids that were given to a neighbour instead of becoming parts.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub merged_small: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pegs_placed: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pegs_islands_without: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub peg_diagnostics: Vec<PegDiagnostic>,
+}
+/// One unpinned connected colour solid, indexed within its object and colour.
+/// Counts represent rejected patches/grid sites. Measurements are explanatory centre
+/// samples; absence means unavailable (not zero). Normal deviation is within the patch.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PegDiagnostic {
+    pub object_id: u32,
+    pub color: u32,
+    pub island: usize,
+    pub reason: String,
+    pub rejection_counts: std::collections::BTreeMap<String, usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_thickness_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub normal_deviation_deg: Option<f64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -257,6 +298,66 @@ fn is_zero(n: &usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn peg_diagnostics_roundtrip_and_old_results_stay_readable() {
+        let old: ColorSplitResult = serde_json::from_value(serde_json::json!({
+            "runId":"r", "parts":[], "cuts":[], "warnings":[]
+        }))
+        .unwrap();
+        assert!(old.peg_diagnostics.is_empty());
+        assert!(serde_json::to_value(old)
+            .unwrap()
+            .get("pegDiagnostics")
+            .is_none());
+        let value = serde_json::json!({"objectId":4,"color":3,"island":0,
+            "reason":"base_too_thin", "rejectionCounts":{"base_too_thin":3},
+            "position":[1.0,2.0,3.0], "baseThicknessMm":0.0,"normalDeviationDeg":0.0});
+        let d: PegDiagnostic = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(d).unwrap(), value);
+        let unavailable: PegDiagnostic = serde_json::from_value(serde_json::json!({
+            "objectId":4,"color":3,"island":1,"reason":"no_floor","rejectionCounts":{"no_floor":1}
+        }))
+        .unwrap();
+        assert!(unavailable.base_thickness_mm.is_none());
+    }
+
+    #[test]
+    fn peg_defaults_and_both_wire_spellings() {
+        let default: ColorSplitArgs =
+            serde_json::from_value(serde_json::json!({"input":"in", "outputDir":"out"})).unwrap();
+        assert!(!default.pegs);
+        assert_eq!(
+            (
+                default.peg_diameter_mm,
+                default.peg_length_mm,
+                default.peg_clearance_mm,
+                default.peg_spacing_mm
+            ),
+            (3.0, 2.0, 0.15, 15.0)
+        );
+        for fields in [
+            serde_json::json!({"pegDiameterMm":4.0,"pegLengthMm":3.0,"pegClearanceMm":0.0,"pegSpacingMm":12.0}),
+            serde_json::json!({"peg_diameter_mm":4.0,"peg_length_mm":3.0,"peg_clearance_mm":0.0,"peg_spacing_mm":12.0}),
+        ] {
+            let mut value = serde_json::json!({"input":"in", "outputDir":"out", "pegs":true});
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            let args: ColorSplitArgs = serde_json::from_value(value).unwrap();
+            assert!(args.pegs);
+            assert_eq!(
+                (
+                    args.peg_diameter_mm,
+                    args.peg_length_mm,
+                    args.peg_clearance_mm,
+                    args.peg_spacing_mm
+                ),
+                (4.0, 3.0, 0.0, 12.0)
+            );
+        }
+    }
+
     #[test]
     fn defaults_and_object_scoped_selection_roundtrip() {
         let a: ColorSplitArgs =

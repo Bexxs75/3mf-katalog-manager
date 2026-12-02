@@ -253,3 +253,71 @@ it('gates pocket play by capability, validates it and changes the legend with th
   fireEvent.click(screen.getByLabelText(de.splitColorMethodKeys));
   expect(screen.getByRole('group', { name: de.splitColorMethodKeysLegend })).toBeVisible();
 });
+
+
+it('hides pegs and omits every peg argument without the capability', async () => {
+  vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: analyzed });
+  show(<ColorSplitPanel {...props()} palette={[]} canLayer />);
+  await screen.findByText(de.splitRatingYellow);
+  expect(screen.queryByLabelText(de.splitLayerPegs)).toBeNull();
+  await waitFor(() => expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split' })));
+  const args = vi.mocked(invoke).mock.calls[vi.mocked(invoke).mock.calls.length - 1][1]!.args as Record<string, unknown>;
+  expect(Object.keys(args).filter(k => k.startsWith('peg'))).toEqual([]);
+});
+
+it('starts with pegs off, validates three fields and sends them only for layers', async () => {
+  vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: analyzed });
+  show(<ColorSplitPanel {...props()} palette={[]} canLayer canLayerPegs />);
+  await screen.findByText(de.splitRatingYellow);
+  expect(screen.getByLabelText(de.splitLayerPegs)).not.toBeChecked();
+  expect(screen.queryByLabelText(de.splitPegDiameter)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: expect.objectContaining({ pegs: false }) })));
+  await waitFor(() => expect(screen.getByLabelText(de.splitLayerPegs)).toBeEnabled());
+  fireEvent.click(screen.getByLabelText(de.splitLayerPegs));
+  const diameter = screen.getByLabelText(de.splitPegDiameter);
+  const length = screen.getByLabelText(de.splitPegLength);
+  const clearance = screen.getByLabelText(de.splitPegClearance);
+  expect(diameter).toHaveValue(3); expect(length).toHaveValue(2); expect(clearance).toHaveValue(0.15);
+  for (const [field, invalid] of [[diameter, '0.4'], [length, '21'], [clearance, '-0.1']] as const) {
+    const old = (field as HTMLInputElement).value;
+    fireEvent.change(field, { target: { value: invalid } });
+    expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
+    fireEvent.change(field, { target: { value: '' } });
+    expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
+    fireEvent.change(field, { target: { value: old } });
+  }
+  fireEvent.change(diameter, { target: { value: '4' } });
+  fireEvent.change(length, { target: { value: '3' } });
+  fireEvent.change(clearance, { target: { value: '0' } });
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: expect.objectContaining({ pegs: true, pegDiameterMm: 4, pegLengthMm: 3, pegClearanceMm: 0, pegSpacingMm: 15 }) })));
+  await waitFor(() => expect(screen.getByLabelText(de.splitColorMethodPatch)).toBeEnabled());
+  fireEvent.click(screen.getByLabelText(de.splitColorMethodPatch));
+  expect(screen.queryByLabelText(de.splitLayerPegs)).toBeNull();
+  await waitFor(() => expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: expect.objectContaining({ method: 'patch' }) })));
+  const args = vi.mocked(invoke).mock.calls[vi.mocked(invoke).mock.calls.length - 1][1]!.args as Record<string, unknown>;
+  expect(Object.keys(args).filter(k => k.startsWith('peg'))).toEqual([]);
+});
+
+it('preserves peg counts and the fallback warning in the result', async () => {
+  const { colorSplitResult } = await import('./ColorSplitPanel');
+  const result = colorSplitResult({ sessionId: 's', files: ['part.3mf'], result: {
+    runId: 'r', parts: [], cuts: [], warnings: ['pegs_skipped'], pegsPlaced: 3, pegsIslandsWithout: 2,
+  } });
+  expect(result?.pegs).toEqual({ placed: 3, islandsWithout: 2 });
+  expect(result?.notes).toEqual(['splitWarnPegsSkipped']);
+});
+
+it('passes per-island peg diagnostics through to the result display', async () => {
+  const { colorSplitResult } = await import('./ColorSplitPanel');
+  const diagnostics = [{ objectId: 4, color: 3, island: 0, reason: 'base_too_thin', rejectionCounts: { base_too_thin: 3 }, baseThicknessMm: 0.35, normalDeviationDeg: 0 }];
+  const result = colorSplitResult({ sessionId: 's', files: ['part.3mf'], result: {
+    runId: 'r', parts: [], cuts: [], warnings: [], pegsPlaced: 0, pegsIslandsWithout: 1, pegDiagnostics: diagnostics,
+  } });
+  expect(result?.pegs?.diagnostics).toEqual(diagnostics);
+});

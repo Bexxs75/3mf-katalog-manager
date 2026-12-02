@@ -512,6 +512,18 @@ pub(crate) fn split(
             return Err(EngineError::new(ErrorKind::BadRequest).detail(detail));
         }
     }
+    if args.method == "layer" {
+        for (value, min, max, detail) in [
+            (args.peg_diameter_mm, 0.5, 20.0, "invalid_peg_diameter"),
+            (args.peg_length_mm, 0.2, 20.0, "invalid_peg_length"),
+            (args.peg_clearance_mm, 0.0, 1.0, "invalid_peg_clearance"),
+            (args.peg_spacing_mm, 1.0, 100.0, "invalid_peg_spacing"),
+        ] {
+            if !value.is_finite() || !(min..=max).contains(&value) {
+                return Err(EngineError::new(ErrorKind::BadRequest).detail(detail));
+            }
+        }
+    }
     let (depth, play) = (args.key_depth_mm, args.key_clearance_mm);
     if !depth.is_finite() || !(0.4..=20.0).contains(&depth) {
         return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_key_depth"));
@@ -556,6 +568,9 @@ pub(crate) fn split(
         warnings: Vec::new(),
         warning_details: Vec::new(),
         merged_small: 0,
+        pegs_placed: None,
+        pegs_islands_without: None,
+        peg_diagnostics: Vec::new(),
     };
     let mut output_parts = Vec::new();
     let looks = filament_looks(&doc);

@@ -20,6 +20,9 @@
 //! Outer surface triangles keep their colour (`tri_attr`) and are tagged [`FaceTag::SURFACE`]; the
 //! new inner faces carry the colour of their part and [`FaceTag::NEW_CAP`].
 
+#[path = "layer_pegs.rs"]
+mod pegs;
+
 use std::collections::BTreeMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -48,6 +51,11 @@ pub struct LayerConfig {
     /// Pocket expansion in the local painted tangent plane and along its inward normal, mm.
     pub lateral_clearance: f64,
     pub depth_clearance: f64,
+    pub pegs: bool,
+    pub peg_diameter: f64,
+    pub peg_length: f64,
+    pub peg_clearance: f64,
+    pub peg_spacing: f64,
     /// The colour that keeps everything that is not cut out. `None`: the colour with the
     /// largest painted area.
     pub base_color: Option<u32>,
@@ -65,6 +73,11 @@ impl Default for LayerConfig {
             min_volume: 50.0,
             lateral_clearance: 0.0,
             depth_clearance: 0.0,
+            pegs: false,
+            peg_diameter: 3.0,
+            peg_length: 2.0,
+            peg_clearance: 0.15,
+            peg_spacing: 15.0,
             base_color: None,
             only: None,
             max_painted_triangles: 250_000,
@@ -102,6 +115,20 @@ pub struct LayerPart {
     pub thickness: Thickness,
 }
 
+/// One unpinned connected colour solid. Counts are rejected patches or grid sites,
+/// not a count of physical islands. Measurements describe one representative site;
+/// the full-footprint Boolean, not the centre ray, decides material eligibility.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PegDiagnostic {
+    pub color: u32,
+    pub island: usize,
+    pub reason: &'static str,
+    pub rejection_counts: BTreeMap<&'static str, usize>,
+    pub position: Option<Vec3>,
+    pub base_thickness_mm: Option<f64>,
+    pub normal_deviation_deg: Option<f64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LayerSplit {
     pub base_color: u32,
@@ -112,6 +139,10 @@ pub struct LayerSplit {
     pub clearance_volume: f64,
     /// Stable reason code when this object was returned entirely without pocket play.
     pub clearance_skipped: Option<&'static str>,
+    pub pegs_placed: usize,
+    pub pegs_islands_without: usize,
+    pub pegs_skipped: Option<&'static str>,
+    pub peg_diagnostics: Vec<PegDiagnostic>,
     /// Small solids that were given to a neighbour instead of becoming parts.
     pub merged_small: usize,
     /// Volume of those solids, mm³.
@@ -598,7 +629,12 @@ fn split_with_limits(
 ) -> Result<LayerSplit, KernelError> {
     let play = cfg.lateral_clearance > 0.0 || cfg.depth_clearance > 0.0;
     let budget = MAX_LAYER_TIME + if play { limits.time } else { Duration::ZERO };
-    with_layer_work(cancel, budget, |work| split_layers(mesh, cfg, limits, work))
+    let (mut split, base, kept, model, runs) =
+        with_layer_work(cancel, budget, |work| split_layers(mesh, cfg, limits, work))?;
+    if cfg.pegs {
+        add_pegs(&mut split, &base, &kept, &model, &runs, cfg, cancel, limits)?;
+    }
+    Ok(split)
 }
 
 fn with_layer_work<T>(
@@ -635,12 +671,20 @@ fn with_layer_work<T>(
     })
 }
 
+type NominalSplit = (
+    LayerSplit,
+    Manifold,
+    Vec<(u32, Manifold)>,
+    Manifold,
+    crate::manifold_kernel::RunMap,
+);
+
 fn split_layers(
     mesh: &Mesh,
     cfg: &LayerConfig,
     limits: PocketLimits,
     work: &LayerWork<'_>,
-) -> Result<LayerSplit, KernelError> {
+) -> Result<NominalSplit, KernelError> {
     let n = mesh.triangles.len();
     if mesh.tri_attr.len() != n || n == 0 {
         return Err(KernelError::Rejected("mesh without colours".into()));
@@ -648,6 +692,7 @@ fn split_layers(
     if !(cfg.depth.is_finite() && cfg.depth > 0.0)
         || !(cfg.min_wall.is_finite() && cfg.min_wall >= 0.0)
         || !(cfg.min_volume.is_finite() && cfg.min_volume >= 0.0)
+        || !pegs::valid(cfg)
         || !cfg.lateral_clearance.is_finite()
         || !(0.0..=1.0).contains(&cfg.lateral_clearance)
         || !cfg.depth_clearance.is_finite()
@@ -829,7 +874,83 @@ fn split_layers(
             split.parts.push(part);
         }
     }
-    Ok(split)
+    Ok((split, base, kept, model, runs))
+}
+
+fn add_pegs(
+    split: &mut LayerSplit,
+    base: &Manifold,
+    kept: &[(u32, Manifold)],
+    model: &Manifold,
+    runs: &crate::manifold_kernel::RunMap,
+    cfg: &LayerConfig,
+    cancel: &AtomicBool,
+    limits: PocketLimits,
+) -> Result<(), KernelError> {
+    // Complete the identical nominal/pocket result before starting the independent peg budget.
+    if cfg.pegs {
+        split.pegs_islands_without = kept.iter().map(|(_, m)| solids(m).len()).sum();
+        let gap = if split.clearance_skipped.is_none() {
+            cfg.depth_clearance
+        } else {
+            0.0
+        };
+        let built = with_layer_work(cancel, limits.time, |peg_work| {
+            let (new_base, new_kept, placed, diagnostics) =
+                pegs::build(base, kept, model, runs, cfg, gap, peg_work)?;
+            let mut parts = Vec::new();
+            if placed > 0 {
+                if let Some(part) = finish(
+                    &new_base,
+                    &model,
+                    &runs,
+                    split.base_color,
+                    true,
+                    cfg.min_wall,
+                    peg_work,
+                )? {
+                    parts.push(part);
+                }
+                for (color, keep) in &new_kept {
+                    if let Some(part) =
+                        finish(keep, &model, &runs, *color, false, cfg.min_wall, peg_work)?
+                    {
+                        parts.push(part);
+                    }
+                }
+            }
+            Ok((parts, placed, diagnostics))
+        });
+        match built {
+            Ok((parts, placed, diagnostics)) => {
+                split.pegs_placed = placed;
+                split.pegs_islands_without = diagnostics.len();
+                split.peg_diagnostics = diagnostics;
+                if placed > 0 {
+                    split.parts = parts;
+                    split.clearance_volume =
+                        split.input_volume - split.parts.iter().map(|p| p.volume).sum::<f64>();
+                }
+            }
+            Err(KernelError::Cancelled) => return Err(KernelError::Cancelled),
+            Err(KernelError::ResourceLimit(_)) => split.pegs_skipped = Some("resource_limit"),
+            Err(_) => split.pegs_skipped = Some("geometry_failed"),
+        }
+        if let Some(reason) = split.pegs_skipped {
+            for (color, colour) in kept {
+                for island in 0..solids(colour).len() {
+                    split.peg_diagnostics.push(PegDiagnostic {
+                        color: *color,
+                        island,
+                        reason,
+                        rejection_counts: BTreeMap::from([(reason, 1)]),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The separate solids of a part as pieces of their own, largest first (for "every island on its
@@ -1377,6 +1498,229 @@ mod tests {
                     }
                 )
                 .is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn pegs_bridge_depth_play_and_balance_volume_even_without_peg_clearance() {
+        let mesh = painted_box([40.0, 40.0, 10.0], 4, true);
+        for gap in [0.0, 0.15] {
+            for play in [0.0, 0.15] {
+                let cfg = LayerConfig {
+                    depth_clearance: gap,
+                    peg_clearance: play,
+                    min_volume: 0.0,
+                    base_color: Some(1),
+                    ..Default::default()
+                };
+                let nominal = split_color_layers(&mesh, &cfg).unwrap();
+                let pinned = split_color_layers(&mesh, &LayerConfig { pegs: true, ..cfg }).unwrap();
+                assert_eq!(pinned.pegs_skipped, None);
+                assert_eq!(pinned.pegs_placed, 9);
+                assert_eq!(pinned.pegs_islands_without, 0);
+                assert!(pinned.parts.iter().all(|p| watertight(&p.piece.mesh)));
+                assert_eq!(separate_solids(&pinned.parts[1].piece).len(), 1);
+                let area = 16.0 * 1.5_f64.powi(2) * (std::f64::consts::TAU / 32.0).sin();
+                let added = pinned.parts[1].volume - nominal.parts[1].volume;
+                assert!((added - 9.0 * area * (2.0 + gap)).abs() < 1e-3);
+                let removed = nominal.parts[0].volume - pinned.parts[0].volume;
+                assert!(
+                    (pinned.clearance_volume - nominal.clearance_volume - removed + added).abs()
+                        < 1e-3
+                );
+                if play == 0.0 {
+                    assert!(
+                        (pinned.clearance_volume - nominal.clearance_volume + 9.0 * area * gap)
+                            .abs()
+                            < 1e-3
+                    );
+                }
+                assert!(
+                    (pinned.parts.iter().map(|p| p.volume).sum::<f64>() + pinned.clearance_volume
+                        - pinned.input_volume)
+                        .abs()
+                        < 1e-3
+                );
+                let mut runs = Default::default();
+                let base = to_manifold(&pinned.parts[0].piece, &mut runs).unwrap();
+                let colour = to_manifold(&pinned.parts[1].piece, &mut runs).unwrap();
+                assert!(base.intersection(&colour).volume().abs() < 1e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn pegs_follow_rotated_floors_and_never_join_separate_islands() {
+        let mut mesh = painted_box([40.0, 40.0, 10.0], 4, true);
+        for t in 0..mesh.triangles.len() {
+            if mesh.corners(t).iter().all(|p| p[2].abs() < 1e-9) {
+                mesh.tri_attr[t] = 2;
+            }
+        }
+        let cfg = LayerConfig {
+            pegs: true,
+            base_color: Some(1),
+            peg_spacing: 15.0,
+            ..Default::default()
+        };
+        let before = split_color_layers(&mesh, &cfg).unwrap();
+        assert_eq!(before.pegs_islands_without, 0);
+        assert_eq!(before.parts[1].solid_volumes.len(), 2);
+        let (sin, cos) = 0.7_f64.sin_cos();
+        for p in &mut mesh.positions {
+            *p = [cos * p[0] - sin * p[2], p[1], sin * p[0] + cos * p[2]];
+        }
+        let after = split_color_layers(&mesh, &cfg).unwrap();
+        assert_eq!(after.pegs_islands_without, 0);
+        assert_eq!(after.parts[1].solid_volumes.len(), 2);
+        assert!(after.parts.iter().all(|p| watertight(&p.piece.mesh)));
+        assert!(after.pegs_placed > 0);
+    }
+
+    #[test]
+    fn pegs_count_small_and_thin_islands_without_piercing_the_base() {
+        for gap in [0.0, 0.15] {
+            for size in [[8.0, 8.0, 10.0], [20.0, 20.0, 3.5]] {
+                let mesh = painted_box(size, 2, true);
+                let cfg = LayerConfig {
+                    pegs: true,
+                    lateral_clearance: gap,
+                    depth_clearance: gap,
+                    min_volume: 0.0,
+                    base_color: Some(1),
+                    ..Default::default()
+                };
+                let split = split_color_layers(&mesh, &cfg).unwrap();
+                assert_eq!(split.pegs_placed, 0);
+                assert_eq!(split.pegs_islands_without, 1);
+                assert_eq!(split.pegs_skipped, None);
+                assert_eq!(split.peg_diagnostics.len(), 1);
+                let d = &split.peg_diagnostics[0];
+                assert_eq!(
+                    d.reason,
+                    if size[0] == 8.0 {
+                        "too_small"
+                    } else {
+                        "base_too_thin"
+                    }
+                );
+                assert!(d.rejection_counts[d.reason] > 0);
+                assert!(d.position.is_some());
+                assert!(d.normal_deviation_deg.unwrap() < 1e-6);
+                if size[2] == 3.5 {
+                    assert!((d.base_thickness_mm.unwrap() - (2.3 - gap)).abs() < 1e-4);
+                }
+                let nominal =
+                    split_color_layers(&mesh, &LayerConfig { pegs: false, ..cfg }).unwrap();
+                assert_eq!(split.parts, nominal.parts);
+                assert_eq!(split.clearance_volume, nominal.clearance_volume);
+                assert_eq!(split.clearance_skipped, nominal.clearance_skipped);
+                assert_eq!(split.merged_small, nominal.merged_small);
+                assert_eq!(split.merged_volume, nominal.merged_volume);
+            }
+        }
+    }
+
+    #[test]
+    fn disabled_pegs_preserve_exact_vertices_triangles_and_part_metadata() {
+        let mesh = painted_box([20.0, 20.0, 10.0], 4, true);
+        let cfg = LayerConfig {
+            lateral_clearance: 0.15,
+            depth_clearance: 0.15,
+            ..Default::default()
+        };
+        let before = split_color_layers(&mesh, &cfg).unwrap();
+        let after = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                pegs: false,
+                peg_diameter: 8.0,
+                peg_length: 10.0,
+                peg_spacing: 30.0,
+                ..cfg
+            },
+        )
+        .unwrap();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn pegs_follow_the_actual_floor_after_clearance_fallback() {
+        let mesh = painted_box([20.0, 20.0, 10.0], 2, true);
+        let cfg = LayerConfig {
+            pegs: true,
+            depth_clearance: 0.15,
+            peg_clearance: 0.0,
+            ..Default::default()
+        };
+        let split = split_with_limits(
+            &mesh,
+            &cfg,
+            &AtomicBool::new(false),
+            PocketLimits {
+                faces: 0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(split.clearance_skipped, Some("face_limit"));
+        assert_eq!(split.pegs_skipped, None);
+        assert!(split.pegs_placed > 0);
+        assert!(split.clearance_volume.abs() < 1e-3);
+        let nominal = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                depth_clearance: 0.0,
+                ..cfg
+            },
+        )
+        .unwrap();
+        assert_eq!(split.parts, nominal.parts);
+    }
+
+    #[test]
+    fn peg_failure_keeps_the_complete_unpinned_result() {
+        let mesh = painted_box([20.0, 20.0, 10.0], 2, true);
+        let nominal = split_color_layers(&mesh, &LayerConfig::default()).unwrap();
+        let split = split_with_limits(
+            &mesh,
+            &LayerConfig {
+                pegs: true,
+                ..Default::default()
+            },
+            &AtomicBool::new(false),
+            PocketLimits {
+                time: Duration::ZERO,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(split.pegs_skipped, Some("resource_limit"));
+        assert_eq!(split.peg_diagnostics.len(), split.pegs_islands_without);
+        assert_eq!(split.peg_diagnostics[0].reason, "resource_limit");
+        assert_eq!(split.peg_diagnostics[0].base_thickness_mm, None);
+        assert_eq!(split.clearance_skipped, nominal.clearance_skipped);
+        assert_eq!(split.merged_small, nominal.merged_small);
+        assert_eq!(split.merged_volume, nominal.merged_volume);
+        assert_eq!(split.pegs_placed, 0);
+        assert_eq!(split.pegs_islands_without, 1);
+        assert_eq!(split.parts, nominal.parts);
+    }
+
+    #[test]
+    fn peg_parameters_reject_nonfinite_and_out_of_range_values() {
+        let mesh = painted_box([20.0, 20.0, 10.0], 2, true);
+        for field in 0..4 {
+            for bad in [-0.01, 101.0, f64::NAN, f64::INFINITY] {
+                let mut cfg = LayerConfig::default();
+                match field {
+                    0 => cfg.peg_diameter = bad,
+                    1 => cfg.peg_length = bad,
+                    2 => cfg.peg_clearance = bad,
+                    _ => cfg.peg_spacing = bad,
+                }
+                assert!(split_color_layers(&mesh, &cfg).is_err());
             }
         }
     }

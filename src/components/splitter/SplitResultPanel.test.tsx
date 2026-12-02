@@ -85,3 +85,34 @@ it('names each divergent paint colour and its area with a colour chip', () => {
   expect(note).toHaveTextContent('Filament 4 · Blau: 50 mm²');
   expect((note.querySelector('span') as HTMLElement).style.backgroundColor).toBe('rgb(255, 0, 0)');
 });
+
+
+it('shows placed pegs and islands without pegs, including zero counts', () => {
+  show(<SplitResultPanel headingRef={createRef()} result={{ sessionId: 's', files: ['part.3mf'], connectorParts: [], pegs: { placed: 0, islandsWithout: 2 } }}
+    chosen={new Set([0])} onChosen={vi.fn()} saving={null} saved={null} error={null} />);
+  expect(screen.getByRole('note')).toHaveTextContent('0 Zapfen · 2 Farbinseln ohne Zapfen');
+  for (const language of [de, en, fr, es]) {
+    expect(language.splitPegsResult).toContain('{placed}');
+    expect(language.splitPegsResult).toContain('{without}');
+    expect(language.splitPegsHint.length).toBeGreaterThan(30);
+  }
+});
+
+it('explains each unpinned island and distinguishes zero thickness from unavailable measurements', () => {
+  show(<SplitResultPanel headingRef={createRef()} result={{ sessionId: 's', files: ['part.3mf'], connectorParts: [], pegs: {
+    placed: 0, islandsWithout: 2, diagnostics: [
+      { objectId: 4, color: 3, island: 0, reason: 'base_too_thin', rejectionCounts: { base_too_thin: 2 }, baseThicknessMm: 0, normalDeviationDeg: 12.5 },
+      { objectId: 4, color: 3, island: 1, reason: 'no_floor', rejectionCounts: { no_floor: 1 } },
+    ],
+  } }} chosen={new Set([0])} onChosen={vi.fn()} saving={null} saved={null} error={null} />);
+  expect(screen.getByText(/Objekt 4, Farbe 3, Insel 1/)).toHaveTextContent(de.splitPegBaseTooThin);
+  expect(screen.getByText(/Objekt 4, Farbe 3, Insel 1/)).toHaveTextContent('Dicke an der Messstelle: 0 mm');
+  expect(screen.getByText(/Objekt 4, Farbe 3, Insel 1/)).toHaveTextContent('12,5°');
+  expect(screen.getByText(/Objekt 4, Farbe 3, Insel 2/)).toHaveTextContent(de.splitPegNoFloor);
+  expect(screen.getByText(/Objekt 4, Farbe 3, Insel 2/)).not.toHaveTextContent('Dicke');
+  for (const language of [de, en, fr, es]) {
+    expect(language.splitPegThickness).toContain('{value}');
+    expect(language.splitPegDeviation).toContain('{value}');
+    expect(language.splitPegNoFloor.length).toBeGreaterThan(10);
+  }
+});

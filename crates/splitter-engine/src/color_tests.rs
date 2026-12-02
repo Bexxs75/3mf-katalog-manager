@@ -1198,3 +1198,120 @@ fn colour_layers_need_the_boolean_kernel() {
     let error = split_value(&dir, json!({"method":"layer"})).unwrap_err();
     assert_eq!(error.detail.as_deref(), Some("manifold_unavailable"));
 }
+
+#[test]
+fn layer_peg_limits_are_rejected_before_io_and_capability_matches_kernel() {
+    let dir = TestDir::new("layer-peg-limits");
+    for (field, lo, hi, detail) in [
+        ("pegDiameterMm", 0.5, 20.0, "invalid_peg_diameter"),
+        ("pegLengthMm", 0.2, 20.0, "invalid_peg_length"),
+        ("pegClearanceMm", 0.0, 1.0, "invalid_peg_clearance"),
+        ("pegSpacingMm", 1.0, 100.0, "invalid_peg_spacing"),
+    ] {
+        for bad in [lo - 0.01, hi + 0.01] {
+            let error = split_value(&dir, json!({"method":"layer",field:bad})).unwrap_err();
+            assert_eq!(error.code, ErrorKind::BadRequest);
+            assert_eq!(error.detail.as_deref(), Some(detail));
+            assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+        }
+    }
+    let caps = value("capabilities", json!({}));
+    assert_eq!(
+        caps["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == "color_split.layer_pegs"),
+        cfg!(feature = "manifold")
+    );
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn disabled_pegs_preserve_normalized_response_and_every_3mf_entry() {
+    let mut previous = None;
+    for explicit in [false, true] {
+        let dir = TestDir::new("layer-pegs-disabled");
+        fixture(&dir, &cube(), false);
+        let mut args =
+            json!({"method":"layer", "lateralClearanceMm":0.15, "depthClearanceMm":0.15});
+        if explicit {
+            args["pegs"] = json!(false);
+            args["pegDiameterMm"] = json!(8.0);
+        }
+        let result = split_value(&dir, args).unwrap();
+        assert_eq!(result.pegs_placed, None);
+        let wire = serde_json::to_string(&result)
+            .unwrap()
+            .replace(&result.run_id, "RUN");
+        let mut files = BTreeMap::new();
+        for file in result
+            .parts
+            .iter()
+            .map(|p| &p.file)
+            .collect::<BTreeSet<_>>()
+        {
+            let bytes = std::fs::read(dir.0.join("out").join(file)).unwrap();
+            let package =
+                splitter_3mf::package::Package::read(&bytes, &Default::default()).unwrap();
+            let entries: BTreeMap<_, _> = package
+                .entries
+                .into_iter()
+                .map(|e| {
+                    let data = match String::from_utf8(e.data) {
+                        Ok(text) => text.replace(&result.run_id, "RUN").into_bytes(),
+                        Err(binary) => binary.into_bytes(),
+                    };
+                    (e.name, data)
+                })
+                .collect();
+            files.insert(file.clone(), entries);
+        }
+        let normalized = (wire, files);
+        if let Some(before) = previous {
+            assert_eq!(before, normalized);
+        }
+        previous = Some(normalized);
+    }
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn layer_pegs_export_watertight_parts_and_counts() {
+    let dir = TestDir::new("layer-pegs-export");
+    let mut mesh = cube();
+    for p in &mut mesh.positions {
+        p[0] *= 4.0;
+        p[1] *= 4.0;
+    }
+    for t in 0..mesh.triangles.len() {
+        mesh.tri_attr[t] = if mesh.corners(t).iter().all(|p| (p[2] - 10.0).abs() < 1e-6) {
+            2
+        } else {
+            1
+        };
+    }
+    let original = fixture(&dir, &mesh, false);
+    let result = split_value(
+        &dir,
+        json!({"method":"layer", "pegs":true,
+        "lateralClearanceMm":0.15, "depthClearanceMm":0.15, "pegClearanceMm":0.0}),
+    )
+    .unwrap();
+    assert_eq!(result.pegs_placed, Some(9));
+    assert_eq!(result.pegs_islands_without, Some(0));
+    assert!(!result.warnings.iter().any(|w| w == "pegs_skipped"));
+    assert!(result
+        .parts
+        .iter()
+        .all(|p| p.watertight && p.solids == Some(1)));
+    assert_eq!(std::fs::read(dir.0.join("input.3mf")).unwrap(), original);
+    for file in result
+        .parts
+        .iter()
+        .map(|p| &p.file)
+        .collect::<BTreeSet<_>>()
+    {
+        assert!(!build_objects(&dir.0.join("out").join(file)).is_empty());
+    }
+}

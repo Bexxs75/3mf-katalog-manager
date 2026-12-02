@@ -780,3 +780,13 @@ describe('SplitterWorkspace – painting', () => {
     await waitFor(() => expect(tile(de.splitToolPaint)).toHaveAccessibleDescription(de.splitPaintNeeds3mf));
   });
 });
+
+
+it.each([false, true])('passes the layer peg capability to the colour tool: %s', async supported => {
+  vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, commands: [...info.commands, 'color_split', 'color_split.layer', ...(supported ? ['color_split.layer_pegs'] : [])] });
+  open();
+  await screen.findByTestId('preview');
+  goTo(de.splitToolColor);
+  await screen.findByLabelText(de.splitColorMethodLayer);
+  expect(!!screen.queryByLabelText(de.splitLayerPegs)).toBe(supported);
+});

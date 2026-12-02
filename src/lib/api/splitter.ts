@@ -7,6 +7,12 @@ import type { ImportResultDto } from '../../types';
 /** `prepare` (the catalog writes the engine's input), then the engine's `read`, `cut`, `write`. */
 export type SplitStage = 'prepare' | 'read' | 'cut' | 'write';
 
+export interface PegDiagnostic {
+  objectId: number; color: number; island: number; reason: string;
+  rejectionCounts: Record<string, number>; position?: [number, number, number];
+  baseThicknessMm?: number; normalDeviationDeg?: number;
+}
+
 export interface SplitProgress {
   stage: SplitStage | string;
   done: number;
@@ -218,6 +224,7 @@ export interface SplitOpArgs {
   color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch' | 'interlock' | 'layer'; inlayDepthMm?: number; mergeInverted?: boolean;
     keyDepthMm?: number; keyClearanceMm?: number; mergeBelowMm2?: number;
     lateralClearanceMm?: number; depthClearanceMm?: number;
+    pegs?: boolean; pegDiameterMm?: number; pegLengthMm?: number; pegClearanceMm?: number; pegSpacingMm?: number;
     layerDepthMm?: number; minWallMm?: number; minPartVolumeMm3?: number; grouping?: 'color' | 'island'; input?: string };
   smooth_paint: { strength: number; maxMoveMm?: number; method?: 'laplace' | 'taubin' };
   /** Replays the paint strokes on the full model and writes a new 3MF; `filaments` sets or adds slot colours. */
@@ -254,6 +261,7 @@ export interface SplitOpResults {
   color_split: { runId: string; parts: { file: string; partId: string; objectId: number; objectName?: string; filament: number; color?: string; name?: string; caps?: CapInfo[];
     volumeMm3?: number; role?: 'base' | 'color'; solids?: number; minThicknessMm?: number; thinAreaMm2?: number; modelThinAreaMm2?: number }[];
     cuts: { cutId: string; partA: string; partsB: string[] }[]; warnings: string[];
+    pegsPlaced?: number; pegsIslandsWithout?: number; pegDiagnostics?: PegDiagnostic[];
     warningDetails?: { code: string; objectId: number; reason: string }[]; mergedSmall?: number };
   smooth_paint: { runId: string; file: string; objects: { objectId: number }[] };
   paint_apply: { runId: string; file: string; objects: { objectId: number; triangles: number; filaments: { filament: number; areaMm2: number }[] }[];
@@ -295,6 +303,7 @@ export interface FileSplitResult {
   partColors?: Record<string, PartColor>;
   /** Text keys of notes about the result (what the engine left out or could not do). */
   notes?: string[];
+  pegs?: { placed: number; islandsWithout: number; diagnostics?: PegDiagnostic[] };
   /** Per-colour preview/engine differences, kept as data so the result follows the UI language. */
   paintDifferences?: { filament: number; color: string; name?: string; previewMm2: number; appliedMm2: number }[];
   /** After a split into colour layers: what each file (by name) holds. */

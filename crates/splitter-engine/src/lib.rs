@@ -505,6 +505,7 @@ impl Session {
         if cfg!(feature = "manifold") {
             commands.push(cmd::COLOR_SPLIT_LAYER.to_string());
             commands.push(cmd::COLOR_SPLIT_LAYER_CLEARANCE.to_string());
+            commands.push(cmd::COLOR_SPLIT_LAYER_PEGS.to_string());
         }
         if self.config.debug {
             commands.extend(
