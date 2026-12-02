@@ -116,3 +116,26 @@ it('explains each unpinned island and distinguishes zero thickness from unavaila
     expect(language.splitPegNoFloor.length).toBeGreaterThan(10);
   }
 });
+
+it('counts connection islands rather than individual pegs and explains unconnected islands', () => {
+  const result = colorSplitResult({ sessionId: 's', files: ['part.3mf'], result: {
+    runId: 'r', parts: [], cuts: [], warnings: ['access_unchecked', 'rebate_skipped'], pegsPlaced: 9, rebatesPlaced: 1,
+    connectionByIsland: [
+      { objectId: 1, color: 2, island: 0, kind: 'peg' },
+      { objectId: 1, color: 2, island: 1, kind: 'rebate' },
+      { objectId: 1, color: 3, island: 0, kind: 'none', reason: 'no_access', accessCheck: 'b' },
+      { objectId: 1, color: 3, island: 1, kind: 'none', reason: 'rebate_conflict' },
+    ],
+  } })!;
+  show(<SplitResultPanel headingRef={createRef()} result={result} chosen={new Set([0])}
+    onChosen={vi.fn()} saving={null} saved={null} error={null} />);
+  expect(screen.getByText(de.splitConnectionResult.replace('{peg}', '1').replace('{rebate}', '1').replace('{none}', '2'))).toBeInTheDocument();
+  expect(screen.getByText(new RegExp(de.splitRebateConflict))).toBeInTheDocument();
+  expect(screen.getByText(de.splitWarnAccessUnchecked)).toBeInTheDocument();
+  expect(screen.getByText(de.splitWarnRebateSkipped)).toBeInTheDocument();
+  for (const language of [de, en, fr, es]) {
+    expect(language.splitConnectionResult).toContain('{rebate}');
+    expect(language.splitRebateNoAccessB).toContain('(b)');
+    expect(language.splitRebateHint.length).toBeGreaterThan(30);
+  }
+});

@@ -13,6 +13,7 @@ import { fileResult, OperationStatus, useSplitOperation, type TextKey, type Tool
 // What the engine reports about a finished split, in the user's words; unknown codes are not shown.
 const warningTexts: Record<string, TextKey> = {
   pegs_skipped: 'splitWarnPegsSkipped',
+  rebate_skipped: 'splitWarnRebateSkipped', access_unchecked: 'splitWarnAccessUnchecked',
   clearance_skipped: 'splitWarnClearanceSkipped',
   mixed_parts: 'splitWarnMixed', unsplit_component: 'splitWarnMixed', flat_parts_dropped: 'splitWarnFlatDropped',
   empty_shells_dropped: 'splitWarnEmptyDropped', inlay_refused: 'splitWarnInlayRefused',
@@ -29,6 +30,7 @@ export function colorSplitResult(response: SplitOpResponse<SplitOpResults['color
     result.pegs = { placed: response.result.pegsPlaced, islandsWithout: response.result.pegsIslandsWithout ?? 0,
       ...(response.result.pegDiagnostics?.length ? { diagnostics: response.result.pegDiagnostics } : {}) };
   }
+  if (result && response.result?.connectionByIsland) result.connections = response.result.connectionByIsland;
   const parts = response.result?.parts ?? [];
   if (!result) return result;
   const notes = [...new Set((response.result?.warnings ?? []).map(w => warningTexts[w]).filter((k): k is TextKey => !!k))];
@@ -86,7 +88,7 @@ export function layerDefaults(profile?: PrintProfile): { depth: number; wall: nu
   };
 }
 
-export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, canLayer = false, canLayerClearance = false, canLayerPegs = false, input, onConnectors, printProfile }: ToolProps & {
+export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, canLayer = false, canLayerClearance = false, canLayerPegs = false, canLayerRebate = false, input, onConnectors, printProfile }: ToolProps & {
   /** Nozzle and layer height of the project: the starting values of the colour layer follow them. */
   printProfile?: PrintProfile;
   /** The engine cuts colours out as layers with depth, one file per colour (`color_split.layer`). */
@@ -95,6 +97,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   canLayerClearance?: boolean;
   /** Optional inward pins (`color_split.layer_pegs`). */
   canLayerPegs?: boolean;
+  canLayerRebate?: boolean;
   /** Work on a file of a result (`session:<id>/<file>`, e.g. the painting just applied) instead of the opened model. */
   input?: string;
   palette: GeometryColor[]; selection?: string; onSelection?: (selection: string) => void; onHover?: (filament: number | null) => void;
@@ -122,13 +125,21 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   const layer = canLayer && method === 'layer';
   const defaults = layerDefaults(printProfile);
   const [layerDepth, setLayerDepth] = useState(defaults.depth);
-  const [lateralClearance, setLateralClearance] = useState(0);
+  const [lateralClearance, setLateralClearance] = useState(canLayerRebate ? 0.15 : 0);
   const [depthClearance, setDepthClearance] = useState(0);
   const [pegs, setPegs] = useState(false);
   const [pegDiameter, setPegDiameter] = useState(3);
   const [pegLength, setPegLength] = useState(2);
   const [pegClearance, setPegClearance] = useState(0.15);
-  const validPegs = !layer || !canLayerPegs || !pegs ||
+  const [connection, setConnection] = useState<'auto' | 'pegs' | 'rebate' | 'none'>('auto');
+  const [lip, setLip] = useState(0.8);
+  const [rebateWidth, setRebateWidth] = useState(1.2);
+  const [rebateClearance, setRebateClearance] = useState(0.1);
+  const usePegs = canLayerRebate ? connection === 'auto' || connection === 'pegs' : canLayerPegs && pegs;
+  const useRebate = canLayerRebate && (connection === 'auto' || connection === 'rebate');
+  const validRebate = !layer || !useRebate || [[lip, 0.1, 10], [rebateWidth, 0.1, 20], [rebateClearance, 0.1, 1]]
+    .every(([v, min, max]) => Number.isFinite(v) && v >= min && v <= max);
+  const validPegs = !layer || !usePegs ||
     [[pegDiameter, 0.5, 20], [pegLength, 0.2, 20], [pegClearance, 0, 1]].every(([v, min, max]) => Number.isFinite(v) && v >= min && v <= max);
   const validClearance = !layer || !canLayerClearance || [lateralClearance, depthClearance].every(v => Number.isFinite(v) && v >= 0 && v <= 1);
   const [minWall, setMinWall] = useState(defaults.wall);
@@ -163,12 +174,15 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   const filaments = [...new Set(analysis?.objects.flatMap(o => o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)) ?? [])];
   const painted = !!analysis?.objects.some(o => new Set(o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)).size > 1);
   async function split() {
-    if (!validClearance || !validPegs) return;
+    if (!validClearance || !validPegs || !validRebate) return;
     if (layer) {
       const response = await operation.run('color_split', {
         selection: selection === 'all' ? { kind: 'all' } : { kind: 'color', filament: Number(selection) },
         ...(canLayerClearance ? { lateralClearanceMm: lateralClearance, depthClearanceMm: depthClearance } : {}),
-        ...(canLayerPegs ? { pegs, ...(pegs ? { pegDiameterMm: pegDiameter, pegLengthMm: pegLength, pegClearanceMm: pegClearance, pegSpacingMm: 15 } : {}) } : {}),
+        ...(canLayerRebate ? { connection,
+          ...(useRebate ? { lipMm: lip, rebateWidthMm: rebateWidth, rebateClearanceMm: rebateClearance } : {}),
+          ...(usePegs ? { pegDiameterMm: pegDiameter, pegLengthMm: pegLength, pegClearanceMm: pegClearance, pegSpacingMm: 15 } : {}),
+        } : canLayerPegs ? { pegs, ...(pegs ? { pegDiameterMm: pegDiameter, pegLengthMm: pegLength, pegClearanceMm: pegClearance, pegSpacingMm: 15 } : {}) } : {}),
         method: 'layer', layerDepthMm: layerDepth, minWallMm: minWall, minPartVolumeMm3: minVolume, grouping: byIsland ? 'island' : 'color', ...mergeArgs(), ...source,
       });
       const result = response && colorSplitResult(response, colorLabel);
@@ -190,7 +204,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
     onResult(notes.length ? { ...result, notes } : result);
     if (pins && result.connectorParts.length) onConnectors?.();
   }
-  const embedded = useToolAction('color', operation.busy || !painted || !validClearance || !validPegs, () => void split());
+  const embedded = useToolAction('color', operation.busy || !painted || !validClearance || !validPegs || !validRebate, () => void split());
   async function smooth() {
     const response = await operation.run('smooth_paint', { strength });
     if (response) { const result = fileResult(response); if (result) onResult(result); }
@@ -252,14 +266,28 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
             <NumberField label={t('splitLayerDepthClearance')} value={depthClearance} onChange={setDepthClearance} min={0} max={1} step={0.05} unit="mm" describedBy={`${id}-clearance`} />
             <p id={`${id}-clearance`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerClearanceHint')}</p>
           </div>}
-          {canLayerPegs && <div className="space-y-2">
-            <label className="flex gap-2 text-small"><input type="checkbox" checked={pegs} onChange={e => setPegs(e.target.checked)} aria-describedby={`${id}-pegs`} />{t('splitLayerPegs')}</label>
-            {pegs && <>
+          {canLayerRebate && <div className="space-y-2">
+            <label htmlFor={`${id}-connection`} className="block text-small">{t('splitConnection')}</label>
+            <select id={`${id}-connection`} className={`${fieldClass} w-full`} value={connection} onChange={e => setConnection(e.target.value as typeof connection)}>
+              <option value="auto">{t('splitConnectionAuto')}</option><option value="pegs">{t('splitLayerPegs')}</option>
+              <option value="rebate">{t('splitConnectionRebate')}</option><option value="none">{t('splitConnectionNone')}</option>
+            </select>
+            {useRebate && <>
+              <NumberField label={t('splitRebateLip')} value={lip} onChange={setLip} min={0.1} max={10} step={0.1} unit="mm" />
+              <NumberField label={t('splitRebateWidth')} value={rebateWidth} onChange={setRebateWidth} min={0.1} max={20} step={0.1} unit="mm" />
+              <NumberField label={t('splitRebateClearance')} value={rebateClearance} onChange={setRebateClearance} min={0.1} max={1} step={0.05} unit="mm" />
+              <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitRebateHint')}</p>
+              {connection === 'rebate' && <p role="note" className="text-caption">{t('splitWarnAccessUnchecked')}</p>}
+            </>}
+          </div>}
+          {(canLayerPegs || canLayerRebate) && <div className="space-y-2">
+            {!canLayerRebate && <label className="flex gap-2 text-small"><input type="checkbox" checked={pegs} onChange={e => setPegs(e.target.checked)} aria-describedby={`${id}-pegs`} />{t('splitLayerPegs')}</label>}
+            {usePegs && <>
               <NumberField label={t('splitPegDiameter')} value={pegDiameter} onChange={setPegDiameter} min={0.5} max={20} step={0.1} unit="mm" />
               <NumberField label={t('splitPegLength')} value={pegLength} onChange={setPegLength} min={0.2} max={20} step={0.1} unit="mm" />
               <NumberField label={t('splitPegClearance')} value={pegClearance} onChange={setPegClearance} min={0} max={1} step={0.05} unit="mm" />
             </>}
-            <p id={`${id}-pegs`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitPegsHint')}</p>
+            {usePegs && <p id={`${id}-pegs`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitPegsHint')}</p>}
           </div>}
           <NumberField label={t('splitLayerMinVolume')} value={minVolume} onChange={setMinVolume} min={0} max={100000} step={1} unit="mm³" describedBy={`${id}-tiny`} />
           <p id={`${id}-tiny`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerMinVolumeHint')}</p>
@@ -282,7 +310,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
           <label className="flex gap-2 text-small"><input type="checkbox" checked={connect} onChange={e => setConnect(e.target.checked)} aria-describedby={`${id}-pins`} />{t('splitConnectPins')}</label>
           <p id={`${id}-pins`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitConnectPinsHint')}</p>
         </div>}
-        {!embedded && <button className={catalogActionButton} type="submit" disabled={!painted || !validClearance || !validPegs}>{t('splitRun')}</button>}
+        {!embedded && <button className={catalogActionButton} type="submit" disabled={!painted || !validClearance || !validPegs || !validRebate}>{t('splitRun')}</button>}
       </fieldset>
     </form>
     {!input && <fieldset disabled={operation.busy || !painted} className="border-0 p-0 m-0 space-y-2">

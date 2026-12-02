@@ -514,6 +514,14 @@ pub(crate) fn split(
     }
     if args.method == "layer" {
         for (value, min, max, detail) in [
+            (args.lip_mm, 0.1, 10.0, "invalid_lip"),
+            (args.rebate_width_mm, 0.1, 20.0, "invalid_rebate_width"),
+            (
+                args.rebate_clearance_mm,
+                0.1,
+                1.0,
+                "invalid_rebate_clearance",
+            ),
             (args.peg_diameter_mm, 0.5, 20.0, "invalid_peg_diameter"),
             (args.peg_length_mm, 0.2, 20.0, "invalid_peg_length"),
             (args.peg_clearance_mm, 0.0, 1.0, "invalid_peg_clearance"),
@@ -571,6 +579,8 @@ pub(crate) fn split(
         pegs_placed: None,
         pegs_islands_without: None,
         peg_diagnostics: Vec::new(),
+        rebates_placed: None,
+        connection_by_island: Vec::new(),
     };
     let mut output_parts = Vec::new();
     let looks = filament_looks(&doc);

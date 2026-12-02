@@ -159,10 +159,18 @@ mod with_kernel {
             pegs_placed: None,
             pegs_islands_without: None,
             peg_diagnostics: Vec::new(),
+            rebates_placed: None,
+            connection_by_island: Vec::new(),
         };
-        if args.pegs {
+        if matches!(
+            args.layer_connection(),
+            LayerConnection::Auto | LayerConnection::Pegs
+        ) {
             result.pegs_placed = Some(0);
             result.pegs_islands_without = Some(0);
+        }
+        if args.connection.is_some() {
+            result.rebates_placed = Some(0);
         }
         let mut output_parts = Vec::new();
         let mut solids: Vec<Solid> = Vec::new();
@@ -191,6 +199,15 @@ mod with_kernel {
                     lateral_clearance: args.lateral_clearance_mm,
                     depth_clearance: args.depth_clearance_mm,
                     pegs: args.pegs,
+                    connection: args.connection.map(|c| match c {
+                        LayerConnection::Auto => layer::Connection::Auto,
+                        LayerConnection::Pegs => layer::Connection::Pegs,
+                        LayerConnection::Rebate => layer::Connection::Rebate,
+                        LayerConnection::None => layer::Connection::None,
+                    }),
+                    lip_mm: args.lip_mm,
+                    rebate_width_mm: args.rebate_width_mm,
+                    rebate_clearance_mm: args.rebate_clearance_mm,
                     peg_diameter: args.peg_diameter_mm,
                     peg_length: args.peg_length_mm,
                     peg_clearance: args.peg_clearance_mm,
@@ -217,7 +234,10 @@ mod with_kernel {
                 if let Some(reason) = split.clearance_skipped {
                     clearance_warning(&mut result, object.object_id, reason);
                 }
-                if args.pegs {
+                if matches!(
+                    args.layer_connection(),
+                    LayerConnection::Auto | LayerConnection::Pegs
+                ) {
                     result
                         .peg_diagnostics
                         .extend(split.peg_diagnostics.iter().map(|d| {
@@ -247,6 +267,27 @@ mod with_kernel {
                         });
                     }
                 }
+                if let Some(count) = result.rebates_placed.as_mut() {
+                    *count += split.rebates_placed;
+                }
+                result
+                    .connection_by_island
+                    .extend(split.connection_by_island.iter().map(|c| IslandConnection {
+                        object_id: object.object_id,
+                        color: c.color,
+                        island: c.island,
+                        kind: c.kind.into(),
+                        reason: c.reason.map(str::to_string),
+                        access_check: c.access_check.map(str::to_string),
+                    }));
+                for (code, reason) in &split.connection_warnings {
+                    result.warnings.push((*code).into());
+                    result.warning_details.push(ColorSplitWarning {
+                        code: (*code).into(),
+                        object_id: object.object_id,
+                        reason: (*reason).into(),
+                    });
+                }
                 let total: f64 = split.parts.iter().map(|p| p.volume).sum();
                 // Account for measured pocket material as well as numerical dust.
                 if (total + split.clearance_volume - split.input_volume).abs()
@@ -257,7 +298,7 @@ mod with_kernel {
                 }
                 result.merged_small += split.merged_small;
                 for part in split.parts {
-                    if (args.pegs
+                    if (args.layer_connection() != LayerConnection::None
                         || args.lateral_clearance_mm > 0.0
                         || args.depth_clearance_mm > 0.0)
                         && !watertight(&part.piece.mesh)

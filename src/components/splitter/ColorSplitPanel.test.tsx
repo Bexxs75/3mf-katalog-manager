@@ -321,3 +321,43 @@ it('passes per-island peg diagnostics through to the result display', async () =
   } });
   expect(result?.pegs?.diagnostics).toEqual(diagnostics);
 });
+
+it('gates rebate controls and defaults capable engines to auto with validated fields', async () => {
+  vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: analyzed });
+  show(<ColorSplitPanel {...props()} palette={[]} canLayer canLayerClearance canLayerRebate />);
+  await screen.findByText(de.splitRatingYellow);
+  expect(screen.getByLabelText(de.splitConnection)).toHaveValue('auto');
+  expect(screen.getByLabelText(de.splitLayerLateralClearance)).toHaveValue(0.15);
+  expect(screen.getByLabelText(de.splitRebateLip)).toHaveValue(0.8);
+  for (const [label, invalid] of [[de.splitRebateLip, '0'], [de.splitRebateWidth, '21'], [de.splitRebateClearance, '0.09']]) {
+    const field = screen.getByLabelText(label) as HTMLInputElement;
+    const old = field.value;
+    fireEvent.change(field, { target: { value: invalid } });
+    expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
+    fireEvent.change(field, { target: { value: old } });
+  }
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: expect.objectContaining({
+    connection: 'auto', lipMm: 0.8, rebateWidthMm: 1.2, rebateClearanceMm: 0.1, lateralClearanceMm: 0.15,
+  }) })));
+  await waitFor(() => expect(screen.getByLabelText(de.splitConnection)).toBeEnabled());
+  fireEvent.change(screen.getByLabelText(de.splitConnection), { target: { value: 'rebate' } });
+  expect(screen.getByText(de.splitWarnAccessUnchecked)).toBeInTheDocument();
+  expect(screen.queryByLabelText(de.splitPegDiameter)).toBeNull();
+  fireEvent.change(screen.getByLabelText(de.splitConnection), { target: { value: 'none' } });
+  expect(screen.queryByLabelText(de.splitRebateWidth)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: expect.objectContaining({ connection: 'none' }) })));
+  const args = vi.mocked(invoke).mock.calls[vi.mocked(invoke).mock.calls.length - 1][1]!.args as Record<string, unknown>;
+  expect(args).not.toHaveProperty('pegs'); expect(args).not.toHaveProperty('rebateWidthMm');
+});
+
+it('does not send connection fields to older engines', async () => {
+  vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: analyzed });
+  show(<ColorSplitPanel {...props()} palette={[]} canLayer />);
+  await screen.findByText(de.splitRatingYellow);
+  expect(screen.queryByLabelText(de.splitConnection)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split' })));
+  expect(vi.mocked(invoke).mock.calls[vi.mocked(invoke).mock.calls.length - 1][1]!.args).not.toHaveProperty('connection');
+});

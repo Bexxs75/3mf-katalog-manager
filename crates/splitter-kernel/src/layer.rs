@@ -22,6 +22,8 @@
 
 #[path = "layer_pegs.rs"]
 mod pegs;
+#[path = "layer_rebate.rs"]
+mod rebate;
 
 use std::collections::BTreeMap;
 use std::sync::{
@@ -39,6 +41,23 @@ use crate::kernel::KernelError;
 use crate::manifold_kernel::{from_manifold, to_manifold};
 use crate::{FaceTag, Piece};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Connection {
+    Auto,
+    Pegs,
+    Rebate,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IslandConnection {
+    pub color: u32,
+    pub island: usize,
+    pub kind: &'static str,
+    pub reason: Option<&'static str>,
+    pub access_check: Option<&'static str>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayerConfig {
     /// Depth of a colour layer under its painted surface, mm.
@@ -52,6 +71,10 @@ pub struct LayerConfig {
     pub lateral_clearance: f64,
     pub depth_clearance: f64,
     pub pegs: bool,
+    pub connection: Option<Connection>,
+    pub lip_mm: f64,
+    pub rebate_width_mm: f64,
+    pub rebate_clearance_mm: f64,
     pub peg_diameter: f64,
     pub peg_length: f64,
     pub peg_clearance: f64,
@@ -74,6 +97,10 @@ impl Default for LayerConfig {
             lateral_clearance: 0.0,
             depth_clearance: 0.0,
             pegs: false,
+            connection: None,
+            lip_mm: 0.8,
+            rebate_width_mm: 1.2,
+            rebate_clearance_mm: 0.1,
             peg_diameter: 3.0,
             peg_length: 2.0,
             peg_clearance: 0.15,
@@ -143,6 +170,9 @@ pub struct LayerSplit {
     pub pegs_islands_without: usize,
     pub pegs_skipped: Option<&'static str>,
     pub peg_diagnostics: Vec<PegDiagnostic>,
+    pub rebates_placed: usize,
+    pub connection_by_island: Vec<IslandConnection>,
+    pub connection_warnings: Vec<(&'static str, &'static str)>,
     /// Small solids that were given to a neighbour instead of becoming parts.
     pub merged_small: usize,
     /// Volume of those solids, mm³.
@@ -629,9 +659,13 @@ fn split_with_limits(
 ) -> Result<LayerSplit, KernelError> {
     let play = cfg.lateral_clearance > 0.0 || cfg.depth_clearance > 0.0;
     let budget = MAX_LAYER_TIME + if play { limits.time } else { Duration::ZERO };
-    let (mut split, base, kept, model, runs) =
+    let (mut split, base, kept, model, runs, reserve) =
         with_layer_work(cancel, budget, |work| split_layers(mesh, cfg, limits, work))?;
-    if cfg.pegs {
+    if let Some(connection) = cfg.connection {
+        rebate::connect(
+            &mut split, base, kept, &model, &runs, reserve, cfg, connection, cancel, limits,
+        )?;
+    } else if cfg.pegs {
         add_pegs(&mut split, &base, &kept, &model, &runs, cfg, cancel, limits)?;
     }
     Ok(split)
@@ -677,6 +711,7 @@ type NominalSplit = (
     Vec<(u32, Manifold)>,
     Manifold,
     crate::manifold_kernel::RunMap,
+    Manifold,
 );
 
 fn split_layers(
@@ -693,6 +728,7 @@ fn split_layers(
         || !(cfg.min_wall.is_finite() && cfg.min_wall >= 0.0)
         || !(cfg.min_volume.is_finite() && cfg.min_volume >= 0.0)
         || !pegs::valid(cfg)
+        || !rebate::valid(cfg)
         || !cfg.lateral_clearance.is_finite()
         || !(0.0..=1.0).contains(&cfg.lateral_clearance)
         || !cfg.depth_clearance.is_finite()
@@ -865,6 +901,7 @@ fn split_layers(
             base_keep.extend(debris);
         }
     }
+    let played = expanded_base.is_some();
     let base = expanded_base.unwrap_or_else(|| compose(&base_keep));
     if let Some(part) = finish(&base, &model, &runs, base_color, true, cfg.min_wall, work)? {
         split.parts.push(part);
@@ -874,7 +911,10 @@ fn split_layers(
             split.parts.push(part);
         }
     }
-    Ok((split, base, kept, model, runs))
+    // Keep the actual unplayed remainder for per-island reservations. On fallback,
+    // debris may already have moved to colours, so only the finished base is available.
+    let reserve = if played { original_base } else { base.clone() };
+    Ok((split, base, kept, model, runs, reserve))
 }
 
 fn add_pegs(
@@ -976,7 +1016,7 @@ mod tests {
 
     /// Box `size` with its top face (z = size[2]) in colour 2, the rest colour 1; every face is a
     /// grid of `n × n` squares so the paint border lies inside faces as well.
-    fn painted_box(size: [f64; 3], n: usize, top_only: bool) -> Mesh {
+    pub(super) fn painted_box(size: [f64; 3], n: usize, top_only: bool) -> Mesh {
         let mut positions: Vec<Vec3> = Vec::new();
         let mut index: BTreeMap<[i64; 3], u32> = BTreeMap::new();
         let mut vertex = |p: Vec3, positions: &mut Vec<Vec3>| -> u32 {

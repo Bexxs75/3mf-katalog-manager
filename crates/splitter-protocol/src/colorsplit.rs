@@ -33,6 +33,16 @@ pub struct IslandRef {
     pub island_id: u32,
 }
 
+/// Explicit connection selection; absence preserves the legacy `pegs` switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerConnection {
+    Auto,
+    Pegs,
+    Rebate,
+    None,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ColorSplitArgs {
@@ -72,6 +82,14 @@ pub struct ColorSplitArgs {
     /// Optional inward pins; only used by `method: "layer"`.
     #[serde(default)]
     pub pegs: bool,
+    #[serde(default)]
+    pub connection: Option<LayerConnection>,
+    #[serde(default = "depth", alias = "lip_mm")]
+    pub lip_mm: f64,
+    #[serde(default = "layer_depth", alias = "rebate_width_mm")]
+    pub rebate_width_mm: f64,
+    #[serde(default = "rebate_clearance", alias = "rebate_clearance_mm")]
+    pub rebate_clearance_mm: f64,
     #[serde(default = "peg_diameter", alias = "peg_diameter_mm")]
     pub peg_diameter_mm: f64,
     #[serde(default = "key_depth", alias = "peg_length_mm")]
@@ -91,6 +109,18 @@ pub struct ColorSplitArgs {
     /// its own file).
     #[serde(default = "by_color")]
     pub grouping: String,
+}
+impl ColorSplitArgs {
+    pub fn layer_connection(&self) -> LayerConnection {
+        self.connection.unwrap_or(if self.pegs {
+            LayerConnection::Pegs
+        } else {
+            LayerConnection::None
+        })
+    }
+}
+fn rebate_clearance() -> f64 {
+    0.1
 }
 fn peg_diameter() -> f64 {
     3.0
@@ -265,6 +295,23 @@ pub struct ColorSplitResult {
     pub pegs_islands_without: Option<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub peg_diagnostics: Vec<PegDiagnostic>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rebates_placed: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connection_by_island: Vec<IslandConnection>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandConnection {
+    pub object_id: u32,
+    pub color: u32,
+    pub island: usize,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Which conservative access gate failed: `a` (approach) or `b` (withdrawal).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_check: Option<String>,
 }
 /// One unpinned connected colour solid, indexed within its object and colour.
 /// Counts represent rejected patches/grid sites. Measurements are explanatory centre
@@ -298,6 +345,57 @@ fn is_zero(n: &usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn connection_defaults_aliases_and_explicit_override() {
+        let parse = |extra: serde_json::Value| {
+            let mut value = serde_json::json!({"input":"a.3mf", "outputDir":"out"});
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            serde_json::from_value::<ColorSplitArgs>(value).unwrap()
+        };
+        let legacy = parse(serde_json::json!({}));
+        assert_eq!(legacy.layer_connection(), LayerConnection::None);
+        assert_eq!(
+            parse(serde_json::json!({"pegs":true})).layer_connection(),
+            LayerConnection::Pegs
+        );
+        assert_eq!(
+            parse(serde_json::json!({"pegs":true,"connection":"none"})).layer_connection(),
+            LayerConnection::None
+        );
+        let rebate = parse(
+            serde_json::json!({"connection":"rebate", "lip_mm":0.6, "rebate_width_mm":1.0, "rebate_clearance_mm":0.2}),
+        );
+        assert_eq!(
+            (
+                rebate.lip_mm,
+                rebate.rebate_width_mm,
+                rebate.rebate_clearance_mm
+            ),
+            (0.6, 1.0, 0.2)
+        );
+        assert_eq!(
+            (
+                legacy.lip_mm,
+                legacy.rebate_width_mm,
+                legacy.rebate_clearance_mm
+            ),
+            (0.8, 1.2, 0.1)
+        );
+        assert!(serde_json::from_value::<ColorSplitArgs>(
+            serde_json::json!({"input":"a","outputDir":"b","connection":"unknown"})
+        )
+        .is_err());
+        let old: ColorSplitResult = serde_json::from_value(
+            serde_json::json!({"runId":"r","parts":[],"cuts":[],"warnings":[]}),
+        )
+        .unwrap();
+        assert_eq!(old.rebates_placed, None);
+        assert!(old.connection_by_island.is_empty());
+    }
+
     #[test]
     fn peg_diagnostics_roundtrip_and_old_results_stay_readable() {
         let old: ColorSplitResult = serde_json::from_value(serde_json::json!({

@@ -48,8 +48,25 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
       <h3 ref={headingRef} id={`${id}-title`} tabIndex={-1} className="m-0 text-body font-semibold">
         {count(t('splitResultTitle'), fileOutput ? result.files.length : result.parts.length)}
       </h3>
-      {fileOutput && result.pegs && <p role="note" className="text-small">{t('splitPegsResult').replace('{placed}', num(result.pegs.placed)).replace('{without}', num(result.pegs.islandsWithout))}</p>}
-      {fileOutput && !!result.pegs?.diagnostics?.length && <ul className="text-small">
+      {fileOutput && result.connections && <div role="note" className="text-small">
+        <p>{t('splitConnectionResult').replace('{peg}', num(result.connections.filter(c => c.kind === 'peg').length))
+          .replace('{rebate}', num(result.connections.filter(c => c.kind === 'rebate').length))
+          .replace('{none}', num(result.connections.filter(c => c.kind === 'none').length))}</p>
+        <ul>{result.connections.filter(c => c.kind === 'none').map(c => {
+          const reasons: Record<string, TextKey> = {
+            too_thin: 'splitRebateTooThin', no_access_a: 'splitRebateNoAccessA', no_access_b: 'splitRebateNoAccessB',
+            rebate_conflict: 'splitRebateConflict', disabled: 'splitConnectionDisabled',
+            too_small: 'splitPegTooSmall', no_floor: 'splitPegNoFloor', base_too_thin: 'splitPegBaseTooThin',
+            edge_distance: 'splitPegEdgeDistance', not_flat: 'splitPegNotFlat', hole_collision: 'splitPegHoleCollision',
+            resource_limit: 'splitPegResourceLimit', geometry_failed: 'splitPegGeometryFailed', rebate_skipped: 'splitWarnRebateSkipped',
+          };
+          return <li key={`${c.objectId}-${c.color}-${c.island}`}>
+            {t('splitPegIsland').replace('{object}', String(c.objectId)).replace('{color}', String(c.color)).replace('{island}', String(c.island + 1))}: {t(c.reason === 'no_access' ? c.accessCheck === 'a' ? 'splitRebateNoAccessA' : 'splitRebateNoAccessB' : reasons[c.reason ?? ''] ?? 'splitPegGeometryFailed')}
+          </li>;
+        })}</ul>
+      </div>}
+      {fileOutput && !result.connections && result.pegs && <p role="note" className="text-small">{t('splitPegsResult').replace('{placed}', num(result.pegs.placed)).replace('{without}', num(result.pegs.islandsWithout))}</p>}
+      {fileOutput && !result.connections && !!result.pegs?.diagnostics?.length && <ul className="text-small">
         {result.pegs.diagnostics.map(d => {
           const reasons: Record<string, TextKey> = {
             too_small: 'splitPegTooSmall', edge_distance: 'splitPegEdgeDistance',

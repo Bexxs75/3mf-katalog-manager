@@ -1226,6 +1226,36 @@ fn layer_peg_limits_are_rejected_before_io_and_capability_matches_kernel() {
     );
 }
 
+#[test]
+fn layer_rebate_limits_and_capability_are_checked_before_io() {
+    let dir = TestDir::new("layer-rebate-limits");
+    for (field, lo, hi, detail) in [
+        ("lipMm", 0.1, 10.0, "invalid_lip"),
+        ("rebateWidthMm", 0.1, 20.0, "invalid_rebate_width"),
+        ("rebateClearanceMm", 0.1, 1.0, "invalid_rebate_clearance"),
+    ] {
+        for bad in [lo - 0.01, hi + 0.01] {
+            let error = split_value(
+                &dir,
+                json!({"method":"layer", "connection":"auto", field:bad}),
+            )
+            .unwrap_err();
+            assert_eq!(error.code, ErrorKind::BadRequest);
+            assert_eq!(error.detail.as_deref(), Some(detail));
+            assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+        }
+    }
+    let caps = value("capabilities", json!({}));
+    assert_eq!(
+        caps["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == "color_split.layer_rebate"),
+        cfg!(feature = "manifold")
+    );
+}
+
 #[cfg(feature = "manifold")]
 #[test]
 fn disabled_pegs_preserve_normalized_response_and_every_3mf_entry() {
