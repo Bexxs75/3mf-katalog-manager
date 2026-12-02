@@ -26,7 +26,7 @@ export type PaintRedraw = { triangles: Uint32Array } | { all: true };
 /** Most slots the palette offers (the slicers' paint states go up to 16 filaments in practice). */
 export const MAX_PAINT_SLOTS = 16;
 export const BRUSH_RANGE: [number, number] = [0.2, 40];
-export const ANGLE_RANGE: [number, number] = [1, 60];
+export const ANGLE_RANGE: [number, number] = [1, 90];
 const DEFAULT_BASE = '#d9d9d9';
 
 const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, v));
@@ -279,14 +279,15 @@ const noopSubscribe = () => () => {};
 const zero = () => 0;
 
 /**
- * Does the painting the engine applied (area per filament, mm²) differ from the preview's? Only the
+ * Differences between the painting the engine applied (area per filament, mm²) and the preview. Only the
  * colours that were painted with count. Brush rims are cut exactly by the engine and by whole pieces in
  * the preview, so small differences are normal: 5 mm² or 3 % of the smaller area are let through.
  */
-export function paintingDiffers(preview: Map<number, number>, applied: Map<number, number>, painted: Iterable<number>): boolean {
+export function paintingDifferences(preview: Map<number, number>, applied: Map<number, number>, painted: Iterable<number>): { filament: number; previewMm2: number; appliedMm2: number }[] {
+  const differences = [];
   for (const filament of new Set(painted)) {
     const a = preview.get(filament) ?? 0, b = applied.get(filament) ?? 0;
-    if (Math.abs(a - b) > Math.max(5, 0.03 * Math.min(a, b))) return true;
+    if (Math.abs(a - b) > Math.max(5, 0.03 * Math.min(a, b))) differences.push({ filament, previewMm2: a, appliedMm2: b });
   }
-  return false;
+  return differences;
 }

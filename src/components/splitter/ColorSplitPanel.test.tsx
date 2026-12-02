@@ -172,6 +172,7 @@ it('offers printable colour parts first where the engine has them, with depth, w
   // Tiny colour areas go to their neighbour by default, so the analysis counts them that way too.
   expect(invoke).toHaveBeenCalledWith('splitter_run', expect.objectContaining({ op: 'analyze_colors', args: { mergeBelowMm2: 2 } }));
   expect(screen.getByLabelText(de.splitColorMethodLayer)).toBeChecked();
+  expect(screen.queryByLabelText(de.splitLayerLateralClearance)).toBeNull();
   expect(screen.getByLabelText(de.splitLayerDepth)).toHaveValue(1.2);
   expect(screen.getByLabelText(de.splitLayerMinWall)).toHaveValue(0.8);
   expect(screen.getByText(de.splitLayerAmsHint)).toBeInTheDocument();
@@ -227,4 +228,28 @@ describe('layerDefaults', () => {
     expect(layerDefaults({ nozzleMm: 0.2, layerHeightMm: 0.08 })).toEqual({ depth: 1.2, wall: 0.4 });
     expect(layerDefaults({ layerHeightMm: 0.28 })).toEqual({ depth: 1.4, wall: 0.8 });
   });
+});
+
+it('gates pocket play by capability, validates it and changes the legend with the method', async () => {
+  vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: analyzed });
+  show(<ColorSplitPanel {...props()} palette={[]} canLayer canLayerClearance canInterlock />);
+  await screen.findByText(de.splitRatingYellow);
+  expect(screen.getByRole('group', { name: de.splitColorMethodLayerLegend })).toBeVisible();
+  const side = screen.getByLabelText(de.splitLayerLateralClearance);
+  const depth = screen.getByLabelText(de.splitLayerDepthClearance);
+  expect(side).toHaveValue(0); expect(depth).toHaveValue(0);
+  fireEvent.change(side, { target: { value: '1.1' } });
+  expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
+  fireEvent.change(side, { target: { value: '' } });
+  expect(screen.getByRole('button', { name: de.splitRun })).toBeDisabled();
+  fireEvent.change(side, { target: { value: '0.1' } });
+  fireEvent.change(depth, { target: { value: '0.2' } });
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split', args: expect.objectContaining({ lateralClearanceMm: 0.1, depthClearanceMm: 0.2 }) })));
+  await waitFor(() => expect(screen.getByLabelText(de.splitColorMethodPatch)).toBeEnabled());
+  fireEvent.click(screen.getByLabelText(de.splitColorMethodPatch));
+  expect(screen.getByRole('group', { name: de.splitColorMethod })).toBeVisible();
+  expect(screen.queryByLabelText(de.splitLayerLateralClearance)).toBeNull();
+  fireEvent.click(screen.getByLabelText(de.splitColorMethodKeys));
+  expect(screen.getByRole('group', { name: de.splitColorMethodKeysLegend })).toBeVisible();
 });

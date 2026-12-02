@@ -130,7 +130,7 @@ fn is_transport_error(e: &tauri_plugin_updater::Error) -> bool {
 
 fn refuse_in_test_build() -> CmdResult<()> {
     if crate::testbuild::active() {
-        return Err(CmdError::expected("A test build cannot be updated."));
+        return Err(CmdError::coded(ErrorCode::UpdateTestBuild));
     }
     Ok(())
 }

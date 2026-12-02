@@ -223,6 +223,7 @@
     "backupEntryNameInvalid",
     "backupEntryNameUnsafeOnWindows",
     "updateNoLongerAvailable",
+    "updateTestBuild",
     "updateNotDownloaded",
     "addonUnavailable",
     "addonBusy",

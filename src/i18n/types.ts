@@ -3137,6 +3137,14 @@ export interface Translations {
   splitSavedCatalogBundle: PluralForms;
   splitSavedExport: string;
   splitColorIntro: string;
+  splitColorMethodLayerLegend: string;
+  splitColorMethodKeysLegend: string;
+  splitLayerLateralClearance: string;
+  splitLayerDepthClearance: string;
+  splitLayerClearanceHint: string;
+  splitPaintStepsHint: string;
+  splitPaintDifferenceArea: string;
+  errUpdateTestBuild: string;
   splitColorMethod: string;
   splitColorMethodPatch: string;
   splitColorMethodInterlock: string;

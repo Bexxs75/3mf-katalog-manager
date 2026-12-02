@@ -308,3 +308,102 @@ fn bad_requests_and_existing_output() {
     );
     assert_eq!(std::fs::read(dir.0.join("new.3mf")).unwrap(), b"x");
 }
+
+#[test]
+fn smart_angle_crosses_three_bands_over_small_steps() {
+    // Same geometry as the preview/store regression: three flat bands, two 20° ramps.
+    let dir = TestDir::new("paint-small-steps");
+    let rise = 20_f64.to_radians().tan();
+    let points = [
+        (0.0, 0.0),
+        (5.0, 0.0),
+        (6.0, rise),
+        (11.0, rise),
+        (12.0, 2.0 * rise),
+        (17.0, 2.0 * rise),
+    ];
+    let mesh = splitter_mesh::Mesh {
+        positions: points
+            .iter()
+            .flat_map(|&(x, z)| [[x, 0.0, z], [x, 10.0, z]])
+            .collect(),
+        triangles: (0..5)
+            .flat_map(|i| {
+                let a = 2 * i;
+                [[a, a + 2, a + 3], [a, a + 3, a + 1]]
+            })
+            .collect(),
+        tri_attr: vec![1; 10],
+    };
+    let bytes = Document::from_meshes(&[("Steps", &mesh)])
+        .unwrap()
+        .write()
+        .unwrap();
+    std::fs::write(dir.0.join("in.3mf"), &bytes).unwrap();
+    for (angle, file, expected) in [
+        (10.0, "ten.3mf", 50.0),
+        (
+            25.0,
+            "twenty-five.3mf",
+            150.0 + 20.0 / 20_f64.to_radians().cos(),
+        ),
+    ] {
+        let result = apply(
+            &dir,
+            "in.3mf",
+            file,
+            json!([{"mode":"smart","color":2,"seed":[2,2,0],"normal":[0,0,1],"maxEdgeAngleDeg":angle}]),
+            json!([]),
+        );
+        assert!(
+            (area(&result, 2) - expected).abs() < 1e-4,
+            "{angle}: {} vs {expected}",
+            area(&result, 2)
+        );
+    }
+    assert_eq!(std::fs::read(dir.0.join("in.3mf")).unwrap(), bytes);
+}
+
+#[test]
+fn smart_ninety_degrees_crosses_right_angled_half_mm_steps() {
+    let dir = TestDir::new("paint-right-angled-steps");
+    let points = [
+        (0.0, 0.0),
+        (5.0, 0.0),
+        (5.0, 0.5),
+        (10.0, 0.5),
+        (10.0, 1.0),
+        (15.0, 1.0),
+    ];
+    let mesh = splitter_mesh::Mesh {
+        positions: points
+            .iter()
+            .flat_map(|&(x, z)| [[x, 0.0, z], [x, 10.0, z]])
+            .collect(),
+        triangles: (0..5)
+            .flat_map(|i| {
+                let a = 2 * i;
+                [[a, a + 2, a + 3], [a, a + 3, a + 1]]
+            })
+            .collect(),
+        tri_attr: vec![1; 10],
+    };
+    std::fs::write(
+        dir.0.join("in.3mf"),
+        Document::from_meshes(&[("Steps", &mesh)])
+            .unwrap()
+            .write()
+            .unwrap(),
+    )
+    .unwrap();
+    for (angle, file, expected) in [(60.0, "sixty.3mf", 50.0), (90.0, "ninety.3mf", 160.0)] {
+        let result = apply(
+            &dir,
+            "in.3mf",
+            file,
+            json!([{"mode":"smart","color":2,"seed":[2,2,0],"normal":[0,0,1],"maxEdgeAngleDeg":angle}]),
+            json!([]),
+        );
+        assert!((area(&result, 2) - expected).abs() < 1e-4);
+    }
+}

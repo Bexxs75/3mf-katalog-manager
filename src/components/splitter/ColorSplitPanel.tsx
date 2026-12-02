@@ -80,11 +80,13 @@ export function layerDefaults(profile?: PrintProfile): { depth: number; wall: nu
   };
 }
 
-export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, canLayer = false, input, onConnectors, printProfile }: ToolProps & {
+export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, canLayer = false, canLayerClearance = false, input, onConnectors, printProfile }: ToolProps & {
   /** Nozzle and layer height of the project: the starting values of the colour layer follow them. */
   printProfile?: PrintProfile;
   /** The engine cuts colours out as layers with depth, one file per colour (`color_split.layer`). */
   canLayer?: boolean;
+  /** Optional pocket play (`color_split.layer_clearance`); older engines get no new fields. */
+  canLayerClearance?: boolean;
   /** Work on a file of a result (`session:<id>/<file>`, e.g. the painting just applied) instead of the opened model. */
   input?: string;
   palette: GeometryColor[]; selection?: string; onSelection?: (selection: string) => void; onHover?: (filament: number | null) => void;
@@ -112,6 +114,9 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   const layer = canLayer && method === 'layer';
   const defaults = layerDefaults(printProfile);
   const [layerDepth, setLayerDepth] = useState(defaults.depth);
+  const [lateralClearance, setLateralClearance] = useState(0);
+  const [depthClearance, setDepthClearance] = useState(0);
+  const validClearance = !layer || !canLayerClearance || [lateralClearance, depthClearance].every(v => Number.isFinite(v) && v >= 0 && v <= 1);
   const [minWall, setMinWall] = useState(defaults.wall);
   const { language } = useLanguage();
   const projectValues = [
@@ -144,9 +149,11 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   const filaments = [...new Set(analysis?.objects.flatMap(o => o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)) ?? [])];
   const painted = !!analysis?.objects.some(o => new Set(o.filaments?.length ? o.filaments.map(f => f.filament) : o.islands.map(i => i.filament)).size > 1);
   async function split() {
+    if (!validClearance) return;
     if (layer) {
       const response = await operation.run('color_split', {
         selection: selection === 'all' ? { kind: 'all' } : { kind: 'color', filament: Number(selection) },
+        ...(canLayerClearance ? { lateralClearanceMm: lateralClearance, depthClearanceMm: depthClearance } : {}),
         method: 'layer', layerDepthMm: layerDepth, minWallMm: minWall, minPartVolumeMm3: minVolume, grouping: byIsland ? 'island' : 'color', ...mergeArgs(), ...source,
       });
       const result = response && colorSplitResult(response, colorLabel);
@@ -168,7 +175,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
     onResult(notes.length ? { ...result, notes } : result);
     if (pins && result.connectorParts.length) onConnectors?.();
   }
-  const embedded = useToolAction('color', operation.busy || !painted, () => void split());
+  const embedded = useToolAction('color', operation.busy || !painted || !validClearance, () => void split());
   async function smooth() {
     const response = await operation.run('smooth_paint', { strength });
     if (response) { const result = fileResult(response); if (result) onResult(result); }
@@ -215,7 +222,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
         <select id={`${id}-selection`} className={`${fieldClass} w-full`} value={selection} onChange={e => setSelection(e.target.value)}>
           <option value="all">{t('splitAllColors')}</option>{filaments.map(f => <option key={f} value={f}>{t('splitFilament').replace('{0}', String(f))}</option>)}
         </select>
-        <fieldset className="border-0 p-0 m-0 space-y-1 text-small"><legend className="font-semibold">{t('splitColorMethod')}</legend>
+        <fieldset className="border-0 p-0 m-0 space-y-1 text-small"><legend className="font-semibold">{t(layer ? 'splitColorMethodLayerLegend' : method === 'interlock' && canInterlock ? 'splitColorMethodKeysLegend' : 'splitColorMethod')}</legend>
           {canLayer && <label className="flex gap-2"><input type="radio" name={`${id}-method`} checked={layer} onChange={() => setMethod('layer')} aria-describedby={`${id}-layer`} />{t('splitColorMethodLayer')}</label>}
           <label className="flex gap-2"><input type="radio" name={`${id}-method`} checked={!layer && (!canInterlock || method !== 'interlock')} onChange={() => setMethod('patch')} />{t('splitColorMethodPatch')}</label>
           <label className={`flex gap-2 ${canInterlock ? '' : 'text-[var(--ink-2)]'}`}><input type="radio" name={`${id}-method`} disabled={!canInterlock} checked={canInterlock && method === 'interlock'} onChange={() => setMethod('interlock')} />{t(canInterlock ? 'splitColorMethodKeys' : 'splitColorMethodInterlock')}</label>
@@ -225,6 +232,11 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
           <NumberField label={t('splitLayerDepth')} value={layerDepth} onChange={setLayerDepth} min={0.2} max={20} step={0.1} unit="mm" describedBy={`${id}-depth`} />
           <NumberField label={t('splitLayerMinWall')} value={minWall} onChange={setMinWall} min={0} max={10} step={0.1} unit="mm" describedBy={`${id}-depth`} />
           <p id={`${id}-depth`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerDepthHint')}{projectValues && ` ${t('splitLayerFromProject').replace('{values}', projectValues)}`}</p>
+          {canLayerClearance && <div className="space-y-2">
+            <NumberField label={t('splitLayerLateralClearance')} value={lateralClearance} onChange={setLateralClearance} min={0} max={1} step={0.05} unit="mm" describedBy={`${id}-clearance`} />
+            <NumberField label={t('splitLayerDepthClearance')} value={depthClearance} onChange={setDepthClearance} min={0} max={1} step={0.05} unit="mm" describedBy={`${id}-clearance`} />
+            <p id={`${id}-clearance`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerClearanceHint')}</p>
+          </div>}
           <NumberField label={t('splitLayerMinVolume')} value={minVolume} onChange={setMinVolume} min={0} max={100000} step={1} unit="mm³" describedBy={`${id}-tiny`} />
           <p id={`${id}-tiny`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitLayerMinVolumeHint')}</p>
           <label className="flex gap-2 text-small"><input type="checkbox" checked={layerMerge} onChange={e => setLayerMerge(e.target.checked)} />{t('splitLayerSmallIslands')}</label>
@@ -246,7 +258,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
           <label className="flex gap-2 text-small"><input type="checkbox" checked={connect} onChange={e => setConnect(e.target.checked)} aria-describedby={`${id}-pins`} />{t('splitConnectPins')}</label>
           <p id={`${id}-pins`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitConnectPinsHint')}</p>
         </div>}
-        {!embedded && <button className={catalogActionButton} type="submit" disabled={!painted}>{t('splitRun')}</button>}
+        {!embedded && <button className={catalogActionButton} type="submit" disabled={!painted || !validClearance}>{t('splitRun')}</button>}
       </fieldset>
     </form>
     {!input && <fieldset disabled={operation.busy || !painted} className="border-0 p-0 m-0 space-y-2">

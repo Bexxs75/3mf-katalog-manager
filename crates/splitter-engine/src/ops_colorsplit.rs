@@ -504,6 +504,14 @@ pub(crate) fn split(
     cancel: &AtomicBool,
     progress: &mut ProgressSink<'_>,
 ) -> Result<Value, EngineError> {
+    for (value, detail) in [
+        (args.lateral_clearance_mm, "invalid_lateral_clearance"),
+        (args.depth_clearance_mm, "invalid_depth_clearance"),
+    ] {
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            return Err(EngineError::new(ErrorKind::BadRequest).detail(detail));
+        }
+    }
     let (depth, play) = (args.key_depth_mm, args.key_clearance_mm);
     if !depth.is_finite() || !(0.4..=20.0).contains(&depth) {
         return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_key_depth"));

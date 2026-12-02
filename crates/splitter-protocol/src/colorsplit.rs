@@ -62,6 +62,13 @@ pub struct ColorSplitArgs {
     /// surface, mm. The colour part is the material down to this depth, the rest is the base.
     #[serde(default = "layer_depth", alias = "layer_depth_mm")]
     pub layer_depth_mm: f64,
+    /// `color_split.layer_clearance`: pocket expansion along the painted surface, 0..=1 mm.
+    /// Zero preserves the original, gap-free partition.
+    #[serde(default, alias = "lateral_clearance_mm")]
+    pub lateral_clearance_mm: f64,
+    /// Additional pocket depth along the inward surface normal, 0..=1 mm.
+    #[serde(default, alias = "depth_clearance_mm")]
+    pub depth_clearance_mm: f64,
     /// `method: "layer"`: smallest wall worth printing, mm. A wall under the paint that would
     /// keep less than this goes to the colour as a whole; thinner spots of the parts are reported.
     #[serde(default = "min_wall", alias = "min_wall_mm")]
@@ -246,6 +253,8 @@ mod tests {
             serde_json::from_str(r#"{"input":"/in.3mf","outputDir":"/out"}"#).unwrap();
         assert_eq!(a.method, "patch");
         assert_eq!(a.inlay_depth_mm, 0.8);
+        assert_eq!(a.lateral_clearance_mm, 0.0);
+        assert_eq!(a.depth_clearance_mm, 0.0);
         assert!(a.merge_inverted);
         assert!(matches!(a.selection, ColorSelection::All));
         let a: ColorSplitArgs = serde_json::from_str(r#"{"input":"/in.3mf","output_dir":"/out","inlay_depth_mm":1.2,"merge_inverted":false,"selection":{"kind":"islands","islands":[{"objectId":7,"islandId":2}]}}"#).unwrap();
@@ -255,5 +264,21 @@ mod tests {
         assert!(
             matches!(b.selection, ColorSelection::Islands { islands } if islands == vec![IslandRef { object_id: 7, island_id: 2 }])
         );
+    }
+
+    #[test]
+    fn layer_clearance_is_additive_and_accepts_both_spellings() {
+        for fields in [
+            r#""lateralClearanceMm":0.1,"depthClearanceMm":0.2"#,
+            r#""lateral_clearance_mm":0.1,"depth_clearance_mm":0.2"#,
+        ] {
+            let a: ColorSplitArgs = serde_json::from_str(&format!(
+                r#"{{"input":"/in.3mf","outputDir":"/out","method":"layer",{fields}}}"#
+            ))
+            .unwrap();
+            let value = serde_json::to_value(&a).unwrap();
+            assert_eq!(value["lateralClearanceMm"], 0.1);
+            assert_eq!(value["depthClearanceMm"], 0.2);
+        }
     }
 }

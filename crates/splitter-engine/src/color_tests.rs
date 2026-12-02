@@ -526,6 +526,55 @@ fn total_volume(r: &ColorSplitResult) -> f64 {
 }
 
 #[test]
+fn layer_play_limits_are_checked_even_without_manifold() {
+    let dir = TestDir::new("layer-play-limits");
+    for (field, detail) in [
+        ("lateralClearanceMm", "invalid_lateral_clearance"),
+        ("depthClearanceMm", "invalid_depth_clearance"),
+    ] {
+        for bad in [-0.01, 1.01] {
+            let error = split_value(&dir, json!({"method":"layer",field:bad})).unwrap_err();
+            assert_eq!(error.code, ErrorKind::BadRequest);
+            assert_eq!(error.detail.as_deref(), Some(detail));
+            assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+        }
+    }
+    let caps = value("capabilities", json!({}));
+    let commands = caps["commands"].as_array().unwrap();
+    assert_eq!(
+        commands.iter().any(|c| c == "color_split.layer_clearance"),
+        cfg!(feature = "manifold")
+    );
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn layer_play_exports_closed_parts_without_changing_the_input() {
+    let dir = TestDir::new("layer-play-export");
+    let original = fixture(&dir, &cube(), false);
+    let result = split_value(
+        &dir,
+        json!({"method":"layer", "lateralClearanceMm":0.1, "depthClearanceMm":0.1}),
+    )
+    .unwrap();
+    assert!(result
+        .parts
+        .iter()
+        .all(|p| p.watertight && p.volume_mm3 > 0.0));
+    assert!(total_volume(&result) < 1000.0);
+    assert!(total_volume(&result) > 800.0);
+    assert_eq!(std::fs::read(dir.0.join("input.3mf")).unwrap(), original);
+    for file in result
+        .parts
+        .iter()
+        .map(|p| &p.file)
+        .collect::<BTreeSet<_>>()
+    {
+        assert!(!build_objects(&dir.0.join("out").join(file)).is_empty());
+    }
+}
+
+#[test]
 fn shells_touching_along_an_edge_split_by_colour() {
     // Sculpted figures are often closed shells that touch along an edge: four faces there.
     let mesh = joined(&cube(), &moved(cube(), [10.0, 10.0, 0.0]));

@@ -8,7 +8,7 @@ import { fieldClass, NumberField } from './ToolFields';
 import { useToolAction } from './ToolAction';
 import { FigureScopeContext } from './FigureScope';
 import { fileResult, OperationStatus, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
-import { ANGLE_RANGE, BRUSH_RANGE, MAX_PAINT_SLOTS, paintingDiffers, usePaintStore, type PaintStore } from './paintStore';
+import { ANGLE_RANGE, BRUSH_RANGE, MAX_PAINT_SLOTS, paintingDifferences, usePaintStore, type PaintStore } from './paintStore';
 
 const MODES: { id: PaintMode; label: TextKey; hint: TextKey; icon: IconName; key: string }[] = [
   { id: 'brush', label: 'splitPaintModeBrush', hint: 'splitPaintBrushHint', icon: 'paint-brush', key: 'b' },
@@ -103,18 +103,26 @@ function PaintPanelBody({ fileId, onResult, onBusy, store, active, simplified, s
   const num = (v: number, digits = 1) => v.toLocaleString(undefined, { maximumFractionDigits: digits });
 
   async function apply() {
-    const response = await operation.run('paint_apply', { strokes: store.strokes, filaments: store.filamentColors });
+    const strokes = store.strokes;
+    const previewAreas = simplified ? null : store.areas();
+    const palette = store.slots;
+    const response = await operation.run('paint_apply', { strokes, filaments: store.filamentColors });
     if (!response) return;
     const result = fileResult(response);
     if (!result) return;
     const notes = [...new Set((response.result?.warnings ?? []).map(w => warningTexts[w]).filter((k): k is TextKey => !!k))];
+    let paintDifferences;
     // The engine paints the full model; where that came out differently than the preview showed, say so.
-    if (!simplified && response.result?.objects) {
+    if (previewAreas && response.result?.objects) {
       const applied = new Map<number, number>();
       for (const object of response.result.objects) for (const f of object.filaments) applied.set(f.filament, (applied.get(f.filament) ?? 0) + f.areaMm2);
-      if (paintingDiffers(store.areas(), applied, store.strokes.map(stroke => stroke.color))) notes.push('splitPaintDiffers');
+      paintDifferences = paintingDifferences(previewAreas, applied, strokes.map(stroke => stroke.color))
+        .map(diff => {
+          const slot = palette.find(slot => slot.filament === diff.filament);
+          return { ...diff, color: slot?.color ?? store.colorOf(diff.filament), name: slot?.name };
+        });
     }
-    onResult(notes.length ? { ...result, notes } : result);
+    onResult({ ...result, notes, paintDifferences });
   }
   const embedded = useToolAction('paint', operation.busy || !store.dirty || !mesh, () => void apply());
 
@@ -197,9 +205,10 @@ function PaintPanelBody({ fileId, onResult, onBusy, store, active, simplified, s
         <input type="range" aria-label={t('splitPaintBrushSize')} className="w-full accent-[var(--accent)]" min={BRUSH_RANGE[0]} max={BRUSH_RANGE[1]} step={0.1} value={settings.brushMm} onChange={e => store.set({ brushMm: Number(e.target.value) })} />
       </div>}
       {settings.mode === 'smart' && <div className="space-y-1">
-        <NumberField label={t('splitPaintEdgeAngle')} value={settings.angleDeg} min={ANGLE_RANGE[0]} max={ANGLE_RANGE[1]} step={0.5} unit="°" onChange={v => Number.isFinite(v) && store.set({ angleDeg: v })} />
-        <input type="range" aria-label={t('splitPaintEdgeAngle')} className="w-full accent-[var(--accent)]" min={ANGLE_RANGE[0]} max={ANGLE_RANGE[1]} step={0.5} value={settings.angleDeg} onChange={e => store.set({ angleDeg: Number(e.target.value) })} />
+        <NumberField label={t('splitPaintEdgeAngle')} value={settings.angleDeg} min={ANGLE_RANGE[0]} max={ANGLE_RANGE[1]} step={0.5} unit="°" describedBy={`${id}-steps`} onChange={v => Number.isFinite(v) && store.set({ angleDeg: v })} />
+        <input type="range" aria-label={t('splitPaintEdgeAngle')} className="w-full accent-[var(--accent)]" min={ANGLE_RANGE[0]} max={ANGLE_RANGE[1]} step={0.5} aria-describedby={`${id}-steps`} value={settings.angleDeg} onChange={e => store.set({ angleDeg: Number(e.target.value) })} />
       </div>}
+      {settings.mode === 'smart' && <p id={`${id}-steps`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitPaintStepsHint')}</p>}
       {settings.mode === 'height_range' && <div className="space-y-2">
         <NumberField label={t('splitPaintBandHeight')} value={settings.bandZ} min={Math.floor(height[0] * 10) / 10} max={Math.ceil(height[1] * 10) / 10} step={0.1} unit="mm" onChange={v => Number.isFinite(v) && store.set({ bandZ: v })} />
         <input type="range" aria-label={t('splitPaintBandHeight')} className="w-full accent-[var(--accent)]" min={height[0]} max={height[1]} step={0.1} value={settings.bandZ} onChange={e => store.set({ bandZ: Number(e.target.value) })} />

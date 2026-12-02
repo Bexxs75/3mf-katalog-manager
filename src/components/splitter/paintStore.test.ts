@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ParsedMesh } from '../../lib/parseModelGeometry';
+import { buildPaintMesh } from '../../lib/paintMesh';
 import { initialSlots, PaintStore } from './paintStore';
 
 const quad: ParsedMesh = { position: new Float32Array([0, 0, 0, 10, 0, 0, 10, 0, 10, 0, 0, 10]), normal: null, index: new Uint32Array([0, 1, 2, 0, 2, 3]) };
@@ -69,17 +70,55 @@ describe('paint palette', () => {
   });
 });
 
-describe('paintingDiffers', () => {
+describe('paintingDifferences', () => {
   it('lets brush rims through and names a fill the engine stopped earlier', async () => {
-    const { paintingDiffers } = await import('./paintStore');
+    const { paintingDifferences } = await import('./paintStore');
     // The roof: the preview showed 2202 mm² in colour 3, the engine painted 805 mm².
-    expect(paintingDiffers(new Map([[1, 20000], [3, 2202.4]]), new Map([[1, 21397], [3, 805.4]]), [3])).toBe(true);
+    expect(paintingDifferences(new Map([[1, 20000], [3, 2202.4]]), new Map([[1, 21397], [3, 805.4]]), [3])).toHaveLength(1);
     // The same area within a brush rim's tolerance (5 mm² or 3 %).
-    expect(paintingDiffers(new Map([[1, 20000], [3, 100]]), new Map([[1, 19997], [3, 103]]), [3])).toBe(false);
-    expect(paintingDiffers(new Map([[3, 2000]]), new Map([[3, 2050]]), [3, 3])).toBe(false);
-    expect(paintingDiffers(new Map([[3, 2000]]), new Map([[3, 2070]]), [3])).toBe(true);
+    expect(paintingDifferences(new Map([[1, 20000], [3, 100]]), new Map([[1, 19997], [3, 103]]), [3])).toHaveLength(0);
+    expect(paintingDifferences(new Map([[3, 2000]]), new Map([[3, 2050]]), [3, 3])).toHaveLength(0);
+    expect(paintingDifferences(new Map([[3, 2000]]), new Map([[3, 2070]]), [3])).toHaveLength(1);
     // A colour the engine did not paint at all; colours nobody painted with do not count.
-    expect(paintingDiffers(new Map([[2, 40]]), new Map(), [2])).toBe(true);
-    expect(paintingDiffers(new Map([[1, 500]]), new Map([[1, 900]]), [2])).toBe(false);
+    expect(paintingDifferences(new Map([[2, 40]]), new Map(), [2])).toHaveLength(1);
+    expect(paintingDifferences(new Map([[1, 500]]), new Map([[1, 900]]), [2])).toHaveLength(0);
   });
+});
+
+it('smart fill crosses three bands over small ramps only at the chosen edge angle', () => {
+  const rise = Math.tan(20 * Math.PI / 180);
+  const points = [[0, 0], [5, 0], [6, rise], [11, rise], [12, 2 * rise], [17, 2 * rise]];
+  const positions = points.flatMap(([x, z]) => [x, 0, z, x, 10, z]);
+  const triangles = points.slice(1).flatMap((_, i) => { const a = i * 2; return [a, a + 2, a + 3, a, a + 3, a + 1]; });
+  const meshes = [{ position: new Float32Array(positions), normal: null, index: new Uint32Array(triangles) }];
+  const store = new PaintStore(meshes, [], { min: [0, 0, 0], max: [17, 10, 2 * rise] });
+  store.mesh = buildPaintMesh(meshes, [], { targetEdgeMm: 100 });
+  store.set({ mode: 'smart' });
+  store.fill([2, 2, 0], 0, [0, 0, 1]);
+  expect(store.areas().get(2)).toBeCloseTo(50);
+  store.undo();
+  store.set({ angleDeg: 25 });
+  store.fill([2, 2, 0], 0, [0, 0, 1]);
+  expect(Array.from(store.mesh.colors).every(c => c === 2)).toBe(true);
+  expect(store.areas().get(2)).toBeCloseTo(150 + 20 / Math.cos(20 * Math.PI / 180), 4);
+  expect(store.strokes).toEqual([{ mode: 'smart', color: 2, seed: [2, 2, 0], normal: [0, 0, 1], maxEdgeAngleDeg: 25 }]);
+});
+
+it('offers the engine\'s full 90 degree range for right-angled small steps without changing the default', () => {
+  const points = [[0, 0], [5, 0], [5, 0.5], [10, 0.5], [10, 1], [15, 1]];
+  const meshes = [{
+    position: new Float32Array(points.flatMap(([x, z]) => [x, 0, z, x, 10, z])), normal: null,
+    index: new Uint32Array(points.slice(1).flatMap((_, i) => { const a = i * 2; return [a, a + 2, a + 3, a, a + 3, a + 1]; })),
+  }];
+  const store = new PaintStore(meshes, [], { min: [0, 0, 0], max: [15, 10, 1] });
+  store.mesh = buildPaintMesh(meshes, [], { targetEdgeMm: 100 });
+  expect(store.settings.angleDeg).toBe(10);
+  store.set({ mode: 'smart', angleDeg: 60 });
+  store.fill([2, 2, 0], 0, [0, 0, 1]);
+  expect(store.areas().get(2)).toBeCloseTo(50);
+  store.undo();
+  store.set({ angleDeg: 90 });
+  store.fill([2, 2, 0], 0, [0, 0, 1]);
+  expect(store.areas().get(2)).toBeCloseTo(160);
+  expect(store.strokes[0]).toMatchObject({ maxEdgeAngleDeg: 90 });
 });

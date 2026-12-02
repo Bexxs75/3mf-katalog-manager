@@ -536,3 +536,122 @@ Docker verweigert bereits den lokalen Start von `fix0161-rust` mit
 auf `/var/run/docker.sock`. Die Manifold-Tests wurden hier deshalb nicht
 ausgeführt; es wurde nichts heruntergeladen. Der im Plan genannte Commit
 entfällt gemäß aktueller Nutzeranweisung; kein Commit, Push oder Veröffentlichen.
+
+### 6.10 Passungsspiel und Bedienung (#49 Rest, 02.12.2026)
+
+**Vertrag:** Protokoll 2 bleibt unverändert. `color_split` erhält für `method: "layer"`
+`lateralClearanceMm` und `depthClearanceMm` (auch die snake_case-Schreibweisen werden
+akzeptiert). Beide Werte müssen endlich und zwischen 0 und 1 mm einschließlich liegen.
+Standard **0,0 mm** erhält die bisherige spaltfreie Trennung und die Ausgabe alter Clients.
+Die Engine meldet `color_split.layer_clearance` nur mit Manifold. Die Oberfläche zeigt und
+sendet die Felder nur bei dieser Fähigkeit, sowohl im Farbteilen-Werkzeug als auch nach dem
+Bemalen. Die vorhandene Patch-/Interlock-Trennung bleibt unverändert.
+
+**Ableitung und Geometrie:** Die Tasche im Grundteil wird erweitert. Ein Verkleinern der
+Farbteile könnte dünne Dachschalen und Details entfernen; die nominelle Farbschicht bleibt
+hier erhalten. Zuerst wird wie bisher entschieden, welche Farbkörper groß genug sind.
+Jedes ursprüngliche Farbprisma wird mit dem tatsächlich behaltenen Farbvolumen geschnitten.
+Nur dessen Dreiecksflächen werden um den Spielraum erweitert: seitlich in der lokalen
+Tangentialebene des bemalten Quelldreiecks, in der Tiefe entlang seiner nach innen gerichteten
+Normalen. Das seitliche Profil ist ein umschriebenes regelmäßiges 16-Eck: mindestens das
+gewählte Maß, höchstens 1,96 % mehr (bei 1 mm höchstens etwa 0,020 mm zusätzlich).
+Die konvexen Hüllen werden **je Dreiecksfläche** vereinigt; es wird keine Hülle um den ganzen,
+möglicherweise konkaven Farbkörper gebildet. Die vereinigten Werkzeuge werden ausschließlich
+vom Grundteil abgezogen. So erzeugen verworfene Farbkrümel keine Taschen und Farbteile
+schneiden sich gegenseitig kein Material weg. Die Richtungen folgen auch gedrehten Modellen;
+es handelt sich nicht um globales XY-/Z-Spiel.
+
+Das tatsächlich entfernte Grundteilvolumen wird als `LayerSplit::clearance_volume` erfasst.
+Die Engine prüft `Summe(Teilvolumen) + Spielvolumen = Eingangsvolumen` innerhalb der bisherigen
+Staubtoleranz (0,1 %, mindestens 0,5 mm³) und bei aktivem Spiel zusätzlich die Wasserdichtigkeit
+aller ausgegebenen Teile. Ein vollständig entferntes Grundteil oder ungültiges Volumen bricht
+ab. Die Tiefen-/Wandmessung und die vorhandene Plattenanordnung laufen auf der neuen Geometrie.
+
+**Bewusste Grenze beim Spiel:** Kleine beim Schnitt entstandene Grundteilreste werden bei
+aktivem Spiel nicht mehr an die erste Farbe angehängt. Außerhalb der bemalten Prismen fehlt
+für diese Reste eine eindeutige lokale Spielrichtung. Sie bleiben beim Grundteil, soweit das
+Taschenwerkzeug sie nicht entfernt. Bei 0/0 gilt weiterhin die bisherige Zusammenfassung.
+Dadurch können zusätzliche lose Grundteilkörper verbleiben; die bestehende Meldung
+`base_in_pieces` weist darauf hin. Das Spiel kann dünne Grundteilwände schwächen oder öffnen;
+die Obergrenze ist kein Druckbarkeitsnachweis. An Falten vereinigen sich die lokal gerichteten
+Spielräume. Zwischen zwei Farbteilen wird kein zusätzlicher Spalt erzeugt. Die zusätzliche
+Prismen-/Flächenrechnung kostet Laufzeit; deren Verhalten auf der vollständigen Dachdatei
+muss mit Manifold noch gemessen werden.
+
+**Verzahnung bewusst offen:** `splitter-colorsplit::CutMethod::Interlock` baut Zapfen in
+geeignete ebene Deckflächen mit eindeutiger Gegenseite. Die Farbschicht-Geometrie im Kernel
+besitzt diese Deckflächen-/Paar-Zuordnung nicht: geknickte Dächer, dünne Wände und Durchbrüche
+brauchen zunächst sichere Kontaktbereiche, Einsteckrichtungen und Wandstärkenprüfungen.
+Eine Übertragung allein über die Farbnummer würde keine sichere Aufnahme garantieren.
+Gemäß erlaubtem Rückfall im Auftrag wird nur Spiel geliefert; es gibt weder eine wirkungslose
+Layer-Verzahnungsoption noch eine entsprechende Capability. Für die spätere Umsetzung müssen
+lokale Kontaktflächen und kollisionsfreie Zapfen zuerst gesondert spezifiziert werden.
+
+**Oberfläche:**
+
+- Smart-Füllung hatte bereits eine Kantenwinkel-Schwelle (UI 1–60°, Vorgabe 10°); die Engine
+  erlaubt bis 90°. Die Oberfläche bietet jetzt ebenfalls 1–90°, damit auch rechtwinklige
+  Stufen erreichbar sind. Diese im Auftrag zugelassene Variante erhält einen kurzen Hinweis
+  zum Überqueren kleiner Stufen. Kein automatischer Sprung über beliebige Wände: Der Nutzer
+  erhöht gezielt den Winkel. Gleiche Tests in Store/Vorschau und Engine verwenden drei Bänder
+  mit zwei 20°-Rampen: 10° füllt nur das erste Band (50 mm²), 25° alle drei
+  (150 + 20/cos(20°) mm²). Zusätzliche Tests prüfen rechtwinklige 0,5-mm-Stufen mit 90°
+  und den Halt bei 60°. Der Paneltest prüft den tatsächlich gesendeten Winkel.
+- `SplitterWorkspace` ersetzt beim Bemalen die `SplitPreview` durch einen eigenen Renderer
+  `PaintPreview`. Dessen fehlende Werkzeugleiste war die Ursache der verschwundenen Ansichten.
+  Dort stehen jetzt 3D/Oben/Vorne/Seite und „Ansicht zurücksetzen“ bereit. Zurücksetzen stellt
+  Richtung, Mittelpunkt, Abstand und Zoom wieder her, ohne Bemalung/Verlauf zu ändern.
+  Der Test verwendet echte Kamera und OrbitControls mit einem gemockten WebGL-Renderer.
+- Flächenabweichungen bleiben ab 5 mm² bzw. 3 % der kleineren Fläche sichtbar, jetzt je bemalter
+  Farbe mit Filamentnummer, Name (ersatzweise Farbname/Hexwert), Chip, Differenz, Vorschaufläche
+  und übernommener Fläche. Die Werte bleiben strukturierte Daten und werden erst im Ergebnis
+  übersetzt; bei vereinfachten Eingangsnetzen wird weiterhin kein solcher Vergleich behauptet.
+- Die Legende folgt der Methode: Farbschicht heraustrennen / Schnittfläche schließen /
+  Schnittfläche verzahnen. Neue Texte sind in de/en/fr/es vorhanden.
+- `SplitResultPreview` trennt Farbdateien seit #51 bereits beim Öffnen, auch bei gleicher
+  Plattennummer und Spread 0. Der vorhandene Regressionstest belegt genau diese Überlagerung;
+  hier ist keine zusätzliche Layoutänderung erforderlich.
+
+**Kleiner Vorbestandsfix:** `refuse_in_test_build` gab in `updater.rs` freien englischen Text
+zurück. Es verwendet jetzt `ErrorCode::UpdateTestBuild`, registriert in Rust und Frontend mit
+vier Übersetzungen. Der vorhandene Test `error_code::tests::migrated_code_emits_no_free_text`
+und der Registry-Abgleich bestehen (13 Fehlercode-Tests bestanden, 1 Generator ignoriert).
+
+**Abnahmegrenzen dieser Sitzung:** Forgejo-Lesezugriffe auf #49/#48/#51 sind mit
+`Operation not permitted` blockiert. Grundlage sind deshalb der eingefrorene Auftrag
+(SHA-256 `aeb271048e9e1f5894ea64eb30fb65a88bed771c23b72518067012c5c214ad25`) und diese
+lokale Design-Notiz. Docker verweigert den Socket; ein lokales Bambu-Binary fehlt.
+Der native Manifold-Test scheitert beim Klonen der C++-Quelle an `Could not resolve host:
+github.com`. `DOCS_RS=1 cargo check ... --tests` nutzt den dafür vorgesehenen Modus des
+Bindings ohne C++-Build und prüft die Rust-Pfade einschließlich der neuen Manifold-Tests;
+es ist **kein** Nachweis für Geometrie oder Linkbarkeit.
+
+Claude muss mit Docker aus **diesem Checkout** nachfahren:
+
+```bash
+cd /mnt/claude/projekte/3mf-wt-splitter-ux-y
+docker run --rm -u "$(id -u)" \
+  -e CARGO_INCREMENTAL=0 -e CARGO_HOME=/tmp/cargo -e CARGO_TARGET_DIR=/tmp/target \
+  -v "$PWD:/work:ro" -w /work fix0161-rust \
+  cargo test --locked -p splitter-kernel -p splitter-engine \
+    --features splitter-engine/manifold --lib
+```
+
+Die neuen Manifold-Tests prüfen 0/0, unabhängiges Seiten-/Tiefenspiel, die Obergrenze,
+Volumenbilanz, tatsächliche Wand-/Bodenabstände per Strahl, keine Volumenüberschneidung,
+Wasserdichtigkeit, gedrehte Flächen, verworfene Krümel und den 3MF-Export. Anschließend eine
+**Kopie** der Dachquelle mit 0/0 und z. B. 0,1/0,1 mm neu trennen, dünne Grundteilwände und
+Laufzeit vergleichen und jede Ergebnisdatei mit Bambu Studio 02.09.02.62 `--slice 0` prüfen,
+einschließlich der Stützen aus §6.9. Eine Sichtprüfung der Malansicht in der echten App bleibt
+ebenfalls nötig. Kein Commit, Push oder Veröffentlichen; die abschließende Bewertung ist
+beratend für die unabhängige Prüfung.
+
+**Abschließender lokaler Proof:** Der vereinbarte Befehl
+`npx tsc --noEmit && cargo test -p splitter-layout -p splitter-engine -p splitter-colorsplit -p splitter-protocol --lib && npx vitest run src/components/splitter`
+endet mit Exit 0 (`CARGO_INCREMENTAL=0`, Target `/tmp/splitter49-target`). TypeScript ohne
+Fehler; Rust: colorsplit 10, engine 102, layout 33, protocol 21 bestanden, insgesamt
+166 bestanden / 0 fehlgeschlagen / 2 bestehende Tests ignoriert. Vitest: 18 Dateien /
+152 Tests bestanden. Zusätzlich bestehen `paintMesh.test.ts`, `errorCodes.test.ts` und
+`SplitterWorkspace.test.tsx` (3 Dateien / 59 Tests). Die vier neuen Kernel-Geometrietests
+und der neue Engine-Test zum Layer-Export mit Spiel benötigen dagegen den oben genannten
+Manifold-Nachlauf; sie zählen ausdrücklich nicht zu den 166 ausgeführten Rust-Tests.

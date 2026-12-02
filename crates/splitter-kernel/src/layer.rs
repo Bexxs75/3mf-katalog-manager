@@ -8,7 +8,9 @@
 //!   against the triangle's normal and against the smoothed corner normals of the painted area
 //!   by the layer depth), all of them united are the "tool" of the colour;
 //! * the colour part is `model ∩ tool`, what remains is `model − colour part`. Both come from the
-//!   same boolean cut, so they fit without a gap and their volumes add up to the model;
+//!   same boolean cut, so by default they fit without a gap and their volumes add up to the model;
+//! * optional lateral/depth play expands only the base pockets in the painted faces' local
+//!   directions. Colour layers keep their nominal size; removed material is measured separately;
 //! * where the wall under the paint is too thin to leave a printable rest (thinner than the depth
 //!   plus the smallest wall), the layer goes through the whole wall: a painted roof slab becomes
 //!   one roof part instead of two skins;
@@ -37,6 +39,9 @@ pub struct LayerConfig {
     pub min_wall: f64,
     /// Solids below this volume (mm³) are not parts of their own.
     pub min_volume: f64,
+    /// Pocket expansion in the local painted tangent plane and along its inward normal, mm.
+    pub lateral_clearance: f64,
+    pub depth_clearance: f64,
     /// The colour that keeps everything that is not cut out. `None`: the colour with the
     /// largest painted area.
     pub base_color: Option<u32>,
@@ -52,6 +57,8 @@ impl Default for LayerConfig {
             depth: 1.2,
             min_wall: 0.8,
             min_volume: 50.0,
+            lateral_clearance: 0.0,
+            depth_clearance: 0.0,
             base_color: None,
             only: None,
             max_painted_triangles: 250_000,
@@ -95,6 +102,8 @@ pub struct LayerSplit {
     /// The base first, then the colours ascending. Colours whose layer left nothing are missing.
     pub parts: Vec<LayerPart>,
     pub input_volume: f64,
+    /// Material deliberately removed from the base to give the colour layers room, mm³.
+    pub clearance_volume: f64,
     /// Small solids that were given to a neighbour instead of becoming parts.
     pub merged_small: usize,
     /// Volume of those solids, mm³.
@@ -219,7 +228,8 @@ fn tool(
     triangles: &[u32],
     cfg: &LayerConfig,
     through: &mut usize,
-) -> Manifold {
+    clearance_for: Option<&Manifold>,
+) -> Result<Manifold, KernelError> {
     struct Corner {
         sum: Vec3,
         /// Smallest share of the smoothed normal along an adjoining face normal.
@@ -297,14 +307,53 @@ fn tool(
         }
         let body = Manifold::hull_pts(&points);
         if !body.is_empty() && body.volume() > 0.0 {
-            bodies.push(body);
+            if let Some(kept) = clearance_for {
+                // Expand only material that became a colour part, never rejected crumbs or
+                // another colour inside this prism. Sweeping faces preserves concave solids.
+                let clip = kept.intersection(&body);
+                clip.status().map_err(failed)?;
+                let piece = from_manifold(&clip, &Default::default())?;
+                let u = normalize(sub(corners[1], corners[0]));
+                let v = cross(n, u);
+                let mut offsets = vec![[0.0; 3], scale(n, -cfg.depth_clearance)];
+                if cfg.lateral_clearance > 0.0 {
+                    // Circumscribed 16-gon: at least the requested play, at most 1.96% extra.
+                    let radius = cfg.lateral_clearance / (std::f64::consts::PI / 16.0).cos();
+                    for i in 0..16 {
+                        let angle = std::f64::consts::TAU * i as f64 / 16.0;
+                        let side = add(
+                            scale(u, radius * angle.cos()),
+                            scale(v, radius * angle.sin()),
+                        );
+                        offsets.push(side);
+                        offsets.push(sub(side, scale(n, cfg.depth_clearance)));
+                    }
+                }
+                for t in 0..piece.mesh.triangles.len() {
+                    let swept: Vec<Vec3> = piece
+                        .mesh
+                        .corners(t)
+                        .iter()
+                        .flat_map(|p| offsets.iter().map(move |d| add(*p, *d)))
+                        .collect();
+                    let sweep = Manifold::hull_pts(&swept);
+                    if !sweep.is_empty() && sweep.volume() > 0.0 {
+                        sweep.status().map_err(failed)?;
+                        bodies.push(sweep);
+                    }
+                }
+            } else {
+                bodies.push(body);
+            }
         }
     }
     if bodies.is_empty() {
-        Manifold::empty()
+        Ok(Manifold::empty())
     } else {
         // One mesh from here on, so flat stretches of the layer's bottom join into large faces.
-        Manifold::batch_union(&bodies).as_original()
+        let joined = Manifold::batch_union(&bodies).as_original();
+        joined.status().map_err(failed)?;
+        Ok(joined)
     }
 }
 
@@ -353,6 +402,10 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
     if !(cfg.depth.is_finite() && cfg.depth > 0.0)
         || !(cfg.min_wall.is_finite() && cfg.min_wall >= 0.0)
         || !(cfg.min_volume.is_finite() && cfg.min_volume >= 0.0)
+        || !cfg.lateral_clearance.is_finite()
+        || !(0.0..=1.0).contains(&cfg.lateral_clearance)
+        || !cfg.depth_clearance.is_finite()
+        || !(0.0..=1.0).contains(&cfg.depth_clearance)
     {
         return Err(KernelError::Rejected("invalid layer settings".into()));
     }
@@ -396,7 +449,14 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
     let mut rest = model.clone();
     let mut kept: Vec<(u32, Manifold)> = Vec::new();
     for (&color, triangles) in by_color.iter().filter(|(c, _)| **c != base_color) {
-        let tool = tool(&model, mesh, triangles, cfg, &mut split.through_triangles);
+        let tool = tool(
+            &model,
+            mesh,
+            triangles,
+            cfg,
+            &mut split.through_triangles,
+            None,
+        )?;
         if tool.is_empty() {
             continue;
         }
@@ -445,7 +505,11 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
         }
     }
     // Leftovers lie under a colour layer: the first colour takes them, if they join it cleanly.
-    if let (Some((_, first)), false) = (kept.first_mut(), debris.is_empty()) {
+    let clearance = cfg.lateral_clearance > 0.0 || cfg.depth_clearance > 0.0;
+    // With play, keep base debris on the base: attaching it to a colour would create contacts
+    // outside that colour's painted prisms, where the direction of the requested play is unknown.
+    if let (Some((_, first)), false) = (kept.first_mut().filter(|_| !clearance), debris.is_empty())
+    {
         let extra: f64 = debris.iter().map(Manifold::volume).sum();
         let joined = first.union(&compose(&debris));
         let expected = first.volume() + extra;
@@ -459,14 +523,21 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
     } else {
         base_keep.extend(debris);
     }
-    if let Some(part) = finish(
-        &compose(&base_keep),
-        &model,
-        &runs,
-        base_color,
-        true,
-        cfg.min_wall,
-    )? {
+    let mut base = compose(&base_keep);
+    if clearance && !base.is_empty() {
+        let before = base.volume();
+        for (color, keep) in &kept {
+            let pocket = tool(&model, mesh, &by_color[color], cfg, &mut 0, Some(keep))?;
+            base = base.difference(&pocket);
+            base.status().map_err(failed)?;
+        }
+        split.clearance_volume = before - base.volume();
+        if !split.clearance_volume.is_finite() || split.clearance_volume < -1e-6 || base.is_empty()
+        {
+            return Err(failed("clearance removes the base or has invalid volume"));
+        }
+    }
+    if let Some(part) = finish(&base, &model, &runs, base_color, true, cfg.min_wall)? {
         split.parts.push(part);
     }
     for (color, keep) in &kept {
@@ -555,6 +626,113 @@ mod tests {
     fn watertight(mesh: &Mesh) -> bool {
         let topo = splitter_mesh::Topology::build(mesh);
         topo.boundary_edges().is_empty() && topo.non_manifold_edges().is_empty()
+    }
+
+    #[test]
+    fn pocket_play_keeps_colour_size_and_accounts_for_removed_material() {
+        // Half of the top: both a vertical pocket wall and a pocket floor.
+        let mesh = painted_box([20.0, 10.0, 10.0], 4, false);
+        for (side, depth) in [(0.0, 0.0), (0.2, 0.0), (0.0, 0.1), (0.2, 0.1), (1.0, 1.0)] {
+            let split = split_color_layers(
+                &mesh,
+                &LayerConfig {
+                    depth: 1.5,
+                    min_volume: 0.0,
+                    lateral_clearance: side,
+                    depth_clearance: depth,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(split.parts.len(), 2);
+            let (base, colour) = (&split.parts[0], &split.parts[1]);
+            assert!((colour.volume - 150.0).abs() < 1e-3);
+            assert!((base.volume + colour.volume + split.clearance_volume - 2000.0).abs() < 1e-3);
+            let min_removed = (10.0 + side) * 10.0 * (1.5 + depth) - 150.0;
+            let max_removed =
+                (10.0 + side / (std::f64::consts::PI / 16.0).cos()) * 10.0 * (1.5 + depth) - 150.0;
+            assert!(
+                split.clearance_volume >= min_removed - 1e-3
+                    && split.clearance_volume <= max_removed + 1e-3,
+                "{side}/{depth}: {}",
+                split.clearance_volume
+            );
+            for part in &split.parts {
+                assert!(watertight(&part.piece.mesh));
+            }
+            let mut runs = Default::default();
+            let base_m = to_manifold(&base.piece, &mut runs).unwrap();
+            let colour_m = to_manifold(&colour.piece, &mut runs).unwrap();
+            assert!(base_m.intersection(&colour_m).volume().abs() < 1e-6);
+            let floor = first_hit(&base_m, [5.0, 5.0, 10.0], [0.0, 0.0, -1.0], 10.0).unwrap();
+            assert!((floor - 1.5 - depth).abs() < 1e-4);
+            if side > 0.0 {
+                let wall = first_hit(&base_m, [10.0, 5.0, 9.5], [1.0, 0.0, 0.0], 10.0).unwrap();
+                assert!(wall >= side - 1e-4 && wall <= side * 1.02 + 1e-4);
+            }
+        }
+    }
+
+    #[test]
+    fn pocket_play_follows_a_rotated_painted_surface() {
+        let mut mesh = painted_box([20.0, 10.0, 10.0], 4, false);
+        let cfg = LayerConfig {
+            min_volume: 0.0,
+            lateral_clearance: 0.2,
+            depth_clearance: 0.1,
+            ..Default::default()
+        };
+        let before = split_color_layers(&mesh, &cfg).unwrap();
+        let (s, c) = 0.73_f64.sin_cos();
+        for p in &mut mesh.positions {
+            *p = [
+                p[0] * c - p[2] * s + 100.0,
+                p[1] + 30.0,
+                p[0] * s + p[2] * c + 20.0,
+            ];
+        }
+        let after = split_color_layers(&mesh, &cfg).unwrap();
+        assert!((before.clearance_volume - after.clearance_volume).abs() < 1e-3);
+        for (a, b) in before.parts.iter().zip(&after.parts) {
+            assert!((a.volume - b.volume).abs() < 1e-3);
+            assert!(watertight(&b.piece.mesh));
+        }
+    }
+
+    #[test]
+    fn rejected_colour_crumbs_create_no_pockets() {
+        let mesh = painted_box([20.0, 10.0, 10.0], 4, false);
+        let split = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                min_volume: 500.0,
+                lateral_clearance: 0.2,
+                depth_clearance: 0.1,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(split.parts.len(), 1);
+        assert_eq!(split.clearance_volume, 0.0);
+        assert!((split.parts[0].volume - 2000.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn pocket_play_rejects_nonfinite_negative_and_excessive_values() {
+        let mesh = painted_box([20.0, 10.0, 10.0], 4, false);
+        for bad in [-0.01, 1.01, f64::NAN, f64::INFINITY] {
+            for (lateral_clearance, depth_clearance) in [(bad, 0.0), (0.0, bad)] {
+                assert!(split_color_layers(
+                    &mesh,
+                    &LayerConfig {
+                        lateral_clearance,
+                        depth_clearance,
+                        ..Default::default()
+                    }
+                )
+                .is_err());
+            }
+        }
     }
 
     #[test]

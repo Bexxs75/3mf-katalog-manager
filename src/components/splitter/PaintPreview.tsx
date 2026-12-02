@@ -7,7 +7,8 @@ import { addViewerLights, createViewerFloor, placeViewerFloor, watchViewerFloorT
 import { isWebGLUnavailable, markWebGLUnavailable } from '../../lib/webglAvailability';
 import { PAINT_CHUNK, type PaintMesh } from '../../lib/paintMesh';
 import { centerOf, sizeOf, type Box, type Vec3 } from '../../lib/splitPlanes';
-import { modelToWorld, viewDirection } from '../../lib/planeDrag';
+import { modelToWorld, viewDirection, type PreviewView } from '../../lib/planeDrag';
+import { Icon } from '../Icon';
 import { usePaintStore, type PaintStore } from './paintStore';
 
 /** Linear 8-bit colour of a `#RRGGBB` (the vertex colours are linear like the lights). */
@@ -32,6 +33,7 @@ export function PaintPreview({ store, viewBox, active }: { store: PaintStore; vi
   activeRef.current = active;
   // Cursor and band follow the settings without rebuilding the scene.
   const overlay = useRef<{ update: () => void } | null>(null);
+  const viewControl = useRef<((view: PreviewView, reset?: boolean) => void) | null>(null);
   const mesh = store.mesh;
 
   useEffect(() => { store.prepare(); }, [store]);
@@ -170,6 +172,22 @@ export function PaintPreview({ store, viewBox, active }: { store: PaintStore; vi
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
     observer?.observe(container);
     resize();
+    viewControl.current = (view, reset = false) => {
+      // Flush pending damping deltas so they cannot move the newly chosen view afterwards.
+      controls.enableDamping = false;
+      controls.update();
+      controls.enableDamping = true;
+      const framing = reset ? distance * 1.39 : camera.position.distanceTo(controls.target);
+      controls.target.set(0, 0, 0);
+      camera.position.set(...modelToWorld(viewDirection(view))).multiplyScalar(framing);
+      if (reset) {
+        camera.zoom = Math.min(1, camera.aspect);
+        camera.updateProjectionMatrix();
+      }
+      camera.lookAt(controls.target);
+      controls.update();
+      invalidate();
+    };
     overlay.current = { update: placeOverlay };
     const stopRedraw = store.onRedraw(redraw => {
       if ('all' in redraw) paintAll();
@@ -269,6 +287,7 @@ export function PaintPreview({ store, viewBox, active }: { store: PaintStore; vi
       if (frame) cancelAnimationFrame(frame);
       if (painting !== null) store.endStroke();
       overlay.current = null;
+      viewControl.current = null;
       stopRedraw();
       observer?.disconnect();
       stop();
@@ -299,8 +318,16 @@ export function PaintPreview({ store, viewBox, active }: { store: PaintStore; vi
       <div ref={containerRef} tabIndex={-1} className="absolute inset-0 outline-none" aria-label={t('splitPaintViewLabel')} role="img" />
       {!mesh && <p role="status" className="absolute inset-0 m-0 p-4 pt-24 text-small text-[var(--ink-2)]">{t('splitPaintPreparing')}</p>}
       {noWebGL && <p className="absolute inset-0 m-0 p-4 flex items-center justify-center text-center text-small text-[var(--ink-2)]">{t('splitPreviewNoWebGL')}</p>}
-      {mesh && sizeText && active && <p aria-hidden="true" className="absolute right-3 bottom-3 m-0 px-2 py-1 rounded-[3px] border border-[var(--line)] bg-[var(--panel)] text-caption text-[var(--ink-2)] tabular-nums shadow-sm pointer-events-none">{sizeText}</p>}
+      <div role="toolbar" aria-label={t('splitViewToolbar')} aria-orientation="vertical" className="absolute right-3 bottom-3 z-10 flex flex-col gap-1">
+        {([
+          ['iso', 'splitView3d', 'view-3d'], ['top', 'splitViewTop', 'view-top'],
+          ['front', 'splitViewFront', 'view-front'], ['side', 'splitViewSide', 'view-side'],
+          ['reset', 'viewerReset', 'restore'],
+        ] as const).map(([view, label, icon]) => <button key={view} type="button" disabled={!mesh || noWebGL}
+          className="min-h-7 min-w-7 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-caption font-semibold cursor-pointer hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-50 disabled:cursor-default inline-flex items-center gap-1.5"
+          onClick={() => viewControl.current?.(view === 'reset' ? 'iso' : view, view === 'reset')}><Icon name={icon} size={16} />{t(label)}</button>)}
+      </div>
+      {mesh && sizeText && active && <p aria-hidden="true" className="absolute left-3 top-3 m-0 px-2 py-1 rounded-[3px] border border-[var(--line)] bg-[var(--panel)] text-caption text-[var(--ink-2)] tabular-nums shadow-sm pointer-events-none">{sizeText}</p>}
     </div>
   );
 }
-

@@ -342,6 +342,7 @@ error_codes! {
     BackupEntryNameInvalid => "backupEntryNameInvalid",
     BackupEntryNameUnsafeOnWindows => "backupEntryNameUnsafeOnWindows",
     UpdateNoLongerAvailable => "updateNoLongerAvailable",
+    UpdateTestBuild => "updateTestBuild",
     UpdateNotDownloaded => "updateNotDownloaded",
     // Add-on packages (the model splitter).
     AddonUnavailable => "addonUnavailable",

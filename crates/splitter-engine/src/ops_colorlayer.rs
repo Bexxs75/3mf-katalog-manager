@@ -144,6 +144,8 @@ mod with_kernel {
                     depth,
                     min_wall: wall,
                     min_volume: small,
+                    lateral_clearance: args.lateral_clearance_mm,
+                    depth_clearance: args.depth_clearance_mm,
                     only: only.map(|c| vec![c]),
                     ..Default::default()
                 };
@@ -157,13 +159,21 @@ mod with_kernel {
                 })?;
                 jobs::check_cancel(cancel)?;
                 let total: f64 = split.parts.iter().map(|p| p.volume).sum();
-                // Dust of the cuts may be missing, nothing else.
-                if (total - split.input_volume).abs() > (1e-3 * split.input_volume.abs()).max(0.5) {
+                // Account for measured pocket material as well as numerical dust.
+                if (total + split.clearance_volume - split.input_volume).abs()
+                    > (1e-3 * split.input_volume.abs()).max(0.5)
+                {
                     return Err(common::failed("invalid_color_partition")
                         .param("reason", "volume_mismatch"));
                 }
                 result.merged_small += split.merged_small;
                 for part in split.parts {
+                    if (args.lateral_clearance_mm > 0.0 || args.depth_clearance_mm > 0.0)
+                        && !watertight(&part.piece.mesh)
+                    {
+                        return Err(common::failed("invalid_color_partition")
+                            .param("reason", "not_watertight"));
+                    }
                     if part.base && part.solid_volumes.len() > 1 {
                         result.warnings.push("base_in_pieces".into());
                     }

@@ -217,6 +217,7 @@ export interface SplitOpArgs {
    */
   color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch' | 'interlock' | 'layer'; inlayDepthMm?: number; mergeInverted?: boolean;
     keyDepthMm?: number; keyClearanceMm?: number; mergeBelowMm2?: number;
+    lateralClearanceMm?: number; depthClearanceMm?: number;
     layerDepthMm?: number; minWallMm?: number; minPartVolumeMm3?: number; grouping?: 'color' | 'island'; input?: string };
   smooth_paint: { strength: number; maxMoveMm?: number; method?: 'laplace' | 'taubin' };
   /** Replays the paint strokes on the full model and writes a new 3MF; `filaments` sets or adds slot colours. */
@@ -293,6 +294,8 @@ export interface FileSplitResult {
   partColors?: Record<string, PartColor>;
   /** Text keys of notes about the result (what the engine left out or could not do). */
   notes?: string[];
+  /** Per-colour preview/engine differences, kept as data so the result follows the UI language. */
+  paintDifferences?: { filament: number; color: string; name?: string; previewMm2: number; appliedMm2: number }[];
   /** After a split into colour layers: what each file (by name) holds. */
   partDetails?: Record<string, PartDetail>;
   /** What each file (by name) is, for the list and the file names: "Colour 3 (red)". */

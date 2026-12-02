@@ -1,4 +1,5 @@
 import { useId, type ReactNode, type RefObject } from 'react';
+import { colorNameKey } from '../../lib/colorNames';
 import { FILAMENT_PALETTE } from '../../lib/filamentColors';
 import { useFormatCount, useT } from '../../i18n/LanguageContext';
 import type { SavedParts, SplitPart, SplitOutput } from '../../lib/api/splitter';
@@ -50,6 +51,19 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
       {fileOutput && result.withConnectors && <p className="text-small font-semibold">{t('splitWithConnectors')}</p>}
       {fileOutput && !!result.notes?.length && <div role="note" className="text-small space-y-1"><p className="m-0 font-semibold">{t('splitColorWarnings')}</p>
         <ul className="m-0 pl-4 space-y-1">{result.notes.map(key => <li key={key}>{t(key as TextKey)}</li>)}</ul></div>}
+      {fileOutput && !!result.paintDifferences?.length && <div role="note" className="text-small space-y-1">
+        <p className="m-0 font-semibold">{t('splitPaintDiffers')}</p>
+        <ul className="m-0 pl-4 space-y-1">{result.paintDifferences.map(diff => {
+          const colorKey = colorNameKey(diff.color);
+          const name = diff.name || (colorKey ? t(colorKey) : diff.color);
+          return <li key={diff.filament}>
+            <span aria-hidden="true" className="inline-block w-3 h-3 mr-1 rounded-sm border border-[var(--line-strong)]" style={{ backgroundColor: diff.color }} />
+            {t('splitPaintDifferenceArea').replace('{color}', `${t('splitFilament').replace('{0}', String(diff.filament))} · ${name}`)
+              .replace('{difference}', num(Math.abs(diff.previewMm2 - diff.appliedMm2), 1))
+              .replace('{preview}', num(diff.previewMm2, 1)).replace('{applied}', num(diff.appliedMm2, 1))}
+          </li>;
+        })}</ul>
+      </div>}
       {!fileOutput && !result.exact && <p role="note" className="m-0 px-3 py-2 rounded-[3px] border border-[var(--crit)] text-small">{t('splitResultNotExact')}</p>}
       <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultHint')} {t(fileOutput && result.labels ? 'splitResultNamesColorHint' : 'splitResultNamesHint')}</p>
       <ul className="m-0 p-0 list-none space-y-1">

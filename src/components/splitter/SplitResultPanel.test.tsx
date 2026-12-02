@@ -56,3 +56,16 @@ it('lists colour layers by colour with weight, solids and thinnest spot, and war
   expect(document.body).toHaveTextContent(de.splitResultNamesColorHint);
   expect((red.nextElementSibling as HTMLElement).style.background).toBe('rgb(192, 57, 43)');
 });
+
+it('names each divergent paint colour and its area with a colour chip', () => {
+  show(<SplitResultPanel headingRef={createRef()} chosen={new Set([0])} onChosen={vi.fn()} saving={null} saved={null} error={null}
+    result={{ sessionId: 's', files: ['painted.3mf'], connectorParts: [], paintDifferences: [
+      { filament: 3, name: 'Dachrot', color: '#ff0000', previewMm2: 2202.4, appliedMm2: 805.4 },
+      { filament: 4, color: '#0000ff', previewMm2: 0, appliedMm2: 50 },
+    ] }} />);
+  const note = screen.getByRole('note');
+  expect(note).toHaveTextContent('Filament 3 · Dachrot: 1.397 mm²');
+  expect(note).toHaveTextContent('Vorschau 2.202,4 mm², übernommen 805,4 mm²');
+  expect(note).toHaveTextContent('Filament 4 · Blau: 50 mm²');
+  expect((note.querySelector('span') as HTMLElement).style.backgroundColor).toBe('rgb(255, 0, 0)');
+});
