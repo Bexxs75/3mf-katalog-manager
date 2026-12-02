@@ -17,6 +17,8 @@
 #![forbid(unsafe_code)]
 
 mod cap;
+#[cfg(any(feature = "manifold", test))]
+mod clearance;
 pub mod holes;
 pub mod kernel;
 #[cfg(feature = "manifold")]

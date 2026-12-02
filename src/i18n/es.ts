@@ -3145,6 +3145,7 @@ export const es: Translations = {
   splitLayerByIsland: "Cada isla de color en su propio archivo",
   splitLayerSmallIslands: "Dar las zonas de color diminutas al vecino",
   splitLayerAmsHint: "Con AMS u otra impresión multicolor no hace falta separar: el archivo pintado se imprime como una pieza con cambios de color. Separar compensa si imprimes cada color por separado y montas las piezas.",
+  splitWarnClearanceSkipped: "Se omitió la holgura en al menos un objeto porque el cálculo alcanzó su límite o no pudo crear un hueco válido. Estas piezas se separaron sin holgura; las piezas de color conservan sus dimensiones nominales. Comprueba el ajuste antes de imprimir.",
   splitWarnSmallMerged: "Los sólidos de color muy pequeños no se convirtieron en piezas; se quedaron con su vecino.",
   splitWarnThinParts: "Una pieza de color tiene zonas más finas que la pared mínima; la pieza indica en qué objeto. Si el modelo ya es así de fino ahí, ningún ajuste lo cambia. Si viene del borde del color, ayuda terminar la pintura en una arista en vez de pintar sobre ella.",
   splitWarnBaseInPieces: "La pieza base consta ahora de varios sólidos (por ejemplo, una chimenea que solo se apoyaba en el tejado). Están uno junto a otro en el archivo.",

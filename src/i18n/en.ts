@@ -3145,6 +3145,7 @@ export const en: Translations = {
   splitLayerByIsland: "Every colour island as its own file",
   splitLayerSmallIslands: "Give tiny colour areas to their neighbour",
   splitLayerAmsHint: "With an AMS or other multi-colour printing you need not separate: the painted file prints as one part with colour changes. Separating pays off when you print every colour on its own and assemble the parts.",
+  splitWarnClearanceSkipped: "Clearance was skipped for at least one object because the calculation reached its limit or could not produce a valid pocket. These parts were split without clearance; the colour parts retain their nominal size. Check the fit before printing.",
   splitWarnSmallMerged: "Very small colour solids did not become parts; they stayed with their neighbour.",
   splitWarnThinParts: "A colour part has spots thinner than the smallest wall; the part says in which object. Where the model itself is that thin, no setting changes it. Where it comes from the colour border, it helps to end the paint at an edge instead of painting over it.",
   splitWarnBaseInPieces: "The base part now consists of several solids (for example a chimney that only stood on the roof). They lie next to each other in the file.",

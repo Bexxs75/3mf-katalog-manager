@@ -549,7 +549,7 @@ fn layer_play_limits_are_checked_even_without_manifold() {
 
 #[cfg(feature = "manifold")]
 #[test]
-fn layer_play_reports_work_limit_without_exporting_parts() {
+fn layer_play_handles_more_than_1024_surface_directions() {
     let dir = TestDir::new("layer-play-work-limit");
     let mut mesh = splitter_testkit::models::icosphere(10.0, 4);
     mesh.tri_attr = (0..mesh.triangles.len())
@@ -562,16 +562,43 @@ fn layer_play_reports_work_limit_without_exporting_parts() {
         })
         .collect();
     let original = fixture(&dir, &mesh, false);
-    let error = split_value(
-        &dir,
-        json!({
-            "method": "layer", "lateralClearanceMm": 0.15, "depthClearanceMm": 0.15
-        }),
+    // This geometry can exceed GatedInput's 10 s wait; exercise the real operation without
+    // manufacturing stdin EOF (which correctly cancels running work).
+    let out = Out {
+        writer: Arc::new(Mutex::new(Box::new(Shared::default()))),
+        broken: Arc::new(AtomicBool::new(false)),
+    };
+    let mut progress = ProgressSink {
+        out: &out,
+        id: 2,
+        stage: "read",
+        last: None,
+    };
+    let mut args = split_args(&dir);
+    args["method"] = json!("layer");
+    args["lateralClearanceMm"] = json!(0.15);
+    args["depthClearanceMm"] = json!(0.15);
+    let result: ColorSplitResult = serde_json::from_value(
+        crate::ops_colorsplit::split(
+            serde_json::from_value(args).unwrap(),
+            DEFAULT_MAX_FILE_BYTES,
+            &AtomicBool::new(false),
+            &mut progress,
+        )
+        .unwrap(),
     )
-    .unwrap_err();
-    assert_eq!(error.detail.as_deref(), Some("color_layer_too_many"));
-    assert!(error.params["reason"].contains("local directions"));
-    assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+    .unwrap();
+    assert!(result.parts.len() >= 2);
+    assert!(result.parts.iter().all(|p| p.watertight));
+    assert!(std::fs::read_dir(dir.0.join("out")).unwrap().count() >= 2);
+    if result.warnings.iter().any(|w| w == "clearance_skipped") {
+        assert!(result
+            .warning_details
+            .iter()
+            .any(|w| w.code == "clearance_skipped" && !w.reason.is_empty()));
+    } else {
+        assert!(total_volume(&result) < mesh.signed_volume() - 0.1);
+    }
     assert_eq!(std::fs::read(dir.0.join("input.3mf")).unwrap(), original);
 }
 

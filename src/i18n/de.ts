@@ -3145,6 +3145,7 @@ export const de: Translations = {
   splitLayerByIsland: "Jede Farbinsel als eigene Datei",
   splitLayerSmallIslands: "Winzige Farbflächen dem Nachbarn geben",
   splitLayerAmsHint: "Mit AMS oder anderem Mehrfarbdruck musst du nicht trennen: Die bemalte Datei druckt als ein Teil mit Farbwechseln. Trennen lohnt sich, wenn du jede Farbe einzeln druckst und die Teile zusammensetzt.",
+  splitWarnClearanceSkipped: "Das Passungsspiel wurde für mindestens ein Objekt ausgelassen, weil die Berechnung ihre Grenze erreicht hat oder keine gültige Tasche erzeugen konnte. Diese Teile wurden ohne Spiel getrennt; die Farbteile behalten ihr Nennmaß. Prüfe die Passung vor dem Druck.",
   splitWarnSmallMerged: "Sehr kleine Farbkörper wurden kein eigenes Teil; sie blieben beim Nachbarn.",
   splitWarnThinParts: "Ein Farbteil hat Stellen, die dünner sind als die kleinste Wand; beim Teil steht, in welchem Objekt. Ist das Modell dort selbst so dünn, ändert keine Einstellung etwas. Liegt es an der Farbgrenze, hilft es, die Bemalung an einer Kante enden zu lassen statt über sie hinweg.",
   splitWarnBaseInPieces: "Das Grundteil besteht jetzt aus mehreren Körpern (zum Beispiel ein Schornstein, der nur auf dem Dach stand). Sie liegen nebeneinander in der Datei.",

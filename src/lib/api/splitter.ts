@@ -253,7 +253,8 @@ export interface SplitOpResults {
    * `modelThinAreaMm2` is the share of `thinAreaMm2` where the model itself is that thin. */
   color_split: { runId: string; parts: { file: string; partId: string; objectId: number; objectName?: string; filament: number; color?: string; name?: string; caps?: CapInfo[];
     volumeMm3?: number; role?: 'base' | 'color'; solids?: number; minThicknessMm?: number; thinAreaMm2?: number; modelThinAreaMm2?: number }[];
-    cuts: { cutId: string; partA: string; partsB: string[] }[]; warnings: string[]; mergedSmall?: number };
+    cuts: { cutId: string; partA: string; partsB: string[] }[]; warnings: string[];
+    warningDetails?: { code: string; objectId: number; reason: string }[]; mergedSmall?: number };
   smooth_paint: { runId: string; file: string; objects: { objectId: number }[] };
   paint_apply: { runId: string; file: string; objects: { objectId: number; triangles: number; filaments: { filament: number; areaMm2: number }[] }[];
     filaments: { filament: number; color: string }[]; warnings: string[] };

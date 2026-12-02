@@ -554,6 +554,7 @@ pub(crate) fn split(
         parts: Vec::new(),
         cuts: Vec::new(),
         warnings: Vec::new(),
+        warning_details: Vec::new(),
         merged_small: 0,
     };
     let mut output_parts = Vec::new();

@@ -3145,6 +3145,7 @@ export const fr: Translations = {
   splitLayerByIsland: "Chaque îlot de couleur dans son propre fichier",
   splitLayerSmallIslands: "Donner les zones de couleur minuscules au voisin",
   splitLayerAmsHint: "Avec un AMS ou une autre impression multicolore, inutile de séparer : le fichier peint s’imprime en une pièce avec changements de couleur. Séparer vaut la peine si vous imprimez chaque couleur à part et assemblez les pièces.",
+  splitWarnClearanceSkipped: "Le jeu a été omis pour au moins un objet : le calcul a atteint sa limite ou n’a pas pu créer un logement valide. Ces pièces ont été séparées sans jeu ; les pièces colorées conservent leurs dimensions nominales. Vérifiez l’ajustement avant l’impression.",
   splitWarnSmallMerged: "Les très petits volumes de couleur ne sont pas devenus des pièces ; ils sont restés avec leur voisin.",
   splitWarnThinParts: "Une pièce de couleur a des endroits plus minces que la paroi minimale ; la pièce indique dans quel objet. Si le modèle lui-même est aussi mince à cet endroit, aucun réglage n'y change rien. Si cela vient de la limite de couleur, il aide d'arrêter la peinture sur une arête au lieu de peindre par-dessus.",
   splitWarnBaseInPieces: "La pièce de base se compose maintenant de plusieurs volumes (par exemple une cheminée qui ne tenait que sur le toit). Ils sont côte à côte dans le fichier.",

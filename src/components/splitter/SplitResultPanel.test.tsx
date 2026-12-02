@@ -4,6 +4,22 @@ import { expect, it, vi } from 'vitest';
 import { SplitResultPanel } from './SplitResultPanel';
 import { show } from './testSupport';
 import { de } from '../../i18n/de';
+import { en } from '../../i18n/en';
+import { fr } from '../../i18n/fr';
+import { es } from '../../i18n/es';
+import { colorSplitResult } from './ColorSplitPanel';
+
+it('shows the no-clearance fallback warning from the engine and keeps its output selectable', () => {
+  const result = colorSplitResult({ sessionId: 's', files: ['part-01.3mf'], result: {
+    runId: 'r', parts: [], cuts: [], warnings: ['clearance_skipped'],
+    warningDetails: [{ code: 'clearance_skipped', objectId: 42, reason: 'face_limit' }],
+  } })!;
+  show(<SplitResultPanel headingRef={createRef()} result={result} chosen={new Set([0])}
+    onChosen={vi.fn()} saving={null} saved={null} error={null} />);
+  expect(screen.getByRole('note')).toHaveTextContent(de.splitWarnClearanceSkipped);
+  expect(screen.getByRole('checkbox')).toBeChecked();
+  for (const language of [de, en, fr, es]) expect(language.splitWarnClearanceSkipped.length).toBeGreaterThan(30);
+});
 
 it('uses files order for selection and does not fabricate mesh statistics', () => {
   const onChosen = vi.fn();

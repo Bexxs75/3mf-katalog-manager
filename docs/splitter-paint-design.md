@@ -547,37 +547,62 @@ Die Engine meldet `color_split.layer_clearance` nur mit Manifold. Die Oberfläch
 sendet die Felder nur bei dieser Fähigkeit, sowohl im Farbteilen-Werkzeug als auch nach dem
 Bemalen. Die vorhandene Patch-/Interlock-Trennung bleibt unverändert.
 
-**Ableitung und Geometrie:** Die Tasche im Grundteil wird erweitert. Ein Verkleinern der
-Farbteile könnte dünne Dachschalen und Details entfernen; die nominelle Farbschicht bleibt
-hier erhalten. Zuerst wird wie bisher entschieden, welche Farbkörper groß genug sind.
-Die bereits für den Nennschnitt gebauten Farbprismen werden nach ihrer lokalen Normalen
-gebündelt und wiederverwendet. Je Richtungsgruppe wird die Vereinigung **einmal** mit dem
-behaltenen Farbvolumen geschnitten; verworfene Farbkrümel erzeugen weiterhin keine Taschen.
-`as_original().simplify(0.0)` entfernt danach redundante planare Unterteilungen des
-Taschenwerkzeugs innerhalb der numerischen Manifold-Toleranz. Es gibt keine vom Spiel
-abhängige Vergröberung und keine Vereinfachung des behaltenen Farbteils.
+**Ableitung und Geometrie (Runde 3):** Nur die Tasche im Grundteil wird erweitert. Die
+Nennprismen und ihre Vereinigung werden unabhängig vom Spiel identisch berechnet; das
+behaltene Farbteil wird weder skaliert noch vereinfacht. Verworfene Farbkrümel erzeugen
+keine Taschen.
 
-Erst die verbleibenden Dreiecksflächen werden erweitert: seitlich in der lokalen
-Tangentialebene, in der Tiefe entlang der nach innen gerichteten Normalen. Das seitliche
-Profil bleibt ein umschriebenes regelmäßiges 16-Eck: mindestens das gewählte Maß, höchstens
-1,96 % mehr (bei 1 mm höchstens etwa 0,020 mm zusätzlich). Jede Gruppe übernimmt die
-Tangentenrichtung ihres ersten Quelldreiecks; die numerische Gruppierung rundet nur die
-Normalenkomponenten auf 1e-9. Die daraus mögliche Richtungsabweichung liegt unter 2e-9 rad
-(zusätzlich zur numerischen Geometrietoleranz), nicht bei einem sichtbaren Winkelraster.
-Die Sweeps werden in Paketen von höchstens 64 Hüllen ausgewertet und anschließend mit dem
-behaltenen Farbvolumen vereinigt. Es wird keine konvexe Hülle um einen ganzen Farbkörper
-gebildet: konkave Aussparungen, Löcher und getrennte Inseln bleiben erhalten. Mathematische
-Grundlage ist, dass sich die Minkowski-Erweiterung mit demselben lokalen Profil über eine
-Vereinigung verteilt. So entfallen wiederholte Schnitte und Sweeps jeder ursprünglichen
-planaren Unterteilung. Die vereinigten Werkzeuge werden ausschließlich vom Grundteil
-abgezogen; Farbteile schneiden sich gegenseitig kein Material weg. Die Richtungen folgen
-auch gedrehten Modellen, es handelt sich nicht um globales XY-/Z-Spiel.
+Die Normalen werden deterministisch in der Reihenfolge der Quelldreiecke klassifiziert:
+eine Normale kommt in den ersten Cluster, dessen **fester** Repräsentant höchstens 5°
+abweicht. Andernfalls entsteht ein neuer Cluster. Der Repräsentant wandert nicht mit;
+Nachbarschaftsketten können die Winkeltoleranz daher nicht aufsummieren. Je Cluster wird
+die Vereinigung seiner unveränderten Prismen einmal mit dem behaltenen Farbvolumen
+geschnitten. Erst das Taschenwerkzeug verliert mit `as_original().simplify(0.0)` seine
+Flächenherkunft und redundanten planaren Unterteilungen. Bei mehr als 512 Restdreiecken
+folgt `simplify(t)` mit `t = 0,05 × kleinstes positives Spielmaß` (bei 0,15/0,15 also
+0,0075 mm). Manifolds Vertrag begrenzt die Flächenbewegung auf diese Toleranz und erhält
+eine Teilmenge der ursprünglichen Ecken. Die Toleranz wird **zusätzlich** in jeder Richtung
+aufgeschlagen, damit die Vereinfachung kein angefordertes Spiel unterschreitet.
 
-Das tatsächlich entfernte Grundteilvolumen wird als `LayerSplit::clearance_volume` erfasst.
-Die Engine prüft `Summe(Teilvolumen) + Spielvolumen = Eingangsvolumen` innerhalb der bisherigen
-Staubtoleranz (0,1 %, mindestens 0,5 mm³) und bei aktivem Spiel zusätzlich die Wasserdichtigkeit
-aller ausgegebenen Teile. Ein vollständig entferntes Grundteil oder ungültiges Volumen bricht
-ab. Die Tiefen-/Wandmessung und die vorhandene Plattenanordnung laufen auf der neuen Geometrie.
+**Konservative Zugabe:** Für seitliches Spiel `L`, Tiefenspiel `D`, tatsächliche maximale
+Clusterabweichung `θ ≤ 5°` und Vereinfachungstoleranz `t` umschreibt das lokale Profil den
+Zylinder mit Radius `L + D·sin(θ) + t` und axialem Intervall
+`[−D − L·sin(θ) − t, L·sin(θ) + t]`. Die seitliche Kontur ist ein umschriebenes regelmäßiges
+16-Eck mit Außenradius `R = (L + D·sin(θ) + t) / cos(π/16)`; das enthält das gewünschte
+Kreisprofil samt Tiefenstrecke **jeder** enthaltenen Originalnormalen. Der zusätzliche
+axiale Anteil ist nötig, wenn eine seitliche Bewegung bezüglich einer anderen
+Cluster-Normalen auch eine Tiefenkomponente besitzt. Auch bei nur einem positiven
+Spielparameter wird dieser Anteil berücksichtigt.
+
+Für einen exakt planaren, nicht vergröberten Cluster bleibt die alte Grenze erhalten:
+seitlich höchstens 1,96 % zusätzlich, in der Tiefe exakt das angeforderte Maß.
+Bei gekrümmten Clustern gilt stattdessen folgende konservative absolute Obergrenze für
+den Abstand zur idealen lokalen Erweiterung (Hausdorff-Abstand, zuzüglich numerischer
+Manifold-Toleranz):
+
+`E ≤ 2·sin(θ/2)·sqrt(L²+D²) + sqrt((R−L)²+(L·sin(θ)+t)²) + t`.
+
+Bei 0,15/0,15 mm, 5° und 0,0075 mm Vereinfachung sind das höchstens **0,0576 mm** zusätzliche
+Zugabe. Das ist eine obere Schranke, keine pauschale Zugabe auf jeden Spalt. Der alte
+1,96-%-Wert gilt ausdrücklich nicht für diese gekrümmten/vergröberten Cluster. Reine
+Rust-Tests prüfen die Einhüllung und Obergrenze über Stützfunktionen für seitliches,
+axiales und kombiniertes Spiel sowie verschiedene Originalnormalen und Suchrichtungen.
+
+Die Sweeps werden weiterhin in Paketen von höchstens 64 Hüllen vereinigt. Eine räumliche
+Hierarchie über den Dreiecks-Hüllboxen des Grundteils verwirft vorher diejenigen Sweeps,
+deren Hüllbox die Grundteiloberfläche nicht erreicht. Ihre Ausgangsecken gehören zum
+behaltenen Farbvolumen; ohne eine Grundteilgrenze in der Sweep-Hüllbox liegt darin auch
+kein abzutragendes Grundteilmaterial. Die Vorprüfung darf zusätzliche Sweeps zulassen,
+aber keine mögliche Berührung verwerfen. Insbesondere entfallen viele Sweeps der äußeren
+Dachoberfläche. Es entsteht keine konvexe Hülle um eine ganze Farbe: Löcher, Aussparungen
+und getrennte Inseln werden nicht überbrückt, soweit sie größer als die begrenzte Zugabe
+sind. Zwischen zwei Farbteilen wird kein Material entfernt.
+
+Das tatsächlich entfernte Grundteilvolumen steht in `LayerSplit::clearance_volume`.
+Die Engine prüft `Summe(Teilvolumen) + Spielvolumen = Eingangsvolumen` innerhalb der
+bestehenden Staubtoleranz (0,1 %, mindestens 0,5 mm³) und bei angefordertem Spiel die
+Wasserdichtigkeit aller ausgegebenen Teile. Die Wandmessung und Plattenanordnung laufen
+auf der Ergebnisgeometrie.
 
 **Bewusste Grenze beim Spiel:** Kleine beim Schnitt entstandene Grundteilreste werden bei
 aktivem Spiel nicht mehr an die erste Farbe angehängt. Außerhalb der bemalten Prismen fehlt
@@ -591,42 +616,59 @@ nach der Reduktion vor allem von der Zahl verschiedener Richtungen und
 verbleibender Kanten ab, nicht nur von der Zahl der Eingangsunterteilungen. Stark gekrümmte
 oder sehr zerklüftete Stücke können deshalb die folgenden Grenzen erreichen.
 
-**Arbeitsgrenzen und Abbruch (Runde 2):** Zusätzlich zur bestehenden Grenze von 250.000
-bemalten Dreiecken gilt bei Spiel je Farbe: höchstens 1.024 Richtungsgruppen und insgesamt
-4.096 verbleibende Sweep-Dreiecke nach der planaren Reduktion. Überschreitungen liefern
-`KernelError::ResourceLimit` mit Zahl, Grenze und Abhilfe (Modell vereinfachen oder Spiel
-auf 0 setzen); es wird nicht still gröber gerechnet. Die Engine erhält den Grund als
-`reason` beim bestehenden Fehler `color_layer_too_many`. Dessen Text in de/en/fr/es nennt
-jetzt das Rechenbudget und mögliche Abhilfen, statt jeden Abbruch als zu viele bemalte
-Dreiecke zu erklären. Bis dahin werden keine Ergebnisdateien geschrieben.
+**Arbeitsgrenzen und Rückfall (Runde 3):** Zusätzlich zur bestehenden Grenze von 250.000
+bemalten Dreiecken gilt je Farbe: höchstens 1.024 **Cluster** und 32.768 tatsächlich
+benötigte Sweep-Dreiecke nach Reduktion und räumlicher Vorprüfung. Die gesamte
+Taschenphase je Objekt hat ein eigenes Budget von 90 s und einen eigenen
+`ExecutionContext`. Der gesamte Layer-Aufruf erhält bei Spiel 270 s, bei 0/0 weiterhin
+180 s. Das zusätzliche Budget verhindert, dass die Taschenphase die Zeit für die
+anschließende Ausgabe ohne Spiel verbraucht.
 
-Die Engine reicht ihr echtes Cancel-Flag (einschließlich stdin-EOF) an den Kernel weiter.
-Prismenaufbau, Sweep-Schleifen, Farbwechsel und Wandmessung prüfen es während der Arbeit.
-Ein Watchdog kontrolliert alle 50 ms Cancel sowie ein Zeitbudget von 180 s pro Objekt für
-den gesamten Layer-Aufruf, auch bei 0/0. Er setzt zusätzlich Manifolds `ExecutionContext`;
-Boolean-Bäume werden ausdrücklich mit diesem Kontext ausgewertet. Das erreicht auch eine
-laufende Union, statt erst nach Rückkehr in die Engine `cancelled` zu melden. Abbruch und
-Budgetüberschreitung bleiben verschiedene Fehler; der Watchdog wird bei Rückkehr beendet.
-**Grenze:** Die Zeitgrenze ist kooperativ, kein hartes Prozess-Timeout. Einzelne native
-Operationen ohne Kontextprüfung (z. B. Hüllenbau, Vereinfachung, Mesh-Konvertierung) müssen
-noch zurückkehren; auch C++-Booleans reagieren an ihren Abbruchpunkten.
+Bei Cluster-/Sweep-Grenze oder Taschen-Timeout werden **alle** Taschenänderungen dieses
+Objekts verworfen. Auch ein fehlgeschlagenes Taschen-Boolean, ungültiges Abtragsvolumen
+oder vollständig entferntes Grundteil führt zu diesem Rückfall. Die vollständige
+spaltfreie Trennung einschließlich der ursprünglichen Krümelzuordnung wird ausgegeben;
+`clearance_volume` ist dann null. Andere Objekte dürfen ihr Spiel behalten. Fehler des
+Nennschnitts selbst sind davon nicht verdeckt.
 
-**Leistungsnachweis:** `dense_wavy_layer_with_play` erzeugt ohne echte Datei einen geschlossenen,
-gewellten Körper mit 20.000 bemalten Dreiecken (120.000 insgesamt), führt die vollständige
-Layer-Trennung mit 0/0 und 0,15/0,15 mm aus und prüft unverändertes Farbvolumen, Volumenbilanz
-und Wasserdichtigkeit. Der Test ist wegen seiner Zeitmessung standardmäßig ignoriert und
-fordert beim manuellen Debug-Lauf weniger als 60 s für den Lauf mit Spiel:
+Das Ergebnis enthält `warnings: ["clearance_skipped", ...]` und ergänzend
+`warningDetails: [{code: "clearance_skipped", objectId: ..., reason: ...}]`.
+Stabile Gründe sind `direction_limit`, `face_limit`, `time_limit`, `geometry_failed` und
+`invalid_pocket`. Das optionale Feld ist rückwärtskompatibel; alte Ergebnisse ohne dieses
+Feld bleiben lesbar. Die bestehende Ergebnisliste zeigt den Hinweis in de/en/fr/es und
+nennt ausdrücklich die Trennung ohne Spiel und die erforderliche Passungsprüfung.
+Der Grund bleibt zusätzlich maschinenlesbar dem betroffenen Objekt zugeordnet.
+
+Cancel (einschließlich stdin-EOF) bleibt ein echter Abbruch und wird **nie** in einen
+Rückfall umgedeutet. Prismen-, Cluster-, Baumaufbau-, Sweep- und Messschleifen prüfen das
+Flag; Watchdogs kontrollieren es alle 50 ms und reichen Cancel sowie Timeout an die
+C++-Booleans weiter. Ein abgelaufener Taschenkontext wird nicht für Nenngeometrie oder
+Wandmessung weiterverwendet. Die Grenzen sind kooperativ: einzelne native Hüllen,
+Vereinfachungen und Mesh-Konvertierungen müssen noch zurückkehren; es gibt kein hartes
+Prozess-Timeout innerhalb einer solchen Operation.
+
+**Leistungsnachweis:** `dense_wavy_layer_with_play` erzeugt einen in zwei Achsen gewellten,
+geschlossenen Körper mit 20.000 bemalten Dreiecken (120.000 insgesamt) und prüft explizit
+mehr als 1.024 unterschiedliche Normalen. Der vollständige Lauf mit 0/0 und 0,15/0,15 mm
+prüft unverändertes Farbvolumen, positiven Spielabtrag **ohne Rückfall**, Volumenbilanz
+und Wasserdichtigkeit. Der standardmäßig ignorierte Test fordert im Debug-Lauf < 60 s:
 
 ```bash
 cargo test -p splitter-kernel --features manifold --lib \
   dense_wavy_layer_with_play -- --ignored --nocapture
 ```
 
-Weitere Regressionstests prüfen Löcher und konkave Aussparungen, Abbruch während des
-Prismenaufbaus, die Watchdog-Weitergabe von Cancel/Timeout, die Sweep-Grenze und einen
-Engine-Abbruch wegen zu vieler Richtungen ohne Ergebnisdateien. Die bisherigen Spieltests
-bleiben bestehen. Das Ziel von höchstens etwa 2× für die vollständige Dachdatei ist erst
-mit dieser echten Datei abnehmbar; der synthetische 60-s-Test beweist dieses Verhältnis nicht.
+Ohne Manifold laufen Tests einer dichten Kugelkappe mit mehr als 1.024 Normalen,
+Winkel-/Spielgrenzen, räumlicher Vorprüfung sowie Warnungsserialisierung. Manifold-Tests
+prüfen außerdem den unveränderten Nennschnitt bei erzwungenem Cluster-, Flächen- und
+Zeitlimit, Löcher und konkave Aussparungen, Cancel während des Prismenaufbaus und die
+Watchdogs. Ein Engine-Test exportiert eine bemalte Kugel mit mehr als 1.024 Richtungen
+und prüft geschlossene Dateien oder den expliziten Rückfall mit Grund; sein Direktaufruf
+verhindert das künstliche Cancel des bisherigen 10-s-stdin-Testgatters.
+
+Das 2×-Ziel der echten Dachdatei bleibt ein eigenes Abnahmekriterium; ein bestandener
+synthetischer 60-s-Test belegt dieses Verhältnis nicht. Die unabhängigen Messwerte und
+Slicer-Abnahme bleiben **von Claude nachzutragen**.
 
 | Messung für die Abnahme | Ergebnis |
 | --- | --- |
@@ -723,3 +765,17 @@ Nur diese Testumgebung wird angepasst, keine Dependency und kein ursprünglicher
 Die abschließenden Ausgaben und die synthetischen Beobachtungen stehen im Übergabebericht;
 die obigen Abnahmemesswerte bleiben von Claude nachzutragen. Kein Commit, Push oder
 Veröffentlichen gemäß aktuellem Auftrag, der den Commit-Schritt im eingefrorenen Plan ersetzt.
+
+**Runde 3, lokaler Nachweis und offene Abnahme:** Der eingefrorene Auftrag `spec3.md` hat
+SHA-256 `1cfea5635b95bf25dc8968465c8f271caaf3f0cad874ac97de586dd264c58a3b`.
+Mit den vorgebauten Manifold-Bibliotheken waren native Geometrie- und Leistungstests
+sowie ein vollständiger Vergleichslauf der Dachkopie und eine EOF-Abbruchprobe möglich.
+Die vorläufigen Zeiten, Befehle und Ausgaben stehen im Arbeitsbericht. Die eigentliche
+Abnahmetabelle bleibt wie beauftragt **von Claude nachzutragen**.
+
+**Offene Zielabweichung:** Das 2×-Laufzeitziel wurde im lokalen nativen Debug-Vergleich
+nicht erreicht. Der Lauf mit Spiel lieferte alle Teile ohne `clearance_skipped`-Rückfall.
+Vorgeschlagene Abweichung zur Prüfung: den funktionierenden, begrenzten Spielweg und den
+expliziten Rückfall getrennt von einer noch offenen 2×-Leistungsabnahme bewerten. Der
+Rückfall wird nicht als erfolgreicher Spielnachweis gezählt. Release-/Docker-Vergleich,
+Slicer-Prüfung und die unabhängige Bewertung sind weiterhin offen.

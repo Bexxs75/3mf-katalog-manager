@@ -3187,6 +3187,7 @@ export interface Translations {
   splitLayerByIsland: string;
   splitLayerSmallIslands: string;
   splitLayerAmsHint: string;
+  splitWarnClearanceSkipped: string;
   splitWarnSmallMerged: string;
   splitWarnThinParts: string;
   splitWarnBaseInPieces: string;

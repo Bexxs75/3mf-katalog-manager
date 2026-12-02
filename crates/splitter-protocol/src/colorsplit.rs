@@ -236,9 +236,19 @@ pub struct ColorSplitResult {
     pub parts: Vec<ColorPartInfo>,
     pub cuts: Vec<ColorCutInfo>,
     pub warnings: Vec<String>,
+    /// Optional context for warning codes; old clients can still read `warnings`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warning_details: Vec<ColorSplitWarning>,
     /// `method: "layer"`: small solids that were given to a neighbour instead of becoming parts.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub merged_small: usize,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColorSplitWarning {
+    pub code: String,
+    pub object_id: u32,
+    pub reason: String,
 }
 fn is_zero(n: &usize) -> bool {
     *n == 0

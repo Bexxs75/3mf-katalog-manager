@@ -12,6 +12,7 @@ import { fileResult, OperationStatus, useSplitOperation, type TextKey, type Tool
 
 // What the engine reports about a finished split, in the user's words; unknown codes are not shown.
 const warningTexts: Record<string, TextKey> = {
+  clearance_skipped: 'splitWarnClearanceSkipped',
   mixed_parts: 'splitWarnMixed', unsplit_component: 'splitWarnMixed', flat_parts_dropped: 'splitWarnFlatDropped',
   empty_shells_dropped: 'splitWarnEmptyDropped', inlay_refused: 'splitWarnInlayRefused',
   small_parts_merged: 'splitWarnSmallMerged', thin_parts: 'splitWarnThinParts', base_in_pieces: 'splitWarnBaseInPieces', small_islands_merged: 'splitWarnIslandsMerged',

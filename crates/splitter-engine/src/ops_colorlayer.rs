@@ -8,6 +8,42 @@ use serde_json::Value;
 use splitter_protocol::*;
 use std::sync::atomic::AtomicBool;
 
+#[cfg(any(feature = "manifold", test))]
+fn clearance_warning(result: &mut ColorSplitResult, object_id: u32, reason: &str) {
+    result.warnings.push("clearance_skipped".into());
+    result.warning_details.push(ColorSplitWarning {
+        code: "clearance_skipped".into(),
+        object_id,
+        reason: reason.into(),
+    });
+}
+
+#[cfg(test)]
+mod warning_tests {
+    use super::*;
+
+    #[test]
+    fn clearance_warning_keeps_old_results_readable_and_exposes_the_reason() {
+        let mut result: ColorSplitResult = serde_json::from_value(serde_json::json!({
+            "runId": "r", "parts": [], "cuts": [], "warnings": []
+        }))
+        .unwrap();
+        assert!(serde_json::to_value(&result)
+            .unwrap()
+            .get("warningDetails")
+            .is_none());
+        clearance_warning(&mut result, 42, "face_limit");
+        let wire = serde_json::to_value(result).unwrap();
+        assert_eq!(wire["warnings"], serde_json::json!(["clearance_skipped"]));
+        assert_eq!(
+            wire["warningDetails"],
+            serde_json::json!([
+                { "code": "clearance_skipped", "objectId": 42, "reason": "face_limit" }
+            ])
+        );
+    }
+}
+
 #[cfg(not(feature = "manifold"))]
 pub(crate) fn split(
     _args: ColorSplitArgs,
@@ -118,6 +154,7 @@ mod with_kernel {
             parts: Vec::new(),
             cuts: Vec::new(),
             warnings: Vec::new(),
+            warning_details: Vec::new(),
             merged_small: 0,
         };
         let mut output_parts = Vec::new();
@@ -165,6 +202,9 @@ mod with_kernel {
                         }
                     })?;
                 jobs::check_cancel(cancel)?;
+                if let Some(reason) = split.clearance_skipped {
+                    clearance_warning(&mut result, object.object_id, reason);
+                }
                 let total: f64 = split.parts.iter().map(|p| p.volume).sum();
                 // Account for measured pocket material as well as numerical dust.
                 if (total + split.clearance_volume - split.input_volume).abs()
