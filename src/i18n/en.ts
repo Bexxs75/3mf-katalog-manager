@@ -3158,7 +3158,7 @@ export const en: Translations = {
   splitPartThinModel: "the model itself is that thin there",
   splitPartThinCut: "at the colour border, e.g. where the paint goes over an edge",
   splitterErrColorLayersTooSmall: "All colour areas are too small for a part of their own. Lower the limit for tiny solids or paint larger areas.",
-  splitterErrColorLayerTooMany: "The painted area has too many triangles for the colour layer. Simplify the model first.",
+  splitterErrColorLayerTooMany: "The colour layer or clearance exceeds the work budget. Simplify the model, select fewer colours or set clearance to 0 mm.",
   splitPaintDiffers: "The applied painting differs from the preview. Look at the result and repaint where needed.",
   splitColorsAfterPaint: "Split by colours",
   splitColorsAfterPaintHint: "You can save the painted file as it is (for multi-colour printing) or split it into printable colour parts right away.",

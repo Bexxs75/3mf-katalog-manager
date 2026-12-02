@@ -21,8 +21,13 @@
 //! new inner faces carry the colour of their part and [`FaceTag::NEW_CAP`].
 
 use std::collections::BTreeMap;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
+use std::time::{Duration, Instant};
 
-use manifold_csg::Manifold;
+use manifold_csg::{ExecutionContext, Manifold};
 use splitter_mesh::math::{add, cross, dot, length, normalize, scale, sub, Vec3};
 use splitter_mesh::Mesh;
 
@@ -121,6 +126,57 @@ const OUTSIDE: f64 = 0.02;
 const THICKNESS_SAMPLES: usize = 6000;
 /// Rays for the thickness end here, mm.
 const THICKNESS_REACH: f64 = 60.0;
+const MAX_LAYER_TIME: Duration = Duration::from_secs(180);
+const MAX_POCKET_DIRECTIONS: usize = 1024;
+const MAX_POCKET_FACES: usize = 4096;
+const SWEEP_BATCH: usize = 64;
+
+/// A watchdog also reaches lazy C++ booleans; checking only Rust loops cannot stop a union.
+struct LayerWork<'a> {
+    cancel: &'a AtomicBool,
+    started: Instant,
+    budget: Duration,
+    context: ExecutionContext,
+}
+
+impl LayerWork<'_> {
+    fn check(&self) -> Result<(), KernelError> {
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(KernelError::Cancelled);
+        }
+        if self.started.elapsed() >= self.budget {
+            return Err(KernelError::ResourceLimit(format!(
+                "colour layer exceeded {} seconds; simplify the model or split fewer colours",
+                self.budget.as_secs()
+            )));
+        }
+        Ok(())
+    }
+
+    fn eval(&self, m: Manifold) -> Result<Manifold, KernelError> {
+        self.check()?;
+        let m = m.with_context(&self.context);
+        let status = m.status();
+        self.check()?;
+        status.map_err(failed)?;
+        Ok(m)
+    }
+
+    fn union(&self, bodies: &[Manifold]) -> Result<Manifold, KernelError> {
+        self.eval(Manifold::batch_union(bodies))
+    }
+}
+
+struct DirectedTool {
+    normal: Vec3,
+    tangent: Vec3,
+    body: Manifold,
+}
+
+struct LayerTool {
+    body: Manifold,
+    directions: Vec<DirectedTool>,
+}
 
 fn failed(e: impl std::fmt::Display) -> KernelError {
     KernelError::Failed(format!("{e}"))
@@ -161,7 +217,13 @@ fn first_hit(m: &Manifold, origin: Vec3, direction: Vec3, reach: f64) -> Option<
 /// Wall thickness of part `m` (mesh `piece`), measured on its largest faces. `model` is the whole
 /// model: a thin spot on the model's own surface where the model is just as thin there counts
 /// into [`Thickness::model_thin_area`].
-fn measure(m: &Manifold, piece: &Piece, model: &Manifold, min_wall: f64) -> Thickness {
+fn measure(
+    m: &Manifold,
+    piece: &Piece,
+    model: &Manifold,
+    min_wall: f64,
+    work: &LayerWork<'_>,
+) -> Result<Thickness, KernelError> {
     let mesh = &piece.mesh;
     let mut order: Vec<(f64, usize)> = (0..mesh.triangles.len())
         .map(|t| (mesh.triangle_area(t), t))
@@ -172,6 +234,7 @@ fn measure(m: &Manifold, piece: &Piece, model: &Manifold, min_wall: f64) -> Thic
     let mut samples: Vec<(f64, f64)> = Vec::with_capacity(order.len());
     let mut model_thin_area = 0.0;
     for (area, t) in order {
+        work.check()?;
         let [a, b, c] = mesh.corners(t);
         let n = normalize(cross(sub(b, a), sub(c, a)));
         if length(n) < 0.5 {
@@ -191,7 +254,7 @@ fn measure(m: &Manifold, piece: &Piece, model: &Manifold, min_wall: f64) -> Thic
     }
     let measured_area: f64 = samples.iter().map(|s| s.1).sum();
     if samples.is_empty() || measured_area <= 0.0 {
-        return Thickness::default();
+        return Ok(Thickness::default());
     }
     samples.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut seen = 0.0;
@@ -203,7 +266,7 @@ fn measure(m: &Manifold, piece: &Piece, model: &Manifold, min_wall: f64) -> Thic
             break;
         }
     }
-    Thickness {
+    Ok(Thickness {
         thinnest,
         thin_area: samples
             .iter()
@@ -212,7 +275,7 @@ fn measure(m: &Manifold, piece: &Piece, model: &Manifold, min_wall: f64) -> Thic
             .sum(),
         measured_area,
         model_thin_area,
-    }
+    })
 }
 
 /// The tool of one colour: the painted triangles, thickened into the body.
@@ -228,8 +291,8 @@ fn tool(
     triangles: &[u32],
     cfg: &LayerConfig,
     through: &mut usize,
-    clearance_for: Option<&Manifold>,
-) -> Result<Manifold, KernelError> {
+    work: &LayerWork<'_>,
+) -> Result<LayerTool, KernelError> {
     struct Corner {
         sum: Vec3,
         /// Smallest share of the smoothed normal along an adjoining face normal.
@@ -241,6 +304,7 @@ fn tool(
     let mut depths = Vec::with_capacity(triangles.len());
     let mut corner: BTreeMap<u32, Corner> = BTreeMap::new();
     for &t in triangles {
+        work.check()?;
         let corners = mesh.corners(t as usize);
         let weighted = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
         let n = normalize(weighted);
@@ -273,6 +337,7 @@ fn tool(
         depths.push(depth);
     }
     for (&t, &n) in triangles.iter().zip(&normals) {
+        work.check()?;
         if length(n) < 0.5 {
             continue;
         }
@@ -281,8 +346,11 @@ fn tool(
             c.lean = c.lean.min(dot(normalize(c.sum), n));
         }
     }
+    let clearance = cfg.lateral_clearance > 0.0 || cfg.depth_clearance > 0.0;
     let mut bodies = Vec::with_capacity(triangles.len());
+    let mut groups: BTreeMap<[i64; 3], (Vec3, Vec3, Vec<Manifold>)> = BTreeMap::new();
     for ((&t, &n), &depth) in triangles.iter().zip(&normals).zip(&depths) {
+        work.check()?;
         if length(n) < 0.5 {
             continue; // no area, nothing under it
         }
@@ -307,54 +375,106 @@ fn tool(
         }
         let body = Manifold::hull_pts(&points);
         if !body.is_empty() && body.volume() > 0.0 {
-            if let Some(kept) = clearance_for {
-                // Expand only material that became a colour part, never rejected crumbs or
-                // another colour inside this prism. Sweeping faces preserves concave solids.
-                let clip = kept.intersection(&body);
-                clip.status().map_err(failed)?;
-                let piece = from_manifold(&clip, &Default::default())?;
-                let u = normalize(sub(corners[1], corners[0]));
-                let v = cross(n, u);
-                let mut offsets = vec![[0.0; 3], scale(n, -cfg.depth_clearance)];
-                if cfg.lateral_clearance > 0.0 {
-                    // Circumscribed 16-gon: at least the requested play, at most 1.96% extra.
-                    let radius = cfg.lateral_clearance / (std::f64::consts::PI / 16.0).cos();
-                    for i in 0..16 {
-                        let angle = std::f64::consts::TAU * i as f64 / 16.0;
-                        let side = add(
-                            scale(u, radius * angle.cos()),
-                            scale(v, radius * angle.sin()),
-                        );
-                        offsets.push(side);
-                        offsets.push(sub(side, scale(n, cfg.depth_clearance)));
-                    }
-                }
-                for t in 0..piece.mesh.triangles.len() {
-                    let swept: Vec<Vec3> = piece
-                        .mesh
-                        .corners(t)
-                        .iter()
-                        .flat_map(|p| offsets.iter().map(move |d| add(*p, *d)))
-                        .collect();
-                    let sweep = Manifold::hull_pts(&swept);
-                    if !sweep.is_empty() && sweep.volume() > 0.0 {
-                        sweep.status().map_err(failed)?;
-                        bodies.push(sweep);
-                    }
+            if clearance {
+                // Only round normal noise, never positions: folds and concave gaps remain.
+                let key = n.map(|v| (v * 1e9).round() as i64);
+                let group = groups
+                    .entry(key)
+                    .or_insert_with(|| (n, normalize(sub(corners[1], corners[0])), Vec::new()));
+                group.2.push(body);
+                if groups.len() > MAX_POCKET_DIRECTIONS {
+                    return Err(KernelError::ResourceLimit(format!(
+                        "pocket has more than {MAX_POCKET_DIRECTIONS} local directions; simplify the model or use zero clearance"
+                    )));
                 }
             } else {
                 bodies.push(body);
             }
         }
     }
-    if bodies.is_empty() {
-        Ok(Manifold::empty())
-    } else {
-        // One mesh from here on, so flat stretches of the layer's bottom join into large faces.
-        let joined = Manifold::batch_union(&bodies).as_original();
-        joined.status().map_err(failed)?;
-        Ok(joined)
+    let mut directions = Vec::with_capacity(groups.len());
+    for (_, (normal, tangent, group)) in groups {
+        let body = work.union(&group)?.as_original();
+        bodies.push(body.clone());
+        directions.push(DirectedTool {
+            normal,
+            tangent,
+            body,
+        });
     }
+    let body = if bodies.is_empty() {
+        Manifold::empty()
+    } else {
+        work.union(&bodies)?.as_original()
+    };
+    work.check()?;
+    Ok(LayerTool { body, directions })
+}
+
+/// Dilation distributes over union: clip/sweep once per direction, not per source triangle.
+/// No hull of a whole colour solid: that would fill its concave gaps and holes.
+fn pocket(
+    directions: &[DirectedTool],
+    kept: &Manifold,
+    cfg: &LayerConfig,
+    work: &LayerWork<'_>,
+) -> Result<Manifold, KernelError> {
+    let mut batches = vec![kept.clone()];
+    let mut sweeps = Vec::with_capacity(SWEEP_BATCH);
+    let mut faces = 0;
+    for group in directions {
+        let clip = work.eval(kept.intersection(&group.body))?;
+        // Drop face provenance so coplanar subdivisions can disappear. Zero asks for only
+        // Manifold's numerical tolerance, not a clearance-dependent geometric approximation.
+        let clip = clip.as_original().simplify(0.0);
+        work.check()?;
+        faces += clip.num_tri();
+        if faces > MAX_POCKET_FACES {
+            return Err(KernelError::ResourceLimit(format!(
+                "pocket needs {faces} sweep faces (limit {MAX_POCKET_FACES}) after planar reduction; simplify the model or use zero clearance"
+            )));
+        }
+        let n = group.normal;
+        let u = group.tangent;
+        let v = cross(n, u);
+        let mut offsets = vec![[0.0; 3], scale(n, -cfg.depth_clearance)];
+        if cfg.lateral_clearance > 0.0 {
+            // Circumscribed 16-gon: at least the requested play, at most 1.96% extra.
+            let radius = cfg.lateral_clearance / (std::f64::consts::PI / 16.0).cos();
+            for i in 0..16 {
+                let angle = std::f64::consts::TAU * i as f64 / 16.0;
+                let side = add(
+                    scale(u, radius * angle.cos()),
+                    scale(v, radius * angle.sin()),
+                );
+                offsets.push(side);
+                offsets.push(sub(side, scale(n, cfg.depth_clearance)));
+            }
+        }
+        let piece = from_manifold(&clip, &Default::default())?;
+        for t in 0..piece.mesh.triangles.len() {
+            work.check()?;
+            let swept: Vec<Vec3> = piece
+                .mesh
+                .corners(t)
+                .iter()
+                .flat_map(|p| offsets.iter().map(move |d| add(*p, *d)))
+                .collect();
+            let sweep = Manifold::hull_pts(&swept);
+            if !sweep.is_empty() && sweep.volume() > 0.0 {
+                sweep.status().map_err(failed)?;
+                sweeps.push(sweep);
+            }
+            if sweeps.len() == SWEEP_BATCH {
+                batches.push(work.union(&sweeps)?.as_original());
+                sweeps.clear();
+            }
+        }
+    }
+    if !sweeps.is_empty() {
+        batches.push(work.union(&sweeps)?.as_original());
+    }
+    work.union(&batches)
 }
 
 fn finish(
@@ -364,7 +484,9 @@ fn finish(
     color: u32,
     base: bool,
     min_wall: f64,
+    work: &LayerWork<'_>,
 ) -> Result<Option<LayerPart>, KernelError> {
+    work.check()?;
     let list = solids(m);
     if list.is_empty() {
         return Ok(None);
@@ -380,7 +502,7 @@ fn finish(
             piece.mesh.tri_attr[t] = color;
         }
     }
-    let thickness = measure(&whole, &piece, model, min_wall);
+    let thickness = measure(&whole, &piece, model, min_wall, work)?;
     Ok(Some(LayerPart {
         color,
         base,
@@ -395,6 +517,58 @@ fn finish(
 /// Splits a closed, painted mesh (`tri_attr` = colour per triangle, no zeros) into its base and
 /// one part per other colour.
 pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, KernelError> {
+    split_color_layers_cancellable(mesh, cfg, &AtomicBool::new(false))
+}
+
+/// The engine passes its live cancel flag, including cancellation on stdin EOF.
+/// The 180 s budget is per object; C++ cancellation is cooperative, not a hard deadline.
+pub fn split_color_layers_cancellable(
+    mesh: &Mesh,
+    cfg: &LayerConfig,
+    cancel: &AtomicBool,
+) -> Result<LayerSplit, KernelError> {
+    with_layer_work(cancel, MAX_LAYER_TIME, |work| split_layers(mesh, cfg, work))
+}
+
+fn with_layer_work<T>(
+    cancel: &AtomicBool,
+    budget: Duration,
+    run: impl FnOnce(&LayerWork<'_>) -> Result<T, KernelError>,
+) -> Result<T, KernelError> {
+    let work = LayerWork {
+        cancel,
+        started: Instant::now(),
+        budget,
+        context: ExecutionContext::new(),
+    };
+    work.check()?;
+    std::thread::scope(|scope| {
+        let work = &work;
+        let (done, receiver) = mpsc::channel::<()>();
+        scope.spawn(move || loop {
+            if work.check().is_err() {
+                work.context.cancel();
+                break;
+            }
+            if !matches!(
+                receiver.recv_timeout(Duration::from_millis(50)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ) {
+                break;
+            }
+        });
+        let result = run(work);
+        let result = work.check().and(result);
+        drop(done);
+        result
+    })
+}
+
+fn split_layers(
+    mesh: &Mesh,
+    cfg: &LayerConfig,
+    work: &LayerWork<'_>,
+) -> Result<LayerSplit, KernelError> {
     let n = mesh.triangles.len();
     if mesh.tri_attr.len() != n || n == 0 {
         return Err(KernelError::Rejected("mesh without colours".into()));
@@ -412,6 +586,7 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
     let mut area: BTreeMap<u32, f64> = BTreeMap::new();
     let mut by_color: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for t in 0..n {
+        work.check()?;
         *area.entry(mesh.tri_attr[t]).or_default() += mesh.triangle_area(t);
         by_color.entry(mesh.tri_attr[t]).or_default().push(t as u32);
     }
@@ -448,20 +623,21 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
     // Colour by colour out of what is left, so no material ends up in two parts.
     let mut rest = model.clone();
     let mut kept: Vec<(u32, Manifold)> = Vec::new();
+    let mut tools = BTreeMap::new();
     for (&color, triangles) in by_color.iter().filter(|(c, _)| **c != base_color) {
+        work.check()?;
         let tool = tool(
             &model,
             mesh,
             triangles,
             cfg,
             &mut split.through_triangles,
-            None,
+            work,
         )?;
-        if tool.is_empty() {
+        if tool.body.is_empty() {
             continue;
         }
-        let layer = rest.intersection(&tool);
-        layer.status().map_err(failed)?;
+        let layer = work.eval(rest.intersection(&tool.body))?;
         let mut keep = Vec::new();
         for solid in solids(&layer) {
             let volume = solid.volume();
@@ -476,9 +652,9 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
             continue;
         }
         let keep = compose(&keep);
-        rest = rest.difference(&keep);
-        rest.status().map_err(failed)?;
+        rest = work.eval(rest.difference(&keep))?;
         kept.push((color, keep));
+        tools.insert(color, tool.directions);
     }
     // The base keeps its solids of a printable size and the small ones the model already had
     // (details that only touch the body along an edge); leftovers of the cut go to a colour.
@@ -511,9 +687,11 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
     if let (Some((_, first)), false) = (kept.first_mut().filter(|_| !clearance), debris.is_empty())
     {
         let extra: f64 = debris.iter().map(Manifold::volume).sum();
-        let joined = first.union(&compose(&debris));
+        let joined = first.union(&compose(&debris)).with_context(&work.context);
+        let status = joined.status();
+        work.check()?;
         let expected = first.volume() + extra;
-        if joined.status().is_ok() && (joined.volume() - expected).abs() <= 1e-6 * expected + 1e-3 {
+        if status.is_ok() && (joined.volume() - expected).abs() <= 1e-6 * expected + 1e-3 {
             *first = joined;
             split.merged_small += debris.len();
             split.merged_volume += extra;
@@ -527,9 +705,8 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
     if clearance && !base.is_empty() {
         let before = base.volume();
         for (color, keep) in &kept {
-            let pocket = tool(&model, mesh, &by_color[color], cfg, &mut 0, Some(keep))?;
-            base = base.difference(&pocket);
-            base.status().map_err(failed)?;
+            let pocket = pocket(&tools[color], keep, cfg, work)?;
+            base = work.eval(base.difference(&pocket))?;
         }
         split.clearance_volume = before - base.volume();
         if !split.clearance_volume.is_finite() || split.clearance_volume < -1e-6 || base.is_empty()
@@ -537,11 +714,11 @@ pub fn split_color_layers(mesh: &Mesh, cfg: &LayerConfig) -> Result<LayerSplit, 
             return Err(failed("clearance removes the base or has invalid volume"));
         }
     }
-    if let Some(part) = finish(&base, &model, &runs, base_color, true, cfg.min_wall)? {
+    if let Some(part) = finish(&base, &model, &runs, base_color, true, cfg.min_wall, work)? {
         split.parts.push(part);
     }
     for (color, keep) in &kept {
-        if let Some(part) = finish(keep, &model, &runs, *color, false, cfg.min_wall)? {
+        if let Some(part) = finish(keep, &model, &runs, *color, false, cfg.min_wall, work)? {
             split.parts.push(part);
         }
     }
@@ -626,6 +803,170 @@ mod tests {
     fn watertight(mesh: &Mesh) -> bool {
         let topo = splitter_mesh::Topology::build(mesh);
         topo.boundary_edges().is_empty() && topo.non_manifold_edges().is_empty()
+    }
+
+    #[test]
+    fn pocket_preserves_concave_notches_and_holes() {
+        let mut mesh = painted_box([20.0, 20.0, 10.0], 10, true);
+        // A hole and a notch connected to the outside, both much wider than the play.
+        for t in 0..mesh.triangles.len() {
+            let [a, b, c] = mesh.corners(t);
+            let p = scale(add(add(a, b), c), 1.0 / 3.0);
+            if (6.0..10.0).contains(&p[0]) && (6.0..10.0).contains(&p[1])
+                || p[0] > 14.0 && (6.0..14.0).contains(&p[1])
+            {
+                mesh.tri_attr[t] = 1;
+            }
+        }
+        let cfg = LayerConfig {
+            min_volume: 0.0,
+            ..Default::default()
+        };
+        let nominal = split_color_layers(&mesh, &cfg).unwrap();
+        let split = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                lateral_clearance: 0.15,
+                depth_clearance: 0.15,
+                ..cfg
+            },
+        )
+        .unwrap();
+        assert!((nominal.parts[1].volume - split.parts[1].volume).abs() < 1e-4);
+        assert!(split.clearance_volume > 0.0);
+        assert!(
+            (split.parts.iter().map(|p| p.volume).sum::<f64>() + split.clearance_volume
+                - split.input_volume)
+                .abs()
+                < 1e-3
+        );
+        assert!(split.parts.iter().all(|p| watertight(&p.piece.mesh)));
+        let base = to_manifold(&split.parts[0].piece, &mut Default::default()).unwrap();
+        for origin in [[8.0, 8.0, 11.0], [18.0, 10.0, 11.0]] {
+            assert!((first_hit(&base, origin, [0.0, 0.0, -1.0], 5.0).unwrap() - 1.0).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn pocket_work_limits_and_cancel_are_distinct() {
+        let cancel = AtomicBool::new(false);
+        let timeout = with_layer_work(&cancel, Duration::ZERO, |_| Ok(()));
+        assert!(matches!(timeout, Err(KernelError::ResourceLimit(_))));
+
+        // The watchdog must forward cancel even while the worker is outside a Rust loop.
+        let result = with_layer_work(&cancel, MAX_LAYER_TIME, |work| {
+            cancel.store(true, Ordering::Relaxed);
+            let start = Instant::now();
+            while !work.context.is_cancelled() && start.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(work.context.is_cancelled());
+            work.check()
+        });
+        assert!(matches!(result, Err(KernelError::Cancelled)));
+
+        cancel.store(false, Ordering::Relaxed);
+        let result = with_layer_work(&cancel, Duration::from_millis(10), |work| {
+            let start = Instant::now();
+            while !work.context.is_cancelled() && start.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(work.context.is_cancelled());
+            work.check()
+        });
+        assert!(matches!(result, Err(KernelError::ResourceLimit(_))));
+
+        let result = with_layer_work(&cancel, MAX_LAYER_TIME, |work| {
+            let body = Manifold::sphere(10.0, 100);
+            assert!(body.num_tri() > MAX_POCKET_FACES);
+            pocket(
+                &[DirectedTool {
+                    normal: [0.0, 0.0, 1.0],
+                    tangent: [1.0, 0.0, 0.0],
+                    body: body.clone(),
+                }],
+                &body,
+                &LayerConfig {
+                    lateral_clearance: 0.15,
+                    ..Default::default()
+                },
+                work,
+            )
+        });
+        assert!(matches!(result, Err(KernelError::ResourceLimit(s)) if s.contains("sweep faces")));
+    }
+
+    #[test]
+    fn cancel_interrupts_prism_construction() {
+        let mesh = painted_box([20.0, 20.0, 10.0], 100, true);
+        let triangles: Vec<u32> = (0..20_000).collect();
+        let model = Manifold::cube(20.0, 20.0, 10.0, false);
+        let cancel = AtomicBool::new(false);
+        let result = with_layer_work(&cancel, MAX_LAYER_TIME, |work| {
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(20));
+                    cancel.store(true, Ordering::Relaxed);
+                });
+                tool(
+                    &model,
+                    &mesh,
+                    &triangles,
+                    &LayerConfig {
+                        min_wall: 0.0,
+                        lateral_clearance: 0.15,
+                        ..Default::default()
+                    },
+                    &mut 0,
+                    work,
+                )
+            })
+        });
+        assert!(matches!(result, Err(KernelError::Cancelled)));
+    }
+
+    /// Full path, including prism generation, pocket subtraction and watertightness checks.
+    /// Run with --features manifold --lib dense_wavy_layer_with_play -- --ignored --nocapture.
+    #[test]
+    #[ignore = "manual Manifold performance proof; 20,000 painted triangles, <60 s per debug run"]
+    fn dense_wavy_layer_with_play() {
+        let mut mesh = painted_box([40.0, 20.0, 10.0], 100, true);
+        for p in &mut mesh.positions {
+            p[2] += 0.3 * (p[0] * std::f64::consts::TAU / 20.0).sin();
+        }
+        assert!(mesh.tri_attr.iter().filter(|&&c| c == 2).count() >= 20_000);
+        let cfg = LayerConfig {
+            min_volume: 0.0,
+            ..Default::default()
+        };
+        let start = Instant::now();
+        let nominal = split_color_layers(&mesh, &cfg).unwrap();
+        let without_play = start.elapsed();
+        let start = Instant::now();
+        let split = split_color_layers(
+            &mesh,
+            &LayerConfig {
+                lateral_clearance: 0.15,
+                depth_clearance: 0.15,
+                ..cfg
+            },
+        )
+        .unwrap();
+        let with_play = start.elapsed();
+        eprintln!(
+            "20,000 painted triangles: without play {without_play:?}, with play {with_play:?}"
+        );
+        assert!(with_play < Duration::from_secs(60), "{with_play:?}");
+        assert_eq!(split.parts.len(), nominal.parts.len());
+        assert!((split.parts[1].volume - nominal.parts[1].volume).abs() < 1e-3);
+        assert!(split.clearance_volume > 0.0);
+        assert!(
+            (split.parts.iter().map(|p| p.volume).sum::<f64>() + split.clearance_volume
+                - split.input_volume)
+                .abs()
+                < 1e-3
+        );
+        assert!(split.parts.iter().all(|p| watertight(&p.piece.mesh)));
     }
 
     #[test]

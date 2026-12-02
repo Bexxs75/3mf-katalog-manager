@@ -549,6 +549,34 @@ fn layer_play_limits_are_checked_even_without_manifold() {
 
 #[cfg(feature = "manifold")]
 #[test]
+fn layer_play_reports_work_limit_without_exporting_parts() {
+    let dir = TestDir::new("layer-play-work-limit");
+    let mut mesh = splitter_testkit::models::icosphere(10.0, 4);
+    mesh.tri_attr = (0..mesh.triangles.len())
+        .map(|t| {
+            if mesh.corners(t).iter().map(|p| p[2]).sum::<f64>() > 0.0 {
+                2
+            } else {
+                1
+            }
+        })
+        .collect();
+    let original = fixture(&dir, &mesh, false);
+    let error = split_value(
+        &dir,
+        json!({
+            "method": "layer", "lateralClearanceMm": 0.15, "depthClearanceMm": 0.15
+        }),
+    )
+    .unwrap_err();
+    assert_eq!(error.detail.as_deref(), Some("color_layer_too_many"));
+    assert!(error.params["reason"].contains("local directions"));
+    assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+    assert_eq!(std::fs::read(dir.0.join("input.3mf")).unwrap(), original);
+}
+
+#[cfg(feature = "manifold")]
+#[test]
 fn layer_play_exports_closed_parts_without_changing_the_input() {
     let dir = TestDir::new("layer-play-export");
     let original = fixture(&dir, &cube(), false);

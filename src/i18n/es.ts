@@ -3158,7 +3158,7 @@ export const es: Translations = {
   splitPartThinModel: "el modelo ya es así de fino ahí",
   splitPartThinCut: "en el borde del color, p. ej. donde se pintó sobre una arista",
   splitterErrColorLayersTooSmall: "Todas las zonas de color son demasiado pequeñas para una pieza propia. Baja el límite de sólidos diminutos o pinta zonas más grandes.",
-  splitterErrColorLayerTooMany: "La zona pintada tiene demasiados triángulos para la capa de color. Simplifica primero el modelo.",
+  splitterErrColorLayerTooMany: "La capa de color o la holgura supera el límite de cálculo. Simplifica el modelo, selecciona menos colores o ajusta la holgura a 0 mm.",
   splitPaintDiffers: "La pintura aplicada difiere de la vista previa. Mira el resultado y repinta si hace falta.",
   splitColorsAfterPaint: "Separar por colores",
   splitColorsAfterPaintHint: "Puedes guardar el archivo pintado tal cual (para impresión multicolor) o separarlo ahora en piezas de color imprimibles.",

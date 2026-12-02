@@ -14,6 +14,10 @@ pub enum BoolOp {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum KernelError {
+    /// The caller stopped the operation.
+    Cancelled,
+    /// A bounded operation exceeded its work or time budget.
+    ResourceLimit(String),
     /// The kernel does not accept this input (e.g. Manifold and open meshes).
     Rejected(String),
     /// The kernel does not offer the operation.
@@ -25,6 +29,8 @@ pub enum KernelError {
 impl std::fmt::Display for KernelError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            KernelError::Cancelled => write!(f, "kernel operation cancelled"),
+            KernelError::ResourceLimit(s) => write!(f, "kernel work limit exceeded: {s}"),
             KernelError::Rejected(s) => write!(f, "input rejected by the kernel: {s}"),
             KernelError::Unsupported(s) => write!(f, "operation not supported: {s}"),
             KernelError::Failed(s) => write!(f, "kernel operation failed: {s}"),

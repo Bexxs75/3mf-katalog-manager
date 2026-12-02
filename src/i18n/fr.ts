@@ -3158,7 +3158,7 @@ export const fr: Translations = {
   splitPartThinModel: "le modèle lui-même est aussi mince à cet endroit",
   splitPartThinCut: "à la limite de couleur, p. ex. là où la peinture passe sur une arête",
   splitterErrColorLayersTooSmall: "Toutes les zones de couleur sont trop petites pour former une pièce. Abaissez le seuil des volumes minuscules ou peignez des zones plus grandes.",
-  splitterErrColorLayerTooMany: "La zone peinte a trop de triangles pour la couche de couleur. Simplifiez d’abord le modèle.",
+  splitterErrColorLayerTooMany: "La couche de couleur ou le jeu dépasse la limite de calcul. Simplifiez le modèle, sélectionnez moins de couleurs ou réglez le jeu sur 0 mm.",
   splitPaintDiffers: "La peinture appliquée diffère de l’aperçu. Regardez le résultat et repeignez si nécessaire.",
   splitColorsAfterPaint: "Séparer par couleurs",
   splitColorsAfterPaintHint: "Vous pouvez enregistrer le fichier peint tel quel (pour l’impression multicolore) ou le séparer tout de suite en pièces de couleur imprimables.",

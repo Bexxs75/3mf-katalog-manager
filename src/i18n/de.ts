@@ -3158,7 +3158,7 @@ export const de: Translations = {
   splitPartThinModel: "das Modell ist dort selbst so dünn",
   splitPartThinCut: "an der Farbgrenze, etwa wo über eine Kante gemalt wurde",
   splitterErrColorLayersTooSmall: "Alle Farbflächen sind zu klein für ein eigenes Teil. Abhilfe: die Grenze für Kleinstteile kleiner stellen oder größere Flächen bemalen.",
-  splitterErrColorLayerTooMany: "Die bemalte Fläche hat zu viele Dreiecke für die Farbschicht. Abhilfe: das Modell zuerst vereinfachen.",
+  splitterErrColorLayerTooMany: "Farbschicht oder Passungsspiel überschreiten das Rechenbudget. Vereinfache das Modell, wähle weniger Farben oder setze das Spiel auf 0 mm.",
   splitPaintDiffers: "Die übernommene Bemalung weicht von der Vorschau ab. Sieh dir das Ergebnis an und male bei Bedarf nach.",
   splitColorsAfterPaint: "Nach Farben aufteilen",
   splitColorsAfterPaintHint: "Die bemalte Datei kannst du so speichern (für Mehrfarbdruck) oder gleich in druckbare Farbteile trennen.",

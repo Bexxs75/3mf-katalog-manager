@@ -149,14 +149,21 @@ mod with_kernel {
                     only: only.map(|c| vec![c]),
                     ..Default::default()
                 };
-                let split = layer::split_color_layers(&painted, &cfg).map_err(|e| match e {
-                    // Manifold takes closed solids only.
-                    KernelError::Rejected(text) if text.contains("painted triangles") => {
-                        common::failed("color_layer_too_many")
-                    }
-                    KernelError::Rejected(_) => common::failed("color_mesh_open"),
-                    _ => common::failed("color_split_failed"),
-                })?;
+                let split =
+                    layer::split_color_layers_cancellable(&painted, &cfg, cancel).map_err(|e| {
+                        match e {
+                            KernelError::Cancelled => EngineError::new(ErrorKind::Cancelled),
+                            KernelError::ResourceLimit(reason) => {
+                                common::failed("color_layer_too_many").param("reason", reason)
+                            }
+                            // Manifold takes closed solids only.
+                            KernelError::Rejected(text) if text.contains("painted triangles") => {
+                                common::failed("color_layer_too_many")
+                            }
+                            KernelError::Rejected(_) => common::failed("color_mesh_open"),
+                            _ => common::failed("color_split_failed"),
+                        }
+                    })?;
                 jobs::check_cancel(cancel)?;
                 let total: f64 = split.parts.iter().map(|p| p.volume).sum();
                 // Account for measured pocket material as well as numerical dust.

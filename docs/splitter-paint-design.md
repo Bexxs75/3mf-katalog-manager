@@ -550,16 +550,28 @@ Bemalen. Die vorhandene Patch-/Interlock-Trennung bleibt unverändert.
 **Ableitung und Geometrie:** Die Tasche im Grundteil wird erweitert. Ein Verkleinern der
 Farbteile könnte dünne Dachschalen und Details entfernen; die nominelle Farbschicht bleibt
 hier erhalten. Zuerst wird wie bisher entschieden, welche Farbkörper groß genug sind.
-Jedes ursprüngliche Farbprisma wird mit dem tatsächlich behaltenen Farbvolumen geschnitten.
-Nur dessen Dreiecksflächen werden um den Spielraum erweitert: seitlich in der lokalen
-Tangentialebene des bemalten Quelldreiecks, in der Tiefe entlang seiner nach innen gerichteten
-Normalen. Das seitliche Profil ist ein umschriebenes regelmäßiges 16-Eck: mindestens das
-gewählte Maß, höchstens 1,96 % mehr (bei 1 mm höchstens etwa 0,020 mm zusätzlich).
-Die konvexen Hüllen werden **je Dreiecksfläche** vereinigt; es wird keine Hülle um den ganzen,
-möglicherweise konkaven Farbkörper gebildet. Die vereinigten Werkzeuge werden ausschließlich
-vom Grundteil abgezogen. So erzeugen verworfene Farbkrümel keine Taschen und Farbteile
-schneiden sich gegenseitig kein Material weg. Die Richtungen folgen auch gedrehten Modellen;
-es handelt sich nicht um globales XY-/Z-Spiel.
+Die bereits für den Nennschnitt gebauten Farbprismen werden nach ihrer lokalen Normalen
+gebündelt und wiederverwendet. Je Richtungsgruppe wird die Vereinigung **einmal** mit dem
+behaltenen Farbvolumen geschnitten; verworfene Farbkrümel erzeugen weiterhin keine Taschen.
+`as_original().simplify(0.0)` entfernt danach redundante planare Unterteilungen des
+Taschenwerkzeugs innerhalb der numerischen Manifold-Toleranz. Es gibt keine vom Spiel
+abhängige Vergröberung und keine Vereinfachung des behaltenen Farbteils.
+
+Erst die verbleibenden Dreiecksflächen werden erweitert: seitlich in der lokalen
+Tangentialebene, in der Tiefe entlang der nach innen gerichteten Normalen. Das seitliche
+Profil bleibt ein umschriebenes regelmäßiges 16-Eck: mindestens das gewählte Maß, höchstens
+1,96 % mehr (bei 1 mm höchstens etwa 0,020 mm zusätzlich). Jede Gruppe übernimmt die
+Tangentenrichtung ihres ersten Quelldreiecks; die numerische Gruppierung rundet nur die
+Normalenkomponenten auf 1e-9. Die daraus mögliche Richtungsabweichung liegt unter 2e-9 rad
+(zusätzlich zur numerischen Geometrietoleranz), nicht bei einem sichtbaren Winkelraster.
+Die Sweeps werden in Paketen von höchstens 64 Hüllen ausgewertet und anschließend mit dem
+behaltenen Farbvolumen vereinigt. Es wird keine konvexe Hülle um einen ganzen Farbkörper
+gebildet: konkave Aussparungen, Löcher und getrennte Inseln bleiben erhalten. Mathematische
+Grundlage ist, dass sich die Minkowski-Erweiterung mit demselben lokalen Profil über eine
+Vereinigung verteilt. So entfallen wiederholte Schnitte und Sweeps jeder ursprünglichen
+planaren Unterteilung. Die vereinigten Werkzeuge werden ausschließlich vom Grundteil
+abgezogen; Farbteile schneiden sich gegenseitig kein Material weg. Die Richtungen folgen
+auch gedrehten Modellen, es handelt sich nicht um globales XY-/Z-Spiel.
 
 Das tatsächlich entfernte Grundteilvolumen wird als `LayerSplit::clearance_volume` erfasst.
 Die Engine prüft `Summe(Teilvolumen) + Spielvolumen = Eingangsvolumen` innerhalb der bisherigen
@@ -574,9 +586,53 @@ Taschenwerkzeug sie nicht entfernt. Bei 0/0 gilt weiterhin die bisherige Zusamme
 Dadurch können zusätzliche lose Grundteilkörper verbleiben; die bestehende Meldung
 `base_in_pieces` weist darauf hin. Das Spiel kann dünne Grundteilwände schwächen oder öffnen;
 die Obergrenze ist kein Druckbarkeitsnachweis. An Falten vereinigen sich die lokal gerichteten
-Spielräume. Zwischen zwei Farbteilen wird kein zusätzlicher Spalt erzeugt. Die zusätzliche
-Prismen-/Flächenrechnung kostet Laufzeit; deren Verhalten auf der vollständigen Dachdatei
-muss mit Manifold noch gemessen werden.
+Spielräume. Zwischen zwei Farbteilen wird kein zusätzlicher Spalt erzeugt. Die Laufzeit hängt
+nach der Reduktion vor allem von der Zahl verschiedener Richtungen und
+verbleibender Kanten ab, nicht nur von der Zahl der Eingangsunterteilungen. Stark gekrümmte
+oder sehr zerklüftete Stücke können deshalb die folgenden Grenzen erreichen.
+
+**Arbeitsgrenzen und Abbruch (Runde 2):** Zusätzlich zur bestehenden Grenze von 250.000
+bemalten Dreiecken gilt bei Spiel je Farbe: höchstens 1.024 Richtungsgruppen und insgesamt
+4.096 verbleibende Sweep-Dreiecke nach der planaren Reduktion. Überschreitungen liefern
+`KernelError::ResourceLimit` mit Zahl, Grenze und Abhilfe (Modell vereinfachen oder Spiel
+auf 0 setzen); es wird nicht still gröber gerechnet. Die Engine erhält den Grund als
+`reason` beim bestehenden Fehler `color_layer_too_many`. Dessen Text in de/en/fr/es nennt
+jetzt das Rechenbudget und mögliche Abhilfen, statt jeden Abbruch als zu viele bemalte
+Dreiecke zu erklären. Bis dahin werden keine Ergebnisdateien geschrieben.
+
+Die Engine reicht ihr echtes Cancel-Flag (einschließlich stdin-EOF) an den Kernel weiter.
+Prismenaufbau, Sweep-Schleifen, Farbwechsel und Wandmessung prüfen es während der Arbeit.
+Ein Watchdog kontrolliert alle 50 ms Cancel sowie ein Zeitbudget von 180 s pro Objekt für
+den gesamten Layer-Aufruf, auch bei 0/0. Er setzt zusätzlich Manifolds `ExecutionContext`;
+Boolean-Bäume werden ausdrücklich mit diesem Kontext ausgewertet. Das erreicht auch eine
+laufende Union, statt erst nach Rückkehr in die Engine `cancelled` zu melden. Abbruch und
+Budgetüberschreitung bleiben verschiedene Fehler; der Watchdog wird bei Rückkehr beendet.
+**Grenze:** Die Zeitgrenze ist kooperativ, kein hartes Prozess-Timeout. Einzelne native
+Operationen ohne Kontextprüfung (z. B. Hüllenbau, Vereinfachung, Mesh-Konvertierung) müssen
+noch zurückkehren; auch C++-Booleans reagieren an ihren Abbruchpunkten.
+
+**Leistungsnachweis:** `dense_wavy_layer_with_play` erzeugt ohne echte Datei einen geschlossenen,
+gewellten Körper mit 20.000 bemalten Dreiecken (120.000 insgesamt), führt die vollständige
+Layer-Trennung mit 0/0 und 0,15/0,15 mm aus und prüft unverändertes Farbvolumen, Volumenbilanz
+und Wasserdichtigkeit. Der Test ist wegen seiner Zeitmessung standardmäßig ignoriert und
+fordert beim manuellen Debug-Lauf weniger als 60 s für den Lauf mit Spiel:
+
+```bash
+cargo test -p splitter-kernel --features manifold --lib \
+  dense_wavy_layer_with_play -- --ignored --nocapture
+```
+
+Weitere Regressionstests prüfen Löcher und konkave Aussparungen, Abbruch während des
+Prismenaufbaus, die Watchdog-Weitergabe von Cancel/Timeout, die Sweep-Grenze und einen
+Engine-Abbruch wegen zu vieler Richtungen ohne Ergebnisdateien. Die bisherigen Spieltests
+bleiben bestehen. Das Ziel von höchstens etwa 2× für die vollständige Dachdatei ist erst
+mit dieser echten Datei abnehmbar; der synthetische 60-s-Test beweist dieses Verhältnis nicht.
+
+| Messung für die Abnahme | Ergebnis |
+| --- | --- |
+| Dachdatei ohne Spiel / mit 0,15/0,15 mm / Verhältnis | von Claude nachzutragen |
+| Synthetischer Debug-Lauf ohne / mit Spiel | von Claude nachzutragen |
+| Abbruchlatenz der echten Dachdatei | von Claude nachzutragen |
 
 **Verzahnung bewusst offen:** `splitter-colorsplit::CutMethod::Interlock` baut Zapfen in
 geeignete ebene Deckflächen mit eindeutiger Gegenseite. Die Farbschicht-Geometrie im Kernel
@@ -617,7 +673,7 @@ zurück. Es verwendet jetzt `ErrorCode::UpdateTestBuild`, registriert in Rust un
 vier Übersetzungen. Der vorhandene Test `error_code::tests::migrated_code_emits_no_free_text`
 und der Registry-Abgleich bestehen (13 Fehlercode-Tests bestanden, 1 Generator ignoriert).
 
-**Abnahmegrenzen dieser Sitzung:** Forgejo-Lesezugriffe auf #49/#48/#51 sind mit
+**Abnahmegrenzen aus Runde 1:** Forgejo-Lesezugriffe auf #49/#48/#51 sind mit
 `Operation not permitted` blockiert. Grundlage sind deshalb der eingefrorene Auftrag
 (SHA-256 `aeb271048e9e1f5894ea64eb30fb65a88bed771c23b72518067012c5c214ad25`) und diese
 lokale Design-Notiz. Docker verweigert den Socket; ein lokales Bambu-Binary fehlt.
@@ -646,7 +702,7 @@ einschließlich der Stützen aus §6.9. Eine Sichtprüfung der Malansicht in der
 ebenfalls nötig. Kein Commit, Push oder Veröffentlichen; die abschließende Bewertung ist
 beratend für die unabhängige Prüfung.
 
-**Abschließender lokaler Proof:** Der vereinbarte Befehl
+**Abschließender lokaler Proof aus Runde 1:** Der vereinbarte Befehl
 `npx tsc --noEmit && cargo test -p splitter-layout -p splitter-engine -p splitter-colorsplit -p splitter-protocol --lib && npx vitest run src/components/splitter`
 endet mit Exit 0 (`CARGO_INCREMENTAL=0`, Target `/tmp/splitter49-target`). TypeScript ohne
 Fehler; Rust: colorsplit 10, engine 102, layout 33, protocol 21 bestanden, insgesamt
@@ -655,3 +711,15 @@ Fehler; Rust: colorsplit 10, engine 102, layout 33, protocol 21 bestanden, insge
 `SplitterWorkspace.test.tsx` (3 Dateien / 59 Tests). Die vier neuen Kernel-Geometrietests
 und der neue Engine-Test zum Layer-Export mit Spiel benötigen dagegen den oben genannten
 Manifold-Nachlauf; sie zählen ausdrücklich nicht zu den 166 ausgeführten Rust-Tests.
+
+
+**Runde 2, lokale Testumgebung:** Auftrag `spec2.md`, SHA-256
+`a099f7d5bcfdf2d53e82f2397c4aae521e747ace71d126d9540223b5016eac54`.
+Entgegen der erwarteten Build-Sperre stehen auf der SSD bereits passende native Bibliotheken
+bereit: Manifold v3.5.5 (wie vom Binding festgelegt), C-Binding und Clipper2, ohne TBB.
+Kopien unter `/tmp/splitter49-manifold-libs` erlauben echte native Tests ohne Docker/Download
+mit `MANIFOLD_CSG_LIB_DIR=/tmp/splitter49-manifold-libs MANIFOLD_CSG_LIB_KIND=static`.
+Nur diese Testumgebung wird angepasst, keine Dependency und kein ursprünglicher Checkout.
+Die abschließenden Ausgaben und die synthetischen Beobachtungen stehen im Übergabebericht;
+die obigen Abnahmemesswerte bleiben von Claude nachzutragen. Kein Commit, Push oder
+Veröffentlichen gemäß aktuellem Auftrag, der den Commit-Schritt im eingefrorenen Plan ersetzt.
