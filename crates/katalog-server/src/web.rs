@@ -182,6 +182,8 @@ struct Limits {
     clients: HashMap<String, Failure>,
     global: VecDeque<u64>,
     pending: usize,
+    /// Recent browser crash reports per session token (or client address without login).
+    crash_reports: HashMap<String, VecDeque<u64>>,
 }
 impl Limits {
     fn prune(&mut self, now: u64) {
@@ -636,7 +638,8 @@ async fn protect(State(app): State<Arc<App>>, mut req: Request, next: Next) -> R
     let upload = req.uri().path() == "/api/upload" && app.uploads.is_some();
     let write_command = WRITE_COMMANDS.contains(&command.as_str());
     let write = (write_command || upload || companion_upload || restore) && app.config.write;
-    let limit = if req.uri().path() == restore::ROUTE { 65536 } else if restore { restore_upload::MAX_ZIP_BYTES } else if upload { app.config.upload.as_ref().unwrap().max_bytes as usize } else if write { body_limit(&command) } else { 65536 };
+    let ui_crash = req.uri().path() == crate::ui_crash::ROUTE;
+    let limit = if ui_crash { crate::ui_crash::MAX_BODY } else if req.uri().path() == restore::ROUTE { 65536 } else if restore { restore_upload::MAX_ZIP_BYTES } else if upload { app.config.upload.as_ref().unwrap().max_bytes as usize } else if write { body_limit(&command) } else { 65536 };
     let audit_name = if companion_upload { crate::write::ROUTE_WRITES[0] } else if req.uri().path() == restore::ROUTE { "backup_restore" } else if restore { if req.method() == Method::DELETE { "backup_discard" } else { "backup_upload" } } else { command.as_str() };
     let mut audit = (write && !upload).then(|| AuditCompletion::new(audit_name, req.headers(), cookie_name(secure(&app, req.headers())), app.clock.now()));
     if let Some(audit) = &audit { req.extensions_mut().insert(audit.progress.clone()); }
@@ -666,7 +669,7 @@ async fn protect(State(app): State<Arc<App>>, mut req: Request, next: Next) -> R
                 error_coded(405, ErrorCode::WebMethodNotAllowed, &[])
             } else if (req.method() == Method::POST || (restore && req.method() == Method::DELETE))
                 && !app.config.allow_no_auth
-                && (!origin_ok(&app, req.headers()) || (write && app.config.write && !req.headers().contains_key(header::ORIGIN)))
+                && (!origin_ok(&app, req.headers()) || ((write || ui_crash) && !req.headers().contains_key(header::ORIGIN)))
             {
                 error_coded(403, ErrorCode::WebOriginNotAllowed, &[])
             } else if companion_upload {
@@ -912,7 +915,7 @@ async fn dispatch(State(app): State<Arc<App>>, req: Request) -> Response {
     if path == "/api" || path.starts_with("/api/") {
         if !matches!(
             path.as_str(),
-            "/api/health" | "/api/session" | "/api/login" | "/api/logout" | "/api/password" | "/api/upload" | "/api/uploads" | "/api/events" | "/api/backup/export" | COMPANION_UPLOAD
+            "/api/health" | "/api/session" | "/api/login" | "/api/logout" | "/api/password" | "/api/upload" | "/api/uploads" | "/api/events" | "/api/backup/export" | COMPANION_UPLOAD | crate::ui_crash::ROUTE
         ) && !path.starts_with("/api/invoke/")
             && !restore
             && download_id.is_none()
@@ -1034,6 +1037,7 @@ async fn dispatch(State(app): State<Arc<App>>, req: Request) -> Response {
             return error_coded(403, ErrorCode::WebCsrfInvalid, &[]);
         }
     }
+    if path == crate::ui_crash::ROUTE { return ui_crash(&app, current.as_ref(), &peer, &headers, req.into_body(), now).await; }
     if path == restore::ROUTE {
         if method != Method::POST { return error_coded(405, ErrorCode::WebMethodNotAllowed, &[]); }
         return restore::handle(app, current, peer, req).await;
@@ -1389,6 +1393,28 @@ async fn change_password(
 #[cfg(test)]
 #[path = "web_security_tests.rs"]
 mod security_tests;
+
+async fn ui_crash(app: &App, current: Option<&Session>, peer: &str, headers: &HeaderMap, body: Body, now: u64) -> Response {
+    let json = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(';').next().unwrap_or("").trim() == "application/json");
+    if !json { return error_coded(400, ErrorCode::ReqInvalidArguments, &[]); }
+    let key = current.map_or_else(|| format!("p{peer}"), |s| format!("s{}", crate::idempotency::session_key(&s.token)));
+    let allowed = {
+        let mut data = app.data.lock().unwrap();
+        let reports = &mut data.limits.crash_reports;
+        reports.retain(|_, t| t.back().is_some_and(|last| now.saturating_sub(*last) < crate::ui_crash::WINDOW_SECONDS));
+        (reports.contains_key(&key) || reports.len() < crate::ui_crash::MAX_SENDERS) && crate::ui_crash::allow(reports.entry(key).or_default(), now)
+    };
+    if !allowed {
+        let mut r = error_coded(429, ErrorCode::WebTooManyRequests, &[]);
+        r.headers_mut().insert("retry-after", crate::ui_crash::WINDOW_SECONDS.to_string().parse().unwrap());
+        return r;
+    }
+    let value = match json_body(body, crate::ui_crash::MAX_BODY, 5).await { Ok(v) => v, Err(e) => return *e };
+    match crate::ui_crash::line(&value) {
+        Some(line) => { eprintln!("{line}"); StatusCode::NO_CONTENT.into_response() }
+        None => error_coded(400, ErrorCode::ReqInvalidArguments, &[]),
+    }
+}
 
 fn admit_write(app: &App, current: &Session) -> Result<tokio::sync::OwnedSemaphorePermit, Box<Response>> {
     let gate = app.writer.as_ref().expect("write connection initialized");
@@ -1759,6 +1785,10 @@ async fn write_invoke(app: Arc<App>, current: Session, peer: String, command: St
     };
     record_outcome(guard, work, clock).await
 }
+
+#[cfg(test)]
+#[path = "ui_crash_tests.rs"]
+mod ui_crash_tests;
 
 #[cfg(test)]
 #[path = "write_tests.rs"]

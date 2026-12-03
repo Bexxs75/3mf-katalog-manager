@@ -2158,7 +2158,7 @@ export const fr: Translations = {
   bugReportLogPreviewLabel: 'Aperçu du journal',
   unexpectedErrorTitle: 'Un problème est survenu',
   unexpectedErrorText: "L'erreur a été écrite dans le journal.",
-  unexpectedErrorWebText: "Les détails figurent dans la console du navigateur (F12). Merci de signaler l'erreur avec ce texte.",
+  unexpectedErrorWebText: "Les détails figurent dans la console du navigateur (F12) et dans le journal du serveur. Merci de signaler l'erreur avec ce texte.",
   reportProblemLink: 'Signaler le problème',
   errorBoundaryReload: 'Recharger',
   sfDescription: "Dossiers où apparaissent de nouveaux modèles (par exemple Téléchargements). L’app les parcourt quand vous choisissez « Rechercher les nouveaux fichiers dans les dossiers source ».",

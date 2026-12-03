@@ -11,6 +11,8 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- Web: a crash of the interface ("Something went wrong") is now also written to the server log as a `ui_crash` line (message and shortened stack only, file paths cut, at most 5 reports per minute and session, 4 KB each); the crash page points to the browser console and the server log. The cause of the scroll crash itself is still open.
+
 - Docker web guide (reverse proxy): a host name or port missing from `KATALOG_ALLOWED_HOSTS` is answered with 421 "Host not allowed", not with 403 as the guide said; the troubleshooting section now covers this case.
 
 ## [0.19.4] - 2026-11-29
@@ -1019,6 +1021,8 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 ## [Unreleased]
 
 ### Behoben
+
+- Web: Ein Absturz der Oberfläche („Etwas ist schiefgelaufen“) wird jetzt zusätzlich als Zeile `ui_crash` ins Server-Protokoll geschrieben (nur Meldung und gekürzter Stack, Dateipfade abgeschnitten, höchstens 5 Meldungen pro Minute und Sitzung, je 4 KB); die Absturzseite verweist auf Browser-Konsole und Server-Protokoll. Die Ursache des Scroll-Absturzes selbst ist noch offen.
 
 - Docker-Web-Anleitung (Reverse-Proxy): Fehlt ein Hostname oder Port in `KATALOG_ALLOWED_HOSTS`, antwortet der Server mit 421 „Host nicht zugelassen“, nicht wie dort beschrieben mit 403; die Fehlersuche nennt diesen Fall jetzt.
 

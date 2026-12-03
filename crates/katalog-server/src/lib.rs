@@ -20,6 +20,7 @@ mod slicer;
 mod export;
 
 mod write;
+mod ui_crash;
 mod idempotency;
 pub use invoke::READ_COMMANDS;
 pub use write::WRITE_COMMANDS;

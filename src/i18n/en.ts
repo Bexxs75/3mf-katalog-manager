@@ -2158,7 +2158,7 @@ export const en: Translations = {
   bugReportLogPreviewLabel: 'Log preview',
   unexpectedErrorTitle: 'Something went wrong',
   unexpectedErrorText: 'The error was written to the log.',
-  unexpectedErrorWebText: "Details are in the browser console (F12). Please report the error with that text.",
+  unexpectedErrorWebText: "Details are in the browser console (F12) and in the server log. Please report the error with that text.",
   reportProblemLink: 'Report problem',
   errorBoundaryReload: 'Reload',
   sfDescription: "Folders where new models show up (for example Downloads). The app searches them when you choose “Search source folders for new files”.",
