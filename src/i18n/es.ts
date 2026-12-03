@@ -2158,7 +2158,7 @@ export const es: Translations = {
   bugReportLogPreviewLabel: 'Vista previa del registro',
   unexpectedErrorTitle: 'Algo ha salido mal',
   unexpectedErrorText: 'El error se ha guardado en el registro.',
-  unexpectedErrorWebText: "Los detalles están en la consola del navegador (F12). Por favor, informa del error con ese texto.",
+  unexpectedErrorWebText: "Los detalles están en la consola del navegador (F12) y en el registro del servidor. Por favor, informa del error con ese texto.",
   reportProblemLink: 'Informar del problema',
   errorBoundaryReload: 'Recargar',
   sfDescription: "Carpetas donde aparecen modelos nuevos (por ejemplo Descargas). La app las busca cuando eliges «Buscar archivos nuevos en las carpetas de origen».",
