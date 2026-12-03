@@ -9,6 +9,10 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
+### Fixed
+
+- Docker web guide (reverse proxy): a host name or port missing from `KATALOG_ALLOWED_HOSTS` is answered with 421 "Host not allowed", not with 403 as the guide said; the troubleshooting section now covers this case.
+
 ## [0.19.4] - 2026-11-29
 ### Changed
 - Trash (desktop): after "Restore all", entries that could not be restored are listed with the reason (for example "file missing"); for a missing file the note points to "Delete permanently" in the detail panel (which also deletes this entry's companion files in the trash). The note only covers entries that are still in the trash.
@@ -1013,6 +1017,10 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Ve
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
 
 ## [Unreleased]
+
+### Behoben
+
+- Docker-Web-Anleitung (Reverse-Proxy): Fehlt ein Hostname oder Port in `KATALOG_ALLOWED_HOSTS`, antwortet der Server mit 421 „Host nicht zugelassen“, nicht wie dort beschrieben mit 403; die Fehlersuche nennt diesen Fall jetzt.
 
 ## [0.19.4] - 2026-11-29
 ### Geändert
