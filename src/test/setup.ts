@@ -2,7 +2,8 @@ import { beforeEach } from 'vitest';
 import { resetUiSettings } from '../lib/uiSettings';
 import '@testing-library/jest-dom/vitest';
 
-beforeEach(resetUiSettings);
+// The web settings page lives in the address (#einstellungen); a test must not start on the previous test's page.
+beforeEach(() => { resetUiSettings(); window.history.replaceState(null, '', '/'); });
 
 // jsdom has no matchMedia - useTheme.ts (system preference) needs it.
 if (!window.matchMedia) {

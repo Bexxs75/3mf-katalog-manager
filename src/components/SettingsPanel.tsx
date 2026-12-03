@@ -182,10 +182,12 @@ export function SettingsPanel({
   const bodyRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Partial<Record<SettingsSectionId, HTMLButtonElement | null>>>({});
   const backRef = useRef<HTMLButtonElement>(null);
+  // Where the modal behavior puts the focus whenever it takes it back (for example after a menu above it closes).
+  const initialFocus = useRef<HTMLElement | null>(null);
 
   // The opener belongs to the panel lifetime, not to its current layout.
   const [trigger] = useState(() => document.activeElement as HTMLElement | null);
-  const dialogRef = useModalDialog<HTMLDivElement>({ open: modal, onClose, backdropSelector: '.settings-panel-scrim', restoreFocus: false, initialFocus: 'input[type="search"]' });
+  const dialogRef = useModalDialog<HTMLDivElement>({ open: modal, onClose, backdropSelector: '.settings-panel-scrim', restoreFocus: false, initialFocus });
   useLayoutEffect(() => () => {
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   }, [trigger]);
@@ -259,6 +261,7 @@ export function SettingsPanel({
     const heading = document.getElementById(settingsHeadingId(section as SettingsSectionId));
     if (!heading) { itemRefs.current[activeSection]?.focus(); return; }
     heading.closest('section')?.querySelectorAll('details').forEach(details => { details.open = true; });
+    initialFocus.current = heading;
     heading.focus({ preventScroll: true });
     heading.scrollIntoView?.({ block: 'start' });
     // An opener's context menu may restore focus in its later cleanup. Reclaim
@@ -275,7 +278,10 @@ export function SettingsPanel({
   useEffect(() => {
     if (focusedOnOpen.current || !visibleIds.length) return;
     focusedOnOpen.current = true;
-    if (!openedWithRequest.current && !pendingSection.current) itemRefs.current[activeSection]?.focus();
+    if (!openedWithRequest.current && !pendingSection.current) {
+      initialFocus.current = itemRefs.current[activeSection] ?? null;
+      itemRefs.current[activeSection]?.focus();
+    }
   }, [visibleIds.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back from a section on a narrow window lands on its entry in the overview.
@@ -311,6 +317,7 @@ export function SettingsPanel({
     itemRefs.current[visibleIds[target]]?.focus();
   };
   const openFromNav = (id: SettingsSectionId) => {
+    initialFocus.current = itemRefs.current[id] ?? null;
     if (narrow) showSection(id); else selectSection(id);
   };
 

@@ -1,7 +1,7 @@
 import { uiSettings } from './lib/uiSettings';
 import { currentVersion as bundledVersion } from './lib/releaseNotes';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import App from './App';
 import { LanguageProviderWithDiagnostics } from './test/renderWithDiagnostics';
@@ -40,9 +40,9 @@ beforeEach(() => {
 it('opens first-run setup after reset and reloads catalog data', async () => {
   await act(async () => { render(<LanguageProviderWithDiagnostics><UiDensityProvider><App /></UiDensityProvider></LanguageProviderWithDiagnostics>); });
   fireEvent.click(screen.getByRole('button', { name: de.settingsTitle }));
-  fireEvent.click(screen.getByText(de.settingsTabMaintenance, { selector: 'button' }));
+  fireEvent.click(document.querySelector<HTMLElement>('[data-settings-nav-item="reset"]')!);
   fireEvent.click(screen.getByText('Katalog zurücksetzen …'));
-  fireEvent.click(screen.getByRole('button', { name: de.resetConfirm }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: de.resetCatalogQuestion })).getByRole('button', { name: de.resetConfirm }));
   expect(await screen.findByText(de.catalogSetupAdoptTitle)).toBeTruthy();
   expect(uiSettings.getItem('3mf-katalog-base-dir')).toBeNull();
   expect(uiSettings.getItem('3mf-katalog-setup-seen')).toBeNull();
