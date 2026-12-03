@@ -8,7 +8,7 @@ import { loadView, saveView } from '../lib/viewPreference';
 import { loadBundleCollapse, saveBundleCollapse } from '../lib/bundleCollapsePreference';
 import { SETTINGS_EVENTS, type SettingsAction, type SettingsGoto, type SettingsMainState } from '../lib/settingsEvents';
 import { resolveSettingsGoto, type SettingsRequest, type SettingsSectionId } from '../lib/settingsNav';
-import { getSettingsWindowPrefs, setSettingsWindowPrefs } from '../lib/settingsWindow';
+import { closeSettingsWindow, getSettingsWindowPrefs, setSettingsWindowPrefs } from '../lib/settingsWindow';
 import { answerPrefs, decideSize, type SizeAnswer, type WindowSize } from '../lib/settingsWindowSize';
 import { showAfterPaint } from '../lib/startup';
 import { useT } from '../i18n/LanguageContext';
@@ -22,6 +22,7 @@ import { useCatalogBaseDir } from '../hooks/useCatalogBaseDir';
 import { useCatalogBackup } from '../hooks/useCatalogBackup';
 import { useUpdater } from '../hooks/useUpdater';
 import { ImportLockContext } from '../hooks/ImportLockContext';
+import { SettingsRefreshContext } from '../hooks/SettingsRefreshContext';
 import { SlicerReportsContext, useSlicerReports } from '../hooks/SlicerReportsContext';
 import { IDLE_REREAD_STATE, PrintDataRereadContext, type PrintDataRereadApi } from '../hooks/usePrintDataReread';
 import { SettingsPanel } from './SettingsPanel';
@@ -106,11 +107,14 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
   const view = useSyncExternalStore(subscribeUiSettings, loadView);
   const collapseBundles = useSyncExternalStore(subscribeUiSettings, loadBundleCollapse);
 
-  // Which section opens: the one the address names, else the one used last.
+  // Which section opens: the one the address names (an explicit entry: on a narrow window it opens its content
+  // at once), else the one used last (only remembered: the overview comes first there).
+  const [entrySection] = useState<SettingsSectionId | null>(() => {
+    const resolved = resolveSettingsGoto(new URLSearchParams(initialSearch).get('section'));
+    return resolved?.kind === 'section' ? resolved.section : null;
+  });
   const [section, setSection] = useState<SettingsSectionId | null>(() => {
-    const named = new URLSearchParams(initialSearch).get('section');
-    const resolved = resolveSettingsGoto(named);
-    if (resolved?.kind === 'section') return resolved.section;
+    if (entrySection) return entrySection;
     const stored = resolveSettingsGoto(uiSettings.getItem(SECTION_KEY));
     return stored?.kind === 'section' ? stored.section : null;
   });
@@ -134,7 +138,8 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
   }, [goTo]);
   const changeSection = useCallback((next: SettingsSectionId) => { setSection(next); uiSettings.setItem(SECTION_KEY, next); }, []);
 
-  // The main window changed a setting that the backend keeps: read everything the panel shows again.
+  // The main window changed a setting that the backend keeps: the parts of the panel that load it read it again
+  // in place (the panel itself stays: drafts, focus and open dialogs are kept).
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     let alive = true;
@@ -143,6 +148,18 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
       const change = event.payload as { source?: string; kind?: string } | undefined;
       if (change?.source === 'main' && change.kind === 'backend') setRevision(n => n + 1);
     })).then(fn => { if (alive) stop = fn; else fn?.(); }).catch(() => {});
+    return () => { alive = false; stop?.(); };
+  }, []);
+
+  // The main window is going away: store what still waits in the debounce, then say so (it destroys this window after that).
+  useEffect(() => {
+    let alive = true;
+    let stop: (() => void) | undefined;
+    Promise.resolve(listen(SETTINGS_EVENTS.flush, () => {
+      void flushUiSettings()
+        .catch(error => console.warn('[settings] storing the changes before the main window closed failed:', error))
+        .finally(() => { void emit(SETTINGS_EVENTS.flushed).catch(() => {}); });
+    })).then(fn => { if (alive) stop = fn; else fn?.(); }).catch(error => console.warn('[settings] listening for the flush request failed:', error));
     return () => { alive = false; stop?.(); };
   }, []);
 
@@ -169,7 +186,8 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
       console.error('[settings] the size step before closing failed; closing anyway:', error);
     }
     try {
-      await getCurrentWindow().destroy();
+      // An app command, not a window call: the window may not destroy itself, the backend checks who asks.
+      await closeSettingsWindow();
     } catch (error) {
       closing.current = false;
       console.error('[settings] the settings window could not be closed:', error);
@@ -193,42 +211,44 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
       <MirroredPrintDataReread state={main.reread}>
         <ForwardedSlicerInbox>
           <div className="h-screen bg-[var(--bg)] text-[var(--ink)] overflow-hidden" style={{ fontSize: 'var(--fs-body)' }}>
-            <SettingsPanel
-              key={revision}
-              overlay
-              page
-              onClose={() => void closeWindow()}
-              onOpenPrinters={() => void askMainWindow({ action: 'open-printers' })}
-              onOpenTips={() => void askMainWindow({ action: 'open-tips' })}
-              onOpenWhatsNew={() => void askMainWindow({ action: 'open-whats-new' })}
-              onCheckSourceFolders={() => void askMainWindow({ action: 'check-source-folders' })}
-              request={request}
-              section={section}
-              onSectionChange={changeSection}
-              view={view} onViewChange={saveView}
-              sort={main.sort} onSortChange={value => void askMainWindow({ action: 'set-sort', value }, false)}
-              sortDirection={main.sortDirection} onSortDirectionChange={value => void askMainWindow({ action: 'set-sort-direction', value }, false)}
-              collapseBundles={collapseBundles} onCollapseBundlesChange={saveBundleCollapse}
-              detailPanel={defaultDetailPanel} onDetailPanelChange={setDefaultDetailPanel}
-              singleKeyShortcuts={shortcuts} onSingleKeyShortcutsChange={setShortcuts}
-              themeSetting={theme} onThemeChange={setTheme}
-              uiDensity={density} onUiDensityChange={setDensity}
-              displayPreference={preference} onDisplayPreferenceChange={setPreference}
-              slicers={slicers.slicers} primarySlicerId={slicers.primaryId}
-              onAddSlicer={() => void slicers.addSlicer()} addSlicerError={slicers.addSlicerError}
-              onRemoveSlicer={slicers.removeSlicer} onSetPrimarySlicer={slicers.setPrimary}
-              onScanCatalogIssues={() => void askMainWindow({ action: 'scan-catalog-issues' })}
-              cleanupScanning={main.cleanupScanning} cleanupError={main.cleanupError}
-              onExportCatalog={backup.exportCatalog}
-              // The backend already uses the new catalog: both windows load again.
-              onImportCatalog={() => void backup.importCatalog(() => { void askMainWindow({ action: 'reload-main' }, false); window.location.reload(); })}
-              catalogBackupError={backup.catalogBackupError} onClearCatalogBackupError={backup.clearCatalogBackupError}
-              catalogModelCount={main.modelCount} catalogFolderCount={main.folderCount}
-              onCatalogReset={() => void askMainWindow({ action: 'catalog-reset-done' })}
-              catalogBaseDir={catalogBaseDir}
-              onOpenCatalogSetup={() => void askMainWindow({ action: 'open-catalog-setup' })}
-              update={update}
-            />
+            <SettingsRefreshContext.Provider value={revision}>
+              <SettingsPanel
+                overlay
+                page
+                onClose={() => void closeWindow()}
+                onOpenPrinters={() => void askMainWindow({ action: 'open-printers' })}
+                onOpenTips={() => void askMainWindow({ action: 'open-tips' })}
+                onOpenWhatsNew={() => void askMainWindow({ action: 'open-whats-new' })}
+                onCheckSourceFolders={() => void askMainWindow({ action: 'check-source-folders' })}
+                request={request}
+                section={section}
+                entrySection={entrySection}
+                onSectionChange={changeSection}
+                view={view} onViewChange={saveView}
+                sort={main.sort} onSortChange={value => void askMainWindow({ action: 'set-sort', value }, false)}
+                sortDirection={main.sortDirection} onSortDirectionChange={value => void askMainWindow({ action: 'set-sort-direction', value }, false)}
+                collapseBundles={collapseBundles} onCollapseBundlesChange={saveBundleCollapse}
+                detailPanel={defaultDetailPanel} onDetailPanelChange={setDefaultDetailPanel}
+                singleKeyShortcuts={shortcuts} onSingleKeyShortcutsChange={setShortcuts}
+                themeSetting={theme} onThemeChange={setTheme}
+                uiDensity={density} onUiDensityChange={setDensity}
+                displayPreference={preference} onDisplayPreferenceChange={setPreference}
+                slicers={slicers.slicers} primarySlicerId={slicers.primaryId}
+                onAddSlicer={() => void slicers.addSlicer()} addSlicerError={slicers.addSlicerError}
+                onRemoveSlicer={slicers.removeSlicer} onSetPrimarySlicer={slicers.setPrimary}
+                onScanCatalogIssues={() => void askMainWindow({ action: 'scan-catalog-issues' })}
+                cleanupScanning={main.cleanupScanning} cleanupError={main.cleanupError}
+                onExportCatalog={backup.exportCatalog}
+                // The backend already uses the new catalog: both windows load again.
+                onImportCatalog={() => void backup.importCatalog(() => { void askMainWindow({ action: 'reload-main' }, false); window.location.reload(); })}
+                catalogBackupError={backup.catalogBackupError} onClearCatalogBackupError={backup.clearCatalogBackupError}
+                catalogModelCount={main.modelCount} catalogFolderCount={main.folderCount}
+                onCatalogReset={() => void askMainWindow({ action: 'catalog-reset-done' })}
+                catalogBaseDir={catalogBaseDir}
+                onOpenCatalogSetup={() => void askMainWindow({ action: 'open-catalog-setup' })}
+                update={update}
+              />
+            </SettingsRefreshContext.Provider>
           </div>
         </ForwardedSlicerInbox>
       </MirroredPrintDataReread>

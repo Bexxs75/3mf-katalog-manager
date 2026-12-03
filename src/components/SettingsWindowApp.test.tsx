@@ -1,12 +1,12 @@
 import { chooseSelect } from '../test/select';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import { UiDensityProvider } from '../hooks/UiDensityContext';
 import { RuntimeEnvironmentProvider } from '../hooks/useRuntimeEnvironment';
 import { resetSettingsBaseline, settingBaseline } from '../lib/settingsSession';
-import { uiSettings } from '../lib/uiSettings';
+import { initializeUiSettings, resetUiSettings, uiSettings } from '../lib/uiSettings';
 import { IDLE_REREAD_STATE } from '../hooks/usePrintDataReread';
 import { de } from '../i18n/de';
 import { en } from '../i18n/en';
@@ -15,7 +15,7 @@ import SettingsWindowApp from './SettingsWindowApp';
 type Handler = (event: { payload: unknown }) => void;
 const bus = vi.hoisted(() => ({ handlers: new Map<string, Set<(event: { payload: unknown }) => void>>(), emitted: [] as [string, unknown][], order: [] as string[] }));
 const nativeWindow = vi.hoisted(() => ({
-  destroy: vi.fn(async () => {}), isMaximized: vi.fn(async () => false), isFullscreen: vi.fn(async () => false), isMinimized: vi.fn(async () => false),
+  isMaximized: vi.fn(async () => false), isFullscreen: vi.fn(async () => false), isMinimized: vi.fn(async () => false),
   closeRequested: undefined as undefined | ((event: { preventDefault: () => void }) => unknown),
   onCloseRequested: vi.fn(async (handler: (event: { preventDefault: () => void }) => unknown) => { nativeWindow.closeRequested = handler; return () => { nativeWindow.closeRequested = undefined; }; }),
 }));
@@ -40,6 +40,7 @@ const resize = (width: number, height: number) => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
   Object.defineProperty(window, 'innerHeight', { configurable: true, value: height });
 };
+let closeRefusals = 0;
 let prefs = { mode: 'ask', width: null as number | null, height: null as number | null };
 const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(([name]) => name === command);
 
@@ -64,7 +65,7 @@ async function setup(search = '?window=settings', language: 'de' | 'en' = 'de') 
 beforeEach(() => {
   localStorage.clear();
   bus.handlers.clear(); bus.emitted.length = 0; bus.order.length = 0;
-  nativeWindow.destroy.mockClear().mockResolvedValue(undefined);
+  closeRefusals = 0;
   nativeWindow.isMaximized.mockReset().mockResolvedValue(false);
   nativeWindow.isFullscreen.mockReset().mockResolvedValue(false);
   nativeWindow.isMinimized.mockReset().mockResolvedValue(false);
@@ -83,6 +84,8 @@ beforeEach(() => {
         if (patch.resetSize) { prefs.width = null; prefs.height = null; } else if (patch.width) { prefs.width = patch.width; prefs.height = patch.height ?? null; }
         return { ...prefs };
       }
+      case 'get_ui_settings': return { schema_version: 1, migrated_from_webview: true, values: {} };
+      case 'close_settings_window': if (closeRefusals-- > 0) throw new Error('refused'); return undefined;
       case 'get_app_version': return '0.20.0';
       case 'list_source_folders': case 'list_blocked_auto_tags': case 'list_registered_slicers': case 'scan_installed_slicers': case 'list_slicer_reports': return [];
       case 'get_data_paths': return { data: '/config/data', logs: '/config/logs' };
@@ -194,16 +197,57 @@ describe('where the window opens', () => {
 });
 
 describe('keeping the two windows in step', () => {
-  it('reads everything again when the main window changed a setting the backend keeps, but not for its own writes', async () => {
+  it('reads the backend settings again in place when the main window changed one, but not for its own writes', async () => {
     await setup();
     const before = document.querySelector('[data-settings-content]')!;
+    const reads = () => calls('get_import_rename_enabled').length;
+    const initial = reads();
     fire('settings-changed', { source: 'settings', kind: 'backend', command: 'set_print_technology' });
-    expect(document.querySelector('[data-settings-content]')).toBe(before);
     fire('settings-changed', { source: 'main', kind: 'ui', key: '3mf-katalog-theme', value: 'dark' });
+    await act(async () => {});
+    expect(reads()).toBe(initial);
+    fire('settings-changed', { source: 'main', kind: 'backend', command: 'set_import_rename_enabled' });
+    await act(async () => {});
+    expect(reads()).toBe(initial + 1);
+    // The panel itself stays: nothing is mounted again.
     expect(document.querySelector('[data-settings-content]')).toBe(before);
-    fire('settings-changed', { source: 'main', kind: 'backend', command: 'set_print_technology' });
-    expect(document.querySelector('[data-settings-content]')).not.toBe(before);
-    expect(before.isConnected).toBe(false);
+    expect(before.isConnected).toBe(true);
+  });
+
+  it('keeps a half typed token, the focus and the open dialog when the other window changed something', async () => {
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    let settings = { enabled: true, hasToken: false, tokenMask: '' };
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: InvokeArgs) =>
+      command === 'get_thingiverse_settings' ? { ...settings } : original(command, args));
+    await setup('?window=settings&section=thingiverse');
+    const field = await screen.findByLabelText(de.tvTokenLabel);
+    fireEvent.change(field, { target: { value: 'half-typed' } });
+    field.focus();
+    settings = { enabled: true, hasToken: false, tokenMask: '' };
+    const reads = calls('get_thingiverse_settings').length;
+    fire('settings-changed', { source: 'main', kind: 'backend', command: 'set_thingiverse_enabled' });
+    await waitFor(() => expect(calls('get_thingiverse_settings').length).toBe(reads + 1));
+    await act(async () => {});
+    expect(screen.getByLabelText(de.tvTokenLabel)).toBe(field);
+    expect(field).toHaveValue('half-typed');
+    expect(field).toHaveFocus();
+  });
+
+  it('shows a value the other window changed without showing the loading state again', async () => {
+    let enabled = false;
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: InvokeArgs) =>
+      command === 'get_thingiverse_settings' ? { enabled, hasToken: false, tokenMask: '' } : original(command, args));
+    await setup('?window=settings&section=thingiverse');
+    const toggle = await screen.findByRole('switch', { name: de.tvSwitchLabel });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    enabled = true;
+    // Other parts of the page may still be reading for their own reasons; the refresh adds no loading state.
+    const loadingBefore = screen.queryAllByText(de.settingLoading).length;
+    fire('settings-changed', { source: 'main', kind: 'backend', command: 'set_thingiverse_enabled' });
+    expect(screen.queryAllByText(de.settingLoading)).toHaveLength(loadingBefore);
+    await waitFor(() => expect(screen.getByRole('switch', { name: de.tvSwitchLabel })).toHaveAttribute('aria-checked', 'true'));
+    expect(screen.getByRole('switch', { name: de.tvSwitchLabel })).toBe(toggle);
   });
 
   it('hands the bulk print-data read to the main window and shows its progress', async () => {
@@ -219,6 +263,44 @@ describe('keeping the two windows in step', () => {
   });
 });
 
+describe('the main window going away', () => {
+  // The page of the settings window with the stored preferences connected to the backend, as in the app.
+  beforeEach(async () => {
+    window.history.pushState({}, '', '/?window=settings');
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {}, configurable: true });
+    await initializeUiSettings();
+  });
+  afterEach(() => {
+    resetUiSettings();
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    window.history.pushState({}, '', '/');
+  });
+
+  it('stores what still waits in the debounce, then answers, and never closes by itself', async () => {
+    await setup();
+    uiSettings.setItem('3mf-katalog-test-key', 'v');
+    expect(calls('set_ui_setting')).toHaveLength(0);
+    fire('settings-flush');
+    await waitFor(() => expect(emitted('settings-flushed')).toEqual([undefined]));
+    expect(calls('set_ui_setting').map(([, args]) => args).filter(args => (args as { key: string }).key === '3mf-katalog-test-key')).toEqual([{ key: '3mf-katalog-test-key', value: 'v' }]);
+    expect(calls('close_settings_window')).toHaveLength(0);
+  });
+
+  it('still answers when storing failed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await setup();
+    uiSettings.setItem('3mf-katalog-test-key', 'v');
+    const handler = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: InvokeArgs) => {
+      if (command === 'set_ui_setting') throw new Error('database locked');
+      return handler(command, args);
+    });
+    fire('settings-flush');
+    await waitFor(() => expect(emitted('settings-flushed')).toHaveLength(1));
+    warn.mockRestore();
+  });
+});
+
 describe('closing: the question about the window size', () => {
   const done = () => fireEvent.click(screen.getByRole('button', { name: de.settingsDone }));
   const dialog = () => screen.findByRole('alertdialog', { name: de.settingsSizePromptTitle });
@@ -227,7 +309,7 @@ describe('closing: the question about the window size', () => {
     await setup();
     resize(905, 645);
     done();
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(calls('set_settings_window_prefs')).toHaveLength(0);
   });
@@ -240,9 +322,9 @@ describe('closing: the question about the window size', () => {
     expect(ask).toHaveTextContent('Du hast das Einstellungsfenster auf 1000 × 700 vergrößert.');
     expect(within(ask).getByRole('button', { name: de.settingsSizePromptYes })).toHaveFocus();
     expect(within(ask).getByRole('checkbox', { name: de.settingsSizePromptDontAsk })).not.toBeChecked();
-    expect(nativeWindow.destroy).not.toHaveBeenCalled();
+    expect(calls('close_settings_window')).toHaveLength(0);
     fireEvent.click(within(ask).getByRole('button', { name: de.settingsSizePromptYes }));
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
     expect(calls('set_settings_window_prefs').map(([, args]) => args)).toEqual([{ width: 1000, height: 700 }]);
   });
 
@@ -260,7 +342,7 @@ describe('closing: the question about the window size', () => {
     const ask = await dialog();
     fireEvent.click(within(ask).getByRole('checkbox', { name: de.settingsSizePromptDontAsk }));
     fireEvent.click(within(ask).getByRole('button', { name: de.settingsSizePromptNo }));
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalled());
+    await waitFor(() => expect(calls('close_settings_window').length).toBeGreaterThan(0));
     expect(calls('set_settings_window_prefs').map(([, args]) => args)).toEqual([{ resetSize: true, mode: 'never' }]);
   });
 
@@ -272,7 +354,7 @@ describe('closing: the question about the window size', () => {
     const box = within(ask).getByRole('checkbox', { name: de.settingsSizePromptDontAsk });
     box.focus();
     fireEvent.keyDown(box, { key: 'Enter' });
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalled());
+    await waitFor(() => expect(calls('close_settings_window').length).toBeGreaterThan(0));
     expect(calls('set_settings_window_prefs').map(([, args]) => args)).toEqual([{ width: 1000, height: 700 }]);
   });
 
@@ -283,7 +365,7 @@ describe('closing: the question about the window size', () => {
     const ask = await dialog();
     fireEvent.click(within(ask).getByRole('checkbox', { name: de.settingsSizePromptDontAsk }));
     fireEvent.keyDown(ask, { key: 'Escape' });
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalled());
+    await waitFor(() => expect(calls('close_settings_window').length).toBeGreaterThan(0));
     expect(calls('set_settings_window_prefs')).toHaveLength(0);
   });
 
@@ -299,19 +381,18 @@ describe('closing: the question about the window size', () => {
     const first = await setup();
     resize(1000, 700);
     done();
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(calls('set_settings_window_prefs').map(([, args]) => args)).toEqual([{ width: 1000, height: 700 }]);
     first.unmount();
 
     vi.mocked(invoke).mockClear();
-    nativeWindow.destroy.mockClear();
     prefs.mode = 'never';
     resize(900, 640);
     await setup();
     resize(1200, 800);
     done();
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(calls('set_settings_window_prefs')).toHaveLength(0);
   });
@@ -321,7 +402,7 @@ describe('closing: the question about the window size', () => {
     nativeWindow[method].mockResolvedValue(true);
     resize(1600, 900);
     done();
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(calls('set_settings_window_prefs')).toHaveLength(0);
   });
@@ -332,7 +413,7 @@ describe('closing: the question about the window size', () => {
     resize(784, 504);
     act(() => { window.dispatchEvent(new Event('resize')); });
     done();
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
@@ -347,7 +428,7 @@ describe('closing: the question about the window size', () => {
     act(() => { void nativeWindow.closeRequested!({ preventDefault }); });
     expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
     fireEvent.click(within(ask).getByRole('button', { name: de.settingsSizePromptYes }));
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
   });
 
   it('still closes when the size cannot be stored, and says why in the log', async () => {
@@ -359,18 +440,18 @@ describe('closing: the question about the window size', () => {
     });
     resize(1000, 700);
     done();
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
     expect(error).toHaveBeenCalledWith(expect.stringContaining('size step before closing failed'), expect.any(Error));
   });
 
   it('can try again when the window refused to go', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     await setup();
-    nativeWindow.destroy.mockRejectedValueOnce(new Error('refused'));
+    closeRefusals = 1;
     done();
     await waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringContaining('could not be closed'), expect.any(Error)));
     done();
-    await waitFor(() => expect(nativeWindow.destroy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(2));
   });
 
   it('shows the window once the first frame is drawn', async () => {

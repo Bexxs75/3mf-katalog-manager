@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { initializeUiSettings, uiSettings, flushUiSettings, getUiSettingsError, reportUiSettingsRestoreError, resetUiSettings, reloadUiSettings, clearUiSettingsError } from './uiSettings';
 import { useTheme } from '../hooks/useTheme';
@@ -6,7 +6,12 @@ import { useSingleKeyShortcuts } from '../hooks/useSingleKeyShortcuts';
 import { useCollapsedFolders } from '../hooks/useCollapsedFolders';
 
 const backend = vi.hoisted(() => ({ invoke: vi.fn() }));
+const peer = vi.hoisted(() => ({ handlers: new Map<string, (event: { payload: unknown }) => void>() }));
 vi.mock('./transport', () => backend);
+vi.mock('./events', () => ({
+  listen: async (name: string, handler: (event: { payload: unknown }) => void) => { peer.handlers.set(name, handler); return () => peer.handlers.delete(name); },
+  emit: async () => {},
+}));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: async () => () => {} }) }));
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 const snapshot = (values: Record<string, string>, migrated = true) => ({ schema_version: 1, migrated_from_webview: migrated, values });
@@ -291,4 +296,56 @@ it('shares the startup deadline between reading and migration', async () => {
     await starting;
     expect(getUiSettingsError()).toBe('uiSettingsUnavailable');
   } finally { vi.useRealTimers(); }
+});
+
+describe('a change from the other window against a write of this one', () => {
+  const peerChange = (key: string, value: string | null) => {
+    const handler = peer.handlers.get('settings-changed');
+    handler?.({ payload: { source: 'settings', kind: 'ui', key, value } });
+  };
+  const writes = (key: string) => backend.invoke.mock.calls.filter(([command, args]) => command === 'set_ui_setting' && args.key === key).map(([, args]) => args.value);
+  beforeEach(() => { peer.handlers.clear(); });
+
+  it('drops an older write that still waits in the queue (the newer change of the other window wins)', async () => {
+    backend.invoke.mockResolvedValueOnce(snapshot({})).mockResolvedValue(undefined);
+    await initializeUiSettings();
+    await vi.waitFor(() => expect(peer.handlers.has('settings-changed')).toBe(true));
+    uiSettings.setItem('3mf-katalog-theme', 'dark');
+    peerChange('3mf-katalog-theme', 'light');
+    await flushUiSettings();
+    expect(uiSettings.getItem('3mf-katalog-theme')).toBe('light');
+    expect(writes('3mf-katalog-theme')).toEqual([]);
+  });
+
+  it('writes the adopted value after an older write that was already on its way', async () => {
+    let finishFirst!: () => void;
+    backend.invoke.mockResolvedValueOnce(snapshot({})).mockImplementationOnce(() => new Promise<void>(resolve => { finishFirst = resolve; })).mockResolvedValue(undefined);
+    await initializeUiSettings();
+    await vi.waitFor(() => expect(peer.handlers.has('settings-changed')).toBe(true));
+    uiSettings.setItem('3mf-katalog-theme', 'dark');
+    const flushing = flushUiSettings();
+    await vi.waitFor(() => expect(writes('3mf-katalog-theme')).toEqual(['dark']));
+    peerChange('3mf-katalog-theme', 'light');
+    finishFirst();
+    await flushing;
+    await flushUiSettings();
+    expect(writes('3mf-katalog-theme')).toEqual(['dark', 'light']);
+    expect(uiSettings.getItem('3mf-katalog-theme')).toBe('light');
+  });
+
+  it('does not overwrite a newer change of this window made after the adoption', async () => {
+    let finishFirst!: () => void;
+    backend.invoke.mockResolvedValueOnce(snapshot({})).mockImplementationOnce(() => new Promise<void>(resolve => { finishFirst = resolve; })).mockResolvedValue(undefined);
+    await initializeUiSettings();
+    await vi.waitFor(() => expect(peer.handlers.has('settings-changed')).toBe(true));
+    uiSettings.setItem('3mf-katalog-theme', 'dark');
+    const flushing = flushUiSettings();
+    await vi.waitFor(() => expect(writes('3mf-katalog-theme')).toEqual(['dark']));
+    peerChange('3mf-katalog-theme', 'light');
+    uiSettings.setItem('3mf-katalog-theme', 'slate');
+    finishFirst();
+    await flushing;
+    await flushUiSettings();
+    expect(writes('3mf-katalog-theme')).toEqual(['dark', 'slate']);
+  });
 });

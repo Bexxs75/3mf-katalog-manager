@@ -252,12 +252,17 @@ export default function App() {
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   // The last section used stays for the session; a request names the section the settings should show.
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(() => (web ? parseSettingsHash(window.location.hash).section : null));
+  // The section the address itself named when the settings opened (a bookmark, a typed address): on a narrow screen that
+  // opens its content at once. Opening by the gear, with only the remembered section, does not count.
+  const [settingsEntry, setSettingsEntry] = useState<SettingsSectionId | null>(() => (web ? parseSettingsHash(window.location.hash).section : null));
+  useEffect(() => { if (!settingsOpen) setSettingsEntry(null); }, [settingsOpen]);
   useEffect(() => {
     if (!web) return;
     const follow = () => {
       const route = parseSettingsHash(window.location.hash);
       setSettingsOpen(route.open);
       if (route.section) setSettingsSection(route.section);
+      setSettingsEntry(route.open ? route.section : null);
     };
     window.addEventListener('hashchange', follow);
     window.addEventListener('popstate', follow);
@@ -769,6 +774,7 @@ export default function App() {
       onThingiverseEnabledChange={setThingiverseEnabled}
       request={settingsRequest}
       section={settingsSection}
+      entrySection={settingsEntry}
       onSectionChange={setSettingsSection}
       singleKeyShortcuts={singleKeyShortcuts}
       onSingleKeyShortcutsChange={setSingleKeyShortcuts}

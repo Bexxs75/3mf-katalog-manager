@@ -17,6 +17,9 @@ export const SETTINGS_EVENTS = {
   mainState: 'settings-main-state',
   /** The settings window is listening and wants the current `settings-main-state`. No payload. */
   ready: 'settings-ready',
+  /** The main window is going away: the settings window stores what still waits, then answers `flushed`. No payload. The names are also in `settings_window.rs`. */
+  flush: 'settings-flush',
+  flushed: 'settings-flushed',
 } as const;
 
 export const SETTINGS_WINDOW_LABEL = 'settings';

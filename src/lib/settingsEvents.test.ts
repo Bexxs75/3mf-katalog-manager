@@ -10,11 +10,15 @@ describe('the contract between the two sides', () => {
   it('uses the goto event name the Rust side sends', () => {
     expect(settingsWindowRust).toContain(`pub const EVENT_GOTO: &str = "${SETTINGS_EVENTS.goto}";`);
   });
+  it('uses the flush event names the Rust side sends and waits for', () => {
+    expect(settingsWindowRust).toContain(`pub const EVENT_FLUSH: &str = "${SETTINGS_EVENTS.flush}";`);
+    expect(settingsWindowRust).toContain(`pub const EVENT_FLUSHED: &str = "${SETTINGS_EVENTS.flushed}";`);
+  });
   it('has distinct, settings-prefixed event names', () => {
     const names = Object.values(SETTINGS_EVENTS);
     expect(new Set(names).size).toBe(names.length);
     for (const name of names) expect(name).toMatch(/^settings-[a-z-]+$/);
-    expect(SETTINGS_EVENTS).toMatchObject({ changed: 'settings-changed', action: 'settings-action', goto: 'settings-goto', mainState: 'settings-main-state', ready: 'settings-ready' });
+    expect(SETTINGS_EVENTS).toMatchObject({ changed: 'settings-changed', action: 'settings-action', goto: 'settings-goto', mainState: 'settings-main-state', ready: 'settings-ready', flush: 'settings-flush', flushed: 'settings-flushed' });
   });
   it('registers every command the front end calls for the settings window, and names the same window label', () => {
     for (const command of ['open_settings_window', 'settings_window_ready', 'focus_main_window', 'close_settings_window', 'get_settings_window_prefs', 'set_settings_window_prefs']) {
@@ -22,11 +26,12 @@ describe('the contract between the two sides', () => {
     }
     expect(settingsWindowRust).toContain('pub const SETTINGS_LABEL: &str = "settings";');
   });
-  it('lets the settings window use the event channel and close itself, and keeps the main window capability apart', () => {
+  it('lets the settings window use the event channel only, closes it through a checked command, and keeps the main window capability apart', () => {
     expect(settingsCapability.windows).toEqual(['settings']);
     expect(defaultCapability.windows).toEqual(['main']);
     expect(settingsCapability.permissions).toContain('core:event:default');
-    expect(settingsCapability.permissions).toContain('core:window:allow-destroy');
+    // The window may not destroy itself: `close_settings_window` checks who asks.
+    expect(settingsCapability.permissions.some(permission => /destroy|close/.test(permission))).toBe(false);
     expect(settingsCapability.permissions.some(permission => /^(fs|shell|dialog|http|opener|updater)/.test(permission))).toBe(false);
   });
   it('keeps the window out of the saved window state file', () => {

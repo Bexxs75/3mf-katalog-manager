@@ -24,6 +24,9 @@ type SettingsError = 'uiSettingsInvalid' | 'uiSettingsUnavailable';
 let error: SettingsError | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const queued = new Map<string, string | null>();
+// The write that is on its way to the backend right now, and values the other window announced for a key while it was.
+let inFlightKey: string | undefined;
+const adoptedWhileWriting = new Map<string, string | null>();
 let detachClose: (() => void) | undefined;
 let detachPeer: (() => void) | undefined;
 // A change is announced to the other window only while one can exist: always from the settings window (the main
@@ -139,9 +142,16 @@ function announce(key: string, value: string | null) {
     .then(({ emit }) => emit(SETTINGS_EVENTS.changed, { source: currentWindowLabel(), kind: 'ui', key, value }))
     .catch(error => console.warn('[ui-settings] announcing the change failed:', error));
 }
-/** A change made in the other window: adopt it without writing it again (that window persists it). */
+/**
+ * A change made in the other window: adopt it without writing it again (that window persists it). The newer change wins:
+ * an older write of this window still waiting for its turn is dropped, and one already on its way is followed by a write
+ * of the adopted value, so the backend does not end up with the older one.
+ */
 function adopt(key: string, value: string | null) {
   values ??= legacyValues();
+  queued.delete(key);
+  pending.delete(key);
+  if (inFlightKey === key) adoptedWhileWriting.set(key, value);
   if ((values[key] ?? null) === value) return;
   if (value === null) delete values[key]; else values[key] = value;
   if (!backendWritable || bootKeys.has(key)) cache(key, value);
@@ -151,6 +161,7 @@ function change(key: string, value: string | null) {
   if (!isDesktopUiSettings()) { cache(key, value); notify(); return; }
   values ??= legacyValues();
   if ((values[key] ?? null) === value) return;
+  adoptedWhileWriting.delete(key);
   if (value === null) delete values[key]; else values[key] = value;
   if (!backendWritable || bootKeys.has(key)) cache(key, value);
   notify();
@@ -172,10 +183,17 @@ export async function flushUiSettings() {
     while (queued.size) {
       const [key, value] = queued.entries().next().value!;
       queued.delete(key);
+      inFlightKey = key;
       try {
         await invoke<void>('set_ui_setting', { key, value });
         failureEpisode = false;
       } catch (cause) { failed(cause); }
+      inFlightKey = undefined;
+      // The other window announced a newer value while this write ran: write that one after it (unless this window changed it again since).
+      if (adoptedWhileWriting.has(key)) {
+        if (!queued.has(key)) queued.set(key, adoptedWhileWriting.get(key) ?? null);
+        adoptedWhileWriting.delete(key);
+      }
     }
   };
   writes = writes.then(drain);
@@ -252,6 +270,8 @@ export function resetUiSettings() {
   backendWritable = true;
   pending.clear();
   queued.clear();
+  adoptedWhileWriting.clear();
+  inFlightKey = undefined;
   clearTimeout(timer);
   window.removeEventListener('pagehide', leaving);
   document.removeEventListener('visibilitychange', visibilityChanged);

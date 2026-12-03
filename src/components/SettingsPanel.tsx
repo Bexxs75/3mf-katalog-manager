@@ -80,6 +80,8 @@ export interface SettingsPanelProps {
   request?: SettingsRequest | null;
   /** Section to show (the last one used, or the one in the browser address); a change from outside moves the panel. */
   section?: SettingsSectionId | null;
+  /** The section the first view was explicitly asked for (browser address, window address): a narrow window opens its content at once. A merely remembered `section` does not. */
+  entrySection?: SettingsSectionId | null;
   /** Older callers name a tab; it opens on that tab's first section. */
   initialTab?: SettingsTab;
   onSectionChange?: (section: SettingsSectionId) => void;
@@ -126,7 +128,7 @@ export function SettingsPanel({
   view = 'grid', onViewChange, sort = 'name', onSortChange, sortDirection = 'asc', onSortDirectionChange, collapseBundles = true, onCollapseBundlesChange,
   detailPanel = 'auto', onDetailPanelChange,
   singleKeyShortcuts = true, onSingleKeyShortcutsChange, onOpenTips, onOpenWhatsNew, onCheckSourceFolders, onSourceFoldersImported,
-  request, section: wantedSection, initialTab, onSectionChange, page = false,
+  request, section: wantedSection, entrySection, initialTab, onSectionChange, page = false,
   themeSetting, onThemeChange,
   uiDensity, onUiDensityChange,
   displayPreference, onDisplayPreferenceChange,
@@ -175,11 +177,11 @@ export function SettingsPanel({
   const [confirmImportCatalog, setConfirmImportCatalog] = useState(false);
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(() => {
     const wanted = request ? SETTINGS_TARGETS[request.target].section
-      : wantedSection ?? (initialTab && TABS.includes(initialTab) ? sectionForTab(initialTab) : null);
+      : entrySection ?? wantedSection ?? (initialTab && TABS.includes(initialTab) ? sectionForTab(initialTab) : null);
     return wanted ?? sectionForTab(TABS[0]);
   });
   // Narrow windows show the overview first; one section opens on a view of its own.
-  const [narrowOpen, setNarrowOpen] = useState(() => !!request);
+  const [narrowOpen, setNarrowOpen] = useState(() => !!request || !!entrySection);
   const panelRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Partial<Record<SettingsSectionId, HTMLButtonElement | null>>>({});
@@ -217,7 +219,9 @@ export function SettingsPanel({
   const selectSection = (id: SettingsSectionId) => { setActiveSection(id); onSectionChange?.(id); };
 
   // The one way to a section from outside: the app's requests, the address and the links inside the panel.
-  const pendingSection = useRef<string | null>(null);
+  // An explicit entry section on a narrow window opens its content: the heading takes the focus there (the overview is hidden).
+  const entryOnContent = !request && !!entrySection && narrow;
+  const pendingSection = useRef<string | null>(entryOnContent ? entrySection : null);
   const [navTick, setNavTick] = useState(0);
   const showSection = (id: SettingsSectionId) => {
     setQuery('');
@@ -275,7 +279,7 @@ export function SettingsPanel({
   }, [activeSection, navTick]);
 
   // Move focus into the panel when it opens so keyboard and screen reader users land in it: on the active entry of the overview.
-  const openedWithRequest = useRef(!!request);
+  const openedWithRequest = useRef(!!request || entryOnContent);
   const focusedOnOpen = useRef(false);
   useEffect(() => {
     if (focusedOnOpen.current || !visibleIds.length) return;

@@ -57,6 +57,48 @@ describe('the settings page in the browser', () => {
     expect(screen.getByRole('heading', { level: 3, name: de.settingsSecPrintData })).toBeVisible();
   });
 
+  describe('on a narrow screen (under 720 px)', () => {
+    const original = window.innerWidth;
+    const setWidth = (width: number) => { Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width }); };
+    const content = () => document.querySelector<HTMLElement>('[data-settings-content]')!.parentElement!;
+    const nav = () => document.querySelector<HTMLElement>('[data-settings-nav]')!;
+    beforeEach(() => setWidth(500));
+    afterEach(() => setWidth(original));
+
+    it('a bookmark with a section opens that section itself, not only the overview', async () => {
+      window.history.replaceState(null, '', '/#einstellungen/druckdaten');
+      await start();
+      expect(content()).toBeVisible();
+      expect(nav()).not.toBeVisible();
+      expect(screen.getByRole('heading', { level: 3, name: de.settingsSecPrintData })).toBeVisible();
+    });
+
+    it('opening by the gear shows the overview first, even when a section was used before', async () => {
+      await start();
+      openByGear();
+      expect(nav()).toBeVisible();
+      fireEvent.click(item('sources'));
+      expect(content()).toBeVisible();
+      expect(window.location.hash).toBe('#einstellungen/quellordner');
+      fireEvent.click(screen.getByRole('button', { name: de.settingsDone }));
+      await waitFor(() => expect(page()).toBeNull());
+      await waitFor(() => expect(window.location.hash).toBe(''));
+      openByGear();
+      await waitFor(() => expect(window.location.hash).toBe('#einstellungen/quellordner'));
+      expect(nav()).toBeVisible();
+      expect(content()).not.toBeVisible();
+    });
+
+    it('a section in the address typed while the settings are open opens its content', async () => {
+      await start();
+      openByGear();
+      expect(nav()).toBeVisible();
+      act(() => { window.location.hash = '#einstellungen/tags'; });
+      await waitFor(() => expect(content()).toBeVisible());
+      expect(current()).toBe(item('autoTags'));
+    });
+  });
+
   it('opens on the first section for #einstellungen and for an unknown or desktop-only name, and repairs the address', async () => {
     window.history.replaceState(null, '', '/#einstellungen');
     await start();

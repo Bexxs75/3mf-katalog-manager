@@ -53,6 +53,18 @@ describe('narrow window (under 720 px)', () => {
     expect(item('language')).toHaveAttribute('aria-current', 'page');
   });
 
+  it('opens the content of an explicit entry section at once, but only the overview for a merely remembered one', () => {
+    renderPanel({ section: 'printData', entrySection: 'printData' });
+    expect(content()).toBeVisible();
+    expect(nav()).not.toBeVisible();
+    expect(screen.getByRole('heading', { level: 3, name: de.settingsSecPrintData })).toHaveFocus();
+    cleanup();
+    renderPanel({ section: 'printData' });
+    expect(nav()).toBeVisible();
+    expect(content()).not.toBeVisible();
+    expect(item('printData')).toHaveAttribute('aria-current', 'page');
+  });
+
   it('opens straight on the section of a jump request', () => {
     renderPanel({ request: { target: 'slicers', nonce: 1 } });
     expect(content()).toBeVisible();
