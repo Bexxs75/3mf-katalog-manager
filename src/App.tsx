@@ -15,7 +15,7 @@ import { NetworkFilesystemWarning } from './components/NetworkFilesystemWarning'
 import { KeyboardTipsDialog } from './components/KeyboardTipsDialog';
 import { useSingleKeyShortcuts } from './hooks/useSingleKeyShortcuts';
 import { ModelLayoutContext } from './hooks/ModelLayoutContext';
-import { useModelImages } from './hooks/useModelImages';
+import { requestMissingModelImages, useModelImages } from './hooks/useModelImages';
 import { ImportLockContext } from './hooks/ImportLockContext';
 import { PlateOverviewContext } from './hooks/PlateOverviewContext';
 import { useDuplicateRemoval } from './hooks/useDuplicateRemoval';
@@ -332,7 +332,8 @@ export default function App() {
     void Promise.all([store.refreshFiles(), store.refreshFolders(), store.refreshTags(),
       store.refreshTrash(), collections.refreshCollections(), printerLink.refresh(),
       ...(includeActiveCollection && collections.activeCollection ? [collections.refreshCollectionModels(collections.activeCollection)] : []),
-    ]).catch((e) => console.error('[catalog] refresh after removal failed:', e));
+    ]).then(() => requestMissingModelImages()) // issue #103: the cards left over must get their pictures again
+      .catch((e) => console.error('[catalog] refresh after removal failed:', e));
   };
   const fileOpsRefresh = useRef<() => Promise<unknown>>(async () => {});
   fileOpsRefresh.current = async () => {
