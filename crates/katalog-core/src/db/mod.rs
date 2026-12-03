@@ -19,6 +19,7 @@ pub mod printers;
 pub mod printer_link;
 pub mod print_technology;
 pub mod slicer_reports;
+pub mod settings_window;
 pub mod thingiverse;
 pub use thingiverse::scrub_secrets;
 mod migrations;

@@ -243,7 +243,13 @@
     "update_filament_spool": "web",
     "update_printer_details": "web",
     "update_unit": "web",
-    "upload_custom_image": "B"
+    "upload_custom_image": "B",
+    "close_settings_window": "C",
+    "focus_main_window": "C",
+    "get_settings_window_prefs": "C",
+    "open_settings_window": "C",
+    "set_settings_window_prefs": "C",
+    "settings_window_ready": "C"
   },
   "routes": {
     "add_companion": "POST /api/companion-upload",

@@ -14,6 +14,7 @@ pub use katalog_core::obj;
 pub use katalog_core::printer_link;
 pub use katalog_core::safe_file;
 mod slicers;
+mod settings_window;
 mod single_instance;
 #[cfg(feature = "step-preview")]
 pub use katalog_core::step;
@@ -204,6 +205,8 @@ pub fn run() {
         // VISIBLE is left out too: the startup code decides when the window is shown.
         .plugin(
             tauri_plugin_window_state::Builder::default()
+                // The settings window keeps its size in the catalog settings (it asks before it does), not in this file.
+                .with_denylist(&[settings_window::SETTINGS_LABEL])
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
                         | tauri_plugin_window_state::StateFlags::MAXIMIZED
@@ -329,6 +332,14 @@ pub fn run() {
                         let _ = window.hide();
                     }
                 }
+                // The settings window belongs to the main window: it goes away with it, also when the main
+                // window only hides in the tray (a settings window alone would stay on screen and keep the app alive).
+                if window.label() == "main" {
+                    settings_window::destroy(window.app_handle());
+                }
+            }
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                settings_window::destroy(window.app_handle());
             }
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 if window.try_state::<commands::NativeDragState>().is_some_and(|state| state.is_active()) { return; }
@@ -343,6 +354,12 @@ pub fn run() {
             commands::set_ui_setting,
             commands::migrate_ui_settings,
             startup::frontend_ready,
+            settings_window::open_settings_window,
+            settings_window::settings_window_ready,
+            settings_window::focus_main_window,
+            settings_window::close_settings_window,
+            settings_window::get_settings_window_prefs,
+            settings_window::set_settings_window_prefs,
             startup::save_window_theme,
             commands::discard_archive_imports,
             commands::start_import,
