@@ -313,6 +313,15 @@ fn print_info_record(info: Option<&threemf::print_info::PrintInfo>) -> Option<cr
     info.map(|info| crate::db::models::PrintInfoRecord::from_print_info(info, chrono::Utc::now().to_rfc3339()))
 }
 
+/// Web import defaults and the largest values the server accepts (`KATALOG_IMPORT_MAX_*`).
+/// Measured with the release build of `read_web_model`: about 70 MB of peak RAM per million
+/// triangles (5.7 M triangles: 383 MB, 4.1 s). Imports run one job at a time, so the peak
+/// is roughly one parser; the absolute caps stay far below the parser's own 40 M / 60 M.
+pub const WEB_DEFAULT_MAX_VERTICES: usize = 6_000_000;
+pub const WEB_DEFAULT_MAX_TRIANGLES: usize = 8_000_000;
+pub const WEB_ABSOLUTE_MAX_VERTICES: usize = 15_000_000;
+pub const WEB_ABSOLUTE_MAX_TRIANGLES: usize = 20_000_000;
+
 /// Explicit web budgets; desktop parser defaults are unaffected.
 #[derive(Debug, Clone, Copy)]
 pub struct WebImportLimits {
@@ -329,7 +338,7 @@ pub struct WebImportLimits {
 impl Default for WebImportLimits {
     fn default() -> Self {
         Self { max_file_bytes: 1024 * 1024 * 1024, max_mesh_file_bytes: 512 * 1024 * 1024,
-            max_unpacked_bytes: 1024 * 1024 * 1024, max_vertices: 2_000_000, max_triangles: 3_000_000 }
+            max_unpacked_bytes: 1024 * 1024 * 1024, max_vertices: WEB_DEFAULT_MAX_VERTICES, max_triangles: WEB_DEFAULT_MAX_TRIANGLES }
     }
 }
 
@@ -1008,6 +1017,39 @@ mod web_reader_tests {
         assert_eq!(read_web_model(fixture(&good), Path::new("x.3mf"), "x.3mf", limited).err().as_deref(), Some("resource_limit"));
         let broken = b"this is not a zip archive".to_vec();
         assert_eq!(read_web_model(fixture(&broken), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).err().as_deref(), Some("invalid"));
+    }
+    /// Binary STL of `count` zero triangles; the body is a sparse hole, so it costs no memory.
+    fn sparse_binary_stl(count: u32) -> std::fs::File {
+        let mut file = fixture(&[0u8; 80]);
+        file.write_all(&count.to_le_bytes()).unwrap();
+        file.set_len(84 + 50 * u64::from(count)).unwrap();
+        file
+    }
+    /// 3MF with three vertices and `count` triangles (indexed, like a Bambu export).
+    fn many_triangle_3mf(count: usize) -> std::fs::File {
+        let mut xml = String::with_capacity(count * 36 + 400);
+        xml.push_str(r#"<model unit="millimeter"><resources><object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles>"#);
+        for _ in 0..count { xml.push_str(r#"<triangle v1="0" v2="1" v3="2"/>"#); }
+        xml.push_str(r#"</triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#);
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(xml.as_bytes()).unwrap();
+        fixture(&zip.finish().unwrap().into_inner())
+    }
+    /// 0.20.0: a model with 3.5 million triangles passes the web defaults (they were 3 million);
+    /// the old limit still rejects it, and a file above the new default is still named a limit.
+    #[test]
+    fn web_defaults_accept_3_5_million_triangles_and_still_reject_above_the_limit() {
+        let old = WebImportLimits { max_vertices: 2_000_000, max_triangles: 3_000_000, ..WebImportLimits::default() };
+        assert_eq!(read_web_model(many_triangle_3mf(3_500_000), Path::new("x.3mf"), "x.3mf", old).err().as_deref(), Some("resource_limit"), "Gegenprobe: die alte Grenze lehnt ab");
+        let accepted = read_web_model(many_triangle_3mf(3_500_000), Path::new("x.3mf"), "x.3mf", WebImportLimits::default());
+        assert!(accepted.is_ok(), "{:?}", accepted.err());
+        // Above the new default: a binary STL header with 8 000 001 triangles (sparse file, no memory).
+        let mut stl = fixture(&[0u8; 80]);
+        let over = WEB_DEFAULT_MAX_TRIANGLES as u32 + 1;
+        stl.write_all(&over.to_le_bytes()).unwrap();
+        stl.set_len(84 + 50 * u64::from(over)).unwrap();
+        assert_eq!(read_web_model(stl, Path::new("x.stl"), "x.stl", WebImportLimits::default()).err().as_deref(), Some("resource_limit"));
     }
     #[test]
     fn web_reader_names_stl_and_nesting_limits_but_not_broken_geometry() {

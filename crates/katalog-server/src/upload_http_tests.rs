@@ -1968,7 +1968,9 @@ async fn source_import_http_cancel_keeps_source_and_releases_worker_guard() {
     assert_eq!(f.invoke("cancel_import", json!({"jobId":start["jobId"]})).await.status(), 200);
     release_tx.send(()).unwrap();
     holder.join().unwrap();
-    assert_eq!(wait_result(&f, &start["jobId"]).await["state"], "cancelled");
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["state"], "cancelled");
+    assert_eq!(result["kind"], "cancelled", "a cancelled run is not an import failure: {result}");
     assert!(!target.exists());
     assert_eq!(std::fs::read(f.dir.join("source/source.obj")).unwrap(), MODEL);
     assert_eq!(source_catalog_count(&f), 0);
