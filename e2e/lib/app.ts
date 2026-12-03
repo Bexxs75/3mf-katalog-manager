@@ -83,20 +83,59 @@ async function settingsItemAppears(id: string, timeout = 10000) {
   return el;
 }
 
-export async function openSettings(tab?: keyof typeof SETTINGS_GROUP_FIRST) {
+// The desktop app opens the settings in a window of their own (a second WebDriver handle); only when that fails the
+// panel lies over the main window. These helpers serve both: they notice the new handle, switch to it, and
+// switch back to the main window when the settings are closed.
+let mainHandle: string | undefined;
+
+async function settingsWindowHandle(): Promise<string | undefined> {
+  const handles = await browser.getWindowHandles();
+  return handles.find(handle => handle !== mainHandle);
+}
+
+/** True while the driver is in the settings window (not in the main window). */
+async function inSettingsWindow(): Promise<boolean> {
+  return mainHandle !== undefined && (await browser.getWindowHandle()) !== mainHandle;
+}
+
+/**
+ * Opens the settings and optionally selects a section: a group name (its first section) or `{ section }` for an exact
+ * section id such as `help`. Afterwards the driver is in the window that shows them.
+ */
+export async function openSettings(target?: keyof typeof SETTINGS_GROUP_FIRST | { section: string }) {
+  // The handle of the main window is the one we are in when nothing of the settings is open yet.
+  if (mainHandle === undefined || !(await browser.getWindowHandles()).includes(mainHandle)) mainHandle = await browser.getWindowHandle();
+  const probe = typeof target === 'object' ? target.section : SETTINGS_GROUP_FIRST[target ?? 'Allgemein'];
   // A click right after startup is sometimes swallowed while the app still settles (slow CI runners):
-  // open again when the view did not appear, never click while it is already open (that would close it).
-  const probe = SETTINGS_GROUP_FIRST[tab ?? 'Allgemein'];
+  // open again when nothing appeared, never click while it is already open (that would close the overlay).
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (await settingsItem(probe)) break;
+    if (await inSettingsWindow() || await settingsItem(probe)) break;
     // The panel itself is also labelled "Einstellungen"; only the rail button toggles it.
     await click(await $('button[aria-label="Einstellungen"]'));
-    try { await settingsItemAppears(probe, 6000); break; } catch { /* try the click again */ }
+    try {
+      await browser.waitUntil(async () => !!(await settingsItem(probe)) || !!(await settingsWindowHandle()), { timeout: 6000, interval: 200 });
+      const handle = await settingsWindowHandle();
+      if (handle) await browser.switchToWindow(handle);
+      await settingsItemAppears(probe, 6000);
+      break;
+    } catch { /* try the click again */ }
   }
-  if (tab) await click(await settingsItemAppears(probe));
+  if (target) await click(await settingsItemAppears(probe));
 }
 
 export async function closeSettings() {
+  if (await inSettingsWindow()) {
+    // The native window ends with "Fertig"; after a changed size it first asks about it: Escape leaves everything as it is.
+    await click(await $('button=Fertig'));
+    await browser.waitUntil(async () => {
+      const handles = await browser.getWindowHandles();
+      if (handles.length < 2) return true;
+      try { if (await $('[role="alertdialog"]').isExisting()) await browser.keys(['Escape']); } catch { /* the window just went */ }
+      return false;
+    }, { timeout: 15000, interval: 300, timeoutMsg: 'the settings window did not close' });
+    await browser.switchToWindow(mainHandle!);
+    return;
+  }
   const close = await $('[aria-label="Einstellungen schließen"]');
   if (await close.isExisting()) await click(close);
 }

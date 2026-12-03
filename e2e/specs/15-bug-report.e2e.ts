@@ -4,7 +4,7 @@ import { click } from '../lib/ui.js';
 
 describe('15 Fehler melden ohne Versand', () => {
   const dialog = () => $('[role="dialog"][aria-labelledby="bug-report-title"]');
-  before(async () => { await openCatalog(); await openSettings('Info'); });
+  before(async () => { await openCatalog(); await openSettings({ section: 'help' }); });
   after(async () => { await closeSettings(); });
   // The report button sits in the collapsed "Erweitert" disclosure of the help section.
   const reportButton = async () => {
