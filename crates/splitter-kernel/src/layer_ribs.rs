@@ -133,7 +133,10 @@ pub(super) fn build(
         // On a tilted wall the footprint corners meet the surface deeper than its centre.
         let tilt = (cfg.rib_width_mm.max(cfg.rib_thickness_mm) / 2.0 + cfg.rib_clearance_mm)
             * 2.0_f64.sqrt()
-            * (-dot(normalize(hit.normal), n)).clamp(0.0, 1.0).acos().tan();
+            * (-dot(normalize(hit.normal), n))
+                .clamp(0.0, 1.0)
+                .acos()
+                .tan();
         let reach = hit_reach + tilt;
         let footprint = |start, end| prism(p, n, width, thickness, start, end);
         if !supported(&footprint(reach + EPS, reach + 0.02), &current_base, work)? {
@@ -160,8 +163,14 @@ pub(super) fn build(
             reason = "rib_wall_too_thin";
             continue;
         }
+        // The engagement varies by 2 * tilt across a tilted footprint: keep the deepest side
+        // at least 0.4 mm and the shallowest side within the 0.8 mm cap.
         let mut low = 0.4;
-        let mut high = 0.8;
+        let mut high = 0.8 - 2.0 * tilt;
+        if high < low {
+            reason = "rib_hit_angle";
+            continue;
+        }
         if fits(high)? {
             low = high;
         } else {
@@ -174,7 +183,10 @@ pub(super) fn build(
                 }
             }
         }
-        let socket = work.eval(footprint((hit_reach - tilt - EPS).max(0.0), reach + low + AXIAL))?;
+        let socket = work.eval(footprint(
+            (hit_reach - tilt - EPS).max(0.0),
+            reach + low + AXIAL,
+        ))?;
         let rib = work.eval(prism(
             p,
             n,
@@ -232,12 +244,9 @@ pub(super) fn build(
             continue;
         }
         let reservation = work.eval(guard.union(&rib))?;
-        let reservation = if cfg.min_wall > 0.0 {
-            let floor = reach + low + AXIAL;
-            work.eval(reservation.union(&footprint(floor, floor + cfg.min_wall)))?
-        } else {
-            reservation
-        };
+        let floor = reach + low + AXIAL;
+        let reservation =
+            work.eval(reservation.union(&footprint(floor, floor + cfg.min_wall.max(MIN_BACKING))))?;
         reserved.push(reservation);
         current_base = next_base;
         current_island = next_island;

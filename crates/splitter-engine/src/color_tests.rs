@@ -1337,6 +1337,7 @@ fn glue_hint_appears_only_for_islands_without_connection() {
     assert!(!pegs.warnings.iter().any(|w| w == "glue_recommended"));
 }
 
+#[cfg(feature = "manifold")]
 #[test]
 fn layer_pegs_export_watertight_parts_and_counts() {
     let dir = TestDir::new("layer-pegs-export");
