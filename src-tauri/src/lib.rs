@@ -16,6 +16,7 @@ pub use katalog_core::safe_file;
 mod slicers;
 mod settings_window;
 mod single_instance;
+mod window_access;
 #[cfg(feature = "step-preview")]
 pub use katalog_core::step;
 pub use katalog_core::stl;
@@ -122,6 +123,22 @@ fn report_sliced_and_exit_code(request: Result<std::path::PathBuf, katalog_core:
             eprintln!("3MF Katalog Manager: {error}");
             1
         }
+    }
+}
+
+/// Puts the window check in front of every app command: the settings window may call only its own list
+/// (`window_access`), and a call it may not make is rejected before the command runs.
+fn restricted_by_window<F>(handler: F) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
+where
+    F: Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static,
+{
+    move |invoke| {
+        let (label, command) = (invoke.message.webview_ref().label().to_string(), invoke.message.command().to_string());
+        if window_access::allows(&label, &command) {
+            return handler(invoke);
+        }
+        invoke.resolver.reject(commands::CmdError::from(format!("command is not available to the window '{label}'")));
+        true
     }
 }
 
@@ -334,12 +351,13 @@ pub fn run() {
                 }
                 // The settings window belongs to the main window: it goes away with it, also when the main
                 // window only hides in the tray (a settings window alone would stay on screen and keep the app alive).
+                // It first gets a moment (bounded) to store a change still waiting in its debounce.
                 if window.label() == "main" {
-                    settings_window::destroy(window.app_handle());
+                    settings_window::destroy_after_flush(window.app_handle());
                 }
             }
             if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
-                settings_window::destroy(window.app_handle());
+                settings_window::destroy_after_flush(window.app_handle());
             }
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 if window.try_state::<commands::NativeDragState>().is_some_and(|state| state.is_active()) { return; }
@@ -349,7 +367,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(restricted_by_window(tauri::generate_handler![
             commands::get_ui_settings,
             commands::set_ui_setting,
             commands::migrate_ui_settings,
@@ -584,7 +602,7 @@ pub fn run() {
             commands::save_log_export,
             commands::open_log_folder,
             commands::open_bug_report_form,
-        ])
+        ]))
         .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {

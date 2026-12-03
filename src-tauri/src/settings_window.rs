@@ -5,11 +5,13 @@
 //! (`settings-changed`, `settings-action`, `settings-goto`, `settings-main-state`, `settings-ready`).
 //! What this module owns: creating or focusing the window, its size rules, and the remembered size.
 
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
+use std::time::Duration;
 
 use katalog_core::db::settings_window::{self as prefs, SizeMode, WindowSize};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Listener, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::commands::{lock_db, AppState, CmdResult};
 
@@ -18,6 +20,11 @@ const MAIN_LABEL: &str = "main";
 
 /// Event names; `src/lib/settingsEvents.ts` carries the same strings and a test keeps both in step.
 pub const EVENT_GOTO: &str = "settings-goto";
+/// The main window goes away: the settings window stores what is still waiting, then answers with `EVENT_FLUSHED`.
+pub const EVENT_FLUSH: &str = "settings-flush";
+pub const EVENT_FLUSHED: &str = "settings-flushed";
+/// The longest the settings window gets to answer the flush request; closing never waits longer.
+const FLUSH_WAIT_MS: u64 = 800;
 
 /// Opens in this size unless a size was kept (logical pixels).
 const STANDARD_SIZE: (f64, f64) = (900.0, 640.0);
@@ -101,8 +108,11 @@ fn focus(window: &WebviewWindow) {
 
 /// Opens the settings window, or brings the open one forward. `section` names a settings target or section;
 /// an open window is told to go there (`settings-goto`), a new one starts there. Returns whether a window was created.
+///
+/// `async` on purpose: a synchronous command runs on the thread that owns the windows, and creating a window from
+/// there blocks on itself (a deadlock on Windows, see the Tauri documentation of `WebviewWindowBuilder`).
 #[tauri::command]
-pub fn open_settings_window(
+pub async fn open_settings_window(
     app: AppHandle,
     window: WebviewWindow,
     state: State<'_, AppState>,
@@ -192,7 +202,37 @@ pub fn close_settings_window(app: AppHandle, window: WebviewWindow) -> CmdResult
     Ok(())
 }
 
-/// Destroys the settings window if it exists. Used when the main window goes away: a child alone would keep the process alive.
+/// Waits for the answer of the settings window, but not longer than `limit`; true when it came in time.
+pub(crate) fn wait_for_ack(receiver: &mpsc::Receiver<()>, limit: Duration) -> bool {
+    receiver.recv_timeout(limit).is_ok()
+}
+
+static FLUSHING: AtomicBool = AtomicBool::new(false);
+
+/// The main window is going away: asks the settings window to store a change still waiting in its debounce,
+/// waits at most `FLUSH_WAIT_MS` for the answer, then destroys it. Never blocks the caller (the event loop could
+/// not deliver the answer then), and several calls in a row (close request, then destroyed) run one flush.
+pub(crate) fn destroy_after_flush(app: &AppHandle) {
+    if app.get_webview_window(SETTINGS_LABEL).is_none() || FLUSHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let (sender, receiver) = mpsc::channel();
+    let listener = app.once(EVENT_FLUSHED, move |_| { let _ = sender.send(()); });
+    if let Err(error) = app.emit_to(SETTINGS_LABEL, EVENT_FLUSH, ()) {
+        log::warn!(target: "settings_window", "could not ask the settings window to store its changes: {error}");
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if !wait_for_ack(&receiver, Duration::from_millis(FLUSH_WAIT_MS)) {
+            log::warn!(target: "settings_window", "the settings window did not answer the flush request in time");
+            app.unlisten(listener);
+        }
+        destroy(&app);
+        FLUSHING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Destroys the settings window if it exists.
 pub(crate) fn destroy(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
         if let Err(error) = window.destroy() {
@@ -315,6 +355,21 @@ mod tests {
     }
 
     #[test]
+    fn the_flush_wait_is_bounded() {
+        let (sender, receiver) = mpsc::channel::<()>();
+        // No answer: gives up after the limit instead of waiting on.
+        let started = std::time::Instant::now();
+        assert!(!wait_for_ack(&receiver, Duration::from_millis(30)));
+        assert!(started.elapsed() < Duration::from_millis(500));
+        // An answer that is already there passes at once; so does one that arrives in time.
+        sender.send(()).unwrap();
+        assert!(wait_for_ack(&receiver, Duration::from_millis(30)));
+        drop(sender);
+        // A listener that went away counts as no answer, not as a hang.
+        assert!(!wait_for_ack(&receiver, Duration::from_millis(30)));
+    }
+
+    #[test]
     fn only_the_named_window_passes() {
         assert!(only_label("main", MAIN_LABEL).is_ok());
         assert!(only_label(SETTINGS_LABEL, SETTINGS_LABEL).is_ok());
@@ -325,7 +380,7 @@ mod tests {
         assert!(only_label(MAIN_LABEL, SETTINGS_LABEL).is_err());
     }
 
-    /// The capability of the settings window grants the event channel and the few window calls its close flow
+    /// The capability of the settings window grants the event channel and the few window state reads its close flow
     /// needs, and nothing that reaches files, the shell or other windows.
     #[test]
     fn the_settings_window_capability_stays_minimal() {
@@ -334,7 +389,6 @@ mod tests {
         let permissions: Vec<&str> = json["permissions"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
         let allowed = [
             "core:event:default",
-            "core:window:allow-destroy",
             "core:window:allow-is-maximized",
             "core:window:allow-is-fullscreen",
             "core:window:allow-is-minimized",
@@ -343,9 +397,9 @@ mod tests {
         for permission in &permissions {
             assert!(allowed.contains(permission), "unexpected permission {permission}");
         }
-        for permission in ["core:event:default", "core:window:allow-destroy"] {
-            assert!(permissions.contains(&permission), "missing permission {permission}");
-        }
+        assert!(permissions.contains(&"core:event:default"), "missing permission core:event:default");
+        // Closing goes through `close_settings_window`, which checks the caller; the window may not destroy itself.
+        assert!(!permissions.iter().any(|p| p.contains("destroy") || p.contains("close")), "the window must not close itself");
         for forbidden in ["shell", "fs:", "dialog", "updater", "opener", "http", "process"] {
             assert!(!permissions.iter().any(|p| p.contains(forbidden)), "{forbidden}");
         }
