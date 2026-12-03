@@ -34,7 +34,8 @@ pub trait FileRenameFs {
     fn read_dir_names(&self, dir: &Path) -> io::Result<Vec<OsString>>;
     /// Same as `std::fs::canonicalize` (only the non-Unix collision check uses it).
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
-    /// Same as `std::fs::rename` (may replace on Linux/macOS; callers check first).
+    /// Same as `std::fs::rename`, but never replaces an existing target
+    /// (see [`rename_no_replace`]); a taken target is `AlreadyExists`.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     /// A move that never replaces its target (hard link first, copy as fallback), see
     /// `import::placement::move_file`.
@@ -59,10 +60,67 @@ impl FileRenameFs for StdFileRenameFs {
         std::fs::canonicalize(path)
     }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        std::fs::rename(from, to)
+        rename_no_replace(from, to)
     }
     fn move_file(&self, from: &Path, to: &Path) -> io::Result<()> {
         crate::import::placement::move_file(from, to)
+    }
+}
+
+/// `std::fs::rename` that never replaces an existing target: a name that is taken (also one that
+/// appeared after the caller's own check) fails with `AlreadyExists` and changes nothing.
+/// Linux: `renameat2(RENAME_NOREPLACE)`; macOS: `renamex_np(RENAME_EXCL)`; both are atomic. A
+/// file system without the flag (EINVAL/ENOTSUP/ENOSYS) and every other platform use
+/// [`rename_no_replace_fallback`].
+pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    crate::import::rename::race_point("before-rename-step", to);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        match rename_excl_syscall(from, to) {
+            Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOTSUP | libc::ENOSYS)) => {}
+            result => return result,
+        }
+    }
+    rename_no_replace_fallback(from, to)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn rename_excl_syscall(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let cstr = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput));
+    let (from, to) = (cstr(from)?, cstr(to)?);
+    #[cfg(target_os = "linux")]
+    // SAFETY: both pointers are valid NUL-terminated strings for the duration of the call.
+    let result = unsafe { libc::renameat2(libc::AT_FDCWD, from.as_ptr(), libc::AT_FDCWD, to.as_ptr(), libc::RENAME_NOREPLACE) };
+    #[cfg(target_os = "macos")]
+    // SAFETY: as above.
+    let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    if result == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// The way without an atomic flag. A regular file is hard-linked to the new name (fails with
+/// `AlreadyExists` if the name is taken) and the old name removed afterwards; a failing removal
+/// takes the new name away again. Directories, symlinks and links the file system refuses
+/// (shortcut: no atomic primitive there) get a check followed by `std::fs::rename`; a name that
+/// appears in between is replaced on Linux/macOS (a file) or refused by the OS (a folder).
+pub fn rename_no_replace_fallback(from: &Path, to: &Path) -> io::Result<()> {
+    if std::fs::symlink_metadata(from).is_ok_and(|m| m.file_type().is_file()) {
+        match std::fs::hard_link(from, to) {
+            Ok(()) => {
+                if let Err(e) = std::fs::remove_file(from) {
+                    let _ = std::fs::remove_file(to);
+                    return Err(e);
+                }
+                return Ok(());
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(e),
+            Err(_) => {}
+        }
+    }
+    match std::fs::symlink_metadata(to) {
+        Ok(_) => Err(io::Error::new(io::ErrorKind::AlreadyExists, "rename target exists")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::rename(from, to),
+        Err(e) => Err(e),
     }
 }
 
@@ -656,5 +714,139 @@ mod tests {
         let e = fx.rename(&fs, id, "List.3mf", true).unwrap_err();
         assert!(e.message.starts_with("injected read_dir_names #1"), "{}", e.message);
         assert_eq!(fx.names(), ["list.3mf"]);
+    }
+
+    /// Runs `body` with a hook that, at the n-th `rename_no_replace` call (1-based), runs `act`
+    /// with the target of that call: the foreign program that wins the race.
+    struct ClearHook;
+    impl Drop for ClearHook {
+        fn drop(&mut self) {
+            crate::import::rename::set_race_hook(None);
+        }
+    }
+
+    fn with_race(nth: usize, act: impl Fn(&Path) + 'static, body: impl FnOnce()) {
+        let _clear = ClearHook;
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        crate::import::rename::set_race_hook(Some(Box::new(move |stage, path| {
+            if stage == "before-rename-step" {
+                calls.set(calls.get() + 1);
+                if calls.get() == nth {
+                    act(path);
+                }
+            }
+        })));
+        body();
+    }
+
+    #[test]
+    fn a_folder_target_created_after_the_check_is_not_replaced() {
+        // An empty folder is what a plain rename would replace silently.
+        let fx = Fx::new("race_dir");
+        let (old, new) = (fx.root.join("a"), fx.root.join("b"));
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("keep.txt"), b"mine").unwrap();
+        with_race(1, |to| std::fs::create_dir(to).unwrap(), || {
+            let e = rename_on_disk(&StdFileRenameFs, &old, &new).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        });
+        assert_eq!(std::fs::read(old.join("keep.txt")).unwrap(), b"mine");
+        assert!(new.is_dir() && std::fs::read_dir(&new).unwrap().next().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_target_created_after_the_check_is_not_replaced() {
+        let fx = Fx::new("race_link");
+        let (old, new) = (fx.root.join("l.3mf"), fx.root.join("m.3mf"));
+        std::os::unix::fs::symlink("elsewhere", &old).unwrap();
+        with_race(1, |to| std::fs::write(to, b"someone else").unwrap(), || {
+            let e = rename_file_on_disk(&StdFileRenameFs, &old, &new).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        });
+        assert!(old.symlink_metadata().unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read(&new).unwrap(), b"someone else");
+    }
+
+    #[test]
+    fn a_companion_rename_never_replaces() {
+        let fx = Fx::new("race_comp");
+        let (old, new) = (fx.root.join("x"), fx.root.join("y"));
+        std::fs::create_dir(&old).unwrap();
+        with_race(1, |to| std::fs::create_dir(to).unwrap(), || {
+            let e = StdCompanionFs.rename(&old, &new).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        });
+        assert!(old.is_dir() && new.is_dir());
+    }
+
+    #[test]
+    fn the_intermediate_name_taken_in_the_race_keeps_the_file_in_place() {
+        let fx = Fx::new("race_inter1");
+        let (_, old) = fx.model("Foo.3mf");
+        let new = fx.root.join("foo.3mf");
+        let taken = std::rc::Rc::new(std::cell::RefCell::new(PathBuf::new()));
+        let seen = taken.clone();
+        with_race(1, move |to| { std::fs::write(to, b"someone else").unwrap(); *seen.borrow_mut() = to.to_path_buf(); }, || {
+            let e = rename_via_intermediate(&StdFileRenameFs, &old, &new, |f, t| StdFileRenameFs.rename(f, t)).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        });
+        assert_eq!(std::fs::read(&old).unwrap(), b"model");
+        assert_eq!(std::fs::read(&*taken.borrow()).unwrap(), b"someone else");
+        assert!(!new.exists());
+    }
+
+    #[test]
+    fn a_target_taken_in_the_second_step_puts_the_file_back_untouched() {
+        let fx = Fx::new("race_inter2");
+        let (_, old) = fx.model("Foo.3mf");
+        let new = fx.root.join("foo.3mf");
+        with_race(2, |to| std::fs::write(to, b"someone else").unwrap(), || {
+            let e = rename_via_intermediate(&StdFileRenameFs, &old, &new, |f, t| StdFileRenameFs.rename(f, t)).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        });
+        assert_eq!(std::fs::read(&old).unwrap(), b"model");
+        assert_eq!(std::fs::read(&new).unwrap(), b"someone else");
+        assert_eq!(fx.names(), ["Foo.3mf", "foo.3mf"], "no intermediate file is left behind");
+    }
+
+    #[test]
+    fn a_way_back_taken_in_the_race_names_the_intermediate_file() {
+        let fx = Fx::new("race_inter3");
+        let (_, old) = fx.model("Foo.3mf");
+        let new = fx.root.join("foo.3mf");
+        // From step 2 on a foreign file appears at every target: step 2 fails, and the
+        // rollback then finds the old name taken.
+        let second = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counter = second.clone();
+        crate::import::rename::set_race_hook(Some(Box::new(move |stage, path| {
+            if stage != "before-rename-step" { return; }
+            counter.set(counter.get() + 1);
+            if counter.get() >= 2 {
+                let _ = std::fs::write(path, b"someone else");
+            }
+        })));
+        let _clear = ClearHook;
+        let e = rename_via_intermediate(&StdFileRenameFs, &old, &new, |f, t| StdFileRenameFs.rename(f, t)).unwrap_err();
+        assert!(e.to_string().contains("Rollback fehlgeschlagen"), "{e}");
+        assert_eq!(std::fs::read(&old).unwrap(), b"someone else", "the foreign file at the old name stays");
+        assert_eq!(std::fs::read(&new).unwrap(), b"someone else");
+        let kept: Vec<_> = fx.names().into_iter().filter(|n| n.contains(".3mf-rename-tmp-")).collect();
+        assert_eq!(kept.len(), 1, "the data stays in the intermediate file: {:?}", fx.names());
+        assert_eq!(std::fs::read(fx.root.join(&kept[0])).unwrap(), b"model");
+    }
+
+    #[test]
+    fn rename_no_replace_fallback_never_replaces_either() {
+        let fx = Fx::new("fallback");
+        let (_, old) = fx.model("one.3mf");
+        let taken = fx.root.join("two.3mf");
+        std::fs::write(&taken, b"other").unwrap();
+        let e = rename_no_replace_fallback(&old, &taken).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&taken).unwrap(), b"other");
+        let free = fx.root.join("three.3mf");
+        rename_no_replace_fallback(&old, &free).unwrap();
+        assert!(!old.exists() && free.exists());
     }
 }
