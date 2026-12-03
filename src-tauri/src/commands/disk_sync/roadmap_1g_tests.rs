@@ -398,7 +398,7 @@ fn h3_hidden_file_is_imported_by_batch_import_but_ignored_by_sync() {
 /// H4: a file whose row sits in the trash without a trash copy (removed from the catalog, or its file
 /// was missing when it was trashed). The sync treats the row's path as known (not offered; it counts
 /// it as "held by the trash"). The import brings the row back (issue #104) instead of reporting a
-/// path duplicate, as long as the content is the same.
+/// path duplicate, as long as the content is the same (two present, equal hashes).
 #[test]
 fn h4_file_at_trashed_path_is_not_offered_but_the_import_restores_its_row() {
     let mut f = Fixture::new();
@@ -417,6 +417,24 @@ fn h4_file_at_trashed_path_is_not_offered_but_the_import_restores_its_row() {
     assert!(result.skipped.is_empty());
     assert!(db::file_exists_by_path(&f.conn, &s(&path)).unwrap());
     assert!(f.new_files().is_empty());
+}
+
+/// H4 variant (R200-05): "same content" needs two present, equal hashes. A row without a hash (an old
+/// catalog or backup) must not be restored on trust: the file at that path may be something else, and
+/// the old geometry, tags and print history would then belong to the wrong model.
+#[test]
+fn h4_row_without_a_hash_is_not_restored_even_if_the_file_is_unchanged() {
+    let mut f = Fixture::new();
+    let path = f.root.join("trashed.obj");
+    std::fs::write(&path, OBJ_A).unwrap();
+    let id: i64 = f.sync_all().file_ids[0].parse().unwrap();
+    db::soft_delete_file(&f.conn, id, None, "2026-10-20T00:00:00Z").unwrap();
+    f.conn.execute("UPDATE files SET content_hash = NULL WHERE id = ?1", [id]).unwrap();
+    let result = f.import(&[&path]);
+    assert!(result.imported.is_empty());
+    assert_eq!(result.duplicate_entries[0].kind, "path");
+    let deleted: bool = f.conn.query_row("SELECT deleted_at IS NOT NULL FROM files WHERE id = ?1", [id], |r| r.get(0)).unwrap();
+    assert!(deleted, "the old row stays in the trash");
 }
 
 /// H4 variant: the same path with DIFFERENT content (new version of the model).

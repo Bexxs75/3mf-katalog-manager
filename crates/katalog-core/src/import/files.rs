@@ -878,10 +878,11 @@ fn store_transaction_controlled(
         for item in pending {
             // A model that was only removed from the catalog (no trash copy, its file stayed on disk)
             // and is added again comes back with everything it had instead of counting as a duplicate.
-            // Only for the same content: a changed file at that path stays a path duplicate as before.
+            // Only for the same content, proven by two present, equal hashes: a row without a hash (an old
+            // catalog or backup) or a file that could not be hashed stays a path duplicate as before.
             let removed_row: Option<i64> = tx.query_row(
                 "SELECT id FROM files WHERE path = ?1 AND deleted_at IS NOT NULL AND trash_path IS NULL
-                 AND (content_hash IS NULL OR ?2 IS NULL OR content_hash = ?2)",
+                 AND content_hash = ?2",
                 rusqlite::params![&item.new_file.path, &item.new_file.content_hash], |row| row.get(0)).optional().map_err(database_error)?;
             if let Some(id) = removed_row {
                 control(&tx, "SAVEPOINT import_file").map_err(database_error)?;

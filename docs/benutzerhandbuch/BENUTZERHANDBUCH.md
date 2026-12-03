@@ -820,7 +820,8 @@ in the trash for 7 days (without a file copy) and can be brought back with **Und
 with **Restore** or with **Restore all**, including tags, collections, print log and bundle
 membership. In the trash such an entry says that its file still lies on disk; **Permanently drop
 from the catalog** and the 7-day clean-up only remove the catalog entry, never the file. Adding
-the same file again also restores the entry.
+the same file again also restores the entry, as long as the file is unchanged (same content hash);
+an entry without a stored hash or a file with other content is reported as a duplicate by path.
 
 Right-click a folder and choose **Remove from catalog** to remove it and its catalog subtree.
 The confirmation shows the folder name, the number of subfolders (excluding the selected folder),
