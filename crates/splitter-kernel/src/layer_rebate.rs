@@ -461,6 +461,8 @@ fn build(
     let mut flanges = Vec::new();
     let mut sockets = Vec::new();
     let bevel = lip.min(width);
+    // Flange anchor and socket overlap the island wall slightly, so the flange never ends in uncut base.
+    let anchor = 0.02;
     for e in &b.edges {
         work.check()?;
         // Reserve a full-width attachment beyond the overlap as well: a strip less than
@@ -491,11 +493,11 @@ fn build(
             &b,
             e,
             &[
-                (-0.02, top),
+                (-anchor, top),
                 (gap + width, top),
                 (gap + width, bottom - bevel),
                 (gap + width - bevel, bottom),
-                (-0.02, bottom),
+                (-anchor, bottom),
             ],
             model,
         );
@@ -504,10 +506,10 @@ fn build(
             &b,
             e,
             &[
-                (0.0, lip),
+                (-anchor, lip),
                 (2.0 * gap + width, lip),
                 (2.0 * gap + width, bottom + cfg.depth_clearance),
-                (0.0, bottom + cfg.depth_clearance),
+                (-anchor, bottom + cfg.depth_clearance),
             ],
             gap,
             model,
@@ -563,9 +565,10 @@ fn build(
     let socket = work.union(&sockets)?;
     let next_base = work.eval(base.difference(&socket))?;
     let next_island = work.eval(island.union(&flange))?;
-    if next_island.decompose().len() != 1
+    if next_island.decompose().iter().filter(|p| p.volume().abs() > CONTACT).count() != 1
         || next_base.is_empty()
-        || !empty(&work.eval(lip_body.difference(&next_base))?)?
+        // Hull seams at mitred corners of a curved rim leave sub-0.01 mm³ slivers; real intrusion is larger.
+        || work.eval(lip_body.difference(&next_base))?.volume().abs() > 0.05
         || conflict(&next_base, &next_island, 0.0, work)?
     {
         return Ok(Err("rebate_skipped"));
