@@ -11,6 +11,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- Printer sync (Moonraker): a print that ran longer than 48 hours before the printer was connected (or before the previous pass) is now taken over after it ends; before, it was never picked up, so history and spool deduction were missing. Desktop and web.
 - Docker web guide (reverse proxy): a host name or port missing from `KATALOG_ALLOWED_HOSTS` is answered with 421 "Host not allowed", not with 403 as the guide said; the troubleshooting section now covers this case.
 
 ## [0.19.4] - 2026-11-29
@@ -1020,6 +1021,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- Drucker-Abgleich (Moonraker): Ein Druck, der schon länger als 48 Stunden vor dem Verbinden des Druckers (oder vor dem letzten Abgleich) lief, wird nach seinem Ende jetzt übernommen; bisher wurde er nie abgeholt, sodass Verlauf und Spulen-Abbuchung fehlten. Desktop und Web.
 - Docker-Web-Anleitung (Reverse-Proxy): Fehlt ein Hostname oder Port in `KATALOG_ALLOWED_HOSTS`, antwortet der Server mit 421 „Host nicht zugelassen“, nicht wie dort beschrieben mit 403; die Fehlersuche nennt diesen Fall jetzt.
 
 ## [0.19.4] - 2026-11-29
