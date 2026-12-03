@@ -4,6 +4,17 @@ use super::*;
 use std::collections::{BTreeSet, VecDeque};
 
 const CONTACT: f64 = 1e-6;
+/// Largest single piece and largest total of lip material that may be missing after the socket cut
+/// and still count as a numerical seam (mm³).
+const SEAM_PIECE: f64 = 0.01;
+const SEAM_TOTAL: f64 = 0.05;
+
+/// True when `missing` consists only of seam slivers: every piece is tiny and all together stay small.
+fn only_seam_slivers(missing: &Manifold) -> bool {
+    let pieces = missing.decompose();
+    let volumes: Vec<f64> = pieces.iter().map(|p| p.volume().abs()).collect();
+    volumes.iter().all(|v| *v <= SEAM_PIECE) && volumes.iter().sum::<f64>() <= SEAM_TOTAL
+}
 const MAX_EDGES: usize = 4096;
 const MAX_FLOOD_CELLS: usize = 200_000;
 
@@ -567,8 +578,9 @@ fn build(
     let next_island = work.eval(island.union(&flange))?;
     if next_island.decompose().iter().filter(|p| p.volume().abs() > CONTACT).count() != 1
         || next_base.is_empty()
-        // Hull seams at mitred corners of a curved rim leave sub-0.01 mm³ slivers; real intrusion is larger.
-        || work.eval(lip_body.difference(&next_base))?.volume().abs() > 0.05
+        // Hull seams at mitred corners of a curved rim leave tiny slivers; any larger piece of
+        // missing lip is a real intrusion that would undercut the minimum lip thickness.
+        || !only_seam_slivers(&work.eval(lip_body.difference(&next_base))?)
         || conflict(&next_base, &next_island, 0.0, work)?
     {
         return Ok(Err("rebate_skipped"));
@@ -941,6 +953,27 @@ pub(super) fn connect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seam_slivers_are_tolerated_but_real_lip_intrusion_is_not() {
+        let sliver = |x: f64| Manifold::cube(0.2, 0.05, 0.8, false).translate(x, 0.0, 0.0);
+        // One sliver of 0.008 mm³ (the size hull seams leave) passes.
+        assert!(only_seam_slivers(&sliver(0.0)));
+        // A localized notch of 0.08 mm³ (0.1 mm deep over the 0.8 mm lip) is a real intrusion,
+        // although the old total-volume limit of 0.05 mm³ would have let one half of it pass.
+        let notch = Manifold::cube(0.1, 1.0, 0.8, false);
+        assert!(!only_seam_slivers(&notch));
+        let half = Manifold::cube(0.1, 0.6, 0.8, false);
+        assert!(half.volume() < 0.05 && !only_seam_slivers(&half));
+        // Many separate slivers add up past the total limit.
+        let many = (0..8)
+            .map(|i| sliver(i as f64))
+            .reduce(|a, b| a.union(&b))
+            .unwrap();
+        assert!(many.volume() > SEAM_TOTAL && !only_seam_slivers(&many));
+        // Nothing missing is fine.
+        assert!(only_seam_slivers(&sliver(0.0).difference(&sliver(0.0))));
+    }
 
     fn painted_area(part: &LayerPart) -> f64 {
         part.piece
