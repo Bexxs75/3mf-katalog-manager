@@ -595,15 +595,22 @@ fn rejections_carry_codes_and_numbers_not_sentences() {
 }
 
 #[test]
-fn web_removing_files_from_the_catalog_dissolves_a_bundle_left_without_a_member() {
+fn web_removing_files_keeps_their_bundle_membership_until_the_rows_are_dropped() {
     let mut c = db::connect_in_memory().unwrap();
     let ids: Vec<i64> = (0..3).map(|i| db::test_insert_minimal_file(&c, &format!("/r{i}.3mf"), None).unwrap()).collect();
     let bundle = db::bundles::create_bundle(&c, "Trio", db::bundles::BundleKind::Parts, &ids, "t").unwrap();
-    remove_files_from_catalog(&mut c, &[ids[0]]).unwrap();
+    // Removal only sends the models to the trash, so the bundle keeps all of them (like after "Move to trash").
+    let removed = remove_files_from_catalog(&mut c, &ids).unwrap();
+    assert_eq!(removed.value, 3);
+    let members: i64 = c.query_row("SELECT COUNT(*) FROM bundle_members", [], |r| r.get(0)).unwrap();
+    assert_eq!(members, 3);
+    let deleted: i64 = c.query_row("SELECT COUNT(*) FROM files WHERE deleted_at IS NOT NULL AND trash_path IS NULL", [], |r| r.get(0)).unwrap();
+    assert_eq!(deleted, 3);
+    // Dropping the rows (7-day clean-up / delete permanently) dissolves the bundle at the end.
+    db::delete_file(&c, ids[0]).unwrap();
     assert!(db::bundles::get_bundle(&c, bundle).unwrap().is_some(), "two members are still a bundle");
-    remove_files_from_catalog(&mut c, &[ids[1]]).unwrap();
-    assert!(db::bundles::get_bundle(&c, bundle).unwrap().is_some(), "one member is still a bundle");
-    remove_files_from_catalog(&mut c, &[ids[2]]).unwrap();
+    db::delete_file(&c, ids[1]).unwrap();
+    db::delete_file(&c, ids[2]).unwrap();
     assert!(db::bundles::get_bundle(&c, bundle).unwrap().is_none());
     let rows: i64 = c.query_row("SELECT COUNT(*) FROM bundles", [], |r| r.get(0)).unwrap();
     let members: i64 = c.query_row("SELECT COUNT(*) FROM bundle_members", [], |r| r.get(0)).unwrap();

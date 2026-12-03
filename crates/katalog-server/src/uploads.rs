@@ -219,7 +219,8 @@ pub(super) fn initialize(config: &Config) -> Result<Option<Arc<Runtime>>, String
 pub(super) fn reconcile(config: &Config, runtime: Option<&Arc<Runtime>>) -> Result<(), String> {
     let Some(runtime) = runtime else { return Ok(()) };
     let conn = db::open_read_only(&config.db_path).map_err(|_| "upload_database")?;
-    let mut stmt = conn.prepare("SELECT path,id,content_hash FROM files").map_err(|_| "upload_database")?;
+    // A model only removed from the catalog (no trash copy) no longer holds its upload: the upload is open again.
+    let mut stmt = conn.prepare("SELECT path,id,content_hash FROM files WHERE NOT (deleted_at IS NOT NULL AND trash_path IS NULL)").map_err(|_| "upload_database")?;
     let rows: Vec<(PathBuf, String, Option<String>)> = stmt.query_map([], |r| Ok((PathBuf::from(r.get::<_,String>(0)?), r.get::<_,i64>(1)?.to_string(), r.get(2)?)))
         .map_err(|_| "upload_database")?.collect::<Result<_,_>>().map_err(|_| "upload_database")?;
     let ids = rows.iter().map(|(p,id,_)| (p.clone(),id.clone())).collect();

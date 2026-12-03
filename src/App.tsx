@@ -430,6 +430,8 @@ export default function App() {
     try {
       noteRemovalBackup(await invoke('remove_files_from_catalog', password === undefined ? { fileIds } : { fileIds, password }));
       store.setModels((models) => models.filter((model) => !fileIds.includes(model.id)));
+      // The entries wait in the trash (no file copy), so the notice can offer "Undo" like after "Move to trash".
+      if (canManageFiles()) dragDrop.recordTrashed(fileIds, { removed: true });
       if (isReadOnly()) {
         store.setSelectedId(null);
         setDetailModelId(null);
@@ -444,6 +446,11 @@ export default function App() {
       reportMetadataError(error);
       throw error;
     }
+  };
+  // A folder removal (desktop) sent its models to the trash the same way: same notice, same "Undo".
+  const onFolderRemoved = (fileIds?: string[]) => {
+    if (fileIds?.length && canManageFiles()) dragDrop.recordTrashed(fileIds, { removed: true });
+    refreshAfterRemoval();
   };
   const clearCatalogFilters = () => {
     collections.setActiveCollection(null);
@@ -892,7 +899,7 @@ export default function App() {
               bulkDelete={bulk.bulkDelete}
               onBulkMove={web ? undefined : () => openMoveDialog([...bulk.selectedForBulk], document.activeElement as HTMLElement | null)}
               bulkRemove={(password) => removeCatalogModels(Array.from(bulk.selectedForBulk), password)}
-              onCatalogRemoved={refreshAfterRemoval}
+              onCatalogRemoved={onFolderRemoved}
               onFolderRenamed={onFolderRenamed}
               onFolderTrashed={onFolderTrashed}
               onDateRenamed={onDateRenamed}

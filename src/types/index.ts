@@ -159,6 +159,8 @@ export interface ModelFile {
   queuePosition: number | null;
   favorite: boolean;
   desktopTrash?: boolean;
+  /** Only in the trash: removed from the catalog without a trash copy, the file still lies where it was. */
+  keptOnDisk?: boolean;
   deletedAt: string | null;
   /**
    * Set while this record only carries the list summary (fields such as

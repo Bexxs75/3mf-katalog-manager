@@ -24,7 +24,8 @@ interface Props {
   totalModelCount: number;
   activeFolderId: string;
   onSelect: (id: string) => void;
-  onRemoved?: () => void;
+  /** `fileIds`: the models a desktop folder removal sent to the trash (for "Undo"). */
+  onRemoved?: (fileIds?: string[]) => void;
   onTrashed?: (result: FolderTrashResult) => void;
   onRenamed?: (info: { id: string; from: string; to: string; count: number }) => void;
   draggedFileId?: string | null;
@@ -281,7 +282,7 @@ export function FolderTree({
       {menu && canManage && <FolderCatalogMenu folders={folders} folderId={menu.id} name={menu.name} x={menu.x} y={menu.y}
         returnFocus={returnFocus} onClose={() => setMenu(null)}
         onRename={() => { const node = folders.find((f) => f.id === menu.id); setMenu(null); if (node) startRename(node); }}
-        onRemoved={() => { leaveFolder(menu.id); if (!isReadOnly()) onRemoved?.(); }}
+        onRemoved={(fileIds) => { leaveFolder(menu.id); if (!isReadOnly()) onRemoved?.(fileIds); }}
         onTrashed={(result) => { leaveFolder(menu.id); onTrashed?.(result); }} /> }
     </div>
   );

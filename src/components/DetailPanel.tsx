@@ -174,11 +174,12 @@ export function DetailPanel({
               {t('trashExpiryHint').replace('{date}', formatDate(expiryDate.toISOString(), language))}
             </p>
           )}
+          {model.keptOnDisk && <p data-kept-on-disk className="text-caption text-[var(--ink-2)]">{t('trashKeptOnDiskHint')}</p>}
           {import.meta.env.VITE_TARGET === 'web' && model.desktopTrash && (
             <p className="text-caption text-[var(--ink-3)]">{t('webDesktopTrashHint')}</p>
           )}
           <div className="flex gap-2">
-            <WebFileActions key={model.id} fileIds={[model.id]} name={model.name} trash desktopTrash={model.desktopTrash} />
+            <WebFileActions key={model.id} fileIds={[model.id]} name={model.name} trash desktopTrash={model.desktopTrash} keptOnDisk={model.keptOnDisk} />
             <>{!isReadOnly() && <button {...lockProps}
               onClick={onRestore}
               className="flex-1 h-8 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)]"
@@ -187,9 +188,9 @@ export function DetailPanel({
             </button>}</>
             <>{!isReadOnly() && <button {...lockProps}
               onClick={onDeletePermanently}
-              className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-8 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
+              className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 min-h-8 py-1 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
             >
-              {t('deletePermanentlyLabel')}
+              {t(model.keptOnDisk ? 'trashDropEntryLabel' : 'deletePermanentlyLabel')}
             </button>}</>
           </div>
         </div>

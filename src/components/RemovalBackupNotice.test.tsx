@@ -66,7 +66,7 @@ describe('removing a folder from the catalog', () => {
     fireEvent.contextMenu(screen.getByText('Parts'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Aus Katalog entfernen' }));
     // From 20 models the removal dialog asks for a tick box (#100); the count sits in its own element.
-    fireEvent.click(await screen.findByRole('checkbox', { name: /endgültig aus dem Katalog entfernen/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /aus dem Katalog entfernen/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Aus Katalog entfernen' }));
   };
 

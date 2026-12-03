@@ -1770,6 +1770,12 @@ export interface Translations {
   bulkDeleteTrashHint: string;
   bulkDeleteTickLabel: string;
   removeCatalogTickLabel: string;
+  removeCatalogTickLabelFinal: string;
+  webRemoveFolderHint: string;
+  catalogRemovedDone: PluralForms;
+  trashKeptOnDiskHint: string;
+  trashDropEntryLabel: string;
+  webFileDropEntry: string;
   bulkDeleteFailed: PluralForms;
   bulkDeleteFailedMore: string;
   bulkDeleteFailedDismiss: string;

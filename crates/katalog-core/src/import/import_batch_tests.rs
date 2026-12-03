@@ -255,3 +255,68 @@ fn contract_02_file_related_single_commit_failure_skips_only_that_input() {
     assert_eq!(result.skipped[0].reason, SkipReason::Failed);
     assert_eq!(db::list_files(&conn).unwrap().len(), 1);
 }
+
+// Issue #104: a model that was only removed from the catalog (no trash copy, its file stayed on
+// disk) comes back with everything it had when the same file is added again.
+#[test]
+fn adding_a_removed_model_again_restores_its_row_with_tags_and_collections() {
+    let fixture = Fixture::new();
+    let path = fixture.stl("again.stl", 1);
+    let mut conn = db::connect_in_memory().unwrap();
+    let first = import_many_with_conn(&mut conn, vec![path.clone()]).unwrap();
+    let id: i64 = first.imported[0].id.parse().unwrap();
+    db::add_tag_to_file(&conn, id, "keepme").unwrap();
+    conn.execute_batch("INSERT INTO collections VALUES (1, 'c', 'today');").unwrap();
+    conn.execute("INSERT INTO collection_files VALUES (1, ?1, 0)", [id]).unwrap();
+    crate::catalog_removal::remove_files(&conn, &[id]).unwrap();
+    assert!(db::get_file(&conn, id).unwrap().unwrap().deleted_at.is_some());
+
+    let again = import_many_with_conn(&mut conn, vec![path.clone()]).unwrap();
+
+    assert_eq!(again.duplicate_count, 0);
+    assert_eq!(again.imported.len(), 1);
+    assert_eq!(again.imported[0].id, id.to_string(), "the same row, not a second one");
+    let row = db::get_file(&conn, id).unwrap().unwrap();
+    assert!(row.deleted_at.is_none() && row.trash_path.is_none());
+    assert!(row.tags.contains(&"keepme".to_string()));
+    let in_collection: i64 = conn.query_row("SELECT COUNT(*) FROM collection_files WHERE file_id = ?1", [id], |r| r.get(0)).unwrap();
+    assert_eq!(in_collection, 1);
+    let rows: i64 = conn.query_row("SELECT COUNT(*) FROM files", [], |r| r.get(0)).unwrap();
+    assert_eq!(rows, 1);
+}
+
+// Counter-check: a model in the trash WITH a trash copy still blocks its path (restore it there).
+#[test]
+fn adding_a_model_whose_trash_copy_exists_is_still_a_duplicate() {
+    let fixture = Fixture::new();
+    let path = fixture.stl("trashed.stl", 2);
+    let mut conn = db::connect_in_memory().unwrap();
+    let first = import_many_with_conn(&mut conn, vec![path.clone()]).unwrap();
+    let id: i64 = first.imported[0].id.parse().unwrap();
+    db::soft_delete_file(&conn, id, Some("/trash/1-trashed.stl"), "2026-01-01T00:00:00Z").unwrap();
+
+    let again = import_many_with_conn(&mut conn, vec![path]).unwrap();
+
+    assert_eq!(again.duplicate_count, 1);
+    assert!(again.imported.is_empty());
+    assert!(db::get_file(&conn, id).unwrap().unwrap().deleted_at.is_some());
+}
+
+// Counter-check: a file that changed after the removal is not mistaken for the removed model.
+#[test]
+fn adding_a_changed_file_at_the_path_of_a_removed_model_stays_a_path_duplicate() {
+    let fixture = Fixture::new();
+    let path = fixture.stl("changed.stl", 3);
+    let mut conn = db::connect_in_memory().unwrap();
+    let first = import_many_with_conn(&mut conn, vec![path.clone()]).unwrap();
+    let id: i64 = first.imported[0].id.parse().unwrap();
+    assert!(db::get_file(&conn, id).unwrap().unwrap().content_hash.is_some(), "the import stores a hash");
+    crate::catalog_removal::remove_files(&conn, &[id]).unwrap();
+    fixture.stl("changed.stl", 9);
+
+    let again = import_many_with_conn(&mut conn, vec![path]).unwrap();
+
+    assert_eq!(again.duplicate_count, 1);
+    assert!(again.imported.is_empty());
+    assert!(db::get_file(&conn, id).unwrap().unwrap().deleted_at.is_some());
+}
