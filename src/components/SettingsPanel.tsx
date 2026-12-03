@@ -278,6 +278,8 @@ export function SettingsPanel({
   useEffect(() => {
     if (focusedOnOpen.current || !visibleIds.length) return;
     focusedOnOpen.current = true;
+    // The section shown first (no earlier choice) is reported too, so the browser address names it.
+    if (visibleIds.includes(activeSection) && wantedSection !== activeSection) onSectionChange?.(activeSection);
     if (!openedWithRequest.current && !pendingSection.current) {
       initialFocus.current = itemRefs.current[activeSection] ?? null;
       itemRefs.current[activeSection]?.focus();

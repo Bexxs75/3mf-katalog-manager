@@ -1210,17 +1210,24 @@ The Thingiverse area is an extra for finding models on Thingiverse. It is **off 
 
 ## Settings
 
-The gear icon at the bottom of the navigation rail opens Settings in the right-hand panel, next to
-your models and folders. They're split into five tabs, in this order:
-**General**, **Catalog**, **Slicers & services**, **Maintenance**, and **Info**. The browser version has no
-"Slicers & services" tab. In the container version that tab says "Local slicers and file handover are not available in the
-container." and offers only printers and Thingiverse. Each tab is divided into titled sections.
+The gear icon at the bottom of the navigation rail opens Settings. On the left is the overview, on the right the content of one
+section. The overview has five groups in this order: **General**, **Catalog**, **Slicers & services**, **Maintenance** and **Info**;
+under each group every section can be chosen at once. The browser version has no "Slicers & services" group. In the container version that group says
+"Local slicers and file handover are not available in the container." and offers only printers and Thingiverse. The search above the overview
+filters the list, a dot behind a section marks a setting changed since you opened Settings, and "Reset all" at the bottom still resets everything.
+Unsaved Thingiverse key drafts survive section changes while Settings is open; closing Settings discards them.
 
-Unsaved Thingiverse key drafts survive tab changes while Settings is open; closing Settings discards them.
+On the desktop the window lies over the application (up to 960 px wide, otherwise the free width minus 48 px) and dims the background.
+Below 720 px of window width, and on phones, the overview is a list; choosing a section opens it on a view of its own with a "Back to overview" button.
+In the overview the arrow keys, Home and End move between the sections and Enter opens one. Paths, for example the catalog folder, wrap instead of being cut off and can be selected and copied.
 
-How wide the panel is depends on the window: from 1280 px of window width it sits docked beside the catalog at 480 px, from 1000 to 1279 px at 440 px. Below 1000 px, it lies over the view instead (480 px, at most the free width minus 32 px; below 600 px over the full width). On the detail page and in the other main views it always lies over the view, also at 480 px between 1000 and 1279 px window width (subject to the same available-width limit). The overlay covers the full application height, dims the background and scrolls independently. When the five tab labels do not fit in one row they wrap onto a second row; all tabs stay visible and reachable with the arrow keys. Paths, for example the catalog folder, wrap instead of being cut off and can be selected and copied.
+In the browser Settings are a page of their own, not a dialog, with the address `#einstellungen` or `#einstellungen/<section>`, for example
+`#einstellungen/quellordner` (source folders). The names are: `aussehen`, `sprache`, `bedienung`, `druckverfahren`, `drucker`, `programm`,
+`speicherort`, `quellordner`, `import`, `abgleich`, `tags`, `druckdaten`, `weitergabe`, `slicer`, `slicer-meldungen`, `thingiverse`, `pruefen`, `sicherung`,
+`web-sicherung`, `zuruecksetzen`, `version`, `vorabversion`, `hilfe`, `appdaten`, `ueber`. A name the browser version does not have opens the first section.
+"Done" returns to the catalog; the browser's back button does the same, and you can bookmark a section.
 
-| Tab | Sections |
+| Group | Sections |
 |---|---|
 | General | Appearance, Language, Controls, Printing method, App behavior (browser: Printers) |
 | Catalog | Storage location, Source folders, On import, Sync the catalog folder, Automatic tags, Print data (browser: Automatic tags and Print data only) |
@@ -1228,11 +1235,9 @@ How wide the panel is depends on the window: from 1280 px of window width it sit
 | Maintenance | Check the catalog, Back up and restore, Reset the catalog (browser: Back up the catalog) |
 | Info | Version and updates, Preview versions, Help and troubleshooting, App data and logs, About the app (browser: Version and About the app only; container: no Preview versions) |
 
-Other parts of the app that point into Settings jump straight to the right section: the tab opens, the page scrolls to the
-section and the focus lands on its heading. Opened with the gear, the panel shows the tab you used last in this session
-(General the first time) and every tab starts at its top. When there is no room beside the catalog, Settings is laid over the
-view as a window: focus stays inside it, the background cannot be used, and Escape closes a confirmation first and then Settings.
-Closing returns the focus to the gear.
+Other parts of the app that point into Settings jump straight to the right section: it is chosen in the overview and the focus lands on its heading.
+Opened with the gear, Settings show the section you used last in this session (Appearance the first time). As a window over the application,
+focus stays inside it, the background cannot be used, and Escape closes a confirmation first and then Settings. Closing returns the focus to the gear.
 
 ### General
 
@@ -2904,17 +2909,24 @@ Der Bereich „Thingiverse“ ist ein Zusatz, um Modelle bei Thingiverse zu find
 
 ## Einstellungen
 
-Über das Zahnrad-Symbol unten in der Navigationsleiste öffnest du die Einstellungen im rechten
-Bereich neben deinen Modellen und Ordnern. Sie sind in
-fünf Reiter aufgeteilt, in dieser Reihenfolge: **Allgemein**, **Katalog**, **Slicer & Dienste**, **Wartung** und **Info**.
-Die Browserversion hat keinen Reiter „Slicer & Dienste“. In der Container-Version steht dort „Lokale Slicer und Dateiübergabe sind im
-Container nicht verfügbar.“, dazu nur Drucker und Thingiverse. Jeder Reiter ist in Abschnitte mit Überschrift gegliedert.
+Über das Zahnrad-Symbol unten in der Navigationsleiste öffnest du die Einstellungen. Links steht die Übersicht, rechts der Inhalt eines
+Abschnitts. Die Übersicht hat fünf Gruppen in dieser Reihenfolge: **Allgemein**, **Katalog**, **Slicer & Dienste**, **Wartung** und **Info**;
+unter jeder Gruppe lässt sich jeder Abschnitt sofort anwählen. Die Browserversion hat keine Gruppe „Slicer & Dienste“. In der Container-Version steht dort „Lokale Slicer und Dateiübergabe sind im
+Container nicht verfügbar.“, dazu nur Drucker und Thingiverse. Die Suche über der Übersicht filtert die Liste, ein Punkt hinter einem Abschnitt kennzeichnet eine
+Einstellung, die seit dem Öffnen geändert wurde, und „Alle zurücksetzen“ unten setzt weiterhin alles zurück.
+Nicht gespeicherte Thingiverse-Schlüsselentwürfe bleiben beim Abschnittswechsel erhalten, solange die Einstellungen geöffnet sind; beim Schließen werden sie verworfen.
 
-Nicht gespeicherte Thingiverse-Schlüsselentwürfe bleiben beim Reiterwechsel erhalten, solange die Einstellungen geöffnet sind; beim Schließen werden sie verworfen.
+Auf dem Desktop liegt das Fenster über der Anwendung (bis 960 px breit, sonst die freie Breite minus 48 px) und dunkelt den Hintergrund ab.
+Unter 720 px Fensterbreite und auf dem Telefon ist die Übersicht eine Liste; ein Abschnitt öffnet sich auf einer eigenen Ansicht mit dem Knopf „Zurück zur Übersicht“.
+In der Übersicht bewegen Pfeiltasten, Pos1 und Ende zwischen den Abschnitten, Enter öffnet einen. Pfade, zum Beispiel der Katalogordner, brechen um statt abgeschnitten zu werden und lassen sich markieren und kopieren.
 
-Die Breite des Bereichs richtet sich nach dem Fenster: Ab 1280 px Fensterbreite sitzt er angedockt neben dem Katalog (480 px), von 1000 bis 1279 px mit 440 px. Unter 1000 px legt er sich stattdessen über die Ansicht (480 px, höchstens die freie Breite minus 32 px; unter 600 px über die volle Breite). Auf der Detailseite und in den anderen Hauptansichten liegt er immer über der Ansicht, auch bei 1000–1279 px Fensterbreite mit 480 px (mit derselben Begrenzung auf die verfügbare Breite). Das Overlay bedeckt die volle Höhe der Anwendung, dunkelt den Hintergrund ab und lässt sich unabhängig scrollen. Passen die fünf Reiter nicht in eine Zeile, brechen sie in eine zweite um; alle Reiter bleiben sichtbar und mit den Pfeiltasten erreichbar. Pfade, zum Beispiel der Katalogordner, brechen um statt abgeschnitten zu werden und lassen sich markieren und kopieren.
+Im Browser sind die Einstellungen eine eigene Seite statt eines Dialogs, mit der Adresse `#einstellungen` oder `#einstellungen/<Abschnitt>`, zum Beispiel
+`#einstellungen/quellordner`. Die Namen sind: `aussehen`, `sprache`, `bedienung`, `druckverfahren`, `drucker`, `programm`,
+`speicherort`, `quellordner`, `import`, `abgleich`, `tags`, `druckdaten`, `weitergabe`, `slicer`, `slicer-meldungen`, `thingiverse`, `pruefen`, `sicherung`,
+`web-sicherung`, `zuruecksetzen`, `version`, `vorabversion`, `hilfe`, `appdaten`, `ueber`. Ein Name, den die Browserversion nicht hat, öffnet den ersten Abschnitt.
+„Fertig“ führt zurück in den Katalog; der Zurück-Knopf des Browsers tut dasselbe, und ein Abschnitt lässt sich als Lesezeichen speichern.
 
-| Reiter | Abschnitte |
+| Gruppe | Abschnitte |
 |---|---|
 | Allgemein | Darstellung, Sprache, Bedienung, Druckverfahren, Programmverhalten (Browser: Drucker) |
 | Katalog | Speicherort, Quellordner, Beim Import, Katalogordner abgleichen, Automatische Tags, Druckdaten (Browser: nur Automatische Tags und Druckdaten) |
@@ -2922,11 +2934,9 @@ Die Breite des Bereichs richtet sich nach dem Fenster: Ab 1280 px Fensterbreite 
 | Wartung | Katalog prüfen, Sichern und wiederherstellen, Katalog zurücksetzen (Browser: Katalog sichern) |
 | Info | Version und Updates, Vorab-Versionen, Hilfe und Fehlersuche, App-Daten und Protokolle, Über die App (Browser: nur Version und Über die App; Container: keine Vorab-Versionen) |
 
-Andere Stellen der App, die in die Einstellungen verweisen, springen gleich zum passenden Abschnitt: Der Reiter öffnet sich, die Seite
-scrollt zum Abschnitt und der Fokus landet auf dessen Überschrift. Mit dem Zahnrad geöffnet zeigt das Panel den in dieser Sitzung
-zuletzt benutzten Reiter (beim ersten Mal Allgemein), und jeder Reiter beginnt oben. Ist neben dem Katalog kein Platz, liegen die
-Einstellungen als Fenster über der Ansicht: Der Fokus bleibt darin, der Hintergrund ist nicht bedienbar, und Escape schließt zuerst eine
-Rückfrage und dann die Einstellungen. Beim Schließen kehrt der Fokus zum Zahnrad zurück.
+Andere Stellen der App, die in die Einstellungen verweisen, springen gleich zum passenden Abschnitt: Er wird in der Übersicht gewählt und der Fokus landet auf dessen Überschrift.
+Mit dem Zahnrad geöffnet zeigen die Einstellungen den in dieser Sitzung zuletzt benutzten Abschnitt (beim ersten Mal Darstellung). Als Fenster über der Anwendung
+bleibt der Fokus darin, der Hintergrund ist nicht bedienbar, und Escape schließt zuerst eine Rückfrage und dann die Einstellungen. Beim Schließen kehrt der Fokus zum Zahnrad zurück.
 
 ### Allgemein
 
