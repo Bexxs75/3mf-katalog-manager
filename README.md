@@ -277,11 +277,12 @@ Modellfreigaben können lesend bleiben.
 
 `KATALOG_UPLOAD_MAX_MB` ist die Dateigrenze in MiB (Standard 1024, 1–4096),
 `KATALOG_UPLOAD_MAX_FILES` begrenzt gleichzeitig laufende Uploads (Standard 2,
-1–32). STL/OBJ sind zusätzlich auf 512 MiB begrenzt. Niedrigere Parsergrenzen:
-`KATALOG_IMPORT_MAX_MESH_MB=512`, `KATALOG_IMPORT_MAX_UNPACKED_MB=1024`,
-`KATALOG_IMPORT_MAX_VERTICES=2000000`, `KATALOG_IMPORT_MAX_TRIANGLES=3000000`.
-Diese vier Werte sind positive ganze Zahlen und dürfen die genannten Standards
-nicht überschreiten. Falsche Zahlen verhindern den Start, auch bei deaktiviertem
+1–32). STL/OBJ sind zusätzlich auf 512 MiB begrenzt. Parsergrenzen:
+`KATALOG_IMPORT_MAX_MESH_MB=512`, `KATALOG_IMPORT_MAX_UNPACKED_MB=1024` (nur senkbar),
+`KATALOG_IMPORT_MAX_VERTICES=6000000` (Obergrenze 15000000) und
+`KATALOG_IMPORT_MAX_TRIANGLES=8000000` (Obergrenze 20000000; vor 0.20.0: 2 bzw. 3 Millionen).
+Alle vier Werte sind positive ganze Zahlen. Richtwert für den Arbeitsspeicher:
+gemessen etwa 70 MB Spitzenspeicher je Million Dreiecke im Parser (5,7 Mio. Dreiecke: 383 MB, 4 s); da nur ein Import-Job läuft, trägt der Server so viel Speicher wie ein Parser. Falsche Zahlen verhindern den Start, auch bei deaktiviertem
 Upload. Ein Import-Job verarbeitet sequenziell; die Grenzen sind keine RSS-Grenze:
 Parser, XML, Mesh und Metadaten können mehrere Kopien benötigen. Mehrere GiB freien
 RAM einplanen und bei knappen Containern die Grenzen senken; gemessener
@@ -321,10 +322,11 @@ or static directories. Other model shares can remain read-only.
 
 `KATALOG_UPLOAD_MAX_MB` sets the per-file MiB limit (default 1024, range 1–4096);
 `KATALOG_UPLOAD_MAX_FILES` limits concurrent uploads (default 2, range 1–32).
-STL/OBJ also have a 512 MiB parser limit. Lower-only parser settings are
-`KATALOG_IMPORT_MAX_MESH_MB=512`, `KATALOG_IMPORT_MAX_UNPACKED_MB=1024`,
-`KATALOG_IMPORT_MAX_VERTICES=2000000`, `KATALOG_IMPORT_MAX_TRIANGLES=3000000`.
-They require positive integers no larger than those defaults. Invalid numeric
+STL/OBJ also have a 512 MiB parser limit. Parser settings are
+`KATALOG_IMPORT_MAX_MESH_MB=512`, `KATALOG_IMPORT_MAX_UNPACKED_MB=1024` (lower only),
+`KATALOG_IMPORT_MAX_VERTICES=6000000` (maximum 15000000) and
+`KATALOG_IMPORT_MAX_TRIANGLES=8000000` (maximum 20000000; before 0.20.0 the defaults were 2 and 3 million).
+All four require positive integers. Rule of thumb: measured about 70 MB peak RAM per million triangles in the parser (5.7 M triangles: 383 MB, 4 s); only one import job runs, so the server carries about one parser at a time. Invalid numeric
 configuration fails startup even with uploads disabled. Only one import job runs,
 parsing sequentially. These limits do not cap RSS: parser/XML/mesh/metadata copies
 can require several GiB RAM. Lower limits for small containers; measured peak

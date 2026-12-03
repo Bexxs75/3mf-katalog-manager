@@ -551,13 +551,21 @@ impl Config {
         let archive_mb = positive_limit(&lookup, "KATALOG_ARCHIVE_MAX_MB", 1024, 4096)?;
         let mesh_mb = positive_limit(&lookup, "KATALOG_IMPORT_MAX_MESH_MB", 512, 512)?;
         let unpacked_mb = positive_limit(&lookup, "KATALOG_IMPORT_MAX_UNPACKED_MB", 1024, 1024)?;
-        let vertices =
-            positive_limit(&lookup, "KATALOG_IMPORT_MAX_VERTICES", 2_000_000, 2_000_000)?;
+        use katalog_core::import::files::{
+            WEB_ABSOLUTE_MAX_TRIANGLES, WEB_ABSOLUTE_MAX_VERTICES, WEB_DEFAULT_MAX_TRIANGLES,
+            WEB_DEFAULT_MAX_VERTICES,
+        };
+        let vertices = positive_limit(
+            &lookup,
+            "KATALOG_IMPORT_MAX_VERTICES",
+            WEB_DEFAULT_MAX_VERTICES as u64,
+            WEB_ABSOLUTE_MAX_VERTICES as u64,
+        )?;
         let triangles = positive_limit(
             &lookup,
             "KATALOG_IMPORT_MAX_TRIANGLES",
-            3_000_000,
-            3_000_000,
+            WEB_DEFAULT_MAX_TRIANGLES as u64,
+            WEB_ABSOLUTE_MAX_TRIANGLES as u64,
         )?;
         let upload = lookup("KATALOG_UPLOAD_DIR").map(|dir| UploadConfig {
             dir: PathBuf::from(dir),
@@ -847,9 +855,9 @@ pub fn validate_upload_config(config: &mut Config) -> Result<(), String> {
         || limits.max_unpacked_bytes == 0
         || limits.max_unpacked_bytes > 1024 * 1024 * 1024
         || limits.max_vertices == 0
-        || limits.max_vertices > 2_000_000
+        || limits.max_vertices > katalog_core::import::files::WEB_ABSOLUTE_MAX_VERTICES
         || limits.max_triangles == 0
-        || limits.max_triangles > 3_000_000
+        || limits.max_triangles > katalog_core::import::files::WEB_ABSOLUTE_MAX_TRIANGLES
     {
         return Err("Ungültige Web-Parsergrenzen".into());
     }
@@ -1181,6 +1189,25 @@ mod tests {
     }
 
     #[test]
+    fn the_import_triangle_and_vertex_limits_have_new_defaults_and_hard_caps() {
+        use katalog_core::import::files::WebImportLimits;
+        let d = WebImportLimits::default();
+        assert_eq!((d.max_triangles, d.max_vertices), (8_000_000, 6_000_000));
+        for (key, ok, over) in [
+            ("KATALOG_IMPORT_MAX_TRIANGLES", "20000000", "20000001"),
+            ("KATALOG_IMPORT_MAX_VERTICES", "15000000", "15000001"),
+        ] {
+            assert!(config(&[(key, ok)]).is_ok(), "{key}={ok}");
+            assert!(config(&[(key, over)]).is_err(), "{key}={over}");
+        }
+        // The old defaults stay valid values.
+        assert!(config(&[("KATALOG_IMPORT_MAX_TRIANGLES", "3000000"), ("KATALOG_IMPORT_MAX_VERTICES", "2000000")]).is_ok());
+        // The caps stay below what the 3MF parser itself allows (60 M triangles, 40 M vertices).
+        assert!(katalog_core::import::files::WEB_ABSOLUTE_MAX_TRIANGLES <= 60_000_000);
+        assert!(katalog_core::import::files::WEB_ABSOLUTE_MAX_VERTICES <= 40_000_000);
+    }
+
+    #[test]
     fn upload_paths_are_canonical_disjoint_and_writeable() {
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).unwrap();
@@ -1218,6 +1245,8 @@ mod tests {
         assert_eq!(upload.max_bytes, 1024 * 1024 * 1024);
         assert_eq!(upload.max_files, 2);
         assert_eq!(upload.archive_max_bytes, 1024 * 1024 * 1024);
+        assert_eq!(upload.limits.max_triangles, 8_000_000);
+        assert_eq!(upload.limits.max_vertices, 6_000_000);
         assert_eq!(std::fs::read_dir(&upload.dir).unwrap().count(), 0);
         assert!(make(&base.join("outside"), &models).is_err());
         let all = base.to_string_lossy();
