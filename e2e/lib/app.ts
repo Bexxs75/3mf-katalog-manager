@@ -69,28 +69,31 @@ export async function railToAndWait(label: Parameters<typeof railTo>[0], ready: 
   throw new Error(`the view "${label}" did not appear`);
 }
 
-async function settingsTab(name: string) {
-  const el = await $(`//button[@role="tab"][normalize-space()=${xpathLiteral(name)}]`);
+// The settings list on the left names every section; a group (the former tab) opens on its first section.
+const SETTINGS_GROUP_FIRST = { 'Allgemein': 'appearance', 'Katalog': 'storage', 'Slicer & Dienste': 'handover', 'Wartung': 'check', 'Info': 'version' } as const;
+
+async function settingsItem(id: string) {
+  const el = await $(`[data-settings-nav-item="${id}"]`);
   return (await el.isExisting()) ? el : null;
 }
 
-async function settingsTabAppears(name: string, timeout = 10000) {
-  const el = await $(`//button[@role="tab"][normalize-space()=${xpathLiteral(name)}]`);
-  await el.waitForExist({ timeout, timeoutMsg: `no settings tab "${name}"` });
+async function settingsItemAppears(id: string, timeout = 10000) {
+  const el = await $(`[data-settings-nav-item="${id}"]`);
+  await el.waitForExist({ timeout, timeoutMsg: `no settings entry "${id}"` });
   return el;
 }
 
-export async function openSettings(tab?: 'Allgemein' | 'Katalog' | 'Slicer & Dienste' | 'Wartung' | 'Info') {
+export async function openSettings(tab?: keyof typeof SETTINGS_GROUP_FIRST) {
   // A click right after startup is sometimes swallowed while the app still settles (slow CI runners):
   // open again when the view did not appear, never click while it is already open (that would close it).
-  const probe = tab ?? 'Allgemein';
+  const probe = SETTINGS_GROUP_FIRST[tab ?? 'Allgemein'];
   for (let attempt = 0; attempt < 3; attempt++) {
-    if (await settingsTab(probe)) break;
+    if (await settingsItem(probe)) break;
     // The panel itself is also labelled "Einstellungen"; only the rail button toggles it.
     await click(await $('button[aria-label="Einstellungen"]'));
-    try { await settingsTabAppears(probe, 6000); break; } catch { /* try the click again */ }
+    try { await settingsItemAppears(probe, 6000); break; } catch { /* try the click again */ }
   }
-  if (tab) await click(await settingsTabAppears(tab));
+  if (tab) await click(await settingsItemAppears(probe));
 }
 
 export async function closeSettings() {

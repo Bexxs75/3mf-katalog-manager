@@ -22,9 +22,15 @@ beforeEach(async () => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function renderCatalogTab() {
+const navItem = (id: string) => document.querySelector<HTMLElement>(`[data-settings-nav-item="${id}"]`)!;
+const section = (id: string) => fireEvent.click(navItem(id));
+const groupTitles = () => [...document.querySelectorAll('[data-settings-nav] [id^="settings-group-"]')].map(node => node.textContent);
+const titlesOf = (key: string) => [...document.getElementById(`settings-group-${key}`)!.parentElement!.querySelectorAll('[data-settings-nav-item]')].map(node => node.textContent);
+
+/** Opens the settings of the browser build on the web backup section (what the Maintenance tab used to show). */
+function renderCatalogTab(overlay = false) {
   const props = {
-    overlay: false, onClose: vi.fn(), onOpenPrinters: vi.fn(),
+    overlay, onClose: vi.fn(), onOpenPrinters: vi.fn(),
     themeSetting: 'system', onThemeChange: vi.fn(),
     uiDensity: 'compact', onUiDensityChange: vi.fn(),
     displayPreference: 'thumbnail', onDisplayPreferenceChange: vi.fn(),
@@ -37,7 +43,7 @@ function renderCatalogTab() {
     update: {} as SettingsPanelProps['update'],
   } as SettingsPanelProps;
   render(<LanguageProvider><RuntimeEnvironmentProvider value={{ container: true }}><SettingsPanel {...props} /></RuntimeEnvironmentProvider></LanguageProvider>);
-  fireEvent.click(screen.getByRole('tab', { name: 'Wartung' }));
+  section('webBackup');
   return props;
 }
 
@@ -79,7 +85,7 @@ it('keeps the same focused link while paused, blocks further clicks and re-enabl
   expect(paused).toHaveAttribute('aria-disabled', 'true');
   expect(paused).toHaveAttribute('href', '/api/backup/export');
   // The pause is written out and tied to the link, and the click claims no finished backup.
-  expect(within(screen.getByRole('tabpanel')).getByRole('status')).toHaveTextContent(de.catalogBackupWebPause);
+  expect(within(document.querySelector<HTMLElement>('[data-settings-content]')!).getByRole('status')).toHaveTextContent(de.catalogBackupWebPause);
   expect(paused).toHaveAccessibleDescription(de.catalogBackupWebPause);
   expect(screen.queryByText(/Sicherung erstellt/)).toBeNull();
   const second = new MouseEvent('click', { bubbles: true, cancelable: true });
@@ -112,7 +118,7 @@ it('shows the app version in the Info tab of the web build', async () => {
   }));
   await getSession();
   renderCatalogTab();
-  fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
+  section('version');
   expect(await screen.findByTestId('web-version')).toHaveTextContent('0.17.0');
 });
 
@@ -127,7 +133,7 @@ it('says so when the version cannot be read in the web build, and reads again on
   }));
   await getSession();
   renderCatalogTab();
-  fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
+  section('version');
   expect(await screen.findByText(new RegExp(de.infoVersionLoadFailed))).toBeInTheDocument();
   failVersion = false;
   fireEvent.click(screen.getByRole('button', { name: de.settingReload }));
@@ -136,40 +142,41 @@ it('says so when the version cannot be read in the web build, and reads again on
 
 it('offers no close-behavior group in the web build and never asks the backend for it', async () => {
   renderCatalogTab();
-  fireEvent.click(screen.getByRole('tab', { name: 'Allgemein' }));
+  section('language');
   expect(await screen.findByRole('group', { name: de.languageTitle })).toBeInTheDocument();
   expect(screen.queryByRole('group', { name: de.closeActionTitle })).toBeNull();
   const urls = vi.mocked(fetch).mock.calls.map(call => String(call[0]));
   expect(urls.some(url => url.includes('close_behavior') || url.includes('tray_labels'))).toBe(false);
 });
 
-it('has four tabs without Slicer & Dienste and only the sections the browser can use', async () => {
+it('has four groups without Slicer & Dienste and only the sections the browser can use', async () => {
   renderCatalogTab();
-  expect(screen.getAllByRole('tab').map(node => node.textContent)).toEqual(['Allgemein', 'Katalog', 'Wartung', 'Info']);
-  const headings = () => screen.getAllByRole('heading', { level: 3 }).map(node => node.textContent);
-  // Opened on Maintenance by the helper: only the download, no check, restore or reset.
-  expect(headings()).toEqual([de.settingsSecWebBackup]);
-  fireEvent.click(screen.getByRole('tab', { name: 'Allgemein' }));
-  expect(headings()).toEqual([de.settingsSecAppearance, de.settingsSecLanguage, de.settingsSecControls, de.settingsSecPrintMethod, de.settingsSecPrinters]);
+  expect(groupTitles()).toEqual(['Allgemein', 'Katalog', 'Wartung', 'Info']);
+  expect(screen.queryByRole('tab')).toBeNull();
+  // Opened on the web backup by the helper: only the download, no check, restore or reset.
+  expect(titlesOf('maintenance')).toEqual([de.settingsSecWebBackup]);
+  expect(navItem('webBackup')).toHaveAttribute('aria-current', 'page');
+  expect(screen.getAllByRole('heading', { level: 3 }).map(node => node.textContent)).toEqual([de.settingsSecWebBackup]);
+  expect(titlesOf('general')).toEqual([de.settingsSecAppearance, de.settingsSecLanguage, de.settingsSecControls, de.settingsSecPrintMethod, de.settingsSecPrinters]);
+  expect(navItem('printers')).not.toBeNull();
+  section('controls');
   expect(screen.queryByRole('switch', { name: de.singleKeyShortcutsTitle })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: 'Katalog' }));
-  expect(headings()).toEqual([de.settingsSecSources, de.settingsSecAutoTags, de.settingsSecPrintData]);
-  fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
-  expect(headings()).toEqual([de.settingsSecVersionWeb, de.settingsSecAbout]);
+  expect(titlesOf('catalog')).toEqual([de.settingsSecSources, de.settingsSecAutoTags, de.settingsSecPrintData]);
+  expect(titlesOf('info')).toEqual([de.settingsSecVersionWeb, de.settingsSecAbout]);
 });
 
 it('shows the print method in the web build as an information line, not as a choice', () => {
   renderCatalogTab();
-  fireEvent.click(screen.getByRole('tab', { name: 'Allgemein' }));
+  section('printMethod');
   expect(screen.getByText(`${de.ptCurrent.replace('{choice}', de.ptBoth)} ${de.ptWebReadOnly}`)).toBeVisible();
   expect(screen.queryByRole('radio', { name: new RegExp(de.ptFilament) })).toBeNull();
 });
 
 it('keeps the complete web-maintenance disclosure sequence in the modal Tab cycle', () => {
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 800 });
-  renderCatalogTab();
+  renderCatalogTab(true);
   const link = screen.getByRole('link', { name: de.exportCatalogWebButton });
-  const summaries = [...screen.getByRole('tabpanel').querySelectorAll('summary')];
+  const summaries = [...document.querySelector('[data-settings-content] section:not([hidden])')!.querySelectorAll('summary')];
   expect(summaries.length).toBeGreaterThan(1);
   // jsdom has no native Tab action: unprevented events leave the next native stop reachable.
   for (const element of [link, ...summaries.slice(0, -1)]) {
@@ -187,7 +194,7 @@ it('keeps the complete web-maintenance disclosure sequence in the modal Tab cycl
 
 it('shows the source folder settings in the web build', async () => {
   renderCatalogTab();
-  fireEvent.click(screen.getByRole('tab', { name: 'Katalog' }));
+  section('sources');
   expect(await screen.findByRole('heading', { name: de.settingsSecSources })).toBeInTheDocument();
   expect(await screen.findByRole('button', { name: de.sfpOpen })).toBeInTheDocument();
 });
