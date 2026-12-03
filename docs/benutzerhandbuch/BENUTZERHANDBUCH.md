@@ -815,16 +815,22 @@ the dialog asks you to select fewer.
 
 Use **Remove from catalog** in a model's context menu or in the selection bar to remove
 catalog entries. The confirmation names the model or shows the number of selected models.
-Confirm with **Remove**. The files on disk stay unchanged; the models are not moved to the trash.
+Confirm with **Remove**. The files on disk stay unchanged and are never moved. The entries wait
+in the trash for 7 days (without a file copy) and can be brought back with **Undo** in the notice,
+with **Restore** or with **Restore all**, including tags, collections, print log and bundle
+membership. In the trash such an entry says that its file still lies on disk; **Permanently drop
+from the catalog** and the 7-day clean-up only remove the catalog entry, never the file. Adding
+the same file again also restores the entry.
 
 Right-click a folder and choose **Remove from catalog** to remove it and its catalog subtree.
 The confirmation shows the folder name, the number of subfolders (excluding the selected folder),
-and the number of models in the whole subtree (excluding trash entries). Removing them also
-removes their tag assignments and print log entries. Folders and files on disk stay unchanged,
-and you can import them again later. Existing trash entries are kept.
+and the number of models in the whole subtree (excluding trash entries). The models go to the trash
+like above (**Undo** brings the folder back with them). Folders and files on disk stay unchanged.
+Existing trash entries are kept. On the web server, removing a folder is final; **Reset catalog**
+is final too.
 
-Removing cannot be undone: tags, collections and print log of the removed models are gone. As a
-safety net, the desktop app backs up the whole catalog automatically before it removes 20 or more
+After the 7 days (or **Permanently drop**) the entry is gone: tags, collections and print log of the
+removed models are lost then. As a safety net, the desktop app backs up the whole catalog automatically before it removes 20 or more
 models at once (models, a selection or a folder). Afterwards a notice names the backup file; it
 lies in the folder `update-backups` next to the catalog database, and the newest three of these
 backups are kept. Restore it under Settings → Maintenance with "Restore catalog from backup …".
@@ -2489,17 +2495,23 @@ Auswahl bittet der Dialog, weniger auszuwählen.
 Mit **Aus dem Katalog entfernen** im Modell-Kontextmenü oder **Aus Katalog entfernen** in der
 Auswahlleiste entfernst du Katalogeinträge. Die Bestätigung nennt das Modell oder die Anzahl der
 ausgewählten Modelle. Bestätige mit **Entfernen**. Die Dateien auf der Festplatte bleiben
-unverändert; die Modelle werden nicht in den Papierkorb verschoben.
+unverändert und werden nie verschoben. Die Einträge liegen 7 Tage im Papierkorb (ohne Dateikopie)
+und lassen sich mit **Rückgängig** in der Einblendung, mit **Wiederherstellen** oder **Alle
+wiederherstellen** zurückholen, samt Tags, Sammlungen, Druckprotokoll und Bündelzugehörigkeit. Im
+Papierkorb steht bei solchen Einträgen, dass die Datei weiter auf der Platte liegt; **Endgültig aus
+dem Katalog streichen** und das Abräumen nach 7 Tagen entfernen nur den Katalogeintrag, nie die
+Datei. Auch das erneute Hinzufügen derselben Datei stellt den Eintrag wieder her.
 
 Klicke mit der rechten Maustaste auf einen Ordner und wähle **Aus dem Katalog entfernen**, um ihn
 und seinen Katalog-Unterbaum zu entfernen. Die Bestätigung zeigt den Ordnernamen, die Anzahl der
 Unterordner (ohne den gewählten Ordner) und die Anzahl der Modelle im gesamten Unterbaum (ohne
-Papierkorb-Einträge). Dabei verschwinden auch deren Tag-Zuordnungen und Einträge im Druckprotokoll.
-Ordner und Dateien auf der Festplatte bleiben unverändert und können später wieder importiert
-werden. Vorhandene Papierkorb-Einträge bleiben erhalten.
+Papierkorb-Einträge). Die Modelle gehen wie oben in den Papierkorb („Rückgängig“ bringt den Ordner
+mit ihnen zurück). Ordner und Dateien auf der Festplatte bleiben unverändert. Vorhandene
+Papierkorb-Einträge bleiben erhalten. Auf dem Webserver ist das Ordner-Entfernen endgültig, ebenso
+„Katalog zurücksetzen“.
 
-Entfernen lässt sich nicht rückgängig machen: Tags, Sammlungen und Druckprotokoll der entfernten
-Modelle sind weg. Als Sicherheitsnetz sichert die Desktop-App den ganzen Katalog automatisch,
+Nach den 7 Tagen (oder „Endgültig streichen“) ist der Eintrag weg: Tags, Sammlungen und
+Druckprotokoll der entfernten Modelle gehen dann verloren. Als Sicherheitsnetz sichert die Desktop-App den ganzen Katalog automatisch,
 bevor sie 20 oder mehr Modelle auf einmal entfernt (Modelle, eine Auswahl oder einen Ordner).
 Danach nennt ein Hinweis die Sicherungsdatei; sie liegt im Ordner `update-backups` neben der
 Katalog-Datenbank, die neuesten drei dieser Sicherungen bleiben erhalten. Einspielen unter

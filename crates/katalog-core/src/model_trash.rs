@@ -240,9 +240,23 @@ fn restore_model(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::Fi
     }
 
     let Some(trash_path) = file.trash_path.clone() else {
-        // Without trash_path the file was already unreachable when deleted: just make
-        // the entry visible again.
-        return db::restore_file(conn, id, None).map_err(|e| e.to_string().into());
+        // Without trash_path there is no trash copy: the file was unreachable when deleted, or
+        // the model was only removed from the catalog and its file stayed where it is. Just
+        // make the entry visible again. A folder removal also rebuilds the folder rows
+        // (same rule as after a folder trash); every other row keeps its folder as it is.
+        let from_folder_removal = conn
+            .query_row("SELECT 1 FROM folder_trash_origin WHERE file_id = ?1", [id], |_| Ok(()))
+            .is_ok();
+        let restored = (|| -> Result<(), DbError> {
+            let tx = conn.unchecked_transaction()?;
+            db::restore_file(&tx, id, None)?;
+            if from_folder_removal {
+                relink_restored_folder(&tx, id, Path::new(&file.path).parent(), None, true)?;
+                tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
+            }
+            tx.commit().map_err(DbError::from)
+        })();
+        return restored.map_err(|e| e.to_string().into());
     };
 
     let original = Path::new(&file.path);

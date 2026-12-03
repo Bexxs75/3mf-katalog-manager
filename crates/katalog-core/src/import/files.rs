@@ -4,6 +4,7 @@ use crate::{obj, stl, threemf, tagging::{self, TaggingContext}};
 use crate::db::models::{FileType, MaterialRecord};
 use crate::read::to_dto;
 use std::collections::BTreeMap;
+use rusqlite::OptionalExtension;
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportResultDto {
@@ -875,6 +876,47 @@ fn store_transaction_controlled(
             if !valid { return Err(CmdError::expected("targetMissing")); }
         }
         for item in pending {
+            // A model that was only removed from the catalog (no trash copy, its file stayed on disk)
+            // and is added again comes back with everything it had instead of counting as a duplicate.
+            // Only for the same content: a changed file at that path stays a path duplicate as before.
+            let removed_row: Option<i64> = tx.query_row(
+                "SELECT id FROM files WHERE path = ?1 AND deleted_at IS NOT NULL AND trash_path IS NULL
+                 AND (content_hash IS NULL OR ?2 IS NULL OR content_hash = ?2)",
+                rusqlite::params![&item.new_file.path, &item.new_file.content_hash], |row| row.get(0)).optional().map_err(database_error)?;
+            if let Some(id) = removed_row {
+                control(&tx, "SAVEPOINT import_file").map_err(database_error)?;
+                let restored: Result<ModelFileDto, DbError> = (|| {
+                    db::restore_file(&tx, id, None)?;
+                    let folder_id = if let Some(folder) = &options.fixed_folder { Some(folder.id) } else { match item.folder_root.as_deref().zip(item.path.parent()) {
+                        Some((root, dir)) => {
+                            let root_is_new = !db::folder_path_exists(&tx, root)?;
+                            let folder = db::ensure_folder_path(&tx, root, dir)?;
+                            if root_is_new { db::attach_folder_to_parent_by_path(&tx, root)?; }
+                            Some(folder)
+                        }
+                        None => None,
+                    }};
+                    if let Some(folder_id) = folder_id {
+                        tx.execute("UPDATE files SET folder_id = ?1 WHERE id = ?2", rusqlite::params![folder_id, id])?;
+                    }
+                    tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
+                    let file = db::get_file(&tx, id)?.ok_or_else(|| DbError::Other("restored file missing".into()))?;
+                    let spools = db::list_filament_spools_with_images(&tx, options.fixed_folder.is_none())?;
+                    Ok(to_dto(file, &spools))
+                })();
+                match restored {
+                    Ok(dto) => {
+                        control(&tx, "RELEASE import_file").map_err(database_error)?;
+                        local.imported.push(dto);
+                    }
+                    Err(error) => {
+                        control(&tx, "ROLLBACK TO import_file; RELEASE import_file").map_err(database_error)?;
+                        if mode == ImportMode::Atomic || !file_statement_error(&error) { return Err(database_error(error)); }
+                        local.skip(item.path.to_string_lossy().into_owned(), SkipReason::Failed);
+                    }
+                }
+                continue;
+            }
             if tx.query_row("SELECT EXISTS(SELECT 1 FROM files WHERE path = ?1)", [&item.new_file.path], |row| row.get::<_, bool>(0)).map_err(database_error)? {
                 local.duplicate_count += 1;
                 // The row may be soft-deleted (still blocks the unique path); the live-only lookup then yields no name.

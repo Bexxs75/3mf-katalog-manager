@@ -1490,8 +1490,11 @@ async fn catalog_removal_is_atomic_strict_and_preserves_disk() {
     assert_eq!(r.status(),200);
     assert_eq!(value(r).await,json!(1));
     let c=db::open_read_only(&f.app.config.db_path).unwrap();
-    for table in ["files","file_tags","collection_files"] {
-        assert_eq!(c.query_row(&format!("SELECT COUNT(*) FROM {table}"),[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    // The entry only went to the trash (no trash copy): its data stays on the row.
+    assert_eq!(c.query_row("SELECT COUNT(*) FROM files WHERE deleted_at IS NULL",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    assert_eq!(c.query_row("SELECT COUNT(*) FROM files WHERE deleted_at IS NOT NULL AND trash_path IS NULL",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+    for table in ["file_tags","collection_files"] {
+        assert_eq!(c.query_row(&format!("SELECT COUNT(*) FROM {table}"),[],|r|r.get::<_,i64>(0)).unwrap(),1);
     }
     for table in ["tags","collections"] {
         assert_eq!(c.query_row(&format!("SELECT COUNT(*) FROM {table}"),[],|r|r.get::<_,i64>(0)).unwrap(),1);
@@ -1522,7 +1525,7 @@ async fn catalog_removal_rolls_back_delete_failure_and_counts_only_main_rows() {
     {
         let c=f.app.writer.as_ref().unwrap().conn.lock().unwrap();
         db::test_insert_minimal_file(&c,"/second.stl",None).unwrap();
-        c.execute_batch("CREATE TRIGGER reject_remove BEFORE DELETE ON files WHEN OLD.id=2 BEGIN SELECT RAISE(ABORT,'failure'); END;").unwrap();
+        c.execute_batch("CREATE TRIGGER reject_remove BEFORE UPDATE OF deleted_at ON files WHEN OLD.id=2 BEGIN SELECT RAISE(ABORT,'failure'); END;").unwrap();
     }
     assert_eq!(f.send("remove_files_from_catalog",json!({"fileIds":["1","2"]})).await.status(),500);
     let mut c=f.app.writer.as_ref().unwrap().conn.lock().unwrap();

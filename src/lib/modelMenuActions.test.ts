@@ -55,6 +55,6 @@ it('keeps toolbar extensions translated and preserves shared action labels and s
 
 it('has matching nonempty WebFileActions keys in DE and EN', () => {
   const keys = Object.keys(de).filter(key => key.startsWith('webFile')) as (keyof typeof de)[];
-  expect(keys.length).toBe(25);
+  expect(keys.length).toBe(26);
   for (const key of keys) { expect(de[key]).toBeTruthy(); expect(en[key]).toBeTruthy(); }
 });

@@ -20,7 +20,7 @@ import { FolderTrashDialog } from './FolderTrashDialog';
 import { BulkDeleteTick, HighlightedCount, useBulkDeleteTick } from './BulkDeleteSafeguard';
 import type { FolderTrashResult } from '../types';
 
-type MenuProps = { folderId: string; name: string; x: number; y: number; onClose: () => void; onRemoved: () => void; onTrashed?: (result: FolderTrashResult) => void; onRename?: () => void; returnFocus: RefObject<HTMLElement | null>; folders?: Folder[] };
+type MenuProps = { folderId: string; name: string; x: number; y: number; onClose: () => void; onRemoved: (fileIds?: string[]) => void; onTrashed?: (result: FolderTrashResult) => void; onRename?: () => void; returnFocus: RefObject<HTMLElement | null>; folders?: Folder[] };
 export function FolderCatalogMenu(props: MenuProps) {
   return isReadOnly() ? <WebFolderCatalogMenu {...props} /> : <DesktopFolderCatalogMenu {...props} />;
 }
@@ -83,7 +83,7 @@ function DesktopFolderCatalogMenu({ folderId, name, x, y, onClose, onRemoved, on
       <button className={`${catalogActionBase} hover:bg-[var(--panel-2)] hover:text-[var(--ink)] border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]`} disabled={busy || !summary || removeTick.blocked} {...lockProps} onClick={async () => {
         if (removeTick.blocked) return;
         setBusy(true); setError(null);
-        try { noteRemovalBackup(await invoke('remove_folder_from_catalog', { folderId })); onRemoved(); onClose(); }
+        try { const answer = await invoke<{ fileIds?: string[] }>('remove_folder_from_catalog', { folderId }); noteRemovalBackup(answer); onRemoved(answer?.fileIds); onClose(); }
         catch (e) { setError(toAppError(e)); setBusy(false); }
       }}>{t('removeCatalog')}</button>
     </div>
@@ -154,8 +154,8 @@ function WebFolderCatalogMenu({ folderId, name, x, y, onClose, onRemoved, onTras
     {(action === 'move' || action === 'rename') && <p>{t('folderOpContents')}</p>}
     {action === 'remove' && <>
       {summary ? <ul><li>{formatCount(t('removeFolderList'), summary.subfolderCount).replace('{name}', displayName(summary.name))}</li><li data-testid="folder-remove-models"><HighlightedCount sentence={formatCount(t('removeFolderModels'), summary.modelCount)} count={summary.modelCount} /></li></ul> : <p>{t('folderOpLoading')}</p>}
-      <p className="font-semibold">{t('removeModelHint')}</p><p>{t('removeFolderReimport')}</p>
-      {summary && <BulkDeleteTick count={summary.modelCount} ticked={removeTick.ticked} onChange={removeTick.setTicked} disabled={busy} label="removeCatalogTickLabel" />}
+      <p className="font-semibold">{t('webRemoveFolderHint')}</p><p>{t('removeFolderReimport')}</p>
+      {summary && <BulkDeleteTick count={summary.modelCount} ticked={removeTick.ticked} onChange={removeTick.setTicked} disabled={busy} label="removeCatalogTickLabelFinal" />}
       {needsPassword && <div><p>{t('removeFolderPasswordHint')}</p><label className="block">{t('webFilePassword')}<input type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" value={password} disabled={busy} onChange={event => setPassword(event.target.value)} className="block w-full border p-2 bg-[var(--panel)]" /></label></div>}
     </>}
     {error && <p role="alert">{error}</p>}

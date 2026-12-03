@@ -51,8 +51,8 @@ interface Props {
   failure?: AppError;
   /** Result of moving files (one or many), replaces the plain "from → to" line. */
   batch?: MoveBatchInfo;
-  /** Models were moved to the app trash; replaces the plain "from → to" line. */
-  trashed?: { count: number };
+  /** Models were moved to the app trash; replaces the plain "from → to" line. `removed`: only removed from the catalog. */
+  trashed?: { count: number; removed?: boolean };
   /** Result of an undo step. */
   undo?: UndoOutcome;
   /** Shows the "Undo" button; the undo itself is the caller's. */
@@ -114,7 +114,7 @@ export function MoveToast({ from, to, error = false, unexpected = false, failure
     }
     if (batch.total > 1) names = `${batch.names.map(displayName).join(', ')}${batch.total > batch.names.length ? ', …' : ''}`;
   } else if (trashed) {
-    message = `${formatCount(t('trashFolderDone'), trashed.count)}.`;
+    message = `${formatCount(t(trashed.removed ? 'catalogRemovedDone' : 'trashFolderDone'), trashed.count)}.`;
   } else if (undo) {
     if (undo.kind === 'restore') {
       const done = undo.count ?? 0;

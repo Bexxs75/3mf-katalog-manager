@@ -97,7 +97,7 @@ it.each([19, 20])('context menu removal of %i models highlights the count and as
     expect(remove).toBeDisabled();
     fireEvent.click(remove);
     expect(onRemove).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${n} Modelle endgültig aus dem Katalog entfernen` }));
+    fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${n} Modelle aus dem Katalog entfernen` }));
   } else expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(remove);
   await waitFor(() => expect(onRemove).toHaveBeenCalledOnce());
@@ -316,7 +316,7 @@ describe('model action menu', () => {
   });
 });
 
-it.each([['confirmDelete', 'In den Papierkorb', 'in den Papierkorb legen'], ['confirmRemove', 'Entfernen', 'endgültig aus dem Katalog entfernen']] as const)(
+it.each([['confirmDelete', 'In den Papierkorb', 'in den Papierkorb legen'], ['confirmRemove', 'Entfernen', 'aus dem Katalog entfernen']] as const)(
   'keeps the %s button locked during an import, below 20 models and with the tick set (R192-03)', (view, label, tickText) => {
     for (const n of [19, 20]) {
       const onDelete = vi.fn().mockResolvedValue(undefined); const onRemove = vi.fn().mockResolvedValue(undefined);

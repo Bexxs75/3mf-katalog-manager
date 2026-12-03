@@ -15,7 +15,7 @@ import { NetworkFilesystemWarning } from './components/NetworkFilesystemWarning'
 import { KeyboardTipsDialog } from './components/KeyboardTipsDialog';
 import { useSingleKeyShortcuts } from './hooks/useSingleKeyShortcuts';
 import { ModelLayoutContext } from './hooks/ModelLayoutContext';
-import { useModelImages } from './hooks/useModelImages';
+import { requestMissingModelImages, useModelImages } from './hooks/useModelImages';
 import { ImportLockContext } from './hooks/ImportLockContext';
 import { PlateOverviewContext } from './hooks/PlateOverviewContext';
 import { useDuplicateRemoval } from './hooks/useDuplicateRemoval';
@@ -332,7 +332,8 @@ export default function App() {
     void Promise.all([store.refreshFiles(), store.refreshFolders(), store.refreshTags(),
       store.refreshTrash(), collections.refreshCollections(), printerLink.refresh(),
       ...(includeActiveCollection && collections.activeCollection ? [collections.refreshCollectionModels(collections.activeCollection)] : []),
-    ]).catch((e) => console.error('[catalog] refresh after removal failed:', e));
+    ]).then(() => requestMissingModelImages()) // issue #103: the cards left over must get their pictures again
+      .catch((e) => console.error('[catalog] refresh after removal failed:', e));
   };
   const fileOpsRefresh = useRef<() => Promise<unknown>>(async () => {});
   fileOpsRefresh.current = async () => {
@@ -430,6 +431,8 @@ export default function App() {
     try {
       noteRemovalBackup(await invoke('remove_files_from_catalog', password === undefined ? { fileIds } : { fileIds, password }));
       store.setModels((models) => models.filter((model) => !fileIds.includes(model.id)));
+      // The entries wait in the trash (no file copy), so the notice can offer "Undo" like after "Move to trash".
+      if (canManageFiles()) dragDrop.recordTrashed(fileIds, { removed: true });
       if (isReadOnly()) {
         store.setSelectedId(null);
         setDetailModelId(null);
@@ -444,6 +447,11 @@ export default function App() {
       reportMetadataError(error);
       throw error;
     }
+  };
+  // A folder removal (desktop) sent its models to the trash the same way: same notice, same "Undo".
+  const onFolderRemoved = (fileIds?: string[]) => {
+    if (fileIds?.length && canManageFiles()) dragDrop.recordTrashed(fileIds, { removed: true });
+    refreshAfterRemoval();
   };
   const clearCatalogFilters = () => {
     collections.setActiveCollection(null);
@@ -892,7 +900,7 @@ export default function App() {
               bulkDelete={bulk.bulkDelete}
               onBulkMove={web ? undefined : () => openMoveDialog([...bulk.selectedForBulk], document.activeElement as HTMLElement | null)}
               bulkRemove={(password) => removeCatalogModels(Array.from(bulk.selectedForBulk), password)}
-              onCatalogRemoved={refreshAfterRemoval}
+              onCatalogRemoved={onFolderRemoved}
               onFolderRenamed={onFolderRenamed}
               onFolderTrashed={onFolderTrashed}
               onDateRenamed={onDateRenamed}

@@ -111,14 +111,16 @@ it('bulk toolbar removal of 20 models needs the extra tick (issue #100)', async 
   expect(remove).toBeDisabled();
   fireEvent.click(remove);
   expect(onRemove).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 20 Modelle endgültig aus dem Katalog entfernen' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 20 Modelle aus dem Katalog entfernen' }));
   fireEvent.click(remove);
   await waitFor(() => expect(onRemove).toHaveBeenCalledOnce());
 });
 
-it('the removal hint names what is lost for good and that the disk stays unchanged', () => {
-  expect(de.removeModelHint).toMatch(/Tags, Druckprotokoll und Sammlungszuordnungen gehen verloren/);
+it('the removal hint says the entry waits 7 days in the trash with its data and that the disk stays unchanged (issue #104)', () => {
+  expect(de.removeModelHint).toMatch(/7 Tage im Papierkorb/);
+  expect(de.removeModelHint).toMatch(/Tags, Sammlungen und Druckprotokoll wiederherstellen/);
   expect(de.removeModelHint).toMatch(/Festplatte bleibt alles unverändert/);
+  expect(de.removeModelHint).not.toMatch(/gehen verloren/);
 });
 
 describe('folder catalog removal safeguard (issue #100)', () => {
@@ -138,12 +140,22 @@ describe('folder catalog removal safeguard (issue #100)', () => {
     fireEvent.click(remove);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('remove_folder_from_catalog', { folderId: '1' }));
   });
+  it('hands the ids of the models that went to the trash on, so "Undo" can bring them back (issue #104)', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce({ name: 'Parts', subfolderCount: 0, modelCount: 2 }).mockResolvedValueOnce({ modelCount: 2, folderCount: 1, fileIds: ['5', '6'] });
+    const onRemoved = vi.fn();
+    render(<Provider><FolderTree folders={folders} totalModelCount={2} activeFolderId="all" onSelect={() => {}} onRemoved={onRemoved} /></Provider>);
+    fireEvent.contextMenu(screen.getByText('Parts'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Aus Katalog entfernen' }));
+    await screen.findByTestId('folder-remove-models');
+    fireEvent.click(screen.getByRole('button', { name: 'Aus Katalog entfernen' }));
+    await waitFor(() => expect(onRemoved).toHaveBeenCalledWith(['5', '6']));
+  });
   it('from 20 models on removes only after the extra tick', async () => {
     const remove = await openFolderRemoval(20);
     expect(remove).toBeDisabled();
     fireEvent.click(remove);
     expect(invoke).not.toHaveBeenCalledWith('remove_folder_from_catalog', expect.anything());
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 20 Modelle endgültig aus dem Katalog entfernen' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 20 Modelle aus dem Katalog entfernen' }));
     fireEvent.click(remove);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('remove_folder_from_catalog', { folderId: '1' }));
   });

@@ -395,13 +395,12 @@ fn h3_hidden_file_is_imported_by_batch_import_but_ignored_by_sync() {
     assert!(preview.missing_files.is_empty());
 }
 
-/// H4: a file whose row sits in the trash. The sync treats the trash row's path as
-/// known (not offered). The import: the first path check ignores trash rows, but the
-/// check inside the store transaction does not, so the file is reported as a "path"
-/// duplicate (not as a UNIQUE failure, as the analysis assumed). Hidden from both.
-/// Reproduces today's behaviour, see Roadmap 1g.
+/// H4: a file whose row sits in the trash without a trash copy (removed from the catalog, or its file
+/// was missing when it was trashed). The sync treats the row's path as known (not offered; it counts
+/// it as "held by the trash"). The import brings the row back (issue #104) instead of reporting a
+/// path duplicate, as long as the content is the same.
 #[test]
-fn h4_file_at_trashed_path_is_neither_imported_nor_offered() {
+fn h4_file_at_trashed_path_is_not_offered_but_the_import_restores_its_row() {
     let mut f = Fixture::new();
     let path = f.root.join("trashed.obj");
     std::fs::write(&path, OBJ_A).unwrap();
@@ -412,16 +411,17 @@ fn h4_file_at_trashed_path_is_neither_imported_nor_offered() {
     assert!(f.new_files().is_empty());
     assert!(!db::file_exists_by_path(&f.conn, &s(&path)).unwrap());
     let result = f.import(&[&path]);
-    assert!(result.imported.is_empty());
-    assert_eq!(result.duplicate_entries[0].kind, "path");
-    assert_eq!(result.duplicate_entries[0].existing_file_name, None, "a trashed row is not named as a catalog file");
+    assert_eq!(result.imported.len(), 1);
+    assert_eq!(result.imported[0].id, id.to_string(), "the same row, not a second one");
+    assert_eq!(result.duplicate_count, 0);
     assert!(result.skipped.is_empty());
+    assert!(db::file_exists_by_path(&f.conn, &s(&path)).unwrap());
     assert!(f.new_files().is_empty());
 }
 
 /// H4 variant: the same path with DIFFERENT content (new version of the model).
-/// Hash is new, but the path row (trash) still blocks it.
-/// Reproduces today's behaviour, see Roadmap 1g.
+/// Hash is new, but the path row (trash) still blocks it; the import does not restore a row whose
+/// stored content no longer matches the file. Reproduces today's behaviour, see Roadmap 1g.
 #[test]
 fn h4_new_content_at_trashed_path_is_reported_as_path_duplicate() {
     let mut f = Fixture::new();

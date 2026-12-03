@@ -551,7 +551,8 @@ async fn db_only_removal_revoked_after_first_delete_rolls_back_all_rows() {
             .unwrap()
             .update_hook(Some(
                 move |action: rusqlite::hooks::Action, _db: &str, table: &str, _id: i64| {
-                    if action == rusqlite::hooks::Action::SQLITE_DELETE && table == "files" {
+                    // Files leave the catalog by a DELETE (folder removal of the web) or are marked as removed (UPDATE).
+                    if matches!(action, rusqlite::hooks::Action::SQLITE_DELETE | rusqlite::hooks::Action::SQLITE_UPDATE) && table == "files" {
                         revoke_session(&mut weak.upgrade().unwrap().data.lock().unwrap(), &token);
                     }
                 },
@@ -626,7 +627,7 @@ fn catalog_folder(f: &Fixture, name: &str, models: usize) -> String {
     folder.to_string()
 }
 fn file_count(f: &Fixture) -> i64 {
-    f.app.writer.as_ref().unwrap().conn.lock().unwrap().query_row("SELECT count(*) FROM files", [], |r| r.get(0)).unwrap()
+    f.app.writer.as_ref().unwrap().conn.lock().unwrap().query_row("SELECT count(*) FROM files WHERE deleted_at IS NULL", [], |r| r.get(0)).unwrap()
 }
 #[tokio::test]
 async fn folder_removal_with_entries_needs_the_password_and_changes_nothing_without_it() {
@@ -2987,3 +2988,43 @@ mod disksync_tests {
 
 #[path = "disk_start_sync_tests.rs"]
 mod disk_start_sync_tests;
+
+// Issue #104 (web): "remove from catalog" only marks the row; restore brings it back, deleting it
+// permanently drops the row and never the file.
+#[tokio::test]
+async fn removing_from_the_catalog_is_restorable_and_permanent_delete_keeps_the_file() {
+    let f = Fixture::new(true).await;
+    let id = f.file("kept.3mf");
+    let path = f.dir.join("models/kept.3mf");
+    {
+        let c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        db::add_tag_to_file(&c, id.parse().unwrap(), "keepme").unwrap();
+    }
+    let r = f.invoke("remove_files_from_catalog", json!({"fileIds":[id]})).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(value(r).await, json!(1));
+    {
+        let c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        let (deleted, trash): (Option<String>, Option<String>) = c.query_row("SELECT deleted_at, trash_path FROM files", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert!(deleted.is_some() && trash.is_none());
+        let tags: i64 = c.query_row("SELECT COUNT(*) FROM file_tags", [], |r| r.get(0)).unwrap();
+        assert_eq!(tags, 1);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), b"model");
+
+    let r = f.invoke("restore_file", json!({"fileId":id})).await;
+    assert_eq!(r.status(), 200);
+    {
+        let c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        let deleted: Option<String> = c.query_row("SELECT deleted_at FROM files", [], |r| r.get(0)).unwrap();
+        assert!(deleted.is_none());
+        let tags: i64 = c.query_row("SELECT COUNT(*) FROM file_tags", [], |r| r.get(0)).unwrap();
+        assert_eq!(tags, 1);
+    }
+
+    assert_eq!(f.invoke("remove_files_from_catalog", json!({"fileIds":[id]})).await.status(), 200);
+    let r = f.invoke("delete_file_permanently", json!({"fileId":id,"confirm":true,"password":"test-password-long"})).await;
+    assert_eq!(r.status(), 200, "{}", value(r).await);
+    assert_eq!(count(&f, "files"), 0);
+    assert_eq!(std::fs::read(&path).unwrap(), b"model", "the file is never deleted");
+}

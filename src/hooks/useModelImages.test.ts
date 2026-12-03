@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { listFileImages } from '../lib/api/files';
-import { clearModelImages, getModelImages, invalidateModelImages, MAX_ATTEMPTS, useModelImages } from './useModelImages';
+import { clearModelImages, getModelImages, invalidateModelImages, MAX_ATTEMPTS, requestMissingModelImages, useModelImages } from './useModelImages';
 vi.mock('../lib/api/files', () => ({ listFileImages: vi.fn() }));
 vi.mock('../lib/api/diagnostics', () => ({ getVerboseLogging: vi.fn(async () => ({ enabled: false })) }));
 vi.mock('@tauri-apps/plugin-log', () => ({ debug: vi.fn(async () => {}), error: vi.fn(async () => {}), info: vi.fn(async () => {}) }));
@@ -119,3 +119,27 @@ it('traces requests, answers and gaps only while the diagnostics switch is on', 
     spy.mockRestore();
   }
 });
+
+// Issue #103/#104: after a removal the list is replaced and the cards must get their pictures again, also those given up on.
+it('asks again for pictures it gave up on, but not for the ones it already has (requestMissingModelImages)', async () => {
+  let failing = false;
+  vi.mocked(listFileImages).mockImplementation(async ids => {
+    if (failing && ids.includes('late')) throw new Error('busy');
+    return ids.map(id => ({ id, thumbnailImage: id, renderSnapshotImage: null, customImage: null }));
+  });
+  const { result } = renderHook(() => useModelImages(['have', 'late']));
+  await waitFor(() => expect(result.current.get('have')).toBeDefined());
+  // 'late' failed once the connection broke: clear only that one so it must be asked for again.
+  failing = true;
+  act(() => invalidateModelImages('late'));
+  await waitFor(() => expect(vi.mocked(listFileImages).mock.calls.filter(([batch]) => batch.includes('late')).length).toBeGreaterThanOrEqual(1 + MAX_ATTEMPTS), { timeout: 4000 });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const settled = vi.mocked(listFileImages).mock.calls.length;
+  expect(result.current.has('late')).toBe(false);
+  failing = false;
+  act(() => requestMissingModelImages());
+  await waitFor(() => expect(result.current.get('late')?.thumbnailImage).toBe('late'));
+  const asked = vi.mocked(listFileImages).mock.calls.slice(settled).flatMap(([batch]) => batch);
+  expect(asked).toContain('late');
+  expect(asked).not.toContain('have');
+}, 8000);

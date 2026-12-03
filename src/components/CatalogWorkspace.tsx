@@ -120,7 +120,7 @@ interface CatalogWorkspaceProps {
   bulkDelete: () => void;
   onBulkMove?: () => void;
   bulkRemove?: (password?: string) => Promise<void>;
-  onCatalogRemoved?: () => void;
+  onCatalogRemoved?: (fileIds?: string[]) => void;
   onFolderRenamed?: (info: { id: string; from: string; to: string; count: number }) => void;
   onFolderTrashed?: (result: FolderTrashResult) => void;
   onDateRenamed?: (outcome: { renamed: number; failed: number }) => void;

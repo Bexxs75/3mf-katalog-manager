@@ -116,8 +116,8 @@ export interface MoveToastState {
   collection?: 'added' | 'already';
   blocked?: FolderMoveBlock;
   batch?: MoveBatchInfo;
-  /** Models were moved to the app trash; replaces the "from → to" line. */
-  trashed?: { count: number };
+  /** Models were moved to the app trash; replaces the "from → to" line. `removed`: they were only removed from the catalog (their files stay on disk). */
+  trashed?: { count: number; removed?: boolean };
   undo?: UndoOutcome;
   /** An undo step was recorded for this action, so the toast offers it. */
   canUndo?: boolean;
