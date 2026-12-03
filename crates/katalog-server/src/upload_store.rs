@@ -7,7 +7,7 @@ use std::{
     fs::File,
     io::{self, Write},
     os::unix::fs::{MetadataExt, PermissionsExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
@@ -856,7 +856,32 @@ impl UploadStore {
             .checked(&e.name, e.dev, e.ino)
             .map_err(|_| StoreError::new(409, "upload_changed"))
     }
+    /// A model restored at `path` owns the upload file there again: the waiting entry
+    /// (same file identity, still on disk) is dropped from the journal, the file stays.
+    pub fn release_path(&self, path: &Path) -> Result<(), StoreError> {
+        let mut inner = self.lock()?;
+        let mut next = inner.journal.clone();
+        next.entries.retain(|_, e| {
+            !(e.state == UploadState::Uploaded
+                && self.path.join(&e.name) == path
+                && self.dir.checked(&e.name, e.dev, e.ino).is_ok())
+        });
+        if next.entries.len() != inner.journal.entries.len() {
+            self.persist(&next)?;
+            inner.journal = next;
+        }
+        Ok(())
+    }
     pub fn discard(&self, id: &str) -> Result<(), StoreError> {
+        self.discard_unless(id, |_| Ok(false))
+    }
+    /// Like `discard`, but a file that an active catalog model owns is never unlinked:
+    /// only the journal entry goes.
+    pub fn discard_unless(
+        &self,
+        id: &str,
+        owned: impl FnOnce(&Path) -> Result<bool, StoreError>,
+    ) -> Result<(), StoreError> {
         let mut inner = self.lock()?;
         let e = inner
             .journal
@@ -871,6 +896,14 @@ impl UploadStore {
             )
         {
             return Err(StoreError::new(409, "upload_state"));
+        }
+        if !handled_archive && owned(&self.path.join(&e.name))? {
+            let mut next = inner.journal.clone();
+            next.entries.remove(id);
+            next.prune();
+            self.persist(&next)?;
+            inner.journal = next;
+            return Ok(());
         }
         let metadata = self.dir.entry_identity(&e.name);
         let removable = handled_archive || matches!(e.state, UploadState::Duplicate | UploadState::Invalid);

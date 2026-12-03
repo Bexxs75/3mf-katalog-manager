@@ -95,6 +95,14 @@ impl UploadLedger for ServerLedger {
         }
         Ok(())
     }
+    fn release_restored(&mut self, path: &str) -> fsops::Result<()> {
+        if let Some(store) = &self.store {
+            store
+                .release_path(Path::new(path))
+                .map_err(|_| fsops::Error::RestartRequired)?;
+        }
+        Ok(())
+    }
     fn identity(&mut self, id: i64) -> fsops::Result<Option<Identity>> {
         for e in self.entries()? {
             if e.result

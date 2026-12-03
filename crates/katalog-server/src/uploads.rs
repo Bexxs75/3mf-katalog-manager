@@ -447,9 +447,18 @@ pub(super) async fn invoke(
             };
             let catalog_guard = match app.geometry.barrier.writer() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
             let copy = rt.clone();
+            let db_path = app.config.db_path.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let _catalog_guard = catalog_guard;
-                copy.store.discard(&arg.upload_id)
+                // A model that is active in the catalog owns the file: never unlink it.
+                copy.store.discard_unless(&arg.upload_id, |path| {
+                    let conn = db::open_read_only(&db_path).map_err(|_| StoreError::new(500, "upload_database"))?;
+                    conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM files WHERE path=?1 AND deleted_at IS NULL)",
+                        [path.to_string_lossy().as_ref()],
+                        |r| r.get::<_, bool>(0),
+                    ).map_err(|_| StoreError::new(500, "upload_database"))
+                })
             }).await;
             rt.changed().await;
             match result {

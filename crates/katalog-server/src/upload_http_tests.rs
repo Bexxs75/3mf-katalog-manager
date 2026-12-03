@@ -1117,6 +1117,48 @@ async fn catalog_removal_reopens_upload_then_reimports_and_discards_only_owned_f
 }
 
 #[tokio::test]
+async fn r200_01_restored_model_keeps_its_file_when_the_waiting_upload_is_discarded() {
+    let f=Fixture::with_env(true,&[("KATALOG_FILE_OPS","1")]);
+    let upload=f.upload("back.obj",MODEL).await;
+    let start=f.invoke("start_upload_import",json!({"uploadIds":[upload["uploadId"]]})).await;
+    let job=value(start).await;
+    let result=wait_result(&f,&job["jobId"]).await;
+    let file_id=result["files"][0]["fileId"].clone();
+    assert_eq!(f.invoke("remove_files_from_catalog",json!({"fileIds":[file_id]})).await.status(),200);
+    // The removal reopened the upload; the model returns from the trash.
+    assert_eq!(f.app.uploads.as_ref().unwrap().store.pending_list().unwrap().len(),1);
+    let r=f.invoke("restore_file",json!({"fileId":file_id})).await;
+    assert_eq!(r.status(),200);
+    // The restored model owns the file again: no waiting upload is left to discard it.
+    assert!(f.app.uploads.as_ref().unwrap().store.pending_list().unwrap().is_empty());
+    let r=f.invoke("discard_upload",json!({"uploadId":upload["uploadId"]})).await;
+    assert_ne!(r.status(),200);
+    assert_eq!(std::fs::read(f.dir.join("models/uploads/back.obj")).unwrap(),MODEL);
+}
+
+#[tokio::test]
+async fn r200_01_discard_never_unlinks_a_file_an_active_model_owns() {
+    // Restart path: the restored model and the open upload exist side by side (the release
+    // step did not run); discarding must still keep the file.
+    let f=Fixture::with_env(true,&[("KATALOG_FILE_OPS","1")]);
+    let upload=f.upload("keep.obj",MODEL).await;
+    let start=f.invoke("start_upload_import",json!({"uploadIds":[upload["uploadId"]]})).await;
+    let job=value(start).await;
+    let result=wait_result(&f,&job["jobId"]).await;
+    let file_id=result["files"][0]["fileId"].clone();
+    assert_eq!(f.invoke("remove_files_from_catalog",json!({"fileIds":[file_id]})).await.status(),200);
+    {
+        // Brings the row back behind the ledger's back, as a crash between commit and release would.
+        let c=f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        c.execute("UPDATE files SET deleted_at=NULL WHERE deleted_at IS NOT NULL",[]).unwrap();
+    }
+    let r=f.invoke("discard_upload",json!({"uploadId":upload["uploadId"]})).await;
+    assert_eq!(r.status(),200);
+    assert_eq!(std::fs::read(f.dir.join("models/uploads/keep.obj")).unwrap(),MODEL);
+    // Gegenprobe: without an owning model the file is removed (see the removal test above).
+}
+
+#[tokio::test]
 async fn catalog_removal_rejects_importing_journal_entry() {
     let f=Fixture::new(true);
     let upload=f.upload("busy.obj",MODEL).await;
