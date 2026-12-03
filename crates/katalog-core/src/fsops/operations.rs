@@ -203,6 +203,7 @@ pub(super) fn commit(c: &mut Connection, intent: &Intent) -> Result<()> {
         if intent.restore.is_some() || intent.operation == Operation::Restore {
             super::restore::relink(&tx, intent)?;
             tx.execute("DELETE FROM folder_trash_origin WHERE file_id=?1", [s.id])?;
+            crate::catalog_removal::clear_folder_removal_root(&tx, s.id).map_err(|_| Error::Internal)?;
         }
         apply_steps(&tx, &intent.companions)?;
     } else {

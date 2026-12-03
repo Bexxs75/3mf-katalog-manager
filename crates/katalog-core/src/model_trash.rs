@@ -251,8 +251,17 @@ fn restore_model(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::Fi
             let tx = conn.unchecked_transaction()?;
             db::restore_file(&tx, id, None)?;
             if from_folder_removal {
-                relink_restored_folder(&tx, id, Path::new(&file.path).parent(), None, true)?;
+                let dir = Path::new(&file.path).parent();
+                // The removed folder's root decides where the hierarchy is rebuilt when neither a catalog
+                // ancestor nor the catalog base exists (a top-level folder outside the base). Without a
+                // remembered root the model's own directory becomes the top-level folder.
+                let root = crate::catalog_removal::folder_removal_root(&tx, id)?
+                    .filter(|root| dir.is_some_and(|d| comparison_path(d).starts_with(comparison_path(root))))
+                    .or_else(|| dir.map(Path::to_path_buf));
+                relink_restored_folder(&tx, id, dir, root.as_deref(), true)?;
+                // Only after the relink went through (an error leaves the transaction unrolled-back).
                 tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
+                crate::catalog_removal::clear_folder_removal_root(&tx, id)?;
             }
             tx.commit().map_err(DbError::from)
         })();

@@ -246,7 +246,18 @@ fn folder_link(c: &Connection, i: &Intent, create: bool) -> Result<Option<i64>> 
         .map_err(|_| Error::Internal)?
         .map(PathBuf::from)
         .filter(|p| dir.starts_with(p));
-    let Some(anchor) = anchor.or(base).or(created) else {
+    // A catalog folder removal remembers its root: the last anchor where no catalog ancestor,
+    // base or recreated directory exists (a top-level folder outside the catalog base).
+    // Without it the model's own directory becomes the top-level folder.
+    let removal_root = if from_folder {
+        crate::catalog_removal::folder_removal_root(c, after.id)
+            .map_err(|_| Error::Internal)?
+            .filter(|r| dir.starts_with(r))
+            .or_else(|| Some(dir.to_path_buf()))
+    } else {
+        None
+    };
+    let Some(anchor) = anchor.or(base).or(created).or(removal_root) else {
         return Ok(after.folder_id);
     };
     if !create {

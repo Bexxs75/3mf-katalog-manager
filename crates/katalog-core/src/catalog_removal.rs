@@ -16,6 +16,27 @@ use crate::db::{self, error::DbError, FOLDER_SUBTREE_CTE};
 use crate::error_code::ErrorCode;
 use crate::import::file_names::SETTING_CATALOG_BASE_DIR;
 
+/// `app_settings` key prefix: the path of the folder a removal took a model out of (the root of the
+/// removed subtree), kept per model so that "Undo" can rebuild the hierarchy even where no catalog
+/// ancestor or base directory exists any more (a top-level folder outside the catalog base).
+/// A key per model, because the `folder_trash_origin` table keeps no further columns.
+const FOLDER_REMOVAL_ROOT_PREFIX: &str = "folder_removal_root:";
+
+fn removal_root_key(file_id: i64) -> String {
+    format!("{FOLDER_REMOVAL_ROOT_PREFIX}{file_id}")
+}
+
+/// The removed folder root remembered for this model, if any.
+pub fn folder_removal_root(conn: &Connection, file_id: i64) -> Result<Option<std::path::PathBuf>, DbError> {
+    Ok(db::printer_link::get_setting(conn, &removal_root_key(file_id))?.map(std::path::PathBuf::from))
+}
+
+/// Forgets the remembered root once the model's folder rows are back.
+pub fn clear_folder_removal_root(conn: &Connection, file_id: i64) -> Result<(), DbError> {
+    conn.execute("DELETE FROM app_settings WHERE key = ?1", [removal_root_key(file_id)])?;
+    Ok(())
+}
+
 /// What a folder removal would take along.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FolderRemovalSummary {
@@ -103,9 +124,18 @@ pub fn remove_folder(conn: &Connection, folder_id: i64) -> Result<CatalogRemoval
         rows.collect::<Result<_, _>>()?
     };
     let deleted_at = chrono::Utc::now().to_rfc3339();
+    let root: Option<String> = tx.query_row("SELECT path FROM folders WHERE id = ?1", [folder_id], |r| r.get(0)).optional()?;
+    // Roots of models that are gone for good (purged or deleted) are not needed any more.
+    tx.execute(
+        "DELETE FROM app_settings WHERE key LIKE ?1 AND CAST(substr(key, ?2) AS INTEGER) NOT IN (SELECT id FROM files)",
+        rusqlite::params![format!("{FOLDER_REMOVAL_ROOT_PREFIX}%"), FOLDER_REMOVAL_ROOT_PREFIX.len() as i64 + 1],
+    )?;
     for id in &file_ids {
         db::soft_delete_file(&tx, *id, None, &deleted_at)?;
         tx.execute("INSERT OR IGNORE INTO folder_trash_origin (file_id) VALUES (?1)", [id])?;
+        if let Some(root) = &root {
+            db::printer_link::set_setting(&tx, &removal_root_key(*id), root)?;
+        }
     }
     tx.execute("DELETE FROM folders WHERE id = ?1", [folder_id])?;
     tx.commit()?;
@@ -287,6 +317,98 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert!(!listed[0].kept_on_disk);
         assert!(!w.file.exists(), "the file moved into the trash");
+        std::fs::remove_dir_all(w.dir).unwrap();
+    }
+
+    /// A top-level catalog folder `Top` outside the catalog base, with `Top/Sub` (a model), `Top/Leer` (empty)
+    /// and a model right in `Top`. `base` = the catalog base setting points somewhere else.
+    struct Outside {
+        conn: Connection,
+        dir: PathBuf,
+        top: i64,
+        deep: i64,
+        in_sub: i64,
+        in_top: i64,
+    }
+    fn outside(name: &str, base: bool) -> Outside {
+        let dir = unique_test_dir(name);
+        let top_dir = dir.join("extern/Top");
+        let sub = top_dir.join("Sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(top_dir.join("Leer")).unwrap();
+        let conn = db::connect_in_memory().unwrap();
+        if base {
+            let b = dir.join("catalog");
+            std::fs::create_dir_all(&b).unwrap();
+            db::printer_link::set_setting(&conn, SETTING_CATALOG_BASE_DIR, &b.to_string_lossy()).unwrap();
+            db::insert_folder_with_parent(&conn, "catalog", None, &b.to_string_lossy()).unwrap();
+        }
+        let top = db::insert_folder_with_parent(&conn, "Top", None, &top_dir.to_string_lossy()).unwrap();
+        let deep = db::insert_folder_with_parent(&conn, "Sub", Some(top), &sub.to_string_lossy()).unwrap();
+        db::insert_folder_with_parent(&conn, "Leer", Some(top), &top_dir.join("Leer").to_string_lossy()).unwrap();
+        std::fs::write(sub.join("s.stl"), b"s").unwrap();
+        std::fs::write(top_dir.join("t.stl"), b"t").unwrap();
+        let in_sub = db::test_insert_minimal_file(&conn, &sub.join("s.stl").to_string_lossy(), Some(deep)).unwrap();
+        let in_top = db::test_insert_minimal_file(&conn, &top_dir.join("t.stl").to_string_lossy(), Some(top)).unwrap();
+        Outside { conn, dir, top, deep, in_sub, in_top }
+    }
+    fn parent_path(conn: &Connection, folder: i64) -> (String, Option<String>) {
+        conn.query_row(
+            "SELECT f.path, p.path FROM folders f LEFT JOIN folders p ON p.id = f.parent_id WHERE f.id = ?1",
+            [folder],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn r200_04_top_level_folder_outside_the_base_comes_back_with_its_hierarchy() {
+        for base in [true, false] {
+            let w = outside(&format!("r200_04_outside_{base}"), base);
+            remove_folder(&w.conn, w.top).unwrap();
+            let ids = vec![w.in_sub.to_string(), w.in_top.to_string()];
+            let results = model_trash::restore_files(&StdModelTrashFs, &w.conn, ids, &[]);
+            assert!(results.iter().all(|r| r.status == "restored"), "{results:?}");
+            let sub_row = db::get_file(&w.conn, w.in_sub).unwrap().unwrap();
+            let top_row = db::get_file(&w.conn, w.in_top).unwrap().unwrap();
+            let (sub_path, sub_parent) = parent_path(&w.conn, sub_row.folder_id.expect("model has its folder again"));
+            let top_id = top_row.folder_id.expect("model in the root has its folder again");
+            let (top_path, top_parent) = parent_path(&w.conn, top_id);
+            assert!(sub_path.ends_with("Sub") && top_path.ends_with("Top"), "{sub_path} {top_path}");
+            assert_eq!(sub_parent.as_deref(), Some(top_path.as_str()));
+            assert_eq!(top_parent, None, "the root is a top-level folder again");
+            // The empty subfolder had no model that could bring it back.
+            assert_eq!(count(&w.conn, "SELECT COUNT(*) FROM folders WHERE path LIKE '%Leer' AND 1 = ?1", 1), 0);
+            // Markers and remembered roots are gone after the relink.
+            assert_eq!(count(&w.conn, "SELECT COUNT(*) FROM folder_trash_origin WHERE 1 = ?1", 1), 0);
+            assert_eq!(count(&w.conn, "SELECT COUNT(*) FROM app_settings WHERE key LIKE 'folder_removal_root:%' AND 1 = ?1", 1), 0);
+            std::fs::remove_dir_all(w.dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn r200_04_a_marker_from_an_older_build_without_root_still_relinks_the_models_directory() {
+        let w = outside("r200_04_legacy", false);
+        remove_folder(&w.conn, w.top).unwrap();
+        w.conn.execute("DELETE FROM app_settings WHERE key LIKE 'folder_removal_root:%'", []).unwrap();
+        let results = model_trash::restore_files(&StdModelTrashFs, &w.conn, vec![w.in_sub.to_string()], &[]);
+        assert_eq!(results[0].status, "restored");
+        let folder = db::get_file(&w.conn, w.in_sub).unwrap().unwrap().folder_id.expect("folder rebuilt");
+        let (path, parent) = parent_path(&w.conn, folder);
+        assert!(path.ends_with("Sub"));
+        assert_eq!(parent, None);
+        assert_eq!(count(&w.conn, "SELECT COUNT(*) FROM folder_trash_origin WHERE file_id = ?1", w.in_sub), 0);
+        std::fs::remove_dir_all(w.dir).unwrap();
+    }
+
+    // Counter-check: a model removed alone (no folder removal) never brings a folder row back.
+    #[test]
+    fn r200_04_gegenprobe_a_single_removed_model_does_not_recreate_folders() {
+        let w = outside("r200_04_single", false);
+        remove_files(&w.conn, &[w.in_sub]).unwrap();
+        w.conn.execute("DELETE FROM folders WHERE id = ?1", [w.deep]).unwrap();
+        model_trash::restore_files(&StdModelTrashFs, &w.conn, vec![w.in_sub.to_string()], &[]);
+        assert_eq!(count(&w.conn, "SELECT COUNT(*) FROM folders WHERE path LIKE '%Sub' AND 1 = ?1", 1), 0);
         std::fs::remove_dir_all(w.dir).unwrap();
     }
 }
