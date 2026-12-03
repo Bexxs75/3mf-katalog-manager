@@ -1339,6 +1339,77 @@ fn glue_hint_appears_only_for_islands_without_connection() {
 
 #[cfg(feature = "manifold")]
 #[test]
+fn glue_hint_in_auto_follows_the_per_island_result() {
+    // R2: with a per-island result the hint depends on islands of kind "none", not on the
+    // peg counter alone.
+    let painted = |scale_z: f64| {
+        let mut mesh = cube();
+        for p in &mut mesh.positions {
+            p[0] *= 4.0;
+            p[1] *= 4.0;
+            p[2] *= scale_z;
+        }
+        let top = 10.0 * scale_z;
+        for t in 0..mesh.triangles.len() {
+            mesh.tri_attr[t] = if mesh.corners(t).iter().all(|p| (p[2] - top).abs() < 1e-6) {
+                2
+            } else {
+                1
+            };
+        }
+        mesh
+    };
+    let dir = TestDir::new("layer-glue-auto-thick");
+    fixture(&dir, &painted(1.0), false);
+    let thick = split_value(
+        &dir,
+        json!({"method":"layer", "connection":"auto", "lateralClearanceMm":0.15,
+        "depthClearanceMm":0.15, "pegClearanceMm":0.0}),
+    )
+    .unwrap();
+    assert!(thick.connection_by_island.iter().all(|c| c.kind != "none"));
+    assert!(!thick.warnings.iter().any(|w| w == "glue_recommended"));
+    // A thin separate roof over a 1.7 mm wall cannot take pegs, but auto connects it with
+    // ribs or a rebate: no island is loose, so no hint, although the peg counter is above zero.
+    let slab = |z0: f64, painted_top: bool| {
+        let mut mesh = cube();
+        for p in &mut mesh.positions {
+            p[0] *= 2.0;
+            p[1] *= 2.0;
+            p[2] = p[2] * 0.17 + z0;
+        }
+        let top = 1.7 + z0;
+        for t in 0..mesh.triangles.len() {
+            mesh.tri_attr[t] =
+                if painted_top && mesh.corners(t).iter().all(|p| (p[2] - top).abs() < 1e-6) {
+                    2
+                } else {
+                    1
+                };
+        }
+        mesh
+    };
+    let mut mesh = slab(10.0, true);
+    mesh.append(&slab(0.0, false));
+    let dir = TestDir::new("layer-glue-auto-ribs");
+    fixture(&dir, &mesh, false);
+    let thin = split_value(
+        &dir,
+        json!({"method":"layer", "connection":"auto", "lateralClearanceMm":0.15,
+        "depthClearanceMm":0.15, "pegClearanceMm":0.0, "minVolumeMm3":0.0}),
+    )
+    .unwrap();
+    assert!(
+        thin.connection_by_island.iter().any(|c| c.kind == "rib" || c.kind == "rebate"),
+        "{:?}",
+        thin.connection_by_island
+    );
+    assert!(thin.connection_by_island.iter().all(|c| c.kind != "none"));
+    assert!(!thin.warnings.iter().any(|w| w == "glue_recommended"));
+}
+
+#[cfg(feature = "manifold")]
+#[test]
 fn layer_pegs_export_watertight_parts_and_counts() {
     let dir = TestDir::new("layer-pegs-export");
     let mut mesh = cube();

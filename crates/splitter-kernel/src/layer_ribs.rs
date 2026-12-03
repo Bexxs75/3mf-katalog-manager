@@ -391,6 +391,42 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn reservation_keeps_at_least_min_backing_even_without_min_wall() {
+        // R3: the wall behind a rib socket stays reserved for later connections, and its
+        // thickness is max(min_wall, MIN_BACKING), also when min_wall is 0.
+        let reserved_volume = |min_wall: f64| -> f64 {
+            with_layer_work(&AtomicBool::new(false), MAX_POCKET_TIME, |work| {
+                let mut runs = Default::default();
+                let island = to_manifold(&Piece::from_mesh(roof()), &mut runs)?;
+                let base = Manifold::cube(20.0, 20.0, 1.7, false);
+                let cfg = LayerConfig {
+                    min_wall,
+                    ..config()
+                };
+                let (built, placed) = build(
+                    &base,
+                    &island,
+                    &[],
+                    &[],
+                    &base.union(&island),
+                    &runs,
+                    2,
+                    &cfg,
+                    work,
+                )?
+                .expect("ribs fit a 1.7 mm wall");
+                assert!(placed > 0);
+                Ok(built.reserved.volume())
+            })
+            .unwrap()
+        };
+        let none = reserved_volume(0.0);
+        let backing = reserved_volume(MIN_BACKING);
+        assert!((none - backing).abs() < 1e-6, "{none} vs {backing}");
+        assert!(reserved_volume(0.3) <= backing + 1e-6);
+    }
+
+    #[test]
     fn tilted_thick_wall_still_gets_ribs() {
         let slab = Manifold::cube(60.0, 60.0, 4.0, true)
             .rotate(10.0, 0.0, 0.0)
