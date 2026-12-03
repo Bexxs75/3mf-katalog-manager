@@ -1838,6 +1838,8 @@ export interface Translations {
   settingsTabServices: string;
   settingsTabMaintenance: string;
   settingsTabsLabel: string;
+  settingsDone: string;
+  settingsBackToOverview: string;
   settingsGoToHandover: string;
   settingsSecAppearance: string;
   settingsSecLanguage: string;

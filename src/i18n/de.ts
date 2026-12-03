@@ -1811,6 +1811,8 @@ export const de: Translations = {
   settingsTabServices: "Slicer & Dienste",
   settingsTabMaintenance: 'Wartung',
   settingsTabsLabel: 'Bereiche der Einstellungen',
+  settingsDone: "Fertig",
+  settingsBackToOverview: "Zurück zur Übersicht",
   settingsGoToHandover: 'Dateien an andere Programme übergeben →',
   settingsSecAppearance: 'Darstellung',
   settingsSecLanguage: 'Sprache',

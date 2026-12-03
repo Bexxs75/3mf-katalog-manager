@@ -1811,6 +1811,8 @@ export const es: Translations = {
   settingsTabServices: "Laminador y servicios",
   settingsTabMaintenance: 'Mantenimiento',
   settingsTabsLabel: 'Secciones de los ajustes',
+  settingsDone: "Listo",
+  settingsBackToOverview: "Volver al resumen",
   settingsGoToHandover: 'Pasar archivos a otros programas →',
   settingsSecAppearance: 'Apariencia',
   settingsSecLanguage: 'Idioma',

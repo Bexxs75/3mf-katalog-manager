@@ -13,7 +13,7 @@ import { DiskSyncSettings } from './DiskSyncSettings';
 import { AutoTaggingSetting } from './AutoTaggingSetting';
 import { ExternalLink } from './ExternalLink';
 import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
-import { useSettingsLayout } from '../hooks/useSettingsLayout';
+import { useSettingsLayout, useSettingsWindow } from '../hooks/useSettingsLayout';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { CatalogResetSection } from './CatalogResetSection';
 import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -44,11 +44,9 @@ import { SettingsSection } from './SettingsSection';
 import { UpdateChannelControl } from './UpdateChannelControl';
 import { isUpdateCheckDisabled } from '../hooks/useUpdater';
 import { ModalDialogOwner, useModalDialog } from '../hooks/useModalDialog';
-import { SETTINGS_TARGETS, settingsHeadingId, type SettingsRequest, type SettingsTab, type SettingsTarget } from '../lib/settingsNav';
+import { SECTIONS_BY_TAB, SETTINGS_TARGETS, sectionForTab, settingsHeadingId, settingsTabsFor, type SettingsRequest, type SettingsSectionId, type SettingsTab, type SettingsTarget } from '../lib/settingsNav';
 
-const TABS: readonly SettingsTab[] = import.meta.env.VITE_TARGET === 'web'
-  ? ['general', 'catalog', 'maintenance', 'info']
-  : ['general', 'catalog', 'services', 'maintenance', 'info'];
+const TABS: readonly SettingsTab[] = settingsTabsFor(import.meta.env.VITE_TARGET === 'web');
 
 export interface SettingsPanelProps {
   /** Lay the panel over the main area instead of taking the detail panel's place in the layout. */
@@ -78,9 +76,13 @@ export interface SettingsPanelProps {
   onOpenWhatsNew?: () => void;
   /** A section the app wants shown (for example the source folders); a new request moves the panel again. */
   request?: SettingsRequest | null;
-  /** Tab to open on without a request; the app keeps the last one used for the session. */
+  /** Section to show (the last one used, or the one in the browser address); a change from outside moves the panel. */
+  section?: SettingsSectionId | null;
+  /** Older callers name a tab; it opens on that tab's first section. */
   initialTab?: SettingsTab;
-  onTabChange?: (tab: SettingsTab) => void;
+  onSectionChange?: (section: SettingsSectionId) => void;
+  /** Browser: the settings fill the page instead of lying over it as a dialog. */
+  page?: boolean;
   themeSetting: ThemeSetting;
   onThemeChange: (t: ThemeSetting) => void;
   uiDensity: UiDensity;
@@ -108,10 +110,6 @@ export interface SettingsPanelProps {
   update: UpdaterView;
 }
 
-const segBase =
-  'h-[26px] px-3 rounded-[2px] text-[length:var(--font-size-control)] font-medium cursor-pointer transition-colors';
-const segActive = 'bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--panel-2)] hover:text-[var(--ink)]';
-const segInactive = 'text-[var(--ink-2)] hover:text-[var(--ink)]';
 const dashedButton = 'min-h-7 py-1 w-full rounded-[3px] border border-dashed border-[var(--line-strong)] bg-transparent text-[var(--ink-2)] text-small cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)]';
 
 const LANGUAGE_LABELS: Record<Language, string> = {
@@ -126,7 +124,7 @@ export function SettingsPanel({
   view = 'grid', onViewChange, sort = 'name', onSortChange, sortDirection = 'asc', onSortDirectionChange, collapseBundles = true, onCollapseBundlesChange,
   detailPanel = 'auto', onDetailPanelChange,
   singleKeyShortcuts = true, onSingleKeyShortcutsChange, onOpenTips, onOpenWhatsNew, onCheckSourceFolders, onSourceFoldersImported,
-  request, initialTab, onTabChange,
+  request, section: wantedSection, initialTab, onSectionChange, page = false,
   themeSetting, onThemeChange,
   uiDensity, onUiDensityChange,
   displayPreference, onDisplayPreferenceChange,
@@ -137,8 +135,11 @@ export function SettingsPanel({
   update,
 }: SettingsPanelProps) {
   // The view says whether it can dock the panel at all; the width rules decide the rest.
-  const layout = useSettingsLayout(forceOverlay);
-  const overlay = layout.overlay;
+  const layout = useSettingsLayout(true);
+  const { twoColumns, width: windowWidth } = useSettingsWindow();
+  const narrow = !twoColumns;
+  const overlay = forceOverlay;
+  const modal = overlay && !page;
   const { lockProps } = useImportLock();
   const { container } = useRuntimeEnvironment();
   const t = useT();
@@ -152,17 +153,16 @@ export function SettingsPanel({
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [entries, setEntries] = useState<Record<string, SettingEntry & { tab: SettingsTab }>>({});
-  const [sections, setSections] = useState<Record<string, { tab: SettingsTab; visible: boolean }>>({});
+  const [sections, setSections] = useState<Record<string, { tab: SettingsTab; visible: boolean; title: string }>>({});
   const report = useCallback((id: SettingId, tab: SettingsTab, entry: SettingEntry | null) => {
     setEntries(previous => { const next = { ...previous }; if (entry) next[id] = { ...entry, tab }; else delete next[id]; return next; });
   }, []);
-  const reportSection = useCallback((id: string, tab: SettingsTab, visible: boolean | null) => {
+  const reportSection = useCallback((id: string, tab: SettingsTab, visible: boolean | null, title = '') => {
     setSections(previous => {
-      if (previous[id]?.visible === visible && previous[id]?.tab === tab) return previous;
-      const next = { ...previous }; if (visible === null) delete next[id]; else next[id] = { tab, visible }; return next;
+      if (previous[id]?.visible === visible && previous[id]?.tab === tab && previous[id]?.title === title) return previous;
+      const next = { ...previous }; if (visible === null) delete next[id]; else next[id] = { tab, visible, title }; return next;
     });
   }, []);
-  const tools = useMemo(() => ({ query, report, reportSection }), [query, report, reportSection]);
   const count = Object.values(entries).filter(entry => entry.changed).length;
   const resettable = Object.values(entries).filter(entry => entry.reset && !entry.disabled);
   const resetAll = async () => {
@@ -171,21 +171,24 @@ export function SettingsPanel({
     finally { setResetting(false); setConfirmReset(false); }
   };
   const [confirmImportCatalog, setConfirmImportCatalog] = useState(false);
-  const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTab>(() => {
-    const wanted = request ? SETTINGS_TARGETS[request.target].tab : initialTab;
-    return wanted && TABS.includes(wanted) ? wanted : 'general';
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>(() => {
+    const wanted = request ? SETTINGS_TARGETS[request.target].section
+      : wantedSection ?? (initialTab && TABS.includes(initialTab) ? sectionForTab(initialTab) : null);
+    return wanted ?? sectionForTab(TABS[0]);
   });
+  // Narrow windows show the overview first; one section opens on a view of its own.
+  const [narrowOpen, setNarrowOpen] = useState(() => !!request);
   const panelRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const tabRefs = useRef<Partial<Record<SettingsTab, HTMLButtonElement | null>>>({});
+  const itemRefs = useRef<Partial<Record<SettingsSectionId, HTMLButtonElement | null>>>({});
+  const backRef = useRef<HTMLButtonElement>(null);
 
   // The opener belongs to the panel lifetime, not to its current layout.
   const [trigger] = useState(() => document.activeElement as HTMLElement | null);
-  const dialogRef = useModalDialog<HTMLDivElement>({ open: overlay, onClose, backdropSelector: '.settings-panel-scrim', restoreFocus: false, initialFocus: '[role="tab"][aria-selected="true"]' });
+  const dialogRef = useModalDialog<HTMLDivElement>({ open: modal, onClose, backdropSelector: '.settings-panel-scrim', restoreFocus: false, initialFocus: 'input[type="search"]' });
   useLayoutEffect(() => () => {
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   }, [trigger]);
-  const [visitedTabs, setVisitedTabs] = useState(() => new Set<SettingsTab>(TABS));
 
   // After a slicer is removed the focus moves on to the next entry, or to the add button when the last one went.
   const slicerRadioRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -198,17 +201,30 @@ export function SettingsPanel({
     (pending.next ? slicerRadioRefs.current[pending.next] : addSlicerRef.current)?.focus();
   }, [slicers]);
 
-  const selectTab = (tab: SettingsTab) => { setVisitedTabs(previous => new Set([...previous, tab])); setActiveSettingsTab(tab); onTabChange?.(tab); };
+  // The overview: tabs are its groups, the sections that exist (and match the search) are its entries.
+  const navGroups = TABS.map(tab => ({
+    tab,
+    items: SECTIONS_BY_TAB[tab].filter(id => sections[id]?.tab === tab && sections[id].visible),
+  })).filter(group => group.items.length);
+  const visibleIds = navGroups.flatMap(group => group.items);
+  const activeTab = sections[activeSection]?.tab ?? TABS.find(tab => SECTIONS_BY_TAB[tab].includes(activeSection)) ?? TABS[0];
+  const tools = useMemo(() => ({ query, report, reportSection, activeSection }), [query, report, reportSection, activeSection]);
 
-  // The one way to a section: the app's requests and the link inside the panel both go through here.
+  const selectSection = (id: SettingsSectionId) => { setActiveSection(id); onSectionChange?.(id); };
+
+  // The one way to a section from outside: the app's requests, the address and the links inside the panel.
   const pendingSection = useRef<string | null>(null);
   const [navTick, setNavTick] = useState(0);
-  const goTo = (target: SettingsTarget) => {
-    const { tab, section } = SETTINGS_TARGETS[target];
+  const showSection = (id: SettingsSectionId) => {
     setQuery('');
-    pendingSection.current = section;
-    if (TABS.includes(tab)) selectTab(tab);
+    pendingSection.current = id;
+    selectSection(id);
+    setNarrowOpen(true);
     setNavTick(n => n + 1);
+  };
+  const goTo = (target: SettingsTarget) => {
+    const { section } = SETTINGS_TARGETS[target];
+    if (TABS.includes(SETTINGS_TARGETS[target].tab)) showSection(section);
   };
   const handledRequest = useRef<SettingsRequest | null>(null);
   useEffect(() => {
@@ -218,15 +234,30 @@ export function SettingsPanel({
     // goTo only reads refs and stable setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
+  // The browser address (or another window) names a section: follow it.
+  useEffect(() => {
+    if (wantedSection && wantedSection !== activeSection) { setActiveSection(wantedSection); setNarrowOpen(true); }
+    // Only a change from outside moves the panel; our own choices are reported back through onSectionChange.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantedSection]);
 
-  // Every tab starts at its top; a requested section is scrolled to and its heading takes the focus.
-  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [activeSettingsTab]);
+  // A section that does not exist here (or no longer matches the search) hands over to the nearest one.
+  useEffect(() => {
+    if (!visibleIds.length || visibleIds.includes(activeSection)) return;
+    const sameTab = navGroups.find(group => group.tab === activeTab)?.items[0];
+    selectSection(sameTab ?? visibleIds[0]);
+    // selectSection only calls stable setters and the callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleIds.join(), activeSection]);
+
+  // Every section starts at its top; a requested section is scrolled to and its heading takes the focus.
+  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [activeSection]);
   useLayoutEffect(() => {
     const section = pendingSection.current;
     if (!section) return;
     pendingSection.current = null;
-    const heading = document.getElementById(settingsHeadingId(section as Parameters<typeof settingsHeadingId>[0]));
-    if (!heading) { tabRefs.current[activeSettingsTab]?.focus(); return; }
+    const heading = document.getElementById(settingsHeadingId(section as SettingsSectionId));
+    if (!heading) { itemRefs.current[activeSection]?.focus(); return; }
     heading.closest('section')?.querySelectorAll('details').forEach(details => { details.open = true; });
     heading.focus({ preventScroll: true });
     heading.scrollIntoView?.({ block: 'start' });
@@ -236,15 +267,28 @@ export function SettingsPanel({
       if (heading.isConnected && !panelRef.current?.contains(document.activeElement)) heading.focus({ preventScroll: true });
     }, 0);
     return () => clearTimeout(focusAfterOpener);
-  }, [activeSettingsTab, navTick]);
+  }, [activeSection, navTick]);
 
-  // Move focus into the panel when it opens so keyboard and screen reader users land in it.
-  useEffect(() => { if (!request && !pendingSection.current) tabRefs.current[activeSettingsTab]?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Docked, Escape closes the panel from inside it, or when nothing else holds focus. A dialog or an
-  // open menu handles Escape itself, so leave it alone then. As an overlay the modal behavior does it.
+  // Move focus into the panel when it opens so keyboard and screen reader users land in it: on the active entry of the overview.
+  const openedWithRequest = useRef(!!request);
+  const focusedOnOpen = useRef(false);
   useEffect(() => {
-    if (overlay) return;
+    if (focusedOnOpen.current || !visibleIds.length) return;
+    focusedOnOpen.current = true;
+    if (!openedWithRequest.current && !pendingSection.current) itemRefs.current[activeSection]?.focus();
+  }, [visibleIds.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Back from a section on a narrow window lands on its entry in the overview.
+  const wasNarrowOpen = useRef(narrowOpen);
+  useEffect(() => {
+    if (wasNarrowOpen.current && !narrowOpen && narrow) itemRefs.current[activeSection]?.focus();
+    wasNarrowOpen.current = narrowOpen;
+  }, [narrowOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Docked or as a page, Escape closes the panel from inside it, or when nothing else holds focus. A dialog or an
+  // open menu handles Escape itself, so leave it alone then. As a modal overlay the modal behavior does it.
+  useEffect(() => {
+    if (modal) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-navigation-menu], .menu')) return;
@@ -255,27 +299,27 @@ export function SettingsPanel({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, overlay]);
+  }, [onClose, modal]);
 
-  const matchingTabs = TABS.filter(tab => !query.trim() || Object.values(sections).some(section => section.tab === tab && section.visible));
-  useEffect(() => {
-    if (matchingTabs.length && !matchingTabs.includes(activeSettingsTab)) selectTab(matchingTabs[0]);
-  }, [query, sections, activeSettingsTab]); // Search keeps keyboard navigation on a matching tab.
-  const onTabKeyDown = (event: ReactKeyboardEvent, index: number) => {
-    const target = event.key === 'ArrowRight' ? (index + 1) % matchingTabs.length
-      : event.key === 'ArrowLeft' ? (index + matchingTabs.length - 1) % matchingTabs.length
+  const onNavKeyDown = (event: ReactKeyboardEvent, index: number) => {
+    const target = event.key === 'ArrowDown' ? (index + 1) % visibleIds.length
+      : event.key === 'ArrowUp' ? (index + visibleIds.length - 1) % visibleIds.length
       : event.key === 'Home' ? 0
-      : event.key === 'End' ? matchingTabs.length - 1 : null;
+      : event.key === 'End' ? visibleIds.length - 1 : null;
     if (target === null) return;
     event.preventDefault();
-    selectTab(matchingTabs[target]);
-    tabRefs.current[matchingTabs[target]]?.focus();
+    itemRefs.current[visibleIds[target]]?.focus();
+  };
+  const openFromNav = (id: SettingsSectionId) => {
+    if (narrow) showSection(id); else selectSection(id);
   };
 
   const tabLabels: Record<SettingsTab, string> = {
     general: t('settingsTabGeneral'), catalog: t('settingsTabCatalog'), services: t('settingsTabServices'),
     maintenance: t('settingsTabMaintenance'), info: t('settingsTabInfo'),
   };
+  const changedIn = (section: string) => Object.values(entries).filter(entry => entry.section === section && entry.changed).length;
+  const showContent = !narrow || narrowOpen;
 
   const printersSection = (
     <SettingsSection id="printers" help={t('settingsHelpPrinters')} title={t('settingsSecPrinters')}>
@@ -284,47 +328,67 @@ export function SettingsPanel({
     </SettingsSection>
   );
 
+  const closeLabel = page ? t('settingsDone') : t('settingsClose');
   return (
     <SettingsToolsContext.Provider value={tools}>
     <ModalDialogOwner.Provider value={dialogRef}>
-    <div ref={dialogRef} role={overlay ? 'dialog' : 'complementary'} aria-modal={overlay ? true : undefined} aria-label={t('settingsTitle')}
-      style={{ '--settings-panel-width': layout.width === null ? '100%' : `${layout.width}px`, '--settings-pad': `${layout.pad}px` } as CSSProperties}
-      className={`detail-panel-shell settings-panel ${overlay ? 'settings-panel-overlay' : ''}`}>
-      {overlay && <div aria-hidden="true" className="settings-panel-scrim" />}
+    <div ref={dialogRef} role={page ? 'region' : overlay ? 'dialog' : 'complementary'} aria-modal={modal ? true : undefined} aria-label={t('settingsTitle')}
+      style={{ '--settings-panel-width': !overlay || windowWidth === null ? '100%' : `${windowWidth}px`, '--settings-pad': `${layout.pad}px` } as CSSProperties}
+      className={`detail-panel-shell settings-panel ${overlay ? 'settings-panel-overlay' : ''} ${page ? 'settings-panel-page' : ''}`}>
+      {modal && <div aria-hidden="true" className="settings-panel-scrim" />}
       <aside ref={panelRef} className="settings-panel-aside flex-none flex flex-col min-h-0 bg-[var(--panel)] border-l border-[var(--line)]">
         <div className="flex-none flex items-center justify-between settings-panel-pad-x pt-3.5 pb-2.5">
           <h2 className="text-[length:var(--font-size-title)] font-semibold text-[var(--ink)]">{t('settingsTitle')}</h2>
-          <button type="button" aria-label={t('settingsClose')} title={`${t('settingsClose')} (Esc)`} onClick={onClose}
-            className="min-h-[26px] px-2 grid place-items-center rounded-[3px] text-[var(--ink-3)] hover:text-[var(--ink)] hover:bg-[var(--panel-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
-            {t('settingsClose')}
+          <button type="button" aria-label={page ? undefined : t('settingsClose')} title={page ? undefined : `${t('settingsClose')} (Esc)`} onClick={onClose}
+            className={`min-h-[26px] px-2 grid place-items-center rounded-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${page ? 'font-semibold bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-[var(--ink-3)] hover:text-[var(--ink)] hover:bg-[var(--panel-2)]'}`}>
+            {closeLabel}
           </button>
         </div>
-        <label className="settings-panel-margin-x mb-2 text-small">
-          <span className="sr-only">{t('settingsSearch')}</span>
-          <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('settingsSearch')}
-            className="w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1 focus-visible:outline-2" />
-        </label>
-        {query.trim() && !matchingTabs.length && <p role="status" className="settings-panel-margin-x mb-2">{t('settingsNoResults')}</p>}
-        <div role="tablist" aria-label={t('settingsTabsLabel')} className="flex-none flex flex-wrap p-0.5 gap-0.5 settings-panel-margin-x mb-3 border border-[var(--line)] rounded-[3px] bg-[var(--panel-2)]">
-          {matchingTabs.map((key, index) => (
-            <button
-              key={key}
-              ref={node => { tabRefs.current[key] = node; }}
-              type="button" role="tab" id={`settings-tab-${key}`} aria-controls="settings-tabpanel"
-              aria-label={`${tabLabels[key]}${Object.values(entries).some(entry => entry.tab === key && entry.changed) ? ` (${Object.values(entries).filter(entry => entry.tab === key && entry.changed).length})` : ''}`}
-              aria-selected={activeSettingsTab === key} tabIndex={activeSettingsTab === key ? 0 : -1}
-              onClick={() => selectTab(key)}
-              onKeyDown={event => onTabKeyDown(event, index)}
-              className={`${segBase} flex-auto whitespace-nowrap !h-auto min-h-[26px] [@media(pointer:coarse)]:min-h-[44px] !px-2 !py-1 text-caption focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${activeSettingsTab === key ? segActive : segInactive}`}
-            >
-              {tabLabels[key]}{Object.values(entries).some(entry => entry.tab === key && entry.changed) && <span>{` (${Object.values(entries).filter(entry => entry.tab === key && entry.changed).length})`}</span>}
-            </button>
-          ))}
-        </div>
-        <div ref={bodyRef} hidden={!matchingTabs.length} role="tabpanel" id="settings-tabpanel" aria-labelledby={`settings-tab-${activeSettingsTab}`}
-          className="flex-1 min-h-0 overflow-y-auto scrollbar-stable settings-panel-pad-x pb-4">
-          {visitedTabs.has('general') && (
-            <SettingsTabContext.Provider value={{ tab: 'general', label: tabLabels.general }}><div hidden={activeSettingsTab !== 'general'}>
+        <div className={`settings-panel-body flex-1 min-h-0 ${twoColumns ? 'grid grid-cols-[14.5rem_minmax(0,1fr)] border-t border-[var(--line)]' : 'flex flex-col'}`}>
+          <nav hidden={!(twoColumns || !narrowOpen)} aria-label={t('settingsTabsLabel')} data-settings-nav
+            className={`min-h-0 overflow-y-auto scrollbar-stable settings-panel-pad-x py-3 ${twoColumns ? 'border-r border-[var(--line)] !px-3' : 'flex-1'}`}>
+            <label className="block mb-2 text-small">
+              <span className="sr-only">{t('settingsSearch')}</span>
+              <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('settingsSearch')}
+                className="w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1 focus-visible:outline-2" />
+            </label>
+            {query.trim() && !visibleIds.length && <p role="status" className="mb-2 text-small">{t('settingsNoResults')}</p>}
+            {navGroups.map(group => (
+              <div key={group.tab} role="group" aria-labelledby={`settings-group-${group.tab}`} className="mt-3 first:mt-1">
+                <div id={`settings-group-${group.tab}`} className="px-2 mb-1 text-caption font-semibold uppercase tracking-wide text-[var(--ink-3)]">{tabLabels[group.tab]}</div>
+                <ul className="m-0 p-0 list-none">
+                  {group.items.map(id => {
+                    const current = activeSection === id;
+                    const changed = changedIn(id);
+                    return (
+                      <li key={id}>
+                        <button type="button" ref={node => { itemRefs.current[id] = node; }} data-settings-nav-item={id}
+                          aria-current={current ? 'page' : undefined} tabIndex={current ? 0 : -1}
+                          onClick={() => openFromNav(id)} onKeyDown={event => onNavKeyDown(event, visibleIds.indexOf(id))}
+                          className={`w-full text-left flex items-center justify-between gap-2 rounded-[3px] px-2 py-1.5 [@media(pointer:coarse)]:min-h-[44px] text-[length:var(--font-size-control)] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${current ? 'bg-[var(--accent-soft)] font-semibold text-[var(--ink)]' : 'text-[var(--ink-2)] hover:bg-[var(--panel-2)] hover:text-[var(--ink)]'}`}>
+                          <span>{sections[id]?.title}</span>
+                          {changed > 0 && <span role="img" aria-label={`${sections[id]?.title}: ${t('settingsChanged')}`} className="inline-block w-1.5 h-1.5 flex-none rounded-full bg-[var(--accent)]" />}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </nav>
+          <div hidden={!showContent} className="min-h-0 min-w-0 flex flex-col">
+            {narrow && narrowOpen && (
+              <div className="flex-none settings-panel-pad-x pb-2 border-b border-[var(--line)]">
+                <button type="button" ref={backRef} onClick={() => setNarrowOpen(false)}
+                  className="min-h-[26px] [@media(pointer:coarse)]:min-h-[44px] px-1 text-small text-[var(--accent)] cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
+                  {'< '}{t('settingsBackToOverview')}
+                </button>
+              </div>
+            )}
+            <div ref={bodyRef} id="settings-content" data-settings-content
+              className={`flex-1 min-h-0 overflow-y-auto scrollbar-stable settings-panel-pad-x pb-4 pt-2 ${page ? 'w-full max-w-[56rem] mx-auto' : ''}`}>
+          {(
+            <SettingsTabContext.Provider value={{ tab: 'general', label: tabLabels.general }}><div>
               <SettingsSection id="appearance" help={t('settingsHelpAppearance')} title={t('settingsSecAppearance')}>
                 <SettingRow id="theme" value={themeSetting} label={t('themeLegend')} onReset={() => onThemeChange(SETTING_DEFAULTS.theme)}>
                 <RadioSegments
@@ -453,8 +517,8 @@ export function SettingsPanel({
             </div></SettingsTabContext.Provider>
           )}
 
-          {visitedTabs.has('catalog') && (
-            <SettingsTabContext.Provider value={{ tab: 'catalog', label: tabLabels.catalog }}><div hidden={activeSettingsTab !== 'catalog'}>
+          {(
+            <SettingsTabContext.Provider value={{ tab: 'catalog', label: tabLabels.catalog }}><div>
               {web && <SettingsSection id="sources" help={t('settingsHelpSources')} title={t('settingsSecSources')}><SourceFoldersSettings onCheck={onCheckSourceFolders} onImported={onSourceFoldersImported} /></SettingsSection>}
               {web && canManageFiles && <SettingsSection id="sync" help={t('settingsHelpSync')} title={t('settingsSecSync')}><DiskSyncSettings /></SettingsSection>}
               {!web && (
@@ -492,9 +556,9 @@ export function SettingsPanel({
             </div></SettingsTabContext.Provider>
           )}
 
-          {!web && visitedTabs.has('services') && (
-            <SettingsTabContext.Provider value={{ tab: 'services', label: tabLabels.services }}><div hidden={activeSettingsTab !== 'services'}>
-              {container && <p className="mb-2 p-2 rounded border border-[var(--line)] bg-[var(--panel-2)] text-small text-[var(--ink-2)]">{t('containerSlicerUnavailable')}</p>}
+          {!web && (
+            <SettingsTabContext.Provider value={{ tab: 'services', label: tabLabels.services }}><div>
+              {container && activeTab === 'services' && <p className="mb-2 p-2 rounded border border-[var(--line)] bg-[var(--panel-2)] text-small text-[var(--ink-2)]">{t('containerSlicerUnavailable')}</p>}
               {!container && (
                 <>
                   <SettingsSection id="handover" help={t('settingsHelpHandover')} advanced title={t('settingsSecHandover')} experimental><DragOutSetting /></SettingsSection>
@@ -559,7 +623,7 @@ export function SettingsPanel({
                       </div>
                     )}
                   </SettingsSection>
-                  <SettingsSection id="slicerReports" help={t('settingsHelpSlicerReports')} advanced title={t('settingsSecSlicerReports')}><SlicerReportSettings active={activeSettingsTab === 'services'} /></SettingsSection>
+                  <SettingsSection id="slicerReports" help={t('settingsHelpSlicerReports')} advanced title={t('settingsSecSlicerReports')}><SlicerReportSettings active={activeSection === 'slicerReports'} /></SettingsSection>
                 </>
               )}
               {printersSection}
@@ -569,7 +633,7 @@ export function SettingsPanel({
             </div></SettingsTabContext.Provider>
           )}
 
-          {visitedTabs.has('maintenance') && <SettingsTabContext.Provider value={{ tab: 'maintenance', label: tabLabels.maintenance }}><div hidden={activeSettingsTab !== 'maintenance'}>{web ? (
+          <SettingsTabContext.Provider value={{ tab: 'maintenance', label: tabLabels.maintenance }}><div>{web ? (
             <>
               {canManageFiles && <SettingsSection id="check" help={t('settingsHelpCheck')} title={t('settingsSecCheck')}>
                 <p className="mb-1.5 text-small text-[var(--ink-2)]">{t('cleanupWebSettingsHint')}</p>
@@ -657,10 +721,10 @@ export function SettingsPanel({
                   onExport={onExportCatalog} onReset={onCatalogReset} backupError={catalogBackupError} />
               </SettingsSection>
             </>
-          )}</div></SettingsTabContext.Provider>}
+          )}</div></SettingsTabContext.Provider>
 
-          {visitedTabs.has('info') && (
-            <SettingsTabContext.Provider value={{ tab: 'info', label: tabLabels.info }}><div hidden={activeSettingsTab !== 'info'}>
+          {(
+            <SettingsTabContext.Provider value={{ tab: 'info', label: tabLabels.info }}><div>
               <SettingsSection id="version" help={t('settingsHelpVersion')} title={t(web ? 'settingsSecVersionWeb' : 'settingsSecVersion')}>
                 {web ? <WebVersionRow /> : <UpdatePanel view={update} />}
                 <button className="mt-2 w-full min-h-8 border border-[var(--line-strong)] rounded cursor-pointer" onClick={onOpenWhatsNew}>{t('whatsNew')}</button>
@@ -718,6 +782,8 @@ export function SettingsPanel({
               </SettingsSection>
             </div></SettingsTabContext.Provider>
           )}
+            </div>
+          </div>
         </div>
         <footer className="flex-none settings-panel-pad-x py-2 border-t border-[var(--line)] text-small">
           <span role="status">{t('settingsChangedCount').replace('{n}', String(count))}</span>{' · '}

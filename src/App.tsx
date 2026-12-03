@@ -43,7 +43,7 @@ import { fileKindOf } from './lib/fileKind';
 import { nextRendererGeneration, snapshotQueue } from './lib/snapshotQueue';
 import { Rail } from './components/Rail';
 import { SettingsPanel } from './components/SettingsPanel';
-import type { SettingsRequest, SettingsTab, SettingsTarget } from './lib/settingsNav';
+import { parseSettingsHash, settingsHash, type SettingsRequest, type SettingsSectionId, type SettingsTarget } from './lib/settingsNav';
 import { ContextMenu } from './components/ContextMenu';
 import { FilamentView } from './components/FilamentView';
 import { ImportProgressRow } from './components/ImportProgressRow';
@@ -239,10 +239,37 @@ export default function App() {
   const [webImportOpen, setWebImportOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
   const [singleKeyShortcuts, setSingleKeyShortcuts] = useSingleKeyShortcuts();
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Start sync, companions, date rename, move history and the Linux menu have no web server command.
+  const web = import.meta.env.VITE_TARGET === 'web';
+  // In the browser the address (#einstellungen/<section>) decides whether the settings are open.
+  const [settingsOpen, setSettingsOpen] = useState(() => web && parseSettingsHash(window.location.hash).open);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
-  // The last tab used stays for the session; a request names the section the settings should show.
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  // The last section used stays for the session; a request names the section the settings should show.
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(() => (web ? parseSettingsHash(window.location.hash).section : null));
+  useEffect(() => {
+    if (!web) return;
+    const follow = () => {
+      const route = parseSettingsHash(window.location.hash);
+      setSettingsOpen(route.open);
+      if (route.section) setSettingsSection(route.section);
+    };
+    window.addEventListener('hashchange', follow);
+    window.addEventListener('popstate', follow);
+    return () => { window.removeEventListener('hashchange', follow); window.removeEventListener('popstate', follow); };
+  }, [web]);
+  useEffect(() => {
+    if (!web) return;
+    const route = parseSettingsHash(window.location.hash);
+    if (settingsOpen) {
+      const wanted = settingsHash(settingsSection);
+      // Opening adds a history entry, so "back" returns to the catalog; changing the section only rewrites the address.
+      if (!route.open) window.history.pushState({ settings: true }, '', wanted);
+      else if (window.location.hash !== wanted) window.history.replaceState(window.history.state, '', wanted);
+    } else if (route.open) {
+      if (window.history.state?.settings) window.history.back();
+      else window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, [web, settingsOpen, settingsSection]);
   const [settingsRequest, setSettingsRequest] = useState<SettingsRequest | null>(null);
   const requestCount = useRef(0);
   const openSettingsAt = useCallback((target: SettingsTarget) => {
@@ -251,8 +278,6 @@ export default function App() {
   }, []);
   // A request that was served must not move the panel again when it is opened the next time.
   useEffect(() => { if (!settingsOpen) setSettingsRequest(null); }, [settingsOpen]);
-  // Start sync, companions, date rename, move history and the Linux menu have no web server command.
-  const web = import.meta.env.VITE_TARGET === 'web';
   const sourceCheck = useSourceFolderCheck({
     ready: !store.initialLoading,
     jobActive: fileImport.jobActive,
@@ -687,18 +712,20 @@ export default function App() {
 
   // The settings take the detail panel's place in the catalog and lie over the main area
   // elsewhere, so every view reaches them from the same gear in the rail.
-  const renderSettingsPanel = (overlay: boolean) => (
+  // The overview beside the content needs room, so the desktop panel always lies over the main area.
+  const renderSettingsPanel = () => (
     <SettingsPanel
       onOpenWhatsNew={whatsNew.reopen}
       onCheckSourceFolders={() => void sourceCheck.check()}
       onSourceFoldersImported={reloadAfterSourceImport}
-      overlay={overlay}
+      overlay
+      page={web}
       onClose={closeSettings}
       onOpenPrinters={() => { setSettingsOpen(false); changeMainView('printers'); }}
       onThingiverseEnabledChange={setThingiverseEnabled}
       request={settingsRequest}
-      initialTab={settingsTab}
-      onTabChange={setSettingsTab}
+      section={settingsSection}
+      onSectionChange={setSettingsSection}
       singleKeyShortcuts={singleKeyShortcuts}
       onSingleKeyShortcutsChange={setSingleKeyShortcuts}
       onOpenTips={() => setTipsOpen(true)}
@@ -990,7 +1017,7 @@ export default function App() {
               printerContext={printerContext} onPrinterManager={printerId => changeMainView('printers', { printerId })} />
           )}
 
-          {settingsOpen && mainView !== 'catalog' && renderSettingsPanel(true)}
+          {settingsOpen && mainView !== 'catalog' && renderSettingsPanel()}
 
           {contextMenu && contextModel && contextBundle && (
             <BundleContextMenu

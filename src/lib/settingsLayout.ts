@@ -44,3 +44,22 @@ export function resolveSettingsLayout(windowWidth: number, forceOverlay = false)
   if (windowWidth < SETTINGS_FULL_WIDTH_BELOW) return { overlay: true, width: null, pad };
   return { overlay: true, width: Math.min(SETTINGS_WIDTH_WIDE, Math.max(0, available - SETTINGS_OVERLAY_MARGIN)), pad };
 }
+
+/** From this window width on the overview sits beside the content; narrower windows stack them (list, then one section). */
+export const SETTINGS_TWO_COLUMN_MIN_WINDOW = 720;
+export const SETTINGS_WINDOW_WIDTH = 960;
+/** Space left free around the settings window. */
+export const SETTINGS_WINDOW_MARGIN = 48;
+
+export interface SettingsWindowLayout {
+  /** True when the overview and the content sit side by side. */
+  twoColumns: boolean;
+  /** Window width in px, or null for the full available width. */
+  width: number | null;
+}
+
+/** The settings window: wide with the overview on the left, or full width with a list that opens one section. */
+export function resolveSettingsWindow(windowWidth: number): SettingsWindowLayout {
+  if (windowWidth < SETTINGS_TWO_COLUMN_MIN_WINDOW) return { twoColumns: false, width: null };
+  return { twoColumns: true, width: Math.min(SETTINGS_WINDOW_WIDTH, windowWidth - SETTINGS_WINDOW_MARGIN) };
+}

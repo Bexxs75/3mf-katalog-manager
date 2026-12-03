@@ -294,9 +294,13 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
    --settings-panel-width and --settings-pad come from resolveSettingsLayout (src/lib/settingsLayout.ts). */
 .settings-panel-aside { width: var(--settings-panel-width, 480px); max-width: 100%; }
 /* Native window decorations sit outside the viewport; cover every application toolbar. */
-.settings-panel-overlay { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: flex-end; }
+.settings-panel-overlay { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: center; align-items: center; }
 .settings-panel-scrim { position: absolute; inset: 0; background: var(--scrim); }
-.settings-panel-overlay > .settings-panel-aside { position: relative; box-shadow: var(--shadow); }
+.settings-panel-overlay > .settings-panel-aside { position: relative; box-shadow: var(--shadow); height: min(calc(100% - 48px), 720px); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+@media (max-width: 719px) { .settings-panel-overlay > .settings-panel-aside { height: 100%; border: 0; border-radius: 0; } }
+/* Browser: the settings are a page of their own, not a dialog. */
+.settings-panel-page { background: var(--panel); }
+.settings-panel-page > .settings-panel-aside { width: 100%; max-width: none; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
 .settings-panel input[type="radio"] { accent-color: var(--accent); }
 .settings-panel :is(button, summary):focus-visible {
   outline: 2px solid var(--ink);
