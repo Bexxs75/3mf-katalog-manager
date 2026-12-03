@@ -3107,6 +3107,7 @@ export const fr: Translations = {
   splitConnectionAuto: "Automatique",
   splitConnectionRibs: "Nervures",
   splitWarnRibsSkipped: "Certaines îles ne peuvent pas recevoir de nervures.",
+  splitWarnGlueRecommended: "Les pièces sans maintien mécanique doivent être collées après l'impression (p. ex. colle cyanoacrylate ou bicomposant sur les surfaces de contact).",
   splitRibsResult: "{placed} nervures ; {without} îles sans nervures.",
   splitRibNoWall: "Aucune paroi à portée de nervure.",
   splitRibHitAngle: "La paroi cible est trop inclinée.",

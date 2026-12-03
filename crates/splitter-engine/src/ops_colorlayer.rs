@@ -304,6 +304,14 @@ mod with_kernel {
                         reason: c.reason.map(str::to_string),
                         access_check: c.access_check.map(str::to_string),
                     }));
+                // Islands without any mechanical hold stay loose: tell the user to glue them.
+                if (args.layer_connection() == LayerConnection::None
+                    || split.connection_by_island.iter().any(|c| c.kind == "none"))
+                    && split.parts.iter().any(|p| !p.base)
+                    && !result.warnings.iter().any(|w| w == "glue_recommended")
+                {
+                    result.warnings.push("glue_recommended".into());
+                }
                 for (code, reason) in &split.connection_warnings {
                     result.warnings.push((*code).into());
                     result.warning_details.push(ColorSplitWarning {

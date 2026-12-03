@@ -13,6 +13,7 @@ import { fileResult, OperationStatus, useSplitOperation, type TextKey, type Tool
 // What the engine reports about a finished split, in the user's words; unknown codes are not shown.
 const warningTexts: Record<string, TextKey> = {
   ribs_skipped: 'splitWarnRibsSkipped',
+  glue_recommended: 'splitWarnGlueRecommended',
   pegs_skipped: 'splitWarnPegsSkipped',
   rebate_skipped: 'splitWarnRebateSkipped', access_unchecked: 'splitWarnAccessUnchecked',
   clearance_skipped: 'splitWarnClearanceSkipped',

@@ -3107,6 +3107,7 @@ export const en: Translations = {
   splitConnectionAuto: "Automatic",
   splitConnectionRibs: "Ribs",
   splitWarnRibsSkipped: "Some islands could not receive ribs.",
+  splitWarnGlueRecommended: "Parts without a mechanical hold should be glued in after printing (e.g. cyanoacrylate or two-part adhesive on the contact faces).",
   splitRibsResult: "{placed} ribs; {without} islands without ribs.",
   splitRibNoWall: "No wall within rib reach.",
   splitRibHitAngle: "The target wall is too steeply angled.",

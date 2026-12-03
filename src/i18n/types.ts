@@ -3149,6 +3149,7 @@ export interface Translations {
   splitConnectionAuto: string;
   splitConnectionRibs: string;
   splitWarnRibsSkipped: string;
+  splitWarnGlueRecommended: string;
   splitRibsResult: string;
   splitRibNoWall: string;
   splitRibHitAngle: string;

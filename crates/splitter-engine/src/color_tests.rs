@@ -857,7 +857,8 @@ fn colour_layers_give_one_printable_file_per_colour() {
         }
     }
     assert!((total_volume(&r) - 2000.0).abs() < 1e-3);
-    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    // No connection was requested, so the colour parts are loose: the glue hint is expected.
+    assert_eq!(r.warnings, vec!["glue_recommended".to_string()]);
     // Both colour shells are in one file, each an object of its own, lying on the bed.
     let out = dir.0.join("out");
     let colour = build_objects(&out.join("part-02.3mf"));
@@ -1306,6 +1307,36 @@ fn disabled_pegs_preserve_normalized_response_and_every_3mf_entry() {
 }
 
 #[cfg(feature = "manifold")]
+#[test]
+fn glue_hint_appears_only_for_islands_without_connection() {
+    let dir = TestDir::new("layer-glue-hint");
+    let mut mesh = cube();
+    for p in &mut mesh.positions {
+        p[0] *= 4.0;
+        p[1] *= 4.0;
+    }
+    for t in 0..mesh.triangles.len() {
+        mesh.tri_attr[t] = if mesh.corners(t).iter().all(|p| (p[2] - 10.0).abs() < 1e-6) {
+            2
+        } else {
+            1
+        };
+    }
+    fixture(&dir, &mesh, false);
+    let none = split_value(&dir, json!({"method":"layer", "connection":"none"})).unwrap();
+    assert!(none.warnings.iter().any(|w| w == "glue_recommended"));
+    let dir = TestDir::new("layer-glue-hint-pegs");
+    fixture(&dir, &mesh, false);
+    let pegs = split_value(
+        &dir,
+        json!({"method":"layer", "pegs":true, "lateralClearanceMm":0.15,
+        "depthClearanceMm":0.15, "pegClearanceMm":0.0}),
+    )
+    .unwrap();
+    assert_eq!(pegs.pegs_islands_without, Some(0));
+    assert!(!pegs.warnings.iter().any(|w| w == "glue_recommended"));
+}
+
 #[test]
 fn layer_pegs_export_watertight_parts_and_counts() {
     let dir = TestDir::new("layer-pegs-export");

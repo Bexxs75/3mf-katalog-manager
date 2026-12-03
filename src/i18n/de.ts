@@ -3107,6 +3107,7 @@ export const de: Translations = {
   splitConnectionAuto: "Automatisch",
   splitConnectionRibs: "Stege",
   splitWarnRibsSkipped: "Für einige Inseln konnten keine Stege gesetzt werden.",
+  splitWarnGlueRecommended: "Teile ohne mechanischen Halt bitte nach dem Druck einkleben (z. B. Sekundenkleber oder Zweikomponentenkleber an den Kontaktflächen).",
   splitRibsResult: "{placed} Stege; {without} Inseln ohne Stege.",
   splitRibNoWall: "Keine Wand innerhalb der Stegreichweite.",
   splitRibHitAngle: "Die getroffene Wand ist zu stark geneigt.",

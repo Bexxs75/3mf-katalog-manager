@@ -3107,6 +3107,7 @@ export const es: Translations = {
   splitConnectionAuto: "Automática",
   splitConnectionRibs: "Nervios",
   splitWarnRibsSkipped: "No se pudieron añadir nervios a algunas islas.",
+  splitWarnGlueRecommended: "Las piezas sin sujeción mecánica deben pegarse tras la impresión (p. ej. cianoacrilato o adhesivo bicomponente en las superficies de contacto).",
   splitRibsResult: "{placed} nervios; {without} islas sin nervios.",
   splitRibNoWall: "No hay pared al alcance del nervio.",
   splitRibHitAngle: "La pared de destino está demasiado inclinada.",
