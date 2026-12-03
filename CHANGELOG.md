@@ -11,6 +11,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- Rename no longer overwrites a file or folder that appears at the target name during the rename (the check and the rename are now one atomic step, also for the intermediate name of a case-only rename and for putting the file back).
 - Docker web guide (reverse proxy): a host name or port missing from `KATALOG_ALLOWED_HOSTS` is answered with 421 "Host not allowed", not with 403 as the guide said; the troubleshooting section now covers this case.
 
 ## [0.19.4] - 2026-11-29
@@ -1020,6 +1021,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- Umbenennen überschreibt keine Datei und keinen Ordner mehr, der während des Umbenennens am Zielnamen auftaucht (Prüfung und Umbenennen sind jetzt ein atomarer Schritt, auch beim Zwischennamen einer reinen Groß/Klein-Umbenennung und beim Zurücksetzen).
 - Docker-Web-Anleitung (Reverse-Proxy): Fehlt ein Hostname oder Port in `KATALOG_ALLOWED_HOSTS`, antwortet der Server mit 421 „Host nicht zugelassen“, nicht wie dort beschrieben mit 403; die Fehlersuche nennt diesen Fall jetzt.
 
 ## [0.19.4] - 2026-11-29
