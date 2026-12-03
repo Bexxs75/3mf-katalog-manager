@@ -3147,6 +3147,15 @@ export interface Translations {
   splitPegClearance: string;
   splitConnection: string;
   splitConnectionAuto: string;
+  splitConnectionRibs: string;
+  splitWarnRibsSkipped: string;
+  splitRibsResult: string;
+  splitRibNoWall: string;
+  splitRibHitAngle: string;
+  splitRibNormalDeviation: string;
+  splitRibWallTooThin: string;
+  splitRibNearEdge: string;
+  splitRibConflict: string;
   splitConnectionRebate: string;
   splitConnectionNone: string;
   splitRebateLip: string;

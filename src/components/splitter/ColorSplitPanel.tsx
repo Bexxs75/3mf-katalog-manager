@@ -12,6 +12,7 @@ import { fileResult, OperationStatus, useSplitOperation, type TextKey, type Tool
 
 // What the engine reports about a finished split, in the user's words; unknown codes are not shown.
 const warningTexts: Record<string, TextKey> = {
+  ribs_skipped: 'splitWarnRibsSkipped',
   pegs_skipped: 'splitWarnPegsSkipped',
   rebate_skipped: 'splitWarnRebateSkipped', access_unchecked: 'splitWarnAccessUnchecked',
   clearance_skipped: 'splitWarnClearanceSkipped',
@@ -31,6 +32,7 @@ export function colorSplitResult(response: SplitOpResponse<SplitOpResults['color
       ...(response.result.pegDiagnostics?.length ? { diagnostics: response.result.pegDiagnostics } : {}) };
   }
   if (result && response.result?.connectionByIsland) result.connections = response.result.connectionByIsland;
+  if (result && response.result?.ribsPlaced != null) result.ribs = { placed: response.result.ribsPlaced, islandsWithout: response.result.ribsIslandsWithout ?? 0 };
   const parts = response.result?.parts ?? [];
   if (!result) return result;
   const notes = [...new Set((response.result?.warnings ?? []).map(w => warningTexts[w]).filter((k): k is TextKey => !!k))];
@@ -88,7 +90,7 @@ export function layerDefaults(profile?: PrintProfile): { depth: number; wall: nu
   };
 }
 
-export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, canLayer = false, canLayerClearance = false, canLayerPegs = false, canLayerRebate = false, input, onConnectors, printProfile }: ToolProps & {
+export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, canLayer = false, canLayerClearance = false, canLayerPegs = false, canLayerRebate = false, canLayerRibs = false, input, onConnectors, printProfile }: ToolProps & {
   /** Nozzle and layer height of the project: the starting values of the colour layer follow them. */
   printProfile?: PrintProfile;
   /** The engine cuts colours out as layers with depth, one file per colour (`color_split.layer`). */
@@ -98,6 +100,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   /** Optional inward pins (`color_split.layer_pegs`). */
   canLayerPegs?: boolean;
   canLayerRebate?: boolean;
+  canLayerRibs?: boolean;
   /** Work on a file of a result (`session:<id>/<file>`, e.g. the painting just applied) instead of the opened model. */
   input?: string;
   palette: GeometryColor[]; selection?: string; onSelection?: (selection: string) => void; onHover?: (filament: number | null) => void;
@@ -131,7 +134,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   const [pegDiameter, setPegDiameter] = useState(3);
   const [pegLength, setPegLength] = useState(2);
   const [pegClearance, setPegClearance] = useState(0.15);
-  const [connection, setConnection] = useState<'auto' | 'pegs' | 'rebate' | 'none'>('auto');
+  const [connection, setConnection] = useState<'auto' | 'pegs' | 'rebate' | 'ribs' | 'none'>('auto');
   const [lip, setLip] = useState(0.8);
   const [rebateWidth, setRebateWidth] = useState(1.2);
   const [rebateClearance, setRebateClearance] = useState(0.1);
@@ -270,7 +273,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
             <label htmlFor={`${id}-connection`} className="block text-small">{t('splitConnection')}</label>
             <select id={`${id}-connection`} className={`${fieldClass} w-full`} value={connection} onChange={e => setConnection(e.target.value as typeof connection)}>
               <option value="auto">{t('splitConnectionAuto')}</option><option value="pegs">{t('splitLayerPegs')}</option>
-              <option value="rebate">{t('splitConnectionRebate')}</option><option value="none">{t('splitConnectionNone')}</option>
+              {canLayerRibs && <option value="ribs">{t('splitConnectionRibs')}</option>}<option value="rebate">{t('splitConnectionRebate')}</option><option value="none">{t('splitConnectionNone')}</option>
             </select>
             {useRebate && <>
               <NumberField label={t('splitRebateLip')} value={lip} onChange={setLip} min={0.1} max={10} step={0.1} unit="mm" />

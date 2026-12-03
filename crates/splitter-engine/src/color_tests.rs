@@ -1345,3 +1345,33 @@ fn layer_pegs_export_watertight_parts_and_counts() {
         assert!(!build_objects(&dir.0.join("out").join(file)).is_empty());
     }
 }
+
+#[test]
+fn ribs_limits_and_capability_are_checked_before_io() {
+    let dir = TestDir::new("ribs-limits");
+    for (field, bad, detail) in [
+        ("ribCount", 65.0, "invalid_rib_count"),
+        ("ribSpacingMm", 0.0, "invalid_rib_spacing_mm"),
+        ("ribWidthMm", 0.0, "invalid_rib_width_mm"),
+        ("ribThicknessMm", 0.0, "invalid_rib_thickness_mm"),
+        ("ribReachMm", 51.0, "invalid_rib_reach_mm"),
+        ("ribClearanceMm", -0.01, "invalid_rib_clearance_mm"),
+    ] {
+        let mut args = json!({"method":"layer","connection":"ribs",field:bad});
+        if field == "ribCount" {
+            args[field] = json!(65);
+        }
+        let error = split_value(&dir, args).unwrap_err();
+        assert_eq!(error.code, ErrorKind::BadRequest);
+        assert_eq!(error.detail.as_deref(), Some(detail));
+    }
+    let caps = value("capabilities", json!({}));
+    assert_eq!(
+        caps["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == "color_split.layer_ribs"),
+        cfg!(feature = "manifold")
+    );
+}

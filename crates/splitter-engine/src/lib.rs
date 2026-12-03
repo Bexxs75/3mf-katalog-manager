@@ -507,6 +507,7 @@ impl Session {
             commands.push(cmd::COLOR_SPLIT_LAYER_CLEARANCE.to_string());
             commands.push(cmd::COLOR_SPLIT_LAYER_PEGS.to_string());
             commands.push(cmd::COLOR_SPLIT_LAYER_REBATE.to_string());
+            commands.push(cmd::COLOR_SPLIT_LAYER_RIBS.to_string());
         }
         if self.config.debug {
             commands.extend(

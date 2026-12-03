@@ -103,6 +103,7 @@ pub mod cmd {
     /// Ability of [`COLOR_SPLIT`]: the method `layer` (every colour a solid with depth, one file
     /// per colour) with `layerDepthMm`, `minWallMm`, `minPartVolumeMm3`, `grouping`.
     pub const COLOR_SPLIT_LAYER: &str = "color_split.layer";
+    pub const COLOR_SPLIT_LAYER_RIBS: &str = "color_split.layer_ribs";
     pub const COLOR_SPLIT_LAYER_REBATE: &str = "color_split.layer_rebate";
     pub const COLOR_SPLIT_LAYER_PEGS: &str = "color_split.layer_pegs";
     pub const COLOR_SPLIT_LAYER_CLEARANCE: &str = "color_split.layer_clearance";

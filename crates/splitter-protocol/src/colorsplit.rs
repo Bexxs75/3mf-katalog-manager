@@ -40,6 +40,7 @@ pub enum LayerConnection {
     Auto,
     Pegs,
     Rebate,
+    Ribs,
     None,
 }
 
@@ -86,6 +87,19 @@ pub struct ColorSplitArgs {
     pub connection: Option<LayerConnection>,
     #[serde(default = "depth", alias = "lip_mm")]
     pub lip_mm: f64,
+    #[serde(default = "rib_count_default", alias = "rib_count")]
+    pub rib_count: usize,
+    #[serde(default = "rib_spacing_mm_default", alias = "rib_spacing_mm")]
+    pub rib_spacing_mm: f64,
+    #[serde(default = "rib_width_mm_default", alias = "rib_width_mm")]
+    pub rib_width_mm: f64,
+    #[serde(default = "rib_thickness_mm_default", alias = "rib_thickness_mm")]
+    pub rib_thickness_mm: f64,
+    #[serde(default = "rib_reach_mm_default", alias = "rib_reach_mm")]
+    pub rib_reach_mm: f64,
+    #[serde(default = "rib_clearance_mm_default", alias = "rib_clearance_mm")]
+    pub rib_clearance_mm: f64,
+
     #[serde(default = "layer_depth", alias = "rebate_width_mm")]
     pub rebate_width_mm: f64,
     #[serde(default = "rebate_clearance", alias = "rebate_clearance_mm")]
@@ -118,6 +132,24 @@ impl ColorSplitArgs {
             LayerConnection::None
         })
     }
+}
+fn rib_count_default() -> usize {
+    4
+}
+fn rib_spacing_mm_default() -> f64 {
+    15.0
+}
+fn rib_width_mm_default() -> f64 {
+    1.0
+}
+fn rib_thickness_mm_default() -> f64 {
+    1.0
+}
+fn rib_reach_mm_default() -> f64 {
+    10.0
+}
+fn rib_clearance_mm_default() -> f64 {
+    0.15
 }
 fn rebate_clearance() -> f64 {
     0.1
@@ -297,6 +329,15 @@ pub struct ColorSplitResult {
     pub peg_diagnostics: Vec<PegDiagnostic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rebates_placed: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ribs_placed: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ribs_islands_without: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_volume: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_volume: Option<f64>,
+
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connection_by_island: Vec<IslandConnection>,
 }
@@ -345,6 +386,37 @@ fn is_zero(n: &usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ribs_wire_defaults_and_aliases() {
+        let parse = |extra: serde_json::Value| {
+            let mut value = serde_json::json!({"input":"a", "outputDir":"b", "connection":"ribs"});
+            value
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            serde_json::from_value::<ColorSplitArgs>(value).unwrap()
+        };
+        let args = parse(serde_json::json!({}));
+        assert_eq!(args.layer_connection(), LayerConnection::Ribs);
+        assert_eq!(
+            (
+                args.rib_count,
+                args.rib_spacing_mm,
+                args.rib_width_mm,
+                args.rib_thickness_mm,
+                args.rib_reach_mm,
+                args.rib_clearance_mm
+            ),
+            (4, 15.0, 1.0, 1.0, 10.0, 0.15)
+        );
+        for value in [
+            serde_json::json!({"rib_count":2,"rib_reach_mm":5.0}),
+            serde_json::json!({"ribCount":2,"ribReachMm":5.0}),
+        ] {
+            let args = parse(value);
+            assert_eq!((args.rib_count, args.rib_reach_mm), (2, 5.0));
+        }
+    }
     #[test]
     fn connection_defaults_aliases_and_explicit_override() {
         let parse = |extra: serde_json::Value| {

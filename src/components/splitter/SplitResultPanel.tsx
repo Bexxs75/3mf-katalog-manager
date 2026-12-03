@@ -48,12 +48,15 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
       <h3 ref={headingRef} id={`${id}-title`} tabIndex={-1} className="m-0 text-body font-semibold">
         {count(t('splitResultTitle'), fileOutput ? result.files.length : result.parts.length)}
       </h3>
+      {fileOutput && result.ribs && <p role="note" className="text-small">{t('splitRibsResult').replace('{placed}', num(result.ribs.placed)).replace('{without}', num(result.ribs.islandsWithout))}</p>}
       {fileOutput && result.connections && <div role="note" className="text-small">
         <p>{t('splitConnectionResult').replace('{peg}', num(result.connections.filter(c => c.kind === 'peg').length))
           .replace('{rebate}', num(result.connections.filter(c => c.kind === 'rebate').length))
           .replace('{none}', num(result.connections.filter(c => c.kind === 'none').length))}</p>
         <ul>{result.connections.filter(c => c.kind === 'none').map(c => {
           const reasons: Record<string, TextKey> = {
+            rib_no_wall: 'splitRibNoWall', rib_hit_angle: 'splitRibHitAngle', rib_normal_deviation: 'splitRibNormalDeviation',
+            rib_wall_too_thin: 'splitRibWallTooThin', rib_near_edge: 'splitRibNearEdge', rib_conflict: 'splitRibConflict', rib_count_zero: 'splitConnectionDisabled',
             too_thin: 'splitRebateTooThin', no_access_a: 'splitRebateNoAccessA', no_access_b: 'splitRebateNoAccessB',
             rebate_conflict: 'splitRebateConflict', disabled: 'splitConnectionDisabled',
             too_small: 'splitPegTooSmall', no_floor: 'splitPegNoFloor', base_too_thin: 'splitPegBaseTooThin',

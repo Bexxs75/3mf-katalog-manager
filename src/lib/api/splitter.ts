@@ -211,7 +211,7 @@ export interface CheckMeshResult {
   } }[];
 }
 export interface IslandConnection {
-  objectId: number; color: number; island: number; kind: 'peg' | 'rebate' | 'none'; reason?: string; accessCheck?: 'a' | 'b';
+  objectId: number; color: number; island: number; kind: 'peg' | 'rebate' | 'rib' | 'none'; reason?: string; accessCheck?: 'a' | 'b';
 }
 export interface SplitOpArgs {
   /** `mergeBelowMm2`: islands below this area take their neighbour's colour (`color_split.parts`). */
@@ -227,7 +227,7 @@ export interface SplitOpArgs {
   color_split: { selection: { kind: 'all' } | { kind: 'color'; filament: number }; method: 'patch' | 'interlock' | 'layer'; inlayDepthMm?: number; mergeInverted?: boolean;
     keyDepthMm?: number; keyClearanceMm?: number; mergeBelowMm2?: number;
     lateralClearanceMm?: number; depthClearanceMm?: number;
-    connection?: 'auto' | 'pegs' | 'rebate' | 'none'; lipMm?: number; rebateWidthMm?: number; rebateClearanceMm?: number;
+    connection?: 'auto' | 'pegs' | 'rebate' | 'ribs' | 'none'; ribCount?: number; ribSpacingMm?: number; ribWidthMm?: number; ribThicknessMm?: number; ribReachMm?: number; ribClearanceMm?: number; lipMm?: number; rebateWidthMm?: number; rebateClearanceMm?: number;
     pegs?: boolean; pegDiameterMm?: number; pegLengthMm?: number; pegClearanceMm?: number; pegSpacingMm?: number;
     layerDepthMm?: number; minWallMm?: number; minPartVolumeMm3?: number; grouping?: 'color' | 'island'; input?: string };
   smooth_paint: { strength: number; maxMoveMm?: number; method?: 'laplace' | 'taubin' };
@@ -265,7 +265,7 @@ export interface SplitOpResults {
   color_split: { runId: string; parts: { file: string; partId: string; objectId: number; objectName?: string; filament: number; color?: string; name?: string; caps?: CapInfo[];
     volumeMm3?: number; role?: 'base' | 'color'; solids?: number; minThicknessMm?: number; thinAreaMm2?: number; modelThinAreaMm2?: number }[];
     cuts: { cutId: string; partA: string; partsB: string[] }[]; warnings: string[];
-    rebatesPlaced?: number; connectionByIsland?: IslandConnection[];
+    ribsPlaced?: number; ribsIslandsWithout?: number; addedVolume?: number; removedVolume?: number; rebatesPlaced?: number; connectionByIsland?: IslandConnection[];
     pegsPlaced?: number; pegsIslandsWithout?: number; pegDiagnostics?: PegDiagnostic[];
     warningDetails?: { code: string; objectId: number; reason: string }[]; mergedSmall?: number };
   smooth_paint: { runId: string; file: string; objects: { objectId: number }[] };
@@ -309,6 +309,7 @@ export interface FileSplitResult {
   /** Text keys of notes about the result (what the engine left out or could not do). */
   notes?: string[];
   connections?: IslandConnection[];
+  ribs?: { placed: number; islandsWithout: number };
   pegs?: { placed: number; islandsWithout: number; diagnostics?: PegDiagnostic[] };
   /** Per-colour preview/engine differences, kept as data so the result follows the UI language. */
   paintDifferences?: { filament: number; color: string; name?: string; previewMm2: number; appliedMm2: number }[];

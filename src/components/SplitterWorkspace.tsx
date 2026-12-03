@@ -279,6 +279,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const canInterlock = engine.status === 'ready' && engine.info.commands.includes('color_split.interlock');
   const canColorParts = engine.status === 'ready' && engine.info.commands.includes('color_split.parts');
   const canPaint = engine.status === 'ready' && engine.info.commands.includes('paint_apply');
+  const canLayerRibs = engine.status === 'ready' && engine.info.commands.includes('color_split.layer_ribs');
   const canLayerRebate = engine.status === 'ready' && engine.info.commands.includes('color_split.layer_rebate');
   const canLayerPegs = engine.status === 'ready' && engine.info.commands.includes('color_split.layer_pegs');
   const canLayerClearance = engine.status === 'ready' && engine.info.commands.includes('color_split.layer_clearance');
@@ -614,7 +615,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
               <h3 className="m-0 text-body font-semibold">{t('splitColorsAfterPaint')}</h3>
               <fieldset disabled={running || !!saving} className="m-0 p-0 border-0 min-w-0">
                 <ColorSplitPanel key={phase.result.sessionId} fileId={fileId} input={`session:${phase.result.sessionId}/${phase.result.files[0]}`} onResult={acceptResult} onBusy={setOperationBusy}
-                  palette={geometry.status === 'ready' ? geometry.palette : []} canInterlock={canInterlock} canParts={canColorParts} canLayer canLayerClearance={canLayerClearance} canLayerPegs={canLayerPegs} canLayerRebate={canLayerRebate} printProfile={printProfile} />
+                  palette={geometry.status === 'ready' ? geometry.palette : []} canInterlock={canInterlock} canParts={canColorParts} canLayer canLayerClearance={canLayerClearance} canLayerPegs={canLayerPegs} canLayerRebate={canLayerRebate} canLayerRibs={canLayerRibs} printProfile={printProfile} />
               </fieldset>
             </section>}
             {'files' in phase.result && !phase.result.withConnectors && <PartCheckPanel key={phase.result.sessionId} fileId={fileId} sessionId={phase.result.sessionId} files={phase.result.files}
@@ -635,7 +636,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                   ? <PlaneCutPanel box={box} settings={settings} onChange={changeSettings} />
                   : loadFailure ? <p className="m-0 text-small text-[var(--ink-2)]">{t('splitRunModelFailed')}</p>
                     : <p role="status" className="m-0 text-small text-[var(--ink-2)]">{loadingText}</p>)}
-                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} canLayer={canColorLayer} canLayerClearance={canLayerClearance} canLayerPegs={canLayerPegs} canLayerRebate={canLayerRebate} printProfile={printProfile} onConnectors={openConnectors} onHover={setColorHover} />}
+                {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} canLayer={canColorLayer} canLayerClearance={canLayerClearance} canLayerPegs={canLayerPegs} canLayerRebate={canLayerRebate} canLayerRibs={canLayerRibs} printProfile={printProfile} onConnectors={openConnectors} onHover={setColorHover} />}
                 {x.id === 'paint' && paintStore && geometry.status === 'ready' && <PaintPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} store={paintStore}
                   active={tool === 'paint' && phase.kind !== 'result' && !running} simplified={geometry.simplified} sourceTriangles={geometry.sourceTriangles} />}
                 {x.id === 'fit' && <FitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}

@@ -25,7 +25,7 @@ fn empty(m: &Manifold) -> Result<bool, KernelError> {
     Ok(v.abs() <= CONTACT)
 }
 
-fn conflict(
+pub(super) fn conflict(
     a: &Manifold,
     b: &Manifold,
     gap: f64,
@@ -47,7 +47,7 @@ fn conflict(
 
 /// The union of the start solid and all swept boundary triangles is its exact linear
 /// sweep, including concavities and holes. Endpoint-only checks would miss narrow walls.
-fn sweep(
+pub(super) fn sweep(
     body: &Manifold,
     displacement: Vec3,
     work: &LayerWork<'_>,
@@ -182,17 +182,17 @@ struct Edge {
     normal: Vec3,
     outward: Vec3,
 }
-struct Border {
+pub(super) struct Border {
     mesh: Mesh,
     edges: Vec<Edge>,
     normals: BTreeMap<u32, Vec3>,
     sides: BTreeMap<u32, Vec3>,
-    inward: Vec3,
+    pub(super) inward: Vec3,
     deviation: f64,
     centre: Vec3,
 }
 
-fn border(
+pub(super) fn border(
     island: &Manifold,
     color: u32,
     runs: &crate::manifold_kernel::RunMap,
@@ -359,10 +359,10 @@ fn supported_length(b: &Border, accepted: &[bool]) -> f64 {
     best
 }
 
-struct Built {
-    base: Manifold,
-    island: Manifold,
-    reserved: Manifold,
+pub(super) struct Built {
+    pub(super) base: Manifold,
+    pub(super) island: Manifold,
+    pub(super) reserved: Manifold,
 }
 
 /// Enclose the *played* pocket, including its direction-cluster and simplification
@@ -425,8 +425,13 @@ fn build(
             continue;
         }
         let centre = scale(add(add(c[0], c[1]), c[2]), 1.0 / 3.0);
-        let h = first_hit(model, sub(centre, scale(n, 1e-5)), scale(n, -1.0), full + 0.01)
-            .map_or(f64::INFINITY, |h| h + 1e-5);
+        let h = first_hit(
+            model,
+            sub(centre, scale(n, 1e-5)),
+            scale(n, -1.0),
+            full + 0.01,
+        )
+        .map_or(f64::INFINITY, |h| h + 1e-5);
         samples.push((h, b.mesh.triangle_area(t)));
     }
     samples.sort_by(|a, c| a.0.total_cmp(&c.0));
@@ -710,7 +715,8 @@ pub(super) fn connect(
                     return Ok((None, "none", 0, diagnostic, Some(reason)));
                 }
             }
-            if built.is_none() {
+            let mut fallback_reason = None;
+            if built.is_none() && mode != Connection::Ribs {
                 match build(
                     &base,
                     &reserve,
@@ -725,10 +731,24 @@ pub(super) fn connect(
                     work,
                 )? {
                     Ok(b) => built = Some(b),
+                    Err(reason) => fallback_reason = Some(reason),
+                }
+            }
+            if built.is_none() && matches!(mode, Connection::Auto | Connection::Ribs) {
+                match ribs::build(
+                    &base, &own.body, &others, &features, model, runs, own.color, cfg, work,
+                )? {
+                    Ok((b, count)) => {
+                        built = Some(b);
+                        kind = "rib";
+                        placed = count;
+                    }
                     Err(reason) => return Ok((None, "none", 0, diagnostic, Some(reason))),
                 }
             }
-            let built = built.unwrap();
+            let Some(built) = built else {
+                return Ok((None, "none", 0, diagnostic, fallback_reason));
+            };
             // Finish inside the transaction: any Boolean, conversion or measurement failure
             // leaves both geometry and counters at the state before this island.
             let mut parts = Vec::new();
@@ -782,13 +802,42 @@ pub(super) fn connect(
                     .cloned(),
             );
             parts.sort_by_key(|p| (!p.base, p.color));
-            let removed = split.input_volume - parts.iter().map(|p| p.volume).sum::<f64>();
-            if !removed.is_finite() || removed < -CONTACT {
-                return Err(failed("invalid rebate volume balance"));
+            let added = work.eval(built.island.difference(&own.body))?.volume();
+            let removed = work.eval(base.difference(&built.base))?.volume();
+            let incoming = base.volume() + own.body.volume();
+            let outgoing = built.base.volume() + built.island.volume();
+            let tolerance = (incoming.abs() * 1e-7).max(1e-5);
+            let embedded = work
+                .eval(built.island.difference(&own.body).intersection(&base))?
+                .volume();
+            let clearance = removed - embedded;
+            if !added.is_finite()
+                || !removed.is_finite()
+                || clearance < -tolerance
+                || (incoming + added - outgoing - removed).abs() > tolerance
+            {
+                return Err(failed("invalid connection volume balance"));
+            }
+            let output_volume: f64 = parts.iter().map(|p| p.volume).sum();
+            if (split.input_volume + split.added_volume + added
+                - output_volume
+                - split.removed_volume
+                - removed)
+                .abs()
+                > (split.input_volume.abs() * 1e-5).max(0.01)
+            {
+                return Err(failed("invalid cumulative connection volume balance"));
             }
             let new_reserve = work.eval(reserve.difference(&built.reserved))?;
             Ok((
-                Some((built, new_reserve, parts)),
+                Some((
+                    built,
+                    new_reserve,
+                    parts,
+                    added,
+                    removed,
+                    clearance.max(0.0),
+                )),
                 kind,
                 placed,
                 diagnostic,
@@ -802,15 +851,30 @@ pub(super) fn connect(
                 }
                 outcome.kind = kind;
                 outcome.reason = reason;
-                if let Some((built, new_reserve, parts)) = built {
+                if let Some((built, new_reserve, parts, added, removed, clearance)) = built {
                     base = built.base;
                     islands[i].body = built.island;
                     reserve = new_reserve;
                     features.push(built.reserved);
                     split.parts = parts;
-                    split.clearance_volume =
-                        split.input_volume - split.parts.iter().map(|p| p.volume).sum::<f64>();
-                    split.pegs_placed += placed;
+                    split.added_volume += added;
+                    split.removed_volume += removed;
+                    split.clearance_volume += clearance;
+                    if kind == "rib" {
+                        split.ribs_placed += placed;
+                    }
+                    if kind == "peg" {
+                        split.pegs_placed += placed;
+                    }
+                    outcome.reason = Some(if mode == Connection::Auto {
+                        match kind {
+                            "peg" => "auto_pegs_suitable",
+                            "rebate" => "auto_pegs_unavailable",
+                            _ => "auto_pegs_and_rebate_unavailable",
+                        }
+                    } else {
+                        "requested"
+                    });
                     if kind == "rebate" {
                         split.rebates_placed += 1;
                         if mode == Connection::Rebate {
@@ -819,6 +883,10 @@ pub(super) fn connect(
                                 .push(("access_unchecked", "forced_rebate"));
                         }
                     }
+                } else if matches!(mode, Connection::Auto | Connection::Ribs) {
+                    split
+                        .connection_warnings
+                        .push(("ribs_skipped", reason.unwrap_or("geometry_failed")));
                 } else if reason == Some("rebate_skipped") {
                     split
                         .connection_warnings
@@ -834,7 +902,9 @@ pub(super) fn connect(
                 };
                 outcome.reason = Some(reason);
                 split.connection_warnings.push((
-                    if mode == Connection::Pegs {
+                    if matches!(mode, Connection::Auto | Connection::Ribs) {
+                        "ribs_skipped"
+                    } else if mode == Connection::Pegs {
                         "pegs_skipped"
                     } else {
                         "rebate_skipped"
@@ -852,6 +922,11 @@ pub(super) fn connect(
     split
         .connection_by_island
         .sort_by_key(|c| (c.color, c.island));
+    split.ribs_islands_without = split
+        .connection_by_island
+        .iter()
+        .filter(|c| c.kind != "rib")
+        .count();
     split.pegs_islands_without = split
         .connection_by_island
         .iter()
@@ -948,8 +1023,9 @@ mod tests {
 
     fn check_parts(split: &LayerSplit) {
         assert!(
-            (split.parts.iter().map(|p| p.volume).sum::<f64>() + split.clearance_volume
-                - split.input_volume)
+            (split.parts.iter().map(|p| p.volume).sum::<f64>() + split.removed_volume
+                - split.input_volume
+                - split.added_volume)
                 .abs()
                 < 1e-4
         );
@@ -1023,7 +1099,7 @@ mod tests {
         assert!(automatic
             .connection_by_island
             .iter()
-            .any(|c| c.reason == Some("no_access") && c.access_check == Some("b")));
+            .any(|c| c.reason == Some("rib_no_wall")));
         let forced = split_color_layers(&mesh, &config(Connection::Rebate)).unwrap();
         assert!(
             forced.rebates_placed > 0,
@@ -1119,8 +1195,14 @@ mod tests {
         }
         mesh.append(&thin);
         mesh.append(&closed);
+        let mut roof = ribs::tests::fixture(1.7);
+        for p in &mut roof.positions {
+            p[0] += 300.0;
+        }
+        mesh.append(&roof);
         let split = split_color_layers(&mesh, &config(Connection::Auto)).unwrap();
         assert!(split.pegs_placed > 0);
+        assert!(split.ribs_placed > 0, "{:?}", split.connection_by_island);
         assert_eq!(split.rebates_placed, 1, "{:?}", split.connection_by_island);
         assert_eq!(
             split
@@ -1134,7 +1216,7 @@ mod tests {
             split
                 .connection_by_island
                 .iter()
-                .filter(|c| c.reason == Some("no_access"))
+                .filter(|c| c.reason == Some("rib_no_wall"))
                 .count(),
             1
         );

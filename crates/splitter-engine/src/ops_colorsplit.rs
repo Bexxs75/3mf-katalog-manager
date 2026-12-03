@@ -513,8 +513,16 @@ pub(crate) fn split(
         }
     }
     if args.method == "layer" {
+        if args.rib_count > 64 {
+            return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_rib_count"));
+        }
         for (value, min, max, detail) in [
             (args.lip_mm, 0.1, 10.0, "invalid_lip"),
+            (args.rib_spacing_mm, 1.0, 100.0, "invalid_rib_spacing_mm"),
+            (args.rib_width_mm, 0.2, 10.0, "invalid_rib_width_mm"),
+            (args.rib_thickness_mm, 0.2, 10.0, "invalid_rib_thickness_mm"),
+            (args.rib_reach_mm, 0.1, 50.0, "invalid_rib_reach_mm"),
+            (args.rib_clearance_mm, 0.0, 1.0, "invalid_rib_clearance_mm"),
             (args.rebate_width_mm, 0.1, 20.0, "invalid_rebate_width"),
             (
                 args.rebate_clearance_mm,
@@ -580,6 +588,10 @@ pub(crate) fn split(
         pegs_islands_without: None,
         peg_diagnostics: Vec::new(),
         rebates_placed: None,
+        ribs_placed: None,
+        ribs_islands_without: None,
+        added_volume: None,
+        removed_volume: None,
         connection_by_island: Vec::new(),
     };
     let mut output_parts = Vec::new();

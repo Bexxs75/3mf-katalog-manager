@@ -24,6 +24,8 @@
 mod pegs;
 #[path = "layer_rebate.rs"]
 mod rebate;
+#[path = "layer_ribs.rs"]
+mod ribs;
 
 use std::collections::BTreeMap;
 use std::sync::{
@@ -46,6 +48,7 @@ pub enum Connection {
     Auto,
     Pegs,
     Rebate,
+    Ribs,
     None,
 }
 
@@ -72,6 +75,12 @@ pub struct LayerConfig {
     pub depth_clearance: f64,
     pub pegs: bool,
     pub connection: Option<Connection>,
+    pub rib_count: usize,
+    pub rib_spacing_mm: f64,
+    pub rib_width_mm: f64,
+    pub rib_thickness_mm: f64,
+    pub rib_reach_mm: f64,
+    pub rib_clearance_mm: f64,
     pub lip_mm: f64,
     pub rebate_width_mm: f64,
     pub rebate_clearance_mm: f64,
@@ -98,6 +107,12 @@ impl Default for LayerConfig {
             depth_clearance: 0.0,
             pegs: false,
             connection: None,
+            rib_count: 4,
+            rib_spacing_mm: 15.0,
+            rib_width_mm: 1.0,
+            rib_thickness_mm: 1.0,
+            rib_reach_mm: 10.0,
+            rib_clearance_mm: 0.15,
             lip_mm: 0.8,
             rebate_width_mm: 1.2,
             rebate_clearance_mm: 0.1,
@@ -171,6 +186,10 @@ pub struct LayerSplit {
     pub pegs_skipped: Option<&'static str>,
     pub peg_diagnostics: Vec<PegDiagnostic>,
     pub rebates_placed: usize,
+    pub ribs_placed: usize,
+    pub ribs_islands_without: usize,
+    pub added_volume: f64,
+    pub removed_volume: f64,
     pub connection_by_island: Vec<IslandConnection>,
     pub connection_warnings: Vec<(&'static str, &'static str)>,
     /// Small solids that were given to a neighbour instead of becoming parts.
@@ -729,6 +748,7 @@ fn split_layers(
         || !(cfg.min_volume.is_finite() && cfg.min_volume >= 0.0)
         || !pegs::valid(cfg)
         || !rebate::valid(cfg)
+        || !ribs::valid(cfg)
         || !cfg.lateral_clearance.is_finite()
         || !(0.0..=1.0).contains(&cfg.lateral_clearance)
         || !cfg.depth_clearance.is_finite()
@@ -867,6 +887,7 @@ fn split_layers(
                     split.clearance_skipped = Some("invalid_pocket");
                 } else {
                     split.clearance_volume = removed.max(0.0);
+                    split.removed_volume += removed.max(0.0);
                     expanded_base = Some(base);
                 }
             }
@@ -959,17 +980,35 @@ fn add_pegs(
                     }
                 }
             }
-            Ok((parts, placed, diagnostics))
+            let removed = peg_work.eval(base.difference(&new_base))?.volume();
+            let mut added = 0.0;
+            let mut embedded = 0.0;
+            for (color, body) in &new_kept {
+                if let Some((_, previous)) = kept.iter().find(|(c, _)| c == color) {
+                    let growth = peg_work.eval(body.difference(previous))?;
+                    added += growth.volume();
+                    embedded += peg_work.eval(growth.intersection(base))?.volume();
+                }
+            }
+            Ok((
+                parts,
+                placed,
+                diagnostics,
+                added,
+                removed,
+                (removed - embedded).max(0.0),
+            ))
         });
         match built {
-            Ok((parts, placed, diagnostics)) => {
+            Ok((parts, placed, diagnostics, added, removed, clearance)) => {
                 split.pegs_placed = placed;
                 split.pegs_islands_without = diagnostics.len();
                 split.peg_diagnostics = diagnostics;
                 if placed > 0 {
                     split.parts = parts;
-                    split.clearance_volume =
-                        split.input_volume - split.parts.iter().map(|p| p.volume).sum::<f64>();
+                    split.clearance_volume += clearance;
+                    split.added_volume += added;
+                    split.removed_volume += removed;
                 }
             }
             Err(KernelError::Cancelled) => return Err(KernelError::Cancelled),
@@ -1566,19 +1605,17 @@ mod tests {
                 assert!((added - 9.0 * area * (2.0 + gap)).abs() < 1e-3);
                 let removed = nominal.parts[0].volume - pinned.parts[0].volume;
                 assert!(
-                    (pinned.clearance_volume - nominal.clearance_volume - removed + added).abs()
+                    (pinned.removed_volume - nominal.removed_volume - removed).abs()
+                        + (pinned.added_volume - added).abs()
                         < 1e-3
                 );
                 if play == 0.0 {
-                    assert!(
-                        (pinned.clearance_volume - nominal.clearance_volume + 9.0 * area * gap)
-                            .abs()
-                            < 1e-3
-                    );
+                    assert!((pinned.clearance_volume - nominal.clearance_volume).abs() < 1e-3);
                 }
                 assert!(
-                    (pinned.parts.iter().map(|p| p.volume).sum::<f64>() + pinned.clearance_volume
-                        - pinned.input_volume)
+                    (pinned.parts.iter().map(|p| p.volume).sum::<f64>() + pinned.removed_volume
+                        - pinned.input_volume
+                        - pinned.added_volume)
                         .abs()
                         < 1e-3
                 );

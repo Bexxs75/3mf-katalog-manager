@@ -160,6 +160,10 @@ mod with_kernel {
             pegs_islands_without: None,
             peg_diagnostics: Vec::new(),
             rebates_placed: None,
+            ribs_placed: None,
+            ribs_islands_without: None,
+            added_volume: None,
+            removed_volume: None,
             connection_by_island: Vec::new(),
         };
         if matches!(
@@ -171,7 +175,11 @@ mod with_kernel {
         }
         if args.connection.is_some() {
             result.rebates_placed = Some(0);
+            result.ribs_placed = Some(0);
+            result.ribs_islands_without = Some(0);
         }
+        result.added_volume = Some(0.0);
+        result.removed_volume = Some(0.0);
         let mut output_parts = Vec::new();
         let mut solids: Vec<Solid> = Vec::new();
         // File per colour (or per solid), in the order of the filaments.
@@ -203,9 +211,17 @@ mod with_kernel {
                         LayerConnection::Auto => layer::Connection::Auto,
                         LayerConnection::Pegs => layer::Connection::Pegs,
                         LayerConnection::Rebate => layer::Connection::Rebate,
+                        LayerConnection::Ribs => layer::Connection::Ribs,
                         LayerConnection::None => layer::Connection::None,
                     }),
                     lip_mm: args.lip_mm,
+                    rib_count: args.rib_count,
+                    rib_spacing_mm: args.rib_spacing_mm,
+                    rib_width_mm: args.rib_width_mm,
+                    rib_thickness_mm: args.rib_thickness_mm,
+                    rib_reach_mm: args.rib_reach_mm,
+                    rib_clearance_mm: args.rib_clearance_mm,
+
                     rebate_width_mm: args.rebate_width_mm,
                     rebate_clearance_mm: args.rebate_clearance_mm,
                     peg_diameter: args.peg_diameter_mm,
@@ -267,6 +283,14 @@ mod with_kernel {
                         });
                     }
                 }
+                *result.added_volume.as_mut().unwrap() += split.added_volume;
+                *result.removed_volume.as_mut().unwrap() += split.removed_volume;
+                if let Some(count) = result.ribs_placed.as_mut() {
+                    *count += split.ribs_placed;
+                }
+                if let Some(count) = result.ribs_islands_without.as_mut() {
+                    *count += split.ribs_islands_without;
+                }
                 if let Some(count) = result.rebates_placed.as_mut() {
                     *count += split.rebates_placed;
                 }
@@ -290,7 +314,7 @@ mod with_kernel {
                 }
                 let total: f64 = split.parts.iter().map(|p| p.volume).sum();
                 // Account for measured pocket material as well as numerical dust.
-                if (total + split.clearance_volume - split.input_volume).abs()
+                if (total + split.removed_volume - split.input_volume - split.added_volume).abs()
                     > (1e-3 * split.input_volume.abs()).max(0.5)
                 {
                     return Err(common::failed("invalid_color_partition")

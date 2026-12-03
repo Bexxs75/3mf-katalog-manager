@@ -361,3 +361,16 @@ it('does not send connection fields to older engines', async () => {
   await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({ op: 'color_split' })));
   expect(vi.mocked(invoke).mock.calls[vi.mocked(invoke).mock.calls.length - 1][1]!.args).not.toHaveProperty('connection');
 });
+
+it('offers ribs only with the capability and sends the explicit selection', async () => {
+  vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: analyzed });
+  show(<ColorSplitPanel {...props()} palette={[]} canLayer canLayerClearance canLayerRebate canLayerRibs />);
+  await screen.findByText(de.splitRatingYellow);
+  fireEvent.change(screen.getByLabelText(de.splitConnection), { target: { value: 'ribs' } });
+  expect(screen.queryByLabelText(de.splitPegDiameter)).toBeNull();
+  expect(screen.queryByLabelText(de.splitRebateWidth)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('splitter_run', expect.objectContaining({
+    op: 'color_split', args: expect.objectContaining({ connection: 'ribs' }),
+  })));
+});

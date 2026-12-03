@@ -139,3 +139,22 @@ it('counts connection islands rather than individual pegs and explains unconnect
     expect(language.splitRebateHint.length).toBeGreaterThan(30);
   }
 });
+
+it('shows physical rib count and per-island rejection reasons', () => {
+  const result = colorSplitResult({ sessionId: 's', files: ['part.3mf'], result: {
+    runId: 'r', parts: [], cuts: [], warnings: ['ribs_skipped'], ribsPlaced: 3, ribsIslandsWithout: 1,
+    connectionByIsland: [
+      { objectId: 4, color: 2, island: 0, kind: 'rib', reason: 'requested' },
+      { objectId: 4, color: 2, island: 1, kind: 'none', reason: 'rib_near_edge' },
+    ],
+  } })!;
+  show(<SplitResultPanel headingRef={createRef()} result={result} chosen={new Set([0])}
+    onChosen={vi.fn()} saving={null} saved={null} error={null} />);
+  expect(screen.getByText(de.splitRibsResult.replace('{placed}', '3').replace('{without}', '1'))).toBeInTheDocument();
+  expect(screen.getByText(new RegExp(de.splitRibNearEdge))).toBeInTheDocument();
+  expect(screen.getByText(de.splitWarnRibsSkipped)).toBeInTheDocument();
+  for (const language of [de, en, fr, es]) {
+    expect(language.splitRibsResult).toContain('{placed}');
+    expect(language.splitRibConflict.length).toBeGreaterThan(20);
+  }
+});
