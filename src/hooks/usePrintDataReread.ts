@@ -167,10 +167,10 @@ export interface PrintDataRereadApi {
   dismiss: (origin: RereadOrigin) => void;
 }
 
-const IDLE: RereadState = { status: 'idle', origin: null, total: 0, done: 0, failed: 0, partial: 0, paused: false, firstError: null, busyNotice: null };
+export const IDLE_REREAD_STATE: RereadState = { status: 'idle', origin: null, total: 0, done: 0, failed: 0, partial: 0, paused: false, firstError: null, busyNotice: null };
 
-const PrintDataRereadContext = createContext<PrintDataRereadApi>({
-  state: IDLE, start: () => 'nothing', cancel: () => {}, dismiss: () => {},
+export const PrintDataRereadContext = createContext<PrintDataRereadApi>({
+  state: IDLE_REREAD_STATE, start: () => 'nothing', cancel: () => {}, dismiss: () => {},
 });
 
 export const usePrintDataReread = () => useContext(PrintDataRereadContext);
@@ -183,7 +183,7 @@ interface ProviderProps {
 
 /** Keeps one run for the whole app, so settings and selection bar share the same lock. */
 export function PrintDataRereadProvider({ models, setModels, children }: ProviderProps) {
-  const [state, setState] = useState<RereadState>(IDLE);
+  const [state, setState] = useState<RereadState>(IDLE_REREAD_STATE);
   const modelsRef = useRef(models);
   modelsRef.current = models;
   const runningRef = useRef(false);
@@ -200,12 +200,12 @@ export function PrintDataRereadProvider({ models, setModels, children }: Provide
     }
     const ids = rereadTargets(modelsRef.current, origin === 'settings' ? 'all' : 'selected', new Set(selectedIds));
     if (ids.length === 0) {
-      setState({ ...IDLE, status: 'done', origin, busyNotice: null });
+      setState({ ...IDLE_REREAD_STATE, status: 'done', origin, busyNotice: null });
       return 'nothing';
     }
     runningRef.current = true;
     cancelRef.current = false;
-    setState({ ...IDLE, status: 'running', origin, total: ids.length });
+    setState({ ...IDLE_REREAD_STATE, status: 'running', origin, total: ids.length });
     const deps: RereadDeps = {
       rescan: async id => {
         try {
@@ -249,7 +249,7 @@ export function PrintDataRereadProvider({ models, setModels, children }: Provide
 
   const dismiss = useCallback((origin: RereadOrigin) => {
     setState(prev => {
-      if ((prev.status === 'done' || prev.status === 'cancelled') && prev.origin === origin) return IDLE;
+      if ((prev.status === 'done' || prev.status === 'cancelled') && prev.origin === origin) return IDLE_REREAD_STATE;
       return prev.busyNotice === origin ? { ...prev, busyNotice: null } : prev;
     });
   }, []);

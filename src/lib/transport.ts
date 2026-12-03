@@ -3,6 +3,8 @@ import { en } from '../i18n/en';
 import { es } from '../i18n/es';
 import { fr } from '../i18n/fr';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { emit } from './events';
+import { SETTINGS_EVENTS, currentWindowLabel, isSettingsWrite } from './settingsEvents';
 import { WEB_READ_COMMANDS, WEB_WRITE_COMMANDS } from './readOnly';
 import { retryAfterSeconds } from './fileOpsErrors';
 import { canEditMetadata, canManageFiles, canOpenInSlicerLink, getSnapshot, readResponse } from './webSession';
@@ -86,6 +88,24 @@ async function webInvoke<T>(command: string, args?: Record<string, unknown>): Pr
   }
   return readResponse<T>(response);
 }
-// Keep identity, argument count and synchronous dispatch for existing desktop mocks.
+/**
+ * After a command that writes a setting went through, the other window of the desktop app is told to read it again
+ * (`settings-changed`). The command itself is dispatched as before and its promise is returned unchanged; the
+ * announcement hangs on a separate branch, so a failed announcement never fails the command.
+ */
+function desktopInvoke<T>(...call: Parameters<typeof tauriInvoke>): Promise<T> {
+  // Passed on exactly as given (also an absent second argument), as existing desktop mocks check the call.
+  const result = tauriInvoke<T>(...call);
+  const command = call[0];
+  if (isSettingsWrite(command) && '__TAURI_INTERNALS__' in window) {
+    const source = currentWindowLabel();
+    void Promise.resolve(result)
+      .then(() => emit(SETTINGS_EVENTS.changed, { source, kind: 'backend', command }))
+      .catch(() => { /* The command failed (its caller reports that) or the announcement did: nothing to add. */ });
+  }
+  return result;
+}
+
+// Keep argument count and synchronous dispatch for existing desktop mocks.
 export const invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T> =
-  import.meta.env.VITE_TARGET === 'web' ? webInvoke : tauriInvoke;
+  import.meta.env.VITE_TARGET === 'web' ? webInvoke : desktopInvoke;

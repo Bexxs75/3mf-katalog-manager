@@ -77,5 +77,13 @@ export function captureSettingsBaseline(): Promise<void> {
   })).then(() => { bump(); });
   return startup;
 }
+/** The frozen start values, to hand them to the settings window (its "changed" marks compare against the same ones). */
+export function exportSettingsBaseline(): [string, unknown][] { return [...baseline.entries()]; }
+/** Adopts the start values of the main window; only the known setting ids are taken. */
+export function importSettingsBaseline(entries: readonly [string, unknown][]) {
+  const known = new Set<string>([...Object.keys(SETTING_DEFAULTS), 'linuxMenu', 'primarySlicer']);
+  for (const [id, value] of entries) if (known.has(id) && (typeof value === 'string' || typeof value === 'boolean')) baseline.set(id as SettingId, value);
+  bump();
+}
 /** Isolate application sessions in tests. */
 export function resetSettingsBaseline() { startup = undefined; baseline.clear(); bump(); }

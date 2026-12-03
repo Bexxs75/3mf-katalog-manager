@@ -2803,6 +2803,23 @@ export interface Translations {
   errSlicerReportNotFound: string;
   errSlicerReportModelInvalid: string;
   errSlicerReportActionInvalid: string;
+  settingsSizePromptTitle: string;
+  settingsSizePromptLarger: string;
+  settingsSizePromptSmaller: string;
+  settingsSizePromptDontAsk: string;
+  settingsSizePromptDontAskHelp: string;
+  settingsSizePromptNo: string;
+  settingsSizePromptYes: string;
+  settingsWindowSizeTitle: string;
+  settingsWindowSizeAsk: string;
+  settingsWindowSizeAlways: string;
+  settingsWindowSizeNever: string;
+  settingsWindowSizeHintAsk: string;
+  settingsWindowSizeHintAlways: string;
+  settingsWindowSizeHintNever: string;
+  settingsWindowSizeRemembered: string;
+  settingsWindowSizeRememberedNone: string;
+  settingsWindowSizeReset: string;
 }
 
 export function formatCount(forms: PluralForms, n: number, language: Language = 'de'): string {

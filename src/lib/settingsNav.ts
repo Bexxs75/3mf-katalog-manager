@@ -71,3 +71,15 @@ export function parseSettingsHash(hash: string): { open: boolean; section: Setti
   const section = (Object.keys(SETTINGS_HASH_NAMES) as SettingsSectionId[]).find(id => SETTINGS_HASH_NAMES[id] === name?.toLowerCase());
   return { open: true, section: section ?? null };
 }
+
+/**
+ * What a "go to" message names: a jump target of the app (`sourceFolders`) or a section id (`appearance`).
+ * Anything else (the message comes from another window) is ignored.
+ */
+export function resolveSettingsGoto(name: unknown):
+  | { kind: 'target'; target: SettingsTarget } | { kind: 'section'; section: SettingsSectionId } | null {
+  if (typeof name !== 'string') return null;
+  if (Object.prototype.hasOwnProperty.call(SETTINGS_TARGETS, name)) return { kind: 'target', target: name as SettingsTarget };
+  if (Object.prototype.hasOwnProperty.call(SETTINGS_HASH_NAMES, name)) return { kind: 'section', section: name as SettingsSectionId };
+  return null;
+}

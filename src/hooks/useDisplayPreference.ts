@@ -1,5 +1,6 @@
 import { uiSettings } from '../lib/uiSettings';
 import { useCallback, useState } from 'react';
+import { useUiSettingsRefresh } from './useSettingsSync';
 
 export type DisplayPreference = 'thumbnail' | 'render';
 
@@ -15,6 +16,8 @@ export function useDisplayPreference() {
     const stored = uiSettings.getItem(STORAGE_KEY);
     return stored === 'render' ? 'render' : 'thumbnail';
   });
+
+  useUiSettingsRefresh((): DisplayPreference => uiSettings.getItem(STORAGE_KEY) === 'render' ? 'render' : 'thumbnail', setPreferenceState);
 
   const setPreference = useCallback((next: DisplayPreference) => {
     setPreferenceState(next);

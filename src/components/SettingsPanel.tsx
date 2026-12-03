@@ -26,6 +26,8 @@ import type { Language } from '../i18n/types';
 import { useLanguage, useT } from '../i18n/LanguageContext';
 import { DiagnosticsSettings } from '../diagnostics/DiagnosticsSettings';
 import { LinuxMenuSettings } from './LinuxMenuSettings';
+import { SettingsWindowSizeSetting } from './SettingsWindowSizeSetting';
+import { isSettingsWindowPage } from '../lib/settingsEvents';
 import { CloseBehaviorSettings } from './CloseBehaviorSettings';
 import { InfoFolders } from '../diagnostics/InfoFolders';
 import type { AppError } from '../lib/errors';
@@ -521,6 +523,7 @@ export function SettingsPanel({
                 <SettingsSection id="program" help={t('settingsHelpProgram')} advanced title={t('settingsSecProgram')} hideWhenEmpty>
                   {!container && <CloseBehaviorSettings />}
                   <LinuxMenuSettings />
+                  {isSettingsWindowPage() && <SettingsWindowSizeSetting />}
                 </SettingsSection>
               )}
             </div></SettingsTabContext.Provider>

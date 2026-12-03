@@ -11,12 +11,15 @@ import { defaultSortDirection, filterAndSortModels, selectQueuedModels } from '.
 import type { FileKindFilter } from '../lib/fileKind';
 import { EMPTY_FILTER, splitByPrintData, type PrintDataFilter } from '../lib/printDataFilter';
 import { loadView, saveView } from '../lib/viewPreference';
+import { useUiSettingsRefresh } from './useSettingsSync';
 
 const NO_BUNDLES: readonly Bundle[] = [];
 
 /** `searchedBundles`: the bundles whose name the search also looks at (empty keeps the search on the files). */
 export function useCatalogFilters(models: ModelFile[], folders: Folder[], language: Language = 'de', printers: readonly Printer[] = [], searchedBundles: readonly Bundle[] = NO_BUNDLES) {
   const [view, setViewState] = useState<ViewMode>(loadView);
+  // The settings window can change the view too.
+  useUiSettingsRefresh(loadView, setViewState);
   // Only the explicit view choice in the header calls this setter.
   const setView = useCallback((next: ViewMode) => {
     setViewState(next);

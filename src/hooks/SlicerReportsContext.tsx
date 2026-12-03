@@ -2,11 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { listen } from '../lib/events';
 import * as api from '../lib/api/slicerReports';
 import type { SlicerReport } from '../lib/slicerReports';
+import { useSettingsChanged } from './useSettingsSync';
 
 /** How often the list is read again while the window is open (reports also arrive on focus and by event). */
 const REFRESH_MS = 30_000;
 
-interface SlicerReportsValue {
+export interface SlicerReportsValue {
   /** Open reports first, then the last handled ones. */
   reports: SlicerReport[];
   open: SlicerReport[];
@@ -25,7 +26,7 @@ const Fallback: SlicerReportsValue = {
   reports: [], open: [], unseen: [], refresh: async () => {}, dismissNotice: () => {}, resolve: async () => {},
   inboxOpen: false, openInbox: () => {}, closeInbox: () => {},
 };
-const SlicerReportsContext = createContext<SlicerReportsValue>(Fallback);
+export const SlicerReportsContext = createContext<SlicerReportsValue>(Fallback);
 
 /** Desktop only: the browser version has no slicer reports and asks for nothing. */
 export function SlicerReportsProvider({ children }: { children: ReactNode }) {
@@ -68,6 +69,9 @@ export function SlicerReportsProvider({ children }: { children: ReactNode }) {
       window.clearInterval(timer);
     };
   }, [web, refresh]);
+
+  // The settings window switches the reports on and off; this window reads the list again then.
+  useSettingsChanged(change => { if (change.kind === 'backend' && change.command === 'set_slicer_report_enabled') void refresh(); });
 
   const open = useMemo(() => reports.filter((r) => r.state === 'open'), [reports]);
   const unseen = useMemo(() => open.filter((r) => !seen.has(r.id)), [open, seen]);

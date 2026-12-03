@@ -122,7 +122,10 @@ import { useHasStepPreview } from './hooks/useHasStepPreview';
 import { useKeyboardShortcuts, scrollTileIntoView } from './hooks/useKeyboardShortcuts';
 import { usePrinterLink } from './hooks/usePrinterLink';
 import { usePrinters } from './hooks/usePrinters';
-import { useLanguage } from './i18n/LanguageContext';
+import { useLanguage, useT } from './i18n/LanguageContext';
+import { SettingsWindowHost } from './components/SettingsWindowHost';
+import { openSettingsWindow, closeSettingsWindow, settingsWindowSupported } from './lib/settingsWindow';
+import { useUiSettingsRefresh } from './hooks/useSettingsSync';
 
 export default function App() {
   const layouts = useContext(ModelLayoutContext);
@@ -139,11 +142,14 @@ export default function App() {
   const store = useCatalogStore({ detailModelId, preselectFirst: detailPanel === 'pinned' });
   useRegisterCatalogBaseDirOnStartup(catalogBaseDir, store.refreshFolders);
   const { language } = useLanguage();
+  const t = useT();
   const bundleStore = useBundles();
   const { bundles, refreshBundles } = bundleStore;
   const suggestions = useBundleSuggestions({ models: store.models, bundles, enabled: useCanEditMetadata() });
   const [collapseBundles, setCollapseBundlesState] = useState(loadBundleCollapse);
   const setCollapseBundles = useCallback((collapse: boolean) => { setCollapseBundlesState(collapse); saveBundleCollapse(collapse); }, []);
+  // The settings window changes this one too.
+  useUiSettingsRefresh(loadBundleCollapse, setCollapseBundlesState);
   // The search also finds a bundle by its name, but only while the bundle is shown as a card.
   const filters = useCatalogFilters(store.models, store.folders, language, printers.printers, collapseBundles ? bundles : undefined);
   // Files that move into or out of the trash change which bundle members count; read the bundles again then.
@@ -272,19 +278,28 @@ export default function App() {
   }, [web, settingsOpen, settingsSection]);
   const [settingsRequest, setSettingsRequest] = useState<SettingsRequest | null>(null);
   const requestCount = useRef(0);
-  const openSettingsAt = useCallback((target: SettingsTarget) => {
-    setSettingsRequest({ target, nonce: ++requestCount.current });
+  // The panel inside this window: the browser's full page, and the fallback when the settings window cannot be opened.
+  const showSettingsPanel = useCallback((target?: SettingsTarget) => {
+    if (target) setSettingsRequest({ target, nonce: ++requestCount.current });
     setSettingsOpen(true);
   }, []);
+  // The desktop shows the settings in a window of their own (an open one only comes forward); if that fails, the panel takes over.
+  const openSettings = useCallback((target?: SettingsTarget) => {
+    if (!settingsWindowSupported()) { showSettingsPanel(target); return; }
+    openSettingsWindow(target, t('settingsTitle')).catch(error => {
+      console.error('[settings] the settings window could not be opened; showing the panel instead:', error);
+      showSettingsPanel(target);
+    });
+  }, [showSettingsPanel, t]);
   // A request that was served must not move the panel again when it is opened the next time.
   useEffect(() => { if (!settingsOpen) setSettingsRequest(null); }, [settingsOpen]);
   const sourceCheck = useSourceFolderCheck({
     ready: !store.initialLoading,
     jobActive: fileImport.jobActive,
     // Without a source folder the check has nothing to do; show where to add one.
-    onNoFolders: () => openSettingsAt('sourceFolders'),
+    onNoFolders: () => openSettings('sourceFolders'),
   });
-  const slicerLauncher = useSlicerLauncher(slicers, primaryId, () => openSettingsAt('slicers'));
+  const slicerLauncher = useSlicerLauncher(slicers, primaryId, () => openSettings('slicers'));
   const update = useUpdater();
 
   // Whether this start is the very first one decides how "what do you print with" is asked.
@@ -510,6 +525,7 @@ export default function App() {
     clearCatalogFilters();
     setContextMenu(null);
     setSettingsOpen(false);
+    if (settingsWindowSupported()) closeSettingsWindow().catch(error => console.warn('[settings] closing the settings window failed:', error));
     setMainView('catalog');
     store.setModels([]);
     refreshAfterRemoval(false);
@@ -710,6 +726,34 @@ export default function App() {
   // A copy from a server folder adds files, folders and tags just like the upload import does.
   const reloadAfterSourceImport = () => Promise.all([store.refreshFiles(), store.refreshFolders(), store.refreshTags()]);
 
+  // The settings window (desktop) shows what only this window knows and asks it to do what only it can do.
+  const settingsWindowFacts = useMemo(() => ({
+    modelCount: store.models.length,
+    folderCount: store.folders.length,
+    cleanupScanning: cleanup.cleanupScanning,
+    cleanupError: cleanup.cleanupError,
+    sort: filters.sort,
+    sortDirection: filters.sortDirection,
+    importActive: fileImport.jobActive,
+  }), [store.models.length, store.folders.length, cleanup.cleanupScanning, cleanup.cleanupError, filters.sort, filters.sortDirection, fileImport.jobActive]);
+  const settingsWindowActions = {
+    openPrinters: () => changeMainView('printers'),
+    openTips: () => setTipsOpen(true),
+    openWhatsNew: whatsNew.reopen,
+    openCatalogSetup: () => setSetupDialogOpen(true),
+    openSlicerInbox: slicerReports.openInbox,
+    scanCatalogIssues: () => void cleanup.scanCatalogIssues(),
+    checkSourceFolders: () => void sourceCheck.check(),
+    catalogResetDone: finishCatalogReset,
+    reload: () => window.location.reload(),
+    setSort: filters.setSort,
+    setSortDirection: filters.setSortDirection,
+  };
+  // A setting the settings window wrote that this window shows too (the Thingiverse entry in the rail).
+  const readSettingsAgain = useCallback(() => {
+    getThingiverseSettings().then(s => setThingiverseEnabled(s.enabled)).catch(e => console.error('Reading the Thingiverse setting failed', e));
+  }, []);
+
   // The settings take the detail panel's place in the catalog and lie over the main area
   // elsewhere, so every view reaches them from the same gear in the rail.
   // The overview beside the content needs room, so the desktop panel always lies over the main area.
@@ -775,6 +819,7 @@ export default function App() {
       onMouseMoveCapture={(event) => { dragPointer.current = { x: event.clientX, y: event.clientY }; }}
       style={{ fontSize: 'var(--fs-body)', '--sidebar-width': mainView === 'printers' ? 'var(--pm-master-width)' : `${mainView === 'catalog' ? sidebarWidth.width : 0}px` } as CSSProperties}
     >
+      {settingsWindowSupported() && <SettingsWindowHost facts={settingsWindowFacts} actions={settingsWindowActions} onBackendChange={readSettingsAgain} />}
       {import.meta.env.VITE_TARGET === 'web' && <WebBackgroundSnapshots ids={snapshotIds} noWebGL={noWebGL} capture={store.captureRenderSnapshot} skip={store.skipSnapshot} />}
       {import.meta.env.VITE_TARGET !== 'web' && !noWebGL && snapshotIds.length > 0 && (
         <BackgroundSnapshotRenderer
@@ -835,7 +880,7 @@ export default function App() {
           onMainViewChange={changeMainView}
           trashCount={store.trashModels.length}
           settingsOpen={settingsOpen}
-          onSettingsOpenChange={setSettingsOpen}
+          onSettingsOpenChange={open => { if (open) openSettings(); else setSettingsOpen(false); }}
           thingiverseEnabled={thingiverseAllowed}
         />
         <div className="relative flex-1 min-w-0 flex flex-col min-h-0">
@@ -1000,7 +1045,7 @@ export default function App() {
               toolView={filters.toolView}
               setToolView={filters.setToolView}
               onRemoveDuplicates={removeDuplicates}
-              onOpenPrintDataReread={() => openSettingsAt('printData')}
+              onOpenPrintDataReread={() => openSettings('printData')}
               onOpenCleanup={() => void cleanup.scanCatalogIssues()}
               cleanupScanning={cleanup.cleanupScanning}
               cleanupError={cleanup.cleanupError}
@@ -1008,7 +1053,7 @@ export default function App() {
               onOpenBundleSuggestions={suggestions.openDialog}
             />
           ) : mainView === 'thingiverse' ? (
-            <ThingiverseView onOpenSettings={() => openSettingsAt('thingiverse')} />
+            <ThingiverseView onOpenSettings={() => openSettings('thingiverse')} />
           ) : mainView === 'printers' ? (
             <PrinterManagerView printers={printers} printerLink={printerLink} printerId={printerContext.printerId}
               onMaterial={context => changeMainView('filament', context)} />
@@ -1145,7 +1190,7 @@ export default function App() {
 
           <NoticeStack>
             {!web && <PrintTechnologyPrompt firstRun={firstRunRef.current} wait={setupDialogOpen || !upgradeNoticeSettled || !whatsNew.settled || whatsNew.versions.length > 0}
-              onSettled={() => setPrintTechnologySettled(true)} onChoose={() => openSettingsAt('printMethod')} />}
+              onSettled={() => setPrintTechnologySettled(true)} onChoose={() => openSettings('printMethod')} />}
             {!web && <SlicerReportNotice />}
             {sourceCheck.notice && <SourceFolderNotice notice={sourceCheck.notice} onView={sourceCheck.openDialog} onClose={sourceCheck.dismissNotice} />}
             {fileImport.importBanner && (
@@ -1189,7 +1234,7 @@ export default function App() {
             />
           )}
 
-          {dragOut.hint && <DragOutToast hint={dragOut.hint} onDone={dragOut.dismissHint} onSettings={() => openSettingsAt('dragOut')} />}
+          {dragOut.hint && <DragOutToast hint={dragOut.hint} onDone={dragOut.dismissHint} onSettings={() => openSettings('dragOut')} />}
           {draggedModel && <DragGhost initialPosition={dragPointer.current} key={draggedModel.id} count={dragDrop.draggedFileIds.length} name={draggedModel.name} image={resolveDisplayImage(draggedModel, displayPreference, draggedImages.get(draggedModel.id))} />}
           {dragDrop.moveToast && (
             <MoveToast

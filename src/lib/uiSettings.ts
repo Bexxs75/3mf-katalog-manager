@@ -1,3 +1,5 @@
+import { SETTINGS_EVENTS, currentWindowLabel, isSettingsChange } from './settingsEvents';
+
 /** Browser preferences must remain device-local, including before initialization. */
 export const isDesktopUiSettings = () => import.meta.env.VITE_TARGET !== 'web' && '__TAURI_INTERNALS__' in window;
 
@@ -23,6 +25,13 @@ let error: SettingsError | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const queued = new Map<string, string | null>();
 let detachClose: (() => void) | undefined;
+let detachPeer: (() => void) | undefined;
+// A change is announced to the other window only while one can exist: always from the settings window (the main
+// window is there), from the main window once a settings window reported itself.
+const peerExpected = () => currentWindowLabel() === 'settings';
+let peerSeen = false;
+/** The main window calls this when a settings window announced itself; from then on its changes are announced too. */
+export function expectSettingsPeer() { peerSeen = true; }
 let failureEpisode = false;
 const bootKeys = new Set(['3mf-katalog-theme', '3mf-katalog-language', '3mf-katalog-density']);
 function cache(key: string, value: string | null) {
@@ -123,6 +132,21 @@ export const uiSettings = {
   setItem(key: string, value: string) { change(key, value); },
   removeItem(key: string) { change(key, null); },
 };
+/** Tells the other window which preference changed, so it shows the new value at once. Never throws. */
+function announce(key: string, value: string | null) {
+  if (!(peerSeen || peerExpected())) return;
+  void import('./events')
+    .then(({ emit }) => emit(SETTINGS_EVENTS.changed, { source: currentWindowLabel(), kind: 'ui', key, value }))
+    .catch(error => console.warn('[ui-settings] announcing the change failed:', error));
+}
+/** A change made in the other window: adopt it without writing it again (that window persists it). */
+function adopt(key: string, value: string | null) {
+  values ??= legacyValues();
+  if ((values[key] ?? null) === value) return;
+  if (value === null) delete values[key]; else values[key] = value;
+  if (!backendWritable || bootKeys.has(key)) cache(key, value);
+  notify();
+}
 function change(key: string, value: string | null) {
   if (!isDesktopUiSettings()) { cache(key, value); notify(); return; }
   values ??= legacyValues();
@@ -130,6 +154,7 @@ function change(key: string, value: string | null) {
   if (value === null) delete values[key]; else values[key] = value;
   if (!backendWritable || bootKeys.has(key)) cache(key, value);
   notify();
+  announce(key, value);
   if (!backendWritable) return;
   // Serial writes preserve rapid changes to the same key; a failed write never blocks later ones.
   if (!ready) { pending.set(key, value); return; }
@@ -175,6 +200,13 @@ function attachLifecycle() {
   window.addEventListener('pagehide', leaving);
   document.addEventListener('visibilitychange', visibilityChanged);
   if (import.meta.env.VITE_TARGET !== 'web' && '__TAURI_INTERNALS__' in window) {
+    // The two windows keep one set of preferences: what the other one changes arrives here as an event.
+    void import('./events').then(({ listen }) => listen(SETTINGS_EVENTS.changed, event => {
+      const change = event.payload;
+      if (isSettingsChange(change) && change.kind === 'ui' && change.source !== currentWindowLabel()) adopt(change.key, change.value);
+    })).then(stop => { detachPeer = stop; }).catch(error => console.warn('[ui-settings] listening for the other window failed:', error));
+    // The settings window decides about its own closing (it may ask a question first), and it never hides in the tray.
+    if (currentWindowLabel() === 'settings') return;
     void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
       const win = getCurrentWindow();
       detachClose = await win.onCloseRequested(async (event) => {
@@ -225,4 +257,7 @@ export function resetUiSettings() {
   document.removeEventListener('visibilitychange', visibilityChanged);
   detachClose?.();
   detachClose = undefined;
+  detachPeer?.();
+  detachPeer = undefined;
+  peerSeen = false;
 }
