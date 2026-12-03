@@ -18,6 +18,8 @@ pub(super) fn valid(c: &LayerConfig) -> bool {
         .all(|(v, lo, hi)| v.is_finite() && (lo..=hi).contains(&v))
 }
 
+const MIN_BACKING: f64 = 0.4;
+
 fn prism(p: Vec3, n: Vec3, width: f64, thickness: f64, start: f64, end: f64) -> Manifold {
     let axis = if n[0].abs() < 0.8 {
         [1.0, 0.0, 0.0]
@@ -124,10 +126,15 @@ pub(super) fn build(
             reason = "rib_hit_angle";
             continue;
         }
-        let reach = dot(sub(hit.position, p), n);
-        if reach > cfg.rib_reach_mm {
+        let hit_reach = dot(sub(hit.position, p), n);
+        if hit_reach > cfg.rib_reach_mm {
             continue;
         }
+        // On a tilted wall the footprint corners meet the surface deeper than its centre.
+        let tilt = (cfg.rib_width_mm.max(cfg.rib_thickness_mm) / 2.0 + cfg.rib_clearance_mm)
+            * 2.0_f64.sqrt()
+            * (-dot(normalize(hit.normal), n)).clamp(0.0, 1.0).acos().tan();
+        let reach = hit_reach + tilt;
         let footprint = |start, end| prism(p, n, width, thickness, start, end);
         if !supported(&footprint(reach + EPS, reach + 0.02), &current_base, work)? {
             // A thin wall or a conflict is more informative than a candidate at the border.
@@ -141,12 +148,12 @@ pub(super) fn build(
             let floor = reach + engagement + AXIAL;
             Ok(
                 supported(&footprint(reach + EPS, floor), &current_base, work)?
-                    && (cfg.min_wall == 0.0
-                        || supported(
-                            &footprint(floor, floor + cfg.min_wall),
-                            &current_base,
-                            work,
-                        )?),
+                    // A blind socket always keeps backing material, even with min_wall = 0.
+                    && supported(
+                        &footprint(floor, floor + cfg.min_wall.max(MIN_BACKING)),
+                        &current_base,
+                        work,
+                    )?,
             )
         };
         if !fits(0.4)? {
@@ -167,7 +174,7 @@ pub(super) fn build(
                 }
             }
         }
-        let socket = work.eval(footprint(reach - EPS, reach + low + AXIAL))?;
+        let socket = work.eval(footprint((hit_reach - tilt - EPS).max(0.0), reach + low + AXIAL))?;
         let rib = work.eval(prism(
             p,
             n,
@@ -363,6 +370,31 @@ pub(super) mod tests {
             balance(&split);
         }
     }
+    #[test]
+    fn zero_min_wall_still_keeps_blind_backing() {
+        let cfg = LayerConfig {
+            min_wall: 0.0,
+            ..config()
+        };
+        let split = split_color_layers(&fixture(0.5), &cfg).unwrap();
+        assert_eq!(split.ribs_placed, 0);
+        balance(&split);
+    }
+
+    #[test]
+    fn tilted_thick_wall_still_gets_ribs() {
+        let slab = Manifold::cube(60.0, 60.0, 4.0, true)
+            .rotate(10.0, 0.0, 0.0)
+            .translate(10.0, 10.0, 5.0);
+        let mut mesh = roof();
+        let mut base = from_manifold(&slab, &Default::default()).unwrap().mesh;
+        base.tri_attr.fill(1);
+        mesh.append(&base);
+        let split = split_color_layers(&mesh, &config()).unwrap();
+        assert!(split.ribs_placed > 0, "{:?}", split.connection_by_island);
+        balance(&split);
+    }
+
     #[test]
     fn no_wall_and_zero_ribs_keep_pocket_balance() {
         let split = split_color_layers(&roof(), &config()).unwrap();
