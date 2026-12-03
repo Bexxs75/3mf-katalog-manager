@@ -300,7 +300,13 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         for row in &rows {
             // An active row still has its file in the catalog, whatever its trash_path says.
             if row.deleted_at.is_none() {
-                facts.rows_unhandled += 1;
+                if before.trash_path.is_none() {
+                    // A model that was only removed from the catalog has no trash file to
+                    // protect: the rows go with it and every file stays where it is.
+                    kept_on_disk = true;
+                } else {
+                    facts.rows_unhandled += 1;
+                }
                 continue;
             }
             // A trashed row without a trash path has nothing left to remove.

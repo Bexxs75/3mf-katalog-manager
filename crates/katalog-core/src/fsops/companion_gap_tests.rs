@@ -206,12 +206,12 @@ fn soll_trash_nimmt_extras_aus_dem_katalogordner() {
 fn sperre_delete_permanently_mit_begleitdatei() {
     let mut f = fixture();
     let old = f.companion_path();
-    // Alter Zustand: Modell nur in der Datenbank als gelöscht markiert, die Begleitdatei
-    // liegt noch aktiv im Katalogordner. Ein Löschen würde sie verwaisen lassen.
+    // Ein Modell mit Papierkorbpfad, dessen Begleitdatei noch aktiv im Katalogordner liegt,
+    // bleibt gesperrt: ein Loeschen wuerde sie verwaisen lassen.
     f.ops
         .db
         .execute(
-            "UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path=NULL WHERE id=1",
+            "UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path='/elsewhere/Foo.3mf' WHERE id=1",
             [],
         )
         .unwrap();
@@ -292,11 +292,11 @@ fn papierkorb_leeren_laesst_gesperrtes_modell_unberuehrt() {
     let mut f = fixture();
     add_free(&mut f);
     f.ops.delete_file(2).unwrap();
-    // Modell 1 steht nur in der Datenbank im Papierkorb, die Begleitdatei ist noch aktiv.
+    // Modell 1 steht mit Papierkorbpfad im Papierkorb, die Begleitdatei ist noch aktiv.
     f.ops
         .db
         .execute(
-            "UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path=NULL WHERE id=1",
+            "UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path='/elsewhere/Foo.3mf' WHERE id=1",
             [],
         )
         .unwrap();
@@ -504,14 +504,44 @@ fn papierkorb_zaehlung_und_snapshot_lassen_gesperrte_eintraege_aus() {
         .execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path=NULL", [])
         .unwrap();
     let s = f.ops.empty_trash_summary().unwrap();
-    assert_eq!((s.count, s.blocked_by_companions), (1, 1));
+    // Catalog-only entries (no trash file) are never blocked: purging drops the rows only.
+    assert_eq!((s.count, s.blocked_by_companions), (2, 0));
     let snap = f
         .ops
-        .empty_trash_snapshot(1, Some("2030-01-01T00:00:00Z"))
+        .empty_trash_snapshot(2, Some("2030-01-01T00:00:00Z"))
         .unwrap();
-    assert_eq!(snap.ids(), &[2]);
-    assert_eq!(f.ops.blocked_by_companions(1), Ok(true));
+    assert_eq!(snap.ids(), &[1, 2]);
+    assert_eq!(f.ops.blocked_by_companions(1), Ok(false));
     assert_eq!(f.ops.blocked_by_companions(2), Ok(false));
+}
+
+#[test]
+fn r200_03_catalog_only_model_with_active_companion_is_purged_rows_only() {
+    let mut f = fixture();
+    f.ops
+        .db
+        .execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path=NULL WHERE id=1", [])
+        .unwrap();
+    assert_eq!(f.ops.blocked_by_companions(1), Ok(false));
+    let out = f.ops.delete_file_permanently(1).unwrap();
+    assert!(out.kept_on_disk);
+    assert_eq!(f.companion_rows(), 0);
+    let left: i64 = f.ops.db.query_row("SELECT COUNT(*) FROM files WHERE id=1", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+    assert!(exists(&f.extras().join("pic.png")), "files stay on disk");
+    assert!(exists(&f.root().join("Foo.3mf")));
+}
+
+#[test]
+fn r200_03_gegenprobe_real_trash_model_with_active_companion_stays_protected() {
+    let mut f = fixture();
+    f.ops
+        .db
+        .execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path='/elsewhere/Foo.3mf' WHERE id=1", [])
+        .unwrap();
+    assert_eq!(f.ops.blocked_by_companions(1), Ok(true));
+    assert_eq!(f.ops.delete_file_permanently(1), Err(Error::HasCompanions));
+    assert_eq!(f.companion_rows(), 1);
 }
 
 #[test]

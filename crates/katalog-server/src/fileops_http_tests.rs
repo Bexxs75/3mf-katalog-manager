@@ -956,7 +956,7 @@ async fn batch_trash_reports_has_companions_per_item_and_empty_trash_skips_them(
     // A trash entry with companions (e.g. trashed on the desktop) is neither counted nor offered.
     {
         let c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        c.execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z' WHERE name='blocked.3mf'", []).unwrap();
+        c.execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path='/elsewhere/blocked.3mf' WHERE name='blocked.3mf'", []).unwrap();
     }
     let summary = value(f.invoke("empty_trash_summary", json!({})).await).await;
     assert_eq!(summary["blockedByCompanions"], 1);
@@ -975,7 +975,7 @@ async fn empty_trash_with_only_blocked_entries_ends_without_token_limit_or_backu
     add_companion(&f, id.parse().unwrap());
     {
         let c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
-        c.execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z'", []).unwrap();
+        c.execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path='/elsewhere/only.3mf'", []).unwrap();
     }
     let summary = value(f.invoke("empty_trash_summary", json!({})).await).await;
     assert_eq!(summary["count"], 0);
