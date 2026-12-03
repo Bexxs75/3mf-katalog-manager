@@ -29,7 +29,8 @@ use tokio::{
 /// the client. Every other I/O failure is a server fault, logged by
 /// `download_failure` and answered with the fixed internal-error code.
 fn io_failure(e: io::Error) -> ReadError {
-    if e.kind() == io::ErrorKind::NotFound {
+    // A parent folder replaced by a file (ENOTDIR) means the same as a missing file.
+    if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) {
         ReadError::coded(ErrorCode::FileNotFound).with_code(read::GeometryErrorCode::NotFound)
     } else {
         ReadError::from(e.to_string()).with_code(read::GeometryErrorCode::Unreadable)
@@ -643,6 +644,14 @@ mod tests {
         let mapped = io_failure(os_error);
         assert_eq!(mapped.message, "fileNotFound");
         assert!(mapped.expected);
+        assert_eq!(mapped.code, Some(read::GeometryErrorCode::NotFound));
+    }
+
+    /// A parent folder that became a file is "not found", not an internal error.
+    #[test]
+    fn a_parent_replaced_by_a_file_is_not_found() {
+        let mapped = io_failure(io::Error::from(io::ErrorKind::NotADirectory));
+        assert_eq!(mapped.message, "fileNotFound");
         assert_eq!(mapped.code, Some(read::GeometryErrorCode::NotFound));
     }
 

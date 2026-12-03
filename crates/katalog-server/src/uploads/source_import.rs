@@ -90,6 +90,8 @@ pub(super) async fn start(app: Arc<App>, session: Session, args: Value) -> Respo
             }
             .into();
             view.kind = match result {
+                // A cancelled run ends in an error inside `run`; the user asked for it, so it is no failure.
+                _ if view.state == "cancelled" => Some("cancelled".into()),
                 Ok(Err(e)) if ErrorCode::ALL.iter().any(|code| code.as_str() == e.message) => {
                     Some(e.message)
                 }

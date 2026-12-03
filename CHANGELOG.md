@@ -9,8 +9,17 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
+### Changed
+
+- Docker web guide and `katalog-server --help`: the image is Debian slim and does have a plain `sh`; the text now says only that it has no curl (the health check is the server binary itself). The password reset note no longer claims that a shell is missing.
+
+- Web import: large models are no longer rejected. The defaults of `KATALOG_IMPORT_MAX_TRIANGLES` and `KATALOG_IMPORT_MAX_VERTICES` rise from 3 000 000 / 2 000 000 to 8 000 000 / 6 000 000 (maxima 20 000 000 / 15 000 000). Measured: 5.7 million triangles take about 383 MB of RAM and 4 seconds; only one import job runs at a time. The Docker guide and the Compose example give the new values and the rule of thumb (about 70 MB per million triangles).
+- The message "exceeds a server limit" (web upload) now names the possible limits and the settings that raise them; the message "too large for the 3D preview" now states the preview limit (3 million triangles, STEP 1.5 million) and that catalog data, import and opening in the slicer are not affected. Four languages.
+
 ### Fixed
 
+- Web: the 3D data of a model answers "file not found" (404) instead of "internal error" (500) when a parent folder of the model file was replaced by a file.
+- Web: a cancelled source-folder import now reports the reason `cancelled` instead of `import_failed`.
 - Docker web guide (reverse proxy): a host name or port missing from `KATALOG_ALLOWED_HOSTS` is answered with 421 "Host not allowed", not with 403 as the guide said; the troubleshooting section now covers this case.
 
 ## [0.19.4] - 2026-11-29
@@ -1018,8 +1027,17 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ## [Unreleased]
 
+### Geändert
+
+- Docker-Web-Anleitung und `katalog-server --help`: Das Image basiert auf Debian slim und hat eine einfache `sh`; der Text sagt jetzt nur noch, dass kein curl enthalten ist (der Health-Check ist das Server-Programm selbst). Der Hinweis zum Passwort-Zurücksetzen behauptet nicht mehr, es fehle eine Shell.
+
+- Web-Import: Große Modelle werden nicht mehr abgelehnt. Die Standardwerte von `KATALOG_IMPORT_MAX_TRIANGLES` und `KATALOG_IMPORT_MAX_VERTICES` steigen von 3 000 000 / 2 000 000 auf 8 000 000 / 6 000 000 (Obergrenzen 20 000 000 / 15 000 000). Gemessen: 5,7 Millionen Dreiecke brauchen etwa 383 MB Arbeitsspeicher und 4 Sekunden; es läuft immer nur ein Import-Job. Docker-Anleitung und Compose-Beispiel nennen die neuen Werte und den Richtwert (etwa 70 MB je Million Dreiecke).
+- Die Meldung „überschreitet ein Serverlimit“ (Web-Upload) nennt jetzt die möglichen Grenzen und die Einstellungen, die sie anheben; die Meldung „zu groß für die 3D-Vorschau“ nennt jetzt die Vorschau-Grenze (3 Millionen Dreiecke, bei STEP 1,5 Millionen) und dass Katalogdaten, Import und Öffnen im Slicer davon nicht betroffen sind. In vier Sprachen.
+
 ### Behoben
 
+- Web: Die 3D-Daten eines Modells antworten mit „Datei nicht gefunden“ (404) statt „interner Fehler“ (500), wenn ein Elternordner der Modelldatei durch eine Datei ersetzt wurde.
+- Web: Ein abgebrochener Quellordner-Import meldet jetzt den Grund `cancelled` statt `import_failed`.
 - Docker-Web-Anleitung (Reverse-Proxy): Fehlt ein Hostname oder Port in `KATALOG_ALLOWED_HOSTS`, antwortet der Server mit 421 „Host nicht zugelassen“, nicht wie dort beschrieben mit 403; die Fehlersuche nennt diesen Fall jetzt.
 
 ## [0.19.4] - 2026-11-29
