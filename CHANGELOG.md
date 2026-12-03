@@ -22,8 +22,6 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Web: a cancelled source-folder import now reports the reason `cancelled` instead of `import_failed`.
 - "Remove from catalog" (models, selection, folder) can now be undone (issue #104): the entries go to the trash for 7 days without a file copy, with their tags, collections, print log and bundle membership. "Undo" in the notice, "Restore" and "Restore all" bring them back; a removed folder comes back with its folder rows. The files on disk stay untouched, and "Delete permanently" or the 7-day clean-up only drop the catalog entry ("Permanently drop from the catalog (file stays on disk)"); the trash marks such entries. Adding the same file again restores the entry instead of reporting a duplicate. The catalog backup before large removals stays. The catalog reset and the folder removal of the web server stay final (the web dialog says so).
 - Web server: "Remove from catalog" for models follows the same rule (entry in the trash, restorable); an upload removed that way is offered again under "Pending uploads".
-
-### Fixed
 - After "Remove from catalog" the remaining cards get their preview pictures asked for again once the catalog has reloaded (issue #103, precaution; the cause was not reproduced).
 - Docker web guide (reverse proxy): a host name or port missing from `KATALOG_ALLOWED_HOSTS` is answered with 421 "Host not allowed", not with 403 as the guide said; the troubleshooting section now covers this case.
 
@@ -1045,8 +1043,6 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Web: Ein abgebrochener Quellordner-Import meldet jetzt den Grund `cancelled` statt `import_failed`.
 - „Aus Katalog entfernen“ (Modelle, Auswahl, Ordner) lässt sich jetzt rückgängig machen (Issue #104): Die Einträge liegen 7 Tage im Papierkorb, ohne Dateikopie und mit ihren Tags, Sammlungen, dem Druckprotokoll und der Bündelzugehörigkeit. „Rückgängig“ in der Einblendung, „Wiederherstellen“ und „Alle wiederherstellen“ holen sie zurück; ein entfernter Ordner kommt mit seinen Ordnerzeilen wieder. Die Dateien auf der Festplatte bleiben unangetastet, und „Endgültig löschen“ oder das Abräumen nach 7 Tagen streichen nur den Katalogeintrag („Endgültig aus dem Katalog streichen (Datei bleibt auf der Platte)“); der Papierkorb kennzeichnet solche Einträge. Wird dieselbe Datei erneut hinzugefügt, wird der Eintrag wiederhergestellt statt als Duplikat gemeldet. Die Katalogsicherung vor großen Entfernungen bleibt. Der Katalog-Reset und das Ordner-Entfernen des Webservers bleiben endgültig (der Web-Dialog sagt das).
 - Webserver: „Aus Katalog entfernen“ für Modelle folgt derselben Regel (Eintrag im Papierkorb, wiederherstellbar); ein so entfernter Upload wird unter „Offene Uploads“ wieder angeboten.
-
-### Behoben
 - Nach „Aus Katalog entfernen“ werden die Vorschaubilder der übrigen Karten erneut angefordert, sobald der Katalog neu geladen ist (Issue #103, vorsorglich; die Ursache wurde nicht nachgestellt).
 - Docker-Web-Anleitung (Reverse-Proxy): Fehlt ein Hostname oder Port in `KATALOG_ALLOWED_HOSTS`, antwortet der Server mit 421 „Host nicht zugelassen“, nicht wie dort beschrieben mit 403; die Fehlersuche nennt diesen Fall jetzt.
 
