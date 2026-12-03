@@ -3165,6 +3165,7 @@ export interface Translations {
   splitRebateHint: string;
   splitWarnRebateSkipped: string;
   splitWarnAccessUnchecked: string;
+  splitWarnRebateClearanceReduced: string;
   splitConnectionResult: string;
   splitRebateTooThin: string;
   splitRebateNoAccessA: string;

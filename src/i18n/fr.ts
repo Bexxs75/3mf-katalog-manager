@@ -3123,6 +3123,7 @@ export const fr: Translations = {
   splitRebateHint: "Insérer depuis l’intérieur et coller si nécessaire. La lèvre retient la pièce vers l’extérieur. Vérifier l’impression et la tenue sur une pièce imprimée.",
   splitWarnRebateSkipped: "La géométrie de la feuillure n’a pas pu être appliquée. L’îlot concerné est inchangé.",
   splitWarnAccessUnchecked: "L’accès n’a pas été vérifié. Avant l’impression, vérifier que la pièce peut être montée depuis l’intérieur.",
+  splitWarnRebateClearanceReduced: "Le jeu axial de la feuillure intérieure a dû être réduit selon l’épaisseur de paroi mesurée et est inférieur à la valeur réglée (au moins 0,05 mm). La pièce y est plus serrée.",
   splitConnectionResult: "Îlots : {peg} avec tenons · {rebate} avec feuillure · {none} sans assemblage",
   splitRebateTooThin: "Paroi trop fine pour la lèvre et la bride",
   splitRebateNoAccessA: "Approche finale bloquée (a)",

@@ -3123,6 +3123,7 @@ export const en: Translations = {
   splitRebateHint: "Insert from inside and glue if needed. The lip retains the insert outwards. Printability and retention need a physical print test.",
   splitWarnRebateSkipped: "The rebate geometry could not be applied. The affected island was left unchanged.",
   splitWarnAccessUnchecked: "Access was not checked. Before printing, check that the insert can be fitted from inside.",
+  splitWarnRebateClearanceReduced: "The axial play of the inner rebate had to be reduced to fit the measured wall thickness and is smaller than set (at least 0.05 mm). The insert fits tighter there.",
   splitConnectionResult: "Islands: {peg} with pegs · {rebate} with rebates · {none} without a connection",
   splitRebateTooThin: "Wall too thin for lip and flange",
   splitRebateNoAccessA: "Final approach blocked (a)",

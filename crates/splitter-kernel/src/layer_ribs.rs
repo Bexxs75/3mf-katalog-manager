@@ -263,6 +263,7 @@ pub(super) fn build(
             base: current_base,
             island: current_island,
             reserved,
+            clearance_reduced: false,
         },
         accepted.len(),
     )))

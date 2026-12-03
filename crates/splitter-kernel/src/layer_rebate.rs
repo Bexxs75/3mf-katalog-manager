@@ -374,6 +374,8 @@ pub(super) struct Built {
     pub(super) base: Manifold,
     pub(super) island: Manifold,
     pub(super) reserved: Manifold,
+    /// The axial play had to be reduced to fit the measured wall (rebate only).
+    pub(super) clearance_reduced: bool,
 }
 
 /// Enclose the *played* pocket, including its direction-cluster and simplification
@@ -465,6 +467,8 @@ fn build(
     } else {
         cfg.rebate_clearance_mm
     };
+    // Reported as a warning: the fit is tighter than requested (FALZ-002).
+    let clearance_reduced = axial < cfg.rebate_clearance_mm - 1e-9;
     let top = lip + axial;
     let bottom = top + lip;
     let mut accepted = Vec::new();
@@ -613,6 +617,7 @@ fn build(
         base: next_base,
         island: next_island,
         reserved,
+        clearance_reduced,
     }))
 }
 
@@ -719,6 +724,7 @@ pub(super) fn connect(
                             base: b,
                             island: body,
                             reserved: feature,
+                            clearance_reduced: false,
                         });
                     }
                 }
@@ -758,7 +764,15 @@ pub(super) fn connect(
                         kind = "rib";
                         placed = count;
                     }
-                    Err(reason) => return Ok((None, "none", 0, diagnostic, Some(reason))),
+                    // An access refusal of the rebate explains the assembly obstacle better than
+                    // the rib reason, so keep it when no fallback succeeds.
+                    Err(reason) => {
+                        let reason = match fallback_reason {
+                            Some(r @ ("no_access_a" | "no_access_b")) => r,
+                            _ => reason,
+                        };
+                        return Ok((None, "none", 0, diagnostic, Some(reason)));
+                    }
                 }
             }
             let Some(built) = built else {
@@ -892,6 +906,11 @@ pub(super) fn connect(
                     });
                     if kind == "rebate" {
                         split.rebates_placed += 1;
+                        if built.clearance_reduced {
+                            split
+                                .connection_warnings
+                                .push(("rebate_clearance_reduced", "wall_tolerance"));
+                        }
                         if mode == Connection::Rebate {
                             split
                                 .connection_warnings
@@ -1127,15 +1146,38 @@ mod tests {
     }
 
     #[test]
+    fn reduced_axial_play_is_reported_and_never_goes_below_half_a_tenth() {
+        // FALZ-002: a wall a few hundredths under 2 * lip + play still takes a rebate, with the
+        // play reduced to what is left; the result must say so. A nominal wall does not.
+        let reduced = |wall: f64| {
+            let split = split_color_layers(&house(false, wall), &config(Connection::Rebate)).unwrap();
+            let warned = split
+                .connection_warnings
+                .iter()
+                .any(|w| w.0 == "rebate_clearance_reduced");
+            (split.rebates_placed, warned)
+        };
+        assert_eq!(reduced(1.7), (1, false));
+        let (placed, warned) = reduced(1.66);
+        assert!(placed > 0 && warned);
+        assert_eq!(reduced(1.64).0, 0);
+    }
+
+    #[test]
     fn closed_thin_house_rejects_access_but_forced_rebate_checks_material() {
         let mesh = house(true, 1.7);
         let automatic = split_color_layers(&mesh, &config(Connection::Auto)).unwrap();
         assert_eq!(automatic.pegs_placed, 0);
         assert_eq!(automatic.rebates_placed, 0);
-        assert!(automatic
-            .connection_by_island
-            .iter()
-            .any(|c| c.reason == Some("rib_no_wall")));
+        // The rebate's access refusal explains the obstacle; it is not replaced by the rib reason.
+        assert!(
+            automatic
+                .connection_by_island
+                .iter()
+                .any(|c| c.reason == Some("no_access") && c.access_check == Some("b")),
+            "{:?}",
+            automatic.connection_by_island
+        );
         let forced = split_color_layers(&mesh, &config(Connection::Rebate)).unwrap();
         assert!(
             forced.rebates_placed > 0,
@@ -1252,7 +1294,7 @@ mod tests {
             split
                 .connection_by_island
                 .iter()
-                .filter(|c| c.reason == Some("rib_no_wall"))
+                .filter(|c| c.reason == Some("no_access"))
                 .count(),
             1
         );

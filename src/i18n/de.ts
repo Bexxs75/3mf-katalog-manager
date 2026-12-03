@@ -3123,6 +3123,7 @@ export const de: Translations = {
   splitRebateHint: "Von innen einsetzen und bei Bedarf verkleben. Die Lippe hält nach außen. Druckbarkeit und Halt müssen am echten Druck geprüft werden.",
   splitWarnRebateSkipped: "Die Falz-Geometrie konnte nicht übernommen werden. Die betroffene Insel blieb unverändert.",
   splitWarnAccessUnchecked: "Der Zugang wurde nicht geprüft. Vor dem Druck prüfen, ob der Einsatz von innen montiert werden kann.",
+  splitWarnRebateClearanceReduced: "Das axiale Spiel des Innenfalzes musste an die gemessene Wandstärke angepasst werden und ist kleiner als eingestellt (mindestens 0,05 mm). Der Einsatz sitzt dort enger.",
   splitConnectionResult: "Inseln: {peg} mit Zapfen · {rebate} mit Innenfalz · {none} ohne Verbindung",
   splitRebateTooThin: "Wand zu dünn für Lippe und Flansch",
   splitRebateNoAccessA: "Kein freier Endanlauf (a)",

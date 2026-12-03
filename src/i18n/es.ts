@@ -3123,6 +3123,7 @@ export const es: Translations = {
   splitRebateHint: "Insertar desde dentro y pegar si es necesario. El labio retiene la pieza hacia fuera. Comprobar la impresión y la sujeción con una pieza impresa.",
   splitWarnRebateSkipped: "No se pudo aplicar la geometría del rebaje. La isla afectada no ha cambiado.",
   splitWarnAccessUnchecked: "No se ha comprobado el acceso. Antes de imprimir, comprobar que la pieza puede montarse desde dentro.",
+  splitWarnRebateClearanceReduced: "El juego axial del rebaje interior tuvo que reducirse según el grosor de pared medido y es menor que el ajustado (al menos 0,05 mm). La pieza queda más ajustada.",
   splitConnectionResult: "Islas: {peg} con espigas · {rebate} con rebaje · {none} sin unión",
   splitRebateTooThin: "Pared demasiado fina para el labio y la pestaña",
   splitRebateNoAccessA: "Aproximación final bloqueada (a)",

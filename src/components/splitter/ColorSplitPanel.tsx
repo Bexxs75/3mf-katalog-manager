@@ -16,6 +16,7 @@ const warningTexts: Record<string, TextKey> = {
   glue_recommended: 'splitWarnGlueRecommended',
   pegs_skipped: 'splitWarnPegsSkipped',
   rebate_skipped: 'splitWarnRebateSkipped', access_unchecked: 'splitWarnAccessUnchecked',
+  rebate_clearance_reduced: 'splitWarnRebateClearanceReduced',
   clearance_skipped: 'splitWarnClearanceSkipped',
   mixed_parts: 'splitWarnMixed', unsplit_component: 'splitWarnMixed', flat_parts_dropped: 'splitWarnFlatDropped',
   empty_shells_dropped: 'splitWarnEmptyDropped', inlay_refused: 'splitWarnInlayRefused',
