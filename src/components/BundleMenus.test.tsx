@@ -82,9 +82,42 @@ describe('bundle card context menu', () => {
     expect(onMove).toHaveBeenCalledOnce();
   });
 
+  it('adds the members to a chosen collection and closes', async () => {
+    const onCollection = vi.fn(async () => {});
+    const onClose = vi.fn();
+    menu({ onClose, organize: { collections: [{ id: 'c1', name: 'Garten' }, { id: 'c2', name: 'Winter' }], onCollection, onLicense: vi.fn(async () => {}) } } as never);
+    fireEvent.click(screen.getByRole('button', { name: de.addToCollectionLabel }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Winter' })); });
+    expect(onCollection).toHaveBeenCalledWith('c2');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('shows a failure of the collection step without closing, and opens the license editor', async () => {
+    const onCollection = vi.fn(async () => { throw new Error('boom'); });
+    const onClose = vi.fn();
+    menu({ onClose, organize: { collections: [{ id: 'c1', name: 'Garten' }], onCollection, onLicense: vi.fn(async () => {}) } } as never);
+    fireEvent.click(screen.getByRole('button', { name: de.addToCollectionLabel }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Garten' })); });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: de.cancel }));
+    fireEvent.click(screen.getByRole('button', { name: de.licenseSet }));
+    expect(screen.getByRole('button', { name: de.licenseSave })).toBeInTheDocument();
+  });
+
+  it('offers no collection entry without collections and none of the new entries without the organize actions', () => {
+    menu();
+    expect(screen.queryByRole('button', { name: de.addToCollectionLabel })).toBeNull();
+    expect(screen.queryByRole('button', { name: de.licenseSet })).toBeNull();
+    cleanup();
+    menu({ organize: { collections: [], onCollection: vi.fn(), onLicense: vi.fn() } } as never);
+    expect(screen.queryByRole('button', { name: de.addToCollectionLabel })).toBeNull();
+    expect(screen.getByRole('button', { name: de.licenseSet })).toBeInTheDocument();
+  });
+
   it('says when the move covers a larger selection and keeps quiet otherwise', () => {
     menu({ onMove: vi.fn(), selectionCount: 5 } as never);
-    expect(screen.getByText('Verschieben gilt für alle 5 markierten Modelle.')).toBeInTheDocument();
+    expect(screen.getByText('Verschieben, Sammlung und Lizenz gelten für alle 5 markierten Modelle.')).toBeInTheDocument();
     cleanup();
     menu({ onMove: vi.fn() } as never);
     expect(screen.queryByText(/markierten Modelle/)).toBeNull();

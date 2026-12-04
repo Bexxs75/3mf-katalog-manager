@@ -52,6 +52,7 @@ beforeEach(() => {
     const value = command === 'list_file_summaries' ? models.map(makeModelFileSummary)
       : command === 'list_files_by_ids' ? (args.ids.length === 1 ? [] : models.filter(m => args.ids.includes(m.id)))
       : command === 'list_bundles' ? [harbour, lighthouse]
+      : command === 'list_collections' ? [{ id: 'c1', name: 'Garten', modelCount: 0 }]
       : command === 'list_folders' ? [makeFolder({ id: 'root', name: 'Web folder' }), makeFolder({ id: 'dest', name: 'Target folder' })]
       : command === 'empty_trash_summary' ? { count: 0, bytes: 0 }
       : command === 'get_app_version' ? '0.1.0' : ['has_step_preview', 'is_preview_build'].includes(command) ? false : command === 'list_all_file_tags' ? {} : [];
@@ -90,7 +91,7 @@ it('moves two marked bundles together from the menu of one of their cards', asyn
   await start(true);
   await mark('b1'); await mark('b2');
   await act(async () => { fireEvent.contextMenu(card('b1')); });
-  expect(screen.getByText('Verschieben gilt für alle 4 markierten Modelle.')).toBeInTheDocument();
+  expect(screen.getByText('Verschieben, Sammlung und Lizenz gelten für alle 4 markierten Modelle.')).toBeInTheDocument();
   await click(screen.getByRole('button', { name: de.moveContextLabel }));
   await moveInto(await screen.findByRole('dialog'));
   await waitFor(() => expect(called('move_files_to_folder')).toEqual([{ folderId: 'dest', fileIds: ['1', '2', '4', '5'] }]));
@@ -107,4 +108,22 @@ it('moves a bundle with a marked single file together, and only its own members 
   // A card outside the selection acts on its own members.
   await act(async () => { fireEvent.contextMenu(card('b1')); });
   expect(screen.queryByText(/markierten Modelle/)).toBeNull();
+});
+
+it('adds all members of a bundle and the rest of the selection to a collection from the card menu', async () => {
+  await start(true);
+  await mark('b1'); await mark('b2');
+  await act(async () => { fireEvent.contextMenu(card('b2')); });
+  await click(screen.getByRole('button', { name: de.addToCollectionLabel }));
+  await click(await screen.findByRole('button', { name: 'Garten' }));
+  await waitFor(() => expect(called('add_files_to_collection')).toEqual(
+    ['1', '2', '4', '5'].map(id => ({ collectionId: 'c1', fileIds: [id] }))));
+});
+
+it('adds the members of a single unmarked bundle card to a collection', async () => {
+  await start(true);
+  await act(async () => { fireEvent.contextMenu(card('b1')); });
+  await click(screen.getByRole('button', { name: de.addToCollectionLabel }));
+  await click(await screen.findByRole('button', { name: 'Garten' }));
+  await waitFor(() => expect(called('add_files_to_collection')).toEqual(['1', '2'].map(id => ({ collectionId: 'c1', fileIds: [id] }))));
 });

@@ -31,6 +31,7 @@ const bundle = (id: string, name: string, ids: string[]) => ({
 const bundles = [bundle('b1', 'Hafen', ['1', '2']), bundle('b2', 'Turm', ['4', '5'])];
 const moveCalls = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'move_files_to_folder')
   .map(([, args]) => { const { fileIds, folderId } = args as { fileIds: string[]; folderId: string }; return { fileIds: [...fileIds].sort(), folderId }; });
+const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === command).map(([, args]) => args);
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
@@ -50,6 +51,7 @@ beforeEach(() => {
     if (cmd === 'list_files_by_ids') return models.filter(m => (args as { ids: string[] }).ids.includes(m.id));
     if (cmd === 'list_folders') return folders;
     if (cmd === 'list_bundles') return bundles;
+    if (cmd === 'list_collections') return [{ id: 'c1', name: 'Garten', modelCount: 0 }];
     if (cmd === 'list_all_file_tags') return {};
     if (cmd === 'move_files_to_folder') return (args as { fileIds: string[] }).fileIds.map(id => ({ id, status: 'moved', fromFolderId: 'from', fromPath: '/old/Eingang' }));
     return [];
@@ -91,4 +93,23 @@ it('moves the whole selection from the menu of a marked bundle card and only its
   expect(screen.queryByText(/markierten Modelle/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: de.moveContextLabel }));
   expect(await screen.findByRole('dialog', { name: '2 Modelle verschieben nach …' })).toBeVisible();
+});
+
+it('puts every file of a bundle and of the rest of the selection into a collection from the card menu', async () => {
+  await start();
+  mark('b1'); mark('b2');
+  fireEvent.contextMenu(card('b2'));
+  fireEvent.click(screen.getByRole('button', { name: de.addToCollectionLabel }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Garten' }));
+  await waitFor(() => expect(calls('add_files_to_collection')).toEqual([{ collectionId: 'c1', fileIds: ['1', '2', '4', '5'] }]));
+});
+
+it('sets the license for all members of one bundle from its card menu and from the selection bar', async () => {
+  await start();
+  fireEvent.contextMenu(card('b1'));
+  fireEvent.click(screen.getByRole('button', { name: de.licenseSet }));
+  fireEvent.click(screen.getByRole('button', { name: de.licenseSave }));
+  await waitFor(() => expect(calls('set_license').length).toBeGreaterThan(0));
+  const first = calls('set_license')[0] as { fileIds: string[] };
+  expect([...first.fileIds].sort()).toEqual(['1', '2']);
 });

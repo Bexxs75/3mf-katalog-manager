@@ -559,8 +559,8 @@ export default function App() {
   const contextBundleModels = contextBundle
     ? contextBundle.members.flatMap(member => member.inTrash ? [] : store.models.find(model => model.id === member.fileId) ?? [])
     : [];
-  // A bundle card that is part of the selection stands for the whole selection when it moves;
-  // a card outside the selection (or a partly marked one) acts on its own members.
+  // A bundle card that is part of the selection stands for the whole selection when it moves or gets a
+  // collection or license; a card outside the selection (or a partly marked one) acts on its own members.
   const bundleCardSelected = contextBundleModels.length > 0 && contextBundleModels.every(model => bulk.selectedForBulk.has(model.id));
   const bundleMenuModels = contextModel && bundleCardSelected ? contextSelection(store.models, contextModel.id, bulk.selectedForBulk) : contextBundleModels;
   const bundleMenuIds = bundleMenuModels.map(model => model.id);
@@ -1107,6 +1107,11 @@ export default function App() {
               autoMove={contextMenu.initialView === 'move'}
               moveFileIds={web && canManageFiles() ? bundleMenuIds : undefined}
               selectionCount={bundleMenuIds.length > contextBundleModels.length ? bundleMenuIds.length : undefined}
+              organize={{
+                collections: collections.collections,
+                onCollection: id => collections.bulkAddToCollection(bundleMenuIds, id),
+                onLicense: license => store.setModelLicenses(bundleMenuIds, license),
+              }}
               name={contextBundle.name}
               onDelete={() => bundleActions.askDeleteBundle(contextBundle, tileOf(contextModel.id))}
             />
