@@ -371,4 +371,59 @@ mod tests {
         }
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    /// The desktop adapters (file and folder rename, companion carry/undo) reach the disk
+    /// through `RealFs::rename`, which must never replace a target that appears after the
+    /// caller's check, also not in the second step of a case-only rename.
+    #[test]
+    fn the_desktop_adapters_never_replace_a_target_that_appears_meanwhile() {
+        use katalog_core::companion_actions::CompanionFs;
+        use katalog_core::import::rename::set_race_hook;
+        struct Clear;
+        impl Drop for Clear {
+            fn drop(&mut self) {
+                set_race_hook(None);
+            }
+        }
+        let companion = super::super::companions::CompanionFsAdapter(&RealFs);
+        let file = FileRenameFsAdapter(&RealFs);
+        type Rename<'a> = &'a dyn Fn(&Path, &Path) -> io::Result<()>;
+        let adapters: [(&str, Rename); 2] =
+            [("file", &|f, t| file.rename(f, t)), ("companion", &|f, t| companion.rename(f, t))];
+        for (name, rename) in adapters {
+            // (source, target, n-th rename step before which the foreign file appears)
+            for (old_name, new_name, nth) in [("a.3mf", "b.3mf", 1), ("c.3mf", "C.3mf", 2)] {
+                let dir = crate::commands::unique_test_dir(&format!("adapter_no_replace_{name}_{nth}"));
+                let (old, new) = (dir.join(old_name), dir.join(new_name));
+                std::fs::write(&old, b"mine").unwrap();
+                let insensitive = old != new && new.exists();
+                let _clear = Clear;
+                let calls = std::cell::Cell::new(0);
+                let racer = new.clone();
+                set_race_hook(Some(Box::new(move |stage, _| {
+                    if stage == "before-rename-step" {
+                        calls.set(calls.get() + 1);
+                        if calls.get() == nth {
+                            std::fs::write(&racer, b"someone else").unwrap();
+                        }
+                    }
+                })));
+                let result = rename(&old, &new);
+                set_race_hook(None);
+                let error = result.unwrap_err();
+                if insensitive {
+                    // The foreign file takes the only name the source had: the data stays in the
+                    // intermediate file, which the error names.
+                    assert!(error.to_string().contains("Rollback fehlgeschlagen"), "{name}: {error}");
+                } else {
+                    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists, "{name} {new_name}: {error}");
+                    assert_eq!(std::fs::read(&old).unwrap(), b"mine", "{name} {new_name}: the source stays");
+                    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+                    assert_eq!(left.len(), 2, "{name} {new_name}: no intermediate file is left: {left:?}");
+                }
+                assert_eq!(std::fs::read(&new).unwrap(), b"someone else", "{name} {new_name}: the foreign file is untouched");
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        }
+    }
 }

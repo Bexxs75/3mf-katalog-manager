@@ -69,16 +69,22 @@ impl FileRenameFs for StdFileRenameFs {
 
 /// `std::fs::rename` that never replaces an existing target: a name that is taken (also one that
 /// appeared after the caller's own check) fails with `AlreadyExists` and changes nothing.
-/// Linux: `renameat2(RENAME_NOREPLACE)`; macOS: `renamex_np(RENAME_EXCL)`; both are atomic. A
-/// file system without the flag (EINVAL/ENOTSUP/ENOSYS) and every other platform use
+/// Linux: `renameat2(RENAME_NOREPLACE)`; macOS: `renamex_np(RENAME_EXCL)`; Windows:
+/// `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`; all atomic. A file system without the flag
+/// (EINVAL/ENOTSUP/ENOSYS), a Windows path the call cannot take and every other platform use
 /// [`rename_no_replace_fallback`].
+///
+/// A case-only change (`foo` -> `Foo`) always takes two exclusive steps over a free intermediate
+/// name ([`rename_via_intermediate`]): on a case-insensitive volume the new spelling is the entry
+/// itself and an exclusive call would refuse it, and on a case-sensitive volume `Foo` is just
+/// another name that must not be replaced. There is no "same entry, so replace" shortcut: any
+/// identity check before a replacing rename leaves a window in which `Foo` can become foreign.
 pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
-    crate::import::rename::race_point("before-rename-step", to);
-    // On a case-insensitive volume the new spelling of the same entry "exists" already; a plain
-    // rename only changes the letter case and replaces nobody.
-    if is_same_entry_other_case(from, to) {
-        return std::fs::rename(from, to);
+    if is_case_only(from, to) {
+        // Neither step is case-only (the intermediate name has a suffix), so this does not recurse.
+        return rename_via_intermediate(&StdFileRenameFs, from, to, rename_no_replace);
     }
+    crate::import::rename::race_point("before-rename-step", to);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         match rename_excl_syscall(from, to) {
@@ -86,32 +92,41 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
             result => return result,
         }
     }
+    #[cfg(windows)]
+    {
+        // ERROR_PATH_NOT_FOUND / ERROR_FILENAME_EXCED_RANGE: a path beyond MAX_PATH, which the
+        // plain call cannot take (std adds the long-path prefix itself).
+        match windows_move_no_replace(from, to) {
+            Err(e) if matches!(e.raw_os_error(), Some(3 | 206)) => {}
+            result => return result,
+        }
+    }
     rename_no_replace_fallback(from, to)
 }
 
-/// `to` is `from` under another letter case (same folder, one directory entry matches the name,
-/// both resolve to the same file system object). A distinct entry, a hard link or a symlink with
-/// the other spelling on a case-sensitive volume is not the same entry.
-fn is_same_entry_other_case(from: &Path, to: &Path) -> bool {
-    if !is_case_only(from, to) {
-        return false;
+#[cfg(windows)]
+fn windows_move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
     }
-    let (Some(dir), Some(name)) = (from.parent(), from.file_name().and_then(|n| n.to_str())) else { return false };
-    let expected = normalized_lowercase(name);
-    let Ok(entries) = std::fs::read_dir(dir) else { return false };
-    let matches = entries.flatten().filter(|e| e.file_name().to_str().is_some_and(|n| normalized_lowercase(n) == expected)).count();
-    if matches != 1 {
-        return false;
-    }
-    let (Ok(from_meta), Ok(to_meta)) = (std::fs::symlink_metadata(from), std::fs::symlink_metadata(to)) else { return false };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        from_meta.dev() == to_meta.dev() && from_meta.ino() == to_meta.ino()
-    }
-    #[cfg(not(unix))]
-    {
-        from_meta.file_type() == to_meta.file_type() && matches!((std::fs::canonicalize(from), std::fs::canonicalize(to)), (Ok(a), Ok(b)) if a == b)
+    let wide = |p: &Path| -> io::Result<Vec<u16>> {
+        let mut w: Vec<u16> = p.as_os_str().encode_wide().collect();
+        if w.contains(&0) {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
+        w.push(0);
+        Ok(w)
+    };
+    let (from, to) = (wide(from)?, wide(to)?);
+    // Flags 0: no MOVEFILE_REPLACE_EXISTING (a taken name fails with ERROR_ALREADY_EXISTS /
+    // ERROR_FILE_EXISTS = `AlreadyExists`) and no MOVEFILE_COPY_ALLOWED (same volume only).
+    // SAFETY: both pointers are valid NUL-terminated UTF-16 strings for the duration of the call.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
     }
 }
 
@@ -133,7 +148,8 @@ fn rename_excl_syscall(from: &Path, to: &Path) -> io::Result<()> {
 /// `AlreadyExists` if the name is taken) and the old name removed afterwards; a failing removal
 /// takes the new name away again. Directories, symlinks and links the file system refuses
 /// (shortcut: no atomic primitive there) get a check followed by `std::fs::rename`; a name that
-/// appears in between is replaced on Linux/macOS (a file) or refused by the OS (a folder).
+/// appears in between is replaced on Linux/macOS (a file) or refused by the OS (a folder). Only
+/// file systems without the exclusive flag and Windows paths beyond MAX_PATH get here.
 pub fn rename_no_replace_fallback(from: &Path, to: &Path) -> io::Result<()> {
     if std::fs::symlink_metadata(from).is_ok_and(|m| m.file_type().is_file()) {
         match std::fs::hard_link(from, to) {
@@ -897,19 +913,74 @@ mod tests {
     }
 
     #[test]
-    fn a_case_only_rename_of_the_same_entry_is_allowed_and_a_distinct_spelling_is_not_replaced() {
+    fn a_case_only_rename_of_the_same_entry_works_and_a_distinct_spelling_is_not_replaced() {
         let fx = Fx::new("same_entry");
         let (old, other) = (fx.root.join("x"), fx.root.join("X"));
         std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("keep.txt"), b"mine").unwrap();
         let insensitive = other.exists();
-        if insensitive {
-            rename_no_replace(&old, &other).unwrap();
-            assert_eq!(fx.names(), ["X"]);
-        } else {
-            std::fs::create_dir(&other).unwrap();
-            let e = rename_no_replace(&old, &other).unwrap_err();
+        // The companion folder case (`foo_extras` -> `Foo_extras`): on a case-insensitive volume
+        // the new spelling is the folder itself and must not count as taken.
+        rename_no_replace(&old, &other).unwrap();
+        assert_eq!(fx.names(), ["X"]);
+        assert_eq!(std::fs::read(other.join("keep.txt")).unwrap(), b"mine");
+        if !insensitive {
+            // A distinct `x` next to `X`: the rename back is refused, both stay as they are.
+            std::fs::create_dir(&old).unwrap();
+            let e = rename_no_replace(&other, &old).unwrap_err();
             assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
             assert_eq!(fx.names(), ["X", "x"]);
+            assert_eq!(std::fs::read(other.join("keep.txt")).unwrap(), b"mine");
+            assert!(std::fs::read_dir(&old).unwrap().next().is_none());
+        }
+    }
+
+    /// A case-only rename has no "same entry, so replace" shortcut. Whatever appears under
+    /// the new spelling while the rename runs (a hard-link alias of the source on a case-sensitive
+    /// volume, or a foreign file) is never replaced.
+    #[test]
+    fn a_case_only_rename_never_replaces_an_alias_or_a_foreign_file_that_appears_meanwhile() {
+        for (tag, nth) in [("alias", 1), ("foreign", 2)] {
+            let fx = Fx::new(&format!("case_race_{tag}"));
+            let (_, old) = fx.model("foo.3mf");
+            let new = fx.root.join("Foo.3mf");
+            let insensitive = new.exists();
+            let (source, target) = (old.clone(), new.clone());
+            // Step 1 (nth 1) moves `foo.3mf` to the intermediate name, step 2 (nth 2) moves it to
+            // `Foo.3mf`. "alias": before step 1 another program makes `Foo.3mf` a hard link of
+            // `foo.3mf` (same inode). "foreign": before step 2 a foreign file takes `Foo.3mf`.
+            let result = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let out = result.clone();
+            with_race(nth, move |_| {
+                let made = if nth == 1 { std::fs::hard_link(&source, &target) } else { std::fs::write(&target, b"someone else") };
+                *out.borrow_mut() = Some(made.is_ok());
+            }, || {
+                let r = rename_no_replace(&old, &new);
+                if insensitive {
+                    // The hard link cannot be made (the name is the file itself); the foreign
+                    // write lands on the file under the only name it has left.
+                    if tag == "alias" {
+                        r.unwrap();
+                    } else {
+                        assert!(r.unwrap_err().to_string().contains("Rollback fehlgeschlagen"));
+                    }
+                } else {
+                    assert_eq!(r.unwrap_err().kind(), io::ErrorKind::AlreadyExists, "{tag}");
+                }
+            });
+            if insensitive {
+                continue;
+            }
+            assert_eq!(*result.borrow(), Some(true), "{tag}: the racing entry was created");
+            assert_eq!(fx.names(), ["Foo.3mf", "foo.3mf"], "{tag}: no intermediate file is left behind");
+            assert_eq!(std::fs::read(&old).unwrap(), b"model", "{tag}");
+            let expected: &[u8] = if tag == "alias" { b"model" } else { b"someone else" };
+            assert_eq!(std::fs::read(&new).unwrap(), expected, "{tag}: the racing entry is untouched");
+            #[cfg(unix)]
+            if tag == "alias" {
+                use std::os::unix::fs::MetadataExt;
+                assert_eq!(std::fs::metadata(&new).unwrap().nlink(), 2, "the alias still links the original");
+            }
         }
     }
 }
