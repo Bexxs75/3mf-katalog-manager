@@ -93,7 +93,9 @@ export function MoveToast({ from, to, error = false, unexpected = false, failure
     return () => clearTimeout(timer);
   }, [from, to, error, failure, collection, blocked, batch, trashed, undo, duration, onDone]);
 
-  const reasonText = (reason?: string, failure?: AppError) => failure ? displayName(formatError(failure))
+  const reasonText = (reason?: string, failure?: AppError, restoring = false) => failure ? displayName(formatError(failure))
+    // Restoring reads the trash, so "missing on disk" would send the user to the wrong place.
+    : restoring && reason === 'source_missing' ? t('restoreReasonSourceMissing')
     : reason ? (REASONS[reason] ? t(REASONS[reason]) : reason) : t('moveReasonError');
   const withCount = (text: string, count: number) => formatCount({ one: text, other: text }, count);
   const fill = (text: string, values: Record<string, string>) =>
@@ -119,12 +121,12 @@ export function MoveToast({ from, to, error = false, unexpected = false, failure
     if (undo.kind === 'restore') {
       const done = undo.count ?? 0;
       // "Restore all" is no undo: its notice must not say "Undo" either.
-      const partialKey = undo.fromTrashView ? 'restoreAllPartial' : 'undoFilesPartial';
+      const partialKey = undo.fromTrashView ? 'restoreAllPartial' : 'undoRestorePartial';
       const failedKey = undo.fromTrashView ? 'restoreAllFailed' : 'undoFailed';
       const parts = [undo.ok ? formatCount(t('undoDoneRestore'), done)
         : done > 0
-          ? fill(t(partialKey), { done: String(done), total: String(undo.total ?? 0), reason: reasonText(undo.reason, undo.failure) })
-          : fill(t(failedKey), { reason: reasonText(undo.reason, undo.failure) })];
+          ? fill(t(partialKey), { done: String(done), total: String(undo.total ?? 0), reason: reasonText(undo.reason, undo.failure, true) })
+          : fill(t(failedKey), { reason: reasonText(undo.reason, undo.failure, true) })];
       // Said so nobody looks for the old name, or misses a picture that stayed behind.
       if (undo.renamed) parts.push(formatCount(t('undoRestoreRenamed'), undo.renamed));
       if (undo.companionsKept) parts.push(formatCount(t('undoRestoreCompanionsKept'), undo.companionsKept));

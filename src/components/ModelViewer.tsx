@@ -154,7 +154,7 @@ function fitViewer(ctx: ViewerContext) {
   ctx.floor.visible = true;
 }
 
-export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourceId, needsSnapshot, onSnapshotCaptured, onError, onContextLost, showRotationControls, model, onOpenInSlicer, onRemoveFromCatalog }: Props) {
+export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourceId, needsSnapshot, onSnapshotCaptured, onError, onContextLost, showRotationControls, model, onOpenInSlicer, onRemoveFromCatalog, inTrash }: Props) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<ViewerContext | null>(null);
@@ -594,7 +594,7 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
         </div>
       )}
       {status === 'error' && <ViewerErrorCard key={fileId} error={error} noWebGL={noWebGL} compact={compact}
-        model={model} onOpenInSlicer={onOpenInSlicer} onRemoveFromCatalog={onRemoveFromCatalog} />}
+        model={model} onOpenInSlicer={onOpenInSlicer} onRemoveFromCatalog={onRemoveFromCatalog} inTrash={inTrash} />}
       {showRotationControls && status === 'ready' && <>
         <button className={`viewer-pill absolute top-3 left-3 ${compact ? 'viewer-icon' : ''}`} aria-label={t('viewerReset')} title={t('viewerReset')}
           onClick={() => { setAutoRotating(false); fit(); }}>{compact ? <Icon name="reset-view" size={16} /> : t('viewerReset')}</button>

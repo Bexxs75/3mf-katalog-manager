@@ -528,6 +528,7 @@ export interface Translations {
   viewerReset: string;
   viewerNotFoundTitle: string;
   viewerNotFoundText: string;
+  viewerNotFoundTrashText: string;
   viewerUnreadableTitle: string;
   viewerUnreadableText: string;
   viewerTooLargeTitle: string;
@@ -945,6 +946,8 @@ export interface Translations {
   undoDoneRename: string;
   undoFailed: string;
   undoFilesPartial: string;
+  undoRestorePartial: string;
+  restoreReasonSourceMissing: string;
   restoreAllPartial: string;
   restoreAllFailed: string;
   undoReasonNotInTrash: string;
@@ -1841,6 +1844,7 @@ export interface Translations {
   emptyTrashConfirmQuestion: string;
   restoreLabel: string;
   deletePermanentlyLabel: string;
+  deletePermanentlyQuestion: string;
   trashExpiryHint: string;
 
   collectionsTab: string;
