@@ -129,6 +129,23 @@ it.each([[1, '1 Modell in den Papierkorb verschieben?'], [3, '3 Modelle in den P
   expect(screen.getByText(text)).toBeVisible();
 });
 
+it.each(['confirmDelete', 'confirmRemove'] as const)('the %s confirmation has its own width and unclippable buttons in every language', (view) => {
+  for (const language of ['en', 'es', 'fr'] as const) {
+    localStorage.setItem('3mf-katalog-language', language);
+    const { unmount } = render(<LanguageProvider><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+      onDelete={vi.fn()} onRemove={vi.fn()} inQueue={false} onToggleQueue={() => {}}
+      printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={['1']} currentName="Cube.stl" onRename={async () => {}} initialView={view} /></LanguageProvider>);
+    const buttons = screen.getAllByRole('button');
+    const row = buttons[0].parentElement!;
+    expect(row.className).toContain('flex-wrap');
+    expect(row.parentElement!.className).toMatch(/\bw-\[300px\]/);
+    expect(row.parentElement!.className).toContain('max-w-[calc(100vw-32px)]');
+    for (const button of buttons.slice(0, 2)) expect(button.className).toContain('whitespace-nowrap');
+    unmount();
+  }
+  localStorage.removeItem('3mf-katalog-language');
+});
+
 function renderKeyboardMenu() {
   const onDelete = vi.fn();
   const onRemove = vi.fn().mockResolvedValue(undefined);
