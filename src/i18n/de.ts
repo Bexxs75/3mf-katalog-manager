@@ -1412,6 +1412,7 @@ export const de: Translations = {
   cardMoreTags: { one: "{count} weiterer Tag", other: "{count} weitere Tags" },
   modelListLabel: "Modelle",
   columnSelect: "Auswahl",
+  sectionSelectAll: 'Alle in diesem Ordner markieren',
   selectionAnnounce: { one: "{count} Modell ausgewählt", other: "{count} Modelle ausgewählt" },
   selectionCleared: "Auswahl aufgehoben",
   bundleCollapseToggle: "Bündel als eine Karte zeigen",

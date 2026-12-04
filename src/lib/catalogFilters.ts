@@ -120,3 +120,19 @@ export function selectAllIds(displayed: ReadonlyArray<ModelFile>, scope: SelectA
     && !scope.collectionActive && !scope.toolViewActive;
   return displayed.filter((m) => !plainFolder || m.folderId === scope.activeFolderId).map((m) => m.id);
 }
+
+/** How much of a folder section is marked: none, a part, or every model of it. */
+export function sectionSelectionState(ids: ReadonlyArray<string>, selected: ReadonlySet<string>): 'none' | 'some' | 'all' {
+  const count = ids.filter((id) => selected.has(id)).length;
+  return count === 0 ? 'none' : count === ids.length ? 'all' : 'some';
+}
+
+/**
+ * The models whose mark has to flip for the section header box: all unmarked ones when the
+ * section is not fully marked, otherwise every one of them (a second click clears it).
+ * Models outside `ids` (other sections, subfolders) are never touched.
+ */
+export function sectionToggleIds(ids: ReadonlyArray<string>, selected: ReadonlySet<string>): string[] {
+  const allMarked = ids.length > 0 && ids.every((id) => selected.has(id));
+  return ids.filter((id) => selected.has(id) === allMarked);
+}

@@ -796,6 +796,8 @@ grouped by purpose ("Selection", "Edit", "File away"), and rarely used ones are 
 selection to a folder (see [Moving models and managing folders](#moving-models-and-managing-folders)).
 Screen readers announce the number of selected models.
 
+In the list view every folder section has a box in its header row ("Select all in this folder"). It marks all models of that section, not those of its subfolders; a second click clears them again, and a partial selection shows the box half filled. There is no extra question when marking.
+
 ### Rename with date
 
 "More → Rename with date …" in the selection bar adds a date prefix (`YYYY-MM-DD_HH-MM_`) to the
@@ -2482,6 +2484,8 @@ sind nach Zweck gruppiert („Auswahl“, „Bearbeiten“, „Ablegen“), selt
 „Verschieben …“ verschiebt die Auswahl in einen Ordner (siehe
 [Modelle verschieben und Ordner verwalten](#modelle-verschieben-und-ordner-verwalten)).
 Screenreader nennen die Anzahl der ausgewählten Modelle.
+
+In der Listenansicht hat jeder Ordnerabschnitt in der Kopfzeile ein Kästchen („Alle in diesem Ordner markieren“). Es markiert alle Modelle dieses Abschnitts, nicht die der Unterordner; ein zweiter Klick hebt sie wieder auf, eine teilweise Auswahl zeigt das Kästchen halb gefüllt. Beim Markieren gibt es keine Zusatzfrage.
 
 ### Mit Datum umbenennen
 

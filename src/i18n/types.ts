@@ -1086,6 +1086,7 @@ export interface Translations {
   cardMoreTags: PluralForms;
   modelListLabel: string;
   columnSelect: string;
+  sectionSelectAll: string;
   selectionAnnounce: PluralForms;
   selectionCleared: string;
   bundleCollapseToggle: string;

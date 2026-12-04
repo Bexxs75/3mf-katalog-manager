@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterAndSortModels, selectAllIds, selectQueuedModels } from './catalogFilters';
+import { filterAndSortModels, sectionSelectionState, sectionToggleIds, selectAllIds, selectQueuedModels } from './catalogFilters';
 import { makeModelFile, makeFolder } from '../test/factories';
 
 describe('filterAndSortModels', () => {
@@ -346,5 +346,21 @@ describe('selectAllIds (Strg+A / "Alle auswählen")', () => {
     for (const scope of [{ activeTag: 'red' }, { query: 'x' }, { collectionActive: true }, { toolViewActive: true }]) {
       expect(selectAllIds(models, { ...none, activeFolderId: 'a', ...scope })).toEqual(['1', '2', '3']);
     }
+  });
+});
+
+describe('folder section selection', () => {
+  const ids = ['1', '2', '3'];
+  it('reports none, some and all', () => {
+    expect(sectionSelectionState(ids, new Set())).toBe('none');
+    expect(sectionSelectionState(ids, new Set(['2', 'x']))).toBe('some');
+    expect(sectionSelectionState(ids, new Set(ids))).toBe('all');
+    expect(sectionSelectionState([], new Set(['x']))).toBe('none');
+  });
+  it('flips the unmarked ones, or all of them when the section is full, and never a foreign id', () => {
+    expect(sectionToggleIds(ids, new Set())).toEqual(['1', '2', '3']);
+    expect(sectionToggleIds(ids, new Set(['2', 'x']))).toEqual(['1', '3']);
+    expect(sectionToggleIds(ids, new Set([...ids, 'x']))).toEqual(['1', '2', '3']);
+    expect(sectionToggleIds([], new Set())).toEqual([]);
   });
 });
