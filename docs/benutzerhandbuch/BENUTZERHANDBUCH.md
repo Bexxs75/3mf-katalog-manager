@@ -761,7 +761,7 @@ merged into one last part "Further parts". A file with one body shows no list.
 
 ### More companion formats
 
-Besides pictures, PDF and text, a model can keep FreeCAD (`.fcstd`), OpenSCAD (`.scad`), DXF, CSV, Word (`.docx`) and OpenDocument
+Besides pictures, PDF and text, a model can keep FreeCAD (`.fcstd`), Fusion (`.f3d`), OpenSCAD (`.scad`), DXF, CSV, Word (`.docx`) and OpenDocument
 text (`.odt`) files as [companion files](#companion-files). They are stored and handed back, never opened by the program: the app
 offers "Show in file manager" instead of "Open".
 
@@ -2442,7 +2442,7 @@ Eine Datei mit einem Körper zeigt keine Liste.
 
 ### Weitere Begleitdatei-Formate
 
-Neben Bildern, PDF und Text kann ein Modell auch FreeCAD- (`.fcstd`), OpenSCAD- (`.scad`), DXF-, CSV-, Word- (`.docx`) und
+Neben Bildern, PDF und Text kann ein Modell auch FreeCAD- (`.fcstd`), Fusion- (`.f3d`), OpenSCAD- (`.scad`), DXF-, CSV-, Word- (`.docx`) und
 OpenDocument-Text-Dateien (`.odt`) als [Begleitdateien](#begleitdateien) behalten. Sie werden gespeichert und zurückgegeben, aber nie vom
 Programm geöffnet: Statt „Öffnen“ bietet die App „Im Dateimanager zeigen“ an.
 

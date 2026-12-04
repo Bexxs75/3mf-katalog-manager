@@ -64,7 +64,7 @@ pub fn kind_for_extension(extension: &str) -> Option<CompanionKind> {
         "png" | "jpg" | "jpeg" | "gif" | "webp" => Some(CompanionKind::Image),
         "pdf" => Some(CompanionKind::Pdf),
         "txt" | "md" => Some(CompanionKind::Text),
-        "fcstd" | "scad" | "dxf" | "csv" | "docx" | "odt" => Some(CompanionKind::Other),
+        "fcstd" | "f3d" | "scad" | "dxf" | "csv" | "docx" | "odt" => Some(CompanionKind::Other),
         _ => None,
     }
 }
@@ -72,7 +72,7 @@ pub fn kind_for_extension(extension: &str) -> Option<CompanionKind> {
 /// Every extension that is accepted, in the order the lists in the interface show them. The
 /// frontend keeps a copy; a test compares both against `companion-extensions.json`.
 pub const ALLOWED_EXTENSIONS: &[&str] =
-    &["png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md", "fcstd", "scad", "dxf", "csv", "docx", "odt"];
+    &["png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md", "fcstd", "f3d", "scad", "dxf", "csv", "docx", "odt"];
 
 /// Whether the content of a file with this extension must be valid UTF-8 text without NUL
 /// bytes from its first to its last byte.
@@ -108,7 +108,7 @@ fn content_matches(extension: &str, head: &[u8]) -> bool {
         "pdf" => head.starts_with(b"%PDF-"),
         // A ZIP container. Only the local file header is checked: the files are never
         // unpacked or opened here.
-        "fcstd" | "docx" | "odt" => head.starts_with(b"PK\x03\x04"),
+        "fcstd" | "f3d" | "docx" | "odt" => head.starts_with(b"PK\x03\x04"),
         e if is_text_extension(e) => text_content_ok(head),
         _ => false,
     }
@@ -317,7 +317,7 @@ mod tests {
 
     #[test]
     fn the_formats_for_other_files_need_their_own_signature() {
-        for name in ["m.fcstd", "d.docx", "d.odt", "M.FCStd"] {
+        for name in ["m.fcstd", "m.f3d", "M.F3D", "d.docx", "d.odt", "M.FCStd"] {
             assert_eq!(classify(name, ZIP), Ok(CompanionKind::Other), "{name}");
             assert_eq!(classify(name, b"\x89PNG\r\n\x1a\n"), Err(Refusal::Content), "{name} with a PNG inside");
             assert_eq!(classify(name, b"plain text"), Err(Refusal::Content), "{name} with text inside");
@@ -330,6 +330,8 @@ mod tests {
             assert_eq!(classify(name, &[0xff, 0xfe, b'a']), Err(Refusal::Content), "{name} that is not UTF-8");
         }
         assert_eq!(classify("a.fcstd.exe", ZIP), Err(Refusal::Type), "only the last extension counts");
+        assert_eq!(classify("a.f3d.exe", ZIP), Err(Refusal::Type), "only the last extension counts");
+        assert_eq!(classify("a.f3z", ZIP), Err(Refusal::Type), "the Fusion archive format is not a companion type");
     }
 
     #[test]

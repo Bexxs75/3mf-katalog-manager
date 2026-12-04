@@ -89,7 +89,7 @@ impl CompanionFs for StdCompanionFs {
 /// The user-facing text for a refusal of a type or content.
 pub fn refusal_message(refusal: Refusal) -> &'static str {
     match refusal {
-        Refusal::Type => "Dieser Dateityp ist als Begleitdatei nicht erlaubt. Erlaubt sind Bilder (PNG, JPG, GIF, WebP), PDF, Textdateien (TXT, MD) und weitere Formate (FCStd, SCAD, DXF, CSV, DOCX, ODT).",
+        Refusal::Type => "Dieser Dateityp ist als Begleitdatei nicht erlaubt. Erlaubt sind Bilder (PNG, JPG, GIF, WebP), PDF, Textdateien (TXT, MD) und weitere Formate (FCStd, F3D, SCAD, DXF, CSV, DOCX, ODT).",
         Refusal::Content => "Der Inhalt der Datei passt nicht zu ihrem Dateityp und wird nicht übernommen.",
     }
 }
