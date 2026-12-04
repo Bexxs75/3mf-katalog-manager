@@ -82,6 +82,14 @@ describe('bundle card context menu', () => {
     expect(onMove).toHaveBeenCalledOnce();
   });
 
+  it('says when the move covers a larger selection and keeps quiet otherwise', () => {
+    menu({ onMove: vi.fn(), selectionCount: 5 } as never);
+    expect(screen.getByText('Verschieben gilt für alle 5 markierten Modelle.')).toBeInTheDocument();
+    cleanup();
+    menu({ onMove: vi.fn() } as never);
+    expect(screen.queryByText(/markierten Modelle/)).toBeNull();
+  });
+
   it('runs the action of the clicked entry', () => {
     menu();
     fireEvent.click(screen.getByRole('button', { name: de.bundleDissolve }));

@@ -1442,6 +1442,7 @@ export const en: Translations = {
   bundleFavoriteAll: "Mark all {count} as favorites",
   bundleUnfavoriteAll: "Remove all {count} from favorites",
   bundleMenuLabel: "Bundle actions",
+  bundleMenuSelectionNote: 'Move applies to all {count} selected models.',
   bundleDlgCreateTitle: "Create bundle",
   bundleDlgEditTitle: "Edit bundle",
   bundleDlgAddTitle: "Add to bundle",

@@ -31,6 +31,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Web server: "Remove from catalog" for models follows the same rule (entry in the trash, restorable); an upload removed that way is offered again under "Pending uploads".
 - After "Remove from catalog" the remaining cards get their preview pictures asked for again once the catalog has reloaded (issue #103, precaution; the cause was not reproduced).
 - Docker web guide (reverse proxy): a host name or port missing from `KATALOG_ALLOWED_HOSTS` is answered with 421 "Host not allowed", not with 403 as the guide said; the troubleshooting section now covers this case.
+- Bundles: the right-click menu of a bundle card that is part of a selection now moves the whole selection (several bundles, also mixed with single files) with "Move to …", on desktop and web; before, it moved only that one bundle. The selection bar, F6 and dragging already moved the whole selection (issue #113).
 
 ## [0.19.4] - 2026-11-29
 ### Changed
@@ -1059,6 +1060,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Webserver: „Aus Katalog entfernen“ für Modelle folgt derselben Regel (Eintrag im Papierkorb, wiederherstellbar); ein so entfernter Upload wird unter „Offene Uploads“ wieder angeboten.
 - Nach „Aus Katalog entfernen“ werden die Vorschaubilder der übrigen Karten erneut angefordert, sobald der Katalog neu geladen ist (Issue #103, vorsorglich; die Ursache wurde nicht nachgestellt).
 - Docker-Web-Anleitung (Reverse-Proxy): Fehlt ein Hostname oder Port in `KATALOG_ALLOWED_HOSTS`, antwortet der Server mit 421 „Host nicht zugelassen“, nicht wie dort beschrieben mit 403; die Fehlersuche nennt diesen Fall jetzt.
+- Bündel: Das Rechtsklickmenü einer Bündelkarte, die zu einer Auswahl gehört, verschiebt mit „Verschieben nach …“ jetzt die ganze Auswahl (mehrere Bündel, auch gemischt mit Einzeldateien), in Desktop und Web; vorher wurde nur dieses eine Bündel verschoben. Auswahlleiste, F6 und Ziehen verschoben schon die ganze Auswahl (Issue #113).
 
 ## [0.19.4] - 2026-11-29
 ### Geändert

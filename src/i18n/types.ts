@@ -1116,6 +1116,7 @@ export interface Translations {
   bundleFavoriteAll: string;
   bundleUnfavoriteAll: string;
   bundleMenuLabel: string;
+  bundleMenuSelectionNote: string;
   bundleDlgCreateTitle: string;
   bundleDlgEditTitle: string;
   bundleDlgAddTitle: string;

@@ -559,6 +559,11 @@ export default function App() {
   const contextBundleModels = contextBundle
     ? contextBundle.members.flatMap(member => member.inTrash ? [] : store.models.find(model => model.id === member.fileId) ?? [])
     : [];
+  // A bundle card that is part of the selection stands for the whole selection when it moves;
+  // a card outside the selection (or a partly marked one) acts on its own members.
+  const bundleCardSelected = contextBundleModels.length > 0 && contextBundleModels.every(model => bulk.selectedForBulk.has(model.id));
+  const bundleMenuModels = contextModel && bundleCardSelected ? contextSelection(store.models, contextModel.id, bulk.selectedForBulk) : contextBundleModels;
+  const bundleMenuIds = bundleMenuModels.map(model => model.id);
   const contextModels = contextModel ? contextSelection(store.models, contextModel.id, bulk.selectedForBulk) : [];
   const contextFileIds = contextModels.map(model => model.id);
   const contextStlModels = contextModels.filter(model => (isReadOnly() ? ['3mf', 'obj'] : ['3mf', 'obj', 'stp', 'step']).includes(modelFileType(model)));
@@ -1098,9 +1103,10 @@ export default function App() {
                 for (const model of contextBundleModels) if (model.favorite === favorite) void store.toggleFavorite(model.id);
               }}
               onDissolve={() => void bundleActions.dissolve([contextBundle.id])}
-              onMove={web || !canManageFiles() ? undefined : () => openMoveDialog(contextBundleModels.map(model => model.id), tileOf(contextModel.id))}
+              onMove={web || !canManageFiles() ? undefined : () => openMoveDialog(bundleMenuIds, tileOf(contextModel.id))}
               autoMove={contextMenu.initialView === 'move'}
-              moveFileIds={web && canManageFiles() ? contextBundleModels.map(model => model.id) : undefined}
+              moveFileIds={web && canManageFiles() ? bundleMenuIds : undefined}
+              selectionCount={bundleMenuIds.length > contextBundleModels.length ? bundleMenuIds.length : undefined}
               name={contextBundle.name}
               onDelete={() => bundleActions.askDeleteBundle(contextBundle, tileOf(contextModel.id))}
             />

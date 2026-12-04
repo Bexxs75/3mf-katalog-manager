@@ -796,6 +796,8 @@ grouped by purpose ("Selection", "Edit", "File away"), and rarely used ones are 
 selection to a folder (see [Moving models and managing folders](#moving-models-and-managing-folders)).
 Screen readers announce the number of selected models.
 
+Several bundles, also mixed with single files, move together in one step: tick their cards, then use "Move …" in the selection bar, F6, or "Move to …" in the right-click menu of a ticked bundle card (the menu then says it applies to all ticked models). Files that cannot move (for example a name already taken in the target) stay where they are, and the message reports both numbers. A bundle card that is not ticked still moves only its own members.
+
 In the list view every folder section has a box in its header row ("Select all in this folder"). It marks all models of that section, not those of its subfolders; a second click clears them again, and a partial selection shows the box half filled. There is no extra question when marking.
 
 ### Rename with date
@@ -2484,6 +2486,8 @@ sind nach Zweck gruppiert („Auswahl“, „Bearbeiten“, „Ablegen“), selt
 „Verschieben …“ verschiebt die Auswahl in einen Ordner (siehe
 [Modelle verschieben und Ordner verwalten](#modelle-verschieben-und-ordner-verwalten)).
 Screenreader nennen die Anzahl der ausgewählten Modelle.
+
+Mehrere Bündel, auch gemischt mit Einzeldateien, verschiebst du in einem Schritt: Karten markieren, dann „Verschieben …“ in der Auswahlleiste, F6 oder „Verschieben nach …“ im Rechtsklickmenü einer markierten Bündelkarte (das Menü weist darauf hin, dass es für alle markierten Modelle gilt). Dateien, die sich nicht verschieben lassen (z. B. weil der Name im Ziel vergeben ist), bleiben liegen; die Meldung nennt beide Zahlen. Eine nicht markierte Bündelkarte verschiebt weiterhin nur ihre eigenen Mitglieder.
 
 In der Listenansicht hat jeder Ordnerabschnitt in der Kopfzeile ein Kästchen („Alle in diesem Ordner markieren“). Es markiert alle Modelle dieses Abschnitts, nicht die der Unterordner; ein zweiter Klick hebt sie wieder auf, eine teilweise Auswahl zeigt das Kästchen halb gefüllt. Beim Markieren gibt es keine Zusatzfrage.
 

@@ -1442,6 +1442,7 @@ export const fr: Translations = {
   bundleFavoriteAll: "Marquer les {count} comme favoris",
   bundleUnfavoriteAll: "Retirer les {count} des favoris",
   bundleMenuLabel: "Actions du lot",
+  bundleMenuSelectionNote: 'Déplacer s’applique aux {count} modèles sélectionnés.',
   bundleDlgCreateTitle: "Créer un lot",
   bundleDlgEditTitle: "Modifier le lot",
   bundleDlgAddTitle: "Ajouter à un lot",

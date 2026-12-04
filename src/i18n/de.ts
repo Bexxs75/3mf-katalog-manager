@@ -1442,6 +1442,7 @@ export const de: Translations = {
   bundleFavoriteAll: "Alle {count} als Favoriten markieren",
   bundleUnfavoriteAll: "Alle {count} aus den Favoriten nehmen",
   bundleMenuLabel: "Bündel-Aktionen",
+  bundleMenuSelectionNote: 'Verschieben gilt für alle {count} markierten Modelle.',
   bundleDlgCreateTitle: "Bündel anlegen",
   bundleDlgEditTitle: "Bündel bearbeiten",
   bundleDlgAddTitle: "Zu Bündel hinzufügen",

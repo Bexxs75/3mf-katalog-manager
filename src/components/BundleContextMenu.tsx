@@ -27,6 +27,8 @@ interface Props {
   onMove?: () => void;
   /** Web: the living members, moved through the file operations dialog. */
   moveFileIds?: string[];
+  /** Set when the card is part of a larger selection: the move then covers all of it. */
+  selectionCount?: number;
   name?: string;
   /** F6 on an open bundle card: runs the move entry right away. */
   autoMove?: boolean;
@@ -35,7 +37,7 @@ interface Props {
 const ITEM = 'w-full text-left px-3 py-2 text-[length:var(--font-size-title)] text-[var(--ink)] cursor-pointer hover:bg-[var(--panel-2)] disabled:opacity-50';
 
 /** Menu of a bundle card: every action works on all living members, and the text says how many. */
-export function BundleContextMenu({ x, y, count, allPrinted, allFavorite, queueChoice, canDelete, onClose, onEdit, onTogglePrinted, onQueueAll, onToggleFavorite, onDissolve, onDelete, onMove, moveFileIds, name, autoMove }: Props) {
+export function BundleContextMenu({ x, y, count, allPrinted, allFavorite, queueChoice, canDelete, onClose, onEdit, onTogglePrinted, onQueueAll, onToggleFavorite, onDissolve, onDelete, onMove, moveFileIds, selectionCount, name, autoMove }: Props) {
   const t = useT();
   const groupRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (autoMove) groupRef.current?.querySelector<HTMLButtonElement>('[aria-keyshortcuts="F6"]')?.click(); }, []);
@@ -51,6 +53,7 @@ export function BundleContextMenu({ x, y, count, allPrinted, allFavorite, queueC
   return (
     <ContextMenuFrame x={x} y={y} onClose={onClose}>
       <div role="group" ref={groupRef} aria-label={t('bundleMenuLabel')}>
+        {selectionCount !== undefined && <div className="px-3 py-1.5 text-compact-meta text-[var(--ink-3)]">{t('bundleMenuSelectionNote').replace('{count}', String(selectionCount))}</div>}
         {entry(t('bundleEdit'), onEdit)}
         {entry(named(allPrinted ? 'bundleMarkAllNotPrinted' : 'bundleMarkAllPrinted'), onTogglePrinted)}
         {entry(queueChoice ? t('bundleQueueOpen') : named('bundleQueueAll'), onQueueAll)}
