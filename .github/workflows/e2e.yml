@@ -89,6 +89,7 @@ jobs:
 
       - name: Install tauri-driver
         if: steps.tauri-driver-cache.outputs.cache-hit != 'true'
+        shell: bash
         run: cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
 
       - name: Install dependencies
@@ -124,6 +125,8 @@ jobs:
     continue-on-error: true
     runs-on: windows-2022
     timeout-minutes: 75
+    env:
+      TAURI_DRIVER_VERSION: "2.2.0" # keep equal to e2e-linux
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -156,6 +159,7 @@ jobs:
 
       - name: Install tauri-driver
         if: steps.tauri-driver-cache.outputs.cache-hit != 'true'
+        shell: bash
         run: cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
 
       - name: Install msedgedriver matching WebView2

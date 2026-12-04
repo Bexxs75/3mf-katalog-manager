@@ -2097,6 +2097,9 @@ mod tests {
             let selection = all(&conn, case_insensitive);
             apply(&StdDiskScanFs, &StdDiskSyncEffects, &mut conn, selection, read, case_insensitive).unwrap();
             // The folder moves below a directory that differs from "Neu" in case only.
+            // On a case-insensitive file system "neu" is the existing "Neu": one parent whatever the rule.
+            let fs_folds_case = root.join("neu").exists();
+            let expected_parents = if fs_folds_case { 1 } else { expected_parents };
             std::fs::create_dir_all(root.join("neu")).unwrap();
             std::fs::rename(root.join("Old/Sub"), root.join("neu/Sub")).unwrap();
             let plan = scan_std(&conn, case_insensitive);
