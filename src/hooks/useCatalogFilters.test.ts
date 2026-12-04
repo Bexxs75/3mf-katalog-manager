@@ -301,5 +301,21 @@ describe('print bed filter', () => {
       act(() => { result.current.setActiveFolderId('a'); result.current.setToolView('favorites'); });
       expect(result.current.filtered.map(m => m.id).sort()).toEqual(['1', '2']);
     });
+
+    it('keeps the whole subtree in the grouped views, whatever the switch says', () => {
+      uiSettings.setItem('3mf-katalog-include-subfolders', 'false');
+      const { result } = renderHook(() => useCatalogFilters(models, folders));
+      act(() => result.current.setActiveFolderId('a'));
+      expect(result.current.filtered.map(m => m.id)).toEqual(['1']);
+      expect(result.current.effectiveIncludeSubfolders).toBe(false);
+      for (const view of ['groupedGrid', 'groupedList'] as const) {
+        act(() => result.current.setView(view));
+        expect(result.current.filtered.map(m => m.id).sort()).toEqual(['1', '2']);
+        expect(result.current.effectiveIncludeSubfolders).toBe(true);
+        expect(result.current.includeSubfolders).toBe(false);
+      }
+      act(() => result.current.setView('grid'));
+      expect(result.current.filtered.map(m => m.id)).toEqual(['1']);
+    });
   });
 });

@@ -607,8 +607,9 @@ export default function App() {
     return { displayedModels: split.visible, printNotice: { hidden: split.hidden, shownUnknown: split.shownUnknown, unread: split.unread } };
   }, [collections.activeCollection, collections.collectionModels, filters.filtered, filters.printNotice, filters.printFilter, filters.printStatus, filters.usage, filters.creator, filters.fileKind, filters.fitBed, store.models]);
   const filteredIds = displayedModels.map(model => model.id);
-  // The subfolder switch belongs to a plain folder view only; a collection or tool view has no folder scope.
-  const folderScope = filters.activeFolderId !== 'all' && collections.activeCollection === null && filters.toolView === null
+  // The subfolder switch belongs to a plain folder view in the grid only; a collection, a tool view and the
+  // grouped views (Folder, List) have no folder scope and always show the whole subtree.
+  const folderScope = filters.activeFolderId !== 'all' && collections.activeCollection === null && filters.toolView === null && filters.view === 'grid'
     ? {
       includeSubfolders: filters.includeSubfolders, onChange: filters.setIncludeSubfolders,
       direct: filters.filtered.filter(model => model.folderId === filters.activeFolderId).length,
@@ -708,6 +709,8 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     filters.activeFolderId,
+    // Also when the switch is flipped in the settings window: the models it hides leave the selection.
+    filters.effectiveIncludeSubfolders,
     filters.activeTag,
     filters.query,
     filters.usage,

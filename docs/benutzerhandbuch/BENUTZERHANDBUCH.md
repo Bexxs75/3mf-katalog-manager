@@ -2025,7 +2025,7 @@ Wählst du in der Seitenleiste einen Ordner, zeigt die Liste seine eigenen Model
 
 - Die Wahl gilt für alle Ordner und bleibt nach einem Neustart erhalten. In der Desktop-App wirkt sie sofort in beiden Fenstern. Du kannst sie auch unter Einstellungen → Allgemein → Bedienung ändern und zurücksetzen („Unterordner im Ordner einbeziehen“).
 - „Alle Modelle“, Sammlungen und die Werkzeugansichten (etwa „Neu“) bleiben unberührt. Die Zahlen im Ordnerbaum bleiben die Gesamtzahl samt Unterordnern. „Alle auswählen“ (`Strg+A`) markiert wie bisher nur die Modelle direkt im Ordner.
-- Auch die Ansicht **Ordner** (unten) bleibt unverändert; sie zeigt immer jeden Ordner als eigenen Abschnitt.
+- Auch die Ansichten **Ordner** (unten) und **Liste** bleiben unverändert; sie zeigen immer jeden Ordner als eigenen Abschnitt, samt Unterordnern. Der Schalter erscheint dort nicht, nur im Raster.
 
 ### Ordner-Ansicht
 

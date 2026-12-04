@@ -55,8 +55,10 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
     setRecentSnapshot(next === 'recent' ? new Map(models.map((m) => [m.id, m.lastViewedAt])) : null);
   };
 
-  // A tool view has no folder scope switch, so it keeps the whole subtree it always had.
-  const includeSubfolders = toolView ? true : includeSubfoldersSetting;
+  // A tool view has no folder scope switch, so it keeps the whole subtree it always had. The grouped
+  // views (Folder, List) draw one section per folder and would lose the sections of hidden subfolders,
+  // so they keep the whole subtree as well; only the plain grid follows the setting.
+  const includeSubfolders = toolView || view !== 'grid' ? true : includeSubfoldersSetting;
   const { technology } = usePrintTechnology();
   // A printer that was deleted, lost its build volume or is hidden by the chosen print technology
   // no longer filters (and no longer shows as a chip), instead of silently hiding everything.
@@ -104,7 +106,7 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
     sort, setSort, sortDirection, setSortDirection,
     query, setQuery,
     activeFolderId, setActiveFolderId,
-    includeSubfolders: includeSubfoldersSetting, setIncludeSubfolders,
+    includeSubfolders: includeSubfoldersSetting, effectiveIncludeSubfolders: includeSubfolders, setIncludeSubfolders,
     activeTag, setActiveTag,
     toolView, setToolView,
     filtered,
