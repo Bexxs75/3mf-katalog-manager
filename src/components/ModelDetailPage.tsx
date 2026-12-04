@@ -136,7 +136,7 @@ export function ModelDetailPage({
   bundleView,
 }: Props) {
   const canEdit = useCanEditMetadata();
-  const [pendingNavigation, setPendingNavigation] = useState<DetailDirection | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<DetailDirection | 'close' | null>(null);
   const navigationTrigger = useRef<HTMLButtonElement | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const { lockProps } = useImportLock();
@@ -233,6 +233,27 @@ export function ModelDetailPage({
     if ((direction === 'previous' ? hasPrevious : hasNext)) onNavigate?.(direction);
   };
   useDetailNavigation(onNavigate ? navigate : undefined, isEditing);
+  // Every way out of the page (back button, Escape, the tag field's Escape) asks before it drops unsaved text.
+  const requestClose = (trigger?: HTMLElement | null) => {
+    if (isEditing()) {
+      navigationTrigger.current = (trigger ?? document.activeElement) as HTMLButtonElement | null;
+      setPendingNavigation('close');
+    } else onClose();
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || pendingNavigation !== null || confirmDelete) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (!isEditing()) return;
+      // Runs before the app's Escape handler, which would close the page and lose the text.
+      event.stopPropagation();
+      requestClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  });
   const navigateByButton = (direction: DetailDirection, trigger: HTMLButtonElement) => {
     if (isEditing()) {
       navigationTrigger.current = trigger;
@@ -262,15 +283,15 @@ export function ModelDetailPage({
 
   return (
     <div ref={pageRef} className="flex-1 min-w-0 overflow-y-auto [scrollbar-gutter:stable] p-6 flex flex-col gap-6 max-w-[1600px] w-full mx-auto">
-      {pendingNavigation !== null && <CatalogActionDialog title={t('detailDiscardEdits')} returnFocus={navigationTrigger} onClose={() => setPendingNavigation(null)}>
+      {pendingNavigation !== null && <CatalogActionDialog title={t(pendingNavigation === 'close' ? 'detailDiscardEditsClose' : 'detailDiscardEdits')} returnFocus={navigationTrigger} onClose={() => setPendingNavigation(null)}>
         <div className="flex justify-end gap-2">
           <button data-initial-focus className={catalogActionButton} onClick={() => setPendingNavigation(null)}>{t('detailKeepEditing')}</button>
-          <button className={catalogActionButton} onClick={() => { const direction = pendingNavigation; setPendingNavigation(null); navigate(direction); }}>{t('detailDiscardAndGo')}</button>
+          <button className={catalogActionButton} onClick={() => { const direction = pendingNavigation; setPendingNavigation(null); if (direction === 'close') onClose(); else navigate(direction); }}>{t(pendingNavigation === 'close' ? 'detailDiscardAndClose' : 'detailDiscardAndGo')}</button>
         </div>
       </CatalogActionDialog>}
       <header className="flex items-start gap-4">
         <button
-          onClick={onClose}
+          onClick={event => requestClose(event.currentTarget)}
           title={t('backToCatalog')}
           className="flex-none w-11 h-11 rounded-md border border-[var(--line)] bg-[var(--panel)] text-[var(--ink-2)] grid place-items-center hover:border-[var(--line-strong)] hover:text-[var(--ink)]"
         >
@@ -426,7 +447,8 @@ export function ModelDetailPage({
                   allTags={allTags}
                   tags={model.tags}
                   onAddTag={onAddTag}
-                  onEscape={onClose}
+                  // The tag field's own Escape drops its draft on purpose; other unsaved edits still ask first.
+                  onEscape={() => (licenseDirty || creatorDirty || editingSource || showPrintLogForm ? requestClose() : onClose())}
                   inputClassName="font-medium tabular-nums text-small px-2.5 py-1 rounded-full bg-transparent border border-dashed border-[var(--line)] text-[var(--ink-3)] w-32"
                 />
               </div>

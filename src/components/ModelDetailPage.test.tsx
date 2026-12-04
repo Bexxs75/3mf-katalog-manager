@@ -237,6 +237,25 @@ it('edits and clears the creator on the detail page and protects unsaved text', 
   expect(onNavigate).toHaveBeenCalledTimes(1);
 });
 
+it.each(['back button', 'Escape'])('asks before unsaved creator text is dropped when leaving the page (%s)', via => {
+  const onClose = vi.fn();
+  render(<LanguageProvider><ModelDetailPage {...props} onClose={onClose} model={makeModelFile({ creator: 'Jane' })}
+    onSetCreator={vi.fn()} hasPrevious={false} hasNext={false} /></LanguageProvider>);
+  const leave = () => via === 'Escape' ? fireEvent.keyDown(screen.getByTitle(de.backToCatalog), { key: 'Escape' }) : fireEvent.click(screen.getByTitle(de.backToCatalog));
+  // Without edits the page closes at once (Escape is then left to the app's own handler).
+  if (via === 'back button') { leave(); expect(onClose).toHaveBeenCalledTimes(1); onClose.mockClear(); }
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ersteller' }), { target: { value: 'Max' } });
+  leave();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog')).toHaveTextContent(de.detailDiscardEditsClose);
+  fireEvent.click(screen.getByRole('button', { name: de.detailKeepEditing }));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: 'Ersteller' })).toHaveValue('Max');
+  leave();
+  fireEvent.click(screen.getByRole('button', { name: de.detailDiscardAndClose }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 it('only shows the creator without a save handler', () => {
   render(<LanguageProvider><ModelDetailPage {...props} model={makeModelFile({ creator: 'Jane' })} hasPrevious={false} hasNext={false} /></LanguageProvider>);
   expect(screen.queryByRole('textbox', { name: 'Ersteller' })).toBeNull();

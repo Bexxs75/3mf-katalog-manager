@@ -619,6 +619,8 @@ export const fr: Translations = {
   detailKeepEditing: "Continuer à modifier",
   detailDiscardAndGo: "Abandonner et changer",
   detailDiscardEdits: "Abandonner les modifications en cours et changer de modèle ?",
+  detailDiscardEditsClose: "Abandonner les saisies en cours et revenir au catalogue ?",
+  detailDiscardAndClose: "Abandonner et revenir",
 
   importLockedHint: "Verrouillé pendant un import",
   impScanning: "Recherche",
