@@ -872,6 +872,7 @@ impl UploadStore {
         }
         Ok(())
     }
+    #[cfg(test)]
     pub fn discard(&self, id: &str) -> Result<(), StoreError> {
         self.discard_unless(id, |_| Ok(false))
     }

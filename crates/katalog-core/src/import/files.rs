@@ -1061,13 +1061,6 @@ mod web_reader_tests {
         let broken = b"this is not a zip archive".to_vec();
         assert_eq!(read_web_model(fixture(&broken), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).err().as_deref(), Some("invalid"));
     }
-    /// Binary STL of `count` zero triangles; the body is a sparse hole, so it costs no memory.
-    fn sparse_binary_stl(count: u32) -> std::fs::File {
-        let mut file = fixture(&[0u8; 80]);
-        file.write_all(&count.to_le_bytes()).unwrap();
-        file.set_len(84 + 50 * u64::from(count)).unwrap();
-        file
-    }
     /// 3MF with three vertices and `count` triangles (indexed, like a Bambu export).
     fn many_triangle_3mf(count: usize) -> std::fs::File {
         let mut xml = String::with_capacity(count * 36 + 400);

@@ -1203,8 +1203,8 @@ mod tests {
         // The old defaults stay valid values.
         assert!(config(&[("KATALOG_IMPORT_MAX_TRIANGLES", "3000000"), ("KATALOG_IMPORT_MAX_VERTICES", "2000000")]).is_ok());
         // The caps stay below what the 3MF parser itself allows (60 M triangles, 40 M vertices).
-        assert!(katalog_core::import::files::WEB_ABSOLUTE_MAX_TRIANGLES <= 60_000_000);
-        assert!(katalog_core::import::files::WEB_ABSOLUTE_MAX_VERTICES <= 40_000_000);
+        const _: () = assert!(katalog_core::import::files::WEB_ABSOLUTE_MAX_TRIANGLES <= 60_000_000);
+        const _: () = assert!(katalog_core::import::files::WEB_ABSOLUTE_MAX_VERTICES <= 40_000_000);
     }
 
     #[test]
