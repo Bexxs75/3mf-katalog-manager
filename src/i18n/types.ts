@@ -1695,6 +1695,8 @@ export interface Translations {
   detailViewer3d: string;
   detailViewerImage: string;
   metaCreator: string;
+  metaCollections: string;
+  openCollectionAria: string;
   metaPlatform: string;
   metaModelId: string;
   metaProfileId: string;

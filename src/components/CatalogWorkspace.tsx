@@ -821,6 +821,12 @@ export function CatalogWorkspace({
             onRescanMetadata={() => rescanMetadata(detailModel.id)}
             onAddToCollection={(collectionId) => addModelToCollection(detailModel.id, collectionId)}
             collections={collections}
+            onOpenCollection={(id) => {
+              setDetailModelId(null);
+              setActiveCollection(id);
+              setCollectionsGalleryOpen(false);
+              setToolView(null);
+            }}
             slicers={slicers}
             slicerError={slicerError}
             rescanError={

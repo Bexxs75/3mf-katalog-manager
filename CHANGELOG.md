@@ -11,6 +11,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Added
 - Companion files: Fusion (`.f3d`) files can be kept like FreeCAD files (checked by the ZIP header; `.f3z` is not accepted), also in the web version (issue #115).
+- Detail view: a "Collections" row lists the collections the model is in as chips; a click opens the collection (desktop and web, no remove control, row hidden when the model is in none) (issue #114).
 
 ### Changed
 - Settings: the overview is now on the left (the five tabs became groups, every section can be chosen at once, with search and a dot for changed settings), the content of one section on the right. On the desktop the window lies over the application (up to 960 px); below 720 px the overview is a list and a section opens on its own view with a back button. In the browser Settings are a page of their own at `#einstellungen` or `#einstellungen/<section>` (for example `#einstellungen/quellordner`); "Done" and the browser's back button return to the catalog. The contents of the sections are unchanged.
@@ -1037,6 +1038,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Hinzugefügt
 - Begleitdateien: Fusion-Dateien (`.f3d`) lassen sich wie FreeCAD-Dateien behalten (geprüft am ZIP-Kopf; `.f3z` wird nicht angenommen), auch in der Web-Version (Issue #115).
+- Detailansicht: Eine Zeile „Sammlungen“ zeigt die Sammlungen des Modells als Kästchen; ein Klick öffnet die Sammlung (Desktop und Web, ohne Entfernen-Kreuz, ohne Zeile, wenn das Modell in keiner liegt) (Issue #114).
 
 ### Geändert
 - Einstellungen: Die Übersicht steht jetzt links (die fünf Reiter sind Gruppen, jeder Abschnitt ist sofort anwählbar, mit Suche und einem Punkt für geänderte Einstellungen), rechts der Inhalt eines Abschnitts. Auf dem Desktop liegt das Fenster über der Anwendung (bis 960 px); unter 720 px ist die Übersicht eine Liste, ein Abschnitt öffnet auf einer eigenen Ansicht mit Zurück-Knopf. Im Browser sind die Einstellungen eine eigene Seite unter `#einstellungen` oder `#einstellungen/<Abschnitt>` (zum Beispiel `#einstellungen/quellordner`); „Fertig“ und die Zurück-Taste des Browsers führen in den Katalog zurück. Die Inhalte der Abschnitte sind unverändert.

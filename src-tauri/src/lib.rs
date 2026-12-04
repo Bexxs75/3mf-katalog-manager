@@ -564,6 +564,7 @@ pub fn run() {
             commands::remove_file_from_collection,
             commands::reorder_collection,
             commands::list_collection_files,
+            commands::list_file_collections,
             commands::list_bundles,
             commands::create_bundle,
             commands::update_bundle,

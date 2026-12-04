@@ -111,6 +111,7 @@
     "list_bundles": "web",
     "list_collection_files": "web",
     "list_collections": "web",
+    "list_file_collections": "web",
     "list_companions": "web",
     "list_filament_spools": "web",
     "list_file_images": "web",

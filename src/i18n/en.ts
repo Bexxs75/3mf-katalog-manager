@@ -1668,6 +1668,8 @@ export const en: Translations = {
   detailViewer3d: '3D view',
   detailViewerImage: 'Image',
   metaCreator: 'Creator',
+  metaCollections: 'Collections',
+  openCollectionAria: 'Open collection “{name}”',
   metaPlatform: 'Platform',
   metaModelId: 'Model ID',
   metaProfileId: 'Profile ID',

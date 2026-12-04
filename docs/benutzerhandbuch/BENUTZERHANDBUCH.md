@@ -895,6 +895,8 @@ collection in the sidebar filters the catalog down to its models:
 Right-click a collection in the sidebar to choose "Rename" or "Delete". Drag models onto a
 collection to add them. The back button leaves the collections gallery.
 
+In a model's detail view the "Collections" row lists the collections the model is in. Click a name to open that collection. The row is read-only (nothing is removed there) and missing when the model is in no collection.
+
 ## Tools in the sidebar
 
 At the bottom of the sidebar, the **Tools** section bundles several helpers, each with a count.
@@ -2583,6 +2585,8 @@ Modelle:
 
 Per Rechtsklick auf eine Sammlung in der Seitenleiste erreichst du "Umbenennen" und "Löschen".
 Zieh Modelle auf eine Sammlung, um sie hinzuzufügen. Der Zurück-Knopf verlässt die Sammlungsgalerie.
+
+In der Detailansicht eines Modells nennt die Zeile „Sammlungen“ die Sammlungen, in denen es liegt. Ein Klick auf einen Namen öffnet die Sammlung. Die Zeile dient nur zur Ansicht (hier wird nichts entfernt) und fehlt, wenn das Modell in keiner Sammlung liegt.
 
 ## Werkzeuge in der Seitenleiste
 

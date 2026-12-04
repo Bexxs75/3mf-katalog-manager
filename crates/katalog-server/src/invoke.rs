@@ -285,6 +285,7 @@ pub const READ_COMMANDS: &[&str] = &[
     "list_folders",
     "list_collections",
     "list_collection_files",
+    "list_file_collections",
     "list_bundles",
     "list_trash",
     "list_file_images",
@@ -471,7 +472,7 @@ pub async fn invoke(
             Ok(value) => Some(value),
             Err(error) => return *error,
         },
-        "list_print_log_entries" | "get_model_geometry" | "read_plate_overview" | "get_last_printer_for_file" | "list_suggested_auto_tags" | "list_companions" => {
+        "list_print_log_entries" | "get_model_geometry" | "read_plate_overview" | "get_last_printer_for_file" | "list_suggested_auto_tags" | "list_companions" | "list_file_collections" => {
             match id(&args, "fileId") {
                 Ok(v) => Some(v),
                 Err(e) => return *e,
@@ -739,6 +740,7 @@ pub async fn invoke(
             }
             "list_collections" => encode(read::list_collections(&conn)?),
             "list_bundles" => encode(read::list_bundles(&conn)?),
+            "list_file_collections" => encode(read::list_file_collections(&conn, file_id.unwrap())?),
             "list_collection_files" => {
                 encode(read::list_collection_files(&conn, file_id.unwrap())?)
             }
@@ -1395,6 +1397,11 @@ mod tests {
                 serde_json::to_value(read::list_bundles(&conn).unwrap()).unwrap(),
             ),
             (
+                "list_file_collections",
+                json!({"fileId":c.id}),
+                serde_json::to_value(read::list_file_collections(&conn, c.id.clone()).unwrap()).unwrap(),
+            ),
+            (
                 "list_collection_files",
                 json!({"collectionId":c.collection}),
                 serde_json::to_value(
@@ -1497,6 +1504,7 @@ mod tests {
             ("get_model_geometry", json!({"fileId":"no"})),
             ("list_files_by_ids", json!({"ids":[1]})),
             ("list_collection_files", json!({"collectionId":"1.0"})),
+            ("list_file_collections", json!({"fileId":"1.0"})),
             ("list_file_images", json!({"ids":vec!["1";201]})),
             ("get_print_statistics", json!({"printerId":"x"})),
             ("get_print_statistics", json!({"printerId":5})),

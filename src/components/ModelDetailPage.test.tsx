@@ -382,3 +382,25 @@ it('retains the native drag handle on the detail page when enabled', () => {
     act(() => setNativeDragEnabled(false));
   }
 });
+
+it('shows the collections of the model as chips that open the collection, without a remove control', async () => {
+  vi.mocked(invoke).mockImplementation(((command: string, args?: { fileId?: string }) =>
+    Promise.resolve(command === 'list_file_collections' ? [{ id: '7', name: 'Garten', modelCount: 3 }, { id: '9', name: 'Winter', modelCount: 1 }] : [])) as never);
+  const onOpenCollection = vi.fn();
+  render(<LanguageProvider><ModelDetailPage {...props} onOpenCollection={onOpenCollection} /></LanguageProvider>);
+  const row = await screen.findByTestId('detail-collections');
+  expect(within(row).getByText('Sammlungen')).toBeVisible();
+  const chip = within(row).getByRole('button', { name: 'Sammlung „Winter“ öffnen' });
+  fireEvent.click(chip);
+  expect(onOpenCollection).toHaveBeenCalledWith('9');
+  expect(within(row).getAllByRole('button')).toHaveLength(2);
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith('list_file_collections', { fileId: props.model.id });
+});
+
+it('hides the collections row when the model is in no collection', async () => {
+  vi.mocked(invoke).mockImplementation((() => Promise.resolve([])) as never);
+  render(<LanguageProvider><ModelDetailPage {...props} onOpenCollection={vi.fn()} /></LanguageProvider>);
+  await screen.findByText('Ersteller');
+  expect(screen.queryByTestId('detail-collections')).toBeNull();
+  expect(screen.queryByText('Sammlungen')).toBeNull();
+});

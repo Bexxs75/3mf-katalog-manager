@@ -20,7 +20,7 @@ export const WEB_READ_COMMANDS = [
   'folder_removal_summary', 'folder_trash_summary', 'empty_trash_summary',
   'get_import_state', 'get_import_result',
   'list_file_summaries', 'list_all_file_tags', 'list_files_by_ids', 'list_tag_counts',
-  'list_print_log_entries', 'list_folders', 'list_collections', 'list_collection_files', 'list_bundles',
+  'list_print_log_entries', 'list_folders', 'list_collections', 'list_collection_files', 'list_file_collections', 'list_bundles',
   'list_trash', 'list_file_images', 'get_model_geometry', 'get_app_version',
   'is_preview_build', 'has_step_preview',
   'list_filament_spools',

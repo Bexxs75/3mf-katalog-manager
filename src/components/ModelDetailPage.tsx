@@ -22,6 +22,7 @@ import { ImageUploadButton } from './ImageUploadButton';
 import { useModelImages } from '../hooks/useModelImages';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { useEffect, useRef, useState } from 'react';
+import { listFileCollections } from '../lib/api/collections';
 import { CatalogActionDialog, catalogActionButton } from './CatalogActionDialog';
 import { Icon } from './Icon';
 import { useDetailNavigation, type DetailDirection } from '../hooks/useDetailNavigation';
@@ -85,6 +86,8 @@ interface Props {
   onRescanMetadata: () => void;
   onAddToCollection: (collectionId: string) => void;
   collections: Collection[];
+  /** Opens a collection the model belongs to; without it the chips are not shown. */
+  onOpenCollection?: (collectionId: string) => void;
   /** Printers of the Printer Manager, for the "print bed" section (those with a build volume). */
   printers?: Printer[];
   slicers: SlicerConfig[];
@@ -120,6 +123,7 @@ export function ModelDetailPage({
   onRescanMetadata,
   onAddToCollection,
   collections,
+  onOpenCollection,
   printers = [],
   slicers,
   slicerError,
@@ -169,6 +173,19 @@ export function ModelDetailPage({
   const sliced = isSlicedOutput(model);
   const { language } = useLanguage();
   const [addToCollectionMenuOpen, setAddToCollectionMenuOpen] = useState(false);
+  // The collections this model is in. Reloaded when the list of collections changes (an add
+  // or a rename refreshes it), so the chips follow without a second source of truth.
+  const [memberCollections, setMemberCollections] = useState<Collection[]>([]);
+  const detailModelId = model?.id;
+  useEffect(() => {
+    if (!detailModelId) return;
+    let stale = false;
+    listFileCollections(detailModelId).then(
+      (list) => { if (!stale) setMemberCollections(list); },
+      () => { if (!stale) setMemberCollections([]); },
+    );
+    return () => { stale = true; };
+  }, [detailModelId, collections]);
   const {
     editing: editingSource,
     draft: sourceDraft,
@@ -335,6 +352,25 @@ export function ModelDetailPage({
               <span className="text-[var(--ink-3)]">{t('metaCreator')}</span>
               <span className="font-medium tabular-nums text-right">{model.creator ?? t('noValue')}</span>
             </div>
+            {onOpenCollection && memberCollections.length > 0 && (
+              <div data-testid="detail-collections" className="flex justify-between items-baseline gap-4 py-2 border-b border-[var(--line)] text-body">
+                <span className="text-[var(--ink-3)]">{t('metaCollections')}</span>
+                <span className="flex flex-wrap justify-end gap-1.5 min-w-0">
+                  {memberCollections.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      title={c.name}
+                      aria-label={t('openCollectionAria').replace('{name}', c.name)}
+                      onClick={() => onOpenCollection(c.id)}
+                      className="max-w-[220px] truncate px-2.5 py-1 rounded-full border border-[var(--line)] bg-[var(--panel-2)] text-small font-medium text-[var(--ink-2)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                    >
+                      {c.name}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            )}
             <SourcePlatformRows model={model} variant="page" />
             <div className="flex justify-between items-baseline gap-4 py-2 text-body">
               <span className="text-[var(--ink-3)]">{t('metaSourceUrl')}</span>
