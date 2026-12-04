@@ -4,7 +4,7 @@ import { invoke } from './transport';
 // Defaults mirror the existing hook initializers and backend getters. Never reset
 // resource lists, credentials or paths: these have no universal default.
 export const SETTING_DEFAULTS = {
-  theme: 'system', density: 'compact', display: 'thumbnail', language: 'de',
+  theme: 'system', density: 'compact', display: 'thumbnail', viewerColor: 'file', language: 'de',
   detail: 'auto', shortcuts: true, view: 'grid', sort: 'name', direction: 'asc', bundles: true,
   printMethod: 'both', importRename: false, sourceCheck: false, syncStart: false, syncAdd: false,
   autoTags: true, dragOut: false, close: 'exit', reports: false, thingiverse: false,
@@ -30,7 +30,7 @@ export const settingsBaselineVersion = () => version;
 export const settingBaseline = (id: SettingId) => baseline.get(id);
 let startup: Promise<void> | undefined;
 const uiKeys = {
-  theme: 'theme', density: 'density', display: 'display-preference', language: 'language',
+  theme: 'theme', density: 'density', display: 'display-preference', viewerColor: 'viewer-color-mode', language: 'language',
   detail: 'detail-panel', shortcuts: 'single-key-shortcuts', view: 'view', bundles: 'bundle-collapse',
 } as const;
 /** Freeze before the application mounts, not when the settings dialog opens. */
@@ -43,6 +43,7 @@ export function captureUiSettingsBaseline() {
       : key === 'theme' ? (['white', 'light', 'slate', 'dark'].includes(stored ?? '') ? stored : 'system')
       : key === 'density' ? (stored === 'comfort' ? stored : 'compact')
       : key === 'display' ? (stored === 'render' ? stored : 'thumbnail')
+      : key === 'viewerColor' ? (['gray', 'custom'].includes(stored ?? '') ? stored : 'file')
       : key === 'detail' ? (stored === 'pinned' ? stored : 'auto')
       : key === 'view' ? (['groupedGrid', 'groupedList'].includes(stored ?? '') ? stored : 'grid')
       : (['de', 'en', 'es', 'fr'].includes(stored ?? '') ? stored : 'de');

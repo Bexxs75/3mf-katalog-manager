@@ -50,6 +50,7 @@ fn valid(key: &str, value: &str) -> bool {
         "density" => Some(&["compact", "comfort"]),
         "display-preference" => Some(&["thumbnail", "render"]),
         "detail-panel" => Some(&["auto", "pinned"]),
+        "viewer-color-mode" => Some(&["file", "gray", "custom"]),
         "single-key-shortcuts" | "dnd-tip-dismissed" => Some(&["true", "false"]),
         "setup-seen" => Some(&["1"]),
         "bundle-collapse" => Some(&["on", "off"]),
@@ -69,6 +70,11 @@ fn valid(key: &str, value: &str) -> bool {
         "sidebar-width" | "detail-width" => value
             .parse::<f64>()
             .is_ok_and(|n| n.is_finite() && n > 0.0 && n <= 10000.0),
+        "viewer-custom-color" => {
+            value.len() == 7
+                && value.starts_with('#')
+                && value[1..].bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        }
         "collapsed-folders" | "sidebar-expanded" | "hidden-slicer-ids" => {
             serde_json::from_str::<Vec<String>>(value).is_ok()
         }
@@ -566,5 +572,17 @@ mod tests {
         assert!(!restored.values.contains_key("3mf-katalog-theme"));
         assert_eq!(restored.values["3mf-katalog-language"], "en");
         assert!(restored.migrated_from_webview);
+    }
+
+    #[test]
+    fn viewer_color_values_are_checked() {
+        for ok in ["file", "gray", "custom"] {
+            assert!(valid("3mf-katalog-viewer-color-mode", ok));
+        }
+        assert!(!valid("3mf-katalog-viewer-color-mode", "red"));
+        assert!(valid("3mf-katalog-viewer-custom-color", "#d0603f"));
+        for bad in ["d0603f", "#d0603", "#d0603ff", "#zzzzzz", "#D0603F", ""] {
+            assert!(!valid("3mf-katalog-viewer-custom-color", bad), "{bad}");
+        }
     }
 }

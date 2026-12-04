@@ -1258,7 +1258,10 @@ focus stays inside it, the background cannot be used, and Escape closes a confir
   text, graphics, and controls, noticeably easier to read). "Model preview" decides whether the catalog and the detail
   page default to the stored preview image or the rendered 3D view. Missing snapshots are rendered automatically in the
   background, one file after another. With "Image", this happens for files without an image of
-  their own (e.g. STL, OBJ). "Detail panel" is "Automatic (appears when clicked)" or "Always visible".
+  their own (e.g. STL, OBJ). "Model color in the 3D view" is "File colors" (default), "Uniform gray" or
+  "Custom color" (palette or a hex value such as #d0603f). It applies to the 3D view only and takes effect at once in
+  an open view; multi-color or painted models appear in one color with gray or custom color. Saved preview images
+  (thumbnails) are not changed by it. "Detail panel" is "Automatic (appears when clicked)" or "Always visible".
 - **Language** — German, English, Spanish, or French, effective immediately without a restart.
 - **Controls** — the switch for single-key shortcuts and the button "Keyboard shortcuts and tips" (the browser version only has the button).
 - **Printing method** — Filament, Resin or Both (see [What do you print with?](#what-do-you-print-with)).
@@ -2968,7 +2971,10 @@ bleibt der Fokus darin, der Hintergrund ist nicht bedienbar, und Escape schließ
   ob Katalog und Detailseite standardmäßig das hinterlegte Vorschaubild
   oder die gerenderte 3D-Ansicht zeigen. Fehlende Schnappschüsse werden automatisch im Hintergrund
   nachgerendert, eine Datei nach der anderen. Bei „Bild“ passiert das für Dateien ohne eigenes Bild
-  (z. B. STL, OBJ). Der „Detailbereich“ ist „Automatisch (erscheint beim Anklicken)“ oder „Immer sichtbar“.
+  (z. B. STL, OBJ). Die „Modellfarbe in der 3D-Ansicht“ ist „Farben der Datei“ (Standard), „Einheitlich grau“ oder
+  „Eigene Farbe“ (Palette oder Hex-Wert wie #d0603f). Sie gilt nur für die 3D-Ansicht und wirkt sofort auf eine
+  offene Ansicht; mehrfarbige oder bemalte Modelle erscheinen bei Grau oder eigener Farbe einfarbig. Gespeicherte
+  Vorschaubilder (Thumbnails) ändern sich dadurch nicht. Der „Detailbereich“ ist „Automatisch (erscheint beim Anklicken)“ oder „Immer sichtbar“.
 - **Sprache** — Deutsch, Englisch, Spanisch oder Französisch, sofort wirksam ohne Neustart.
 - **Bedienung** — der Schalter für Einzeltasten-Kürzel und der Knopf „Tastenkürzel und Tipps“ (die Browserversion hat nur den Knopf).
 - **Druckverfahren** — Filament, Resin oder Beides (siehe [Womit druckst du?](#womit-druckst-du)).

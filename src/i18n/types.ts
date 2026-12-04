@@ -504,6 +504,16 @@ export interface Translations {
   viewerNextPlate: string;
   viewerPrintPlate: string;
   viewerFileColors: string;
+  viewerColorModeLegend: string;
+  viewerColorModeFile: string;
+  viewerColorModeGray: string;
+  viewerColorModeCustom: string;
+  viewerColorModeFileHelp: string;
+  viewerColorModeGrayHelp: string;
+  viewerColorModeCustomHelp: string;
+  viewerColorCustomPalette: string;
+  viewerColorCustomHex: string;
+  viewerColorCustomInvalid: string;
   viewerSingleColor: string;
   viewerColorsLegend: string;
   viewerFilamentSlot: string;

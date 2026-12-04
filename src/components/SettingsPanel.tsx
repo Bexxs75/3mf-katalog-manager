@@ -39,6 +39,7 @@ import { PrintDataRereadSettings } from './PrintDataRereadSettings';
 import { ThingiverseSettings } from './ThingiverseSettings';
 import { DragOutSetting } from './DragOutSetting';
 import { RadioSegments } from './RadioSegments';
+import { ViewerColorSettings } from './ViewerColorSettings';
 import { ToggleSwitch } from './ToggleSwitch';
 import { getAppVersion } from '../lib/api/update';
 import { useLoadedSetting } from './SettingState';
@@ -457,6 +458,7 @@ export function SettingsPanel({
                 </div>
 
                 </SettingRow>
+                <ViewerColorSettings />
                 {onDetailPanelChange && <SettingRow id="detail" value={detailPanel} label={t('settingsDetailDefault')} onReset={() => onDetailPanelChange(SETTING_DEFAULTS.detail)}>
                 <RadioSegments
                   className="mt-4"
