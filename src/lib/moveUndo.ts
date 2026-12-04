@@ -93,6 +93,8 @@ export interface UndoOutcome {
   total?: number;
   /** Of `count`: back under a new name because the old one is taken (kind "restore"). */
   renamed?: number;
+  /** "Restore all" in the trash: the notice then speaks of restoring, not of undoing (kind "restore"). */
+  fromTrashView?: boolean;
   /** Companion files that stayed in the trash although their model came back (kind "restore"). */
   companionsKept?: number;
   /** Folder name for folder steps; for a rename the name before the undo. */

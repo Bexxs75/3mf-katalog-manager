@@ -36,6 +36,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Web: two comparison or catalog-check requests in a row no longer meet the permits of the previous one ("a comparison is already running", 503): the single-flight permits are handed back before the answer is sent, not after (issue #85).
 - Disk sync: a copy whose size cannot be read is no longer offered and remembered as a copy with size 0 (which the next scan offered again); a folder that follows a renamed folder joins its new parent by the case rule of the sync run (issue #84).
 - Detail view: after renaming a model the path line shows the new file name at once (before, the new title stood above the old path until the model was selected again); the message for a refused companion file and the "…" menu of a companion file are scrolled into view; F2 and F6 also work right after a click on a tick box (issue #86).
+- Trash: "Restore" of an entry whose file is missing from the trash now says so and points to "Delete permanently" instead of showing "No such file or directory" (issue #130); the notice after "Restore all" says "Restored: 1 of 3 …" instead of "Undo: …"; the log says "1 Modell" in the singular and no longer logs an error without file name for a missing trash file at start (issues #117, #122, #108).
 
 ## [0.19.4] - 2026-11-29
 ### Changed
@@ -1069,6 +1070,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Web: Zwei Abgleich- oder Katalogprüfungs-Anfragen hintereinander treffen nicht mehr auf die Plätze der vorigen („Ein Abgleich läuft bereits“, 503): Die Einzel-Lauf-Plätze werden vor dem Senden der Antwort zurückgegeben, nicht danach (Issue #85).
 - Abgleich: Eine Kopie, deren Größe nicht gelesen werden kann, wird nicht mehr als Kopie mit Größe 0 angeboten und gemerkt (der nächste Scan bot sie erneut an); ein Ordner, der einem umbenannten Ordner folgt, wählt seinen neuen Elternordner nach der Groß-/Kleinschreibregel des Abgleichlaufs (Issue #84).
 - Detailbereich: Nach dem Umbenennen eines Modells zeigt die Pfadzeile sofort den neuen Dateinamen (vorher stand der neue Titel über dem alten Pfad, bis das Modell neu gewählt wurde); die Meldung zu einer abgelehnten Begleitdatei und das „…“-Menü einer Begleitdatei werden in den sichtbaren Bereich gescrollt; F2 und F6 wirken auch direkt nach einem Klick auf ein Kästchen (Issue #86).
+- Papierkorb: „Wiederherstellen“ bei einem Eintrag, dessen Datei im Papierkorb fehlt, sagt das jetzt und verweist auf „Endgültig löschen“, statt „No such file or directory“ zu zeigen (Issue #130); die Einblendung nach „Alle wiederherstellen“ sagt „Wiederhergestellt: 1 von 3 …“ statt „Rückgängig: …“; das Protokoll schreibt „1 Modell“ in der Einzahl und meldet für eine fehlende Papierkorb-Datei beim Start keinen Fehler mehr ohne Dateiname (Issues #117, #122, #108).
 
 ## [0.19.4] - 2026-11-29
 ### Geändert

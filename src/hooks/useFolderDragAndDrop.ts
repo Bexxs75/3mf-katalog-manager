@@ -98,7 +98,7 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
     if (!canManageFiles() || fileIds.length === 0 || undoBusy.current) return undefined;
     undoBusy.current = true;
     try {
-      const outcome = await restoreTrashed(fileIds);
+      const outcome: UndoOutcome = { ...(await restoreTrashed(fileIds)), fromTrashView: true };
       setMoveToast({ from: '', to: '', undo: outcome, error: !outcome.ok });
       return outcome;
     } finally {

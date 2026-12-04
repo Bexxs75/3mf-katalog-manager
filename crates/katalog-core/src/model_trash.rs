@@ -268,6 +268,11 @@ fn restore_model(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::Fi
         return restored.map_err(|e| e.to_string().into());
     };
 
+    // Said in words instead of the raw "No such file or directory" the move would report. Same test as
+    // "Restore all", which lists such an entry as stuck.
+    if !fs.exists(Path::new(&trash_path)) {
+        return Err(CmdError::coded(ErrorCode::TrashFileMissing));
+    }
     let original = Path::new(&file.path);
     let target_path = if fs.exists(original) {
         let stem = original.file_stem().and_then(|s| s.to_str()).unwrap_or("datei");
@@ -635,6 +640,17 @@ mod tests {
         assert!(path.exists());
         assert!(f.file(id).deleted_at.is_none());
         assert_eq!(fs.count("move_file"), 0);
+    }
+
+    #[test]
+    fn restoring_one_model_whose_trash_file_is_gone_names_the_cause_and_changes_nothing() {
+        let f = Fx::new("gone");
+        let (id, path) = f.trashed("m.3mf");
+        let file = f.file(id);
+        std::fs::remove_file(file.trash_path.as_ref().unwrap()).unwrap();
+        let error = restore_file(&StdModelTrashFs, &f.conn, &file, id, &[]).unwrap_err();
+        assert_eq!((error.message.as_str(), error.expected), ("trashFileMissing", true));
+        assert!(!path.exists() && f.file(id).deleted_at.is_some(), "the entry stays in the trash");
     }
 
     #[test]
