@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { SettingRow } from './SettingsTools';
 import { RadioSegments } from './RadioSegments';
 import { SETTING_DEFAULTS } from '../lib/settingsSession';
@@ -14,6 +14,20 @@ export function ViewerColorSettings() {
   const { mode, customColor, setMode, setCustomColor } = useViewerColor();
   const [draft, setDraft] = useState(customColor);
   const hintId = useId();
+  const swatches = useRef<(HTMLButtonElement | null)[]>([]);
+  // One tab stop for the palette; the arrow keys move and select inside it (radio group behavior).
+  const selected = FILAMENT_PALETTE.indexOf(customColor);
+  const tabStop = selected >= 0 ? selected : 0;
+  const onSwatchKey = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const last = FILAMENT_PALETTE.length - 1;
+    const next = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (index + 1) % (last + 1)
+      : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (index + last) % (last + 1)
+      : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    setCustomColor(FILAMENT_PALETTE[next]);
+    swatches.current[next]?.focus();
+  };
   useEffect(() => { setDraft(customColor); }, [customColor]);
   const label: Record<ViewerColorMode, string> = {
     file: t('viewerColorModeFile'), gray: t('viewerColorModeGray'), custom: t('viewerColorModeCustom'),
@@ -34,8 +48,9 @@ export function ViewerColorSettings() {
     <div className="mt-2 font-medium tabular-nums text-caption leading-relaxed text-[var(--ink-3)]">{description[mode]}</div>
     {mode === 'custom' && <div className="mt-2 flex flex-col gap-2">
       <div role="radiogroup" aria-label={t('viewerColorCustomPalette')} className="grid grid-cols-8 gap-1.5 w-fit">
-        {FILAMENT_PALETTE.map(hex => <button key={hex} type="button" role="radio" aria-checked={customColor === hex} aria-label={hex}
-          onClick={() => setCustomColor(hex)} style={{ backgroundColor: hex }}
+        {FILAMENT_PALETTE.map((hex, index) => <button key={hex} type="button" role="radio" aria-checked={customColor === hex} aria-label={hex}
+          ref={node => { swatches.current[index] = node; }} tabIndex={index === tabStop ? 0 : -1}
+          onClick={() => setCustomColor(hex)} onKeyDown={e => onSwatchKey(e, index)} style={{ backgroundColor: hex }}
           className={`hover:border-[var(--accent)] w-6 h-6 rounded-[4px] border border-[var(--line-strong)] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${customColor === hex ? 'outline outline-2 outline-offset-1 outline-[var(--accent)]' : ''}`} />)}
       </div>
       <div className="flex items-center gap-2">

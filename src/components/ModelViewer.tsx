@@ -165,9 +165,10 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
   const [autoRotating, setAutoRotating] = useState(false);
   const [fileColorsChoice, setFileColors] = useState(true);
   const { mode: colorMode, customColor } = useViewerColor();
-  // A preview image that is saved from this view must keep the file's own colors, whatever the setting says.
-  const fileColors = (colorMode === 'file' || needsSnapshot) && fileColorsChoice;
-  const settingColors = colorMode === 'file' || needsSnapshot;
+  const fileColors = colorMode === 'file' && fileColorsChoice;
+  const settingColors = colorMode === 'file';
+  // Puts the on-screen look back after a preview image was taken (see the capture below); set on every render.
+  const restoreLook = useRef<() => void>(() => {});
   const [palette, setPalette] = useState<GeometryColor[]>([]);
   const [colorsUnresolved, setColorsUnresolved] = useState(false);
   const [paintSimplified, setPaintSimplified] = useState(false);
@@ -419,8 +420,17 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
             requestAnimationFrame(() => {
               if (cancelled || contextLost) { finishAttempt(); return; }
               try {
-                ctx.renderer.render(ctx.scene, ctx.camera);
-                const dataUrl = ctx.renderer.domElement.toDataURL('image/png');
+                // A saved preview always shows the file's own colors, whatever the display setting or an
+                // interactive choice is right now (another view of the same model may have changed them).
+                ctx.material.color.set(viewerSingleColor('file', ''));
+                ctx.currentObject?.traverse(child => {
+                  if (child instanceof THREE.Mesh) child.material = child.userData.fileMaterials;
+                });
+                let dataUrl: string;
+                try {
+                  ctx.renderer.render(ctx.scene, ctx.camera);
+                  dataUrl = ctx.renderer.domElement.toDataURL('image/png');
+                } finally { restoreLook.current(); }
                 const base64 = dataUrl.split(',')[1];
                 if (base64) {
                   captureDelivered = true;
@@ -460,9 +470,9 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
   useEffect(() => {
     const ctx = ctxRef.current;
     if (!ctx) return;
-    ctx.material.color.set(viewerSingleColor(settingColors ? 'file' : colorMode, customColor));
+    ctx.material.color.set(viewerSingleColor(colorMode, customColor));
     ctx.invalidate();
-  }, [colorMode, customColor, settingColors]);
+  }, [colorMode, customColor]);
 
   useEffect(() => {
     const ctx = ctxRef.current;
@@ -519,6 +529,18 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
     ctx.invalidate();
   }, [highlightPart, status, fileColors]);
   useEffect(() => () => { highlightMaterial.current?.dispose(); highlightMaterial.current = null; }, []);
+
+  restoreLook.current = () => {
+    const ctx = ctxRef.current;
+    if (!ctx) return;
+    ctx.material.color.set(viewerSingleColor(colorMode, customColor));
+    ctx.currentObject?.traverse(child => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.material = child.userData.part === highlightPart && highlightMaterial.current ? highlightMaterial.current
+        : fileColors ? child.userData.fileMaterials : ctx.material;
+    });
+    ctx.invalidate();
+  };
 
   const savePartsAs = (what: 'selected' | 'visible' | 'each') => {
     const visible = parts.map(part => part.index).filter(index => !hiddenParts.has(index));

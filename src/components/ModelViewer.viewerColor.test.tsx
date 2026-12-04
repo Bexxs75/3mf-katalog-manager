@@ -90,11 +90,30 @@ describe('viewer color setting', () => {
     expect(singleMaterial().color.getHexString()).toBe('d0603f');
   });
 
-  it('keeps the file colors for a view that saves a preview image', async () => {
+  it('takes the preview image in file colors even when the view no longer asks for one (race with another view)', async () => {
     uiSettings.setItem('3mf-katalog-viewer-color-mode', 'gray');
-    render(<LanguageProvider><div data-app="light"><ModelViewer fileId="snap" showRotationControls={false}
-      needsSnapshot={true} onSnapshotCaptured={vi.fn()} /></div></LanguageProvider>);
-    await waitFor(() => expect(modelMesh()).toBeTruthy());
-    expect(Array.isArray(modelMesh().material)).toBe(true);
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => { frames.push(cb); return frames.length; }));
+    const seen: { array: boolean; color: string }[] = [];
+    const captured = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(() => {
+      const material = modelMesh().material;
+      seen.push({ array: Array.isArray(material), color: Array.isArray(material) ? (material[1] as THREE.MeshStandardMaterial).color.getHexString() : (material as THREE.MeshStandardMaterial).color.getHexString() });
+      return 'data:image/png;base64,AAAA';
+    });
+    const ui = (needs: boolean) => <LanguageProvider><div data-app="light"><ModelViewer fileId="race" showRotationControls={false}
+      needsSnapshot={needs} onSnapshotCaptured={captured} /></div></LanguageProvider>;
+    const view = render(ui(true));
+    await waitFor(() => expect(frames.length).toBeGreaterThan(0));
+    // The background capture finished first: this view is told that no snapshot is needed any more.
+    view.rerender(ui(false));
+    await waitFor(() => expect(Array.isArray(modelMesh().material)).toBe(false));
+    act(() => { frames.splice(0).forEach(cb => cb(0)); });
+    act(() => { frames.splice(0).forEach(cb => cb(0)); });
+    await waitFor(() => expect(captured).toHaveBeenCalled());
+    expect(seen).toEqual([{ array: true, color: 'c8643c' }]);
+    // Afterwards the view shows the setting again.
+    expect(Array.isArray(modelMesh().material)).toBe(false);
+    expect(singleMaterial().color.getHexString()).toBe('9a9fa5');
   });
 });

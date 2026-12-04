@@ -45,6 +45,25 @@ describe('ViewerColorSettings', () => {
     expect(uiSettings.getItem(COLOR)).toBe(swatch.getAttribute('aria-label'));
   });
 
+  it('moves through the palette with the arrow keys as one tab stop', () => {
+    view();
+    fireEvent.click(screen.getByRole('radio', { name: de.viewerColorModeCustom }));
+    const swatches = screen.getAllByRole('radio', { name: /^#/ });
+    expect(swatches.filter(node => node.tabIndex === 0)).toHaveLength(1);
+    swatches[0].focus();
+    fireEvent.keyDown(swatches[0], { key: 'ArrowRight' });
+    expect(uiSettings.getItem(COLOR)).toBe(swatches[1].getAttribute('aria-label'));
+    expect(swatches[1]).toHaveFocus();
+    expect(swatches[1]).toBeChecked();
+    expect(swatches[1].tabIndex).toBe(0);
+    expect(swatches[0].tabIndex).toBe(-1);
+    fireEvent.keyDown(swatches[1], { key: 'ArrowLeft' });
+    fireEvent.keyDown(swatches[0], { key: 'ArrowLeft' });
+    expect(swatches[swatches.length - 1]).toHaveFocus();
+    fireEvent.keyDown(swatches[swatches.length - 1], { key: 'Home' });
+    expect(swatches[0]).toHaveFocus();
+  });
+
   it('adopts a change made elsewhere', () => {
     view();
     act(() => { uiSettings.setItem(MODE, 'gray'); });
