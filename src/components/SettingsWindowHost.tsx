@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { emit, listen } from '../lib/events';
-import { exportSettingsBaseline } from '../lib/settingsSession';
+import { exportSettingsBaseline, restartSettingsBaseline } from '../lib/settingsSession';
 import { expectSettingsPeer } from '../lib/uiSettings';
 import { SETTINGS_EVENTS, isSortDirection, isSortKey, type SettingsAction, type SettingsMainState } from '../lib/settingsEvents';
 import { usePrintDataReread } from '../hooks/usePrintDataReread';
@@ -66,7 +66,9 @@ export function SettingsWindowHost({ facts, actions, onBackendChange }: {
     keep(listen(SETTINGS_EVENTS.ready, () => {
       listening.current = true;
       expectSettingsPeer();
-      publish(true);
+      // A new settings window starts counting from the values in effect now, not from those of the app start.
+      const { sort, sortDirection } = stateRef.current;
+      void restartSettingsBaseline({ sort, sortDirection }, () => publish(true)).then(() => publish(true));
     }));
     keep(listen<SettingsAction>(SETTINGS_EVENTS.action, event => {
       const request = event.payload;

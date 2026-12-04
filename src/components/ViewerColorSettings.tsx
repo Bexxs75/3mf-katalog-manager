@@ -55,7 +55,9 @@ export function ViewerColorSettings() {
       </div>
       <div className="flex items-center gap-2">
         <span aria-hidden className="w-7 h-7 rounded-[4px] border border-[var(--line-strong)] flex-none" style={{ backgroundColor: customColor }} />
-        <input value={draft} onChange={e => commit(e.target.value)} maxLength={7} placeholder="#d0603f"
+        <input value={draft} onChange={e => commit(e.target.value)} maxLength={7}
+          // Leaving the field settles it on the color in effect: unfinished text does not stay behind (the swatch and the 3D view show that color).
+          onBlur={() => setDraft(customColor)} placeholder="#d0603f"
           aria-label={t('viewerColorCustomHex')} aria-invalid={draftInvalid} aria-describedby={draftInvalid ? hintId : undefined}
           className="w-28 h-8 px-2 rounded-md border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] font-medium tabular-nums text-small focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" />
       </div>

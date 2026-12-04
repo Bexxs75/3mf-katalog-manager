@@ -45,6 +45,23 @@ describe('ViewerColorSettings', () => {
     expect(uiSettings.getItem(COLOR)).toBe(swatch.getAttribute('aria-label'));
   });
 
+  it('shows the color in effect after leaving the field, also after an invalid entry in between', () => {
+    view();
+    fireEvent.click(screen.getByRole('radio', { name: de.viewerColorModeCustom }));
+    const hex = screen.getByLabelText(de.viewerColorCustomHex) as HTMLInputElement;
+    fireEvent.change(hex, { target: { value: '#3366cc' } });
+    fireEvent.change(hex, { target: { value: 'zz' } });
+    fireEvent.blur(hex);
+    expect(hex.value).toBe('#3366cc');
+    expect(uiSettings.getItem(COLOR)).toBe('#3366cc');
+    fireEvent.change(hex, { target: { value: 'zz' } });
+    fireEvent.change(hex, { target: { value: '#3366CC' } });
+    fireEvent.blur(hex);
+    expect(hex.value).toBe('#3366cc');
+    expect(uiSettings.getItem(COLOR)).toBe('#3366cc');
+    expect(hex).toHaveAttribute('aria-invalid', 'false');
+  });
+
   it('moves through the palette with the arrow keys as one tab stop', () => {
     view();
     fireEvent.click(screen.getByRole('radio', { name: de.viewerColorModeCustom }));

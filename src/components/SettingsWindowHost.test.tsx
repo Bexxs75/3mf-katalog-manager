@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { SettingsWindowHost, type SettingsWindowActions } from './SettingsWindowHost';
 import { IDLE_REREAD_STATE, PrintDataRereadContext } from '../hooks/usePrintDataReread';
-import { resetSettingsBaseline, importSettingsBaseline } from '../lib/settingsSession';
+import { resetSettingsBaseline, captureUiSettingsBaseline } from '../lib/settingsSession';
 
 type Handler = (event: { payload: unknown }) => void;
 const bus = vi.hoisted(() => ({ handlers: new Map<string, Set<(event: { payload: unknown }) => void>>(), emitted: [] as [string, any][] }));
@@ -48,13 +48,27 @@ beforeEach(() => {
 
 describe('hands the main window\'s facts to the settings window', () => {
   it('says nothing until a settings window reports itself, then answers with the facts and the start baseline', async () => {
-    importSettingsBaseline([['theme', 'dark']]);
+    localStorage.setItem('3mf-katalog-theme', 'dark');
+    captureUiSettingsBaseline();
     await setup();
     expect(states()).toEqual([]);
     fire('settings-ready');
     expect(states()).toHaveLength(1);
     expect(states()[0]).toMatchObject({ modelCount: 5, folderCount: 2, cleanupScanning: false, sort: 'name', sortDirection: 'asc', importActive: false, reread: IDLE_REREAD_STATE });
     expect(states()[0].baseline).toContainEqual(['theme', 'dark']);
+  });
+
+  it('starts every new settings window from the values in effect now, not from those of the app start', async () => {
+    localStorage.setItem('3mf-katalog-density', 'compact');
+    captureUiSettingsBaseline();
+    await setup();
+    localStorage.setItem('3mf-katalog-density', 'comfort'); // changed in an earlier settings window
+    fire('settings-ready');
+    await act(async () => {});
+    const all = states();
+    const last = all[all.length - 1];
+    expect(last.baseline).toContainEqual(['density', 'comfort']);
+    expect(last.baseline).not.toContainEqual(['density', 'compact']);
   });
 
   it('hands over every change of the facts afterwards, and nothing when they stay the same', async () => {

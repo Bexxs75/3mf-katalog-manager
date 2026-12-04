@@ -223,7 +223,12 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
 
   // The window was created hidden: show it once the first frame is painted.
   useEffect(() => showAfterPaint('settings_window_ready', markShown), [markShown]);
-  useEffect(() => { document.title = t('settingsTitle'); }, [t]);
+  // The title bar is the window's own, set when it was created: it follows a language change made in this window.
+  useEffect(() => {
+    document.title = t('settingsTitle');
+    getCurrentWindow().setTitle(t('settingsTitle'))
+      .catch(error => console.warn('[settings] setting the window title failed:', error));
+  }, [t]);
 
   return (
     <ImportLockContext.Provider value={main.importActive}>

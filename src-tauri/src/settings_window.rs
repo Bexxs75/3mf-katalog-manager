@@ -451,7 +451,7 @@ mod tests {
     }
 
     /// The capability of the settings window grants the event channel and the few window state reads its close flow
-    /// needs, and nothing that reaches files, the shell or other windows.
+    /// needs, its own title, and nothing that reaches files, the shell or other windows.
     #[test]
     fn the_settings_window_capability_stays_minimal() {
         let json: serde_json::Value = serde_json::from_str(include_str!("../capabilities/settings-window.json")).unwrap();
@@ -462,6 +462,7 @@ mod tests {
             "core:window:allow-is-maximized",
             "core:window:allow-is-fullscreen",
             "core:window:allow-is-minimized",
+            "core:window:allow-set-title",
             "log:default",
         ];
         for permission in &permissions {

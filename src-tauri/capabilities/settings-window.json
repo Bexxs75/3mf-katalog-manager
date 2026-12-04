@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings-window",
-  "description": "Capability for the settings window: the event channel to the main window and the window state reads its close flow needs; closing itself is a checked app command",
+  "description": "Capability for the settings window: the event channel to the main window and the window state reads its close flow needs, and its own title (it follows the language); closing itself is a checked app command",
   "windows": ["settings"],
   "permissions": [
     "core:event:default",
     "core:window:allow-is-maximized",
     "core:window:allow-is-fullscreen",
     "core:window:allow-is-minimized",
+    "core:window:allow-set-title",
     "log:default"
   ]
 }

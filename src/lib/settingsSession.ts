@@ -69,6 +69,9 @@ const backendReads: [SettingId, string, string?][] = [
 export function captureSettingsBaseline(): Promise<void> {
   if (startup) return startup;
   captureUiSettingsBaseline();
+  return readBackendBaseline();
+}
+function readBackendBaseline(): Promise<void> {
   startup = Promise.all(backendReads.filter(([id]) => import.meta.env.VITE_TARGET !== 'web' || ['printMethod', 'autoTags'].includes(id)).map(async ([id, command, field]) => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -78,6 +81,23 @@ export function captureSettingsBaseline(): Promise<void> {
     } catch { /* Unknown startup values must not be presented as unchanged defaults. */ }
     finally { clearTimeout(timeout); }
   })).then(() => { bump(); });
+  return startup;
+}
+/**
+ * Starts a new "since opening" session: forgets the old start values and takes the values that are in effect right now
+ * (stored preferences, the sort the main window shows, the backend settings). Without this, a setting changed in an earlier
+ * settings window would still count as changed when the next one opens. Resolves when the backend values are in.
+ * `onUiReady` runs as soon as the preference values are frozen, before the (slower) backend reads.
+ */
+export function restartSettingsBaseline(current: { sort: string; sortDirection: string }, onUiReady?: () => void): Promise<void> {
+  startup = undefined;
+  baseline.clear();
+  captureUiSettingsBaseline();
+  baseline.set('sort', current.sort);
+  baseline.set('direction', current.sortDirection);
+  bump();
+  onUiReady?.();
+  startup = readBackendBaseline();
   return startup;
 }
 /** The frozen start values, to hand them to the settings window (its "changed" marks compare against the same ones). */

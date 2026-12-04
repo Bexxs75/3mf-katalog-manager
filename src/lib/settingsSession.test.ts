@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { captureSettingsBaseline, captureUiSettingsBaseline, matchesSettingsSearch, resetSettingsBaseline, importSettingsBaseline, settingBaseline, settingChanged } from './settingsSession';
+import { captureSettingsBaseline, captureUiSettingsBaseline, restartSettingsBaseline, matchesSettingsSearch, resetSettingsBaseline, importSettingsBaseline, settingBaseline, settingChanged } from './settingsSession';
 import { INITIAL_SORT } from './catalogFilters';
 import { uiSettings } from './uiSettings';
 const backend = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -69,4 +69,22 @@ it('takes the start values of the sort from the catalog start, and keeps an adop
   captureUiSettingsBaseline();
   expect(settingBaseline('sort')).toBe('imported');
   expect(settingBaseline('direction')).toBe('desc');
+});
+it('restarts the baseline from the values in effect now, so a stored comfort density or English start at zero changes', async () => {
+  localStorage.setItem('3mf-katalog-density', 'compact');
+  localStorage.setItem('3mf-katalog-language', 'de');
+  backend.invoke.mockImplementation(async (command: string) => (command === 'get_auto_tagging' ? false : Promise.reject(new Error('x'))));
+  captureUiSettingsBaseline();
+  // An earlier settings window changed these; the app start values are now stale.
+  localStorage.setItem('3mf-katalog-density', 'comfort');
+  localStorage.setItem('3mf-katalog-language', 'en');
+  const early = vi.fn();
+  await restartSettingsBaseline({ sort: 'size', sortDirection: 'desc' }, early);
+  expect(early).toHaveBeenCalledTimes(1);
+  expect(settingChanged('comfort', settingBaseline('density'))).toBe(false);
+  expect(settingChanged('en', settingBaseline('language'))).toBe(false);
+  expect(settingChanged('size', settingBaseline('sort'))).toBe(false);
+  expect(settingChanged('desc', settingBaseline('direction'))).toBe(false);
+  expect(settingBaseline('autoTags')).toBe(false);
+  expect(settingChanged('compact', settingBaseline('density'))).toBe(true);
 });
