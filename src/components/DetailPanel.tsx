@@ -22,7 +22,9 @@ import { BuildPlateFit } from './BuildPlateFit';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { useEffect, useRef, useState } from 'react';
 import { StatusBadges } from './StatusBadges';
-import type { BundleKind, FilamentCheck, Printer } from '../types';
+import type { BundleKind, Collection, FilamentCheck, Printer } from '../types';
+import { useFileCollections } from '../hooks/useFileCollections';
+import { CollectionChipsRow } from './CollectionChipsRow';
 import type { LastPrinter } from '../lib/api/lastPrinter';
 import { TagDot } from './TagDot';
 import { TagInput } from './TagInput';
@@ -45,6 +47,8 @@ import { useEditableSourceUrl } from '../hooks/useEditableSourceUrl';
 import { shortTagLabel, tagLabel } from '../lib/autoTags';
 import type { AppError } from '../lib/errors';
 import { ErrorText } from '../diagnostics/ErrorText';
+
+const NO_COLLECTIONS: Collection[] = [];
 
 interface Props {
   filament?: FilamentCheck | null;
@@ -71,6 +75,10 @@ interface Props {
   onSetLicense?: (ids: string[], license: string | null) => Promise<void>;
   onSetSourceUrl: (fileId: string, url: string | null) => void;
   onOpenInSlicer: () => void;
+  /** All collections; the model's own ones are reloaded when this list changes. */
+  collections?: Collection[];
+  /** Opens a collection the model belongs to; without it the chips are not shown. */
+  onOpenCollection?: (collectionId: string) => void;
   onRemoveFromCatalog?: () => Promise<void>;
   hasSlicer?: boolean;
   slicerError: AppError | null;
@@ -97,6 +105,8 @@ export function DetailPanel({
   onSetSourceUrl,
   onSetLicense,
   onOpenInSlicer,
+  collections,
+  onOpenCollection,
   onRemoveFromCatalog,
   hasSlicer,
   slicerError,
@@ -113,6 +123,7 @@ export function DetailPanel({
   const [confirmPurge, setConfirmPurge] = useState(false);
   // Where focus returns to when the question is cancelled, so keyboard use does not start over.
   const purgeButton = useRef<HTMLButtonElement>(null);
+  const memberCollections = useFileCollections(trashMode ? undefined : model?.id, collections ?? NO_COLLECTIONS);
   const autoTagBlock = useAutoTagBlock(trashMode || !canEdit ? null : model, onRemoveTag, onAddTag);
   const {
     editing: editingSourceUrl,
@@ -304,6 +315,7 @@ export function DetailPanel({
               <span className="flex-1 min-w-0 break-words font-medium tabular-nums text-small text-right">{row.value}</span>
             </div>
           ))}
+          {onOpenCollection && <CollectionChipsRow collections={memberCollections} onOpen={onOpenCollection} variant="compact" />}
           <SourcePlatformRows model={model} variant="compact" />
           <div className="flex items-baseline gap-3 py-1.5 border-b border-[var(--line)]">
             <span className="flex-none w-[108px] text-small text-[var(--ink-2)]">
@@ -534,6 +546,7 @@ export function DetailPanel({
               <span className="font-semibold">{row.value}</span>
             </div>
           ))}
+          {onOpenCollection && <CollectionChipsRow collections={memberCollections} onOpen={onOpenCollection} variant="comfort" />}
           <div style={{ fontSize: 'var(--font-size-body)' }}><SourcePlatformRows model={model} variant="comfort" /></div>
           <div className="flex justify-between items-center gap-2 py-2" style={{ fontSize: 'var(--font-size-body)' }}>
             <span className="text-[var(--ink-2)]">{t('metaSourceUrl')}</span>
