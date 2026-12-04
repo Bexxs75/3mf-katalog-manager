@@ -38,7 +38,7 @@ fn clean(text: &str, max: usize) -> String {
             if j > 0 {
                 out.push(' ');
             }
-            out.push_str(&shorten(word));
+            out.push_str(shorten(word));
         }
     }
     let mut cut: String = out.chars().filter(|c| !c.is_control()).take(max).collect();
