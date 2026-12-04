@@ -206,7 +206,7 @@ describe('useCatalogStore', () => {
   });
 
   it('renameFile updates the local name only after the backend call resolves', async () => {
-    mockInitialLoad([makeModelFile({ id: 'm1', name: 'alt.3mf' })]);
+    mockInitialLoad([makeModelFile({ id: 'm1', name: 'alt.3mf', path: '/models/Deko/alt.3mf' })]);
     const { result } = renderHook(() => useCatalogStore());
     await waitFor(() => expect(result.current.models).toHaveLength(1));
 
@@ -228,6 +228,8 @@ describe('useCatalogStore', () => {
       await pending;
     });
     expect(result.current.models[0].name).toBe('neu.3mf');
+    // The detail panel reads the path: it must not keep the old file name next to the new title.
+    expect(result.current.models[0].path).toBe('/models/Deko/neu.3mf');
     expect(invoke).toHaveBeenCalledWith('rename_file', { fileId: 'm1', name: 'neu.3mf' });
   });
 

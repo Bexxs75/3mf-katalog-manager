@@ -102,7 +102,9 @@ function ActionMenu({ item, busy, canReveal, onRemove, onReveal, lockProps }: {
   const menuId = useId();
   useEffect(() => {
     if (!open) return;
-    wrapper.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
+    // The menu hangs below its button and can end past the edge of the scrolling panel; make all of it reachable.
+    wrapper.current?.querySelector<HTMLElement>('[role="menu"]')?.scrollIntoView?.({ block: 'nearest' });
+    wrapper.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
     const outside = (event: MouseEvent) => {
       if (event.target instanceof Node && !wrapper.current?.contains(event.target)) setOpen(false);
     };
@@ -216,6 +218,12 @@ export function CompanionSection({ fileId, variant }: Props) {
   const request = useRef(0);
   const requestedImages = useRef(new Set<string>());
   const busyRef = useRef(false);
+
+  // A refused file is reported below the list, which may be out of view in the scrolling panel.
+  const failureBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (failures.length > 0) failureBox.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [failures]);
 
   const reload = useCallback(async () => {
     const current = ++request.current;
@@ -485,7 +493,7 @@ export function CompanionSection({ fileId, variant }: Props) {
         <p role="alert" className="pt-2 text-small text-[var(--accent)] break-words"><ErrorText error={actionError} /></p>
       )}
       {failures.length > 0 && (
-        <div role="alert" className="pt-2 flex flex-col gap-1 text-small text-[var(--accent)]">
+        <div ref={failureBox} role="alert" className="pt-2 flex flex-col gap-1 text-small text-[var(--accent)]">
           {failures.map((failure, index) => (
             <p key={index} className="break-words">
               {t('companionAddFailed').replace('{name}', displayName(failure.name))} <ErrorText error={failure.error} />
