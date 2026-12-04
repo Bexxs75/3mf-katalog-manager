@@ -181,6 +181,14 @@ impl WriteGate {
         }
     }
 }
+/// Requests a session may send in one burst.
+pub(crate) const BUCKET_BURST: u64 = 120;
+/// Sustained requests per second and session. The web surface sends bulk metadata actions
+/// (tag, favourite, status, queue, collection for a whole selection) as one request per model, four
+/// at a time, and the client waits out a 429 and retries; this rate keeps a selection of a
+/// few thousand models to well under a minute while capping a runaway client far below what
+/// the single write connection could take.
+pub(crate) const BUCKET_REFILL_PER_SECOND: u64 = 30;
 #[derive(Clone)]
 pub(crate) struct Bucket {
     tokens: u64,
@@ -189,15 +197,15 @@ pub(crate) struct Bucket {
 impl Bucket {
     pub fn new(now: u64) -> Self {
         Self {
-            tokens: 120,
+            tokens: BUCKET_BURST,
             updated: now,
         }
     }
     pub fn take(&mut self, now: u64) -> bool {
         self.tokens = self
             .tokens
-            .saturating_add(now.saturating_sub(self.updated).saturating_mul(60))
-            .min(120);
+            .saturating_add(now.saturating_sub(self.updated).saturating_mul(BUCKET_REFILL_PER_SECOND))
+            .min(BUCKET_BURST);
         self.updated = now;
         if self.tokens == 0 {
             false
@@ -999,6 +1007,39 @@ pub(crate) fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bucket_allows_a_burst_then_refills_at_the_sustained_rate() {
+        let mut bucket = Bucket::new(1000);
+        for _ in 0..BUCKET_BURST {
+            assert!(bucket.take(1000));
+        }
+        assert!(!bucket.take(1000), "an empty bucket refuses within the same second");
+        // One second later exactly the sustained rate is available, not a full burst.
+        for _ in 0..BUCKET_REFILL_PER_SECOND {
+            assert!(bucket.take(1001));
+        }
+        assert!(!bucket.take(1001));
+        // A long pause never banks more than one burst; a clock that runs backwards adds nothing.
+        for _ in 0..BUCKET_BURST {
+            assert!(bucket.take(9000));
+        }
+        assert!(!bucket.take(9000));
+        assert!(!bucket.take(8000));
+    }
+    #[test]
+    fn bucket_covers_a_selection_of_hundreds_when_a_client_waits_out_refusals() {
+        // 4 workers send one request per model; the client retries after one second (Retry-After).
+        let mut bucket = Bucket::new(0);
+        let (mut now, mut done) = (0u64, 0u64);
+        while done < 1000 {
+            let mut refused = false;
+            for _ in 0..4 {
+                if bucket.take(now) { done += 1 } else { refused = true }
+            }
+            if refused { now += 1 }
+        }
+        assert!(now <= 40, "1000 models take {now} s");
+    }
     #[test]
     fn sync_settings_are_plain_writes_not_file_operations() {
         // They only store a flag: no plan, budget or backup, and they work without KATALOG_FILE_OPS.
