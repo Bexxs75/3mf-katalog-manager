@@ -86,3 +86,17 @@ describe('trash entries that could not be restored (Fix #120)', () => {
     expect(within(notice).getAllByRole('listitem')).toHaveLength(50);
   });
 });
+
+describe('a single restore that is refused (N20042)', () => {
+  it('shows the message of the refused restore in the trash view', async () => {
+    const onRestore = vi.fn().mockRejectedValue({ message: 'trashFileMissing', expected: true });
+    render(<LanguageProvider><UiDensityProvider><ModelLayoutProvider>
+      <TrashView trashModels={[gone, other]} selectedId="g" onSelect={vi.fn()} view="grid" confirmEmptyTrash={false}
+        onConfirmEmptyTrashChange={vi.fn()} onEmptyTrash={vi.fn()} onRestore={onRestore}
+        onDeletePermanently={vi.fn()} displayPreference="thumbnail" />
+    </ModelLayoutProvider></UiDensityProvider></LanguageProvider>);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Wiederherstellen/ })); });
+    expect(onRestore).toHaveBeenCalledWith('g');
+    expect(screen.getByRole('alert')).toHaveTextContent('Die Datei fehlt im Papierkorb. Wähle „Endgültig löschen“');
+  });
+});

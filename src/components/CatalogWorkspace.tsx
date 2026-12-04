@@ -1007,6 +1007,12 @@ export function CatalogWorkspace({
           onSetLicense={setModelLicenses}
           onSetSourceUrl={(fileId, url) => setModelSourceUrl(fileId, url)}
           onOpenInSlicer={() => selected && openInSlicer(selected.id)}
+          collections={collections}
+          onOpenCollection={(id) => {
+            setActiveCollection(id);
+            setCollectionsGalleryOpen(false);
+            setToolView(null);
+          }}
           hasSlicer={slicers.length > 0}
           onRemoveFromCatalog={selected && onRemoveModelFromCatalog ? () => onRemoveModelFromCatalog(selected.id) : undefined}
           slicerError={slicerError}

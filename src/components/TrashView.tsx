@@ -12,6 +12,8 @@ import { BundleCardsContext } from '../hooks/BundleCardsContext';
 import { indexBundles } from '../lib/bundles';
 import type { Bundle, ModelFile, ViewMode } from '../types';
 import type { DisplayPreference } from '../hooks/useDisplayPreference';
+import { toAppError, type AppError } from '../lib/errors';
+import { ErrorText } from '../diagnostics/ErrorText';
 
 interface TrashViewProps {
   trashModels: ModelFile[];
@@ -21,7 +23,8 @@ interface TrashViewProps {
   confirmEmptyTrash: boolean;
   onConfirmEmptyTrashChange: (value: boolean) => void;
   onEmptyTrash: () => void;
-  onRestore: (id: string) => void;
+  /** A rejected promise is shown in the trash view (a single restore that cannot be carried out). */
+  onRestore: (id: string) => void | Promise<void>;
   /** Desktop: brings every model in the trash back in one go. */
   onRestoreAll?: () => Promise<{ failed?: { id: string; reason?: string }[] } | undefined | void>;
   onDeletePermanently: (id: string) => void;
@@ -57,6 +60,14 @@ export function TrashView({
   useEffect(() => {
     if (stuck.length !== failures.length) setFailures(stuck.map(({ id, reason, deletedAt }) => ({ id, reason, deletedAt })));
   }, [trashModels, failures]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The answer of a single "Restore" that was refused (e.g. the file is gone from the trash folder). The
+  // global handler deliberately ignores expected errors, so without this nothing would be shown.
+  const [restoreError, setRestoreError] = useState<{ id: string; error: AppError } | null>(null);
+  useEffect(() => { setRestoreError(null); }, [selectedId]);
+  const restoreSelected = (id: string) => {
+    setRestoreError(null);
+    void Promise.resolve(onRestore(id)).catch(error => setRestoreError({ id, error: toAppError(error) }));
+  };
   const trashRef = useRef(trashModels);
   trashRef.current = trashModels;
   const restoreAll = onRestoreAll && (() => {
@@ -123,6 +134,10 @@ export function TrashView({
           )}
         </div>
         <div className="flex-1 overflow-y-auto overscroll-contain p-4">
+          {restoreError && trashModels.some(model => model.id === restoreError.id) && <div role="alert"
+            className="mb-4 rounded-[3px] border border-[var(--line)] px-3 py-3 text-small text-[var(--ink)]">
+            <p className="break-words"><ErrorText error={restoreError.error} /></p>
+          </div>}
           {stuck.length > 0 && <div role="region" aria-live="polite" aria-label={formatCount(t('trashRestoreFailedTitle'), stuck.length)}
             className="mb-4 max-h-48 overflow-y-auto overscroll-contain rounded-[3px] border border-[var(--line)] px-3 py-3 text-small text-[var(--ink)]">
             <p className="font-semibold">{formatCount(t('trashRestoreFailedTitle'), stuck.length)}</p>
@@ -166,7 +181,7 @@ export function TrashView({
         model={selectedModel}
         trashMode
         trashBundle={selectedBundle}
-        onRestore={() => selectedId && onRestore(selectedId)}
+        onRestore={() => selectedId && restoreSelected(selectedId)}
         onDeletePermanently={() => selectedId && onDeletePermanently(selectedId)}
         onAddTag={() => {}}
         onRemoveTag={() => {}}
