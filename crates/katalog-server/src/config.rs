@@ -630,8 +630,8 @@ impl Config {
     }
 }
 
-/// Parsed configuration only; callers must additionally enforce HOME_NETWORK
-/// on every resolved address and pin the checked address when connecting.
+/// Parsed configuration only. The address check itself (home network, the entries, pinned
+/// host addresses) lives in `katalog_core::printer_link::address`, built from these entries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PrinterAllow {
     entries: Vec<PrinterAllowEntry>,
@@ -656,24 +656,6 @@ impl PrinterNetwork {
 
     pub fn prefix(&self) -> u8 {
         self.prefix
-    }
-
-    fn contains(&self, ip: IpAddr) -> bool {
-        match (self.address, ip) {
-            (IpAddr::V4(net), IpAddr::V4(ip)) => {
-                let mask = u32::MAX
-                    .checked_shl(32 - u32::from(self.prefix))
-                    .unwrap_or(0);
-                u32::from(net) & mask == u32::from(ip) & mask
-            }
-            (IpAddr::V6(net), IpAddr::V6(ip)) => {
-                let mask = u128::MAX
-                    .checked_shl(128 - u32::from(self.prefix))
-                    .unwrap_or(0);
-                u128::from(net) & mask == u128::from(ip) & mask
-            }
-            _ => false,
-        }
     }
 }
 
@@ -721,29 +703,6 @@ impl PrinterAllow {
             entries.push(entry);
         }
         Ok(Self { entries })
-    }
-
-    /// This is only the allowlist half of the address policy. Metadata endpoints
-    /// remain excluded even under a matching host, broad CIDR or mapped IPv4.
-    pub fn matches(&self, host: &str, ip: IpAddr) -> bool {
-        let normalized = match ip {
-            IpAddr::V6(ip) => ip
-                .to_ipv4_mapped()
-                .map(IpAddr::V4)
-                .unwrap_or(IpAddr::V6(ip)),
-            ip => ip,
-        };
-        if normalized == IpAddr::from([169, 254, 169, 254])
-            || normalized == IpAddr::V6(Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254))
-        {
-            return false;
-        }
-        self.entries.iter().any(|entry| match entry {
-            PrinterAllowEntry::Host(allowed) => {
-                allowed.eq_ignore_ascii_case(host.trim_end_matches('.'))
-            }
-            PrinterAllowEntry::Network(network) => network.contains(ip),
-        })
     }
 }
 

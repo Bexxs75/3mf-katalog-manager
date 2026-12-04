@@ -71,7 +71,7 @@ services:
     #   # Extra printer addresses: hosts/IPs/CIDRs, comma-separated, no ports, empty = off.
     #   # Adds to the home-network check; metadata and loopback addresses are always refused:
     #   - KATALOG_PRINTER_ALLOW=192.168.1.0/24
-    #   # First-time password only (otherwise a random one is printed once in the log):
+    #   # First-time password only (otherwise a random one is written to config/web-initial-password.txt, not to the log):
     #   - KATALOG_PASSWORD_FILE=/config/.kasmvnc-password   # reuse the desktop image's password
     # Same check as the image's HEALTHCHECK (`docker ps` shows healthy/unhealthy); keep it
     # when changing the port mapping, the server asks its own bind address inside the container.

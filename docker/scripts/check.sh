@@ -78,7 +78,7 @@ if docker compose version >/dev/null 2>&1; then
 else
     printf 'SKIP: Docker Compose unavailable; release Compose config validation skipped\n'
 fi
-for expected in 'ARG BASE_IMAGE=' 'FROM ${BASE_IMAGE}' 'ARG APP_URL' 'ARG APP_VERSION' '--appimage-extract' 'THREEMF_CONTAINER=1' 'de_DE.UTF-8' 'org.opencontainers.image.licenses=' 'STOPSIGNAL SIGTERM' 'HEALTHCHECK --interval=30s' 'init-nginx/dependencies.d/init-3mf'; do
+for expected in 'ARG BASE_IMAGE=' 'FROM ${BASE_IMAGE}' 'ARG APP_URL' 'ARG APP_VERSION' 'ARG APP_SHA256' '--appimage-extract' 'THREEMF_CONTAINER=1' 'de_DE.UTF-8' 'org.opencontainers.image.licenses=' 'STOPSIGNAL SIGTERM' 'HEALTHCHECK --interval=30s' 'init-nginx/dependencies.d/init-3mf'; do
     grep -Fq -- "$expected" Dockerfile
 done
 if grep -Fq '/usr/local/bin/3mf-katalog &' Dockerfile; then

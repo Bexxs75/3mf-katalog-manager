@@ -120,18 +120,16 @@ fn source_roots_resolve_aliases_and_reserve_future_trash() {
 fn printer_allow_parses_hosts_ips_and_both_cidr_families() {
     let allow = PrinterAllow::parse(" Printer.LAN.,192.168.1.4,10.1.2.3/8,fdab::/16,::1 ").unwrap();
     assert!(matches!(&allow.entries()[0], PrinterAllowEntry::Host(host) if host == "printer.lan"));
-    for (host, ip) in [
-        ("PRINTER.lan", "192.168.9.9"),
-        ("other", "192.168.1.4"),
-        ("other", "10.255.255.255"),
-        ("other", "fdab::ffff"),
-        ("other", "::1"),
-    ] {
-        assert!(allow.matches(host, ip.parse().unwrap()), "{host} {ip}");
-    }
-    assert!(!allow.matches("other", "192.168.1.5".parse().unwrap()));
-    assert!(!allow.matches("other", "fdac::1".parse().unwrap()));
-    assert!(!PrinterAllow::default().matches("printer.lan", "192.168.1.4".parse().unwrap()));
+    let network = |i: usize| match &allow.entries()[i] {
+        PrinterAllowEntry::Network(n) => (n.address().to_string(), n.prefix()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(network(1), ("192.168.1.4".into(), 32));
+    assert_eq!(network(2), ("10.1.2.3".into(), 8));
+    assert_eq!(network(3), ("fdab::".into(), 16));
+    assert_eq!(network(4), ("::1".into(), 128));
+    assert_eq!(allow.entries().len(), 5);
+    assert!(PrinterAllow::default().entries().is_empty());
     assert!(PrinterAllow::parse("  ").unwrap().entries().is_empty());
 }
 
@@ -164,17 +162,9 @@ fn printer_allow_rejects_malformed_entries_and_blocks_metadata() {
         "169.254.169.254,fd00:ec2::254",
         "169.254.0.0/16,fd00::/8",
     ] {
-        let allow = PrinterAllow::parse(text).unwrap();
-        for ip in ["169.254.169.254", "fd00:ec2::254", "::ffff:169.254.169.254"] {
-            assert!(
-                !allow.matches("metadata", ip.parse().unwrap()),
-                "{text} {ip}"
-            );
-        }
+        // The parser accepts these; the address check refuses the metadata addresses (core tests).
+        assert!(!PrinterAllow::parse(text).unwrap().entries().is_empty(), "{text}");
     }
-    let exact = PrinterAllow::parse("192.168.1.1/32,fd00::1/128").unwrap();
-    assert!(exact.matches("", "fd00::1".parse().unwrap()));
-    assert!(!exact.matches("", "fd00::2".parse().unwrap()));
     let f = Fixture::new();
     assert!(f
         .config(&[], &[("KATALOG_PRINTER_ALLOW", "bad/host")])
