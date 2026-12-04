@@ -217,7 +217,18 @@ export function SettingsPanel({
   })).filter(group => group.items.length);
   const visibleIds = navGroups.flatMap(group => group.items);
   const activeTab = sections[activeSection]?.tab ?? TABS.find(tab => SECTIONS_BY_TAB[tab].includes(activeSection)) ?? TABS[0];
-  const tools = useMemo(() => ({ query, report, reportSection, activeSection }), [query, report, reportSection, activeSection]);
+  // The remembered section stays as it is while a search hides it; only the shown one changes.
+  const sameTabFirst = navGroups.find(group => group.tab === activeTab)?.items[0];
+  const shownSection = !visibleIds.length || visibleIds.includes(activeSection) ? activeSection : (sameTabFirst ?? visibleIds[0]);
+  // A section that does not exist here hands over to the nearest one. While a search hides it, it only stays out of
+  // sight: the chosen (remembered) section is not overwritten by what the search happens to match.
+  useEffect(() => {
+    if (query.trim() || !visibleIds.length || visibleIds.includes(activeSection)) return;
+    selectSection(shownSection);
+    // selectSection only calls stable setters and the callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleIds.join(), activeSection, query]);
+  const tools = useMemo(() => ({ query, report, reportSection, activeSection: shownSection }), [query, report, reportSection, shownSection]);
 
   const selectSection = (id: SettingsSectionId) => { setActiveSection(id); onSectionChange?.(id); };
 
@@ -252,23 +263,14 @@ export function SettingsPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantedSection]);
 
-  // A section that does not exist here (or no longer matches the search) hands over to the nearest one.
-  useEffect(() => {
-    if (!visibleIds.length || visibleIds.includes(activeSection)) return;
-    const sameTab = navGroups.find(group => group.tab === activeTab)?.items[0];
-    selectSection(sameTab ?? visibleIds[0]);
-    // selectSection only calls stable setters and the callback.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleIds.join(), activeSection]);
-
   // Every section starts at its top; a requested section is scrolled to and its heading takes the focus.
-  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [activeSection]);
+  useLayoutEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; }, [shownSection]);
   useLayoutEffect(() => {
     const section = pendingSection.current;
     if (!section) return;
     pendingSection.current = null;
     const heading = document.getElementById(settingsHeadingId(section as SettingsSectionId));
-    if (!heading) { itemRefs.current[activeSection]?.focus(); return; }
+    if (!heading) { itemRefs.current[shownSection]?.focus({ preventScroll: true }); return; }
     heading.closest('section')?.querySelectorAll('details').forEach(details => { details.open = true; });
     initialFocus.current = heading;
     heading.focus({ preventScroll: true });
@@ -290,15 +292,15 @@ export function SettingsPanel({
     // The section shown first (no earlier choice) is reported too, so the browser address names it.
     if (visibleIds.includes(activeSection) && wantedSection !== activeSection) onSectionChange?.(activeSection);
     if (!openedWithRequest.current && !pendingSection.current) {
-      initialFocus.current = itemRefs.current[activeSection] ?? null;
-      itemRefs.current[activeSection]?.focus();
+      initialFocus.current = itemRefs.current[shownSection] ?? null;
+      itemRefs.current[shownSection]?.focus({ preventScroll: true });
     }
   }, [visibleIds.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back from a section on a narrow window lands on its entry in the overview.
   const wasNarrowOpen = useRef(narrowOpen);
   useEffect(() => {
-    if (wasNarrowOpen.current && !narrowOpen && narrow) itemRefs.current[activeSection]?.focus();
+    if (wasNarrowOpen.current && !narrowOpen && narrow) itemRefs.current[shownSection]?.focus({ preventScroll: true });
     wasNarrowOpen.current = narrowOpen;
   }, [narrowOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -365,7 +367,7 @@ export function SettingsPanel({
         <div className={`settings-panel-body flex-1 min-h-0 ${twoColumns ? 'grid grid-cols-[14.5rem_minmax(0,1fr)] border-t border-[var(--line)]' : 'flex flex-col'}`}>
           <nav hidden={!(twoColumns || !narrowOpen)} aria-label={t('settingsTabsLabel')} data-settings-nav
             className={`min-h-0 overflow-y-auto scrollbar-stable settings-panel-pad-x py-3 ${twoColumns ? 'border-r border-[var(--line)] !px-3' : 'flex-1'}`}>
-            <label className="block mb-2 text-small">
+            <label className="block sticky top-0 z-10 -mt-3 pt-3 pb-2 bg-[var(--panel)] text-small">
               <span className="sr-only">{t('settingsSearch')}</span>
               <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('settingsSearch')}
                 className="w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1 focus-visible:outline-2" />
@@ -376,7 +378,7 @@ export function SettingsPanel({
                 <div id={`settings-group-${group.tab}`} className="px-2 mb-1 text-caption font-semibold uppercase tracking-wide text-[var(--ink-3)]">{tabLabels[group.tab]}</div>
                 <ul className="m-0 p-0 list-none">
                   {group.items.map(id => {
-                    const current = activeSection === id;
+                    const current = shownSection === id;
                     const changed = changedIn(id);
                     return (
                       <li key={id}>
@@ -394,7 +396,7 @@ export function SettingsPanel({
               </div>
             ))}
           </nav>
-          <div hidden={!showContent} className="min-h-0 min-w-0 flex flex-col">
+          <div hidden={!showContent} className={`min-h-0 min-w-0 ${showContent ? 'flex flex-col' : 'hidden'}`}>
             {narrow && narrowOpen && (
               <div className="flex-none settings-panel-pad-x pb-2 border-b border-[var(--line)]">
                 <button type="button" ref={backRef} onClick={() => setNarrowOpen(false)}
@@ -474,19 +476,19 @@ export function SettingsPanel({
                 <div className="mt-2 font-medium tabular-nums text-caption leading-relaxed text-[var(--ink-3)]">{t('settingsDetailDefaultHelp')}</div>
                 </SettingRow>}
                 {onViewChange && <SettingRow id="view" value={view} label={t('settingsView')} onReset={() => onViewChange(SETTING_DEFAULTS.view)}>
-                  <label id="settings-view">{t('settingsView')}</label>
+                  <label id="settings-view" className="block mb-1">{t('settingsView')}</label>
                   <Select aria-labelledby="settings-view" value={view} onValueChange={value => onViewChange(value as ViewMode)}>
                     <option value="grid">{t('viewGrid')}</option><option value="groupedGrid">{t('viewFolder')}</option><option value="groupedList">{t('viewList')}</option>
                   </Select>
                 </SettingRow>}
                 {onSortChange && <SettingRow id="sort" value={sort} label={t('settingsSort')} onReset={() => onSortChange(SETTING_DEFAULTS.sort)}>
-                  <label id="settings-sort">{t('settingsSort')}</label>
+                  <label id="settings-sort" className="block mb-1">{t('settingsSort')}</label>
                   <Select aria-labelledby="settings-sort" value={sort} onValueChange={value => onSortChange(value as SortKey)}>
                     <option value="name">{t('sortName')}</option><option value="imported">{t('sortImported')}</option><option value="modified">{t('sortModified')}</option><option value="viewed">{t('sortLastViewed')}</option><option value="printStatus">{t('sortPrintStatus')}</option><option value="size">{t('sortSize')}</option><option value="vol">{t('sortVolume')}</option>
                   </Select>
                 </SettingRow>}
                 {onSortDirectionChange && <SettingRow id="direction" value={sortDirection} label={t('settingsDirection')} onReset={() => onSortDirectionChange(SETTING_DEFAULTS.direction)}>
-                  <label id="settings-direction">{t('settingsDirection')}</label>
+                  <label id="settings-direction" className="block mb-1">{t('settingsDirection')}</label>
                   <Select aria-labelledby="settings-direction" value={sortDirection} onValueChange={value => onSortDirectionChange(value as SortDirection)}>
                     <option value="asc">{t('settingsAscending')}</option><option value="desc">{t('settingsDescending')}</option>
                   </Select>
@@ -646,7 +648,7 @@ export function SettingsPanel({
                       </div>
                     )}
                   </SettingsSection>
-                  <SettingsSection id="slicerReports" help={t('settingsHelpSlicerReports')} advanced title={t('settingsSecSlicerReports')}><SlicerReportSettings active={activeSection === 'slicerReports'} /></SettingsSection>
+                  <SettingsSection id="slicerReports" help={t('settingsHelpSlicerReports')} advanced title={t('settingsSecSlicerReports')}><SlicerReportSettings active={shownSection === 'slicerReports'} /></SettingsSection>
                 </>
               )}
               {printersSection}

@@ -38,6 +38,9 @@ export interface CatalogFilterCriteria {
   recentSnapshot?: RecentSnapshot;
 }
 
+/** The sort the catalog starts every session with (not stored); the settings baseline compares against the same values. */
+export const INITIAL_SORT: { sort: SortKey; sortDirection: SortDirection } = { sort: 'name', sortDirection: 'asc' };
+
 export function defaultSortDirection(sort: SortKey): SortDirection {
   return (sort === 'name' || sort === 'printStatus') ? 'asc' : 'desc';
 }

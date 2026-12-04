@@ -7,7 +7,7 @@ import { printerBuildVolume } from '../lib/buildPlateFit';
 import { showsKind } from '../lib/printTechnology';
 import { usePrintTechnology } from './PrintTechnologyContext';
 import type { RecentSnapshot, ToolView } from '../lib/toolViews';
-import { defaultSortDirection, filterAndSortModels, selectQueuedModels } from '../lib/catalogFilters';
+import { INITIAL_SORT, defaultSortDirection, filterAndSortModels, selectQueuedModels } from '../lib/catalogFilters';
 import type { FileKindFilter } from '../lib/fileKind';
 import { EMPTY_FILTER, splitByPrintData, type PrintDataFilter } from '../lib/printDataFilter';
 import { loadView, saveView } from '../lib/viewPreference';
@@ -26,7 +26,7 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
     setViewState(next);
     saveView(next);
   }, []);
-  const [sorting, setSorting] = useState<{ sort: SortKey; sortDirection: SortDirection }>({ sort: 'name', sortDirection: 'asc' });
+  const [sorting, setSorting] = useState<{ sort: SortKey; sortDirection: SortDirection }>(INITIAL_SORT);
   const { sort, sortDirection } = sorting;
   const setSort = (next: SortKey) => {
     setSorting(current => next === current.sort ? current : { sort: next, sortDirection: defaultSortDirection(next) });

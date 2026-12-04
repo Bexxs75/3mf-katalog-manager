@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { captureSettingsBaseline, captureUiSettingsBaseline, matchesSettingsSearch, resetSettingsBaseline, settingBaseline, settingChanged } from './settingsSession';
+import { captureSettingsBaseline, captureUiSettingsBaseline, matchesSettingsSearch, resetSettingsBaseline, importSettingsBaseline, settingBaseline, settingChanged } from './settingsSession';
+import { INITIAL_SORT } from './catalogFilters';
 import { uiSettings } from './uiSettings';
 const backend = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('./transport', () => backend);
@@ -58,4 +59,14 @@ it('compares the close action with the value read at startup, not with the defau
   expect(settingChanged('tray', settingBaseline('close'))).toBe(false);
   // Going back to the default is a change compared with the start of this session.
   expect(settingChanged('exit', settingBaseline('close'))).toBe(true);
+});
+it('takes the start values of the sort from the catalog start, and keeps an adopted baseline', () => {
+  resetSettingsBaseline();
+  captureUiSettingsBaseline();
+  expect(settingBaseline('sort')).toBe(INITIAL_SORT.sort);
+  expect(settingBaseline('direction')).toBe(INITIAL_SORT.sortDirection);
+  importSettingsBaseline([['sort', 'imported'], ['direction', 'desc']]);
+  captureUiSettingsBaseline();
+  expect(settingBaseline('sort')).toBe('imported');
+  expect(settingBaseline('direction')).toBe('desc');
 });

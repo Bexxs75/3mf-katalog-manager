@@ -53,6 +53,19 @@ describe('narrow window (under 720 px)', () => {
     expect(item('language')).toHaveAttribute('aria-current', 'page');
   });
 
+  it('takes the content out of the layout in the overview (a flex class must not undo [hidden])', () => {
+    renderPanel();
+    expect(content()).toHaveAttribute('hidden');
+    expect(content().classList.contains('hidden')).toBe(true);
+    expect(content().classList.contains('flex')).toBe(false);
+    fireEvent.click(item('language'));
+    expect(content().classList.contains('hidden')).toBe(false);
+    expect(content().classList.contains('flex')).toBe(true);
+    fireEvent.click(back()!);
+    expect(content().classList.contains('hidden')).toBe(true);
+    expect(content().classList.contains('flex')).toBe(false);
+  });
+
   it('opens the content of an explicit entry section at once, but only the overview for a merely remembered one', () => {
     renderPanel({ section: 'printData', entrySection: 'printData' });
     expect(content()).toBeVisible();

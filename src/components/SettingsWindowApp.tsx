@@ -168,9 +168,12 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
   // Closing: ask about a changed size first, store what was said, then the window goes.
   const [prompt, setPrompt] = useState<{ size: WindowSize; direction: 'larger' | 'smaller'; answer: (answer: SizeAnswer) => void } | null>(null);
   const reference = useRef(viewport());
+  // The window manager may still resize a window that was created hidden: the reference follows every resize until the
+  // window has been visible for SETTLE_MS (the timer starts when it is shown, not when the page mounted).
+  const settleUntil = useRef(Number.POSITIVE_INFINITY);
+  const markShown = useCallback(() => { reference.current = viewport(); settleUntil.current = Date.now() + SETTLE_MS; }, []);
   useEffect(() => {
-    const settleUntil = Date.now() + SETTLE_MS;
-    const follow = () => { if (Date.now() < settleUntil) reference.current = viewport(); };
+    const follow = () => { if (Date.now() < settleUntil.current) reference.current = viewport(); };
     window.addEventListener('resize', follow);
     return () => window.removeEventListener('resize', follow);
   }, []);
@@ -205,7 +208,7 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
   }, [closeWindow]);
 
   // The window was created hidden: show it once the first frame is painted.
-  useEffect(() => showAfterPaint('settings_window_ready'), []);
+  useEffect(() => showAfterPaint('settings_window_ready', markShown), [markShown]);
   useEffect(() => { document.title = t('settingsTitle'); }, [t]);
 
   return (

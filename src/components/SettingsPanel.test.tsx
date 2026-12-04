@@ -867,6 +867,20 @@ describe('settings search, session changes and defaults', () => {
     expect(groupTitles()).toHaveLength(5);
     await act(async () => {});
   });
+  it('only shows another section while searching: the chosen one is kept and comes back', async () => {
+    const onSectionChange = vi.fn();
+    renderPanel({ onSectionChange });
+    section('language');
+    onSectionChange.mockClear();
+    const search = screen.getByRole('searchbox', { name: de.settingsSearch });
+    fireEvent.change(search, { target: { value: 'neu importierter' } });
+    expect(navItem('import')).toHaveAttribute('aria-current', 'page');
+    fireEvent.change(search, { target: { value: 'Tray' } });
+    fireEvent.change(search, { target: { value: '' } });
+    expect(onSectionChange).not.toHaveBeenCalled();
+    expect(navItem('language')).toHaveAttribute('aria-current', 'page');
+    await act(async () => {});
+  });
   it('opens advanced search results and keeps the matching control keyboard reachable', async () => {
     renderPanel();
     const section = document.getElementById('settings-sec-handover')!.closest('section')!;

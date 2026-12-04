@@ -74,6 +74,17 @@ pub(crate) fn fit_size(wanted: (f64, f64), min: (f64, f64), area: Option<(f64, f
     (width.max(min.0).round(), height.max(min.1).round())
 }
 
+/// The inner height that makes the whole window (inner plus title bar and borders) fit into `area_height`;
+/// `None` when it fits already or the numbers are not usable. Never below the minimum height.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn height_to_fit_outer(inner_height: f64, outer_height: f64, area_height: f64, min_height: f64) -> Option<f64> {
+    if !(inner_height > 0.0 && outer_height >= inner_height && area_height > 0.0) || outer_height <= area_height {
+        return None;
+    }
+    let fitted = (inner_height - (outer_height - area_height)).max(min_height).round();
+    (fitted < inner_height).then_some(fitted)
+}
+
 /// The size a new window opens with: the kept one (unless the mode says never) or the standard size.
 pub(crate) fn initial_size(prefs: &prefs::Prefs, area: Option<(f64, f64)>) -> (f64, f64) {
     let wanted = match (prefs.mode, prefs.size) {
@@ -90,6 +101,20 @@ fn screen_area(window: &WebviewWindow) -> Option<(f64, f64)> {
     let scale = monitor.scale_factor();
     (scale > 0.0 && area.width > 0 && area.height > 0)
         .then(|| (f64::from(area.width) / scale, f64::from(area.height) / scale))
+}
+
+/// The real outer size (with the title bar) is only known once the window exists: shrink the inner height so the
+/// whole window stays inside the work area, then center again.
+#[cfg(not(target_os = "linux"))]
+fn fit_outer_height(created: &WebviewWindow, area: Option<(f64, f64)>) {
+    let (Some((_, area_height)), Ok(inner), Ok(outer), Ok(scale)) =
+        (area, created.inner_size(), created.outer_size(), created.scale_factor()) else { return };
+    if scale <= 0.0 { return; }
+    let Some(height) = height_to_fit_outer(f64::from(inner.height) / scale, f64::from(outer.height) / scale, area_height, MIN_SIZE.1) else { return };
+    let width = f64::from(inner.width) / scale;
+    if created.set_size(tauri::LogicalSize::new(width, height)).is_ok() {
+        let _ = created.center();
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -146,11 +171,16 @@ pub async fn open_settings_window(
         .visible(false)
         .background_color(crate::startup::saved_background(&app));
     // Transient for the main window: it stays above it and follows it when minimized, without being modal.
-    // No position is set (Wayland compositors place windows themselves).
+    // Linux sets no position (Wayland compositors place windows themselves); Windows and macOS would cascade the
+    // window by a few pixels on every opening, so it is centered there.
     #[cfg(target_os = "linux")]
     let builder = builder.transient_for(&window).map_err(|e| format!("settings window: {e}"))?;
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.center();
     match builder.build() {
         Ok(created) => {
+            #[cfg(not(target_os = "linux"))]
+            fit_outer_height(&created, screen_area(&window));
             let reserve = created.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(SHOW_RESERVE_MS));
@@ -327,6 +357,19 @@ mod tests {
         assert_eq!(clean_title("A\nB\u{0}C"), "ABC");
         assert_eq!(clean_title("  "), "Settings");
         assert_eq!(clean_title(&"x".repeat(200)).chars().count(), 80);
+    }
+
+    #[test]
+    fn height_shrinks_by_the_part_that_sticks_out() {
+        // 640 inner + 32 title bar = 672 outer in a 600 area: 72 too much.
+        assert_eq!(height_to_fit_outer(640.0, 672.0, 600.0, 480.0), Some(568.0));
+        // Fits already, or unusable numbers: untouched.
+        assert_eq!(height_to_fit_outer(640.0, 672.0, 700.0, 480.0), None);
+        assert_eq!(height_to_fit_outer(640.0, 600.0, 500.0, 480.0), None);
+        assert_eq!(height_to_fit_outer(640.0, 672.0, 0.0, 480.0), None);
+        // Never below the minimum.
+        assert_eq!(height_to_fit_outer(500.0, 532.0, 400.0, 480.0), Some(480.0));
+        assert_eq!(height_to_fit_outer(480.0, 512.0, 400.0, 480.0), None);
     }
 
     #[test]

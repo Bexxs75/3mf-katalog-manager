@@ -417,6 +417,37 @@ describe('closing: the question about the window size', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
+  it('starts the settle time when the window is shown, not when the page mounted', async () => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {}, configurable: true });
+    let shown!: () => void;
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'settings_window_ready') return new Promise<void>(resolve => { shown = resolve; });
+      return original(command, args as InvokeArgs);
+    });
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      await setup();
+      await waitFor(() => expect(calls('settings_window_ready')).toHaveLength(1));
+      // Hidden for a long while (a slow start): the window manager still resizes it.
+      now += 10_000;
+      resize(784, 504);
+      act(() => { window.dispatchEvent(new Event('resize')); });
+      resize(790, 510);
+      await act(async () => { shown(); });
+      // Visible now: a resize right after is still the window manager's, a later one is the user's.
+      now += 500;
+      resize(780, 500);
+      act(() => { window.dispatchEvent(new Event('resize')); });
+      now += 5_000;
+      resize(1000, 700);
+      act(() => { window.dispatchEvent(new Event('resize')); });
+      done();
+      await dialog();
+    } finally { delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; }
+  });
+
   it('takes the native close button through the same steps, and ignores a second request while one runs', async () => {
     await setup();
     await waitFor(() => expect(nativeWindow.closeRequested).toBeDefined());

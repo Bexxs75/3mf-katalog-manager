@@ -1,5 +1,6 @@
 import { uiSettings } from './uiSettings';
 import { invoke } from './transport';
+import { INITIAL_SORT } from './catalogFilters';
 
 // Defaults mirror the existing hook initializers and backend getters. Never reset
 // resource lists, credentials or paths: these have no universal default.
@@ -52,8 +53,9 @@ export function captureUiSettingsBaseline() {
   // No stored slicer: useSlicers auto-selects one later. Leave the base unknown (= not changed).
   const slicer = uiSettings.getItem('3mf-katalog-primary-slicer-id');
   if (!baseline.has('primarySlicer') && slicer !== null) baseline.set('primarySlicer', slicer);
-  baseline.set('sort', SETTING_DEFAULTS.sort);
-  baseline.set('direction', SETTING_DEFAULTS.direction);
+  // The sort is not stored: every session starts with INITIAL_SORT, so that is the real start value.
+  if (!baseline.has('sort')) baseline.set('sort', INITIAL_SORT.sort);
+  if (!baseline.has('direction')) baseline.set('direction', INITIAL_SORT.sortDirection);
 }
 const backendReads: [SettingId, string, string?][] = [
   ['printMethod', 'get_print_technology', 'value'], ['autoTags', 'get_auto_tagging'],
