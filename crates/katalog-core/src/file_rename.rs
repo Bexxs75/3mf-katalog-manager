@@ -74,6 +74,11 @@ impl FileRenameFs for StdFileRenameFs {
 /// [`rename_no_replace_fallback`].
 pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     crate::import::rename::race_point("before-rename-step", to);
+    // On a case-insensitive volume the new spelling of the same entry "exists" already; a plain
+    // rename only changes the letter case and replaces nobody.
+    if is_same_entry_other_case(from, to) {
+        return std::fs::rename(from, to);
+    }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         match rename_excl_syscall(from, to) {
@@ -82,6 +87,32 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
         }
     }
     rename_no_replace_fallback(from, to)
+}
+
+/// `to` is `from` under another letter case (same folder, one directory entry matches the name,
+/// both resolve to the same file system object). A distinct entry, a hard link or a symlink with
+/// the other spelling on a case-sensitive volume is not the same entry.
+fn is_same_entry_other_case(from: &Path, to: &Path) -> bool {
+    if !is_case_only(from, to) {
+        return false;
+    }
+    let (Some(dir), Some(name)) = (from.parent(), from.file_name().and_then(|n| n.to_str())) else { return false };
+    let expected = normalized_lowercase(name);
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    let matches = entries.flatten().filter(|e| e.file_name().to_str().is_some_and(|n| normalized_lowercase(n) == expected)).count();
+    if matches != 1 {
+        return false;
+    }
+    let (Ok(from_meta), Ok(to_meta)) = (std::fs::symlink_metadata(from), std::fs::symlink_metadata(to)) else { return false };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        from_meta.dev() == to_meta.dev() && from_meta.ino() == to_meta.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        from_meta.file_type() == to_meta.file_type() && matches!((std::fs::canonicalize(from), std::fs::canonicalize(to)), (Ok(a), Ok(b)) if a == b)
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -793,7 +824,8 @@ mod tests {
         });
         assert_eq!(std::fs::read(&old).unwrap(), b"model");
         assert_eq!(std::fs::read(&*taken.borrow()).unwrap(), b"someone else");
-        assert!(!new.exists());
+        // Exact spelling: on a case-insensitive volume `new.exists()` would find `old`.
+        assert!(!fx.names().contains(&"foo.3mf".to_string()), "{:?}", fx.names());
     }
 
     #[test]
@@ -801,13 +833,27 @@ mod tests {
         let fx = Fx::new("race_inter2");
         let (_, old) = fx.model("Foo.3mf");
         let new = fx.root.join("foo.3mf");
+        // On a case-insensitive volume (macOS, Windows) the foreign file takes the old name too,
+        // so the way back is impossible; the data must then stay in the intermediate file.
+        let insensitive = new.exists();
         with_race(2, |to| std::fs::write(to, b"someone else").unwrap(), || {
             let e = rename_via_intermediate(&StdFileRenameFs, &old, &new, |f, t| StdFileRenameFs.rename(f, t)).unwrap_err();
-            assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+            if insensitive {
+                assert!(e.to_string().contains("Rollback fehlgeschlagen"), "{e}");
+            } else {
+                assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+            }
         });
-        assert_eq!(std::fs::read(&old).unwrap(), b"model");
-        assert_eq!(std::fs::read(&new).unwrap(), b"someone else");
-        assert_eq!(fx.names(), ["Foo.3mf", "foo.3mf"], "no intermediate file is left behind");
+        if insensitive {
+            assert_eq!(std::fs::read(&new).unwrap(), b"someone else");
+            let kept: Vec<_> = fx.names().into_iter().filter(|n| n.contains(".3mf-rename-tmp-")).collect();
+            assert_eq!(kept.len(), 1, "{:?}", fx.names());
+            assert_eq!(std::fs::read(fx.root.join(&kept[0])).unwrap(), b"model");
+        } else {
+            assert_eq!(std::fs::read(&old).unwrap(), b"model");
+            assert_eq!(std::fs::read(&new).unwrap(), b"someone else");
+            assert_eq!(fx.names(), ["Foo.3mf", "foo.3mf"], "no intermediate file is left behind");
+        }
     }
 
     #[test]
@@ -848,5 +894,22 @@ mod tests {
         let free = fx.root.join("three.3mf");
         rename_no_replace_fallback(&old, &free).unwrap();
         assert!(!old.exists() && free.exists());
+    }
+
+    #[test]
+    fn a_case_only_rename_of_the_same_entry_is_allowed_and_a_distinct_spelling_is_not_replaced() {
+        let fx = Fx::new("same_entry");
+        let (old, other) = (fx.root.join("x"), fx.root.join("X"));
+        std::fs::create_dir(&old).unwrap();
+        let insensitive = other.exists();
+        if insensitive {
+            rename_no_replace(&old, &other).unwrap();
+            assert_eq!(fx.names(), ["X"]);
+        } else {
+            std::fs::create_dir(&other).unwrap();
+            let e = rename_no_replace(&old, &other).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(fx.names(), ["X", "x"]);
+        }
     }
 }
