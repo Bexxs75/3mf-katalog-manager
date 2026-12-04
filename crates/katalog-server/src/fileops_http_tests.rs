@@ -2182,6 +2182,22 @@ async fn folder_trash_tokens_are_session_bound_and_the_catalog_base_is_refused()
 }
 
 #[tokio::test]
+async fn folder_trash_summary_does_not_follow_a_link_out_of_the_roots() {
+    let f = Fixture::new(true).await;
+    let outside = f.dir.join("elsewhere");
+    std::fs::create_dir_all(outside.join("deep")).unwrap();
+    std::fs::write(outside.join("a.txt"), b"x").unwrap();
+    std::os::unix::fs::symlink(&outside, f.dir.join("models/link")).unwrap();
+    let id = {
+        let c = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        // Textually inside the root, in fact behind a link that leads out of it.
+        c.execute("INSERT INTO folders(name,path) VALUES('deep',?1)", [f.dir.join("models/link/deep").to_str().unwrap()]).unwrap();
+        c.last_insert_rowid().to_string()
+    };
+    assert_eq!(f.invoke("folder_trash_summary", json!({"folderId":id})).await.status(), 404);
+}
+
+#[tokio::test]
 async fn folder_trash_commands_have_strict_arguments_and_an_unknown_folder_is_a_404() {
     let f = Fixture::new(true).await;
     assert_eq!(f.invoke("trash_folder_start", json!({"folderId":"999"})).await.status(), 404);

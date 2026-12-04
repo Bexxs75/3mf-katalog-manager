@@ -350,7 +350,15 @@ fn folder_trash_summary(
         .query_row("SELECT path FROM folders WHERE id=?1", [id], |r| r.get(0))
         .ok();
     let Some(path) = path else { return Ok(None) };
-    if !roots.iter().any(|root| std::path::Path::new(&path).starts_with(root)) {
+    // Compared after resolving links: the desktop adapter below follows them, and a folder row
+    // (a restored backup can hold any path) must not make it look outside the roots.
+    let inside = std::fs::canonicalize(&path).is_ok_and(|resolved| {
+        roots
+            .iter()
+            .filter_map(|root| std::fs::canonicalize(root).ok())
+            .any(|root| resolved.starts_with(root))
+    });
+    if !inside {
         return Ok(None);
     }
     match folder_trash_summary_with_conn(&StdFolderTrashFs, conn, id, &[]) {

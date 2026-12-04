@@ -2039,6 +2039,35 @@ async fn source_import_http_target_folder_and_collision_preserve_existing_bytes(
     assert_eq!(source_catalog_count(&f), 1);
 }
 
+#[tokio::test]
+async fn source_import_http_refuses_a_database_folder_in_the_trash_or_behind_a_link() {
+    let f = source_fixture(false);
+    let models = f.dir.join("models");
+    let trash = models.join(katalog_core::fsops::TRASH);
+    std::fs::create_dir(&trash).unwrap();
+    // A folder row can say anything after a restore; a link inside the root leads out of it.
+    let outside = f.dir.join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, models.join("link")).unwrap();
+    let trash_link = models.join("to-trash");
+    std::os::unix::fs::symlink(&trash, &trash_link).unwrap();
+    let ids: Vec<i64> = {
+        let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        [trash.clone(), models.join("link"), trash_link]
+            .iter()
+            .map(|p| db::ensure_folder_path(&conn, &models, p).unwrap())
+            .collect()
+    };
+    for id in ids {
+        let start = value(f.invoke("start_source_import", json!({"rootIdx":0,"targetFolderId":id.to_string()})).await).await;
+        let result = wait_result(&f, &start["jobId"]).await;
+        assert_eq!(result["state"], "failed", "{result}");
+    }
+    assert_eq!(source_catalog_count(&f), 0);
+    assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+}
+
 mod hash_backfill_http_tests {
     include!("hash_backfill_http_tests.rs");
 }

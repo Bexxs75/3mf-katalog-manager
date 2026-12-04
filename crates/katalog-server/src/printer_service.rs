@@ -59,12 +59,51 @@ fn public_error(code: &str) -> &'static str {
 
 pub(super) struct Runtime {
     network: Arc<Semaphore>,
+    allowlist: AllowCache,
 }
 impl Default for Runtime {
     fn default() -> Self {
         Self {
             network: Arc::new(Semaphore::new(1)),
+            allowlist: AllowCache::default(),
         }
+    }
+}
+
+/// The host names of the allowlist are resolved once and the answer is kept for this long, so a
+/// request does not wait for DNS and a name that does not resolve cannot take the feature down.
+const ALLOWLIST_KEEP: Duration = Duration::from_secs(3600);
+/// A list that had to skip a host name is built again after this, to pick the host up once it answers.
+const ALLOWLIST_RETRY: Duration = Duration::from_secs(60);
+
+/// What a request needs from the allowlist: the networks and the pinned host addresses, and when
+/// to resolve again.
+#[derive(Default)]
+struct AllowCache {
+    held: Mutex<Option<(Instant, Duration, AddressAllowlist)>>,
+}
+impl AllowCache {
+    fn get(
+        &self,
+        now: Instant,
+        build: impl FnOnce() -> Result<(AddressAllowlist, Vec<String>), LinkError>,
+    ) -> Result<AddressAllowlist, LinkError> {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((built, keep, list)) = held.as_ref() {
+            if now.saturating_duration_since(*built) < *keep {
+                return Ok(list.clone());
+            }
+        }
+        let (list, skipped) = build()?;
+        let keep = if skipped.is_empty() {
+            ALLOWLIST_KEEP
+        } else {
+            // Names only, as they are the operator's own configuration; no address, no answer.
+            log::warn!(target: "drucker", "printer allowlist: {} host name(s) did not resolve and are skipped for now: {}", skipped.len(), skipped.join(", "));
+            ALLOWLIST_RETRY
+        };
+        *held = Some((now, keep, list.clone()));
+        Ok(list)
     }
 }
 
@@ -88,22 +127,31 @@ pub(super) fn command(name: &str) -> bool {
     )
 }
 
-fn policy(config: &Config) -> Result<AddressPolicy, LinkError> {
+fn policy(app: &App) -> Result<AddressPolicy, LinkError> {
+    let config = &app.config;
+    let allowlist = app
+        .printers
+        .allowlist
+        .get(Instant::now(), || AddressAllowlist::from_strings_lenient(allow_entries(config)))?;
+    // Server hardening on top of the shared rules: no link-local range at all (the desktop
+    // app still accepts it) and never the server's own web port.
+    Ok(AddressPolicy::HOME_NETWORK
+        .blocking_link_local()
+        .denying_port(config.bind.port())
+        .with_allowlist(allowlist))
+}
+
+fn allow_entries(config: &Config) -> Vec<String> {
     use crate::config::PrinterAllowEntry;
-    let entries = config
+    config
         .printer_allow
         .entries()
         .iter()
         .map(|entry| match entry {
             PrinterAllowEntry::Host(host) => host.clone(),
             PrinterAllowEntry::Network(net) => format!("{}/{}", net.address(), net.prefix()),
-        });
-    // Server hardening on top of the shared rules: no link-local range at all (the desktop
-    // app still accepts it) and never the server's own web port.
-    Ok(AddressPolicy::HOME_NETWORK
-        .blocking_link_local()
-        .denying_port(config.bind.port())
-        .with_allowlist(AddressAllowlist::from_strings(entries)?))
+        })
+        .collect()
 }
 
 fn disabled(app: &App) -> bool {
@@ -166,7 +214,7 @@ fn run_sync(app: &App, force: bool, cancel: Arc<AtomicBool>) -> Result<Value, ()
     // The budget starts before the policy is built: its host lookups are bounded and count against it.
     let deadline = Instant::now() + BUDGET;
     let db = Mutex::new(db::open_read_write(&app.config.db_path).map_err(|_| ())?);
-    let policy = policy(&app.config).map_err(|_| ())?;
+    let policy = policy(app).map_err(|_| ())?;
     let make = move |kind: &str, address: &str, key: Option<&ApiKey>| {
         make_link(kind, address, key, policy.clone())
     };
@@ -326,7 +374,7 @@ fn execute_inner(app: &App, name: &str, args: &Value) -> Result<Value, ()> {
             encode(views::confirm_printer_jobs(&mut conn, decisions, &now).map_err(|_| ())?)
         }
         "include_older_printer_history" => {
-            let policy = policy(&app.config).map_err(|_| ())?;
+            let policy = policy(app).map_err(|_| ())?;
             let make = move |kind: &str, address: &str, key: Option<&ApiKey>| {
                 make_link(kind, address, key, policy.clone())
             };
@@ -351,7 +399,7 @@ fn execute_inner(app: &App, name: &str, args: &Value) -> Result<Value, ()> {
                     &connection.kind,
                     &connection.address,
                     key.as_ref(),
-                    policy(&app.config)?,
+                    policy(app)?,
                 )?;
                 link.set_deadline(Instant::now() + BUDGET);
                 let info = link.test()?;
@@ -394,7 +442,7 @@ fn test_connection(app: &App, conn: &rusqlite::Connection, args: &Value) -> Resu
         None
     };
     let result = (|| {
-        let mut link = make_link(kind, address, key.as_ref(), policy(&app.config)?)?;
+        let mut link = make_link(kind, address, key.as_ref(), policy(app)?)?;
         link.set_deadline(Instant::now() + BUDGET);
         link.test()
     })();
@@ -432,6 +480,47 @@ fn test_connection(app: &App, conn: &rusqlite::Connection, args: &Value) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn list() -> AddressAllowlist {
+        AddressAllowlist::from_strings(["192.168.1.0/24"]).unwrap()
+    }
+
+    #[test]
+    fn allowlist_is_resolved_once_and_kept() {
+        let cache = AllowCache::default();
+        let start = Instant::now();
+        let mut builds = 0;
+        for offset in [0, 1, 1800, 3599] {
+            cache.get(start + Duration::from_secs(offset), || { builds += 1; Ok((list(), vec![])) }).unwrap();
+        }
+        assert_eq!(builds, 1);
+        cache.get(start + ALLOWLIST_KEEP, || { builds += 1; Ok((list(), vec![])) }).unwrap();
+        assert_eq!(builds, 2);
+    }
+
+    #[test]
+    fn allowlist_with_an_unresolved_host_is_tried_again_soon_and_keeps_working() {
+        let cache = AllowCache::default();
+        let start = Instant::now();
+        let mut builds = 0;
+        let got = cache.get(start, || { builds += 1; Ok((list(), vec!["off.local".into()])) }).unwrap();
+        assert_eq!(got, list(), "the other entries stay usable");
+        cache.get(start + Duration::from_secs(59), || { builds += 1; Ok((list(), vec![])) }).unwrap();
+        assert_eq!(builds, 1);
+        cache.get(start + ALLOWLIST_RETRY, || { builds += 1; Ok((list(), vec![])) }).unwrap();
+        assert_eq!(builds, 2);
+        // Resolved now: kept for the long time.
+        cache.get(start + ALLOWLIST_RETRY + Duration::from_secs(3000), || { builds += 1; Ok((list(), vec![])) }).unwrap();
+        assert_eq!(builds, 2);
+    }
+
+    #[test]
+    fn a_failed_build_is_not_kept() {
+        let cache = AllowCache::default();
+        let now = Instant::now();
+        assert_eq!(cache.get(now, || Err(LinkError::AddressNotAllowed)), Err(LinkError::AddressNotAllowed));
+        assert!(cache.get(now, || Ok((list(), vec![]))).is_ok());
+    }
 
     #[test]
     fn network_failure_classes_are_not_distinguishable_to_the_client() {

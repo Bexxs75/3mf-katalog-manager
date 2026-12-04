@@ -6,10 +6,35 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::address::{base_url, resolve_within, AddressPolicy};
+use super::address::{base_url, resolve_within, AddressPolicy, LookupGate};
 use super::api_key::ApiKey;
 use super::sync::unix_now;
 use super::{ConnectionInfo, JobOutcome, LinkError, PrinterLink, RemoteJob};
+
+/// Helper threads of printer requests that exist at once. A request on a dead printer ends at its own
+/// time limit, so the cap only bites when many requests pile up; beyond it a request fails as
+/// "busy" instead of starting another thread.
+const MAX_FETCH_THREADS: usize = 16;
+static FETCH_THREADS: LookupGate = LookupGate::new(MAX_FETCH_THREADS);
+
+/// Runs `job` on its own thread and waits at most `timeout` for it. The slot stays with the thread
+/// until the job is over, also when the caller already gave up waiting.
+fn helper_thread<T: Send + 'static>(
+    gate: &'static LookupGate,
+    timeout: Duration,
+    job: impl FnOnce() -> Result<T, LinkError> + Send + 'static,
+) -> Result<T, LinkError> {
+    let slot = gate.enter().ok_or(LinkError::ServerBusy)?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("printer-fetch".into())
+        .spawn(move || {
+            let _slot = slot;
+            let _ = tx.send(job());
+        })
+        .map_err(|_| LinkError::ServerBusy)?;
+    rx.recv_timeout(timeout).unwrap_or(Err(LinkError::Timeout))
+}
 
 fn bad(msg: &str) -> LinkError {
     LinkError::BadResponse(msg.to_string())
@@ -336,11 +361,9 @@ impl MoonrakerLink {
         let client = self.client.clone();
         let api_key = self.api_key.clone();
         let timeout = self.request_limit(own_timeout)?;
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(Self::fetch_bytes(&client, url, limit, timeout, api_key.as_ref()));
-        });
-        rx.recv_timeout(timeout).unwrap_or(Err(LinkError::Timeout))
+        helper_thread(&FETCH_THREADS, timeout, move || {
+            Self::fetch_bytes(&client, url, limit, timeout, api_key.as_ref())
+        })
     }
 
     /// Network part of `get_bytes` on the helper thread: reads in chunks with its own time limit check.
@@ -947,6 +970,32 @@ mod parse_tests {
 
 #[cfg(test)]
 mod client_tests {
+    #[test]
+    fn helper_threads_are_capped_and_the_slot_returns_when_the_job_ends() {
+        use std::sync::Mutex;
+        static GATE: LookupGate = LookupGate::new(1);
+        let (release, wait) = mpsc::channel::<()>();
+        let held = std::sync::Arc::new(Mutex::new(wait));
+        // The first job hangs: the caller times out but the job still holds the only slot.
+        let r: Result<u8, LinkError> = helper_thread(&GATE, Duration::from_millis(50), move || {
+            let _ = held.lock().unwrap().recv();
+            Ok(1)
+        });
+        assert_eq!(r, Err(LinkError::Timeout));
+        // No slot left: the next request fails at once without starting a thread.
+        let t = Instant::now();
+        assert_eq!(helper_thread(&GATE, Duration::from_secs(5), || Ok(2u8)), Err(LinkError::ServerBusy));
+        assert!(t.elapsed() < Duration::from_millis(500));
+        drop(release);
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            match helper_thread(&GATE, Duration::from_secs(5), || Ok(3u8)) {
+                Ok(v) => { assert_eq!(v, 3); break; }
+                Err(LinkError::ServerBusy) if Instant::now() < end => std::thread::sleep(Duration::from_millis(10)),
+                Err(e) => panic!("{e:?}"),
+            }
+        }
+    }
     use super::*;
     use crate::printer_link::address::AddressPolicy;
     use crate::printer_link::fake_moonraker::qidi_smart3;
