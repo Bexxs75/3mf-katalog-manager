@@ -67,6 +67,8 @@ export interface SettingsPanelProps {
   onSortDirectionChange?: (value: SortDirection) => void;
   collapseBundles?: boolean;
   onCollapseBundlesChange?: (value: boolean) => void;
+  includeSubfolders?: boolean;
+  onIncludeSubfoldersChange?: (value: boolean) => void;
   detailPanel?: 'auto' | 'pinned';
   onDetailPanelChange?: (mode: 'auto' | 'pinned') => void;
   singleKeyShortcuts?: boolean;
@@ -126,7 +128,7 @@ const LANGUAGE_LABELS: Record<Language, string> = {
 
 export function SettingsPanel({
   overlay: forceOverlay, onClose, onOpenPrinters, onThingiverseEnabledChange,
-  view = 'grid', onViewChange, sort = 'name', onSortChange, sortDirection = 'asc', onSortDirectionChange, collapseBundles = true, onCollapseBundlesChange,
+  view = 'grid', onViewChange, sort = 'name', onSortChange, sortDirection = 'asc', onSortDirectionChange, collapseBundles = true, onCollapseBundlesChange, includeSubfolders = true, onIncludeSubfoldersChange,
   detailPanel = 'auto', onDetailPanelChange,
   singleKeyShortcuts = true, onSingleKeyShortcutsChange, onOpenTips, onOpenWhatsNew, onCheckSourceFolders, onSourceFoldersImported,
   request, section: wantedSection, entrySection, initialTab, onSectionChange, page = false,
@@ -515,6 +517,9 @@ export function SettingsPanel({
                       onChange={next => onSingleKeyShortcutsChange?.(next)} />
                   </div>
                   <p id="single-key-shortcuts-desc" className="mt-1 text-small text-[var(--ink-2)] mb-3">{t('singleKeyShortcutsDescription')}</p>
+                </SettingRow>}
+                {onIncludeSubfoldersChange && <SettingRow id="subfolders" value={includeSubfolders} label={t('subfoldersSetting')} onReset={() => onIncludeSubfoldersChange(SETTING_DEFAULTS.subfolders)}>
+                  <ToggleSwitch label={t('subfoldersSetting')} checked={includeSubfolders} onChange={onIncludeSubfoldersChange} /> <span>{t('subfoldersSetting')}</span>
                 </SettingRow>}
                 <button onClick={onOpenTips} className="w-full min-h-8 py-1 border border-[var(--line-strong)] rounded cursor-pointer">{t('keyboardTipsTitle')}</button>
               </SettingsSection>

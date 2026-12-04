@@ -6,6 +6,7 @@ import { flushUiSettings, subscribeUiSettings, uiSettings } from '../lib/uiSetti
 import { importSettingsBaseline } from '../lib/settingsSession';
 import { loadView, saveView } from '../lib/viewPreference';
 import { loadBundleCollapse, saveBundleCollapse } from '../lib/bundleCollapsePreference';
+import { loadIncludeSubfolders, saveIncludeSubfolders } from '../lib/subfolderPreference';
 import { SETTINGS_EVENTS, type SettingsAction, type SettingsGoto, type SettingsMainState } from '../lib/settingsEvents';
 import { resolveSettingsGoto, type SettingsRequest, type SettingsSectionId } from '../lib/settingsNav';
 import { closeSettingsWindow, getSettingsWindowPrefs, setSettingsWindowPrefs } from '../lib/settingsWindow';
@@ -106,6 +107,7 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
   const backup = useCatalogBackup();
   const view = useSyncExternalStore(subscribeUiSettings, loadView);
   const collapseBundles = useSyncExternalStore(subscribeUiSettings, loadBundleCollapse);
+  const includeSubfolders = useSyncExternalStore(subscribeUiSettings, loadIncludeSubfolders);
 
   // Which section opens: the one the address names (an explicit entry: on a narrow window it opens its content
   // at once), else the one used last (only remembered: the overview comes first there).
@@ -228,6 +230,7 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
                 sort={main.sort} onSortChange={value => void askMainWindow({ action: 'set-sort', value }, false)}
                 sortDirection={main.sortDirection} onSortDirectionChange={value => void askMainWindow({ action: 'set-sort-direction', value }, false)}
                 collapseBundles={collapseBundles} onCollapseBundlesChange={saveBundleCollapse}
+                includeSubfolders={includeSubfolders} onIncludeSubfoldersChange={saveIncludeSubfolders}
                 detailPanel={defaultDetailPanel} onDetailPanelChange={setDefaultDetailPanel}
                 singleKeyShortcuts={shortcuts} onSingleKeyShortcutsChange={setShortcuts}
                 themeSetting={theme} onThemeChange={setTheme}

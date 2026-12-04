@@ -5,7 +5,7 @@ import { invoke } from './transport';
 // resource lists, credentials or paths: these have no universal default.
 export const SETTING_DEFAULTS = {
   theme: 'system', density: 'compact', display: 'thumbnail', viewerColor: 'file', language: 'de',
-  detail: 'auto', shortcuts: true, view: 'grid', sort: 'name', direction: 'asc', bundles: true,
+  detail: 'auto', shortcuts: true, view: 'grid', sort: 'name', direction: 'asc', bundles: true, subfolders: true,
   printMethod: 'both', importRename: false, sourceCheck: false, syncStart: false, syncAdd: false,
   autoTags: true, dragOut: false, close: 'exit', reports: false, thingiverse: false,
   channel: 'stable', verbose: false,
@@ -31,7 +31,7 @@ export const settingBaseline = (id: SettingId) => baseline.get(id);
 let startup: Promise<void> | undefined;
 const uiKeys = {
   theme: 'theme', density: 'density', display: 'display-preference', viewerColor: 'viewer-color-mode', language: 'language',
-  detail: 'detail-panel', shortcuts: 'single-key-shortcuts', view: 'view', bundles: 'bundle-collapse',
+  detail: 'detail-panel', shortcuts: 'single-key-shortcuts', view: 'view', bundles: 'bundle-collapse', subfolders: 'include-subfolders',
 } as const;
 /** Freeze before the application mounts, not when the settings dialog opens. */
 export function captureUiSettingsBaseline() {
@@ -39,7 +39,7 @@ export function captureUiSettingsBaseline() {
     const key = id as keyof typeof uiKeys;
     if (baseline.has(key)) continue;
     const stored = uiSettings.getItem(`3mf-katalog-${suffix}`);
-    const value = key === 'bundles' ? stored !== 'off' : key === 'shortcuts' ? stored !== 'false'
+    const value = key === 'bundles' ? stored !== 'off' : key === 'subfolders' ? stored !== 'false' : key === 'shortcuts' ? stored !== 'false'
       : key === 'theme' ? (['white', 'light', 'slate', 'dark'].includes(stored ?? '') ? stored : 'system')
       : key === 'density' ? (stored === 'comfort' ? stored : 'compact')
       : key === 'display' ? (stored === 'render' ? stored : 'thumbnail')

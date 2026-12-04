@@ -2,11 +2,12 @@ import { uiSettings } from '../lib/uiSettings';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useCatalogFilters } from './useCatalogFilters';
-import { makeModelFile, makePrintFacts, makePrinter } from '../test/factories';
+import { makeFolder, makeModelFile, makePrintFacts, makePrinter } from '../test/factories';
 import { EMPTY_FILTER } from '../lib/printDataFilter';
 
-beforeEach(() => uiSettings.removeItem('3mf-katalog-view'));
-afterEach(() => uiSettings.removeItem('3mf-katalog-view'));
+const clear = () => { uiSettings.removeItem('3mf-katalog-view'); uiSettings.removeItem('3mf-katalog-include-subfolders'); };
+beforeEach(clear);
+afterEach(clear);
 
 describe('useCatalogFilters', () => {
   it('starts with the saved view', () => {
@@ -264,5 +265,41 @@ describe('print bed filter', () => {
     const without = renderHook(() => useCatalogFilters(models, []));
     act(() => without.result.current.setQuery('vase'));
     expect(without.result.current.filtered).toEqual([]);
+  });
+
+  describe('subfolder scope', () => {
+    const folders = [makeFolder({ id: 'a', parentId: null }), makeFolder({ id: 'b', parentId: 'a' })];
+    const models = [makeModelFile({ id: '1', folderId: 'a' }), makeModelFile({ id: '2', folderId: 'b' })];
+
+    it('includes subfolders by default and remembers the switch', () => {
+      const { result, unmount } = renderHook(() => useCatalogFilters(models, folders));
+      act(() => result.current.setActiveFolderId('a'));
+      expect(result.current.includeSubfolders).toBe(true);
+      expect(result.current.filtered.map(m => m.id).sort()).toEqual(['1', '2']);
+      act(() => result.current.setIncludeSubfolders(false));
+      expect(result.current.filtered.map(m => m.id)).toEqual(['1']);
+      expect(uiSettings.getItem('3mf-katalog-include-subfolders')).toBe('false');
+      unmount();
+      const remounted = renderHook(() => useCatalogFilters(models, folders));
+      act(() => remounted.result.current.setActiveFolderId('a'));
+      expect(remounted.result.current.filtered.map(m => m.id)).toEqual(['1']);
+    });
+
+    it('follows a change made elsewhere (the settings window)', () => {
+      const { result } = renderHook(() => useCatalogFilters(models, folders));
+      act(() => result.current.setActiveFolderId('a'));
+      act(() => uiSettings.setItem('3mf-katalog-include-subfolders', 'false'));
+      expect(result.current.includeSubfolders).toBe(false);
+      expect(result.current.filtered.map(m => m.id)).toEqual(['1']);
+    });
+
+    it('does not narrow "All models" or a tool view', () => {
+      uiSettings.setItem('3mf-katalog-include-subfolders', 'false');
+      const liked = models.map(model => ({ ...model, favorite: true }));
+      const { result } = renderHook(() => useCatalogFilters(liked, folders));
+      expect(result.current.filtered).toHaveLength(2);
+      act(() => { result.current.setActiveFolderId('a'); result.current.setToolView('favorites'); });
+      expect(result.current.filtered.map(m => m.id).sort()).toEqual(['1', '2']);
+    });
   });
 });

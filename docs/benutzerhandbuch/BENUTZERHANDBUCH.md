@@ -349,6 +349,14 @@ offers existing tags as suggestions. Colored dots identify tags in the sidebar, 
 and detail page. Drag the sidebar edge to change its width. "Collapse all folders" folds up the
 tree; icons distinguish folders, collections and tags.
 
+### Folders with or without subfolders
+
+When you choose a folder in the sidebar, the list shows its own models **and** those of all its subfolders. If you only want to see what lies directly in that folder, turn off **Include subfolders** in the header (a switch next to the view and sort controls; it only appears while a folder is chosen). The header then says, for example, "8 models · subfolders hidden"; with the switch on it says "17 models · 8 direct, 9 from subfolders".
+
+- The choice applies to every folder and is kept after a restart. In the desktop app it takes effect at once in both windows. You can also change it, and reset it, in Settings → General → Controls ("Include subfolders in a folder").
+- "All models", collections and the tool views (for example "New") are not affected. The numbers in the folder tree stay the total including subfolders. "Select all" (`Ctrl+A`) marks only the models directly in the folder, as before.
+- The **Folder** view below is not affected either; it always shows every folder as its own section.
+
 ### Folder view
 
 The **Folder** view groups your models by their real folder structure on disk — like a file
@@ -2010,6 +2018,14 @@ auch Tags mit nur einem Modell ein. Beim Hinzufügen von Tags in den
 Modelldetails erscheinen vorhandene Tags als Vorschläge. Farbpunkte kennzeichnen die Tags in
 Seitenleiste, Detailbereich und Detailseite. Zieh den Rand der Seitenleiste, um ihre Breite zu
 ändern. "Alle Ordner zuklappen" klappt den Baum ein. Symbole unterscheiden Ordner, Sammlungen und Tags.
+
+### Ordner mit oder ohne Unterordner
+
+Wählst du in der Seitenleiste einen Ordner, zeigt die Liste seine eigenen Modelle **und** die aller Unterordner. Willst du nur sehen, was direkt in diesem Ordner liegt, schalte in der Kopfzeile **Unterordner einbeziehen** aus (ein Schalter neben Ansicht und Sortierung; er erscheint nur, solange ein Ordner gewählt ist). Die Kopfzeile nennt dann zum Beispiel „8 Modelle · Unterordner ausgeblendet“; bei eingeschaltetem Schalter steht dort „17 Modelle · 8 direkt, 9 aus Unterordnern“.
+
+- Die Wahl gilt für alle Ordner und bleibt nach einem Neustart erhalten. In der Desktop-App wirkt sie sofort in beiden Fenstern. Du kannst sie auch unter Einstellungen → Allgemein → Bedienung ändern und zurücksetzen („Unterordner im Ordner einbeziehen“).
+- „Alle Modelle“, Sammlungen und die Werkzeugansichten (etwa „Neu“) bleiben unberührt. Die Zahlen im Ordnerbaum bleiben die Gesamtzahl samt Unterordnern. „Alle auswählen“ (`Strg+A`) markiert wie bisher nur die Modelle direkt im Ordner.
+- Auch die Ansicht **Ordner** (unten) bleibt unverändert; sie zeigt immer jeden Ordner als eigenen Abschnitt.
 
 ### Ordner-Ansicht
 

@@ -40,6 +40,8 @@ interface Props {
   onOpenTips?: () => void;
   onOpenWhatsNew?: () => void;
   mainView: MainView;
+  /** Set only while one folder is chosen (not in a collection or tool view): the switch for its subfolders and the split of the shown models. */
+  folderScope?: { includeSubfolders: boolean; onChange: (include: boolean) => void; direct: number; nested: number } | null;
 }
 
 const segBase =
@@ -69,6 +71,7 @@ export function Header({
   onCheckSourceFolders,
   mainView, onOpenTips, onOpenWhatsNew,
   detailOpen = false,
+  folderScope = null,
 }: Props) {
   const t = useT();
   // Checking runs only while no import is active (the move would be refused anyway).
@@ -107,6 +110,12 @@ export function Header({
     : sort === 'size' ? [t('sortSizeAsc'), t('sortSizeDesc')]
     : sort === 'vol' ? [t('sortVolumeAsc'), t('sortVolumeDesc')]
     : [t('sortDateAsc'), t('sortDateDesc')];
+
+  // With subfolders shown, say how many models are the folder's own; with them hidden, say that some may be.
+  const scopeCount = !folderScope ? null
+    : !folderScope.includeSubfolders ? formatCount(t('folderCountWithoutSub'), count)
+    : folderScope.nested > 0 ? formatCount(t('folderCountWithSub'), count).replace('{direct}', String(folderScope.direct)).replace('{nested}', String(folderScope.nested))
+    : null;
 
   return (
     <header className="flex-none h-[54px] flex items-center gap-2 min-[1100px]:gap-[18px] px-[14px] bg-[var(--panel)] border-b border-[var(--line)]">
@@ -281,6 +290,18 @@ export function Header({
         </button>
       </div>
 
+      {folderScope && (
+        <button type="button" role="switch" aria-checked={folderScope.includeSubfolders} aria-label={t('subfoldersToggle')} title={t('subfoldersToggle')}
+          data-subfolder-switch
+          onClick={() => folderScope.onChange(!folderScope.includeSubfolders)}
+          className={`h-[30px] shrink-0 whitespace-nowrap px-2.5 rounded-full border text-[length:var(--font-size-body)] cursor-pointer flex items-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${folderScope.includeSubfolders ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]' : 'border-[var(--line-strong)] bg-[var(--panel-2)] text-[var(--ink-2)] hover:text-[var(--ink)]'}`}>
+          <span aria-hidden="true" className={`grid place-items-center w-3.5 h-3.5 rounded-[3px] border-[1.5px] ${folderScope.includeSubfolders ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]' : 'border-[var(--ink-3)]'}`}>
+            {folderScope.includeSubfolders && <Icon name="check" size={10} />}
+          </span>
+          <span className="hidden min-[1100px]:inline">{t('subfoldersToggle')}</span>
+        </button>
+      )}
+
       {(view === 'groupedGrid' || view === 'groupedList') && (
         <button type="button" aria-label={t(allFoldersCollapsed ? 'expandAllFolders' : 'collapseAllFolders')} title={t(allFoldersCollapsed ? 'expandAllFolders' : 'collapseAllFolders')} onClick={onToggleAllFolders}
           className="h-[30px] max-w-full px-2 rounded-[3px] border border-[var(--line)] bg-[var(--panel-2)] text-[var(--ink)] text-[length:var(--font-size-body)] cursor-pointer flex items-center gap-1.5">
@@ -295,7 +316,7 @@ export function Header({
 
       {mainView === 'catalog' && (
         <span className="shrink-0 font-medium tabular-nums text-caption text-[var(--ink-3)]">
-          {initialLoading ? t('catalogLoading') : formatCount(t('filesCount'), count)}
+          {initialLoading ? t('catalogLoading') : scopeCount ?? formatCount(t('filesCount'), count)}
         </span>
       )}
 

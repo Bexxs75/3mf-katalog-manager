@@ -12,6 +12,7 @@ import type { FileKindFilter } from '../lib/fileKind';
 import { EMPTY_FILTER, splitByPrintData, type PrintDataFilter } from '../lib/printDataFilter';
 import { loadView, saveView } from '../lib/viewPreference';
 import { useUiSettingsRefresh } from './useSettingsSync';
+import { useIncludeSubfolders } from './useIncludeSubfolders';
 
 const NO_BUNDLES: readonly Bundle[] = [];
 
@@ -42,6 +43,7 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
   const [printFilter, setPrintFilter] = useState<PrintDataFilter>(EMPTY_FILTER);
   const [query, setQuery] = useState('');
   const [activeFolderId, setActiveFolderId] = useState('all');
+  const [includeSubfoldersSetting, setIncludeSubfolders] = useIncludeSubfolders();
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [toolView, setToolViewState] = useState<ToolView | null>(null);
   // Frozen when the "recent" view is (re)activated so a click on a model
@@ -53,6 +55,8 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
     setRecentSnapshot(next === 'recent' ? new Map(models.map((m) => [m.id, m.lastViewedAt])) : null);
   };
 
+  // A tool view has no folder scope switch, so it keeps the whole subtree it always had.
+  const includeSubfolders = toolView ? true : includeSubfoldersSetting;
   const { technology } = usePrintTechnology();
   // A printer that was deleted, lost its build volume or is hidden by the chosen print technology
   // no longer filters (and no longer shows as a chip), instead of silently hiding everything.
@@ -68,6 +72,7 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
       fileKind,
       fitBed,
       activeFolderId,
+      includeSubfolders,
       activeTag,
       query,
       sort,
@@ -79,7 +84,7 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
     });
     // After the other filters and the sort: a second pass that keeps the order.
     return splitByPrintData(matched, printFilter);
-  }, [models, folders, usage, creator, printStatus, fileKind, fitBed, activeFolderId, activeTag, query, sort, sortDirection, language, toolView, recentSnapshot, printFilter, bundleMatchIds]);
+  }, [models, folders, usage, creator, printStatus, fileKind, fitBed, activeFolderId, includeSubfolders, activeTag, query, sort, sortDirection, language, toolView, recentSnapshot, printFilter, bundleMatchIds]);
   const filtered = printSplit.visible;
   const printNotice = useMemo(
     () => ({ hidden: printSplit.hidden, shownUnknown: printSplit.shownUnknown, unread: printSplit.unread }),
@@ -99,6 +104,7 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
     sort, setSort, sortDirection, setSortDirection,
     query, setQuery,
     activeFolderId, setActiveFolderId,
+    includeSubfolders: includeSubfoldersSetting, setIncludeSubfolders,
     activeTag, setActiveTag,
     toolView, setToolView,
     filtered,

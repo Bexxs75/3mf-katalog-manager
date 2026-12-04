@@ -1109,6 +1109,10 @@ export interface Translations {
   selectionAnnounce: PluralForms;
   selectionCleared: string;
   bundleCollapseToggle: string;
+  subfoldersToggle: string;
+  subfoldersSetting: string;
+  folderCountWithSub: PluralForms;
+  folderCountWithoutSub: PluralForms;
   bundleCountVariants: PluralForms;
   bundleCountVariantsPartial: PluralForms;
   bundleCountParts: PluralForms;

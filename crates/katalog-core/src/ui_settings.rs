@@ -51,7 +51,7 @@ fn valid(key: &str, value: &str) -> bool {
         "display-preference" => Some(&["thumbnail", "render"]),
         "detail-panel" => Some(&["auto", "pinned"]),
         "viewer-color-mode" => Some(&["file", "gray", "custom"]),
-        "single-key-shortcuts" | "dnd-tip-dismissed" => Some(&["true", "false"]),
+        "single-key-shortcuts" | "dnd-tip-dismissed" | "include-subfolders" => Some(&["true", "false"]),
         "setup-seen" => Some(&["1"]),
         "bundle-collapse" => Some(&["on", "off"]),
         "filament-kind" => Some(&["filament", "resin"]),
@@ -583,6 +583,16 @@ mod tests {
         assert!(valid("3mf-katalog-viewer-custom-color", "#d0603f"));
         for bad in ["d0603f", "#d0603", "#d0603ff", "#zzzzzz", "#D0603F", ""] {
             assert!(!valid("3mf-katalog-viewer-custom-color", bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn include_subfolders_accepts_only_booleans() {
+        for ok in ["true", "false"] {
+            assert!(valid("3mf-katalog-include-subfolders", ok));
+        }
+        for bad in ["on", "1", "", "True"] {
+            assert!(!valid("3mf-katalog-include-subfolders", bad), "{bad}");
         }
     }
 }

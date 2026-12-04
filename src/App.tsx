@@ -607,6 +607,14 @@ export default function App() {
     return { displayedModels: split.visible, printNotice: { hidden: split.hidden, shownUnknown: split.shownUnknown, unread: split.unread } };
   }, [collections.activeCollection, collections.collectionModels, filters.filtered, filters.printNotice, filters.printFilter, filters.printStatus, filters.usage, filters.creator, filters.fileKind, filters.fitBed, store.models]);
   const filteredIds = displayedModels.map(model => model.id);
+  // The subfolder switch belongs to a plain folder view only; a collection or tool view has no folder scope.
+  const folderScope = filters.activeFolderId !== 'all' && collections.activeCollection === null && filters.toolView === null
+    ? {
+      includeSubfolders: filters.includeSubfolders, onChange: filters.setIncludeSubfolders,
+      direct: filters.filtered.filter(model => model.folderId === filters.activeFolderId).length,
+      nested: filters.filtered.filter(model => model.folderId !== filters.activeFolderId).length,
+    }
+    : null;
   const selectAllTargetIds = () => selectAllIds(displayedModels, {
     activeFolderId: filters.activeFolderId, activeTag: filters.activeTag, query: filters.query,
     collectionActive: collections.activeCollection !== null, toolViewActive: filters.toolView !== null,
@@ -800,6 +808,7 @@ export default function App() {
       sort={filters.sort} onSortChange={filters.setSort}
       sortDirection={filters.sortDirection} onSortDirectionChange={filters.setSortDirection}
       collapseBundles={collapseBundles} onCollapseBundlesChange={setCollapseBundles}
+      includeSubfolders={filters.includeSubfolders} onIncludeSubfoldersChange={filters.setIncludeSubfolders}
       uiDensity={density}
       onUiDensityChange={setDensity}
       displayPreference={displayPreference}
@@ -889,6 +898,7 @@ export default function App() {
         onImportFolderContents={fileImport.importFolderContents}
         onCheckSourceFolders={() => void sourceCheck.check()}
         mainView={mainView}
+        folderScope={folderScope}
       />
 
       {import.meta.env.VITE_TARGET === 'web' && <WebImport refreshKey={uploadRefreshKey} open={webImportOpen} onClose={() => setWebImportOpen(false)} onImported={() => Promise.all([store.refreshFiles(), store.refreshFolders(), store.refreshTags()])} />}

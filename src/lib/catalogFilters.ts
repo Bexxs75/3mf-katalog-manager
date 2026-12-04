@@ -19,6 +19,8 @@ export interface CatalogFilterCriteria {
   // Models without known size stay visible.
   fitBed?: Dimensions3 | null;
   activeFolderId: string;
+  // Whether a chosen folder also shows its subfolders' models (default); off keeps only the models directly in it.
+  includeSubfolders?: boolean;
   activeTag: string | null;
   query: string;
   sort: SortKey;
@@ -65,7 +67,7 @@ export function filterAndSortModels(
   folders: Folder[],
   criteria: CatalogFilterCriteria,
 ): ModelFile[] {
-  const { activeFolderId, activeTag, query, sort, language = 'de', toolView = null, now, recentSnapshot } = criteria;
+  const { activeFolderId, includeSubfolders = true, activeTag, query, sort, language = 'de', toolView = null, now, recentSnapshot } = criteria;
   const base = toolView ? applyToolView(models, toolView, now ?? new Date(), recentSnapshot) : models;
   const matched = base
     .filter(m => !criteria.printStatus || (m.printStatus === 'printed') === (criteria.printStatus === 'printed'))
@@ -73,7 +75,7 @@ export function filterAndSortModels(
     .filter(m => matchesCreator(m, criteria.creator ?? null))
     .filter(m => !criteria.fileKind || criteria.fileKind === 'all' || fileKindOf(m) === criteria.fileKind)
     .filter(m => !criteria.fitBed || modelMayFitBed(m.dimensionsMm, criteria.fitBed, m.plateDimensions, m.plateCount))
-    .filter((m) => activeFolderId === 'all' || isFileInFolderOrDescendant(m.folderId, activeFolderId, folders))
+    .filter((m) => activeFolderId === 'all' || (includeSubfolders ? isFileInFolderOrDescendant(m.folderId, activeFolderId, folders) : m.folderId === activeFolderId))
     .filter((m) => !activeTag || m.tags.includes(activeTag))
     .filter((m) => {
       if (!query) return true;

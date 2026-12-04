@@ -984,3 +984,17 @@ it('wires catalog view, all sort keys, direction and bundles through existing ha
   expect(onCollapseBundlesChange).toHaveBeenCalledWith(false);
   await act(async () => {});
 });
+
+it('offers the subfolder scope as a switch with reset and a changed mark', async () => {
+  const onIncludeSubfoldersChange = vi.fn();
+  const panel = renderPanel({ includeSubfolders: true, onIncludeSubfoldersChange });
+  section('controls');
+  fireEvent.click(screen.getByRole('switch', { name: de.subfoldersSetting }));
+  expect(onIncludeSubfoldersChange).toHaveBeenCalledWith(false);
+  panel.rerender({ includeSubfolders: false });
+  expect(screen.getByRole('switch', { name: de.subfoldersSetting })).toHaveAttribute('aria-checked', 'false');
+  expect(screen.getByRole('img', { name: `${de.subfoldersSetting}: ${de.settingsChanged}` })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(de.settingsReset) }));
+  expect(onIncludeSubfoldersChange).toHaveBeenLastCalledWith(true);
+  await act(async () => {});
+});

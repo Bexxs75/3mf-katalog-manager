@@ -385,3 +385,42 @@ describe('creator filter', () => {
     expect(filterAndSortModels(models, [], { ...base, query: 'max' }).map(m => m.id)).toEqual(['c']);
   });
 });
+
+describe('filterAndSortModels without subfolders', () => {
+  const folders = [
+    makeFolder({ id: 'root', parentId: null }), makeFolder({ id: 'a', parentId: 'root' }),
+    makeFolder({ id: 'b', parentId: 'a' }), makeFolder({ id: 'c', parentId: 'b' }),
+  ];
+  const models = [
+    makeModelFile({ id: 'r', folderId: 'root' }), makeModelFile({ id: 'a1', folderId: 'a' }),
+    makeModelFile({ id: 'a2', folderId: 'a' }), makeModelFile({ id: 'b1', folderId: 'b' }), makeModelFile({ id: 'c1', folderId: 'c' }),
+  ];
+  const ids = (folder: string, includeSubfolders?: boolean) => filterAndSortModels(models, folders, {
+    activeFolderId: folder, includeSubfolders, activeTag: null, query: '', sort: 'name', sortDirection: 'asc',
+  }).map(m => m.id).sort();
+
+  it('keeps the whole subtree when on or when not stated', () => {
+    expect(ids('a')).toEqual(['a1', 'a2', 'b1', 'c1']);
+    expect(ids('a', true)).toEqual(['a1', 'a2', 'b1', 'c1']);
+  });
+  it('shows only the models directly in the folder when off, at any depth', () => {
+    expect(ids('a', false)).toEqual(['a1', 'a2']);
+    expect(ids('b', false)).toEqual(['b1']);
+    expect(ids('c', false)).toEqual(['c1']);
+  });
+  it('treats the catalog root folder like any other folder', () => {
+    expect(ids('root', false)).toEqual(['r']);
+    expect(ids('root', true)).toEqual(['a1', 'a2', 'b1', 'c1', 'r']);
+  });
+  it('has no effect on "All models"', () => {
+    expect(ids('all', false)).toEqual(['a1', 'a2', 'b1', 'c1', 'r']);
+  });
+  it('still applies the other filters', () => {
+    const result = filterAndSortModels(models, folders, { activeFolderId: 'a', includeSubfolders: false, activeTag: null, query: 'zzz', sort: 'name' });
+    expect(result).toEqual([]);
+  });
+  it('keeps "select all" consistent with the shown models', () => {
+    const shown = filterAndSortModels(models, folders, { activeFolderId: 'a', includeSubfolders: false, activeTag: null, query: '', sort: 'name' });
+    expect(selectAllIds(shown, { activeFolderId: 'a', activeTag: null, query: '', collectionActive: false, toolViewActive: false }).sort()).toEqual(['a1', 'a2']);
+  });
+});
