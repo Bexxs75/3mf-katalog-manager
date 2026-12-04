@@ -132,6 +132,21 @@ pub fn set_license(
     db::licenses::set_license(conn, &ids, license.as_deref()).map_err(|e| e.to_string().into())
 }
 
+pub fn set_creator(
+    conn: &mut Connection,
+    file_ids: Vec<String>,
+    creator: Option<String>,
+) -> WriteResult<()> {
+    let ids = file_ids
+        .iter()
+        .map(|id| id.parse::<i64>().map_err(|_| "invalid file id".to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+    db::creators::set_creator(conn, &ids, creator.as_deref()).map_err(|e| match e {
+        coded @ db::error::DbError::Coded { .. } => coded.into(),
+        other => other.to_string().into(),
+    })
+}
+
 pub fn add_tag_with_conn(conn: &Connection, file_id: i64, tag: &str) -> WriteResult<()> {
     db::error::validate_text_length(tag, 100, ErrorCode::TagNameTooLong)?;
     db::add_tag_to_file(conn, file_id, &tagging::canonical_tag(tag)).map_err(|e| match e {

@@ -2983,6 +2983,13 @@ mod tests {
 
 
 #[tauri::command]
+pub fn set_creator(state: State<AppState>, file_ids: Vec<String>, creator: Option<String>) -> CmdResult<()> {
+    for id in &file_ids { let _: i64 = id.parse().map_err(|_| "invalid file id".to_string())?; }
+    let mut conn = lock_db(&state)?;
+    katalog_core::write::set_creator(&mut conn, file_ids, creator).map_err(Into::into)
+}
+
+#[tauri::command]
 pub fn set_license(state: State<AppState>, file_ids: Vec<String>, license: Option<String>) -> CmdResult<()> {
     for id in &file_ids { let _: i64 = id.parse().map_err(|_| "invalid file id".to_string())?; }
     let mut conn = lock_db(&state)?;

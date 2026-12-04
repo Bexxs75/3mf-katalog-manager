@@ -867,3 +867,30 @@ fn collection_file_quota_counts_only_models_that_are_not_members_yet() {
     add_files_to_collection(&mut c, cid, &[extra[0], extra[0]]).unwrap();
     assert_eq!(count_rows(&c, "collection_files"), MAX_COLLECTION_FILES);
 }
+
+#[test]
+fn web_creator_is_cleaned_bounded_and_atomic() {
+    let mut c = db::connect_in_memory().unwrap();
+    let a = db::test_insert_minimal_file(&c, "/a.3mf", None).unwrap();
+    let b = db::test_insert_minimal_file(&c, "/b.3mf", None).unwrap();
+    let creator = |c: &Connection, id| db::get_file(c, id).unwrap().unwrap().creator;
+    assert_eq!(set_creator(&mut c, &[a, b, a], Some("  Jane\n Doe ")).unwrap().changes, 3);
+    assert_eq!(creator(&c, a).as_deref(), Some("Jane Doe"));
+    assert_eq!(creator(&c, b).as_deref(), Some("Jane Doe"));
+    // A missing model, a text that is too long or too many ids change nothing.
+    assert!(matches!(
+        set_creator(&mut c, &[a, 999], Some("Max")),
+        Err(WriteError::NotFound { .. } | WriteError::Coded { kind: crate::write::CodedKind::NotFound, .. })
+    ));
+    let too_long = set_creator(&mut c, &[a], Some(&"x".repeat(201))).unwrap_err();
+    assert!(matches!(too_long, WriteError::Coded { code: ErrorCode::TextTooLong, ref params, .. } if params == &["200".to_string()]));
+    assert!(matches!(
+        set_creator(&mut c, &vec![a; 501], None),
+        Err(WriteError::Coded { code: ErrorCode::ReqIdsTooMany, .. })
+    ));
+    assert_eq!(creator(&c, a).as_deref(), Some("Jane Doe"));
+    // 500 is allowed, an empty value clears.
+    set_creator(&mut c, &vec![a; 500], Some("")).unwrap();
+    assert_eq!(creator(&c, a), None);
+    assert_eq!(creator(&c, b).as_deref(), Some("Jane Doe"));
+}

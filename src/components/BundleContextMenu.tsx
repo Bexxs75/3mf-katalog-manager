@@ -5,6 +5,7 @@ import { useT } from '../i18n/LanguageContext';
 import { ContextMenuFrame } from './ContextMenu';
 import { WebFileActions } from './WebFileActions';
 import { LicenseEditor } from './LicenseEditor';
+import { CreatorEditor } from './CreatorEditor';
 import { toAppError, type AppError } from '../lib/errors';
 import { useFormatError } from '../diagnostics/useFormatError';
 
@@ -31,13 +32,14 @@ interface Props {
   /** Web: the living members, moved through the file operations dialog. */
   moveFileIds?: string[];
   /**
-   * "Add to collection" and "Set license". They act on the models the move acts on: the living
+   * "Add to collection", "Set license" and "Set creator". They act on the models the move acts on: the living
    * members, or the whole selection when the card is part of one (`selectionCount`).
    */
   organize?: {
     collections: { id: string; name: string }[];
     onCollection: (collectionId: string) => Promise<void>;
     onLicense: (license: string | null) => Promise<void>;
+    onCreator: (creator: string | null) => Promise<void>;
   };
   /** Set when the card is part of a larger selection: move, collection and license then cover all of it. */
   selectionCount?: number;
@@ -55,7 +57,7 @@ export function BundleContextMenu({ x, y, count, allPrinted, allFavorite, queueC
   useEffect(() => { if (autoMove) groupRef.current?.querySelector<HTMLButtonElement>('[aria-keyshortcuts="F6"]')?.click(); }, []);
   const canEdit = useCanEditMetadata();
   const formatError = useFormatError();
-  const [view, setView] = useState<'menu' | 'collection' | 'license'>('menu');
+  const [view, setView] = useState<'menu' | 'collection' | 'license' | 'creator'>('menu');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<AppError | null>(null);
   useEffect(() => { if (view !== 'menu') groupRef.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus(); }, [view]);
@@ -84,6 +86,7 @@ export function BundleContextMenu({ x, y, count, allPrinted, allFavorite, queueC
               <button key={collection.id} className={ITEM} disabled={busy} onClick={() => void run(() => organize.onCollection(collection.id))}>{collection.name}</button>
             ))}
             {view === 'license' && <LicenseEditor value={null} bulk onSave={async license => { await organize.onLicense(license); onClose(); }} />}
+            {view === 'creator' && <CreatorEditor value={null} bulk onSave={async creator => { await organize.onCreator(creator); onClose(); }} />}
             {failure && <div role="alert" className="py-2 font-medium text-compact-meta text-[var(--accent)] break-words">{formatError(failure)}</div>}
           </div>
         ) : <>
@@ -96,6 +99,7 @@ export function BundleContextMenu({ x, y, count, allPrinted, allFavorite, queueC
           : onMove && entry(t('moveContextLabel'), onMove, { locked: true })}
         {organize && organize.collections.length > 0 && <button className={ITEM} onClick={() => setView('collection')}>{t('addToCollectionLabel')}</button>}
         {organize && <button className={ITEM} onClick={() => setView('license')}>{t('licenseSet')}</button>}
+        {organize && <button className={ITEM} onClick={() => setView('creator')}>{t('creatorSet')}</button>}
         <div className="border-t border-[var(--line)]" />
         {entry(t('bundleDissolve'), onDissolve)}
         {canDelete && entry(t('bundleDeleteEntry'), onDelete, { critical: true, locked: true })}

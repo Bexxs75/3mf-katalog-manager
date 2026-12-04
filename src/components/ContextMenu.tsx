@@ -1,6 +1,7 @@
 import { WebFileActions } from './WebFileActions';
 import { WebRemoveFromCatalogButton } from './WebRemoveFromCatalogButton';
 import { LicenseEditor } from './LicenseEditor';
+import { CreatorEditor } from './CreatorEditor';
 import { modelMenuActions, type ModelMenuActionId } from '../lib/modelMenuActions';
 import { DownloadFileButton } from './DownloadFileButton';
 import { useCanEditMetadata } from '../lib/webSession';
@@ -40,6 +41,7 @@ interface Props {
     onCollection: (id: string) => Promise<void>;
     onUncollect?: () => Promise<void>;
     onLicense: (license: string | null) => Promise<void>;
+    onCreator: (creator: string | null) => Promise<void>;
   };
   x: number;
   y: number;
@@ -65,7 +67,7 @@ interface Props {
   bundleActions?: BundleMenuActions;
 }
 
-type View = 'menu' | 'confirmDelete' | 'confirmRemove' | 'rename' | 'addTag' | 'removeTag' | 'collection' | 'license';
+type View = 'menu' | 'confirmDelete' | 'confirmRemove' | 'rename' | 'addTag' | 'removeTag' | 'collection' | 'license' | 'creator';
 
 function ModelContextMenu({
   initialView = 'menu', fileIds, favorite = false, onToggleFavorite, organize,
@@ -165,6 +167,7 @@ function ModelContextMenu({
       removeTag: organize?.tags.length ? () => setView('removeTag') : undefined,
       collection: organize?.collections.length ? () => setView('collection') : undefined,
       uncollect: organize?.onUncollect, license: organize ? () => setView('license') : undefined,
+      creator: organize ? () => setView('creator') : undefined,
       bundle: bundleActions?.onCreate, addBundle: bundleActions?.onAddTo, unbundle: bundleActions?.onRemove,
       remove: onRemove ? () => { setMenuError(null); setView('confirmRemove'); } : undefined,
     } : {}),
@@ -177,7 +180,7 @@ function ModelContextMenu({
     plates: onOpenPlateOverview,
   };
   const entries = modelMenuActions({ web, count, favorite, queue: inQueue, printed });
-  const localViews = new Set<ModelMenuActionId>(['rename', 'remove', 'trash', 'addTag', 'removeTag', 'collection', 'license']);
+  const localViews = new Set<ModelMenuActionId>(['rename', 'remove', 'trash', 'addTag', 'removeTag', 'collection', 'license', 'creator']);
   const importLockedIds = new Set<ModelMenuActionId>(['rename', 'move', 'remove', 'trash']);
   const renderAction = (entry: typeof entries[number]) => {
     const label = t(entry.label) + suffix;
@@ -335,6 +338,7 @@ function ModelContextMenu({
           {view === 'removeTag' && organize?.tags.map(tag => <button className={MENU_BUTTON} key={tag} disabled={renaming} onClick={() => void run(() => organize.onRemoveTag(tag))}>{tag}</button>)}
           {view === 'collection' && organize?.collections.map(collection => <button className={MENU_BUTTON} key={collection.id} disabled={renaming} onClick={() => void run(() => organize.onCollection(collection.id))}>{collection.name}</button>)}
           {view === 'license' && organize && <LicenseEditor value={null} bulk onSave={async license => { await organize.onLicense(license); onClose(); }} />}
+          {view === 'creator' && organize && <CreatorEditor value={null} bulk onSave={async creator => { await organize.onCreator(creator); onClose(); }} />}
         </div>
       ) : (
         <>

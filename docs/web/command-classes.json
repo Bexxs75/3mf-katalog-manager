@@ -205,6 +205,7 @@
     "set_favorite": "web",
     "set_import_rename_enabled": "B",
     "set_license": "web",
+    "set_creator": "web",
     "set_linux_menu_enabled": "C",
     "set_print_status": "web",
     "set_print_technology": "B",

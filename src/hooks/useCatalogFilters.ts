@@ -35,6 +35,7 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
   };
   const [printStatus, setPrintStatus] = useState<ModelFile['printStatus'] | null>(null);
   const [usage, setUsage] = useState<LicenseUsage | null>(null);
+  const [creator, setCreator] = useState<string | null>(null);
   const [fileKind, setFileKind] = useState<FileKindFilter>('all');
   const [fitPrinterChoice, setFitPrinterId] = useState<string | null>(null);
   // Not kept over a restart, like the other filters.
@@ -62,6 +63,7 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
   const printSplit = useMemo(() => {
     const matched = filterAndSortModels(models, folders, {
       usage,
+      creator,
       printStatus,
       fileKind,
       fitBed,
@@ -77,7 +79,7 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
     });
     // After the other filters and the sort: a second pass that keeps the order.
     return splitByPrintData(matched, printFilter);
-  }, [models, folders, usage, printStatus, fileKind, fitBed, activeFolderId, activeTag, query, sort, sortDirection, language, toolView, recentSnapshot, printFilter, bundleMatchIds]);
+  }, [models, folders, usage, creator, printStatus, fileKind, fitBed, activeFolderId, activeTag, query, sort, sortDirection, language, toolView, recentSnapshot, printFilter, bundleMatchIds]);
   const filtered = printSplit.visible;
   const printNotice = useMemo(
     () => ({ hidden: printSplit.hidden, shownUnknown: printSplit.shownUnknown, unread: printSplit.unread }),
@@ -88,6 +90,7 @@ export function useCatalogFilters(models: ModelFile[], folders: Folder[], langua
 
   return {
     usage, setUsage,
+    creator, setCreator,
     printStatus, setPrintStatus,
     fileKind, setFileKind,
     fitPrinterId: fitPrinter?.id ?? null, setFitPrinterId, fitBed,

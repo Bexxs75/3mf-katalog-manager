@@ -83,6 +83,7 @@ import { useSlicers } from './hooks/useSlicers';
 import { useDisplayPreference } from './hooks/useDisplayPreference';
 import { useCatalogBaseDir, useRegisterCatalogBaseDirOnStartup } from './hooks/useCatalogBaseDir';
 import { licenseUsage } from './lib/licenses';
+import { matchesCreator } from './lib/creators';
 import { modelMayFitBed } from './lib/buildPlateFit';
 import { useCatalogStore } from './hooks/useCatalogStore';
 import { useCatalogFilters } from './hooks/useCatalogFilters';
@@ -508,6 +509,7 @@ export default function App() {
     filters.setActiveFolderId('all');
     filters.setActiveTag(null);
     filters.setUsage(null);
+    filters.setCreator(null);
     filters.setPrintStatus(null);
     filters.setFileKind('all');
     filters.setFitPrinterId(null);
@@ -593,16 +595,17 @@ export default function App() {
     // filters apply there. Selection, detail navigation and the grid all use this one list.
     const members = collections.collectionModels.map(model => {
       const current = currentModels.get(model.id);
-      return current ? { ...model, license: current.license, printStatus: current.printStatus } : model;
+      return current ? { ...model, license: current.license, creator: current.creator, printStatus: current.printStatus } : model;
     })
       .filter(model => !filters.printStatus || (model.printStatus === 'printed') === (filters.printStatus === 'printed'))
       .filter(model => !filters.usage || licenseUsage(model.license) === filters.usage)
+      .filter(model => matchesCreator(model, filters.creator))
       .filter(model => filters.fileKind === 'all' || fileKindOf(model) === filters.fileKind)
       .filter(model => !filters.fitBed || modelMayFitBed(model.dimensionsMm, filters.fitBed, model.plateDimensions, model.plateCount));
     // The print data filter applies in a collection as well; the notice counts what it holds back there.
     const split = splitByPrintData(members, filters.printFilter);
     return { displayedModels: split.visible, printNotice: { hidden: split.hidden, shownUnknown: split.shownUnknown, unread: split.unread } };
-  }, [collections.activeCollection, collections.collectionModels, filters.filtered, filters.printNotice, filters.printFilter, filters.printStatus, filters.usage, filters.fileKind, filters.fitBed, store.models]);
+  }, [collections.activeCollection, collections.collectionModels, filters.filtered, filters.printNotice, filters.printFilter, filters.printStatus, filters.usage, filters.creator, filters.fileKind, filters.fitBed, store.models]);
   const filteredIds = displayedModels.map(model => model.id);
   const selectAllTargetIds = () => selectAllIds(displayedModels, {
     activeFolderId: filters.activeFolderId, activeTag: filters.activeTag, query: filters.query,
@@ -700,6 +703,7 @@ export default function App() {
     filters.activeTag,
     filters.query,
     filters.usage,
+    filters.creator,
     filters.printStatus,
     filters.fileKind,
     filters.fitPrinterId,
@@ -1021,12 +1025,15 @@ export default function App() {
               captureRenderSnapshot={store.captureRenderSnapshot}
               setModelSourceUrl={store.setModelSourceUrl}
               setModelLicenses={store.setModelLicenses}
+              setModelCreators={store.setModelCreators}
               printStatus={filters.printStatus}
               setPrintStatus={filters.setPrintStatus}
               fileKind={filters.fileKind}
               setFileKind={filters.setFileKind}
               usage={filters.usage}
               setUsage={filters.setUsage}
+              creatorFilter={filters.creator}
+              setCreatorFilter={filters.setCreator}
               printers={printers.printers}
               fitPrinterId={filters.fitPrinterId}
               setFitPrinterId={filters.setFitPrinterId}
@@ -1115,6 +1122,7 @@ export default function App() {
                 collections: collections.collections,
                 onCollection: id => collections.bulkAddToCollection(bundleMenuIds, id),
                 onLicense: license => store.setModelLicenses(bundleMenuIds, license),
+                onCreator: creator => store.setModelCreators(bundleMenuIds, creator),
               }}
               name={contextBundle.name}
               onDelete={() => bundleActions.askDeleteBundle(contextBundle, tileOf(contextModel.id))}
@@ -1156,6 +1164,7 @@ export default function App() {
                 onCollection: id => collections.bulkAddToCollection(contextFileIds, id),
                 onUncollect: collections.activeCollection ? () => collections.bulkRemoveFromCollection(contextFileIds) : undefined,
                 onLicense: license => store.setModelLicenses(contextFileIds, license),
+                onCreator: creator => store.setModelCreators(contextFileIds, creator),
               }}
               fileId={contextModel.id}
               currentName={contextModel.name}

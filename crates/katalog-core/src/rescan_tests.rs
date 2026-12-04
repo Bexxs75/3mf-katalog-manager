@@ -430,3 +430,33 @@ fn web_rescan_takes_step_metadata_only_from_the_supplied_reader() {
     let prepared = prepare_web_rescan_with(&c2, id2, &roots, limits(), Some(&untouched)).unwrap();
     assert!(apply_web_rescan(&mut c2, prepared).unwrap().dimensions_mm.is_some());
 }
+
+fn three_mf_with_designer(designer: &str) -> Vec<u8> {
+    let xml = format!(
+        r#"<model unit="millimeter"><metadata name="Designer">{designer}</metadata><resources><object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#
+    );
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default()).unwrap();
+    zip.write_all(xml.as_bytes()).unwrap();
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_rescan_keeps_a_hand_set_or_cleared_creator() {
+    let root = unique_test_dir("rescan_creator");
+    let path = root.join("a.3mf");
+    std::fs::write(&path, three_mf_with_designer("From File")).unwrap();
+    let (mut c, id) = catalog(&path);
+    let creator = |c: &Connection| db::get_file(c, id).unwrap().unwrap().creator;
+    // Only the first import fills the column from the file; a rescan of an existing row never does.
+    assert_eq!(creator(&c), None);
+    rescan_file_in_roots(&mut c, id, std::slice::from_ref(&root), limits()).unwrap();
+    assert_eq!(creator(&c), None, "a cleared value stays cleared");
+    db::creators::set_creator(&mut c, &[id], Some("By Hand")).unwrap();
+    std::fs::write(&path, three_mf_with_designer("Changed In File")).unwrap();
+    let dto = rescan_file_in_roots(&mut c, id, std::slice::from_ref(&root), limits()).unwrap();
+    assert_eq!(creator(&c).as_deref(), Some("By Hand"));
+    assert_eq!(dto.creator.as_deref(), Some("By Hand"));
+    // The file's own value stays visible with the other metadata.
+    assert!(db::get_file(&c, id).unwrap().unwrap().metadata.get("Designer").map(String::as_str) == Some("Changed In File"));
+}

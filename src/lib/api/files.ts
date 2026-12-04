@@ -112,3 +112,7 @@ export function rescanFileMetadata(fileId: string, lean?: boolean) {
 export function setLicense(fileIds: string[], license: string | null): Promise<void> {
   return invoke('set_license', { fileIds, license });
 }
+
+export function setCreator(fileIds: string[], creator: string | null): Promise<void> {
+  return invoke('set_creator', { fileIds, creator });
+}

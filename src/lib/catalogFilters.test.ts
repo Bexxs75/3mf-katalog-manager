@@ -364,3 +364,24 @@ describe('folder section selection', () => {
     expect(sectionToggleIds([], new Set())).toEqual([]);
   });
 });
+
+describe('creator filter', () => {
+  const models = [
+    makeModelFile({ id: 'a', name: 'a', creator: 'Jane Doe', printStatus: 'printed' }),
+    makeModelFile({ id: 'b', name: 'b', creator: 'jane  doe', printStatus: 'not_printed' }),
+    makeModelFile({ id: 'c', name: 'c', creator: 'Max' }),
+    makeModelFile({ id: 'd', name: 'd', creator: null }),
+  ];
+  const base = { activeFolderId: 'all', activeTag: null, query: '', sort: 'name' as const };
+
+  it('merges spellings that differ in case or blanks and leaves out models without a creator', () => {
+    expect(filterAndSortModels(models, [], { ...base, creator: 'jane doe' }).map(m => m.id)).toEqual(['a', 'b']);
+    expect(filterAndSortModels(models, [], { ...base, creator: null }).map(m => m.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('combines with the other filters and the text search', () => {
+    expect(filterAndSortModels(models, [], { ...base, creator: 'jane doe', printStatus: 'printed' }).map(m => m.id)).toEqual(['a']);
+    expect(filterAndSortModels(models, [], { ...base, creator: 'jane doe', query: 'B' }).map(m => m.id)).toEqual(['b']);
+    expect(filterAndSortModels(models, [], { ...base, query: 'max' }).map(m => m.id)).toEqual(['c']);
+  });
+});

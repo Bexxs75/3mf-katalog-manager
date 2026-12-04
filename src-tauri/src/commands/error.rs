@@ -329,6 +329,8 @@ mod write_adapter_tests {
         assert!(e.expected); assert_eq!(e.message,"invalidSourceUrl");
         let e = CmdError::from(write::set_license(&mut c,vec![id.to_string()],Some("x".repeat(201))).unwrap_err());
         assert!(!e.expected); assert_eq!(e.message,"Lizenz darf höchstens 200 Zeichen und keine Steuerzeichen enthalten");
+        let e = CmdError::from(write::set_creator(&mut c,vec![id.to_string()],Some("x".repeat(201))).unwrap_err());
+        assert!(e.expected); assert_eq!(e.message,"textTooLong"); assert_eq!(e.params,vec!["200".to_string()]);
         let collection = write::create_collection(&c,"x".into()).unwrap();
         let e = CmdError::from(write::add_files_to_collection(&c,collection.id.clone(),vec![id.to_string(),"bad".into()]).unwrap_err());
         assert!(!e.expected); assert_eq!(e.message,"invalid file id");
