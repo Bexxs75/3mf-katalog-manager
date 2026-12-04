@@ -1,7 +1,7 @@
 import { webFileNameParts } from '../lib/webFileName';
 import { withFileName } from '../lib/fileName';
 import { fileOp, fileOpsBatch, emptyWebTrash, type TrashSummary } from '../lib/fileOps';
-import { metadataBatch } from '../lib/metadataBatch';
+import { runMetadataBatch } from '../lib/metadataBatch';
 import { cleanCreator } from '../lib/creators';
 import { reportMetadataError } from '../lib/metadataErrors';
 import { canEditMetadata, canSaveSnapshots, canManageFiles } from '../lib/webSession';
@@ -85,6 +85,7 @@ const MUTATION_TRACKED_FIELDS: { prefix: string; field: keyof ModelFile }[] = [
   { prefix: 'renderSnapshot', field: 'hasRenderSnapshot' },
   { prefix: 'sourceUrl', field: 'sourceUrl' },
   { prefix: 'license', field: 'license' },
+  { prefix: 'creator', field: 'creator' },
 ];
 
 interface CatalogStoreOptions {
@@ -708,12 +709,28 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
   ) => {
     if (!canEditMetadata()) return Promise.resolve();
     if (isReadOnly() && ids.length > 1) {
-      return metadataBatch([...new Set(ids)], id => write([id], value), async () => {
-        const summaries = await filesApi.listFileSummaries();
-        const selected = new Set(ids);
-        const values = new Map(summaries.filter(model => selected.has(model.id)).map(model => [model.id, model[field]]));
-        setModels(previous => previous.map(model => values.has(model.id) ? { ...model, [field]: values.get(model.id)! } : model));
-      });
+      // The batch takes part in the stale-read protection like the single write: a model read that
+      // started before it must not bring the old value back after the reconciling read.
+      const unique = [...new Set(ids)];
+      unique.forEach(id => beginMutation(`${field}:${id}`));
+      let failures: string[] = [];
+      try {
+        failures = await runMetadataBatch(unique, id => write([id], value), async () => {
+          const summaries = await filesApi.listFileSummaries();
+          const selected = new Set(ids);
+          const values = new Map(summaries.filter(model => selected.has(model.id)).map(model => [model.id, model[field]]));
+          setModels(previous => previous.map(model => values.has(model.id) ? { ...model, [field]: values.get(model.id)! } : model));
+        });
+      } finally {
+        unique.forEach(id => {
+          const key = `${field}:${id}`;
+          if (--pendingMutationCounts[key] === 0) { delete pendingMutationCounts[key]; rollbackValues.delete(key); }
+        });
+      }
+      // A creator editor must stay open on a partial failure, so it gets the failure as a rejection;
+      // the models that did succeed are already shown (reconciled above).
+      if (field === 'creator' && failures.length) throw new Error(failures.join('\n'));
+      return;
     }
     const selected = new Set(ids);
     const startedEpochs = new Map<string, number>();

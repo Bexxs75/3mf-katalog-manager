@@ -619,6 +619,8 @@ export const es: Translations = {
   detailKeepEditing: "Seguir editando",
   detailDiscardAndGo: "Descartar y cambiar",
   detailDiscardEdits: "¿Descartar los cambios pendientes y cambiar de modelo?",
+  detailDiscardEditsClose: "¿Descartar las entradas pendientes y volver al catálogo?",
+  detailDiscardAndClose: "Descartar y volver",
 
   importLockedHint: "Bloqueado durante una importación",
   impScanning: "Buscando",

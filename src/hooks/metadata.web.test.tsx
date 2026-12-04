@@ -30,6 +30,7 @@ const model = makeModelFile({ id: '1', tags: ['old'], queuePosition: null, favor
 let commands: { command: string; args: Record<string, unknown> }[];
 let writable = true;
 let failing = new Set<string>();
+let failingIds = new Set<string>();
 let active = 0;
 let peak = 0;
 const fetchMock = vi.fn(async (url: string, options?: RequestInit): Promise<Response> => {
@@ -38,6 +39,7 @@ const fetchMock = vi.fn(async (url: string, options?: RequestInit): Promise<Resp
   const args = JSON.parse(options?.body as string || '{}');
   commands.push({ command, args });
   if (failing.has(command)) throw new TypeError('Network unavailable');
+  if (command === 'set_creator' && failingIds.has(String(args.fileIds?.[0]))) throw new TypeError('Network unavailable');
   active++; peak = Math.max(peak, active);
   await new Promise(resolve => setTimeout(resolve, 0)); active--;
   const results: Record<string, unknown> = {
@@ -49,7 +51,7 @@ const fetchMock = vi.fn(async (url: string, options?: RequestInit): Promise<Resp
 });
 beforeEach(async () => {
   vi.stubEnv('VITE_TARGET', 'web'); vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear();
-  lostAnswerRetry.delaysMs = []; commands = []; failing = new Set(); writable = true; active = peak = 0; clearMetadataError();
+  lostAnswerRetry.delaysMs = []; commands = []; failing = new Set(); failingIds = new Set(); writable = true; active = peak = 0; clearMetadataError();
   await login('password');
 });
 afterEach(() => { cleanup(); authenticationFailed(401); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -258,6 +260,33 @@ it('sends bulk creators as bounded individual requests, cleaned', async () => {
   await act(async () => store.result.current.setModelCreators(Array.from({ length: 501 }, (_, i) => String(i + 1)), ' Jane  Doe '));
   expect(writes()).toHaveLength(501); expect(peak).toBeLessThanOrEqual(4);
   expect(writes().every(call => call.command === 'set_creator' && call.args.creator === 'Jane Doe' && (call.args.fileIds as string[]).length === 1)).toBe(true);
+});
+it('rejects a creator batch with a partial failure after reconciling, so the editor stays open', async () => {
+  const store = renderHook(() => useCatalogStore());
+  await waitFor(() => expect(store.result.current.initialLoading).toBe(false)); commands = [];
+  failingIds = new Set(['2']);
+  let error: unknown;
+  await act(async () => { await store.result.current.setModelCreators(['1', '2', '3'], 'Jane').catch(e => { error = e; }); });
+  expect(String((error as Error)?.message)).toContain('2:');
+  expect(writes().filter(call => call.command === 'set_creator')).toHaveLength(3);
+});
+it('keeps a batch-saved creator when a model read that started before the batch arrives late', async () => {
+  const store = renderHook(() => useCatalogStore());
+  await waitFor(() => expect(store.result.current.initialLoading).toBe(false));
+  let resolveRead!: () => void;
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url: string, options?: RequestInit) => {
+    if (url.endsWith('/list_files_by_ids') && !resolveRead) {
+      await new Promise<void>(resolve => { resolveRead = resolve; });
+      return Response.json([{ ...model, creator: 'Old' }]);
+    }
+    return base(url, options);
+  });
+  act(() => store.result.current.ensureFullModel('1'));
+  await act(async () => { await store.result.current.setModelCreators(['1', '2'], 'New'); });
+  await act(async () => { resolveRead(); await new Promise(resolve => setTimeout(resolve, 20)); });
+  expect(store.result.current.models.find(m => m.id === '1')?.creator).not.toBe('Old');
+  fetchMock.mockImplementation(base);
 });
 it('does not restore write capability from a session response arriving after logout', async () => {
   let resolveSession!: (response: Response) => void;

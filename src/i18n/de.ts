@@ -619,6 +619,8 @@ export const de: Translations = {
   detailKeepEditing: "Weiter bearbeiten",
   detailDiscardAndGo: "Verwerfen und wechseln",
   detailDiscardEdits: "Laufende Eingaben verwerfen und das Modell wechseln?",
+  detailDiscardEditsClose: "Laufende Eingaben verwerfen und zum Katalog zurückkehren?",
+  detailDiscardAndClose: "Verwerfen und zurück",
 
   importLockedHint: "Während eines Imports gesperrt",
   impScanning: "Suche",

@@ -1083,3 +1083,22 @@ it('saves the cleaned creator of a selection in one command, clears it and keeps
   });
   expect(result.current.models.map(model => model.creator)).toEqual([null, 'Jane Doe']);
 });
+
+it('keeps a saved creator when a full-model read that started before the save arrives late', async () => {
+  const models = [makeModelFile({ id: 'm1', creator: 'Old' })];
+  mockInitialLoad(models);
+  const fallback = vi.mocked(invoke).getMockImplementation()!;
+  const details = createDeferred<unknown>();
+  let stale = true;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'list_files_by_ids' && stale) { stale = false; return details.promise; }
+    if (command === 'set_creator') { models[0].creator = (args as { creator: string | null }).creator; return; }
+    return fallback(command, args);
+  });
+  const { result } = renderHook(() => useCatalogStore());
+  await waitFor(() => expect(result.current.models).toHaveLength(1));
+  act(() => result.current.ensureFullModel('m1'));
+  await act(async () => result.current.setModelCreators(['m1'], 'New'));
+  await act(async () => { details.resolve([makeModelFile({ id: 'm1', creator: 'Old' })]); });
+  expect(result.current.models[0].creator).toBe('New');
+});

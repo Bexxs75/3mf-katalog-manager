@@ -11,8 +11,9 @@ const MAX_BUSY_RETRIES = 120;
  * Four workers, all outcomes collected; no fast-fail while requests are still running. The server
  * limits how fast one session may write, so a model refused as busy is tried again after the
  * announced wait instead of being reported as failed; a long selection just takes longer.
+ * Failures are reported globally and also returned, so a caller that must not claim success can check.
  */
-export async function metadataBatch<T>(ids: string[], action: (id: string) => Promise<T>, reconcile: () => Promise<unknown>) {
+export async function runMetadataBatch<T>(ids: string[], action: (id: string) => Promise<T>, reconcile: () => Promise<unknown>) {
   const failures: string[] = [];
   let cursor = 0;
   await Promise.all(Array.from({ length: Math.min(4, ids.length) }, async () => {
@@ -35,5 +36,11 @@ export async function metadataBatch<T>(ids: string[], action: (id: string) => Pr
   try { await reconcile(); }
   catch (error) { failures.push(messageOf(error)); }
   if (failures.length) reportMetadataError(failures.join('\n'));
+  return failures;
 }
 
+
+/** Same, for callers that only need the global report. */
+export async function metadataBatch<T>(ids: string[], action: (id: string) => Promise<T>, reconcile: () => Promise<unknown>): Promise<void> {
+  await runMetadataBatch(ids, action, reconcile);
+}

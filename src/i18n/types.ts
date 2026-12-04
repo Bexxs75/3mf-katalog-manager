@@ -625,6 +625,8 @@ export interface Translations {
   tagSearchPlaceholder: string;
   tagSearchEmpty: string;
   detailDiscardEdits: string;
+  detailDiscardEditsClose: string;
+  detailDiscardAndClose: string;
   detailKeepEditing: string;
   detailDiscardAndGo: string;
 
