@@ -97,6 +97,9 @@ pub struct GeometryGate {
     /// Tests only: the scan thread waits here until the sender is dropped or sends, so a timeout test needs no clock race.
     #[cfg(test)]
     scan_block: Option<Arc<std::sync::Mutex<std::sync::mpsc::Receiver<()>>>>,
+    /// Tests only: the scan thread sends here once its permits are back, so a test waits for that instead of polling.
+    #[cfg(test)]
+    scan_done: Option<std::sync::mpsc::Sender<()>>,
     issue_limits: catalog_issues::IssueLimits,
     /// Result of the start comparison, written by `disk_start_sync`, read by `run_start_sync`.
     pub start_sync: Arc<StartSyncStore>,
@@ -118,6 +121,8 @@ impl Default for GeometryGate {
             report_timeout: DISK_REPORT_TIMEOUT,
             #[cfg(test)]
             scan_block: None,
+            #[cfg(test)]
+            scan_done: None,
             issue_limits: catalog_issues::IssueLimits {
                 max_orphaned: ISSUE_MAX_ORPHANED,
                 max_groups: ISSUE_MAX_GROUPS,
@@ -591,12 +596,14 @@ pub async fn invoke(
         let (issue_limits, issues) = (gate.issue_limits, command == "scan_catalog_issues");
         #[cfg(test)]
         let scan_block = gate.scan_block.clone();
+        #[cfg(test)]
+        let scan_done = gate.scan_done.clone();
         let (tx, rx) = tokio::sync::oneshot::channel();
         // A thread of its own, not the blocking pool: the scan may never return. The permits
         // move into it on purpose and are released only when it ends, so a stuck scan keeps
         // blocking further ones (single flight, manager gate) instead of piling up new threads.
         let started = std::thread::Builder::new().name("disk-report".into()).spawn(move || {
-            let _held = (catalog_guard, manager_permit, report_permit);
+            let held = (catalog_guard, manager_permit, report_permit);
             #[cfg(test)]
             if let Some(release) = &scan_block {
                 let _ = release.lock().unwrap_or_else(|e| e.into_inner()).recv();
@@ -612,6 +619,13 @@ pub async fn invoke(
                 serde_json::to_value(disk_report::build_report_with(&snapshot, &roots, disk_report::ReportOptions { limits, excluded: &excluded }))
                     .map_err(|_| ReadError::from("Antwort konnte nicht kodiert werden"))
             })();
+            // Back before the answer goes out: a client that sends its next request on the answer
+            // must never meet the permits of the scan it just heard from.
+            drop(held);
+            #[cfg(test)]
+            if let Some(done) = &scan_done {
+                let _ = done.send(());
+            }
             let _ = tx.send(outcome);
         });
         if started.is_err() {
@@ -954,16 +968,21 @@ mod tests {
     #[tokio::test]
     async fn a_scan_that_hangs_is_answered_with_a_timeout_and_keeps_its_permits_until_it_ends() {
         let c = catalog();
-        let hook: &'static (dyn Fn(&std::path::Path) + Sync) = Box::leak(Box::new(|_: &std::path::Path| std::thread::sleep(std::time::Duration::from_millis(700))));
+        // The walk stops at its first step until `release` is dropped, so the answer can only come from the timeout.
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let blocked = std::sync::Mutex::new(blocked);
+        let hook: &'static (dyn Fn(&std::path::Path) + Sync) = Box::leak(Box::new(move |_: &std::path::Path| {
+            let _ = blocked.lock().unwrap_or_else(|e| e.into_inner()).recv();
+        }));
+        let (done, finished) = std::sync::mpsc::channel::<()>();
         let gate = Arc::new(GeometryGate {
             report_timeout: std::time::Duration::from_millis(150),
             report_limits: disk_report::Limits { walk_hook: Some(hook), ..Default::default() },
+            scan_done: Some(done),
             ..Default::default()
         });
-        let started = std::time::Instant::now();
         let r = invoke(c.db.clone(), vec![c.dir.clone()], "disk_sync_report".into(), json!({}), gate.clone()).await;
         assert_eq!(r.status(), StatusCode::GATEWAY_TIMEOUT);
-        assert!(started.elapsed() < std::time::Duration::from_millis(600));
         let text = String::from_utf8(body(r).await).unwrap();
         assert!(text.contains("\"rescanTimeout\"") && !text.contains(c.dir.to_str().unwrap()), "{text}");
         // The scan thread still owns the single-flight permit and one manager permit.
@@ -972,13 +991,9 @@ mod tests {
         assert_eq!(gate.barrier.snapshot().readers, 1);
         let again = invoke(c.db.clone(), vec![c.dir.clone()], "disk_sync_report".into(), json!({}), gate.clone()).await;
         assert_eq!(again.status(), StatusCode::SERVICE_UNAVAILABLE);
-        for _ in 0..100 {
-            if gate.disk_reports.available_permits() == 1 && gate.manager_reads.available_permits() == 4 && gate.barrier.snapshot().readers == 0 {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        panic!("permits were never released");
+        drop(release);
+        finished.recv().expect("the scan thread ended without reporting");
+        assert_eq!((gate.disk_reports.available_permits(), gate.manager_reads.available_permits(), gate.barrier.snapshot().readers), (1, 4, 0));
     }
 
     #[tokio::test]
@@ -1130,33 +1145,27 @@ mod tests {
         assert_eq!(scan(&i, gate.clone()).await.status(), StatusCode::SERVICE_UNAVAILABLE);
         drop(held);
         assert_eq!(scan(&i, gate.clone()).await.status(), StatusCode::OK);
-        for _ in 0..100 {
-            if gate.disk_reports.available_permits() == 1 && gate.manager_reads.available_permits() == 4 && gate.barrier.snapshot().readers == 0 {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // The permits are back before the answer goes out, so the next scan never meets them.
+        assert_eq!((gate.disk_reports.available_permits(), gate.manager_reads.available_permits(), gate.barrier.snapshot().readers), (1, 4, 0));
+        for _ in 0..50 {
+            assert_eq!(scan(&i, gate.clone()).await.status(), StatusCode::OK);
         }
-        panic!("permits were never released");
     }
     #[tokio::test]
     async fn issue_scan_runs_on_its_own_thread_and_answers_a_timeout() {
         let i = issues_catalog();
         // The scan thread cannot start until `release` is dropped, so the timeout always fires first.
         let (release, blocked) = std::sync::mpsc::channel::<()>();
-        let gate = Arc::new(GeometryGate { report_timeout: std::time::Duration::from_millis(50), scan_block: Some(Arc::new(std::sync::Mutex::new(blocked))), ..Default::default() });
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let gate = Arc::new(GeometryGate { report_timeout: std::time::Duration::from_millis(50), scan_block: Some(Arc::new(std::sync::Mutex::new(blocked))), scan_done: Some(done), ..Default::default() });
         let r = scan(&i, gate.clone()).await;
         assert_eq!(r.status(), StatusCode::GATEWAY_TIMEOUT);
         assert!(String::from_utf8(body(r).await).unwrap().contains("\"rescanTimeout\""));
         assert_eq!(gate.disk_reports.available_permits(), 0, "the stuck scan keeps its permit");
         drop(release);
         // The permits stay with the thread until it ends, then come back.
-        for _ in 0..100 {
-            if gate.disk_reports.available_permits() == 1 && gate.barrier.snapshot().readers == 0 {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-        panic!("permits were never released");
+        finished.recv().expect("the scan thread ended without reporting");
+        assert_eq!((gate.disk_reports.available_permits(), gate.barrier.snapshot().readers), (1, 0));
     }
     #[test]
     fn the_row_guard_refuses_past_the_limit_and_lets_the_limit_itself_through() {
