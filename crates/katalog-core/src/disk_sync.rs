@@ -357,7 +357,9 @@ impl<'a> KeyResolver<'a> {
                 .map_or_else(|| normalized.clone(), |dir| dir.join(name)),
             _ => normalized,
         };
-        // The file itself may be a symlink; the scan lists its target instead.
+        // The file itself may be a symlink; the scan lists its target instead. A lookup that
+        // fails (no permission, file just gone) deliberately keeps the plain spelling: the key is
+        // only a comparison, so the worst case is the same spelling as before, never a hidden file.
         if self.fs.symlink_metadata(&resolved).is_ok_and(|m| m.file_type().is_symlink()) {
             if let Ok(target) = self.fs.canonicalize(&resolved) {
                 resolved = target;
@@ -963,10 +965,13 @@ pub fn classify_by_content(
     let mut sizes: HashMap<usize, i64> = HashMap::new();
     for (index, e) in scan.new_files.iter().enumerate() {
         let disk_path = disk_path_of(scan, e);
-        // Size first: it is what a remembered copy is later compared with.
-        let size = disk_path.as_ref().and_then(|p| fs.metadata(p).ok()).map_or(0, |m| m.len() as i64);
+        // Size first: it is what a remembered copy is later compared with. Without a readable size
+        // the file is never offered as a copy (see below), so no made-up size gets remembered.
+        let size = disk_path.as_ref().and_then(|p| fs.metadata(p).ok()).map(|m| m.len() as i64);
         if let Some(content_hash) = disk_path.and_then(|p| hash(&p)) {
-            sizes.insert(index, size);
+            if let Some(size) = size {
+                sizes.insert(index, size);
+            }
             new_by_hash.entry(content_hash).or_default().push(index);
         }
     }
@@ -977,13 +982,16 @@ pub fn classify_by_content(
             // Even when a missing row has this content too: a copy of a present model is
             // never silently treated as the move of another one.
             for &i in indices {
+                // A copy remembered with a made-up size would never match on the next scan and would
+                // be offered again; a file whose size cannot be read stays among the new files instead.
+                let Some(&size_bytes) = sizes.get(&i) else { continue };
                 moved.insert(i);
                 scan.duplicate_files.push(DiskDuplicate {
                     entry: scan.new_files[i].clone(),
                     duplicate_of_name: name.clone(),
                     duplicate_of_path: path.clone(),
                     content_hash: content_hash.clone(),
-                    size_bytes: sizes.get(&i).copied().unwrap_or(0),
+                    size_bytes,
                 });
             }
             continue;
@@ -1491,6 +1499,7 @@ fn move_emptied_folders(
     scan: &DiskScan,
     renames: &[&DiskRename],
     expanded_sensitive: &[PathBuf],
+    case_insensitive: bool,
 ) {
     let sep = std::path::MAIN_SEPARATOR;
     let Ok(folders) = db::list_folders(tx) else {
@@ -1535,7 +1544,7 @@ fn move_emptied_folders(
                 .ok_or("outside roots")?
                 .stored
                 .clone();
-            let parent_id = ensure_sync_folder(tx, scan, &stored_root, parent_dir, CASE_INSENSITIVE_PATHS)
+            let parent_id = ensure_sync_folder(tx, scan, &stored_root, parent_dir, case_insensitive)
                 .map_err(|e| e.code.to_string())?;
             db::rename_folder_name(tx, folder.id, &name).map_err(|e| e.to_string())?;
             db::set_folder_parent(tx, folder.id, Some(parent_id)).map_err(|e| e.to_string())?;
@@ -1820,7 +1829,7 @@ pub fn apply(
     }
     let renames = confirmed;
     // Before the path set is read: a renamed folder rewrites the paths below it.
-    move_emptied_folders(fs, effects, &tx, &current, &renames, &expanded_sensitive);
+    move_emptied_folders(fs, effects, &tx, &current, &renames, &expanded_sensitive, case_insensitive);
     let resolver = KeyResolver::with_fs(fs, &current.roots, case_insensitive);
     let key = |p: &Path| resolver.key(p);
     let mut known_files: HashSet<_> = {
@@ -2025,6 +2034,130 @@ mod tests {
         assert_eq!(applied.renamed_count, 1);
         let after = scan_std(&conn, false);
         assert!(after.new_files.is_empty() && after.missing_files.is_empty() && after.renamed_files.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The disk of `StdDiskScanFs`, except that the given operations fail for paths below `broken`.
+    struct BrokenFs {
+        broken: PathBuf,
+        metadata: bool,
+        symlink_metadata: bool,
+    }
+    impl BrokenFs {
+        fn fails(&self, path: &Path) -> io::Result<()> {
+            if path.starts_with(&self.broken) {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            } else {
+                Ok(())
+            }
+        }
+    }
+    impl DiskScanFs for BrokenFs {
+        fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+            StdDiskScanFs.canonicalize(path)
+        }
+        fn metadata(&self, path: &Path) -> io::Result<Metadata> {
+            if self.metadata {
+                self.fails(path)?;
+            }
+            StdDiskScanFs.metadata(path)
+        }
+        fn symlink_metadata(&self, path: &Path) -> io::Result<Metadata> {
+            if self.symlink_metadata {
+                self.fails(path)?;
+            }
+            StdDiskScanFs.symlink_metadata(path)
+        }
+        fn read_dir_entries(&self, dir: &Path, ignore: &dyn Fn(&Path) -> bool) -> io::Result<Vec<(PathBuf, FileType)>> {
+            StdDiskScanFs.read_dir_entries(dir, ignore)
+        }
+    }
+
+    fn root_of(dir: &Path) -> DiskRoot {
+        DiskRoot { stored: dir.to_path_buf(), canonical: dir.to_path_buf() }
+    }
+
+    /// A moved folder reuses the catalog row of its new parent under the spelling rule the
+    /// caller names, not the one of the system the code was compiled for.
+    #[test]
+    fn a_moved_folder_joins_its_new_parent_by_the_spelling_rule_of_the_caller() {
+        for (case_insensitive, expected_parents) in [(true, 1), (false, 2)] {
+            let dir = crate::unique_test_dir("core_disk_sync_case").canonicalize().unwrap();
+            let root = dir.join("models");
+            std::fs::create_dir_all(root.join("Old/Sub")).unwrap();
+            std::fs::create_dir_all(root.join("Neu")).unwrap();
+            std::fs::write(root.join("Old/Sub/a.obj"), OBJ_A).unwrap();
+            std::fs::write(root.join("Neu/b.obj"), "v 0 0 0\nv 5 0 0\nv 0 5 0\nf 1 2 3\n").unwrap();
+            let mut conn = db::connect_in_memory().unwrap();
+            db::ensure_folder_path(&conn, &root, &root).unwrap();
+            let all = |conn: &Connection, ci: bool| {
+                let plan = scan_std(conn, ci);
+                DiskSelection { new_paths: plan.new_folders.iter().chain(&plan.new_files).map(|e| e.path.clone()).collect(), ..Default::default() }
+            };
+            let selection = all(&conn, case_insensitive);
+            apply(&StdDiskScanFs, &StdDiskSyncEffects, &mut conn, selection, read, case_insensitive).unwrap();
+            // The folder moves below a directory that differs from "Neu" in case only.
+            std::fs::create_dir_all(root.join("neu")).unwrap();
+            std::fs::rename(root.join("Old/Sub"), root.join("neu/Sub")).unwrap();
+            let plan = scan_std(&conn, case_insensitive);
+            let renames = plan.renamed_files.iter().map(|r| RenameChoice { id: r.id.clone(), new_path: r.new_path.clone() }).collect();
+            apply(&StdDiskScanFs, &StdDiskSyncEffects, &mut conn, DiskSelection { renames, ..Default::default() }, read, case_insensitive).unwrap();
+            let parents = db::list_folders(&conn)
+                .unwrap()
+                .into_iter()
+                .filter(|f| matches!(Path::new(&f.path).file_name().and_then(|n| n.to_str()), Some("Neu" | "neu")))
+                .count();
+            assert_eq!(parents, expected_parents, "case_insensitive={case_insensitive}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// A file whose size cannot be read is not classified: remembering it as a copy with size 0
+    /// would make the next scan offer it again.
+    #[test]
+    fn a_copy_with_unreadable_size_is_left_unclassified() {
+        let dir = crate::unique_test_dir("core_disk_sync_size").canonicalize().unwrap();
+        let root = dir.join("models");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.obj"), OBJ_A).unwrap();
+        let mut conn = db::connect_in_memory().unwrap();
+        db::ensure_folder_path(&conn, &root, &root).unwrap();
+        let plan = scan_std(&conn, false);
+        let selection = DiskSelection { new_paths: plan.new_files.iter().map(|e| e.path.clone()).collect(), ..Default::default() };
+        apply(&StdDiskScanFs, &StdDiskSyncEffects, &mut conn, selection, read, false).unwrap();
+        std::fs::write(root.join("copy.obj"), OBJ_A).unwrap();
+        let hash = |p: &Path| crate::import::files::compute_content_hash(p).ok();
+        let classify = |fs: &dyn DiskScanFs| {
+            let mut plan = scan_std(&conn, false);
+            // Undo the classification of the real scan to feed the step under test directly.
+            plan.new_files.extend(plan.duplicate_files.drain(..).map(|d| d.entry));
+            classify_by_content(fs, &conn, &mut plan, false, &hash).unwrap();
+            plan
+        };
+        let healthy = classify(&StdDiskScanFs);
+        assert_eq!((healthy.new_files.len(), healthy.duplicate_files.len()), (0, 1));
+        assert_eq!(healthy.duplicate_files[0].size_bytes, OBJ_A.len() as i64);
+        let broken = classify(&BrokenFs { broken: root.join("copy.obj"), metadata: true, symlink_metadata: false });
+        assert_eq!((broken.new_files.len(), broken.duplicate_files.len()), (1, 0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A failing symlink lookup keeps the plain spelling as the comparison key, so a damaged
+    /// entry never hides a file or merges two of them.
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_symlink_lookup_keeps_the_plain_spelling() {
+        let dir = crate::unique_test_dir("core_disk_sync_key").canonicalize().unwrap();
+        let root = dir.join("models");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.obj"), OBJ_A).unwrap();
+        std::os::unix::fs::symlink(root.join("a.obj"), root.join("link.obj")).unwrap();
+        let roots = [root_of(&root)];
+        let link = root.join("link.obj");
+        let healthy = KeyResolver::with_fs(&StdDiskScanFs, &roots, false);
+        assert_eq!(healthy.key(&link), root.join("a.obj"));
+        let fs = BrokenFs { broken: root.clone(), metadata: false, symlink_metadata: true };
+        assert_eq!(KeyResolver::with_fs(&fs, &roots, false).key(&link), link);
         let _ = std::fs::remove_dir_all(dir);
     }
 

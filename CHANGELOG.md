@@ -34,6 +34,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Docker web guide (reverse proxy): a host name or port missing from `KATALOG_ALLOWED_HOSTS` is answered with 421 "Host not allowed", not with 403 as the guide said; the troubleshooting section now covers this case.
 - Bundles: the right-click menu of a bundle card that is part of a selection now moves the whole selection (several bundles, also mixed with single files) with "Move to …", on desktop and web; before, it moved only that one bundle. The selection bar, F6 and dragging already moved the whole selection (issue #113).
 - Web: two comparison or catalog-check requests in a row no longer meet the permits of the previous one ("a comparison is already running", 503): the single-flight permits are handed back before the answer is sent, not after (issue #85).
+- Disk sync: a copy whose size cannot be read is no longer offered and remembered as a copy with size 0 (which the next scan offered again); a folder that follows a renamed folder joins its new parent by the case rule of the sync run (issue #84).
 
 ## [0.19.4] - 2026-11-29
 ### Changed
@@ -1065,6 +1066,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Docker-Web-Anleitung (Reverse-Proxy): Fehlt ein Hostname oder Port in `KATALOG_ALLOWED_HOSTS`, antwortet der Server mit 421 „Host nicht zugelassen“, nicht wie dort beschrieben mit 403; die Fehlersuche nennt diesen Fall jetzt.
 - Bündel: Das Rechtsklickmenü einer Bündelkarte, die zu einer Auswahl gehört, verschiebt mit „Verschieben nach …“ jetzt die ganze Auswahl (mehrere Bündel, auch gemischt mit Einzeldateien), in Desktop und Web; vorher wurde nur dieses eine Bündel verschoben. Auswahlleiste, F6 und Ziehen verschoben schon die ganze Auswahl (Issue #113).
 - Web: Zwei Abgleich- oder Katalogprüfungs-Anfragen hintereinander treffen nicht mehr auf die Plätze der vorigen („Ein Abgleich läuft bereits“, 503): Die Einzel-Lauf-Plätze werden vor dem Senden der Antwort zurückgegeben, nicht danach (Issue #85).
+- Abgleich: Eine Kopie, deren Größe nicht gelesen werden kann, wird nicht mehr als Kopie mit Größe 0 angeboten und gemerkt (der nächste Scan bot sie erneut an); ein Ordner, der einem umbenannten Ordner folgt, wählt seinen neuen Elternordner nach der Groß-/Kleinschreibregel des Abgleichlaufs (Issue #84).
 
 ## [0.19.4] - 2026-11-29
 ### Geändert
