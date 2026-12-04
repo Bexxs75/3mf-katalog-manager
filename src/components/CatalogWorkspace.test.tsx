@@ -169,6 +169,27 @@ it.each(['mouse', 'keyboard'] as const)('offers usage filtering and an individua
   expect(setUsage).toHaveBeenLastCalledWith(null);
 });
 
+it.each(['mouse', 'keyboard'] as const)('offers a creator filter with counts per creator and an individually removable chip (%s)', mode => {
+  const setCreatorFilter = vi.fn();
+  const models = [makeModelFile({id: 'a', creator: 'Jane'}), makeModelFile({id: 'b', creator: 'JANE'}), makeModelFile({id: 'c', creator: 'Max'}), makeModelFile({id: 'd', creator: null})];
+  filterWorkspace({ models, filtered: models, creatorFilter: 'max', setCreatorFilter });
+  const trigger = screen.getByRole('combobox', { name: de.creatorFilter });
+  fireEvent.click(trigger);
+  expect(within(screen.getByRole('listbox')).getAllByRole('option').map(option => option.textContent)).toEqual([de.creatorFilterAll, 'Jane (2)', 'Max (1)']);
+  fireEvent.keyDown(trigger, { key: 'Escape' });
+  chooseSelect(trigger, 'jane', mode);
+  expect(setCreatorFilter).toHaveBeenCalledWith('jane');
+  const chip = screen.getByRole('region', { name: de.filterBarAria }).querySelector('[data-filter-kind]')!.parentElement!;
+  expect(chip).toHaveTextContent(`${de.creatorFilter}Max`);
+  fireEvent.click(within(chip as HTMLElement).getByRole('button', { name: de.chipRemove.replace('{label}', `${de.creatorFilter} Max`) }));
+  expect(setCreatorFilter).toHaveBeenLastCalledWith(null);
+});
+
+it('hides the creator filter while no model has a creator', () => {
+  filterWorkspace({ setCreatorFilter: vi.fn() });
+  expect(screen.queryByRole('combobox', { name: de.creatorFilter })).toBeNull();
+});
+
 it('renders centrally filtered licenses in a collection and includes usage in its count and empty state', () => {
   const model = makeModelFile({ id: 'one', license: null });
   filterWorkspace({ models: [model], filtered: [], activeCollection: 'c', usage: 'private', setUsage: vi.fn() });

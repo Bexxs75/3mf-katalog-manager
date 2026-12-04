@@ -215,6 +215,11 @@ export interface Translations {
   licenseCustom: string;
   licenseSet: string;
   licenseSave: string;
+  creatorSet: string;
+  creatorSave: string;
+  creatorHint: string;
+  creatorFilter: string;
+  creatorFilterAll: string;
   printStatusFilter: string;
   printStatusAll: string;
   printStatusPrinted: string;
@@ -1221,6 +1226,8 @@ export interface Translations {
   bundleAppliedTag: string;
   bundleApplyLicense: string;
   bundleAppliedLicense: string;
+  bundleApplyCreator: string;
+  bundleAppliedCreator: string;
   bundleQueueOpen: string;
   bundleQueueWhich: string;
   bundleQueueIn: string;

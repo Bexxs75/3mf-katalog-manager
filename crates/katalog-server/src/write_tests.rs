@@ -270,6 +270,7 @@ async fn every_enabled_command_reaches_core() {
         ("add_tag", json!({"fileId":f.id,"tag":"test"})),
         ("remove_tag", json!({"fileId":f.id,"tag":"test"})),
         ("set_license", json!({"fileIds":[f.id],"license":"cc0"})),
+        ("set_creator", json!({"fileIds":[f.id],"creator":"Jane"})),
         (
             "set_source_url",
             json!({"fileId":f.id,"url":"https://example.test"}),

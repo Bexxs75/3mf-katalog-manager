@@ -130,6 +130,17 @@ describe('bundle card context menu', () => {
     expect(onLicense).toHaveBeenCalledWith(code);
   });
 
+  it('sets or clears the creator of all members from the bundle menu', async () => {
+    const onCreator = vi.fn(async () => {});
+    const onClose = vi.fn();
+    menu({ onClose, organize: { collections: [], onCollection: vi.fn(), onLicense: vi.fn(), onCreator } } as never);
+    fireEvent.click(screen.getByRole('button', { name: de.creatorSet }));
+    fireEvent.change(screen.getByRole('textbox', { name: de.metaCreator }), { target: { value: 'Anna' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: de.creatorSave })); });
+    expect(onCreator).toHaveBeenCalledWith('Anna');
+    expect(onClose).toHaveBeenCalled();
+  });
+
   it('says when the move covers a larger selection and keeps quiet otherwise', () => {
     menu({ onMove: vi.fn(), selectionCount: 5 } as never);
     expect(screen.getByText('Verschieben, Sammlung und Lizenz gelten für alle 5 markierten Modelle.')).toBeInTheDocument();

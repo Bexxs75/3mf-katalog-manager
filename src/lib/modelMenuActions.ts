@@ -2,7 +2,7 @@ import type { Translations } from '../i18n/types';
 import type { ModelFile } from '../types';
 
 type LabelKey = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
-export type ModelMenuActionId = 'dateRename' | 'rereadPrintData' | 'editBundle' | 'dissolveBundle' | 'favorite' | 'queue' | 'printed' | 'slicer' | 'reveal' | 'download' | 'stl' | 'plates' | 'addTag' | 'removeTag' | 'collection' | 'uncollect' | 'license' | 'bundle' | 'addBundle' | 'unbundle' | 'rename' | 'move' | 'remove' | 'trash';
+export type ModelMenuActionId = 'dateRename' | 'rereadPrintData' | 'editBundle' | 'dissolveBundle' | 'favorite' | 'queue' | 'printed' | 'slicer' | 'reveal' | 'download' | 'stl' | 'plates' | 'addTag' | 'removeTag' | 'collection' | 'uncollect' | 'license' | 'creator' | 'bundle' | 'addBundle' | 'unbundle' | 'rename' | 'move' | 'remove' | 'trash';
 export interface ModelMenuAction {
   id: ModelMenuActionId;
   label: LabelKey;
@@ -41,6 +41,7 @@ export function modelMenuActions(options: { toolbar?: boolean; web: boolean; cou
     { id: 'collection', group: 'organize', label: 'addToCollectionLabel' },
     { id: 'uncollect', group: 'organize', label: 'removeFromCollectionLabel' },
     { id: 'license', group: 'organize', label: 'licenseSet' },
+    { id: 'creator', group: 'organize', label: 'creatorSet' },
     { id: 'bundle', group: 'bundle', label: 'bundleMake' },
     { id: 'addBundle', group: 'bundle', label: 'bundleAddTo' },
     { id: 'unbundle', group: 'bundle', label: 'bundleRemoveFrom' },

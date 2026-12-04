@@ -309,6 +309,8 @@ The same bar has two drop-downs: **Usage** ("All", "Commercial use allowed", "Pr
 ("All", "Printed", "Not yet printed"). Both combine with each other and with folder, tag, search
 and the other filters; an active choice also appears as a chip that you can remove.
 
+A drop-down **Creator** appears as soon as at least one model has a creator. It lists the creators with the number of models in brackets (counted over the whole catalog, like the folder counts; spellings that differ only in case or blanks count as one and appear in the most frequent spelling). It combines with all other filters and shows as a chip that you can remove. How to set a creator is described under [Creator](#creator).
+
 A further drop-down, **Fits on**, appears once at least one printer of the Printer Manager has a
 build volume entered. It lists those printers ("All" shows everything). With a printer chosen, only models that fit its print bed stay
 visible; models whose size is not known stay visible too. How the fit is judged is described under
@@ -605,6 +607,16 @@ of the multi-selection (see [Quick actions](#quick-actions-context-menu-and-mult
 opens the same drop-down and applies the choice to all selected models. Existing tags are not
 changed.
 
+### Creator
+
+Each model has a **creator** (the author or maker). At the first import it is taken from the `Designer` entry of a 3MF file; STL, OBJ and STEP files usually have none. You can set or change it by hand:
+
+- **Detail page:** the text field "Creator" with "Save creator". Leave the field empty to remove the creator. Unsaved text counts as an unsaved change and asks before "Next model" discards it.
+- **Several models:** select them and use "Set creator" in the "More" menu of the selection bar, or in the right-click menu under "Organize". The text applies to all selected models; an empty text removes the creator of all of them.
+- **Bundle cards:** "Set creator" in the right-click menu of a bundle card and "Set creator for all …" in the bundle panel apply to every member (or to the whole selection when the card is ticked).
+
+The text is cleaned when it is saved: line breaks and control characters become blanks, repeated blanks collapse and the ends are trimmed; at most 200 characters. A value you set (or cleared) by hand is never overwritten: "Rescan metadata", a rescan of the file or a restored backup leave it alone, and only the first import of a file fills the field from the 3MF. Values already read from files stay as they are, and the search box still looks at the creator. In the web version the same works while writing is allowed. The **Creator** filter in the filter bar is described under [Browsing and organizing your catalog](#browsing-and-organizing-your-catalog).
+
 ### Print bed
 
 Multi-plate 3MF files are checked **per plate** when all objects have a readable plate assignment.
@@ -792,13 +804,13 @@ multi-selection active, the Delete/Backspace key also opens the delete confirmat
 
 The selection bar is always visible and no longer hidden by the detail panel. Its actions are
 grouped by purpose ("Selection", "Edit", "File away"), and rarely used ones are in the "More" menu:
-"Set license", "Not printed", "Rename with date …", "Read print data" and "Remove from catalog". "Move …" moves the
+"Set license", "Set creator", "Not printed", "Rename with date …", "Read print data" and "Remove from catalog". "Move …" moves the
 selection to a folder (see [Moving models and managing folders](#moving-models-and-managing-folders)).
 Screen readers announce the number of selected models.
 
 Several bundles, also mixed with single files, move together in one step: tick their cards, then use "Move …" in the selection bar, F6, or "Move to …" in the right-click menu of a ticked bundle card (the menu then says it applies to all ticked models). Files that cannot move (for example a name already taken in the target) stay where they are, and the message reports both numbers. A bundle card that is not ticked still moves only its own members.
 
-"Add to collection" and "Set license" work the same way on bundle cards: in the selection bar for ticked cards and in the right-click menu of a bundle card. They apply to every file of the bundle (the collection then holds the single files) or, when the card is ticked, to the whole selection.
+"Add to collection", "Set license" and "Set creator" work the same way on bundle cards: in the selection bar for ticked cards and in the right-click menu of a bundle card. They apply to every file of the bundle (the collection then holds the single files) or, when the card is ticked, to the whole selection.
 
 In the list view every folder section has a box in its header row ("Select all in this folder"). It marks all models of that section, not those of its subfolders; a second click clears them again, and a partial selection shows the box half filled. There is no extra question when marking.
 
@@ -1958,6 +1970,8 @@ als Chip, den du entfernen kannst.
 
 ![Filter für Nutzung und Druckstatus und das Sortiermenü](bilder/42-filter-sortierung.png)
 
+Ein Auswahlfeld **Ersteller** erscheint, sobald mindestens ein Modell einen Ersteller hat. Es listet die Ersteller mit der Zahl der Modelle in Klammern (gezählt über den ganzen Katalog wie die Ordnerzähler; Schreibweisen, die sich nur in Groß-/Kleinschreibung oder Leerzeichen unterscheiden, zählen als einer und erscheinen in der häufigsten Schreibweise). Es lässt sich mit allen anderen Filtern kombinieren und erscheint als Chip, den du entfernen kannst. Wie du einen Ersteller setzt, steht unter [Ersteller](#ersteller).
+
 Ein weiteres Auswahlfeld, **Passt auf**, erscheint, sobald bei mindestens einem Drucker des Printer
 Managers ein Bauraum eingetragen ist. Es listet diese Drucker („Alle“ zeigt alles). Ist ein Drucker
 gewählt, bleiben nur Modelle sichtbar, die auf dessen Druckbett passen; Modelle mit unbekannter
@@ -2284,6 +2298,16 @@ in der Aktionsleiste der Mehrfachauswahl (siehe
 Auswahlfeld und übernimmt die Wahl für alle ausgewählten Modelle. Vorhandene Tags bleiben
 unverändert.
 
+### Ersteller
+
+Jedes Modell hat einen **Ersteller** (Urheber oder Hersteller). Beim ersten Import wird er bei 3MF-Dateien aus dem Eintrag `Designer` übernommen; STL-, OBJ- und STEP-Dateien haben meist keinen. Du kannst ihn von Hand setzen oder ändern:
+
+- **Detailseite:** das Textfeld „Ersteller“ mit „Ersteller speichern“. Ein leeres Feld entfernt den Ersteller. Nicht gespeicherter Text zählt als ungespeicherte Änderung und fragt nach, bevor „Nächstes Modell“ ihn verwirft.
+- **Mehrere Modelle:** markieren und „Ersteller setzen“ im Menü „Mehr“ der Auswahlleiste oder im Rechtsklickmenü unter „Organisieren“ wählen. Der Text gilt für alle markierten Modelle; ein leerer Text entfernt bei allen den Ersteller.
+- **Bündelkarten:** „Ersteller setzen“ im Rechtsklickmenü einer Bündelkarte und „Ersteller für alle setzen …“ im Bündelfeld gelten für jedes Mitglied (bzw. für die ganze Auswahl, wenn die Karte markiert ist).
+
+Der Text wird beim Speichern bereinigt: Zeilenumbrüche und Steuerzeichen werden zu Leerzeichen, mehrfache Leerzeichen zusammengefasst und die Ränder entfernt; höchstens 200 Zeichen. Ein von Hand gesetzter (oder gelöschter) Wert wird nie überschrieben: „Metadaten neu einlesen“, ein erneutes Einlesen der Datei und eine wiederhergestellte Sicherung lassen ihn unberührt, und nur der erste Import einer Datei füllt das Feld aus der 3MF. Bereits aus Dateien gelesene Werte bleiben, wie sie sind, und das Suchfeld durchsucht den Ersteller weiterhin. In der Web-Version funktioniert dasselbe, solange Schreiben erlaubt ist. Den Filter **Ersteller** der Filterleiste beschreibt der Abschnitt [Katalog durchsuchen und organisieren](#katalog-durchsuchen-und-organisieren).
+
 ### Druckbett
 
 Mehrplatten-3MF werden bei vollständiger lesbarer Objektzuordnung **je Platte** geprüft.
@@ -2486,7 +2510,7 @@ aktiver Mehrfachauswahl öffnet auch die Taste Entf/Rücktaste direkt die Lösch
 
 Die Auswahlleiste ist immer sichtbar und wird nicht mehr vom Detailbereich verdeckt. Ihre Aktionen
 sind nach Zweck gruppiert („Auswahl“, „Bearbeiten“, „Ablegen“), selten genutzte stehen im Menü
-„Mehr“: „Lizenz setzen“, „Nicht gedruckt“, „Mit Datum umbenennen …“, „Druckdaten nachlesen“ und
+„Mehr“: „Lizenz setzen“, „Ersteller setzen“, „Nicht gedruckt“, „Mit Datum umbenennen …“, „Druckdaten nachlesen“ und
 „Aus Katalog entfernen“.
 „Verschieben …“ verschiebt die Auswahl in einen Ordner (siehe
 [Modelle verschieben und Ordner verwalten](#modelle-verschieben-und-ordner-verwalten)).
@@ -2494,7 +2518,7 @@ Screenreader nennen die Anzahl der ausgewählten Modelle.
 
 Mehrere Bündel, auch gemischt mit Einzeldateien, verschiebst du in einem Schritt: Karten markieren, dann „Verschieben …“ in der Auswahlleiste, F6 oder „Verschieben nach …“ im Rechtsklickmenü einer markierten Bündelkarte (das Menü weist darauf hin, dass es für alle markierten Modelle gilt). Dateien, die sich nicht verschieben lassen (z. B. weil der Name im Ziel vergeben ist), bleiben liegen; die Meldung nennt beide Zahlen. Eine nicht markierte Bündelkarte verschiebt weiterhin nur ihre eigenen Mitglieder.
 
-„Zur Sammlung hinzufügen“ und „Lizenz setzen“ funktionieren bei Bündelkarten ebenso: in der Auswahlleiste für markierte Karten und im Rechtsklickmenü einer Bündelkarte. Sie gelten für jede Datei des Bündels (die Sammlung enthält dann die einzelnen Dateien) oder, wenn die Karte markiert ist, für die ganze Auswahl.
+„Zur Sammlung hinzufügen“, „Lizenz setzen“ und „Ersteller setzen“ funktionieren bei Bündelkarten ebenso: in der Auswahlleiste für markierte Karten und im Rechtsklickmenü einer Bündelkarte. Sie gelten für jede Datei des Bündels (die Sammlung enthält dann die einzelnen Dateien) oder, wenn die Karte markiert ist, für die ganze Auswahl.
 
 In der Listenansicht hat jeder Ordnerabschnitt in der Kopfzeile ein Kästchen („Alle in diesem Ordner markieren“). Es markiert alle Modelle dieses Abschnitts, nicht die der Unterordner; ein zweiter Klick hebt sie wieder auf, eine teilweise Auswahl zeigt das Kästchen halb gefüllt. Beim Markieren gibt es keine Zusatzfrage.
 

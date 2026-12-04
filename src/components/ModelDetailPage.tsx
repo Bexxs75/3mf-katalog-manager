@@ -10,6 +10,7 @@ import { DownloadFileButton } from './DownloadFileButton';
 import { isReadOnly } from '../lib/readOnly';
 import { displayName } from '../lib/displayName';
 import { LicenseEditor } from './LicenseEditor';
+import { CreatorEditor } from './CreatorEditor';
 import { CatalogWebButton } from './CatalogWebButton';
 import { ExternalLink } from './ExternalLink';
 import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
@@ -80,6 +81,7 @@ interface Props {
   onUploadImage: (file?: File) => void | Promise<void>;
   onSnapshotCaptured: (base64: string) => void;
   onSetLicense?: (ids: string[], license: string | null) => Promise<void>;
+  onSetCreator?: (ids: string[], creator: string | null) => Promise<void>;
   onSetSourceUrl: (fileId: string, url: string | null) => void;
   onOpenInSlicer: () => void;
   onRemoveFromCatalog?: () => Promise<void>;
@@ -118,6 +120,7 @@ export function ModelDetailPage({
   onSnapshotCaptured,
   onSetSourceUrl,
   onSetLicense,
+  onSetCreator,
   onOpenInSlicer,
   onRemoveFromCatalog,
   onRescanMetadata,
@@ -222,8 +225,9 @@ export function ModelDetailPage({
   const [printLogPhoto, setPrintLogPhoto] = useState<string | null>(null);
 
   const [licenseDirty, setLicenseDirty] = useState(false);
-  const isEditing = () => licenseDirty || editingSource || showPrintLogForm ||
-    Array.from(pageRef.current?.querySelectorAll<HTMLInputElement>('input:not([data-license-draft])') ?? [])
+  const [creatorDirty, setCreatorDirty] = useState(false);
+  const isEditing = () => licenseDirty || creatorDirty || editingSource || showPrintLogForm ||
+    Array.from(pageRef.current?.querySelectorAll<HTMLInputElement>('input:not([data-license-draft]):not([data-creator-draft])') ?? [])
       .some(input => input.value.trim() !== '');
   const navigate = (direction: DetailDirection) => {
     if ((direction === 'previous' ? hasPrevious : hasNext)) onNavigate?.(direction);
@@ -348,10 +352,12 @@ export function ModelDetailPage({
                 <span className="font-medium tabular-nums tabular-nums text-right">{row.value}</span>
               </div>
             ))}
-            <div className="flex justify-between items-baseline gap-4 py-2 border-b border-[var(--line)] text-body">
-              <span className="text-[var(--ink-3)]">{t('metaCreator')}</span>
-              <span className="font-medium tabular-nums text-right">{model.creator ?? t('noValue')}</span>
-            </div>
+            {onSetCreator && canEdit
+              ? <div className="border-b border-[var(--line)]"><CreatorEditor key={model.id} onDirtyChange={setCreatorDirty} value={model.creator} onSave={value => onSetCreator([model.id], value)} /></div>
+              : <div className="flex justify-between items-baseline gap-4 py-2 border-b border-[var(--line)] text-body">
+                <span className="text-[var(--ink-3)]">{t('metaCreator')}</span>
+                <span className="font-medium tabular-nums text-right">{model.creator ?? t('noValue')}</span>
+              </div>}
             {onOpenCollection && memberCollections.length > 0 && (
               <div data-testid="detail-collections" className="flex justify-between items-baseline gap-4 py-2 border-b border-[var(--line)] text-body">
                 <span className="text-[var(--ink-3)]">{t('metaCollections')}</span>

@@ -218,6 +218,31 @@ it('does not block unchanged custom text or a saved license', async () => {
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+it('edits and clears the creator on the detail page and protects unsaved text', async () => {
+  const onSetCreator = vi.fn().mockResolvedValue(undefined);
+  const onNavigate = vi.fn();
+  render(<LanguageProvider><ModelDetailPage {...props} model={makeModelFile({ creator: 'Jane' })} onSetCreator={onSetCreator}
+    onNavigate={onNavigate} hasPrevious={false} hasNext /></LanguageProvider>);
+  const input = screen.getByRole('textbox', { name: 'Ersteller' });
+  expect(input).toHaveValue('Jane');
+  fireEvent.change(input, { target: { value: 'Max' } });
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  expect(onNavigate).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ersteller speichern' })); });
+  expect(onSetCreator).toHaveBeenCalledWith([props.model.id], 'Max');
+  fireEvent.change(input, { target: { value: '' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ersteller speichern' })); });
+  expect(onSetCreator).toHaveBeenLastCalledWith([props.model.id], null);
+  fireEvent.click(screen.getByLabelText('Nächstes Modell'));
+  expect(onNavigate).toHaveBeenCalledTimes(1);
+});
+
+it('only shows the creator without a save handler', () => {
+  render(<LanguageProvider><ModelDetailPage {...props} model={makeModelFile({ creator: 'Jane' })} hasPrevious={false} hasNext={false} /></LanguageProvider>);
+  expect(screen.queryByRole('textbox', { name: 'Ersteller' })).toBeNull();
+  expect(screen.getByText('Jane')).toBeVisible();
+});
+
 it('offers original-file download only in the web build', () => {
   const page = <LanguageProvider><ModelDetailPage {...props} hasPrevious={false} hasNext={false} /></LanguageProvider>;
   const { rerender } = render(page);

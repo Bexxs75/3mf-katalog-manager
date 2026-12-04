@@ -252,6 +252,13 @@ it('sends bulk licenses as bounded individual requests, including more than 500 
   expect(writes()).toHaveLength(501); expect(peak).toBeLessThanOrEqual(4);
   expect(writes().every(call => (call.args.fileIds as string[]).length === 1)).toBe(true);
 });
+it('sends bulk creators as bounded individual requests, cleaned', async () => {
+  const store = renderHook(() => useCatalogStore());
+  await waitFor(() => expect(store.result.current.initialLoading).toBe(false)); commands = []; peak = 0;
+  await act(async () => store.result.current.setModelCreators(Array.from({ length: 501 }, (_, i) => String(i + 1)), ' Jane  Doe '));
+  expect(writes()).toHaveLength(501); expect(peak).toBeLessThanOrEqual(4);
+  expect(writes().every(call => call.command === 'set_creator' && call.args.creator === 'Jane Doe' && (call.args.fileIds as string[]).length === 1)).toBe(true);
+});
 it('does not restore write capability from a session response arriving after logout', async () => {
   let resolveSession!: (response: Response) => void;
   fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveSession = resolve; }));

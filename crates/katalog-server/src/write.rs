@@ -87,6 +87,7 @@ pub const WRITE_COMMANDS: &[&str] = &[
     "rename_tag",
     "merge_tags",
     "set_license",
+    "set_creator",
     "set_source_url",
     "add_print_log_entry",
     "delete_print_log_entry",
@@ -935,6 +936,11 @@ pub(crate) fn execute(
             c,
             &ids(a)?,
             optional(a, "license")?.as_deref(),
+        )),
+        "set_creator" => encode(web::set_creator(
+            c,
+            &ids(a)?,
+            optional(a, "creator")?.as_deref(),
         )),
         "add_print_log_entry" => encode(web::add_print_log_entry(
             c,

@@ -1,4 +1,5 @@
 import { licenseUsage, type LicenseUsage } from './licenses';
+import { matchesCreator } from './creators';
 import { isFileInFolderOrDescendant } from './folderTree';
 import { tagMatches } from './autoTags';
 import { applyToolView, type RecentSnapshot, type ToolView } from './toolViews';
@@ -10,6 +11,8 @@ import type { ModelFile, Folder, SortKey, SortDirection } from '../types';
 export interface CatalogFilterCriteria {
   printStatus?: ModelFile['printStatus'] | null;
   usage?: LicenseUsage | null;
+  // Key of the chosen creator (see `creatorKey`); spellings that differ only in case count as one.
+  creator?: string | null;
   // Models only, slicer output only, or both (default): keeps G-code from flooding the model list.
   fileKind?: FileKindFilter;
   // Build volume of the chosen printer; hides models that certainly do not fit.
@@ -67,6 +70,7 @@ export function filterAndSortModels(
   const matched = base
     .filter(m => !criteria.printStatus || (m.printStatus === 'printed') === (criteria.printStatus === 'printed'))
     .filter(m => !criteria.usage || licenseUsage(m.license) === criteria.usage)
+    .filter(m => matchesCreator(m, criteria.creator ?? null))
     .filter(m => !criteria.fileKind || criteria.fileKind === 'all' || fileKindOf(m) === criteria.fileKind)
     .filter(m => !criteria.fitBed || modelMayFitBed(m.dimensionsMm, criteria.fitBed, m.plateDimensions, m.plateCount))
     .filter((m) => activeFolderId === 'all' || isFileInFolderOrDescendant(m.folderId, activeFolderId, folders))

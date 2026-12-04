@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ImportLockContext } from '../hooks/ImportLockContext';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
 import { ContextMenu } from './ContextMenu';
 
@@ -268,7 +268,7 @@ describe('model action menu', () => {
     favorite: false, onToggleFavorite: vi.fn(), inQueue: false, onToggleQueue: vi.fn(), printed: false,
     onTogglePrintStatus: vi.fn(), fileId: 'a', currentName: 'a.3mf', onRename: vi.fn(), onMove: vi.fn(),
     organize: { tags: ['tag'], collections: [{ id: 'c', name: 'Collection' }], onAddTag: vi.fn(), onRemoveTag: vi.fn(),
-      onCollection: vi.fn(), onUncollect: vi.fn(), onLicense: vi.fn() },
+      onCollection: vi.fn(), onUncollect: vi.fn(), onLicense: vi.fn(), onCreator: vi.fn() },
     bundleActions: { onCreate: vi.fn(), onAddTo: vi.fn(), onRemove: vi.fn() } };
 
   it.each([1, 3])('shows selection size %s and hides rename for multiple files', count => {
@@ -332,3 +332,22 @@ it.each([['confirmDelete', 'In den Papierkorb', 'in den Papierkorb legen'], ['co
       unmount();
     }
   });
+
+describe('creator entry of the model menu', () => {
+  const base = { x: 0, y: 0, onClose: vi.fn(), onOpenInSlicer: vi.fn(), onDelete: vi.fn(), onRemove: vi.fn(),
+    favorite: false, onToggleFavorite: vi.fn(), inQueue: false, onToggleQueue: vi.fn(), printed: false,
+    onTogglePrintStatus: vi.fn(), fileId: 'a', currentName: 'a.3mf', onRename: vi.fn(), onMove: vi.fn() };
+
+  it('opens the creator editor for the selection, saves the text and closes', async () => {
+    const onCreator = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    render(<LanguageProvider><ContextMenu {...base} onClose={onClose} fileIds={['a', 'b']}
+      organize={{ tags: [], collections: [], onAddTag: vi.fn(), onRemoveTag: vi.fn(), onCollection: vi.fn(), onLicense: vi.fn(), onCreator }} /></LanguageProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Organisieren (2 Modelle)' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ersteller setzen (2 Modelle)' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ersteller' }), { target: { value: ' Jane ' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ersteller speichern' })); });
+    expect(onCreator).toHaveBeenCalledWith('Jane');
+    expect(onClose).toHaveBeenCalled();
+  });
+});

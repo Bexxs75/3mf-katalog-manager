@@ -2,6 +2,7 @@ import { WebFileActions } from './WebFileActions';
 import { canEditMetadata, useCanEditMetadata, useCanManageFiles } from '../lib/webSession';
 import { isReadOnly } from '../lib/readOnly';
 import { LicenseEditor } from './LicenseEditor';
+import { CreatorEditor } from './CreatorEditor';
 import { shouldIgnoreCatalogShortcut } from '../lib/keyboardGuard';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -57,6 +58,7 @@ interface BulkActionToolbarProps {
   activeCollection: string | null;
   onBulkRemoveFromCollection: () => void;
   onBulkSetLicense?: (license: string | null) => Promise<void>;
+  onBulkSetCreator?: (creator: string | null) => Promise<void>;
   onBulkSetPrintStatus: (status: 'printed' | 'not_printed') => void;
   onBulkDelete: () => void;
   onBulkMove?: () => void;
@@ -139,6 +141,7 @@ export function BulkActionToolbar({
   onBulkRemoveFromCollection,
   onBulkSetPrintStatus,
   onBulkSetLicense,
+  onBulkSetCreator,
   onBulkDelete,
   onBulkMove,
   onBulkRemove,
@@ -165,6 +168,7 @@ export function BulkActionToolbar({
   const formatCount = useFormatCount();
   const [webMoveOpen, setWebMoveOpen] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
+  const [creatorOpen, setCreatorOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [group, setGroup] = useState<'quick' | 'organize' | 'bundle'>('organize');
 
@@ -213,7 +217,7 @@ export function BulkActionToolbar({
   useEffect(() => {
     if (selectedCount > 0) return;
     setMoreOpen(false);
-    setLicenseOpen(false);
+    setLicenseOpen(false); setCreatorOpen(false);
     setConfirmRemove(false);
     if (confirmBulkDelete) onConfirmBulkDeleteChange(false);
     if (addToCollectionMenuOpen) onAddToCollectionMenuOpenChange(false);
@@ -223,7 +227,7 @@ export function BulkActionToolbar({
 
   // The menus stay open until they are closed explicitly; without Escape a
   // stray click after trying to dismiss one lands on a menu entry, e.g. removes a tag.
-  const anyMenuOpen = moreOpen || licenseOpen || addToCollectionMenuOpen || addTagMenuOpen || removeTagMenuOpen;
+  const anyMenuOpen = moreOpen || licenseOpen || creatorOpen || addToCollectionMenuOpen || addTagMenuOpen || removeTagMenuOpen;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (shouldIgnoreCatalogShortcut(e, { allowInteractive: anyMenuOpen || confirmRemove || confirmBulkDelete, allowMenus: anyMenuOpen, preserveEscapeSelection: !anyMenuOpen && !confirmRemove && !confirmBulkDelete })) return;
@@ -231,9 +235,9 @@ export function BulkActionToolbar({
       // The dialog handles its own Escape; it must not also clear the selection.
       if (dateRenameIds) return;
       if (anyMenuOpen) {
-        (moreOpen || licenseOpen ? moreRef : addToCollectionMenuOpen ? collectionRef : addTagMenuOpen ? addTagRef : removeTagFocusRef).current?.focus();
+        (moreOpen || licenseOpen || creatorOpen ? moreRef : addToCollectionMenuOpen ? collectionRef : addTagMenuOpen ? addTagRef : removeTagFocusRef).current?.focus();
         setMoreOpen(false);
-        setLicenseOpen(false);
+        setLicenseOpen(false); setCreatorOpen(false);
         onAddToCollectionMenuOpenChange(false);
         onAddTagMenuOpenChange(false);
         onRemoveTagMenuOpenChange(false);
@@ -252,7 +256,7 @@ export function BulkActionToolbar({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [anyMenuOpen, moreOpen, licenseOpen, addToCollectionMenuOpen, addTagMenuOpen, removeTagFocusRef, selectedCount, confirmRemove, confirmBulkDelete, busy, dateRenameIds, onConfirmBulkDeleteChange, onClearSelection, onAddToCollectionMenuOpenChange, onAddTagMenuOpenChange, onRemoveTagMenuOpenChange]);
+  }, [anyMenuOpen, moreOpen, licenseOpen, creatorOpen, addToCollectionMenuOpen, addTagMenuOpen, removeTagFocusRef, selectedCount, confirmRemove, confirmBulkDelete, busy, dateRenameIds, onConfirmBulkDeleteChange, onClearSelection, onAddToCollectionMenuOpenChange, onAddTagMenuOpenChange, onRemoveTagMenuOpenChange]);
   // A confirmation replaces the bar's buttons, so a menu left open behind it
   // would be invisible: Escape would seem to do nothing, and the menu would
   // reappear after cancelling. Opening a confirmation therefore closes the menus.
@@ -260,7 +264,7 @@ export function BulkActionToolbar({
   useEffect(() => {
     if (!confirmationOpen) return;
     setMoreOpen(false);
-    setLicenseOpen(false);
+    setLicenseOpen(false); setCreatorOpen(false);
     onAddToCollectionMenuOpenChange(false);
     onAddTagMenuOpenChange(false);
     onRemoveTagMenuOpenChange(false);
@@ -284,6 +288,10 @@ export function BulkActionToolbar({
     if (!licenseOpen) return;
     moreWrapRef.current?.querySelector<HTMLElement>('[data-license-popover] [role="combobox"]')?.focus({ preventScroll: true });
   }, [licenseOpen]);
+  useEffect(() => {
+    if (!creatorOpen) return;
+    moreWrapRef.current?.querySelector<HTMLElement>('[data-creator-popover] input')?.focus({ preventScroll: true });
+  }, [creatorOpen]);
   useEffect(() => {
     if (!removeTagMenuOpen) return;
     const popover = moreWrapRef.current?.querySelector<HTMLElement>('[data-remove-tag-popover]');
@@ -316,7 +324,7 @@ export function BulkActionToolbar({
   const act = (fn: () => void) => () => { if (!noSelection) fn(); };
 
   const openGroup = (id: typeof group, toggle = false) => {
-    setLicenseOpen(false);
+    setLicenseOpen(false); setCreatorOpen(false);
     if (addToCollectionMenuOpen) onAddToCollectionMenuOpenChange(false);
     if (addTagMenuOpen) onAddTagMenuOpenChange(false);
     if (removeTagMenuOpen) onRemoveTagMenuOpenChange(false);
@@ -339,6 +347,7 @@ export function BulkActionToolbar({
     collection: { opensOwnUi: true, onSelect: () => onAddToCollectionMenuOpenChange(true) },
     uncollect: activeCollection ? { onSelect: onBulkRemoveFromCollection } : undefined,
     license: onBulkSetLicense ? { locked: true, opensOwnUi: true, onSelect: () => setLicenseOpen(true) } : undefined,
+    creator: onBulkSetCreator ? { locked: true, opensOwnUi: true, onSelect: () => setCreatorOpen(true) } : undefined,
     move: isReadOnly() && canManage ? { locked: true, opensOwnUi: true, onSelect: () => setWebMoveOpen(true) } : onBulkMove ? { locked: true, onSelect: onBulkMove } : undefined,
     remove: onBulkRemove ? { locked: true, opensOwnUi: true, onSelect: () => { setError(null); setConfirmRemove(true); } } : undefined,
     dateRename: selectedIds && onDateRenamed && (!isReadOnly() || canManage) ? { locked: true, opensOwnUi: true, onSelect: () => setDateRenameIds([...selectedIds]) } : undefined,
@@ -505,7 +514,10 @@ export function BulkActionToolbar({
                 </ViewportPopover>
               )}
                     {licenseOpen && onBulkSetLicense && <ViewportPopover data-navigation-menu data-license-popover className="absolute top-9 right-0 w-80 max-w-[85vw] px-3 bg-[var(--panel)] border border-[var(--line)] rounded shadow-[var(--shadow)] z-40">
-              <LicenseEditor value={null} bulk onSave={async value => { await onBulkSetLicense(value); setLicenseOpen(false); moreRef.current?.focus(); }} />
+              <LicenseEditor value={null} bulk onSave={async value => { await onBulkSetLicense(value); setLicenseOpen(false); setCreatorOpen(false); moreRef.current?.focus(); }} />
+            </ViewportPopover>}
+                    {creatorOpen && onBulkSetCreator && <ViewportPopover data-navigation-menu data-creator-popover className="absolute top-9 right-0 w-80 max-w-[85vw] px-3 bg-[var(--panel)] border border-[var(--line)] rounded shadow-[var(--shadow)] z-40">
+              <CreatorEditor value={null} bulk onSave={async value => { await onBulkSetCreator(value); setCreatorOpen(false); moreRef.current?.focus(); }} />
             </ViewportPopover>}
             {removeTagPopover}
                   </>}
