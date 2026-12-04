@@ -31,6 +31,11 @@ const trashedListeners = new Set<AppliedListener>();
 export function subscribeFileOpsTrashed(listener: AppliedListener) {
   trashedListeners.add(listener); return () => { trashedListeners.delete(listener); };
 }
+const movedListeners = new Set<AppliedListener>();
+/** Tells who keeps a selection which models a web "move to folder" run really moved, also from a run that failed halfway. */
+export function subscribeFileOpsMoved(listener: AppliedListener) {
+  movedListeners.add(listener); return () => { movedListeners.delete(listener); };
+}
 function affectedIds(command: string, args: Record<string, unknown>, result: unknown): string[] {
   if (command === 'delete_files') return Array.isArray(args.fileIds) ? args.fileIds.map(String) : [];
   if (command === 'restore_file' || command === 'delete_file_permanently') return args.fileId === undefined ? [] : [String(args.fileId)];
@@ -88,6 +93,11 @@ export async function fileOp<T = unknown>(command: string, args: Record<string, 
   } finally {
     // A refused action changed nothing it names; announcing its IDs would clear the selection and tear down the dialog showing the refusal.
     const ids = failed ? appliedDespiteFailure(command, outcome) : affectedIds(command, args, outcome);
+    // A move names its moved files in the result only; it reports them to its caller and the movement listeners, not as "removed".
+    if (command === 'move_files_to_folder' && !failed && Array.isArray(outcome)) {
+      const moved = (outcome as ItemResult[]).filter(item => item.ok).map(item => String(item.id));
+      if (moved.length) options.onApplied?.(moved);
+    }
     if (ids.length) { appliedListeners.forEach(listener => listener(ids)); options.onApplied?.(ids); }
     // A failed reload must not hide the action's own error.
     await refreshAfterFileOps(!failed);
@@ -114,6 +124,7 @@ export async function fileOpsBatch(command: string, ids: string[], extra: Record
     }
   } finally {
     if (command === 'delete_files' && applied.length) trashedListeners.forEach(listener => listener(applied));
+    if (command === 'move_files_to_folder' && applied.length) movedListeners.forEach(listener => listener([...new Set(applied)]));
   }
 }
 /**

@@ -2,7 +2,7 @@ import { isSlicedOutput } from './lib/fileKind';
 import { contextSelection, selectionState, runModelSelection } from './lib/modelMenuActions';
 import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { useWhatsNew } from './hooks/useWhatsNew';
-import { subscribeFileOpsApplied, subscribeFileOpsRefresh, subscribeFileOpsTrashed } from './lib/fileOps';
+import { subscribeFileOpsApplied, subscribeFileOpsMoved, subscribeFileOpsRefresh, subscribeFileOpsTrashed } from './lib/fileOps';
 import { MIN_BUNDLE_MEMBERS } from './lib/bundles';
 import { selectAllIds } from './lib/catalogFilters';
 import { canEditMetadata, canManageFiles, useCanEditMetadata, useCanManageFiles } from './lib/webSession';
@@ -398,6 +398,10 @@ export default function App() {
     bulk.deselectBulk(ids);
   };
   useEffect(() => subscribeFileOpsApplied(ids => dropSelection.current(ids)), []);
+  // Like the desktop move: what moved leaves the selection, what failed or never started stays marked.
+  const deselectMoved = useRef<(ids: string[]) => void>(() => {});
+  deselectMoved.current = (ids) => bulk.deselectBulk(ids);
+  useEffect(() => subscribeFileOpsMoved(ids => deselectMoved.current(ids)), []);
 
   const [renameToast, setRenameToast] = useState<{ from: string; to: string; count: number } | null>(null);
   const dismissRenameToast = useCallback(() => setRenameToast(null), []);

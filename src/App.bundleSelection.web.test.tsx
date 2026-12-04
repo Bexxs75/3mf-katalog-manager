@@ -19,6 +19,8 @@ vi.mock('three', async importOriginal => ({
   },
 }));
 
+let failing: string[] = [];
+let folderOf: Record<string, string>;
 let commands: { command: string; args: unknown }[];
 const spyInvoke = () => vi.spyOn(transport, 'invoke');
 let attempted: ReturnType<typeof spyInvoke>;
@@ -43,14 +45,19 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 800, height: 400, top: 0, left: 0, right: 800, bottom: 400, x: 0, y: 0, toJSON: () => ({}) });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
-  attempted = vi.spyOn(transport, 'invoke'); commands = [];
+  attempted = vi.spyOn(transport, 'invoke'); commands = []; folderOf = {}; failing = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     if (url === '/api/login') return Response.json({ authenticated: true, writable: true, fileOps: true, csrfToken: 'test', mustChangePassword: false });
     const command = url.split('/').slice(-1)[0];
     const args = JSON.parse(String(options?.body ?? '{}'));
     commands.push({ command, args });
-    const value = command === 'list_file_summaries' ? models.map(makeModelFileSummary)
+    const value = command === 'list_file_summaries' ? models.map(m => makeModelFileSummary({ ...m, folderId: folderOf[m.id] ?? m.folderId }))
       : command === 'list_files_by_ids' ? (args.ids.length === 1 ? [] : models.filter(m => args.ids.includes(m.id)))
+      : command === 'move_files_to_folder' ? (args.fileIds as string[]).map(id => {
+        const ok = !failing.includes(id);
+        if (ok) folderOf[id] = args.folderId;
+        return ok ? { id, ok: true } : { id, ok: false, kind: 'generic' };
+      })
       : command === 'list_bundles' ? [harbour, lighthouse]
       : command === 'list_collections' ? [{ id: 'c1', name: 'Garten', modelCount: 0 }]
       : command === 'list_folders' ? [makeFolder({ id: 'root', name: 'Web folder' }), makeFolder({ id: 'dest', name: 'Target folder' })]
@@ -126,4 +133,27 @@ it('adds the members of a single unmarked bundle card to a collection', async ()
   await click(screen.getByRole('button', { name: de.addToCollectionLabel }));
   await click(within(document.querySelector('[data-navigation-menu]') as HTMLElement).getByRole('button', { name: 'Garten' }));
   await waitFor(() => expect(called('add_files_to_collection')).toEqual(['1', '2'].map(id => ({ collectionId: 'c1', fileIds: [id] }))));
+});
+
+it('deselects what a web move moved and keeps the files that failed marked', async () => {
+  await start(true);
+  failing = ['5'];
+  await mark('b1'); await mark('b2');
+  await act(async () => { fireEvent.contextMenu(card('b1')); });
+  await click(screen.getByRole('button', { name: de.moveContextLabel }));
+  await moveInto(await screen.findByRole('dialog'));
+  await waitFor(() => expect(called('move_files_to_folder')).toHaveLength(1));
+  expect(folderOf).toEqual({ '1': 'dest', '2': 'dest', '4': 'dest' });
+  await waitFor(() => expect(screen.getByText('1 ausgewählt')).toBeVisible());
+});
+
+it('clears the whole selection after a web move that succeeded completely', async () => {
+  await start(true);
+  await mark('b1'); await mark('b2');
+  await act(async () => { fireEvent.contextMenu(card('b1')); });
+  await click(screen.getByRole('button', { name: de.moveContextLabel }));
+  await moveInto(await screen.findByRole('dialog'));
+  await waitFor(() => expect(folderOf).toEqual({ '1': 'dest', '2': 'dest', '4': 'dest', '5': 'dest' }));
+  await waitFor(() => expect(within(card('b1')).getByRole('checkbox')).not.toBeChecked());
+  expect(within(card('b2')).getByRole('checkbox')).not.toBeChecked();
 });
