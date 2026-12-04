@@ -39,13 +39,26 @@ pub(super) fn parse_id(id: &str) -> CmdResult<i64> {
         .ok_or_else(|| CmdError::coded(ErrorCode::InvalidCatalogId))
 }
 
+/// "1 Modell", "3 Modelle": the log is read by people, so it gets the singular too.
+fn models_text(count: i64) -> String {
+    format!("{count} {}", if count == 1 { "Modell" } else { "Modelle" })
+}
+
+fn folders_text(count: i64) -> String {
+    format!("{count} Ordner")
+}
+
+fn removal_log_line(result: &CatalogRemovalCount) -> String {
+    format!("{} und {} aus dem Katalog entfernt", models_text(result.model_count), folders_text(result.folder_count))
+}
+
 pub(super) fn remove_files_with_conn(conn: &Connection, file_ids: Vec<String>) -> CmdResult<usize> {
     let ids = file_ids
         .iter()
         .map(|id| parse_id(id))
         .collect::<CmdResult<Vec<_>>>()?;
     let removed = catalog_removal::remove_files(conn, &ids)?;
-    log::info!(target: "catalog", "{removed} Modelle aus dem Katalog entfernt");
+    log::info!(target: "catalog", "{} aus dem Katalog entfernt", models_text(removed as i64));
     Ok(removed)
 }
 
@@ -63,13 +76,13 @@ pub(super) fn remove_folder_with_conn(
     folder_id: &str,
 ) -> CmdResult<CatalogRemovalCount> {
     let result = count_of(catalog_removal::remove_folder(conn, parse_id(folder_id)?)?);
-    log::info!(target: "catalog", "{} Modelle und {} Ordner aus dem Katalog entfernt", result.model_count, result.folder_count);
+    log::info!(target: "catalog", "{}", removal_log_line(&result));
     Ok(result)
 }
 
 pub(super) fn reset_with_conn(conn: &Connection) -> CmdResult<CatalogRemovalCount> {
     let result = count_of(catalog_removal::reset(conn)?);
-    log::info!(target: "catalog", "Katalog zurückgesetzt: {} Modelle, {} Ordner", result.model_count, result.folder_count);
+    log::info!(target: "catalog", "Katalog zurückgesetzt: {}, {}", models_text(result.model_count), folders_text(result.folder_count));
     Ok(result)
 }
 
@@ -91,7 +104,7 @@ fn backup_before_removal(conn: &Connection, data_dir: &Path, model_count: usize)
         .and_then(|settings| katalog_core::backup::create_before_removal(conn, &data_dir.join(db::BACKUP_DIR_NAME), &settings));
     match written {
         Ok(path) => {
-            log::info!(target: "backup", "Sicherung vor dem Entfernen von {model_count} Modellen: {}", path.display());
+            log::info!(target: "backup", "Sicherung vor dem Entfernen von {}: {}", models_text(model_count as i64), path.display());
             Ok(Some(path.to_string_lossy().into_owned()))
         }
         Err(error) => {
@@ -186,6 +199,15 @@ pub async fn reset_catalog(app: tauri::AppHandle) -> CmdResult<CatalogRemovalCou
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_says_one_model_in_the_singular() {
+        assert_eq!(models_text(1), "1 Modell");
+        assert_eq!(models_text(0), "0 Modelle");
+        assert_eq!(models_text(25), "25 Modelle");
+        let one = CatalogRemovalCount { model_count: 1, folder_count: 1, file_ids: vec![], backup_path: None };
+        assert_eq!(removal_log_line(&one), "1 Modell und 1 Ordner aus dem Katalog entfernt");
+    }
 
     fn fixture() -> (Connection, i64, i64, i64, i64) {
         let conn = db::connect_in_memory().unwrap();

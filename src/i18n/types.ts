@@ -928,6 +928,8 @@ export interface Translations {
   undoDoneRename: string;
   undoFailed: string;
   undoFilesPartial: string;
+  restoreAllPartial: string;
+  restoreAllFailed: string;
   undoReasonNotInTrash: string;
   undoDoneRestore: PluralForms;
   undoRestoreRenamed: PluralForms;
@@ -2366,6 +2368,7 @@ export interface Translations {
   errCatalogBaseDirProtected: string;
   errFileInTrash: string;
   errFileMissingOnDisk: string;
+  errTrashFileMissing: string;
   errMoveTooManyFiles: string;
   errFileTargetExists: string;
   errModelPathInvalid: string;

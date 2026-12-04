@@ -86,7 +86,7 @@ describe('removing a folder from the catalog', () => {
     const onRemoved = vi.fn();
     render(<Provider><FolderTree folders={folders} totalModelCount={25} activeFolderId="all" onSelect={() => {}} onRemoved={onRemoved} /><RemovalBackupNotice /></Provider>);
     await openRemoval();
-    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Vor dem Entfernen konnte der Katalog nicht gesichert werden, deshalb wurde nichts entfernt. Grund: No space left on device (os error 28)');
     expect(onRemoved).not.toHaveBeenCalled();
     expect(screen.queryByRole('status')).toBeNull();

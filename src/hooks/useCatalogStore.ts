@@ -1,4 +1,5 @@
 import { webFileNameParts } from '../lib/webFileName';
+import { withFileName } from '../lib/fileName';
 import { fileOp, fileOpsBatch, emptyWebTrash, type TrashSummary } from '../lib/fileOps';
 import { metadataBatch } from '../lib/metadataBatch';
 import { reportMetadataError } from '../lib/metadataErrors';
@@ -466,7 +467,9 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
     if (!canManageFiles()) return Promise.resolve();
     if (isReadOnly()) return fileOp('rename_file', { fileId: id, name: webFileNameParts(name).base }).then(() => refreshFiles());
     return filesApi.renameFile(id, name).then(() => {
-      setModels((prev) => prev.map((m) => (m.id === id ? { ...m, name } : m)));
+      // The path follows the name (the file stays in its folder); name and path change together,
+      // otherwise the detail panel shows the new title above the old path until it is reselected.
+      setModels((prev) => prev.map((m) => (m.id === id ? { ...m, name, path: withFileName(m.path, name) } : m)));
       // The new name can change the sort position. Scrolling happens in a
       // useEffect in App.tsx, which reliably runs after the commit
       // (requestAnimationFrame here wouldn't have that guarantee).

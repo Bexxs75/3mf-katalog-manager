@@ -118,10 +118,13 @@ export function MoveToast({ from, to, error = false, unexpected = false, failure
   } else if (undo) {
     if (undo.kind === 'restore') {
       const done = undo.count ?? 0;
+      // "Restore all" is no undo: its notice must not say "Undo" either.
+      const partialKey = undo.fromTrashView ? 'restoreAllPartial' : 'undoFilesPartial';
+      const failedKey = undo.fromTrashView ? 'restoreAllFailed' : 'undoFailed';
       const parts = [undo.ok ? formatCount(t('undoDoneRestore'), done)
         : done > 0
-          ? fill(t('undoFilesPartial'), { done: String(done), total: String(undo.total ?? 0), reason: reasonText(undo.reason, undo.failure) })
-          : fill(t('undoFailed'), { reason: reasonText(undo.reason, undo.failure) })];
+          ? fill(t(partialKey), { done: String(done), total: String(undo.total ?? 0), reason: reasonText(undo.reason, undo.failure) })
+          : fill(t(failedKey), { reason: reasonText(undo.reason, undo.failure) })];
       // Said so nobody looks for the old name, or misses a picture that stayed behind.
       if (undo.renamed) parts.push(formatCount(t('undoRestoreRenamed'), undo.renamed));
       if (undo.companionsKept) parts.push(formatCount(t('undoRestoreCompanionsKept'), undo.companionsKept));

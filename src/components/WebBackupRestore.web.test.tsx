@@ -211,7 +211,7 @@ describe('step 3: report', () => {
     show(); await toReport();
     fireEvent.click(screen.getByRole('button', { name: de.bkrDiscard }));
     expect(api.discardBackup).toHaveBeenCalledWith(preview.token);
-    expect(screen.getByRole('heading', { name: de.bkrFileTitle })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('heading', { name: de.bkrFileTitle })).toHaveFocus());
     expect(screen.getByRole('button', { name: de.bkrNext })).toBeDisabled();
   });
 
@@ -226,7 +226,7 @@ describe('step 3: report', () => {
 describe('step 4: confirm and restore', () => {
   it('warns clearly and does not put the focus on the destructive button', async () => {
     show(); await toConfirm();
-    expect(screen.getByRole('heading', { name: de.bkrConfirmTitle })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('heading', { name: de.bkrConfirmTitle })).toHaveFocus());
     for (const key of ['bkrWarnHeading', 'bkrWarn1', 'bkrWarn2', 'bkrWarn3', 'bkrWarn4'] as const) expect(dialog()).toHaveTextContent(de[key]);
     expect(screen.getByRole('button', { name: de.bkrReplace })).not.toHaveFocus();
     expect(screen.getByRole('button', { name: de.bkrReplace })).toBeDisabled();

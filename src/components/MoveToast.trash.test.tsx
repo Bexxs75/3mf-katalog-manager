@@ -57,6 +57,17 @@ describe('result of bringing models back from the trash', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Rückgängig: 1 von 3 zurückgelegt, der Rest nicht möglich: Datei fehlt auf der Festplatte');
   });
 
+  it('does not call "Restore all" an undo', () => {
+    renderToast({ error: true, undo: { kind: 'restore', ok: false, count: 1, total: 3, reason: 'source_missing', fromTrashView: true } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Wiederhergestellt: 1 von 3, der Rest nicht möglich: Datei fehlt auf der Festplatte');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Rückgängig');
+  });
+
+  it('says without "Undo" that "Restore all" brought nothing back', () => {
+    renderToast({ error: true, undo: { kind: 'restore', ok: false, count: 0, total: 2, reason: 'not_in_trash', fromTrashView: true } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Wiederherstellen nicht möglich: nicht mehr im Papierkorb');
+  });
+
   it('says when nothing could be brought back', () => {
     renderToast({ error: true, undo: { kind: 'restore', ok: false, count: 0, total: 2, reason: 'not_in_trash' } });
     expect(screen.getByRole('alert')).toHaveTextContent('Rückgängig nicht möglich: nicht mehr im Papierkorb');
