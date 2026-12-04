@@ -56,6 +56,20 @@ describe('trash entry that was only removed from the catalog', () => {
     expect(screen.queryByRole('button', { name: de.trashDropEntryLabel })).toBeNull();
   });
 
+  it('asks before deleting an entry for good, and cancelling changes nothing', () => {
+    const onDeletePermanently = vi.fn();
+    trash('t1', { onDeletePermanently });
+    fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
+    expect(onDeletePermanently).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Endgültig löschen? Das lässt sich nicht rückgängig machen.');
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    expect(onDeletePermanently).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
+    expect(onDeletePermanently).toHaveBeenCalledOnce();
+  });
+
   it('has the new texts in every language', () => {
     for (const texts of [de, en, fr, es]) {
       for (const key of ['trashKeptOnDiskHint', 'trashDropEntryLabel', 'webFileDropEntry', 'webRemoveFolderHint', 'removeCatalogTickLabelFinal'] as const) {

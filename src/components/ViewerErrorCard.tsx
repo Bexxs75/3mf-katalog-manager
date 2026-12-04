@@ -17,9 +17,11 @@ export interface ViewerActions {
   model?: ModelFile;
   onOpenInSlicer?: () => void;
   onRemoveFromCatalog?: () => Promise<void>;
+  /** The model sits in the trash: a missing file is then solved there, not by removing a catalog entry. */
+  inTrash?: boolean;
 }
 
-export function ViewerErrorCard({ error, noWebGL, compact, model, onOpenInSlicer, onRemoveFromCatalog }: ViewerActions & {
+export function ViewerErrorCard({ error, noWebGL, compact, model, onOpenInSlicer, onRemoveFromCatalog, inTrash }: ViewerActions & {
   error: AppError | null; noWebGL: boolean; compact: boolean;
 }) {
   const { container } = useRuntimeEnvironment();
@@ -58,6 +60,7 @@ export function ViewerErrorCard({ error, noWebGL, compact, model, onOpenInSlicer
         <p>{noWebGL ? t(compact ? 'viewerNoWebGLCompact' : 'viewerNoWebGLText')
           : compact && code === 'unreadable' ? t('viewerUnreadableCompact')
           : compact && code === 'tooLarge' ? t('viewerTooLargeCompact')
+          : code === 'notFound' && inTrash ? t('viewerNotFoundTrashText')
           : code ? t(texts[code]) : t('viewerUnknownText')}</p>
         {code === 'notFound' && model && <code title={displayName(model.path)} className={`${compact ? 'truncate' : 'break-all'} font-code text-[var(--ink-2)]`}>{displayName(model.path)}</code>}
         <div className="flex flex-wrap gap-2">

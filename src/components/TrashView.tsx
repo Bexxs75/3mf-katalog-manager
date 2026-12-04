@@ -128,10 +128,11 @@ export function TrashView({
             <p className="font-semibold">{formatCount(t('trashRestoreFailedTitle'), stuck.length)}</p>
             <ul className="mt-1 space-y-1">
               {stuck.map(({ id, reason, model }) => <li key={id}>
-                <span className="break-words">{displayName(model.name)} – {t(REASONS[reason ?? ''] ?? 'moveReasonError')}</span>
-                {reason === 'source_missing' && <span className="block text-[var(--ink-3)]">{t('trashSourceMissingWay')}</span>}
+                <span className="break-words">{displayName(model.name)} – {t(reason === 'source_missing' ? 'restoreReasonSourceMissing' : REASONS[reason ?? ''] ?? 'moveReasonError')}</span>
               </li>)}
             </ul>
+            {/* Said once: the way out is the same for every entry without its file. */}
+            {stuck.some(({ reason }) => reason === 'source_missing') && <p className="mt-2 text-[var(--ink-3)]">{t('trashSourceMissingWay')}</p>}
           </div>}
           {trashModels.length === 0 ? (
             <p className="font-medium tabular-nums text-small text-[var(--ink-3)]">{t('trashEmptyState')}</p>

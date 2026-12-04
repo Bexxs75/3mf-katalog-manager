@@ -20,7 +20,7 @@ import { CompanionSection } from './CompanionSection';
 import { CompanionWebSection } from './CompanionWebSection';
 import { BuildPlateFit } from './BuildPlateFit';
 import { useImportLock } from '../hooks/ImportLockContext';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StatusBadges } from './StatusBadges';
 import type { BundleKind, FilamentCheck, Printer } from '../types';
 import type { LastPrinter } from '../lib/api/lastPrinter';
@@ -110,6 +110,9 @@ export function DetailPanel({
   const sliced = model ? isSlicedOutput(model) : false;
   const { density } = useUiDensity();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmPurge, setConfirmPurge] = useState(false);
+  // Where focus returns to when the question is cancelled, so keyboard use does not start over.
+  const purgeButton = useRef<HTMLButtonElement>(null);
   const autoTagBlock = useAutoTagBlock(trashMode || !canEdit ? null : model, onRemoveTag, onAddTag);
   const {
     editing: editingSourceUrl,
@@ -122,6 +125,7 @@ export function DetailPanel({
 
   useEffect(() => {
     setConfirmDelete(false);
+    setConfirmPurge(false);
   }, [model?.id]);
 
   if (!model) {
@@ -153,7 +157,7 @@ export function DetailPanel({
         <div className="relative h-[248px] bg-[var(--plate)] border-b border-[var(--line)] overflow-hidden">
           {isSlicedOutput(model)
             ? <SlicedPreview model={model} surfaceClassName="h-full" />
-            : <ModelPreview model={model} needsSnapshot={false} onSnapshotCaptured={() => {}} />}
+            : <ModelPreview model={model} needsSnapshot={false} onSnapshotCaptured={() => {}} inTrash />}
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 pt-3.5 pb-1">
@@ -178,7 +182,23 @@ export function DetailPanel({
           {import.meta.env.VITE_TARGET === 'web' && model.desktopTrash && (
             <p className="text-caption text-[var(--ink-3)]">{t('webDesktopTrashHint')}</p>
           )}
+          {confirmPurge && !isReadOnly() && !model.keptOnDisk && (
+            <p role="alert" className="text-small font-medium text-[var(--ink)]">{t('deletePermanentlyQuestion')}</p>
+          )}
           <div className="flex gap-2">
+            {confirmPurge && !isReadOnly() && !model.keptOnDisk ? <>
+              <button autoFocus onClick={() => { setConfirmPurge(false); requestAnimationFrame(() => purgeButton.current?.focus()); }}
+                className="flex-1 h-8 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              >
+                {t('cancel')}
+              </button>
+              <button {...lockProps}
+                onClick={() => { setConfirmPurge(false); onDeletePermanently?.(); }}
+                className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 min-h-8 py-1 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
+              >
+                {t('deletePermanentlyLabel')}
+              </button>
+            </> : <>
             <WebFileActions key={model.id} fileIds={[model.id]} name={model.name} trash desktopTrash={model.desktopTrash} keptOnDisk={model.keptOnDisk} />
             <>{!isReadOnly() && <button {...lockProps}
               onClick={onRestore}
@@ -186,12 +206,13 @@ export function DetailPanel({
             >
               {t('restoreLabel')}
             </button>}</>
-            <>{!isReadOnly() && <button {...lockProps}
-              onClick={onDeletePermanently}
+            <>{!isReadOnly() && <button ref={purgeButton} {...lockProps}
+              onClick={model.keptOnDisk ? onDeletePermanently : () => setConfirmPurge(true)}
               className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 min-h-8 py-1 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
             >
               {t(model.keptOnDisk ? 'trashDropEntryLabel' : 'deletePermanentlyLabel')}
             </button>}</>
+            </>}
           </div>
         </div>
       </aside>

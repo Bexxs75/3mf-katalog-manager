@@ -39,9 +39,17 @@ describe('trash entries that could not be restored (Fix #120)', () => {
     await restoreAll();
     const notice = screen.getByRole('region', { name: '1 Eintrag konnte nicht wiederhergestellt werden:' });
     expect(within(notice).getByText(/Weg\.3mf/)).toBeVisible();
-    expect(within(notice).getByText(/Datei fehlt auf der Festplatte/)).toBeVisible();
+    expect(within(notice).getByText(/Datei fehlt im Papierkorb/)).toBeVisible();
     expect(within(notice).getByText(/„Endgültig löschen“.*Begleitdateien/)).toBeVisible();
     expect(within(notice).queryByRole('button')).toBeNull();
+  });
+  it('says the way out once for many entries without their file, not once per entry', async () => {
+    const three = ['a', 'b', 'c'].map(id => makeModelFile({ id, name: `${id}.3mf`, deletedAt: T1 }));
+    render(tree(three, three.map(model => ({ id: model.id, reason: 'source_missing' }))));
+    await restoreAll();
+    const notice = screen.getByRole('region', { name: '3 Einträge konnten nicht wiederhergestellt werden:' });
+    expect(within(notice).getAllByText(/Datei fehlt im Papierkorb/)).toHaveLength(3);
+    expect(notice.textContent!.match(/Begleitdateien/g)).toHaveLength(1);
   });
   it('gives no hint for other reasons and shows nothing for entries that are gone from the trash', async () => {
     render(tree([gone, other], [{ id: 'g', reason: 'sensitive_path' }, { id: 'weg-schon', reason: 'source_missing' }]));

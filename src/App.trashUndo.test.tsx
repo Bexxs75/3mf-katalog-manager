@@ -129,7 +129,7 @@ it('reports a partial undo with the reason and leaves the rest in the trash', as
   await screen.findByText('2 Modelle in den Papierkorb gelegt.');
   await key({ key: 'z', ctrlKey: true });
   const alert = await screen.findByRole('alert');
-  expect(alert).toHaveTextContent('Rückgängig: 1 von 2 zurückgelegt, der Rest nicht möglich: Datei fehlt auf der Festplatte');
+  expect(alert).toHaveTextContent('Rückgängig: 1 von 2 wiederhergestellt, der Rest nicht möglich: Datei fehlt im Papierkorb');
   await waitFor(() => expect(card('1')).not.toBeNull());
   expect(card('2')).toBeNull();
 });
@@ -193,7 +193,7 @@ it('keeps an entry whose file is missing visible after "Alle wiederherstellen", 
   await act(async () => { fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.trashHeading) })); });
   await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Alle wiederherstellen' })); });
   const notice = await screen.findByRole('region', { name: '1 Eintrag konnte nicht wiederhergestellt werden:' });
-  expect(notice).toHaveTextContent('Clip.3mf – Datei fehlt auf der Festplatte');
+  expect(notice).toHaveTextContent('Clip.3mf – Datei fehlt im Papierkorb');
   expect(notice).toHaveTextContent('„Endgültig löschen“');
   expect(notice.querySelector('button')).toBeNull();
 });
