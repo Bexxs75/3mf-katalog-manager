@@ -408,7 +408,7 @@ fn the_accept_list_of_the_web_form_matches_the_rust_list() {
     let mut offered: Vec<&str> = accept.split(',').map(|e| e.strip_prefix('.').expect("leading dot")).collect();
     offered.sort_unstable();
     // Every extension anyone would try; the list may grow, a candidate missing here is not a drift.
-    let candidates = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff", "heic", "pdf", "txt", "md", "rtf", "doc", "docx", "docm", "odt", "csv", "fcstd", "scad", "dxf", "json", "html", "htm", "step", "stp", "stl", "3mf", "obj", "zip", "exe", "js"];
+    let candidates = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif", "tiff", "heic", "pdf", "txt", "md", "rtf", "doc", "docx", "docm", "odt", "csv", "fcstd", "f3d", "f3z", "scad", "dxf", "json", "html", "htm", "step", "stp", "stl", "3mf", "obj", "zip", "exe", "js"];
     let mut accepted: Vec<&str> = candidates.into_iter().filter(|e| katalog_core::companions::kind_for_extension(e).is_some()).collect();
     accepted.sort_unstable();
     assert_eq!(offered, accepted);

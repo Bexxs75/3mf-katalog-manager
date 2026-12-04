@@ -100,7 +100,7 @@ it('puts every file of a bundle and of the rest of the selection into a collecti
   mark('b1'); mark('b2');
   fireEvent.contextMenu(card('b2'));
   fireEvent.click(screen.getByRole('button', { name: de.addToCollectionLabel }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Garten' }));
+  fireEvent.click(within(document.querySelector('[data-navigation-menu]') as HTMLElement).getByRole('button', { name: 'Garten' }));
   await waitFor(() => expect(calls('add_files_to_collection')).toEqual([{ collectionId: 'c1', fileIds: ['1', '2', '4', '5'] }]));
 });
 

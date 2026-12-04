@@ -115,7 +115,7 @@ it('adds all members of a bundle and the rest of the selection to a collection f
   await mark('b1'); await mark('b2');
   await act(async () => { fireEvent.contextMenu(card('b2')); });
   await click(screen.getByRole('button', { name: de.addToCollectionLabel }));
-  await click(await screen.findByRole('button', { name: 'Garten' }));
+  await click(within(document.querySelector('[data-navigation-menu]') as HTMLElement).getByRole('button', { name: 'Garten' }));
   await waitFor(() => expect(called('add_files_to_collection')).toEqual(
     ['1', '2', '4', '5'].map(id => ({ collectionId: 'c1', fileIds: [id] }))));
 });
@@ -124,6 +124,6 @@ it('adds the members of a single unmarked bundle card to a collection', async ()
   await start(true);
   await act(async () => { fireEvent.contextMenu(card('b1')); });
   await click(screen.getByRole('button', { name: de.addToCollectionLabel }));
-  await click(await screen.findByRole('button', { name: 'Garten' }));
+  await click(within(document.querySelector('[data-navigation-menu]') as HTMLElement).getByRole('button', { name: 'Garten' }));
   await waitFor(() => expect(called('add_files_to_collection')).toEqual(['1', '2'].map(id => ({ collectionId: 'c1', fileIds: [id] }))));
 });
