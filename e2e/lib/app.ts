@@ -99,6 +99,19 @@ async function inSettingsWindow(): Promise<boolean> {
 }
 
 /**
+ * The settings window is created hidden and shown once its page has painted (or by the backend's reserve after 3 s).
+ * Its DOM exists before that, but pointer input into the hidden window fails with "move target out of bounds",
+ * so wait until the window the driver is in is actually shown.
+ */
+async function waitUntilShown() {
+  await browser.waitUntil(async () => {
+    try {
+      return await browser.execute(() => document.visibilityState === 'visible' && window.innerWidth > 0 && window.innerHeight > 0);
+    } catch { return false; }
+  }, { timeout: 15000, interval: 200, timeoutMsg: 'the settings window was never shown' });
+}
+
+/**
  * Opens the settings and optionally selects a section: a group name (its first section) or `{ section }` for an exact
  * section id such as `help`. Afterwards the driver is in the window that shows them.
  */
@@ -120,6 +133,7 @@ export async function openSettings(target?: keyof typeof SETTINGS_GROUP_FIRST | 
       break;
     } catch { /* try the click again */ }
   }
+  if (await inSettingsWindow()) await waitUntilShown();
   if (target) await click(await settingsItemAppears(probe));
 }
 

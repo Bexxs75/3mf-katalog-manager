@@ -33,16 +33,25 @@ function killTree(child: ChildProcess) {
 
 async function sleep(ms: number) { await new Promise((r) => setTimeout(r, ms)); }
 
-function schemaReady(dbPath: string): boolean {
+/**
+ * Schema version of a migrated catalog, or a reason why it is not readable (yet). The app runs every migration step in
+ * a transaction of its own, so a read can fail for a moment while a step holds the write lock, and an early step can
+ * already show a version above 0 while later steps are still to come.
+ */
+function schemaState(dbPath: string): { version: number } | { problem: string } {
   try {
     const db = new DatabaseSync(dbPath, { readOnly: true });
     try {
       const v = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
       const has = db.prepare("SELECT 1 AS x FROM sqlite_master WHERE name = 'printer_jobs'").get();
-      return v > 0 && !!has;
+      if (v > 0 && has) return { version: v };
+      return { problem: `schema not ready (user_version ${v}, printer_jobs ${has ? 'present' : 'missing'})` };
     } finally { db.close(); }
-  } catch { return false; }
+  } catch (e) { return { problem: `not readable: ${(e as Error).message}` }; }
 }
+
+/** How long the schema version has to stay the same before the migrations count as finished. */
+const SCHEMA_STABLE_MS = 2000;
 
 /** Waits until a launched app process has exited (single-instance lock released). */
 export async function waitForExit(child: ChildProcess, ms = 15000) {
@@ -68,14 +77,29 @@ export async function ensureTemplate(): Promise<void> {
   try {
     // The first start on a Windows runner (web view, antivirus scan) can take well over a minute.
     const startupMs = IS_WINDOWS ? 180000 : 60000;
-    const deadline = Date.now() + startupMs;
+    const started = Date.now();
+    const deadline = started + startupMs;
     let dir: string | null = null;
+    // Decided once per poll and remembered: asking again after the loop could hit the next migration step's write
+    // lock and report "not ready" for a catalog that was just found ready (seen on a Windows runner after ~5 s).
+    let ready = false;
+    let lastProblem = 'no catalog folder yet';
+    let stableVersion = 0, stableSince = 0;
     while (Date.now() < deadline) {
       dir = findAppDataDir(home);
-      if (dir && schemaReady(join(dir, 'catalog.db'))) break;
+      if (dir) {
+        const state = schemaState(join(dir, 'catalog.db'));
+        if ('version' in state) {
+          if (stableVersion !== state.version) { stableVersion = state.version; stableSince = Date.now(); }
+          if (Date.now() - stableSince >= SCHEMA_STABLE_MS) { ready = true; break; }
+        } else {
+          // A failed read alone does not reset the clock: it only means a write was going on at that moment.
+          lastProblem = state.problem;
+        }
+      }
       await sleep(500);
     }
-    if (!dir || !schemaReady(join(dir, 'catalog.db'))) {
+    if (!dir || !ready) {
       const roots = [dataRoot(home), ...(IS_WINDOWS ? [process.env.LOCALAPPDATA ?? ''] : [])].filter(Boolean);
       const listing = roots.map((r) => {
         if (!existsSync(r)) return `${r}: (missing)`;
@@ -86,7 +110,8 @@ export async function ensureTemplate(): Promise<void> {
       const log = join(OUT_DIR, 'app-logs', 'template-launch.log');
       mkdirSync(dirname(log), { recursive: true });
       writeFileSync(log, output);
-      throw new Error(`the app did not create its catalog database within ${startupMs / 1000} s (exit ${child.exitCode ?? 'still running'}, signal ${child.signalCode ?? 'none'})\n${listing}\napp output (last 2000 chars):\n${output.slice(-2000)}`);
+      const waited = Math.round((Date.now() - started) / 1000);
+      throw new Error(`the app did not create its catalog database within ${waited} s (limit ${startupMs / 1000} s, last check: ${lastProblem}, last version seen ${stableVersion || 'none'}; exit ${child.exitCode ?? 'still running'}, signal ${child.signalCode ?? 'none'})\n${listing}\napp output (last 2000 chars):\n${output.slice(-2000)}`);
     }
     // Let the startup tasks (hash backfill etc.) finish before the copy.
     await sleep(1500);
@@ -96,9 +121,12 @@ export async function ensureTemplate(): Promise<void> {
     if (IS_WINDOWS) await sleep(3000);
   }
   const dir = findAppDataDir(home)!;
+  // Opening for writing also rolls back what a killed app may have left half written.
   const db = new DatabaseSync(join(dir, 'catalog.db'));
   db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   db.close();
+  const after = schemaState(join(dir, 'catalog.db'));
+  if (!('version' in after)) throw new Error(`the template catalog is not usable after the app was closed: ${after.problem}`);
   mkdirSync(dirname(TEMPLATE), { recursive: true });
   copyFileSync(join(dir, 'catalog.db'), TEMPLATE);
   writeFileSync(TEMPLATE_ID, basename(dir));
