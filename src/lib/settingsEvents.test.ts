@@ -14,11 +14,14 @@ describe('the contract between the two sides', () => {
     expect(settingsWindowRust).toContain(`pub const EVENT_FLUSH: &str = "${SETTINGS_EVENTS.flush}";`);
     expect(settingsWindowRust).toContain(`pub const EVENT_FLUSHED: &str = "${SETTINGS_EVENTS.flushed}";`);
   });
+  it('uses the shown event name the Rust side sends', () => {
+    expect(settingsWindowRust).toContain(`pub const EVENT_SHOWN: &str = "${SETTINGS_EVENTS.shown}";`);
+  });
   it('has distinct, settings-prefixed event names', () => {
     const names = Object.values(SETTINGS_EVENTS);
     expect(new Set(names).size).toBe(names.length);
     for (const name of names) expect(name).toMatch(/^settings-[a-z-]+$/);
-    expect(SETTINGS_EVENTS).toMatchObject({ changed: 'settings-changed', action: 'settings-action', goto: 'settings-goto', mainState: 'settings-main-state', ready: 'settings-ready', flush: 'settings-flush', flushed: 'settings-flushed' });
+    expect(SETTINGS_EVENTS).toMatchObject({ changed: 'settings-changed', action: 'settings-action', goto: 'settings-goto', mainState: 'settings-main-state', ready: 'settings-ready', flush: 'settings-flush', flushed: 'settings-flushed', shown: 'settings-shown' });
   });
   it('registers every command the front end calls for the settings window, and names the same window label', () => {
     for (const command of ['open_settings_window', 'settings_window_ready', 'focus_main_window', 'close_settings_window', 'get_settings_window_prefs', 'set_settings_window_prefs']) {

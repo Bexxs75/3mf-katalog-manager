@@ -448,6 +448,31 @@ describe('closing: the question about the window size', () => {
     } finally { delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; }
   });
 
+  it('a late ready signal after the backend showed the window does not take the user\'s size as the reference', async () => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {}, configurable: true });
+    let shown!: () => void;
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => {
+      if (command === 'settings_window_ready') return new Promise<void>(resolve => { shown = resolve; });
+      return original(command, args as InvokeArgs);
+    });
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      await setup();
+      await waitFor(() => expect(calls('settings_window_ready')).toHaveLength(1));
+      // The fonts are still pending; the backend's reserve shows the window.
+      fire('settings-shown');
+      now += 5_000;
+      resize(1000, 700);
+      act(() => { window.dispatchEvent(new Event('resize')); });
+      // Now the page reports ready: the reference stays at the size before.
+      await act(async () => { shown(); });
+      done();
+      await dialog();
+    } finally { delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; }
+  });
+
   it('takes the native close button through the same steps, and ignores a second request while one runs', async () => {
     await setup();
     await waitFor(() => expect(nativeWindow.closeRequested).toBeDefined());

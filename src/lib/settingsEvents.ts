@@ -20,6 +20,8 @@ export const SETTINGS_EVENTS = {
   /** The main window is going away: the settings window stores what still waits, then answers `flushed`. No payload. The names are also in `settings_window.rs`. */
   flush: 'settings-flush',
   flushed: 'settings-flushed',
+  /** The backend showed the settings window without waiting for the page (the late-start reserve). No payload. The name is also in `settings_window.rs`. */
+  shown: 'settings-shown',
 } as const;
 
 export const SETTINGS_WINDOW_LABEL = 'settings';

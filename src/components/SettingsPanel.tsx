@@ -222,8 +222,13 @@ export function SettingsPanel({
   const shownSection = !visibleIds.length || visibleIds.includes(activeSection) ? activeSection : (sameTabFirst ?? visibleIds[0]);
   // A section that does not exist here hands over to the nearest one. While a search hides it, it only stays out of
   // sight: the chosen (remembered) section is not overwritten by what the search happens to match.
+  // The first render after a search was cleared still holds the visibility of that search (the sections report the
+  // new one in their layout effects), so that render must not decide anything.
+  const searchedBefore = useRef(false);
   useEffect(() => {
-    if (query.trim() || !visibleIds.length || visibleIds.includes(activeSection)) return;
+    const stale = searchedBefore.current;
+    searchedBefore.current = !!query.trim();
+    if (stale || query.trim() || !visibleIds.length || visibleIds.includes(activeSection)) return;
     selectSection(shownSection);
     // selectSection only calls stable setters and the callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps

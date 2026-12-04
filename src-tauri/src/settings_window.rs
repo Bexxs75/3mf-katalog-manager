@@ -23,6 +23,8 @@ pub const EVENT_GOTO: &str = "settings-goto";
 /// The main window goes away: the settings window stores what is still waiting, then answers with `EVENT_FLUSHED`.
 pub const EVENT_FLUSH: &str = "settings-flush";
 pub const EVENT_FLUSHED: &str = "settings-flushed";
+/// The backend showed the window itself (the page did not report ready in time); the page starts settling its size then.
+pub const EVENT_SHOWN: &str = "settings-shown";
 /// The longest the settings window gets to answer the flush request; closing never waits longer.
 const FLUSH_WAIT_MS: u64 = 800;
 
@@ -103,18 +105,32 @@ fn screen_area(window: &WebviewWindow) -> Option<(f64, f64)> {
         .then(|| (f64::from(area.width) / scale, f64::from(area.height) / scale))
 }
 
-/// The real outer size (with the title bar) is only known once the window exists: shrink the inner height so the
-/// whole window stays inside the work area, then center again.
+/// Top-left corner (physical px) that centers a window of `outer` size in a work area, never left of or above it.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn centered_origin(area_pos: (i32, i32), area_size: (u32, u32), outer: (u32, u32)) -> (i32, i32) {
+    let offset = |area: u32, window: u32| ((i64::from(area) - i64::from(window)) / 2).max(0);
+    let clamp = |value: i64| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    (clamp(i64::from(area_pos.0) + offset(area_size.0, outer.0)), clamp(i64::from(area_pos.1) + offset(area_size.1, outer.1)))
+}
+
+/// Places the new (still hidden) window in the middle of the work area of the main window's monitor, and shortens its
+/// inner height so the whole window (with title bar and borders, known only now) fits. The same monitor decides the
+/// position and the limits. It is moved there first so its scale factor is the one of that monitor, then measured.
 #[cfg(not(target_os = "linux"))]
-fn fit_outer_height(created: &WebviewWindow, area: Option<(f64, f64)>) {
-    let (Some((_, area_height)), Ok(inner), Ok(outer), Ok(scale)) =
-        (area, created.inner_size(), created.outer_size(), created.scale_factor()) else { return };
-    if scale <= 0.0 { return; }
-    let Some(height) = height_to_fit_outer(f64::from(inner.height) / scale, f64::from(outer.height) / scale, area_height, MIN_SIZE.1) else { return };
-    let width = f64::from(inner.width) / scale;
-    if created.set_size(tauri::LogicalSize::new(width, height)).is_ok() {
-        let _ = created.center();
+fn place_on_monitor(created: &WebviewWindow, main: &WebviewWindow) {
+    let Some(monitor) = main.current_monitor().ok().flatten().or_else(|| main.primary_monitor().ok().flatten()) else { return };
+    let area = monitor.work_area();
+    if area.size.width == 0 || area.size.height == 0 { return; }
+    let _ = created.set_position(tauri::PhysicalPosition::new(area.position.x, area.position.y));
+    if let (Ok(inner), Ok(outer), Ok(scale)) = (created.inner_size(), created.outer_size(), created.scale_factor()) {
+        let min_height = MIN_SIZE.1 * scale;
+        if let Some(height) = height_to_fit_outer(f64::from(inner.height), f64::from(outer.height), f64::from(area.size.height), min_height) {
+            let _ = created.set_size(tauri::PhysicalSize::new(inner.width, height as u32));
+        }
     }
+    let outer = created.outer_size().map(|size| (size.width, size.height)).unwrap_or((0, 0));
+    let (x, y) = centered_origin((area.position.x, area.position.y), (area.size.width, area.size.height), outer);
+    let _ = created.set_position(tauri::PhysicalPosition::new(x, y));
 }
 
 #[derive(Serialize, Clone)]
@@ -172,21 +188,23 @@ pub async fn open_settings_window(
         .background_color(crate::startup::saved_background(&app));
     // Transient for the main window: it stays above it and follows it when minimized, without being modal.
     // Linux sets no position (Wayland compositors place windows themselves); Windows and macOS would cascade the
-    // window by a few pixels on every opening, so it is centered there.
+    // window by a few pixels on every opening, so it is placed in the middle of the main window's monitor after
+    // creation (`place_on_monitor`; `center()` would pick the primary monitor).
     #[cfg(target_os = "linux")]
     let builder = builder.transient_for(&window).map_err(|e| format!("settings window: {e}"))?;
-    #[cfg(not(target_os = "linux"))]
-    let builder = builder.center();
     match builder.build() {
         Ok(created) => {
             #[cfg(not(target_os = "linux"))]
-            fit_outer_height(&created, screen_area(&window));
+            place_on_monitor(&created, &window);
             let reserve = created.clone();
+            let reserve_app = app.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(SHOW_RESERVE_MS));
                 if !reserve.is_visible().unwrap_or(true) {
                     log::warn!(target: "settings_window", "the page did not report ready; showing the window anyway");
                     let _ = reserve.show();
+                    // Tells the page the window is visible now, so its size settling starts here.
+                    let _ = reserve_app.emit_to(SETTINGS_LABEL, EVENT_SHOWN, ());
                 }
             });
             Ok(true)
@@ -370,6 +388,15 @@ mod tests {
         // Never below the minimum.
         assert_eq!(height_to_fit_outer(500.0, 532.0, 400.0, 480.0), Some(480.0));
         assert_eq!(height_to_fit_outer(480.0, 512.0, 400.0, 480.0), None);
+    }
+
+    #[test]
+    fn centered_origin_uses_the_given_work_area() {
+        // Secondary monitor to the right and above: offsets are relative to its own origin.
+        assert_eq!(centered_origin((1920, -200), (2560, 1400), (900, 700)), (1920 + 830, -200 + 350));
+        // Larger than the area: stays at the top-left corner of the area.
+        assert_eq!(centered_origin((0, 0), (800, 600), (900, 700)), (0, 0));
+        assert_eq!(centered_origin((-1280, 0), (1280, 720), (640, 480)), (-960, 120));
     }
 
     #[test]

@@ -171,7 +171,21 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
   // The window manager may still resize a window that was created hidden: the reference follows every resize until the
   // window has been visible for SETTLE_MS (the timer starts when it is shown, not when the page mounted).
   const settleUntil = useRef(Number.POSITIVE_INFINITY);
-  const markShown = useCallback(() => { reference.current = viewport(); settleUntil.current = Date.now() + SETTLE_MS; }, []);
+  // Once only: whichever shows the window first (the page's ready signal or the backend's reserve) starts the settling;
+  // a later one must not take a size the user may have set meanwhile as the reference.
+  const markShown = useCallback(() => {
+    if (Number.isFinite(settleUntil.current)) return;
+    reference.current = viewport();
+    settleUntil.current = Date.now() + SETTLE_MS;
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    let stop: (() => void) | undefined;
+    Promise.resolve(listen(SETTINGS_EVENTS.shown, markShown))
+      .then(fn => { if (alive) stop = fn; else fn?.(); })
+      .catch(error => console.warn('[settings] listening for the shown event failed:', error));
+    return () => { alive = false; stop?.(); };
+  }, [markShown]);
   useEffect(() => {
     const follow = () => { if (Date.now() < settleUntil.current) reference.current = viewport(); };
     window.addEventListener('resize', follow);

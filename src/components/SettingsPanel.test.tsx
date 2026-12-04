@@ -879,6 +879,12 @@ describe('settings search, session changes and defaults', () => {
     fireEvent.change(search, { target: { value: '' } });
     expect(onSectionChange).not.toHaveBeenCalled();
     expect(navItem('language')).toHaveAttribute('aria-current', 'page');
+    // Cleared straight from a search that matched another section, without a step in between.
+    fireEvent.change(search, { target: { value: 'neu importierter' } });
+    fireEvent.change(search, { target: { value: '' } });
+    await act(async () => {});
+    expect(onSectionChange).not.toHaveBeenCalled();
+    expect(navItem('language')).toHaveAttribute('aria-current', 'page');
     await act(async () => {});
   });
   it('opens advanced search results and keeps the matching control keyboard reachable', async () => {
