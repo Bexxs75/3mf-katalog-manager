@@ -68,7 +68,7 @@ export function SettingsWindowHost({ facts, actions, onBackendChange }: {
       expectSettingsPeer();
       // A new settings window starts counting from the values in effect now, not from those of the app start.
       const { sort, sortDirection } = stateRef.current;
-      void restartSettingsBaseline({ sort, sortDirection }, () => publish(true)).then(() => publish(true));
+      void restartSettingsBaseline({ sort, sortDirection }, () => publish(true)).then(current => { if (current) publish(true); });
     }));
     keep(listen<SettingsAction>(SETTINGS_EVENTS.action, event => {
       const request = event.payload;

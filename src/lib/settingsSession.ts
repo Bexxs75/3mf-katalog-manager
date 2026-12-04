@@ -30,6 +30,8 @@ export const subscribeSettingsBaseline = (l: () => void) => { listeners.add(l); 
 export const settingsBaselineVersion = () => version;
 export const settingBaseline = (id: SettingId) => baseline.get(id);
 let startup: Promise<void> | undefined;
+// Each capture of the backend values gets a generation; a read that belongs to an older one is dropped when it returns.
+let generation = 0;
 const uiKeys = {
   theme: 'theme', density: 'density', display: 'display-preference', viewerColor: 'viewer-color-mode', language: 'language',
   detail: 'detail-panel', shortcuts: 'single-key-shortcuts', view: 'view', bundles: 'bundle-collapse', subfolders: 'include-subfolders',
@@ -69,27 +71,32 @@ const backendReads: [SettingId, string, string?][] = [
 export function captureSettingsBaseline(): Promise<void> {
   if (startup) return startup;
   captureUiSettingsBaseline();
-  return readBackendBaseline();
+  void readBackendBaseline();
+  return startup!;
 }
-function readBackendBaseline(): Promise<void> {
-  startup = Promise.all(backendReads.filter(([id]) => import.meta.env.VITE_TARGET !== 'web' || ['printMethod', 'autoTags'].includes(id)).map(async ([id, command, field]) => {
+/** Resolves to whether this read is still the current capture (an older one must not publish anything). */
+function readBackendBaseline(): Promise<boolean> {
+  const mine = ++generation;
+  const reads = Promise.all(backendReads.filter(([id]) => import.meta.env.VITE_TARGET !== 'web' || ['printMethod', 'autoTags'].includes(id)).map(async ([id, command, field]) => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const value = await Promise.race([invoke<unknown>(command), new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(), 3000); })]);
       const scalar = field ? (value as Record<string, unknown> | null)?.[field] : value;
-      if ((typeof scalar === 'boolean' || typeof scalar === 'string')) baseline.set(id, scalar);
+      if (mine === generation && (typeof scalar === 'boolean' || typeof scalar === 'string')) baseline.set(id, scalar);
     } catch { /* Unknown startup values must not be presented as unchanged defaults. */ }
     finally { clearTimeout(timeout); }
-  })).then(() => { bump(); });
-  return startup;
+  })).then(() => { if (mine === generation) bump(); return mine === generation; });
+  startup = reads.then(() => undefined);
+  return reads;
 }
 /**
  * Starts a new "since opening" session: forgets the old start values and takes the values that are in effect right now
  * (stored preferences, the sort the main window shows, the backend settings). Without this, a setting changed in an earlier
- * settings window would still count as changed when the next one opens. Resolves when the backend values are in.
+ * settings window would still count as changed when the next one opens. Resolves when the backend values are in: `true` if this is still the current session (a later restart makes it `false`).
  * `onUiReady` runs as soon as the preference values are frozen, before the (slower) backend reads.
  */
-export function restartSettingsBaseline(current: { sort: string; sortDirection: string }, onUiReady?: () => void): Promise<void> {
+export function restartSettingsBaseline(current: { sort: string; sortDirection: string }, onUiReady?: () => void): Promise<boolean> {
+  generation++;
   startup = undefined;
   baseline.clear();
   captureUiSettingsBaseline();
@@ -97,8 +104,7 @@ export function restartSettingsBaseline(current: { sort: string; sortDirection: 
   baseline.set('direction', current.sortDirection);
   bump();
   onUiReady?.();
-  startup = readBackendBaseline();
-  return startup;
+  return readBackendBaseline();
 }
 /** The frozen start values, to hand them to the settings window (its "changed" marks compare against the same ones). */
 export function exportSettingsBaseline(): [string, unknown][] { return [...baseline.entries()]; }
@@ -109,4 +115,4 @@ export function importSettingsBaseline(entries: readonly [string, unknown][]) {
   bump();
 }
 /** Isolate application sessions in tests. */
-export function resetSettingsBaseline() { startup = undefined; baseline.clear(); bump(); }
+export function resetSettingsBaseline() { generation++; startup = undefined; baseline.clear(); bump(); }

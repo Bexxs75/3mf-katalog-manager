@@ -374,6 +374,7 @@ pub fn run() {
             startup::frontend_ready,
             settings_window::open_settings_window,
             settings_window::settings_window_ready,
+            settings_window::set_settings_window_title,
             settings_window::focus_main_window,
             settings_window::close_settings_window,
             settings_window::get_settings_window_prefs,

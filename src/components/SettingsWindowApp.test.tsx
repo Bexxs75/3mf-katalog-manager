@@ -15,7 +15,6 @@ import SettingsWindowApp from './SettingsWindowApp';
 type Handler = (event: { payload: unknown }) => void;
 const bus = vi.hoisted(() => ({ handlers: new Map<string, Set<(event: { payload: unknown }) => void>>(), emitted: [] as [string, unknown][], order: [] as string[] }));
 const nativeWindow = vi.hoisted(() => ({
-  setTitle: vi.fn(async (_title: string) => {}),
   isMaximized: vi.fn(async () => false), isFullscreen: vi.fn(async () => false), isMinimized: vi.fn(async () => false),
   closeRequested: undefined as undefined | ((event: { preventDefault: () => void }) => unknown),
   onCloseRequested: vi.fn(async (handler: (event: { preventDefault: () => void }) => unknown) => { nativeWindow.closeRequested = handler; return () => { nativeWindow.closeRequested = undefined; }; }),
@@ -113,11 +112,12 @@ describe('the settings window page', () => {
     expect(emitted('settings-ready')).toEqual([undefined]);
   });
 
-  it('sets the native title bar in the language of the window, and again after a language change', async () => {
+  it('sets the title bar in the language of the window, and again after a language change', async () => {
     await setup('?window=settings', 'en');
-    expect(nativeWindow.setTitle).toHaveBeenLastCalledWith(en.settingsTitle);
+    const titles = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === 'set_settings_window_title').map(([, args]) => (args as { title: string }).title);
+    expect(titles()[titles().length - 1]).toBe(en.settingsTitle);
     act(() => { uiSettings.setItem('3mf-katalog-language', 'fr'); });
-    await waitFor(() => expect(nativeWindow.setTitle).toHaveBeenLastCalledWith('Paramètres'));
+    await waitFor(() => expect(titles()[titles().length - 1]).toBe('Paramètres'));
   });
 
   it('shows what the main window hands over: counts, the import lock and the cleanup scan', async () => {

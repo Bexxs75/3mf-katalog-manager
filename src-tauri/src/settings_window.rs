@@ -227,6 +227,14 @@ pub fn settings_window_ready(window: WebviewWindow) -> CmdResult<()> {
     Ok(())
 }
 
+/// Sets the title bar of the settings window (it follows the language chosen in the window). Only the settings window
+/// may call it and only its own title changes: there is no target argument, unlike the generic window permission.
+#[tauri::command]
+pub fn set_settings_window_title(window: WebviewWindow, title: String) -> CmdResult<()> {
+    only_label(window.label(), SETTINGS_LABEL)?;
+    window.set_title(&clean_title(&title)).map_err(|error| format!("could not set the window title: {error}").into())
+}
+
 /// Brings the main window forward (an action asked of it from the settings window).
 #[tauri::command]
 pub fn focus_main_window(app: AppHandle, window: WebviewWindow) -> CmdResult<()> {
@@ -440,6 +448,20 @@ mod tests {
     }
 
     #[test]
+    fn the_title_command_is_for_the_settings_window_only_and_never_takes_a_target() {
+        assert!(only_label(MAIN_LABEL, SETTINGS_LABEL).is_err());
+        assert!(only_label("model-1", SETTINGS_LABEL).is_err());
+        assert!(only_label(SETTINGS_LABEL, SETTINGS_LABEL).is_ok());
+        assert_eq!(clean_title("Param\u{0}ètres\n"), "Paramètres");
+        assert_eq!(clean_title("\n"), "Settings");
+        assert_eq!(clean_title(&"x".repeat(200)).chars().count(), 80);
+        // No label argument: the command signature has only the calling window and the text.
+        let source = include_str!("settings_window.rs");
+        let start = source.find("pub fn set_settings_window_title").unwrap();
+        assert!(source[start..start + 120].contains("window: WebviewWindow, title: String)"));
+    }
+
+    #[test]
     fn only_the_named_window_passes() {
         assert!(only_label("main", MAIN_LABEL).is_ok());
         assert!(only_label(SETTINGS_LABEL, SETTINGS_LABEL).is_ok());
@@ -451,7 +473,7 @@ mod tests {
     }
 
     /// The capability of the settings window grants the event channel and the few window state reads its close flow
-    /// needs, its own title, and nothing that reaches files, the shell or other windows.
+    /// needs, and nothing that reaches files, the shell or other windows.
     #[test]
     fn the_settings_window_capability_stays_minimal() {
         let json: serde_json::Value = serde_json::from_str(include_str!("../capabilities/settings-window.json")).unwrap();
@@ -462,7 +484,6 @@ mod tests {
             "core:window:allow-is-maximized",
             "core:window:allow-is-fullscreen",
             "core:window:allow-is-minimized",
-            "core:window:allow-set-title",
             "log:default",
         ];
         for permission in &permissions {
@@ -471,6 +492,8 @@ mod tests {
         assert!(permissions.contains(&"core:event:default"), "missing permission core:event:default");
         // Closing goes through `close_settings_window`, which checks the caller; the window may not destroy itself.
         assert!(!permissions.iter().any(|p| p.contains("destroy") || p.contains("close")), "the window must not close itself");
+        // The generic title permission takes a target label and would reach the main window: the title goes through an app command.
+        assert!(!permissions.iter().any(|p| p.contains("set-title") || p.contains("set_title")));
         for forbidden in ["shell", "fs:", "dialog", "updater", "opener", "http", "process"] {
             assert!(!permissions.iter().any(|p| p.contains(forbidden)), "{forbidden}");
         }

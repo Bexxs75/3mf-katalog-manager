@@ -9,7 +9,7 @@ import { loadBundleCollapse, saveBundleCollapse } from '../lib/bundleCollapsePre
 import { loadIncludeSubfolders, saveIncludeSubfolders } from '../lib/subfolderPreference';
 import { SETTINGS_EVENTS, type SettingsAction, type SettingsGoto, type SettingsMainState } from '../lib/settingsEvents';
 import { resolveSettingsGoto, type SettingsRequest, type SettingsSectionId } from '../lib/settingsNav';
-import { closeSettingsWindow, getSettingsWindowPrefs, setSettingsWindowPrefs } from '../lib/settingsWindow';
+import { closeSettingsWindow, setSettingsWindowTitle, getSettingsWindowPrefs, setSettingsWindowPrefs } from '../lib/settingsWindow';
 import { answerPrefs, decideSize, type SizeAnswer, type WindowSize } from '../lib/settingsWindowSize';
 import { showAfterPaint } from '../lib/startup';
 import { useT } from '../i18n/LanguageContext';
@@ -226,7 +226,7 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
   // The title bar is the window's own, set when it was created: it follows a language change made in this window.
   useEffect(() => {
     document.title = t('settingsTitle');
-    getCurrentWindow().setTitle(t('settingsTitle'))
+    setSettingsWindowTitle(t('settingsTitle'))
       .catch(error => console.warn('[settings] setting the window title failed:', error));
   }, [t]);
 

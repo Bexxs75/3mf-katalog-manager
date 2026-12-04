@@ -88,3 +88,14 @@ it('restarts the baseline from the values in effect now, so a stored comfort den
   expect(settingBaseline('autoTags')).toBe(false);
   expect(settingChanged('compact', settingBaseline('density'))).toBe(true);
 });
+it('drops the late backend answers of an older session, so they cannot overwrite the new baseline', async () => {
+  const answers: ((value: unknown) => void)[] = [];
+  backend.invoke.mockImplementation((command: string) => (command === 'get_auto_tagging' ? new Promise(resolve => { answers.push(resolve); }) : Promise.reject(new Error('x'))));
+  const first = restartSettingsBaseline({ sort: 'name', sortDirection: 'asc' });
+  const second = restartSettingsBaseline({ sort: 'name', sortDirection: 'asc' });
+  answers[1](false); // the new session answers first: autoTags is false now
+  expect(await second).toBe(true);
+  answers[0](true); // the old session's delayed answer comes back last
+  expect(await first).toBe(false);
+  expect(settingBaseline('autoTags')).toBe(false);
+});

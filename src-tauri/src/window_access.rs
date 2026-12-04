@@ -13,7 +13,7 @@ use crate::settings_window::SETTINGS_LABEL;
 /// `reset_catalog`, `import_catalog` and `export_catalog` are in: the panel runs them itself, each behind its own dialog.
 pub(crate) const SETTINGS_WINDOW_COMMANDS: &[&str] = &[
     // The window itself.
-    "settings_window_ready", "focus_main_window", "close_settings_window", "get_settings_window_prefs", "set_settings_window_prefs",
+    "settings_window_ready", "set_settings_window_title", "focus_main_window", "close_settings_window", "get_settings_window_prefs", "set_settings_window_prefs",
     // Stored preferences, theme and environment.
     "get_ui_settings", "set_ui_setting", "migrate_ui_settings", "save_window_theme", "get_runtime_environment",
     "has_network_filesystem_warning", "get_catalog_web_link",

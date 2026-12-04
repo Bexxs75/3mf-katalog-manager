@@ -28,3 +28,6 @@ export interface SettingsWindowPrefs {
 export const getSettingsWindowPrefs = () => invoke<SettingsWindowPrefs>('get_settings_window_prefs');
 export const setSettingsWindowPrefs = (patch: { mode?: SettingsWindowPrefs['mode']; width?: number; height?: number; resetSize?: boolean }) =>
   invoke<SettingsWindowPrefs>('set_settings_window_prefs', patch);
+
+/** The title bar of the settings window follows the chosen language; only the calling (settings) window is touched. */
+export const setSettingsWindowTitle = (title: string) => invoke<void>('set_settings_window_title', { title });

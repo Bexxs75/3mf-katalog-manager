@@ -251,6 +251,7 @@
     "get_settings_window_prefs": "C",
     "open_settings_window": "C",
     "set_settings_window_prefs": "C",
+    "set_settings_window_title": "C",
     "settings_window_ready": "C"
   },
   "routes": {
