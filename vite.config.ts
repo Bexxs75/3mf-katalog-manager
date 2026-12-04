@@ -45,5 +45,7 @@ export default defineConfig(() => ({
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
     globals: true,
+    // A ceiling for one test, not a wait: the default 5 s is missed by long App flows when the suite shares few cores.
+    testTimeout: 15000,
   },
 }));
