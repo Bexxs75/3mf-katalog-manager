@@ -403,6 +403,8 @@ export function ContextMenuFrame({ x, y, onClose, onEscape = onClose, children }
     const pointer = (event: MouseEvent) => {
       // A web removal confirmation is portalled outside this menu.
       if (isWebConfirmationOpen()) return;
+      // A dropdown list of a control inside the menu is drawn in the page body, but still belongs to the menu.
+      if ((event.target as Element).closest?.('[role="listbox"]')) return;
       if (ref.current && !ref.current.contains(event.target as Node)) onClose();
     };
     const key = (event: KeyboardEvent) => {

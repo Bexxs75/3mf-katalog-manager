@@ -115,6 +115,21 @@ describe('bundle card context menu', () => {
     expect(screen.getByRole('button', { name: de.licenseSet })).toBeInTheDocument();
   });
 
+  it('keeps the menu open while a license is picked from the dropdown in the page body, then saves it', async () => {
+    const onLicense = vi.fn(async () => {});
+    const onClose = vi.fn();
+    menu({ onClose, organize: { collections: [], onCollection: vi.fn(), onLicense } } as never);
+    fireEvent.click(screen.getByRole('button', { name: de.licenseSet }));
+    fireEvent.click(screen.getByRole('combobox'));
+    const option = within(screen.getByRole('listbox')).getAllByRole('option').find(o => o.getAttribute('data-value')) as HTMLElement;
+    const code = option.getAttribute('data-value') as string;
+    // The list is drawn in document.body: the full mouse sequence must not count as a click outside the menu.
+    fireEvent.mouseDown(option); fireEvent.mouseUp(option); fireEvent.click(option);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: de.licenseSave })); });
+    expect(onLicense).toHaveBeenCalledWith(code);
+  });
+
   it('says when the move covers a larger selection and keeps quiet otherwise', () => {
     menu({ onMove: vi.fn(), selectionCount: 5 } as never);
     expect(screen.getByText('Verschieben, Sammlung und Lizenz gelten für alle 5 markierten Modelle.')).toBeInTheDocument();
