@@ -9,6 +9,8 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-04
+
 ### Added
 - Folders: a chosen folder shows the models of its subfolders as before; the new switch "Include subfolders" in the header (next to the view and sort controls) turns that off, so only the models directly in the folder are shown (issue #105). The header then says "8 models · subfolders hidden", and with the switch on "17 models · 8 direct, 9 from subfolders". The choice is kept for all folders and in both windows of the desktop app, and can also be changed in Settings > General > Controls ("Include subfolders in a folder", with reset). "All models", collections and the tool views are not affected; the counts in the folder tree and "Select all" stay as they were.
 - Creator: the existing "Creator" field (filled from the 3MF `Designer` entry at the first import) can now be set and changed by hand, and filtered. Detail page: a text field "Creator" with "Save creator"; an empty text removes the creator. Selection bar ("File away"), right-click menu ("Organize") and bundle cards (bundle menu and bundle panel, for every member) set it for several models at once. Text is cleaned (line breaks and control characters become blanks, blanks collapse, trimmed) and limited to 200 characters. New filter "Creator" in the filter bar with the number of models per creator (spellings that differ only in case or blanks count as one, shown in the most frequent spelling; the counts cover the whole catalog like the folder counts); it combines with the other filters and has a removable chip. A hand-set or cleared creator is never overwritten: only the first import writes the field, a rescan ("Rescan metadata") or a restored backup keeps it. Leaving the detail page (back button, Escape) with unsaved creator text asks first; a creator batch that fails for some models in the web version keeps the editor open and names the failures. Existing values stay as they are, and the text search still looks at the creator. New command `set_creator` (web class "web", write mode and CSRF like the license), no schema change (issue #125).
@@ -1025,6 +1027,8 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Ve
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
 
 ## [Unreleased]
+
+## [0.20.0] - 2026-12-04
 
 ### Hinzugefügt
 - Ordner: Ein gewählter Ordner zeigt wie bisher auch die Modelle seiner Unterordner; der neue Schalter „Unterordner einbeziehen“ in der Kopfzeile (neben Ansicht und Sortierung) schaltet das ab, dann sieht man nur die Modelle, die direkt im Ordner liegen (Issue #105). Die Kopfzeile nennt dann „8 Modelle · Unterordner ausgeblendet“, bei eingeschaltetem Schalter „17 Modelle · 8 direkt, 9 aus Unterordnern“. Die Wahl gilt für alle Ordner, bleibt erhalten und gilt in beiden Fenstern der Desktop-App; sie lässt sich auch unter Einstellungen > Allgemein > Bedienung ändern („Unterordner im Ordner einbeziehen“, mit Zurücksetzen). „Alle Modelle“, Sammlungen und die Werkzeugansichten bleiben unberührt; die Zähler im Ordnerbaum und „Alle auswählen“ bleiben wie bisher.
