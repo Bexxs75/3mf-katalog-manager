@@ -39,18 +39,20 @@ jobs:
       WINDOWS_BUNDLES: ${{ inputs.nsis && 'msi,nsis' || 'msi' }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri -> target
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
@@ -72,7 +74,7 @@ jobs:
       # Actions cache, it doesn't expire after 7 days. A rebuild (~1.1 h) only happens
       # for a new OCCT version, vcpkg commit or triplet.
       - name: Setup vcpkg
-        uses: lukka/run-vcpkg@v11
+        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
         with:
           vcpkgGitCommitId: 5f96cd15fd745122cf27e0524606d6c1efc5fd07
 
@@ -126,7 +128,7 @@ jobs:
         run: npm run tauri build -- --bundles $WINDOWS_BUNDLES --config src-tauri/tauri.windows-step.conf.json $PREVIEW_CONFIG -- $PREVIEW_FEATURES
 
       - name: Upload MSI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: 3mf-katalog-manager-windows-msi-step
           path: src-tauri/target/release/bundle/msi/*.msi
@@ -136,7 +138,7 @@ jobs:
       # this ending, and release_assets.py insists on exactly one file.
       - name: Upload NSIS artifact
         if: ${{ inputs.nsis }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: 3mf-katalog-manager-windows-nsis-step
           path: src-tauri/target/release/bundle/nsis/*-setup.exe
