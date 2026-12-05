@@ -27,6 +27,12 @@ const queued = new Map<string, string | null>();
 // The write that is on its way to the backend right now, and values the other window announced for a key while it was.
 let inFlightKey: string | undefined;
 const adoptedWhileWriting = new Map<string, string | null>();
+// A logical clock (Lamport) orders changes of the same key made in the two windows: every change gets the next
+// number, every announcement carries it, and a window that receives one moves its clock past it. Of two changes the
+// higher number wins; the same number (made at the same time) is decided by the window name, the same way in both.
+let clock = 0;
+const stamps = new Map<string, { rev: number; source: string }>();
+const beats = (a: { rev: number; source: string }, b: { rev: number; source: string }) => a.rev !== b.rev ? a.rev > b.rev : a.source > b.source;
 let detachClose: (() => void) | undefined;
 let detachPeer: (() => void) | undefined;
 // A change is announced to the other window only while one can exist: always from the settings window (the main
@@ -54,6 +60,7 @@ function acceptSettings(settings: Settings, authoritative = settings.migrated_fr
     return;
   }
   values = { ...settings.values };
+  stamps.clear();
   failureEpisode = false;
   cacheBootValues(authoritative);
 }
@@ -136,19 +143,29 @@ export const uiSettings = {
   removeItem(key: string) { change(key, null); },
 };
 /** Tells the other window which preference changed, so it shows the new value at once. Never throws. */
-function announce(key: string, value: string | null) {
+function announce(key: string, value: string | null, rev: number) {
   if (!(peerSeen || peerExpected())) return;
   void import('./events')
-    .then(({ emit }) => emit(SETTINGS_EVENTS.changed, { source: currentWindowLabel(), kind: 'ui', key, value }))
+    .then(({ emit }) => emit(SETTINGS_EVENTS.changed, { source: currentWindowLabel(), kind: 'ui', key, value, rev }))
     .catch(error => console.warn('[ui-settings] announcing the change failed:', error));
 }
 /**
- * A change made in the other window: adopt it without writing it again (that window persists it). The newer change wins:
- * an older write of this window still waiting for its turn is dropped, and one already on its way is followed by a write
- * of the adopted value, so the backend does not end up with the older one.
+ * A change made in the other window: adopt it without writing it again (that window persists it). Of two changes of the
+ * same key the one with the higher clock wins (see `stamps`): a change of this window that is newer, or equal and won on
+ * the window name, stays and keeps its write (the other window adopts it the same way); an older one still waiting for
+ * its turn is dropped, and one already on its way is followed by a write of the adopted value. An announcement without
+ * a clock never overrides a change of this window. Where both windows changed the key at the same time and this
+ * window's write had already gone out, the adopted value is written again, so that the stored value is the winner.
  */
-function adopt(key: string, value: string | null) {
+function adopt(key: string, value: string | null, rev?: number, source: string = 'main') {
   values ??= legacyValues();
+  if (rev !== undefined) clock = Math.max(clock, rev);
+  const own = stamps.get(key);
+  const remote = { rev: rev ?? 0, source };
+  const ownIsLocal = own?.source === currentWindowLabel();
+  if (own && (ownIsLocal ? rev === undefined || beats(own, remote) : rev !== undefined && beats(own, remote))) return;
+  stamps.set(key, remote);
+  const rewrite = ownIsLocal && own && rev !== undefined && rev <= own.rev && !queued.has(key) && inFlightKey !== key;
   queued.delete(key);
   pending.delete(key);
   if (inFlightKey === key) adoptedWhileWriting.set(key, value);
@@ -156,16 +173,19 @@ function adopt(key: string, value: string | null) {
   if (value === null) delete values[key]; else values[key] = value;
   if (!backendWritable || bootKeys.has(key)) cache(key, value);
   notify();
+  if (rewrite && backendWritable && ready) { queued.set(key, value); schedule(); }
 }
 function change(key: string, value: string | null) {
   if (!isDesktopUiSettings()) { cache(key, value); notify(); return; }
   values ??= legacyValues();
   if ((values[key] ?? null) === value) return;
   adoptedWhileWriting.delete(key);
+  const rev = ++clock;
+  stamps.set(key, { rev, source: currentWindowLabel() });
   if (value === null) delete values[key]; else values[key] = value;
   if (!backendWritable || bootKeys.has(key)) cache(key, value);
   notify();
-  announce(key, value);
+  announce(key, value, rev);
   if (!backendWritable) return;
   // Serial writes preserve rapid changes to the same key; a failed write never blocks later ones.
   if (!ready) { pending.set(key, value); return; }
@@ -221,7 +241,7 @@ function attachLifecycle() {
     // The two windows keep one set of preferences: what the other one changes arrives here as an event.
     void import('./events').then(({ listen }) => listen(SETTINGS_EVENTS.changed, event => {
       const change = event.payload;
-      if (isSettingsChange(change) && change.kind === 'ui' && change.source !== currentWindowLabel()) adopt(change.key, change.value);
+      if (isSettingsChange(change) && change.kind === 'ui' && change.source !== currentWindowLabel()) adopt(change.key, change.value, change.rev, change.source);
     })).then(stop => { detachPeer = stop; }).catch(error => console.warn('[ui-settings] listening for the other window failed:', error));
     // The settings window decides about its own closing (it may ask a question first), and it never hides in the tray.
     if (currentWindowLabel() === 'settings') return;
@@ -271,6 +291,8 @@ export function resetUiSettings() {
   pending.clear();
   queued.clear();
   adoptedWhileWriting.clear();
+  stamps.clear();
+  clock = 0;
   inFlightKey = undefined;
   clearTimeout(timer);
   window.removeEventListener('pagehide', leaving);

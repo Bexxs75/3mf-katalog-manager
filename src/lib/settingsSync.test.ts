@@ -38,8 +38,8 @@ describe('preferences between the two windows', () => {
     ui.uiSettings.removeItem('3mf-katalog-theme');
     await settle();
     expect(changes()).toEqual([
-      { source: 'main', kind: 'ui', key: '3mf-katalog-theme', value: 'slate' },
-      { source: 'main', kind: 'ui', key: '3mf-katalog-theme', value: null },
+      { source: 'main', kind: 'ui', key: '3mf-katalog-theme', value: 'slate', rev: 2 },
+      { source: 'main', kind: 'ui', key: '3mf-katalog-theme', value: null, rev: 3 },
     ]);
   });
 
@@ -50,7 +50,7 @@ describe('preferences between the two windows', () => {
     ui.uiSettings.setItem('k', 'a');
     ui.uiSettings.setItem('k', 'a');
     await settle();
-    expect(changes()).toEqual([{ source: 'settings', kind: 'ui', key: 'k', value: 'a' }]);
+    expect(changes()).toEqual([{ source: 'settings', kind: 'ui', key: 'k', value: 'a', rev: 1 }]);
   });
 
   it('adopts what the other window changed without writing or announcing it again, and ignores its own echo', async () => {
