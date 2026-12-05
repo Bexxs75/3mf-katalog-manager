@@ -59,3 +59,17 @@ it('reloads the chips when the list of collections changes', async () => {
   rerenderWith([{ id: '7', name: 'Garten', modelCount: 4 }]);
   await waitFor(() => expect(within(screen.getByTestId('detail-collections')).getAllByRole('button')).toHaveLength(2));
 });
+
+it.each(['compact', 'comfort'])('keeps content scrollable and scopes the action layout to comfort (%s)', async density => {
+  answer(members);
+  const { container } = panel(density, { onOpenCollection: vi.fn() });
+  const collections = await screen.findByTestId('detail-collections');
+  if (density === 'comfort') {
+    const content = container.querySelector('.model-panel-content')!;
+    expect(content).toHaveClass('flex-1', 'min-h-0', 'overflow-y-auto');
+    expect(content).toContainElement(collections);
+    expect(container.querySelector('.model-panel-actions')).toHaveClass('flex-none');
+  } else {
+    expect(container.querySelector('.model-panel-actions')).toBeNull();
+  }
+});

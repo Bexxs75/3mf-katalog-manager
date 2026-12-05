@@ -185,6 +185,20 @@ it.each(['mouse', 'keyboard'] as const)('offers a creator filter with counts per
   expect(setCreatorFilter).toHaveBeenLastCalledWith(null);
 });
 
+it('keeps long creator names on one line with a tooltip and a separate count', () => {
+  const creator = 'Studio Nord mit einem sehr langen Erstellernamen';
+  const models = [makeModelFile({ id: 'a', creator })];
+  const setCreatorFilter = vi.fn();
+  filterWorkspace({ models, filtered: models, setCreatorFilter });
+  fireEvent.click(screen.getByRole('combobox', { name: de.creatorFilter }));
+  const option = screen.getByRole('option', { name: `${creator} (1)` });
+  expect(within(option).getByTitle(creator)).toHaveClass('flex', 'min-w-0');
+  expect(within(option).getByText(creator)).toHaveClass('truncate', 'min-w-0', 'flex-1');
+  expect(within(option).getByText('(1)')).toHaveClass('flex-none', 'whitespace-nowrap');
+  fireEvent.click(option);
+  expect(setCreatorFilter).toHaveBeenCalledWith(creator.toLowerCase());
+});
+
 it('hides the creator filter while no model has a creator', () => {
   filterWorkspace({ setCreatorFilter: vi.fn() });
   expect(screen.queryByRole('combobox', { name: de.creatorFilter })).toBeNull();
