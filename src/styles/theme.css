@@ -320,6 +320,8 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
   height: auto;
   min-height: 36px;
   padding: 6px 8px;
+  /* Beats the nowrap utility of single actions (remove from catalog): long labels wrap inside the half-width button. */
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .model-panel-comfort > .model-panel-actions > :not(button) { flex: 1 1 100%; min-width: 0; }
