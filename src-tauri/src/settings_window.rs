@@ -36,6 +36,8 @@ const MIN_SIZE: (f64, f64) = (640.0, 480.0);
 const SCREEN_MARGIN: (f64, f64) = (16.0, 96.0);
 /// A window that never reports "ready" (a page that failed to load) is still shown after this long.
 const SHOW_RESERVE_MS: u64 = 3000;
+/// Wait after showing before the placement is repeated, so the first configure event has arrived.
+const PLACE_AGAIN_DELAY_MS: u64 = 250;
 
 static OPEN_LOCK: Mutex<()> = Mutex::new(());
 
@@ -78,7 +80,6 @@ pub(crate) fn fit_size(wanted: (f64, f64), min: (f64, f64), area: Option<(f64, f
 
 /// The inner height that makes the whole window (inner plus title bar and borders) fit into `area_height`;
 /// `None` when it fits already or the numbers are not usable. Never below the minimum height.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(crate) fn height_to_fit_outer(inner_height: f64, outer_height: f64, area_height: f64, min_height: f64) -> Option<f64> {
     if !(inner_height > 0.0 && outer_height >= inner_height && area_height > 0.0) || outer_height <= area_height {
         return None;
@@ -87,13 +88,18 @@ pub(crate) fn height_to_fit_outer(inner_height: f64, outer_height: f64, area_hei
     (fitted < inner_height).then_some(fitted)
 }
 
-/// The size a new window opens with: the kept one (unless the mode says never) or the standard size.
+/// Keep a remembered size only while it fits the current screen; otherwise use the standard size.
 pub(crate) fn initial_size(prefs: &prefs::Prefs, area: Option<(f64, f64)>) -> (f64, f64) {
     let wanted = match (prefs.mode, prefs.size) {
         (SizeMode::Never, _) | (_, None) => STANDARD_SIZE,
         (_, Some(size)) => (f64::from(size.width), f64::from(size.height)),
     };
-    fit_size(wanted, MIN_SIZE, area)
+    let fitted = fit_size(wanted, MIN_SIZE, area);
+    if fitted != wanted {
+        fit_size(STANDARD_SIZE, MIN_SIZE, area)
+    } else {
+        fitted
+    }
 }
 
 /// Usable area (logical px) of the monitor the window is on; `None` if no monitor is known.
@@ -105,32 +111,81 @@ fn screen_area(window: &WebviewWindow) -> Option<(f64, f64)> {
         .then(|| (f64::from(area.width) / scale, f64::from(area.height) / scale))
 }
 
-/// Top-left corner (physical px) that centers a window of `outer` size in a work area, never left of or above it.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
-pub(crate) fn centered_origin(area_pos: (i32, i32), area_size: (u32, u32), outer: (u32, u32)) -> (i32, i32) {
-    let offset = |area: u32, window: u32| ((i64::from(area) - i64::from(window)) / 2).max(0);
-    let clamp = |value: i64| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-    (clamp(i64::from(area_pos.0) + offset(area_size.0, outer.0)), clamp(i64::from(area_pos.1) + offset(area_size.1, outer.1)))
+/// Centers over the main window, clamped to its monitor's work area (all physical pixels).
+pub(crate) fn centered_origin(
+    main_pos: (i32, i32), main_size: (u32, u32),
+    area_pos: (i32, i32), area_size: (u32, u32), outer: (u32, u32),
+) -> (i32, i32) {
+    let axis = |main: i32, main_size: u32, start: i32, area: u32, window: u32| {
+        let wanted = i64::from(main) + (i64::from(main_size) - i64::from(window)) / 2;
+        let start = i64::from(start);
+        let end = start + (i64::from(area) - i64::from(window)).max(0);
+        wanted.clamp(start, end).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+    };
+    (axis(main_pos.0, main_size.0, area_pos.0, area_size.0, outer.0),
+     axis(main_pos.1, main_size.1, area_pos.1, area_size.1, outer.1))
 }
 
-/// Places the new (still hidden) window in the middle of the work area of the main window's monitor, and shortens its
-/// inner height so the whole window (with title bar and borders, known only now) fits. The same monitor decides the
-/// position and the limits. It is moved there first so its scale factor is the one of that monitor, then measured.
-#[cfg(not(target_os = "linux"))]
-fn place_on_monitor(created: &WebviewWindow, main: &WebviewWindow) {
+/// The outer size is only believable when it is not smaller than the inner size. A window that was never shown can
+/// report a stale or empty outer size (Tao on Linux seeds it before the first configure event); then the inner size,
+/// which is known from the start, stands in for it (the frame is missing, which only shifts the centre by a few pixels).
+/// `None` when neither is usable.
+pub(crate) fn plausible_outer(outer: (u32, u32), inner: (u32, u32)) -> Option<((u32, u32), bool)> {
+    if inner.0 == 0 || inner.1 == 0 { return None; }
+    if outer.0 >= inner.0 && outer.1 >= inner.1 { Some((outer, true)) } else { Some((inner, false)) }
+}
+
+/// Set while the first placement used an unconfirmed size; the next show repeats the placement once.
+static PLACE_AGAIN: AtomicBool = AtomicBool::new(false);
+
+/// Move to the main monitor before measuring so mixed-DPI displays use the destination scale.
+/// `first` is false for the repeat after showing: the window is visible then and is not moved to the corner first.
+fn place_on_monitor(created: &WebviewWindow, main: &WebviewWindow, first: bool) {
     let Some(monitor) = main.current_monitor().ok().flatten().or_else(|| main.primary_monitor().ok().flatten()) else { return };
     let area = monitor.work_area();
     if area.size.width == 0 || area.size.height == 0 { return; }
-    let _ = created.set_position(tauri::PhysicalPosition::new(area.position.x, area.position.y));
+    if first {
+        let _ = created.set_position(tauri::PhysicalPosition::new(area.position.x, area.position.y));
+    }
     if let (Ok(inner), Ok(outer), Ok(scale)) = (created.inner_size(), created.outer_size(), created.scale_factor()) {
         let min_height = MIN_SIZE.1 * scale;
         if let Some(height) = height_to_fit_outer(f64::from(inner.height), f64::from(outer.height), f64::from(area.size.height), min_height) {
             let _ = created.set_size(tauri::PhysicalSize::new(inner.width, height as u32));
         }
     }
-    let outer = created.outer_size().map(|size| (size.width, size.height)).unwrap_or((0, 0));
-    let (x, y) = centered_origin((area.position.x, area.position.y), (area.size.width, area.size.height), outer);
-    let _ = created.set_position(tauri::PhysicalPosition::new(x, y));
+    let (Ok(outer), Ok(inner)) = (created.outer_size(), created.inner_size()) else { return };
+    let Some((outer, confirmed)) = plausible_outer((outer.width, outer.height), (inner.width, inner.height)) else {
+        log::warn!(target: "settings_window", "the settings window reports no usable size yet; placing it after it is shown");
+        PLACE_AGAIN.store(true, Ordering::Release);
+        return;
+    };
+    PLACE_AGAIN.store(first && !confirmed, Ordering::Release);
+    let main_pos = main.outer_position().unwrap_or(area.position);
+    let main_size = main.outer_size().unwrap_or(area.size);
+    let (x, y) = centered_origin(
+        (main_pos.x, main_pos.y), (main_size.width, main_size.height),
+        (area.position.x, area.position.y), (area.size.width, area.size.height),
+        outer,
+    );
+    // Native Wayland compositors may ignore absolute placement; keep transient_for as their hint.
+    if let Err(error) = created.set_position(tauri::PhysicalPosition::new(x, y)) {
+        log::warn!(target: "settings_window", "could not position the settings window: {error}");
+    }
+}
+
+/// Repeats the placement once, shortly after the window was shown, when the first one could only estimate the size:
+/// by then the window system has reported the real frame and scale.
+fn replace_after_show(app: &AppHandle) {
+    if !PLACE_AGAIN.swap(false, Ordering::AcqRel) { return; }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(PLACE_AGAIN_DELAY_MS));
+        if let (Some(created), Some(main)) = (app.get_webview_window(SETTINGS_LABEL), app.get_webview_window(MAIN_LABEL)) {
+            place_on_monitor(&created, &main, false);
+            // A second miss stays a miss: no further attempts.
+            PLACE_AGAIN.store(false, Ordering::Release);
+        }
+    });
 }
 
 #[derive(Serialize, Clone)]
@@ -187,15 +242,11 @@ pub async fn open_settings_window(
         .visible(false)
         .background_color(crate::startup::saved_background(&app));
     // Transient for the main window: it stays above it and follows it when minimized, without being modal.
-    // Linux sets no position (Wayland compositors place windows themselves); Windows and macOS would cascade the
-    // window by a few pixels on every opening, so it is placed in the middle of the main window's monitor after
-    // creation (`place_on_monitor`; `center()` would pick the primary monitor).
     #[cfg(target_os = "linux")]
     let builder = builder.transient_for(&window).map_err(|e| format!("settings window: {e}"))?;
     match builder.build() {
         Ok(created) => {
-            #[cfg(not(target_os = "linux"))]
-            place_on_monitor(&created, &window);
+            place_on_monitor(&created, &window, true);
             let reserve = created.clone();
             let reserve_app = app.clone();
             std::thread::spawn(move || {
@@ -203,6 +254,7 @@ pub async fn open_settings_window(
                 if !reserve.is_visible().unwrap_or(true) {
                     log::warn!(target: "settings_window", "the page did not report ready; showing the window anyway");
                     let _ = reserve.show();
+                    replace_after_show(&reserve_app);
                     // Tells the page the window is visible now, so its size settling starts here.
                     let _ = reserve_app.emit_to(SETTINGS_LABEL, EVENT_SHOWN, ());
                 }
@@ -221,9 +273,10 @@ pub async fn open_settings_window(
 
 /// The page has drawn its first frame: show the window (it was created hidden to avoid a white flash).
 #[tauri::command]
-pub fn settings_window_ready(window: WebviewWindow) -> CmdResult<()> {
+pub fn settings_window_ready(app: AppHandle, window: WebviewWindow) -> CmdResult<()> {
     only_label(window.label(), SETTINGS_LABEL)?;
     focus(&window);
+    replace_after_show(&app);
     Ok(())
 }
 
@@ -360,6 +413,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn plausible_outer_rejects_stale_sizes() {
+        // Tao seeds the outer size of a window that was never shown (Linux) with its position, here (0, 0).
+        assert_eq!(plausible_outer((0, 0), (900, 640)), Some(((900, 640), false)));
+        assert_eq!(plausible_outer((900, 0), (900, 640)), Some(((900, 640), false)));
+        assert_eq!(plausible_outer((120, 80), (900, 640)), Some(((900, 640), false)));
+        // A real frame (title bar and borders) is kept.
+        assert_eq!(plausible_outer((916, 678), (900, 640)), Some(((916, 678), true)));
+        assert_eq!(plausible_outer((900, 640), (900, 640)), Some(((900, 640), true)));
+        // Without a usable inner size nothing can be estimated.
+        assert_eq!(plausible_outer((0, 0), (0, 0)), None);
+        assert_eq!(plausible_outer((916, 678), (900, 0)), None);
+    }
+
+    #[test]
+    fn fallback_size_centres_instead_of_using_the_corner() {
+        // With a (0, 0) outer size the origin would be the main window's centre; the estimate centres properly.
+        let (outer, _) = plausible_outer((0, 0), (900, 640)).unwrap();
+        assert_eq!(centered_origin((200, 100), (1200, 800), (0, 0), (1920, 1080), outer), (350, 180));
+        assert_eq!(centered_origin((200, 100), (1200, 800), (0, 0), (1920, 1080), (0, 0)), (800, 500));
+    }
+
+    #[test]
     fn section_names_are_plain_words() {
         for ok in ["quellordner", "sourceFolders", "slicer-meldungen", "a_b", "x1"] {
             assert!(valid_section(ok), "{ok}");
@@ -399,12 +474,16 @@ mod tests {
     }
 
     #[test]
-    fn centered_origin_uses_the_given_work_area() {
-        // Secondary monitor to the right and above: offsets are relative to its own origin.
-        assert_eq!(centered_origin((1920, -200), (2560, 1400), (900, 700)), (1920 + 830, -200 + 350));
-        // Larger than the area: stays at the top-left corner of the area.
-        assert_eq!(centered_origin((0, 0), (800, 600), (900, 700)), (0, 0));
-        assert_eq!(centered_origin((-1280, 0), (1280, 720), (640, 480)), (-960, 120));
+    fn centers_over_main_and_clamps_to_work_area() {
+        assert_eq!(centered_origin((200, 100), (1200, 800), (0, 0), (1920, 1080), (900, 640)), (350, 180));
+        // A smaller main window still shares its center with settings.
+        assert_eq!(centered_origin((800, 400), (400, 300), (0, 0), (1920, 1080), (900, 640)), (550, 230));
+        assert_eq!(centered_origin((0, 0), (400, 300), (0, 40), (1920, 1040), (900, 640)), (0, 40));
+        assert_eq!(centered_origin((1700, 900), (400, 300), (0, 40), (1920, 1040), (900, 640)), (1020, 440));
+        // Negative monitor origin and physical dimensions (including scaled displays).
+        assert_eq!(centered_origin((-2400, -200), (1600, 1000), (-2560, -400), (2560, 1440), (1200, 800)), (-2200, -100));
+        // Minimum size can exceed a tiny work area: keep the title bar reachable.
+        assert_eq!(centered_origin((0, 0), (400, 300), (0, 0), (800, 600), (900, 700)), (0, 0));
     }
 
     #[test]
@@ -428,6 +507,9 @@ mod tests {
         assert_eq!(initial_size(&prefs::Prefs { mode: SizeMode::Always, ..kept }, screen), (1000.0, 700.0));
         assert_eq!(initial_size(&prefs::Prefs { mode: SizeMode::Never, ..kept }, screen), STANDARD_SIZE);
         assert_eq!(initial_size(&prefs::Prefs { mode: SizeMode::Ask, size: None }, screen), STANDARD_SIZE);
+        // A saved size from a larger monitor no longer takes precedence.
+        let oversized = prefs::Prefs { mode: SizeMode::Always, size: Some(WindowSize { width: 2000, height: 1400 }) };
+        assert_eq!(initial_size(&oversized, screen), STANDARD_SIZE);
         // The standard size itself is limited on a small screen.
         assert_eq!(initial_size(&prefs::Prefs { mode: SizeMode::Ask, size: None }, Some((800.0, 600.0))), (784.0, 504.0));
     }
