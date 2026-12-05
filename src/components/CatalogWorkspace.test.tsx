@@ -191,6 +191,7 @@ it('keeps long creator names on one line with a tooltip and a separate count', (
   const setCreatorFilter = vi.fn();
   filterWorkspace({ models, filtered: models, setCreatorFilter });
   fireEvent.click(screen.getByRole('combobox', { name: de.creatorFilter }));
+  expect(screen.getByRole('listbox')).toHaveStyle({ width: '224px' });
   const option = screen.getByRole('option', { name: `${creator} (1)` });
   expect(within(option).getByTitle(creator)).toHaveClass('flex', 'min-w-0');
   expect(within(option).getByText(creator)).toHaveClass('truncate', 'min-w-0', 'flex-1');
