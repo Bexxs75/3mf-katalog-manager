@@ -850,7 +850,7 @@ export default function App() {
       onMouseMoveCapture={(event) => { dragPointer.current = { x: event.clientX, y: event.clientY }; }}
       style={{ fontSize: 'var(--fs-body)', '--sidebar-width': mainView === 'printers' ? 'var(--pm-master-width)' : `${mainView === 'catalog' ? sidebarWidth.width : 0}px` } as CSSProperties}
     >
-      {settingsWindowSupported() && <SettingsWindowHost facts={settingsWindowFacts} actions={settingsWindowActions} onBackendChange={readSettingsAgain} />}
+      {settingsWindowSupported() && <SettingsWindowHost facts={settingsWindowFacts} actions={settingsWindowActions} update={update} onBackendChange={readSettingsAgain} />}
       {import.meta.env.VITE_TARGET === 'web' && <WebBackgroundSnapshots ids={snapshotIds} noWebGL={noWebGL} capture={store.captureRenderSnapshot} skip={store.skipSnapshot} />}
       {import.meta.env.VITE_TARGET !== 'web' && !noWebGL && snapshotIds.length > 0 && (
         <BackgroundSnapshotRenderer

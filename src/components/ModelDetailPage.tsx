@@ -137,7 +137,13 @@ export function ModelDetailPage({
   bundleView,
 }: Props) {
   const canEdit = useCanEditMetadata();
-  const [pendingNavigation, setPendingNavigation] = useState<DetailDirection | 'close' | null>(null);
+  const [pendingNavigation, setPendingNavigationState] = useState<DetailDirection | 'close' | null>(null);
+  // A collection chip asked to leave the page: remembered while the question about unsaved text is open.
+  const [pendingCollection, setPendingCollection] = useState<string | null>(null);
+  const setPendingNavigation = (next: DetailDirection | 'close' | null) => {
+    setPendingNavigationState(next);
+    if (next === null) setPendingCollection(null);
+  };
   const navigationTrigger = useRef<HTMLButtonElement | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const { lockProps } = useImportLock();
@@ -243,6 +249,15 @@ export function ModelDetailPage({
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   });
+  // A collection chip leaves the page like the back button does: unsaved text is asked about first.
+  const openCollection = (id: string) => {
+    if (!onOpenCollection) return;
+    if (isEditing()) {
+      navigationTrigger.current = document.activeElement as HTMLButtonElement | null;
+      setPendingCollection(id);
+      setPendingNavigation('close');
+    } else onOpenCollection(id);
+  };
   const navigateByButton = (direction: DetailDirection, trigger: HTMLButtonElement) => {
     if (isEditing()) {
       navigationTrigger.current = trigger;
@@ -275,7 +290,7 @@ export function ModelDetailPage({
       {pendingNavigation !== null && <CatalogActionDialog title={t(pendingNavigation === 'close' ? 'detailDiscardEditsClose' : 'detailDiscardEdits')} returnFocus={navigationTrigger} onClose={() => setPendingNavigation(null)}>
         <div className="flex justify-end gap-2">
           <button data-initial-focus className={catalogActionButton} onClick={() => setPendingNavigation(null)}>{t('detailKeepEditing')}</button>
-          <button className={catalogActionButton} onClick={() => { const direction = pendingNavigation; setPendingNavigation(null); if (direction === 'close') onClose(); else navigate(direction); }}>{t(pendingNavigation === 'close' ? 'detailDiscardAndClose' : 'detailDiscardAndGo')}</button>
+          <button className={catalogActionButton} onClick={() => { const direction = pendingNavigation; const collection = pendingCollection; setPendingNavigation(null); if (collection !== null) onOpenCollection?.(collection); else if (direction === 'close') onClose(); else navigate(direction); }}>{t(pendingNavigation === 'close' ? 'detailDiscardAndClose' : 'detailDiscardAndGo')}</button>
         </div>
       </CatalogActionDialog>}
       <header className="flex items-start gap-4">
@@ -368,7 +383,7 @@ export function ModelDetailPage({
                 <span className="text-[var(--ink-3)]">{t('metaCreator')}</span>
                 <span className="font-medium tabular-nums text-right">{model.creator ?? t('noValue')}</span>
               </div>}
-            {onOpenCollection && <CollectionChipsRow collections={memberCollections} onOpen={onOpenCollection} variant="page" />}
+            {onOpenCollection && <CollectionChipsRow collections={memberCollections} onOpen={openCollection} variant="page" />}
             <SourcePlatformRows model={model} variant="page" />
             <div className="flex justify-between items-baseline gap-4 py-2 text-body">
               <span className="text-[var(--ink-3)]">{t('metaSourceUrl')}</span>

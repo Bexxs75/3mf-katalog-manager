@@ -441,6 +441,31 @@ it('shows the collections of the model as chips that open the collection, withou
   expect(vi.mocked(invoke)).toHaveBeenCalledWith('list_file_collections', { fileId: props.model.id });
 });
 
+it('asks before a collection chip drops unsaved text, and opens the collection only after the answer', async () => {
+  vi.mocked(invoke).mockImplementation(((command: string) =>
+    Promise.resolve(command === 'list_file_collections' ? [{ id: '9', name: 'Winter', modelCount: 1 }] : [])) as never);
+  const onOpenCollection = vi.fn(); const onClose = vi.fn();
+  render(<LanguageProvider><ModelDetailPage {...props} model={makeModelFile({ creator: 'Jane' })} onSetCreator={vi.fn()} hasPrevious={false} hasNext={false}
+    onOpenCollection={onOpenCollection} onClose={onClose} /></LanguageProvider>);
+  const chip = await screen.findByRole('button', { name: 'Sammlung „Winter“ öffnen' });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ersteller' }), { target: { value: 'Max' } });
+  fireEvent.click(chip);
+  expect(onOpenCollection).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog')).toHaveTextContent(de.detailDiscardEditsClose);
+  fireEvent.click(screen.getByRole('button', { name: de.detailKeepEditing }));
+  expect(onOpenCollection).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: 'Ersteller' })).toHaveValue('Max');
+  // Declining must not leave the collection behind for a later "close".
+  fireEvent.click(screen.getByTitle(de.backToCatalog));
+  fireEvent.click(screen.getByRole('button', { name: de.detailDiscardAndClose }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onOpenCollection).not.toHaveBeenCalled();
+  fireEvent.click(chip);
+  fireEvent.click(screen.getByRole('button', { name: de.detailDiscardAndClose }));
+  expect(onOpenCollection).toHaveBeenCalledWith('9');
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 it('hides the collections row when the model is in no collection', async () => {
   vi.mocked(invoke).mockImplementation((() => Promise.resolve([])) as never);
   render(<LanguageProvider><ModelDetailPage {...props} hasPrevious={false} hasNext={false} onOpenCollection={vi.fn()} /></LanguageProvider>);

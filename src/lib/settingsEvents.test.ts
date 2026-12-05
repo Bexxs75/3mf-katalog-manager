@@ -57,6 +57,8 @@ describe('isSettingsChange', () => {
   it('accepts the two shapes and rejects everything else', () => {
     expect(isSettingsChange({ source: 'settings', kind: 'ui', key: '3mf-katalog-theme', value: 'dark' })).toBe(true);
     expect(isSettingsChange({ source: 'main', kind: 'ui', key: 'k', value: null })).toBe(true);
+    expect(isSettingsChange({ source: 'main', kind: 'ui', key: 'k', value: 'v', rev: 3 })).toBe(true);
+    expect(isSettingsChange({ source: 'main', kind: 'ui', key: 'k', value: 'v', rev: 'x' })).toBe(false);
     expect(isSettingsChange({ source: 'main', kind: 'backend', command: 'set_auto_tagging' })).toBe(true);
     for (const bad of [null, 'x', 1, {}, { source: 'other', kind: 'ui', key: 'k', value: 'v' }, { source: 'main', kind: 'ui', key: 5, value: 'v' },
       { source: 'main', kind: 'ui', key: 'k', value: 5 }, { source: 'main', kind: 'backend' }, { source: 'main', kind: 'x', command: 'c' }]) {

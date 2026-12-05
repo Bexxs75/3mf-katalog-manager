@@ -285,6 +285,37 @@ fn adding_a_removed_model_again_restores_its_row_with_tags_and_collections() {
     assert_eq!(rows, 1);
 }
 
+// A model removed together with its folder tree comes back through a single-file import: its folder
+// rows are rebuilt from the remembered root (like after "Undo"), and only then are the marks cleared.
+#[test]
+fn adding_a_model_of_a_removed_folder_again_rebuilds_its_folders_and_clears_the_marks() {
+    let fixture = Fixture::new();
+    std::fs::create_dir_all(fixture.0.join("Top/Sub")).unwrap();
+    let path = fixture.stl("Top/Sub/a.stl", 1);
+    let mut conn = db::connect_in_memory().unwrap();
+    let first = import_many_with_conn(&mut conn, vec![path.clone()]).unwrap();
+    let id: i64 = first.imported[0].id.parse().unwrap();
+    let top = db::insert_folder_with_parent(&conn, "Top", None, fixture.0.join("Top").to_str().unwrap()).unwrap();
+    let sub = db::insert_folder_with_parent(&conn, "Sub", Some(top), fixture.0.join("Top/Sub").to_str().unwrap()).unwrap();
+    conn.execute("UPDATE files SET folder_id = ?1 WHERE id = ?2", rusqlite::params![sub, id]).unwrap();
+    crate::catalog_removal::remove_folder(&conn, top).unwrap();
+    let folders: i64 = conn.query_row("SELECT COUNT(*) FROM folders", [], |r| r.get(0)).unwrap();
+    assert_eq!(folders, 0);
+
+    let again = import_many_with_conn(&mut conn, vec![path]).unwrap();
+
+    assert_eq!(again.imported.len(), 1);
+    let row = db::get_file(&conn, id).unwrap().unwrap();
+    assert!(row.deleted_at.is_none());
+    let folder_path: String = conn.query_row("SELECT f.path FROM files x JOIN folders f ON f.id = x.folder_id WHERE x.id = ?1", [id], |r| r.get(0)).unwrap();
+    assert_eq!(std::path::Path::new(&folder_path), fixture.0.join("Top/Sub"));
+    // The hierarchy is rebuilt from the removed root down: Top (top level) holds Sub.
+    let parent: Option<String> = conn.query_row("SELECT p.path FROM folders s JOIN folders p ON p.id = s.parent_id WHERE s.path = ?1", [&folder_path], |r| r.get(0)).optional().unwrap();
+    assert_eq!(parent.as_deref().map(std::path::Path::new), Some(fixture.0.join("Top").as_path()));
+    let marks: i64 = conn.query_row("SELECT (SELECT COUNT(*) FROM folder_trash_origin) + (SELECT COUNT(*) FROM app_settings WHERE key LIKE 'folder_removal_root:%')", [], |r| r.get(0)).unwrap();
+    assert_eq!(marks, 0);
+}
+
 // Counter-check: a model in the trash WITH a trash copy still blocks its path (restore it there).
 #[test]
 fn adding_a_model_whose_trash_copy_exists_is_still_a_duplicate() {

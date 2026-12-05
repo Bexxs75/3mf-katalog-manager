@@ -5,8 +5,19 @@ import { expectSettingsPeer } from '../lib/uiSettings';
 import { SETTINGS_EVENTS, isSortDirection, isSortKey, type SettingsAction, type SettingsMainState } from '../lib/settingsEvents';
 import { usePrintDataReread } from '../hooks/usePrintDataReread';
 import { useSettingsChanged } from '../hooks/useSettingsSync';
+import type { UpdaterMirror, UpdaterView } from '../hooks/useUpdater';
 
-type MainFacts = Omit<SettingsMainState, 'reread' | 'baseline'>;
+type MainFacts = Omit<SettingsMainState, 'reread' | 'baseline' | 'update'>;
+
+/** The updater's state for the other window; the download progress moves in steps so it is not sent for every chunk. */
+function mirrorOf(view: UpdaterView): UpdaterMirror {
+  const { currentVersion, info, phase, progress, error, notesError, dismissed, preview } = view;
+  const step = progress && progress.total ? Math.max(1, Math.floor(progress.total / 100)) : 262144;
+  return {
+    currentVersion, info, phase, error, notesError, dismissed, preview,
+    progress: progress ? { ...progress, downloaded: Math.floor(progress.downloaded / step) * step } : null,
+  };
+}
 
 export interface SettingsWindowActions {
   openPrinters: () => void;
@@ -27,16 +38,23 @@ export interface SettingsWindowActions {
  * knows, carries out what the settings window asks for, and reads settings again that the settings window wrote.
  * It sits inside the print-data provider, because the bulk read of print data lives there.
  */
-export function SettingsWindowHost({ facts, actions, onBackendChange }: {
+export function SettingsWindowHost({ facts, actions, update, onBackendChange }: {
   facts: MainFacts;
+  /** The main window's updater: the only one; the settings window mirrors it. */
+  update: UpdaterView;
   actions: SettingsWindowActions;
   /** The settings window wrote a setting that the backend keeps; read what the main window shows of it again. */
   onBackendChange: () => void;
 }) {
   const reread = usePrintDataReread();
-  const latest = useRef({ actions, reread, onBackendChange });
-  latest.current = { actions, reread, onBackendChange };
-  const state = useMemo<Omit<SettingsMainState, 'baseline'>>(() => ({ ...facts, reread: reread.state }), [facts, reread.state]);
+  const latest = useRef({ actions, reread, onBackendChange, update });
+  latest.current = { actions, reread, onBackendChange, update };
+  const { currentVersion, info, phase, progress, error, notesError, dismissed, preview } = update;
+  const mirror = useMemo(
+    () => mirrorOf({ currentVersion, info, phase, progress, error, notesError, dismissed, preview } as UpdaterView),
+    [currentVersion, info, phase, progress, error, notesError, dismissed, preview],
+  );
+  const state = useMemo<Omit<SettingsMainState, 'baseline'>>(() => ({ ...facts, reread: reread.state, update: mirror }), [facts, reread.state, mirror]);
   const listening = useRef(false);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -73,7 +91,7 @@ export function SettingsWindowHost({ facts, actions, onBackendChange }: {
     keep(listen<SettingsAction>(SETTINGS_EVENTS.action, event => {
       const request = event.payload;
       if (typeof request !== 'object' || request === null) return;
-      const { actions: run, reread: job } = latest.current;
+      const { actions: run, reread: job, update: updater } = latest.current;
       switch (request.action) {
         case 'open-printers': run.openPrinters(); break;
         case 'open-tips': run.openTips(); break;
@@ -88,6 +106,14 @@ export function SettingsWindowHost({ facts, actions, onBackendChange }: {
         case 'set-sort-direction': if (isSortDirection(request.value)) run.setSortDirection(request.value); break;
         case 'print-data-reread-start': job.start('settings'); break;
         case 'print-data-reread-cancel': job.cancel(); break;
+        case 'updater-check': updater.checkNow(); break;
+        case 'updater-start': updater.startUpdate(); break;
+        case 'updater-install': updater.install(); break;
+        case 'updater-retry': updater.retry(); break;
+        case 'updater-later': updater.later(); break;
+        case 'updater-dismiss': updater.dismiss(); break;
+        case 'updater-notes': updater.openNotes(); break;
+        case 'updater-channel-changed': updater.channelChanged(); break;
         case 'print-data-reread-dismiss': if (request.value === 'settings' || request.value === 'selection') job.dismiss(request.value); break;
       }
     }));

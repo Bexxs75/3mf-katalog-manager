@@ -826,9 +826,10 @@ mod audit_count_tests {
         let dto = serde_json::to_value(fsops::FolderRemovalCount {
             model_count: 3,
             folder_count: 2,
+            file_ids: vec!["7".into()],
         })
         .unwrap();
-        assert_eq!(dto, json!({"modelCount":3,"folderCount":2}));
+        assert_eq!(dto, json!({"modelCount":3,"folderCount":2,"fileIds":["7"]}));
         assert_eq!(completed_items("remove_folder_from_catalog", &dto), 5);
     }
 }

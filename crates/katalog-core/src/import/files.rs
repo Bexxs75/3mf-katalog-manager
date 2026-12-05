@@ -888,6 +888,10 @@ fn store_transaction_controlled(
                 control(&tx, "SAVEPOINT import_file").map_err(database_error)?;
                 let restored: Result<ModelFileDto, DbError> = (|| {
                     db::restore_file(&tx, id, None)?;
+                    // A model that a folder removal took out of the catalog keeps a mark; it is only cleared once
+                    // its folder rows are back (rebuilt from the remembered root like a restore), or once the
+                    // caller named the folder explicitly or imported below a root of its own.
+                    let from_folder_removal: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM folder_trash_origin WHERE file_id = ?1)", [id], |r| r.get(0))?;
                     let folder_id = if let Some(folder) = &options.fixed_folder { Some(folder.id) } else { match item.folder_root.as_deref().zip(item.path.parent()) {
                         Some((root, dir)) => {
                             let root_is_new = !db::folder_path_exists(&tx, root)?;
@@ -899,8 +903,11 @@ fn store_transaction_controlled(
                     }};
                     if let Some(folder_id) = folder_id {
                         tx.execute("UPDATE files SET folder_id = ?1 WHERE id = ?2", rusqlite::params![folder_id, id])?;
+                        tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
+                        crate::catalog_removal::clear_folder_removal_root(&tx, id)?;
+                    } else if from_folder_removal {
+                        crate::model_trash::rebuild_folders_after_removal(&tx, id, Path::new(&item.new_file.path))?;
                     }
-                    tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
                     let file = db::get_file(&tx, id)?.ok_or_else(|| DbError::Other("restored file missing".into()))?;
                     let spools = db::list_filament_spools_with_images(&tx, options.fixed_folder.is_none())?;
                     Ok(to_dto(file, &spools))

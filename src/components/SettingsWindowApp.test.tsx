@@ -46,7 +46,7 @@ const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(([name]) 
 
 const mainState = (overrides: Record<string, unknown> = {}) => ({
   modelCount: 3, folderCount: 2, cleanupScanning: false, cleanupError: null, sort: 'name', sortDirection: 'asc', importActive: false,
-  reread: IDLE_REREAD_STATE, baseline: [], ...overrides,
+  reread: IDLE_REREAD_STATE, update: { currentVersion: '0.20.0', info: null, phase: 'idle', progress: null, error: null, notesError: null, dismissed: false, preview: false }, baseline: [], ...overrides,
 });
 const navItem = (id: string) => document.querySelector<HTMLElement>(`[data-settings-nav-item="${id}"]`)!;
 const current = () => document.querySelector<HTMLElement>('[data-settings-nav-item][aria-current="page"]')?.getAttribute('data-settings-nav-item');
@@ -161,6 +161,38 @@ describe('the settings window page', () => {
     fireEvent.click(screen.getByRole('button', { name: de.keyboardTipsTitle }));
     await waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringContaining('main window could not be asked'), 'open-tips', expect.any(Error)));
     expect(emitted('settings-action')).toEqual([]);
+  });
+});
+
+describe('the updater of the settings window', () => {
+  const openAdvanced = () => { const details = document.getElementById('settings-sec-preRelease')!.closest('section')!.querySelector('details')!; if (!details.open) fireEvent.click(details.querySelector('summary')!); };
+  const updateState = (phase: string) => mainState({ update: { currentVersion: '0.20.0', info: null, phase, progress: null, error: null, notesError: null, dismissed: false, preview: false } });
+  it('has none of its own: it checks nothing itself and shows the phase of the main window, which locks the channel switch', async () => {
+    await setup();
+    fire('settings-main-state', updateState('idle'));
+    fireEvent.click(navItem('preRelease')); openAdvanced();
+    expect(calls('check_app_update')).toHaveLength(0);
+    const channel = () => screen.getByRole('switch', { name: de.updateChannelLabel });
+    await waitFor(() => expect(channel()).not.toBeDisabled());
+    // A download the main window started: the channel cannot be switched meanwhile (and so no RC is left behind).
+    fire('settings-main-state', updateState('downloading'));
+    await waitFor(() => expect(channel()).toBeDisabled());
+    fire('settings-main-state', updateState('idle'));
+    await waitFor(() => expect(channel()).not.toBeDisabled());
+  });
+
+  it('hands a channel switch to the main window, which drops what the earlier channel found', async () => {
+    const normal = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: unknown) => command === 'get_update_channel' ? 'rc' : command === 'set_update_channel' || command === 'discard_app_update' ? null : normal(command, args as Record<string, unknown>));
+    await setup();
+    fire('settings-main-state', updateState('idle'));
+    fireEvent.click(navItem('preRelease')); openAdvanced();
+    const channel = await screen.findByRole('switch', { name: de.updateChannelLabel });
+    await waitFor(() => expect(channel).toBeChecked());
+    fireEvent.click(channel);
+    await waitFor(() => expect(calls('set_update_channel')).toHaveLength(1));
+    await waitFor(() => expect(emitted('settings-action')).toContainEqual({ action: 'updater-channel-changed' }));
+    expect(calls('check_app_update')).toHaveLength(0);
   });
 });
 
@@ -290,7 +322,7 @@ describe('the main window going away', () => {
     expect(calls('set_ui_setting')).toHaveLength(0);
     fire('settings-flush');
     await waitFor(() => expect(emitted('settings-flushed')).toEqual([undefined]));
-    expect(calls('set_ui_setting').map(([, args]) => args).filter(args => (args as { key: string }).key === '3mf-katalog-test-key')).toEqual([{ key: '3mf-katalog-test-key', value: 'v' }]);
+    expect(calls('set_ui_setting').map(([, args]) => args).filter(args => (args as { key: string }).key === '3mf-katalog-test-key')).toEqual([{ key: '3mf-katalog-test-key', value: 'v', rev: expect.any(Number), source: 'settings' }]);
     expect(calls('close_settings_window')).toHaveLength(0);
   });
 

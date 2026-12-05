@@ -251,17 +251,7 @@ fn restore_model(fs: &dyn ModelTrashFs, conn: &Connection, file: &db::models::Fi
             let tx = conn.unchecked_transaction()?;
             db::restore_file(&tx, id, None)?;
             if from_folder_removal {
-                let dir = Path::new(&file.path).parent();
-                // The removed folder's root decides where the hierarchy is rebuilt when neither a catalog
-                // ancestor nor the catalog base exists (a top-level folder outside the base). Without a
-                // remembered root the model's own directory becomes the top-level folder.
-                let root = crate::catalog_removal::folder_removal_root(&tx, id)?
-                    .filter(|root| dir.is_some_and(|d| comparison_path(d).starts_with(comparison_path(root))))
-                    .or_else(|| dir.map(Path::to_path_buf));
-                relink_restored_folder(&tx, id, dir, root.as_deref(), true)?;
-                // Only after the relink went through (an error leaves the transaction unrolled-back).
-                tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
-                crate::catalog_removal::clear_folder_removal_root(&tx, id)?;
+                rebuild_folders_after_removal(&tx, id, Path::new(&file.path))?;
             }
             tx.commit().map_err(DbError::from)
         })();
@@ -410,6 +400,22 @@ fn relink_restored_folder(
         "UPDATE files SET folder_id = ?1 WHERE id = ?2 AND folder_id IS NOT ?1",
         rusqlite::params![folder_id, id],
     )?;
+    Ok(())
+}
+
+/// Brings the folder rows of a model back that a catalog folder removal took away, and forgets the
+/// removal marks. The removed folder's root decides where the hierarchy is rebuilt when neither a
+/// catalog ancestor nor the catalog base exists (a top-level folder outside the base); without a
+/// remembered root the model's own directory becomes the top-level folder. The marks go only after
+/// the relink went through (an error leaves the caller's transaction to be rolled back).
+pub(crate) fn rebuild_folders_after_removal(tx: &Connection, id: i64, file_path: &Path) -> Result<(), DbError> {
+    let dir = file_path.parent();
+    let root = crate::catalog_removal::folder_removal_root(tx, id)?
+        .filter(|root| dir.is_some_and(|d| comparison_path(d).starts_with(comparison_path(root))))
+        .or_else(|| dir.map(Path::to_path_buf));
+    relink_restored_folder(tx, id, dir, root.as_deref(), true)?;
+    tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
+    crate::catalog_removal::clear_folder_removal_root(tx, id)?;
     Ok(())
 }
 

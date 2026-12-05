@@ -761,7 +761,7 @@ export function SettingsPanel({
               </SettingsSection>
               {!web && !container && update.preview === false && (
                 <SettingsSection id="preRelease" help={t('settingsHelpPreRelease')} advanced title={t('settingsSecPreRelease')}>
-                  <UpdateChannelControl disabled={isUpdateCheckDisabled(update.phase)} onExport={onExportCatalog} exportError={catalogBackupError} onChanged={update.checkNow} />
+                  <UpdateChannelControl disabled={isUpdateCheckDisabled(update.phase)} onExport={onExportCatalog} exportError={catalogBackupError} onChanged={update.channelChanged} />
                 </SettingsSection>
               )}
               {!web && <SettingsSection id="help" help={t('settingsHelpHelp')} advanced title={t('settingsSecHelp')}><DiagnosticsSettings /></SettingsSection>}

@@ -12,6 +12,8 @@ interface Settings {
   schema_version: number;
   migrated_from_webview: boolean;
   values: Record<string, string>;
+  /** The clock of the latest change per key and who made it (see `stamps`); only the desktop backend sends it. */
+  revisions?: Record<string, [number, string]>;
 }
 
 let values: Record<string, string> | null = null;
@@ -27,6 +29,12 @@ const queued = new Map<string, string | null>();
 // The write that is on its way to the backend right now, and values the other window announced for a key while it was.
 let inFlightKey: string | undefined;
 const adoptedWhileWriting = new Map<string, string | null>();
+// A logical clock (Lamport) orders changes of the same key made in the two windows: every change gets the next
+// number, every announcement carries it, and a window that receives one moves its clock past it. Of two changes the
+// higher number wins; the same number (made at the same time) is decided by the window name, the same way in both.
+let clock = 0;
+const stamps = new Map<string, { rev: number; source: string }>();
+const beats = (a: { rev: number; source: string }, b: { rev: number; source: string }) => a.rev !== b.rev ? a.rev > b.rev : a.source > b.source;
 let detachClose: (() => void) | undefined;
 let detachPeer: (() => void) | undefined;
 // A change is announced to the other window only while one can exist: always from the settings window (the main
@@ -54,6 +62,16 @@ function acceptSettings(settings: Settings, authoritative = settings.migrated_fr
     return;
   }
   values = { ...settings.values };
+  // Continue the order of the window that stayed: a settings window opened later starts from the backend's table,
+  // not from zero, so its changes are never older than changes the main window made before it opened.
+  snapshotOk = true;
+  stamps.clear();
+  for (const [key, entry] of Object.entries(settings.revisions ?? {})) {
+    if (Array.isArray(entry) && typeof entry[0] === 'number' && typeof entry[1] === 'string') {
+      stamps.set(key, { rev: entry[0], source: entry[1] });
+      clock = Math.max(clock, entry[0]);
+    }
+  }
   failureEpisode = false;
   cacheBootValues(authoritative);
 }
@@ -91,6 +109,24 @@ function legacyValues(): Record<string, string> {
   return result;
 }
 
+// Whether the backend's snapshot (values and clocks) was read; until it was, writes carry no clock, so the backend
+// takes them as they come (last writer wins) instead of refusing them against a clock this window never saw.
+let snapshotOk = false;
+// What the other window announced while the snapshot was being read: replayed afterwards, ordered by clock.
+const buffered: { key: string; value: string | null; rev?: number; source: string }[] = [];
+/** The two windows keep one set of preferences: what the other one changes arrives here as an event. Subscribes before the snapshot is read. */
+async function listenPeer() {
+  try {
+    const { listen } = await import('./events');
+    detachPeer = await listen(SETTINGS_EVENTS.changed, event => {
+      const change = event.payload;
+      if (!isSettingsChange(change) || change.kind !== 'ui' || change.source === currentWindowLabel()) return;
+      if (ready) adopt(change.key, change.value, change.rev, change.source);
+      else buffered.push({ key: change.key, value: change.value, rev: change.rev, source: change.source });
+    });
+  } catch (cause) { console.warn('[ui-settings] listening for the other window failed:', cause); }
+}
+
 /** Called before mounting the catalog so hook initializers see the backend snapshot. */
 export function initializeUiSettings(): Promise<void> {
   if (!isDesktopUiSettings()) return Promise.resolve();
@@ -103,6 +139,7 @@ export function initializeUiSettings(): Promise<void> {
   const fallback = legacyValues();
   initialization = (async () => {
     const startedAt = Date.now();
+    await listenPeer();
     try {
       let settings = await withDeadline(invoke<Settings>('get_ui_settings'), 3000);
       if (settings.schema_version === 1 && !settings.migrated_from_webview) settings = await withDeadline(invoke<Settings>('migrate_ui_settings', { values: migrationValues(fallback) }), Math.max(0, 3000 - (Date.now() - startedAt)));
@@ -122,6 +159,7 @@ export function initializeUiSettings(): Promise<void> {
     schedule();
     pending.clear();
     attachLifecycle();
+    for (const item of buffered.splice(0)) adopt(item.key, item.value, item.rev, item.source);
     notify();
   })();
   return initialization;
@@ -136,19 +174,28 @@ export const uiSettings = {
   removeItem(key: string) { change(key, null); },
 };
 /** Tells the other window which preference changed, so it shows the new value at once. Never throws. */
-function announce(key: string, value: string | null) {
+function announce(key: string, value: string | null, rev: number) {
   if (!(peerSeen || peerExpected())) return;
   void import('./events')
-    .then(({ emit }) => emit(SETTINGS_EVENTS.changed, { source: currentWindowLabel(), kind: 'ui', key, value }))
+    .then(({ emit }) => emit(SETTINGS_EVENTS.changed, { source: currentWindowLabel(), kind: 'ui', key, value, rev }))
     .catch(error => console.warn('[ui-settings] announcing the change failed:', error));
 }
 /**
- * A change made in the other window: adopt it without writing it again (that window persists it). The newer change wins:
- * an older write of this window still waiting for its turn is dropped, and one already on its way is followed by a write
- * of the adopted value, so the backend does not end up with the older one.
+ * A change made in the other window: adopt it without writing it again (that window persists it). Of two changes of the
+ * same key the one with the higher clock wins (see `stamps`): a change of this window that is newer, or equal and won on
+ * the window name, stays and keeps its write (the other window adopts it the same way); an older one still waiting for
+ * its turn is dropped, and one already on its way is followed by a write of the adopted value. An announcement without
+ * a clock never overrides a change of this window. Every write carries its clock and the backend refuses to let an
+ * older change overwrite a newer one, so the stored value is the winner whatever order the writes arrive in.
  */
-function adopt(key: string, value: string | null) {
+function adopt(key: string, value: string | null, rev?: number, source: string = 'main') {
   values ??= legacyValues();
+  if (rev !== undefined) clock = Math.max(clock, rev);
+  const own = stamps.get(key);
+  const remote = { rev: rev ?? 0, source };
+  const ownIsLocal = own?.source === currentWindowLabel();
+  if (own && (ownIsLocal ? rev === undefined || beats(own, remote) : rev !== undefined && beats(own, remote))) return;
+  stamps.set(key, remote);
   queued.delete(key);
   pending.delete(key);
   if (inFlightKey === key) adoptedWhileWriting.set(key, value);
@@ -162,10 +209,12 @@ function change(key: string, value: string | null) {
   values ??= legacyValues();
   if ((values[key] ?? null) === value) return;
   adoptedWhileWriting.delete(key);
+  const rev = ++clock;
+  stamps.set(key, { rev, source: currentWindowLabel() });
   if (value === null) delete values[key]; else values[key] = value;
   if (!backendWritable || bootKeys.has(key)) cache(key, value);
   notify();
-  announce(key, value);
+  announce(key, value, rev);
   if (!backendWritable) return;
   // Serial writes preserve rapid changes to the same key; a failed write never blocks later ones.
   if (!ready) { pending.set(key, value); return; }
@@ -185,7 +234,10 @@ export async function flushUiSettings() {
       queued.delete(key);
       inFlightKey = key;
       try {
-        await invoke<void>('set_ui_setting', { key, value });
+        const stamp = snapshotOk ? stamps.get(key) : undefined;
+        const applied = await invoke<boolean | void>('set_ui_setting', stamp ? { key, value, rev: stamp.rev, source: stamp.source } : { key, value });
+        // The backend holds a newer change than this one (the other window's): show what is stored instead.
+        if (applied === false) void reloadUiSettings().catch(failed);
         failureEpisode = false;
       } catch (cause) { failed(cause); }
       inFlightKey = undefined;
@@ -218,11 +270,6 @@ function attachLifecycle() {
   window.addEventListener('pagehide', leaving);
   document.addEventListener('visibilitychange', visibilityChanged);
   if (import.meta.env.VITE_TARGET !== 'web' && '__TAURI_INTERNALS__' in window) {
-    // The two windows keep one set of preferences: what the other one changes arrives here as an event.
-    void import('./events').then(({ listen }) => listen(SETTINGS_EVENTS.changed, event => {
-      const change = event.payload;
-      if (isSettingsChange(change) && change.kind === 'ui' && change.source !== currentWindowLabel()) adopt(change.key, change.value);
-    })).then(stop => { detachPeer = stop; }).catch(error => console.warn('[ui-settings] listening for the other window failed:', error));
     // The settings window decides about its own closing (it may ask a question first), and it never hides in the tray.
     if (currentWindowLabel() === 'settings') return;
     void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
@@ -271,6 +318,10 @@ export function resetUiSettings() {
   pending.clear();
   queued.clear();
   adoptedWhileWriting.clear();
+  stamps.clear();
+  buffered.length = 0;
+  snapshotOk = false;
+  clock = 0;
   inFlightKey = undefined;
   clearTimeout(timer);
   window.removeEventListener('pagehide', leaving);
