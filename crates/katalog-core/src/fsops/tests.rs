@@ -1177,7 +1177,11 @@ fn folder_removal_preserves_disk_trash_and_unused_tags() {
     assert_eq!((summary.model_count, summary.subfolder_count), (1, 1));
     let result = f.ops.remove_folder_from_catalog(a).unwrap();
     assert_eq!((result.model_count, result.folder_count), (1, 2));
-    assert_eq!(f.ops.state(1), Err(Error::NotFound));
+    assert_eq!(result.file_ids, vec!["1".to_string()]);
+    // The model is a catalog-trash entry now (reversible), not a deleted row.
+    let kept = f.ops.state(1).unwrap();
+    assert!(kept.deleted_at.is_some());
+    assert_eq!((kept.folder_id, kept.trash_path), (None, None));
     assert_eq!(f.ops.state(2).unwrap().folder_id, None);
     assert!(f.dir.join("root/A/B/a.stl").exists());
     assert_eq!(
@@ -1187,6 +1191,43 @@ fn folder_removal_preserves_disk_trash_and_unused_tags() {
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn folder_removal_keeps_relations_and_undo_restores_the_model() {
+    let mut f = Fixture::new();
+    let a = f.folder("A", None);
+    let b = f.folder("A/B", Some(a));
+    f.add(1, "A/B/a.stl");
+    f.assign(1, b);
+    f.ops
+        .db
+        .execute_batch(
+            "INSERT INTO tags(id,name,color_hue) VALUES(1,'deko',0); INSERT INTO file_tags VALUES(1,1);
+             INSERT INTO collections(id,name,created_at) VALUES(1,'Sammlung','t'); INSERT INTO collection_files VALUES(1,1,0);
+             INSERT INTO print_log(file_id,printed_at,created_at) VALUES(1,'t','t');",
+        )
+        .unwrap();
+    let result = f.ops.remove_folder_from_catalog(a).unwrap();
+    assert_eq!(result.file_ids, vec!["1".to_string()]);
+    let count = |f: &Fixture, t: &str| {
+        f.ops.db.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    assert_eq!((count(&f, "file_tags"), count(&f, "collection_files"), count(&f, "print_log")), (1, 1, 1));
+    assert_eq!(count(&f, "folder_trash_origin"), 1);
+    let root: String = f
+        .ops
+        .db
+        .query_row("SELECT value FROM app_settings WHERE key='folder_removal_root:1'", [], |r| r.get(0))
+        .unwrap();
+    assert!(root.ends_with("/A"));
+    assert!(f.ops.journal.is_empty());
+    f.ops.restore_file(1).unwrap();
+    let back = f.ops.state(1).unwrap();
+    assert_eq!(back.deleted_at, None);
+    assert!(back.folder_id.is_some(), "the hierarchy is rebuilt");
+    assert_eq!((count(&f, "file_tags"), count(&f, "collection_files"), count(&f, "print_log")), (1, 1, 1));
+    assert!(f.dir.join("root/A/B/a.stl").exists());
 }
 
 #[test]
@@ -1211,12 +1252,13 @@ fn folder_removal_keeps_a_bundle_with_one_member_and_dissolves_an_emptied_one() 
         .unwrap();
     f.ops.remove_folder_from_catalog(a).unwrap();
     let rows = |f: &Fixture, sql: &str| f.ops.db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
-    assert_eq!(rows(&f, "SELECT COUNT(*) FROM bundles"), 2, "the pair keeps its survivor, the other bundle stays");
-    assert_eq!(rows(&f, "SELECT COUNT(*) FROM bundle_members"), 3);
-    assert_eq!(rows(&f, "SELECT COUNT(*) FROM files"), 3);
+    assert_eq!(rows(&f, "SELECT COUNT(*) FROM bundles"), 2, "membership stays on the trashed row");
+    assert_eq!(rows(&f, "SELECT COUNT(*) FROM bundle_members"), 4);
+    assert_eq!(rows(&f, "SELECT COUNT(*) FROM files WHERE deleted_at IS NULL"), 3);
     f.ops.remove_folder_from_catalog(c).unwrap();
-    assert_eq!(rows(&f, "SELECT COUNT(*) FROM bundles"), 0, "bundles without members are gone");
-    assert_eq!(rows(&f, "SELECT COUNT(*) FROM files"), 0);
+    assert_eq!(rows(&f, "SELECT COUNT(*) FROM bundle_members"), 4, "kept for \"Undo\"");
+    assert_eq!(rows(&f, "SELECT COUNT(*) FROM files WHERE deleted_at IS NULL"), 0);
+    assert_eq!(rows(&f, "SELECT COUNT(*) FROM files"), 4);
 }
 
 #[test]
@@ -1480,13 +1522,15 @@ fn folder_removal_fk_matrix_and_unassigned_physical_file() {
         "printers",
         "collections",
     ] {
+        // The removed model keeps its relations (it is a reversible catalog-trash entry).
+        let per_file = ["file_tags", "collection_files", "file_metadata", "file_materials", "print_log"];
         assert_eq!(
             f.ops
                 .db
                 .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
                     .get::<_, i64>(0))
                 .unwrap(),
-            1,
+            if per_file.contains(&table) { 2 } else { 1 },
             "{table}"
         );
     }
@@ -1503,7 +1547,7 @@ fn folder_removal_fk_matrix_and_unassigned_physical_file() {
             .query_row("SELECT booked_file_id FROM printer_jobs", [], |r| r
                 .get::<_, Option<i64>>(0))
             .unwrap(),
-        None
+        Some(1)
     );
     assert!(f.ops.state(3).is_ok());
     assert!(f.dir.join("root/A/unassigned.stl").exists());

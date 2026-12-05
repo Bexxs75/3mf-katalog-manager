@@ -102,6 +102,25 @@ pub fn folder_summary(conn: &Connection, folder_id: i64) -> Result<FolderRemoval
     Ok(FolderRemovalSummary { name, subfolder_count, model_count })
 }
 
+/// The model side of a folder removal, shared by the desktop command and the web file operation:
+/// the models go to the trash without a trash copy, are marked as sent there by a folder removal,
+/// and remember the removed folder root. Nothing else about them changes.
+pub fn mark_folder_removed(tx: &Connection, file_ids: &[i64], root: Option<&str>, deleted_at: &str) -> Result<(), DbError> {
+    // Roots of models that are gone for good (purged or deleted) are not needed any more.
+    tx.execute(
+        "DELETE FROM app_settings WHERE key LIKE ?1 AND CAST(substr(key, ?2) AS INTEGER) NOT IN (SELECT id FROM files)",
+        rusqlite::params![format!("{FOLDER_REMOVAL_ROOT_PREFIX}%"), FOLDER_REMOVAL_ROOT_PREFIX.len() as i64 + 1],
+    )?;
+    for id in file_ids {
+        db::soft_delete_file(tx, *id, None, deleted_at)?;
+        tx.execute("INSERT OR IGNORE INTO folder_trash_origin (file_id) VALUES (?1)", [id])?;
+        if let Some(root) = root {
+            db::printer_link::set_setting(tx, &removal_root_key(*id), root)?;
+        }
+    }
+    Ok(())
+}
+
 /// Removes a folder and its subfolders from the catalog; their active models go to the trash
 /// (reversible, no trash copy) and remember that a folder removal sent them there, so a restore
 /// rebuilds the folder rows like after a folder trash. Refused when the subtree contains the
@@ -125,18 +144,7 @@ pub fn remove_folder(conn: &Connection, folder_id: i64) -> Result<CatalogRemoval
     };
     let deleted_at = chrono::Utc::now().to_rfc3339();
     let root: Option<String> = tx.query_row("SELECT path FROM folders WHERE id = ?1", [folder_id], |r| r.get(0)).optional()?;
-    // Roots of models that are gone for good (purged or deleted) are not needed any more.
-    tx.execute(
-        "DELETE FROM app_settings WHERE key LIKE ?1 AND CAST(substr(key, ?2) AS INTEGER) NOT IN (SELECT id FROM files)",
-        rusqlite::params![format!("{FOLDER_REMOVAL_ROOT_PREFIX}%"), FOLDER_REMOVAL_ROOT_PREFIX.len() as i64 + 1],
-    )?;
-    for id in &file_ids {
-        db::soft_delete_file(&tx, *id, None, &deleted_at)?;
-        tx.execute("INSERT OR IGNORE INTO folder_trash_origin (file_id) VALUES (?1)", [id])?;
-        if let Some(root) = &root {
-            db::printer_link::set_setting(&tx, &removal_root_key(*id), root)?;
-        }
-    }
+    mark_folder_removed(&tx, &file_ids, root.as_deref(), &deleted_at)?;
     tx.execute("DELETE FROM folders WHERE id = ?1", [folder_id])?;
     tx.commit()?;
     Ok(CatalogRemovalCount { model_count: summary.model_count, folder_count: summary.subfolder_count + 1, file_ids })

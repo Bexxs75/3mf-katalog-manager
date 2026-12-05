@@ -142,7 +142,7 @@ function WebFolderCatalogMenu({ folderId, name, x, y, onClose, onRemoved, onTras
       if (action === 'create') await foldersApi.createFolder(folderId, draft);
       if (action === 'rename') await foldersApi.renameFolder(folderId, draft);
       if (action === 'move') await foldersApi.moveFolder(folderId, target);
-      if (action === 'remove') { const secret = password; setPassword(''); await fileOp('remove_folder_from_catalog', { folderId, ...(needsPassword ? { password: secret } : {}) }); onRemoved(); }
+      if (action === 'remove') { const secret = password; setPassword(''); const answer = await fileOp<{ fileIds?: string[] }>('remove_folder_from_catalog', { folderId, ...(needsPassword ? { password: secret } : {}) }); onRemoved(answer?.fileIds); }
       onClose();
     } catch (reason) { setError(toAppError(reason).message); }
     finally { setBusy(false); }
