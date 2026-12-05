@@ -36,6 +36,8 @@ const MIN_SIZE: (f64, f64) = (640.0, 480.0);
 const SCREEN_MARGIN: (f64, f64) = (16.0, 96.0);
 /// A window that never reports "ready" (a page that failed to load) is still shown after this long.
 const SHOW_RESERVE_MS: u64 = 3000;
+/// Wait after showing before the placement is repeated, so the first configure event has arrived.
+const PLACE_AGAIN_DELAY_MS: u64 = 250;
 
 static OPEN_LOCK: Mutex<()> = Mutex::new(());
 
@@ -124,30 +126,66 @@ pub(crate) fn centered_origin(
      axis(main_pos.1, main_size.1, area_pos.1, area_size.1, outer.1))
 }
 
+/// The outer size is only believable when it is not smaller than the inner size. A window that was never shown can
+/// report a stale or empty outer size (Tao on Linux seeds it before the first configure event); then the inner size,
+/// which is known from the start, stands in for it (the frame is missing, which only shifts the centre by a few pixels).
+/// `None` when neither is usable.
+pub(crate) fn plausible_outer(outer: (u32, u32), inner: (u32, u32)) -> Option<((u32, u32), bool)> {
+    if inner.0 == 0 || inner.1 == 0 { return None; }
+    if outer.0 >= inner.0 && outer.1 >= inner.1 { Some((outer, true)) } else { Some((inner, false)) }
+}
+
+/// Set while the first placement used an unconfirmed size; the next show repeats the placement once.
+static PLACE_AGAIN: AtomicBool = AtomicBool::new(false);
+
 /// Move to the main monitor before measuring so mixed-DPI displays use the destination scale.
-fn place_on_monitor(created: &WebviewWindow, main: &WebviewWindow) {
+/// `first` is false for the repeat after showing: the window is visible then and is not moved to the corner first.
+fn place_on_monitor(created: &WebviewWindow, main: &WebviewWindow, first: bool) {
     let Some(monitor) = main.current_monitor().ok().flatten().or_else(|| main.primary_monitor().ok().flatten()) else { return };
     let area = monitor.work_area();
     if area.size.width == 0 || area.size.height == 0 { return; }
-    let _ = created.set_position(tauri::PhysicalPosition::new(area.position.x, area.position.y));
+    if first {
+        let _ = created.set_position(tauri::PhysicalPosition::new(area.position.x, area.position.y));
+    }
     if let (Ok(inner), Ok(outer), Ok(scale)) = (created.inner_size(), created.outer_size(), created.scale_factor()) {
         let min_height = MIN_SIZE.1 * scale;
         if let Some(height) = height_to_fit_outer(f64::from(inner.height), f64::from(outer.height), f64::from(area.size.height), min_height) {
             let _ = created.set_size(tauri::PhysicalSize::new(inner.width, height as u32));
         }
     }
-    let Ok(outer) = created.outer_size() else { return };
+    let (Ok(outer), Ok(inner)) = (created.outer_size(), created.inner_size()) else { return };
+    let Some((outer, confirmed)) = plausible_outer((outer.width, outer.height), (inner.width, inner.height)) else {
+        log::warn!(target: "settings_window", "the settings window reports no usable size yet; placing it after it is shown");
+        PLACE_AGAIN.store(true, Ordering::Release);
+        return;
+    };
+    PLACE_AGAIN.store(first && !confirmed, Ordering::Release);
     let main_pos = main.outer_position().unwrap_or(area.position);
     let main_size = main.outer_size().unwrap_or(area.size);
     let (x, y) = centered_origin(
         (main_pos.x, main_pos.y), (main_size.width, main_size.height),
         (area.position.x, area.position.y), (area.size.width, area.size.height),
-        (outer.width, outer.height),
+        outer,
     );
     // Native Wayland compositors may ignore absolute placement; keep transient_for as their hint.
     if let Err(error) = created.set_position(tauri::PhysicalPosition::new(x, y)) {
         log::warn!(target: "settings_window", "could not position the settings window: {error}");
     }
+}
+
+/// Repeats the placement once, shortly after the window was shown, when the first one could only estimate the size:
+/// by then the window system has reported the real frame and scale.
+fn replace_after_show(app: &AppHandle) {
+    if !PLACE_AGAIN.swap(false, Ordering::AcqRel) { return; }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(PLACE_AGAIN_DELAY_MS));
+        if let (Some(created), Some(main)) = (app.get_webview_window(SETTINGS_LABEL), app.get_webview_window(MAIN_LABEL)) {
+            place_on_monitor(&created, &main, false);
+            // A second miss stays a miss: no further attempts.
+            PLACE_AGAIN.store(false, Ordering::Release);
+        }
+    });
 }
 
 #[derive(Serialize, Clone)]
@@ -208,7 +246,7 @@ pub async fn open_settings_window(
     let builder = builder.transient_for(&window).map_err(|e| format!("settings window: {e}"))?;
     match builder.build() {
         Ok(created) => {
-            place_on_monitor(&created, &window);
+            place_on_monitor(&created, &window, true);
             let reserve = created.clone();
             let reserve_app = app.clone();
             std::thread::spawn(move || {
@@ -216,6 +254,7 @@ pub async fn open_settings_window(
                 if !reserve.is_visible().unwrap_or(true) {
                     log::warn!(target: "settings_window", "the page did not report ready; showing the window anyway");
                     let _ = reserve.show();
+                    replace_after_show(&reserve_app);
                     // Tells the page the window is visible now, so its size settling starts here.
                     let _ = reserve_app.emit_to(SETTINGS_LABEL, EVENT_SHOWN, ());
                 }
@@ -234,9 +273,10 @@ pub async fn open_settings_window(
 
 /// The page has drawn its first frame: show the window (it was created hidden to avoid a white flash).
 #[tauri::command]
-pub fn settings_window_ready(window: WebviewWindow) -> CmdResult<()> {
+pub fn settings_window_ready(app: AppHandle, window: WebviewWindow) -> CmdResult<()> {
     only_label(window.label(), SETTINGS_LABEL)?;
     focus(&window);
+    replace_after_show(&app);
     Ok(())
 }
 
@@ -371,6 +411,28 @@ pub fn set_settings_window_prefs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plausible_outer_rejects_stale_sizes() {
+        // Tao seeds the outer size of a window that was never shown (Linux) with its position, here (0, 0).
+        assert_eq!(plausible_outer((0, 0), (900, 640)), Some(((900, 640), false)));
+        assert_eq!(plausible_outer((900, 0), (900, 640)), Some(((900, 640), false)));
+        assert_eq!(plausible_outer((120, 80), (900, 640)), Some(((900, 640), false)));
+        // A real frame (title bar and borders) is kept.
+        assert_eq!(plausible_outer((916, 678), (900, 640)), Some(((916, 678), true)));
+        assert_eq!(plausible_outer((900, 640), (900, 640)), Some(((900, 640), true)));
+        // Without a usable inner size nothing can be estimated.
+        assert_eq!(plausible_outer((0, 0), (0, 0)), None);
+        assert_eq!(plausible_outer((916, 678), (900, 0)), None);
+    }
+
+    #[test]
+    fn fallback_size_centres_instead_of_using_the_corner() {
+        // With a (0, 0) outer size the origin would be the main window's centre; the estimate centres properly.
+        let (outer, _) = plausible_outer((0, 0), (900, 640)).unwrap();
+        assert_eq!(centered_origin((200, 100), (1200, 800), (0, 0), (1920, 1080), outer), (350, 180));
+        assert_eq!(centered_origin((200, 100), (1200, 800), (0, 0), (1920, 1080), (0, 0)), (800, 500));
+    }
 
     #[test]
     fn section_names_are_plain_words() {
