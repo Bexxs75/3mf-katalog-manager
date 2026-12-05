@@ -1584,6 +1584,47 @@ fn folder_recovery_validates_intent_paths_before_database_update() {
         f.dir.join("root/A").to_str().unwrap()
     );
 }
+/// A removal journal written before the removal became reversible: no entry for the active model in `after`.
+fn legacy_removal_journal(f: &mut Fixture, phase: &str) {
+    let path = f.dir.join("journal/web-fsops.json");
+    let mut doc: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    doc["folders"][0]["after"]["files"] = serde_json::json!([]);
+    doc["folders"][0]["phase"] = serde_json::json!(phase);
+    fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    f.ops.journal = Journal::open(&f.dir.join("journal")).unwrap();
+}
+#[test]
+fn an_untouched_legacy_removal_journal_is_cleared_on_recovery() {
+    let mut f = Fixture::new();
+    let a = f.folder("A", None);
+    f.add(1, "A/a.stl");
+    f.assign(1, a);
+    f.ops.journal.crash_at = Some(Phase::Prepared);
+    assert!(f.ops.remove_folder_from_catalog(a).is_err());
+    legacy_removal_journal(&mut f, "prepared");
+    let report = f.ops.recover().unwrap();
+    assert!(report.manual.is_empty());
+    assert!(f.ops.journal.is_empty());
+    assert_eq!(f.ops.state(1).unwrap().deleted_at, None, "nothing was changed");
+    assert!(!f.ops.journal.is_blocked());
+}
+#[test]
+fn a_committed_legacy_removal_journal_is_finished_with_its_old_meaning() {
+    let mut f = Fixture::new();
+    let a = f.folder("A", None);
+    f.add(1, "A/a.stl");
+    f.assign(1, a);
+    f.ops.journal.crash_at = Some(Phase::Prepared);
+    assert!(f.ops.remove_folder_from_catalog(a).is_err());
+    legacy_removal_journal(&mut f, "prepared");
+    // What the old code had committed: the row and the folder are gone.
+    f.ops.db.execute_batch("DELETE FROM files WHERE id=1; DELETE FROM folders WHERE id=1;").unwrap();
+    let report = f.ops.recover().unwrap();
+    assert!(report.manual.is_empty());
+    assert_eq!(report.reset_ids, vec![1]);
+    f.ops.finish_recovery().unwrap();
+    assert!(f.ops.journal.is_empty());
+}
 #[test]
 fn folder_parent_chain_changed_before_rename_is_rejected() {
     let mut f = Fixture::new();

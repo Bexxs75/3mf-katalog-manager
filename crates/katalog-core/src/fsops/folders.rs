@@ -283,8 +283,10 @@ impl FolderIntent {
                     let mut f = f.clone();
                     f.folder_id = None;
                     if f.deleted_at.is_none() {
+                        // Journals written before the removal became reversible have no entry for an
+                        // active model: its row is deleted (old meaning), not marked.
                         let Some(mark) = self.after.files.iter().find(|a| a.id == f.id) else {
-                            return Err(Error::Changed);
+                            continue;
                         };
                         f.deleted_at = mark.deleted_at.clone();
                         if f.deleted_at.is_none() {
@@ -483,9 +485,19 @@ fn commit(c: &mut Connection, i: &FolderIntent) -> Result<()> {
                 if f.deleted_at.is_some() {
                     continue;
                 }
-                let mark = i.after.files.iter().find(|a| a.id == f.id).ok_or(Error::Changed)?;
-                at = Some(mark.deleted_at.clone().ok_or(Error::Changed)?);
-                active.push(f.id);
+                match i.after.files.iter().find(|a| a.id == f.id) {
+                    Some(mark) => {
+                        at = Some(mark.deleted_at.clone().ok_or(Error::Changed)?);
+                        active.push(f.id);
+                    }
+                    // Legacy journal (no entry for an active model): finish it with the old meaning.
+                    None => {
+                        tx.execute("DELETE FROM files WHERE id=?1", [f.id])?;
+                    }
+                }
+            }
+            if i.before.files.iter().any(|f| f.deleted_at.is_none() && !active.contains(&f.id)) {
+                crate::db::bundles::prune_bundles(&tx).map_err(|_| Error::Internal)?;
             }
             if let Some(at) = at {
                 crate::catalog_removal::mark_folder_removed(&tx, &active, Some(&root), &at)
