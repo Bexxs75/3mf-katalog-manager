@@ -681,7 +681,7 @@ export function CatalogWorkspace({
             </label>}
             {setCreatorFilter && (creators.length > 0 || activeCreator) && <label className="flex min-w-0 items-center gap-2 text-small text-[var(--ink-2)]">
               {t('creatorFilter')}
-              <Select aria-label={t('creatorFilter')} value={activeCreator?.key ?? ''} onValueChange={value => setCreatorFilter(value || null)}
+              <Select popupMinWidth={224} aria-label={t('creatorFilter')} value={activeCreator?.key ?? ''} onValueChange={value => setCreatorFilter(value || null)}
                 renderOption={(value, text) => {
                   const facet = creators.find(entry => entry.key === value) ?? (value ? activeCreator : null);
                   return <span className="flex min-w-0 items-center gap-2" title={facet?.label ?? text}>

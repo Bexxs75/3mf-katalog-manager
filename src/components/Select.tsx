@@ -7,6 +7,8 @@ interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value' | 
   onValueChange: (value: string) => void;
   /** Declarative option children; never mounted as native controls. */
   children: ReactNode;
+  /** Minimum popup width in pixels; opted-in popups are capped at 352px (about 22rem). */
+  popupMinWidth?: number;
   renderOption?: (value: string, text: string) => ReactNode;
 }
 interface Option { value: string; text: string; disabled: boolean }
@@ -15,7 +17,7 @@ function textOf(node: ReactNode): string {
 }
 
 /** Text-only counterpart of SpoolPicker, sharing its portal and modal registration. */
-export function Select({ value, onValueChange, children, renderOption, disabled, className = '', onKeyDown, onClick, onBlur, ...props }: Props) {
+export function Select({ value, onValueChange, children, renderOption, popupMinWidth, disabled, className = '', onKeyDown, onClick, onBlur, ...props }: Props) {
   const options: Option[] = Children.toArray(children).flatMap(child => {
     if (!isValidElement<{ value: string | number; children: ReactNode; disabled?: boolean }>(child)) return [];
     return [{ value: String(child.props.value), text: textOf(child.props.children), disabled: !!child.props.disabled }];
@@ -27,7 +29,7 @@ export function Select({ value, onValueChange, children, renderOption, disabled,
   const search = useRef({ text: '', time: 0 });
   const button = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setOpen(false), []);
-  const { popupRef, style } = useAnchoredPopup<HTMLButtonElement, HTMLUListElement>(button, open, close, 0, false);
+  const { popupRef, style } = useAnchoredPopup<HTMLButtonElement, HTMLUListElement>(button, open, close, popupMinWidth ?? 0, false, popupMinWidth === undefined ? Infinity : 352);
   const selected = options.findIndex(option => option.value === String(value));
   const enabled = options.map((option, index) => option.disabled ? -1 : index).filter(index => index >= 0);
   const activeIndex = enabled.includes(active) ? active : (enabled[0] ?? -1);
