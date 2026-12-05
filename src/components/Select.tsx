@@ -7,6 +7,7 @@ interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value' | 
   onValueChange: (value: string) => void;
   /** Declarative option children; never mounted as native controls. */
   children: ReactNode;
+  renderOption?: (value: string, text: string) => ReactNode;
 }
 interface Option { value: string; text: string; disabled: boolean }
 function textOf(node: ReactNode): string {
@@ -14,7 +15,7 @@ function textOf(node: ReactNode): string {
 }
 
 /** Text-only counterpart of SpoolPicker, sharing its portal and modal registration. */
-export function Select({ value, onValueChange, children, disabled, className = '', onKeyDown, onClick, onBlur, ...props }: Props) {
+export function Select({ value, onValueChange, children, renderOption, disabled, className = '', onKeyDown, onClick, onBlur, ...props }: Props) {
   const options: Option[] = Children.toArray(children).flatMap(child => {
     if (!isValidElement<{ value: string | number; children: ReactNode; disabled?: boolean }>(child)) return [];
     return [{ value: String(child.props.value), text: textOf(child.props.children), disabled: !!child.props.disabled }];
@@ -108,10 +109,11 @@ export function Select({ value, onValueChange, children, disabled, className = '
       className="z-[110] rounded-md border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] shadow-[var(--shadow)] py-1"
       onMouseDown={event => event.preventDefault()}>
       {options.map((option, index) => <li key={option.value} id={`${uid}-option-${index}`} role="option"
+        aria-label={renderOption ? option.text : undefined}
         aria-selected={index === selected} aria-disabled={option.disabled || undefined} data-value={option.value}
         onMouseMove={() => { if (!option.disabled) setActive(index); }} onClick={() => choose(index)}
         className={`px-2 py-1.5 text-small break-words ${option.disabled ? 'opacity-50' : 'cursor-pointer'} ${index === activeIndex ? 'bg-[var(--panel-2)]' : ''}`}>
-        {option.text}
+        {renderOption ? renderOption(option.value, option.text) : option.text}
       </li>)}
     </ul>, document.body)}
   </>;

@@ -312,6 +312,17 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
   outline-offset: 2px;
   box-shadow: 0 0 0 2px var(--panel);
 }
+/* Comfort actions share rows so metadata retains the remaining panel height. */
+.model-panel-comfort > .model-panel-actions { flex-direction: row; flex-wrap: wrap; padding-top: 10px; padding-bottom: 10px; }
+.model-panel-comfort > .model-panel-actions > button {
+  flex: 1 1 calc(50% - 4px);
+  min-width: 0;
+  height: auto;
+  min-height: 36px;
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+}
+.model-panel-comfort > .model-panel-actions > :not(button) { flex: 1 1 100%; min-width: 0; }
 /* At low window heights the actions scroll with the details instead of consuming the viewport. */
 @media (max-height: 800px) {
   .model-panel-comfort { overflow-y: auto; overflow-x: hidden; }

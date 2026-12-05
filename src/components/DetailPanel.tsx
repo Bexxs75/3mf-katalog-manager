@@ -595,7 +595,7 @@ export function DetailPanel({
           : <CompanionSection key={model.id} fileId={model.id} variant="comfort" />}
       </div>
 
-      <div className="flex-none px-[18px] py-4 border-t border-[var(--line)] bg-[var(--panel-2)] flex flex-col gap-2">
+      <div className="model-panel-actions flex-none px-[18px] py-4 border-t border-[var(--line)] bg-[var(--panel-2)] flex flex-col gap-2">
         {slicerError && (
           <div className="text-[var(--accent)] break-words" style={{ fontSize: 'var(--font-size-meta)' }}>
             {t('slicerLaunchError')} <ErrorText error={slicerError} />
