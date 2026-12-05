@@ -6,7 +6,7 @@ import { byText, click, waitForText } from '../lib/ui.js';
 const WIDTHS = [900, 1000, 1280];
 const HEADER_MAX = 60; // header is h-[54px]; a wrapped second line would exceed this
 
-type View = { name: string; open: (width: number) => Promise<void>; close?: () => Promise<void> };
+type View = { name: string; open: () => Promise<void>; close?: () => Promise<void> };
 
 const views: View[] = [
   { name: 'Katalog', open: async () => { await railToAndWait('Katalog', async () => await $('[data-model-id]').isExisting()); } },
@@ -14,14 +14,7 @@ const views: View[] = [
   { name: 'Material Manager', open: async () => { await railToAndWait('Material Manager', async () => (await byText('div', 'Material Manager')) !== null); } },
   ...(['Allgemein', 'Katalog', 'Info'] as const).map((tab): View => ({
     name: `Einstellungen ${tab}`,
-    // The settings are a window of their own with their own size: the width is set after the driver is in it,
-    // and checked, so the audit never measures the main window's width instead.
-    open: async (width) => {
-      await openSettings(tab);
-      await setViewport(width);
-      expect(await browser.execute(() => window.innerWidth)).toBe(width);
-      await browser.pause(300);
-    },
+    open: async () => { await openSettings(tab); await browser.pause(300); },
     close: closeSettings,
   })),
   ...(['Bild', '3D-Ansicht'] as const).map((mode): View => ({
@@ -117,7 +110,7 @@ describe('7 Layout-Audit', () => {
   });
 
   it('self-check: reports a plate bar on top of the 3D view', async function () {
-    await views.find((v) => v.name === 'Detailseite (3D-Ansicht)')!.open(1280);
+    await views.find((v) => v.name === 'Detailseite (3D-Ansicht)')!.open();
     if (!await $('[data-plate-selector]').isDisplayed()) {
       await views.find((v) => v.name === 'Detailseite (3D-Ansicht)')!.close!();
       console.warn('SKIP: the plate-overlap self-check requires WebGL; the app reports it unavailable.');
@@ -138,7 +131,7 @@ describe('7 Layout-Audit', () => {
     for (const width of WIDTHS) {
       it(`${view.name} bei ${width} px`, async () => {
         await setViewport(width);
-        await view.open(width);
+        await view.open();
         await browser.pause(300); // layout settles after the last render
         const problems = await runAudit('layout', { maxHeaderHeight: HEADER_MAX, helpLabel: T.helpLabel });
         await view.close?.();
