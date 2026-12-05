@@ -435,3 +435,37 @@ describe('a window opened later continues the clock of the one that stayed', () 
     expect(uiSettings.getItem('3mf-katalog-theme')).toBe('slate');
   });
 });
+
+describe('the start of a window against a busy backend', () => {
+  it('keeps an announcement that arrives while the snapshot is being read, and orders it by its clock', async () => {
+    peer.handlers.clear();
+    let answer!: (value: unknown) => void;
+    backend.invoke.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; })).mockResolvedValue(undefined);
+    const starting = initializeUiSettings();
+    await vi.waitFor(() => expect(peer.handlers.has('settings-changed')).toBe(true));
+    // Announced after the backend read its table, before the answer arrived here.
+    peer.handlers.get('settings-changed')!({ payload: { source: 'settings', kind: 'ui', key: '3mf-katalog-theme', value: 'light', rev: 6 } });
+    answer(snapshot({ '3mf-katalog-theme': 'dark' }, true, { '3mf-katalog-theme': [5, 'settings'] }));
+    await starting;
+    expect(uiSettings.getItem('3mf-katalog-theme')).toBe('light');
+  });
+
+  it('sends writes without a clock while the snapshot failed, and shows what is stored when the backend refuses one', async () => {
+    peer.handlers.clear();
+    backend.invoke.mockRejectedValueOnce({ message: 'uiSettingsUnavailable', expected: true })
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(snapshot({ '3mf-katalog-theme': 'dark' }, true, { '3mf-katalog-theme': [20, 'settings'] }));
+    await initializeUiSettings();
+    uiSettings.setItem('3mf-katalog-theme', 'light');
+    await flushUiSettings();
+    expect(backend.invoke).toHaveBeenCalledWith('set_ui_setting', { key: '3mf-katalog-theme', value: 'light' });
+    // Later the snapshot is read again and a versioned write is refused as stale: the stored value is shown.
+    backend.invoke.mockReset();
+    backend.invoke.mockResolvedValueOnce(snapshot({}, true, { '3mf-katalog-theme': [20, 'settings'] })).mockResolvedValueOnce(false)
+      .mockResolvedValue(snapshot({ '3mf-katalog-theme': 'dark' }, true, { '3mf-katalog-theme': [20, 'settings'] }));
+    await reloadUiSettings();
+    uiSettings.setItem('3mf-katalog-theme', 'slate');
+    await flushUiSettings();
+    await vi.waitFor(() => expect(uiSettings.getItem('3mf-katalog-theme')).toBe('dark'));
+  });
+});

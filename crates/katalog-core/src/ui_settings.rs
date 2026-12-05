@@ -219,25 +219,35 @@ pub fn get_readonly(dir: &Path) -> Result<Settings, ErrorCode> {
 /// Who made the latest accepted change of a key, as `(clock, window)`; kept for the life of the process.
 /// The two windows order their changes with a logical clock; the backend refuses to let an older change
 /// overwrite a newer one, whatever order the writes arrive in, and hands the table to a new window.
-static REVISIONS: Mutex<BTreeMap<String, (u64, String)>> = Mutex::new(BTreeMap::new());
+pub type Revisions = BTreeMap<String, (u64, String)>;
+static REVISIONS: Mutex<Revisions> = Mutex::new(BTreeMap::new());
 
-pub fn revisions() -> BTreeMap<String, (u64, String)> {
+pub fn revisions() -> Revisions {
     REVISIONS.lock().map(|r| r.clone()).unwrap_or_default()
 }
 
+/// The preferences and the table of clocks read together under the lock that `set_ordered` writes under, so a
+/// snapshot never pairs an old value with a newer clock.
+pub fn snapshot(dir: &Path) -> Result<(Settings, Revisions), ErrorCode> {
+    let _guard = LOCK.lock().map_err(|_| ErrorCode::UiSettingsUnavailable)?;
+    let settings = read(dir, true)?;
+    let table = REVISIONS.lock().map_err(|_| ErrorCode::UiSettingsUnavailable)?.clone();
+    Ok((settings, table))
+}
+
 /// `set` for a change that carries its clock: an older change (lower clock, or equal clock and lower window
-/// name) than the one stored is ignored; the call still succeeds.
-pub fn set_ordered(dir: &Path, key: String, value: Option<String>, revision: Option<(u64, String)>) -> Result<(), ErrorCode> {
-    let Some(revision) = revision else { return set(dir, key, value) };
+/// name) than the one stored is ignored and `false` is returned ("not applied"; the caller reads the current value).
+pub fn set_ordered(dir: &Path, key: String, value: Option<String>, revision: Option<(u64, String)>) -> Result<bool, ErrorCode> {
+    let Some(revision) = revision else { return set(dir, key, value).map(|()| true) };
     // Check, write and record under one lock, so two racing writes cannot swap.
     let _guard = LOCK.lock().map_err(|_| ErrorCode::UiSettingsUnavailable)?;
     let mut table = REVISIONS.lock().map_err(|_| ErrorCode::UiSettingsUnavailable)?;
     if table.get(&key).is_some_and(|stored| *stored > revision) {
-        return Ok(());
+        return Ok(false);
     }
     set_locked(dir, key.clone(), value)?;
     table.insert(key, revision);
-    Ok(())
+    Ok(true)
 }
 
 pub fn set(dir: &Path, key: String, value: Option<String>) -> Result<(), ErrorCode> {
@@ -337,8 +347,11 @@ mod tests {
         let read = |d: &Path| get(d).unwrap().values.get("3mf-katalog-theme").cloned();
         // Clock 2 is stored first, clock 1 arrives last (the reverse of their order).
         set_ordered(&dir, key(), Some("dark".into()), Some((2, "settings".into()))).unwrap();
-        set_ordered(&dir, key(), Some("light".into()), Some((1, "main".into()))).unwrap();
+        assert!(!set_ordered(&dir, key(), Some("light".into()), Some((1, "main".into()))).unwrap());
         assert_eq!(read(&dir).as_deref(), Some("dark"));
+        let (settings, table) = snapshot(&dir).unwrap();
+        assert_eq!(settings.values.get("3mf-katalog-theme").map(String::as_str), Some("dark"));
+        assert_eq!(table.get(&key()), Some(&(2, "settings".to_string())));
         assert_eq!(revisions().get(&key()), Some(&(2, "settings".to_string())));
         // An equal clock is decided by the window name, the same way the windows decide it.
         set_ordered(&dir, key(), Some("slate".into()), Some((2, "main".into()))).unwrap();

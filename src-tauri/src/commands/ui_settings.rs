@@ -27,8 +27,8 @@ pub struct UiSettingsSnapshot {
 #[tauri::command]
 pub async fn get_ui_settings(state: State<'_, AppState>) -> CmdResult<UiSettingsSnapshot> {
     run(state, |dir| {
-        let settings = ui_settings::get(&dir)?;
-        Ok(UiSettingsSnapshot { settings, revisions: ui_settings::revisions() })
+        let (settings, revisions) = ui_settings::snapshot(&dir)?;
+        Ok(UiSettingsSnapshot { settings, revisions })
     }).await
 }
 #[tauri::command]
@@ -38,7 +38,7 @@ pub async fn set_ui_setting(
     value: Option<String>,
     rev: Option<u64>,
     source: Option<String>,
-) -> CmdResult<()> {
+) -> CmdResult<bool> {
     let revision = rev.zip(source);
     run(state, move |dir| ui_settings::set_ordered(&dir, key, value, revision)).await
 }

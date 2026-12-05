@@ -64,6 +64,7 @@ function acceptSettings(settings: Settings, authoritative = settings.migrated_fr
   values = { ...settings.values };
   // Continue the order of the window that stayed: a settings window opened later starts from the backend's table,
   // not from zero, so its changes are never older than changes the main window made before it opened.
+  snapshotOk = true;
   stamps.clear();
   for (const [key, entry] of Object.entries(settings.revisions ?? {})) {
     if (Array.isArray(entry) && typeof entry[0] === 'number' && typeof entry[1] === 'string') {
@@ -108,6 +109,24 @@ function legacyValues(): Record<string, string> {
   return result;
 }
 
+// Whether the backend's snapshot (values and clocks) was read; until it was, writes carry no clock, so the backend
+// takes them as they come (last writer wins) instead of refusing them against a clock this window never saw.
+let snapshotOk = false;
+// What the other window announced while the snapshot was being read: replayed afterwards, ordered by clock.
+const buffered: { key: string; value: string | null; rev?: number; source: string }[] = [];
+/** The two windows keep one set of preferences: what the other one changes arrives here as an event. Subscribes before the snapshot is read. */
+async function listenPeer() {
+  try {
+    const { listen } = await import('./events');
+    detachPeer = await listen(SETTINGS_EVENTS.changed, event => {
+      const change = event.payload;
+      if (!isSettingsChange(change) || change.kind !== 'ui' || change.source === currentWindowLabel()) return;
+      if (ready) adopt(change.key, change.value, change.rev, change.source);
+      else buffered.push({ key: change.key, value: change.value, rev: change.rev, source: change.source });
+    });
+  } catch (cause) { console.warn('[ui-settings] listening for the other window failed:', cause); }
+}
+
 /** Called before mounting the catalog so hook initializers see the backend snapshot. */
 export function initializeUiSettings(): Promise<void> {
   if (!isDesktopUiSettings()) return Promise.resolve();
@@ -120,6 +139,7 @@ export function initializeUiSettings(): Promise<void> {
   const fallback = legacyValues();
   initialization = (async () => {
     const startedAt = Date.now();
+    await listenPeer();
     try {
       let settings = await withDeadline(invoke<Settings>('get_ui_settings'), 3000);
       if (settings.schema_version === 1 && !settings.migrated_from_webview) settings = await withDeadline(invoke<Settings>('migrate_ui_settings', { values: migrationValues(fallback) }), Math.max(0, 3000 - (Date.now() - startedAt)));
@@ -139,6 +159,7 @@ export function initializeUiSettings(): Promise<void> {
     schedule();
     pending.clear();
     attachLifecycle();
+    for (const item of buffered.splice(0)) adopt(item.key, item.value, item.rev, item.source);
     notify();
   })();
   return initialization;
@@ -213,8 +234,10 @@ export async function flushUiSettings() {
       queued.delete(key);
       inFlightKey = key;
       try {
-        const stamp = stamps.get(key);
-        await invoke<void>('set_ui_setting', stamp ? { key, value, rev: stamp.rev, source: stamp.source } : { key, value });
+        const stamp = snapshotOk ? stamps.get(key) : undefined;
+        const applied = await invoke<boolean | void>('set_ui_setting', stamp ? { key, value, rev: stamp.rev, source: stamp.source } : { key, value });
+        // The backend holds a newer change than this one (the other window's): show what is stored instead.
+        if (applied === false) void reloadUiSettings().catch(failed);
         failureEpisode = false;
       } catch (cause) { failed(cause); }
       inFlightKey = undefined;
@@ -247,11 +270,6 @@ function attachLifecycle() {
   window.addEventListener('pagehide', leaving);
   document.addEventListener('visibilitychange', visibilityChanged);
   if (import.meta.env.VITE_TARGET !== 'web' && '__TAURI_INTERNALS__' in window) {
-    // The two windows keep one set of preferences: what the other one changes arrives here as an event.
-    void import('./events').then(({ listen }) => listen(SETTINGS_EVENTS.changed, event => {
-      const change = event.payload;
-      if (isSettingsChange(change) && change.kind === 'ui' && change.source !== currentWindowLabel()) adopt(change.key, change.value, change.rev, change.source);
-    })).then(stop => { detachPeer = stop; }).catch(error => console.warn('[ui-settings] listening for the other window failed:', error));
     // The settings window decides about its own closing (it may ask a question first), and it never hides in the tray.
     if (currentWindowLabel() === 'settings') return;
     void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
@@ -301,6 +319,8 @@ export function resetUiSettings() {
   queued.clear();
   adoptedWhileWriting.clear();
   stamps.clear();
+  buffered.length = 0;
+  snapshotOk = false;
   clock = 0;
   inFlightKey = undefined;
   clearTimeout(timer);
