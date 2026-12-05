@@ -14,7 +14,7 @@ vi.mock('./events', () => ({
 }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: async () => () => {} }) }));
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
-const snapshot = (values: Record<string, string>, migrated = true) => ({ schema_version: 1, migrated_from_webview: migrated, values });
+const snapshot = (values: Record<string, string>, migrated = true, revisions?: Record<string, [number, string]>) => ({ schema_version: 1, migrated_from_webview: migrated, values, ...(revisions ? { revisions } : {}) });
 beforeEach(() => { vi.stubGlobal('__TAURI_INTERNALS__', {}); localStorage.clear(); sessionStorage.clear(); backend.invoke.mockReset(); });
 
 it('loads once and migrates all namespaced legacy values in one call without deleting them', async () => {
@@ -67,9 +67,9 @@ it('serializes writes, continues after rejection, and sends removals explicitly'
   uiSettings.removeItem('3mf-katalog-theme');
   await flushUiSettings();
   expect(backend.invoke.mock.calls.slice(1)).toEqual([
-    ['set_ui_setting', { key: '3mf-katalog-theme', value: 'dark' }],
-    ['set_ui_setting', { key: '3mf-katalog-theme', value: 'white' }],
-    ['set_ui_setting', { key: '3mf-katalog-theme', value: null }],
+    ['set_ui_setting', { key: '3mf-katalog-theme', value: 'dark', rev: expect.any(Number), source: 'main' }],
+    ['set_ui_setting', { key: '3mf-katalog-theme', value: 'white', rev: expect.any(Number), source: 'main' }],
+    ['set_ui_setting', { key: '3mf-katalog-theme', value: null, rev: expect.any(Number), source: 'main' }],
   ]);
   expect(uiSettings.getItem('3mf-katalog-theme')).toBeNull();
 });
@@ -157,12 +157,12 @@ it('debounces rapid updates, skips unchanged values, and flushes on page departu
     await vi.advanceTimersByTimeAsync(299);
     expect(backend.invoke).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
-    expect(backend.invoke).toHaveBeenLastCalledWith('set_ui_setting', { key: '3mf-katalog-sidebar-width', value: '299' });
+    expect(backend.invoke).toHaveBeenLastCalledWith('set_ui_setting', { key: '3mf-katalog-sidebar-width', value: '299', rev: expect.any(Number), source: 'main' });
     expect(backend.invoke).toHaveBeenCalledTimes(2);
     uiSettings.setItem('3mf-katalog-sidebar-width', '310');
     window.dispatchEvent(new Event('pagehide'));
     await flushUiSettings();
-    expect(backend.invoke).toHaveBeenLastCalledWith('set_ui_setting', { key: '3mf-katalog-sidebar-width', value: '310' });
+    expect(backend.invoke).toHaveBeenLastCalledWith('set_ui_setting', { key: '3mf-katalog-sidebar-width', value: '310', rev: expect.any(Number), source: 'main' });
   } finally { vi.useRealTimers(); }
 });
 
@@ -195,7 +195,7 @@ it('sends final user intent even when it matches a stale startup snapshot', asyn
   uiSettings.setItem('3mf-katalog-theme', 'dark');
   uiSettings.setItem('3mf-katalog-theme', 'light');
   await flushUiSettings();
-  expect(backend.invoke).toHaveBeenLastCalledWith('set_ui_setting', { key: '3mf-katalog-theme', value: 'light' });
+  expect(backend.invoke).toHaveBeenLastCalledWith('set_ui_setting', { key: '3mf-katalog-theme', value: 'light', rev: expect.any(Number), source: 'main' });
 });
 
 it('migrates folder lists above 64 KiB within the dedicated limit', async () => {
@@ -355,17 +355,17 @@ describe('a change from the other window against a write of this one', () => {
       expect(writes('3mf-katalog-theme')).toEqual(['slate']);
     });
 
-    it('writes the winner again when its own, losing write had already been stored', async () => {
+    it('sends the clock of each write, so the backend can keep the newer change whatever order the writes arrive in', async () => {
       backend.invoke.mockResolvedValueOnce(snapshot({})).mockResolvedValue(undefined);
       await initializeUiSettings();
       await vi.waitFor(() => expect(peer.handlers.has('settings-changed')).toBe(true));
       uiSettings.setItem('3mf-katalog-theme', 'dark');
       await flushUiSettings();
-      expect(writes('3mf-katalog-theme')).toEqual(['dark']);
-      peerChange('3mf-katalog-theme', 'light', 1);
+      expect(backend.invoke).toHaveBeenCalledWith('set_ui_setting', { key: '3mf-katalog-theme', value: 'dark', rev: 1, source: 'main' });
+      // A value adopted while the own write was on its way is written with the clock of the adopted change.
+      peerChange('3mf-katalog-theme', 'light', 2);
       await flushUiSettings();
-      expect(uiSettings.getItem('3mf-katalog-theme')).toBe('light');
-      expect(writes('3mf-katalog-theme')).toEqual(['dark', 'light']);
+      expect(writes('3mf-katalog-theme')).toEqual(['dark']);
     });
 
     it('does not write again when the other window simply changed it later', async () => {
@@ -411,5 +411,27 @@ describe('a change from the other window against a write of this one', () => {
     await flushing;
     await flushUiSettings();
     expect(writes('3mf-katalog-theme')).toEqual(['dark', 'slate']);
+  });
+});
+
+describe('a window opened later continues the clock of the one that stayed', () => {
+  it('starts from the backend table, so its first change is newer than the earlier change of the other window', async () => {
+    backend.invoke.mockResolvedValueOnce(snapshot({ '3mf-katalog-theme': 'dark' }, true, { '3mf-katalog-theme': [5, 'main'] })).mockResolvedValue(undefined);
+    await initializeUiSettings();
+    uiSettings.setItem('3mf-katalog-theme', 'light');
+    await flushUiSettings();
+    expect(backend.invoke).toHaveBeenCalledWith('set_ui_setting', { key: '3mf-katalog-theme', value: 'light', rev: 6, source: 'main' });
+  });
+
+  it('adopts an announcement of the stayed window that is newer than the table it started from', async () => {
+    peer.handlers.clear();
+    backend.invoke.mockResolvedValueOnce(snapshot({}, true, { '3mf-katalog-theme': [5, 'settings'] })).mockResolvedValue(undefined);
+    await initializeUiSettings();
+    await vi.waitFor(() => expect(peer.handlers.has('settings-changed')).toBe(true));
+    peer.handlers.get('settings-changed')!({ payload: { source: 'settings', kind: 'ui', key: '3mf-katalog-theme', value: 'slate', rev: 7 } });
+    expect(uiSettings.getItem('3mf-katalog-theme')).toBe('slate');
+    // An announcement older than the table is not taken.
+    peer.handlers.get('settings-changed')!({ payload: { source: 'settings', kind: 'ui', key: '3mf-katalog-theme', value: 'dark', rev: 3 } });
+    expect(uiSettings.getItem('3mf-katalog-theme')).toBe('slate');
   });
 });

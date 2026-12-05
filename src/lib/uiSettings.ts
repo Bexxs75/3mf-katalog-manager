@@ -12,6 +12,8 @@ interface Settings {
   schema_version: number;
   migrated_from_webview: boolean;
   values: Record<string, string>;
+  /** The clock of the latest change per key and who made it (see `stamps`); only the desktop backend sends it. */
+  revisions?: Record<string, [number, string]>;
 }
 
 let values: Record<string, string> | null = null;
@@ -60,7 +62,15 @@ function acceptSettings(settings: Settings, authoritative = settings.migrated_fr
     return;
   }
   values = { ...settings.values };
+  // Continue the order of the window that stayed: a settings window opened later starts from the backend's table,
+  // not from zero, so its changes are never older than changes the main window made before it opened.
   stamps.clear();
+  for (const [key, entry] of Object.entries(settings.revisions ?? {})) {
+    if (Array.isArray(entry) && typeof entry[0] === 'number' && typeof entry[1] === 'string') {
+      stamps.set(key, { rev: entry[0], source: entry[1] });
+      clock = Math.max(clock, entry[0]);
+    }
+  }
   failureEpisode = false;
   cacheBootValues(authoritative);
 }
@@ -154,8 +164,8 @@ function announce(key: string, value: string | null, rev: number) {
  * same key the one with the higher clock wins (see `stamps`): a change of this window that is newer, or equal and won on
  * the window name, stays and keeps its write (the other window adopts it the same way); an older one still waiting for
  * its turn is dropped, and one already on its way is followed by a write of the adopted value. An announcement without
- * a clock never overrides a change of this window. Where both windows changed the key at the same time and this
- * window's write had already gone out, the adopted value is written again, so that the stored value is the winner.
+ * a clock never overrides a change of this window. Every write carries its clock and the backend refuses to let an
+ * older change overwrite a newer one, so the stored value is the winner whatever order the writes arrive in.
  */
 function adopt(key: string, value: string | null, rev?: number, source: string = 'main') {
   values ??= legacyValues();
@@ -165,7 +175,6 @@ function adopt(key: string, value: string | null, rev?: number, source: string =
   const ownIsLocal = own?.source === currentWindowLabel();
   if (own && (ownIsLocal ? rev === undefined || beats(own, remote) : rev !== undefined && beats(own, remote))) return;
   stamps.set(key, remote);
-  const rewrite = ownIsLocal && own && rev !== undefined && rev <= own.rev && !queued.has(key) && inFlightKey !== key;
   queued.delete(key);
   pending.delete(key);
   if (inFlightKey === key) adoptedWhileWriting.set(key, value);
@@ -173,7 +182,6 @@ function adopt(key: string, value: string | null, rev?: number, source: string =
   if (value === null) delete values[key]; else values[key] = value;
   if (!backendWritable || bootKeys.has(key)) cache(key, value);
   notify();
-  if (rewrite && backendWritable && ready) { queued.set(key, value); schedule(); }
 }
 function change(key: string, value: string | null) {
   if (!isDesktopUiSettings()) { cache(key, value); notify(); return; }
@@ -205,7 +213,8 @@ export async function flushUiSettings() {
       queued.delete(key);
       inFlightKey = key;
       try {
-        await invoke<void>('set_ui_setting', { key, value });
+        const stamp = stamps.get(key);
+        await invoke<void>('set_ui_setting', stamp ? { key, value, rev: stamp.rev, source: stamp.source } : { key, value });
         failureEpisode = false;
       } catch (cause) { failed(cause); }
       inFlightKey = undefined;
