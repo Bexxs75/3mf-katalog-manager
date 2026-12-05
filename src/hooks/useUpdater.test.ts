@@ -274,4 +274,39 @@ describe('useUpdater', () => {
     expect(result.current.notesError).toEqual({ message: 'no browser available', unexpected: true });
     expect(result.current.phase).not.toBe('error');
   });
+
+  it('channelChanged drops an answer that an earlier channel is still computing and checks again', async () => {
+    let resolveFirst!: (v: api.UpdateInfo) => void;
+    vi.mocked(api.checkAppUpdate).mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+    const { result } = renderHook(() => useUpdater());
+    await waitFor(() => expect(result.current.phase).toBe('checking'));
+    vi.mocked(api.checkAppUpdate).mockResolvedValue(mockInfo({ availableVersion: '0.20.1' }));
+    act(() => result.current.channelChanged());
+    await waitFor(() => expect(result.current.info?.availableVersion).toBe('0.20.1'));
+    // The release candidate found before the switch arrives late and must not replace it.
+    await act(async () => { resolveFirst(mockInfo({ availableVersion: '0.21.0-rc1' })); });
+    expect(result.current.info?.availableVersion).toBe('0.20.1');
+    expect(api.discardAppUpdate).toHaveBeenCalled();
+  });
+
+  it('channelChanged discards a download that finishes after the switch, and offers nothing from it', async () => {
+    vi.mocked(api.checkAppUpdate).mockResolvedValue(mockInfo({ availableVersion: '0.21.0-rc1' }));
+    let finish!: (version: string) => void;
+    vi.mocked(api.downloadAppUpdate).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const { result } = renderHook(() => useUpdater());
+    await waitFor(() => expect(result.current.info?.availableVersion).toBe('0.21.0-rc1'));
+    act(() => result.current.startUpdate());
+    expect(result.current.phase).toBe('downloading');
+    vi.mocked(api.discardAppUpdate).mockClear();
+    vi.mocked(api.checkAppUpdate).mockResolvedValue(mockInfo({ availableVersion: null }));
+    act(() => result.current.channelChanged());
+    await waitFor(() => expect(result.current.phase).toBe('idle'));
+    await act(async () => { finish('0.21.0-rc1'); });
+    expect(result.current.phase).toBe('idle');
+    expect(result.current.info?.availableVersion).toBeNull();
+    // Once at the switch, once for the package that arrived afterwards.
+    expect(api.discardAppUpdate).toHaveBeenCalledTimes(2);
+    act(() => result.current.startUpdate());
+    expect(result.current.phase).toBe('downloading');
+  });
 });

@@ -1,6 +1,7 @@
 import type { AppError } from './errors';
 import type { SortDirection, SortKey } from '../types';
 import type { RereadState } from '../hooks/usePrintDataReread';
+import type { UpdaterMirror } from '../hooks/useUpdater';
 
 /**
  * The messages the main window and the settings window send each other (Tauri events, desktop only).
@@ -34,7 +35,12 @@ export type SettingsChange =
   /** A setting kept by the backend changed; `command` is the command that wrote it. The receiver reads it again. */
   | { source: WindowLabel; kind: 'backend'; command: string };
 
+/** What the settings window asks of the one updater in the main window. */
+export type UpdaterAction = 'updater-check' | 'updater-start' | 'updater-install' | 'updater-retry' | 'updater-later'
+  | 'updater-dismiss' | 'updater-notes' | 'updater-channel-changed';
+
 export type SettingsAction =
+  | { action: UpdaterAction }
   | { action: 'open-printers' | 'open-tips' | 'open-whats-new' | 'open-catalog-setup' | 'open-slicer-inbox'
     | 'scan-catalog-issues' | 'check-source-folders' | 'catalog-reset-done' | 'reload-main'
     | 'print-data-reread-cancel' }
@@ -63,6 +69,8 @@ export interface SettingsMainState {
   /** An import is running: the settings window locks the same buttons the main window locks. */
   importActive: boolean;
   reread: RereadState;
+  /** The one updater lives in the main window; this is what it shows, so both windows agree. */
+  update: UpdaterMirror;
   /** The values the "changed" marks compare against, frozen at the start of the program: `[id, value]`. */
   baseline: [string, unknown][];
 }

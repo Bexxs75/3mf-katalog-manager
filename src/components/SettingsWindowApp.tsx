@@ -7,7 +7,7 @@ import { importSettingsBaseline } from '../lib/settingsSession';
 import { loadView, saveView } from '../lib/viewPreference';
 import { loadBundleCollapse, saveBundleCollapse } from '../lib/bundleCollapsePreference';
 import { loadIncludeSubfolders, saveIncludeSubfolders } from '../lib/subfolderPreference';
-import { SETTINGS_EVENTS, type SettingsAction, type SettingsGoto, type SettingsMainState } from '../lib/settingsEvents';
+import { SETTINGS_EVENTS, type SettingsAction, type SettingsGoto, type UpdaterAction, type SettingsMainState } from '../lib/settingsEvents';
 import { resolveSettingsGoto, type SettingsRequest, type SettingsSectionId } from '../lib/settingsNav';
 import { closeSettingsWindow, setSettingsWindowTitle, getSettingsWindowPrefs, setSettingsWindowPrefs } from '../lib/settingsWindow';
 import { answerPrefs, decideSize, type SizeAnswer, type WindowSize } from '../lib/settingsWindowSize';
@@ -21,7 +21,7 @@ import { useSingleKeyShortcuts } from '../hooks/useSingleKeyShortcuts';
 import { useSlicers } from '../hooks/useSlicers';
 import { useCatalogBaseDir } from '../hooks/useCatalogBaseDir';
 import { useCatalogBackup } from '../hooks/useCatalogBackup';
-import { useUpdater } from '../hooks/useUpdater';
+import { IDLE_UPDATER_MIRROR, type UpdaterMirror, type UpdaterView } from '../hooks/useUpdater';
 import { ImportLockContext } from '../hooks/ImportLockContext';
 import { SettingsRefreshContext } from '../hooks/SettingsRefreshContext';
 import { SlicerReportsContext, useSlicerReports } from '../hooks/SlicerReportsContext';
@@ -35,7 +35,7 @@ const SETTLE_MS = 1500;
 
 const NO_MAIN: SettingsMainState = {
   modelCount: 0, folderCount: 0, cleanupScanning: false, cleanupError: null, sort: 'name', sortDirection: 'asc',
-  importActive: false, reread: IDLE_REREAD_STATE, baseline: [],
+  importActive: false, reread: IDLE_REREAD_STATE, update: IDLE_UPDATER_MIRROR, baseline: [],
 };
 
 const viewport = (): WindowSize => ({ width: Math.round(window.innerWidth), height: Math.round(window.innerHeight) });
@@ -82,6 +82,18 @@ function MirroredPrintDataReread({ state, children }: { state: SettingsMainState
   return <PrintDataRereadContext.Provider value={api}>{children}</PrintDataRereadContext.Provider>;
 }
 
+/** The updater of the main window, shown here: its state comes over, every action goes back (one controller, one download, one channel). */
+function useMirroredUpdater(mirror: UpdaterMirror): UpdaterView {
+  return useMemo<UpdaterView>(() => {
+    const ask = (action: UpdaterAction) => () => { void askMainWindow({ action }, false); };
+    return {
+      ...mirror,
+      checkNow: ask('updater-check'), startUpdate: ask('updater-start'), install: ask('updater-install'), retry: ask('updater-retry'),
+      later: ask('updater-later'), dismiss: ask('updater-dismiss'), openNotes: ask('updater-notes'), channelChanged: ask('updater-channel-changed'),
+    };
+  }, [mirror]);
+}
+
 /** The slicer reports list lives here too, but its inbox dialog is the main window's. */
 function ForwardedSlicerInbox({ children }: { children: ReactNode }) {
   const reports = useSlicerReports();
@@ -103,7 +115,7 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
   const [shortcuts, setShortcuts] = useSingleKeyShortcuts();
   const slicers = useSlicers();
   const { catalogBaseDir } = useCatalogBaseDir();
-  const update = useUpdater();
+  const update = useMirroredUpdater(main.update);
   const backup = useCatalogBackup();
   const view = useSyncExternalStore(subscribeUiSettings, loadView);
   const collapseBundles = useSyncExternalStore(subscribeUiSettings, loadBundleCollapse);

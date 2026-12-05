@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { SettingsWindowHost, type SettingsWindowActions } from './SettingsWindowHost';
 import { IDLE_REREAD_STATE, PrintDataRereadContext } from '../hooks/usePrintDataReread';
+import type { UpdaterView } from '../hooks/useUpdater';
 import { resetSettingsBaseline, captureUiSettingsBaseline } from '../lib/settingsSession';
 
 type Handler = (event: { payload: unknown }) => void;
@@ -26,17 +27,22 @@ function actions(): SettingsWindowActions {
     scanCatalogIssues: vi.fn(), checkSourceFolders: vi.fn(), catalogResetDone: vi.fn(), reload: vi.fn(), setSort: vi.fn(), setSortDirection: vi.fn(),
   };
 }
+const updater = (): UpdaterView => ({
+  currentVersion: '0.20.0', info: null, phase: 'idle', progress: null, error: null, notesError: null, dismissed: false, preview: false,
+  checkNow: vi.fn(), startUpdate: vi.fn(), install: vi.fn(), retry: vi.fn(), later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn(), channelChanged: vi.fn(),
+});
 const reread = { state: IDLE_REREAD_STATE, start: vi.fn(() => 'started' as const), cancel: vi.fn(), dismiss: vi.fn() };
 
-async function setup(overrides: { facts?: typeof facts; onBackendChange?: () => void } = {}) {
+async function setup(overrides: { facts?: typeof facts; onBackendChange?: () => void; update?: UpdaterView } = {}) {
   const run = actions();
+  const update = overrides.update ?? updater();
   const onBackendChange = overrides.onBackendChange ?? vi.fn();
   const element = (f: typeof facts) => (
-    <PrintDataRereadContext.Provider value={reread}><SettingsWindowHost facts={f} actions={run} onBackendChange={onBackendChange} /></PrintDataRereadContext.Provider>
+    <PrintDataRereadContext.Provider value={reread}><SettingsWindowHost facts={f} actions={run} update={update} onBackendChange={onBackendChange} /></PrintDataRereadContext.Provider>
   );
   const view = render(element(overrides.facts ?? facts));
   await act(async () => {});
-  return { run, onBackendChange, rerender: (f: typeof facts) => view.rerender(element(f)) };
+  return { run, update, onBackendChange, rerender: (f: typeof facts) => view.rerender(element(f)) };
 }
 
 beforeEach(() => {
@@ -130,6 +136,30 @@ describe('does what the settings window asks', () => {
     const { run } = await setup();
     for (const bad of [null, 'open-tips', 5, {}, { action: 'format-disk' }, { action: 'constructor' }]) fire('settings-action', bad);
     for (const method of Object.values(run)) expect(method).not.toHaveBeenCalled();
+  });
+});
+
+describe('is the one updater of both windows', () => {
+  it('hands its state over and carries out the updater actions of the settings window', async () => {
+    const { update } = await setup({ update: { ...updater(), phase: 'downloading', progress: { downloaded: 10, total: 1000 } } });
+    fire('settings-ready');
+    expect(states()[0].update).toMatchObject({ phase: 'downloading', currentVersion: '0.20.0', preview: false });
+    const calls = [
+      ['updater-check', 'checkNow'], ['updater-start', 'startUpdate'], ['updater-install', 'install'], ['updater-retry', 'retry'],
+      ['updater-later', 'later'], ['updater-dismiss', 'dismiss'], ['updater-notes', 'openNotes'], ['updater-channel-changed', 'channelChanged'],
+    ] as const;
+    for (const [action, method] of calls) {
+      fire('settings-action', { action });
+      expect(update[method]).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('shows the settings window a running download, so the channel cannot be switched under it', async () => {
+    const { rerender } = await setup({ update: { ...updater(), phase: 'downloading' } });
+    fire('settings-ready');
+    expect(states()[0].update.phase).toBe('downloading');
+    rerender({ ...facts });
+    expect(states()).toHaveLength(1);
   });
 });
 

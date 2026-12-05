@@ -24,7 +24,7 @@ function renderPanel(overrides: Partial<SettingsPanelProps> = {}) {
     onCatalogReset: vi.fn(), onImportCatalog: vi.fn(), onClearCatalogBackupError: vi.fn(), catalogBackupError: null,
     catalogBaseDir: null, onOpenCatalogSetup: vi.fn(),
     update: { currentVersion: '0.20.0', info: null, phase: 'idle', progress: null, error: null, notesError: null, dismissed: false, preview: false,
-      checkNow: vi.fn(), startUpdate: vi.fn(), install: vi.fn(), retry: vi.fn(), later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn() },
+      checkNow: vi.fn(), startUpdate: vi.fn(), install: vi.fn(), retry: vi.fn(), later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn(), channelChanged: vi.fn() },
     ...overrides,
   };
   render(<LanguageProvider><RuntimeEnvironmentProvider value={{ container: false }}><SettingsPanel {...props} /></RuntimeEnvironmentProvider></LanguageProvider>);

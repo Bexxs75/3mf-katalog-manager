@@ -30,7 +30,7 @@ function renderPanel(overrides: Partial<SettingsPanelProps> = {}, container = fa
       currentVersion: '0.15.0', info: null, phase: 'idle', progress: null,
       error: null, notesError: null, dismissed: false, preview: false,
       checkNow: vi.fn(), startUpdate: vi.fn(), install: vi.fn(), retry: vi.fn(),
-      later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn(),
+      later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn(), channelChanged: vi.fn(),
     },
     ...overrides,
   };
@@ -156,7 +156,7 @@ describe('SettingsPanel structure and keyboard', () => {
 
   it('hides the preview-version section in a preview build', () => {
     const view = { currentVersion: '0.15.0', info: null, phase: 'idle', progress: null, error: null, notesError: null, dismissed: false, preview: true,
-      checkNow: vi.fn(), startUpdate: vi.fn(), install: vi.fn(), retry: vi.fn(), later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn() } as unknown as SettingsPanelProps['update'];
+      checkNow: vi.fn(), startUpdate: vi.fn(), install: vi.fn(), retry: vi.fn(), later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn(), channelChanged: vi.fn() } as unknown as SettingsPanelProps['update'];
     renderPanel({ update: view });
     expect(navItem('preRelease')).toBeNull();
     expect(titlesOf('Info')).not.toContain('Vorab-Versionen');
