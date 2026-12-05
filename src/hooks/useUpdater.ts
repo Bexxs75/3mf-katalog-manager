@@ -92,6 +92,10 @@ export function useUpdater(): UpdaterView {
   // Counts channel switches: an answer that belongs to an earlier channel is dropped (a release candidate
   // found or downloaded before the switch to stable must never be offered afterwards).
   const generationRef = useRef(0);
+  // A download asked for while the download of an earlier channel is still running: it starts once that one has ended
+  // and its package is discarded (the backend has one slot for a downloaded update, so two must never overlap).
+  const startAfterStaleRef = useRef(false);
+  const staleDownloadRef = useRef(false);
 
   const checkNow = useCallback(() => {
     if (import.meta.env.VITE_TARGET === 'web' || container) return;
@@ -121,9 +125,19 @@ export function useUpdater(): UpdaterView {
     checkNow();
   }, [checkNow]);
 
+  const startUpdateRef = useRef<() => void>(() => {});
+  const endStale = () => {
+    staleDownloadRef.current = false;
+    downloadBusyRef.current = false;
+    if (startAfterStaleRef.current) { startAfterStaleRef.current = false; startUpdateRef.current(); }
+  };
+
   const startUpdate = useCallback(() => {
     if (import.meta.env.VITE_TARGET === 'web' || container) return;
-    if (downloadBusyRef.current) return;
+    if (downloadBusyRef.current) {
+      if (staleDownloadRef.current) startAfterStaleRef.current = true;
+      return;
+    }
     downloadBusyRef.current = true;
     const generation = generationRef.current;
     setError(null);
@@ -135,8 +149,11 @@ export function useUpdater(): UpdaterView {
       .downloadAppUpdate((p) => { if (generation === generationRef.current) setProgress(p); })
       .then((version) => {
         if (generation !== generationRef.current) {
-          // The channel changed while this was downloading: the package is from the old channel.
-          api.discardAppUpdate().catch((e) => console.warn('[updater] could not discard the stale update:', e));
+          // The channel changed while this was downloading: the package is from the old channel. The download
+          // counts as running until it is discarded, so a download of the new channel cannot be overwritten by it.
+          api.discardAppUpdate()
+            .catch((e) => console.warn('[updater] could not discard the stale update:', e))
+            .finally(endStale);
           return;
         }
         downloadBusyRef.current = false;
@@ -150,13 +167,14 @@ export function useUpdater(): UpdaterView {
         setPhase('ready');
       })
       .catch((e) => {
-        if (generation !== generationRef.current) return;
+        if (generation !== generationRef.current) { endStale(); return; }
         downloadBusyRef.current = false;
         setError(toAppError(e));
         setFailedStep('download');
         setPhase('error');
       });
   }, [container]);
+  startUpdateRef.current = startUpdate;
 
   const install = useCallback(() => {
     if (import.meta.env.VITE_TARGET === 'web' || container) return;
@@ -209,7 +227,8 @@ export function useUpdater(): UpdaterView {
   const channelChanged = useCallback(() => {
     if (import.meta.env.VITE_TARGET === 'web' || container) return;
     generationRef.current += 1;
-    downloadBusyRef.current = false;
+    // A download of the earlier channel keeps the busy lock until it has ended and been discarded.
+    if (downloadBusyRef.current) staleDownloadRef.current = true;
     phaseRef.current = 'idle';
     api.discardAppUpdate().catch((e) => console.warn('[updater] could not discard the pending update:', e));
     setInfo(null);
