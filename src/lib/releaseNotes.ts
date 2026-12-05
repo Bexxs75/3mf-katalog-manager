@@ -28,7 +28,12 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Settings window: the change counter starts at 0 on every opening, the title follows the language, and sizes and positions behave correctly on narrow windows and on Windows and macOS.",
           "Printer sync (Moonraker): a print that ran longer than 48 hours before connecting is taken over after it ends.",
           "Right-click menu: the \"Move to trash?\" question no longer cuts off its buttons in English, Spanish and French.",
-          "Disk sync: the highlight of new files appears at once and the button keeps its width while running."
+          "Disk sync: the highlight of new files appears at once and the button keeps its width while running.",
+          "Settings: the main window and the settings window share one update check, and switching the update channel no longer leaves a download of the old channel ready to install; changes made in both windows at once are applied in order.",
+          "The settings window opens centered over the main window on every system, and a remembered size that does not fit the screen is replaced by the standard size.",
+          "Creator filter: long names are shortened with a tooltip; side panel in Comfort density: action buttons sit in rows and leave more height to the content.",
+          "Web: removing a whole folder from the catalog can now be undone too, and importing a single model from a removed folder again restores its folders.",
+          "The detail page asks before a click on a collection drops unsaved changes."
         ]
       },
       "de": {
@@ -51,7 +56,12 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Einstellungsfenster: Der Änderungszähler beginnt bei jedem Öffnen bei 0, der Titel folgt der Sprache, Größe und Lage stimmen in schmalen Fenstern sowie unter Windows und macOS.",
           "Druckersynchronisation (Moonraker): Ein Druck, der vor der Verbindung länger als 48 Stunden lief, wird nach seinem Ende übernommen.",
           "Rechtsklickmenü: Die Rückfrage „In den Papierkorb verschieben?“ schneidet ihre Schaltflächen auf Englisch, Spanisch und Französisch nicht mehr ab.",
-          "Abgleich mit der Festplatte: Die Hervorhebung neuer Dateien erscheint sofort, und die Schaltfläche behält beim Lauf ihre Breite."
+          "Abgleich mit der Festplatte: Die Hervorhebung neuer Dateien erscheint sofort, und die Schaltfläche behält beim Lauf ihre Breite.",
+          "Einstellungen: Hauptfenster und Einstellungsfenster teilen sich eine Aktualisierungsprüfung, und ein Kanalwechsel lässt keinen Download des alten Kanals mehr zur Installation stehen; Änderungen in beiden Fenstern gleichzeitig werden geordnet übernommen.",
+          "Das Einstellungsfenster öffnet auf jedem System über dem Hauptfenster zentriert, und eine gemerkte Größe, die nicht auf den Bildschirm passt, wird durch die Standardgröße ersetzt.",
+          "Ersteller-Filter: Lange Namen werden mit Tooltip gekürzt; Seitenpanel in der Dichte „Komfort“: Die Aktionsknöpfe stehen in Reihen und lassen dem Inhalt mehr Höhe.",
+          "Web: Auch das Entfernen eines ganzen Ordners aus dem Katalog lässt sich jetzt rückgängig machen, und der einzelne erneute Import eines Modells aus einem entfernten Ordner stellt dessen Ordner wieder her.",
+          "Die Detailseite fragt nach, bevor ein Klick auf eine Sammlung ungespeicherte Änderungen verwirft."
         ]
       },
       "es": {
@@ -74,7 +84,12 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Ventana de ajustes: el contador de cambios empieza en 0 en cada apertura, el título sigue el idioma, y tamaño y posición se comportan bien en ventanas estrechas y en Windows y macOS.",
           "Sincronización de impresora (Moonraker): una impresión que duró más de 48 horas antes de conectar se incorpora al terminar.",
           "Menú contextual: la pregunta «¿Mover a la papelera?» ya no corta sus botones en inglés, español y francés.",
-          "Comparación con el disco: el resaltado de archivos nuevos aparece al instante y el botón mantiene su anchura durante la ejecución."
+          "Comparación con el disco: el resaltado de archivos nuevos aparece al instante y el botón mantiene su anchura durante la ejecución.",
+          "Ajustes: la ventana principal y la de ajustes comparten una comprobación de actualizaciones, y cambiar de canal ya no deja lista para instalar una descarga del canal anterior; los cambios hechos a la vez en ambas ventanas se aplican en orden.",
+          "La ventana de ajustes se abre centrada sobre la ventana principal en cualquier sistema, y un tamaño recordado que no cabe en la pantalla se sustituye por el tamaño estándar.",
+          "Filtro de creador: los nombres largos se acortan con una descripción emergente; panel lateral en densidad Cómoda: los botones de acción van en filas y dejan más altura al contenido.",
+          "Web: quitar del catálogo una carpeta entera también se puede deshacer, y al importar de nuevo un modelo suelto de una carpeta quitada se restauran sus carpetas.",
+          "La página de detalle pregunta antes de que un clic en una colección descarte cambios sin guardar."
         ]
       },
       "fr": {
@@ -97,7 +112,12 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Fenêtre des réglages : le compteur de modifications repart de 0 à chaque ouverture, le titre suit la langue, et la taille et la position se comportent correctement sur les fenêtres étroites et sous Windows et macOS.",
           "Synchronisation d’imprimante (Moonraker) : une impression qui a duré plus de 48 heures avant la connexion est reprise à sa fin.",
           "Menu contextuel : la question « Déplacer vers la corbeille ? » ne coupe plus ses boutons en anglais, espagnol et français.",
-          "Comparaison avec le disque : la mise en évidence des nouveaux fichiers apparaît aussitôt et le bouton garde sa largeur pendant l’exécution."
+          "Comparaison avec le disque : la mise en évidence des nouveaux fichiers apparaît aussitôt et le bouton garde sa largeur pendant l’exécution.",
+          "Réglages : la fenêtre principale et celle des réglages partagent une seule vérification des mises à jour, et changer de canal ne laisse plus un téléchargement de l’ancien canal prêt à installer ; les modifications faites en même temps dans les deux fenêtres sont appliquées dans l’ordre.",
+          "La fenêtre des réglages s’ouvre centrée sur la fenêtre principale sur tous les systèmes, et une taille mémorisée qui ne tient pas à l’écran est remplacée par la taille standard.",
+          "Filtre créateur : les noms longs sont raccourcis avec une info-bulle ; panneau latéral en densité Confort : les boutons d’action sont en rangées et laissent plus de hauteur au contenu.",
+          "Web : retirer un dossier entier du catalogue peut aussi être annulé, et réimporter seul un modèle d’un dossier retiré rétablit ses dossiers.",
+          "La page de détail demande confirmation avant qu’un clic sur une collection ne perde des modifications non enregistrées."
         ]
       }
     }
