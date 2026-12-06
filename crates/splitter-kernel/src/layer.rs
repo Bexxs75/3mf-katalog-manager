@@ -26,6 +26,8 @@ mod pegs;
 mod rebate;
 #[path = "layer_ribs.rs"]
 mod ribs;
+#[path = "layer_union.rs"]
+mod union;
 
 use std::collections::BTreeMap;
 use std::sync::{
@@ -212,8 +214,8 @@ const THICKNESS_REACH: f64 = 60.0;
 const MAX_LAYER_TIME: Duration = Duration::from_secs(180);
 const MAX_POCKET_DIRECTIONS: usize = 1024;
 const MAX_POCKET_FACES: usize = 32_768;
-const SWEEP_BATCH: usize = 64;
 const MAX_POCKET_TIME: Duration = Duration::from_secs(90);
+const SWEEP_BATCH: usize = 64;
 
 #[derive(Clone, Copy)]
 struct PocketLimits {
@@ -542,6 +544,22 @@ fn tool(
     })
 }
 
+/// Counts of one pocket build; the work, not its duration.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct PocketStats {
+    directions: usize,
+    /// Triangles that were swept: the convex hulls built, one boolean operand each.
+    faces: usize,
+    /// Manifold unions run (batches plus reduction steps plus the final one).
+    unions: usize,
+}
+
+/// One triangle of a clipped colour surface, to be swept along its direction's play profile.
+struct Sweep {
+    corners: [Vec3; 3],
+    direction: usize,
+}
+
 /// Dilation distributes over union: clip/sweep once per direction, not per source triangle.
 /// No hull of a whole colour solid: that would fill its concave gaps and holes.
 fn pocket(
@@ -552,10 +570,34 @@ fn pocket(
     limits: PocketLimits,
     work: &LayerWork<'_>,
 ) -> Result<Manifold, KernelError> {
-    let mut batches = vec![kept.clone()];
-    let mut sweeps = Vec::with_capacity(SWEEP_BATCH);
-    let mut faces = 0;
-    for group in directions {
+    pocket_with(
+        directions,
+        kept,
+        base_surface,
+        cfg,
+        limits,
+        work,
+        union::worker_threads(),
+    )
+    .map(|(pocket, _)| pocket)
+}
+
+fn pocket_with(
+    directions: &[DirectedTool],
+    kept: &Manifold,
+    base_surface: &SurfaceBounds,
+    cfg: &LayerConfig,
+    limits: PocketLimits,
+    work: &LayerWork<'_>,
+    threads: usize,
+) -> Result<(Manifold, PocketStats), KernelError> {
+    let mut stats = PocketStats {
+        directions: directions.len(),
+        ..Default::default()
+    };
+    let mut sweeps: Vec<Sweep> = Vec::new();
+    let mut offsets: Vec<Vec<Vec3>> = Vec::with_capacity(directions.len());
+    for (index, group) in directions.iter().enumerate() {
         let clip = work.eval(kept.intersection(&group.body))?;
         // Simplify only the pocket, never the nominal colour. Manifold's Simplify contract
         // bounds surface movement by tolerance; the profile compensates in every direction.
@@ -576,11 +618,12 @@ fn pocket(
             clip
         };
         work.check()?;
-        let offsets =
+        let group_offsets =
             group
                 .direction
                 .offsets(cfg.lateral_clearance, cfg.depth_clearance, tolerance);
-        let offset_bounds = Bounds::points(&offsets);
+        let offset_bounds = Bounds::points(&group_offsets);
+        offsets.push(group_offsets);
         let piece = from_manifold(&clip, &Default::default())?;
         for t in 0..piece.mesh.triangles.len() {
             work.check()?;
@@ -590,31 +633,63 @@ fn pocket(
             if !base_surface.overlaps(Bounds::points(&corners).swept(offset_bounds)) {
                 continue;
             }
-            faces += 1;
-            if faces > limits.faces {
+            stats.faces += 1;
+            if stats.faces > limits.faces {
                 return Err(KernelError::ResourceLimit("face_limit".into()));
             }
-            let swept: Vec<Vec3> = piece
-                .mesh
-                .corners(t)
-                .iter()
-                .flat_map(|p| offsets.iter().map(move |d| add(*p, *d)))
-                .collect();
-            let sweep = Manifold::hull_pts(&swept);
-            if !sweep.is_empty() && sweep.volume() > 0.0 {
-                sweep.status().map_err(failed)?;
-                sweeps.push(sweep);
-            }
-            if sweeps.len() == SWEEP_BATCH {
-                batches.push(work.union(&sweeps)?.as_original());
-                sweeps.clear();
-            }
+            sweeps.push(Sweep {
+                corners,
+                direction: index,
+            });
         }
     }
-    if !sweeps.is_empty() {
-        batches.push(work.union(&sweeps)?.as_original());
+    // Sweeps of neighbouring triangles overlap each other: union them in spatial batches, whatever
+    // direction they belong to (the union does not care), and independent batches in parallel.
+    let centres: Vec<Vec3> = sweeps
+        .iter()
+        .map(|s| {
+            scale(
+                add(add(s.corners[0], s.corners[1]), s.corners[2]),
+                1.0 / 3.0,
+            )
+        })
+        .collect();
+    let mut order = union::morton_order(&centres);
+    // Batches of one direction share their offsets, so their hulls fit together more cheaply.
+    order.sort_by_key(|&i| sweeps[i].direction);
+    let batches: Vec<Vec<&Sweep>> = order
+        .chunks(SWEEP_BATCH)
+        .map(|chunk| chunk.iter().map(|&i| &sweeps[i]).collect())
+        .collect();
+    let mut level = union::par_map(&batches, threads, |batch| {
+        let mut hulls = Vec::with_capacity(batch.len());
+        for sweep in batch {
+            work.check()?;
+            let swept: Vec<Vec3> = sweep
+                .corners
+                .iter()
+                .flat_map(|p| offsets[sweep.direction].iter().map(move |d| add(*p, *d)))
+                .collect();
+            let hull = Manifold::hull_pts(&swept);
+            if !hull.is_empty() && hull.volume() > 0.0 {
+                hull.status().map_err(failed)?;
+                hulls.push(hull);
+            }
+        }
+        Ok(work.union(&hulls)?.as_original().simplify(0.0))
+    })?;
+    stats.unions += level.len();
+    while level.len() > union::REDUCE_FAN_IN {
+        let groups: Vec<&[Manifold]> = level.chunks(union::REDUCE_FAN_IN).collect();
+        let next = union::par_map(&groups, threads, |group| {
+            Ok(work.union(group)?.as_original().simplify(0.0))
+        })?;
+        stats.unions += next.len();
+        level = next;
     }
-    work.union(&batches)
+    level.insert(0, kept.clone());
+    stats.unions += 1;
+    Ok((work.union(&level)?, stats))
 }
 
 fn finish(
@@ -1213,6 +1288,58 @@ mod tests {
             )
         });
         assert!(matches!(result, Err(KernelError::ResourceLimit(s)) if s == "face_limit"));
+    }
+
+    #[test]
+    fn pocket_unions_are_counted_per_batch_and_do_not_depend_on_the_thread_count() {
+        // Work, not time: the number of hulls follows the swept triangles and the number of
+        // unions stays a small multiple of the batches (no union per triangle).
+        let cancel = AtomicBool::new(false);
+        let build = |threads: usize| {
+            with_layer_work(&cancel, MAX_LAYER_TIME, |work| {
+                let body = Manifold::sphere(10.0, 24);
+                let direction = |normal: Vec3, tangent: Vec3| DirectedTool {
+                    direction: Direction {
+                        normal,
+                        tangent,
+                        angle: 0.0,
+                    },
+                    body: body.clone(),
+                };
+                let everywhere = SurfaceBounds::build(
+                    &mut [Bounds::points(&[[-100.0; 3], [100.0; 3]])],
+                    &|| Ok::<_, KernelError>(()),
+                )
+                .unwrap();
+                pocket_with(
+                    &[
+                        direction([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+                        direction([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+                    ],
+                    &body,
+                    &everywhere,
+                    &LayerConfig {
+                        lateral_clearance: 0.15,
+                        depth_clearance: 0.15,
+                        ..Default::default()
+                    },
+                    PocketLimits::default(),
+                    work,
+                    threads,
+                )
+            })
+            .unwrap()
+        };
+        let (single, stats) = build(1);
+        let (many, many_stats) = build(4);
+        assert_eq!(stats, many_stats);
+        assert_eq!(stats.directions, 2);
+        assert!(stats.faces > 2 * SWEEP_BATCH, "{stats:?}");
+        let batches = stats.faces.div_ceil(SWEEP_BATCH);
+        assert!(stats.unions > batches, "{stats:?}");
+        assert!(stats.unions <= 2 * batches + 2, "{stats:?}");
+        assert!(single.volume() > Manifold::sphere(10.0, 24).volume());
+        assert!((single.volume() - many.volume()).abs() <= 1e-6 * single.volume());
     }
 
     #[test]
