@@ -434,14 +434,19 @@ fn xml_char(c: char) -> bool {
 }
 
 /// Expands the predefined entities and numeric character references. Any other entity is an error.
+/// Raw characters XML 1.0 does not allow (e.g. U+000E) are dropped, the same as the writer drops
+/// them, so that a parsed tree always survives write and parse unchanged.
 pub(crate) fn unescape(raw: &str) -> std::result::Result<Cow<'_, str>, &'static str> {
     if !raw.as_bytes().contains(&b'&') {
-        return Ok(Cow::Borrowed(raw));
+        if raw.chars().all(xml_char) {
+            return Ok(Cow::Borrowed(raw));
+        }
+        return Ok(Cow::Owned(raw.chars().filter(|c| xml_char(*c)).collect()));
     }
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
     while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
+        out.extend(rest[..i].chars().filter(|c| xml_char(*c)));
         rest = &rest[i + 1..];
         let Some(end) = rest.find(';') else {
             return Err("unterminated entity reference");
@@ -469,7 +474,7 @@ pub(crate) fn unescape(raw: &str) -> std::result::Result<Cow<'_, str>, &'static 
             }
         }
     }
-    out.push_str(rest);
+    out.extend(rest.chars().filter(|c| xml_char(*c)));
     Ok(Cow::Owned(out))
 }
 
@@ -866,6 +871,18 @@ mod tests {
 
     fn p(s: &str) -> Result<XmlDocument> {
         parse(s.as_bytes(), "t.xml", &Limits::small())
+    }
+
+    #[test]
+    fn raw_control_characters_are_dropped_and_roundtrip() {
+        // U+000E is not an XML 1.0 character; the writer never emits it, so the parser must not keep it.
+        let d = p("<a a=\"\u{e}x\u{1}\">t\u{b}u</a>").unwrap();
+        assert_eq!(d.root.attr("a"), Some("x"));
+        assert_eq!(d.root.text(), "tu");
+        let again = parse(&write(&d), "t.xml", &Limits::small()).unwrap();
+        assert_eq!(d.root, again.root);
+        let d = p("<a a=\"\u{e}\"/>").unwrap();
+        assert_eq!(d.root.attr("a"), Some(""));
     }
 
     #[test]
