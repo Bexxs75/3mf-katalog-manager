@@ -40,6 +40,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -68,8 +69,10 @@
           "knownCopyCount": 0,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -95,6 +98,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -130,6 +134,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -153,8 +158,10 @@
           "knownCopyCount": 1,
           "notedCopyCount": 1,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -180,6 +187,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -206,6 +214,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -246,6 +255,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }
@@ -273,8 +283,10 @@
           "knownCopyCount": 1,
           "notedCopyCount": 0,
           "removedCount": 0,
+          "removedRoots": [],
           "renamedCount": 0,
-          "renamedIds": []
+          "renamedIds": [],
+          "skippedRoots": []
         }
       }
     },
@@ -321,6 +333,7 @@
           "renamedFiles": [],
           "skippedPaths": [],
           "trashBlockedCount": 0,
+          "unavailableRoots": [],
           "unreachableRoots": []
         }
       }

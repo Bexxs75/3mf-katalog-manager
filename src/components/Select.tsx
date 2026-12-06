@@ -58,6 +58,7 @@ export function Select({ value, onValueChange, children, disabled, className = '
   const vertical = downward
     ? { top: Math.max(8, Math.min(window.innerHeight - 8, rect?.bottom ?? 4) + 4) }
     : { top: undefined, bottom: Math.max(8, window.innerHeight - (rect?.top ?? 12) + 4) };
+  const popupLeft = style ? Math.max(8, Math.min(style.left, window.innerWidth - 8 - style.width)) : 0;
   return <>
     <button {...props} id={triggerId} ref={button} type="button" role="combobox" disabled={disabled}
       aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? `${uid}-list` : undefined}
@@ -104,7 +105,7 @@ export function Select({ value, onValueChange, children, disabled, className = '
     </button>
     {open && style && createPortal(<ul ref={popupRef} id={`${uid}-list`} role="listbox"
       aria-label={props['aria-label']} aria-labelledby={props['aria-label'] ? undefined : triggerId}
-      style={{ ...style, left: Math.max(8, Math.min(style.left, window.innerWidth - 8 - style.width)), ...vertical, maxHeight, overflowY: 'auto' }}
+      style={{ ...style, width: 'max-content', minWidth: style.width, maxWidth: `calc(100vw - ${popupLeft}px - 8px)`, left: popupLeft, ...vertical, maxHeight, overflowY: 'auto' }}
       className="z-[110] rounded-md border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] shadow-[var(--shadow)] py-1"
       onMouseDown={event => event.preventDefault()}>
       {options.map((option, index) => <li key={option.value} id={`${uid}-option-${index}`} role="option"

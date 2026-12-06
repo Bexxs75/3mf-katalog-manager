@@ -90,6 +90,45 @@ describe('BulkActionToolbar', () => {
     expect(props.onClearSelection).not.toHaveBeenCalled();
   });
 
+  it('names the count prominently and says the models go to the trash first', () => {
+    renderToolbar({ confirmBulkDelete: true, selectedCount: 3 });
+    expect(screen.getByTestId('bulk-delete-question')).toHaveTextContent('3 Modelle in den Papierkorb legen?');
+    expect(screen.getByTestId('bulk-delete-count')).toHaveTextContent(/^3$/);
+    expect(screen.getByText(de.bulkDeleteTrashHint)).toBeVisible();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('button', { name: de.modelMenuTrash })).toBeEnabled();
+  });
+
+  it('below 20 models trashing works without an extra confirmation', () => {
+    const { props } = renderToolbar({ confirmBulkDelete: true, selectedCount: 19 });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: de.modelMenuTrash }));
+    expect(props.onBulkDelete).toHaveBeenCalledOnce();
+  });
+
+  it('from 20 models on trashing needs the extra tick', () => {
+    const { props } = renderToolbar({ confirmBulkDelete: true, selectedCount: 20 });
+    const trash = screen.getByRole('button', { name: de.modelMenuTrash });
+    expect(trash).toBeDisabled();
+    fireEvent.click(trash);
+    expect(props.onBulkDelete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 20 Modelle in den Papierkorb legen' }));
+    expect(trash).toBeEnabled();
+    fireEvent.click(trash);
+    expect(props.onBulkDelete).toHaveBeenCalledOnce();
+  });
+
+  it('clears the extra tick when the confirmation closes and opens again', () => {
+    const { view, props } = renderToolbar({ confirmBulkDelete: true, selectedCount: 1250 });
+    const rerender = (ui: Parameters<typeof view.rerender>[0]) => view.rerender(<LanguageProvider>{ui}</LanguageProvider>);
+    expect(screen.getByTestId('bulk-delete-count')).toHaveTextContent('1.250');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 1.250 Modelle in den Papierkorb legen' }));
+    rerender(<BulkActionToolbar {...props} confirmBulkDelete={false} />);
+    rerender(<BulkActionToolbar {...props} confirmBulkDelete />);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByRole('button', { name: de.modelMenuTrash })).toBeDisabled();
+  });
+
   it('cancels remove confirmation without clearing until the next Escape', () => {
     const { props } = renderToolbar();
     clickBulkMore('Aus Katalog entfernen');

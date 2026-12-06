@@ -81,7 +81,7 @@ it('uses theme variables in either theme and fits a long popup above a low ancho
     const list = screen.getByRole('listbox');
     expect(list).toHaveClass('bg-[var(--panel)]', 'text-[var(--ink)]');
     expect(list.className).not.toMatch(/dark:|bg-white|bg-black|text-white|text-black/);
-    expect(Number.parseFloat(list.style.left) + Number.parseFloat(list.style.width)).toBeLessThanOrEqual(window.innerWidth - 8);
+    expect(Number.parseFloat(list.style.left) + Number.parseFloat(list.style.minWidth)).toBeLessThanOrEqual(window.innerWidth - 8);
     expect(list.style.bottom).toBe('72px');
     expect(Number.parseFloat(list.style.maxHeight)).toBeLessThanOrEqual(256);
   } finally { document.documentElement.classList.remove('dark'); }
@@ -100,4 +100,12 @@ it('forwards onBlur and still closes', () => {
   fireEvent.blur(trigger);
   expect(onBlur).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('lets the popup grow past a narrow trigger so labels do not wrap mid-word (#156)', () => {
+  render(<Select aria-label="Filter" value="a" onValueChange={() => {}}><option value="a">Alle</option><option value="b">Kommerziell erlaubt</option></Select>);
+  fireEvent.click(screen.getByRole('combobox'));
+  const list = screen.getByRole('listbox');
+  expect(list.style.width).toBe('max-content');
+  expect(list.style.minWidth).not.toBe('');
 });

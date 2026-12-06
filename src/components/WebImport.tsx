@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { useModalDialog } from '../hooks/useModalDialog';
 import { useFormatCount, useT } from '../i18n/LanguageContext';
 import { useCanUpload } from '../lib/webSession';
-import { importFinished, MODEL_UPLOAD_ACCEPT, reasonKey, WebImportController, type WebImportFile, type WebImportJob, type UploadTextKey } from '../lib/webImport';
+import { importFinished, visibleJobs, MODEL_UPLOAD_ACCEPT, reasonKey, WebImportController, type WebImportFile, type WebImportJob, type UploadTextKey } from '../lib/webImport';
 import './import.css';
 
 interface Props { refreshKey?: number; open: boolean; onClose: () => void; onImported: () => void | Promise<unknown> }
@@ -77,7 +77,7 @@ function WebImportSurface({ controller, open, onClose }: Props & { controller: W
             <button disabled={state.busy} onClick={() => void controller.discard(upload.uploadId)}>{t('webUploadDiscard')}</button>
           </li>)}</ul>
         </section>
-        {state.jobs.length > 0 && <section><h3>{t('webUploadJobs')}</h3><ul>{state.jobs.map(job => <li key={job.jobId} className="py-2">
+        {state.jobs.length > 0 && <section><h3>{t('webUploadJobs')}</h3><ul>{visibleJobs(state.jobs).map(job => <li key={job.jobId} className="py-2">
           <span>{label(job.state)} · {t('webUploadOf').replace('{done}', String(job.done)).replace('{total}', String(job.total))} {job.current}</span>
           {!importFinished(job) ? <><progress className="block w-full" aria-label={t('webUploadImporting')} max={Math.max(1, job.total)} value={job.done} />
             <button disabled={job.state === 'cancelling'} onClick={() => void controller.cancelImport(job.jobId)}>{t('webCancel')}</button></>

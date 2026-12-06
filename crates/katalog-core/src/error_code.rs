@@ -383,6 +383,10 @@ error_codes! {
     ArchiveTypeUnknown => "archiveTypeUnknown",
     OnlyWebAddresses => "onlyWebAddresses",
     LogPreviewExpired => "logPreviewExpired",
+    /// params: what went wrong while writing the backup.
+    RemovalBackupFailed => "removalBackupFailed",
+    /// The catalog database is larger than the restore accepts, so no usable backup can be made.
+    RemovalBackupTooLarge => "removalBackupTooLarge",
     // Startup notice after an update.
     UpdateBackupFolderMissing => "updateBackupFolderMissing",
     // Reading sliced G-code files. The file name never appears in a code or its params.

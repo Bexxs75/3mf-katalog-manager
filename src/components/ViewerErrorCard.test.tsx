@@ -34,7 +34,7 @@ describe('viewer recovery actions', () => {
     render(card({ onRemoveFromCatalog: remove }));
     fireEvent.click(screen.getByRole('button', { name: 'Aus Katalog entfernen' }));
     expect(remove).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog')).toHaveTextContent('Die Datei bleibt unverändert auf der Festplatte.');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Auf der Festplatte bleibt alles unverändert.');
     fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
     expect(remove).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Aus Katalog entfernen' }));

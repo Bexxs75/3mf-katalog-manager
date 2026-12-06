@@ -32,6 +32,70 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Model splitter, colour layers: the thin-wall hint names the bodies and says whether the model itself is that thin or the colour border causes it.
 - Model splitter, separate by colour: sculpted figures whose shells touch along an edge, or that contain inner walls without volume, no longer stop with "The model could not be processed". The shells are separated where they touch (nothing moves) and walls without volume are dropped. Pieces that still cannot be cut stay as they were and print in their main colour, flat colour areas without thickness are left out, and the result says so. A painted model with holes right at the colour borders now gets its own message with the remedy ("Check & repair" first). Every part file now holds only its own part instead of the meshes of all parts.
 
+### Fixed
+
+- Docker web guide (reverse proxy): a host name or port missing from `KATALOG_ALLOWED_HOSTS` is answered with 421 "Host not allowed", not with 403 as the guide said; the troubleshooting section now covers this case.
+
+## [0.19.4] - 2026-11-29
+### Changed
+- Trash (desktop): after "Restore all", entries that could not be restored are listed with the reason (for example "file missing"); for a missing file the note points to "Delete permanently" in the detail panel (which also deletes this entry's companion files in the trash). The note only covers entries that are still in the trash.
+- The folder trash dialog now says that the model count includes the models in subfolders.
+- Docker web guide (reverse proxy): `tls internal` for a LAN-only name in Caddy, and the port belongs in `KATALOG_ALLOWED_HOSTS` when the proxy does not listen on 443.
+### Fixed
+- After "Move to …" or dropping models on a folder, the moved models no longer stay selected (a following "Move to trash" would have taken them along).
+
+## [0.19.3] - 2026-11-29
+
+### Changed
+
+- Docker web guide: the STEP preview section now notes that Docker inside an LXC container (e.g. Proxmox) needs Landlock enabled in the host kernel and not blocked by a seccomp profile; otherwise only the STEP preview stays off.
+- Web server (Docker): with `KATALOG_TRUST_PROXY=1`, the container's own health check no longer triggers the start-up warning "Proxy-Header von 127.0.0.1 ignoriert" (it sends a forwarded-for header from the loopback address itself). Requests from other addresses, and from loopback to other paths, are still reported.
+- Docker web guide (reverse proxy): the host-name variant now sits with step 1 and uses the neutral example name `caddy`; a note explains that the name cannot be resolved for up to 30 seconds when the catalog starts before the proxy (warning in the log, 403 on sign-in; `depends_on` avoids it).
+
+### Fixed
+
+- Web and desktop: after "Sync with disk", the highlight of the newly found files and folders works again. It was blocked by the security policy of the page and is now applied without an inline style element.
+- Web: when an upload is rejected because it exceeds a server limit (too many triangles or vertices, too large unpacked), the message now says so instead of "The file could not be read". The server log also records the parser's reason and the file name (`import` target) for every rejected upload, so a rejected file can be diagnosed. This does not by itself make a rejected file importable: the cause of a Bambu Studio 3MF being rejected is not established yet. This also covers a binary or ASCII STL over the triangle limit and a 3MF whose component nesting is too deep. The standalone server now writes warnings and errors to stderr (`docker compose logs`); before, these log lines went nowhere.
+- The trash question in the context menu uses the singular for one model ("1 Modell" / "1 model") in all four languages.
+- The log message "could not harden file permissions" is no longer filed under `startup`, because it is also raised from the removal and backup paths.
+
+## [0.19.2] - 2026-11-28
+
+### Added
+
+- Web server (Docker): `KATALOG_TRUSTED_PROXIES` accepts host names as well as IP addresses and CIDR ranges, for example a Compose service name. Names are resolved again every 30 seconds, with at most 16 addresses per name; a name that cannot be resolved trusts nothing and is reported with a warning. At start-up the server warns when an entry lies in the loopback range 127.0.0.0/8 (a transposed 127/172). Once per sender address, the log notes that proxy headers from an untrusted address are being ignored. The "Origin not allowed" error text now names KATALOG_TRUST_PROXY and KATALOG_TRUSTED_PROXIES. The Docker web guide (reverse proxy) is extended accordingly.
+- Web: when the interface crashes, the error text is now written to the browser console (F12), and the crash page says so (it used to refer to "the log", but nothing was written).
+
+### Changed
+
+- The tick box from 20 models on now also applies to the trash in the context menu, the folder trash dialog and the web trash.
+- If the catalog is too large for the automatic backup before "Remove from catalog" (database over 256 MiB, which could not be restored), nothing is removed and a notice explains why.
+
+### Fixed
+
+- The clean-up rule for the automatic backups before removal (newest 3) now deletes only exactly the file names it generated itself, never other ZIP files in the folder.
+- Web: if a later block fails when trashing a folder with more than 200 models, the models already moved still get "Undo" and the notice stays visible.
+- In the context menu's trash dialog, the lock during an import had no effect (the button was enabled); it now works.
+
+## [0.19.1] - 2026-11-28
+
+### Added
+
+- Moving models to the trash can be undone: after "Move to trash" (one model, a selection, with the keyboard, from the context menu, or a whole folder) the notice offers "Undo", and Ctrl+Z (Cmd+Z on macOS) does the same. Exactly these models come back to their folders, with tags, collections, bundle, print log and companion files. If some cannot come back, the notice says how many did and why the rest did not; a model whose old name is taken in the meantime comes back under a new name in the desktop app. Works in the web interface as well.
+- The trash of the desktop app has "Restore all", which brings back everything in the trash at once.
+- Before "Remove from catalog" removes 20 or more models at once (models, a selection or a folder), the desktop app now backs up the whole catalog automatically and tells you afterwards where the backup is; it can be restored under Settings → Maintenance. The newest three of these backups are kept. If the backup cannot be written, nothing is removed.
+- Web server (Docker): unknown `KATALOG_*` environment variables, such as a misspelt `KATALOG_TRUSTED_PROXY`, are now reported at start-up with a warning and a suggestion ("Meinst du KATALOG_TRUST_PROXY?"); so are an empty or invalid `KATALOG_TRUST_PROXY` and `KATALOG_TRUSTED_PROXIES` set without `KATALOG_TRUST_PROXY=1`. Before, such names were ignored silently and sign-in behind an HTTPS proxy failed at the Origin check. The server still starts. The Docker web guide has a complete reverse-proxy example with troubleshooting.
+- The disk comparison no longer stops when a catalog folder was deleted or is not connected: the other folders are still compared, and the dialog lists the folder under "Not synced". You can skip it or remove it with its models from the catalog (the models go to the trash; for a folder that merely looks unplugged, such as a USB stick, a second confirmation is needed).
+
+### Changed
+
+- Deleting and removing ask more carefully: the dialogs highlight the number of models, say that models stay in the trash for 7 days, and from 20 models a tick box is required. "Remove from catalog" names what is lost for good (tags, print log, collection memberships) and that the files on disk stay unchanged. Deleting a bundle asks the same way.
+
+### Fixed
+
+- Ctrl+A in a folder selects only the models of that folder, no longer those of its subfolders.
+- Preview images that were missing after removing a model are requested again (at most three tries per image). A verbose log (Settings → Info → Verbose log) records the requests for diagnosis.
+
 ## [0.19.0] - 2026-11-26
 
 ### Added
@@ -997,6 +1061,70 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Modell-Splitter, Bemalen: Ein neues Filament verlängert jetzt alle Filament-Listen eines Bambu-Projekts. Die Kommandozeile von Bambu Studio stürzte bei solchen Dateien ab.
 - Modell-Splitter, Farbschichten: Der Hinweis zu dünnen Wänden nennt die Körper und sagt, ob das Modell selbst so dünn ist oder die Farbgrenze die Ursache ist.
 - Modell-Splitter, nach Farbe trennen: Modellierte Figuren, deren Hüllen sich an einer Kante berühren oder die Innenwände ohne Volumen enthalten, brechen nicht mehr mit „Das Modell konnte nicht verarbeitet werden“ ab. Die Hüllen werden an der Berührung getrennt (nichts verschiebt sich), Wände ohne Volumen entfallen. Was sich trotzdem nicht schneiden lässt, bleibt unverändert und wird in seiner Hauptfarbe gedruckt, flache Farbflächen ohne Dicke werden weggelassen, und das Ergebnis sagt das. Ein bemaltes Modell mit Löchern genau an den Farbgrenzen bekommt jetzt eine eigene Meldung mit Abhilfe (zuerst „Prüfen & reparieren“). Jede Teildatei enthält jetzt nur noch ihr eigenes Teil statt der Netze aller Teile.
+
+### Behoben
+
+- Docker-Web-Anleitung (Reverse-Proxy): Fehlt ein Hostname oder Port in `KATALOG_ALLOWED_HOSTS`, antwortet der Server mit 421 „Host nicht zugelassen“, nicht wie dort beschrieben mit 403; die Fehlersuche nennt diesen Fall jetzt.
+
+## [0.19.4] - 2026-11-29
+### Geändert
+- Papierkorb (Desktop): Nach „Alle wiederherstellen“ werden Einträge, die sich nicht wiederherstellen ließen, mit Grund aufgelistet (zum Beispiel „Datei fehlt“); bei fehlender Datei verweist der Hinweis auf „Endgültig löschen“ im Detailbereich (löscht auch die Begleitdateien dieses Eintrags im Papierkorb). Der Hinweis gilt nur für Einträge, die noch im Papierkorb liegen.
+- Der Ordner-Papierkorb-Dialog nennt jetzt, dass die Modellzahl die Modelle in Unterordnern einschließt.
+- Docker-Web-Anleitung (Reverse-Proxy): `tls internal` für einen reinen LAN-Namen in Caddy, und bei einem Proxy ohne Port 443 gehört der Port in `KATALOG_ALLOWED_HOSTS`.
+### Behoben
+- Nach „Verschieben nach …“ oder dem Ablegen von Modellen auf einem Ordner bleiben die verschobenen Modelle nicht mehr ausgewählt (ein folgendes „In den Papierkorb“ hätte sie mitgenommen).
+
+## [0.19.3] - 2026-11-29
+
+### Geändert
+
+- Docker-Web-Anleitung: Der Abschnitt zur STEP-Vorschau weist darauf hin, dass Docker in einem LXC-Container (z. B. Proxmox) Landlock im Host-Kernel braucht, das von keinem Seccomp-Profil blockiert wird; sonst bleibt nur die STEP-Vorschau aus.
+- Webserver (Docker): Mit `KATALOG_TRUST_PROXY=1` löst der eigene Healthcheck des Containers die Startwarnung „Proxy-Header von 127.0.0.1 ignoriert“ nicht mehr aus (er sendet selbst einen Forwarded-For-Header von der Loopback-Adresse). Anfragen von anderen Adressen und von Loopback an andere Pfade werden weiter gemeldet.
+- Docker-Web-Anleitung (Reverse-Proxy): Die Hostnamen-Variante steht jetzt bei Schritt 1 und nutzt den neutralen Beispielnamen `caddy`; ein Hinweis erklärt, dass der Name bis zu 30 Sekunden nicht auflösbar ist, wenn der Katalog vor dem Proxy startet (Warnung im Log, 403 bei der Anmeldung; `depends_on` vermeidet das).
+
+### Behoben
+
+- Web und Desktop: Nach „Mit Festplatte abgleichen“ funktioniert die Hervorhebung der neu gefundenen Dateien und Ordner wieder. Sie wurde von der Sicherheitsrichtlinie der Seite blockiert und wird jetzt ohne eingebettetes Style-Element gesetzt.
+- Web: Wird ein Upload abgelehnt, weil er ein Serverlimit überschreitet (zu viele Dreiecke oder Punkte, entpackt zu groß), sagt die Meldung das jetzt, statt „Die Datei konnte nicht gelesen werden“. Außerdem protokolliert der Server für jeden abgelehnten Upload den Grund des Parsers und den Dateinamen (Ziel `import`), sodass sich eine abgelehnte Datei diagnostizieren lässt. Das macht eine abgelehnte Datei nicht von selbst importierbar: Die Ursache, warum eine Bambu-Studio-3MF abgelehnt wird, ist noch nicht belegt. Das gilt auch für eine STL über dem Dreiecksbudget und eine 3MF mit zu tiefer Komponenten-Verschachtelung. Der eigenständige Server schreibt Warnungen und Fehler jetzt auf stderr (`docker compose logs`); bisher gingen diese Logzeilen ins Leere.
+- Die Papierkorb-Frage im Kontextmenü verwendet bei einem Modell die Einzahl („1 Modell“) in allen vier Sprachen.
+- Die Logmeldung „could not harden file permissions“ steht nicht mehr unter `startup`, weil sie auch aus dem Entfernen- und Sicherungspfad kommt.
+
+## [0.19.2] - 2026-11-28
+
+### Hinzugefügt
+
+- Webserver (Docker): `KATALOG_TRUSTED_PROXIES` nimmt neben IP-Adressen und CIDR-Bereichen auch Hostnamen an, zum Beispiel einen Compose-Dienstnamen. Namen werden alle 30 Sekunden neu aufgelöst, höchstens 16 Adressen je Name; ein nicht auflösbarer Name vertraut nichts und wird mit einer Warnung gemeldet. Beim Start warnt der Server, wenn ein Eintrag im Loopback-Bereich 127.0.0.0/8 liegt (ein Zahlendreher 127/172). Einmal je Absender-Adresse vermerkt das Log, dass Proxy-Header von einer nicht vertrauten Adresse ignoriert werden. Der Fehlertext „Origin nicht zugelassen“ nennt jetzt KATALOG_TRUST_PROXY und KATALOG_TRUSTED_PROXIES. Die Docker-Web-Anleitung (Reverse-Proxy) ist entsprechend ergänzt.
+- Web: Stürzt die Oberfläche ab, steht der Fehlertext jetzt in der Browser-Konsole (F12), und die Absturzseite sagt das (vorher stand dort „im Protokoll“, aber nichts wurde geschrieben).
+
+### Geändert
+
+- Das Häkchen ab 20 Modellen gilt jetzt auch im Papierkorb des Kontextmenüs, im Ordner-Papierkorb-Dialog und im Web-Papierkorb.
+- Ist der Katalog für die automatische Sicherung vor „Aus Katalog entfernen“ zu groß (Datenbank über 256 MiB, die sich nicht wiederherstellen ließe), wird nichts entfernt, und eine Meldung erklärt es.
+
+### Behoben
+
+- Die Aufräumregel für die automatischen Sicherungen vor dem Entfernen (neueste 3) löscht nur noch genau die selbst erzeugten Dateinamen, nie andere ZIP-Dateien im Ordner.
+- Web: Schlägt beim Papierkorb für einen Ordner mit über 200 Modellen ein späterer Block fehl, bekommen die schon verschobenen Modelle trotzdem „Rückgängig“, und die Meldung bleibt sichtbar.
+- Im Papierkorb-Dialog des Kontextmenüs war die Sperre während eines Imports unwirksam (der Knopf war freigeschaltet); jetzt wirkt sie.
+
+## [0.19.1] - 2026-11-28
+
+### Hinzugefügt
+
+- „In den Papierkorb“ lässt sich rückgängig machen: Nach dem Löschen (ein Modell, eine Auswahl, per Tastatur, über das Kontextmenü oder ein ganzer Ordner) bietet der Hinweis „Rückgängig“ an, und Strg+Z (Cmd+Z unter macOS) tut dasselbe. Genau diese Modelle kommen in ihre Ordner zurück, mit Tags, Sammlungen, Bündel, Druckprotokoll und Begleitdateien. Können nicht alle zurück, nennt der Hinweis, wie viele es geschafft haben und warum der Rest nicht; ein Modell, dessen alter Name inzwischen vergeben ist, kommt in der Desktop-App unter neuem Namen zurück. Funktioniert auch in der Weboberfläche.
+- Der Papierkorb der Desktop-App hat „Alle wiederherstellen“: holt alles auf einmal aus dem Papierkorb zurück.
+- Bevor „Aus Katalog entfernen“ 20 oder mehr Modelle auf einmal entfernt (Modelle, eine Auswahl oder einen Ordner), sichert die Desktop-App jetzt automatisch den ganzen Katalog und nennt danach den Ablageort; einspielen lässt sich die Sicherung unter Einstellungen → Wartung. Die neuesten drei dieser Sicherungen bleiben erhalten. Kann die Sicherung nicht geschrieben werden, wird nichts entfernt.
+- Webserver (Docker): Unbekannte `KATALOG_*`-Umgebungsvariablen, etwa ein falsch geschriebenes `KATALOG_TRUSTED_PROXY`, meldet der Start jetzt mit Warnung und Vorschlag („Meinst du KATALOG_TRUST_PROXY?“); ebenso ein leeres oder ungültiges `KATALOG_TRUST_PROXY` und ein gesetztes `KATALOG_TRUSTED_PROXIES` ohne `KATALOG_TRUST_PROXY=1`. Bisher wurden solche Namen still ignoriert, und hinter einem HTTPS-Proxy scheiterte die Anmeldung an der Origin-Prüfung. Der Server startet weiterhin. Die Docker-Web-Anleitung hat ein vollständiges Reverse-Proxy-Beispiel mit Fehlersuche.
+- Der Festplattenabgleich bricht nicht mehr ab, wenn ein Katalogordner gelöscht wurde oder nicht verbunden ist: Die übrigen Ordner werden weiter verglichen, und der Dialog führt den Ordner unter „Nicht abgeglichen“. Du kannst ihn überspringen oder samt Modellen aus dem Katalog entfernen (die Modelle gehen in den Papierkorb; bei einem Ordner, der nur abgezogen wirkt, etwa einem USB-Stick, ist eine zweite Bestätigung nötig).
+
+### Geändert
+
+- Löschen und Entfernen fragen sorgfältiger: Die Dialoge heben die Anzahl der Modelle hervor, nennen die 7 Tage im Papierkorb, und ab 20 Modellen ist ein Häkchen nötig. „Aus Katalog entfernen“ nennt, was endgültig verloren geht (Tags, Druckprotokoll, Sammlungszuordnungen) und dass die Dateien auf der Festplatte unverändert bleiben. Das Löschen eines Bündels fragt genauso.
+
+### Behoben
+
+- Strg+A in einem Ordner markiert nur die Modelle dieses Ordners, nicht mehr die seiner Unterordner.
+- Vorschaubilder, die nach dem Entfernen eines Modells fehlten, werden erneut angefordert (höchstens drei Versuche je Bild). Ein ausführliches Protokoll (Einstellungen → Info → Ausführliches Protokoll) hält die Anfragen zur Diagnose fest.
 
 ## [0.19.0] - 2026-11-26
 

@@ -49,6 +49,7 @@ const ids = Array.from({ length: 450 }, (_, i) => String(i + 1));
 async function startBatch() {
   render(<LanguageProvider><WebFileActions fileIds={ids} names={ids} /></LanguageProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: 'Ja, alle 450 Modelle in den Papierkorb legen' }));
   await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'In den Papierkorb' }).slice(-1)[0]); });
   expect(calls).toEqual(['delete_files:200']);
 }

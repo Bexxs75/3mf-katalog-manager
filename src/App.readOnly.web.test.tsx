@@ -119,7 +119,7 @@ it.each(['compact', 'comfort'])('hides model editors in %s density and preserves
   }
   await openDetail(); noMutationControls();
   expect(screen.getByText('Existing print note')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'https://example.org/model' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'example.org' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: de.pmEdit })).toBeNull();
   expect(screen.queryByRole('button', { name: de.chipRemove.replace('{label}', 'web-tag') })).toBeNull();
   expect(screen.getByRole('button', { name: de.notPrintedLabel })).toBeDisabled();

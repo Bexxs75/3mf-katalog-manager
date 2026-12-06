@@ -99,3 +99,24 @@ export function selectQueuedModels(models: ModelFile[]): ModelFile[] {
     .filter((m) => m.queuePosition !== null)
     .sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
 }
+
+export interface SelectAllScope {
+  activeFolderId: string;
+  activeTag: string | null;
+  query: string;
+  collectionActive: boolean;
+  toolViewActive: boolean;
+}
+
+/**
+ * Ids that "select all" (Ctrl/Cmd+A and the toolbar button) marks. In a plain folder
+ * view the list also shows the models of all subfolders; marking those too once
+ * emptied a user's catalog by accident, so only the models directly in the folder
+ * count there. In "All", a collection, a tag, a search or a tool view, everything
+ * shown is marked.
+ */
+export function selectAllIds(displayed: ReadonlyArray<ModelFile>, scope: SelectAllScope): string[] {
+  const plainFolder = scope.activeFolderId !== 'all' && scope.activeTag === null && scope.query.trim() === ''
+    && !scope.collectionActive && !scope.toolViewActive;
+  return displayed.filter((m) => !plainFolder || m.folderId === scope.activeFolderId).map((m) => m.id);
+}

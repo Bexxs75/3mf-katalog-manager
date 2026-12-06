@@ -113,7 +113,7 @@ export interface Translations {
   modelMenuDeleteKey: string;
   modelMenuTrashKey: string;
   modelMenuRemoveQuestion: string;
-  modelMenuTrashQuestion: string;
+  modelMenuTrashQuestion: PluralForms;
 
   errUiSettingsUnavailable: string;
   errUiSettingsInvalid: string;
@@ -139,6 +139,7 @@ export interface Translations {
   webUploadModelsTaken: PluralForms;
   webUploadSkipped: PluralForms;
   webUploadReasonUnreadable: string;
+  webUploadReasonTooLarge: string;
   webUploadReasonDatabase: string;
   webUploadArchiveTooMany: string;
   webUploadArchiveMemory: string;
@@ -381,6 +382,17 @@ export interface Translations {
   diskSyncFolderModels: PluralForms;
   diskSyncRemoved: PluralForms;
   diskSyncSkipped: PluralForms;
+  diskSyncUnavailableHeading: string;
+  diskSyncUnavailableCount: PluralForms;
+  diskSyncUnavailableDeleted: string;
+  diskSyncUnavailableUnreachable: string;
+  diskSyncUnavailableEmpty: string;
+  diskSyncRootSkip: string;
+  diskSyncRootRemove: PluralForms;
+  diskSyncRootRemoveAnyway: string;
+  diskSyncRootConfirm: PluralForms;
+  diskSyncRootRemoveHint: string;
+  diskSyncSkippedRoots: string;
   diskSyncTrashBlocked: PluralForms;
   diskSyncSelectAll: string;
   diskSyncSelectNone: string;
@@ -874,7 +886,6 @@ export interface Translations {
   removeFolderQuestion: string;
   removeFolderList: PluralForms;
   removeFolderModels: PluralForms;
-  removeFolderSafe: string;
   removeFolderPasswordHint: string;
   removeFolderReimport: string;
   renameFolder: string;
@@ -888,6 +899,7 @@ export interface Translations {
   trashFolderQuestion: string;
   trashFolderSubfolders: PluralForms;
   trashFolderModels: PluralForms;
+  trashFolderModelsWithSubfolders: PluralForms;
   trashFolderOthers: PluralForms;
   trashFolderOthersAtLeast: PluralForms;
   trashFolderEmptyNote: string;
@@ -916,6 +928,15 @@ export interface Translations {
   undoDoneRename: string;
   undoFailed: string;
   undoFilesPartial: string;
+  undoReasonNotInTrash: string;
+  undoDoneRestore: PluralForms;
+  undoRestoreRenamed: PluralForms;
+  undoRestoreCompanionsKept: PluralForms;
+  trashRestoreAll: string;
+  trashRestoreFailedTitle: PluralForms;
+  trashSourceMissingWay: string;
+  removalBackupDone: string;
+  removalBackupRestoreHint: string;
   dropHereMany: PluralForms;
   dzDropMany: PluralForms;
   dzNoTarget: string;
@@ -1752,6 +1773,9 @@ export interface Translations {
   selectAllLabel: string;
   clearSelectionLabel: string;
   bulkDeleteConfirmQuestion: PluralForms;
+  bulkDeleteTrashHint: string;
+  bulkDeleteTickLabel: string;
+  removeCatalogTickLabel: string;
   bulkDeleteFailed: PluralForms;
   bulkDeleteFailedMore: string;
   bulkDeleteFailedDismiss: string;
@@ -2182,6 +2206,7 @@ export interface Translations {
   bugReportLogPreviewLabel: string;
   unexpectedErrorTitle: string;
   unexpectedErrorText: string;
+  unexpectedErrorWebText: string;
   reportProblemLink: string;
   errorBoundaryReload: string;
   sfDescription: string;
@@ -2590,6 +2615,8 @@ export interface Translations {
   errArchiveTypeUnknown: string;
   errOnlyWebAddresses: string;
   errLogPreviewExpired: string;
+  errRemovalBackupFailed: string;
+  errRemovalBackupTooLarge: string;
   kcDialogHint: string;
   kcNoted: PluralForms;
   kcCount: PluralForms;

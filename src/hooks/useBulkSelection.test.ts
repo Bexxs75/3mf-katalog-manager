@@ -227,13 +227,32 @@ it.each(['#', 'x'.repeat(101)])('does not submit empty or overlong tags (%s)', a
 });
 
 describe('bulkDelete failure reporting', () => {
-  function setupDelete(refetch: (ids: string[]) => Promise<readonly { id: string }[]>) {
+  function setupDelete(refetch: (ids: string[]) => void | Promise<void | readonly { id: string }[]>, onTrashed?: (ids: string[]) => void) {
     const models = [makeModelFile({ id: 'm1', name: 'one' }), makeModelFile({ id: 'm2', name: 'locked' }), makeModelFile({ id: 'm3', name: 'three' })];
     return renderHook(() => useBulkSelection({
       models, setModels: vi.fn(), refreshFolders: vi.fn(), refreshTags: vi.fn(), refreshTrash: vi.fn(),
-      refetchAfterPartialDelete: refetch, bulkAddToCollection: vi.fn(), bulkRemoveFromCollection: vi.fn(),
+      refetchAfterPartialDelete: refetch, bulkAddToCollection: vi.fn(), bulkRemoveFromCollection: vi.fn(), onTrashed,
     }));
   }
+
+  it('names the models that really went to the trash, for the undo', async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    const onTrashed = vi.fn();
+    const { result } = setupDelete(async () => [{ id: 'm2' }], onTrashed);
+    act(() => result.current.selectAllVisible(['m1', 'm2', 'm3']));
+    await act(async () => result.current.bulkDelete());
+    expect(onTrashed).toHaveBeenCalledTimes(1);
+    expect(onTrashed).toHaveBeenCalledWith(['m1', 'm3']);
+  });
+
+  it('offers no undo when it is unknown what the delete left behind', async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    const onTrashed = vi.fn();
+    const { result } = setupDelete(() => undefined, onTrashed);
+    act(() => result.current.selectAllVisible(['m1', 'm2']));
+    await act(async () => result.current.bulkDelete());
+    expect(onTrashed).not.toHaveBeenCalled();
+  });
 
   it('reports the names of files that survive a successful batch', async () => {
     vi.mocked(invoke).mockResolvedValue(undefined);
