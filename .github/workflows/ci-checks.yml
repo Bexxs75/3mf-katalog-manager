@@ -74,7 +74,15 @@ jobs:
         run: cargo clippy --workspace --no-default-features --all-targets -- -D warnings
 
       - name: Rust tests
-        run: cargo test --workspace --no-default-features
+        # Without debug info the test binaries are far smaller: the linker died with a
+        # bus error (signal 7, disk full) once the splitter crates joined the workspace.
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: |
+          df -h / /home/runner/work
+          cargo test --workspace --no-default-features
+          df -h / /home/runner/work
 
       # The test guide generator writes the result sheet with openpyxl; Ubuntu's
       # package, because pip may not install into the system Python (PEP 668).
