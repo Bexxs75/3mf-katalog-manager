@@ -127,6 +127,7 @@ From v0.16.0, there is one download per system: Windows `.msi`, macOS `.dmg` (In
 | Qidi Q1 Pro | Stock Klipper (Moonraker 0.7.1) | Print list and usage readable; material and weight come from the slicer (QIDISlicer) | ☑️ Test report checked |
 | Anycubic Kobra 3 V2 | Klipper with Rinkhals | Print list and usage readable; material (PETG) and weight come from the slicer data; the printer reports an ACE module, only one print with a single colour entry was checked | ☑️ Test report checked |
 | Prusa MK3S+ | OctoPrint 2.0.2 (firmware 3.14.1) | OctoPrint responses are available (state, job, file list with filament length and counters). The app cannot talk to OctoPrint yet, the integration is planned | ☑️ Test report checked |
+| Flashforge Adventurer 5M Pro | Klipper (Forge-X mod, Moonraker API 1.4, version reported as "?") | Print list and usage readable without login; the cancelled print counts as partial. Not tried with the app itself | ☑️ Test report checked |
 
 *Confirmed in daily use*: tried with the app on a real printer. *Confirmed in long-term use*: used by users in everyday printing over a longer period and reported back. *Test report checked*: the data from the anonymous [test form](https://3mfkatalog.de/en/printer-test.html) fits, a hands-on test is still missing. Your printer is missing? Your test adds it.
 
