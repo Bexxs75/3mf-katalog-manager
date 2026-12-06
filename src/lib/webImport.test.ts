@@ -56,6 +56,13 @@ it('sends files sequentially as File bodies, encodes the name and starts only su
   expect(controller.getSnapshot().queue[1].error).toBe('webUploadInvalid');
   expect(calls.find(c => c.url.endsWith('start_upload_import'))?.args).toEqual({ uploadIds: ['u1'] });
 });
+it.each([['completed', 0], ['failed', 1], ['cancelled', 1]])('a %s job leaves %i uploaded row(s) in the upload list (#154)', async (finalState, rows) => {
+  controller.addFiles([new File(['a'], 'one.stl')]);
+  Xhr.requests[0].respond(); await flush();
+  expect(controller.getSnapshot().queue).toHaveLength(1);
+  Events.instances[0].emit(job(finalState), 'import-finished'); await flush();
+  expect(controller.getSnapshot().queue).toHaveLength(rows);
+});
 it('rejects unsupported archive formats, wrong extensions and directory selections before sending', async () => {
   const folderFile = new File(['a'], 'nested.stl'); Object.defineProperty(folderFile, 'webkitRelativePath', { value: 'folder/nested.stl' });
   controller.addFiles([new File(['a'], 'file.rar'), new File(['a'], 'FILE.RAR'), new File(['a'], 'x.3mf.exe'), new File(['a'], 'x.gz'), folderFile]); await flush();

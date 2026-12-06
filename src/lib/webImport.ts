@@ -171,9 +171,11 @@ export class WebImportController {
     this.patch({ jobs: [...this.view.jobs.filter(j => j.jobId !== job.jobId), job] });
     if (importFinished(job)) {
       this.completed.add(job.jobId);
-      // Finished uploads of a processed job leave the upload list; failed or running ones stay.
-      const handled = new Set(job.files.map(f => f.uploadId));
-      this.patch({ queue: this.view.queue.filter(row => !(row.state === 'uploaded' && row.uploadId && handled.has(row.uploadId))) });
+      // Uploads of a completed job leave the upload list; those of a failed or cancelled job stay (still importable under "Open").
+      if (job.state === 'completed') {
+        const handled = new Set(job.files.map(f => f.uploadId));
+        this.patch({ queue: this.view.queue.filter(row => !(row.state === 'uploaded' && row.uploadId && handled.has(row.uploadId))) });
+      }
       if (notify) {
         // A folder copy shows its result in its own dialog; only upload imports belong to this surface.
         if (!job.source) this.patch({ result: job });
