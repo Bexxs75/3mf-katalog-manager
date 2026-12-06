@@ -1144,6 +1144,39 @@ mod parse_tests {
     }
 
     #[test]
+    fn flashforge_ad5m_pro_forge_x_report_is_readable() {
+        // Real anonymous test report (Flashforge Adventurer 5M Pro, Forge-X mod, Moonraker API
+        // 1.4.0). The mod reports `moonraker_version: "?"`; trusted client without login. The
+        // cancelled print (PLA) counts as partial, the completed one (PETG) carries the slicer weight.
+        assert_eq!(
+            parse_server_info(&fixture("server_info_flashforge_ad5m_pro.json")).unwrap(),
+            "?"
+        );
+        let page = parse_history_page(&fixture("history_flashforge_ad5m_pro.json")).unwrap();
+        assert_eq!(page.count, 2);
+        assert_eq!(page.jobs.len(), 2);
+        let done = page
+            .jobs
+            .iter()
+            .find(|j| j.remote_id == "000002@1796507117")
+            .unwrap();
+        assert_eq!(done.outcome, JobOutcome::Completed);
+        assert_eq!(done.material.as_deref(), Some("PETG"));
+        assert_eq!(done.slicer_weight_g, Some(6.41));
+        assert!((done.used_mm - 2122.39639).abs() < 0.01);
+        assert!(done.thumbnail_path.is_some());
+        let cancelled = page
+            .jobs
+            .iter()
+            .find(|j| j.remote_id == "000001@1796506175")
+            .unwrap();
+        assert_eq!(cancelled.outcome, JobOutcome::Partial);
+        assert_eq!(cancelled.material.as_deref(), Some("PLA"));
+        assert!(cancelled.deductible);
+        assert!((cancelled.used_mm - 306.57686).abs() < 0.01);
+    }
+
+    #[test]
     fn missing_result_is_a_bad_response() {
         assert!(matches!(
             parse_history_page(&serde_json::json!({"error": "x"})),
