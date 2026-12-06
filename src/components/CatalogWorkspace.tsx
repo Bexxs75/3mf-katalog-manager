@@ -673,7 +673,7 @@ export function CatalogWorkspace({
             <span ref={filterHeadingRef} tabIndex={-1} className="ui-label text-[var(--ink-3)]">{t('filterBarHeading')}</span>
             {setUsage && <label className="flex items-center gap-2 text-small text-[var(--ink-2)]">
               {t('licenseUsage')}
-              <Select aria-label={t('licenseUsage')} value={usage ?? ''} onValueChange={value => setUsage((value || null) as LicenseUsage | null)}
+              <Select popupMinWidth={224} aria-label={t('licenseUsage')} value={usage ?? ''} onValueChange={value => setUsage((value || null) as LicenseUsage | null)}
                 className="max-w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1">
                 <option value="">{t('licenseUsageAll')}</option>
                 {(['commercial', 'private', 'unknown'] as const).map(value => <option key={value} value={value}>{t(usageLabels[value])}</option>)}
@@ -697,7 +697,7 @@ export function CatalogWorkspace({
             </label>}
             {setPrintStatus && <label className="flex items-center gap-2 text-small text-[var(--ink-2)]">
               {t('printStatusFilter')}
-              <Select aria-label={t('printStatusFilter')} value={printStatus ?? ''} onValueChange={value => setPrintStatus((value || null) as ModelFile['printStatus'] | null)}
+              <Select popupMinWidth={224} aria-label={t('printStatusFilter')} value={printStatus ?? ''} onValueChange={value => setPrintStatus((value || null) as ModelFile['printStatus'] | null)}
                 className="max-w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1">
                 <option value="">{t('printStatusAll')}</option>
                 <option value="printed">{t('printStatusPrinted')}</option>

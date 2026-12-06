@@ -185,6 +185,12 @@ it.each(['mouse', 'keyboard'] as const)('offers a creator filter with counts per
   expect(setCreatorFilter).toHaveBeenLastCalledWith(null);
 });
 
+it.each(['licenseUsage', 'printStatusFilter'] as const)('opens the %s list wide enough for its longest entry (#156)', name => {
+  filterWorkspace({ setUsage: vi.fn(), setPrintStatus: vi.fn() });
+  fireEvent.click(screen.getByRole('combobox', { name: de[name] }));
+  expect(Number.parseFloat(screen.getByRole('listbox').style.width)).toBeGreaterThanOrEqual(224);
+});
+
 it('keeps long creator names on one line with a tooltip and a separate count', () => {
   const creator = 'Studio Nord mit einem sehr langen Erstellernamen';
   const models = [makeModelFile({ id: 'a', creator })];
