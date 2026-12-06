@@ -208,3 +208,11 @@ it('shows the checksum wait, not the generic upload conflict, for a 409 catalogH
   expect(uploadErrorKey({ status: 409, code: 'catalogHashCheckPending' })).toBe('errCatalogHashCheckPending');
   expect(uploadErrorKey({ status: 409 })).toBe('webUploadConflict');
 });
+
+import { visibleJobs } from './webImport';
+it('visibleJobs keeps only the latest two completed jobs and never hides running or failed ones', () => {
+  const j = (jobId: string, state: string) => ({ ...job(state), jobId });
+  const all = [j('a', 'completed'), j('f', 'failed'), j('b', 'completed'), j('r', 'importing'), j('c', 'completed')];
+  expect(visibleJobs(all).map(x => x.jobId)).toEqual(['f', 'b', 'r', 'c']);
+  expect(visibleJobs(all.slice(0, 2)).map(x => x.jobId)).toEqual(['a', 'f']);
+});
