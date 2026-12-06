@@ -57,13 +57,16 @@ fn plane_for(m: &Mesh, s: &PlaneSpec) -> Plane {
     }
 }
 
-/// Manifold moves points near the plane slightly (measured up to ~1e-8 relative in areas), the own
-/// cut keeps all input points and is held to `tol`.
+/// Manifold moves points near the plane slightly, the own cut keeps all input points and is held
+/// to `tol`. Measured on thousands of random multi-cuts: the two cap areas of one cut face differ
+/// by up to ~2.4e-6 relative (absolute ~1e-5..4e-4 on faces of 10..170 mm^2) because both sides
+/// snap the boundary vertices separately, while volume sum, area-vector balance and "cap vertices
+/// on the plane" (all checked with the same tolerance) hold. 1e-5 leaves headroom for that.
 fn kernel_tol(k: KernelChoice, tol: f64) -> f64 {
     if k == KernelChoice::Own || k == KernelChoice::Auto {
         tol
     } else {
-        tol.max(1e-6)
+        tol.max(1e-5)
     }
 }
 
