@@ -160,6 +160,18 @@ impl Fx {
             login["csrfToken"].as_str().unwrap().to_owned(),
         )
     }
+    /// A scan right after another one can meet its permit still held for a moment (the
+    /// permit is released after the response has gone out): retry `rescanRunning`, bounded to 5 s.
+    async fn call_scan_retrying(&self, command: &str) -> (u16, Value) {
+        let started = std::time::Instant::now();
+        loop {
+            let (status, body) = self.call(command, json!({}), None, None).await;
+            if status != 503 || started.elapsed() > std::time::Duration::from_secs(5) {
+                return (status, body);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
     async fn call(
         &self,
         command: &str,
@@ -535,7 +547,7 @@ async fn report_and_issue_scan_carry_unclear_and_missing_folders_in_the_expected
         "{report}"
     );
 
-    let (status, issues) = f.call("scan_catalog_issues", json!({}), None, None).await;
+    let (status, issues) = f.call_scan_retrying("scan_catalog_issues").await;
     assert_eq!(status, 200, "{issues}");
     assert_eq!(
         issues["unclear"],
@@ -593,7 +605,7 @@ async fn unclear_is_absent_but_missing_folders_is_always_present_even_empty_and_
         report.get("unclear").is_none() && report["missingFolders"] == json!([]),
         "{report}"
     );
-    let (_, issues) = f.call("scan_catalog_issues", json!({}), None, None).await;
+    let (_, issues) = f.call_scan_retrying("scan_catalog_issues").await;
     assert!(
         issues.get("unclear").is_none() && issues["missingFolders"] == json!([]),
         "{issues}"
