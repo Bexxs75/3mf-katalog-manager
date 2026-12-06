@@ -39,6 +39,7 @@ import { useT, useLanguage } from '../i18n/LanguageContext';
 import { buildMetaRows } from '../lib/modelMetadata';
 import { SourcePlatformRows } from './SourcePlatformRows';
 import { isSafeHttpUrl } from '../lib/safeUrl';
+import { sourceHost } from '../lib/sourceHost';
 import { SlicedPreview } from './SlicedPreview';
 import { isSlicedOutput } from '../lib/fileKind';
 import { ModelPreview } from './ModelPreview';
@@ -400,8 +401,8 @@ export function ModelDetailPage({
               ) : model.sourceUrl ? (
                 <span className="text-right">
                   {isSafeHttpUrl(model.sourceUrl) ? (
-                    <ExternalLink url={model.sourceUrl} label={model.sourceUrl} className="underline decoration-[var(--line-strong)] underline-offset-2">
-                      {model.sourceUrl}
+                    <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl} className="underline decoration-[var(--line-strong)] underline-offset-2">
+                      {sourceHost(model.sourceUrl) ?? model.sourceUrl}
                     </ExternalLink>
                   ) : (
                     // Not an http(s) value: plain text, never a clickable link.

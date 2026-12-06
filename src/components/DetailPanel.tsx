@@ -42,6 +42,7 @@ import { SourcePlatformRows } from './SourcePlatformRows';
 import { PrintDataCard } from './PrintDataCard';
 import { showsPrintData } from '../lib/printData';
 import { isSafeHttpUrl } from '../lib/safeUrl';
+import { sourceHost } from '../lib/sourceHost';
 import { formatDate } from '../i18n/format';
 import { useEditableSourceUrl } from '../hooks/useEditableSourceUrl';
 import { shortTagLabel, tagLabel } from '../lib/autoTags';
@@ -333,10 +334,10 @@ export function DetailPanel({
                   className="flex-1 min-w-0 h-6 px-1.5 rounded-[3px] border border-[var(--line-strong)] bg-transparent text-[var(--ink)] outline-none font-medium tabular-nums text-small"
                 />
               ) : isSafeHttpUrl(model.sourceUrl) ? (
-                <ExternalLink url={model.sourceUrl} label={model.sourceUrl}
+                <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl}
                   className="flex-1 min-w-0 truncate text-right text-[var(--accent)] hover:underline"
                 >
-                  {model.sourceUrl}
+                  {sourceHost(model.sourceUrl) ?? model.sourceUrl}
                 </ExternalLink>
               ) : model.sourceUrl ? (
                 // Not an http(s) value: plain text, never a clickable link.
@@ -563,10 +564,10 @@ export function DetailPanel({
             ) : (
               <span className="flex-1 flex items-center justify-end gap-1.5 min-w-0">
                 {isSafeHttpUrl(model.sourceUrl) ? (
-                  <ExternalLink url={model.sourceUrl} label={model.sourceUrl}
+                  <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl}
                     className="flex-1 min-w-0 truncate text-right text-[var(--accent)] hover:underline"
                   >
-                    {model.sourceUrl}
+                    {sourceHost(model.sourceUrl) ?? model.sourceUrl}
                   </ExternalLink>
                 ) : model.sourceUrl ? (
                   // Not an http(s) value: plain text, never a clickable link.

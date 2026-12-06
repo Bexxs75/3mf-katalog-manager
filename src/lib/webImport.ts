@@ -20,9 +20,15 @@ export const reasonKey = (kind: string | null | undefined): UploadTextKey | null
 export interface WebUpload { uploadId: string; name: string; size: number; time: number; state: 'uploaded' | 'duplicate' | 'invalid' | 'imported'; result: unknown; archive?: boolean }
 export interface WebImportFile { uploadId: string; name: string; state: string; fileId: string | null; existingFileId: string | null; existingFileName?: string | null; kind: string | null; models?: number; skipped?: number }
 export interface WebImportJob { jobId: string; state: string; current: string | null; total: number; done: number; files: WebImportFile[]; kind: string | null; source?: boolean }
-export interface UploadRow { id: number; name: string; percent: number; state: 'queued' | 'uploading' | 'retrying' | 'uploaded' | 'cancelled' | 'error'; error?: UploadTextKey }
+export interface UploadRow { id: number; uploadId?: string; name: string; percent: number; state: 'queued' | 'uploading' | 'retrying' | 'uploaded' | 'cancelled' | 'error'; error?: UploadTextKey }
 interface View { queue: UploadRow[]; uploads: WebUpload[]; jobs: WebImportJob[]; connection: 'connecting' | 'connected' | 'disconnected'; error: UploadTextKey | null; busy: boolean; result: WebImportJob | null }
 interface Failure { status?: number; kind?: string; code?: string; message?: string; retryAfter?: string | null }
+/** Shows every unfinished/failed job but only the latest `keep` successfully completed ones (jobs are in arrival order). */
+export const visibleJobs = (jobs: WebImportJob[], keep = 2): WebImportJob[] => {
+  const completed = jobs.filter(j => j.state === 'completed');
+  const hidden = new Set(completed.slice(0, Math.max(0, completed.length - keep)).map(j => j.jobId));
+  return jobs.filter(j => !hidden.has(j.jobId));
+};
 export const importFinished = (job: WebImportJob) => ['completed', 'cancelled', 'failed'].includes(job.state);
 export function uploadErrorKey(error: unknown): UploadTextKey {
   const e = (error ?? {}) as Failure;
@@ -165,6 +171,9 @@ export class WebImportController {
     this.patch({ jobs: [...this.view.jobs.filter(j => j.jobId !== job.jobId), job] });
     if (importFinished(job)) {
       this.completed.add(job.jobId);
+      // Finished uploads of a processed job leave the upload list; failed or running ones stay.
+      const handled = new Set(job.files.map(f => f.uploadId));
+      this.patch({ queue: this.view.queue.filter(row => !(row.state === 'uploaded' && row.uploadId && handled.has(row.uploadId))) });
       if (notify) {
         // A folder copy shows its result in its own dialog; only upload imports belong to this surface.
         if (!job.source) this.patch({ result: job });
@@ -220,7 +229,7 @@ export class WebImportController {
             this.row(id, { state: 'uploading', percent: 0 });
             try {
               const result = await upload(task.file, task.abort.signal, percent => this.row(id, { percent }));
-              successful.push(result.uploadId); this.row(id, { state: 'uploaded', percent: 100 }); break;
+              successful.push(result.uploadId); this.row(id, { state: 'uploaded', percent: 100, uploadId: result.uploadId }); break;
             } catch (e) {
               const delay = retryDelay(e as Failure);
               if (attempt === 0 && delay !== null) {
