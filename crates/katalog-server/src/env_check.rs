@@ -294,9 +294,11 @@ mod tests {
         assert_eq!(levenshtein("", "ab"), 2);
     }
 
-    /// Literals only used by tests to talk to child test processes; never read in production.
+    /// Literals only used by tests (child processes, ignored manual tests); never read in production.
     const TEST_ONLY: &[&str] = &[
         "KATALOG_CORE_HOT_JOURNAL_TEST",
+        "KATALOG_LARGE_BUDGET",
+        "KATALOG_LARGE_MODEL",
         "KATALOG_LOCK_TEST_BUSY",
         "KATALOG_LOCK_TEST_DB",
         "KATALOG_LOCK_TEST_OPTOUT",
