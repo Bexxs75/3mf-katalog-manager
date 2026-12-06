@@ -18,32 +18,6 @@ fn clearance_warning(result: &mut ColorSplitResult, object_id: u32, reason: &str
     });
 }
 
-#[cfg(test)]
-mod warning_tests {
-    use super::*;
-
-    #[test]
-    fn clearance_warning_keeps_old_results_readable_and_exposes_the_reason() {
-        let mut result: ColorSplitResult = serde_json::from_value(serde_json::json!({
-            "runId": "r", "parts": [], "cuts": [], "warnings": []
-        }))
-        .unwrap();
-        assert!(serde_json::to_value(&result)
-            .unwrap()
-            .get("warningDetails")
-            .is_none());
-        clearance_warning(&mut result, 42, "face_limit");
-        let wire = serde_json::to_value(result).unwrap();
-        assert_eq!(wire["warnings"], serde_json::json!(["clearance_skipped"]));
-        assert_eq!(
-            wire["warningDetails"],
-            serde_json::json!([
-                { "code": "clearance_skipped", "objectId": 42, "reason": "face_limit" }
-            ])
-        );
-    }
-}
-
 #[cfg(not(feature = "manifold"))]
 pub(crate) fn split(
     _args: ColorSplitArgs,
@@ -607,5 +581,31 @@ mod with_kernel {
             Ok(answer)
         })();
         common::cleanup(outcome, created)
+    }
+}
+
+#[cfg(test)]
+mod warning_tests {
+    use super::*;
+
+    #[test]
+    fn clearance_warning_keeps_old_results_readable_and_exposes_the_reason() {
+        let mut result: ColorSplitResult = serde_json::from_value(serde_json::json!({
+            "runId": "r", "parts": [], "cuts": [], "warnings": []
+        }))
+        .unwrap();
+        assert!(serde_json::to_value(&result)
+            .unwrap()
+            .get("warningDetails")
+            .is_none());
+        clearance_warning(&mut result, 42, "face_limit");
+        let wire = serde_json::to_value(result).unwrap();
+        assert_eq!(wire["warnings"], serde_json::json!(["clearance_skipped"]));
+        assert_eq!(
+            wire["warningDetails"],
+            serde_json::json!([
+                { "code": "clearance_skipped", "objectId": 42, "reason": "face_limit" }
+            ])
+        );
     }
 }
