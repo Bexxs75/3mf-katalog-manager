@@ -259,7 +259,9 @@ fn check_planes(planes: &[CutPlane]) -> CmdResult<()> {
 }
 
 /// Everything of a cut that needs no Tauri: prepare the input in `work_dir`,
-/// start the engine, cut, and check what it wrote.
+/// start the engine, cut, and check what it wrote. Only the tests cut the whole
+/// model through here; the commands go through [`run_cut_figures`].
+#[cfg(test)]
 pub(crate) fn run_cut(
     program: &Path,
     source: &Path,
