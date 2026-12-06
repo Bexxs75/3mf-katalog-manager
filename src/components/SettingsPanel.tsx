@@ -379,7 +379,7 @@ export function SettingsPanel({
             </label>
             {query.trim() && !visibleIds.length && <p role="status" className="mb-2 text-small">{t('settingsNoResults')}</p>}
             {navGroups.map(group => (
-              <div key={group.tab} role="group" aria-labelledby={`settings-group-${group.tab}`} className="mt-4 pt-3 border-t border-[var(--line)] first-of-type:mt-1 first-of-type:pt-0 first-of-type:border-t-0">
+              <div key={group.tab} role="group" aria-labelledby={`settings-group-${group.tab}`} className="mt-4 pt-3 border-t border-[var(--line)] first-of-type:pt-0 first-of-type:border-t-0">
                 <div id={`settings-group-${group.tab}`} className="px-2 mb-1.5 text-caption font-bold uppercase tracking-wide text-[var(--ink)]">{tabLabels[group.tab]}</div>
                 <ul className="m-0 p-0 pl-2 list-none">
                   {group.items.map(id => {
