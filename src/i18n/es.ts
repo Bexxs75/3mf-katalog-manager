@@ -2827,6 +2827,8 @@ export const es: Translations = {
   aiAccessConfigLabel: "Configuración para tu programa de IA (cliente MCP)",
   aiAccessCopy: "Copiar",
   aiAccessCopied: "Copiado",
+  aiAccessProgramNote: "El programa está en un lugar fijo de la carpeta de datos de la aplicación y se actualiza al activarlo. No necesitas añadir nada al PATH.",
+  aiAccessProgramMissing: "No se pudo proporcionar el programa. La línea solo nombra el programa: coloca entonces mf-splitter-mcp en tu PATH.",
   aiProposalsTitle: "Propuestas de la IA",
   aiProposalsEmpty: "Aún no hay propuestas. Un programa de IA conectado puede hacer propuestas aquí.",
   aiProposalPending: "Hay una propuesta de la IA esperando",

@@ -7,9 +7,12 @@ import { ToggleSwitch } from './ToggleSwitch';
 
 const BUTTON = 'h-7 rounded-[3px] border border-[var(--line-strong)] bg-transparent px-3 text-small text-[var(--ink-2)] cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50 disabled:cursor-not-allowed';
 
-/** The line an MCP client needs to start the bridge program; JSON.stringify keeps odd characters in the folder name safe. */
-export const mcpClientConfig = (bridgeDir: string) =>
-  JSON.stringify({ mcpServers: { 'mf-katalog-splitter': { command: 'mf-splitter-mcp', args: ['--bridge-dir', bridgeDir] } } });
+/**
+ * The line an MCP client needs to start the bridge program; JSON.stringify keeps odd characters in the paths safe.
+ * `program` is the stable copy the app provided; without it the bare name stays (the program must be in the PATH).
+ */
+export const mcpClientConfig = (bridgeDir: string, program: string | null = null) =>
+  JSON.stringify({ mcpServers: { 'mf-katalog-splitter': { command: program ?? 'mf-splitter-mcp', args: ['--bridge-dir', bridgeDir] } } });
 
 /**
  * Settings block "AI access (MCP)" (desktop only). The state lives in the backend, never in local
@@ -54,7 +57,7 @@ export function AiAccessSettings() {
     } catch (e) { if (mounted.current) setError(toAppError(e)); } finally { if (mounted.current) setBusy(false); }
   };
 
-  const config = status?.enabled && status.bridgeDir ? mcpClientConfig(status.bridgeDir) : null;
+  const config = status?.enabled && status.bridgeDir ? mcpClientConfig(status.bridgeDir, status.mcpProgram) : null;
   const copy = async () => {
     if (!config) return;
     try { await navigator.clipboard.writeText(config); setCopied(true); } catch { setCopied(false); }
@@ -76,6 +79,7 @@ export function AiAccessSettings() {
           className="min-w-0 flex-1 rounded-[3px] border border-[var(--line)] bg-transparent px-2 py-1 font-mono text-caption" />
         <button type="button" className={BUTTON} onClick={copy}>{t(copied ? 'aiAccessCopied' : 'aiAccessCopy')}</button>
       </div>
+      <p className="m-0 text-caption text-[var(--ink-2)]">{t(status?.mcpProgram ? 'aiAccessProgramNote' : 'aiAccessProgramMissing')}</p>
     </div>}
     {error && <div role="alert" className="text-small text-[var(--danger,#b3261e)]"><ErrorText error={error} /></div>}
   </div>;

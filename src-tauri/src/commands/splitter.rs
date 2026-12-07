@@ -25,6 +25,7 @@ use tauri::ipc::Channel;
 use tauri::Manager;
 
 mod ai;
+mod mcp_program;
 mod memory;
 mod ops;
 pub use ai::*;

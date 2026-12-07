@@ -2,7 +2,7 @@
 #
 # Combines two separately built and dylib-bundled single-arch .app bundles
 # (arm64 + x86_64, each prepared via bundle-occt-dylibs-macos.sh) into a real
-# universal .app bundle: the main binary AND every OCCT/Homebrew .dylib in
+# universal .app bundle: every program in Contents/MacOS (main binary, sidecars) AND every OCCT/Homebrew .dylib in
 # Contents/Frameworks are combined into a fat file via `lipo -create`.
 #
 # Needed because Homebrew ships OCCT single-architecture only (there is no
@@ -18,7 +18,7 @@
 #       <arm64.app> <x86_64.app> <output.app>
 #
 # <arm64.app> serves as the template (Info.plist/Resources/icons are identical
-# across architectures) - only the main binary and the Frameworks/*.dylib files
+# across architectures) - only the programs in Contents/MacOS and the Frameworks/*.dylib files
 # are replaced.
 
 set -euo pipefail
@@ -38,13 +38,25 @@ rm -rf "$OUTPUT_APP"
 mkdir -p "$(dirname "$OUTPUT_APP")"
 cp -R "$ARM64_APP" "$OUTPUT_APP"
 
-ARM64_BIN="$(find "$ARM64_APP/Contents/MacOS" -maxdepth 1 -type f -perm -u+x | head -n1)"
-X64_BIN="$(find "$X64_APP/Contents/MacOS" -maxdepth 1 -type f -perm -u+x | head -n1)"
-OUT_BIN="$OUTPUT_APP/Contents/MacOS/$(basename "$ARM64_BIN")"
-
-echo "Fuege Hauptbinary zu Universal zusammen: $(basename "$ARM64_BIN")"
-lipo -create "$ARM64_BIN" "$X64_BIN" -output "$OUT_BIN"
-lipo -info "$OUT_BIN"
+# Every program in Contents/MacOS is joined: the main binary and the sidecars (mf-splitter-engine,
+# mf-splitter-mcp), each built once per architecture. Copying the arm64 side alone would ship
+# sidecars that do not start on an Intel Mac.
+merged_bins=0
+for ARM64_BIN in "$ARM64_APP"/Contents/MacOS/*; do
+    [ -f "$ARM64_BIN" ] || continue
+    name="$(basename "$ARM64_BIN")"
+    X64_BIN="$X64_APP/Contents/MacOS/$name"
+    if [ ! -f "$X64_BIN" ]; then
+        echo "Error: '$name' fehlt im x86_64-Bundle." >&2
+        exit 1
+    fi
+    echo "Fuege Programm zu Universal zusammen: $name"
+    lipo -create "$ARM64_BIN" "$X64_BIN" -output "$OUTPUT_APP/Contents/MacOS/$name"
+    chmod 755 "$OUTPUT_APP/Contents/MacOS/$name"
+    lipo -info "$OUTPUT_APP/Contents/MacOS/$name"
+    merged_bins=$((merged_bins + 1))
+done
+[ "$merged_bins" -gt 0 ] || { echo "Error: keine Programme in Contents/MacOS gefunden." >&2; exit 1; }
 
 ARM64_FRAMEWORKS="$ARM64_APP/Contents/Frameworks"
 X64_FRAMEWORKS="$X64_APP/Contents/Frameworks"

@@ -29,7 +29,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "externalBin": ["binaries/mf-splitter-engine"],
+    "externalBin": ["binaries/mf-splitter-engine", "binaries/mf-splitter-mcp"],
     "macOS": {
       "signingIdentity": "-"
     },

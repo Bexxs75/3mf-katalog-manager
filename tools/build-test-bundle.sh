@@ -35,9 +35,11 @@ esac
 # A stale Vite cache gives old builds.
 rm -rf node_modules/.vite dist
 
-# The splitter engine is a sidecar the bundle needs.
+# The splitter engine and the MCP bridge program are sidecars the bundle needs. An empty file is only
+# the placeholder src-tauri/build.rs writes for development builds: stage again then.
 host=$(rustc -vV | sed -n 's/^host: //p')
-if ! ls src-tauri/binaries/mf-splitter-engine-"$host"* >/dev/null 2>&1; then
+staged() { [ -s "src-tauri/binaries/$1-$host" ] || [ -s "src-tauri/binaries/$1-$host.exe" ]; }
+if ! staged mf-splitter-engine || ! staged mf-splitter-mcp; then
   tools/stage-splitter-engine.sh "$host"
 fi
 

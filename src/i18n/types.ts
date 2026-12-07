@@ -2869,6 +2869,8 @@ export interface Translations {
   aiAccessConfigLabel: string;
   aiAccessCopy: string;
   aiAccessCopied: string;
+  aiAccessProgramNote: string;
+  aiAccessProgramMissing: string;
   aiProposalsTitle: string;
   aiProposalsEmpty: string;
   aiProposalPending: string;
