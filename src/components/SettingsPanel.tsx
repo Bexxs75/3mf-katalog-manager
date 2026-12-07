@@ -12,6 +12,7 @@ import { SourceFoldersSettings } from './SourceFoldersSettings';
 import { DiskSyncSettings } from './DiskSyncSettings';
 import { AutoTaggingSetting } from './AutoTaggingSetting';
 import { ExternalLink } from './ExternalLink';
+import { ImageCredits } from './ImageCredits';
 import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
 import { useSettingsLayout } from '../hooks/useSettingsLayout';
 import { useImportLock } from '../hooks/ImportLockContext';
@@ -715,6 +716,8 @@ export function SettingsPanel({
                     ))}
                   </span>
                 </div>
+                <p className="border-t border-[var(--line)] py-2 text-caption text-[var(--ink-2)]">{t('infoTrademarkNotice')}</p>
+                <ImageCredits />
               </SettingsSection>
             </div></SettingsTabContext.Provider>
           )}

@@ -1039,6 +1039,15 @@ Loading spools or resin bottles and confirming new prints remain in Material Man
 only. Existing units are never converted automatically; to change an existing AMS or AMS lite into an AMS 2 Pro (or back),
 use "Edit" → "Type". Slots and loaded spools stay unchanged. The type can only be changed within this Bambu family.
 
+**Template and photo.** "+ Add printer" starts with a searchable list of checked printer templates. A template fills
+in name, type, manufacturer, model, build volume and bed shape and adds the suggested unit; below the list you see where
+the values come from (source). The printer, its details and its units are saved in one step: if something is refused,
+no half-finished printer is left behind. A printer can get its own photo ("Choose photo…" below its name; PNG, JPEG or
+WebP up to 5 MB). The photo is shrunk to at most 640 px, stored in the catalog (it is part of backups) and shown as a small
+picture in the printer list and larger in the printer's header. "Remove image" deletes it after a short confirmation;
+without a photo the printer shows the symbol of its kind. The app ships no manufacturer pictures; under
+Settings → Info → About the app you find the trademark notice and the image credits.
+
 ![Printer Manager with hardware, units and connection](bilder/en/33-printer-manager.png)
 
 ![Printers & AMS slots](bilder/en/22-drucker-ams.png)
@@ -2723,6 +2732,15 @@ Spulen oder Resin-Flaschen einlegen und neue Drucke bestätigen kannst du weiter
 der Typ dient nur der Buchführung. Bestehende Einheiten werden nie automatisch umgestellt; um ein vorhandenes AMS oder
 AMS lite zu einem AMS 2 Pro zu machen (oder zurück), nutzt du „Bearbeiten“ → „Typ“. Fächer und eingelegte Spulen bleiben
 unverändert. Der Typ lässt sich nur innerhalb dieser Bambu-Familie ändern.
+
+**Vorlage und Foto.** „+ Drucker hinzufügen“ beginnt mit einer durchsuchbaren Liste geprüfter Druckervorlagen. Eine Vorlage
+füllt Name, Art, Hersteller, Modell, Bauraum und Bettform und legt die vorgeschlagene Einheit an; unter der Liste siehst du,
+woher die Werte stammen (Quelle). Drucker, Angaben und Einheiten werden in einem Schritt gespeichert: Wird etwas abgelehnt,
+bleibt kein halber Drucker zurück. Ein Drucker kann ein eigenes Foto bekommen („Foto wählen…“ unter seinem Namen; PNG, JPEG
+oder WebP bis 5 MB). Das Foto wird auf höchstens 640 px verkleinert, im Katalog gespeichert (es ist Teil der Sicherung) und
+als kleines Bild in der Druckerliste sowie größer im Kopf des Druckers gezeigt. „Bild entfernen“ löscht es nach einer kurzen
+Rückfrage; ohne Foto zeigt der Drucker das Symbol seiner Art. Die App liefert keine Herstellerbilder mit; unter
+Einstellungen → Info → Über die App stehen der Marken-Hinweis und der Bildnachweis.
 
 ![Printer Manager mit Hardware, Einheiten und Anbindung](bilder/33-printer-manager.png)
 

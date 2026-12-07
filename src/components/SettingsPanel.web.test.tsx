@@ -159,6 +159,13 @@ it('has four tabs without Slicer & Dienste and only the sections the browser can
   expect(screen.queryByRole('heading', { name: de.settingsSecAddons })).toBeNull();
 });
 
+it('shows the trademark notice and the image credits in the web build too', () => {
+  renderCatalogTab();
+  fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
+  expect(screen.getByText(de.infoTrademarkNotice)).toBeInTheDocument();
+  expect(screen.getByText(de.infoImageCreditsNone)).toBeInTheDocument();
+});
+
 it('shows the print method in the web build as an information line, not as a choice', () => {
   renderCatalogTab();
   fireEvent.click(screen.getByRole('tab', { name: 'Allgemein' }));
@@ -170,7 +177,8 @@ it('keeps the complete web-maintenance disclosure sequence in the modal Tab cycl
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 800 });
   renderCatalogTab();
   const link = screen.getByRole('link', { name: de.exportCatalogWebButton });
-  const summaries = [...screen.getByRole('tabpanel').querySelectorAll('summary')];
+  // The other tabs stay mounted but hidden; only the open one takes part in the Tab cycle.
+  const summaries = [...screen.getByRole('tabpanel').querySelectorAll('summary')].filter(summary => !summary.closest('[hidden]'));
   expect(summaries.length).toBeGreaterThan(1);
   // jsdom has no native Tab action: unprevented events leave the next native stop reachable.
   for (const element of [link, ...summaries.slice(0, -1)]) {

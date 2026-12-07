@@ -97,6 +97,15 @@ describe('SettingsPanel structure and keyboard', () => {
     expect(headingsOf('Info')).toEqual(['Version und Updates', 'Vorab-Versionen', 'Hilfe und Fehlersuche', 'App-Daten und Protokolle', 'Über die App']);
   });
 
+  it('shows the trademark notice and the image credits under About the app', () => {
+    renderPanel();
+    fireEvent.click(tab('Info'));
+    const about = screen.getByRole('heading', { level: 3, name: 'Über die App' }).closest('section')!;
+    expect(within(about).getByText('Hersteller- und Produktnamen sind Marken ihrer jeweiligen Inhaber. Abgebildete Produktbilder (falls vorhanden) gehören den jeweiligen Rechteinhabern.')).toBeInTheDocument();
+    expect(within(about).getByText('Bildnachweis')).toBeInTheDocument();
+    expect(within(about).getByText('Keine lizenzierten Bilder enthalten.')).toBeInTheDocument();
+  });
+
   it('marks drag-out and Thingiverse as experimental and nothing else', () => {
     renderPanel();
     fireEvent.click(tab('Slicer & Dienste'));
