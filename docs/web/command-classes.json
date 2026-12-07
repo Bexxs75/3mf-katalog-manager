@@ -110,6 +110,7 @@
     "splitter_cut_plane": "C",
     "splitter_run": "C",
     "splitter_list_objects": "C",
+    "splitter_describe_model": "C",
     "splitter_cancel": "C",
     "splitter_memory_available": "C",
     "splitter_discard": "C",

@@ -707,6 +707,69 @@ pub async fn splitter_list_objects(
     .map_err(|e| e.to_string())?
 }
 
+/// "Where to split": a read-only summary of the model `file_id` (size in world coordinates,
+/// bodies, filaments, health) and, with a catalog printer, whether it fits that printer plus
+/// cut planes that would split it into bed-sized parts. It writes nothing, neither takes nor
+/// cancels the busy flag, and works with or without any AI feature.
+///
+/// UI hook: the "Split model" window can show this result before the first cut; the planes
+/// are `cut_plane` input as they are.
+#[tauri::command]
+pub async fn splitter_describe_model(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    splitter: State<'_, SplitterState>,
+    environment: State<'_, RuntimeEnvironment>,
+    file_id: String,
+    printer_id: Option<String>,
+    margin_mm: Option<f64>,
+) -> CmdResult<splitter_protocol::DescribeModelResult> {
+    let id: i64 = file_id
+        .parse()
+        .map_err(|_| CmdError::coded(ErrorCode::InvalidCatalogId))?;
+    if margin_mm.is_some_and(|m| !m.is_finite() || !(0.0..=500.0).contains(&m)) {
+        return Err(CmdError::coded(ErrorCode::ReqInvalidArguments));
+    }
+    let (source, target) = {
+        let conn = lock_db(&state)?;
+        let file = db::get_file(&conn, id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| CmdError::coded(ErrorCode::ModelNotFoundOrTrashed))?;
+        let target = printer_id
+            .as_deref()
+            .map(|printer| ops::target_bed(&conn, printer, margin_mm))
+            .transpose()?;
+        (PathBuf::from(file.current_path()), target)
+    };
+    if !source.is_file() {
+        return Err(CmdError::coded_with(
+            ErrorCode::FileMissingOnDisk,
+            [source.to_string_lossy()],
+        ));
+    }
+    let program = engine_program(&environment)?;
+    let root = sessions_root(&app)?;
+    let work_dir = root.join(splitter.new_session_id());
+    tauri::async_runtime::spawn_blocking(move || {
+        // Formats the engine cannot read are converted into a temporary folder that goes
+        // away again; the model itself is never touched.
+        let result = (|| {
+            let natively = ["stl", "3mf", "obj"].iter().any(|e| has_extension(&source, e));
+            if !natively {
+                std::fs::create_dir_all(&work_dir).map_err(|e| {
+                    CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
+                })?;
+            }
+            let input = engine_input(&source, &work_dir)?;
+            ops::describe_model(&program, &input, target, &AtomicBool::new(false))
+        })();
+        let _ = std::fs::remove_dir_all(&work_dir);
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Memory the system has free in bytes, or none where it cannot be read. The window compares it
 /// with a rough need of the model before a cut.
 #[tauri::command]
