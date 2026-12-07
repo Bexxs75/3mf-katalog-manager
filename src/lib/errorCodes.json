@@ -133,6 +133,7 @@
     "printerNozzleOutOfRange",
     "printerBedOutOfRange",
     "printerBedShapeInvalid",
+    "printerNozzleMaterialInvalid",
     "printerCircleDimensionsInvalid",
     "printerKeepOutLimit",
     "printerKeepOutPointCount",

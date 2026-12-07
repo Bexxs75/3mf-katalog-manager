@@ -3794,6 +3794,20 @@ fn printer_geometry_survives_backup_export_and_restore() {
 }
 
 #[test]
+fn restore_rejects_an_unknown_nozzle_material() {
+    let c = db::connect_in_memory().unwrap();
+    let id = db::printers::insert_printer(&c, "Hotend").unwrap();
+    assert!(validate_printer_invariants(&c).is_ok());
+    c.execute("PRAGMA ignore_check_constraints = ON", []).unwrap();
+    c.execute("UPDATE printers SET nozzle_material='gold' WHERE id=?1", [id])
+        .unwrap();
+    assert!(validate_printer_invariants(&c).is_err());
+    c.execute("UPDATE printers SET nozzle_material='hardened_steel' WHERE id=?1", [id])
+        .unwrap();
+    assert!(validate_printer_invariants(&c).is_ok());
+}
+
+#[test]
 fn restore_rejects_invalid_printer_geometry() {
     let c = db::connect_in_memory().unwrap();
     let id = db::printers::insert_printer(&c, "Delta").unwrap();

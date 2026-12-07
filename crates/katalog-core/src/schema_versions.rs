@@ -21,6 +21,7 @@ pub const SCHEMA_APP_VERSIONS: &[(i64, &str)] = &[
     (67, "0.20.0"),
     (68, "0.21.0"),
     (69, "0.21.0"),
+    (70, "0.21.0"),
 ];
 
 /// The release to reinstall for a catalog that is at `schema`, if one is known.

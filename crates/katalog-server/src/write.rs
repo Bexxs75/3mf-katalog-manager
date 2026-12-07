@@ -624,6 +624,7 @@ fn printer_details(
         "manufacturer",
         "model",
         "nozzleMm",
+        "nozzleMaterial",
         "bedXMm",
         "bedYMm",
         "bedZMm",
@@ -1402,6 +1403,9 @@ mod printer_geometry_dto_tests {
         }});
         let details = printer_details(&args).unwrap();
         assert_eq!(details.bed_shape, "circle");
+        assert_eq!(details.nozzle_material, "unknown");
+        let hard = printer_details(&serde_json::json!({"details":{"nozzleMaterial":"ruby"}})).unwrap();
+        assert_eq!(hard.nozzle_material, "ruby");
         assert_eq!(details.keep_outs.len(), 1);
         katalog_core::write::printers::validate_printer_details(&details).unwrap();
         assert!(printer_details(&serde_json::json!({"details":{"unknown":true}})).is_err());

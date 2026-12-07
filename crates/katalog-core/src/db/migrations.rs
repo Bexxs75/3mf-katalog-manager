@@ -285,6 +285,14 @@ CREATE INDEX IF NOT EXISTS idx_printer_keep_outs_printer_id ON printer_keep_outs
     // Own photo of a printer: one small image per printer, stored in the catalog like the other
     // pictures so backups and restores carry it. New nullable column only.
     MigrationStep::Simple(|c| exec(c, "ALTER TABLE printers ADD COLUMN image BLOB")),
+    // Nozzle material of a printer, for the abrasive-filament hint. `unknown` (the default) never warns.
+    MigrationStep::Simple(|c| {
+        exec(
+            c,
+            "ALTER TABLE printers ADD COLUMN nozzle_material TEXT NOT NULL DEFAULT 'unknown' \
+             CHECK (nozzle_material IN ('unknown','brass','hardened_steel','tungsten_carbide','ruby'))",
+        )
+    }),
 ];
 
 /// Derived from [`MIGRATIONS`] so the two can never drift apart.
@@ -594,6 +602,10 @@ pub(crate) const AMS_3P_MIGRATION_VERSION: i64 = 68;
 /// Schema version after the printer photo column.
 #[cfg(test)]
 pub(crate) const PRINTER_IMAGE_MIGRATION_VERSION: i64 = 69;
+
+/// Schema version after the printer nozzle material column.
+#[cfg(test)]
+pub(crate) const NOZZLE_MATERIAL_MIGRATION_VERSION: i64 = 70;
 
 /// Widens the unit CHECK without detaching loaded spools; keep it in step with `schema.sql`.
 fn add_ams_3p_unit_kind(conn: &mut Connection, step_version: i64) -> Result<(), DbError> {
@@ -4649,5 +4661,54 @@ mod bed_geometry_tests {
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
         assert_eq!(version, CURRENT_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn the_nozzle_material_step_defaults_to_unknown_and_keeps_the_printers() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(crate::db::repository::SCHEMA_SQL)
+            .unwrap();
+        run_migrations(&mut conn).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE printers DROP COLUMN nozzle_material;
+             INSERT INTO printers (id, name, position) VALUES (1, 'X1C', 0);",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", NOZZLE_MATERIAL_MIGRATION_VERSION - 1)
+            .unwrap();
+        run_migrations(&mut conn).unwrap();
+        let (name, material): (String, String) = conn
+            .query_row(
+                "SELECT name, nozzle_material FROM printers WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((name.as_str(), material.as_str()), ("X1C", "unknown"));
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, CURRENT_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn the_nozzle_material_column_refuses_an_unknown_value() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(crate::db::repository::SCHEMA_SQL)
+            .unwrap();
+        run_migrations(&mut conn).unwrap();
+        for good in ["unknown", "brass", "hardened_steel", "tungsten_carbide", "ruby"] {
+            conn.execute(
+                "INSERT INTO printers (name, nozzle_material) VALUES ('p', ?1)",
+                [good],
+            )
+            .unwrap();
+        }
+        assert!(conn
+            .execute(
+                "INSERT INTO printers (name, nozzle_material) VALUES ('p', 'gold')",
+                []
+            )
+            .is_err());
     }
 }

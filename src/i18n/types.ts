@@ -769,6 +769,16 @@ export interface Translations {
   pmManufacturer: string;
   pmModel: string;
   pmNozzle: string;
+  pmNozzleMaterial: string;
+  pmNozzleMaterialUnknown: string;
+  pmNozzleMaterialBrass: string;
+  pmNozzleMaterialHardenedSteel: string;
+  pmNozzleMaterialTungstenCarbide: string;
+  pmNozzleMaterialRuby: string;
+  pmNozzleMaterialHint: string;
+  abrasiveHeading: string;
+  abrasiveWarning: string;
+  abrasiveHint: string;
   pmBed: string;
   pmBedHint: string;
   pmEdit: string;
@@ -2467,6 +2477,7 @@ export interface Translations {
   errPrinterNozzleOutOfRange: string;
   errPrinterBedOutOfRange: string;
   errPrinterBedShapeInvalid: string;
+  errPrinterNozzleMaterialInvalid: string;
   errPrinterCircleDimensionsInvalid: string;
   errPrinterKeepOutLimit: string;
   errPrinterKeepOutPointCount: string;

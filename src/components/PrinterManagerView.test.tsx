@@ -138,6 +138,22 @@ it('replaces the Edit button by a new Save button element so the opening click c
   expect(edit.isConnected).toBe(false);
 });
 
+it('saves the nozzle material, leaves it out for unknown and shows a stored one', async () => {
+  setup(); await screen.findByTitle('1 · PLA · Rot');
+  const header = () => within(screen.getByTestId('printer-detail-header'));
+  fireEvent.click(header().getByRole('button', { name: 'Bearbeiten' }));
+  expect(screen.getByLabelText('Düsenmaterial')).toHaveValue('unknown');
+  fireEvent.change(screen.getByLabelText('Düsenmaterial'), { target: { value: 'brass' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('update_printer_details', { id: '1', details: { ...details, nozzleMaterial: 'brass' } }));
+  await waitFor(() => expect(header().getByRole('button', { name: 'Bearbeiten' })).toBeInTheDocument());
+  expect(screen.getByLabelText('Düsenmaterial')).toHaveValue('brass');
+  fireEvent.click(header().getByRole('button', { name: 'Bearbeiten' }));
+  fireEvent.change(screen.getByLabelText('Düsenmaterial'), { target: { value: 'unknown' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('update_printer_details', { id: '1', details }));
+});
+
 it('validates nozzle and bed limits, saves all fields and renames, then allows clearing', async () => {
   setup(); await screen.findByTitle('1 · PLA · Rot');
   fireEvent.click(within(screen.getByTestId('printer-detail-header')).getByRole('button', { name: 'Bearbeiten' }));
