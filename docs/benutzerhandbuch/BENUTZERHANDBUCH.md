@@ -23,16 +23,17 @@ for printing, and managing your filament stock.
 8. [Quick actions: context menu and multi-select](#quick-actions-context-menu-and-multi-select)
 9. [Collections](#collections)
 10. [Tools in the sidebar](#tools-in-the-sidebar)
-11. [Opening models directly in your slicer](#opening-models-directly-in-your-slicer)
-12. [The Material Manager](#the-material-manager)
-13. [Print log](#print-log)
-14. [The trash](#the-trash)
-15. [Thingiverse search (experimental)](#thingiverse-search-experimental)
-16. [Settings](#settings)
-17. [Updating](#updating)
-18. [Backing up and restoring your catalog](#backing-up-and-restoring-your-catalog)
-19. [Known limitations](#known-limitations)
-20. [Frequently asked questions (FAQ)](#frequently-asked-questions-faq)
+11. [The model splitter](#the-model-splitter)
+12. [Opening models directly in your slicer](#opening-models-directly-in-your-slicer)
+13. [The Material Manager](#the-material-manager)
+14. [Print log](#print-log)
+15. [The trash](#the-trash)
+16. [Thingiverse search (experimental)](#thingiverse-search-experimental)
+17. [Settings](#settings)
+18. [Updating](#updating)
+19. [Backing up and restoring your catalog](#backing-up-and-restoring-your-catalog)
+20. [Known limitations](#known-limitations)
+21. [Frequently asked questions (FAQ)](#frequently-asked-questions-faq)
 
 ---
 
@@ -915,9 +916,191 @@ A selected view appears as a filter chip at the top and can be combined with fol
 search (the Duplicates view is the exception: it has its own page without the filter bar; click "Duplicates" in the sidebar again to leave it). Clicking the view again or the ✕ on the chip removes it. Printer Manager, Material Manager and trash are
 still reached via the icons in the left rail.
 
-### Model splitter: "Where to split?"
+In the model splitter you divide, fit, paint and check a model; see [The model splitter](#the-model-splitter).
 
-At the top of the splitter's sidebar, the card **Where to split?** measures the model and says whether it fits the print bed of the printer chosen in the splitter. The header shows the result in one line ("Fits the print bed", or "Does not fit · 3 cuts needed"); click it to open the details. It opens by itself when the model does not fit, and it remembers your own choice for all models. The details show size, bodies, triangles and filaments, and, if the model does not fit, how many millimetres are still missing in the best position (upright or turned). It then suggests evenly spaced cutting planes per axis. Each axis has a checkbox, so you can leave one out; the preview shows the planes that are ticked. **Use planes** enters them in the tool "Straight cut", where you can still move them; nothing is split until you press "Split". With several figures in a file, only the chosen figures count. The suggestion is computed from the sizes alone, without AI. If measuring fails, the card offers "Try again" and everything else keeps working; in the web version the card says that measuring is only available in the desktop app.
+## The model splitter
+
+The **model splitter** divides a model into printable parts: along planes, by colour, or so that every part fits your print bed, if you like with connectors (pegs, dowels, ridges) so that the printed parts can be put together. It can also paint a 3MF model in several colours and check and repair a damaged mesh. It works on **one model at a time**, and **the original file is never changed**: the result always comes out as new files.
+
+The splitter is part of the desktop app (and of the desktop container). The browser version has no splitter. You open it with the **Model splitter** icon in the left rail, or in the catalog with **Open in splitter** in a model's context menu. The splitter works with 3MF and STL files.
+
+### Opening the splitter and overview
+
+If you come via the rail, the splitter first asks **Which model do you want to split?**: a small dialog (**Choose a model from the catalog**) with search and pictures, which you can also use with the keyboard. After **Open in splitter** the model is loaded right away. A large model can take up to a minute to load; the window says so.
+
+<!-- Screenshot needed: bilder/en/46-splitter-overview.png (the splitter with a model, tool tiles and sidebar; evidence: vmtest-0210-ki/belege-kubuntu-kde/35-quader-geoeffnet.png, belege-ubuntu-gnome/g23-wo-teilen.png) -->
+
+The window has two parts:
+
+- **The 3D view** takes almost the whole area. A small view toolbar switches the view between **3D**, **Top**, **Front** and **Side**. With the arrows at the top left you **Undo** and **Redo** your last setting steps. A dashed outline shows the print bed of the chosen printer under the model.
+- **The sidebar on the right** holds all controls, top to bottom:
+  - **Loaded model**: name, size and triangles of the model, and **Change model**.
+  - The card **Where to split?**, and with several figures in the file the list **Figures** (see below).
+  - The **Tools** as tiles that are always visible: **Straight cut**, **Separate by colour**, **Fit to printer**, **Connectors**, **Check & repair** and **Paint**. A tool that cannot be used right now is greyed out and says why.
+  - The settings of the chosen tool; values you rarely need are under **Advanced**.
+  - At the bottom the main button of the tool: **Split**, **Place connectors**, **Check model** or **Apply painting**.
+
+For the chosen tool a short hint is shown, for example "Drag the plane by its arrow or set its position in the settings." When the calculation is running, a progress bar shows the stage ("Preparing the model", "Reading the model", "Cutting the model", "Writing the parts"), and **Cancel computation** stops it.
+
+When the result is ready, the sidebar changes to the parts list with **Save parts to the catalog**, **Export …** and, after a straight cut, **Add connectors**. See [Saving the result](#saving-the-result).
+
+### Where to split?
+
+At the top of the splitter's sidebar, the card **Where to split?** measures the model and says whether it fits the print bed of the printer chosen in the splitter. The header shows the result in one line ("Fits the print bed", or "Does not fit · 3 cuts needed"); click it to open the details. It opens by itself when the model does not fit, and it remembers your own choice for all models. The details show size, bodies, triangles and filaments, and, if the model does not fit, how many millimetres are still missing in the best position (upright or turned). It then suggests evenly spaced cutting planes per axis. Each axis has a checkbox, so you can leave one out; the preview shows the planes that are ticked. **Use planes** enters them in the tool "Straight cut", where you can still move them; nothing is split until you press "Split". With several figures in a file, only the chosen figures count. The suggestion is computed from the sizes alone, without AI. If measuring fails, the card offers "Try again" and everything else keeps working.
+
+### Straight cut
+
+**Straight cut** divides the model with one or more planes. Every plane cuts the whole model; each plane can double the number of parts. Up to 16 planes are possible.
+
+1. Choose **Straight cut**. A first plane is already set.
+2. Set the **Axis** (X, Y or Z (height)) and the **Position** with the slider or as a number in millimetres. **Middle** moves the plane to the middle of the figure. Under the position the splitter shows the range of the model ("Model from … to … mm").
+3. Alternatively, **drag the plane in the 3D view by its arrow**. The arrow keys move it by 1 mm, with Shift by 10 mm. Dragging next to the arrow turns the view.
+4. **Add plane** adds another plane; each plane in the list can be removed again. A plane outside the model cuts nothing and is marked.
+5. Press **Split**.
+
+<!-- Screenshot needed: bilder/en/47-splitter-straight-cut.png (plane with arrow, parts A and B, settings; evidence: vmtest-splitter-0210/belege/kubuntu-kde-2-gerader-schnitt.png, ubuntu-gnome-2-gerader-schnitt.png) -->
+
+In the preview, part **A** lies in the direction of the arrow and part **B** on the other side; **Pull the parts apart in the preview** moves them apart for a better look. With many planes the preview shows only the planes, not the parts.
+
+Further settings:
+
+- **Angled cut**: normally the plane is square to the axis. Here you tilt it by **Tilt** (at most 80°) and choose with **Tilt towards** the direction; **Make square** resets it.
+- **Close the cut faces** (on by default): both parts are then closed and printable.
+- **Keep**: **Both parts**, **Only A** or **Only B**.
+
+### Fit to printer
+
+**Fit to printer** divides a model that is too large into pieces that fit the print bed. The printer comes from the [Printer Manager](#printers--ams); its bed dimensions (width, depth, height) must be entered there, round beds and keep-out zones are taken into account.
+
+1. Choose **Fit to printer** and pick your **Printer**. If the model fits already, the splitter says so ("No cut needed").
+2. Set the **Edge margin** (0 to 20 mm) and the **Gap between parts** (parts on one plate always stay at least 1 mm apart, even at 0 mm).
+3. **Orientation**: **Lay freely** (the splitter turns parts as it likes so that they fit) or **Keep upright**.
+4. **Show plan** shows the planned parts before anything is cut, either **In the model** or **On the bed**, with the number of **Build plates**. Parts that fit only tilted or on edge are marked "not flat"; all others lie flat on their largest face. If not all parts fit, the splitter says so and does not run: change the printer or the orientation.
+5. Press **Split**.
+
+<!-- Screenshot needed: bilder/en/48-splitter-fit.png (plan on the model with printer choice; evidence: /mnt/claude/projekte/3mf-planung/screens-splitter-fit-flat/, not in the two evidence folders of 07.12.) -->
+
+With the checkbox **Add connectors automatically** the splitter sets connectors on all cut faces in the same run (kind and fit as in [Connectors](#connectors), size from the cut faces) and then lays the parts on the print bed again. Pegs and ridges never point into the bed. The plan summary reads, for example, "4 parts, 6 connectors". A plan that does not work with connectors (face too small, socket breaks through, a part no longer fits the bed) is reported before anything is cut.
+
+### Connectors
+
+Connectors hold the parts together after printing. They are put on the cut faces of a **straight cut**, so the tool **Connectors** is greyed out until you have made one. After **Fit to printer** it is not possible either, because the parts then lie one by one on the bed; make a straight cut first (or use "Add connectors automatically" there). The same step is reached with **Add connectors** under the result of a straight cut.
+
+1. Choose **Connectors**. The preview shows dots where the connectors will sit on the cut faces, and a face that is too small is reported at once ("This does not fit: …").
+2. **Kind of connection**:
+   - **Peg on the part**: fixed to one part, fits into a hole in the other.
+   - **Loose dowel**: a small part of its own that fits into holes in both parts.
+   - **Ridge with groove**: runs along the edge of the cut face and lines the parts up. With the tick "Add a ridge around the edge as well" it can be combined with pegs.
+3. **Fit**: **Loose** (0.3 mm gap), **Normal** (0.2 mm) or **Tight** (0.1 mm). This is only a starting value: print a small test piece before a large part.
+4. The size is taken from the cut faces automatically ("Size set automatically"). Under **Advanced** you set **Own values**: shape (**Triangular prism**, **Cylinder**, **Cuboid**), size, engagement length per side, area per connector, wall around the socket, distance between sockets, and the fit tolerance per side and at the bottom. The count can be **Automatic by area** or a **Fixed count**, and you can choose which **Cut faces** get connectors.
+5. **Direction**: **Straight** (the peg stands square on the cut face) or **Tilted**, for thin parts that grow at a slant. The angle follows the part automatically ("Angle automatic") or is a **Fixed angle**. A tilted peg sticks out of the cut face: print the part so that the peg points up, otherwise it needs supports; a tilted dowel has slanted ends and is printed standing up. If connectors do not fit on a thin, slanted part, the splitter offers **Try tilted**.
+6. Press **Place connectors**. The result contains all parts with their connectors and, with loose dowels, the dowels as separate parts.
+
+<!-- Screenshot needed: bilder/en/49-splitter-connectors.png (kind tiles, fit, dots on the cut faces; evidence: vmtest-0210-ki/belege-kubuntu-kde/39-verbinder-gesetzt.png, 40-duebel-gesetzt.png, 48-leiste-schraeg-fest.png, 49-leiste-gesetzt.png, belege-ubuntu-gnome/g25-stift-verbinder.png) -->
+
+### Separate by colour
+
+**Separate by colour** divides a painted model at its colour borders into single-colour parts. It works only on models that carry a multicolour paint (for example painted in Bambu Studio or in the splitter's own [painting](#painting)); otherwise the splitter says "This model has no multicolour paint". The tool shows the **colour areas** per object and colour, how many of them are tiny, and an estimate of how many colour changes, minutes and grams of filament you save.
+
+With an AMS or other multicolour printing you **do not need to separate**: the painted file prints as one part with colour changes. Separating pays off when you print every colour on its own and assemble the parts afterwards.
+
+Choose under **Selection** whether you separate **All colours** or one filament, then the method:
+
+- **Printable colour parts (colour layer with depth)**: the default. Every colour is cut out as a solid under its painted surface, the rest stays as the matching **base part**, without a gap. All areas of one colour go into one file and lie next to each other on the bed.
+  - **Layer depth** is how deep the colour reaches into the model, **Smallest wall** is what must remain under it; where less would remain, the whole wall goes to the colour. As a rule of thumb for a 0.4 mm nozzle: 1.2 mm depth, 0.8 mm wall. With a Bambu Studio or Orca project the starting values follow the project.
+  - **Clearance**: **Lateral clearance** and **Depth clearance** (0 to 1 mm each; 0 means no gap) enlarge the pockets in the base part so the colour parts fit in. Colour parts keep their size; thin walls can become weaker.
+  - **Connection** between colour part and base: **Automatic**, **Pegs**, **Ribs**, **Internal rebate** or **None**. With pegs you set the diameter, the engagement depth and the peg clearance (0 mm is a press fit). With the internal rebate you set lip thickness, rebate width and axial rebate clearance; the colour part is inserted from inside and glued if needed, its retention and printability have to be checked on a real print.
+  - **Merge tiny solids below** (volume), **Give tiny colour areas to their neighbour** and **Every colour island as its own file** tidy up very small pieces or split the result into more files.
+- **Fill smoothly**: closes the cut faces smoothly, with **Inlay depth** and **Merge inverted parts**; tiny islands can take the neighbouring colour (**Give small colour islands the neighbouring colour**, **Smaller than** an area in mm²).
+- **Interlock (key and socket)**: on flat faces between exactly two parts a key (**Key height**, **Clearance**) grows out of one part into a matching socket in the other. Faces that are too small or curved are filled smoothly. If the splitter in use does not offer this, the option is greyed out.
+- **Join the parts with pins** goes on to the tool Connectors after separating, on the flat cut faces between two parts.
+
+If the colour borders are jagged, **Smooth borders** (with **Strength**) evens them out before you separate.
+
+<!-- Screenshot needed: bilder/en/50-splitter-colour.png (colour tool with method, depth and clearance; evidence: vmtest-splitter-0210/belege/kubuntu-kde-4-farbtrennung-mit-spiel.png, ubuntu-gnome-5b-farbtrennung-mit-spiel.png) -->
+
+**Notes on the result.** The result lists the colour parts with weight, number of bodies and thinnest spot, and the **Notes on the result** say what needs attention, for example:
+
+- **Glue**: parts without a mechanical hold should be glued in after printing (for example with cyanoacrylate or a two-part adhesive on the contact faces). Where the splitter could place no pegs, ribs or rebate on an island, the result says so ("Islands: 3 with pegs · 1 with rebates · 2 without a connection").
+- A colour part with spots thinner than the smallest wall is marked; the note says whether the model itself is that thin there or whether the colour border causes it. In the second case it helps to end the paint at an edge instead of painting over it.
+- If the clearance had to be left out for an object, those parts were split without clearance and keep their nominal size: **check the fit before printing**.
+- Areas that could not be separated (holes or intersecting faces in the mesh) stay as they were and print in their main colour. Repair the model with [Check & repair](#check--repair) first.
+
+Colour parts are named after their colour, for example "… – Colour 3 (red)", and the base part is called "base part".
+
+### Painting
+
+**Paint** paints a 3MF model in several colours directly on the model. It works on 3MF files only ("Painting works on 3MF files"; for an STL the tool says so). Applying creates a **new** 3MF painted for Bambu Studio and OrcaSlicer; the original stays unchanged.
+
+1. Choose **Paint**. Pick a **Colour** (the colours of the model's filaments come first; **Add colour** adds one from the **Standard colours** or as **Own colour (hex)**, written #RRGGBB; **Edit colour** changes it; at most 16 colours).
+2. Choose the **Paint mode**:
+   - **Brush**: paints on the surface while the left mouse button is held. The mouse wheel over the model changes the **Brush size**, Shift makes finer steps.
+   - **Colour fill**: a click recolours the connected area of the colour you click.
+   - **Smart fill**: a click fills the surface up to sharp edges (**Edge angle**; 5–15° suits most models). For small steps raise the angle; higher values can also include neighbouring sides.
+   - **Height range**: paints a horizontal band all around. A click on the model sets the height, or you set **Height (centre)** and **Thickness** and choose **Paint band**.
+3. Outside the model the left button turns the view. **Paint steps** shows how many steps you made; **Undo**, **Redo** and **Undo everything** take them back. Keys: 1–9 colour, B brush, F fill, S smart, H height, Ctrl+Z undo, Ctrl+Shift+Z redo.
+4. Press **Apply painting**. With a very large model the preview paints more coarsely; applying paints exactly on all triangles. If the applied painting differs from the preview, the result says so and shows the difference per colour.
+
+<!-- Screenshot needed: bilder/en/51-splitter-paint.png (paint mode, colour palette and painted model; evidence in /mnt/claude/projekte/3mf-planung/screens-splitter-bemalen/ and screens-splitter-bemalen-fix/, not in the two evidence folders of 07.12.) -->
+
+After applying you can save the painted file as it is (for multicolour printing) or press **Split by colours** to separate it into printable colour parts right away.
+
+Slicer note: if the file has no slicer filament list, the splitter writes the colours into a new filament list of the file. **Bambu Studio does not take over this list from files made by other programs**: assign the colours to the filaments there once.  For PrusaSlicer filament colours see [Limits](#limits-of-the-model-splitter).
+
+### Check & repair
+
+**Check & repair** looks for holes and open edges in the original model and repairs them before you split. Press **Check model**. The verdict is one of three:
+
+- green: "The model is fine. You can split it right away."
+- yellow: "The model has minor issues (loose parts or self-intersections). Splitting usually still works; repairing is safer."
+- red: "The model is not closed (… holes, … open edges). Splitting may fail. Repair it first."
+
+**Repair and continue** repairs the model and goes on with the repaired one. Under **Details and options** you see **Holes**, **Open edges**, **Additional loose parts**, **Self-intersections** and whether the model is **Watertight**, and you can set the repair: **Fill holes**, **Remove small parts** (**Parts smaller than** a volume in mm³) and **Repair**; with **Keep triangles** (percent) and **Simplify** you reduce the number of triangles. Check, repair and simplify apply to the original model; the result is a new file again. After a cut, **Check parts** and **Repair part** do the same for a single part.
+
+### Choosing figures
+
+A file can hold several figures (for example several objects on several plates). The list **Figures** in the sidebar shows them with name, plate and the real triangle count of the file. **Only the chosen figures are worked on**: the result holds only their parts, the other figures stay unchanged in the original file. Click a figure in the 3D view to choose only it; with Ctrl or Shift it is added. **Choose all** chooses all; at least one figure always stays chosen. "Where to split?" follows the chosen figures. For a very large file it can be much faster to choose only one figure.
+
+### Saving the result
+
+Under the result you decide what happens with the parts. In the list of parts you can untick parts: **unticked parts are neither saved nor exported**.
+
+- **Save parts to the catalog** opens the dialog **Save as a new file in the catalog**. The parts are written as new files and added to the catalog; the catalog always stores 3MF. The **File name** is suggested from the model and a suffix ("split", "adjusted" after a fit, "painted" after painting) and can be changed; with several parts **_Teil01**, **_Teil02**, … are appended. The **Target folder** is the folder of the original file or another one you choose.
+  - The splitter checks the name first and shows the files that will be **created**. A file that exists already is **not overwritten**, and the original is **never overwritten**: choose another name or use the suggestion.
+  - **Group the original and the parts as a bundle** (on by default): in the catalog the original and the parts then share one **bundle card** (see [Bundling models](#bundling-models)); you can set the **Bundle name**. If the original already belongs to a bundle, the parts are added to it. Without a bundle the new files appear as models of their own next to the original. "Show in catalog" opens the saved files.
+  - If you have made a straight cut without connectors, the splitter asks first: "No connectors yet – add connectors now?". Without pegs or a ridge the printed parts only rest on each other and have to be glued. Choose **Add connectors** or **Save anyway**.
+- **Export …** opens **Export as a new file**. You choose the file format: **3MF** (one 3MF per part, opens in every slicer) or **STL** (one file per part, without colours). Nothing is added to the catalog.
+
+If you leave the splitter with a result that is not saved, a dialog asks whether to **Save**, **Discard** or **Stay**; if a calculation is still running, you can **Cancel it and leave**.
+
+<!-- Screenshot needed: bilder/en/52-splitter-save.png (the save dialog with file name, folder and bundle; evidence: vmtest-0210-ki/belege-kubuntu-kde/44-speichern-dialog-2.png, belege-ubuntu-gnome/g26-speichern-dialog.png) and bilder/en/53-splitter-bundle.png (the bundle card in the catalog; evidence: vmtest-splitter-0210/belege/kubuntu-kde-7-katalog-buendel.png) -->
+
+### Messages and what they mean
+
+- **Little free memory** (before the cut, Linux only): "for … triangles the splitter needs about … GB, … GB are free. The cut may stop." Close other programs, simplify the model or choose only one figure.
+- **Not enough memory for this model**: the system ended the splitter while it worked. Same remedy: close other programs or add memory, simplify the model (fewer triangles) or choose one figure.
+- **The model is too large for the splitter**: above a fixed number of triangles the splitter refuses the model. Reduce the triangles in your slicer or in a 3D program, save and open it again. For large models the preview is simplified; the cut itself uses the full resolution.
+- **The model could not be loaded** or loading takes longer than a few minutes: try again; if that does not help, simplify the model.
+- **The model could not be split**: the reason follows, for example holes or intersecting faces. Run **Check & repair** and try again.
+- **Modifier volumes** of slicer projects (setting areas, support blockers or enforcers) are **not taken over**: the parts hold only the printable shape; the splitter says how many were left out. **Negative volumes** (for example recesses for magnets) are taken away from the model like the slicer does when printing. If one cannot be taken away, the message names it: apply it in the slicer with a boolean operation and save the project again, or export the model as STL.
+- **Connector messages**, for example "The cut face is too small for the chosen connectors" or "A connector would come too close to another surface of the part": reduce size or number, or choose another kind.
+- **Without a result preview**: if the 3D preview is not available (no WebGL), the splitter says so; cutting still works.
+
+### Limits of the model splitter
+
+Honestly, what the splitter does not do or has not been checked yet:
+
+- **Slicer check outstanding.** The painted files and the colour parts have been opened and sliced with the Bambu Studio command line. Looking at them in the **graphical** Bambu Studio and OrcaSlicer is still outstanding, and no printed test of the pegs, ribs and internal rebates exists yet. Check the fit with a small test piece before you print a large part.
+- **Bambu Studio does not take over the filament list** that the splitter writes into files made by other programs. Assign the colours to the filaments there once.
+- **PrusaSlicer filament colours**: painting writes the paint, but not the filament colours for PrusaSlicer; assign them in the slicer.
+- **Painting works on 3MF only**, not on STL files. There is no eraser and no "paint only over this colour" yet.
+- **Colour parts and connectors are not everywhere possible**: roof-like faces cannot be joined permanently up to the edge of the model (the splitter advises gluing); interlocking makes one key per flat face and only between exactly two parts; very thin walls, faces that are too small or curved are filled smoothly or reported.
+- **After "Fit to printer" no connectors afterwards**; use "Add connectors automatically" in the fit tool, or make a straight cut first.
+- **Large models and colour separation can take long.** The separation of a large painted model with clearance can take about half a minute or more.
+- **The splitter does not put parts back together** and does not edit size, position or number of copies.
+- Modifiers and support blockers of slicer projects are left out (see above).
+- **Browser version**: no splitter.
+- Tested on Linux (KDE, GNOME); Windows and macOS have not been checked in detail yet.
 
 ### Model splitter: AI access (MCP)
 
@@ -1646,16 +1829,17 @@ importierst, organisierst, druckfertig machst und deine Spulen im Material Manag
 8. [Schnelle Aktionen: Kontextmenü und Mehrfachauswahl](#schnelle-aktionen-kontextmenü-und-mehrfachauswahl)
 9. [Sammlungen](#sammlungen)
 10. [Werkzeuge in der Seitenleiste](#werkzeuge-in-der-seitenleiste)
-11. [Modelle direkt im Slicer öffnen](#modelle-direkt-im-slicer-öffnen)
-12. [Der Material Manager](#der-material-manager)
-13. [Druckprotokoll](#druckprotokoll)
-14. [Der Papierkorb](#der-papierkorb)
-15. [Thingiverse-Suche (experimentell)](#thingiverse-suche-experimentell)
-16. [Einstellungen](#einstellungen)
-17. [Aktualisieren](#aktualisieren)
-18. [Katalog sichern und wiederherstellen (Backup)](#katalog-sichern-und-wiederherstellen-backup)
-19. [Bekannte Einschränkungen](#bekannte-einschränkungen)
-20. [Häufige Fragen (FAQ)](#häufige-fragen-faq)
+11. [Der Modell-Splitter](#der-modell-splitter)
+12. [Modelle direkt im Slicer öffnen](#modelle-direkt-im-slicer-öffnen)
+13. [Der Material Manager](#der-material-manager)
+14. [Druckprotokoll](#druckprotokoll)
+15. [Der Papierkorb](#der-papierkorb)
+16. [Thingiverse-Suche (experimentell)](#thingiverse-suche-experimentell)
+17. [Einstellungen](#einstellungen)
+18. [Aktualisieren](#aktualisieren)
+19. [Katalog sichern und wiederherstellen (Backup)](#katalog-sichern-und-wiederherstellen-backup)
+20. [Bekannte Einschränkungen](#bekannte-einschränkungen)
+21. [Häufige Fragen (FAQ)](#häufige-fragen-faq)
 
 ---
 
@@ -2617,9 +2801,191 @@ ein zweiter Klick auf „Duplikate“ in der Seitenleiste verlässt sie). Ein zw
 Klick auf die Ansicht oder das ✕ am Chip hebt sie wieder auf.
 Printer Manager, Material Manager und Papierkorb erreichst du über die Symbole in der linken Leiste.
 
-### Modell-Splitter: „Wo teilen?“
+Im Modell-Splitter teilst du ein Modell, passt es an, bemalst und prüfst es; siehe [Der Modell-Splitter](#der-modell-splitter).
 
-Oben in der Seitenleiste des Splitters misst die Karte **Wo teilen?** das Modell und sagt, ob es auf das Druckbett des im Splitter gewählten Druckers passt. Die Kopfzeile zeigt das Ergebnis in einer Zeile („Passt aufs Druckbett“ oder „Passt nicht · 3 Schnitte nötig“); ein Klick darauf öffnet die Einzelheiten. Sie öffnet sich von selbst, wenn das Modell nicht passt, und merkt sich deine eigene Wahl für alle Modelle. Die Einzelheiten zeigen Maße, Körper, Dreiecke und Filamente und, wenn das Modell nicht passt, wie viele Millimeter in der besten Lage (aufrecht oder gedreht) noch fehlen. Danach schlägt sie gleichmäßig verteilte Schnittebenen je Achse vor. Jede Achse hat ein Häkchen, mit dem du sie abwählst; die Vorschau zeigt die Ebenen, die angehakt sind. **Ebenen übernehmen** trägt sie in das Werkzeug „Gerader Schnitt“ ein, wo du sie noch verschieben kannst; geteilt wird erst mit „Teilen“. Bei einer Datei mit mehreren Figuren zählen nur die gewählten Figuren. Der Vorschlag wird allein aus den Maßen gerechnet, ohne KI. Schlägt das Messen fehl, bietet die Karte „Erneut versuchen“ an und alles andere funktioniert weiter; in der Web-Version sagt sie, dass das Messen nur im Desktop-Programm geht.
+## Der Modell-Splitter
+
+Der **Modell-Splitter** teilt ein Modell in druckbare Teile: an Ebenen, nach Farben oder so, dass jedes Teil auf dein Druckbett passt, auf Wunsch mit Verbindern (Stifte, Dübel, Leisten), damit sich die gedruckten Teile zusammensetzen lassen. Außerdem kann er ein 3MF-Modell in mehreren Farben bemalen und ein beschädigtes Netz prüfen und reparieren. Er arbeitet immer mit **einem Modell** und **verändert die Originaldatei nie**: Das Ergebnis entsteht stets als neue Dateien.
+
+Der Splitter gehört zum Desktop-Programm (und zum Desktop-Container). Die Browser-Version hat keinen Splitter. Du öffnest ihn mit dem Symbol **Modell-Splitter** in der linken Leiste oder im Katalog mit **Im Splitter öffnen** im Kontextmenü eines Modells. Der Splitter arbeitet mit 3MF- und STL-Dateien.
+
+### Splitter öffnen und Überblick
+
+Kommst du über die Leiste, fragt der Splitter zuerst **Welches Modell möchtest du teilen?**: ein kleiner Dialog (**Modell aus dem Katalog wählen**) mit Suche und Bildern, der sich auch mit der Tastatur bedienen lässt. Nach **Im Splitter öffnen** wird das Modell sofort geladen. Ein großes Modell kann bis zu einer Minute zum Laden brauchen; das Fenster sagt es dir.
+
+<!-- Screenshot nötig: bilder/46-splitter-oberflaeche.png (Splitter mit Modell, Werkzeug-Kacheln und Seitenleiste; Belege: vmtest-0210-ki/belege-kubuntu-kde/35-quader-geoeffnet.png, belege-ubuntu-gnome/g23-wo-teilen.png) -->
+
+Das Fenster hat zwei Teile:
+
+- **Die 3D-Ansicht** nimmt fast die ganze Fläche ein. Eine kleine Ansichtsleiste schaltet zwischen **3D**, **Oben**, **Vorne** und **Seite** um. Mit den Pfeilen oben links machst du deine letzten Einstellungsschritte **rückgängig** oder **wiederholst** sie. Ein gestrichelter Umriss zeigt das Druckbett des gewählten Druckers unter dem Modell.
+- **Die Seitenleiste rechts** enthält die gesamte Bedienung, von oben nach unten:
+  - **Geladenes Modell**: Name, Größe und Dreiecke des Modells sowie **Modell wechseln**.
+  - Die Karte **Wo teilen?** und, bei mehreren Figuren in der Datei, die Liste **Figuren** (siehe unten).
+  - Die **Werkzeuge** als immer sichtbare Kacheln: **Gerader Schnitt**, **Nach Farbe trennen**, **An Drucker anpassen**, **Verbinder**, **Prüfen & reparieren** und **Bemalen**. Ein Werkzeug, das gerade nicht nutzbar ist, ist ausgegraut und sagt, warum.
+  - Die Einstellungen des gewählten Werkzeugs; selten gebrauchte Werte stehen unter **Erweitert**.
+  - Unten der Hauptknopf des Werkzeugs: **Teilen**, **Verbinder setzen**, **Modell prüfen** oder **Bemalung übernehmen**.
+
+Zum gewählten Werkzeug erscheint ein kurzer Hinweis, zum Beispiel „Zieh die Ebene am Pfeil oder stell ihre Lage in den Einstellungen ein.“ Während gerechnet wird, zeigt ein Fortschrittsbalken die Stufe („Modell wird vorbereitet“, „Modell wird gelesen“, „Modell wird geschnitten“, „Teile werden geschrieben“); **Berechnung abbrechen** stoppt sie.
+
+Ist das Ergebnis fertig, wechselt die Seitenleiste zur Teileliste mit **Teile im Katalog speichern**, **Exportieren …** und, nach einem geraden Schnitt, **Verbinder hinzufügen**. Siehe [Das Ergebnis speichern](#das-ergebnis-speichern).
+
+### Wo teilen?
+
+Oben in der Seitenleiste des Splitters misst die Karte **Wo teilen?** das Modell und sagt, ob es auf das Druckbett des im Splitter gewählten Druckers passt. Die Kopfzeile zeigt das Ergebnis in einer Zeile („Passt aufs Druckbett“ oder „Passt nicht · 3 Schnitte nötig“); ein Klick darauf öffnet die Einzelheiten. Sie öffnet sich von selbst, wenn das Modell nicht passt, und merkt sich deine eigene Wahl für alle Modelle. Die Einzelheiten zeigen Maße, Körper, Dreiecke und Filamente und, wenn das Modell nicht passt, wie viele Millimeter in der besten Lage (aufrecht oder gedreht) noch fehlen. Danach schlägt sie gleichmäßig verteilte Schnittebenen je Achse vor. Jede Achse hat ein Häkchen, mit dem du sie abwählst; die Vorschau zeigt die Ebenen, die angehakt sind. **Ebenen übernehmen** trägt sie in das Werkzeug „Gerader Schnitt“ ein, wo du sie noch verschieben kannst; geteilt wird erst mit „Teilen“. Bei einer Datei mit mehreren Figuren zählen nur die gewählten Figuren. Der Vorschlag wird allein aus den Maßen gerechnet, ohne KI. Schlägt das Messen fehl, bietet die Karte „Erneut versuchen“ an und alles andere funktioniert weiter.
+
+### Gerader Schnitt
+
+**Gerader Schnitt** teilt das Modell mit einer oder mehreren Ebenen. Jede Ebene schneidet das ganze Modell; jede Ebene kann die Zahl der Teile verdoppeln. Möglich sind bis zu 16 Ebenen.
+
+1. Wähle **Gerader Schnitt**. Eine erste Ebene ist schon gesetzt.
+2. Stelle die **Achse** (X, Y oder Z (Höhe)) und die **Position** mit dem Schieber oder als Zahl in Millimetern ein. **Mitte** setzt die Ebene in die Mitte der Figur. Unter der Position steht der Bereich des Modells („Modell von … bis … mm“).
+3. Oder **zieh die Ebene in der 3D-Ansicht am Pfeil**. Die Pfeiltasten verschieben sie um 1 mm, mit Umschalt um 10 mm. Ziehen neben dem Pfeil dreht die Ansicht.
+4. **Ebene hinzufügen** fügt eine weitere Ebene hinzu; jede Ebene in der Liste lässt sich wieder entfernen. Eine Ebene außerhalb des Modells schneidet nichts und wird markiert.
+5. Drücke **Teilen**.
+
+<!-- Screenshot nötig: bilder/47-splitter-gerader-schnitt.png (Ebene mit Pfeil, Teile A und B, Einstellungen; Belege: vmtest-splitter-0210/belege/kubuntu-kde-2-gerader-schnitt.png, ubuntu-gnome-2-gerader-schnitt.png) -->
+
+In der Vorschau liegt Teil **A** in Pfeilrichtung und Teil **B** auf der Gegenseite; **Teile in der Vorschau auseinanderziehen** rückt sie zur besseren Ansicht auseinander. Bei vielen Ebenen zeigt die Vorschau nur die Ebenen, nicht die Teile.
+
+Weitere Einstellungen:
+
+- **Schräger Schnitt**: Normalerweise steht die Ebene gerade zur Achse. Hier kippst du sie mit **Neigung** (höchstens 80°) und wählst mit **Kipprichtung** die Richtung; **Gerade stellen** setzt sie zurück.
+- **Schnittflächen schließen** (ab Werk an): Beide Teile sind danach geschlossen und druckbar.
+- **Behalten**: **Beide Teile**, **Nur A** oder **Nur B**.
+
+### An Drucker anpassen
+
+**An Drucker anpassen** teilt ein zu großes Modell in Stücke, die auf das Druckbett passen. Der Drucker kommt aus dem [Drucker-Manager](#drucker--ams); dort müssen die Bauraummaße (Breite, Tiefe, Höhe) eingetragen sein, runde Druckbetten und Sperrzonen werden berücksichtigt.
+
+1. Wähle **An Drucker anpassen** und deinen **Drucker**. Passt das Modell schon, sagt der Splitter es („Kein Schnitt nötig“).
+2. Stelle den **Randabstand** (0 bis 20 mm) und den **Abstand zwischen Teilen** ein (Teile auf einer Druckplatte liegen immer mindestens 1 mm auseinander, auch bei 0 mm).
+3. **Ausrichtung**: **Frei legen** (der Splitter dreht Teile nach Bedarf, damit sie passen) oder **Aufrecht lassen**.
+4. **Plan zeigen** zeigt die geplanten Teile, bevor etwas geschnitten wird, entweder **Im Modell** oder **Auf dem Druckbett**, mit der Zahl der **Druckplatten**. Teile, die nur geneigt oder hochkant passen, sind mit „liegt nicht flach“ markiert; alle anderen liegen flach auf ihrer größten Fläche. Passen nicht alle Teile, sagt der Splitter es und rechnet nicht: Ändere Drucker oder Ausrichtung.
+5. Drücke **Teilen**.
+
+<!-- Screenshot nötig: bilder/48-splitter-anpassen.png (Plan am Modell mit Druckerwahl; Beleg: /mnt/claude/projekte/3mf-planung/screens-splitter-fit-flat/, nicht in den beiden Belegordnern vom 07.12.) -->
+
+Mit dem Kästchen **Verbinder automatisch setzen** setzt der Splitter im selben Durchgang Verbinder auf alle Schnittflächen (Art und Passung wie unter [Verbinder](#verbinder), Größe aus den Schnittflächen) und legt die Teile danach wieder aufs Druckbett. Stifte und Leisten zeigen dabei nie ins Bett. Die Planzusammenfassung lautet zum Beispiel „4 Teile, 6 Verbinder“. Ein Plan, der mit Verbindern nicht geht (Fläche zu klein, Sockel bricht durch, ein Teil passt nicht mehr aufs Bett), wird gemeldet, bevor etwas geschnitten wird.
+
+### Verbinder
+
+Verbinder halten die Teile nach dem Druck zusammen. Sie kommen auf die Schnittflächen eines **geraden Schnitts**; das Werkzeug **Verbinder** ist deshalb ausgegraut, bis du einen gemacht hast. Nach **An Drucker anpassen** geht es ebenfalls nicht, weil die Teile dann einzeln auf dem Bett liegen; mach vorher einen geraden Schnitt (oder nimm dort „Verbinder automatisch setzen“). Denselben Schritt erreichst du mit **Verbinder hinzufügen** unter dem Ergebnis eines geraden Schnitts.
+
+1. Wähle **Verbinder**. Die Vorschau zeigt Punkte, wo die Verbinder auf den Schnittflächen sitzen, und eine zu kleine Fläche wird sofort gemeldet („So passt es nicht: …“).
+2. **Art der Verbindung**:
+   - **Stift am Teil**: fest an einem Teil, steckt im Loch des anderen.
+   - **Loser Dübel**: ein eigenes kleines Teil, steckt in Löchern beider Teile.
+   - **Leiste mit Nut**: läuft am Rand der Schnittfläche entlang und richtet die Teile aus. Mit dem Haken „Zusätzlich umlaufende Leiste“ lässt sie sich mit Stiften kombinieren.
+3. **Passung**: **Locker** (0,3 mm Spiel), **Normal** (0,2 mm) oder **Fest** (0,1 mm). Das ist nur ein Startwert: Drucke vor einem großen Teil ein kleines Probestück.
+4. Die Größe ergibt sich automatisch aus den Schnittflächen („Größe automatisch“). Unter **Erweitert** stellst du **Eigene Werte** ein: Form (**Dreiecksprisma**, **Zylinder**, **Quader**), Größe, Eingriffslänge je Seite, Fläche je Verbinder, Wand um den Sockel, Abstand zwischen Sockeln sowie die Passung seitlich und am Boden. Die Anzahl ist **Automatisch nach Fläche** oder eine **Feste Anzahl**, und du kannst wählen, welche **Schnittflächen** Verbinder bekommen.
+5. **Ausrichtung**: **Senkrecht** (der Stift steht gerade auf der Schnittfläche) oder **Schräg**, für dünne, schräg wachsende Teile. Der Winkel folgt dem Teil automatisch („Winkel automatisch“) oder ist ein **Fester Winkel**. Ein schräger Stift steht über die Schnittfläche hinaus: Drucke das Teil so, dass der Stift nach oben zeigt, sonst braucht er Stützen; ein schräger Dübel hat schräge Enden und wird stehend gedruckt. Passen Verbinder an einem dünnen, schräg wachsenden Teil nicht, bietet der Splitter **Schräg versuchen** an.
+6. Drücke **Verbinder setzen**. Das Ergebnis enthält alle Teile mit ihren Verbindern und, bei losen Dübeln, die Dübel als eigene Teile.
+
+<!-- Screenshot nötig: bilder/49-splitter-verbinder.png (Art-Kacheln, Passung, Punkte auf den Schnittflächen; Belege: vmtest-0210-ki/belege-kubuntu-kde/39-verbinder-gesetzt.png, 40-duebel-gesetzt.png, 48-leiste-schraeg-fest.png, 49-leiste-gesetzt.png, belege-ubuntu-gnome/g25-stift-verbinder.png) -->
+
+### Nach Farbe trennen
+
+**Nach Farbe trennen** teilt ein bemaltes Modell an den Farbgrenzen in einfarbige Teile. Es funktioniert nur bei Modellen mit mehrfarbiger Bemalung (zum Beispiel in Bambu Studio oder mit dem [Bemalen](#bemalen) des Splitters bemalt); sonst sagt der Splitter „Dieses Modell hat keine mehrfarbige Bemalung“. Das Werkzeug zeigt die **Farbflächen** je Objekt und Farbe, wie viele davon winzig sind, und eine Schätzung, wie viele Wechsel, Minuten und Gramm Filament du sparst.
+
+Mit AMS oder anderem Mehrfarbdruck musst du **nicht trennen**: Die bemalte Datei druckt als ein Teil mit Farbwechseln. Trennen lohnt sich, wenn du jede Farbe einzeln druckst und die Teile danach zusammensetzt.
+
+Wähle unter **Auswahl**, ob du **Alle Farben** oder ein Filament trennst, dann die Methode:
+
+- **Druckbare Farbteile (Farbschicht mit Tiefe)**: die Vorgabe. Jede Farbe wird als Körper unter ihrer bemalten Fläche ausgeschnitten, der Rest bleibt als passendes **Grundteil**, ohne Spalt. Alle Flächen einer Farbe kommen in eine Datei und liegen nebeneinander auf dem Druckbett.
+  - **Schichttiefe** ist, wie tief die Farbe ins Modell reicht, **Kleinste Wand**, was darunter stehen bleiben muss; bliebe weniger stehen, geht die ganze Wand an die Farbe. Richtwert bei 0,4-mm-Düse: 1,2 mm Tiefe, 0,8 mm Wand. Bei einem Bambu-Studio- oder Orca-Projekt folgen die Startwerte dem Projekt.
+  - **Passungsspiel**: **Seitliches Passungsspiel** und **Passungsspiel in der Tiefe** (je 0 bis 1 mm; 0 heißt spaltfrei) vergrößern die Taschen im Grundteil, damit die Farbteile hineinpassen. Die Farbteile behalten ihre Größe; dünne Wände können schwächer werden.
+  - **Verbindung** zwischen Farbteil und Grundteil: **Automatisch**, **Zapfen hinzufügen**, **Stege**, **Innenfalz** oder **Keine**. Bei Zapfen stellst du Durchmesser, Einstecktiefe und Zapfenspiel ein (0 mm ist eine Presspassung). Beim Innenfalz stellst du Lippendicke, Falzbreite und axiales Falzspiel ein; das Farbteil wird von innen eingesetzt und bei Bedarf verklebt, Halt und Druckbarkeit müssen am echten Druck geprüft werden.
+  - **Kleinstteile zuschlagen unter** (Volumen), **Winzige Farbflächen dem Nachbarn geben** und **Jede Farbinsel als eigene Datei** räumen sehr kleine Stücke auf oder teilen das Ergebnis in mehr Dateien.
+- **Glatt füllen**: schließt die Schnittflächen glatt, mit **Einlegetiefe** und **Umgekehrte zusammenfassen**; winzige Inseln können die Nachbarfarbe bekommen (**Kleine Farbinseln der Nachbarfarbe zuschlagen**, **Kleiner als** eine Fläche in mm²).
+- **Verzahnen (Zapfen und Aufnahme)**: Auf ebenen Flächen zwischen genau zwei Teilen wächst ein Zapfen (**Zapfenhöhe**, **Spiel**) aus dem einen Teil in eine passende Aufnahme im anderen. Zu kleine oder gewölbte Flächen werden glatt gefüllt. Bietet der verwendete Splitter das nicht an, ist die Option ausgegraut.
+- **Teile mit Stiften verbinden** geht nach dem Trennen weiter zum Werkzeug Verbinder, auf den ebenen Schnittflächen zwischen zwei Teilen.
+
+Sind die Farbränder gezackt, gleicht **Ränder glätten** (mit **Stärke**) sie vor dem Trennen aus.
+
+<!-- Screenshot nötig: bilder/50-splitter-farbe.png (Farbwerkzeug mit Methode, Tiefe und Passungsspiel; Belege: vmtest-splitter-0210/belege/kubuntu-kde-4-farbtrennung-mit-spiel.png, ubuntu-gnome-5b-farbtrennung-mit-spiel.png) -->
+
+**Hinweise zum Ergebnis.** Das Ergebnis listet die Farbteile mit Gewicht, Zahl der Körper und dünnster Stelle, und die **Hinweise zum Ergebnis** sagen, worauf du achten musst, zum Beispiel:
+
+- **Kleben**: Teile ohne mechanischen Halt bitte nach dem Druck einkleben (zum Beispiel Sekundenkleber oder Zweikomponentenkleber an den Kontaktflächen). Wo der Splitter an einer Insel keine Zapfen, Stege oder keinen Falz setzen konnte, steht es im Ergebnis („Inseln: 3 mit Zapfen · 1 mit Innenfalz · 2 ohne Verbindung“).
+- Ein Farbteil mit Stellen, die dünner sind als die kleinste Wand, wird markiert; der Hinweis sagt, ob das Modell dort selbst so dünn ist oder die Farbgrenze die Ursache ist. Im zweiten Fall hilft es, die Bemalung an einer Kante enden zu lassen statt über sie hinweg.
+- Musste das Passungsspiel bei einem Objekt ausgelassen werden, wurden diese Teile ohne Spiel getrennt und behalten ihr Nennmaß: **Prüfe die Passung vor dem Druck.**
+- Bereiche, die sich nicht nach Farbe trennen ließen (Löcher oder sich durchdringende Flächen im Netz), bleiben unverändert und werden in ihrer Hauptfarbe gedruckt. Repariere das Modell zuerst mit [Prüfen & reparieren](#prüfen--reparieren).
+
+Farbteile heißen nach ihrer Farbe, zum Beispiel „… – Farbe 3 (Rot)“, das Grundteil heißt „Grundteil“.
+
+### Bemalen
+
+**Bemalen** malt ein 3MF-Modell direkt auf dem Modell in mehreren Farben an. Es geht nur bei 3MF-Dateien („Bemalen geht bei 3MF-Dateien“; bei einer STL sagt das Werkzeug es). Beim Übernehmen entsteht eine **neue** 3MF mit Bemalung für Bambu Studio und OrcaSlicer; das Original bleibt unverändert.
+
+1. Wähle **Bemalen**. Wähle eine **Farbe** (zuerst stehen die Farben der Filamente des Modells; **Farbe hinzufügen** ergänzt eine aus den **Standardfarben** oder als **Eigene Farbe (Hex)** im Format #RRGGBB; **Farbe bearbeiten** ändert sie; höchstens 16 Farben).
+2. Wähle den **Malmodus**:
+   - **Pinsel**: malt auf der Oberfläche, solange die linke Maustaste gedrückt ist. Das Mausrad über dem Modell ändert die **Pinselgröße**, Umschalt macht feinere Schritte.
+   - **Farbfüllung**: Ein Klick färbt die zusammenhängende Fläche der angeklickten Farbe um.
+   - **Smart-Füllung**: Ein Klick füllt die Fläche bis zu scharfen Kanten (**Kantenwinkel**; 5–15° passt für die meisten Modelle). Für kleine Stufen erhöhst du den Winkel; größere Werte können auch benachbarte Seiten erfassen.
+   - **Höhenbereich**: malt ein waagrechtes Band rundum. Ein Klick ins Modell setzt die Höhe, oder du stellst **Höhe (Mitte)** und **Dicke** ein und wählst **Band malen**.
+3. Neben dem Modell dreht die linke Maustaste die Ansicht. **Malschritte** zeigt, wie viele Schritte du gemacht hast; **Rückgängig**, **Wiederholen** und **Alles zurücknehmen** nehmen sie zurück. Tasten: 1–9 Farbe, B Pinsel, F Füllung, S Smart, H Höhe, Strg+Z rückgängig, Strg+Umschalt+Z wiederholen.
+4. Drücke **Bemalung übernehmen**. Bei einem sehr großen Modell malt die Vorschau gröber; beim Übernehmen wird genau auf allen Dreiecken gemalt. Weicht die übernommene Bemalung von der Vorschau ab, sagt das Ergebnis es und zeigt die Abweichung je Farbe.
+
+<!-- Screenshot nötig: bilder/51-splitter-bemalen.png (Malmodus, Farbpalette und bemaltes Modell; Belege in /mnt/claude/projekte/3mf-planung/screens-splitter-bemalen/ und screens-splitter-bemalen-fix/, nicht in den beiden Belegordnern vom 07.12.) -->
+
+Nach dem Übernehmen kannst du die bemalte Datei so speichern (für Mehrfarbdruck) oder mit **Nach Farben aufteilen** gleich in druckbare Farbteile trennen.
+
+Hinweis zum Slicer: Hat die Datei keine Filamentliste des Slicers, schreibt der Splitter die Farben in eine neue Filamentliste der Datei. **Bambu Studio übernimmt diese Liste bei Dateien aus anderen Programmen nicht**: Ordne die Farben dort einmal den Filamenten zu. Zu den Filamentfarben von PrusaSlicer siehe [Grenzen](#grenzen-des-modell-splitters).
+
+### Prüfen & reparieren
+
+**Prüfen & reparieren** sucht Löcher und offene Kanten im Originalmodell und repariert sie, bevor du teilst. Drücke **Modell prüfen**. Das Urteil ist eines von dreien:
+
+- grün: „Das Modell ist in Ordnung. Du kannst es direkt teilen.“
+- gelb: „Das Modell hat kleine Auffälligkeiten (lose Teile oder Selbstdurchdringungen). Teilen geht meist trotzdem, Reparieren ist sicherer.“
+- rot: „Das Modell ist nicht geschlossen (… Löcher, … offene Kanten). Das Teilen kann fehlschlagen. Repariere es zuerst.“
+
+**Reparieren und weiter** repariert das Modell und macht mit dem reparierten weiter. Unter **Einzelheiten und Optionen** siehst du **Löcher**, **Offene Kanten**, **Zusätzliche lose Teile**, **Selbstdurchdringungen** und ob das Modell **Wasserdicht** ist, und kannst die Reparatur einstellen: **Löcher füllen**, **Kleine Teile entfernen** (**Teile kleiner als** ein Volumen in mm³) und **Reparieren**; mit **Dreiecke behalten** (Prozent) und **Vereinfachen** verringerst du die Zahl der Dreiecke. Prüfen, Reparieren und Vereinfachen beziehen sich auf das Originalmodell; das Ergebnis ist wieder eine neue Datei. Nach einem Schnitt tun **Teile prüfen** und **Teil reparieren** dasselbe für ein einzelnes Teil.
+
+### Figur wählen
+
+Eine Datei kann mehrere Figuren enthalten (zum Beispiel mehrere Objekte auf mehreren Platten). Die Liste **Figuren** in der Seitenleiste zeigt sie mit Name, Platte und der echten Dreieckszahl der Datei. **Nur die gewählten Figuren werden bearbeitet**: Das Ergebnis enthält nur ihre Teile; die übrigen Figuren bleiben in der Originaldatei unverändert. Ein Klick auf eine Figur in der 3D-Ansicht wählt nur sie, mit Strg oder Umschalt kommt sie dazu. **Alle wählen** wählt alle; mindestens eine Figur bleibt immer gewählt. „Wo teilen?“ folgt den gewählten Figuren. Bei einer sehr großen Datei kann es viel schneller gehen, nur eine Figur zu wählen.
+
+### Das Ergebnis speichern
+
+Unter dem Ergebnis entscheidest du, was mit den Teilen geschieht. In der Teileliste kannst du Teile abwählen: **Abgewählte Teile werden weder gespeichert noch exportiert.**
+
+- **Teile im Katalog speichern** öffnet den Dialog **Als neue Datei im Katalog speichern**. Die Teile werden als neue Dateien angelegt und in den Katalog aufgenommen; der Katalog speichert immer 3MF. Der **Dateiname** wird aus dem Modell und einem Zusatz vorgeschlagen („geteilt“, nach dem Anpassen „angepasst“, nach dem Bemalen „bemalt“) und lässt sich ändern; bei mehreren Teilen wird **_Teil01**, **_Teil02**, … angehängt. Der **Zielordner** ist der Ordner der Originaldatei oder ein anderer, den du wählst.
+  - Der Splitter prüft den Namen vorab und zeigt die Dateien, die **neu angelegt** werden. Eine Datei, die es schon gibt, wird **nicht überschrieben**, und das Original wird **nie überschrieben**: Wähle einen anderen Namen oder nimm den Vorschlag.
+  - **Original und Teile als Bündel zusammenfassen** (ab Werk an): Im Katalog stehen Original und Teile dann gemeinsam auf einer **Bündel-Karte** (siehe [Modelle bündeln](#modelle-bündeln)); den **Namen des Bündels** kannst du ändern. Gehört das Original schon zu einem Bündel, kommen die Teile dazu. Ohne Bündel erscheinen die neuen Dateien als eigene Modelle neben dem Original. „Im Katalog anzeigen“ öffnet die gespeicherten Dateien.
+  - Hast du einen geraden Schnitt ohne Verbinder gemacht, fragt der Splitter vorher: „Keine Verbinder gesetzt – jetzt Verbinder setzen?“ Ohne Stifte oder Leiste liegen die gedruckten Teile nur lose aufeinander und müssen geklebt werden. Wähle **Verbinder setzen** oder **Trotzdem speichern**.
+- **Exportieren …** öffnet **Als neue Datei exportieren**. Du wählst das Dateiformat: **3MF** (ein 3MF je Teil, öffnet in jedem Slicer) oder **STL** (je Teil eine STL-Datei, ohne Farben). In den Katalog kommt nichts.
+
+Verlässt du den Splitter mit einem nicht gespeicherten Ergebnis, fragt ein Dialog, ob du **Speichern**, **Verwerfen** oder **Bleiben** willst; läuft noch eine Berechnung, kannst du **Abbrechen und gehen**.
+
+<!-- Screenshot nötig: bilder/52-splitter-speichern.png (Speichern-Dialog mit Dateiname, Ordner und Bündel; Belege: vmtest-0210-ki/belege-kubuntu-kde/44-speichern-dialog-2.png, belege-ubuntu-gnome/g26-speichern-dialog.png) und bilder/53-splitter-buendel.png (Bündel-Karte im Katalog; Beleg: vmtest-splitter-0210/belege/kubuntu-kde-7-katalog-buendel.png) -->
+
+### Meldungen und ihre Bedeutung
+
+- **Wenig freier Arbeitsspeicher** (vor dem Schnitt, nur Linux): „Für … Dreiecke braucht der Splitter etwa … GB, frei sind … GB. Der Schnitt kann abbrechen.“ Schließe andere Programme, vereinfache das Modell oder wähle nur eine Figur.
+- **Zu wenig Arbeitsspeicher für dieses Modell**: Das System hat den Splitter während der Arbeit beendet. Dieselbe Abhilfe: andere Programme schließen oder mehr Arbeitsspeicher einbauen, das Modell vereinfachen (weniger Dreiecke) oder nur eine Figur wählen.
+- **Das Modell ist zu groß für den Splitter**: Ab einer festen Zahl von Dreiecken lehnt der Splitter das Modell ab. Verringere die Dreiecke im Slicer oder in einem 3D-Programm, speichere und öffne es erneut. Bei großen Modellen ist die Vorschau vereinfacht; der Schnitt selbst nutzt die volle Auflösung.
+- **Das Modell konnte nicht geladen werden** oder das Laden dauert länger als einige Minuten: Versuche es erneut; hilft das nicht, vereinfache das Modell.
+- **Das Modell konnte nicht geteilt werden**: Danach steht der Grund, zum Beispiel Löcher oder sich durchdringende Flächen. Führe **Prüfen & reparieren** aus und versuche es erneut.
+- **Modifier-Volumen** von Slicer-Projekten (Einstellungsbereiche, Stützblocker oder -verstärker) werden **nicht übernommen**: Die Teile enthalten nur die druckbare Form; der Splitter sagt, wie viele weggelassen wurden. **Negative Volumen** (zum Beispiel Aussparungen für Magnete) werden vom Modell abgezogen, wie der Slicer es beim Drucken tut. Lässt sich eines nicht abziehen, nennt die Meldung es: Wende es im Slicer mit einer Booleschen Operation an und speichere das Projekt neu, oder exportiere das Modell als STL.
+- **Verbinder-Meldungen**, zum Beispiel „Die Schnittfläche ist für die gewählten Verbinder zu klein“ oder „Ein Verbinder käme zu nah an eine andere Fläche des Teils“: Verringere Größe oder Anzahl oder wähle eine andere Art.
+- **Ohne 3D-Vorschau**: Ist die 3D-Vorschau nicht verfügbar (kein WebGL), sagt der Splitter es; das Schneiden geht trotzdem.
+
+### Grenzen des Modell-Splitters
+
+Ehrlich gesagt, was der Splitter nicht kann oder noch nicht geprüft ist:
+
+- **Slicer-Abnahme steht noch aus.** Die bemalten Dateien und die Farbteile wurden mit der Kommandozeile von Bambu Studio geöffnet und gesliced. Das Ansehen in der **grafischen** Oberfläche von Bambu Studio und OrcaSlicer steht noch aus, und ein gedruckter Test der Zapfen, Stege und Innenfalze gibt es noch nicht. Prüfe die Passung an einem kleinen Probestück, bevor du ein großes Teil druckst.
+- **Bambu Studio übernimmt die Filamentliste** nicht, die der Splitter in Dateien aus anderen Programmen schreibt. Ordne die Farben dort einmal den Filamenten zu.
+- **Filamentfarben für PrusaSlicer**: Das Bemalen schreibt die Bemalung, aber nicht die Filamentfarben für PrusaSlicer; ordne sie im Slicer zu.
+- **Bemalen geht nur bei 3MF**, nicht bei STL-Dateien. Einen Radierer und „nur über dieser Farbe malen“ gibt es noch nicht.
+- **Farbteile und Verbinder gehen nicht überall**: Dachähnliche Flächen lassen sich nicht dauerhaft bis zur Modellkante verbinden (der Splitter rät zum Kleben); das Verzahnen setzt einen Zapfen je ebener Fläche und nur zwischen genau zwei Teilen; sehr dünne Wände sowie zu kleine oder gewölbte Flächen werden glatt gefüllt oder gemeldet.
+- **Nach „An Drucker anpassen“ keine Verbinder nachträglich**; nimm dort „Verbinder automatisch setzen“ oder mach vorher einen geraden Schnitt.
+- **Große Modelle und die Farbtrennung können lange dauern.** Die Trennung eines großen bemalten Modells mit Passungsspiel kann eine halbe Minute oder mehr brauchen.
+- **Der Splitter setzt Teile nicht wieder zusammen** und ändert nicht Größe, Position oder Kopienzahl.
+- Modifier und Stützblocker von Slicer-Projekten werden weggelassen (siehe oben).
+- **Browser-Version**: kein Splitter.
+- Geprüft unter Linux (KDE, GNOME); Windows und macOS sind noch nicht im Einzelnen geprüft.
 
 ### Modell-Splitter: KI-Zugang (MCP)
 
