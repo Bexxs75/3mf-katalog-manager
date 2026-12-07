@@ -38,6 +38,9 @@ pub enum PlanIssueKind {
     UnknownObject,
     TextTooLong,
     TextHasControlCharacters,
+    /// Each value is in its range, but together they are refused (for example a key play that is
+    /// not smaller than the key depth, defaults counted in).
+    ConflictingValues,
 }
 
 /// One refusal: which step (none for the plan itself), which field and why. It holds no value
@@ -275,6 +278,18 @@ pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<Pl
                 i.opt_range(s, "layerDepthMm", *layer_depth_mm, lim::LAYER_DEPTH_MM);
                 i.opt_range(s, "minWallMm", *min_wall_mm, lim::LAYER_MIN_WALL_MM);
                 i.opt_range(s, "mergeBelowMm2", *merge_below_mm2, lim::MERGE_BELOW_MM2);
+                // The engine checks the key of every colour split on its effective values, the
+                // defaults included; the same rule here, so the plan is not refused at the run.
+                let depth = key_depth_mm.unwrap_or(splitter_protocol::DEFAULT_KEY_DEPTH_MM);
+                let play = key_clearance_mm.unwrap_or(splitter_protocol::DEFAULT_KEY_CLEARANCE_MM);
+                if depth.is_finite()
+                    && play.is_finite()
+                    && splitter_protocol::check_key(depth, play)
+                        == Err(splitter_protocol::KeyIssue::Clearance)
+                    && (0.0..=1.0).contains(&play)
+                {
+                    i.add(s, "keyClearanceMm", PlanIssueKind::ConflictingValues);
+                }
             }
         }
     }

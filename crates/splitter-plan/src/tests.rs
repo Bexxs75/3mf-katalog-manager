@@ -887,3 +887,81 @@ fn schema_refuses_what_the_types_refuse() {
         assert!(check(&schema, &case, "").is_err(), "schema accepted {case}");
     }
 }
+
+#[test]
+fn key_play_must_stay_below_key_depth_with_the_engine_defaults() {
+    use PlanIssueKind::*;
+    let split = |extra: Value| {
+        let mut step = json!({"op": "color_split", "method": "interlock", "selection": {"kind": "all"}});
+        for (k, v) in extra.as_object().unwrap() {
+            step[k] = v.clone();
+        }
+        base(json!([step]))
+    };
+    let conflict = [(Some(0), "keyClearanceMm", ConflictingValues)];
+    // Equal: the engine refuses play >= depth, so the plan is refused here already.
+    assert_eq!(
+        issues(split(json!({"keyDepthMm": 0.5, "keyClearanceMm": 0.5}))),
+        conflict
+    );
+    // Greater.
+    assert_eq!(
+        issues(split(json!({"keyDepthMm": 0.6, "keyClearanceMm": 0.9}))),
+        conflict
+    );
+    // Depth omitted: the engine's default depth (2 mm) counts, so 1 mm play is fine ...
+    assert!(validate(
+        parse(split(json!({"keyClearanceMm": 1.0}))).unwrap(),
+        &context()
+    )
+    .is_ok());
+    // ... and play omitted: the default play (0.15 mm) against a small depth.
+    assert!(validate(
+        parse(split(json!({"keyDepthMm": 0.5}))).unwrap(),
+        &context()
+    )
+    .is_ok());
+    // Both omitted, and just below.
+    assert!(validate(parse(split(json!({}))).unwrap(), &context()).is_ok());
+    assert!(validate(
+        parse(split(json!({"keyDepthMm": 0.5, "keyClearanceMm": 0.49}))).unwrap(),
+        &context()
+    )
+    .is_ok());
+    // A value out of its own range is reported as that, not twice.
+    assert_eq!(
+        issues(split(json!({"keyDepthMm": 0.5, "keyClearanceMm": 1.5}))),
+        [(Some(0), "keyClearanceMm", OutOfRange)]
+    );
+    // The patch and layer methods are checked alike: the engine checks the key for every method.
+    let mut patch = split(json!({"keyDepthMm": 0.5, "keyClearanceMm": 0.5}));
+    patch["steps"][0]["method"] = json!("patch");
+    assert_eq!(issues(patch), conflict);
+}
+
+#[test]
+fn every_valid_key_pair_is_one_the_engine_accepts() {
+    // The plan check and the engine use one rule: whatever passes here maps to arguments the
+    // engine's own check (splitter_protocol::check_key) accepts.
+    let steps = [0.5, 0.6, 1.0, 2.0, 10.0];
+    let plays = [0.0, 0.15, 0.49, 0.5, 0.59, 0.6, 1.0];
+    for depth in steps {
+        for play in plays {
+            let plan = base(json!([{"op": "color_split", "method": "interlock",
+                "selection": {"kind": "all"}, "keyDepthMm": depth, "keyClearanceMm": play}]));
+            let valid = validate(parse(plan).unwrap(), &context());
+            let engine = splitter_protocol::check_key(depth, play);
+            assert_eq!(valid.is_ok(), engine.is_ok(), "depth {depth}, play {play}");
+            if let Ok(valid) = valid {
+                let ops = map_plan(&valid, &Resolver::default()).unwrap();
+                let EngineOp::ColorSplit(split) = &ops[0].op else {
+                    panic!()
+                };
+                assert_eq!(
+                    splitter_protocol::check_key(split.key_depth_mm, split.key_clearance_mm),
+                    Ok(())
+                );
+            }
+        }
+    }
+}

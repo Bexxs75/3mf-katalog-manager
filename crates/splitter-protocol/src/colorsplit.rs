@@ -176,10 +176,39 @@ fn patch() -> String {
     "patch".into()
 }
 fn key_depth() -> f64 {
-    2.0
+    DEFAULT_KEY_DEPTH_MM
 }
 fn key_clearance() -> f64 {
-    0.15
+    DEFAULT_KEY_CLEARANCE_MM
+}
+
+/// `keyDepthMm` when a colour split names none.
+pub const DEFAULT_KEY_DEPTH_MM: f64 = 2.0;
+/// `keyClearanceMm` when a colour split names none.
+pub const DEFAULT_KEY_CLEARANCE_MM: f64 = 0.15;
+
+/// Which value of a colour split's key the engine refuses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyIssue {
+    /// `keyDepthMm` is not finite or outside 0.4–20 mm.
+    Depth,
+    /// `keyClearanceMm` is not finite, outside 0–1 mm, or not smaller than the depth (the key
+    /// would have no grip in its socket).
+    Clearance,
+}
+
+/// The engine's rule for the key of a colour split, on the effective values (defaults filled in).
+/// The engine checks every `color_split` request with it, and the AI plan check uses the same rule
+/// before a plan counts as executable, so a plan the engine would refuse is never offered.
+pub fn check_key(depth_mm: f64, clearance_mm: f64) -> Result<(), KeyIssue> {
+    if !depth_mm.is_finite() || !(0.4..=20.0).contains(&depth_mm) {
+        return Err(KeyIssue::Depth);
+    }
+    if !clearance_mm.is_finite() || !(0.0..=1.0).contains(&clearance_mm) || clearance_mm >= depth_mm
+    {
+        return Err(KeyIssue::Clearance);
+    }
+    Ok(())
 }
 fn depth() -> f64 {
     0.8
