@@ -85,6 +85,78 @@ mod with_kernel {
         (lo, hi)
     }
 
+    type Prepared = Option<(
+        splitter_colorsplit::Islands,
+        splitter_mesh::Mesh,
+        BTreeSet<u32>,
+        bool,
+    )>;
+
+    /// At most this many objects are split at the same time (memory, and the cores are shared).
+    const MAX_PARALLEL_OBJECTS: usize = 3;
+    /// Objects are split side by side only while the triangles of those running together stay
+    /// below this (a few GB of Manifold data); beyond it the biggest ones go one after another.
+    const MAX_PARALLEL_TRIANGLES: usize = 4_000_000;
+
+    /// How many of the objects (sizes in triangles, biggest first) are worked on at once.
+    fn parallel_objects(sizes: &[usize]) -> usize {
+        let mut total = 0;
+        let mut count = 0;
+        for &size in sizes.iter().take(MAX_PARALLEL_OBJECTS) {
+            if count > 0 && total + size > MAX_PARALLEL_TRIANGLES {
+                break;
+            }
+            total += size;
+            count += 1;
+        }
+        count
+    }
+
+    /// Splits every wanted object; `None` for the others. The result of an object does not depend
+    /// on the others or on timing; the caller reads them in object order.
+    fn split_objects_parallel(
+        prepared: &[Prepared],
+        cfg: &LayerConfig,
+        cancel: &AtomicBool,
+        max_workers: Option<usize>,
+    ) -> Vec<Option<Result<layer::LayerSplit, KernelError>>> {
+        let wanted: Vec<usize> = (0..prepared.len())
+            .filter(|&i| prepared[i].as_ref().is_some_and(|p| p.3))
+            .collect();
+        let slots: Vec<std::sync::Mutex<Option<Result<layer::LayerSplit, KernelError>>>> =
+            (0..prepared.len()).map(|_| std::sync::Mutex::new(None)).collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        // Biggest first: it is the long pole, so it gets the cores first and the small ones fill
+        // the gaps of its sequential steps.
+        let mut wanted = wanted;
+        wanted.sort_by_key(|&i| {
+            std::cmp::Reverse(prepared[i].as_ref().map_or(0, |p| p.1.triangles.len()))
+        });
+        let sizes: Vec<usize> = wanted
+            .iter()
+            .map(|&i| prepared[i].as_ref().map_or(0, |p| p.1.triangles.len()))
+            .collect();
+        let workers = max_workers
+            .unwrap_or_else(|| parallel_objects(&sizes))
+            .clamp(1, wanted.len().max(1));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&index) = wanted.get(k) else { break };
+                    layer::set_thread_priority(k);
+                    let painted = &prepared[index].as_ref().expect("prepared object").1;
+                    let outcome = layer::split_color_layers_cancellable(painted, cfg, cancel);
+                    *slots[index].lock().unwrap() = Some(outcome);
+                });
+            }
+        });
+        slots
+            .into_iter()
+            .map(|slot| slot.into_inner().unwrap())
+            .collect()
+    }
+
     pub(crate) fn split(
         args: ColorSplitArgs,
         max: u64,
@@ -161,52 +233,67 @@ mod with_kernel {
         let mut matched = only.is_none();
         let mut cut_any = false;
         progress.set_stage("color_split");
-        for (index, object) in objects.iter().enumerate() {
+        let mut tm = std::time::Instant::now();
+        splitter_kernel::layer::phase("read input", &mut tm);
+        // Per object: its islands and painted mesh. Objects whose colours are to be cut run in
+        // parallel (the kernel work of one object is mostly sequential Boolean calls); every
+        // result is consumed below in object order, so the output does not depend on timing.
+            let cfg = LayerConfig {
+                depth,
+                min_wall: wall,
+                min_volume: small,
+                lateral_clearance: args.lateral_clearance_mm,
+                depth_clearance: args.depth_clearance_mm,
+                pegs: args.pegs,
+                connection: args.connection.map(|c| match c {
+                    LayerConnection::Auto => layer::Connection::Auto,
+                    LayerConnection::Pegs => layer::Connection::Pegs,
+                    LayerConnection::Rebate => layer::Connection::Rebate,
+                    LayerConnection::Ribs => layer::Connection::Ribs,
+                    LayerConnection::None => layer::Connection::None,
+                }),
+                lip_mm: args.lip_mm,
+                rib_count: args.rib_count,
+                rib_spacing_mm: args.rib_spacing_mm,
+                rib_width_mm: args.rib_width_mm,
+                rib_thickness_mm: args.rib_thickness_mm,
+                rib_reach_mm: args.rib_reach_mm,
+                rib_clearance_mm: args.rib_clearance_mm,
+
+                rebate_width_mm: args.rebate_width_mm,
+                rebate_clearance_mm: args.rebate_clearance_mm,
+                peg_diameter: args.peg_diameter_mm,
+                peg_length: args.peg_length_mm,
+                peg_clearance: args.peg_clearance_mm,
+                peg_spacing: args.peg_spacing_mm,
+                only: only.map(|c| vec![c]),
+                ..Default::default()
+            };
+        let mut prepared = Vec::with_capacity(objects.len());
+        for object in &objects {
             jobs::check_cancel(cancel)?;
             let mesh = common::mesh(&doc, object)?;
             let islands = common::islands(&mesh, merge);
+            let painted = islands.painted_mesh(&mesh);
+            let colours: BTreeSet<u32> = painted.tri_attr.iter().copied().collect();
+            let wanted = colours.len() > 1 && only.is_none_or(|c| colours.contains(&c));
+            prepared.push(Some((islands, painted, colours, wanted)));
+        }
+        let mut kernel_results = split_objects_parallel(&prepared, &cfg, cancel, None);
+        for (index, object) in objects.iter().enumerate() {
+            jobs::check_cancel(cancel)?;
+            let (islands, painted, colours, wanted) =
+                prepared[index].take().expect("prepared object");
             if islands.merged_crumbs > 0 {
                 result.warnings.push("small_islands_merged".into());
             }
-            let painted = islands.painted_mesh(&mesh);
-            let colours: BTreeSet<u32> = painted.tri_attr.iter().copied().collect();
             matched |= only.is_some_and(|c| colours.contains(&c));
-            let wanted = colours.len() > 1 && only.is_none_or(|c| colours.contains(&c));
             let mut parts: Vec<ObjectPart> = Vec::new();
             if wanted {
-                let cfg = LayerConfig {
-                    depth,
-                    min_wall: wall,
-                    min_volume: small,
-                    lateral_clearance: args.lateral_clearance_mm,
-                    depth_clearance: args.depth_clearance_mm,
-                    pegs: args.pegs,
-                    connection: args.connection.map(|c| match c {
-                        LayerConnection::Auto => layer::Connection::Auto,
-                        LayerConnection::Pegs => layer::Connection::Pegs,
-                        LayerConnection::Rebate => layer::Connection::Rebate,
-                        LayerConnection::Ribs => layer::Connection::Ribs,
-                        LayerConnection::None => layer::Connection::None,
-                    }),
-                    lip_mm: args.lip_mm,
-                    rib_count: args.rib_count,
-                    rib_spacing_mm: args.rib_spacing_mm,
-                    rib_width_mm: args.rib_width_mm,
-                    rib_thickness_mm: args.rib_thickness_mm,
-                    rib_reach_mm: args.rib_reach_mm,
-                    rib_clearance_mm: args.rib_clearance_mm,
-
-                    rebate_width_mm: args.rebate_width_mm,
-                    rebate_clearance_mm: args.rebate_clearance_mm,
-                    peg_diameter: args.peg_diameter_mm,
-                    peg_length: args.peg_length_mm,
-                    peg_clearance: args.peg_clearance_mm,
-                    peg_spacing: args.peg_spacing_mm,
-                    only: only.map(|c| vec![c]),
-                    ..Default::default()
-                };
-                let split =
-                    layer::split_color_layers_cancellable(&painted, &cfg, cancel).map_err(|e| {
+                let split = kernel_results[index]
+                    .take()
+                    .expect("kernel result of a wanted object")
+                    .map_err(|e| {
                         match e {
                             KernelError::Cancelled => EngineError::new(ErrorKind::Cancelled),
                             KernelError::ResourceLimit(reason) => {
@@ -220,6 +307,7 @@ mod with_kernel {
                             _ => common::failed("color_split_failed"),
                         }
                     })?;
+                splitter_kernel::layer::phase(&format!("kernel split object {}", object.object_id), &mut tm);
                 jobs::check_cancel(cancel)?;
                 if let Some(reason) = split.clearance_skipped {
                     clearance_warning(&mut result, object.object_id, reason);
@@ -357,6 +445,7 @@ mod with_kernel {
                     thickness: None,
                 });
             }
+            splitter_kernel::layer::phase("post (watertight, separate, settle)", &mut tm);
             for part in parts {
                 let ObjectPart {
                     colour,
@@ -437,6 +526,7 @@ mod with_kernel {
             if output_parts.len() > MAX_PARTS {
                 return Err(EngineError::new(ErrorKind::TooManyParts).param("max", MAX_PARTS));
             }
+            splitter_kernel::layer::phase("assemble part entries (split_part)", &mut tm);
             progress.report(index as u64 + 1, Some(objects.len() as u64));
         }
         if !matched {
@@ -466,6 +556,7 @@ mod with_kernel {
         result.warnings.dedup();
         let answer = common::response(&result)?;
         jobs::check_cancel(cancel)?;
+        splitter_kernel::layer::phase("bookkeeping before apply_split", &mut tm);
         let (mut doc, report) = splitter_3mf::split::apply_split(
             doc,
             &output_parts,
@@ -480,6 +571,7 @@ mod with_kernel {
             },
         )
         .map_err(|_| common::failed("project_split_failed"))?;
+        splitter_kernel::layer::phase("apply_split", &mut tm);
         let generated: BTreeSet<u32> = report.parts.iter().map(|p| p.object_id).collect();
         let file_objects = |i: usize| -> BTreeSet<u32> {
             report
@@ -510,7 +602,9 @@ mod with_kernel {
                         }
                     }
                     let bytes = project::select(&own, &keep, &generated)?;
+                    splitter_kernel::layer::phase(&format!("select file {n}"), &mut tm);
                     common::write_new(&dir.join(&file_name[i]), &bytes, cancel, &mut created)?;
+                    splitter_kernel::layer::phase(&format!("write file {n}"), &mut tm);
                     progress.report(n as u64 + 1, Some(order.len() as u64));
                 }
                 jobs::check_cancel(cancel)?;
@@ -581,6 +675,59 @@ mod with_kernel {
             Ok(answer)
         })();
         common::cleanup(outcome, created)
+    }
+    #[cfg(test)]
+    mod parallel_tests {
+        use super::*;
+        use splitter_kernel::layer::LayerSplit;
+
+        /// A sphere with its upper cap in colour 2; `detail` makes the objects differ in size.
+        fn object(detail: u32) -> Prepared {
+            let mut mesh = splitter_testkit::models::icosphere(10.0, detail);
+            mesh.tri_attr = vec![1; mesh.triangles.len()];
+            for t in 0..mesh.triangles.len() {
+                let [a, b, c] = mesh.corners(t);
+                mesh.tri_attr[t] = if (a[2] + b[2] + c[2]) / 3.0 > 4.0 { 2 } else { 1 };
+            }
+            let islands = common::islands(&mesh, 0.0);
+            let painted = islands.painted_mesh(&mesh);
+            let colours: BTreeSet<u32> = painted.tri_attr.iter().copied().collect();
+            Some((islands, painted, colours, true))
+        }
+
+        fn summary(list: Vec<Option<Result<LayerSplit, KernelError>>>) -> Vec<Vec<(bool, usize, u64)>> {
+            list.into_iter()
+                .map(|r| {
+                    r.expect("wanted").expect("split").parts.iter()
+                        .map(|p| (p.base, p.piece.mesh.triangles.len(), p.volume.to_bits()))
+                        .collect()
+                })
+                .collect()
+        }
+
+        #[test]
+        fn objects_split_side_by_side_give_the_results_of_one_after_another() {
+            let prepared = vec![object(2), object(3), object(2), object(1)];
+            let cfg = LayerConfig {
+                lateral_clearance: 0.15,
+                depth_clearance: 0.15,
+                ..Default::default()
+            };
+            let cancel = AtomicBool::new(false);
+            let one = summary(split_objects_parallel(&prepared, &cfg, &cancel, Some(1)));
+            let three = summary(split_objects_parallel(&prepared, &cfg, &cancel, Some(3)));
+            assert_eq!(one.len(), 4);
+            assert!(one.iter().all(|parts| parts.len() == 2), "{one:?}");
+            assert_eq!(one, three);
+        }
+
+        #[test]
+        fn parallel_objects_are_capped_by_count_and_by_triangles() {
+            assert_eq!(parallel_objects(&[]), 0);
+            assert_eq!(parallel_objects(&[100, 100, 100, 100]), 3);
+            assert_eq!(parallel_objects(&[1_900_000, 1_900_000, 1_900_000]), 2);
+            assert_eq!(parallel_objects(&[5_000_000, 10]), 1);
+        }
     }
 }
 

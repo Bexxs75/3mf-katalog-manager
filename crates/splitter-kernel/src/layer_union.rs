@@ -6,8 +6,10 @@
 //! hence the result does not depend on how it is grouped; the grouping here is a fixed function
 //! of the (sorted) input, never of the number of threads, so every run builds the same tree.
 
+use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex, OnceLock};
 
 use splitter_mesh::math::Vec3;
 
@@ -68,6 +70,78 @@ pub(super) fn morton_order(points: &[Vec3]) -> Vec<usize> {
     order.into_iter().map(|(_, i)| i).collect()
 }
 
+thread_local! {
+    static PRIORITY: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Ranks the work this thread starts against work of other threads when cores are short: the
+/// lower the number, the earlier its union items get a core. Only timing depends on it.
+pub fn set_thread_priority(rank: usize) {
+    PRIORITY.with(|p| p.set(rank));
+}
+
+/// One core permit per hardware thread, shared by every `par_map` of the process, so objects
+/// split side by side do not slow each other's long pole by dividing the cores evenly. Permits
+/// go to the best (lowest) rank waiting.
+struct Gate {
+    state: Mutex<GateState>,
+    wake: Condvar,
+}
+
+struct GateState {
+    free: usize,
+    waiting: BTreeMap<usize, usize>,
+}
+
+struct Permit(&'static Gate);
+
+impl Gate {
+    fn new(permits: usize) -> Self {
+        Gate {
+            state: Mutex::new(GateState {
+                free: permits,
+                waiting: BTreeMap::new(),
+            }),
+            wake: Condvar::new(),
+        }
+    }
+}
+
+fn gate() -> &'static Gate {
+    static GATE: OnceLock<Gate> = OnceLock::new();
+    GATE.get_or_init(|| Gate::new(std::thread::available_parallelism().map_or(1, |n| n.get())))
+}
+
+fn acquire(rank: usize) -> Permit {
+    acquire_from(gate(), rank)
+}
+
+fn acquire_from(gate: &'static Gate, rank: usize) -> Permit {
+    let mut state = gate.state.lock().unwrap();
+    *state.waiting.entry(rank).or_default() += 1;
+    loop {
+        if state.free > 0 && state.waiting.keys().next() == Some(&rank) {
+            state.free -= 1;
+            let count = state.waiting.get_mut(&rank).unwrap();
+            *count -= 1;
+            if *count == 0 {
+                state.waiting.remove(&rank);
+            }
+            // The next rank may now be at the front.
+            gate.wake.notify_all();
+            return Permit(gate);
+        }
+        state = gate.wake.wait(state).unwrap();
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().free += 1;
+        self.0.wake.notify_all();
+    }
+}
+
 /// `f` over every item on up to `threads` threads; results keep the input order and the first
 /// error (by input position) wins. A panic in a worker is propagated.
 pub(super) fn par_map<I: Sync, O: Send>(
@@ -79,12 +153,15 @@ pub(super) fn par_map<I: Sync, O: Send>(
         items.iter().map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);
     let failed = std::sync::atomic::AtomicBool::new(false);
+    let rank = PRIORITY.with(Cell::get);
     let run = || loop {
+        let permit = acquire(rank);
         let i = next.fetch_add(1, Ordering::Relaxed);
         if i >= items.len() || failed.load(Ordering::Relaxed) {
             break;
         }
         let result = f(&items[i]);
+        drop(permit);
         if result.is_err() {
             failed.store(true, Ordering::Relaxed);
         }
@@ -138,6 +215,48 @@ mod tests {
             previous = Some(k);
         }
         assert!(morton_order(&[]).is_empty());
+    }
+
+    #[test]
+    fn permits_go_to_the_best_rank_first_and_never_exceed_their_number() {
+        let gate: &'static Gate = Box::leak(Box::new(Gate::new(2)));
+        let first = acquire_from(gate, 9);
+        let second = acquire_from(gate, 9);
+        let granted = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            // Worse ranks queue up first, the best rank last.
+            let waiters: Vec<_> = [5usize, 3, 1]
+                .into_iter()
+                .map(|rank| {
+                    let granted = &granted;
+                    let waiting = rank;
+                    let handle = scope.spawn(move || {
+                        let permit = acquire_from(gate, rank);
+                        granted.lock().unwrap().push(rank);
+                        permit
+                    });
+                    // Wait (by state, not by time) until this rank is queued.
+                    while !gate.state.lock().unwrap().waiting.contains_key(&waiting) {
+                        std::thread::yield_now();
+                    }
+                    handle
+                })
+                .collect();
+            assert_eq!(gate.state.lock().unwrap().free, 0);
+            drop(first);
+            // One permit went to rank 1; the others still wait.
+            while granted.lock().unwrap().is_empty() {
+                std::thread::yield_now();
+            }
+            assert_eq!(*granted.lock().unwrap(), vec![1]);
+            drop(second);
+            for waiter in waiters.into_iter().rev() {
+                drop(waiter.join().unwrap());
+            }
+        });
+        // Ranks 3 and 5 were granted in rank order once the second permit came back.
+        assert_eq!(*granted.lock().unwrap(), vec![1, 3, 5]);
+        assert_eq!(gate.state.lock().unwrap().free, 2);
     }
 
     #[test]

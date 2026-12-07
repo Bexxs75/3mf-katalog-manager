@@ -29,6 +29,10 @@ mod ribs;
 #[path = "layer_union.rs"]
 mod union;
 
+/// Ranks the union work of the calling thread against other threads' when cores are short
+/// (lower = earlier). Used when several objects are split side by side; timing only.
+pub use union::set_thread_priority;
+
 use std::collections::BTreeMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -279,6 +283,16 @@ struct LayerTool {
     body: Manifold,
     directions: Vec<DirectedTool>,
     skipped: Option<&'static str>,
+}
+
+/// Phase timing for performance work: set SPLITTER_TIMING=1 to see it on standard error.
+pub fn phase(label: &str, since: &mut Instant) {
+    if std::env::var_os("SPLITTER_TIMING").is_some() {
+        static T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        let t0 = T0.get_or_init(Instant::now);
+        eprintln!("[timing] t={:6.2} {:?} {label}: {:.2}s", t0.elapsed().as_secs_f64(), std::thread::current().id(), since.elapsed().as_secs_f64());
+    }
+    *since = Instant::now();
 }
 
 fn failed(e: impl std::fmt::Display) -> KernelError {
@@ -595,6 +609,7 @@ fn pocket_with(
         directions: directions.len(),
         ..Default::default()
     };
+    let mut t0 = Instant::now();
     let mut sweeps: Vec<Sweep> = Vec::new();
     let mut offsets: Vec<Vec<Vec3>> = Vec::with_capacity(directions.len());
     for (index, group) in directions.iter().enumerate() {
@@ -643,6 +658,7 @@ fn pocket_with(
             });
         }
     }
+    phase("pocket: clip+simplify+collect", &mut t0);
     // Sweeps of neighbouring triangles overlap each other: union them in spatial batches, whatever
     // direction they belong to (the union does not care), and independent batches in parallel.
     let centres: Vec<Vec3> = sweeps
@@ -679,6 +695,7 @@ fn pocket_with(
         Ok(work.union(&hulls)?.as_original().simplify(0.0))
     })?;
     stats.unions += level.len();
+    phase(&format!("pocket: hull+batch union ({} sweeps, {} batches)", sweeps.len(), batches.len()), &mut t0);
     while level.len() > union::REDUCE_FAN_IN {
         let groups: Vec<&[Manifold]> = level.chunks(union::REDUCE_FAN_IN).collect();
         let next = union::par_map(&groups, threads, |group| {
@@ -687,9 +704,12 @@ fn pocket_with(
         stats.unions += next.len();
         level = next;
     }
+    phase("pocket: reduce tree", &mut t0);
     level.insert(0, kept.clone());
     stats.unions += 1;
-    Ok((work.union(&level)?, stats))
+    let out = work.union(&level)?;
+    phase("pocket: final union", &mut t0);
+    Ok((out, stats))
 }
 
 fn finish(
@@ -859,6 +879,7 @@ fn split_layers(
             "{painted} painted triangles are more than the colour layers are built for"
         )));
     }
+    let mut t1 = Instant::now();
     let mut runs = crate::manifold_kernel::RunMap::new();
     let model = to_manifold(&Piece::from_mesh(mesh.clone()), &mut runs)?;
     model.status().map_err(failed)?;
@@ -906,6 +927,7 @@ fn split_layers(
         split.clearance_skipped = split.clearance_skipped.or(tool.skipped);
         tools.insert(color, tool.directions);
     }
+    phase("nominal split (model+tools+layers)", &mut t1);
     // The base keeps its solids of a printable size and the small ones the model already had
     // (details that only touch the body along an edge); leftovers of the cut go to a colour.
     let mut original_small: Vec<f64> = solids(&model)
@@ -950,8 +972,11 @@ fn split_layers(
             let base_surface = SurfaceBounds::build(&mut boxes, &|| pocket_work.check())?;
             let mut base = original_base.clone();
             for (color, keep) in &kept {
+                let mut t2 = Instant::now();
                 let pocket = pocket(&tools[color], keep, &base_surface, cfg, limits, pocket_work)?;
+                phase(&format!("pocket colour {color}"), &mut t2);
                 base = pocket_work.eval(base.difference(&pocket))?;
+                phase("base minus pocket", &mut t2);
             }
             remove_pocket_dust(&base, pocket_work)
         });
@@ -977,6 +1002,7 @@ fn split_layers(
             Err(_) => split.clearance_skipped = Some("geometry_failed"),
         }
     }
+    phase("pocket total (incl. dust, base surface)", &mut t1);
     // Successful play removes pocket dust and keeps larger base islands. On fallback restore
     // the complete no-play policy, including assigning debris to its nominal neighbour.
     if expanded_base.is_none() {
@@ -1009,6 +1035,7 @@ fn split_layers(
     }
     // Keep the actual unplayed remainder for per-island reservations. On fallback,
     // debris may already have moved to colours, so only the finished base is available.
+    phase("finish (solids, measure)", &mut t1);
     let reserve = if played { original_base } else { base.clone() };
     Ok((split, base, kept, model, runs, reserve))
 }
