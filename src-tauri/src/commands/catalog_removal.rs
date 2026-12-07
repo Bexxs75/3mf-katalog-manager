@@ -213,6 +213,10 @@ pub async fn reset_catalog(app: tauri::AppHandle) -> CmdResult<CatalogRemovalCou
         let result = reset_with_conn(&conn)?;
         app.state::<ApprovedTargets>().clear();
         app.state::<ApprovedCatalogParents>().clear();
+        // Handles and approvals of the splitter belong to the catalog that is gone now.
+        if let Some(splitter) = app.try_state::<crate::commands::SplitterState>() {
+            splitter.catalog_changed();
+        }
         Ok(result)
     })
     .await

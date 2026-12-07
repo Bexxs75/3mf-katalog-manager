@@ -368,6 +368,9 @@ error_codes! {
     SplitterFailed => "splitterFailed",
     SplitterBusy => "splitterBusy",
     SplitterSessionGone => "splitterSessionGone",
+    /// Every kept result is still in use (a save, a running job, an open proposal); nothing is
+    /// deleted, the user finishes or closes one first.
+    SplitterSessionsPinned => "splitterSessionsPinned",
     SplitterSourceUnreadable => "splitterSourceUnreadable",
     /// params: the OS error kind.
     SplitterWriteFailed => "splitterWriteFailed",

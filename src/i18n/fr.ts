@@ -3441,6 +3441,7 @@ export const fr: Translations = {
   errSplitterBusy: "Un modèle est déjà en cours de division. Patientez jusqu’à la fin.",
   errSplitterOutOfMemory: "Mémoire insuffisante pour ce modèle : le diviseur a été arrêté pendant le travail. Fermez d’autres programmes ou ajoutez de la mémoire, simplifiez le modèle (moins de triangles) ou ne choisissez qu’une seule figure.",
   errSplitterSessionGone: "Le résultat n’existe plus. Divisez à nouveau le modèle.",
+  errSplitterSessionsPinned: "Tous les résultats conservés sont encore utilisés. Fermez ou enregistrez d’abord un résultat.",
   errSplitterSourceUnreadable: "Le modèle n’a pas pu être lu pour le diviseur.",
   errSplitterWriteFailed: "Les pièces n’ont pas pu être écrites. Vérifiez l’espace libre et les droits d’écriture.",
   errSplitterTargetTaken: "Le dossier contient déjà trop de fichiers de ce nom. Choisissez un autre nom.",

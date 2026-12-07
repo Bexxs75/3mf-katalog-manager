@@ -33,7 +33,7 @@ pub use clock::{Clock, ManualClock, SystemClock};
 pub use handles::{CatalogGeneration, HandleConfig, HandleError, HandleKind, HandleRegistry};
 pub use jobs::{Busy, CancelToken, JobGuard, JobId, JobRegistry, Owner};
 pub use resolver::{ApprovedResolver, HandleTarget, ResolveError};
-pub use store::{Discard, PinKind, SessionPin, SessionStore, StoreError, StoreLimits};
+pub use store::{Discard, PinKind, Reservation, SessionPin, SessionStore, StoreError, StoreLimits};
 
 /// The system had no randomness to give (practically never; the caller refuses the action).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

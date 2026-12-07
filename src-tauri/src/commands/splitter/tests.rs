@@ -230,30 +230,36 @@ fn planes_are_checked_before_anything_starts() {
     .is_err());
 }
 
+/// Stores a session in `dir` the way a finished job does.
+fn stored(state: &SplitterState, dir: PathBuf, file_id: i64) -> String {
+    let reservation = state.reserve().unwrap();
+    let id = reservation.id().to_string();
+    std::fs::create_dir_all(&dir).unwrap();
+    reservation.commit(Session {
+        dir,
+        file_id,
+        parts: vec![part("part-01.stl")],
+    });
+    id
+}
+
 #[test]
 fn sessions_are_found_by_id_and_old_ones_are_deleted() {
     let dir = TempDir::new("sessions");
     let state = SplitterState::default();
-    let mut ids = Vec::new();
-    for n in 0..3 {
-        let id = state.new_session_id();
-        let session_dir = dir.0.join(format!("s{n}"));
-        std::fs::create_dir_all(&session_dir).unwrap();
-        state.store(
-            id.clone(),
-            Session {
-                dir: session_dir,
-                file_id: n,
-                parts: vec![part("part-01.stl")],
-            },
-        );
-        ids.push(id);
-    }
+    let ids: Vec<String> = (0..3)
+        .map(|n| stored(&state, dir.0.join(format!("s{n}")), n))
+        .collect();
     assert_eq!(
         ids.iter().collect::<HashSet<_>>().len(),
         3,
         "ids are unique"
     );
+    for id in &ids {
+        let named = serde_json::json!(format!("session:{id}/a.3mf"));
+        assert_eq!(id.len(), 32);
+        assert_eq!(ops::session_refs(&named), [id.as_str()], "a plain name");
+    }
     assert!(
         !dir.0.join("s0").exists(),
         "only the newest sessions are kept"
@@ -264,12 +270,7 @@ fn sessions_are_found_by_id_and_old_ones_are_deleted() {
     );
     assert_eq!(state.with_session(&ids[2], |s| Ok(s.file_id)).unwrap(), 2);
     let session = state
-        .sessions
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|(k, _)| k == &ids[2])
-        .map(|(_, s)| s.parts.clone())
+        .with_session(&ids[2], |s| Ok(s.parts.clone()))
         .unwrap();
     let selected = Session {
         dir: dir.0.clone(),
@@ -287,6 +288,83 @@ fn sessions_are_found_by_id_and_old_ones_are_deleted() {
     state.discard(&ids[2]);
     assert!(!dir.0.join("s2").exists());
     assert!(state.with_session(&ids[2], |_| Ok(())).is_err());
+}
+
+#[test]
+fn a_session_being_saved_survives_new_results_and_a_discard() {
+    let dir = TempDir::new("pinned");
+    let state = SplitterState::default();
+    let saved = stored(&state, dir.0.join("saved"), 1);
+    let save = state.pin(&saved, PinKind::Save).unwrap();
+    for n in 0..3 {
+        stored(&state, dir.0.join(format!("new{n}")), 2);
+    }
+    state.discard(&saved);
+    assert!(dir.0.join("saved").is_dir(), "the save still reads it");
+    assert_eq!(
+        state.pin(&saved, PinKind::Read).err().unwrap().message,
+        "splitterSessionGone",
+        "a discarded session cannot be opened again"
+    );
+    drop(save);
+    assert!(!dir.0.join("saved").exists(), "deleted after the save");
+    assert!(
+        !dir.0.join("new0").exists(),
+        "older unpinned results are evicted as before"
+    );
+    assert!(dir.0.join("new1").is_dir() && dir.0.join("new2").is_dir());
+}
+
+#[test]
+fn all_results_in_use_is_reported_not_deleted() {
+    let dir = TempDir::new("full");
+    let state = SplitterState::default();
+    let pins: Vec<_> = (0..8)
+        .map(|n| {
+            let id = stored(&state, dir.0.join(format!("s{n}")), n);
+            state.pin(&id, PinKind::Proposal).unwrap()
+        })
+        .collect();
+    assert_eq!(
+        state.reserve().err().unwrap().message,
+        "splitterSessionsPinned"
+    );
+    assert!((0..8).all(|n| dir.0.join(format!("s{n}")).is_dir()));
+    drop(pins);
+    assert!(state.reserve().is_ok());
+}
+
+#[test]
+fn the_window_runs_one_job_and_its_cancel_reaches_only_that_job() {
+    let state = SplitterState::default();
+    let job = state.begin_job().unwrap();
+    assert_eq!(state.begin_job().err().unwrap().message, "splitterBusy");
+    let other = state.jobs.begin(Owner::Bridge(1));
+    let flag = job.token().flag();
+    state.cancel_window_jobs();
+    assert!(flag.load(Ordering::SeqCst));
+    assert!(!other.token().is_cancelled());
+    drop(job);
+    let next = state.begin_job().unwrap();
+    assert!(!next.token().is_cancelled(), "a new job starts uncancelled");
+}
+
+#[test]
+fn a_catalog_reset_moves_the_generation_on() {
+    let state = SplitterState::default();
+    let before = state.generation.current();
+    state.catalog_changed();
+    assert_eq!(state.generation.current(), before + 1);
+}
+
+#[test]
+fn session_references_are_collected_once_and_only_plain() {
+    let args = serde_json::json!({
+        "parts": [{"file": "session:abc/p1.3mf"}, {"file": "session:abc/p2.3mf"}],
+        "other": "session:def/x.3mf",
+        "bad": ["session:../x/y.3mf", "session:noslash", "plain"],
+    });
+    assert_eq!(ops::session_refs(&args), ["abc", "def"]);
 }
 
 #[test]

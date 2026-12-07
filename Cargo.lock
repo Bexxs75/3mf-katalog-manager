@@ -2872,6 +2872,7 @@ dependencies = [
  "sha2 0.10.9",
  "splitter-fit",
  "splitter-protocol",
+ "splitter-session",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

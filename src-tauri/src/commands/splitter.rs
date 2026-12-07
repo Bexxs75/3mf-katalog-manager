@@ -13,8 +13,11 @@ use katalog_core::error_code::ErrorCode;
 use katalog_core::stl::{self, StlFormat};
 use splitter_protocol::client::{ClientError, EngineClient, RequestOptions};
 use splitter_protocol::{CutPartInfo, CutPlane, CutPlaneArgs, CutPlaneResult, MAX_PLANES};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use splitter_session::{
+    CatalogGeneration, JobGuard, JobRegistry, Owner, PinKind, Reservation, SessionPin,
+    SessionStore, StoreError, StoreLimits,
+};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::Manager;
@@ -28,8 +31,6 @@ mod threemf_out;
 /// A cut of a large model may take minutes; the engine reports progress meanwhile
 /// and the user can cancel at any time.
 const CUT_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-/// Older sessions are deleted when a new one starts (the user can only look at one).
-const KEEP_SESSIONS: usize = 2;
 
 struct Session {
     dir: PathBuf,
@@ -37,12 +38,26 @@ struct Session {
     parts: Vec<CutPartInfo>,
 }
 
-#[derive(Default)]
+/// Sessions, jobs and the catalog generation of the splitter (lifecycle: `splitter-session`).
+/// A session stays while a job, a save or a view reads it; older unpinned sessions are evicted
+/// when a new one arrives (the two newest unpinned stay, as before), and a discard of a session
+/// still being read is carried out after the reader. Each job has its own cancel token.
 pub struct SplitterState {
-    running: AtomicBool,
-    cancel: Arc<AtomicBool>,
-    sessions: Mutex<Vec<(String, Session)>>,
-    counter: AtomicU64,
+    jobs: JobRegistry,
+    sessions: SessionStore<Session>,
+    generation: CatalogGeneration,
+}
+
+impl Default for SplitterState {
+    fn default() -> Self {
+        Self {
+            jobs: JobRegistry::default(),
+            sessions: SessionStore::new(StoreLimits::default(), |session: &Session| {
+                let _ = std::fs::remove_dir_all(&session.dir);
+            }),
+            generation: CatalogGeneration::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -161,61 +176,53 @@ fn sessions_root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> CmdResult<Path
         .join("splitter"))
 }
 
-impl SplitterState {
-    fn new_session_id(&self) -> String {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        format!(
-            "{:x}-{:x}-{:x}",
-            std::process::id(),
-            nanos,
-            self.counter.fetch_add(1, Ordering::Relaxed)
-        )
-    }
-
-    fn store(&self, id: String, session: Session) {
-        let Ok(mut sessions) = self.sessions.lock() else {
-            return;
-        };
-        sessions.push((id, session));
-        while sessions.len() > KEEP_SESSIONS {
-            let (_, old) = sessions.remove(0);
-            let _ = std::fs::remove_dir_all(&old.dir);
-        }
-    }
-
-    fn with_session<T>(&self, id: &str, f: impl FnOnce(&Session) -> CmdResult<T>) -> CmdResult<T> {
-        let sessions = self
-            .sessions
-            .lock()
-            .map_err(|_| CmdError::coded(ErrorCode::SplitterSessionGone))?;
-        let session = sessions
-            .iter()
-            .find(|(key, _)| key == id)
-            .map(|(_, s)| s)
-            .ok_or_else(|| CmdError::coded(ErrorCode::SplitterSessionGone))?;
-        f(session)
-    }
-
-    fn discard(&self, id: &str) {
-        let Ok(mut sessions) = self.sessions.lock() else {
-            return;
-        };
-        if let Some(position) = sessions.iter().position(|(key, _)| key == id) {
-            let (_, session) = sessions.remove(position);
-            let _ = std::fs::remove_dir_all(&session.dir);
-        }
+fn store_error(error: StoreError) -> CmdError {
+    match error {
+        StoreError::Gone => CmdError::coded(ErrorCode::SplitterSessionGone),
+        StoreError::AllPinned => CmdError::coded(ErrorCode::SplitterSessionsPinned),
+        StoreError::NoRandomness => CmdError::from(error.to_string()),
     }
 }
 
-/// Clears the "running" flag however the cut ends.
-struct RunningGuard<'a>(&'a AtomicBool);
+impl SplitterState {
+    /// A random name for a temporary folder below the sessions folder.
+    fn new_session_id(&self) -> CmdResult<String> {
+        splitter_session::random_token().map_err(|e| CmdError::from(e.to_string()))
+    }
 
-impl Drop for RunningGuard<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+    /// The window's job; one at a time, as before.
+    fn begin_job(&self) -> CmdResult<JobGuard> {
+        self.jobs
+            .begin_exclusive(Owner::Ui)
+            .map_err(|_| CmdError::coded(ErrorCode::SplitterBusy))
+    }
+
+    /// The window's cancel button: cancels the window's job, no other.
+    fn cancel_window_jobs(&self) {
+        self.jobs.cancel_owner(Owner::Ui);
+    }
+
+    /// A place (and id) for the session a job is about to make.
+    fn reserve(&self) -> CmdResult<Reservation<Session>> {
+        self.sessions.reserve().map_err(store_error)
+    }
+
+    fn pin(&self, id: &str, kind: PinKind) -> CmdResult<SessionPin<Session>> {
+        self.sessions.pin(id, kind).map_err(store_error)
+    }
+
+    #[cfg(test)]
+    fn with_session<T>(&self, id: &str, f: impl FnOnce(&Session) -> CmdResult<T>) -> CmdResult<T> {
+        f(self.pin(id, PinKind::Read)?.data())
+    }
+
+    fn discard(&self, id: &str) {
+        self.sessions.discard(id);
+    }
+
+    /// The catalog was reset or replaced: everything bound to the old one is stale.
+    pub(crate) fn catalog_changed(&self) {
+        self.generation.bump();
     }
 }
 
@@ -390,14 +397,11 @@ pub async fn splitter_cut_plane(
         ));
     }
     let program = engine_program(&environment)?;
-    if splitter.running.swap(true, Ordering::SeqCst) {
-        return Err(CmdError::coded(ErrorCode::SplitterBusy));
-    }
-    let guard = RunningGuard(&splitter.running);
-    splitter.cancel.store(false, Ordering::SeqCst);
-    let session_id = splitter.new_session_id();
+    let job = splitter.begin_job()?;
+    let reservation = splitter.reserve()?;
+    let session_id = reservation.id().to_string();
     let dir = sessions_root(&app)?.join(&session_id);
-    let cancel = Arc::clone(&splitter.cancel);
+    let cancel = job.token().flag();
     let cap = cap.unwrap_or(true);
     let work_dir = dir.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -416,7 +420,7 @@ pub async fn splitter_cut_plane(
     })
     .await
     .map_err(|e| e.to_string())?;
-    drop(guard);
+    drop(job);
     let result = match result {
         Ok(result) => result,
         Err(error) => {
@@ -449,14 +453,11 @@ pub async fn splitter_cut_plane(
         exact: result.exact,
         capped: result.capped,
     };
-    splitter.store(
-        session_id,
-        Session {
-            dir,
-            file_id: id,
-            parts: result.parts,
-        },
-    );
+    reservation.commit(Session {
+        dir,
+        file_id: id,
+        parts: result.parts,
+    });
     Ok(dto)
 }
 
@@ -562,17 +563,19 @@ pub async fn splitter_run(
         ));
     }
     let root = sessions_root(&app)?;
+    // The earlier sessions the arguments name stay while this run reads them.
+    let _inputs = ops::session_refs(&args)
+        .iter()
+        .map(|session| splitter.pin(session, PinKind::Job))
+        .collect::<CmdResult<Vec<_>>>()?;
     ops::resolve_session_paths(&mut args, &root)?;
     let program = engine_program(&environment)?;
-    if splitter.running.swap(true, Ordering::SeqCst) {
-        return Err(CmdError::coded(ErrorCode::SplitterBusy));
-    }
-    let guard = RunningGuard(&splitter.running);
-    splitter.cancel.store(false, Ordering::SeqCst);
-    let session_id = splitter.new_session_id();
+    let job = splitter.begin_job()?;
+    let reservation = splitter.reserve()?;
+    let session_id = reservation.id().to_string();
     let dir = root.join(&session_id);
     let out = dir.join("out");
-    let cancel = Arc::clone(&splitter.cancel);
+    let cancel = job.token().flag();
     let work_dir = dir.clone();
     let run_out = out.clone();
     let result = tauri::async_runtime::spawn_blocking(
@@ -616,7 +619,7 @@ pub async fn splitter_run(
     )
     .await
     .map_err(|e| e.to_string())?;
-    drop(guard);
+    drop(job);
     let (answer, files) = match result {
         Ok(done) => done,
         Err(error) => {
@@ -649,18 +652,17 @@ pub async fn splitter_run(
         })
         .collect();
     log::info!(target: "splitter", "{op}: {} Dateien", files.len());
-    let dir_for_info = dir.clone();
-    splitter.store(
-        session_id.clone(),
+    let session = reservation.commit_pinned(
         Session {
             dir,
             file_id: id,
             parts,
         },
+        PinKind::Read,
     );
     let file_info = files
         .iter()
-        .map(|f| run_file_info(&dir_for_info, f))
+        .map(|f| run_file_info(&session.dir, f))
         .collect();
     Ok(SplitRunDto {
         session_id: Some(session_id),
@@ -749,7 +751,7 @@ pub async fn splitter_describe_model(
     }
     let program = engine_program(&environment)?;
     let root = sessions_root(&app)?;
-    let work_dir = root.join(splitter.new_session_id());
+    let work_dir = root.join(splitter.new_session_id()?);
     tauri::async_runtime::spawn_blocking(move || {
         // Formats the engine cannot read are converted into a temporary folder that goes
         // away again; the model itself is never touched.
@@ -779,7 +781,7 @@ pub fn splitter_memory_available() -> Option<u64> {
 
 #[tauri::command]
 pub fn splitter_cancel(splitter: State<'_, SplitterState>) {
-    splitter.cancel.store(true, Ordering::SeqCst);
+    splitter.cancel_window_jobs();
 }
 
 /// Deletes the files of a session the user closed without saving.
@@ -794,15 +796,17 @@ pub async fn splitter_session_geometry(
     file: String,
     budget: Option<usize>,
 ) -> CmdResult<tauri::ipc::Response> {
-    let path = splitter.with_session(&session_id, |s| {
-        if !s.parts.iter().any(|p| p.file == file) {
-            return Err(CmdError::coded(ErrorCode::ReqInvalidArguments));
-        }
-        Ok(s.dir.join("out").join(&file))
-    })?;
+    // Pinned while the file is read, so a discard or a new session cannot delete it meanwhile.
+    let session = splitter.pin(&session_id, PinKind::Read)?;
+    if !session.parts.iter().any(|p| p.file == file) {
+        return Err(CmdError::coded(ErrorCode::ReqInvalidArguments));
+    }
+    let path = session.dir.join("out").join(&file);
     let budget = view_budget(budget);
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        super::files::splitter_geometry_bytes_for_path(&path, budget)
+        let bytes = super::files::splitter_geometry_bytes_for_path(&path, budget);
+        drop(session);
+        bytes
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -1143,29 +1147,28 @@ fn selected_parts<'a>(session: &'a Session, indices: &[usize]) -> CmdResult<Vec<
         .collect()
 }
 
-/// The session's parts, the model they came from and its catalog name.
+/// The session (pinned for the save or export), the model id, the chosen parts, the model's path
+/// and its catalog name.
+type SaveSource = (SessionPin<Session>, i64, Vec<CutPartInfo>, PathBuf, String);
+
 fn save_source(
     state: &State<'_, AppState>,
     splitter: &SplitterState,
     session_id: &str,
     indices: &[usize],
-) -> CmdResult<(PathBuf, i64, Vec<CutPartInfo>, PathBuf, String)> {
-    let (session_dir, file_id, parts) = splitter.with_session(session_id, |s| {
-        Ok((
-            s.dir.clone(),
-            s.file_id,
-            selected_parts(s, indices)?
-                .into_iter()
-                .cloned()
-                .collect::<Vec<_>>(),
-        ))
-    })?;
+) -> CmdResult<SaveSource> {
+    let session = splitter.pin(session_id, PinKind::Save)?;
+    let file_id = session.file_id;
+    let parts = selected_parts(&session, indices)?
+        .into_iter()
+        .cloned()
+        .collect::<Vec<_>>();
     let conn = lock_db(state)?;
     let file = db::get_file(&conn, file_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| CmdError::coded(ErrorCode::ModelNotFoundOrTrashed))?;
     Ok((
-        session_dir,
+        session,
         file_id,
         parts,
         PathBuf::from(file.current_path()),
@@ -1314,7 +1317,8 @@ pub async fn splitter_save_to_catalog(
     bundle_name: Option<String>,
     labels: Option<Vec<String>>,
 ) -> CmdResult<SavedPartsDto> {
-    let (session_dir, file_id, parts, source, display) =
+    // The pin keeps the session's files until they are written, even if the window discards it.
+    let (session, file_id, parts, source, display) =
         save_source(&state, &splitter, &session_id, &indices)?;
     // With a folder the save dialog confirmed exactly these names.
     let naming = if folder.is_some() {
@@ -1337,7 +1341,7 @@ pub async fn splitter_save_to_catalog(
         let labels = labels.unwrap_or_default();
         move || {
             write_parts(
-                &session_dir,
+                &session.dir,
                 &parts.iter().collect::<Vec<_>>(),
                 &folder,
                 &stem,
@@ -1486,7 +1490,7 @@ pub async fn splitter_export_parts(
     folder: Option<String>,
     labels: Option<Vec<String>>,
 ) -> CmdResult<Option<SavedPartsDto>> {
-    let (session_dir, _, parts, source, _) = save_source(&state, &splitter, &session_id, &indices)?;
+    let (session, _, parts, source, _) = save_source(&state, &splitter, &session_id, &indices)?;
     let (folder, naming) = if folder.is_some() {
         let conn = lock_db(&state)?;
         (
@@ -1526,7 +1530,7 @@ pub async fn splitter_export_parts(
         let labels = labels.unwrap_or_default();
         move || {
             write_parts(
-                &session_dir,
+                &session.dir,
                 &parts.iter().collect::<Vec<_>>(),
                 &folder,
                 &stem,

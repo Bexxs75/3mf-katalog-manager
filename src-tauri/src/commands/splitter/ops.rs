@@ -47,6 +47,32 @@ fn plain_name(name: &str) -> bool {
         && !name.starts_with('.')
 }
 
+/// The sessions the arguments name as `session:<id>/<file>`, each once (the run pins them).
+pub(crate) fn session_refs(value: &Value) -> Vec<String> {
+    fn collect(value: &Value, ids: &mut Vec<String>) {
+        match value {
+            Value::String(text) => {
+                if let Some((id, _)) = text
+                    .strip_prefix("session:")
+                    .and_then(|rest| rest.split_once('/'))
+                {
+                    if plain_name(id) {
+                        ids.push(id.to_string());
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|v| collect(v, ids)),
+            Value::Object(map) => map.values().for_each(|v| collect(v, ids)),
+            _ => {}
+        }
+    }
+    let mut ids = Vec::new();
+    collect(value, &mut ids);
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 /// Replaces every string `session:<id>/<file>` by the absolute path of that file in
 /// the output folder of the session `<id>`. Anything else is an error: the interface
 /// can only name files the engine wrote itself.
