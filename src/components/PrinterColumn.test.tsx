@@ -302,3 +302,18 @@ it('renders all nine AMS 3H slots vertically and loads the ninth slot', () => {
   fireEvent.click(screen.getByRole('button', { name: /PETG · Rot/ }));
   expect(onLoad).toHaveBeenCalledWith('store', 'u1', 8);
 });
+
+it('renders all seven AMS 3P slots vertically and loads the seventh slot', () => {
+  const printer: Printer = { ...X1C, name: 'H3C', units: [
+    { id: 'u1', printerId: 'p1', name: 'AMS 3P', kind: 'bambu_ams_3p', slotCount: 7, bambuAmsIndex: null },
+  ] };
+  const { onLoad } = renderColumn({ printers: [printer] });
+  expect(screen.getByText('1/7')).toBeInTheDocument();
+  expect(screen.getAllByTestId(/^slot-u1-/)).toHaveLength(7);
+  const seventh = screen.getByTestId('slot-u1-6');
+  expect(seventh).toHaveTextContent('7');
+  expect(seventh.parentElement?.parentElement).toHaveClass('flex-col');
+  fireEvent.click(seventh);
+  fireEvent.click(screen.getByRole('button', { name: /PETG · Rot/ }));
+  expect(onLoad).toHaveBeenCalledWith('store', 'u1', 6);
+});

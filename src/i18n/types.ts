@@ -2042,6 +2042,7 @@ export interface Translations {
   printersUnitTypeKeepHint: string;
   printersKindBambuAmsHt: string;
   printersKindBambuAms3h: string;
+  printersKindBambuAms3p: string;
   printersKindCrealityCfs: string;
   printersKindPrusaMmu3: string;
   printersKindAnycubicAce: string;

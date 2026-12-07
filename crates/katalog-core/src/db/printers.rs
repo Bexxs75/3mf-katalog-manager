@@ -154,6 +154,7 @@ pub const UNIT_KINDS: &[&str] = &[
     "bambu_ams_2_pro",
     "bambu_ams_ht",
     "bambu_ams_3h",
+    "bambu_ams_3p",
     "creality_cfs",
     "prusa_mmu3",
     "anycubic_ace",
@@ -189,6 +190,7 @@ pub fn template_slot_count(kind: &str) -> Option<i64> {
         "bambu_ams_ht" | "external" | "resin_vat" => Some(1),
         "prusa_mmu3" => Some(5),
         "bambu_ams_3h" => Some(9),
+        "bambu_ams_3p" => Some(7),
         _ => None,
     }
 }
@@ -999,11 +1001,52 @@ mod tests {
     }
 
     #[test]
+    fn the_ams_3p_has_seven_loadable_slots_and_is_not_in_the_numbered_family() {
+        let conn = crate::db::connect_in_memory().unwrap();
+        let (printer, ams, _) = x1c_with_two_ams(&conn);
+        insert_unit(&conn, printer, "bambu_ams", "C", None).unwrap();
+        insert_unit(&conn, printer, "bambu_ams_2_pro", "D", None).unwrap();
+        assert_eq!(template_slot_count("bambu_ams_3p"), Some(7));
+        assert!(!BAMBU_AMS_FAMILY.contains(&"bambu_ams_3p"));
+        assert!(!uses_bambu_ams_index("bambu_ams_3p"));
+        let id = insert_unit(&conn, printer, "bambu_ams_3p", "AMS 3P", Some(4)).unwrap();
+        let unit = get_unit(&conn, id).unwrap();
+        assert_eq!(
+            (unit.kind.as_str(), unit.slot_count, unit.bambu_ams_index),
+            ("bambu_ams_3p", 7, None)
+        );
+        assert!(list_units(&conn)
+            .unwrap()
+            .iter()
+            .any(|u| u.id == id && u.slot_count == 7));
+        for slot in 0..7 {
+            let pla = spool(&conn, "PLA", Some("Shelf"));
+            load_spool(&conn, pla, id, slot).unwrap();
+            assert_eq!(
+                placement(&conn, pla),
+                (None, Some("Shelf".into()), Some(id), Some(slot))
+            );
+        }
+        let extra = spool(&conn, "PLA", None);
+        assert!(load_spool(&conn, extra, id, 7).is_err());
+        assert!(load_spool(&conn, extra, id, -1).is_err());
+        for kind in BAMBU_AMS_FAMILY {
+            assert!(update_unit(&conn, id, "AMS 3P", None, Some(kind)).is_err());
+        }
+        assert!(update_unit(&conn, ams, "AMS", None, Some("bambu_ams_3p")).is_err());
+        assert_eq!(get_unit(&conn, id).unwrap().kind, "bambu_ams_3p");
+    }
+
+    #[test]
     fn every_registered_unit_kind_is_accepted_by_the_schema() {
         let conn = crate::db::connect_in_memory().unwrap();
         let printer = insert_printer(&conn, "Printer").unwrap();
         assert_eq!(
             UNIT_KINDS.iter().filter(|&&k| k == "bambu_ams_3h").count(),
+            1
+        );
+        assert_eq!(
+            UNIT_KINDS.iter().filter(|&&k| k == "bambu_ams_3p").count(),
             1
         );
         for kind in UNIT_KINDS {

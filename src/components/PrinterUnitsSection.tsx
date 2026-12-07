@@ -15,6 +15,7 @@ type KindLabelKey =
   | 'printersKindBambuAms2Pro'
   | 'printersKindBambuAmsHt'
   | 'printersKindBambuAms3h'
+  | 'printersKindBambuAms3p'
   | 'printersKindCrealityCfs'
   | 'printersKindPrusaMmu3'
   | 'printersKindAnycubicAce'
@@ -28,6 +29,7 @@ const KIND_LABEL: Record<UnitKind, KindLabelKey> = {
   bambu_ams_2_pro: 'printersKindBambuAms2Pro',
   bambu_ams_ht: 'printersKindBambuAmsHt',
   bambu_ams_3h: 'printersKindBambuAms3h',
+  bambu_ams_3p: 'printersKindBambuAms3p',
   creality_cfs: 'printersKindCrealityCfs',
   prusa_mmu3: 'printersKindPrusaMmu3',
   anycubic_ace: 'printersKindAnycubicAce',

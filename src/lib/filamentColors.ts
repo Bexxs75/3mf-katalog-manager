@@ -27,6 +27,7 @@ export const UNIT_TEMPLATES: readonly UnitTemplate[] = [
   { kind: 'bambu_ams_2_pro', slotCount: 4, defaultName: 'AMS 2 Pro' },
   { kind: 'bambu_ams_ht', slotCount: 1, defaultName: 'AMS HT' },
   { kind: 'bambu_ams_3h', slotCount: 9, defaultName: 'AMS 3H' },
+  { kind: 'bambu_ams_3p', slotCount: 7, defaultName: 'AMS 3P' },
   { kind: 'creality_cfs', slotCount: 4, defaultName: 'CFS' },
   { kind: 'prusa_mmu3', slotCount: 5, defaultName: 'MMU3' },
   { kind: 'anycubic_ace', slotCount: 4, defaultName: 'ACE Pro' },

@@ -2007,6 +2007,7 @@ export const fr: Translations = {
   printersUnitTypeKeepHint: 'Les emplacements et les bobines chargées restent inchangés.',
   printersKindBambuAmsHt: 'Bambu AMS HT',
   printersKindBambuAms3h: 'Bambu AMS 3H',
+  printersKindBambuAms3p: 'Bambu AMS 3P',
   printersKindCrealityCfs: 'Creality CFS',
   printersKindPrusaMmu3: 'Prusa MMU3',
   printersKindAnycubicAce: 'Anycubic ACE Pro',

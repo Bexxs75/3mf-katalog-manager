@@ -370,6 +370,7 @@ export type UnitKind =
   | 'bambu_ams_2_pro'
   | 'bambu_ams_ht'
   | 'bambu_ams_3h'
+  | 'bambu_ams_3p'
   | 'creality_cfs'
   | 'prusa_mmu3'
   | 'anycubic_ace'

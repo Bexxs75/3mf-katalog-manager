@@ -279,6 +279,9 @@ CREATE INDEX IF NOT EXISTS idx_printer_keep_outs_printer_id ON printer_keep_outs
         )?;
         Ok(())
     }),
+    // New unit kind `bambu_ams_3p`. Only the CHECK of `material_units.kind` changes (rebuild);
+    // every unit and every spool in its slot stays as it is.
+    MigrationStep::Rebuild(add_ams_3p_unit_kind),
 ];
 
 /// Derived from [`MIGRATIONS`] so the two can never drift apart.
@@ -568,6 +571,70 @@ fn add_ams_3h_unit_kind(conn: &mut Connection, step_version: i64) -> Result<(), 
                 if has_violation {
                     return Err(DbError::Other(format!(
                         "AMS-3H-Migration: foreign_key_check fand verwaiste Referenzen in {table}"
+                    )));
+                }
+            }
+        }
+        tx.pragma_update(None, "user_version", step_version)?;
+        tx.commit()?;
+        Ok(())
+    })();
+
+    conn.pragma_update(None, "foreign_keys", previously_enabled)?;
+    result
+}
+
+/// Schema version after the unit kind `bambu_ams_3p`.
+#[cfg(test)]
+pub(crate) const AMS_3P_MIGRATION_VERSION: i64 = 68;
+
+/// Widens the unit CHECK without detaching loaded spools; keep it in step with `schema.sql`.
+fn add_ams_3p_unit_kind(conn: &mut Connection, step_version: i64) -> Result<(), DbError> {
+    // Fresh DBs already have the kind. A missing table only occurs in tests with partial DBs.
+    let already_migrated = conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'material_units'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .is_none_or(|sql| sql.contains("'bambu_ams_3p'"));
+
+    let previously_enabled: bool = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?;
+    conn.pragma_update(None, "foreign_keys", false)?;
+
+    let result = (|| -> Result<(), DbError> {
+        let tx = conn.transaction()?;
+        if !already_migrated {
+            // Explicit columns instead of `SELECT *`: the column order of an imported backup need not match ours.
+            tx.execute_batch(
+                "CREATE TABLE material_units_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    printer_id INTEGER NOT NULL REFERENCES printers(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL CHECK (kind IN ('bambu_ams', 'bambu_ams_lite', 'bambu_ams_2_pro', 'bambu_ams_ht', 'bambu_ams_3h', 'bambu_ams_3p', 'creality_cfs',
+                                                       'prusa_mmu3', 'anycubic_ace', 'external', 'custom', 'resin_vat')),
+                    slot_count INTEGER NOT NULL CHECK (slot_count BETWEEN 1 AND 16),
+                    bambu_ams_index INTEGER CHECK (bambu_ams_index BETWEEN 0 AND 3),
+                    position INTEGER NOT NULL DEFAULT 0
+                );
+                INSERT INTO material_units_new (id, printer_id, name, kind, slot_count, bambu_ams_index, position)
+                    SELECT id, printer_id, name, kind, slot_count, bambu_ams_index, position FROM material_units;
+                DROP TABLE material_units;
+                ALTER TABLE material_units_new RENAME TO material_units;",
+            )?;
+            for table in ["filament_spools", "material_units"] {
+                let has_violation = tx
+                    .query_row(
+                        &format!("PRAGMA foreign_key_check({table})"),
+                        [],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some();
+                if has_violation {
+                    return Err(DbError::Other(format!(
+                        "AMS-3P-Migration: foreign_key_check fand verwaiste Referenzen in {table}"
                     )));
                 }
             }
@@ -4342,6 +4409,133 @@ mod tests {
             .unwrap();
         assert_eq!(kind, "bambu_ams_3h");
     }
+
+    /// State before step 68: the unit CHECK of step 62, two units, one spool in a slot.
+    fn db_before_ams_3p() -> Connection {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(crate::db::repository::SCHEMA_SQL)
+            .unwrap();
+        run_migrations(&mut conn).unwrap();
+        conn.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             DROP TABLE material_units;
+             CREATE TABLE material_units (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                printer_id INTEGER NOT NULL REFERENCES printers(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ('bambu_ams', 'bambu_ams_lite', 'bambu_ams_2_pro', 'bambu_ams_ht', 'bambu_ams_3h', 'creality_cfs',
+                                                   'prusa_mmu3', 'anycubic_ace', 'external', 'custom', 'resin_vat')),
+                slot_count INTEGER NOT NULL CHECK (slot_count BETWEEN 1 AND 16),
+                bambu_ams_index INTEGER CHECK (bambu_ams_index BETWEEN 0 AND 3),
+                position INTEGER NOT NULL DEFAULT 0
+             );
+             INSERT INTO printers (id, name, position) VALUES (1, 'X1C', 0);
+             INSERT INTO material_units (id, printer_id, name, kind, slot_count, bambu_ams_index, position)
+                 VALUES (10, 1, 'AMS A', 'bambu_ams', 4, 0, 0), (11, 1, 'AMS lite', 'bambu_ams_lite', 4, 1, 1);
+             INSERT INTO filament_spools (id, material, diameter_mm, original_weight_g, remaining_weight_g, created_at, unit_id, slot_index, home_location)
+                 VALUES (100, 'PLA', 1.75, 1000, 600, '2026-09-01', 10, 2, 'Regal 2');",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", AMS_3P_MIGRATION_VERSION - 1)
+            .unwrap();
+        conn
+    }
+
+    #[test]
+    fn the_ams_3p_step_allows_the_new_kind_and_keeps_every_unit_and_loaded_spool() {
+        let mut conn = db_before_ams_3p();
+        assert!(
+            conn.execute("INSERT INTO material_units (printer_id, name, kind, slot_count) VALUES (1, 'X', 'bambu_ams_3p', 7)", []).is_err(),
+            "precondition: the old CHECK refuses the kind"
+        );
+        // As in repository::init: foreign_keys is on BEFORE the migrations, which arms the cascade trap.
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+
+        run_migrations(&mut conn).unwrap();
+
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            version, CURRENT_SCHEMA_VERSION,
+            "the later steps run as well"
+        );
+        let fk: bool = conn
+            .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+            .unwrap();
+        assert!(fk, "foreign_keys is back on afterwards");
+
+        let units: Vec<(i64, String, String, i64, Option<i64>, i64)> = conn
+            .prepare("SELECT id, name, kind, slot_count, bambu_ams_index, position FROM material_units ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            units,
+            vec![
+                (10, "AMS A".into(), "bambu_ams".into(), 4, Some(0), 0),
+                (
+                    11,
+                    "AMS lite".into(),
+                    "bambu_ams_lite".into(),
+                    4,
+                    Some(1),
+                    1
+                ),
+            ],
+            "no unit is converted automatically"
+        );
+        let slot: (Option<i64>, Option<i64>, Option<String>) = conn
+            .query_row(
+                "SELECT unit_id, slot_index, home_location FROM filament_spools WHERE id = 100",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            slot,
+            (Some(10), Some(2), Some("Regal 2".into())),
+            "the spool stays in its slot"
+        );
+
+        conn.execute("INSERT INTO material_units (printer_id, name, kind, slot_count, position) VALUES (1, 'AMS 3P', 'bambu_ams_3p', 7, 2)", [])
+            .expect("the new kind is allowed");
+        assert!(conn
+            .execute("INSERT INTO material_units (printer_id, name, kind, slot_count, position) VALUES (1, 'X', 'toaster', 1, 3)", [])
+            .is_err());
+        conn.execute("DELETE FROM material_units WHERE id = 10", [])
+            .unwrap();
+        let unit_id: Option<i64> = conn
+            .query_row(
+                "SELECT unit_id FROM filament_spools WHERE id = 100",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(unit_id, None, "ON DELETE SET NULL still applies");
+    }
+
+    #[test]
+    fn the_ams_3p_step_is_a_no_op_rebuild_on_a_fresh_db_and_repeatable() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(crate::db::repository::SCHEMA_SQL)
+            .unwrap();
+        conn.execute("INSERT INTO printers (id, name) VALUES (1, 'X1C')", [])
+            .unwrap();
+        conn.execute("INSERT INTO material_units (id, printer_id, name, kind, slot_count) VALUES (5, 1, 'AMS 3P', 'bambu_ams_3p', 7)", []).unwrap();
+        run_migrations(&mut conn).unwrap();
+        conn.pragma_update(None, "user_version", AMS_3P_MIGRATION_VERSION - 1)
+            .unwrap();
+        run_migrations(&mut conn).unwrap();
+        let kind: String = conn
+            .query_row("SELECT kind FROM material_units WHERE id = 5", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(kind, "bambu_ams_3p");
+    }
 }
 
 #[cfg(test)]
@@ -4357,9 +4551,9 @@ mod print_temperature_tests {
             ALTER TABLE filament_spools DROP COLUMN bed_temp_max;
             INSERT INTO filament_spools (material, diameter_mm, original_weight_g, remaining_weight_g, created_at)
             VALUES ('PLA', 1.75, 1000, 800, '2026-01-01');").unwrap();
-        conn.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 2)
+        conn.pragma_update(None, "user_version", AMS_3H_MIGRATION_VERSION)
             .unwrap();
-        run_migrations(&mut conn).unwrap();
+        run_migrations_with(&mut conn, &MIGRATIONS[..(AMS_3H_MIGRATION_VERSION + 1) as usize], AMS_3H_MIGRATION_VERSION + 1).unwrap();
         let spools = crate::db::list_filament_spools(&conn).unwrap();
         assert_eq!(spools.len(), 1);
         let spool = &spools[0];
@@ -4373,7 +4567,7 @@ mod print_temperature_tests {
             (None, None, None, None)
         );
         assert_eq!(spool.remaining_weight_g, 800.0);
-        run_migrations(&mut conn).unwrap();
+        run_migrations_with(&mut conn, &MIGRATIONS[..(AMS_3H_MIGRATION_VERSION + 1) as usize], AMS_3H_MIGRATION_VERSION + 1).unwrap();
     }
 }
 
@@ -4384,9 +4578,9 @@ mod bed_geometry_tests {
     fn previous_schema_defaults_and_fresh_schema_parity() {
         let mut old = crate::db::connect_in_memory().unwrap();
         old.execute_batch("DROP TABLE printer_keep_outs; ALTER TABLE printers DROP COLUMN bed_shape; INSERT INTO printers (name) VALUES ('Existing');").unwrap();
-        old.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION - 1)
+        old.pragma_update(None, "user_version", AMS_3H_MIGRATION_VERSION + 1)
             .unwrap();
-        run_migrations(&mut old).unwrap();
+        run_migrations_with(&mut old, &MIGRATIONS[..(AMS_3H_MIGRATION_VERSION + 2) as usize], AMS_3H_MIGRATION_VERSION + 2).unwrap();
         let printer = crate::db::printers::list_printers(&old).unwrap().remove(0);
         assert_eq!(printer.bed_shape, "rect");
         assert!(printer.keep_outs.is_empty());

@@ -53,6 +53,35 @@ it('adds the nine-slot template with the default name and no custom slot count',
   await waitFor(() => expect(actions.addUnit).toHaveBeenCalledWith('p1', 'bambu_ams_3h', 'AMS 3H 2', null));
 });
 
+const printer3p: Printer = {
+  ...printer,
+  units: [{ id: 'u1', printerId: 'p1', name: 'AMS 3P', kind: 'bambu_ams_3p', slotCount: 7, bambuAmsIndex: null }],
+};
+
+it.each([['de', de], ['en', en], ['es', es], ['fr', fr]] as const)(
+  'labels AMS 3P in %s and renders seven wrapping slots', (language, translations) => {
+    setup(language, printer3p);
+    expect(translations.printersKindBambuAms3p).toBe('Bambu AMS 3P');
+    expect(screen.getByText(/^Bambu AMS 3P ·/)).toBeInTheDocument();
+    const slots = screen.getAllByTitle(/^\d+ ·/);
+    expect(slots).toHaveLength(7);
+    expect(slots[6]).toHaveAttribute('aria-label', `7 · ${translations.printersSlotEmpty}`);
+    expect(slots[6].parentElement).toHaveClass('flex-wrap');
+    fireEvent.click(screen.getByRole('button', { name: translations.pmEdit }));
+    expect(within(screen.getByRole('dialog')).queryByRole('combobox')).toBeNull();
+  },
+);
+
+it('adds the seven-slot template with the default name and no custom slot count', async () => {
+  const actions = setup('de', printer3p);
+  fireEvent.click(screen.getByRole('button', { name: de.printersAddUnitButton }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Bambu AMS 3P · 7' }));
+  expect(within(dialog).getByLabelText(de.pmName)).toHaveValue('AMS 3P 2');
+  fireEvent.submit(dialog.querySelector('form')!);
+  await waitFor(() => expect(actions.addUnit).toHaveBeenCalledWith('p1', 'bambu_ams_3p', 'AMS 3P 2', null));
+});
+
 it.each(['mouse', 'keyboard'] as const)('saves a changed AMS family type (%s)', async mode => {
   const device: Printer = { ...printer, units: [{ ...printer.units[0], name: 'AMS', kind: 'bambu_ams' }] };
   const actions = setup('de', device);

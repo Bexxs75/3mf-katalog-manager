@@ -2007,6 +2007,7 @@ export const es: Translations = {
   printersUnitTypeKeepHint: 'Las ranuras y las bobinas cargadas no cambian.',
   printersKindBambuAmsHt: 'Bambu AMS HT',
   printersKindBambuAms3h: 'Bambu AMS 3H',
+  printersKindBambuAms3p: 'Bambu AMS 3P',
   printersKindCrealityCfs: 'Creality CFS',
   printersKindPrusaMmu3: 'Prusa MMU3',
   printersKindAnycubicAce: 'Anycubic ACE Pro',
