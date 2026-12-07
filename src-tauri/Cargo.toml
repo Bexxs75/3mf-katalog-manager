@@ -32,6 +32,8 @@ preview = []
 
 [dependencies]
 katalog-core = { path = "../crates/katalog-core", default-features = false }
+# Optional manufacturer picture packs (signed, validated, kept in the app data folder).
+image-pack = { path = "../crates/image-pack" }
 # Talks to the model splitter add-on; the engine itself is a separate program.
 splitter-protocol = { path = "../crates/splitter-protocol" }
 splitter-fit = { path = "../crates/splitter-fit" }
