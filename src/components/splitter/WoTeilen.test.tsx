@@ -185,7 +185,8 @@ describe('WoTeilen', () => {
     describe_.mockRejectedValueOnce({ message: 'splitterFailed', expected: true, params: ['splitterErrGeometryFailed'] }).mockResolvedValueOnce(fitsAnswer);
     show();
     await waitFor(() => expect(header()).toHaveTextContent(de.splitWhereFailed));
-    fireEvent.click(header());
+    // The panel opens by itself so that the retry is at hand.
+    expect(header()).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText(de.splitWhereFailedTitle)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent(de.splitterErrGeometryFailed);
     expect(screen.getByText(de.splitWhereFailedHint)).toBeInTheDocument();

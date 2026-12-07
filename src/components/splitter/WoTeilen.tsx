@@ -94,8 +94,8 @@ export function WoTeilen({ fileId, printer, scope, disabled, onPreview, onApply 
   useEffect(() => { previewRef.current?.(!applied && specs.length > 0 && !tooMany ? specs : null); }, [specKey, applied, tooMany]);
   useEffect(() => () => previewRef.current?.(null), []);
 
-  // Without a choice of its own the panel is open when the model does not fit and one line when it does.
-  const open = choice ?? (!!summary && !fits);
+  // Without a choice of its own the panel is open when the model does not fit or measuring failed (the retry is in it), and one line otherwise.
+  const open = choice ?? ((!!summary && !fits) || state.status === 'failed');
   const toggle = () => { saveWhereOpen(!open); setChoice(!open); };
 
   const cuts = summary ? planeCount(summary.axes) : 0;
