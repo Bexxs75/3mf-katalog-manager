@@ -11,6 +11,55 @@ use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+/// Longest a copy or fingerprint of a job's input may take before it is given up.
+pub const COPY_TIME_LIMIT: Duration = Duration::from_secs(10 * 60);
+
+/// Bounds of reading input files (fingerprinting and copying them, SEC-002): at most `max_bytes`
+/// per file, counted as actually read (a sparse or growing file cannot slip past its size), until
+/// `deadline` and while `cancel` is not set. Checked between chunks of 256 KiB.
+#[derive(Debug, Clone, Copy)]
+pub struct CopyLimits<'a> {
+    pub max_bytes: u64,
+    pub deadline: Option<Instant>,
+    pub cancel: Option<&'a AtomicBool>,
+}
+
+impl Default for CopyLimits<'_> {
+    /// The engine's own input limit ([`splitter_protocol::DEFAULT_MAX_FILE_BYTES`]): a file the
+    /// engine would refuse anyway is not copied either. No deadline, no cancel.
+    fn default() -> Self {
+        Self {
+            max_bytes: splitter_protocol::DEFAULT_MAX_FILE_BYTES,
+            deadline: None,
+            cancel: None,
+        }
+    }
+}
+
+impl<'a> CopyLimits<'a> {
+    /// The engine's input limit, [`COPY_TIME_LIMIT`] from now and the job's `cancel` flag.
+    pub fn for_job(cancel: &'a AtomicBool) -> Self {
+        Self {
+            deadline: Instant::now().checked_add(COPY_TIME_LIMIT),
+            cancel: Some(cancel),
+            ..Self::default()
+        }
+    }
+
+    /// Refuses when the job was cancelled or the time is up.
+    fn check(&self) -> Result<(), ApprovalError> {
+        if self.cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+            return Err(ApprovalError::Cancelled);
+        }
+        if self.deadline.is_some_and(|d| Instant::now() >= d) {
+            return Err(ApprovalError::TimedOut);
+        }
+        Ok(())
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApprovalError {
@@ -30,6 +79,12 @@ pub enum ApprovalError {
     /// The run would write somewhere else than the approval allows: another destination, or a
     /// folder that is not a fresh, empty folder of the app below the approved root.
     OutputChanged,
+    /// An input file is larger than the engine reads ([`CopyLimits::max_bytes`]).
+    TooLarge,
+    /// The job was cancelled while its input was read.
+    Cancelled,
+    /// Reading the input took longer than [`CopyLimits::deadline`] allows.
+    TimedOut,
 }
 
 impl std::fmt::Display for ApprovalError {
@@ -45,6 +100,9 @@ impl std::fmt::Display for ApprovalError {
             Self::InputChanged => "input changed since approval",
             Self::InputUnreadable => "input unreadable",
             Self::OutputChanged => "output target not approved",
+            Self::TooLarge => "input too large",
+            Self::Cancelled => "cancelled",
+            Self::TimedOut => "reading the input timed out",
         })
     }
 }
@@ -72,45 +130,67 @@ impl std::fmt::Debug for InputSnapshot {
     }
 }
 
-/// Reads `reader` to the end, hashing it and, with `copy`, writing it there as well.
+const CHUNK: usize = 256 * 1024;
+
+/// Reads `reader` to the end, hashing it and, with `copy`, writing it there as well, within
+/// `limits`: the bytes actually read are counted (whatever the file claims its size is), and the
+/// cancel flag and the deadline are checked before every chunk.
 fn hash_stream(
     mut reader: impl Read,
     mut copy: Option<&mut dyn Write>,
-) -> std::io::Result<(u64, [u8; 32])> {
+    limits: &CopyLimits<'_>,
+) -> Result<(u64, [u8; 32]), ApprovalError> {
+    let unreadable = |_| ApprovalError::InputUnreadable;
     let mut hasher = Sha256::new();
-    let mut buffer = vec![0u8; 256 * 1024];
+    let mut buffer = vec![0u8; CHUNK];
     let mut len = 0u64;
     loop {
+        limits.check()?;
         let n = match reader.read(&mut buffer) {
             Ok(0) => break,
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
+            Err(_) => return Err(ApprovalError::InputUnreadable),
         };
+        len += n as u64;
+        if len > limits.max_bytes {
+            return Err(ApprovalError::TooLarge);
+        }
         hasher.update(&buffer[..n]);
         if let Some(out) = copy.as_mut() {
-            out.write_all(&buffer[..n])?;
+            out.write_all(&buffer[..n]).map_err(unreadable)?;
         }
-        len += n as u64;
     }
     if let Some(out) = copy.as_mut() {
-        out.flush()?;
+        out.flush().map_err(unreadable)?;
     }
     Ok((len, hasher.finalize().into()))
 }
 
-fn digest_file(path: &Path) -> Result<(u64, [u8; 32]), ApprovalError> {
+/// Opens `path` for reading; a file that says it is larger than the limit is refused unread.
+fn open_input(path: &Path, limits: &CopyLimits<'_>) -> Result<std::fs::File, ApprovalError> {
+    limits.check()?;
     let file = std::fs::File::open(path).map_err(|_| ApprovalError::InputUnreadable)?;
-    hash_stream(file, None).map_err(|_| ApprovalError::InputUnreadable)
+    let meta = file
+        .metadata()
+        .map_err(|_| ApprovalError::InputUnreadable)?;
+    if meta.is_file() && meta.len() > limits.max_bytes {
+        return Err(ApprovalError::TooLarge);
+    }
+    Ok(file)
+}
+
+fn digest_file(path: &Path, limits: &CopyLimits<'_>) -> Result<(u64, [u8; 32]), ApprovalError> {
+    hash_stream(open_input(path, limits)?, None, limits)
 }
 
 impl InputSnapshot {
-    /// Hashes the files the run will read.
-    pub fn capture(paths: &[PathBuf]) -> Result<Self, ApprovalError> {
+    /// Hashes the files the run will read, within `limits`.
+    pub fn capture(paths: &[PathBuf], limits: &CopyLimits<'_>) -> Result<Self, ApprovalError> {
         let files = paths
             .iter()
             .map(|path| {
-                let (len, sha256) = digest_file(path)?;
+                let (len, sha256) = digest_file(path, limits)?;
                 Ok(FileDigest {
                     path: path.clone(),
                     len,
@@ -121,10 +201,10 @@ impl InputSnapshot {
         Ok(Self { files })
     }
 
-    /// Reads every file again and compares it with the snapshot.
-    pub fn verify(&self) -> Result<(), ApprovalError> {
+    /// Reads every file again (within `limits`) and compares it with the snapshot.
+    pub fn verify(&self, limits: &CopyLimits<'_>) -> Result<(), ApprovalError> {
         for file in &self.files {
-            let (len, sha256) = digest_file(&file.path)?;
+            let (len, sha256) = digest_file(&file.path, limits)?;
             if len != file.len || sha256 != file.sha256 {
                 return Err(ApprovalError::InputChanged);
             }
@@ -140,15 +220,17 @@ impl InputSnapshot {
     ///
     /// Only files this call created are ever deleted: a name that is already taken in `dest_dir`
     /// refuses the copy ([`ApprovalError::InputUnreadable`]) and that file stays as it is. On any
-    /// failure the copies made so far by this call are removed again.
+    /// failure the copies made so far by this call are removed again, also when a file is too
+    /// large, the job is cancelled or the time is up meanwhile (`limits`). Copies are made 0600.
     pub fn copy_into(
         paths: &[PathBuf],
         dest_dir: &Path,
+        limits: &CopyLimits<'_>,
     ) -> Result<(Self, Vec<PathBuf>), ApprovalError> {
         let mut files = Vec::with_capacity(paths.len());
         let mut copies: Vec<PathBuf> = Vec::with_capacity(paths.len());
         for (n, path) in paths.iter().enumerate() {
-            match copy_one(path, &dest_dir.join(copy_name(path, n))) {
+            match copy_one(path, &dest_dir.join(copy_name(path, n)), limits) {
                 Ok((target, len, sha256)) => {
                     copies.push(target);
                     files.push(FileDigest {
@@ -180,9 +262,13 @@ impl InputSnapshot {
     /// copies whose bytes are exactly the approved ones, so a change of the original after this
     /// check cannot reach the run. Copies whose bytes differ are deleted again (only the copies
     /// this call made) and the run is refused.
-    pub fn materialize(&self, dest_dir: &Path) -> Result<Vec<PathBuf>, ApprovalError> {
+    pub fn materialize(
+        &self,
+        dest_dir: &Path,
+        limits: &CopyLimits<'_>,
+    ) -> Result<Vec<PathBuf>, ApprovalError> {
         let paths: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
-        let (copied, copies) = Self::copy_into(&paths, dest_dir)?;
+        let (copied, copies) = Self::copy_into(&paths, dest_dir, limits)?;
         if !copied.same_content(self) {
             remove_all(&copies);
             return Err(ApprovalError::InputChanged);
@@ -204,22 +290,24 @@ fn remove_all(created: &[PathBuf]) {
     }
 }
 
-/// Copies `source` to the new file `target` and hashes it. `target` is removed again on a failure
-/// only once this call has created it; a file that was there before is never touched.
-fn copy_one(source: &Path, target: &Path) -> Result<(PathBuf, u64, [u8; 32]), ApprovalError> {
-    let input = std::fs::File::open(source).map_err(|_| ApprovalError::InputUnreadable)?;
-    let mut out = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(target)
+/// Copies `source` to the new file `target` (mode 0600, never through a link) and hashes it,
+/// within `limits`. `target` is removed again on a failure only once this call has created it; a
+/// file that was there before is never touched.
+fn copy_one(
+    source: &Path,
+    target: &Path,
+    limits: &CopyLimits<'_>,
+) -> Result<(PathBuf, u64, [u8; 32]), ApprovalError> {
+    let input = open_input(source, limits)?;
+    let mut out = crate::workspace::create_private_file(target)
         .map_err(|_| ApprovalError::InputUnreadable)?;
     // From here on the file is ours.
-    match hash_stream(input, Some(&mut out)) {
+    match hash_stream(input, Some(&mut out), limits) {
         Ok((len, sha256)) => Ok((target.to_path_buf(), len, sha256)),
-        Err(_) => {
+        Err(e) => {
             drop(out);
             let _ = std::fs::remove_file(target);
-            Err(ApprovalError::InputUnreadable)
+            Err(e)
         }
     }
 }
@@ -470,9 +558,10 @@ impl ApprovalBinding {
         &self,
         request: &RunRequest,
         context: &ApprovalContext<'_>,
+        limits: &CopyLimits<'_>,
     ) -> Result<(), ApprovalError> {
         self.check_fields(request, context)?;
-        self.input.verify()
+        self.input.verify(limits)
     }
 
     /// [`Self::verify_before_run`], but the input is checked while it is copied into `dest_dir`;
@@ -482,9 +571,10 @@ impl ApprovalBinding {
         request: &RunRequest,
         context: &ApprovalContext<'_>,
         dest_dir: &Path,
+        limits: &CopyLimits<'_>,
     ) -> Result<Vec<PathBuf>, ApprovalError> {
         self.check_fields(request, context)?;
-        self.input.materialize(dest_dir)
+        self.input.materialize(dest_dir, limits)
     }
 }
 
@@ -562,7 +652,8 @@ mod tests {
     fn bound(dir: &Dir) -> (ApprovalBinding, PathBuf) {
         let file = dir.0.join("model.3mf");
         std::fs::write(&file, b"model bytes").unwrap();
-        let snapshot = InputSnapshot::capture(std::slice::from_ref(&file)).unwrap();
+        let snapshot =
+            InputSnapshot::capture(std::slice::from_ref(&file), &CopyLimits::default()).unwrap();
         let p = printer();
         (
             ApprovalBinding::new(&request(), snapshot, Some(&p), 4, 1_000, 60_000),
@@ -587,7 +678,10 @@ mod tests {
         same.params =
             json!({"cap": true, "planes": [{"normal": [0, 0, 1], "origin": [-0.0, 0, 5.5]}]});
         let p = printer();
-        assert_eq!(binding.verify_before_run(&same, &context(&p)), Ok(()));
+        assert_eq!(
+            binding.verify_before_run(&same, &context(&p), &CopyLimits::default()),
+            Ok(())
+        );
     }
 
     #[test]
@@ -599,7 +693,7 @@ mod tests {
         let changed = |f: &dyn Fn(&mut RunRequest)| {
             let mut r = request();
             f(&mut r);
-            binding.verify_before_run(&r, &ctx)
+            binding.verify_before_run(&r, &ctx, &CopyLimits::default())
         };
         assert_eq!(changed(&|r| r.model = 8), Err(ApprovalError::ModelChanged));
         assert_eq!(
@@ -617,7 +711,7 @@ mod tests {
         let mut other_printer = printer();
         other_printer["keepOuts"] = json!([]);
         assert_eq!(
-            binding.verify_before_run(&request(), &context(&other_printer)),
+            binding.verify_before_run(&request(), &context(&other_printer), &CopyLimits::default()),
             Err(ApprovalError::PrinterChanged),
             "a changed keep-out zone is another printer"
         );
@@ -626,7 +720,7 @@ mod tests {
             ..ctx
         };
         assert_eq!(
-            binding.verify_before_run(&request(), &no_printer),
+            binding.verify_before_run(&request(), &no_printer, &CopyLimits::default()),
             Err(ApprovalError::PrinterChanged)
         );
         let later = ApprovalContext {
@@ -634,7 +728,7 @@ mod tests {
             ..ctx
         };
         assert_eq!(
-            binding.verify_before_run(&request(), &later),
+            binding.verify_before_run(&request(), &later, &CopyLimits::default()),
             Err(ApprovalError::CatalogChanged)
         );
         let expired = ApprovalContext {
@@ -642,18 +736,18 @@ mod tests {
             ..ctx
         };
         assert_eq!(
-            binding.verify_before_run(&request(), &expired),
+            binding.verify_before_run(&request(), &expired, &CopyLimits::default()),
             Err(ApprovalError::Expired)
         );
         // Same length, other content: the hash finds it.
         std::fs::write(&file, b"model bytez").unwrap();
         assert_eq!(
-            binding.verify_before_run(&request(), &ctx),
+            binding.verify_before_run(&request(), &ctx, &CopyLimits::default()),
             Err(ApprovalError::InputChanged)
         );
         std::fs::remove_file(&file).unwrap();
         assert_eq!(
-            binding.verify_before_run(&request(), &ctx),
+            binding.verify_before_run(&request(), &ctx, &CopyLimits::default()),
             Err(ApprovalError::InputUnreadable)
         );
     }
@@ -666,7 +760,7 @@ mod tests {
         let out = dir.0.join("run");
         std::fs::create_dir_all(&out).unwrap();
         let copies = binding
-            .verify_and_materialize(&request(), &context(&p), &out)
+            .verify_and_materialize(&request(), &context(&p), &out, &CopyLimits::default())
             .unwrap();
         assert_eq!(copies.len(), 1);
         assert_eq!(std::fs::read(&copies[0]).unwrap(), b"model bytes");
@@ -679,7 +773,7 @@ mod tests {
         std::fs::create_dir_all(&out2).unwrap();
         std::fs::write(&file, b"changed!!!!").unwrap();
         assert_eq!(
-            binding.verify_and_materialize(&request(), &context(&p), &out2),
+            binding.verify_and_materialize(&request(), &context(&p), &out2, &CopyLimits::default()),
             Err(ApprovalError::InputChanged)
         );
         assert_eq!(
@@ -699,7 +793,7 @@ mod tests {
         let taken = out.join("input-0.3mf");
         std::fs::write(&taken, b"earlier verified input").unwrap();
         assert_eq!(
-            binding.verify_and_materialize(&request(), &context(&p), &out),
+            binding.verify_and_materialize(&request(), &context(&p), &out, &CopyLimits::default()),
             Err(ApprovalError::InputUnreadable),
             "the name is taken: no copy"
         );
@@ -718,11 +812,16 @@ mod tests {
         let out = dir.0.join("run");
         std::fs::create_dir_all(&out).unwrap();
         let first = binding
-            .verify_and_materialize(&request(), &context(&p), &out)
+            .verify_and_materialize(&request(), &context(&p), &out, &CopyLimits::default())
             .unwrap();
         for _ in 0..3 {
             assert_eq!(
-                binding.verify_and_materialize(&request(), &context(&p), &out),
+                binding.verify_and_materialize(
+                    &request(),
+                    &context(&p),
+                    &out,
+                    &CopyLimits::default()
+                ),
                 Err(ApprovalError::InputUnreadable)
             );
             assert_eq!(std::fs::read(&first[0]).unwrap(), b"model bytes");
@@ -741,19 +840,23 @@ mod tests {
         let other = out.join("keep.txt");
         std::fs::write(&other, b"x").unwrap();
         assert_eq!(
-            InputSnapshot::copy_into(&[a.clone(), missing], &out).err(),
+            InputSnapshot::copy_into(&[a.clone(), missing], &out, &CopyLimits::default()).err(),
             Some(ApprovalError::InputUnreadable)
         );
         assert!(!out.join("input-0.stl").exists(), "its own copy is gone");
         assert!(other.exists(), "everything else stays");
         // A second file of the same name is refused, the first one is kept.
-        let (snapshot, copies) = InputSnapshot::copy_into(std::slice::from_ref(&a), &out).unwrap();
+        let (snapshot, copies) =
+            InputSnapshot::copy_into(std::slice::from_ref(&a), &out, &CopyLimits::default())
+                .unwrap();
         assert_eq!(
-            InputSnapshot::copy_into(std::slice::from_ref(&a), &out).err(),
+            InputSnapshot::copy_into(std::slice::from_ref(&a), &out, &CopyLimits::default()).err(),
             Some(ApprovalError::InputUnreadable)
         );
         assert_eq!(std::fs::read(&copies[0]).unwrap(), b"a");
-        assert!(snapshot.same_content(&InputSnapshot::capture(&[a]).unwrap()));
+        assert!(
+            snapshot.same_content(&InputSnapshot::capture(&[a], &CopyLimits::default()).unwrap())
+        );
     }
 
     #[test]
@@ -769,7 +872,7 @@ mod tests {
         approved.output = OutputTarget::AppTemporary { root: root.clone() };
         let binding = ApprovalBinding::new(
             &approved,
-            InputSnapshot::capture(std::slice::from_ref(&file)).unwrap(),
+            InputSnapshot::capture(std::slice::from_ref(&file), &CopyLimits::default()).unwrap(),
             Some(&p),
             4,
             1_000,
@@ -779,7 +882,7 @@ mod tests {
         let with_dirs = |dirs: Vec<PathBuf>| {
             let mut r = approved.clone();
             r.output_dirs = dirs;
-            binding.verify_before_run(&r, &ctx)
+            binding.verify_before_run(&r, &ctx, &CopyLimits::default())
         };
         assert_eq!(with_dirs(vec![fresh.clone()]), Ok(()));
         // Another spelling of the same folder is the same folder.
@@ -810,7 +913,7 @@ mod tests {
             root: dir.0.clone(),
         };
         assert_eq!(
-            binding.verify_before_run(&elsewhere, &ctx),
+            binding.verify_before_run(&elsewhere, &ctx, &CopyLimits::default()),
             Err(ApprovalError::OutputChanged)
         );
         let mut user = approved.clone();
@@ -818,14 +921,15 @@ mod tests {
             folder: root.clone(),
         };
         assert_eq!(
-            binding.verify_before_run(&user, &ctx),
+            binding.verify_before_run(&user, &ctx, &CopyLimits::default()),
             Err(ApprovalError::OutputChanged)
         );
         assert_ne!(
             binding.digest(),
             ApprovalBinding::new(
                 &user,
-                InputSnapshot::capture(std::slice::from_ref(&file)).unwrap(),
+                InputSnapshot::capture(std::slice::from_ref(&file), &CopyLimits::default())
+                    .unwrap(),
                 Some(&p),
                 4,
                 1_000,
@@ -851,21 +955,27 @@ mod tests {
         approved.output_dirs = vec![a.clone()];
         let binding = ApprovalBinding::new(
             &approved,
-            InputSnapshot::capture(std::slice::from_ref(&file)).unwrap(),
+            InputSnapshot::capture(std::slice::from_ref(&file), &CopyLimits::default()).unwrap(),
             Some(&p),
             4,
             1_000,
             60_000,
         );
-        assert_eq!(binding.verify_before_run(&approved, &context(&p)), Ok(()));
+        assert_eq!(
+            binding.verify_before_run(&approved, &context(&p), &CopyLimits::default()),
+            Ok(())
+        );
         let mut moved = approved.clone();
         moved.output_dirs = vec![b.clone()];
         assert_eq!(
-            binding.verify_before_run(&moved, &context(&p)),
+            binding.verify_before_run(&moved, &context(&p), &CopyLimits::default()),
             Err(ApprovalError::OutputChanged),
             "the same approval cannot write into folder B"
         );
-        assert_eq!(binding.check_output_dir(&b), Err(ApprovalError::OutputChanged));
+        assert_eq!(
+            binding.check_output_dir(&b),
+            Err(ApprovalError::OutputChanged)
+        );
         assert!(!format!("{binding:?}").contains(&*a.to_string_lossy()));
     }
 
@@ -881,6 +991,168 @@ mod tests {
             ApprovalError::InputChanged.to_string(),
             "input changed since approval"
         );
+    }
+
+    #[test]
+    fn a_file_over_the_limit_is_refused_unread_and_leaves_no_copy() {
+        let dir = Dir::new("limit");
+        let small = dir.0.join("small.stl");
+        std::fs::write(&small, b"0123456789").unwrap();
+        // Sparse: claims a size over the limit without using the disk.
+        let sparse = dir.0.join("sparse.3mf");
+        std::fs::File::create(&sparse)
+            .unwrap()
+            .set_len(1024 * 1024 + 1)
+            .unwrap();
+        let out = dir.0.join("run");
+        std::fs::create_dir_all(&out).unwrap();
+        let limits = CopyLimits {
+            max_bytes: 1024 * 1024,
+            ..CopyLimits::default()
+        };
+        assert_eq!(
+            InputSnapshot::copy_into(&[small.clone(), sparse.clone()], &out, &limits).err(),
+            Some(ApprovalError::TooLarge)
+        );
+        assert_eq!(
+            std::fs::read_dir(&out).unwrap().count(),
+            0,
+            "own copies removed"
+        );
+        assert_eq!(
+            InputSnapshot::capture(std::slice::from_ref(&sparse), &limits).err(),
+            Some(ApprovalError::TooLarge)
+        );
+        let tight = CopyLimits {
+            max_bytes: 9,
+            ..CopyLimits::default()
+        };
+        assert_eq!(
+            InputSnapshot::capture(std::slice::from_ref(&small), &tight).err(),
+            Some(ApprovalError::TooLarge)
+        );
+        let exact = CopyLimits {
+            max_bytes: 10,
+            ..CopyLimits::default()
+        };
+        assert!(InputSnapshot::capture(std::slice::from_ref(&small), &exact).is_ok());
+        assert_eq!(
+            CopyLimits::default().max_bytes,
+            splitter_protocol::DEFAULT_MAX_FILE_BYTES,
+            "the engine's own input limit, shared, not copied"
+        );
+    }
+
+    /// A reader that claims nothing about its size and never ends, like a file that keeps growing.
+    struct Endless(u64);
+    impl Read for Endless {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.0 += buf.len() as u64;
+            buf.fill(7);
+            Ok(buf.len())
+        }
+    }
+
+    #[test]
+    fn the_bytes_actually_read_count_not_the_size_a_file_claims() {
+        let limits = CopyLimits {
+            max_bytes: 3 * CHUNK as u64 + 5,
+            ..CopyLimits::default()
+        };
+        let mut sink = Vec::new();
+        let mut endless = Endless(0);
+        assert_eq!(
+            hash_stream(&mut endless, Some(&mut sink), &limits).err(),
+            Some(ApprovalError::TooLarge)
+        );
+        assert!(
+            endless.0 <= limits.max_bytes + CHUNK as u64,
+            "stops within a chunk"
+        );
+        assert!(sink.len() as u64 <= limits.max_bytes);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_growing_file_is_cut_off_at_the_limit_and_its_partial_copy_removed() {
+        // /dev/zero says it is empty and never ends.
+        let dir = Dir::new("growing");
+        let limits = CopyLimits {
+            max_bytes: 2 * 1024 * 1024,
+            ..CopyLimits::default()
+        };
+        assert_eq!(
+            InputSnapshot::copy_into(&[PathBuf::from("/dev/zero")], &dir.0, &limits).err(),
+            Some(ApprovalError::TooLarge)
+        );
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_cancelled_or_late_copy_stops_and_removes_its_own_copy() {
+        let dir = Dir::new("cancel");
+        let file = dir.0.join("m.stl");
+        std::fs::write(&file, vec![1u8; 3 * CHUNK]).unwrap();
+        let cancel = AtomicBool::new(true);
+        assert_eq!(
+            InputSnapshot::copy_into(
+                std::slice::from_ref(&file),
+                &dir.0,
+                &CopyLimits::for_job(&cancel)
+            )
+            .err(),
+            Some(ApprovalError::Cancelled)
+        );
+        let late = CopyLimits {
+            deadline: Some(Instant::now()),
+            ..CopyLimits::default()
+        };
+        assert_eq!(
+            InputSnapshot::capture(std::slice::from_ref(&file), &late).err(),
+            Some(ApprovalError::TimedOut)
+        );
+        // Cancelled between two chunks of the copy: the reader flips the flag.
+        struct Flip<'a>(&'a AtomicBool, std::fs::File);
+        impl Read for Flip<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                self.0.store(true, Ordering::SeqCst);
+                self.1.read(buf)
+            }
+        }
+        let flag = AtomicBool::new(false);
+        let mut sink = Vec::new();
+        let reader = Flip(&flag, std::fs::File::open(&file).unwrap());
+        assert_eq!(
+            hash_stream(reader, Some(&mut sink), &CopyLimits::for_job(&flag)).err(),
+            Some(ApprovalError::Cancelled)
+        );
+        assert_eq!(sink.len(), CHUNK, "one chunk, then the cancel was seen");
+        let names: Vec<_> = std::fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            names,
+            vec![std::ffi::OsString::from("m.stl")],
+            "no copy left"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copies_are_private_whatever_the_source_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = Dir::new("private");
+        let file = dir.0.join("m.3mf");
+        std::fs::write(&file, b"secret model").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let out = dir.0.join("run");
+        std::fs::create_dir_all(&out).unwrap();
+        let (_, copies) =
+            InputSnapshot::copy_into(std::slice::from_ref(&file), &out, &CopyLimits::default())
+                .unwrap();
+        let mode = std::fs::metadata(&copies[0]).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 
     #[test]

@@ -273,7 +273,7 @@ fn open_proposal(
     };
     let binding = ApprovalBinding::new(
         &request,
-        InputSnapshot::capture(&[model_file]).unwrap(),
+        InputSnapshot::capture(&[model_file], &CopyLimits::default()).unwrap(),
         Some(&printer_spec(true)),
         handles.generation().current(),
         clock.now_ms(),
@@ -314,7 +314,7 @@ fn approved_plan_maps_with_the_frozen_printer_and_verified_input_copy() {
     let job = JobDir::create(&root.0.join("jobs")).unwrap();
     let inputs = p
         .binding
-        .verify_and_materialize(&p.request, &context, job.path())
+        .verify_and_materialize(&p.request, &context, job.path(), &CopyLimits::default())
         .unwrap();
     let outputs = [
         root.0.join("jobs").join("o0"),
@@ -492,7 +492,8 @@ fn catalog_generation_rises_while_a_proposal_is_open() {
         printer: Some(&current),
     };
     assert_eq!(
-        p.binding.verify_before_run(&p.request, &context),
+        p.binding
+            .verify_before_run(&p.request, &context, &CopyLimits::default()),
         Err(ApprovalError::CatalogChanged)
     );
     // Even if an executor skipped the check, the mapping cannot resolve the stale handles.
@@ -520,7 +521,8 @@ fn catalog_generation_rises_while_a_proposal_is_open() {
         ..context
     };
     assert_eq!(
-        p.binding.verify_before_run(&p.request, &same_generation),
+        p.binding
+            .verify_before_run(&p.request, &same_generation, &CopyLimits::default()),
         Err(ApprovalError::PrinterChanged)
     );
     let preview = p.pin.id().to_string();
@@ -663,7 +665,7 @@ fn concurrent_materializations_into_one_folder_never_delete_the_winner() {
     };
     let binding = Arc::new(ApprovalBinding::new(
         &request,
-        InputSnapshot::capture(std::slice::from_ref(&file)).unwrap(),
+        InputSnapshot::capture(std::slice::from_ref(&file), &CopyLimits::default()).unwrap(),
         None,
         0,
         0,
@@ -687,7 +689,7 @@ fn concurrent_materializations_into_one_folder_never_delete_the_winner() {
                     printer: None,
                 };
                 start.wait();
-                binding.verify_and_materialize(&request, &context, &dest)
+                binding.verify_and_materialize(&request, &context, &dest, &CopyLimits::default())
             })
         })
         .collect::<Vec<_>>()
@@ -715,8 +717,12 @@ fn a_job_reads_its_copy_while_the_original_is_rewritten() {
     let file = root.0.join("model.stl");
     std::fs::write(&file, vec![1u8; 64 * 1024]).unwrap();
     let job = JobDir::create(&root.0.join("jobs")).unwrap();
-    let (snapshot, copies) =
-        InputSnapshot::copy_into(std::slice::from_ref(&file), job.path()).unwrap();
+    let (snapshot, copies) = InputSnapshot::copy_into(
+        std::slice::from_ref(&file),
+        job.path(),
+        &CopyLimits::default(),
+    )
+    .unwrap();
     let expected = std::fs::read(&copies[0]).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let writer = {
@@ -739,7 +745,7 @@ fn a_job_reads_its_copy_while_the_original_is_rewritten() {
     stop.store(true, Ordering::SeqCst);
     writer.join().unwrap();
     assert!(
-        !snapshot.same_content(&InputSnapshot::capture(&[file]).unwrap()),
+        !snapshot.same_content(&InputSnapshot::capture(&[file], &CopyLimits::default()).unwrap()),
         "the original changed, the copy did not"
     );
     let kept = copies[0].clone();

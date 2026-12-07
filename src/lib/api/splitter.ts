@@ -386,10 +386,24 @@ export const getSplitterModelGeometry = (fileId: string): Promise<ArrayBuffer> =
 export interface AiStatus { enabled: boolean; connections: number; bridgeDir: string | null; modelOffered: boolean }
 export type AiProposalState = 'pending' | 'approved' | 'running' | 'done' | 'failed' | 'rejected';
 export type AiProposalKind = 'cut' | 'fit' | 'connectors' | 'repair' | 'color_split';
+/** The printer of a proposal as the app resolves it from the catalog. */
+export interface AiPrinterReview {
+  name: string; bedShape: 'rect' | 'circle';
+  bedWidthMm: number | null; bedDepthMm: number | null; bedDiameterMm: number | null;
+  heightMm: number; marginMm: number; keepOuts: number;
+}
+/**
+ * What an approved proposal will run, resolved by the app itself (no word of the AI in here). Approving sends `digest`
+ * back; when anything changed meanwhile the app refuses with `splitterAiReviewChanged` and the proposal is shown again.
+ */
+export interface AiProposalReview {
+  modelName: string | null; steps: Record<string, unknown>[]; objects: number[]; runParts: number | null;
+  printer: AiPrinterReview | null; printerMissing: boolean; digest: string;
+}
 /** One step the connected AI proposes. `title` and `rationale` are the AI's own words: show them as plain text only. */
 export interface AiProposal {
   id: string; state: AiProposalState; kind: AiProposalKind; fileId: string;
-  step: unknown; title: string | null; rationale: string | null; failure: string | null;
+  review: AiProposalReview; title: string | null; rationale: string | null; failure: string | null;
   connected: boolean; sessionId: string | null;
 }
 /** What an approved proposal produced; the same shape the window gets from a tool run. */
@@ -410,12 +424,13 @@ export const offerAiModel = (fileId: string | null): Promise<void> =>
 export const listAiProposals = (): Promise<AiProposal[]> =>
   isWeb() ? Promise.resolve([]) : invoke<AiProposal[]>('splitter_ai_proposals');
 
-export function approveAiProposal(proposalId: string, onProgress: (p: SplitProgress) => void): Promise<AiRunResult> {
+/** Approves exactly the reviewed state the window showed (`reviewDigest`, see {@link AiProposalReview}). */
+export function approveAiProposal(proposalId: string, reviewDigest: string, onProgress: (p: SplitProgress) => void): Promise<AiRunResult> {
   // Inline comparison: the build removes the Channel use from the web bundle only when it can fold the condition.
   if (import.meta.env.VITE_TARGET === 'web') return unavailable();
   const channel = new Channel<SplitProgress>();
   channel.onmessage = onProgress;
-  return invoke<AiRunResult>('splitter_ai_approve', { proposalId, onProgress: channel });
+  return invoke<AiRunResult>('splitter_ai_approve', { proposalId, reviewDigest, onProgress: channel });
 }
 
 export const rejectAiProposal = (proposalId: string): Promise<void> =>

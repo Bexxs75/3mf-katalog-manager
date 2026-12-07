@@ -358,6 +358,14 @@ impl Conn {
         })
     }
 
+    /// A synchronous named pipe has no write timeout of its own. A write to a client that does
+    /// not read blocks in `WriteFile` until the server's watchdog runs out and its [`Closer`]
+    /// cancels the write (`CancelIoEx`) and disconnects the pipe (`DisconnectNamedPipe`); that
+    /// write then fails and the connection is cleaned up as usual.
+    pub fn set_write_timeout(&self, _timeout: std::time::Duration) -> io::Result<()> {
+        Ok(())
+    }
+
     pub fn peer_is_same_user(&self) -> io::Result<bool> {
         let handle = self.file.as_raw_handle() as HANDLE;
         let mut pid: u32 = 0;

@@ -14,12 +14,12 @@ use katalog_core::stl::{self, StlFormat};
 use splitter_protocol::client::{ClientError, EngineClient, RequestOptions};
 use splitter_protocol::{CutPartInfo, CutPlane, CutPlaneArgs, CutPlaneResult, MAX_PLANES};
 use splitter_session::{
-    AccessGate, CatalogGeneration, InputSnapshot, JobDir, JobGuard, JobRegistry, Owner, PinKind,
-    Reservation, SessionPin, SessionStore, StoreError, StoreLimits,
+    AccessGate, ApprovalError, CatalogGeneration, CopyLimits, InputSnapshot, JobDir, JobGuard,
+    JobRegistry, Owner, PinKind, Reservation, SessionPin, SessionStore, StoreError, StoreLimits,
 };
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::Manager;
@@ -190,12 +190,52 @@ fn split_error(client: Option<&EngineClient>, error: ClientError) -> CmdError {
     }
 }
 
+/// The splitter's working folder in the app's cache, private to the user (0700, no link; see
+/// `splitter_session::workspace`). Every session, job folder and model copy lives below it, so
+/// nothing of a model is readable by other users, whatever the engine's files get as their mode.
+/// The first call of the app also sweeps job folders a crash left behind.
 fn sessions_root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> CmdResult<PathBuf> {
-    Ok(app
+    let root = app
         .path()
         .app_cache_dir()
         .map_err(|e| e.to_string())?
-        .join("splitter"))
+        .join("splitter");
+    splitter_session::workspace::ensure_private_dir(&root).map_err(|e| {
+        log::warn!(target: "splitter", "splitter folder not usable: {:?}", e.kind());
+        write_failed(&e)
+    })?;
+    static SWEPT: std::sync::Once = std::sync::Once::new();
+    SWEPT.call_once(|| sweep_jobs(&root));
+    Ok(root)
+}
+
+/// Removes job folders below `root` that no running job holds (left behind by a crash).
+fn sweep_jobs(root: &Path) {
+    let removed = splitter_session::workspace::sweep_orphan_jobs(&root.join("jobs"));
+    if removed > 0 {
+        log::info!(target: "splitter", "{removed} verwaiste Auftragsordner entfernt");
+    }
+}
+
+fn write_failed(e: &std::io::Error) -> CmdError {
+    CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
+}
+
+/// A new folder of a session or step below the private root, 0700 like the root.
+fn private_dir_all(path: &Path) -> CmdResult<()> {
+    splitter_session::workspace::create_private_dir_all(path).map_err(|e| write_failed(&e))
+}
+
+/// What the window learns when a job's input could not be copied or fingerprinted.
+fn copy_error(error: ApprovalError) -> CmdError {
+    match error {
+        ApprovalError::TooLarge => CmdError::coded_with(
+            ErrorCode::FileTooLarge,
+            [splitter_protocol::DEFAULT_MAX_FILE_BYTES.to_string()],
+        ),
+        ApprovalError::Cancelled => CmdError::expected("cancelled"),
+        _ => CmdError::coded(ErrorCode::SplitterSourceUnreadable),
+    }
 }
 
 fn store_error(error: StoreError) -> CmdError {
@@ -386,16 +426,21 @@ fn is_engine_format(path: &Path) -> bool {
 /// 3MF are copied once as they are, every other format becomes the STL [`engine_input`] writes
 /// there. Every request of the job reads this copy, so a save or replacement of the original while
 /// the job runs cannot reach it, and all requests of the job see the same model. The copy costs
-/// the model's size on disk once per job, for as long as the job runs.
-pub(crate) fn job_input(source: &Path, job: &Path) -> CmdResult<PathBuf> {
+/// the model's size on disk once per job, for as long as the job runs; it is bounded by the
+/// engine's input limit, and the job's `cancel` stops it.
+pub(crate) fn job_input(source: &Path, job: &Path, cancel: &AtomicBool) -> CmdResult<PathBuf> {
     if !is_engine_format(source) {
         return engine_input(source, job);
     }
-    let (_, copies) =
-        InputSnapshot::copy_into(std::slice::from_ref(&source.to_path_buf()), job).map_err(|e| {
-            log::warn!(target: "splitter", "input copy for the engine not written: {e}");
-            CmdError::coded(ErrorCode::SplitterSourceUnreadable)
-        })?;
+    let (_, copies) = InputSnapshot::copy_into(
+        std::slice::from_ref(&source.to_path_buf()),
+        job,
+        &CopyLimits::for_job(cancel),
+    )
+    .map_err(|e| {
+        log::warn!(target: "splitter", "input copy for the engine not written: {e}");
+        copy_error(e)
+    })?;
     copies
         .into_iter()
         .next()
@@ -460,16 +505,14 @@ pub(crate) fn run_cut_figures(
     progress: &mut dyn FnMut(SplitProgress),
 ) -> CmdResult<CutPlaneResult> {
     let out = work_dir.join("out");
-    std::fs::create_dir_all(&out).map_err(|e| {
-        CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
-    })?;
+    private_dir_all(&out)?;
     progress(SplitProgress {
         stage: "prepare".into(),
         done: 0,
         total: None,
     });
     let job = job_dir(jobs_root)?;
-    let input = job_input(source, job.path())?;
+    let input = job_input(source, job.path(), cancel)?;
     let input = ops::input_for_figures(program, &input, job.path(), object_ids, cancel, progress)?;
     if cancel.load(Ordering::Relaxed) {
         return Err(CmdError::expected("cancelled"));
@@ -758,9 +801,7 @@ pub async fn splitter_run(
     let run_out = out.clone();
     let result = tauri::async_runtime::spawn_blocking(
         move || -> CmdResult<(serde_json::Value, Vec<String>)> {
-            std::fs::create_dir_all(&run_out).map_err(|e| {
-                CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
-            })?;
+            private_dir_all(&run_out)?;
             // The connector requests, and requests that name session files as their input, do
             // not read the model: no copy of it. Otherwise the job reads its own copy, in a folder
             // that goes away when the job ends (`_job`).
@@ -774,7 +815,7 @@ pub async fn splitter_run(
                 (None, None)
             } else {
                 let job = job_dir(&jobs_root)?;
-                let input = job_input(&source, job.path())?;
+                let input = job_input(&source, job.path(), &cancel)?;
                 let input = ops::input_for_figures(
                     &program,
                     &input,
@@ -939,9 +980,7 @@ pub async fn splitter_describe_model(
         let result = (|| {
             let natively = ["stl", "3mf", "obj"].iter().any(|e| has_extension(&source, e));
             if !natively {
-                std::fs::create_dir_all(&work_dir).map_err(|e| {
-                    CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
-                })?;
+                private_dir_all(&work_dir)?;
             }
             let input = engine_input(&source, &work_dir)?;
             ops::describe_model(&program, &input, target, &AtomicBool::new(false))

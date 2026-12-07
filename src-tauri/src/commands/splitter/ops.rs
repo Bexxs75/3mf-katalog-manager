@@ -246,9 +246,7 @@ pub(crate) fn input_for_figures(
         return Ok(input.to_path_buf());
     }
     let dir = work_dir.join("figures");
-    std::fs::create_dir_all(&dir).map_err(|e| {
-        CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())])
-    })?;
+    super::private_dir_all(&dir)?;
     let args = json!(splitter_protocol::SelectObjectsArgs {
         input: input.to_string_lossy().into_owned(),
         output_dir: dir.to_string_lossy().into_owned(),

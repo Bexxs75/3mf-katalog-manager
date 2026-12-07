@@ -147,18 +147,33 @@ impl JobRegistry {
 /// A folder of one job's own (the immutable copy of its input lives there): made new below
 /// `parent` with a random name, never an existing folder, and removed with everything in it when
 /// dropped, that is when the job ends, however it ends.
+///
+/// `parent` is made or checked private ([`crate::workspace::ensure_private_dir`]), the folder is
+/// made 0700 and holds a locked owner file while the job runs, so a crash leaves a folder that
+/// [`crate::workspace::sweep_orphan_jobs`] recognises as nobody's.
 pub struct JobDir {
     path: PathBuf,
+    /// The locked owner file; released (closed) before the folder is removed.
+    owner: Option<std::fs::File>,
 }
 
 impl JobDir {
     pub fn create(parent: &Path) -> std::io::Result<Self> {
-        std::fs::create_dir_all(parent)?;
+        crate::workspace::ensure_private_dir(parent)?;
         let name = random_token().map_err(std::io::Error::other)?;
         let path = parent.join(name);
-        // create_dir, not create_dir_all: an existing folder is never adopted (and later deleted).
-        std::fs::create_dir(&path)?;
-        Ok(Self { path })
+        // Not recursive: an existing folder is never adopted (and later deleted).
+        crate::workspace::create_private_dir(&path)?;
+        match crate::workspace::claim_job_dir(&path) {
+            Ok(owner) => Ok(Self {
+                path,
+                owner: Some(owner),
+            }),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&path);
+                Err(e)
+            }
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -174,6 +189,8 @@ impl std::fmt::Debug for JobDir {
 
 impl Drop for JobDir {
     fn drop(&mut self) {
+        // Closed first: Windows does not delete a file that is still open.
+        drop(self.owner.take());
         let _ = std::fs::remove_dir_all(&self.path);
     }
 }
@@ -285,6 +302,15 @@ mod tests {
         let b = JobDir::create(&parent).unwrap();
         assert_ne!(a.path(), b.path());
         assert!(a.path().is_dir() && a.path().starts_with(&parent));
+        assert!(a.path().join(crate::workspace::OWNER_FILE).is_file());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&parent), 0o700);
+            assert_eq!(mode(a.path()), 0o700);
+            assert_eq!(mode(&a.path().join(crate::workspace::OWNER_FILE)), 0o600);
+        }
         std::fs::write(a.path().join("input-0.3mf"), b"copy").unwrap();
         let kept = a.path().to_path_buf();
         drop(a);
@@ -293,6 +319,27 @@ mod tests {
         drop(b);
         assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0);
         std::fs::remove_dir(&parent).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_job_folder_below_a_linked_parent_is_refused() {
+        let base = std::env::temp_dir().join(format!(
+            "splitter-session-jobdir-link-{}",
+            random_token().unwrap()
+        ));
+        let real = base.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = base.join("jobs");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let refused = JobDir::create(&link).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            std::fs::read_dir(&real).unwrap().count(),
+            0,
+            "nothing made behind the link"
+        );
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

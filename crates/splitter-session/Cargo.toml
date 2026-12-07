@@ -10,6 +10,12 @@ publish = false
 # all of the lifecycle logic (and its interleaving tests) runs without the app.
 [dependencies]
 splitter-plan = { path = "../splitter-plan" }
+# Only for the engine's input limit, which input copies share (DEFAULT_MAX_FILE_BYTES).
+splitter-protocol = { path = "../splitter-protocol" }
 serde_json = "1"
 sha2 = "0.10"
 getrandom = "0.4"
+
+[target.'cfg(unix)'.dev-dependencies]
+# The umask test sets the process umask (tests/private_workspace.rs).
+libc = "0.2"

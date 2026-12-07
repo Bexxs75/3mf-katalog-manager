@@ -420,3 +420,161 @@ fn switching_on_again_makes_a_new_token_and_old_clients_stay_out() {
     );
     assert!(BridgeClient::connect(&dir).is_ok());
 }
+
+/// Answers every request with a large body, so a client that stops reading fills its socket.
+struct Flood {
+    ended: Mutex<Vec<Owner>>,
+}
+
+impl Backend for Flood {
+    fn call(&self, _owner: Owner, _call: Call) -> Result<Value, ErrorBody> {
+        Ok(json!({ "pad": "x".repeat(2 * 1024 * 1024) }))
+    }
+    fn connection_ended(&self, owner: Owner) {
+        self.ended.lock().unwrap().push(owner);
+    }
+    fn revoke_all(&self) {}
+}
+
+/// Waits (polling) until `done` holds or `limit` passed; returns whether it held.
+fn wait_for(limit: Duration, done: impl Fn() -> bool) -> bool {
+    let end = std::time::Instant::now() + limit;
+    while std::time::Instant::now() < end {
+        if done() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    done()
+}
+
+#[test]
+fn clients_that_send_but_never_read_lose_both_slots_after_the_write_limit() {
+    let tmp = TempDir::new("noread");
+    let dir = tmp.bridge();
+    let limits = Limits {
+        write_timeout: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let backend = Arc::new(Flood {
+        ended: Mutex::new(Vec::new()),
+    });
+    let gate = AccessGate::default();
+    let mut bridge = RunningBridge::start(
+        &dir,
+        gate.clone(),
+        backend.clone(),
+        limits,
+        Arc::new(ManualClock::new(0)),
+    )
+    .unwrap();
+    // Two clients take both slots, send requests and never read an answer.
+    let mut stuck: Vec<BridgeClient> = (0..2)
+        .map(|_| BridgeClient::connect(&dir).unwrap())
+        .collect();
+    for client in &mut stuck {
+        for _ in 0..3 {
+            client.send_only(describe()).unwrap();
+        }
+    }
+    assert_eq!(gate.live_connections(), 2);
+    // Without a write limit the server threads would block in write forever (watchdog off).
+    assert!(
+        wait_for(Duration::from_secs(10), || gate.live_connections() == 0),
+        "both slots are freed after the write limit"
+    );
+    assert!(wait_for(Duration::from_secs(5), || backend
+        .ended
+        .lock()
+        .unwrap()
+        .len()
+        == 2));
+    // The usual cleanup ran for both, and the slots are usable again.
+    let mut fresh = BridgeClient::connect(&dir).unwrap();
+    assert_eq!(
+        fresh.call(describe()).unwrap()["pad"]
+            .as_str()
+            .unwrap()
+            .len(),
+        2 * 1024 * 1024
+    );
+    drop(stuck);
+    bridge.stop();
+}
+
+/// Copies an endless input (like a huge or growing model file) under a bridge job; a revoke
+/// cancels the job.
+struct Copier {
+    jobs: splitter_session::JobRegistry,
+    out: PathBuf,
+    started: Mutex<Option<Sender<()>>>,
+    outcome: Mutex<Option<Sender<Result<(), splitter_session::ApprovalError>>>>,
+}
+
+impl Backend for Copier {
+    fn call(&self, owner: Owner, _call: Call) -> Result<Value, ErrorBody> {
+        let job = self.jobs.begin(owner).map_err(|_| ErrorCode::Revoked)?;
+        if let Some(tx) = self.started.lock().unwrap().take() {
+            let _ = tx.send(());
+        }
+        let cancel = job.token().flag();
+        let copied = splitter_session::InputSnapshot::copy_into(
+            &[PathBuf::from("/dev/zero")],
+            &self.out,
+            &splitter_session::CopyLimits::for_job(&cancel),
+        )
+        .map(|_| ());
+        if let Some(tx) = self.outcome.lock().unwrap().take() {
+            let _ = tx.send(copied);
+        }
+        Err(ErrorCode::EngineFailed.into())
+    }
+    fn connection_ended(&self, _owner: Owner) {}
+    fn revoke_all(&self) {
+        self.jobs.cancel_bridge();
+    }
+}
+
+#[test]
+fn switching_off_does_not_wait_for_a_copy_in_progress_50_times() {
+    for _ in 0..50 {
+        let tmp = TempDir::new("stopcopy");
+        let dir = tmp.bridge();
+        let out = tmp.0.join("copies");
+        std::fs::create_dir_all(&out).unwrap();
+        let gate = AccessGate::default();
+        let (started_tx, started_rx) = channel();
+        let (outcome_tx, outcome_rx) = channel();
+        let backend = Arc::new(Copier {
+            jobs: splitter_session::JobRegistry::new(gate.clone()),
+            out: out.clone(),
+            started: Mutex::new(Some(started_tx)),
+            outcome: Mutex::new(Some(outcome_tx)),
+        });
+        let mut bridge = RunningBridge::start(
+            &dir,
+            gate,
+            backend,
+            Limits::default(),
+            Arc::new(ManualClock::new(0)),
+        )
+        .unwrap();
+        let mut client = BridgeClient::connect(&dir).unwrap();
+        let caller = std::thread::spawn(move || client.call(describe()));
+        started_rx.recv().unwrap();
+        let before = std::time::Instant::now();
+        bridge.stop();
+        let took = before.elapsed();
+        assert_eq!(
+            outcome_rx.recv().unwrap(),
+            Err(splitter_session::ApprovalError::Cancelled)
+        );
+        assert!(took < Duration::from_secs(5), "stop waited {took:?}");
+        assert!(caller.join().unwrap().is_err());
+        assert_eq!(
+            std::fs::read_dir(&out).unwrap().count(),
+            0,
+            "partial copy removed"
+        );
+    }
+}

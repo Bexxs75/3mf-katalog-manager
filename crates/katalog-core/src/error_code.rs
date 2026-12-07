@@ -404,6 +404,9 @@ error_codes! {
     SplitterAiProposalGone => "splitterAiProposalGone",
     /// The model, printer or cut the proposal was checked against changed since then.
     SplitterAiInputChanged => "splitterAiInputChanged",
+    /// What the window showed of an AI proposal (resolved printer, steps, cut) is no longer what
+    /// would run; the proposal waits to be looked at and approved again.
+    SplitterAiReviewChanged => "splitterAiReviewChanged",
     ArchiveTargetNotApproved => "archiveTargetNotApproved",
     /// params: path of the target folder.
     ArchiveTargetMissing => "archiveTargetMissing",

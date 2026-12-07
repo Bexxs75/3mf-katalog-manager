@@ -21,6 +21,8 @@
 //!   lets it in, so a revoke leaves nothing behind.
 //! * [`proposals`]: the [`proposals::ProposalBook`] of proposals an AI handed in; approving is the
 //!   app's own call.
+//! * [`workspace`]: the working folders are private to the user (0700 folders, 0600 copies, no
+//!   links), and job folders left behind by a crash are swept away.
 //!
 //! Lock order: every structure has exactly one mutex; removal callbacks run after it is released.
 //! The only nesting is the gate's mutex, a leaf that is taken inside the lock of the handle
@@ -36,9 +38,11 @@ pub mod jobs;
 pub mod proposals;
 pub mod resolver;
 pub mod store;
+pub mod workspace;
 
 pub use approval::{
-    ApprovalBinding, ApprovalContext, ApprovalError, InputSnapshot, OutputTarget, RunRequest,
+    ApprovalBinding, ApprovalContext, ApprovalError, CopyLimits, InputSnapshot, OutputTarget,
+    RunRequest, COPY_TIME_LIMIT,
 };
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use gate::{revoke_bridge, revoke_connection, AccessGate, RevokeReport, Revoked};

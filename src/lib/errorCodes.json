@@ -264,6 +264,7 @@
     "splitterAiStartFailed",
     "splitterAiProposalGone",
     "splitterAiInputChanged",
+    "splitterAiReviewChanged",
     "archiveTargetNotApproved",
     "archiveTargetMissing",
     "archiveTypeUnknown",

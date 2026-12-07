@@ -2888,6 +2888,18 @@ export interface Translations {
   aiProposalFailed: string;
   aiProposalRejected: string;
   aiProposalDisconnected: string;
+  aiProposalAppChecked: string;
+  aiProposalModel: string;
+  aiProposalPrinter: string;
+  aiProposalPrinterNone: string;
+  aiProposalPrinterMissing: string;
+  aiProposalBedRect: string;
+  aiProposalBedCircle: string;
+  aiProposalPrinterLimits: string;
+  aiProposalObjects: string;
+  aiProposalObjectsAll: string;
+  aiProposalRunParts: string;
+  aiProposalRunGone: string;
   addonDownloadNote: string;
   addonStatusLabel: string;
   addonStateNotInstalled: string;
@@ -3529,6 +3541,7 @@ export interface Translations {
   errSplitterAiStartFailed: string;
   errSplitterAiProposalGone: string;
   errSplitterAiInputChanged: string;
+  errSplitterAiReviewChanged: string;
   errSplitterSessionGone: string;
   errSplitterSessionsPinned: string;
   errSplitterCatalogChanged: string;

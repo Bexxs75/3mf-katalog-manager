@@ -73,6 +73,22 @@ eingegebenen Wert.
   ab und entfernen Socket und Tokendatei. Vor dem Start eines freigegebenen Laufs und vor dem
   Veröffentlichen eines Ergebnisses wird der Zugang erneut geprüft; die Freigabe bindet Modell
   (Hash direkt vor dem Lauf), Drucker, Schritt und Ausgabeziel.
+- **Freigabe nur auf das Gezeigte:** Die App zeigt vor der Freigabe, getrennt vom Text der KI,
+  was sie selbst ermittelt hat (Modellname, aufgelöster Drucker mit Bett, Höhe, Rand und
+  Sperrzonen, alle Schritte, Zielobjekte). Die Freigabe trägt den Fingerabdruck dieser Anzeige;
+  weicht der Stand beim Klick ab (z. B. Drucker geändert), wird sie mit
+  `splitterAiReviewChanged` abgewiesen und der Vorschlag erneut gezeigt. Ausgeführt wird mit
+  genau der gezeigten Druckerangabe.
+- **Private Arbeitsordner:** Der Arbeitsordner des Splitters im Cache der App und alle Auftrags-
+  und Ergebnisordner sind 0700, Modellkopien 0600 (unabhängig von der umask); ein Link oder ein
+  fremder, offener Ordner wird abgewiesen. Unter Windows gelten die Rechte des Benutzerprofils
+  (`%LOCALAPPDATA%`). Auftragsordner, die ein Absturz zurückließ, werden beim ersten Splitter-Aufruf
+  der App und beim Einschalten entfernt; laufende Aufträge (gesperrte Besitzerdatei) bleiben.
+- **Begrenzte Kopien:** Der Auftrag wird vor dem Kopieren angemeldet; Kopieren und Hashen enden an
+  der Eingabegrenze der Engine (gezählt werden gelesene Bytes), nach 10 min oder beim Abbruch bzw.
+  Ausschalten; Teilkopien werden entfernt.
+- **Schreibfrist:** Eine Antwort muss in 30 s abgeholt sein, sonst wird die Verbindung getrennt
+  und wie jede andere aufgeräumt (Linux/macOS zusätzlich `SO_SNDTIMEO`).
 - **Grenze:** Das schützt **nicht** vor schädlichen Programmen, die unter demselben Benutzerkonto
   laufen: Sie können die Tokendatei lesen, wie sie auch den Katalog selbst lesen können.
 - Was die KI liest, geht an den Anbieter des KI-Programms.
@@ -87,6 +103,8 @@ eingegebenen Wert.
 | Nachricht auf stdin | 1 MiB |
 | Hello nach Verbindungsaufbau | 5 s |
 | Leerlauf bis zur Trennung | 30 min (pausiert während eines Laufs) |
+| Antwort abholen | 30 s |
+| Modellkopie | Eingabegrenze der Engine (4 GiB), 10 min |
 | Anfragen | 30 auf einmal, dann 1 pro Sekunde |
 | offene Vorschläge | 8 je Verbindung, 32 insgesamt |
 | Schritte je Vorschlag | 1 |

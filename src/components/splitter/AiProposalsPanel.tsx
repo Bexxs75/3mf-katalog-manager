@@ -3,7 +3,8 @@ import { useT } from '../../i18n/LanguageContext';
 import { toAppError, type AppError } from '../../lib/errors';
 import {
   approveAiProposal, dismissAiProposal, getAiStatus, listAiProposals, onAiChanged, openAiResult, rejectAiProposal,
-  type AiProposal, type AiProposalKind, type AiRunResult, type SplitOpResponse, type SplitOpResults, type SplitOutput, type SplitProgress,
+  type AiProposal, type AiProposalKind, type AiProposalReview, type AiRunResult, type SplitOpResponse, type SplitOpResults, type SplitOutput,
+  type SplitProgress,
 } from '../../lib/api/splitter';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { colorSplitResult } from './ColorSplitPanel';
@@ -20,6 +21,52 @@ function toOutput(kind: AiProposalKind, run: AiRunResult): SplitOutput | null {
   return kind === 'color_split'
     ? colorSplitResult(response as SplitOpResponse<SplitOpResults['color_split']>)
     : fileResult(response as SplitOpResponse<unknown>);
+}
+
+const mm = (value: number) => String(Math.round(value * 10) / 10);
+
+/** A step's values as rows (`planes › 1 › offsetMm: 5`); only numbers and fixed names come from the app. */
+function stepRows(value: unknown, path: string[] = []): [string, string][] {
+  if (Array.isArray(value)) return value.flatMap((v, i) => stepRows(v, [...path, String(i + 1)]));
+  if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => stepRows(v, [...path, k]));
+  return [[path.join(' › '), String(value)]];
+}
+
+/**
+ * What the run will do, as the app resolved it (printer from the catalog, every step, the objects): shown apart from
+ * the AI's words, and approving binds to exactly this state.
+ */
+function ProposalReview({ review }: { review: AiProposalReview }) {
+  const t = useT();
+  const printer = review.printer;
+  return <div className="space-y-1 rounded-[3px] border border-[var(--line)] p-2 text-small" data-testid="ai-proposal-review">
+    <p className="m-0 text-caption font-semibold">{t('aiProposalAppChecked')}</p>
+    <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+      <dt className="text-[var(--ink-2)]">{t('aiProposalModel')}</dt>
+      <dd className="m-0 break-words">{review.modelName ?? '–'}</dd>
+      <dt className="text-[var(--ink-2)]">{t('aiProposalPrinter')}</dt>
+      <dd className="m-0 break-words">
+        {printer ? <>
+          <span className="block">{printer.name}</span>
+          <span className="block">{printer.bedShape === 'circle'
+            ? t('aiProposalBedCircle').replace('{d}', mm(printer.bedDiameterMm ?? 0))
+            : t('aiProposalBedRect').replace('{w}', mm(printer.bedWidthMm ?? 0)).replace('{d}', mm(printer.bedDepthMm ?? 0))}</span>
+          <span className="block">{t('aiProposalPrinterLimits').replace('{h}', mm(printer.heightMm)).replace('{m}', mm(printer.marginMm))
+            .replace('{k}', String(printer.keepOuts))}</span>
+        </> : review.printerMissing ? <span role="alert">{t('aiProposalPrinterMissing')}</span> : t('aiProposalPrinterNone')}
+      </dd>
+      <dt className="text-[var(--ink-2)]">{t('aiProposalObjects')}</dt>
+      <dd className="m-0">{review.objects.length ? review.objects.join(', ') : t('aiProposalObjectsAll')}</dd>
+    </dl>
+    {review.steps.some(s => s.op === 'connectors') && <p className="m-0">{review.runParts === null
+      ? t('aiProposalRunGone') : t('aiProposalRunParts').replace('{n}', String(review.runParts))}</p>}
+    <p className="m-0 text-caption text-[var(--ink-2)]">{t('aiProposalStep')}</p>
+    {review.steps.map((step, i) => <dl key={i} className="m-0 grid max-h-40 grid-cols-[auto_1fr] gap-x-3 overflow-auto text-caption">
+      {stepRows(step).map(([key, value]) => <div key={key} className="contents">
+        <dt className="text-[var(--ink-2)]">{key}</dt><dd className="m-0 break-words">{value}</dd>
+      </div>)}
+    </dl>)}
+  </div>;
 }
 
 /**
@@ -82,7 +129,8 @@ export function AiProposalsPanel({ fileId, disabled, onBusy, onRun, onResult }: 
     }
   };
   // The result itself is shown through "Show result", fetched from the app then.
-  const approve = (p: AiProposal) => act(p.id, () => approveAiProposal(p.id, next => { if (mounted.current) setProgress(next); }), true);
+  // Bound to the review shown: when it changed meanwhile, the app refuses and the list shows the new state.
+  const approve = (p: AiProposal) => act(p.id, () => approveAiProposal(p.id, p.review.digest, next => { if (mounted.current) setProgress(next); }), true);
   // Fetched from the app (it keeps the result, also when this window was closed meanwhile) and checked first; the entry
   // goes only once the window shows the result, and stays when fetching fails.
   const show = (p: AiProposal) => act(p.id, async () => {
@@ -106,12 +154,11 @@ export function AiProposalsPanel({ fileId, disabled, onBusy, onRun, onResult }: 
         {p.title && <p className="m-0 break-words whitespace-pre-wrap">{p.title}</p>}
         {p.rationale && <p className="m-0 break-words whitespace-pre-wrap text-[var(--ink-2)]">{p.rationale}</p>}
       </div>}
-      <p className="m-0 text-caption text-[var(--ink-2)]">{t('aiProposalStep')}</p>
-      <pre className="m-0 max-h-40 overflow-auto rounded-[3px] bg-[var(--panel-2,transparent)] p-2 text-caption">{JSON.stringify(p.step, null, 1)}</pre>
+      <ProposalReview review={p.review} />
       {p.state === 'pending' && <>
         {!p.connected && <p className="m-0 text-small text-[var(--ink-2)]">{t('aiProposalDisconnected')}</p>}
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={catalogActionButton} disabled={locked || !p.connected} onClick={() => approve(p)}>{t('aiProposalApprove')}</button>
+          <button type="button" className={catalogActionButton} disabled={locked || !p.connected || p.review.printerMissing} onClick={() => approve(p)}>{t('aiProposalApprove')}</button>
           <button type="button" className={catalogActionButton} disabled={locked} onClick={() => act(p.id, () => rejectAiProposal(p.id))}>{t('aiProposalReject')}</button>
         </div>
       </>}

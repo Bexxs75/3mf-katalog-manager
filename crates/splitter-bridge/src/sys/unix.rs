@@ -303,6 +303,12 @@ impl Conn {
         Ok(peer_uid(&self.stream)? == current_uid())
     }
 
+    /// A write that cannot go on for `timeout` (the other end does not read) fails instead of
+    /// blocking (`SO_SNDTIMEO`). The server's watchdog bounds the whole answer on top of this.
+    pub fn set_write_timeout(&self, timeout: std::time::Duration) -> io::Result<()> {
+        self.stream.set_write_timeout(Some(timeout))
+    }
+
     /// The client's side: connect to the server in `dir`.
     pub fn connect(dir: &Path, _endpoint: &Endpoint) -> io::Result<Self> {
         Ok(Self {

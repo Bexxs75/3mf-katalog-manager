@@ -6,6 +6,13 @@
 //! within the handshake time, then a free slot in the gate. Requests are served one at a time per
 //! connection, with a size limit per frame, a rate limit (injected clock) and an idle limit.
 //!
+//! A connection's watchdog knows three phases: waiting for a request (the idle limit runs), the
+//! backend working on one (bounded by the backend itself: size and time limits of copies and
+//! engine runs), and writing the answer, which has a limit of its own (`write_timeout`). A client
+//! that sends requests but stops reading cannot keep a slot that way: its write runs out, the
+//! connection is closed and cleaned up like any other that ends (SEC-004). On Unix every write
+//! also has `SO_SNDTIMEO`; on Windows the watchdog cancels the blocked write.
+//!
 //! Switching off ([`RunningBridge::stop`], also on drop) follows the revoke order: close the gate
 //! (no bridge owner of any epoch is accepted from now on), let the backend drop open proposals and
 //! approvals, revoke handles and cancel jobs, close every connection, stop accepting, and only then
@@ -58,6 +65,8 @@ pub struct Limits {
     pub handshake_timeout: Duration,
     /// A connection without a request for this long is closed (its proposals go with it).
     pub idle_timeout: Duration,
+    /// Longest time for writing one answer; a client that does not read it is disconnected.
+    pub write_timeout: Duration,
     /// Requests allowed at once, then one per `rate_refill_ms`.
     pub rate_burst: u32,
     pub rate_refill_ms: u64,
@@ -71,6 +80,7 @@ impl Default for Limits {
             max_response_bytes: 8 * 1024 * 1024,
             handshake_timeout: Duration::from_secs(5),
             idle_timeout: Duration::from_secs(30 * 60),
+            write_timeout: Duration::from_secs(30),
             rate_burst: 30,
             rate_refill_ms: 1_000,
         }
@@ -231,6 +241,10 @@ fn accept_loop(shared: &Arc<Shared>, listener: &Arc<Listener>) {
             }
         };
         let Ok(closer) = conn.closer() else { continue };
+        // Also bounds the refusal below, written on this thread.
+        if conn.set_write_timeout(shared.limits.write_timeout).is_err() {
+            continue;
+        }
         let slot = shared.next_slot.fetch_add(1, Ordering::SeqCst);
         {
             let mut conns = lock(&shared.conns);
@@ -272,21 +286,34 @@ fn refuse(mut conn: Conn, code: ErrorCode) {
 }
 
 /// Ticks for the watchdog of one connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tick {
-    /// A request is being served: no idle limit until it is answered.
+    /// The backend works on a request (its own limits bound it): no idle limit meanwhile.
     Busy,
+    /// An answer is being written: the write limit runs.
+    Writing,
     /// Waiting for the next request: the idle limit runs.
     Waiting,
 }
 
-/// Closes the connection when the client stays silent too long (handshake, then idle).
+/// How long the watchdog lets a phase last before it closes the connection; `None`: no limit.
+fn phase_limit(tick: Tick, idle: Duration, write: Duration) -> Option<Duration> {
+    match tick {
+        Tick::Busy => None,
+        Tick::Writing => Some(write),
+        Tick::Waiting => Some(idle),
+    }
+}
+
+/// Closes the connection when the client stays silent too long (handshake, then idle) or does
+/// not take an answer in time.
 struct Watchdog {
     tx: Option<Sender<Tick>>,
     handle: Option<JoinHandle<()>>,
 }
 
 impl Watchdog {
-    fn start(closer: Closer, first: Duration, idle: Duration) -> io::Result<Self> {
+    fn start(closer: Closer, first: Duration, idle: Duration, write: Duration) -> io::Result<Self> {
         let (tx, rx) = channel();
         let handle = thread::Builder::new()
             .name("splitter-bridge-watchdog".into())
@@ -298,8 +325,7 @@ impl Watchdog {
                         None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
                     };
                     match tick {
-                        Ok(Tick::Busy) => wait = None,
-                        Ok(Tick::Waiting) => wait = Some(idle),
+                        Ok(tick) => wait = phase_limit(tick, idle, write),
                         Err(RecvTimeoutError::Timeout) => {
                             closer.close();
                             break;
@@ -403,6 +429,7 @@ fn serve(shared: &Arc<Shared>, slot: u64, mut conn: Conn) {
             closer,
             shared.limits.handshake_timeout,
             shared.limits.idle_timeout,
+            shared.limits.write_timeout,
         ) {
             Ok(watchdog) => {
                 let owner = serve_with(shared, &mut conn, &watchdog);
@@ -479,13 +506,14 @@ fn serve_with(shared: &Arc<Shared>, conn: &mut Conn, watchdog: &Watchdog) -> Opt
         let raw = match read_frame(conn, shared.limits.max_request_bytes) {
             Ok(raw) => raw,
             Err(FrameError::TooLarge) => {
+                watchdog.tick(Tick::Writing);
                 let _ = send(conn, &error(None, ErrorCode::TooLarge.into()), max_out);
                 return Some(owner);
             }
             Err(_) => return Some(owner),
         };
-        watchdog.tick(Tick::Busy);
         if !shared.gate.allows(owner) {
+            watchdog.tick(Tick::Writing);
             let _ = send(
                 conn,
                 &error(id_of(&raw), ErrorCode::Revoked.into()),
@@ -494,6 +522,7 @@ fn serve_with(shared: &Arc<Shared>, conn: &mut Conn, watchdog: &Watchdog) -> Opt
             return Some(owner);
         }
         if !rate.take(shared.clock.now_ms()) {
+            watchdog.tick(Tick::Writing);
             if send(
                 conn,
                 &error(id_of(&raw), ErrorCode::RateLimited.into()),
@@ -510,7 +539,10 @@ fn serve_with(shared: &Arc<Shared>, conn: &mut Conn, watchdog: &Watchdog) -> Opt
             Err(_) => error(id_of(&raw), ErrorCode::BadRequest.into()),
             Ok(request) => {
                 let id = Some(request.id);
+                // Only the backend's own work runs without a watchdog limit.
+                watchdog.tick(Tick::Busy);
                 let outcome = shared.backend.call(owner, request.call);
+                watchdog.tick(Tick::Writing);
                 // Asked again before anything goes out: access may have ended meanwhile.
                 if !shared.gate.allows(owner) {
                     let _ = send(conn, &error(id, ErrorCode::Revoked.into()), max_out);
@@ -526,6 +558,7 @@ fn serve_with(shared: &Arc<Shared>, conn: &mut Conn, watchdog: &Watchdog) -> Opt
                 }
             }
         };
+        watchdog.tick(Tick::Writing);
         if send(conn, &response, max_out).is_err() {
             return Some(owner);
         }
@@ -563,6 +596,15 @@ mod tests {
         assert!(rate.take(10_000) && rate.take(10_000) && rate.take(10_000));
         assert!(!rate.take(10_000), "never more than the burst");
         assert!(!rate.take(5_000), "a clock going back gives nothing");
+    }
+
+    #[test]
+    fn only_backend_work_runs_without_a_watchdog_limit() {
+        let (idle, write) = (Duration::from_secs(1800), Duration::from_secs(30));
+        assert_eq!(phase_limit(Tick::Busy, idle, write), None);
+        assert_eq!(phase_limit(Tick::Writing, idle, write), Some(write));
+        assert_eq!(phase_limit(Tick::Waiting, idle, write), Some(idle));
+        assert_eq!(Limits::default().write_timeout, write);
     }
 
     #[test]

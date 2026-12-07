@@ -122,6 +122,19 @@ impl BridgeClient {
         }
     }
 
+    /// Sends one request without waiting for (or ever reading) its answer: for tests of a client
+    /// that stops reading.
+    #[doc(hidden)]
+    pub fn send_only(&mut self, call: Call) -> Result<(), CallError> {
+        self.next_id += 1;
+        let body = serde_json::to_vec(&Request {
+            id: self.next_id,
+            call,
+        })
+        .map_err(|_| CallError::Protocol)?;
+        write_frame(&mut self.conn, &body, MAX_RESPONSE_BYTES).map_err(|_| CallError::Lost)
+    }
+
     /// Sends raw bytes as one frame and reads the raw answer: for tests that speak outside the
     /// protocol on purpose.
     #[doc(hidden)]

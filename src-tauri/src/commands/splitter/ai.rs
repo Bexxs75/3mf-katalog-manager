@@ -23,10 +23,10 @@ use splitter_bridge::{
 use splitter_plan::{AiPlan, ConnectorRun, ModelLimits, PlanContext, PlanStep};
 use splitter_protocol::add_connectors::{ConnectorInput, ConnectorPair};
 use splitter_session::{
-    AccessGate, ApprovalBinding, ApprovalContext, ApprovedResolver, Clock, HandleConfig,
-    HandleError, HandleKind, HandleRegistry, HandleTarget, InputSnapshot, IssueError, JobDir,
-    JobRefused, OutputTarget, ProposalBook, ProposalError, ProposalLimits, ProposalState,
-    RunRequest, SystemClock,
+    AccessGate, ApprovalBinding, ApprovalContext, ApprovalError, ApprovedResolver, Clock,
+    CopyLimits, HandleConfig, HandleError, HandleKind, HandleRegistry, HandleTarget, InputSnapshot,
+    IssueError, JobDir, JobGuard, JobRefused, OutputTarget, ProposalBook, ProposalError,
+    ProposalLimits, ProposalState, RunRequest, SystemClock,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -40,6 +40,8 @@ const APPROVAL_VALID_MS: u64 = 10 * 60 * 1000;
 /// What an AI handed in, as the app keeps it until the user decides.
 #[derive(Clone)]
 struct Proposal {
+    /// The connection that handed it in (its handles resolve the plan's printer and run).
+    owner: Owner,
     kind: StepKind,
     plan: AiPlan,
     file_id: i64,
@@ -167,6 +169,18 @@ fn wire_proposal(e: ProposalError) -> ErrorBody {
         ProposalError::Revoked => Wire::Revoked,
         ProposalError::Full => Wire::Full,
         ProposalError::NoRandomness => Wire::EngineFailed,
+    }
+    .into()
+}
+
+/// A copy of the offered model that did not come about: too large for the engine, cancelled by a
+/// revoke, or unreadable.
+fn wire_copy(e: ApprovalError) -> ErrorBody {
+    match e {
+        ApprovalError::TooLarge => Wire::TooLarge,
+        ApprovalError::Cancelled => Wire::Revoked,
+        ApprovalError::TimedOut => Wire::EngineFailed,
+        _ => Wire::NoModelOffered,
     }
     .into()
 }
@@ -328,13 +342,15 @@ type ConnectorSource = (
     SessionPin<Session>,
 );
 
-/// The offered model as one bridge read got it: its own copy (removed with `_job`) and the share
-/// of the catalog that keeps a reset or restore out while the copy is made.
+/// The offered model as one bridge read got it: its own copy (removed with `_dir`), the bridge job
+/// the read runs under (registered before the copy, so a revoke cancels the copy as well) and the
+/// share of the catalog that keeps a reset or restore out while the copy is made.
 struct OfferedCopy {
     offer: Offer,
     copy: PathBuf,
     input: InputSnapshot,
-    _job: JobDir,
+    job: JobGuard,
+    _dir: JobDir,
     share: katalog_core::import::CatalogShare,
 }
 
@@ -367,12 +383,16 @@ impl AppBackend {
             .map_err(|_| Wire::EngineUnavailable.into())
     }
 
-    /// One read-only engine request under a bridge job (cancelled by a revoke), its answer
+    /// One read-only engine request under the bridge job `job` (cancelled by a revoke), its answer
     /// published only while the owner's access lasts.
-    fn read_request(&self, owner: Owner, command: &str, args: Value) -> Result<Value, ErrorBody> {
+    fn read_request(
+        &self,
+        owner: Owner,
+        job: JobGuard,
+        command: &str,
+        args: Value,
+    ) -> Result<Value, ErrorBody> {
         let program = self.program()?;
-        let splitter = self.app.state::<SplitterState>();
-        let job = splitter.jobs.begin(owner).map_err(wire_job)?;
         let cancel = job.token().flag();
         let answer = ops::run_request(&program, command, args, &cancel, &mut |_| {});
         drop(job);
@@ -387,15 +407,30 @@ impl AppBackend {
     /// share of the catalog, so no reset or restore can come in between: the copy is the model
     /// the offer named in the catalog of the offer. The engine then reads only this copy, and
     /// `input` says which bytes that were.
-    fn offered_copy(&self) -> Result<OfferedCopy, ErrorBody> {
+    ///
+    /// The job is registered first, so switching off or a disconnect cancels the copy (and
+    /// `RunningBridge::stop` does not wait for it); the copy is bounded by the engine's input
+    /// limit and a time limit, and a copy that does not come about is removed again (SEC-002).
+    fn offered_copy(&self, owner: Owner) -> Result<OfferedCopy, ErrorBody> {
+        let job = self
+            .app
+            .state::<SplitterState>()
+            .jobs
+            .begin(owner)
+            .map_err(wire_job)?;
         let state = self.app.state::<AppState>();
         let share = state.import_jobs.gate.import();
         let offer = self.core.offered()?;
         let source = self.source(offer.file_id)?;
         let root = sessions_root(&self.app).map_err(|_| ErrorBody::from(Wire::EngineFailed))?;
-        let job = job_dir(&root.join("jobs")).map_err(|_| ErrorBody::from(Wire::EngineFailed))?;
-        let (input, copies) = InputSnapshot::copy_into(std::slice::from_ref(&source), job.path())
-            .map_err(|_| ErrorBody::from(Wire::NoModelOffered))?;
+        let dir = job_dir(&root.join("jobs")).map_err(|_| ErrorBody::from(Wire::EngineFailed))?;
+        let cancel = job.token().flag();
+        let (input, copies) = InputSnapshot::copy_into(
+            std::slice::from_ref(&source),
+            dir.path(),
+            &CopyLimits::for_job(&cancel),
+        )
+        .map_err(wire_copy)?;
         let copy = copies
             .into_iter()
             .next()
@@ -405,7 +440,8 @@ impl AppBackend {
             offer,
             copy,
             input,
-            _job: job,
+            job,
+            _dir: dir,
             share,
         })
     }
@@ -429,7 +465,7 @@ impl AppBackend {
     }
 
     fn describe(&self, owner: Owner, args: DescribeArgs) -> Result<Value, ErrorBody> {
-        let read = self.offered_copy()?;
+        let read = self.offered_copy(owner)?;
         let offer = read.offer;
         let (target, printers) = {
             let state = self.app.state::<AppState>();
@@ -461,7 +497,8 @@ impl AppBackend {
         let OfferedCopy {
             copy,
             input,
-            _job,
+            job,
+            _dir,
             share,
             ..
         } = read;
@@ -474,6 +511,7 @@ impl AppBackend {
         };
         let answer = self.read_request(
             owner,
+            job,
             splitter_protocol::cmd::DESCRIBE_MODEL,
             json!(request),
         )?;
@@ -524,16 +562,18 @@ impl AppBackend {
         let OfferedCopy {
             offer,
             copy,
-            _job,
+            job,
+            _dir,
             share,
             ..
-        } = self.offered_copy()?;
+        } = self.offered_copy(owner)?;
         drop(share);
         let args = splitter_protocol::CheckMeshArgs {
             input: copy.to_string_lossy().into_owned(),
             object_id: None,
         };
-        let answer = self.read_request(owner, splitter_protocol::cmd::CHECK_MESH, json!(args))?;
+        let answer =
+            self.read_request(owner, job, splitter_protocol::cmd::CHECK_MESH, json!(args))?;
         let typed: splitter_protocol::CheckMeshResult =
             serde_json::from_value(answer).map_err(|_| ErrorBody::from(Wire::EngineFailed))?;
         self.core.still_offered(offer)?;
@@ -581,6 +621,7 @@ impl AppBackend {
             .submit(
                 owner,
                 Proposal {
+                    owner,
                     kind: args.kind,
                     plan: args.plan,
                     file_id: offer.file_id,
@@ -714,6 +755,10 @@ pub fn splitter_ai_set_enabled(
     if !enabled {
         ai.stop();
     } else if lock(&ai.running).is_none() {
+        // Job folders a crash left behind go before anything new is offered.
+        if let Ok(root) = sessions_root(&app) {
+            sweep_jobs(&root);
+        }
         let dir = bridge_dir(&app)?;
         let backend = Arc::new(AppBackend {
             core: ai.core.clone(),
@@ -763,6 +808,144 @@ pub fn splitter_ai_offer_model(
     Ok(())
 }
 
+/// The printer of a proposal as the app resolves it from the catalog (shown to the user only; the
+/// AI never sees names).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiPrinterDto {
+    pub name: String,
+    /// `rect` or `circle`.
+    pub bed_shape: &'static str,
+    pub bed_width_mm: Option<f64>,
+    pub bed_depth_mm: Option<f64>,
+    pub bed_diameter_mm: Option<f64>,
+    pub height_mm: f64,
+    pub margin_mm: f64,
+    pub keep_outs: usize,
+}
+
+/// What an approved run will do, as the app itself resolves it now: no word of the AI in here.
+/// Approving binds to exactly this state through `digest` (SEC-003).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiReviewDto {
+    /// The model as the catalog names it; none when it is gone.
+    pub model_name: Option<String>,
+    /// Every step of the plan, as it will run (numbers and fixed names only).
+    pub steps: Vec<Value>,
+    /// The objects (figures) the steps are limited to; empty: the whole model.
+    pub objects: Vec<u32>,
+    /// For connectors: how many parts of the earlier cut get them (none: the cut is gone).
+    pub run_parts: Option<usize>,
+    /// The printer the run will use, resolved now (none: the plan uses no printer, or it does
+    /// not resolve, see `printer_missing`).
+    pub printer: Option<AiPrinterDto>,
+    /// The plan names a printer that does not resolve now (expired, deleted, unusable): it
+    /// cannot be approved.
+    pub printer_missing: bool,
+    /// SHA-256 over all of the above and the full printer spec (keep-out zones included).
+    pub digest: String,
+}
+
+/// A review and what it was made of: the printer spec the run is bound to and the model file.
+struct Review {
+    dto: AiReviewDto,
+    printer: Option<Value>,
+    source: Option<PathBuf>,
+}
+
+fn printer_dto(spec: &Value) -> Option<AiPrinterDto> {
+    let spec: splitter_fit::PrinterSpec = serde_json::from_value(spec.clone()).ok()?;
+    let (bed_shape, w, d, dia) = match spec.bed {
+        splitter_fit::BedShape::Rect { width, depth } => ("rect", Some(width), Some(depth), None),
+        splitter_fit::BedShape::Circle { diameter } => ("circle", None, None, Some(diameter)),
+    };
+    Some(AiPrinterDto {
+        name: spec.name,
+        bed_shape,
+        bed_width_mm: w,
+        bed_depth_mm: d,
+        bed_diameter_mm: dia,
+        height_mm: spec.height,
+        margin_mm: spec.margin,
+        keep_outs: spec.keep_outs.len(),
+    })
+}
+
+/// Resolves everything proposal `id` would run with, from the catalog and the app's own state.
+fn review_of(
+    core: &AiCore,
+    conn: &rusqlite::Connection,
+    splitter: &SplitterState,
+    id: &str,
+    proposal: &Proposal,
+) -> Review {
+    let file = db::get_file(conn, proposal.file_id).ok().flatten();
+    let printer: Option<Value> = proposal.plan.printer.as_ref().and_then(|h| {
+        match core.own(proposal.owner, HandleKind::Printer, h.as_str()) {
+            Ok(HandleTarget::Printer(printer_id)) => ops::printer_spec(conn, &printer_id).ok(),
+            _ => None,
+        }
+    });
+    let printer_missing = proposal.plan.printer.is_some() && printer.is_none();
+    let steps: Vec<Value> = proposal.plan.steps.iter().map(|s| json!(s)).collect();
+    let mut objects: Vec<u32> = proposal
+        .plan
+        .steps
+        .iter()
+        .filter_map(|s| match s {
+            PlanStep::Repair { object_id, .. } => *object_id,
+            _ => None,
+        })
+        .collect();
+    objects.sort_unstable();
+    objects.dedup();
+    let run_parts = proposal.plan.steps.iter().find_map(|s| match s {
+        PlanStep::Connectors { run, .. } => {
+            match core.own(proposal.owner, HandleKind::Run, run.as_str()) {
+                Ok(HandleTarget::Session(session)) => splitter
+                    .pin(&session, PinKind::Read)
+                    .ok()
+                    .and_then(|pin| connector_parts(&pin).map(|(parts, _)| parts.len())),
+                _ => None,
+            }
+        }
+        _ => None,
+    });
+    let model_name = file.as_ref().map(|f| f.name.clone());
+    let digest = {
+        use sha2::{Digest, Sha256};
+        let bound = json!({
+            "proposal": id,
+            "kind": proposal.kind.op(),
+            "fileId": proposal.file_id,
+            "generation": proposal.generation,
+            "modelName": model_name,
+            "steps": steps,
+            "objects": objects,
+            "runParts": run_parts,
+            "printer": printer,
+            "printerMissing": printer_missing,
+        });
+        let text = splitter_session::approval::canonical(&bound).to_string();
+        let hash: [u8; 32] = Sha256::digest(text.as_bytes()).into();
+        hash.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+    Review {
+        dto: AiReviewDto {
+            model_name,
+            steps,
+            objects,
+            run_parts,
+            printer: printer.as_ref().and_then(printer_dto),
+            printer_missing,
+            digest,
+        },
+        printer,
+        source: file.map(|f| PathBuf::from(f.current_path())),
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiProposalDto {
@@ -772,8 +955,8 @@ pub struct AiProposalDto {
     /// cut, fit, connectors, repair, color_split
     pub kind: &'static str,
     pub file_id: String,
-    /// The plan step as it will run (numbers and fixed names only).
-    pub step: Value,
+    /// What the run will do, resolved by the app (trusted, shown apart from the AI's text).
+    pub review: AiReviewDto,
     /// Free text of the AI: shown as plain text, marked as the AI's words.
     pub title: Option<String>,
     pub rationale: Option<String>,
@@ -783,22 +966,22 @@ pub struct AiProposalDto {
 }
 
 #[tauri::command]
-pub fn splitter_ai_proposals(ai: State<'_, AiBridgeState>) -> Vec<AiProposalDto> {
+pub fn splitter_ai_proposals(
+    state: State<'_, AppState>,
+    splitter: State<'_, SplitterState>,
+    ai: State<'_, AiBridgeState>,
+) -> CmdResult<Vec<AiProposalDto>> {
     let book = &ai.core.proposals;
-    book.list()
+    let conn = lock_db(&state)?;
+    Ok(book
+        .list()
         .into_iter()
         .map(|p| AiProposalDto {
             session_id: book.result_for_app(&p.id, |r| r.session_id.clone()),
             state: p.state.as_str(),
             kind: p.data.kind.op(),
             file_id: p.data.file_id.to_string(),
-            step: p
-                .data
-                .plan
-                .steps
-                .first()
-                .map(|s| json!(s))
-                .unwrap_or(Value::Null),
+            review: review_of(&ai.core, &conn, &splitter, &p.id, &p.data).dto,
             title: p
                 .data
                 .plan
@@ -815,7 +998,7 @@ pub fn splitter_ai_proposals(ai: State<'_, AiBridgeState>) -> Vec<AiProposalDto>
             connected: p.connected,
             id: p.id,
         })
-        .collect()
+        .collect())
 }
 
 #[tauri::command]
@@ -905,6 +1088,12 @@ fn now_ms(core: &AiCore) -> u64 {
 /// the bound input is hashed again while it is copied, and the gate is asked again; the result is
 /// published only if the connection's access still lasts. The result is a splitter session the
 /// window shows and saves like any other.
+///
+/// `review_digest` is the [`AiReviewDto::digest`] the window showed. The review is made again
+/// here, with the printer resolved once; when anything differs from what was shown (another
+/// printer spec, a gone cut, another model name), the approval is refused with
+/// `splitterAiReviewChanged` and the proposal stays waiting, to be shown again. The printer spec
+/// of this review is the one bound into the approval and used by the run.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn splitter_ai_approve(
@@ -914,10 +1103,29 @@ pub async fn splitter_ai_approve(
     environment: State<'_, RuntimeEnvironment>,
     ai: State<'_, AiBridgeState>,
     proposal_id: String,
+    review_digest: String,
     on_progress: Channel<SplitProgress>,
 ) -> CmdResult<SplitRunDto> {
     let core = ai.core.clone();
     let gone = || CmdError::coded(ErrorCode::SplitterAiProposalGone);
+    // No reset or restore while the input is looked up, compared with what was shown and
+    // fingerprinted.
+    let share = catalog_share(&state).await?;
+    let (source, printer) = {
+        let pending = core
+            .proposals
+            .list()
+            .into_iter()
+            .find(|p| p.id == proposal_id && p.state == ProposalState::Pending)
+            .ok_or_else(gone)?;
+        let conn = lock_db(&state)?;
+        let review = review_of(&core, &conn, &splitter, &pending.id, &pending.data);
+        if review.dto.digest != review_digest {
+            changed(&app);
+            return Err(CmdError::coded(ErrorCode::SplitterAiReviewChanged));
+        }
+        (review.source, review.printer)
+    };
     let (owner, proposal) = core.proposals.approve(&proposal_id).map_err(|_| gone())?;
     changed(&app);
     let fail = |error: CmdError, reason: &'static str| {
@@ -934,10 +1142,6 @@ pub async fn splitter_ai_approve(
     if core.offered().ok() != Some(offer) {
         return Err(fail(changed_input(), "model_changed"));
     }
-    // No reset or restore while the input is looked up and fingerprinted.
-    let share = catalog_share(&state)
-        .await
-        .map_err(|e| fail(e, "app_error"))?;
     if splitter.check_generation(generation).is_err() {
         return Err(fail(changed_input(), "model_changed"));
     }
@@ -948,27 +1152,16 @@ pub async fn splitter_ai_approve(
     let step = single_step(&proposal.plan)
         .ok_or_else(|| fail(gone(), "plan_stale"))?
         .clone();
-    let (source, printer) = {
-        let conn = lock_db(&state).map_err(|e| fail(e, "app_error"))?;
-        let file = db::get_file(&conn, proposal.file_id)
-            .map_err(|e| fail(e.to_string().into(), "app_error"))?
-            .ok_or_else(|| {
-                fail(
-                    CmdError::coded(ErrorCode::ModelNotFoundOrTrashed),
-                    "model_changed",
-                )
-            })?;
-        let printer = match &proposal.plan.printer {
-            Some(h) => match core.own(owner, HandleKind::Printer, h.as_str()) {
-                Ok(HandleTarget::Printer(id)) => {
-                    Some(ops::printer_spec(&conn, &id).map_err(|e| fail(e, "plan_stale"))?)
-                }
-                _ => return Err(fail(changed_input(), "plan_stale")),
-            },
-            None => None,
-        };
-        (PathBuf::from(file.current_path()), printer)
-    };
+    let source = source.ok_or_else(|| {
+        fail(
+            CmdError::coded(ErrorCode::ModelNotFoundOrTrashed),
+            "model_changed",
+        )
+    })?;
+    // The printer the user saw (resolved once above); one that did not resolve is never approved.
+    if proposal.plan.printer.is_some() && printer.is_none() {
+        return Err(fail(changed_input(), "plan_stale"));
+    }
     // Connectors read the part files of the named cut, everything else the model itself.
     let mut connector_source: Option<ConnectorSource> = None;
     let inputs: Vec<PathBuf> = if let PlanStep::Connectors { run, .. } = &step {
@@ -1006,12 +1199,7 @@ pub async fn splitter_ai_approve(
         let _ = std::fs::remove_dir_all(&dir);
         fail(error, reason)
     };
-    std::fs::create_dir_all(&out).map_err(|e| {
-        cleanup_fail(
-            CmdError::coded_with(ErrorCode::SplitterWriteFailed, [format!("{:?}", e.kind())]),
-            "app_error",
-        )
-    })?;
+    private_dir_all(&out).map_err(|e| cleanup_fail(e, "app_error"))?;
     let request = RunRequest {
         model: proposal.file_id,
         objects: Vec::new(),
@@ -1020,8 +1208,35 @@ pub async fn splitter_ai_approve(
         output: OutputTarget::AppTemporary { root: root.clone() },
         output_dirs: vec![out.clone()],
     };
-    let snapshot = InputSnapshot::capture(&inputs)
-        .map_err(|_| cleanup_fail(changed_input(), "model_changed"))?;
+    // The job is registered before the input is read: the window's cancel and a revoke stop the
+    // fingerprint and the copy, both bounded by the engine's input limit and a time limit.
+    let job = splitter.jobs.begin_exclusive(owner).map_err(|e| match e {
+        JobRefused::Busy => cleanup_fail(CmdError::coded(ErrorCode::SplitterBusy), "busy"),
+        JobRefused::Revoked => cleanup_fail(gone(), "revoked"),
+    })?;
+    core.proposals
+        .start(&proposal_id, job.id())
+        .map_err(|e| match e {
+            // The window cancelled it before it started.
+            ProposalError::WrongState => cleanup_fail(CmdError::expected("cancelled"), "cancelled"),
+            _ => cleanup_fail(gone(), "revoked"),
+        })?;
+    changed(&app);
+    let cancel = job.token().flag();
+    // Off the async runtime: fingerprinting a large model takes a while.
+    let captured = {
+        let cancel = cancel.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            InputSnapshot::capture(&inputs, &CopyLimits::for_job(&cancel))
+        })
+        .await
+        .unwrap_or(Err(ApprovalError::InputUnreadable))
+    };
+    let snapshot = captured.map_err(|e| match e {
+        ApprovalError::TooLarge => cleanup_fail(copy_error(e), "input_too_large"),
+        ApprovalError::Cancelled => cleanup_fail(copy_error(e), "cancelled"),
+        _ => cleanup_fail(changed_input(), "model_changed"),
+    })?;
     // The plan was checked against what describe_model measured. The model must still be exactly
     // those bytes; the run then reads copies checked against this snapshot, so it executes
     // exactly what was measured and approved. A replaced or edited file is refused.
@@ -1044,19 +1259,6 @@ pub async fn splitter_ai_approve(
         now_ms(&core),
         APPROVAL_VALID_MS,
     );
-    let job = splitter.jobs.begin_exclusive(owner).map_err(|e| match e {
-        JobRefused::Busy => cleanup_fail(CmdError::coded(ErrorCode::SplitterBusy), "busy"),
-        JobRefused::Revoked => cleanup_fail(gone(), "revoked"),
-    })?;
-    core.proposals
-        .start(&proposal_id, job.id())
-        .map_err(|e| match e {
-            // The window cancelled it before it started.
-            ProposalError::WrongState => cleanup_fail(CmdError::expected("cancelled"), "cancelled"),
-            _ => cleanup_fail(gone(), "revoked"),
-        })?;
-    changed(&app);
-    let cancel = job.token().flag();
     let jobs_root = root.join("jobs");
     let run_core = core.clone();
     let run_out = out.clone();
@@ -1073,8 +1275,16 @@ pub async fn splitter_ai_approve(
             };
             // Checked while copied: the run reads exactly the approved bytes.
             let copies = binding
-                .verify_and_materialize(&request, &context, job_folder.path())
-                .map_err(|_| CmdError::coded(ErrorCode::SplitterAiInputChanged))?;
+                .verify_and_materialize(
+                    &request,
+                    &context,
+                    job_folder.path(),
+                    &CopyLimits::for_job(&cancel),
+                )
+                .map_err(|e| match e {
+                    ApprovalError::TooLarge | ApprovalError::Cancelled => copy_error(e),
+                    _ => CmdError::coded(ErrorCode::SplitterAiInputChanged),
+                })?;
             run_core
                 .gate
                 .check(owner)
@@ -1398,7 +1608,8 @@ mod tests {
         let dir = Scratch::new("limits");
         let file = dir.0.join("m.stl");
         std::fs::write(&file, b"solid x").unwrap();
-        let input = InputSnapshot::capture(std::slice::from_ref(&file)).unwrap();
+        let input =
+            InputSnapshot::capture(std::slice::from_ref(&file), &CopyLimits::default()).unwrap();
         ai.core.gate.open();
         for _ in 0..200 {
             let owner = ai.core.gate.admit().unwrap();
@@ -1477,7 +1688,8 @@ mod tests {
                 file_id: 3,
                 generation: offer.generation,
                 limits: limits(),
-                input: InputSnapshot::capture(std::slice::from_ref(&file)).unwrap(),
+                input: InputSnapshot::capture(std::slice::from_ref(&file), &CopyLimits::default())
+                    .unwrap(),
             },
         );
         let same = |snapshot: &InputSnapshot| {
@@ -1485,17 +1697,21 @@ mod tests {
                 .measured(owner, &model, offer, |m| m.input.same_content(snapshot))
                 .unwrap_or(false)
         };
-        let unchanged = InputSnapshot::capture(std::slice::from_ref(&file)).unwrap();
+        let unchanged =
+            InputSnapshot::capture(std::slice::from_ref(&file), &CopyLimits::default()).unwrap();
         assert!(same(&unchanged));
         // Replaced between describe_model and the approval (same size, other bytes).
         std::fs::write(&file, vec![2u8; 4096]).unwrap();
-        let replaced = InputSnapshot::capture(std::slice::from_ref(&file)).unwrap();
+        let replaced =
+            InputSnapshot::capture(std::slice::from_ref(&file), &CopyLimits::default()).unwrap();
         assert!(!same(&replaced), "a replaced file is refused");
         // And a snapshot taken before the change no longer materializes: the run reads only
         // the approved bytes or nothing.
         let copies = dir.0.join("copies");
         std::fs::create_dir_all(&copies).unwrap();
-        assert!(unchanged.materialize(&copies).is_err());
+        assert!(unchanged
+            .materialize(&copies, &CopyLimits::default())
+            .is_err());
         // Measured for another model or catalog: nothing to compare with.
         let other = Offer {
             file_id: 4,
@@ -1587,6 +1803,99 @@ mod tests {
             splitter.sessions.contains(&ids[2].1),
             "the third still waits"
         );
+    }
+
+    #[test]
+    fn the_review_shows_the_resolved_printer_and_its_digest_follows_every_change() {
+        // SEC-003: the window shows what the app resolves; approving binds to that state.
+        let conn = db::connect_in_memory().unwrap();
+        let id = db::printers::insert_printer(&conn, "X1C").unwrap();
+        conn.execute(
+            "UPDATE printers SET bed_x_mm = 256, bed_y_mm = 256, bed_z_mm = 250 WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        ai.core.gate.open();
+        let owner = ai.core.gate.admit().unwrap();
+        let handle = ai
+            .core
+            .handles
+            .issue(
+                HandleKind::Printer,
+                HandleTarget::Printer(id.to_string()),
+                owner,
+            )
+            .unwrap();
+        let plan: AiPlan = serde_json::from_value(json!({
+            "schemaVersion": splitter_plan::PLAN_SCHEMA_VERSION,
+            "model": splitter_session::random_token().unwrap(),
+            "printer": handle,
+            "title": "Printer Prusa MK4, bed 360 mm",
+            "steps": [{"op": "fit", "maxParts": 4}],
+        }))
+        .unwrap();
+        let proposal = Proposal {
+            owner,
+            kind: StepKind::Fit,
+            plan,
+            file_id: 7,
+            generation: 0,
+            _input_pin: None,
+        };
+        let review = |id: &str| review_of(&ai.core, &conn, &splitter, id, &proposal);
+        let first = review("p1");
+        let printer = first
+            .dto
+            .printer
+            .clone()
+            .expect("resolved from the catalog");
+        assert_eq!(
+            printer.name, "X1C",
+            "the catalog's name, not the AI's words"
+        );
+        assert_eq!(
+            (
+                printer.bed_shape,
+                printer.bed_width_mm,
+                printer.bed_depth_mm,
+                printer.height_mm
+            ),
+            ("rect", Some(256.0), Some(256.0), 250.0)
+        );
+        assert!(!first.dto.printer_missing);
+        assert_eq!(first.dto.steps, vec![json!({"op": "fit", "maxParts": 4})]);
+        assert_eq!(first.dto.digest.len(), 64);
+        assert_eq!(
+            first.printer,
+            Some(ops::printer_spec(&conn, &id.to_string()).unwrap()),
+            "the spec the run is bound to is the one the review shows"
+        );
+        assert_eq!(review("p1").dto, first.dto, "same state, same review");
+        assert_ne!(review("p2").dto.digest, first.dto.digest);
+
+        // The printer is edited after the list was shown: another digest, the approval is refused.
+        conn.execute("UPDATE printers SET bed_z_mm = 180 WHERE id = ?1", [id])
+            .unwrap();
+        let taller = review("p1");
+        assert_ne!(taller.dto.digest, first.dto.digest);
+        assert_eq!(taller.dto.printer.unwrap().height_mm, 180.0);
+        // A keep-out zone alone changes it too (it is not in the short display, but in the spec).
+        conn.execute(
+            "INSERT INTO printer_keep_outs (printer_id, position, outline_json) VALUES (?1, 0, '[[0,0],[20,0],[20,20],[0,20]]')",
+            [id],
+        )
+        .unwrap();
+        let zoned = review("p1");
+        assert_eq!(zoned.dto.printer.as_ref().map(|p| p.keep_outs), Some(1));
+        assert_ne!(zoned.dto.digest, taller.dto.digest);
+        // Gone: shown as missing, never approvable.
+        conn.execute("DELETE FROM printers WHERE id = ?1", [id])
+            .unwrap();
+        let gone = review("p1");
+        assert!(gone.dto.printer_missing && gone.dto.printer.is_none() && gone.printer.is_none());
+        assert_ne!(gone.dto.digest, zoned.dto.digest);
     }
 
     #[test]

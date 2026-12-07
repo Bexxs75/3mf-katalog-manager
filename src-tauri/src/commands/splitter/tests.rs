@@ -480,7 +480,7 @@ fn a_job_reads_its_own_copy_of_the_model() {
     cube_stl(&stl);
     let original = std::fs::read(&stl).unwrap();
     let job = JobDir::create(&dir.0.join("jobs")).unwrap();
-    let input = job_input(&stl, job.path()).unwrap();
+    let input = job_input(&stl, job.path(), &AtomicBool::new(false)).unwrap();
     assert_ne!(input, stl, "a copy, not the original");
     assert!(input.starts_with(job.path()));
     assert!(has_extension(&input, "stl"), "the engine sees the format");
@@ -489,7 +489,7 @@ fn a_job_reads_its_own_copy_of_the_model() {
     assert_eq!(std::fs::read(&input).unwrap(), original);
     // Once per job: the same folder cannot get a second copy.
     assert_eq!(
-        job_input(&stl, job.path()).unwrap_err().message,
+        job_input(&stl, job.path(), &AtomicBool::new(false)).unwrap_err().message,
         "splitterSourceUnreadable"
     );
     assert_eq!(std::fs::read(&input).unwrap(), original, "the first copy is kept");
