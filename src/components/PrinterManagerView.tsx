@@ -21,6 +21,7 @@ import { PrinterLinkControl } from './PrinterLinkControl';
 import { PrinterUnitsSection } from './PrinterUnitsSection';
 import { PrinterHistoryTable } from './PrinterHistoryTable';
 import { PrinterStatistics } from './PrinterStatistics';
+import { printerImageUrl, templatePackImage } from '../lib/printerPackImage';
 import { groupTemplates, templateId, templateModel, templateName, PRINTER_TEMPLATES, type PrinterTemplate } from '../lib/printerTemplates';
 import { UNIT_TEMPLATES } from '../lib/filamentColors';
 import { PrinterManagerDialog, pmButton, pmField } from './PrinterManagerDialog';
@@ -188,12 +189,14 @@ function AddPrinter({ state, onClose, onAdded }: { state: PrintersState; onClose
 
 /** Where the values of the chosen template come from, and the remark of the check (written in German, so only shown in German). */
 function TemplateInfo({ template }: { template: PrinterTemplate }) {
+  const preview = templatePackImage(template);
   const t = useT();
   const { language } = useLanguage();
   const host = sourceHost(template.source);
   const note = language === 'de' ? template.note : null;
-  if (!template.source && !note) return null;
+  if (!template.source && !note && !preview) return null;
   return <div data-testid="template-info" className="flex flex-col gap-0.5 text-caption text-[var(--ink-3)]">
+    {preview && <img src={preview} alt="" width={64} height={64} style={{ width: 64, height: 64 }} className="rounded-lg border border-[var(--line)] bg-[var(--panel)] object-cover" />}
     {template.source && <span>{t('pmTemplateSource')}: {isSafeHttpUrl(template.source)
       ? <ExternalLink url={template.source} label={host ?? template.source} title={template.source} className="text-[var(--accent)] hover:underline">{host ?? template.source}</ExternalLink>
       : template.source}</span>}
@@ -201,11 +204,12 @@ function TemplateInfo({ template }: { template: PrinterTemplate }) {
   </div>;
 }
 
-/** Own photo of a printer, or the neutral symbol of its kind. The photo is cropped to a square. */
+/** Own photo of a printer, else the bundled picture of its template (if any), else the neutral symbol of its kind. The photo is cropped to a square. */
 function PrinterThumb({ printer, size, alt = '' }: { printer: Printer; size: number; alt?: string }) {
   const box = 'shrink-0 rounded-lg border border-[var(--line)] bg-[var(--panel)] overflow-hidden';
-  return printer.image
-    ? <img src={printer.image} alt={alt} width={size} height={size} style={{ width: size, height: size }} className={`${box} object-cover`} />
+  const image = printerImageUrl(printer);
+  return image
+    ? <img src={image} alt={alt} width={size} height={size} style={{ width: size, height: size }} className={`${box} object-cover`} />
     : <span aria-hidden="true" style={{ width: size, height: size }} className={`${box} grid place-items-center text-[var(--ink-2)]`}><Icon name={printer.kind === 'resin' ? 'resin' : 'printer'} size={size >= 64 ? 32 : 24} /></span>;
 }
 
@@ -234,7 +238,7 @@ function PrinterDetail({ printer, state, link, onMaterial }: {
   return <div className="min-w-0 grid grid-cols-1 min-[1320px]:grid-cols-2 gap-4 items-start max-w-[1500px]">
     {error && <div role="alert" className="p-3 text-[var(--crit)] min-[1320px]:col-span-2"><ErrorText error={error} /></div>}
     <General printer={printer} state={state} header={<>
-      <PrinterThumb printer={printer} size={printer.image ? 96 : 48} alt={t('pmImageAlt').replace('{name}', printer.name)} />
+      <PrinterThumb printer={printer} size={printerImageUrl(printer) ? 96 : 48} alt={t('pmImageAlt').replace('{name}', printer.name)} />
       <div className="flex-1 min-w-0"><h1 className="text-heading font-bold break-words">{printer.name}</h1>
         <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[var(--ink-2)]">
           <span>{t(printer.kind === 'resin' ? 'spoolKindResin' : 'spoolKindFilament')}</span>

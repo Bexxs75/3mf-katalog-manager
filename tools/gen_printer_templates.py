@@ -42,6 +42,8 @@ def entry(e, kind):
         'bedXMm': num(e.get('bauraum_x_mm')), 'bedYMm': num(e.get('bauraum_y_mm')), 'bedZMm': num(e.get('bauraum_z_mm')),
         'bedShape': bed(e.get('bauplatte_form')),
         'source': e.get('quelle') or None, 'note': e.get('hinweis') or None, 'units': units,
+        # Id of a bundled picture (file name in src/assets/printer-images); only set with written permission.
+        'imageId': e.get('bild_id') or None,
     }
 
 
