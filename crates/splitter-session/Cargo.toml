@@ -1,0 +1,15 @@
+[package]
+name = "splitter-session"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+description = "Lifecycle of the model splitter: pinned sessions, per-job cancellation, expiring handles and approval bindings"
+publish = false
+
+# No Tauri, no catalog, no network: the catalog links this crate and wires it to its commands, so
+# all of the lifecycle logic (and its interleaving tests) runs without the app.
+[dependencies]
+splitter-plan = { path = "../splitter-plan" }
+serde_json = "1"
+sha2 = "0.10"
+getrandom = "0.4"
