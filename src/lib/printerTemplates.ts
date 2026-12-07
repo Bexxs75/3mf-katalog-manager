@@ -15,7 +15,7 @@ export interface PrinterTemplate {
   note: string | null;
   /** Suggested default units; only set where the source names exactly one matching unit. */
   units: UnitKind[];
-  /** Id of a bundled picture (see src/assets/printer-images); null for every template without a permitted picture. */
+  /** Id of a picture in an optional picture pack (see crates/image-pack/README.md); null for every template without a permitted picture. */
   imageId: string | null;
 }
 

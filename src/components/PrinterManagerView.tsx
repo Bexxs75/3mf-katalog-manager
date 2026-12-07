@@ -21,7 +21,7 @@ import { PrinterLinkControl } from './PrinterLinkControl';
 import { PrinterUnitsSection } from './PrinterUnitsSection';
 import { PrinterHistoryTable } from './PrinterHistoryTable';
 import { PrinterStatistics } from './PrinterStatistics';
-import { printerImageUrl, templatePackImage } from '../lib/printerPackImage';
+import { printerImageUrl, templatePackImage, usePackImages } from '../lib/printerPackImage';
 import { groupTemplates, templateId, templateModel, templateName, PRINTER_TEMPLATES, type PrinterTemplate } from '../lib/printerTemplates';
 import { UNIT_TEMPLATES } from '../lib/filamentColors';
 import { PrinterManagerDialog, pmButton, pmField } from './PrinterManagerDialog';
@@ -194,6 +194,7 @@ function AddPrinter({ state, onClose, onAdded }: { state: PrintersState; onClose
 
 /** Where the values of the chosen template come from, and the remark of the check (written in German, so only shown in German). */
 function TemplateInfo({ template }: { template: PrinterTemplate }) {
+  usePackImages(); // Renders again when an installed pack's picture arrives.
   const preview = templatePackImage(template);
   const t = useT();
   const { language } = useLanguage();
@@ -211,6 +212,7 @@ function TemplateInfo({ template }: { template: PrinterTemplate }) {
 
 /** Own photo of a printer, else the bundled picture of its template (if any), else the neutral symbol of its kind. The photo is cropped to a square. */
 function PrinterThumb({ printer, size, alt = '' }: { printer: Printer; size: number; alt?: string }) {
+  usePackImages();
   const box = 'shrink-0 rounded-lg border border-[var(--line)] bg-[var(--panel)] overflow-hidden';
   const image = printerImageUrl(printer);
   return image
@@ -221,6 +223,7 @@ function PrinterThumb({ printer, size, alt = '' }: { printer: Printer; size: num
 function PrinterDetail({ printer, state, link, onMaterial }: {
   printer: Printer; state: PrintersState; link: PrinterLinkState; onMaterial: Props['onMaterial'];
 }) {
+  usePackImages();
   const t = useT();
   const canEdit = useCanEditMetadata();
   const formatCount = useFormatCount();

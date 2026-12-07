@@ -2749,6 +2749,14 @@ als kleines Bild in der Druckerliste sowie größer im Kopf des Druckers gezeigt
 Rückfrage; ohne Foto zeigt der Drucker das Symbol seiner Art. Die App liefert keine Herstellerbilder mit; unter
 Einstellungen → Info → Über die App stehen der Marken-Hinweis und der Bildnachweis.
 
+**Bilder-Pakete (optional).** Herstellerbilder für die Druckervorlagen kommen, wenn ein Hersteller sie freigegeben hat, als
+eigenes Paket, das du selbst installierst: Einstellungen → Dienste → Zusatzpakete → „Verfügbare Pakete suchen“ → „Installieren“.
+Erst dieser Klick ruft die Paketliste und das Paket des Katalog-Projekts ab; die App lädt nie Bilder von Herstellerservern, und
+die Bilder bleiben lokal auf deinem Rechner. Das Paket ist signiert und wird vor der Installation streng geprüft; schlägt das fehl,
+bleibt nichts zurück. „Entfernen“ löscht das Paket wieder. Die Bilder erscheinen in Liste und Kopf des Druckers, wenn du ihn aus
+einer Vorlage angelegt hast (Reihenfolge: eigenes Foto, Paketbild, Symbol). Der Bildnachweis unter Einstellungen → Info → Über die
+App nennt zu jedem Bild Quelle, Freigabe des Herstellers und „verkleinert“. Die Web-Version kennt keine Bilder-Pakete.
+
 ![Printer Manager mit Hardware, Einheiten und Anbindung](bilder/33-printer-manager.png)
 
 ![Drucker & AMS-Fächer](bilder/22-drucker-ams.png)

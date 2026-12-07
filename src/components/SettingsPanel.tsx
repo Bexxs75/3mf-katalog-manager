@@ -13,6 +13,7 @@ import { DiskSyncSettings } from './DiskSyncSettings';
 import { AutoTaggingSetting } from './AutoTaggingSetting';
 import { ExternalLink } from './ExternalLink';
 import { ImageCredits } from './ImageCredits';
+import { ImagePacksSettings } from './ImagePacksSettings';
 import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
 import { useSettingsLayout } from '../hooks/useSettingsLayout';
 import { useImportLock } from '../hooks/ImportLockContext';
@@ -564,6 +565,7 @@ export function SettingsPanel({
                 </>
               )}
               {printersSection}
+              {!web && <SettingsSection id="addons" help={t('settingsHelpAddons')} title={t('settingsSecAddons')}><ImagePacksSettings /></SettingsSection>}
               <SettingsSection id="thingiverse" help={t('settingsHelpThingiverse')} advanced title={t('settingsSecThingiverse')} experimental>
                 <ThingiverseSettings onEnabledChange={enabled => onThingiverseEnabledChange?.(enabled)} />
               </SettingsSection>

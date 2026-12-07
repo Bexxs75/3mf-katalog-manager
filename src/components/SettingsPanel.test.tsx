@@ -92,7 +92,7 @@ describe('SettingsPanel structure and keyboard', () => {
   it('lists the sections of the Services, Maintenance and Info tabs in the agreed order', () => {
     renderPanel();
     const headingsOf = (name: string) => { fireEvent.click(tab(name)); return screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent?.replace(/\s*Experimentell$/, '')); };
-    expect(headingsOf('Slicer & Dienste')).toEqual(['Dateien weitergeben', 'Installierte Slicer', 'Meldungen vom Slicer', 'Drucker', 'Thingiverse']);
+    expect(headingsOf('Slicer & Dienste')).toEqual(['Dateien weitergeben', 'Installierte Slicer', 'Meldungen vom Slicer', 'Drucker', 'Zusatzpakete', 'Thingiverse']);
     expect(headingsOf('Wartung')).toEqual(['Katalog prüfen', 'Sichern und wiederherstellen', 'Katalog zurücksetzen']);
     expect(headingsOf('Info')).toEqual(['Version und Updates', 'Vorab-Versionen', 'Hilfe und Fehlersuche', 'App-Daten und Protokolle', 'Über die App']);
   });
@@ -103,7 +103,7 @@ describe('SettingsPanel structure and keyboard', () => {
     const about = screen.getByRole('heading', { level: 3, name: 'Über die App' }).closest('section')!;
     expect(within(about).getByText('Hersteller- und Produktnamen sind Marken ihrer jeweiligen Inhaber. Abgebildete Produktbilder (falls vorhanden) gehören den jeweiligen Rechteinhabern.')).toBeInTheDocument();
     expect(within(about).getByText('Bildnachweis')).toBeInTheDocument();
-    expect(within(about).getByText('Keine lizenzierten Bilder enthalten.')).toBeInTheDocument();
+    expect(within(about).getByText('Keine Herstellerbilder installiert.')).toBeInTheDocument();
   });
 
   it('marks drag-out and Thingiverse as experimental and nothing else', () => {
