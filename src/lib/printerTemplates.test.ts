@@ -30,7 +30,7 @@ describe('printer templates', () => {
   it('suggests units only with a clear match, never for unknown kinds', () => {
     const h3c = PRINTER_TEMPLATES.find(t => t.model === 'H3C')!;
     expect(h3c.units).toEqual(['bambu_ams_3h']);
-    expect(PRINTER_TEMPLATES.find(t => t.model === 'P3C')!.units).toEqual([]);
+    expect(PRINTER_TEMPLATES.find(t => t.model === 'P3C')!.units).toEqual(['bambu_ams_3p']);
     expect(PRINTER_TEMPLATES.find(t => t.model === 'MK4S')!.units).toEqual(['prusa_mmu3']);
     expect(PRINTER_TEMPLATES.filter(t => t.kind === 'resin').every(t => t.units.length === 0)).toBe(true);
   });

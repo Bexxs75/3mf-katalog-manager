@@ -304,7 +304,9 @@
   "bedShape": "rect",
   "source": "https://bambulab.com/en-us/p3c/specs",
   "note": null,
-  "units": []
+  "units": [
+   "bambu_ams_3p"
+  ]
  },
  {
   "manufacturer": "Bambu Lab",

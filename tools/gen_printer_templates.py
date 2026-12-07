@@ -14,7 +14,7 @@ from pathlib import Path
 
 UNIT_MAP = {
     'AMS': 'bambu_ams', 'AMS lite': 'bambu_ams_lite', 'AMS 2 Pro': 'bambu_ams_2_pro',
-    'AMS HT': 'bambu_ams_ht', 'AMS 3H': 'bambu_ams_3h',
+    'AMS HT': 'bambu_ams_ht', 'AMS 3H': 'bambu_ams_3h', 'AMS 3P': 'bambu_ams_3p',
     'CFS': 'creality_cfs', 'MMU3': 'prusa_mmu3', 'ACE 2 Pro': 'anycubic_ace', 'ACE Pro': 'anycubic_ace',
 }
 
