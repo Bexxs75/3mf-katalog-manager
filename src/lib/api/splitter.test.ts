@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { invoke } from '../transport';
-import { cutPlane, getSplitGeometry, getSplitterModelGeometry, listSplitFigures, runSplitOp } from './splitter';
+import { cutPlane, describeSplitModel, getSplitGeometry, getSplitterModelGeometry, listSplitFigures, runSplitOp } from './splitter';
 vi.mock('../transport', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ Channel: class { onmessage = () => {}; } }));
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
@@ -53,4 +53,17 @@ it('limits a cut or an operation to figures only when some are chosen, and lists
   expect(vi.mocked(invoke).mock.lastCall?.[1]).not.toHaveProperty('objectIds');
   await listSplitFigures('7');
   expect(invoke).toHaveBeenLastCalledWith('splitter_list_objects', { fileId: '7' });
+});
+
+it('describes the model through the typed command and resolves to nothing on the web', async () => {
+  const answer = { objectCount: 1, complete: true, objectsSkipped: 0, triangles: 12, sizeMm: [1, 2, 3], bodies: 1, watertight: true, filaments: [], suggestions: [], objects: [] };
+  vi.mocked(invoke).mockResolvedValue(answer);
+  expect(await describeSplitModel('42', 'p1')).toBe(answer);
+  expect(invoke).toHaveBeenCalledWith('splitter_describe_model', { fileId: '42', printerId: 'p1', marginMm: null });
+  await describeSplitModel('42');
+  expect(invoke).toHaveBeenLastCalledWith('splitter_describe_model', { fileId: '42', printerId: null, marginMm: null });
+  vi.clearAllMocks();
+  vi.stubEnv('VITE_TARGET', 'web');
+  expect(await describeSplitModel('42', 'p1')).toBeNull();
+  expect(invoke).not.toHaveBeenCalled();
 });

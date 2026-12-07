@@ -26,6 +26,7 @@ pub mod mesh_io;
 mod ops_add_connectors;
 mod ops_check_mesh;
 mod ops_colorlayer;
+mod ops_describe_model;
 mod ops_colorsplit;
 mod ops_fit_to_printer;
 mod ops_mesh;
@@ -374,6 +375,17 @@ impl Session {
                     Err(e) => self.out.error(Some(id), e),
                 };
             }
+            cmd::DESCRIBE_MODEL => {
+                return match args::<splitter_protocol::DescribeModelArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_describe_model::run(args, max, cancel, progress)
+                        })
+                    }
+                    Err(e) => self.out.error(Some(id), e),
+                };
+            }
             cmd::SELECT_OBJECTS => {
                 return match args::<splitter_protocol::SelectObjectsArgs>(raw) {
                     Ok(args) => {
@@ -495,6 +507,7 @@ impl Session {
             cmd::PLAN_CONNECTORS,
             cmd::LIST_OBJECTS,
             cmd::SELECT_OBJECTS,
+            cmd::DESCRIBE_MODEL,
         ]
         .iter()
         .map(|c| c.to_string())

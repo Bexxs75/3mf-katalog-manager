@@ -475,3 +475,26 @@ Feature `splitter-engine/manifold` aktiviert `splitter-kernel/manifold` und
 `splitter-adapters/manifold`; für Release-Pakete Pflicht. Die neuen Feature-Tests
 stehen in `src/ops_tests.rs`; lokal fehlt `manifold-csg 0.4.2`, daher muss der
 Koordinator sie mit `--features splitter-engine/manifold` auf ObiWan ausführen.
+
+## `describe_model`: Modell beschreiben ("Wo teilen?")
+
+Rein lesend (schreibt nichts, hält keinen Zustand, kein Pfad in der Antwort). Argumente
+(`DescribeModelArgs`, strikt, unbekannte Felder werden abgelehnt): `input`, optional `objectId`,
+optional `target` (typisiertes Zielbett: `bed` als `rect {widthMm, depthMm}` oder
+`circle {diameterMm}`, `heightMm`, `marginMm`, `keepOuts`) und `timeLimitMs` (Standard 30 000, höchstens
+300 000). Das Zielbett wird in dasselbe `PrinterSpec` übersetzt, das `plan_fit` benutzt; die Passung
+prüft `splitter_fit::fit::fit_points` in den Achsen-Ausrichtungen Z, X, Y mit freier Bettdrehung.
+
+Antwort (`DescribeModelResult`, nur typisierte Felder): Maße und Bounding-Box in Weltkoordinaten (je Objekt
+und gesamt), Dreiecke, Körper (lose Schalen), Volumen geschlossener Körper, Wasserdichtigkeit und
+Zähler aus derselben Prüfung wie `check_mesh`, Filamente (Fläche/Dreiecke, Farbe und Name aus dem
+Projekt; der Name ist nicht vertrauenswürdiger Text), Passung auf das Ziel und rechnerische
+Schnittvorschläge. Vorschläge kommen nur aus der Bounding-Box: je nicht passendem Objekt und Achse
+gleich weit auseinanderliegende Ebenen (aufrecht), die Teile höchstens in Bettgröße ergeben, gleiche
+Eingabe gleiche Ausgabe; sie sind direkt `cut_plane`-Ebenen. Mehr als 16 nötige Ebenen werden
+abgeschnitten (`complete: false`). `omitted: ["thin_spots"]`: dünne Stellen fehlen bewusst, es gibt keine
+billige Kernel-Funktion dafür.
+
+Grenzen: Eingabegröße und Dreieckszahl wie alle Operationen, höchstens 256 aufgelistete Objekte
+(Summen zählen alle analysierten), Zeitbudget stoppt nur den Beginn weiterer Objekte (das erste wird
+immer analysiert; `complete: false`, `objectsSkipped`), Antwort passt in eine Protokollzeile.

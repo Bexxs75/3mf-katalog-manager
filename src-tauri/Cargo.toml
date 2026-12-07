@@ -36,6 +36,7 @@ katalog-core = { path = "../crates/katalog-core", default-features = false }
 image-pack = { path = "../crates/image-pack" }
 # Talks to the model splitter add-on; the engine itself is a separate program.
 splitter-protocol = { path = "../crates/splitter-protocol" }
+splitter-session = { path = "../crates/splitter-session" }
 splitter-fit = { path = "../crates/splitter-fit" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }

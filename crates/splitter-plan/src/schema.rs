@@ -1,0 +1,174 @@
+//! The JSON Schema (draft 2020-12) of [`crate::AiPlan`], written by hand from the same limits the
+//! semantic check uses ([`crate::limits`]). A test walks every field of every plan variant and keeps
+//! this schema and the types in step, and a small validator in the tests checks sample plans
+//! against it. Rules that need the model (a plane must cross it, handles must be allowed) cannot
+//! be expressed in a schema; [`crate::validate`] makes them.
+use crate::limits as lim;
+use serde_json::{json, Map, Value};
+
+fn num(range: (f64, f64)) -> Value {
+    json!({"type": "number", "minimum": range.0, "maximum": range.1})
+}
+fn int(range: (u32, u32)) -> Value {
+    json!({"type": "integer", "minimum": range.0, "maximum": range.1})
+}
+fn choice(values: &[&str]) -> Value {
+    json!({"type": "string", "enum": values})
+}
+fn object(required: &[&str], properties: Value) -> Value {
+    json!({
+        "type": "object",
+        "required": required,
+        "properties": properties,
+        "additionalProperties": false
+    })
+}
+/// An object variant selected by a constant tag field.
+fn tagged(tag: &str, name: &str, required: &[&str], properties: Value) -> Value {
+    let mut properties = properties.as_object().cloned().unwrap_or_default();
+    properties.insert(tag.into(), json!({"const": name}));
+    let mut required: Vec<&str> = required.to_vec();
+    required.push(tag);
+    object(&required, Value::Object(properties))
+}
+fn handle() -> Value {
+    json!({
+        "type": "string",
+        "minLength": 1,
+        "maxLength": lim::MAX_HANDLE_CHARS,
+        "pattern": "^[A-Za-z0-9_-]+$"
+    })
+}
+fn text(max: usize) -> Value {
+    json!({"type": "string", "maxLength": max})
+}
+fn vec3() -> Value {
+    json!({"type": "array", "items": num(lim::COORD_MM), "minItems": 3, "maxItems": 3})
+}
+
+fn connector_choice() -> Value {
+    object(
+        &["shape", "peg", "sizeMm", "lengthMm", "clearanceMm", "count"],
+        json!({
+            "shape": choice(&["triangular_prism", "cylinder", "cuboid"]),
+            "peg": choice(&["partial", "body"]),
+            "sizeMm": num(lim::CONNECTOR_SIZE_MM),
+            "lengthMm": num(lim::CONNECTOR_LENGTH_MM),
+            "clearanceMm": num(lim::CONNECTOR_CLEARANCE_MM),
+            "count": {"oneOf": [
+                tagged("kind", "fixed", &["count"], json!({"count": int(lim::CONNECTOR_COUNT)})),
+                tagged("kind", "area", &["cm2"], json!({"cm2": num(lim::CONNECTOR_AREA_CM2)})),
+                tagged("kind", "coverage", &["percent"],
+                    json!({"percent": num(lim::CONNECTOR_COVERAGE_PERCENT)})),
+            ]},
+            "minWallMm": num(lim::CONNECTOR_MIN_WALL_MM),
+            "minSpacingMm": num(lim::CONNECTOR_MIN_SPACING_MM),
+        }),
+    )
+}
+
+fn plane() -> Value {
+    json!({"oneOf": [
+        tagged("kind", "axis", &["axis", "offsetMm"], json!({
+            "axis": choice(&["x", "y", "z"]),
+            "offsetMm": num(lim::COORD_MM),
+        })),
+        tagged("kind", "free", &["origin", "normal"], json!({
+            "origin": vec3(),
+            "normal": vec3(),
+        })),
+    ]})
+}
+
+fn steps() -> Value {
+    let one_of = vec![
+        tagged(
+            "op",
+            "cut",
+            &["planes", "cap", "separatePieces"],
+            json!({
+                "planes": {"type": "array", "items": plane(), "minItems": 1,
+                    "maxItems": lim::MAX_PLANES_PER_CUT},
+                "cap": {"type": "boolean"},
+                "separatePieces": {"type": "boolean"},
+            }),
+        ),
+        tagged(
+            "op",
+            "fit",
+            &[],
+            json!({
+                "orientation": choice(&["fixed", "free"]),
+                "cutDirections": choice(&["axis_aligned", "arbitrary"]),
+                "bedRotation": choice(&["axis_only", "free"]),
+                "minWallMm": num(lim::MIN_WALL_MM),
+                "minPartMm": num(lim::MIN_PART_MM),
+                "maxParts": int(lim::MAX_PARTS),
+                "partGapMm": num(lim::PART_GAP_MM),
+                "connectors": connector_choice(),
+            }),
+        ),
+        tagged(
+            "op",
+            "connectors",
+            &["run", "connectors"],
+            json!({"run": handle(), "connectors": connector_choice()}),
+        ),
+        tagged(
+            "op",
+            "repair",
+            &["holeFill", "intersections"],
+            json!({
+                "objectId": {"type": "integer", "minimum": 0},
+                "holeFill": choice(&["none", "small", "all"]),
+                "intersections": choice(&["keep", "union", "voxel", "union_then_voxel"]),
+                "minPartVolumeMm3": num(lim::REPAIR_MIN_PART_VOLUME_MM3),
+            }),
+        ),
+        tagged(
+            "op",
+            "color_split",
+            &["method", "selection"],
+            json!({
+                "method": choice(&["patch", "interlock", "layer"]),
+                "selection": {"oneOf": [
+                    tagged("kind", "all", &[], json!({})),
+                    tagged("kind", "color", &["filament"], json!({"filament": int(lim::FILAMENT)})),
+                ]},
+                "inlayDepthMm": num(lim::INLAY_DEPTH_MM),
+                "keyDepthMm": num(lim::KEY_DEPTH_MM),
+                "keyClearanceMm": num(lim::KEY_CLEARANCE_MM),
+                "layerDepthMm": num(lim::LAYER_DEPTH_MM),
+                "minWallMm": num(lim::LAYER_MIN_WALL_MM),
+                "mergeBelowMm2": num(lim::MERGE_BELOW_MM2),
+                "connection": choice(&["auto", "pegs", "rebate", "ribs", "none"]),
+            }),
+        ),
+    ];
+    json!({"type": "array", "minItems": 1, "maxItems": lim::MAX_STEPS, "items": {"oneOf": one_of}})
+}
+
+/// The schema of a plan as the JSON an AI has to produce. Values are the plan's own bounds.
+pub fn plan_schema() -> Value {
+    let mut root = Map::new();
+    root.insert(
+        "$schema".into(),
+        json!("https://json-schema.org/draft/2020-12/schema"),
+    );
+    root.insert("title".into(), json!("Splitter AI plan"));
+    let body = object(
+        &["schemaVersion", "model", "steps"],
+        json!({
+            "schemaVersion": {"const": crate::PLAN_SCHEMA_VERSION},
+            "model": handle(),
+            "printer": handle(),
+            "title": text(lim::MAX_TITLE_CHARS),
+            "rationale": text(lim::MAX_RATIONALE_CHARS),
+            "steps": steps(),
+        }),
+    );
+    if let Value::Object(body) = body {
+        root.extend(body);
+    }
+    Value::Object(root)
+}

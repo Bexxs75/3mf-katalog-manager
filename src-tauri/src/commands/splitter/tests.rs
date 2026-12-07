@@ -230,30 +230,55 @@ fn planes_are_checked_before_anything_starts() {
     .is_err());
 }
 
+/// Stores a session in `dir` the way a finished job does.
+fn stored(state: &SplitterState, dir: PathBuf, file_id: i64) -> String {
+    let reservation = state.reserve().unwrap();
+    let id = reservation.id().to_string();
+    std::fs::create_dir_all(&dir).unwrap();
+    reservation.commit(Session {
+        dir,
+        file_id,
+        parts: vec![part("part-01.stl")],
+        generation: state.generation(),
+    });
+    id
+}
+
+/// Stores a session the way the window's job does: committed with the window's lease.
+fn shown(state: &SplitterState, dir: PathBuf, generation: u64) -> CmdResult<String> {
+    let reservation = state.reserve().unwrap();
+    let id = reservation.id().to_string();
+    std::fs::create_dir_all(&dir).unwrap();
+    state
+        .commit_for_window(
+            reservation,
+            Session {
+                dir,
+                file_id: 1,
+                parts: vec![part("part-01.stl")],
+                generation,
+            },
+        )
+        .map(|()| id)
+}
+
 #[test]
 fn sessions_are_found_by_id_and_old_ones_are_deleted() {
     let dir = TempDir::new("sessions");
     let state = SplitterState::default();
-    let mut ids = Vec::new();
-    for n in 0..3 {
-        let id = state.new_session_id();
-        let session_dir = dir.0.join(format!("s{n}"));
-        std::fs::create_dir_all(&session_dir).unwrap();
-        state.store(
-            id.clone(),
-            Session {
-                dir: session_dir,
-                file_id: n,
-                parts: vec![part("part-01.stl")],
-            },
-        );
-        ids.push(id);
-    }
+    let ids: Vec<String> = (0..3)
+        .map(|n| stored(&state, dir.0.join(format!("s{n}")), n))
+        .collect();
     assert_eq!(
         ids.iter().collect::<HashSet<_>>().len(),
         3,
         "ids are unique"
     );
+    for id in &ids {
+        let named = serde_json::json!(format!("session:{id}/a.3mf"));
+        assert_eq!(id.len(), 32);
+        assert_eq!(ops::session_refs(&named), [id.as_str()], "a plain name");
+    }
     assert!(
         !dir.0.join("s0").exists(),
         "only the newest sessions are kept"
@@ -264,17 +289,13 @@ fn sessions_are_found_by_id_and_old_ones_are_deleted() {
     );
     assert_eq!(state.with_session(&ids[2], |s| Ok(s.file_id)).unwrap(), 2);
     let session = state
-        .sessions
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|(k, _)| k == &ids[2])
-        .map(|(_, s)| s.parts.clone())
+        .with_session(&ids[2], |s| Ok(s.parts.clone()))
         .unwrap();
     let selected = Session {
         dir: dir.0.clone(),
         file_id: 0,
         parts: session,
+        generation: 0,
     };
     assert_eq!(
         selected_parts(&selected, &[]).unwrap_err().message,
@@ -287,6 +308,284 @@ fn sessions_are_found_by_id_and_old_ones_are_deleted() {
     state.discard(&ids[2]);
     assert!(!dir.0.join("s2").exists());
     assert!(state.with_session(&ids[2], |_| Ok(())).is_err());
+}
+
+#[test]
+fn a_session_being_saved_survives_new_results_and_a_discard() {
+    let dir = TempDir::new("pinned");
+    let state = SplitterState::default();
+    let saved = stored(&state, dir.0.join("saved"), 1);
+    let save = state.pin(&saved, PinKind::Save).unwrap();
+    for n in 0..3 {
+        stored(&state, dir.0.join(format!("new{n}")), 2);
+    }
+    state.discard(&saved);
+    assert!(dir.0.join("saved").is_dir(), "the save still reads it");
+    assert_eq!(
+        state.pin(&saved, PinKind::Read).err().unwrap().message,
+        "splitterSessionGone",
+        "a discarded session cannot be opened again"
+    );
+    drop(save);
+    assert!(!dir.0.join("saved").exists(), "deleted after the save");
+    assert!(
+        !dir.0.join("new0").exists(),
+        "older unpinned results are evicted as before"
+    );
+    assert!(dir.0.join("new1").is_dir() && dir.0.join("new2").is_dir());
+}
+
+#[test]
+fn all_results_in_use_is_reported_not_deleted() {
+    let dir = TempDir::new("full");
+    let state = SplitterState::default();
+    let pins: Vec<_> = (0..8)
+        .map(|n| {
+            let id = stored(&state, dir.0.join(format!("s{n}")), n);
+            state.pin(&id, PinKind::Proposal).unwrap()
+        })
+        .collect();
+    assert_eq!(
+        state.reserve().err().unwrap().message,
+        "splitterSessionsPinned"
+    );
+    assert!((0..8).all(|n| dir.0.join(format!("s{n}")).is_dir()));
+    drop(pins);
+    assert!(state.reserve().is_ok());
+}
+
+#[test]
+fn the_window_runs_one_job_and_its_cancel_reaches_only_that_job() {
+    let state = SplitterState::default();
+    let job = state.begin_job().unwrap();
+    assert_eq!(state.begin_job().err().unwrap().message, "splitterBusy");
+    let other = state.jobs.begin(Owner::Bridge(1));
+    let flag = job.token().flag();
+    state.cancel_window_jobs();
+    assert!(flag.load(Ordering::SeqCst));
+    assert!(!other.token().is_cancelled());
+    drop(job);
+    let next = state.begin_job().unwrap();
+    assert!(!next.token().is_cancelled(), "a new job starts uncancelled");
+}
+
+#[test]
+fn a_catalog_reset_moves_the_generation_on() {
+    let state = SplitterState::default();
+    let before = state.generation.current();
+    let job = state.begin_job().unwrap();
+    state.catalog_changed();
+    assert_eq!(state.generation.current(), before + 1);
+    assert!(
+        job.token().is_cancelled(),
+        "a job for the old catalog is cancelled"
+    );
+    assert_eq!(
+        state.check_generation(before).unwrap_err().message,
+        "splitterCatalogChanged"
+    );
+    assert!(state.check_generation(before + 1).is_ok());
+}
+
+#[test]
+fn a_result_of_a_job_from_the_previous_catalog_is_thrown_away() {
+    let dir = TempDir::new("stale-result");
+    let state = SplitterState::default();
+    let started = state.generation();
+    state.catalog_changed();
+    let error = shown(&state, dir.0.join("late"), started).unwrap_err();
+    assert_eq!(error.message, "splitterCatalogChanged");
+    assert!(!dir.0.join("late").exists(), "its files are deleted");
+    assert!(state.sessions.is_empty());
+    assert!(state.reserve().is_ok(), "its place is free again");
+}
+
+#[test]
+fn the_source_of_connector_variants_stays_while_the_window_names_it() {
+    // KI-003: cut A is the source; the window then shows connector variants B and C of it. With
+    // only the eviction policy, B and C (two newer unpinned sessions) evicted A.
+    let dir = TempDir::new("leases");
+    let state = SplitterState::default();
+    let g = state.generation();
+    let a = shown(&state, dir.0.join("a"), g).unwrap();
+    state.keep_window(std::slice::from_ref(&a)).unwrap();
+    let b = shown(&state, dir.0.join("b"), g).unwrap();
+    state.keep_window(&[b.clone(), a.clone()]).unwrap();
+    let c = shown(&state, dir.0.join("c"), g).unwrap();
+    state.keep_window(&[c.clone(), a.clone()]).unwrap();
+    assert_eq!(
+        state.sessions.pins(&b, PinKind::Preview),
+        Some(0),
+        "B is no longer named: its lease is gone"
+    );
+    // Bridge results arriving meanwhile do not evict what the window shows either.
+    for n in 0..3 {
+        stored(&state, dir.0.join(format!("bridge{n}")), 2);
+    }
+    assert!(dir.0.join("a").is_dir(), "the source is still there");
+    assert!(dir.0.join("c").is_dir(), "the shown variant is still there");
+    assert!(
+        state.pin(&a, PinKind::Job).is_ok(),
+        "a new connector request on A can pin it"
+    );
+    assert_eq!(state.sessions.pins(&a, PinKind::Preview), Some(1));
+    assert!(!state.sessions.contains(&b), "B was evictable and went first");
+    // The window closes: every lease goes, the sessions are evictable (or discarded) again.
+    state.keep_window(&[]).unwrap();
+    assert!(state.leases().is_empty());
+    // A and C are the oldest of four unpinned sessions now: evicted as before (two stay).
+    assert!(!state.sessions.contains(&a) && !state.sessions.contains(&c));
+    assert!(!dir.0.join("a").exists() && !dir.0.join("c").exists());
+    assert_eq!(state.sessions.len(), 2);
+}
+
+#[test]
+fn a_discard_releases_the_window_lease_and_deletes_at_once() {
+    let dir = TempDir::new("lease-discard");
+    let state = SplitterState::default();
+    let a = shown(&state, dir.0.join("a"), state.generation()).unwrap();
+    assert_eq!(state.sessions.pins(&a, PinKind::Preview), Some(1));
+    state.discard(&a);
+    assert!(!dir.0.join("a").exists(), "not deferred by its own lease");
+    // Gone sessions and unknown ids are skipped; too many names are refused.
+    assert!(state.keep_window(&[a.clone(), "unknown".into()]).is_ok());
+    assert!(state.leases().is_empty());
+    let many: Vec<String> = (0..=MAX_WINDOW_LEASES).map(|n| n.to_string()).collect();
+    assert_eq!(
+        state.keep_window(&many).unwrap_err().message,
+        "reqInvalidArguments"
+    );
+}
+
+#[test]
+fn a_session_lease_can_be_taken_again_after_a_release() {
+    // The window may name a session again (it got the answer late); it is leased once more.
+    let dir = TempDir::new("lease-again");
+    let state = SplitterState::default();
+    let a = shown(&state, dir.0.join("a"), state.generation()).unwrap();
+    state.keep_window(&[]).unwrap();
+    state.keep_window(std::slice::from_ref(&a)).unwrap();
+    state.keep_window(std::slice::from_ref(&a)).unwrap();
+    assert_eq!(state.sessions.pins(&a, PinKind::Preview), Some(1), "one lease, not two");
+}
+
+#[test]
+fn a_job_reads_its_own_copy_of_the_model() {
+    let dir = TempDir::new("job-input");
+    let stl = dir.0.join("cube.stl");
+    cube_stl(&stl);
+    let original = std::fs::read(&stl).unwrap();
+    let job = JobDir::create(&dir.0.join("jobs")).unwrap();
+    let input = job_input(&stl, job.path()).unwrap();
+    assert_ne!(input, stl, "a copy, not the original");
+    assert!(input.starts_with(job.path()));
+    assert!(has_extension(&input, "stl"), "the engine sees the format");
+    // A save of the original after the copy does not reach the job.
+    std::fs::write(&stl, b"solid other\nendsolid other\n").unwrap();
+    assert_eq!(std::fs::read(&input).unwrap(), original);
+    // Once per job: the same folder cannot get a second copy.
+    assert_eq!(
+        job_input(&stl, job.path()).unwrap_err().message,
+        "splitterSourceUnreadable"
+    );
+    assert_eq!(std::fs::read(&input).unwrap(), original, "the first copy is kept");
+    let folder = job.path().to_path_buf();
+    drop(job);
+    assert!(!folder.exists(), "the copy ends with the job");
+}
+
+#[test]
+fn concurrent_saves_never_import_into_a_replaced_catalog() {
+    // KI-002: a save takes a share of the catalog, checks the generation of its session and then
+    // imports and links; a restore takes the catalog exclusively and moves the generation on.
+    // Whatever the interleaving, nothing is imported into a catalog other than the session's own.
+    use katalog_core::import::CatalogGate;
+    use std::sync::{Arc, Barrier, Mutex};
+    for _round in 0..50 {
+        let dir = TempDir::new("gate");
+        let state = Arc::new(SplitterState::default());
+        let gate = Arc::new(CatalogGate::default());
+        // What a "catalog" received: (generation of the catalog at import, generation of the session).
+        let imported = Arc::new(Mutex::new(Vec::<(u64, u64)>::new()));
+        // Shown in the window (leased), so none of the four is evicted by the others.
+        let ids: Vec<String> = (0..4)
+            .map(|n| shown(&state, dir.0.join(format!("s{n}")), 0).unwrap())
+            .collect();
+        let start = Arc::new(Barrier::new(ids.len() + 1));
+        let savers: Vec<_> = ids
+            .iter()
+            .map(|id| {
+                let (state, gate, imported, start, id) = (
+                    Arc::clone(&state),
+                    Arc::clone(&gate),
+                    Arc::clone(&imported),
+                    Arc::clone(&start),
+                    id.clone(),
+                );
+                std::thread::spawn(move || -> CmdResult<()> {
+                    start.wait();
+                    let _share = gate.import();
+                    let session = state.pin(&id, PinKind::Save)?;
+                    state.check_generation(session.generation)?;
+                    std::thread::yield_now();
+                    // "import and link": the catalog is the one of this moment.
+                    imported
+                        .lock()
+                        .unwrap()
+                        .push((state.generation(), session.generation));
+                    Ok(())
+                })
+            })
+            .collect();
+        let restorer = {
+            let (state, gate, start) = (Arc::clone(&state), Arc::clone(&gate), Arc::clone(&start));
+            std::thread::spawn(move || {
+                start.wait();
+                // As import_catalog: refused while a save holds a share, otherwise exclusive.
+                loop {
+                    match gate.exclusive() {
+                        Ok(_exclusive) => {
+                            state.catalog_changed();
+                            return;
+                        }
+                        Err(e) => {
+                            assert_eq!(e.message, "importActive");
+                            std::thread::yield_now();
+                        }
+                    }
+                }
+            })
+        };
+        let outcomes: Vec<CmdResult<()>> = savers.into_iter().map(|t| t.join().unwrap()).collect();
+        restorer.join().unwrap();
+        let imported = imported.lock().unwrap();
+        assert!(
+            imported.iter().all(|(catalog, session)| catalog == session),
+            "imported into a replaced catalog: {imported:?}"
+        );
+        assert_eq!(
+            imported.len()
+                + outcomes
+                    .iter()
+                    .filter(|o| o
+                        .as_ref()
+                        .is_err_and(|e| e.message == "splitterCatalogChanged"))
+                    .count(),
+            ids.len(),
+            "every save either imported in its own catalog or was refused as stale"
+        );
+        assert_eq!(state.generation(), 1);
+    }
+}
+
+#[test]
+fn session_references_are_collected_once_and_only_plain() {
+    let args = serde_json::json!({
+        "parts": [{"file": "session:abc/p1.3mf"}, {"file": "session:abc/p2.3mf"}],
+        "other": "session:def/x.3mf",
+        "bad": ["session:../x/y.3mf", "session:noslash", "plain"],
+    });
+    assert_eq!(ops::session_refs(&args), ["abc", "def"]);
 }
 
 #[test]
@@ -1170,6 +1469,7 @@ mod figures {
         let one = run_cut_figures(
             program,
             &model,
+            &dir.0.join("jobs"),
             &dir.0.join("one"),
             planes,
             true,

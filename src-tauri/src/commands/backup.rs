@@ -213,6 +213,15 @@ pub async fn import_catalog(
     let settings_dir = state.db_path.parent().map(PathBuf::from);
     let replace_result = replace_catalog_db(&state, &tmp_db_path);
     let _ = std::fs::remove_file(&tmp_db_path);
+    // The live database was swapped (even a failed swap went through a placeholder): sessions,
+    // handles and approvals of the splitter belong to the catalog before. Still under the
+    // exclusive share, so no splitter save is between its check and its import.
+    {
+        use tauri::Manager;
+        if let Some(splitter) = app.try_state::<crate::commands::SplitterState>() {
+            splitter.catalog_changed();
+        }
+    }
     replace_result?;
 
     let restore_json = settings_json.clone();

@@ -40,6 +40,8 @@ pub mod simplify_mesh;
 pub use simplify_mesh::*;
 pub mod add_connectors;
 pub use add_connectors::*;
+pub mod describe_model;
+pub use describe_model::*;
 pub mod objects;
 pub use objects::*;
 
@@ -114,6 +116,10 @@ pub mod cmd {
     /// operation can work on single figures. Together with [`LIST_OBJECTS`] it tells the catalog
     /// that it may offer the choice of figures.
     pub const SELECT_OBJECTS: &str = "select_objects";
+    /// Read-only summary of a model for deciding where to cut ([`super::DescribeModelArgs`]):
+    /// sizes in world coordinates, bodies, filaments, health, fit to a target bed and
+    /// deterministic cut plane suggestions. Writes nothing; has a size and time limit.
+    pub const DESCRIBE_MODEL: &str = "describe_model";
     pub const DEBUG_WAIT: &str = "debug.wait";
     pub const DEBUG_CRASH: &str = "debug.crash";
     pub const DEBUG_GARBAGE: &str = "debug.garbage";

@@ -541,11 +541,15 @@ pub(crate) fn split(
         }
     }
     let (depth, play) = (args.key_depth_mm, args.key_clearance_mm);
-    if !depth.is_finite() || !(0.4..=20.0).contains(&depth) {
-        return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_key_depth"));
-    }
-    if !play.is_finite() || !(0.0..=1.0).contains(&play) || play >= depth {
-        return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_key_clearance"));
+    // The same rule the AI plan check applies (splitter_protocol::check_key).
+    match check_key(depth, play) {
+        Ok(()) => {}
+        Err(KeyIssue::Depth) => {
+            return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_key_depth"))
+        }
+        Err(KeyIssue::Clearance) => {
+            return Err(EngineError::new(ErrorKind::BadRequest).detail("invalid_key_clearance"))
+        }
     }
     let method = match args.method.as_str() {
         "patch" => cs::CutMethod::Patch,

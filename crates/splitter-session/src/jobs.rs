@@ -1,0 +1,240 @@
+//! Running jobs and their cancellation. Every job gets its own [`CancelToken`]; the engine request
+//! of that job watches exactly this token (the line protocol cancels by request id, and each job
+//! runs its own engine process), so cancelling one job never stops another.
+use crate::{lock, random_token};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// Who started a job. The window has one job at a time (as before); a later bridge connection
+/// gets its own owner, so its jobs neither block nor cancel the window's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Owner {
+    Ui,
+    Bridge(u64),
+}
+
+/// Cancellation of one job. Clones share the flag.
+#[derive(Debug, Clone, Default)]
+pub struct CancelToken(Arc<AtomicBool>);
+
+impl CancelToken {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+    /// The flag itself, as the engine client's request options take it.
+    pub fn flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.0)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct JobId(u64);
+
+/// The owner already runs a job and may run only one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Busy;
+
+#[derive(Default)]
+struct Jobs {
+    next: u64,
+    running: HashMap<JobId, (Owner, CancelToken)>,
+}
+
+#[derive(Default, Clone)]
+pub struct JobRegistry {
+    inner: Arc<Mutex<Jobs>>,
+}
+
+impl JobRegistry {
+    /// Starts a job of `owner` unless that owner already runs one.
+    pub fn begin_exclusive(&self, owner: Owner) -> Result<JobGuard, Busy> {
+        self.start(owner, true)
+    }
+
+    /// Starts a job of `owner` next to its other jobs.
+    pub fn begin(&self, owner: Owner) -> JobGuard {
+        match self.start(owner, false) {
+            Ok(job) => job,
+            Err(Busy) => unreachable!("only exclusive starts are refused"),
+        }
+    }
+
+    fn start(&self, owner: Owner, exclusive: bool) -> Result<JobGuard, Busy> {
+        let mut jobs = lock(&self.inner);
+        if exclusive && jobs.running.values().any(|(o, _)| *o == owner) {
+            return Err(Busy);
+        }
+        jobs.next += 1;
+        let id = JobId(jobs.next);
+        let token = CancelToken::default();
+        jobs.running.insert(id, (owner, token.clone()));
+        Ok(JobGuard {
+            jobs: Arc::clone(&self.inner),
+            id,
+            token,
+        })
+    }
+
+    /// Cancels this one job; false when it is not running (any more).
+    pub fn cancel(&self, id: JobId) -> bool {
+        let jobs = lock(&self.inner);
+        jobs.running.get(&id).map(|(_, t)| t.cancel()).is_some()
+    }
+
+    /// Cancels every running job of `owner` (the window's cancel button); returns how many.
+    pub fn cancel_owner(&self, owner: Owner) -> usize {
+        let jobs = lock(&self.inner);
+        jobs.running
+            .values()
+            .filter(|(o, _)| *o == owner)
+            .map(|(_, t)| t.cancel())
+            .count()
+    }
+
+    /// Cancels every running job (the catalog they work for was replaced); returns how many.
+    pub fn cancel_all(&self) -> usize {
+        let jobs = lock(&self.inner);
+        jobs.running.values().map(|(_, t)| t.cancel()).count()
+    }
+
+    pub fn running(&self) -> usize {
+        lock(&self.inner).running.len()
+    }
+}
+
+/// A folder of one job's own (the immutable copy of its input lives there): made new below
+/// `parent` with a random name, never an existing folder, and removed with everything in it when
+/// dropped, that is when the job ends, however it ends.
+pub struct JobDir {
+    path: PathBuf,
+}
+
+impl JobDir {
+    pub fn create(parent: &Path) -> std::io::Result<Self> {
+        std::fs::create_dir_all(parent)?;
+        let name = random_token().map_err(std::io::Error::other)?;
+        let path = parent.join(name);
+        // create_dir, not create_dir_all: an existing folder is never adopted (and later deleted).
+        std::fs::create_dir(&path)?;
+        Ok(Self { path })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl std::fmt::Debug for JobDir {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JobDir")
+    }
+}
+
+impl Drop for JobDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// A running job; it ends when the guard is dropped, however the job ends.
+pub struct JobGuard {
+    jobs: Arc<Mutex<Jobs>>,
+    id: JobId,
+    token: CancelToken,
+}
+
+impl JobGuard {
+    pub fn id(&self) -> JobId {
+        self.id
+    }
+    pub fn token(&self) -> &CancelToken {
+        &self.token
+    }
+}
+
+impl Drop for JobGuard {
+    fn drop(&mut self) {
+        lock(&self.jobs).running.remove(&self.id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_window_job_at_a_time_and_free_again_after_the_end() {
+        let jobs = JobRegistry::default();
+        let first = jobs.begin_exclusive(Owner::Ui).unwrap();
+        assert_eq!(jobs.begin_exclusive(Owner::Ui).err(), Some(Busy));
+        let bridge = jobs.begin_exclusive(Owner::Bridge(1)).unwrap();
+        assert_eq!(jobs.running(), 2);
+        drop(first);
+        assert!(jobs.begin_exclusive(Owner::Ui).is_ok());
+        drop(bridge);
+    }
+
+    #[test]
+    fn cancel_hits_only_the_named_job_and_ended_jobs_are_unknown() {
+        let jobs = JobRegistry::default();
+        let a = jobs.begin(Owner::Bridge(1));
+        let b = jobs.begin(Owner::Bridge(1));
+        let ui = jobs.begin_exclusive(Owner::Ui).unwrap();
+        assert!(jobs.cancel(a.id()));
+        assert!(a.token().is_cancelled());
+        assert!(!b.token().is_cancelled());
+        assert!(!ui.token().is_cancelled());
+        assert_eq!(jobs.cancel_owner(Owner::Ui), 1);
+        assert!(ui.token().is_cancelled());
+        assert!(!b.token().is_cancelled());
+        let id = a.id();
+        drop(a);
+        assert!(!jobs.cancel(id));
+    }
+
+    #[test]
+    fn a_job_folder_is_new_and_goes_away_with_the_job() {
+        let parent = std::env::temp_dir().join(format!(
+            "splitter-session-jobdir-{}",
+            random_token().unwrap()
+        ));
+        let a = JobDir::create(&parent).unwrap();
+        let b = JobDir::create(&parent).unwrap();
+        assert_ne!(a.path(), b.path());
+        assert!(a.path().is_dir() && a.path().starts_with(&parent));
+        std::fs::write(a.path().join("input-0.3mf"), b"copy").unwrap();
+        let kept = a.path().to_path_buf();
+        drop(a);
+        assert!(!kept.exists(), "removed with its content");
+        assert!(b.path().is_dir(), "the other job's folder stays");
+        drop(b);
+        assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0);
+        std::fs::remove_dir(&parent).unwrap();
+    }
+
+    #[test]
+    fn cancel_all_reaches_every_owner() {
+        let jobs = JobRegistry::default();
+        let ui = jobs.begin_exclusive(Owner::Ui).unwrap();
+        let bridge = jobs.begin(Owner::Bridge(3));
+        assert_eq!(jobs.cancel_all(), 2);
+        assert!(ui.token().is_cancelled() && bridge.token().is_cancelled());
+    }
+
+    #[test]
+    fn a_new_job_starts_uncancelled_even_after_a_cancel_of_the_previous_one() {
+        // The old global flag had to be reset at every start; a fresh token needs no reset.
+        let jobs = JobRegistry::default();
+        let first = jobs.begin_exclusive(Owner::Ui).unwrap();
+        jobs.cancel_owner(Owner::Ui);
+        drop(first);
+        let second = jobs.begin_exclusive(Owner::Ui).unwrap();
+        assert!(!second.token().is_cancelled());
+        assert!(!second.token().flag().load(Ordering::SeqCst));
+    }
+}

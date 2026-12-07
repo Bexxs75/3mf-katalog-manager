@@ -47,6 +47,32 @@ fn plain_name(name: &str) -> bool {
         && !name.starts_with('.')
 }
 
+/// The sessions the arguments name as `session:<id>/<file>`, each once (the run pins them).
+pub(crate) fn session_refs(value: &Value) -> Vec<String> {
+    fn collect(value: &Value, ids: &mut Vec<String>) {
+        match value {
+            Value::String(text) => {
+                if let Some((id, _)) = text
+                    .strip_prefix("session:")
+                    .and_then(|rest| rest.split_once('/'))
+                {
+                    if plain_name(id) {
+                        ids.push(id.to_string());
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|v| collect(v, ids)),
+            Value::Object(map) => map.values().for_each(|v| collect(v, ids)),
+            _ => {}
+        }
+    }
+    let mut ids = Vec::new();
+    collect(value, &mut ids);
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 /// Replaces every string `session:<id>/<file>` by the absolute path of that file in
 /// the output folder of the session `<id>`. Anything else is an error: the interface
 /// can only name files the engine wrote itself.
@@ -106,7 +132,8 @@ pub(crate) fn engine_args(
         if map.get(key).is_some_and(|v| {
             v.as_str().is_some_and(|s| {
                 !s.starts_with("session:")
-                    && !(key == "input" && sessions.is_some_and(|root| Path::new(s).starts_with(root)))
+                    && !(key == "input"
+                        && sessions.is_some_and(|root| Path::new(s).starts_with(root)))
             })
         }) {
             return Err(CmdError::coded(ErrorCode::ReqInvalidArguments));
@@ -271,4 +298,86 @@ pub(crate) fn printer_spec(conn: &Connection, printer_id: &str) -> CmdResult<Val
         CmdError::coded(ErrorCode::ReqInvalidArguments)
     })?;
     serde_json::to_value(spec).map_err(|e| CmdError::from(e.to_string()))
+}
+
+/// The catalog printer as the engine's typed `describe_model` target: the same bed shape, size,
+/// margin and keep-out zones `printer_spec` gives the fit planner (it is built from that spec).
+pub(crate) fn target_bed(
+    conn: &Connection,
+    printer_id: &str,
+    margin_mm: Option<f64>,
+) -> CmdResult<splitter_protocol::TargetBed> {
+    let spec: splitter_fit::PrinterSpec = serde_json::from_value(printer_spec(conn, printer_id)?)
+        .map_err(|e| CmdError::from(e.to_string()))?;
+    Ok(target_from_spec(&spec, margin_mm))
+}
+
+pub(crate) fn target_from_spec(
+    spec: &splitter_fit::PrinterSpec,
+    margin_mm: Option<f64>,
+) -> splitter_protocol::TargetBed {
+    use splitter_protocol::{TargetBed, TargetBedShape};
+    TargetBed {
+        bed: match spec.bed {
+            splitter_fit::BedShape::Rect { width, depth } => TargetBedShape::Rect {
+                width_mm: width,
+                depth_mm: depth,
+            },
+            splitter_fit::BedShape::Circle { diameter } => TargetBedShape::Circle {
+                diameter_mm: diameter,
+            },
+        },
+        height_mm: spec.height,
+        margin_mm: Some(margin_mm.unwrap_or(spec.margin)),
+        keep_outs: spec.keep_outs.iter().map(|k| k.outline.clone()).collect(),
+    }
+}
+
+/// Read-only summary of the model file for "where to split" ([`cmd::DESCRIBE_MODEL`]), optionally
+/// against a target bed. Writes nothing.
+pub(crate) fn describe_model(
+    program: &Path,
+    input: &Path,
+    target: Option<splitter_protocol::TargetBed>,
+    cancel: &AtomicBool,
+) -> CmdResult<splitter_protocol::DescribeModelResult> {
+    let args = json!(splitter_protocol::DescribeModelArgs {
+        input: input.to_string_lossy().into_owned(),
+        object_id: None,
+        target,
+        time_limit_ms: None,
+    });
+    let answer = run_request(program, cmd::DESCRIBE_MODEL, args, cancel, &mut |_| {})?;
+    serde_json::from_value(answer)
+        .map_err(|_| super::split_error(None, ClientError::Protocol(cmd::DESCRIBE_MODEL.into())))
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+    use splitter_fit::{BedShape, KeepOut, PrinterSpec};
+    use splitter_protocol::TargetBedShape;
+
+    #[test]
+    fn target_follows_the_printer_spec() {
+        let mut spec = PrinterSpec::rect("p", 256.0, 250.0, 240.0);
+        spec.keep_outs = vec![KeepOut::rect([0.0, 0.0], [10.0, 10.0])];
+        let target = target_from_spec(&spec, None);
+        assert_eq!(
+            target.bed,
+            TargetBedShape::Rect {
+                width_mm: 256.0,
+                depth_mm: 250.0
+            }
+        );
+        assert_eq!(
+            (target.height_mm, target.margin_mm),
+            (240.0, Some(PrinterSpec::DEFAULT_MARGIN))
+        );
+        assert_eq!(target.keep_outs, vec![spec.keep_outs[0].outline.clone()]);
+        spec.bed = BedShape::Circle { diameter: 200.0 };
+        let target = target_from_spec(&spec, Some(5.0));
+        assert_eq!(target.bed, TargetBedShape::Circle { diameter_mm: 200.0 });
+        assert_eq!(target.margin_mm, Some(5.0));
+    }
 }

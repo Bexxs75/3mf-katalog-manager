@@ -1,0 +1,18 @@
+[package]
+name = "splitter-plan"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+description = "Typed AI plan for the model splitter: strict schema, semantic checks and mapping to engine requests"
+publish = false
+
+# Like splitter-protocol this crate is deliberately small: it holds data types and checks only,
+# no geometry. The catalog and a later MCP bridge link it; the engine never sees a plan, only
+# the engine requests a validated plan is mapped to.
+[dependencies]
+splitter-protocol = { path = "../splitter-protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+splitter-fit = { path = "../splitter-fit" }

@@ -84,6 +84,35 @@ export interface SplitFigure {
 export const listSplitFigures = (fileId: string): Promise<SplitFigure[]> =>
   isWeb() ? Promise.resolve([]) : invoke<SplitFigure[]>('splitter_list_objects', { fileId });
 
+/** One filament of a model as the engine's `describe_model` reports it. */
+export interface DescribeFilament { filament: number; triangles: number; areaMm2: number; color?: string; name?: string }
+/** Which model axis points up in the best orientation: `z` as built (upright), `x`/`y` turned. Older engines leave it out. */
+export type DescribeAxis = 'x' | 'y' | 'z';
+export interface DescribeObjectFit { fits: boolean; overshootMm: number; bestUp?: DescribeAxis }
+export interface DescribeObject {
+  objectId: number; name?: string; plate?: number; triangles: number;
+  bboxMin: [number, number, number]; bboxMax: [number, number, number]; sizeMm: [number, number, number];
+  bodies: number; watertight: boolean; filaments: DescribeFilament[]; fit?: DescribeObjectFit;
+}
+export interface DescribeCutPlane { origin: [number, number, number]; normal: [number, number, number] }
+/** Evenly spaced planes of one object along one axis that cut it into bed-sized pieces. */
+export interface DescribeSuggestion { objectId: number; axis: DescribeAxis; extentMm: number; limitMm: number; planes: DescribeCutPlane[]; complete: boolean }
+export interface DescribeModelResult {
+  objectCount: number; complete: boolean; objectsSkipped: number; triangles: number;
+  sizeMm: [number, number, number]; bodies: number; watertight: boolean; filaments: DescribeFilament[];
+  /** Missing when no printer was given. */
+  fit?: { fitsAsIs: boolean; usableMm: [number, number, number]; notFitting: number[] };
+  suggestions: DescribeSuggestion[]; objects: DescribeObject[];
+}
+
+/**
+ * "Where to split": a read-only summary of the model and, with a printer, whether it fits the bed
+ * and which planes would cut it into bed-sized parts. Computed from the sizes alone, no AI. The margin
+ * is the printer's own unless given. Resolves to null where the engine does not run (web).
+ */
+export const describeSplitModel = (fileId: string, printerId?: string | null, marginMm?: number | null): Promise<DescribeModelResult | null> =>
+  isWeb() ? Promise.resolve(null) : invoke<DescribeModelResult>('splitter_describe_model', { fileId, printerId: printerId ?? null, marginMm: marginMm ?? null });
+
 /** Memory the computer has free in bytes; null where the app cannot tell (web, systems other than Linux). */
 export const getSplitterMemoryAvailable = (): Promise<number | null> =>
   isWeb() ? Promise.resolve(null) : invoke<number | null>('splitter_memory_available');
@@ -92,6 +121,10 @@ export const cancelSplit = (): Promise<void> => (isWeb() ? Promise.resolve() : i
 
 export const discardSplit = (sessionId: string): Promise<void> =>
   isWeb() ? Promise.resolve() : invoke<void>('splitter_discard', { sessionId });
+
+/** The results the window still shows or uses: they stay kept, every other result of the window may be evicted. */
+export const keepSplitSessions = (sessionIds: string[]): Promise<void> =>
+  isWeb() ? Promise.resolve() : invoke<void>('splitter_keep_sessions', { sessionIds });
 
 /** Where and under which names a save goes; the save dialog fills it in. */
 export interface SaveTarget {

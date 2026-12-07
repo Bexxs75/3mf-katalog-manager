@@ -20,7 +20,7 @@ import { fileResult, OperationStatus, SplitErrorText, useSplitOperation, type Te
 /** What the preview shows while the fit is planned: the plan, the connectors on it and the bed. */
 export interface FitPreview { result: FitResult; markers: ConnectorMarker[] | null; bed?: { width: number; depth: number; round: boolean } }
 
-export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { onPreview?: (preview: FitPreview | null) => void }) {
+export function FitPanel({ fileId, onResult, onBusy, onPreview, onPrinter }: ToolProps & { onPreview?: (preview: FitPreview | null) => void; onPrinter?: (printerId: string) => void }) {
   const t = useT();
   const num = useNumberFormat();
   const id = useId();
@@ -45,6 +45,10 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview }: ToolProps & { 
     listPrinters().then(rows => { if (current) { setPrinters(rows); setPrinterId(rows[0]?.id ?? ''); } }, e => { if (current) setLoadError(toAppError(e)); });
     return () => { current = false; };
   }, [attempt]);
+  // "Where to split?" checks the model against the printer picked here.
+  const onPrinterRef = useRef(onPrinter);
+  onPrinterRef.current = onPrinter;
+  useEffect(() => { if (printerId) onPrinterRef.current?.(printerId); }, [printerId]);
   const printer = printers?.find(p => p.id === printerId);
   const dimensions = !!printer && [printer.bedXMm, printer.bedYMm, printer.bedZMm].every(v => v !== null && Number.isFinite(v) && v > 0);
   const marginValid = Number.isFinite(margin) && margin >= 0 && margin <= 20 && Number.isFinite(partGap) && partGap >= 0 && partGap <= 50;
