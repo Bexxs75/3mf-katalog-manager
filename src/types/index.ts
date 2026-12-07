@@ -492,6 +492,8 @@ export interface Printer extends PrinterDetails {
   name: string;
   kind: PrinterKind;
   units: MaterialUnit[];
+  /** Own photo as a data URL; missing or null when none was chosen. */
+  image?: string | null;
 }
 
 export interface CatalogIssues {

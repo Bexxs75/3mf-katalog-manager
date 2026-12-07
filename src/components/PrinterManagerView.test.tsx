@@ -9,8 +9,10 @@ import type { PrinterLinkState } from '../hooks/usePrinterLink';
 import type { FilamentSpool, Printer, PrinterHistoryJob } from '../types';
 import { PrinterManagerView } from './PrinterManagerView';
 import { suggestUnitName } from './PrinterUnitsSection';
+import { preparePrinterImage } from '../lib/printerImage';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('../lib/printerImage', () => ({ preparePrinterImage: vi.fn().mockResolvedValue('QUJD') }));
 const details = { manufacturer: null, model: null, nozzleMm: null, bedXMm: null, bedYMm: null, bedZMm: null };
 const a: Printer = { ...details, id: '1', name: 'Qidi', kind: 'filament', units: [
   { id: 'u1', printerId: '1', name: 'AMS A', kind: 'bambu_ams', slotCount: 4, bambuAmsIndex: 0 },
@@ -42,6 +44,7 @@ beforeEach(() => {
       case 'update_printer_details': Object.assign(list.find(x => x.id === p.id)!, p.details); return;
       case 'rename_printer': list.find(x => x.id === p.printerId)!.name = p.name as string; return;
       case 'delete_printer': list = list.filter(x => x.id !== p.printerId); return 1;
+      case 'set_printer_image': list.find(x => x.id === p.printerId)!.image = p.imageBase64 ? `data:image/webp;base64,${p.imageBase64}` : null; return;
       case 'add_printer': { const next = { ...b, id: '3', name: p.name as string }; list.push(next); return next; }
       default: return;
     }
@@ -83,9 +86,14 @@ it('creates a printer from a template: fills name, details and default units', a
   fireEvent.change(listbox, { target: { value: within(listbox).getByRole('option', { name: 'K2 Plus' }).getAttribute('value') } });
   expect(within(dialog).getByLabelText('Name')).toHaveValue('Creality K2 Plus');
   fireEvent.submit(dialog.querySelector('form')!);
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('add_printer', { name: 'Creality K2 Plus', holderName: 'Spulenhalter', kind: 'filament' }));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('update_printer_details', expect.objectContaining({ id: '3', details: expect.objectContaining({ manufacturer: 'Creality', model: 'K2 Plus', nozzleMm: null }) })));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith('add_unit', { printerId: '3', kind: 'creality_cfs', name: 'CFS', slotCount: 4 }));
+  // One backend step: details and units travel with the printer, nothing is added afterwards.
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('add_printer', {
+    name: 'Creality K2 Plus', holderName: 'Spulenhalter', kind: 'filament',
+    details: expect.objectContaining({ manufacturer: 'Creality', model: 'K2 Plus', nozzleMm: null }),
+    units: [{ kind: 'creality_cfs', name: 'CFS', slotCount: 4 }],
+  }));
+  expect(invoke).not.toHaveBeenCalledWith('update_printer_details', expect.anything());
+  expect(invoke).not.toHaveBeenCalledWith('add_unit', expect.anything());
 });
 
 it('keeps a typed name when a template is chosen and shows a hint without matches', async () => {
@@ -625,4 +633,57 @@ it('offers no type choice for units outside the Bambu family', async () => {
   setup(); await screen.findByTitle('1 · PLA · Rot');
   fireEvent.click(within(units()).getAllByRole('button', { name: 'Bearbeiten' })[0]);
   expect(within(screen.getByRole('dialog')).queryByLabelText(/^Art/)).toBeNull();
+});
+
+it.each([['de', true], ['en', false]] as const)('shows where the chosen template comes from; the German note only in German (%s)', async (language, withNote) => {
+  localStorage.setItem('3mf-katalog-language', language);
+  list = []; setup();
+  fireEvent.click(await screen.findByRole('button', { name: language === 'de' ? '+ Ersten Drucker hinzufügen' : /Add first printer/ }));
+  const dialog = screen.getByRole('dialog');
+  expect(within(dialog).queryByTestId('template-info')).toBeNull();
+  fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'k2 plus' } });
+  const listbox = within(dialog).getByRole('listbox');
+  fireEvent.change(listbox, { target: { value: within(listbox).getByRole('option', { name: 'K2 Plus' }).getAttribute('value') } });
+  const info = within(dialog).getByTestId('template-info');
+  expect(within(info).getByRole('link', { name: 'creality.com' })).toBeInTheDocument();
+  expect(info).toHaveTextContent(language === 'de' ? 'Quelle: creality.com' : 'Source: creality.com');
+  if (withNote) expect(info).toHaveTextContent('Hinweis: '); else expect(info).not.toHaveTextContent('Note');
+});
+
+describe('printer photo', () => {
+  const photo = new File([new Uint8Array([1, 2, 3])], 'p.png', { type: 'image/png' });
+  it('shows the neutral symbol without a photo and no remove action', async () => {
+    setup(); await screen.findByTitle('1 · PLA · Rot');
+    expect(document.querySelectorAll('img')).toHaveLength(0);
+    expect(screen.getByRole('button', { name: 'Foto wählen…' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Bild entfernen' })).toBeNull();
+  });
+  it('stores the shrunken photo of the chosen file and shows it in the list and the header', async () => {
+    setup(); await screen.findByTitle('1 · PLA · Rot');
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [photo] } });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('set_printer_image', { printerId: '1', imageBase64: 'QUJD' }));
+    expect(preparePrinterImage).toHaveBeenCalledWith(photo);
+    await waitFor(() => expect(document.querySelectorAll('img')).toHaveLength(2));
+    expect(screen.getByRole('img', { name: 'Foto von Qidi' })).toHaveAttribute('src', 'data:image/webp;base64,QUJD');
+    expect(screen.getByRole('button', { name: 'Foto ändern…' })).toBeInTheDocument();
+  });
+  it('removes the photo in one confirmed step', async () => {
+    list[0].image = 'data:image/webp;base64,QUJD';
+    setup(); await screen.findByTitle('1 · PLA · Rot');
+    fireEvent.click(screen.getByRole('button', { name: 'Bild entfernen' }));
+    const dialog = screen.getByRole('dialog', { name: 'Bild von „Qidi“ entfernen?' });
+    fireEvent.submit(dialog.querySelector('form')!);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('set_printer_image', { printerId: '1', imageBase64: null }));
+    await waitFor(() => expect(document.querySelectorAll('img')).toHaveLength(0));
+    expect(screen.queryByRole('button', { name: 'Bild entfernen' })).toBeNull();
+  });
+  it('keeps the old photo and reports a refused file', async () => {
+    list[0].image = 'data:image/webp;base64,QUJD';
+    vi.mocked(preparePrinterImage).mockRejectedValueOnce({ message: 'imageUploadTooLarge', expected: true });
+    setup(); await screen.findByTitle('1 · PLA · Rot');
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [photo] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Maximal 5 MB');
+    expect(invoke).not.toHaveBeenCalledWith('set_printer_image', expect.anything());
+    expect(document.querySelectorAll('img')).toHaveLength(2);
+  });
 });

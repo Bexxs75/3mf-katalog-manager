@@ -21,7 +21,7 @@ function setup(language: string, device = printer) {
   const actions: PrintersState = {
     printers: [printer], error: null, refresh: vi.fn(), addPrinter: vi.fn(),
     renamePrinter: vi.fn(), updateDetails: vi.fn(), reorderPrinters: vi.fn(), deletePrinter: vi.fn(),
-    addUnit: vi.fn().mockResolvedValue(undefined), updateUnit: vi.fn(), deleteUnit: vi.fn(), reorderUnits: vi.fn(),
+    addUnit: vi.fn().mockResolvedValue(undefined), updateUnit: vi.fn(), deleteUnit: vi.fn(), reorderUnits: vi.fn(), setImage: vi.fn(),
   };
   render(<LanguageProvider><PrinterUnitsSection printer={device} spools={[]} actions={actions}
     onChanged={vi.fn()} onMaterial={vi.fn()} /></LanguageProvider>);

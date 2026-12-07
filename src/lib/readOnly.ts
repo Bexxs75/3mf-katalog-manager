@@ -94,6 +94,7 @@ export const WEB_WRITE_COMMANDS = [
   'add_printer',
   'rename_printer',
   'update_printer_details',
+  'set_printer_image',
   'reorder_printers',
   'delete_printer',
   'add_unit',

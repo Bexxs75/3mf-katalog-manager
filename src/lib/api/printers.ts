@@ -9,8 +9,20 @@ export function listPrinters() {
  * spool holder (1 slot), resin printers their resin vat. `holderName` is the
  * translated name of that unit.
  */
-export function addPrinter(name: string, holderName: string, kind: PrinterKind) {
-  return invoke<Printer>('add_printer', { name, holderName, kind });
+export interface NewPrinterSetup {
+  details?: PrinterDetails;
+  units?: { kind: UnitKind; name: string; slotCount: number | null }[];
+}
+/**
+ * `setup` (details and further units, e.g. from a template) is created in the same backend
+ * transaction as the printer: if any part is refused, nothing is created.
+ */
+export function addPrinter(name: string, holderName: string, kind: PrinterKind, setup?: NewPrinterSetup) {
+  return invoke<Printer>('add_printer', { name, holderName, kind, ...(setup?.details ? { details: setup.details } : {}), ...(setup?.units?.length ? { units: setup.units } : {}) });
+}
+/** `imageBase64` is a PNG, JPEG or WebP; `null` removes the printer's photo. */
+export function setPrinterImage(printerId: string, imageBase64: string | null) {
+  return invoke<void>('set_printer_image', { printerId, imageBase64 });
 }
 export function renamePrinter(printerId: string, name: string) {
   return invoke('rename_printer', { printerId, name });

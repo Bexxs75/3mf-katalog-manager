@@ -48,8 +48,9 @@ export function usePrinters() {
     printers,
     error,
     refresh,
-    addPrinter: (name: string, holderName: string, kind: PrinterKind) =>
-      run(printersApi.addPrinter(name, holderName, kind)),
+    addPrinter: (name: string, holderName: string, kind: PrinterKind, setup?: printersApi.NewPrinterSetup) =>
+      run(printersApi.addPrinter(name, holderName, kind, setup)),
+    setImage: (printerId: string, imageBase64: string | null) => run(printersApi.setPrinterImage(printerId, imageBase64)),
     renamePrinter: (printerId: string, name: string) => run(printersApi.renamePrinter(printerId, name)),
     updateDetails: (id: string, details: PrinterDetails) => run(printersApi.updatePrinterDetails(id, details)),
     reorderPrinters: (ids: string[]) => run(printersApi.reorderPrinters(ids)),

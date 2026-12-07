@@ -6,7 +6,11 @@ import { invoke } from '../lib/transport';
 import { useLanguage, useT, useFormatCount } from '../i18n/LanguageContext';
 import { toAppError, type AppError } from '../lib/errors';
 import { ErrorText } from '../diagnostics/ErrorText';
-import { listPrinterHistory } from '../lib/api/printers';
+import { listPrinterHistory, type NewPrinterSetup } from '../lib/api/printers';
+import { preparePrinterImage } from '../lib/printerImage';
+import { sourceHost } from '../lib/sourceHost';
+import { isSafeHttpUrl } from '../lib/safeUrl';
+import { ExternalLink } from './ExternalLink';
 import { parseDecimalInput } from '../lib/decimalInput';
 import type { FilamentSpool, Printer, PrinterDetails, PrinterHistoryJob, PrinterKind, PrinterNavigation } from '../types';
 import type { PrintersState } from '../hooks/usePrinters';
@@ -98,7 +102,7 @@ export function PrinterManagerView({ printers: state, printerLink, printerId, on
                     entries?.[index + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
                   }
                 }} onClick={() => { setSelected(p.id); setOpen(false); }}>
-                <Icon name={p.kind === 'resin' ? 'resin' : 'printer'} size={24} className="shrink-0 text-[var(--ink-2)]" />
+                <PrinterThumb printer={p} size={44} />
                 <span className="min-w-0 flex-1 max-[1023px]:group-data-[collapsed=true]:hidden">
                   <b className="block truncate">{p.name}</b>
                   <span className="flex flex-col items-start gap-1 mt-1 min-w-0"><PrinterStatusBadge status={status} />
@@ -151,15 +155,16 @@ function AddPrinter({ state, onClose, onAdded }: { state: PrintersState; onClose
   const kindLabel = (k: PrinterKind) => t(k === 'resin' ? 'pmTemplateCategoryResin' : 'pmTemplateCategoryFilament');
   return <PrinterManagerDialog title={t('pmAddPrinter')} onClose={onClose} submitLabel={t('printersAddPrinterButton')}
     onSubmit={async () => {
-      const p = await state.addPrinter(name.trim(), t(kind === 'resin' ? 'printersKindResinVat' : 'printersKindExternal'), kind);
-      if (template && template.kind === kind) {
-        await state.updateDetails(p.id, { manufacturer: template.manufacturer, model: templateModel(template), nozzleMm: null,
-          bedXMm: template.bedXMm, bedYMm: template.bedYMm, bedZMm: template.bedZMm, ...(template.bedShape ? { bedShape: template.bedShape } : {}) });
-        for (const unitKind of template.units) {
+      // Printer, details and units go to the backend in one step: a refused part creates nothing.
+      const setup: NewPrinterSetup | undefined = template && template.kind === kind ? {
+        details: { manufacturer: template.manufacturer, model: templateModel(template), nozzleMm: null,
+          bedXMm: template.bedXMm, bedYMm: template.bedYMm, bedZMm: template.bedZMm, ...(template.bedShape ? { bedShape: template.bedShape } : {}) },
+        units: template.units.flatMap(unitKind => {
           const unitTemplate = UNIT_TEMPLATES.find(u => u.kind === unitKind);
-          if (unitTemplate) await state.addUnit(p.id, unitKind, unitTemplate.defaultName, unitTemplate.slotCount);
-        }
-      }
+          return unitTemplate ? [{ kind: unitKind, name: unitTemplate.defaultName, slotCount: unitTemplate.slotCount }] : [];
+        }),
+      } : undefined;
+      const p = await state.addPrinter(name.trim(), t(kind === 'resin' ? 'printersKindResinVat' : 'printersKindExternal'), kind, setup);
       onAdded(p.id);
     }}>
     <div className="flex flex-col gap-1">
@@ -172,12 +177,36 @@ function AddPrinter({ state, onClose, onAdded }: { state: PrintersState; onClose
         </optgroup>)}
       </select>
       <span role="status" className="text-caption text-[var(--ink-3)]">{groups.length === 0 ? t('pmTemplateNoMatch') : t('pmTemplateHint')}</span>
+      {template && <TemplateInfo template={template} />}
     </div>
     <label>{t('pmName')}<input required maxLength={60} pattern=".*\S.*" className={pmField} value={name} onChange={e => setName(e.target.value)} /></label>
     {!locked && <SegmentedControl label={t('pmKind')} value={kind} onChange={k => { setKind(k); if (template && template.kind !== k) setTemplate(null); }} options={[
       { value: 'filament', label: t('spoolKindFilament') }, { value: 'resin', label: t('spoolKindResin') },
     ]} />}
   </PrinterManagerDialog>;
+}
+
+/** Where the values of the chosen template come from, and the remark of the check (written in German, so only shown in German). */
+function TemplateInfo({ template }: { template: PrinterTemplate }) {
+  const t = useT();
+  const { language } = useLanguage();
+  const host = sourceHost(template.source);
+  const note = language === 'de' ? template.note : null;
+  if (!template.source && !note) return null;
+  return <div data-testid="template-info" className="flex flex-col gap-0.5 text-caption text-[var(--ink-3)]">
+    {template.source && <span>{t('pmTemplateSource')}: {isSafeHttpUrl(template.source)
+      ? <ExternalLink url={template.source} label={host ?? template.source} title={template.source} className="text-[var(--accent)] hover:underline">{host ?? template.source}</ExternalLink>
+      : template.source}</span>}
+    {note && <span>{t('pmTemplateNote')}: {note}</span>}
+  </div>;
+}
+
+/** Own photo of a printer, or the neutral symbol of its kind. The photo is cropped to a square. */
+function PrinterThumb({ printer, size, alt = '' }: { printer: Printer; size: number; alt?: string }) {
+  const box = 'shrink-0 rounded-lg border border-[var(--line)] bg-[var(--panel)] overflow-hidden';
+  return printer.image
+    ? <img src={printer.image} alt={alt} width={size} height={size} style={{ width: size, height: size }} className={`${box} object-cover`} />
+    : <span aria-hidden="true" style={{ width: size, height: size }} className={`${box} grid place-items-center text-[var(--ink-2)]`}><Icon name={printer.kind === 'resin' ? 'resin' : 'printer'} size={size >= 64 ? 32 : 24} /></span>;
 }
 
 function PrinterDetail({ printer, state, link, onMaterial }: {
@@ -205,13 +234,14 @@ function PrinterDetail({ printer, state, link, onMaterial }: {
   return <div className="min-w-0 grid grid-cols-1 min-[1320px]:grid-cols-2 gap-4 items-start max-w-[1500px]">
     {error && <div role="alert" className="p-3 text-[var(--crit)] min-[1320px]:col-span-2"><ErrorText error={error} /></div>}
     <General printer={printer} state={state} header={<>
-      <div className="w-12 h-12 shrink-0 rounded-lg border border-[var(--line)] bg-[var(--panel)] grid place-items-center"><Icon name={printer.kind === 'resin' ? 'resin' : 'printer'} /></div>
+      <PrinterThumb printer={printer} size={printer.image ? 96 : 48} alt={t('pmImageAlt').replace('{name}', printer.name)} />
       <div className="flex-1 min-w-0"><h1 className="text-heading font-bold break-words">{printer.name}</h1>
         <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[var(--ink-2)]">
           <span>{t(printer.kind === 'resin' ? 'spoolKindResin' : 'spoolKindFilament')}</span>
           {connection && printer.kind !== 'resin' && <><span>{t('printerConnectionTypeMoonraker')}</span><span className="font-code text-small">{connection.address}</span></>}
           <PrinterStatusBadge status={printerStatus(printer, link.enabled, connection)} />
         </div>
+        <PrinterPhotoControls printer={printer} state={state} />
       </div>
     </>} deleteAction={<button type="button" className={`${pmButton} !border-transparent hover:bg-[var(--panel-2)] text-[var(--crit)] max-[639px]:w-full`} disabled={!canEdit || !spoolsReady} onClick={() => setDeleting(true)}>{t('pmDeletePrinter')}</button>} />
     <Card title={t('pmConnection')}>
@@ -305,4 +335,35 @@ function General({ printer, state, header, deleteAction }: { printer: Printer; s
   </form>
   </Card>
   </>;
+}
+
+/** Choose or remove the printer photo. Choosing replaces it at once; removing asks first, because the photo cannot be brought back. */
+function PrinterPhotoControls({ printer, state }: { printer: Printer; state: PrintersState }) {
+  const t = useT();
+  const canEdit = useCanEditMetadata();
+  const inputId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<AppError | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const choose = async (file: File | undefined) => {
+    if (!file || !canEditMetadata()) return;
+    setBusy(true); setError(null);
+    try { await state.setImage(printer.id, await preparePrinterImage(file)); }
+    catch (e) { setError(toAppError(e)); } finally { setBusy(false); }
+  };
+  return <div className="mt-2 flex flex-col items-start gap-1.5">
+    <div className="flex flex-wrap gap-2">
+      <input ref={input} id={inputId} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" tabIndex={-1} aria-hidden="true"
+        onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void choose(file); }} />
+      <button type="button" className={pmButton} disabled={!canEdit || busy} aria-describedby={`${inputId}-hint`} onClick={() => input.current?.click()}>{t(printer.image ? 'pmImageChange' : 'pmImageChoose')}</button>
+      {printer.image && <button type="button" className={`${pmButton} !border-transparent hover:bg-[var(--panel-2)]`} disabled={!canEdit || busy} onClick={() => setRemoving(true)}>{t('pmImageRemove')}</button>}
+    </div>
+    <span id={`${inputId}-hint`} className="text-caption text-[var(--ink-3)]">{t('pmImageHint')}</span>
+    {error && <div role="alert" className="text-[var(--crit)]"><ErrorText error={error} /></div>}
+    {canEdit && removing && <PrinterManagerDialog title={t('pmImageRemoveQuestion').replace('{name}', printer.name)} onClose={() => setRemoving(false)}
+      submitLabel={t('pmImageRemove')} onSubmit={() => state.setImage(printer.id, null)}>
+      <p>{t('pmImageRemoveBody')}</p>
+    </PrinterManagerDialog>}
+  </div>;
 }

@@ -723,6 +723,15 @@ export interface Translations {
   pmTemplateCategoryResin: string;
   pmTemplateNoMatch: string;
   pmTemplateHint: string;
+  pmTemplateSource: string;
+  pmTemplateNote: string;
+  pmImageChoose: string;
+  pmImageChange: string;
+  pmImageRemove: string;
+  pmImageRemoveQuestion: string;
+  pmImageRemoveBody: string;
+  pmImageAlt: string;
+  pmImageHint: string;
   pmUnits: string;
   pmConnection: string;
   pmJobs: string;
@@ -1976,6 +1985,12 @@ export interface Translations {
   infoCommunityLabel: string;
   infoLicenseLabel: string;
   infoThirdPartyLicensesLabel: string;
+  infoTrademarkNotice: string;
+  infoImageCreditsTitle: string;
+  infoImageCreditsNone: string;
+  infoImageCreditsLicense: string;
+  infoImageCreditsChange: string;
+  infoImageCreditsResized: string;
   /** `{version}` */
   updateChannelLabel: string;
   updateChannelHelp: string;

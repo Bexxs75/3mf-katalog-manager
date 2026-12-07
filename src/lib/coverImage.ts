@@ -21,7 +21,7 @@ export interface ImageIo {
   hasTransparency(image: DecodedImage, width: number, height: number): Promise<boolean>;
 }
 
-async function signature(file: Blob): Promise<'png' | 'jpeg' | 'webp' | null> {
+export async function signature(file: Blob): Promise<'png' | 'jpeg' | 'webp' | null> {
   const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   if (head.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => head[i] === byte)) return 'png';
   if (head.length >= 3 && head[0] === 255 && head[1] === 216 && head[2] === 255) return 'jpeg';
