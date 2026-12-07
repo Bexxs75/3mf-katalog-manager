@@ -4888,6 +4888,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "splitter-plan"
+version = "0.19.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "splitter-fit",
+ "splitter-protocol",
+]
+
+[[package]]
 name = "splitter-protocol"
 version = "0.19.0"
 dependencies = [

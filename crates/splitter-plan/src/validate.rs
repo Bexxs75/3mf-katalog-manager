@@ -1,0 +1,289 @@
+//! The semantic check of a plan: ranges, step count, allowed handles and model-dependent rules.
+//! It runs before a plan is shown as something that could be executed, in the interface and for
+//! every plan an AI hands in alike. It never changes the plan: out-of-range values are refused,
+//! not silently clamped, so what the user approves is what the AI wrote.
+use crate::{limits as lim, *};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// What the catalog knows about a model handle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelLimits {
+    /// World bounding box, mm (from `describe_model`).
+    pub bbox_min: [f64; 3],
+    pub bbox_max: [f64; 3],
+    /// Build objects of the model, for steps that name one.
+    pub object_ids: BTreeSet<u32>,
+}
+
+/// The handles a plan may use and what is known about them. Anything else is refused.
+#[derive(Debug, Clone, Default)]
+pub struct PlanContext {
+    pub models: BTreeMap<Handle, ModelLimits>,
+    pub printers: BTreeSet<Handle>,
+    /// Earlier runs whose parts `connectors` steps may work on.
+    pub runs: BTreeSet<Handle>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PlanIssueKind {
+    SchemaVersion,
+    StepCount,
+    PlaneCount,
+    UnknownHandle,
+    MissingPrinter,
+    /// A number is not finite or outside its range.
+    OutOfRange,
+    /// A plane does not cross the model (or has no usable normal).
+    PlaneOutsideModel,
+    UnknownObject,
+    TextTooLong,
+    TextHasControlCharacters,
+}
+
+/// One refusal: which step (none for the plan itself), which field and why. It holds no value
+/// from the plan, so showing it can never repeat an injected text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanIssue {
+    pub step: Option<usize>,
+    pub field: &'static str,
+    pub kind: PlanIssueKind,
+}
+
+/// Most issues reported; a plan with more is just as refused.
+const MAX_ISSUES: usize = 32;
+
+/// A plan that passed [`validate`] against one [`PlanContext`]; the only input of [`map_plan`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidPlan(AiPlan);
+
+impl ValidPlan {
+    pub fn plan(&self) -> &AiPlan {
+        &self.0
+    }
+}
+
+struct Issues(Vec<PlanIssue>);
+impl Issues {
+    fn add(&mut self, step: Option<usize>, field: &'static str, kind: PlanIssueKind) {
+        if self.0.len() < MAX_ISSUES {
+            self.0.push(PlanIssue { step, field, kind });
+        }
+    }
+    fn range(&mut self, step: Option<usize>, field: &'static str, v: f64, r: (f64, f64)) {
+        if !(v.is_finite() && v >= r.0 && v <= r.1) {
+            self.add(step, field, PlanIssueKind::OutOfRange);
+        }
+    }
+    fn opt_range(
+        &mut self,
+        step: Option<usize>,
+        field: &'static str,
+        v: Option<f64>,
+        r: (f64, f64),
+    ) {
+        if let Some(v) = v {
+            self.range(step, field, v, r);
+        }
+    }
+    fn int(&mut self, step: Option<usize>, field: &'static str, v: u32, r: (u32, u32)) {
+        if v < r.0 || v > r.1 {
+            self.add(step, field, PlanIssueKind::OutOfRange);
+        }
+    }
+    fn text(&mut self, field: &'static str, text: &Option<UntrustedText>, max_chars: usize) {
+        let Some(text) = text else { return };
+        let text = text.as_untrusted_str();
+        if text.chars().count() > max_chars {
+            self.add(None, field, PlanIssueKind::TextTooLong);
+        }
+        if text.chars().any(|c| c.is_control() && c != '\n') {
+            self.add(None, field, PlanIssueKind::TextHasControlCharacters);
+        }
+    }
+    fn handle(&mut self, step: Option<usize>, field: &'static str, known: bool) {
+        if !known {
+            self.add(step, field, PlanIssueKind::UnknownHandle);
+        }
+    }
+}
+
+fn connector(i: &mut Issues, step: usize, c: &ConnectorChoice) {
+    let s = Some(step);
+    i.range(s, "sizeMm", c.size_mm, lim::CONNECTOR_SIZE_MM);
+    i.range(s, "lengthMm", c.length_mm, lim::CONNECTOR_LENGTH_MM);
+    i.range(
+        s,
+        "clearanceMm",
+        c.clearance_mm,
+        lim::CONNECTOR_CLEARANCE_MM,
+    );
+    match c.count {
+        ConnectorCount::Fixed { count } => i.int(s, "count", count, lim::CONNECTOR_COUNT),
+        ConnectorCount::Area { cm2 } => i.range(s, "cm2", cm2, lim::CONNECTOR_AREA_CM2),
+        ConnectorCount::Coverage { percent } => {
+            i.range(s, "percent", percent, lim::CONNECTOR_COVERAGE_PERCENT)
+        }
+    }
+    i.opt_range(s, "minWallMm", c.min_wall_mm, lim::CONNECTOR_MIN_WALL_MM);
+    i.opt_range(
+        s,
+        "minSpacingMm",
+        c.min_spacing_mm,
+        lim::CONNECTOR_MIN_SPACING_MM,
+    );
+}
+
+/// The plane crosses the box: its corners lie on both sides by more than the minimum crossing.
+fn crosses(origin: [f64; 3], normal: [f64; 3], min: [f64; 3], max: [f64; 3]) -> bool {
+    let length = normal.iter().map(|v| v * v).sum::<f64>().sqrt();
+    if length < lim::MIN_NORMAL_LENGTH {
+        return false;
+    }
+    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+    for corner in 0..8 {
+        let d: f64 = (0..3)
+            .map(|k| {
+                let p = if corner >> k & 1 == 0 { min[k] } else { max[k] };
+                (p - origin[k]) * normal[k]
+            })
+            .sum::<f64>()
+            / length;
+        lo = lo.min(d);
+        hi = hi.max(d);
+    }
+    lo < -lim::MIN_CROSSING_MM && hi > lim::MIN_CROSSING_MM
+}
+
+/// Checks `plan` against what the catalog knows. Returns the plan as [`ValidPlan`], or every
+/// issue found (at most 32).
+pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<PlanIssue>> {
+    let mut i = Issues(Vec::new());
+    if plan.schema_version != PLAN_SCHEMA_VERSION {
+        i.add(None, "schemaVersion", PlanIssueKind::SchemaVersion);
+    }
+    if plan.steps.is_empty() || plan.steps.len() > lim::MAX_STEPS {
+        i.add(None, "steps", PlanIssueKind::StepCount);
+    }
+    i.text("title", &plan.title, lim::MAX_TITLE_CHARS);
+    i.text("rationale", &plan.rationale, lim::MAX_RATIONALE_CHARS);
+    let model = context.models.get(&plan.model);
+    i.handle(None, "model", model.is_some());
+    if let Some(printer) = &plan.printer {
+        i.handle(None, "printer", context.printers.contains(printer));
+    }
+    let mut planes_total = 0;
+    for (n, step) in plan.steps.iter().enumerate() {
+        let s = Some(n);
+        match step {
+            PlanStep::Cut { planes, .. } => {
+                planes_total += planes.len();
+                if planes.is_empty() || planes.len() > lim::MAX_PLANES_PER_CUT {
+                    i.add(s, "planes", PlanIssueKind::PlaneCount);
+                }
+                for plane in planes.iter().take(lim::MAX_PLANES_PER_CUT) {
+                    let (origin, normal, finite) = match *plane {
+                        PlanePlacement::Axis { axis, offset_mm } => {
+                            let k = axis as usize;
+                            let (mut o, mut nrm) = ([0.0; 3], [0.0; 3]);
+                            o[k] = offset_mm;
+                            nrm[k] = 1.0;
+                            (o, nrm, offset_mm.is_finite())
+                        }
+                        PlanePlacement::Free { origin, normal } => (
+                            origin,
+                            normal,
+                            origin.iter().chain(&normal).all(|v| v.is_finite()),
+                        ),
+                    };
+                    if !finite
+                        || origin
+                            .iter()
+                            .chain(&normal)
+                            .any(|v| *v < lim::COORD_MM.0 || *v > lim::COORD_MM.1)
+                    {
+                        i.add(s, "planes", PlanIssueKind::OutOfRange);
+                    } else if let Some(m) = model {
+                        if !crosses(origin, normal, m.bbox_min, m.bbox_max) {
+                            i.add(s, "planes", PlanIssueKind::PlaneOutsideModel);
+                        }
+                    }
+                }
+            }
+            PlanStep::Fit {
+                min_wall_mm,
+                min_part_mm,
+                max_parts,
+                part_gap_mm,
+                connectors,
+                ..
+            } => {
+                if plan.printer.is_none() {
+                    i.add(s, "printer", PlanIssueKind::MissingPrinter);
+                }
+                i.opt_range(s, "minWallMm", *min_wall_mm, lim::MIN_WALL_MM);
+                i.opt_range(s, "minPartMm", *min_part_mm, lim::MIN_PART_MM);
+                if let Some(v) = max_parts {
+                    i.int(s, "maxParts", *v, lim::MAX_PARTS);
+                }
+                i.opt_range(s, "partGapMm", *part_gap_mm, lim::PART_GAP_MM);
+                if let Some(c) = connectors {
+                    connector(&mut i, n, c);
+                }
+            }
+            PlanStep::Connectors { run, connectors } => {
+                i.handle(s, "run", context.runs.contains(run));
+                connector(&mut i, n, connectors);
+            }
+            PlanStep::Repair {
+                object_id,
+                min_part_volume_mm3,
+                ..
+            } => {
+                if let (Some(id), Some(m)) = (object_id, model) {
+                    if !m.object_ids.contains(id) {
+                        i.add(s, "objectId", PlanIssueKind::UnknownObject);
+                    }
+                }
+                i.opt_range(
+                    s,
+                    "minPartVolumeMm3",
+                    *min_part_volume_mm3,
+                    lim::REPAIR_MIN_PART_VOLUME_MM3,
+                );
+            }
+            PlanStep::ColorSplit {
+                selection,
+                inlay_depth_mm,
+                key_depth_mm,
+                key_clearance_mm,
+                layer_depth_mm,
+                min_wall_mm,
+                merge_below_mm2,
+                ..
+            } => {
+                if let ColorSelection::Color { filament } = selection {
+                    i.int(s, "filament", *filament, lim::FILAMENT);
+                }
+                i.opt_range(s, "inlayDepthMm", *inlay_depth_mm, lim::INLAY_DEPTH_MM);
+                i.opt_range(s, "keyDepthMm", *key_depth_mm, lim::KEY_DEPTH_MM);
+                i.opt_range(
+                    s,
+                    "keyClearanceMm",
+                    *key_clearance_mm,
+                    lim::KEY_CLEARANCE_MM,
+                );
+                i.opt_range(s, "layerDepthMm", *layer_depth_mm, lim::LAYER_DEPTH_MM);
+                i.opt_range(s, "minWallMm", *min_wall_mm, lim::LAYER_MIN_WALL_MM);
+                i.opt_range(s, "mergeBelowMm2", *merge_below_mm2, lim::MERGE_BELOW_MM2);
+            }
+        }
+    }
+    if planes_total > lim::MAX_PLANES_TOTAL {
+        i.add(None, "steps", PlanIssueKind::PlaneCount);
+    }
+    if i.0.is_empty() {
+        Ok(ValidPlan(plan))
+    } else {
+        Err(i.0)
+    }
+}

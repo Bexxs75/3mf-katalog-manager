@@ -106,7 +106,8 @@ pub(crate) fn engine_args(
         if map.get(key).is_some_and(|v| {
             v.as_str().is_some_and(|s| {
                 !s.starts_with("session:")
-                    && !(key == "input" && sessions.is_some_and(|root| Path::new(s).starts_with(root)))
+                    && !(key == "input"
+                        && sessions.is_some_and(|root| Path::new(s).starts_with(root)))
             })
         }) {
             return Err(CmdError::coded(ErrorCode::ReqInvalidArguments));

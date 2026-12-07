@@ -121,12 +121,7 @@ fn suggestion(
     })
 }
 
-fn add_filament(
-    into: &mut BTreeMap<u32, (u64, f64)>,
-    filament: u32,
-    triangles: u64,
-    area: f64,
-) {
+fn add_filament(into: &mut BTreeMap<u32, (u64, f64)>, filament: u32, triangles: u64, area: f64) {
     let entry = into.entry(filament).or_default();
     entry.0 += triangles;
     entry.1 += area;
@@ -169,9 +164,7 @@ pub(crate) fn describe(
     progress: &mut ProgressSink<'_>,
     elapsed: &dyn Fn() -> Duration,
 ) -> Result<Value, EngineError> {
-    let budget = args
-        .time_limit_ms
-        .unwrap_or(DEFAULT_DESCRIBE_TIME_LIMIT_MS);
+    let budget = args.time_limit_ms.unwrap_or(DEFAULT_DESCRIBE_TIME_LIMIT_MS);
     if budget == 0 || budget > MAX_DESCRIBE_TIME_LIMIT_MS {
         return Err(bad("invalid_time_limit"));
     }
@@ -247,14 +240,8 @@ pub(crate) fn describe(
         if let (Some(fit), Some(usable)) = (&fit, usable) {
             if !fit.fits {
                 not_fitting.push(object.object_id);
-                for axis in 0..3 {
-                    suggestions.extend(suggestion(
-                        object.object_id,
-                        axis,
-                        min,
-                        mx,
-                        usable[axis],
-                    ));
+                for (axis, limit) in usable.iter().enumerate() {
+                    suggestions.extend(suggestion(object.object_id, axis, min, mx, *limit));
                 }
             }
         }
