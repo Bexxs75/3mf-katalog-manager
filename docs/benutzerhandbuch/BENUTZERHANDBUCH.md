@@ -2813,7 +2813,7 @@ Der Splitter gehört zum Desktop-Programm (und zum Desktop-Container). Die Brows
 
 Kommst du über die Leiste, fragt der Splitter zuerst **Welches Modell möchtest du teilen?**: ein kleiner Dialog (**Modell aus dem Katalog wählen**) mit Suche und Bildern, der sich auch mit der Tastatur bedienen lässt. Nach **Im Splitter öffnen** wird das Modell sofort geladen. Ein großes Modell kann bis zu einer Minute zum Laden brauchen; das Fenster sagt es dir.
 
-<!-- Screenshot nötig: bilder/46-splitter-oberflaeche.png (Splitter mit Modell, Werkzeug-Kacheln und Seitenleiste; Belege: vmtest-0210-ki/belege-kubuntu-kde/35-quader-geoeffnet.png, belege-ubuntu-gnome/g23-wo-teilen.png) -->
+![Der Splitter mit geladenem Modell, Werkzeug-Kacheln und Seitenleiste](bilder/46-splitter-oberflaeche.png)
 
 Das Fenster hat zwei Teile:
 
@@ -2843,7 +2843,7 @@ Oben in der Seitenleiste des Splitters misst die Karte **Wo teilen?** das Modell
 4. **Ebene hinzufügen** fügt eine weitere Ebene hinzu; jede Ebene in der Liste lässt sich wieder entfernen. Eine Ebene außerhalb des Modells schneidet nichts und wird markiert.
 5. Drücke **Teilen**.
 
-<!-- Screenshot nötig: bilder/47-splitter-gerader-schnitt.png (Ebene mit Pfeil, Teile A und B, Einstellungen; Belege: vmtest-splitter-0210/belege/kubuntu-kde-2-gerader-schnitt.png, ubuntu-gnome-2-gerader-schnitt.png) -->
+![Gerader Schnitt: die Teile A und B in der Vorschau](bilder/47-splitter-gerader-schnitt.png)
 
 In der Vorschau liegt Teil **A** in Pfeilrichtung und Teil **B** auf der Gegenseite; **Teile in der Vorschau auseinanderziehen** rückt sie zur besseren Ansicht auseinander. Bei vielen Ebenen zeigt die Vorschau nur die Ebenen, nicht die Teile.
 
@@ -2881,7 +2881,7 @@ Verbinder halten die Teile nach dem Druck zusammen. Sie kommen auf die Schnittfl
 5. **Ausrichtung**: **Senkrecht** (der Stift steht gerade auf der Schnittfläche) oder **Schräg**, für dünne, schräg wachsende Teile. Der Winkel folgt dem Teil automatisch („Winkel automatisch“) oder ist ein **Fester Winkel**. Ein schräger Stift steht über die Schnittfläche hinaus: Drucke das Teil so, dass der Stift nach oben zeigt, sonst braucht er Stützen; ein schräger Dübel hat schräge Enden und wird stehend gedruckt. Passen Verbinder an einem dünnen, schräg wachsenden Teil nicht, bietet der Splitter **Schräg versuchen** an.
 6. Drücke **Verbinder setzen**. Das Ergebnis enthält alle Teile mit ihren Verbindern und, bei losen Dübeln, die Dübel als eigene Teile.
 
-<!-- Screenshot nötig: bilder/49-splitter-verbinder.png (Art-Kacheln, Passung, Punkte auf den Schnittflächen; Belege: vmtest-0210-ki/belege-kubuntu-kde/39-verbinder-gesetzt.png, 40-duebel-gesetzt.png, 48-leiste-schraeg-fest.png, 49-leiste-gesetzt.png, belege-ubuntu-gnome/g25-stift-verbinder.png) -->
+![Verbinder: Punkte zeigen auf der Schnittfläche, wo die Verbinder sitzen](bilder/49-splitter-verbinder.png)
 
 ### Nach Farbe trennen
 
@@ -2958,7 +2958,9 @@ Unter dem Ergebnis entscheidest du, was mit den Teilen geschieht. In der Teileli
 
 Verlässt du den Splitter mit einem nicht gespeicherten Ergebnis, fragt ein Dialog, ob du **Speichern**, **Verwerfen** oder **Bleiben** willst; läuft noch eine Berechnung, kannst du **Abbrechen und gehen**.
 
-<!-- Screenshot nötig: bilder/52-splitter-speichern.png (Speichern-Dialog mit Dateiname, Ordner und Bündel; Belege: vmtest-0210-ki/belege-kubuntu-kde/44-speichern-dialog-2.png, belege-ubuntu-gnome/g26-speichern-dialog.png) und bilder/53-splitter-buendel.png (Bündel-Karte im Katalog; Beleg: vmtest-splitter-0210/belege/kubuntu-kde-7-katalog-buendel.png) -->
+![Dialog „Als neue Datei im Katalog speichern“ mit Dateiname, Zielordner und Bündel-Option](bilder/52-splitter-speichern.png)
+
+<!-- Screenshot nötig: bilder/53-splitter-buendel.png (Bündel-Karte im Katalog; Beleg: vmtest-splitter-0210/belege/kubuntu-kde-7-katalog-buendel.png; nicht eingebunden: zeigt ein Drittanbieter-Foto mit ungeklärter Lizenz, und die Oberfläche ist deutsch) -->
 
 ### Meldungen und ihre Bedeutung
 
