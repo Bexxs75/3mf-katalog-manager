@@ -133,6 +133,8 @@
     "splitter_ai_approve": "C",
     "splitter_ai_reject": "C",
     "splitter_ai_dismiss": "C",
+    "splitter_ai_open_result": "C",
+    "splitter_ai_cancel": "C",
     "is_preview_build": "web",
     "list_all_file_tags": "web",
     "list_blocked_auto_tags": "web",

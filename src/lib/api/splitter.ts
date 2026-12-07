@@ -424,6 +424,14 @@ export const rejectAiProposal = (proposalId: string): Promise<void> =>
 export const dismissAiProposal = (proposalId: string): Promise<void> =>
   isWeb() ? unavailable() : invoke<void>('splitter_ai_dismiss', { proposalId });
 
+/** The full result of a finished proposal, also after the window was closed and opened again; the window takes over the session. */
+export const openAiResult = (proposalId: string): Promise<AiRunResult> =>
+  isWeb() ? unavailable() : invoke<AiRunResult>('splitter_ai_open_result', { proposalId });
+
+/** Cancels the running (or just approved) run of this proposal, and no other job. */
+export const cancelAiRun = (proposalId: string): Promise<void> =>
+  isWeb() ? unavailable() : invoke<void>('splitter_ai_cancel', { proposalId });
+
 /** Calls `onChange` whenever the AI list or the connection count changed; resolves to the function that stops listening. */
 export const onAiChanged = (onChange: () => void): Promise<() => void> =>
   isWeb() ? Promise.resolve(() => {}) : listen('splitter-ai-changed', onChange);

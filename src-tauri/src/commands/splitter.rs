@@ -300,6 +300,35 @@ impl SplitterState {
         Ok(())
     }
 
+    /// Stores the result of an approved AI proposal under the proposal's own pin (not the
+    /// window's): it stays, however many other results arrive, until the window opens it
+    /// ([`Self::lease_for_window`]) and the proposal is dismissed. A result of a run that started
+    /// in an earlier catalog generation is thrown away, as in [`Self::commit_for_window`].
+    fn commit_for_proposal(
+        &self,
+        reservation: Reservation<Session>,
+        session: Session,
+    ) -> CmdResult<SessionPin<Session>> {
+        if self.check_generation(session.generation).is_err() {
+            let _ = std::fs::remove_dir_all(&session.dir);
+            drop(reservation);
+            return Err(CmdError::coded(ErrorCode::SplitterCatalogChanged));
+        }
+        Ok(reservation.commit_pinned(session, PinKind::Proposal))
+    }
+
+    /// The window takes over a result another holder kept for it (an AI proposal's result): it
+    /// gets the window's preview lease, as a result of its own job does. Taken before that holder
+    /// lets go, so the session is never unpinned in between.
+    fn lease_for_window(&self, id: &str) -> CmdResult<()> {
+        let mut leases = self.leases();
+        if !leases.contains_key(id) {
+            let pin = self.pin(id, PinKind::Preview)?;
+            leases.insert(id.to_string(), pin);
+        }
+        Ok(())
+    }
+
     /// The current catalog generation.
     fn generation(&self) -> u64 {
         self.generation.current()

@@ -96,6 +96,8 @@ struct Entry<P, R> {
     result: Option<R>,
     /// A machine-readable reason for `Failed`, never a value of the proposal.
     failure: Option<&'static str>,
+    /// The user cancelled the approved run in the app before it started.
+    cancelled: bool,
 }
 
 struct Book<P, R> {
@@ -173,6 +175,7 @@ impl<P: Clone, R> ProposalBook<P, R> {
                 job: None,
                 result: None,
                 failure: None,
+                cancelled: false,
             },
         );
         Ok(id)
@@ -255,7 +258,7 @@ impl<P: Clone, R> ProposalBook<P, R> {
     pub fn start(&self, id: &str, job: JobId) -> Result<(), ProposalError> {
         let mut book = lock(&self.inner);
         let entry = book.entries.get_mut(id).ok_or(ProposalError::Unknown)?;
-        if entry.state != ProposalState::Approved {
+        if entry.state != ProposalState::Approved || entry.cancelled {
             return Err(ProposalError::WrongState);
         }
         if !self.gate.allows(entry.owner) {
@@ -265,6 +268,23 @@ impl<P: Clone, R> ProposalBook<P, R> {
         entry.state = ProposalState::Running;
         entry.job = Some(job);
         Ok(())
+    }
+
+    /// The user cancelled the approved run of `id` in the app (the window's cancel button). A
+    /// running proposal returns its job, to be cancelled (only that job: other runs of the window
+    /// or of other connections go on); an approved one that has not started yet is marked, so
+    /// [`Self::start`] refuses it. Nothing else can be cancelled this way.
+    pub fn cancel_for_app(&self, id: &str) -> Result<Option<JobId>, ProposalError> {
+        let mut book = lock(&self.inner);
+        let entry = book.entries.get_mut(id).ok_or(ProposalError::Unknown)?;
+        match entry.state {
+            ProposalState::Running => Ok(entry.job),
+            ProposalState::Approved => {
+                entry.cancelled = true;
+                Ok(None)
+            }
+            _ => Err(ProposalError::WrongState),
+        }
     }
 
     /// The run of `id` ended. A result is published only while the owner's access lasts;
@@ -506,6 +526,37 @@ mod tests {
         assert_eq!(book.withdraw(a, &id), Ok(Some(job.id())));
         assert_eq!(book.revoke_bridge(), vec![job.id()]);
         assert!(book.is_empty());
+    }
+
+    #[test]
+    fn the_app_cancels_exactly_the_run_of_its_proposal() {
+        let (book, gate, a, b) = book();
+        let jobs = JobRegistry::new(gate.clone());
+        let id = book.submit(a, 1).unwrap();
+        let other = book.submit(b, 2).unwrap();
+        book.approve(&id).unwrap();
+        book.approve(&other).unwrap();
+        let job = jobs.begin(a).unwrap();
+        let other_job = jobs.begin(b).unwrap();
+        book.start(&id, job.id()).unwrap();
+        book.start(&other, other_job.id()).unwrap();
+        assert_eq!(book.cancel_for_app(&id), Ok(Some(job.id())));
+        assert!(jobs.cancel(job.id()));
+        assert!(job.token().is_cancelled());
+        assert!(!other_job.token().is_cancelled(), "another run goes on");
+        // Approved but not started yet: it will not start.
+        let late = book.submit(a, 3).unwrap();
+        book.approve(&late).unwrap();
+        assert_eq!(book.cancel_for_app(&late), Ok(None));
+        let job = jobs.begin(a).unwrap();
+        assert_eq!(book.start(&late, job.id()), Err(ProposalError::WrongState));
+        // Nothing else can be cancelled.
+        let pending = book.submit(a, 4).unwrap();
+        assert_eq!(
+            book.cancel_for_app(&pending),
+            Err(ProposalError::WrongState)
+        );
+        assert_eq!(book.cancel_for_app("nope"), Err(ProposalError::Unknown));
     }
 
     #[test]

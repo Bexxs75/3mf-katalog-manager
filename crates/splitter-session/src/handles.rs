@@ -74,6 +74,8 @@ pub enum IssueError {
     NoRandomness,
     /// The owner's access ended (bridge switched off, connection gone).
     Revoked,
+    /// What the handle would stand for was read in an earlier catalog generation.
+    Stale,
 }
 
 impl From<NoRandomness> for IssueError {
@@ -137,14 +139,30 @@ impl<T: Clone> HandleRegistry<T> {
     /// current catalog generation. Refused when `scope` is a bridge connection the gate no longer
     /// lets in.
     pub fn issue(&self, kind: HandleKind, target: T, scope: Owner) -> Result<String, IssueError> {
+        self.issue_in(kind, target, scope, self.generation.current())
+    }
+
+    /// [`Self::issue`] for what was read in catalog `generation` (a measurement, a source
+    /// resolved before). Refused with [`IssueError::Stale`] once the catalog moved on, so a value
+    /// of the old catalog never gets a handle of the new one; a handle issued just before a
+    /// change carries the old generation and resolves as stale.
+    pub fn issue_in(
+        &self,
+        kind: HandleKind,
+        target: T,
+        scope: Owner,
+        generation: u64,
+    ) -> Result<String, IssueError> {
         let handle = random_token()?;
         let now = self.clock.now_ms();
-        let generation = self.generation.current();
         let mut entries = lock(&self.entries);
         // Asked under the registry lock: a revoke closes the gate first and clears this map
         // afterwards, so a handle is either refused here or cleared by that revoke.
         if !self.gate.allows(scope) {
             return Err(IssueError::Revoked);
+        }
+        if generation != self.generation.current() {
+            return Err(IssueError::Stale);
         }
         if entries.len() >= self.config.max_handles {
             entries.retain(|_, e| e.expires_at > now && e.generation == generation);
@@ -335,6 +353,23 @@ mod tests {
         );
         let fresh = reg.issue(HandleKind::Printer, 3, Owner::Ui).unwrap();
         assert_eq!(reg.resolve(HandleKind::Printer, &fresh), Ok(3));
+    }
+
+    #[test]
+    fn a_value_read_in_an_earlier_generation_gets_no_handle() {
+        let (reg, _) = registry(100, 10);
+        let read_in = reg.generation().current();
+        let h = reg
+            .issue_in(HandleKind::Model, 5, Owner::Ui, read_in)
+            .unwrap();
+        assert_eq!(reg.resolve(HandleKind::Model, &h), Ok(5));
+        reg.generation().bump();
+        assert_eq!(
+            reg.issue_in(HandleKind::Model, 5, Owner::Ui, read_in),
+            Err(IssueError::Stale)
+        );
+        assert_eq!(reg.resolve(HandleKind::Model, &h), Err(HandleError::Stale));
+        assert_eq!(reg.len(), 1);
     }
 
     #[test]

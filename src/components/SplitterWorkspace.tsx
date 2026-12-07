@@ -6,7 +6,7 @@ import { toAppError, type AppError } from '../lib/errors';
 import { decodeModelGeometry, type GeometryColor, type ParsedMesh } from '../lib/parseModelGeometry';
 import { getSplitterEngineInfo, type EngineInfo } from '../lib/api/addons';
 import {
-  cancelSplit, cutPlane, discardSplit, exportSplitParts, keepSplitSessions, getSplitterModelGeometry, listSplitFigures, offerAiModel, saveSplitToCatalog,
+  cancelAiRun, cancelSplit, cutPlane, discardSplit, exportSplitParts, keepSplitSessions, getSplitterModelGeometry, listSplitFigures, offerAiModel, saveSplitToCatalog,
   type PartFormat, type SavedParts, type SplitFigure, type SplitProgress, type SplitOutput,
 } from '../lib/api/splitter';
 import { FIGURE_COMMANDS, chosenBox, figureOfMesh, figureRows, pickFigure, scopeIds } from '../lib/splitFigures';
@@ -160,6 +160,14 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const connectorHintShown = useRef(new Set<string>());
   const bodyRef = useRef<HTMLDivElement>(null);
   const runningRef = useRef(false);
+  // The AI proposal whose approved run is going on (its job belongs to the AI's connection, not to the window).
+  const aiRunRef = useRef<string | null>(null);
+  const onAiRun = useCallback((id: string | null) => { aiRunRef.current = id; }, []);
+  // The cancel button and closing the window reach whatever runs now: an approved AI run or the window's own job.
+  const cancelRunning = useCallback(() => {
+    const ai = aiRunRef.current;
+    void (ai ? cancelAiRun(ai) : cancelSplit()).catch(() => {});
+  }, []);
   const resultHeadingRef = useRef<HTMLHeadingElement>(null);
   const setupFocusRef = useRef<HTMLButtonElement>(null);
   const sessionsRef = useRef(new Set<string>());
@@ -243,12 +251,12 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (runningRef.current) void cancelSplit().catch(() => {});
+      if (runningRef.current) cancelRunning();
       // Also releases results the window got but never showed (an intermediate step of a tool).
       void keepSplitSessions([]).catch(() => {});
       for (const session of sessionsRef.current) void discardSplit(session).catch(() => {});
     };
-  }, []);
+  }, [cancelRunning]);
 
   /** Every change of the plane settings (form or drag in the preview) can be undone. */
   const changeSettings = useCallback((next: PlaneCutSettings) => {
@@ -451,9 +459,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   useEffect(() => { onGuardChange?.({ running, unsaved }); }, [onGuardChange, running, unsaved]);
   useEffect(() => {
     if (!controlRef) return;
-    controlRef.current = { save: () => saveRef.current('catalog'), cancelRun: () => { void cancelSplit().catch(() => {}); } };
+    controlRef.current = { save: () => saveRef.current('catalog'), cancelRun: cancelRunning };
     return () => { controlRef.current = null; };
-  }, [controlRef]);
+  }, [controlRef, cancelRunning]);
 
   const size = viewBox ? sizeOf(viewBox).map(v => Math.round(v)).join(' × ') : null;
   const progress = phase.kind === 'running' ? phase.progress : null;
@@ -476,7 +484,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     ? { label: savedToCatalog ? 'splitSavedToCatalogButton' : 'splitSaveToCatalog', disabled: !chosen.size || !!saving || savedToCatalog, run: () => void save('catalog') }
     : tool === 'plane' ? { label: 'splitRun', disabled: running || !planeReady, run: startCut }
       : { label: tool === 'connectors' ? 'splitSetConnectors' : tool === 'check' ? 'splitCheckModel' : tool === 'paint' ? 'splitPaintApply' : 'splitRun', disabled: running || !!toolDisabled[tool] || toolsBlocked, run: () => toolActions.current[tool]?.() };
-  const cancel: { label: Key; run: () => void } | null = running ? { label: 'splitCancelRun', run: () => void cancelSplit() }
+  const cancel: { label: Key; run: () => void } | null = running ? { label: 'splitCancelRun', run: cancelRunning }
     : resultPhase ? { label: 'splitBackToSettings', run: backToSettings } : null;
   const keyRef = useRef({ primary, cancel, saving });
   keyRef.current = { primary, cancel, saving };
@@ -624,7 +632,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             onPreview={setWherePreview} onApply={takeOverPlanes} />}
 
           <div hidden={phase.kind === 'result'}>
-            <AiProposalsPanel fileId={fileId} disabled={running || !!saving} onBusy={setOperationBusy} onResult={acceptResult} />
+            <AiProposalsPanel fileId={fileId} disabled={running || !!saving} onBusy={setOperationBusy} onRun={onAiRun} onResult={acceptResult} />
           </div>
 
           <SplitToolTiles selected={activeTool} onPick={selectTool} locked={locked} busy={running} />

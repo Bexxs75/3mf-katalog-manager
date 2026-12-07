@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '../../i18n/LanguageContext';
 import { toAppError, type AppError } from '../../lib/errors';
 import {
-  approveAiProposal, dismissAiProposal, getAiStatus, listAiProposals, onAiChanged, rejectAiProposal,
+  approveAiProposal, dismissAiProposal, getAiStatus, listAiProposals, onAiChanged, openAiResult, rejectAiProposal,
   type AiProposal, type AiProposalKind, type AiRunResult, type SplitOpResponse, type SplitOpResults, type SplitOutput, type SplitProgress,
 } from '../../lib/api/splitter';
 import { catalogActionButton } from '../CatalogActionDialog';
@@ -26,10 +26,12 @@ function toOutput(kind: AiProposalKind, run: AiRunResult): SplitOutput | null {
  * What a connected AI program proposes for the open model. Nothing runs before the user approves it
  * here; the AI's own words are shown as plain text and marked as such.
  */
-export function AiProposalsPanel({ fileId, disabled, onBusy, onResult }: {
+export function AiProposalsPanel({ fileId, disabled, onBusy, onRun, onResult }: {
   fileId: string;
   disabled?: boolean;
   onBusy: (busy: boolean) => void;
+  /** The proposal whose approved run is going on now (null when none), so the window's cancel reaches it. */
+  onRun?: (proposalId: string | null) => void;
   onResult: (result: SplitOutput) => void;
 }) {
   const t = useT();
@@ -38,8 +40,6 @@ export function AiProposalsPanel({ fileId, disabled, onBusy, onResult }: {
   const [working, setWorking] = useState<string | null>(null);
   const [progress, setProgress] = useState<SplitProgress | null>(null);
   const [error, setError] = useState<AppError | null>(null);
-  // What approving returned, kept until the user looks at it: the list itself only knows the session.
-  const results = useRef(new Map<string, AiRunResult>());
   const mounted = useRef(true);
 
   const reload = useCallback(async () => {
@@ -70,21 +70,28 @@ export function AiProposalsPanel({ fileId, disabled, onBusy, onResult }: {
 
   const act = async (id: string, action: () => Promise<unknown>, tracked = false) => {
     setError(null);
-    if (tracked) { setWorking(id); setProgress(null); onBusy(true); }
-    try { await action(); } catch (e) { if (mounted.current) setError(toAppError(e)); } finally {
+    if (tracked) { setWorking(id); setProgress(null); onBusy(true); onRun?.(id); }
+    try { await action(); } catch (e) {
+      const appError = toAppError(e);
+      // A run the user cancelled is no error to show.
+      if (mounted.current && appError.message !== 'cancelled') setError(appError);
+    } finally {
+      if (tracked) onRun?.(null);
       if (tracked && mounted.current) { setWorking(null); onBusy(false); }
       void reload();
     }
   };
-  const approve = (p: AiProposal) => act(p.id, async () => {
-    results.current.set(p.id, await approveAiProposal(p.id, next => { if (mounted.current) setProgress(next); }));
-  }, true);
+  // The result itself is shown through "Show result", fetched from the app then.
+  const approve = (p: AiProposal) => act(p.id, () => approveAiProposal(p.id, next => { if (mounted.current) setProgress(next); }), true);
+  // Fetched from the app (it keeps the result, also when this window was closed meanwhile) and checked first; the entry
+  // goes only once the window shows the result, and stays when fetching fails.
   const show = (p: AiProposal) => act(p.id, async () => {
-    const run = results.current.get(p.id);
-    const output = run ? toOutput(p.kind, run) : null;
-    results.current.delete(p.id);
+    const run: AiRunResult = await openAiResult(p.id);
+    const output = toOutput(p.kind, run);
+    // An expected error (a registered code), as the backend would report it.
+    if (!output) throw Object.assign(new Error('splitterAiProposalGone'), { expected: true });
+    onResult(output);
     await dismissAiProposal(p.id);
-    if (output) onResult(output);
   });
   const locked = !!disabled || working !== null;
   const waiting = mine.some(p => p.state === 'pending');

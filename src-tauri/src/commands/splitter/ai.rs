@@ -24,8 +24,9 @@ use splitter_plan::{AiPlan, ConnectorRun, ModelLimits, PlanContext, PlanStep};
 use splitter_protocol::add_connectors::{ConnectorInput, ConnectorPair};
 use splitter_session::{
     AccessGate, ApprovalBinding, ApprovalContext, ApprovedResolver, Clock, HandleConfig,
-    HandleError, HandleKind, HandleRegistry, HandleTarget, JobRefused, OutputTarget, ProposalBook,
-    ProposalError, ProposalLimits, ProposalState, RunRequest, SystemClock,
+    HandleError, HandleKind, HandleRegistry, HandleTarget, InputSnapshot, IssueError, JobDir,
+    JobRefused, OutputTarget, ProposalBook, ProposalError, ProposalLimits, ProposalState,
+    RunRequest, SystemClock,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -43,14 +44,40 @@ struct Proposal {
     plan: AiPlan,
     file_id: i64,
     generation: u64,
+    /// A connectors proposal keeps the cut it names until it is decided, so the session it
+    /// refers to cannot be evicted meanwhile.
+    _input_pin: Option<Arc<SessionPin<Session>>>,
 }
 
 /// A finished approved run: the session the window shows and saves.
 struct AiResult {
     session_id: String,
+    /// The engine's answer and the output files, as the window gets them from a tool run.
+    answer: Value,
+    files: Vec<String>,
     file_info: Vec<RunFileInfo>,
     /// For a cut: the handle a connectors proposal of the same connection names it by.
     run_handle: Option<String>,
+    /// The proposal's own pin on the session: the result stays until the user dismisses the
+    /// entry; the window takes its own lease when it opens it ([`splitter_ai_open_result`]).
+    _pin: SessionPin<Session>,
+}
+
+/// The model the window offers, in the catalog generation it was offered in. A reset or restore
+/// of the catalog voids the offer: the same id may name another model in the new catalog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Offer {
+    file_id: i64,
+    generation: u64,
+}
+
+/// What `describe_model` measured, bound to exactly the bytes it measured.
+struct Measured {
+    file_id: i64,
+    generation: u64,
+    limits: ModelLimits,
+    /// Length and SHA-256 of the model file as measured; a run must read the same bytes.
+    input: InputSnapshot,
 }
 
 struct AiCore {
@@ -58,10 +85,11 @@ struct AiCore {
     clock: Arc<SystemClock>,
     handles: HandleRegistry<HandleTarget>,
     proposals: ProposalBook<Proposal, AiResult>,
-    /// The model the splitter window offers to the AI (catalog id), if any.
-    offered: Mutex<Option<i64>>,
-    /// What `describe_model` measured per model handle, for checking plans.
-    limits: Mutex<HashMap<String, ModelLimits>>,
+    /// The model the splitter window offers to the AI, if any.
+    offered: Mutex<Option<Offer>>,
+    /// What `describe_model` measured per live model handle, for checking plans. An entry goes
+    /// with its handle (revoke, expiry, disconnect), so the map never outgrows the handles.
+    limits: Mutex<HashMap<String, Measured>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -160,8 +188,62 @@ impl AiCore {
         self.handles.resolve(kind, handle).map_err(wire_handle)
     }
 
-    fn offered(&self) -> Result<i64, ErrorBody> {
-        lock(&self.offered).ok_or_else(|| Wire::NoModelOffered.into())
+    /// The offer, while the catalog it was made in is still the catalog. A stale offer is
+    /// dropped here: after a reset or restore nothing is read until the window offers again.
+    fn offered(&self) -> Result<Offer, ErrorBody> {
+        let mut offered = lock(&self.offered);
+        match *offered {
+            Some(offer) if offer.generation == self.handles.generation().current() => Ok(offer),
+            Some(_) => {
+                *offered = None;
+                Err(Wire::NoModelOffered.into())
+            }
+            None => Err(Wire::NoModelOffered.into()),
+        }
+    }
+
+    /// Refuses when `offer` is no longer what the window offers (another model, another catalog).
+    fn still_offered(&self, offer: Offer) -> Result<(), ErrorBody> {
+        if self.offered()? == offer {
+            Ok(())
+        } else {
+            Err(Wire::NoModelOffered.into())
+        }
+    }
+
+    /// Keeps what was measured for the model handle `handle`, while the handle lives. Entries of
+    /// handles that ended (revoked, expired, stale) are dropped on the way.
+    fn remember(&self, handle: String, measured: Measured) {
+        let mut limits = lock(&self.limits);
+        limits.retain(|h, _| self.handles.scope_of(HandleKind::Model, h).is_some());
+        // Checked under the map's lock: a revoke that ends the handle now forgets it right after.
+        if self.handles.scope_of(HandleKind::Model, &handle).is_some() {
+            limits.insert(handle, measured);
+        }
+    }
+
+    /// Drops what was measured for handles that ended (after a disconnect or a revoke).
+    fn forget_dead_measurements(&self) {
+        lock(&self.limits).retain(|h, _| self.handles.scope_of(HandleKind::Model, h).is_some());
+    }
+
+    /// `f` on what was measured for `owner`'s model handle `handle`, when it was measured for the
+    /// model and catalog of `offer`.
+    fn measured<T>(
+        &self,
+        owner: Owner,
+        handle: &str,
+        offer: Offer,
+        f: impl FnOnce(&Measured) -> T,
+    ) -> Option<T> {
+        match self.own(owner, HandleKind::Model, handle) {
+            Ok(HandleTarget::Model(id)) if id == offer.file_id => {}
+            _ => return None,
+        }
+        lock(&self.limits)
+            .get(handle)
+            .filter(|m| m.file_id == offer.file_id && m.generation == offer.generation)
+            .map(f)
     }
 
     /// The handles of `plan` that `owner` may use, with what is known about them. A handle that
@@ -170,17 +252,13 @@ impl AiCore {
         &self,
         owner: Owner,
         plan: &AiPlan,
-        offered: i64,
+        offer: Offer,
         sessions: &SplitterState,
     ) -> PlanContext {
         let mut context = PlanContext::default();
-        if let Ok(HandleTarget::Model(id)) = self.own(owner, HandleKind::Model, plan.model.as_str())
+        if let Some(limits) = self.measured(owner, plan.model.as_str(), offer, |m| m.limits.clone())
         {
-            if id == offered {
-                if let Some(limits) = lock(&self.limits).get(plan.model.as_str()) {
-                    context.models.insert(plan.model.clone(), limits.clone());
-                }
-            }
+            context.models.insert(plan.model.clone(), limits);
         }
         if let Some(printer) = &plan.printer {
             if matches!(
@@ -195,9 +273,11 @@ impl AiCore {
                 if let Ok(HandleTarget::Session(id)) =
                     self.own(owner, HandleKind::Run, run.as_str())
                 {
-                    let usable = sessions
-                        .pin(&id, PinKind::Read)
-                        .is_ok_and(|s| s.file_id == offered && connector_parts(&s).is_some());
+                    let usable = sessions.pin(&id, PinKind::Read).is_ok_and(|s| {
+                        s.file_id == offer.file_id
+                            && s.generation == offer.generation
+                            && connector_parts(&s).is_some()
+                    });
                     if usable {
                         context.runs.insert(run.clone());
                     }
@@ -248,6 +328,16 @@ type ConnectorSource = (
     SessionPin<Session>,
 );
 
+/// The offered model as one bridge read got it: its own copy (removed with `_job`) and the share
+/// of the catalog that keeps a reset or restore out while the copy is made.
+struct OfferedCopy {
+    offer: Offer,
+    copy: PathBuf,
+    input: InputSnapshot,
+    _job: JobDir,
+    share: katalog_core::import::CatalogShare,
+}
+
 /// The one step of a proposal (AI proposals carry exactly one).
 fn single_step(plan: &AiPlan) -> Option<&PlanStep> {
     match plan.steps.as_slice() {
@@ -293,9 +383,54 @@ impl AppBackend {
         answer.map_err(|_| Wire::EngineFailed.into())
     }
 
+    /// The offered model, copied for one bridge read. The lookup and the copy happen under a
+    /// share of the catalog, so no reset or restore can come in between: the copy is the model
+    /// the offer named in the catalog of the offer. The engine then reads only this copy, and
+    /// `input` says which bytes that were.
+    fn offered_copy(&self) -> Result<OfferedCopy, ErrorBody> {
+        let state = self.app.state::<AppState>();
+        let share = state.import_jobs.gate.import();
+        let offer = self.core.offered()?;
+        let source = self.source(offer.file_id)?;
+        let root = sessions_root(&self.app).map_err(|_| ErrorBody::from(Wire::EngineFailed))?;
+        let job = job_dir(&root.join("jobs")).map_err(|_| ErrorBody::from(Wire::EngineFailed))?;
+        let (input, copies) = InputSnapshot::copy_into(std::slice::from_ref(&source), job.path())
+            .map_err(|_| ErrorBody::from(Wire::NoModelOffered))?;
+        let copy = copies
+            .into_iter()
+            .next()
+            .ok_or_else(|| ErrorBody::from(Wire::EngineFailed))?;
+        self.core.still_offered(offer)?;
+        Ok(OfferedCopy {
+            offer,
+            copy,
+            input,
+            _job: job,
+            share,
+        })
+    }
+
+    /// A handle for something read in the catalog generation of `offer`; refused once the
+    /// catalog moved on, so an old measurement never gets a handle of the new catalog.
+    fn issue(
+        &self,
+        owner: Owner,
+        offer: Offer,
+        kind: HandleKind,
+        target: HandleTarget,
+    ) -> Result<String, ErrorBody> {
+        self.core
+            .handles
+            .issue_in(kind, target, owner, offer.generation)
+            .map_err(|e| match e {
+                IssueError::Stale => Wire::NoModelOffered.into(),
+                _ => Wire::Revoked.into(),
+            })
+    }
+
     fn describe(&self, owner: Owner, args: DescribeArgs) -> Result<Value, ErrorBody> {
-        let file_id = self.core.offered()?;
-        let source = self.source(file_id)?;
+        let read = self.offered_copy()?;
+        let offer = read.offer;
         let (target, printers) = {
             let state = self.app.state::<AppState>();
             let conn = lock_db(&state).map_err(|_| ErrorBody::from(Wire::EngineFailed))?;
@@ -321,8 +456,18 @@ impl AppBackend {
                     .collect();
             (target, printers)
         };
+        // The catalog may change again from here on: everything below is checked against the
+        // generation of the offer before it is handed out.
+        let OfferedCopy {
+            copy,
+            input,
+            _job,
+            share,
+            ..
+        } = read;
+        drop(share);
         let request = splitter_protocol::DescribeModelArgs {
-            input: source.to_string_lossy().into_owned(),
+            input: copy.to_string_lossy().into_owned(),
             object_id: args.object_id,
             target,
             time_limit_ms: None,
@@ -335,19 +480,24 @@ impl AppBackend {
         // Through the typed result: only its known fields go on, never anything that names a path.
         let summary: splitter_protocol::DescribeModelResult =
             serde_json::from_value(answer).map_err(|_| ErrorBody::from(Wire::EngineFailed))?;
-        let issue = |kind, target| {
-            self.core
-                .handles
-                .issue(kind, target, owner)
-                .map_err(|_| ErrorBody::from(Wire::Revoked))
-        };
-        let model = issue(HandleKind::Model, HandleTarget::Model(file_id))?;
-        lock(&self.core.limits).insert(
+        self.core.still_offered(offer)?;
+        let model = self.issue(
+            owner,
+            offer,
+            HandleKind::Model,
+            HandleTarget::Model(offer.file_id),
+        )?;
+        self.core.remember(
             model.clone(),
-            ModelLimits {
-                bbox_min: summary.bbox_min,
-                bbox_max: summary.bbox_max,
-                object_ids: summary.objects.iter().map(|o| o.object_id).collect(),
+            Measured {
+                file_id: offer.file_id,
+                generation: offer.generation,
+                limits: ModelLimits {
+                    bbox_min: summary.bbox_min,
+                    bbox_max: summary.bbox_max,
+                    object_ids: summary.objects.iter().map(|o| o.object_id).collect(),
+                },
+                input,
             },
         );
         // Printers by bed only: their names are the user's own words and stay in the app.
@@ -355,12 +505,13 @@ impl AppBackend {
             .into_iter()
             .map(|(id, bed)| {
                 Ok(json!({
-                    "printer": issue(HandleKind::Printer, HandleTarget::Printer(id))?,
+                    "printer": self.issue(owner, offer, HandleKind::Printer, HandleTarget::Printer(id))?,
                     "bed": bed.bed,
                     "heightMm": bed.height_mm,
                 }))
             })
             .collect::<Result<Vec<_>, ErrorBody>>()?;
+        self.core.still_offered(offer)?;
         Ok(json!({
             "model": model,
             "printers": printers,
@@ -370,19 +521,27 @@ impl AppBackend {
     }
 
     fn check_mesh(&self, owner: Owner) -> Result<Value, ErrorBody> {
-        let source = self.source(self.core.offered()?)?;
+        let OfferedCopy {
+            offer,
+            copy,
+            _job,
+            share,
+            ..
+        } = self.offered_copy()?;
+        drop(share);
         let args = splitter_protocol::CheckMeshArgs {
-            input: source.to_string_lossy().into_owned(),
+            input: copy.to_string_lossy().into_owned(),
             object_id: None,
         };
         let answer = self.read_request(owner, splitter_protocol::cmd::CHECK_MESH, json!(args))?;
         let typed: splitter_protocol::CheckMeshResult =
             serde_json::from_value(answer).map_err(|_| ErrorBody::from(Wire::EngineFailed))?;
+        self.core.still_offered(offer)?;
         Ok(json!(typed))
     }
 
     fn propose(&self, owner: Owner, args: ProposeArgs) -> Result<Value, ErrorBody> {
-        let offered = self.core.offered()?;
+        let offer = self.core.offered()?;
         // One step per proposal, of the tool's kind: what the user approves is one operation.
         if single_step(&args.plan).map(PlanStep::name) != Some(args.kind.op()) {
             return Err(ErrorBody {
@@ -395,15 +554,27 @@ impl AppBackend {
             });
         }
         let splitter = self.app.state::<SplitterState>();
-        let context = self
-            .core
-            .plan_context(owner, &args.plan, offered, &splitter);
+        let context = self.core.plan_context(owner, &args.plan, offer, &splitter);
         if let Err(issues) = splitter_plan::validate(args.plan.clone(), &context) {
             return Err(ErrorBody {
                 code: Wire::InvalidPlan,
                 issues: splitter_bridge::proto::plan_issues(&issues),
             });
         }
+        // A connectors proposal keeps the cut it names until the user decides.
+        let _input_pin = match single_step(&args.plan) {
+            Some(PlanStep::Connectors { run, .. }) => {
+                match self.core.own(owner, HandleKind::Run, run.as_str())? {
+                    HandleTarget::Session(id) => Some(Arc::new(
+                        splitter
+                            .pin(&id, PinKind::Proposal)
+                            .map_err(|_| ErrorBody::from(Wire::UnknownHandle))?,
+                    )),
+                    _ => return Err(Wire::UnknownHandle.into()),
+                }
+            }
+            _ => None,
+        };
         let id = self
             .core
             .proposals
@@ -412,8 +583,9 @@ impl AppBackend {
                 Proposal {
                     kind: args.kind,
                     plan: args.plan,
-                    file_id: offered,
-                    generation: splitter.generation(),
+                    file_id: offer.file_id,
+                    generation: offer.generation,
+                    _input_pin,
                 },
             )
             .map_err(wire_proposal)?;
@@ -484,6 +656,7 @@ impl Backend for AppBackend {
             &splitter.jobs,
             &self.core.proposals,
         );
+        self.core.forget_dead_measurements();
         changed(&self.app);
     }
 
@@ -495,6 +668,7 @@ impl Backend for AppBackend {
             &splitter.jobs,
             &self.core.proposals,
         );
+        self.core.forget_dead_measurements();
         changed(&self.app);
     }
 
@@ -521,7 +695,7 @@ fn status_of(app: &tauri::AppHandle, ai: &AiBridgeState) -> AiStatusDto {
         bridge_dir: bridge_dir(app)
             .ok()
             .map(|d| d.to_string_lossy().into_owned()),
-        model_offered: lock(&ai.core.offered).is_some(),
+        model_offered: ai.core.offered().is_ok(),
     }
 }
 
@@ -576,8 +750,12 @@ pub fn splitter_ai_offer_model(
                 .map_err(|_| CmdError::coded(ErrorCode::InvalidCatalogId))
         })
         .transpose()?;
-    let previous = std::mem::replace(&mut *lock(&ai.core.offered), id);
-    if previous != id {
+    let offer = id.map(|file_id| Offer {
+        file_id,
+        generation: ai.core.handles.generation().current(),
+    });
+    let previous = std::mem::replace(&mut *lock(&ai.core.offered), offer);
+    if previous != offer {
         // Model handles of another model are of no use any more.
         lock(&ai.core.limits).clear();
         changed(&app);
@@ -670,6 +848,54 @@ pub fn splitter_ai_dismiss(
     Ok(())
 }
 
+/// The window opens the result of a finished proposal, also after it was closed and opened
+/// again: the full result, as a tool run returns it. The window takes its own lease on the
+/// session here; the proposal's pin goes only when the entry is dismissed afterwards, so the
+/// session is never without a holder in between.
+#[tauri::command]
+pub fn splitter_ai_open_result(
+    splitter: State<'_, SplitterState>,
+    ai: State<'_, AiBridgeState>,
+    proposal_id: String,
+) -> CmdResult<SplitRunDto> {
+    let run = ai
+        .core
+        .proposals
+        .result_for_app(&proposal_id, |r| SplitRunDto {
+            session_id: Some(r.session_id.clone()),
+            result: r.answer.clone(),
+            files: r.files.clone(),
+            file_info: r.file_info.clone(),
+        })
+        .ok_or_else(|| CmdError::coded(ErrorCode::SplitterAiProposalGone))?;
+    if let Some(id) = &run.session_id {
+        splitter.lease_for_window(id)?;
+    }
+    Ok(run)
+}
+
+/// The window's cancel button while an approved proposal runs: cancels that run's job, no other
+/// (the window's own jobs and other connections' runs go on). An approved run that has not
+/// started yet does not start.
+#[tauri::command]
+pub fn splitter_ai_cancel(
+    app: tauri::AppHandle,
+    splitter: State<'_, SplitterState>,
+    ai: State<'_, AiBridgeState>,
+    proposal_id: String,
+) -> CmdResult<()> {
+    let job = ai
+        .core
+        .proposals
+        .cancel_for_app(&proposal_id)
+        .map_err(|_| CmdError::coded(ErrorCode::SplitterAiProposalGone))?;
+    if let Some(job) = job {
+        splitter.jobs.cancel(job);
+    }
+    changed(&app);
+    Ok(())
+}
+
 fn now_ms(core: &AiCore) -> u64 {
     core.clock.now_ms()
 }
@@ -700,12 +926,23 @@ pub async fn splitter_ai_approve(
         error
     };
     let changed_input = || CmdError::coded(ErrorCode::SplitterAiInputChanged);
-    let generation = splitter.generation();
-    if *lock(&core.offered) != Some(proposal.file_id) || proposal.generation != generation {
+    let offer = Offer {
+        file_id: proposal.file_id,
+        generation: proposal.generation,
+    };
+    let generation = offer.generation;
+    if core.offered().ok() != Some(offer) {
+        return Err(fail(changed_input(), "model_changed"));
+    }
+    // No reset or restore while the input is looked up and fingerprinted.
+    let share = catalog_share(&state)
+        .await
+        .map_err(|e| fail(e, "app_error"))?;
+    if splitter.check_generation(generation).is_err() {
         return Err(fail(changed_input(), "model_changed"));
     }
     // The plan is checked again against what is known now (handles may have expired).
-    let context = core.plan_context(owner, &proposal.plan, proposal.file_id, &splitter);
+    let context = core.plan_context(owner, &proposal.plan, offer, &splitter);
     let valid = splitter_plan::validate(proposal.plan.clone(), &context)
         .map_err(|_| fail(changed_input(), "plan_stale"))?;
     let step = single_step(&proposal.plan)
@@ -783,8 +1020,22 @@ pub async fn splitter_ai_approve(
         output: OutputTarget::AppTemporary { root: root.clone() },
         output_dirs: vec![out.clone()],
     };
-    let snapshot = splitter_session::InputSnapshot::capture(&inputs)
+    let snapshot = InputSnapshot::capture(&inputs)
         .map_err(|_| cleanup_fail(changed_input(), "model_changed"))?;
+    // The plan was checked against what describe_model measured. The model must still be exactly
+    // those bytes; the run then reads copies checked against this snapshot, so it executes
+    // exactly what was measured and approved. A replaced or edited file is refused.
+    if connector_source.is_none() {
+        let measured_same = core
+            .measured(owner, proposal.plan.model.as_str(), offer, |m| {
+                m.input.same_content(&snapshot)
+            })
+            .unwrap_or(false);
+        if !measured_same {
+            return Err(cleanup_fail(changed_input(), "model_changed"));
+        }
+    }
+    drop(share);
     let binding = ApprovalBinding::new(
         &request,
         snapshot,
@@ -799,7 +1050,11 @@ pub async fn splitter_ai_approve(
     })?;
     core.proposals
         .start(&proposal_id, job.id())
-        .map_err(|_| cleanup_fail(gone(), "revoked"))?;
+        .map_err(|e| match e {
+            // The window cancelled it before it started.
+            ProposalError::WrongState => cleanup_fail(CmdError::expected("cancelled"), "cancelled"),
+            _ => cleanup_fail(gone(), "revoked"),
+        })?;
     changed(&app);
     let cancel = job.token().flag();
     let jobs_root = root.join("jobs");
@@ -923,20 +1178,25 @@ pub async fn splitter_ai_approve(
                 .ok()
         })
         .flatten();
-    splitter
-        .commit_for_window(reservation, session)
+    // Kept under the proposal's own pin until the user shows or dismisses it.
+    let pin = splitter
+        .commit_for_proposal(reservation, session)
         .map_err(|e| fail(e, "model_changed"))?;
     let published = core.proposals.finish(
         &proposal_id,
         Ok(AiResult {
             session_id: session_id.clone(),
+            answer: answer.clone(),
+            files: files.clone(),
             file_info: file_info.clone(),
             run_handle,
+            _pin: pin,
         }),
     );
     changed(&app);
-    if published.is_err() {
+    if let Err(refused) = published {
         // Access ended during the run: the result is not published and not kept.
+        drop(refused);
         splitter.discard(&session_id);
         return Err(gone());
     }
@@ -1063,6 +1323,269 @@ mod tests {
         assert_eq!(
             ai.core.own(a, HandleKind::Model, &handle).unwrap_err().code,
             Wire::UnknownHandle
+        );
+    }
+
+    /// A fresh folder below the system's temporary folder, removed afterwards.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir =
+                std::env::temp_dir().join(format!("mfk-ai-{name}-{}-{n}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn limits() -> ModelLimits {
+        ModelLimits {
+            bbox_min: [0.0; 3],
+            bbox_max: [100.0; 3],
+            object_ids: BTreeSet::from([1]),
+        }
+    }
+
+    #[test]
+    fn a_catalog_reset_or_restore_voids_the_offer() {
+        // P1-001: the same id may name another model in the new catalog.
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        *lock(&ai.core.offered) = Some(Offer {
+            file_id: 7,
+            generation: splitter.generation(),
+        });
+        let offer = ai.core.offered().unwrap();
+        assert_eq!(offer.file_id, 7);
+        splitter.catalog_changed();
+        assert_eq!(ai.core.offered().unwrap_err().code, Wire::NoModelOffered);
+        assert_eq!(
+            ai.core.still_offered(offer).unwrap_err().code,
+            Wire::NoModelOffered
+        );
+        assert!(
+            lock(&ai.core.offered).is_none(),
+            "the stale offer is dropped"
+        );
+        // A measurement of the old catalog gets no handle of the new one.
+        ai.core.gate.open();
+        let owner = ai.core.gate.admit().unwrap();
+        assert_eq!(
+            ai.core.handles.issue_in(
+                HandleKind::Model,
+                HandleTarget::Model(7),
+                owner,
+                offer.generation
+            ),
+            Err(IssueError::Stale)
+        );
+    }
+
+    #[test]
+    fn measurements_go_with_their_handles_across_reconnects() {
+        // P1-005: describe, disconnect, connect again, many times: the map does not grow.
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let dir = Scratch::new("limits");
+        let file = dir.0.join("m.stl");
+        std::fs::write(&file, b"solid x").unwrap();
+        let input = InputSnapshot::capture(std::slice::from_ref(&file)).unwrap();
+        ai.core.gate.open();
+        for _ in 0..200 {
+            let owner = ai.core.gate.admit().unwrap();
+            for _ in 0..3 {
+                let handle = ai
+                    .core
+                    .handles
+                    .issue(HandleKind::Model, HandleTarget::Model(1), owner)
+                    .unwrap();
+                ai.core.remember(
+                    handle,
+                    Measured {
+                        file_id: 1,
+                        generation: 0,
+                        limits: limits(),
+                        input: input.clone(),
+                    },
+                );
+            }
+            assert_eq!(lock(&ai.core.limits).len(), 3);
+            splitter_session::revoke_connection(
+                owner,
+                &ai.core.gate,
+                &ai.core.handles,
+                &splitter.jobs,
+                &ai.core.proposals,
+            );
+            ai.core.forget_dead_measurements();
+            assert!(lock(&ai.core.limits).is_empty());
+            assert!(ai.core.handles.is_empty());
+        }
+        // A measurement for a handle that already ended is not kept at all.
+        let owner = ai.core.gate.admit().unwrap();
+        let handle = ai
+            .core
+            .handles
+            .issue(HandleKind::Model, HandleTarget::Model(1), owner)
+            .unwrap();
+        ai.core.gate.end(owner);
+        ai.core.handles.revoke_scope(owner);
+        ai.core.remember(
+            handle,
+            Measured {
+                file_id: 1,
+                generation: 0,
+                limits: limits(),
+                input,
+            },
+        );
+        assert!(lock(&ai.core.limits).is_empty());
+    }
+
+    #[test]
+    fn a_model_file_replaced_after_measuring_is_refused() {
+        // P1-006: the plan was checked against the old file; the new one must not run.
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let dir = Scratch::new("replaced");
+        let file = dir.0.join("m.3mf");
+        std::fs::write(&file, vec![1u8; 4096]).unwrap();
+        ai.core.gate.open();
+        let owner = ai.core.gate.admit().unwrap();
+        let offer = Offer {
+            file_id: 3,
+            generation: splitter.generation(),
+        };
+        *lock(&ai.core.offered) = Some(offer);
+        let model = ai
+            .core
+            .handles
+            .issue(HandleKind::Model, HandleTarget::Model(3), owner)
+            .unwrap();
+        ai.core.remember(
+            model.clone(),
+            Measured {
+                file_id: 3,
+                generation: offer.generation,
+                limits: limits(),
+                input: InputSnapshot::capture(std::slice::from_ref(&file)).unwrap(),
+            },
+        );
+        let same = |snapshot: &InputSnapshot| {
+            ai.core
+                .measured(owner, &model, offer, |m| m.input.same_content(snapshot))
+                .unwrap_or(false)
+        };
+        let unchanged = InputSnapshot::capture(std::slice::from_ref(&file)).unwrap();
+        assert!(same(&unchanged));
+        // Replaced between describe_model and the approval (same size, other bytes).
+        std::fs::write(&file, vec![2u8; 4096]).unwrap();
+        let replaced = InputSnapshot::capture(std::slice::from_ref(&file)).unwrap();
+        assert!(!same(&replaced), "a replaced file is refused");
+        // And a snapshot taken before the change no longer materializes: the run reads only
+        // the approved bytes or nothing.
+        let copies = dir.0.join("copies");
+        std::fs::create_dir_all(&copies).unwrap();
+        assert!(unchanged.materialize(&copies).is_err());
+        // Measured for another model or catalog: nothing to compare with.
+        let other = Offer {
+            file_id: 4,
+            ..offer
+        };
+        assert!(ai.core.measured(owner, &model, other, |_| ()).is_none());
+    }
+
+    fn ai_result(splitter: &SplitterState, dir: &Path) -> AiResult {
+        let reservation = splitter.reserve().unwrap();
+        let session_id = reservation.id().to_string();
+        std::fs::create_dir_all(dir).unwrap();
+        let pin = splitter
+            .commit_for_proposal(
+                reservation,
+                Session {
+                    dir: dir.to_path_buf(),
+                    file_id: 1,
+                    parts: Vec::new(),
+                    generation: splitter.generation(),
+                },
+            )
+            .unwrap();
+        AiResult {
+            session_id,
+            answer: json!({"ok": true}),
+            files: vec!["part-01.stl".into()],
+            file_info: Vec::new(),
+            run_handle: None,
+            _pin: pin,
+        }
+    }
+
+    #[test]
+    fn three_finished_unshown_ai_results_are_never_evicted() {
+        // P1-002: with only the eviction policy (two unpinned kept), the first result went.
+        let splitter = SplitterState::default();
+        let dir = Scratch::new("results");
+        let gate = splitter.gate.clone();
+        gate.open();
+        let owner = gate.admit().unwrap();
+        let book: ProposalBook<u32, AiResult> =
+            ProposalBook::new(gate.clone(), ProposalLimits::default());
+        let mut ids = Vec::new();
+        for n in 0..3 {
+            let id = book.submit(owner, n).unwrap();
+            book.approve(&id).unwrap();
+            let result = ai_result(&splitter, &dir.0.join(format!("ai{n}")));
+            let session = result.session_id.clone();
+            assert!(book.finish(&id, Ok(result)).is_ok());
+            ids.push((id, session));
+        }
+        // The window runs its own tools meanwhile and lets go of their results.
+        for n in 0..3 {
+            let reservation = splitter.reserve().unwrap();
+            let window_dir = dir.0.join(format!("w{n}"));
+            std::fs::create_dir_all(&window_dir).unwrap();
+            splitter
+                .commit_for_window(
+                    reservation,
+                    Session {
+                        dir: window_dir,
+                        file_id: 1,
+                        parts: Vec::new(),
+                        generation: splitter.generation(),
+                    },
+                )
+                .unwrap();
+            splitter.keep_window(&[]).unwrap();
+        }
+        for (n, (_, session)) in ids.iter().enumerate() {
+            assert!(splitter.sessions.contains(session), "result {n} evicted");
+            assert!(dir.0.join(format!("ai{n}")).is_dir());
+        }
+        // The window opens the first one: it takes its own lease, then the entry is dismissed.
+        let (first, session) = &ids[0];
+        splitter.lease_for_window(session).unwrap();
+        drop(book.dismiss(first).unwrap());
+        assert_eq!(splitter.sessions.pins(session, PinKind::Preview), Some(1));
+        assert_eq!(splitter.sessions.pins(session, PinKind::Proposal), Some(0));
+        assert!(splitter.sessions.contains(session));
+        // Dismissed without being shown: the proposal's pin goes, and as the oldest of more
+        // than two unpinned sessions it is evicted as before.
+        let (second, session) = &ids[1];
+        drop(book.dismiss(second).unwrap());
+        assert!(!splitter.sessions.contains(session));
+        assert!(!dir.0.join("ai1").exists());
+        assert!(
+            splitter.sessions.contains(&ids[2].1),
+            "the third still waits"
         );
     }
 

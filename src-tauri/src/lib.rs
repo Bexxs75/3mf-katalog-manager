@@ -618,6 +618,8 @@ pub fn run() {
             commands::splitter_ai_approve,
             commands::splitter_ai_reject,
             commands::splitter_ai_dismiss,
+            commands::splitter_ai_open_result,
+            commands::splitter_ai_cancel,
             commands::open_release_url,
             commands::open_discord_invite,
             commands::get_upgrade_notice,
