@@ -24,8 +24,12 @@ pub enum ApprovalError {
     ParamsChanged,
     /// An input file has other content (or length) than when it was approved.
     InputChanged,
-    /// An input file cannot be read (gone, no permission) or the copy could not be written.
+    /// An input file cannot be read (gone, no permission) or the copy could not be written (for
+    /// example because a file of that name is already there; it is left as it is).
     InputUnreadable,
+    /// The run would write somewhere else than the approval allows: another destination, or a
+    /// folder that is not a fresh, empty folder of the app below the approved root.
+    OutputChanged,
 }
 
 impl std::fmt::Display for ApprovalError {
@@ -40,6 +44,7 @@ impl std::fmt::Display for ApprovalError {
             Self::ParamsChanged => "parameters changed since approval",
             Self::InputChanged => "input changed since approval",
             Self::InputUnreadable => "input unreadable",
+            Self::OutputChanged => "output target not approved",
         })
     }
 }
@@ -127,45 +132,143 @@ impl InputSnapshot {
         Ok(())
     }
 
-    /// Copies every file into `dest_dir` (as `input-<n>` plus the original extension), hashing
-    /// the bytes while they are copied, and returns the copies. The run then reads these copies,
-    /// so a change of the original after this check cannot reach the run. A copy whose bytes do
-    /// not match the snapshot is deleted again and the run refused.
-    pub fn materialize(&self, dest_dir: &Path) -> Result<Vec<PathBuf>, ApprovalError> {
-        let mut copies = Vec::with_capacity(self.files.len());
-        for (n, file) in self.files.iter().enumerate() {
-            let name = match file.path.extension().and_then(|e| e.to_str()) {
-                Some(ext) if ext.chars().all(|c| c.is_ascii_alphanumeric()) => {
-                    format!("input-{n}.{ext}")
+    /// Copies every file of `paths` once into `dest_dir` (as `input-<n>` plus the original
+    /// extension), hashing the bytes while they are copied. Returns the snapshot of what was
+    /// copied (it names the originals, so it compares with a [`Self::capture`] of them) and the
+    /// copies. A job reads only these copies, so a change of an original during the job cannot
+    /// reach it, and all requests of the job see the same bytes.
+    ///
+    /// Only files this call created are ever deleted: a name that is already taken in `dest_dir`
+    /// refuses the copy ([`ApprovalError::InputUnreadable`]) and that file stays as it is. On any
+    /// failure the copies made so far by this call are removed again.
+    pub fn copy_into(
+        paths: &[PathBuf],
+        dest_dir: &Path,
+    ) -> Result<(Self, Vec<PathBuf>), ApprovalError> {
+        let mut files = Vec::with_capacity(paths.len());
+        let mut copies: Vec<PathBuf> = Vec::with_capacity(paths.len());
+        for (n, path) in paths.iter().enumerate() {
+            match copy_one(path, &dest_dir.join(copy_name(path, n))) {
+                Ok((target, len, sha256)) => {
+                    copies.push(target);
+                    files.push(FileDigest {
+                        path: path.clone(),
+                        len,
+                        sha256,
+                    });
                 }
-                _ => format!("input-{n}"),
-            };
-            let target = dest_dir.join(name);
-            let result = (|| {
-                let source =
-                    std::fs::File::open(&file.path).map_err(|_| ApprovalError::InputUnreadable)?;
-                let mut out = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)
-                    .map_err(|_| ApprovalError::InputUnreadable)?;
-                let (len, sha256) = hash_stream(source, Some(&mut out))
-                    .map_err(|_| ApprovalError::InputUnreadable)?;
-                if len != file.len || sha256 != file.sha256 {
-                    return Err(ApprovalError::InputChanged);
+                Err(e) => {
+                    remove_all(&copies);
+                    return Err(e);
                 }
-                Ok(())
-            })();
-            if let Err(e) = result {
-                let _ = std::fs::remove_file(&target);
-                for copy in &copies {
-                    let _ = std::fs::remove_file(copy);
-                }
-                return Err(e);
             }
-            copies.push(target);
+        }
+        Ok((Self { files }, copies))
+    }
+
+    /// Whether `other` holds the same content (length and SHA-256, file by file).
+    pub fn same_content(&self, other: &InputSnapshot) -> bool {
+        self.files.len() == other.files.len()
+            && self
+                .files
+                .iter()
+                .zip(&other.files)
+                .all(|(a, b)| a.len == b.len && a.sha256 == b.sha256)
+    }
+
+    /// [`Self::copy_into`] for the files of this snapshot, checked against it: the run then reads
+    /// copies whose bytes are exactly the approved ones, so a change of the original after this
+    /// check cannot reach the run. Copies whose bytes differ are deleted again (only the copies
+    /// this call made) and the run is refused.
+    pub fn materialize(&self, dest_dir: &Path) -> Result<Vec<PathBuf>, ApprovalError> {
+        let paths: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
+        let (copied, copies) = Self::copy_into(&paths, dest_dir)?;
+        if !copied.same_content(self) {
+            remove_all(&copies);
+            return Err(ApprovalError::InputChanged);
         }
         Ok(copies)
+    }
+}
+
+fn copy_name(source: &Path, n: usize) -> String {
+    match source.extension().and_then(|e| e.to_str()) {
+        Some(ext) if ext.chars().all(|c| c.is_ascii_alphanumeric()) => format!("input-{n}.{ext}"),
+        _ => format!("input-{n}"),
+    }
+}
+
+fn remove_all(created: &[PathBuf]) {
+    for path in created {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Copies `source` to the new file `target` and hashes it. `target` is removed again on a failure
+/// only once this call has created it; a file that was there before is never touched.
+fn copy_one(source: &Path, target: &Path) -> Result<(PathBuf, u64, [u8; 32]), ApprovalError> {
+    let input = std::fs::File::open(source).map_err(|_| ApprovalError::InputUnreadable)?;
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)
+        .map_err(|_| ApprovalError::InputUnreadable)?;
+    // From here on the file is ours.
+    match hash_stream(input, Some(&mut out)) {
+        Ok((len, sha256)) => Ok((target.to_path_buf(), len, sha256)),
+        Err(_) => {
+            drop(out);
+            let _ = std::fs::remove_file(target);
+            Err(ApprovalError::InputUnreadable)
+        }
+    }
+}
+
+/// Where a run writes, as the approval binds it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum OutputTarget {
+    /// Fresh, empty folders the app makes for this run below `root` (its own cache). Nothing of
+    /// the user is written; keeping the result somewhere is a save of its own, with its own target.
+    AppTemporary { root: PathBuf },
+    /// A folder the user chose as the final destination. Another folder needs a new approval.
+    UserChosen { folder: PathBuf },
+}
+
+impl std::fmt::Debug for OutputTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // No path: the target is told apart by its kind only.
+        f.write_str(match self {
+            Self::AppTemporary { .. } => "AppTemporary",
+            Self::UserChosen { .. } => "UserChosen",
+        })
+    }
+}
+
+/// `path` as the file system resolves it (links followed), when it exists.
+fn resolved(path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok()
+}
+
+impl OutputTarget {
+    /// The same target with its folder resolved (links followed), so two spellings of one
+    /// folder bind alike and a link swapped later does not pass for the approved folder.
+    fn resolved(&self) -> Self {
+        let resolve = |p: &PathBuf| resolved(p).unwrap_or_else(|| p.clone());
+        match self {
+            Self::AppTemporary { root } => Self::AppTemporary {
+                root: resolve(root),
+            },
+            Self::UserChosen { folder } => Self::UserChosen {
+                folder: resolve(folder),
+            },
+        }
+    }
+
+    fn path(&self) -> &Path {
+        match self {
+            Self::AppTemporary { root } => root,
+            Self::UserChosen { folder } => folder,
+        }
     }
 }
 
@@ -180,6 +283,11 @@ pub struct RunRequest {
     pub connectors: Option<Value>,
     /// The engine parameters as checked and normalised, without paths.
     pub params: Value,
+    /// Where the run writes (bound into the approval).
+    pub output: OutputTarget,
+    /// The folders the run's steps actually write into; each must be allowed by the approved
+    /// [`OutputTarget`] ([`ApprovalBinding::check_output_dir`]).
+    pub output_dirs: Vec<PathBuf>,
 }
 
 /// The state the run would meet now.
@@ -200,6 +308,8 @@ pub struct ApprovalBinding {
     objects: Vec<u32>,
     connectors: Option<Value>,
     params: Value,
+    /// Resolved when approved.
+    output: OutputTarget,
     generation: u64,
     approved_at_ms: u64,
     valid_for_ms: u64,
@@ -210,6 +320,7 @@ impl std::fmt::Debug for ApprovalBinding {
         f.debug_struct("ApprovalBinding")
             .field("generation", &self.generation)
             .field("files", &self.input.files.len())
+            .field("output", &self.output)
             .field("digest", &crate::hex(&self.digest()))
             .finish_non_exhaustive()
     }
@@ -240,6 +351,7 @@ impl ApprovalBinding {
             objects: sorted_objects(&request.objects),
             connectors: request.connectors.as_ref().map(canonical),
             params: canonical(&request.params),
+            output: request.output.resolved(),
             generation,
             approved_at_ms: now_ms,
             valid_for_ms,
@@ -259,6 +371,32 @@ impl ApprovalBinding {
     pub fn input(&self) -> &InputSnapshot {
         &self.input
     }
+    /// The approved output target (paths resolved).
+    pub fn output(&self) -> &OutputTarget {
+        &self.output
+    }
+
+    /// Whether the run may write into `dir`: for [`OutputTarget::AppTemporary`] an existing, empty
+    /// folder strictly below the approved root (a fresh folder of this run); for
+    /// [`OutputTarget::UserChosen`] exactly the approved folder. Links are followed first.
+    pub fn check_output_dir(&self, dir: &Path) -> Result<(), ApprovalError> {
+        let actual = resolved(dir)
+            .filter(|p| p.is_dir())
+            .ok_or(ApprovalError::OutputChanged)?;
+        let allowed = match &self.output {
+            OutputTarget::AppTemporary { root } => {
+                actual != *root
+                    && actual.starts_with(root)
+                    && std::fs::read_dir(&actual).is_ok_and(|mut d| d.next().is_none())
+            }
+            OutputTarget::UserChosen { folder } => actual == *folder,
+        };
+        if allowed {
+            Ok(())
+        } else {
+            Err(ApprovalError::OutputChanged)
+        }
+    }
 
     /// A fingerprint of everything bound (SHA-256), for logs and for telling two approvals apart.
     /// It is a hash; it reveals no path or value.
@@ -274,16 +412,18 @@ impl ApprovalBinding {
             "files": self.input.files.iter().map(|f| {
                 serde_json::json!([f.len, crate::hex(&f.sha256)])
             }).collect::<Vec<_>>(),
+            "output": format!("{:?}", self.output),
         });
         hasher.update(canonical(&text).to_string().as_bytes());
         for file in &self.input.files {
             hasher.update(file.path.to_string_lossy().as_bytes());
             hasher.update([0]);
         }
+        hasher.update(self.output.path().to_string_lossy().as_bytes());
         hasher.finalize().into()
     }
 
-    /// The checks that need no file access, cheapest first.
+    /// Every check but the input content, cheapest first (the output folders come last).
     fn check_fields(
         &self,
         request: &RunRequest,
@@ -312,13 +452,20 @@ impl ApprovalBinding {
         if context.printer.map(canonical) != self.printer {
             return Err(ApprovalError::PrinterChanged);
         }
-        Ok(())
+        if request.output.resolved() != self.output {
+            return Err(ApprovalError::OutputChanged);
+        }
+        request
+            .output_dirs
+            .iter()
+            .try_for_each(|dir| self.check_output_dir(dir))
     }
 
     /// Refuses the run unless it does exactly what was approved, in the state it was approved
     /// in: not expired, same catalog generation, same model, objects, connector inputs and
-    /// parameters, the printer resolving to the same spec, and the input files unchanged (read
-    /// and hashed again now).
+    /// parameters, the printer resolving to the same spec, the same output target with every
+    /// folder the run writes into allowed by it, and the input files unchanged (read and hashed
+    /// again now).
     pub fn verify_before_run(
         &self,
         request: &RunRequest,
@@ -400,6 +547,10 @@ mod tests {
             objects: vec![3, 1],
             connectors: Some(json!({"pairs": [[0, 1]], "shape": "cylinder"})),
             params: json!({"planes": [{"origin": [0.0, 0, 5.5], "normal": [0, 0, 1.0]}], "cap": true}),
+            output: OutputTarget::AppTemporary {
+                root: std::env::temp_dir().join("splitter-session-no-such-root"),
+            },
+            output_dirs: Vec::new(),
         }
     }
 
@@ -536,6 +687,186 @@ mod tests {
             0,
             "no copy is left behind"
         );
+    }
+
+    #[test]
+    fn materialize_never_deletes_a_file_that_was_there_before() {
+        let dir = Dir::new("collision");
+        let (binding, _) = bound(&dir);
+        let p = printer();
+        let out = dir.0.join("run");
+        std::fs::create_dir_all(&out).unwrap();
+        let taken = out.join("input-0.3mf");
+        std::fs::write(&taken, b"earlier verified input").unwrap();
+        assert_eq!(
+            binding.verify_and_materialize(&request(), &context(&p), &out),
+            Err(ApprovalError::InputUnreadable),
+            "the name is taken: no copy"
+        );
+        assert_eq!(
+            std::fs::read(&taken).unwrap(),
+            b"earlier verified input",
+            "the file that was there stays as it was"
+        );
+    }
+
+    #[test]
+    fn materializing_twice_into_one_folder_keeps_the_first_copy() {
+        let dir = Dir::new("twice");
+        let (binding, _) = bound(&dir);
+        let p = printer();
+        let out = dir.0.join("run");
+        std::fs::create_dir_all(&out).unwrap();
+        let first = binding
+            .verify_and_materialize(&request(), &context(&p), &out)
+            .unwrap();
+        for _ in 0..3 {
+            assert_eq!(
+                binding.verify_and_materialize(&request(), &context(&p), &out),
+                Err(ApprovalError::InputUnreadable)
+            );
+            assert_eq!(std::fs::read(&first[0]).unwrap(), b"model bytes");
+        }
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_failed_copy_removes_only_what_this_call_made() {
+        let dir = Dir::new("partial");
+        let a = dir.0.join("a.stl");
+        std::fs::write(&a, b"a").unwrap();
+        let missing = dir.0.join("gone.stl");
+        let out = dir.0.join("run");
+        std::fs::create_dir_all(&out).unwrap();
+        let other = out.join("keep.txt");
+        std::fs::write(&other, b"x").unwrap();
+        assert_eq!(
+            InputSnapshot::copy_into(&[a.clone(), missing], &out).err(),
+            Some(ApprovalError::InputUnreadable)
+        );
+        assert!(!out.join("input-0.stl").exists(), "its own copy is gone");
+        assert!(other.exists(), "everything else stays");
+        // A second file of the same name is refused, the first one is kept.
+        let (snapshot, copies) = InputSnapshot::copy_into(std::slice::from_ref(&a), &out).unwrap();
+        assert_eq!(
+            InputSnapshot::copy_into(std::slice::from_ref(&a), &out).err(),
+            Some(ApprovalError::InputUnreadable)
+        );
+        assert_eq!(std::fs::read(&copies[0]).unwrap(), b"a");
+        assert!(snapshot.same_content(&InputSnapshot::capture(&[a]).unwrap()));
+    }
+
+    #[test]
+    fn the_output_target_is_bound_and_checked_where_the_run_writes() {
+        let dir = Dir::new("output");
+        let file = dir.0.join("model.3mf");
+        std::fs::write(&file, b"model bytes").unwrap();
+        let root = dir.0.join("cache");
+        let fresh = root.join("job-1");
+        std::fs::create_dir_all(&fresh).unwrap();
+        let p = printer();
+        let mut approved = request();
+        approved.output = OutputTarget::AppTemporary { root: root.clone() };
+        let binding = ApprovalBinding::new(
+            &approved,
+            InputSnapshot::capture(std::slice::from_ref(&file)).unwrap(),
+            Some(&p),
+            4,
+            1_000,
+            60_000,
+        );
+        let ctx = context(&p);
+        let with_dirs = |dirs: Vec<PathBuf>| {
+            let mut r = approved.clone();
+            r.output_dirs = dirs;
+            binding.verify_before_run(&r, &ctx)
+        };
+        assert_eq!(with_dirs(vec![fresh.clone()]), Ok(()));
+        // Another spelling of the same folder is the same folder.
+        assert_eq!(with_dirs(vec![root.join(".").join("job-1")]), Ok(()));
+        assert_eq!(
+            with_dirs(vec![root.clone()]),
+            Err(ApprovalError::OutputChanged),
+            "the root itself is no fresh folder of the run"
+        );
+        assert_eq!(
+            with_dirs(vec![dir.0.clone()]),
+            Err(ApprovalError::OutputChanged),
+            "outside the app's root"
+        );
+        assert_eq!(
+            with_dirs(vec![root.join("missing")]),
+            Err(ApprovalError::OutputChanged)
+        );
+        std::fs::write(fresh.join("left.3mf"), b"x").unwrap();
+        assert_eq!(
+            with_dirs(vec![fresh.clone()]),
+            Err(ApprovalError::OutputChanged),
+            "a folder with files in it is not fresh"
+        );
+        // Another destination, or the user's folder instead of the app's: approve again.
+        let mut elsewhere = approved.clone();
+        elsewhere.output = OutputTarget::AppTemporary {
+            root: dir.0.clone(),
+        };
+        assert_eq!(
+            binding.verify_before_run(&elsewhere, &ctx),
+            Err(ApprovalError::OutputChanged)
+        );
+        let mut user = approved.clone();
+        user.output = OutputTarget::UserChosen {
+            folder: root.clone(),
+        };
+        assert_eq!(
+            binding.verify_before_run(&user, &ctx),
+            Err(ApprovalError::OutputChanged)
+        );
+        assert_ne!(
+            binding.digest(),
+            ApprovalBinding::new(
+                &user,
+                InputSnapshot::capture(std::slice::from_ref(&file)).unwrap(),
+                Some(&p),
+                4,
+                1_000,
+                60_000
+            )
+            .digest()
+        );
+    }
+
+    #[test]
+    fn a_user_chosen_folder_binds_exactly_that_folder() {
+        let dir = Dir::new("user-folder");
+        let file = dir.0.join("model.3mf");
+        std::fs::write(&file, b"model bytes").unwrap();
+        let (a, b) = (dir.0.join("a"), dir.0.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        // The user's folder may hold files; only the folder itself counts.
+        std::fs::write(a.join("other.stl"), b"x").unwrap();
+        let p = printer();
+        let mut approved = request();
+        approved.output = OutputTarget::UserChosen { folder: a.clone() };
+        approved.output_dirs = vec![a.clone()];
+        let binding = ApprovalBinding::new(
+            &approved,
+            InputSnapshot::capture(std::slice::from_ref(&file)).unwrap(),
+            Some(&p),
+            4,
+            1_000,
+            60_000,
+        );
+        assert_eq!(binding.verify_before_run(&approved, &context(&p)), Ok(()));
+        let mut moved = approved.clone();
+        moved.output_dirs = vec![b.clone()];
+        assert_eq!(
+            binding.verify_before_run(&moved, &context(&p)),
+            Err(ApprovalError::OutputChanged),
+            "the same approval cannot write into folder B"
+        );
+        assert_eq!(binding.check_output_dir(&b), Err(ApprovalError::OutputChanged));
+        assert!(!format!("{binding:?}").contains(&*a.to_string_lossy()));
     }
 
     #[test]

@@ -239,6 +239,7 @@ fn open_proposal(
 ) -> Proposal {
     let model_file = root.0.join("model.stl");
     std::fs::write(&model_file, b"solid m\nendsolid m\n").unwrap();
+    std::fs::create_dir_all(root.0.join("jobs")).unwrap();
     let preview = finished_run(store, &root.0);
     let pin = store.pin(&preview, PinKind::Proposal).unwrap();
     let model = handles
@@ -256,6 +257,10 @@ fn open_proposal(
         objects: vec![],
         connectors: None,
         params: json!({"plan": plan_text(&model, &printer)}),
+        output: OutputTarget::AppTemporary {
+            root: root.0.join("jobs"),
+        },
+        output_dirs: Vec::new(),
     };
     let binding = ApprovalBinding::new(
         &request,
@@ -295,13 +300,16 @@ fn approved_plan_maps_with_the_frozen_printer_and_verified_input_copy() {
         now_ms: clock.now_ms(),
         printer: Some(&current),
     };
-    let run_dir = root.0.join("run");
-    std::fs::create_dir_all(&run_dir).unwrap();
+    // The job's own folder (below the approved app root) holds the verified input copy.
+    let job = JobDir::create(&root.0.join("jobs")).unwrap();
     let inputs = p
         .binding
-        .verify_and_materialize(&p.request, &context, &run_dir)
+        .verify_and_materialize(&p.request, &context, job.path())
         .unwrap();
-    let outputs = [run_dir.join("0"), run_dir.join("1")];
+    let outputs = [root.0.join("jobs").join("o0"), root.0.join("jobs").join("o1")];
+    for dir in &outputs {
+        std::fs::create_dir_all(dir).unwrap();
+    }
     let resolver = ApprovedResolver::new(&p.binding, &handles, &inputs, &outputs, &no_runs);
     let plan = validate(
         parse_plan(&plan_text(&p.model, &p.printer)).unwrap(),
@@ -315,6 +323,21 @@ fn approved_plan_maps_with_the_frozen_printer_and_verified_input_copy() {
     let fit = ops[1].op.args();
     assert_eq!(fit["printer"]["keepOuts"], printer_spec(true)["keepOuts"]);
     assert_eq!(resolver.error(), None);
+
+    // An output folder the approval does not allow stops the mapping: outside the app root, or
+    // not fresh any more.
+    let foreign = [root.0.clone(), outputs[1].clone()];
+    let resolver = ApprovedResolver::new(&p.binding, &handles, &inputs, &foreign, &no_runs);
+    assert!(map_plan(&plan, &resolver).is_err());
+    assert_eq!(resolver.error(), Some(ResolveError::OutputNotApproved));
+    std::fs::write(outputs[1].join("left.3mf"), b"x").unwrap();
+    let resolver = ApprovedResolver::new(&p.binding, &handles, &inputs, &outputs, &no_runs);
+    assert!(map_plan(&plan, &resolver).is_err());
+    assert_eq!(resolver.error(), Some(ResolveError::OutputNotApproved));
+    // The input copy lives as long as the job.
+    let copy = inputs[0].clone();
+    drop(job);
+    assert!(!copy.exists());
     drop(p.pin);
 }
 
@@ -603,4 +626,108 @@ fn many_threads_never_lose_a_pinned_session() {
         created.load(Ordering::SeqCst),
         "each session removed exactly once or still there"
     );
+}
+
+#[test]
+fn concurrent_materializations_into_one_folder_never_delete_the_winner() {
+    // Several executors race to put the approved input into the same folder: one copy wins, the
+    // others are refused, and nobody deletes the copy that is there (KI-001).
+    const THREADS: usize = 6;
+    let root = TempDir::new("race-copy");
+    let file = root.0.join("model.3mf");
+    std::fs::write(&file, vec![7u8; 512 * 1024]).unwrap();
+    let request = RunRequest {
+        model: 1,
+        objects: vec![],
+        connectors: None,
+        params: json!({}),
+        output: OutputTarget::AppTemporary {
+            root: root.0.join("jobs"),
+        },
+        output_dirs: Vec::new(),
+    };
+    let binding = Arc::new(ApprovalBinding::new(
+        &request,
+        InputSnapshot::capture(std::slice::from_ref(&file)).unwrap(),
+        None,
+        0,
+        0,
+        60_000,
+    ));
+    let dest = root.0.join("run");
+    std::fs::create_dir_all(&dest).unwrap();
+    let start = Arc::new(Barrier::new(THREADS));
+    let results: Vec<_> = (0..THREADS)
+        .map(|_| {
+            let (binding, request, dest, start) = (
+                Arc::clone(&binding),
+                request.clone(),
+                dest.clone(),
+                Arc::clone(&start),
+            );
+            thread::spawn(move || {
+                let context = ApprovalContext {
+                    generation: 0,
+                    now_ms: 1,
+                    printer: None,
+                };
+                start.wait();
+                binding.verify_and_materialize(&request, &context, &dest)
+            })
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|t| t.join().unwrap())
+        .collect();
+    let won: Vec<_> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
+    assert_eq!(won.len(), 1, "exactly one copy: {results:?}");
+    assert!(results
+        .iter()
+        .filter(|r| r.is_err())
+        .all(|r| *r == Err(ApprovalError::InputUnreadable)));
+    assert_eq!(
+        std::fs::read(&won[0][0]).unwrap(),
+        std::fs::read(&file).unwrap(),
+        "the winner's copy is complete and untouched"
+    );
+}
+
+#[test]
+fn a_job_reads_its_copy_while_the_original_is_rewritten() {
+    // An external save replaces the original while a job runs several requests: every request of
+    // the job reads the same bytes, the ones of the job's start (KI-006).
+    let root = TempDir::new("snapshot");
+    let file = root.0.join("model.stl");
+    std::fs::write(&file, vec![1u8; 64 * 1024]).unwrap();
+    let job = JobDir::create(&root.0.join("jobs")).unwrap();
+    let (snapshot, copies) =
+        InputSnapshot::copy_into(std::slice::from_ref(&file), job.path()).unwrap();
+    let expected = std::fs::read(&copies[0]).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let writer = {
+        let (file, stop) = (file.clone(), Arc::clone(&stop));
+        thread::spawn(move || {
+            let mut n = 2u8;
+            while !stop.load(Ordering::SeqCst) {
+                // Save-by-rename, as editors and slicers do, and in-place writes alike.
+                let tmp = file.with_extension("tmp");
+                std::fs::write(&tmp, vec![n; 64 * 1024]).unwrap();
+                std::fs::rename(&tmp, &file).unwrap();
+                std::fs::write(&file, vec![n.wrapping_add(1); 32 * 1024]).unwrap();
+                n = n.wrapping_add(2).max(2);
+            }
+        })
+    };
+    for _ in 0..200 {
+        assert_eq!(std::fs::read(&copies[0]).unwrap(), expected);
+    }
+    stop.store(true, Ordering::SeqCst);
+    writer.join().unwrap();
+    assert!(
+        !snapshot.same_content(&InputSnapshot::capture(&[file]).unwrap()),
+        "the original changed, the copy did not"
+    );
+    let kept = copies[0].clone();
+    drop(job);
+    assert!(!kept.exists(), "the copy ends with the job");
 }

@@ -6,14 +6,15 @@
 //!   last pin goes away. When every session is pinned and a new one is needed, the store says so
 //!   ([`store::StoreError::AllPinned`]) instead of deleting anything.
 //! * [`jobs`]: every job has its own [`jobs::CancelToken`]; cancelling one job never touches
-//!   another one.
+//!   another one. A [`jobs::JobDir`] holds the job's own copy of its input
+//!   ([`approval::InputSnapshot::copy_into`]) until the job ends.
 //! * [`handles`]: opaque, unguessable handles (128 random bits) with an expiry, a scope that can be
 //!   revoked (disconnect) and a binding to the [`handles::CatalogGeneration`]. Resolving tells
 //!   unknown, expired and stale apart, without naming a path or a value.
 //! * [`approval`]: an [`approval::ApprovalBinding`] freezes what the user approved (input content
-//!   hash, resolved printer, objects, connector inputs, normalised parameters, catalog
-//!   generation); [`approval::ApprovalBinding::verify_before_run`] refuses a run when any of it
-//!   changed.
+//!   hash, resolved printer, objects, connector inputs, normalised parameters, output target,
+//!   catalog generation); [`approval::ApprovalBinding::verify_before_run`] refuses a run when any
+//!   of it changed.
 //! * [`resolver`]: the `splitter-plan` [`splitter_plan::HandleResolver`] on top of an approval.
 //!
 //! Lock order: no lock of this crate is held while another lock is taken or a callback runs. Every
@@ -28,10 +29,12 @@ pub mod jobs;
 pub mod resolver;
 pub mod store;
 
-pub use approval::{ApprovalBinding, ApprovalContext, ApprovalError, InputSnapshot, RunRequest};
+pub use approval::{
+    ApprovalBinding, ApprovalContext, ApprovalError, InputSnapshot, OutputTarget, RunRequest,
+};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use handles::{CatalogGeneration, HandleConfig, HandleError, HandleKind, HandleRegistry};
-pub use jobs::{Busy, CancelToken, JobGuard, JobId, JobRegistry, Owner};
+pub use jobs::{Busy, CancelToken, JobDir, JobGuard, JobId, JobRegistry, Owner};
 pub use resolver::{ApprovedResolver, HandleTarget, ResolveError};
 pub use store::{Discard, PinKind, Reservation, SessionPin, SessionStore, StoreError, StoreLimits};
 

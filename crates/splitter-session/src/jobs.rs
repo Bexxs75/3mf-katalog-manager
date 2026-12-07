@@ -1,8 +1,9 @@
 //! Running jobs and their cancellation. Every job gets its own [`CancelToken`]; the engine request
 //! of that job watches exactly this token (the line protocol cancels by request id, and each job
 //! runs its own engine process), so cancelling one job never stops another.
-use crate::lock;
+use crate::{lock, random_token};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -95,8 +96,48 @@ impl JobRegistry {
             .count()
     }
 
+    /// Cancels every running job (the catalog they work for was replaced); returns how many.
+    pub fn cancel_all(&self) -> usize {
+        let jobs = lock(&self.inner);
+        jobs.running.values().map(|(_, t)| t.cancel()).count()
+    }
+
     pub fn running(&self) -> usize {
         lock(&self.inner).running.len()
+    }
+}
+
+/// A folder of one job's own (the immutable copy of its input lives there): made new below
+/// `parent` with a random name, never an existing folder, and removed with everything in it when
+/// dropped, that is when the job ends, however it ends.
+pub struct JobDir {
+    path: PathBuf,
+}
+
+impl JobDir {
+    pub fn create(parent: &Path) -> std::io::Result<Self> {
+        std::fs::create_dir_all(parent)?;
+        let name = random_token().map_err(std::io::Error::other)?;
+        let path = parent.join(name);
+        // create_dir, not create_dir_all: an existing folder is never adopted (and later deleted).
+        std::fs::create_dir(&path)?;
+        Ok(Self { path })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl std::fmt::Debug for JobDir {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JobDir")
+    }
+}
+
+impl Drop for JobDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
     }
 }
 
@@ -154,6 +195,35 @@ mod tests {
         let id = a.id();
         drop(a);
         assert!(!jobs.cancel(id));
+    }
+
+    #[test]
+    fn a_job_folder_is_new_and_goes_away_with_the_job() {
+        let parent = std::env::temp_dir().join(format!(
+            "splitter-session-jobdir-{}",
+            random_token().unwrap()
+        ));
+        let a = JobDir::create(&parent).unwrap();
+        let b = JobDir::create(&parent).unwrap();
+        assert_ne!(a.path(), b.path());
+        assert!(a.path().is_dir() && a.path().starts_with(&parent));
+        std::fs::write(a.path().join("input-0.3mf"), b"copy").unwrap();
+        let kept = a.path().to_path_buf();
+        drop(a);
+        assert!(!kept.exists(), "removed with its content");
+        assert!(b.path().is_dir(), "the other job's folder stays");
+        drop(b);
+        assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 0);
+        std::fs::remove_dir(&parent).unwrap();
+    }
+
+    #[test]
+    fn cancel_all_reaches_every_owner() {
+        let jobs = JobRegistry::default();
+        let ui = jobs.begin_exclusive(Owner::Ui).unwrap();
+        let bridge = jobs.begin(Owner::Bridge(3));
+        assert_eq!(jobs.cancel_all(), 2);
+        assert!(ui.token().is_cancelled() && bridge.token().is_cancelled());
     }
 
     #[test]

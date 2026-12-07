@@ -2,7 +2,8 @@
 //! through the [`HandleRegistry`] (so an expired, revoked or stale handle stops the mapping) and
 //! answers with the approved, frozen data: the verified input copies instead of the catalog file,
 //! the printer spec of the approval instead of the current one, the output folders the executor
-//! made for this run. The connector runs come from sessions the executor pinned for the run.
+//! made for this run (each checked against the approved output target). The connector runs come
+//! from sessions the executor pinned for the run.
 //!
 //! [`map_plan`](splitter_plan::map_plan) only learns "unresolved"; [`ApprovedResolver::error`]
 //! keeps the typed reason for the caller.
@@ -31,6 +32,8 @@ pub enum ResolveError {
     /// The handle is live but names something else than what was approved (another model, a
     /// session the executor did not pin for this run).
     NotApproved,
+    /// The output folder of a step is not allowed by the approved output target.
+    OutputNotApproved,
 }
 
 pub struct ApprovedResolver<'a> {
@@ -112,9 +115,13 @@ impl HandleResolver for ApprovedResolver<'_> {
         }
     }
 
+    /// The folder of `step`, only if the approval allows writing there (a fresh, empty folder
+    /// below the approved app root, or exactly the folder the user approved).
     fn output_dir(&self, step: usize) -> Option<String> {
-        self.outputs
-            .get(step)
-            .map(|p| p.to_string_lossy().into_owned())
+        let dir = self.outputs.get(step)?;
+        match self.binding.check_output_dir(dir) {
+            Ok(()) => Some(dir.to_string_lossy().into_owned()),
+            Err(_) => self.fail(ResolveError::OutputNotApproved),
+        }
     }
 }
