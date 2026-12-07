@@ -716,6 +716,13 @@ export interface Translations {
   pmEmptyBody: string;
   pmAddFirst: string;
   pmAddPrinter: string;
+  pmTemplate: string;
+  pmTemplateSearch: string;
+  pmTemplateNone: string;
+  pmTemplateCategoryFilament: string;
+  pmTemplateCategoryResin: string;
+  pmTemplateNoMatch: string;
+  pmTemplateHint: string;
   pmUnits: string;
   pmConnection: string;
   pmJobs: string;
