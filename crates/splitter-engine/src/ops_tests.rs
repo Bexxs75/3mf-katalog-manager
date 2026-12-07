@@ -770,6 +770,11 @@ fn describe_model_reports_a_small_model_and_changes_nothing() {
     assert!(result.suggestions.is_empty());
     assert_eq!(result.omitted, [splitter_protocol::DescribeOmitted::ThinSpots]);
     assert!(result.objects[0].fit.as_ref().unwrap().fits);
+    // It fits as built, so the best orientation is the upright one.
+    assert_eq!(
+        result.objects[0].fit.as_ref().unwrap().best_up,
+        Some(splitter_protocol::SuggestionAxis::Z)
+    );
     assert_eq!(result.objects[0].health.open_edges, 0);
     // No target: no fit check and no suggestions.
     let wire = call("describe_model", json!({"input": path})).unwrap();
@@ -797,6 +802,11 @@ fn describe_model_suggests_even_planes_for_a_model_longer_than_the_bed() {
     assert_eq!(fit.not_fitting, [result.objects[0].object_id]);
     assert!(!result.objects[0].fit.as_ref().unwrap().fits);
     assert!(result.objects[0].fit.as_ref().unwrap().overshoot_mm > 0.0);
+    // Best orientation: on its long side (Y up) with the bed turned about 24 degrees misses by
+    // about 309 mm in total, less than standing on its end (X up: 344 mm) or upright (348 mm).
+    let best = result.objects[0].fit.as_ref().unwrap();
+    assert_eq!(best.best_up, Some(splitter_protocol::SuggestionAxis::Y), "{best:?}");
+    assert!(best.overshoot_mm > 300.0 && best.overshoot_mm < 344.0, "{best:?}");
     // 600 mm into pieces of at most 252 mm: three pieces, two planes, along X only.
     assert_eq!(result.suggestions.len(), 1);
     let s = &result.suggestions[0];

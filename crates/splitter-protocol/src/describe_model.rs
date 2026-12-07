@@ -100,6 +100,12 @@ pub struct ObjectFit {
     pub fits: bool,
     /// Smallest total overshoot over the axes (mm) of the best orientation; 0 when it fits.
     pub overshoot_mm: f64,
+    /// The model axis that points up in the best orientation: `z` is the model as built
+    /// (upright), `x` or `y` is the model lying on its side. When it fits, this is the
+    /// orientation the fit check chose; when it does not, the one with the smallest overshoot.
+    /// Absent in answers of older engines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best_up: Option<SuggestionAxis>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -257,16 +263,52 @@ mod tests {
                 complete: true,
             }],
             omitted: vec![DescribeOmitted::ThinSpots],
-            objects: vec![],
+            objects: vec![DescribeObject {
+                object_id: 1,
+                name: None,
+                plate: None,
+                triangles: 12,
+                bbox_min: [0.0; 3],
+                bbox_max: [10.0, 20.0, 30.0],
+                size_mm: [10.0, 20.0, 30.0],
+                volume_mm3: 6000.0,
+                area_mm2: 2200.0,
+                bodies: 1,
+                watertight: true,
+                health: DescribeHealth {
+                    open_edges: 0,
+                    nonmanifold_edges: 0,
+                    holes: 0,
+                    degenerate_triangles: 0,
+                    flipped_faces: 0,
+                    inverted_parts: 0,
+                    self_intersections: None,
+                },
+                filaments: vec![],
+                fit: Some(ObjectFit {
+                    fits: false,
+                    overshoot_mm: 4.5,
+                    best_up: Some(SuggestionAxis::X),
+                }),
+            }],
         };
         let wire = serde_json::to_value(&result).unwrap();
         assert_eq!(wire["objectCount"], 1);
         assert_eq!(wire["suggestions"][0]["axis"], "z");
         assert_eq!(wire["omitted"][0], "thin_spots");
         assert!(wire.get("fit").is_none());
+        assert_eq!(wire["objects"][0]["fit"]["bestUp"], "x");
         assert_eq!(
             serde_json::from_value::<DescribeModelResult>(wire).unwrap(),
             result
         );
+    }
+
+    #[test]
+    fn object_fit_without_best_up_still_reads() {
+        // An older engine leaves the orientation out; the field stays absent on the wire.
+        let old: ObjectFit = serde_json::from_value(json!({"fits": true, "overshootMm": 0.0})).unwrap();
+        assert_eq!(old.best_up, None);
+        assert!(serde_json::to_value(&old).unwrap().get("bestUp").is_none());
     }
 }

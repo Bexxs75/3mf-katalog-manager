@@ -121,6 +121,49 @@ fn suggestion(
     })
 }
 
+/// The three axis orientations the fit check tries: the model as built, and lying on either side.
+const UPS: [([f64; 3], f64); 3] = [
+    ([0.0, 0.0, 1.0], 0.0),
+    ([1.0, 0.0, 0.0], 0.0),
+    ([0.0, 1.0, 0.0], 0.0),
+];
+
+fn axis_of_up(up: [f64; 3]) -> Option<SuggestionAxis> {
+    [SuggestionAxis::X, SuggestionAxis::Y, SuggestionAxis::Z]
+        .into_iter()
+        .enumerate()
+        .find(|(k, _)| up[*k] > 0.5)
+        .map(|(_, axis)| axis)
+}
+
+/// Fit of one object and the orientation that is best for it. When the object fits, that is the
+/// one `fit_points` picks; when it does not, the axis whose orientation overshoots least (the
+/// first of upright, X-up, Y-up on a tie), so "in the best orientation X mm are missing" holds.
+fn object_fit(points: &[[f64; 3]], spec: &PrinterSpec) -> ObjectFit {
+    match fit_points(points, spec, &UPS, BedRotation::Free) {
+        Ok(placement) => ObjectFit {
+            fits: true,
+            overshoot_mm: 0.0,
+            best_up: axis_of_up(placement.up),
+        },
+        Err(all) => {
+            let mut best: Option<(f64, [f64; 3])> = None;
+            for ups in UPS {
+                if let Err(no) = fit_points(points, spec, &[ups], BedRotation::Free) {
+                    if best.is_none_or(|(o, _)| no.overshoot < o - 1e-9) {
+                        best = Some((no.overshoot, ups.0));
+                    }
+                }
+            }
+            ObjectFit {
+                fits: false,
+                overshoot_mm: round(best.map_or(all.overshoot, |(o, _)| o)),
+                best_up: best.and_then(|(_, up)| axis_of_up(up)),
+            }
+        }
+    }
+}
+
 fn add_filament(into: &mut BTreeMap<u32, (u64, f64)>, filament: u32, triangles: u64, area: f64) {
     let entry = into.entry(filament).or_default();
     entry.0 += triangles;
@@ -220,23 +263,7 @@ pub(crate) fn describe(
         for (f, (n, a)) in &by_filament {
             add_filament(&mut totals, *f, *n, *a);
         }
-        let fit = spec.as_ref().map(|s| {
-            let ups = [
-                ([0.0, 0.0, 1.0], 0.0),
-                ([1.0, 0.0, 0.0], 0.0),
-                ([0.0, 1.0, 0.0], 0.0),
-            ];
-            match fit_points(&mesh.positions, s, &ups, BedRotation::Free) {
-                Ok(_) => ObjectFit {
-                    fits: true,
-                    overshoot_mm: 0.0,
-                },
-                Err(no) => ObjectFit {
-                    fits: false,
-                    overshoot_mm: round(no.overshoot),
-                },
-            }
-        });
+        let fit = spec.as_ref().map(|s| object_fit(&mesh.positions, s));
         if let (Some(fit), Some(usable)) = (&fit, usable) {
             if !fit.fits {
                 not_fitting.push(object.object_id);
