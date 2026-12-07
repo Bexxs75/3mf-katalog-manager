@@ -114,6 +114,7 @@
     "splitter_cancel": "C",
     "splitter_memory_available": "C",
     "splitter_discard": "C",
+    "splitter_keep_sessions": "C",
     "splitter_session_geometry": "C",
     "splitter_model_geometry": "C",
     "splitter_save_to_catalog": "C",

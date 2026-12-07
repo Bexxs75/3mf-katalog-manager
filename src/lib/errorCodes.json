@@ -243,6 +243,7 @@
     "splitterBusy",
     "splitterSessionGone",
     "splitterSessionsPinned",
+    "splitterCatalogChanged",
     "splitterSourceUnreadable",
     "splitterWriteFailed",
     "splitterTargetTaken",

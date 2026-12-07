@@ -3484,6 +3484,7 @@ export interface Translations {
   errSplitterOutOfMemory: string;
   errSplitterSessionGone: string;
   errSplitterSessionsPinned: string;
+  errSplitterCatalogChanged: string;
   errSplitterSourceUnreadable: string;
   errSplitterWriteFailed: string;
   errSplitterTargetTaken: string;

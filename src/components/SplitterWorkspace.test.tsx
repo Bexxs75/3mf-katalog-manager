@@ -76,6 +76,7 @@ beforeEach(() => {
   vi.mocked(splitter.cutPlane).mockReset();
   vi.mocked(splitter.runSplitOp).mockReset().mockResolvedValue({ sessionId: null, files: [], result: { objects: [] } });
   vi.mocked(splitter.discardSplit).mockReset().mockResolvedValue();
+  vi.mocked(splitter.keepSplitSessions).mockReset().mockResolvedValue();
   vi.mocked(splitter.cancelSplit).mockReset().mockResolvedValue();
   vi.mocked(splitter.saveSplitToCatalog).mockReset();
   vi.mocked(splitter.exportSplitParts).mockReset();
@@ -538,8 +539,11 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   expect(await screen.findByText(de.splitWithConnectors)).toBeVisible();
   expect(screen.getByRole('checkbox', { name: /^Teil 1.*15 × 16 × 17 mm.*789/ })).toBeInTheDocument();
   expect(splitter.discardSplit).not.toHaveBeenCalled();
+  // The app keeps both: the variant with connectors on show and the cut it came from (its source).
+  expect(splitter.keepSplitSessions).toHaveBeenLastCalledWith(['connectors-session', 's1']);
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToCut }));
   expect(screen.queryByText(de.splitWithConnectors)).toBeNull();
+  expect(splitter.keepSplitSessions).toHaveBeenLastCalledWith(['s1']);
   expect(screen.getAllByRole('checkbox', { name: /Teil/ })).toHaveLength(2);
   expect(screen.queryByRole('checkbox', { name: /789/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
@@ -551,6 +555,7 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   expect(screen.getByLabelText(de.splitColorSelection)).toHaveValue('2');
   expect(screen.getByLabelText(de.splitMergeInverted)).not.toBeChecked();
   view.unmount();
+  expect(splitter.keepSplitSessions).toHaveBeenLastCalledWith([]);
   expect(splitter.discardSplit).toHaveBeenCalledWith('s1');
   expect(splitter.discardSplit).toHaveBeenCalledWith('connectors-session');
   expect(splitter.discardSplit).toHaveBeenCalledWith('fit-session');

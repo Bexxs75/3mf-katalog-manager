@@ -122,6 +122,10 @@ export const cancelSplit = (): Promise<void> => (isWeb() ? Promise.resolve() : i
 export const discardSplit = (sessionId: string): Promise<void> =>
   isWeb() ? Promise.resolve() : invoke<void>('splitter_discard', { sessionId });
 
+/** The results the window still shows or uses: they stay kept, every other result of the window may be evicted. */
+export const keepSplitSessions = (sessionIds: string[]): Promise<void> =>
+  isWeb() ? Promise.resolve() : invoke<void>('splitter_keep_sessions', { sessionIds });
+
 /** Where and under which names a save goes; the save dialog fills it in. */
 export interface SaveTarget {
   /** File name without extension; one file is `<name>.3mf`, several `<name>_Teil01.3mf`, … */

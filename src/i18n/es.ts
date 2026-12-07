@@ -3442,6 +3442,7 @@ export const es: Translations = {
   errSplitterOutOfMemory: "No hay memoria suficiente para este modelo: el divisor se detuvo mientras trabajaba. Cierra otros programas o añade más memoria, simplifica el modelo (menos triángulos) o elige solo una figura.",
   errSplitterSessionGone: "El resultado ya no existe. Divide el modelo de nuevo.",
   errSplitterSessionsPinned: "Todos los resultados guardados siguen en uso. Cierra o guarda primero un resultado.",
+  errSplitterCatalogChanged: "Mientras tanto, el catálogo se restableció o se restauró desde una copia de seguridad. Este resultado pertenece al catálogo anterior y ya no se puede guardar. Vuelve a abrir el modelo y divídelo de nuevo.",
   errSplitterSourceUnreadable: "No se pudo leer el modelo para el divisor.",
   errSplitterWriteFailed: "No se pudieron escribir las partes. Comprueba el espacio libre y los permisos.",
   errSplitterTargetTaken: "La carpeta ya tiene demasiados archivos con este nombre. Elige otro nombre.",

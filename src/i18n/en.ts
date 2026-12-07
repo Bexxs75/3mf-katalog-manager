@@ -3442,6 +3442,7 @@ export const en: Translations = {
   errSplitterOutOfMemory: "Not enough memory for this model: the model splitter was stopped while it worked. Close other programs or add more memory, simplify the model (fewer triangles) or choose only one figure.",
   errSplitterSessionGone: "The result is no longer there. Split the model again.",
   errSplitterSessionsPinned: "All kept results are still in use. Close or save a result first.",
+  errSplitterCatalogChanged: "The catalog was reset or restored from a backup in the meantime. This result belongs to the previous catalog and can no longer be saved. Open the model again and split it once more.",
   errSplitterSourceUnreadable: "The model could not be read for the model splitter.",
   errSplitterWriteFailed: "The parts could not be written. Check free space and write permissions.",
   errSplitterTargetTaken: "The folder already holds too many files with this name. Choose another name.",

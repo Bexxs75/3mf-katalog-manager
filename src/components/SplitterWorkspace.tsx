@@ -6,7 +6,7 @@ import { toAppError, type AppError } from '../lib/errors';
 import { decodeModelGeometry, type GeometryColor, type ParsedMesh } from '../lib/parseModelGeometry';
 import { getSplitterEngineInfo, type EngineInfo } from '../lib/api/addons';
 import {
-  cancelSplit, cutPlane, discardSplit, exportSplitParts, getSplitterModelGeometry, listSplitFigures, saveSplitToCatalog,
+  cancelSplit, cutPlane, discardSplit, exportSplitParts, keepSplitSessions, getSplitterModelGeometry, listSplitFigures, saveSplitToCatalog,
   type PartFormat, type SavedParts, type SplitFigure, type SplitProgress, type SplitOutput,
 } from '../lib/api/splitter';
 import { FIGURE_COMMANDS, chosenBox, figureOfMesh, figureRows, pickFigure, scopeIds } from '../lib/splitFigures';
@@ -235,6 +235,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     return () => {
       mountedRef.current = false;
       if (runningRef.current) void cancelSplit().catch(() => {});
+      // Also releases results the window got but never showed (an intermediate step of a tool).
+      void keepSplitSessions([]).catch(() => {});
       for (const session of sessionsRef.current) void discardSplit(session).catch(() => {});
     };
   }, []);
@@ -324,6 +326,16 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const [fitOnBed, setFitOnBed] = useState(true);
   const onBed = fitOnBed && !!plannedView?.bedBox;
   const plannedMarkers = tool === 'fit' ? fitPreview?.markers : connectorMarkers;
+
+  // The app keeps every result the window still names (the shown one and the source of connector variants) and may
+  // evict the others. Not while a job runs: its result is kept by the app until the window has it.
+  const shownSession = phase.kind === 'result' ? phase.result.sessionId : null;
+  const sourceSession = lastResult?.sessionId ?? null;
+  useEffect(() => {
+    if (running) return;
+    const named = [...new Set([shownSession, sourceSession])].filter((id): id is string => !!id);
+    void keepSplitSessions(named).catch(() => {});
+  }, [shownSession, sourceSession, running]);
 
   const toolsBlocked = engine.status === 'failed';
   const retry = useCallback(() => { setupFocusRef.current?.focus(); setAttempt(n => n + 1); }, []);

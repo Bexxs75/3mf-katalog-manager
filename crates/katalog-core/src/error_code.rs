@@ -371,6 +371,9 @@ error_codes! {
     /// Every kept result is still in use (a save, a running job, an open proposal); nothing is
     /// deleted, the user finishes or closes one first.
     SplitterSessionsPinned => "splitterSessionsPinned",
+    /// The catalog was reset or restored from a backup after the result was made: its model may
+    /// be another one now, so it is neither saved nor exported nor used as input.
+    SplitterCatalogChanged => "splitterCatalogChanged",
     SplitterSourceUnreadable => "splitterSourceUnreadable",
     /// params: the OS error kind.
     SplitterWriteFailed => "splitterWriteFailed",

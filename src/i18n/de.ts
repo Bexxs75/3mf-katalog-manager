@@ -3442,6 +3442,7 @@ export const de: Translations = {
   errSplitterOutOfMemory: "Zu wenig Arbeitsspeicher für dieses Modell: Der Modell-Splitter wurde während der Arbeit beendet. Schließe andere Programme oder baue mehr Arbeitsspeicher ein, vereinfache das Modell (weniger Dreiecke) oder wähle nur eine Figur aus.",
   errSplitterSessionGone: "Das Ergebnis ist nicht mehr vorhanden. Teile das Modell erneut.",
   errSplitterSessionsPinned: "Alle zwischengespeicherten Ergebnisse werden gerade noch verwendet. Schließe oder speichere zuerst ein Ergebnis.",
+  errSplitterCatalogChanged: "Der Katalog wurde inzwischen zurückgesetzt oder aus einer Sicherung wiederhergestellt. Dieses Ergebnis gehört zum vorherigen Katalog und kann nicht mehr gespeichert werden. Öffne das Modell erneut und teile es noch einmal.",
   errSplitterSourceUnreadable: "Das Modell konnte für den Modell-Splitter nicht gelesen werden.",
   errSplitterWriteFailed: "Die Teile konnten nicht geschrieben werden. Prüfe freien Platz und Schreibrechte.",
   errSplitterTargetTaken: "Im Ordner gibt es schon zu viele Dateien mit diesem Namen. Wähle einen anderen Namen.",
