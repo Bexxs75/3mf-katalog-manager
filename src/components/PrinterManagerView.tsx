@@ -17,6 +17,8 @@ import { PrinterLinkControl } from './PrinterLinkControl';
 import { PrinterUnitsSection } from './PrinterUnitsSection';
 import { PrinterHistoryTable } from './PrinterHistoryTable';
 import { PrinterStatistics } from './PrinterStatistics';
+import { groupTemplates, templateId, templateModel, templateName, PRINTER_TEMPLATES, type PrinterTemplate } from '../lib/printerTemplates';
+import { UNIT_TEMPLATES } from '../lib/filamentColors';
 import { PrinterManagerDialog, pmButton, pmField } from './PrinterManagerDialog';
 import { SegmentedControl } from './SegmentedControl';
 import { Icon } from './Icon';
@@ -132,14 +134,47 @@ function AddPrinter({ state, onClose, onAdded }: { state: PrintersState; onClose
   // A printer of a hidden kind would vanish right after it is added.
   const locked = lockedKind(usePrintTechnology().technology);
   const [chosenKind, setKind] = useState<PrinterKind>('filament');
-  const kind = locked ?? chosenKind;
+  const [template, setTemplate] = useState<PrinterTemplate | null>(null);
+  const [query, setQuery] = useState('');
+  const [autoName, setAutoName] = useState('');
+  const kind = locked ?? template?.kind ?? chosenKind;
+  const groups = useMemo(() => groupTemplates(query, locked), [query, locked]);
+  const searchId = useId();
+  const pick = (id: string) => {
+    const tpl = PRINTER_TEMPLATES.find(x => templateId(x) === id) ?? null;
+    setTemplate(tpl);
+    if (!tpl) return;
+    setKind(tpl.kind);
+    // Replace the name only while the user has not typed an own one.
+    if (name.trim() === '' || name === autoName) { setName(templateName(tpl)); setAutoName(templateName(tpl)); }
+  };
+  const kindLabel = (k: PrinterKind) => t(k === 'resin' ? 'pmTemplateCategoryResin' : 'pmTemplateCategoryFilament');
   return <PrinterManagerDialog title={t('pmAddPrinter')} onClose={onClose} submitLabel={t('printersAddPrinterButton')}
     onSubmit={async () => {
       const p = await state.addPrinter(name.trim(), t(kind === 'resin' ? 'printersKindResinVat' : 'printersKindExternal'), kind);
+      if (template && template.kind === kind) {
+        await state.updateDetails(p.id, { manufacturer: template.manufacturer, model: templateModel(template), nozzleMm: null,
+          bedXMm: template.bedXMm, bedYMm: template.bedYMm, bedZMm: template.bedZMm, ...(template.bedShape ? { bedShape: template.bedShape } : {}) });
+        for (const unitKind of template.units) {
+          const unitTemplate = UNIT_TEMPLATES.find(u => u.kind === unitKind);
+          if (unitTemplate) await state.addUnit(p.id, unitKind, unitTemplate.defaultName, unitTemplate.slotCount);
+        }
+      }
       onAdded(p.id);
     }}>
+    <div className="flex flex-col gap-1">
+      <label htmlFor={searchId}>{t('pmTemplate')}</label>
+      <input id={searchId} type="search" className={pmField} value={query} placeholder={t('pmTemplateSearch')} onChange={e => setQuery(e.target.value)} />
+      <select size={7} aria-label={t('pmTemplate')} className={pmField} value={template ? templateId(template) : ''} onChange={e => pick(e.target.value)}>
+        <option value="">{t('pmTemplateNone')}</option>
+        {groups.map(g => <optgroup key={`${g.kind}|${g.manufacturer}`} label={`${kindLabel(g.kind)}: ${g.manufacturer}`}>
+          {g.items.map(item => <option key={templateId(item)} value={templateId(item)}>{item.model}</option>)}
+        </optgroup>)}
+      </select>
+      <span role="status" className="text-caption text-[var(--ink-3)]">{groups.length === 0 ? t('pmTemplateNoMatch') : t('pmTemplateHint')}</span>
+    </div>
     <label>{t('pmName')}<input required maxLength={60} pattern=".*\S.*" className={pmField} value={name} onChange={e => setName(e.target.value)} /></label>
-    {!locked && <SegmentedControl label={t('pmKind')} value={kind} onChange={setKind} options={[
+    {!locked && <SegmentedControl label={t('pmKind')} value={kind} onChange={k => { setKind(k); if (template && template.kind !== k) setTemplate(null); }} options={[
       { value: 'filament', label: t('spoolKindFilament') }, { value: 'resin', label: t('spoolKindResin') },
     ]} />}
   </PrinterManagerDialog>;

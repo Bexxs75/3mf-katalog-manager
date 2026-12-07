@@ -72,6 +72,35 @@ it('shows the empty state and creates a resin printer through the keyboard form'
   expect(await screen.findByText('Für Resin-Drucker gibt es noch keine Druckeranbindung.')).toBeInTheDocument();
 });
 
+it('creates a printer from a template: fills name, details and default units', async () => {
+  list = []; setup();
+  fireEvent.click(await screen.findByRole('button', { name: '+ Ersten Drucker hinzufügen' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'k2 plus' } });
+  const listbox = within(dialog).getByRole('listbox', { name: 'Vorlage' });
+  expect(within(listbox).getByRole('option', { name: 'Eigener Drucker (ohne Vorlage)' })).toBeInTheDocument();
+  expect(within(listbox).getByRole('group', { name: 'Filament: Creality' })).toBeInTheDocument();
+  fireEvent.change(listbox, { target: { value: within(listbox).getByRole('option', { name: 'K2 Plus' }).getAttribute('value') } });
+  expect(within(dialog).getByLabelText('Name')).toHaveValue('Creality K2 Plus');
+  fireEvent.submit(dialog.querySelector('form')!);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('add_printer', { name: 'Creality K2 Plus', holderName: 'Spulenhalter', kind: 'filament' }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('update_printer_details', expect.objectContaining({ id: '3', details: expect.objectContaining({ manufacturer: 'Creality', model: 'K2 Plus', nozzleMm: null }) })));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith('add_unit', { printerId: '3', kind: 'creality_cfs', name: 'CFS', slotCount: 4 }));
+});
+
+it('keeps a typed name when a template is chosen and shows a hint without matches', async () => {
+  list = []; setup();
+  fireEvent.click(await screen.findByRole('button', { name: '+ Ersten Drucker hinzufügen' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Mein Drucker' } });
+  fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'zzzz-none' } });
+  expect(within(dialog).getByRole('status')).toHaveTextContent('Keine Vorlage gefunden');
+  fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'mk4s' } });
+  const listbox = within(dialog).getByRole('listbox', { name: 'Vorlage' });
+  fireEvent.change(listbox, { target: { value: within(listbox).getByRole('option', { name: 'MK4S' }).getAttribute('value') } });
+  expect(within(dialog).getByLabelText('Name')).toHaveValue('Mein Drucker');
+});
+
 it('shows master, detail cards and read-only slots; selects the other printer', async () => {
   setup();
   await screen.findByTitle('1 · PLA · Rot');
