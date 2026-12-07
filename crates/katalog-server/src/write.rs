@@ -110,6 +110,7 @@ pub const WRITE_COMMANDS: &[&str] = &[
     "add_printer",
     "rename_printer",
     "update_printer_details",
+    "set_printer_image",
     "reorder_printers",
     "delete_printer",
     "add_unit",
@@ -148,6 +149,7 @@ pub(crate) fn image_command(command: &str) -> bool {
             | "update_filament_spool"
             | "set_render_snapshot"
             | "set_custom_image"
+            | "set_printer_image"
     )
 }
 pub(crate) fn body_limit(command: &str) -> usize {
@@ -635,6 +637,27 @@ fn printer_details(
     }
     serde_json::from_value(value.clone()).map_err(|_| bad())
 }
+/// Optional `details` and `units` of `add_printer`; absent means a plain printer.
+#[allow(clippy::type_complexity)]
+fn printer_setup(
+    a: &Value,
+) -> Result<
+    (
+        Option<katalog_core::write::printers::PrinterDetails>,
+        Vec<katalog_core::write::printers::NewUnit>,
+    ),
+    Box<Response>,
+> {
+    let details = match a.get("details") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(printer_details(a)?),
+    };
+    let units = match a.get("units") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(value) => serde_json::from_value(value.clone()).map_err(|_| bad())?,
+    };
+    Ok((details, units))
+}
 fn manager_ids(a: &Value, key: &str) -> Result<Vec<i64>, Box<Response>> {
     a.get(key)
         .and_then(Value::as_array)
@@ -1053,12 +1076,28 @@ pub(crate) fn execute(
             id(a, "spoolId")?,
             number(a, "amountMl")?,
         )),
-        "add_printer" => encode(web::add_printer(
-            c,
-            text(a, "name")?,
-            text(a, "holderName")?,
-            optional(a, "kind")?.as_deref().unwrap_or("filament"),
-        )),
+        "add_printer" => {
+            let (details, units) = printer_setup(a)?;
+            encode(web::add_printer_with_setup(
+                c,
+                text(a, "name")?,
+                text(a, "holderName")?,
+                optional(a, "kind")?.as_deref().unwrap_or("filament"),
+                details,
+                &units,
+            ))
+        }
+        "set_printer_image" => {
+            let printer = id(a, "printerId")?;
+            let bytes = match a.get("imageBase64") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(text)) => Some(
+                    katalog_core::write::printers::decode_printer_image(text).map_err(map_error)?,
+                ),
+                Some(_) => return Err(bad()),
+            };
+            encode(web::set_printer_image(c, printer, bytes.as_deref()))
+        }
         "rename_printer" => encode(web::rename_printer(
             c,
             id(a, "printerId")?,

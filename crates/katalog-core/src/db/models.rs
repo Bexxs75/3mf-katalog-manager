@@ -489,6 +489,8 @@ pub struct PrinterRecord {
     pub bed_z_mm: Option<f64>,
     pub bed_shape: String,
     pub keep_outs: Vec<KeepOutDto>,
+    /// Own photo (WebP, PNG or JPEG bytes), if one was chosen.
+    pub image: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]

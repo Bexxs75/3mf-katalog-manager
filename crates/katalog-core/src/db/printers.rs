@@ -214,7 +214,7 @@ fn clean_name(name: &str) -> Result<String, DbError> {
 }
 
 pub fn list_printers(conn: &Connection) -> Result<Vec<PrinterRecord>, DbError> {
-    let mut stmt = conn.prepare("SELECT id, name, kind, manufacturer, model, nozzle_mm, bed_x_mm, bed_y_mm, bed_z_mm, bed_shape FROM printers ORDER BY position, id")?;
+    let mut stmt = conn.prepare("SELECT id, name, kind, manufacturer, model, nozzle_mm, bed_x_mm, bed_y_mm, bed_z_mm, bed_shape, image FROM printers ORDER BY position, id")?;
     let mut rows = stmt
         .query_map([], |r| {
             Ok(PrinterRecord {
@@ -229,6 +229,7 @@ pub fn list_printers(conn: &Connection) -> Result<Vec<PrinterRecord>, DbError> {
                 bed_z_mm: r.get(8)?,
                 bed_shape: r.get(9)?,
                 keep_outs: Vec::new(),
+                image: r.get(10)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -318,6 +319,22 @@ pub fn insert_printer_of_kind(conn: &Connection, name: &str, kind: &str) -> Resu
         params![name, kind],
     )?;
     Ok(conn.last_insert_rowid())
+}
+
+/// Stores or clears the photo of a printer.
+pub fn set_printer_image(
+    conn: &Connection,
+    printer_id: i64,
+    image: Option<&[u8]>,
+) -> Result<(), DbError> {
+    let changed = conn.execute(
+        "UPDATE printers SET image = ?1 WHERE id = ?2",
+        params![image, printer_id],
+    )?;
+    if changed == 0 {
+        return Err(DbError::coded(ErrorCode::PrinterNotFound));
+    }
+    Ok(())
 }
 
 /// Kind of the printer; error if it doesn't exist.

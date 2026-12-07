@@ -11,6 +11,7 @@ pub use katalog_core::read::manager::MaterialUnitDto;
 pub use katalog_core::read::manager::PrinterDto;
 
 pub use katalog_core::write::printers::LoadResultDto;
+pub use katalog_core::write::printers::NewUnit;
 
 fn parse_id(value: &str, what: &str) -> CmdResult<i64> {
     value
@@ -30,6 +31,7 @@ pub fn list_printers(state: State<AppState>) -> CmdResult<Vec<PrinterDto>> {
 
 /// `holder_name` is the (translated) name of the first unit: the spool holder
 /// for filament printers, the resin vat for resin printers.
+#[cfg(test)]
 pub(crate) fn add_printer_with_conn(
     conn: &mut Connection,
     name: &str,
@@ -40,17 +42,46 @@ pub(crate) fn add_printer_with_conn(
         .map_err(Into::into)
 }
 
+/// `details` and `units` (both optional) are created in the same transaction as the printer, so a
+/// refused detail or unit leaves no half-set-up printer behind.
 #[tauri::command]
 pub fn add_printer(
     state: State<AppState>,
     name: String,
     holder_name: String,
     kind: Option<String>,
+    details: Option<PrinterDetails>,
+    units: Option<Vec<NewUnit>>,
 ) -> CmdResult<PrinterDto> {
     let mut conn = lock_db(&state)?;
     // If `kind` is missing (older callers), filament applies.
     let kind = kind.unwrap_or_else(|| p::PRINTER_KIND_FILAMENT.to_string());
-    add_printer_with_conn(&mut conn, &name, &holder_name, &kind)
+    katalog_core::write::printers::add_printer_with_setup(
+        &mut conn,
+        &name,
+        &holder_name,
+        &kind,
+        details,
+        units.as_deref().unwrap_or(&[]),
+    )
+    .map_err(Into::into)
+}
+
+/// Sets the photo of a printer from Base64 (PNG, JPEG or WebP); without text the photo is removed.
+#[tauri::command]
+pub fn set_printer_image(
+    state: State<AppState>,
+    printer_id: String,
+    image_base64: Option<String>,
+) -> CmdResult<()> {
+    let id = parse_id(&printer_id, "Drucker")?;
+    let bytes = image_base64
+        .as_deref()
+        .map(katalog_core::write::printers::decode_printer_image)
+        .transpose()?;
+    let mut conn = lock_db(&state)?;
+    katalog_core::write::printers::set_printer_image_with_conn(&mut conn, id, bytes.as_deref())
+        .map_err(Into::into)
 }
 
 #[tauri::command]

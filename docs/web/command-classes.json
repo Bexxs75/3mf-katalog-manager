@@ -255,6 +255,7 @@
     "update_bundle_member": "web",
     "update_filament_spool": "web",
     "update_printer_details": "web",
+    "set_printer_image": "web",
     "update_unit": "web",
     "upload_custom_image": "B"
   },

@@ -217,6 +217,20 @@ pub fn add_printer(
     holder: &str,
     kind: &str,
 ) -> WriteResult<Outcome<read::PrinterDto>> {
+    add_printer_with_setup(c, name, holder, kind, None, &[])
+}
+/// Printer with its details and further units in one transaction; a refused part creates nothing.
+pub fn add_printer_with_setup(
+    c: &mut Connection,
+    name: &str,
+    holder: &str,
+    kind: &str,
+    details: Option<desktop::PrinterDetails>,
+    units: &[desktop::NewUnit],
+) -> WriteResult<Outcome<read::PrinterDto>> {
+    if let Some(details) = &details {
+        desktop::validate_printer_details(details)?;
+    }
     transaction(c, |c| {
         quota(c, "SELECT count(*) FROM printers", &[], MAX_PRINTERS)?;
         let id = p::insert_printer_of_kind(c, name, kind).map_err(business)?;
@@ -232,12 +246,40 @@ pub fn add_printer(
         } else {
             p::insert_unit(c, id, "external", holder, None).map_err(business)?;
         }
+        if let Some(details) = details {
+            desktop::update_details(c, id, details).map_err(business)?;
+        }
+        for unit in units {
+            quota(
+                c,
+                "SELECT count(*) FROM material_units WHERE printer_id=?1",
+                &[&id],
+                MAX_UNITS,
+            )?;
+            p::insert_unit(c, id, &unit.kind, &unit.name, unit.slot_count).map_err(business)?;
+        }
         let printer = read::list_printers_with_conn(c)
             .map_err(read_error)?
             .into_iter()
             .find(|p| p.id == id.to_string())
             .expect("inserted printer");
         Ok(outcome(printer, changes))
+    })
+}
+/// Sets or removes (`None`) the photo of a printer. The caller has already decoded and size-checked
+/// the Base64 text; format and size are checked again here.
+pub fn set_printer_image(
+    c: &mut Connection,
+    id: i64,
+    image: Option<&[u8]>,
+) -> WriteResult<Outcome<()>> {
+    if let Some(bytes) = image {
+        desktop::validate_printer_image(bytes)?;
+    }
+    transaction(c, |c| {
+        exists(c, "printers", id)?;
+        p::set_printer_image(c, id, image).map_err(business)?;
+        Ok(outcome((), c.changes()))
     })
 }
 fn read_error(e: crate::read::ReadError) -> WriteError {

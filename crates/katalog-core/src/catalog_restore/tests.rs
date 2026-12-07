@@ -1189,6 +1189,45 @@ fn validate_catalog_db_bytes_rejects_a_folder_with_name_stored_as_blob() {
 }
 
 #[test]
+fn a_printer_photo_survives_the_restore_validation_and_a_text_photo_is_refused() {
+    let tmp_path = unique_test_db_path("validate_db_printer_photo");
+    {
+        let conn = crate::db::connect(&tmp_path).unwrap();
+        let (printer_id, _) = printer_with_one_ams_unit(&conn);
+        crate::db::printers::set_printer_image(
+            &conn,
+            printer_id,
+            Some(b"RIFF\x04\x00\x00\x00WEBPVP8 "),
+        )
+        .unwrap();
+    }
+    let bytes = std::fs::read(&tmp_path).unwrap();
+    let ok = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
+    assert!(
+        ok.is_ok(),
+        "a photo stored as a BLOB is a normal catalog: {ok:?}"
+    );
+    let types = {
+        let conn = Connection::open(&tmp_path).unwrap();
+        conn.execute("UPDATE printers SET image = 'not a blob'", [])
+            .unwrap();
+        validate_column_types(&conn)
+    };
+    let bytes = std::fs::read(&tmp_path).unwrap();
+    let refused = validate_catalog_db_bytes(&bytes, &[], &unique_test_dir("trash"), &[]);
+    let _ = std::fs::remove_file(&tmp_path);
+    let message = types.expect_err("a photo stored as text");
+    assert!(
+        message.contains("printers") && message.contains("image"),
+        "{message}"
+    );
+    assert!(
+        refused.is_err(),
+        "and the whole restore validation refuses it"
+    );
+}
+
+#[test]
 fn validate_catalog_db_bytes_accepts_a_full_catalog_with_data_in_every_table() {
     // A normally filled catalog (data in every table) must not be rejected.
     let tmp_path = unique_test_db_path("validate_db_full_catalog");

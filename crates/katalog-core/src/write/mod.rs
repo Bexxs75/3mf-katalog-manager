@@ -415,6 +415,8 @@ pub fn validate_image_format(bytes: &[u8]) -> WriteResult<()> {
 }
 
 pub mod manager;
+#[cfg(test)]
+mod printer_setup_tests;
 pub mod printers;
 mod web_manager;
 #[cfg(test)]

@@ -490,6 +490,8 @@ const COLUMN_TYPES: &[(&str, &str, ColType, bool)] = &[
     ("printers", "name", ColType::Text, false),
     ("printers", "kind", ColType::Text, false),
     ("printers", "bed_shape", ColType::Text, false),
+    // Not in REQUIRED_COLUMNS on purpose: an older backup gets the column from the migration that runs first.
+    ("printers", "image", ColType::Blob, true),
     ("printer_keep_outs", "id", ColType::Integer, false),
     ("printer_keep_outs", "printer_id", ColType::Integer, false),
     ("printer_keep_outs", "position", ColType::Integer, false),

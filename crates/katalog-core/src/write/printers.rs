@@ -64,12 +64,41 @@ pub fn parse_id(value: &str, what: &str) -> WriteResult<i64> {
         .parse()
         .map_err(|_| format!("ungueltige {what}-ID").into())
 }
+/// A unit created together with its printer (e.g. the AMS a template suggests).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NewUnit {
+    pub kind: String,
+    pub name: String,
+    pub slot_count: Option<i64>,
+}
+
+/// Largest stored printer photo. The app shrinks a chosen photo to about 640 px first, so this
+/// only guards against a caller that skips that step.
+pub const MAX_PRINTER_IMAGE_BYTES: usize = 1024 * 1024;
+
 pub fn add_printer_with_conn(
     conn: &mut Connection,
     name: &str,
     holder_name: &str,
     kind: &str,
 ) -> WriteResult<PrinterDto> {
+    add_printer_with_setup(conn, name, holder_name, kind, None, &[])
+}
+
+/// Printer, spool holder (or resin vat), optional details and further units in ONE transaction:
+/// if any part is refused, nothing is created.
+pub fn add_printer_with_setup(
+    conn: &mut Connection,
+    name: &str,
+    holder_name: &str,
+    kind: &str,
+    details: Option<PrinterDetails>,
+    units: &[NewUnit],
+) -> WriteResult<PrinterDto> {
+    if let Some(details) = &details {
+        validate_printer_details(details)?;
+    }
     // Every filament printer gets a spool holder (1 slot) right away, so printers
     // without an AMS can take a spool immediately; a resin printer gets its only
     // unit, the resin vat, instead. Both in one transaction: if the unit fails, no
@@ -81,6 +110,12 @@ pub fn add_printer_with_conn(
         } else {
             p::insert_unit(tx, id, "external", holder_name, None)?;
         }
+        if let Some(details) = details {
+            update_details(tx, id, details)?;
+        }
+        for unit in units {
+            p::insert_unit(tx, id, &unit.kind, &unit.name, unit.slot_count)?;
+        }
         Ok(id)
     })?;
     list_printers_with_conn(conn)
@@ -88,6 +123,37 @@ pub fn add_printer_with_conn(
         .into_iter()
         .find(|printer| printer.id == id.to_string())
         .ok_or_else(|| "Drucker nach dem Anlegen nicht gefunden".to_string().into())
+}
+/// Size and type of a printer photo (PNG, JPEG or WebP).
+pub fn validate_printer_image(bytes: &[u8]) -> WriteResult<()> {
+    if bytes.len() > MAX_PRINTER_IMAGE_BYTES {
+        return Err(WriteError::expected("imageUploadTooLarge"));
+    }
+    super::validate_image_format(bytes)
+}
+/// Decodes the Base64 text of a printer photo. The length is checked first so an oversized text
+/// never allocates its decoded copy.
+pub fn decode_printer_image(base64_text: &str) -> WriteResult<Vec<u8>> {
+    use base64::Engine;
+    if base64_text.len() > MAX_PRINTER_IMAGE_BYTES.div_ceil(3) * 4 {
+        return Err(WriteError::expected("imageUploadTooLarge"));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(base64_text)
+        .map_err(|_| WriteError::expected("imageUploadUnreadable"))?;
+    validate_printer_image(&bytes)?;
+    Ok(bytes)
+}
+/// Sets (`Some`) or removes (`None`) the photo of a printer; removing is a single step.
+pub fn set_printer_image_with_conn(
+    conn: &mut Connection,
+    id: i64,
+    image: Option<&[u8]>,
+) -> WriteResult<()> {
+    if let Some(bytes) = image {
+        validate_printer_image(bytes)?;
+    }
+    in_tx(conn, |tx| p::set_printer_image(tx, id, image))
 }
 pub fn validate_printer_details(details: &PrinterDetails) -> WriteResult<()> {
     for (value, code) in [

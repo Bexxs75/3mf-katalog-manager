@@ -66,6 +66,8 @@ pub struct PrinterDto {
     pub bed_z_mm: Option<f64>,
     pub bed_shape: String,
     pub keep_outs: Vec<KeepOutDto>,
+    /// Own photo as a data URL, ready for an `<img>`.
+    pub image: Option<String>,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -132,6 +134,21 @@ pub fn unit_dto(u: db::models::MaterialUnitRecord) -> MaterialUnitDto {
         bambu_ams_index: u.bambu_ams_index,
     }
 }
+/// Data URL of a stored picture; the type comes from the signature, as only PNG, JPEG and WebP are accepted.
+fn image_data_url(bytes: &[u8]) -> String {
+    use base64::Engine;
+    let mime = if bytes.starts_with(b"\x89PNG") {
+        "image/png"
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        "image/jpeg"
+    } else {
+        "image/webp"
+    };
+    format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    )
+}
 pub fn list_printers_with_conn(conn: &Connection) -> ReadResult<Vec<PrinterDto>> {
     let printers = p::list_printers(conn).map_err(ReadError::from)?;
     let units = p::list_units(conn).map_err(ReadError::from)?;
@@ -149,6 +166,7 @@ pub fn list_printers_with_conn(conn: &Connection) -> ReadResult<Vec<PrinterDto>>
             bed_z_mm: printer.bed_z_mm,
             bed_shape: printer.bed_shape,
             keep_outs: printer.keep_outs,
+            image: printer.image.as_deref().map(image_data_url),
             units: units
                 .iter()
                 .filter(|u| u.printer_id == printer.id)

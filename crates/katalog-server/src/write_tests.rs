@@ -1024,6 +1024,90 @@ async fn manager_printer_writes_and_strict_errors() {
     assert_eq!(all[0]["name"], "B");
 }
 
+#[tokio::test]
+async fn add_printer_takes_details_and_units_in_one_request_or_creates_nothing() {
+    let f = Fixture::new(true);
+    let r = f
+        .send(
+            "add_printer",
+            json!({"name":"X1C","holderName":"Holder","kind":"filament",
+                "details":{"manufacturer":"Bambu Lab","model":"X1 Carbon","bedXMm":256,"bedYMm":256,"bedZMm":256},
+                "units":[{"kind":"bambu_ams","name":"AMS","slotCount":4}]}),
+        )
+        .await;
+    assert_eq!(r.status(), 200);
+    let p = value(r).await;
+    assert_eq!(p["manufacturer"], "Bambu Lab");
+    assert_eq!(p["units"].as_array().unwrap().len(), 2);
+    for args in [
+        json!({"name":"B","holderName":"H","units":[{"kind":"no_such_unit","name":"X"}]}),
+        json!({"name":"B","holderName":"H","details":{"bedXMm":99999}}),
+        json!({"name":"B","holderName":"H","details":{"unknown":1}}),
+        json!({"name":"B","holderName":"H","units":[{"kind":"bambu_ams","name":"AMS","extra":1}]}),
+    ] {
+        assert!(f.send("add_printer", args).await.status().is_client_error());
+    }
+    let all = value(f.send("list_printers", json!({})).await).await;
+    assert_eq!(
+        all.as_array().unwrap().len(),
+        1,
+        "a refused request leaves no printer behind"
+    );
+}
+
+#[tokio::test]
+async fn printer_photo_is_set_and_removed_over_http_and_checked() {
+    let f = Fixture::new(true);
+    let p = value(
+        f.send("add_printer", json!({"name":"A","holderName":"Holder"}))
+            .await,
+    )
+    .await;
+    let webp = base64::engine::general_purpose::STANDARD.encode(b"RIFF\x04\x00\x00\x00WEBPVP8 ");
+    let set = f
+        .send(
+            "set_printer_image",
+            json!({"printerId":p["id"],"imageBase64":webp}),
+        )
+        .await;
+    assert_eq!(set.status(), 200);
+    let all = value(f.send("list_printers", json!({})).await).await;
+    assert!(all[0]["image"]
+        .as_str()
+        .unwrap()
+        .starts_with("data:image/webp;base64,"));
+    let bad = base64::engine::general_purpose::STANDARD.encode(b"GIF89a");
+    assert_eq!(
+        f.send(
+            "set_printer_image",
+            json!({"printerId":p["id"],"imageBase64":bad})
+        )
+        .await
+        .status(),
+        422
+    );
+    assert_eq!(
+        f.send(
+            "set_printer_image",
+            json!({"printerId":"999","imageBase64":webp})
+        )
+        .await
+        .status(),
+        404
+    );
+    assert_eq!(
+        f.send(
+            "set_printer_image",
+            json!({"printerId":p["id"],"imageBase64":null})
+        )
+        .await
+        .status(),
+        200
+    );
+    let all = value(f.send("list_printers", json!({})).await).await;
+    assert!(all[0]["image"].is_null());
+}
+
 fn manager_spool() -> Value {
     json!({"id":"", "material":"PLA", "location":"Shelf", "diameterMm":1.75, "originalWeightG":1000,"remainingWeightG":1000,"kind":"filament"})
 }

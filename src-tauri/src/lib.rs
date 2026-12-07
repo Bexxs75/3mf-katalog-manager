@@ -440,6 +440,7 @@ pub fn run() {
             commands::add_printer,
             commands::rename_printer,
             commands::update_printer_details,
+            commands::set_printer_image,
             commands::reorder_printers,
             commands::list_printer_history,
             commands::get_print_statistics,

@@ -282,6 +282,9 @@ CREATE INDEX IF NOT EXISTS idx_printer_keep_outs_printer_id ON printer_keep_outs
     // New unit kind `bambu_ams_3p`. Only the CHECK of `material_units.kind` changes (rebuild);
     // every unit and every spool in its slot stays as it is.
     MigrationStep::Rebuild(add_ams_3p_unit_kind),
+    // Own photo of a printer: one small image per printer, stored in the catalog like the other
+    // pictures so backups and restores carry it. New nullable column only.
+    MigrationStep::Simple(|c| exec(c, "ALTER TABLE printers ADD COLUMN image BLOB")),
 ];
 
 /// Derived from [`MIGRATIONS`] so the two can never drift apart.
@@ -587,6 +590,10 @@ fn add_ams_3h_unit_kind(conn: &mut Connection, step_version: i64) -> Result<(), 
 /// Schema version after the unit kind `bambu_ams_3p`.
 #[cfg(test)]
 pub(crate) const AMS_3P_MIGRATION_VERSION: i64 = 68;
+
+/// Schema version after the printer photo column.
+#[cfg(test)]
+pub(crate) const PRINTER_IMAGE_MIGRATION_VERSION: i64 = 69;
 
 /// Widens the unit CHECK without detaching loaded spools; keep it in step with `schema.sql`.
 fn add_ams_3p_unit_kind(conn: &mut Connection, step_version: i64) -> Result<(), DbError> {
@@ -4616,5 +4623,31 @@ mod bed_geometry_tests {
             assert_eq!(c.query_row("SELECT COUNT(*) FROM pragma_index_list('printer_keep_outs') WHERE name='idx_printer_keep_outs_printer_id'",[],|r|r.get::<_,i64>(0)).unwrap(),1);
         }
         run_migrations(&mut old).unwrap();
+    }
+
+    #[test]
+    fn the_printer_photo_step_adds_an_empty_column_and_keeps_the_printers() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(crate::db::repository::SCHEMA_SQL)
+            .unwrap();
+        run_migrations(&mut conn).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE printers DROP COLUMN image;
+             INSERT INTO printers (id, name, position) VALUES (1, 'X1C', 0);",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", PRINTER_IMAGE_MIGRATION_VERSION - 1)
+            .unwrap();
+        run_migrations(&mut conn).unwrap();
+        let (name, image): (String, Option<Vec<u8>>) = conn
+            .query_row("SELECT name, image FROM printers WHERE id = 1", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((name.as_str(), image), ("X1C", None));
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, CURRENT_SCHEMA_VERSION);
     }
 }
