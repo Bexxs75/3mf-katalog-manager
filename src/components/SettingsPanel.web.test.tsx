@@ -157,6 +157,7 @@ it('has four tabs without Slicer & Dienste and only the sections the browser can
   fireEvent.click(screen.getByRole('tab', { name: 'Info' }));
   expect(headings()).toEqual([de.settingsSecVersionWeb, de.settingsSecAbout]);
   expect(screen.queryByRole('heading', { name: de.settingsSecAddons })).toBeNull();
+  expect(screen.queryByRole('heading', { name: de.settingsSecAi })).toBeNull();
 });
 
 it('shows the trademark notice and the image credits in the web build too', () => {

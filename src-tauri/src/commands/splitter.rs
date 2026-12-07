@@ -14,8 +14,8 @@ use katalog_core::stl::{self, StlFormat};
 use splitter_protocol::client::{ClientError, EngineClient, RequestOptions};
 use splitter_protocol::{CutPartInfo, CutPlane, CutPlaneArgs, CutPlaneResult, MAX_PLANES};
 use splitter_session::{
-    CatalogGeneration, InputSnapshot, JobDir, JobGuard, JobRegistry, Owner, PinKind, Reservation,
-    SessionPin, SessionStore, StoreError, StoreLimits,
+    AccessGate, CatalogGeneration, InputSnapshot, JobDir, JobGuard, JobRegistry, Owner, PinKind,
+    Reservation, SessionPin, SessionStore, StoreError, StoreLimits,
 };
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -24,8 +24,10 @@ use std::time::Duration;
 use tauri::ipc::Channel;
 use tauri::Manager;
 
+mod ai;
 mod memory;
 mod ops;
+pub use ai::*;
 #[cfg(test)]
 mod tests;
 mod threemf_out;
@@ -54,6 +56,8 @@ struct Session {
 /// released when the window no longer names the session ([`splitter_keep_sessions`]), discards it
 /// or closes.
 pub struct SplitterState {
+    /// Shared with the AI bridge: closed while AI access is off, so only the window's jobs run.
+    gate: AccessGate,
     jobs: JobRegistry,
     sessions: SessionStore<Session>,
     generation: CatalogGeneration,
@@ -62,8 +66,10 @@ pub struct SplitterState {
 
 impl Default for SplitterState {
     fn default() -> Self {
+        let gate = AccessGate::default();
         Self {
-            jobs: JobRegistry::default(),
+            jobs: JobRegistry::new(gate.clone()),
+            gate,
             sessions: SessionStore::new(StoreLimits::default(), |session: &Session| {
                 let _ = std::fs::remove_dir_all(&session.dir);
             }),

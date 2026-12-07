@@ -397,6 +397,13 @@ error_codes! {
     SplitterTargetIsSource => "splitterTargetIsSource",
     /// The engine was ended while it worked, most likely for lack of memory.
     SplitterOutOfMemory => "splitterOutOfMemory",
+    // AI access (MCP) to the splitter.
+    /// The local channel for AI access could not be opened (folder not private, no randomness).
+    SplitterAiStartFailed => "splitterAiStartFailed",
+    /// The proposal is gone: withdrawn, already decided, or its connection ended.
+    SplitterAiProposalGone => "splitterAiProposalGone",
+    /// The model, printer or cut the proposal was checked against changed since then.
+    SplitterAiInputChanged => "splitterAiInputChanged",
     ArchiveTargetNotApproved => "archiveTargetNotApproved",
     /// params: path of the target folder.
     ArchiveTargetMissing => "archiveTargetMissing",

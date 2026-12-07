@@ -92,7 +92,7 @@ describe('SettingsPanel structure and keyboard', () => {
   it('lists the sections of the Services, Maintenance and Info tabs in the agreed order', () => {
     renderPanel();
     const headingsOf = (name: string) => { fireEvent.click(tab(name)); return screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent?.replace(/\s*Experimentell$/, '')); };
-    expect(headingsOf('Slicer & Dienste')).toEqual(['Dateien weitergeben', 'Installierte Slicer', 'Meldungen vom Slicer', 'Drucker', 'Zusatzpakete', 'Thingiverse']);
+    expect(headingsOf('Slicer & Dienste')).toEqual(['Dateien weitergeben', 'Installierte Slicer', 'Meldungen vom Slicer', 'Drucker', 'Zusatzpakete', 'KI-Zugang (MCP)', 'Thingiverse']);
     expect(headingsOf('Wartung')).toEqual(['Katalog prüfen', 'Sichern und wiederherstellen', 'Katalog zurücksetzen']);
     expect(headingsOf('Info')).toEqual(['Version und Updates', 'Vorab-Versionen', 'Hilfe und Fehlersuche', 'App-Daten und Protokolle', 'Über die App']);
   });

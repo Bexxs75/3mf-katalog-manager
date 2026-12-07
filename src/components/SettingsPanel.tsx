@@ -40,6 +40,7 @@ import { ThingiverseSettings } from './ThingiverseSettings';
 import { DragOutSetting } from './DragOutSetting';
 import { RadioSegments } from './RadioSegments';
 import { ToggleSwitch } from './ToggleSwitch';
+import { AiAccessSettings } from './AiAccessSettings';
 import { getAppVersion } from '../lib/api/update';
 import { useLoadedSetting } from './SettingState';
 import { SettingsSection } from './SettingsSection';
@@ -566,6 +567,7 @@ export function SettingsPanel({
               )}
               {printersSection}
               {!web && <SettingsSection id="addons" help={t('settingsHelpAddons')} title={t('settingsSecAddons')}><ImagePacksSettings /></SettingsSection>}
+              {!web && <SettingsSection id="aiAccess" help={t('settingsHelpAi')} title={t('settingsSecAi')}><AiAccessSettings /></SettingsSection>}
               <SettingsSection id="thingiverse" help={t('settingsHelpThingiverse')} advanced title={t('settingsSecThingiverse')} experimental>
                 <ThingiverseSettings onEnabledChange={enabled => onThingiverseEnabledChange?.(enabled)} />
               </SettingsSection>

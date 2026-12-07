@@ -5,7 +5,7 @@ export type SettingsTab = 'general' | 'catalog' | 'services' | 'maintenance' | '
 export type SettingsSectionId =
   | 'appearance' | 'language' | 'controls' | 'printMethod' | 'printers' | 'program'
   | 'storage' | 'sources' | 'import' | 'sync' | 'autoTags' | 'printData'
-  | 'handover' | 'slicers' | 'slicerReports' | 'thingiverse' | 'addons'
+  | 'handover' | 'slicers' | 'slicerReports' | 'thingiverse' | 'addons' | 'aiAccess'
   | 'check' | 'backup' | 'webBackup' | 'reset'
   | 'version' | 'preRelease' | 'help' | 'appData' | 'about';
 

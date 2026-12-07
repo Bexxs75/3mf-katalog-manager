@@ -1,6 +1,7 @@
 import type { PaintStroke } from '../paintMesh';
 import { Channel } from '@tauri-apps/api/core';
 import { invoke } from '../transport';
+import { listen } from '../events';
 import type { CutPlane } from '../splitPlanes';
 import type { ImportResultDto } from '../../types';
 
@@ -380,3 +381,49 @@ export const getSplitGeometry = (sessionId: string, file: string, budget?: numbe
 /** The model to split, simplified for the view when it is large; the cut itself reads the original. */
 export const getSplitterModelGeometry = (fileId: string): Promise<ArrayBuffer> =>
   isWeb() ? unavailable() : invoke<ArrayBuffer>('splitter_model_geometry', { fileId });
+
+/** AI access (MCP) of the splitter: whether it is on, how many AI programs are connected, and where the bridge lives. */
+export interface AiStatus { enabled: boolean; connections: number; bridgeDir: string | null; modelOffered: boolean }
+export type AiProposalState = 'pending' | 'approved' | 'running' | 'done' | 'failed' | 'rejected';
+export type AiProposalKind = 'cut' | 'fit' | 'connectors' | 'repair' | 'color_split';
+/** One step the connected AI proposes. `title` and `rationale` are the AI's own words: show them as plain text only. */
+export interface AiProposal {
+  id: string; state: AiProposalState; kind: AiProposalKind; fileId: string;
+  step: unknown; title: string | null; rationale: string | null; failure: string | null;
+  connected: boolean; sessionId: string | null;
+}
+/** What an approved proposal produced; the same shape the window gets from a tool run. */
+export interface AiRunResult { sessionId: string | null; result: unknown; files: string[]; fileInfo?: SplitFileInfo[] }
+
+const noAiStatus: AiStatus = { enabled: false, connections: 0, bridgeDir: null, modelOffered: false };
+
+export const getAiStatus = (): Promise<AiStatus> =>
+  isWeb() ? Promise.resolve(noAiStatus) : invoke<AiStatus>('splitter_ai_status');
+
+export const setAiEnabled = (enabled: boolean): Promise<AiStatus> =>
+  isWeb() ? unavailable() : invoke<AiStatus>('splitter_ai_set_enabled', { enabled });
+
+/** Tells the app which model the window shows, so a connected AI may read it; `null` withdraws it. */
+export const offerAiModel = (fileId: string | null): Promise<void> =>
+  isWeb() ? Promise.resolve() : invoke<void>('splitter_ai_offer_model', { fileId });
+
+export const listAiProposals = (): Promise<AiProposal[]> =>
+  isWeb() ? Promise.resolve([]) : invoke<AiProposal[]>('splitter_ai_proposals');
+
+export function approveAiProposal(proposalId: string, onProgress: (p: SplitProgress) => void): Promise<AiRunResult> {
+  // Inline comparison: the build removes the Channel use from the web bundle only when it can fold the condition.
+  if (import.meta.env.VITE_TARGET === 'web') return unavailable();
+  const channel = new Channel<SplitProgress>();
+  channel.onmessage = onProgress;
+  return invoke<AiRunResult>('splitter_ai_approve', { proposalId, onProgress: channel });
+}
+
+export const rejectAiProposal = (proposalId: string): Promise<void> =>
+  isWeb() ? unavailable() : invoke<void>('splitter_ai_reject', { proposalId });
+
+export const dismissAiProposal = (proposalId: string): Promise<void> =>
+  isWeb() ? unavailable() : invoke<void>('splitter_ai_dismiss', { proposalId });
+
+/** Calls `onChange` whenever the AI list or the connection count changed; resolves to the function that stops listening. */
+export const onAiChanged = (onChange: () => void): Promise<() => void> =>
+  isWeb() ? Promise.resolve(() => {}) : listen('splitter-ai-changed', onChange);

@@ -37,6 +37,9 @@ image-pack = { path = "../crates/image-pack" }
 # Talks to the model splitter add-on; the engine itself is a separate program.
 splitter-protocol = { path = "../crates/splitter-protocol" }
 splitter-session = { path = "../crates/splitter-session" }
+# The AI access channel (MCP bridge) and the checked plan format the AI hands in.
+splitter-bridge = { path = "../crates/splitter-bridge" }
+splitter-plan = { path = "../crates/splitter-plan" }
 splitter-fit = { path = "../crates/splitter-fit" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }

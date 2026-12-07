@@ -6,7 +6,7 @@ import { toAppError, type AppError } from '../lib/errors';
 import { decodeModelGeometry, type GeometryColor, type ParsedMesh } from '../lib/parseModelGeometry';
 import { getSplitterEngineInfo, type EngineInfo } from '../lib/api/addons';
 import {
-  cancelSplit, cutPlane, discardSplit, exportSplitParts, keepSplitSessions, getSplitterModelGeometry, listSplitFigures, saveSplitToCatalog,
+  cancelSplit, cutPlane, discardSplit, exportSplitParts, keepSplitSessions, getSplitterModelGeometry, listSplitFigures, offerAiModel, saveSplitToCatalog,
   type PartFormat, type SavedParts, type SplitFigure, type SplitProgress, type SplitOutput,
 } from '../lib/api/splitter';
 import { FIGURE_COMMANDS, chosenBox, figureOfMesh, figureRows, pickFigure, scopeIds } from '../lib/splitFigures';
@@ -34,6 +34,7 @@ import { SplitSaveDialog, type SaveChoice } from './splitter/SplitSaveDialog';
 import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
 import { ToolActionContext, type Tool, type ToolActionRegistry } from './splitter/ToolAction';
 import { FigurePicker } from './splitter/FigurePicker';
+import { AiProposalsPanel } from './splitter/AiProposalsPanel';
 import { MemoryWarning } from './splitter/MemoryWarning';
 import { VolumesNotice } from './splitter/VolumesNotice';
 import { FigureScopeContext } from './splitter/FigureScope';
@@ -228,6 +229,14 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     const sized = !!printer && [printer.bedXMm, printer.bedYMm, printer.bedZMm].every(v => v !== null && v !== undefined && Number.isFinite(v) && v > 0);
     return printer && sized ? { id: printer.id, name: printer.name } : null;
   }, [printers, fitPrinterId]);
+
+  // A connected AI may read exactly the model this window shows; it is withdrawn when the model changes or the window closes.
+  useEffect(() => {
+    // try/await so a failing or missing backend never breaks the window.
+    const offer = async (id: string | null) => { try { await offerAiModel(id); } catch { /* AI access is optional. */ } };
+    void offer(fileId);
+    return () => { void offer(null); };
+  }, [fileId]);
 
   // A session nobody saved is deleted when the splitter closes.
   useEffect(() => {
@@ -613,6 +622,10 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
           {phase.kind !== 'result' && printers && canDescribe && <WoTeilen fileId={fileId} printer={whereTarget} scope={scope} disabled={running || !!saving || !settings}
             onPreview={setWherePreview} onApply={takeOverPlanes} />}
+
+          <div hidden={phase.kind === 'result'}>
+            <AiProposalsPanel fileId={fileId} disabled={running || !!saving} onBusy={setOperationBusy} onResult={acceptResult} />
+          </div>
 
           <SplitToolTiles selected={activeTool} onPick={selectTool} locked={locked} busy={running} />
 

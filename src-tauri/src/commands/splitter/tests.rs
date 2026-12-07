@@ -359,7 +359,11 @@ fn the_window_runs_one_job_and_its_cancel_reaches_only_that_job() {
     let state = SplitterState::default();
     let job = state.begin_job().unwrap();
     assert_eq!(state.begin_job().err().unwrap().message, "splitterBusy");
-    let other = state.jobs.begin(Owner::Bridge(1));
+    // While AI access is off no bridge job can start at all.
+    assert!(state.jobs.begin(Owner::Bridge(1)).is_err());
+    state.gate.open();
+    let owner = state.gate.admit().unwrap();
+    let other = state.jobs.begin(owner).unwrap();
     let flag = job.token().flag();
     state.cancel_window_jobs();
     assert!(flag.load(Ordering::SeqCst));

@@ -326,7 +326,9 @@ pub fn run() {
             app.manage(commands::DroppedImages::default());
             app.manage(commands::DiagnosticsState::default());
             app.manage(commands::UpdaterState::default());
-            app.manage(commands::SplitterState::default());
+            let splitter = commands::SplitterState::default();
+            app.manage(commands::AiBridgeState::new(&splitter));
+            app.manage(splitter);
             app.manage(commands::ImagePacksState::default());
             commands::sync_linux_menu_path();
             // Reports that slicers left while the program was closed.
@@ -609,6 +611,13 @@ pub fn run() {
             commands::splitter_save_to_catalog,
             commands::splitter_export_parts,
             commands::splitter_plan_save,
+            commands::splitter_ai_status,
+            commands::splitter_ai_set_enabled,
+            commands::splitter_ai_offer_model,
+            commands::splitter_ai_proposals,
+            commands::splitter_ai_approve,
+            commands::splitter_ai_reject,
+            commands::splitter_ai_dismiss,
             commands::open_release_url,
             commands::open_discord_invite,
             commands::get_upgrade_notice,
@@ -627,6 +636,10 @@ pub fn run() {
         .run(|_app, _event| {
             if let (tauri::RunEvent::Exit, Some(storage)) = (&_event, _app.try_state::<std::sync::Arc<crate::drag_storage::DragStorage>>()) {
                 storage.cleanup();
+            }
+            // AI access ends with the app: revoke, close the channel, remove socket and token file.
+            if let (tauri::RunEvent::Exit, Some(ai)) = (&_event, _app.try_state::<commands::AiBridgeState>()) {
+                ai.stop();
             }
             // Dock click on macOS while the window is hidden in the tray.
             #[cfg(target_os = "macos")]
