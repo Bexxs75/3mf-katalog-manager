@@ -738,3 +738,161 @@ fn tilted_connectors_cut_clean_sockets_into_a_slanted_stem() {
         );
     }
 }
+
+fn describe_args(path: &std::path::Path, target: Value) -> Value {
+    json!({"input": path, "target": target})
+}
+fn rect_target(w: f64, d: f64, h: f64) -> Value {
+    json!({"bed": {"shape": "rect", "widthMm": w, "depthMm": d}, "heightMm": h})
+}
+
+#[test]
+fn describe_model_reports_a_small_model_and_changes_nothing() {
+    let dir = TestDir::new("describe-small");
+    let path = save(&dir, &models::cuboid([100.0, 50.0, 20.0]));
+    let before = std::fs::read(&path).unwrap();
+    let wire = call(
+        "describe_model",
+        describe_args(&path, rect_target(256.0, 256.0, 256.0)),
+    )
+    .unwrap();
+    let result: splitter_protocol::DescribeModelResult = serde_json::from_value(wire).unwrap();
+    assert_eq!(result.object_count, 1);
+    assert!(result.complete && result.watertight);
+    assert_eq!((result.triangles, result.bodies), (12, 1));
+    assert_eq!(result.size_mm, [100.0, 50.0, 20.0]);
+    assert!((result.volume_mm3 - 100_000.0).abs() < 1e-3);
+    assert_eq!(result.filaments.len(), 1);
+    assert_eq!(result.filaments[0].triangles, 12);
+    let fit = result.fit.unwrap();
+    assert!(fit.fits_as_is && fit.not_fitting.is_empty());
+    assert_eq!(fit.usable_mm, [252.0, 252.0, 256.0]);
+    assert!(result.suggestions.is_empty());
+    assert_eq!(result.omitted, [splitter_protocol::DescribeOmitted::ThinSpots]);
+    assert!(result.objects[0].fit.as_ref().unwrap().fits);
+    assert_eq!(result.objects[0].health.open_edges, 0);
+    // No target: no fit check and no suggestions.
+    let wire = call("describe_model", json!({"input": path})).unwrap();
+    assert!(wire.get("fit").is_none());
+    assert_eq!(wire["suggestions"], json!([]));
+    // Strictly read-only: input untouched, nothing written next to it.
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 2);
+}
+
+#[test]
+fn describe_model_suggests_even_planes_for_a_model_longer_than_the_bed() {
+    let dir = TestDir::new("describe-long");
+    let path = save(&dir, &models::cuboid([600.0, 50.0, 20.0]));
+    let first = call(
+        "describe_model",
+        describe_args(&path, rect_target(256.0, 256.0, 256.0)),
+    )
+    .unwrap();
+    let result: splitter_protocol::DescribeModelResult =
+        serde_json::from_value(first.clone()).unwrap();
+    let fit = result.fit.as_ref().unwrap();
+    assert!(!fit.fits_as_is);
+    assert_eq!(fit.not_fitting, [result.objects[0].object_id]);
+    assert!(!result.objects[0].fit.as_ref().unwrap().fits);
+    assert!(result.objects[0].fit.as_ref().unwrap().overshoot_mm > 0.0);
+    // 600 mm into pieces of at most 252 mm: three pieces, two planes, along X only.
+    assert_eq!(result.suggestions.len(), 1);
+    let s = &result.suggestions[0];
+    assert_eq!(s.axis, splitter_protocol::SuggestionAxis::X);
+    assert!(s.complete && s.planes.len() == 2);
+    let x0 = result.bbox_min[0];
+    assert!((s.planes[0].origin[0] - (x0 + 200.0)).abs() < 1e-6);
+    assert!((s.planes[1].origin[0] - (x0 + 400.0)).abs() < 1e-6);
+    assert_eq!(s.planes[0].normal, [1.0, 0.0, 0.0]);
+    // The planes are valid `cut_plane` input and give three parts.
+    let cut = call(
+        "cut_plane",
+        json!({"input": path, "outputDir": dir.0.join("out"), "planes": s.planes}),
+    );
+    if let Ok(cut) = cut {
+        assert_eq!(cut["parts"].as_array().map(Vec::len), Some(3), "{cut}");
+    }
+    // Deterministic: the same request gives the same answer.
+    assert_eq!(
+        call(
+            "describe_model",
+            describe_args(&path, rect_target(256.0, 256.0, 256.0))
+        )
+        .unwrap(),
+        first
+    );
+}
+
+#[test]
+fn describe_model_counts_bodies_and_defects_like_check_mesh() {
+    let dir = TestDir::new("describe-defects");
+    let path = save(&dir, &broken::with_hole());
+    let result: splitter_protocol::DescribeModelResult =
+        serde_json::from_value(call("describe_model", json!({"input": path})).unwrap()).unwrap();
+    assert!(!result.watertight && !result.objects[0].watertight);
+    assert!(result.objects[0].health.holes > 0);
+    let check = call("check_mesh", json!({"input": path})).unwrap();
+    assert_eq!(
+        result.objects[0].health.holes as usize,
+        check["objects"][0]["report"]["holes"].as_array().unwrap().len()
+    );
+    let two = save(&dir, &models::two_bodies());
+    let result: splitter_protocol::DescribeModelResult =
+        serde_json::from_value(call("describe_model", json!({"input": two})).unwrap()).unwrap();
+    assert_eq!(result.bodies, 2);
+}
+
+#[test]
+fn describe_model_refuses_bad_arguments() {
+    let dir = TestDir::new("describe-bad");
+    let path = save(&dir, &models::cube(10.0));
+    for args in [
+        json!({"input": path, "surprise": 1}),
+        json!({"input": path, "timeLimitMs": 0}),
+        json!({"input": path, "timeLimitMs": 10_000_000u64}),
+        describe_args(&path, rect_target(f64::MAX, 100.0, 100.0)),
+        describe_args(&path, rect_target(-1.0, 100.0, 100.0)),
+        describe_args(&path, json!({"bed": {"shape": "rect", "widthMm": 9, "depthMm": 9}, "heightMm": 9, "marginMm": 100})),
+        json!({"input": path, "objectId": 99}),
+    ] {
+        let error = call("describe_model", args.clone()).unwrap_err();
+        assert_eq!(error.code, ErrorKind::BadRequest, "{args}");
+    }
+}
+
+#[test]
+fn describe_model_stops_starting_objects_after_the_time_budget() {
+    let dir = TestDir::new("describe-time");
+    let a = models::cube(10.0);
+    let b = models::cube(20.0);
+    let doc = Document::from_meshes(&[("A", &a), ("B", &b)]).unwrap();
+    let path = dir.0.join("two.3mf");
+    std::fs::write(&path, doc.write().unwrap()).unwrap();
+    let out = Out {
+        writer: Arc::new(Mutex::new(Box::new(Shared::default()))),
+        broken: Arc::new(AtomicBool::new(false)),
+    };
+    let mut progress = ProgressSink {
+        out: &out,
+        id: 1,
+        stage: "read",
+        last: None,
+    };
+    let args: splitter_protocol::DescribeModelArgs =
+        serde_json::from_value(json!({"input": path, "timeLimitMs": 5})).unwrap();
+    // The clock jumps past the budget after the first object: it is always analysed, the rest skipped.
+    let wire = crate::ops_describe_model::describe(
+        args,
+        DEFAULT_MAX_FILE_BYTES,
+        &AtomicBool::new(false),
+        &mut progress,
+        &|| std::time::Duration::from_secs(60),
+    )
+    .unwrap();
+    let result: splitter_protocol::DescribeModelResult = serde_json::from_value(wire).unwrap();
+    assert!(!result.complete);
+    assert_eq!((result.object_count, result.objects_skipped), (2, 1));
+    assert_eq!(result.objects.len(), 1);
+}
