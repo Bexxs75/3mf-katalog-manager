@@ -2827,6 +2827,8 @@ export const de: Translations = {
   aiAccessConfigLabel: "Konfiguration für dein KI-Programm (MCP-Client)",
   aiAccessCopy: "Kopieren",
   aiAccessCopied: "Kopiert",
+  aiAccessProgramNote: "Das Programm liegt an einem festen Ort in deinem App-Datenordner und wird beim Einschalten aktualisiert. Du musst nichts in den PATH legen.",
+  aiAccessProgramMissing: "Das Programm konnte nicht bereitgestellt werden. Die Zeile nennt nur den Programmnamen: Lege mf-splitter-mcp dann selbst in den PATH.",
   aiProposalsTitle: "KI-Vorschläge",
   aiProposalsEmpty: "Noch kein Vorschlag. Ein verbundenes KI-Programm kann hier Vorschläge machen.",
   aiProposalPending: "Vorschlag von KI wartet",

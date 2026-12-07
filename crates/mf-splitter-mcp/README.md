@@ -11,9 +11,17 @@ nur in der App-Oberfläche; der Kanal hat dafür keine Anfrage.
 ## Einrichten
 
 1. In der App **Einstellungen → KI-Zugang (MCP)** einschalten (ab Werk aus). Die Einstellungen
-   zeigen den Ordner der Verbindung und eine fertige Konfigurationszeile.
+   zeigen den Ordner der Verbindung und eine fertige Konfigurationszeile. Das Programm liefert die
+   App selbst mit: Beim Einschalten kopiert sie es an einen festen Ort in ihren Datenordner
+   (`<App-Datenordner>/mcp/mf-splitter-mcp`, nur für den Benutzer, nur wenn der Inhalt abweicht,
+   mit atomarem Ersetzen, ohne einem Symlink zu folgen) und die Zeile nennt diesen Pfad. Ein
+   Eintrag im PATH ist nicht nötig; der Einhängepfad eines AppImage wäre dafür unbrauchbar, weil er
+   bei jedem Start wechselt. Der Pfad erscheint nur in der Oberfläche, nie in Antworten an die KI.
+   Klappt das Kopieren nicht, steht in der Zeile nur `mf-splitter-mcp`, und du legst das Programm
+   selbst in den PATH (das geht auch sonst als Alternative, etwa mit der Datei aus dem Bundle).
 2. Im Splitter ein Modell öffnen: nur dieses Modell ist für die KI sichtbar.
-3. Den Client einrichten (`<ordner>` ist der Ordner aus den Einstellungen; ohne `--bridge-dir`
+3. Den Client einrichten (am einfachsten die Zeile aus den Einstellungen kopieren; unten steht sie
+   mit dem Programmnamen, `<ordner>` ist der Ordner aus den Einstellungen; ohne `--bridge-dir`
    nimmt das Programm den Ordner der veröffentlichten App):
 
 **Claude Desktop** (`claude_desktop_config.json`):

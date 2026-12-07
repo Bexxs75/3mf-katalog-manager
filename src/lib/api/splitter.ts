@@ -383,7 +383,7 @@ export const getSplitterModelGeometry = (fileId: string): Promise<ArrayBuffer> =
   isWeb() ? unavailable() : invoke<ArrayBuffer>('splitter_model_geometry', { fileId });
 
 /** AI access (MCP) of the splitter: whether it is on, how many AI programs are connected, and where the bridge lives. */
-export interface AiStatus { enabled: boolean; connections: number; bridgeDir: string | null; modelOffered: boolean }
+export interface AiStatus { enabled: boolean; connections: number; bridgeDir: string | null; mcpProgram: string | null; modelOffered: boolean }
 export type AiProposalState = 'pending' | 'approved' | 'running' | 'done' | 'failed' | 'rejected';
 export type AiProposalKind = 'cut' | 'fit' | 'connectors' | 'repair' | 'color_split';
 /** One step the connected AI proposes. `title` and `rationale` are the AI's own words: show them as plain text only. */
@@ -395,7 +395,7 @@ export interface AiProposal {
 /** What an approved proposal produced; the same shape the window gets from a tool run. */
 export interface AiRunResult { sessionId: string | null; result: unknown; files: string[]; fileInfo?: SplitFileInfo[] }
 
-const noAiStatus: AiStatus = { enabled: false, connections: 0, bridgeDir: null, modelOffered: false };
+const noAiStatus: AiStatus = { enabled: false, connections: 0, bridgeDir: null, mcpProgram: null, modelOffered: false };
 
 export const getAiStatus = (): Promise<AiStatus> =>
   isWeb() ? Promise.resolve(noAiStatus) : invoke<AiStatus>('splitter_ai_status');

@@ -18,7 +18,7 @@ const proposal = (over: Partial<AiProposal> = {}): AiProposal => ({
   title: 'Cut it in two', rationale: 'Fits the bed then', failure: null, connected: true, sessionId: null, ...over,
 });
 const backend = (list: AiProposal[], enabled = true, extra: Record<string, () => unknown> = {}) => vi.mocked(invoke).mockImplementation(async (command: string) => {
-  if (command === 'splitter_ai_status') return { enabled, connections: 1, bridgeDir: '/x', modelOffered: true };
+  if (command === 'splitter_ai_status') return { enabled, connections: 1, bridgeDir: '/x', mcpProgram: null, modelOffered: true };
   if (command === 'splitter_ai_proposals') return list;
   if (extra[command]) return extra[command]();
   return undefined;

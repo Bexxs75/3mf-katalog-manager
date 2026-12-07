@@ -101,6 +101,9 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub struct AiBridgeState {
     core: Arc<AiCore>,
     running: Mutex<Option<RunningBridge>>,
+    /// Where the bridge program was provided for the client configuration (shown in the window
+    /// only); `None` while off or when providing it failed.
+    program: Mutex<Option<String>>,
 }
 
 impl AiBridgeState {
@@ -122,6 +125,7 @@ impl AiBridgeState {
                 limits: Mutex::new(HashMap::new()),
             }),
             running: Mutex::new(None),
+            program: Mutex::new(None),
         }
     }
 
@@ -133,6 +137,31 @@ impl AiBridgeState {
             log::info!(target: "splitter", "KI-Zugang (MCP) ausgeschaltet");
         }
         lock(&self.core.limits).clear();
+        *lock(&self.program) = None;
+    }
+}
+
+/// Copies the bundled bridge program to its fixed place in the app data folder (an AppImage
+/// mounts at a new path on every start). A failure is logged without the path and leaves the
+/// access working: the window then falls back to the bare program name.
+fn provide_program<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
+    let result = (|| -> Result<PathBuf, String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let source = mcp_program::bundled_path(exe.parent().ok_or("no exe folder")?)
+            .ok_or("program not bundled")?;
+        let dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("mcp");
+        mcp_program::provide(&source, &dir).map_err(|e| e.to_string())
+    })();
+    match result {
+        Ok(path) => Some(path.to_string_lossy().into_owned()),
+        Err(reason) => {
+            log::warn!(target: "splitter", "Bridge-Programm nicht bereitgestellt: {reason}");
+            None
+        }
     }
 }
 
@@ -684,6 +713,9 @@ pub struct AiStatusDto {
     pub connections: usize,
     /// The folder `mf-splitter-mcp --bridge-dir` takes (shown for the client configuration).
     pub bridge_dir: Option<String>,
+    /// The stable place of the bridge program for the client configuration; `None` when it could
+    /// not be provided (the configuration then names the bare program, which must be in the PATH).
+    pub mcp_program: Option<String>,
     pub model_offered: bool,
 }
 
@@ -695,6 +727,7 @@ fn status_of(app: &tauri::AppHandle, ai: &AiBridgeState) -> AiStatusDto {
         bridge_dir: bridge_dir(app)
             .ok()
             .map(|d| d.to_string_lossy().into_owned()),
+        mcp_program: lock(&ai.program).clone(),
         model_offered: ai.core.offered().is_ok(),
     }
 }
@@ -732,6 +765,7 @@ pub fn splitter_ai_set_enabled(
         })?;
         log::info!(target: "splitter", "KI-Zugang (MCP) eingeschaltet");
         *lock(&ai.running) = Some(bridge);
+        *lock(&ai.program) = provide_program(&app);
     }
     changed(&app);
     Ok(status_of(&app, &ai))
