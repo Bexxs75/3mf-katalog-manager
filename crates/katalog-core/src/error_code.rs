@@ -363,6 +363,19 @@ error_codes! {
     AddonNotInstalled => "addonNotInstalled",
     /// params: short code of what went wrong (for example `timeout`, `crashed`).
     AddonEngineFailed => "addonEngineFailed",
+    // Optional manufacturer picture packs.
+    ImagePackUnavailable => "imagePackUnavailable",
+    ImagePackBusy => "imagePackBusy",
+    ImagePackNotPublished => "imagePackNotPublished",
+    /// params: the HTTP status, or empty when the connection itself failed.
+    ImagePackDownloadFailed => "imagePackDownloadFailed",
+    ImagePackManifestInvalid => "imagePackManifestInvalid",
+    ImagePackTooLarge => "imagePackTooLarge",
+    ImagePackCorrupt => "imagePackCorrupt",
+    ImagePackSignatureInvalid => "imagePackSignatureInvalid",
+    ImagePackDiskFull => "imagePackDiskFull",
+    ImagePackWriteFailed => "imagePackWriteFailed",
+    ImagePackNotInstalled => "imagePackNotInstalled",
     // The model splitter's own actions.
     /// params: the translation key of the engine's error (`splitterErr...`).
     SplitterFailed => "splitterFailed",

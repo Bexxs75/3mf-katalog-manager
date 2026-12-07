@@ -327,6 +327,7 @@ pub fn run() {
             app.manage(commands::DiagnosticsState::default());
             app.manage(commands::UpdaterState::default());
             app.manage(commands::SplitterState::default());
+            app.manage(commands::ImagePacksState::default());
             commands::sync_linux_menu_path();
             // Reports that slicers left while the program was closed.
             commands::ingest_and_notify(app.handle());
@@ -588,6 +589,12 @@ pub fn run() {
             commands::discard_app_update,
             commands::install_app_update,
             commands::get_addon_status,
+            commands::list_image_packs,
+            commands::list_available_image_packs,
+            commands::install_image_pack,
+            commands::install_image_pack_file,
+            commands::remove_image_pack,
+            commands::image_pack_image,
             commands::splitter_engine_info,
             commands::splitter_cut_plane,
             commands::splitter_run,

@@ -31,6 +31,7 @@ pub use import_jobs::*;
 mod addons;
 mod close_behavior;
 mod filament;
+mod image_packs;
 mod file_drag;
 mod folder_trash;
 mod folders;
@@ -52,6 +53,7 @@ mod updater;
 mod upgrade_notice;
 
 pub use addons::*;
+pub use image_packs::*;
 pub use archives::*;
 pub use backup::*;
 pub use bundles::*;
