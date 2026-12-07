@@ -362,6 +362,7 @@ function PrinterPhotoControls({ printer, state }: { printer: Printer; state: Pri
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
   const [removing, setRemoving] = useState(false);
+  useEffect(() => { setError(null); }, [printer.id]);
   const choose = async (file: File | undefined) => {
     if (!file || !canEditMetadata()) return;
     setBusy(true); setError(null);
@@ -378,7 +379,7 @@ function PrinterPhotoControls({ printer, state }: { printer: Printer; state: Pri
     <span id={`${inputId}-hint`} className="text-caption text-[var(--ink-3)]">{t('pmImageHint')}</span>
     {error && <div role="alert" className="text-[var(--crit)]"><ErrorText error={error} /></div>}
     {canEdit && removing && <PrinterManagerDialog title={t('pmImageRemoveQuestion').replace('{name}', printer.name)} onClose={() => setRemoving(false)}
-      submitLabel={t('pmImageRemove')} onSubmit={() => state.setImage(printer.id, null)}>
+      submitLabel={t('pmImageRemove')} onSubmit={async () => { setError(null); await state.setImage(printer.id, null); }}>
       <p>{t('pmImageRemoveBody')}</p>
     </PrinterManagerDialog>}
   </div>;

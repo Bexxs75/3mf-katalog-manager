@@ -702,4 +702,15 @@ describe('printer photo', () => {
     expect(invoke).not.toHaveBeenCalledWith('set_printer_image', expect.anything());
     expect(document.querySelectorAll('img')).toHaveLength(2);
   });
+  it('drops the refused-file message once the photo is removed afterwards', async () => {
+    list[0].image = 'data:image/webp;base64,QUJD';
+    vi.mocked(preparePrinterImage).mockRejectedValueOnce({ message: 'imageUploadTooLarge', expected: true });
+    setup(); await screen.findByTitle('1 · PLA · Rot');
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [photo] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Maximal 5 MB');
+    fireEvent.click(screen.getByRole('button', { name: 'Bild entfernen' }));
+    fireEvent.submit(screen.getByRole('dialog', { name: 'Bild von „Qidi“ entfernen?' }).querySelector('form')!);
+    await waitFor(() => expect(document.querySelectorAll('img')).toHaveLength(0));
+    expect(screen.queryByText(/Maximal 5 MB/)).toBeNull();
+  });
 });
