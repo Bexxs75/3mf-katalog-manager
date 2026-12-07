@@ -150,7 +150,7 @@
   file_id=4 | plate_index=1 | plate_name=plate4 | print_seconds=NULL | first_layer_seconds=NULL | plate_bed_type=NULL
   file_id=5 | plate_index=1 | plate_name=plate5 | print_seconds=NULL | first_layer_seconds=NULL | plate_bed_type=NULL
 [printers] 1 row(s)
-  bed_shape=rect | id=1 | name=P1 | position=0 | kind=filament | manufacturer=NULL | model=NULL | nozzle_mm=NULL | bed_x_mm=NULL | bed_y_mm=NULL | bed_z_mm=NULL
+  bed_shape=rect | id=1 | name=P1 | position=0 | kind=filament | manufacturer=NULL | model=NULL | nozzle_mm=NULL | bed_x_mm=NULL | bed_y_mm=NULL | bed_z_mm=NULL | image=NULL | nozzle_material=unknown
 [printer_jobs] 5 row(s)
   id=1 | printer_id=1 | remote_id=job1 | file_name=f1.3mf | outcome=completed | raw_status=ok | ended_at=1 | print_duration_s=1 | used_mm=1 | slicer_total_mm=NULL | slicer_weight_g=NULL | material=NULL | thumbnail_path=NULL | state=open | booked_spool_id=NULL | booked_file_id=1 | booked_g=NULL | decided_at=NULL | failure_reason=NULL | failure_note=NULL | auto_closed=0
   id=2 | printer_id=1 | remote_id=job2 | file_name=f2.3mf | outcome=completed | raw_status=ok | ended_at=1 | print_duration_s=1 | used_mm=1 | slicer_total_mm=NULL | slicer_weight_g=NULL | material=NULL | thumbnail_path=NULL | state=open | booked_spool_id=NULL | booked_file_id=NULL | booked_g=NULL | decided_at=NULL | failure_reason=NULL | failure_note=NULL | auto_closed=0
