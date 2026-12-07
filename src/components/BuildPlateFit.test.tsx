@@ -46,3 +46,39 @@ it('subtracts fractional bed sizes before rounding and localizes single-plate va
   expect(screen.getByRole('region')).toHaveTextContent('28,5 × 126 × 162,3 mm');
   expect(screen.getByRole('region')).toHaveTextContent('6,1 mm zu tief, 42,3 mm zu hoch');
 });
+
+const withFilaments = (...types: string[]) => makeModelFile({ dimensionsMm: [50, 50, 50], sliceInfo: {
+  totalWeightG: 10, plates: [{ plateIndex: 1, weightG: 10, filaments: types.map(type => ({ type, color: null, usedG: 5, usedM: 2 })) }],
+} });
+
+it.each([['de', de], ['en', en], ['es', es], ['fr', fr]] as const)('warns about abrasive filament on a brass nozzle through %s keys, and only there', (language, t) => {
+  localStorage.setItem('3mf-katalog-language', language);
+  render(<LanguageProvider><BuildPlateFit model={withFilaments('PLA', 'PETG-CF')} variant="page" printers={[
+    makePrinter({ id: 'soft', name: 'Brass One', nozzleMaterial: 'brass' }),
+    makePrinter({ id: 'hard', name: 'Hard One', nozzleMaterial: 'hardened_steel' }),
+    makePrinter({ id: 'none', name: 'Unset One' }),
+  ]} /></LanguageProvider>);
+  const warning = screen.getByRole('region', { name: t.abrasiveHeading });
+  expect(warning).toHaveTextContent(t.abrasiveWarning.replace('{printer}', 'Brass One').replace('{filament}', 'PETG-CF'));
+  expect(warning).not.toHaveTextContent('Hard One');
+  expect(warning).not.toHaveTextContent('Unset One');
+  // The fit verdict stays as it was: all three printers still fit.
+  expect(screen.getByRole('region', { name: t.plateFitHeading })).toHaveTextContent('Hard One');
+});
+
+it('shows no abrasive hint for plain filament or without a soft nozzle', () => {
+  localStorage.setItem('3mf-katalog-language', 'en');
+  const { rerender } = render(<LanguageProvider><BuildPlateFit model={withFilaments('PLA')} variant="page" printers={[makePrinter({ nozzleMaterial: 'brass' })]} /></LanguageProvider>);
+  expect(screen.queryByRole('region', { name: en.abrasiveHeading })).toBeNull();
+  rerender(<LanguageProvider><BuildPlateFit model={withFilaments('PLA-CF')} variant="page" printers={[makePrinter({ nozzleMaterial: 'unknown' })]} /></LanguageProvider>);
+  expect(screen.queryByRole('region', { name: en.abrasiveHeading })).toBeNull();
+});
+
+it('still warns for a brass printer that has no build volume entered', () => {
+  localStorage.setItem('3mf-katalog-language', 'en');
+  render(<LanguageProvider><BuildPlateFit model={withFilaments('PA-GF')} variant="compact" printers={[
+    makePrinter({ name: 'No Bed', nozzleMaterial: 'brass', bedXMm: null, bedYMm: null, bedZMm: null }),
+  ]} /></LanguageProvider>);
+  expect(screen.getByRole('region', { name: en.abrasiveHeading })).toHaveTextContent('No Bed');
+  expect(screen.queryByRole('region', { name: en.plateFitHeading })).toBeNull();
+});

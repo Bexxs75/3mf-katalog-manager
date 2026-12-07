@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { useLanguage, useT } from '../i18n/LanguageContext';
 import { formatDimensions } from '../i18n/format';
+import { abrasiveWarnings } from '../lib/abrasiveFilament';
 import { plateFitForPrinters, usableModelSize, type PlateFitAxis } from '../lib/buildPlateFit';
 import type { ModelFile, PrinterDetails } from '../types';
 import { Icon } from './Icon';
@@ -12,18 +13,20 @@ const EXCESS_KEY = { width: 'plateFitTooWide', depth: 'plateFitTooDeep', height:
 // "Does it fit the print bed?" per printer of the Printer Manager. The
 // verdict is always spelled out; the icon only repeats it.
 export function BuildPlateFit({ model, printers, variant }: {
-  model: Pick<ModelFile, 'dimensionsMm' | 'plateDimensions' | 'plateCount'>;
+  model: Pick<ModelFile, 'dimensionsMm' | 'plateDimensions' | 'plateCount'> & Partial<Pick<ModelFile, 'sliceInfo'>>;
   printers: readonly NamedPrinter[];
   variant: 'compact' | 'comfort' | 'page';
 }) {
   const t = useT();
   const { language } = useLanguage();
   const headingId = useId();
+  const abrasiveId = useId();
   const millimetres = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
   const excessText = (axis: PlateFitAxis, modelMm: number, bed: readonly number[]) =>
     t(EXCESS_KEY[axis]).replace('{mm}', millimetres.format(modelMm - bed[{ width: 0, depth: 1, height: 2 }[axis]]));
   const rows = plateFitForPrinters(model.dimensionsMm, printers, model.plateDimensions, model.plateCount);
-  if (rows.length === 0) return null;
+  const abrasive = abrasiveWarnings(model.sliceInfo, printers);
+  if (rows.length === 0 && abrasive.length === 0) return null;
   const multi = (model.plateDimensions?.length ?? 0) > 1;
   const size = usableModelSize(model.dimensionsMm);
 
@@ -33,7 +36,7 @@ export function BuildPlateFit({ model, printers, variant }: {
   const headingClass = variant === 'compact' ? 'text-compact-meta ui-label text-[var(--ink-3)]' : 'ui-label text-[var(--ink-3)]';
   const headingStyle = variant === 'comfort' ? { fontSize: 'var(--font-size-label)' } : undefined;
 
-  return (
+  const fitSection = rows.length === 0 ? null : (
     <section aria-labelledby={headingId} className={wrapper}>
       <h3 id={headingId} className={`m-0 mb-1 ${headingClass}`} style={headingStyle}>{t('plateFitHeading')}</h3>
       <p className="m-0 mb-1.5 text-small text-[var(--ink-2)]">
@@ -70,5 +73,24 @@ export function BuildPlateFit({ model, printers, variant }: {
       </ul>
       <p className="m-0 mt-1.5 text-caption text-[var(--ink-3)]">{t('plateFitHint')}</p>
     </section>
+  );
+  if (abrasive.length === 0) return fitSection;
+  // A hint only: it never changes the verdict above and blocks nothing.
+  return (
+    <>
+      {fitSection}
+      <section aria-labelledby={abrasiveId} className={wrapper}>
+        <h3 id={abrasiveId} className={`m-0 mb-1 ${headingClass}`} style={headingStyle}>{t('abrasiveHeading')}</h3>
+        <ul className="m-0 p-0 list-none flex flex-col gap-1">
+          {abrasive.map(({ printer, types }) => (
+            <li key={printer.id} className="text-small flex items-baseline gap-1.5 text-[var(--ink)]">
+              <span aria-hidden="true" className="shrink-0 self-center text-[var(--warn)]"><Icon name="warning" size={14} /></span>
+              <span className="min-w-0 break-words">{t('abrasiveWarning').replace('{printer}', () => printer.name).replace('{filament}', () => types.join(', '))}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="m-0 mt-1.5 text-caption text-[var(--ink-3)]">{t('abrasiveHint')}</p>
+      </section>
+    </>
   );
 }

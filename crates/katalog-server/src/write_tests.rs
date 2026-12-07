@@ -2937,6 +2937,12 @@ async fn write_rejections_answer_with_registered_codes() {
         ),
         (
             "update_printer_details",
+            json!({"id":p["id"],"details":{"nozzleMaterial":"gold"}}),
+            422,
+            json!({"message":"printerNozzleMaterialInvalid","expected":true}),
+        ),
+        (
+            "update_printer_details",
             json!({"id":p["id"],"details":{"bedXMm":5000.0}}),
             422,
             json!({"message":"printerBedOutOfRange","expected":true,"params":["X","1","2000"]}),

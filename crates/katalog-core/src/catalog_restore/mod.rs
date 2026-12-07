@@ -492,6 +492,7 @@ const COLUMN_TYPES: &[(&str, &str, ColType, bool)] = &[
     ("printers", "bed_shape", ColType::Text, false),
     // Not in REQUIRED_COLUMNS on purpose: an older backup gets the column from the migration that runs first.
     ("printers", "image", ColType::Blob, true),
+    ("printers", "nozzle_material", ColType::Text, false),
     ("printer_keep_outs", "id", ColType::Integer, false),
     ("printer_keep_outs", "printer_id", ColType::Integer, false),
     ("printer_keep_outs", "position", ColType::Integer, false),
@@ -704,6 +705,7 @@ fn validate_printer_invariants(conn: &Connection) -> Result<(), String> {
     for printer in db::printers::list_printers(conn).map_err(|e| e.to_string())? {
         let details = PrinterDetails {
             bed_shape: printer.bed_shape,
+            nozzle_material: printer.nozzle_material,
             bed_x_mm: printer.bed_x_mm,
             bed_y_mm: printer.bed_y_mm,
             keep_outs: printer
@@ -725,6 +727,9 @@ fn validate_printer_invariants(conn: &Connection) -> Result<(), String> {
             return Err("Katalog-Datenbank enthaelt ungueltige Druckbettmasse".into());
         }
         validate_bed_geometry(&details).map_err(|e| e.to_string())?;
+        if !crate::write::printers::NOZZLE_MATERIALS.contains(&details.nozzle_material.as_str()) {
+            return Err("Katalog-Datenbank enthaelt ein ungueltiges Duesenmaterial".into());
+        }
     }
     let orphan_zones: i64 = conn.query_row("SELECT COUNT(*) FROM printer_keep_outs WHERE printer_id NOT IN (SELECT id FROM printers)", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if orphan_zones != 0 {

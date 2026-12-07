@@ -12,7 +12,7 @@ import { sourceHost } from '../lib/sourceHost';
 import { isSafeHttpUrl } from '../lib/safeUrl';
 import { ExternalLink } from './ExternalLink';
 import { parseDecimalInput } from '../lib/decimalInput';
-import type { FilamentSpool, Printer, PrinterDetails, PrinterHistoryJob, PrinterKind, PrinterNavigation } from '../types';
+import type { FilamentSpool, NozzleMaterial, Printer, PrinterDetails, PrinterHistoryJob, PrinterKind, PrinterNavigation } from '../types';
 import type { PrintersState } from '../hooks/usePrinters';
 import type { PrinterLinkState } from '../hooks/usePrinterLink';
 import { usePrinterReorder } from '../hooks/usePrinterReorder';
@@ -27,6 +27,11 @@ import { PrinterManagerDialog, pmButton, pmField } from './PrinterManagerDialog'
 import { SegmentedControl } from './SegmentedControl';
 import { Icon } from './Icon';
 import { PrinterStatusBadge, printerStatus, printerStatusColors } from './PrinterStatusBadge';
+
+const NOZZLE_MATERIAL_OPTIONS = [
+  ['unknown', 'pmNozzleMaterialUnknown'], ['brass', 'pmNozzleMaterialBrass'], ['hardened_steel', 'pmNozzleMaterialHardenedSteel'],
+  ['tungsten_carbide', 'pmNozzleMaterialTungstenCarbide'], ['ruby', 'pmNozzleMaterialRuby'],
+] as const satisfies readonly (readonly [NozzleMaterial, string])[];
 
 interface Props {
   printers: PrintersState;
@@ -273,7 +278,7 @@ function General({ printer, state, header, deleteAction }: { printer: Printer; s
   const [name, setName] = useState(printer.name);
   const { language } = useLanguage();
   const numberText = (value: number | null) => value === null ? '' : new Intl.NumberFormat(language, { useGrouping: false, maximumFractionDigits: 10 }).format(value);
-  const initial = () => ({ manufacturer: printer.manufacturer ?? '', model: printer.model ?? '', nozzleMm: numberText(printer.nozzleMm), bedXMm: numberText(printer.bedXMm), bedYMm: numberText(printer.bedYMm), bedZMm: numberText(printer.bedZMm) });
+  const initial = () => ({ manufacturer: printer.manufacturer ?? '', model: printer.model ?? '', nozzleMm: numberText(printer.nozzleMm), nozzleMaterial: printer.nozzleMaterial ?? 'unknown', bedXMm: numberText(printer.bedXMm), bedYMm: numberText(printer.bedYMm), bedZMm: numberText(printer.bedZMm) });
   const [draft, setDraft] = useState(initial);
   type NumericField = 'nozzleMm' | 'bedXMm' | 'bedYMm' | 'bedZMm';
   const [validation, setValidation] = useState<Partial<Record<NumericField, string>>>({});
@@ -307,6 +312,8 @@ function General({ printer, state, header, deleteAction }: { printer: Printer; s
     const details: PrinterDetails = { manufacturer: draft.manufacturer.trim() || null, model: draft.model.trim() || null,
       nozzleMm: numeric(draft.nozzleMm), bedXMm: numeric(draft.bedXMm), bedYMm: numeric(draft.bedYMm), bedZMm: numeric(draft.bedZMm),
       // Carry the bed shape and keep-out zones through so saving the other fields never resets them.
+      // Unknown is the default on the backend, so it is simply left out.
+      ...(draft.nozzleMaterial !== 'unknown' ? { nozzleMaterial: draft.nozzleMaterial } : {}),
       ...(printer.bedShape ? { bedShape: printer.bedShape } : {}), ...(printer.keepOuts ? { keepOuts: printer.keepOuts.map(({ name, outline }) => ({ name, outline })) } : {}) };
     const invalid = (n: number | null, min: number, max: number) => n !== null && (!Number.isFinite(n) || n < min || n > max);
     const errors: Partial<Record<NumericField, string>> = {};
@@ -327,10 +334,12 @@ function General({ printer, state, header, deleteAction }: { printer: Printer; s
       {field('manufacturer', t('pmManufacturer'))}{field('model', t('pmModel'))}
       <div className="sm:col-span-2 flex flex-wrap items-end gap-5 max-[639px]:flex-col max-[639px]:items-stretch">
         {printer.kind === 'filament' && <label className="min-w-0">{t('pmNozzle')}<div className="flex items-center gap-1.5"><span className="min-w-0 max-[639px]:flex-1"><input {...numericProps('nozzleMm')} aria-label={t('pmNozzle')} className={`${pmField} ${validation.nozzleMm ? '!border-[var(--crit)]' : ''} !w-[9ch] max-[639px]:!w-full text-right font-medium tabular-nums`} value={displayed.nozzleMm} readOnly={!canEdit || !editing} onChange={e => setDraft({ ...draft, nozzleMm: e.target.value })} />{fieldError('nozzleMm')}</span><span className="text-[var(--ink-3)] font-medium tabular-nums text-caption">mm</span></div></label>}
+        {printer.kind === 'filament' && <label className="min-w-0">{t('pmNozzleMaterial')}<select aria-label={t('pmNozzleMaterial')} className={pmField} value={displayed.nozzleMaterial} disabled={!canEdit || !editing} onChange={e => setDraft({ ...draft, nozzleMaterial: e.target.value as NozzleMaterial })}>{NOZZLE_MATERIAL_OPTIONS.map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}</select></label>}
         <fieldset className="min-w-0"><legend>{t('pmBed')}</legend><div className="flex items-center gap-1.5 max-[639px]:flex-col max-[639px]:items-stretch">{(['bedXMm', 'bedYMm', 'bedZMm'] as const).map((key, i) => <span className="flex items-center gap-1.5 min-w-0" key={key}><span className="min-w-0 max-[639px]:flex-1"><input {...numericProps(key)} aria-label={`${t('pmBed')} ${'XYZ'[i]}`} className={`${pmField} ${validation[key] ? '!border-[var(--crit)]' : ''} !w-[9ch] max-[639px]:!w-full text-right font-medium tabular-nums`} value={displayed[key]} readOnly={!canEdit || !editing} onChange={e => setDraft({ ...draft, [key]: e.target.value })} />{fieldError(key)}</span>{i < 2 && <span className="text-[var(--ink-3)] max-[639px]:hidden">×</span>}</span>)}<span className="font-medium tabular-nums text-caption text-[var(--ink-3)]">mm</span></div></fieldset>
       </div>
     </fieldset>
     <p className="text-[var(--ink-3)] mt-3">{t('pmBedHint')}</p>
+    {printer.kind === 'filament' && <p className="text-[var(--ink-3)] mt-1.5">{t('pmNozzleMaterialHint')}</p>}
     {error && <div role="alert"><ErrorText error={error} /></div>}
   </form>
   </Card>

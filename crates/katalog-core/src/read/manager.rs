@@ -68,6 +68,7 @@ pub struct PrinterDto {
     pub keep_outs: Vec<KeepOutDto>,
     /// Own photo as a data URL, ready for an `<img>`.
     pub image: Option<String>,
+    pub nozzle_material: String,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -167,6 +168,7 @@ pub fn list_printers_with_conn(conn: &Connection) -> ReadResult<Vec<PrinterDto>>
             bed_shape: printer.bed_shape,
             keep_outs: printer.keep_outs,
             image: printer.image.as_deref().map(image_data_url),
+            nozzle_material: printer.nozzle_material,
             units: units
                 .iter()
                 .filter(|u| u.printer_id == printer.id)

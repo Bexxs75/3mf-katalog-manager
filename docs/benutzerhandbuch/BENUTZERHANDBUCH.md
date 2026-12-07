@@ -2289,6 +2289,12 @@ vertauscht werden; die Höhe bleibt die Höhe. Drucker ohne Bauraum werden nicht
 Filter „Passt auf“ in der Filterleiste nutzt dieselbe Prüfung (siehe
 [Katalog durchsuchen und organisieren](#katalog-durchsuchen-und-organisieren)).
 
+**Abrasives Filament.** Trägst du bei einem Drucker im Printer Manager das **Düsenmaterial** „Messing“ ein, erscheint unter
+„Filament und Düse“ ein Hinweis, wenn die Datei des Modells abrasives Filament nennt (Carbonfaser, Glasfaser, nachleuchtend;
+erkannt am Filamenttyp in der Datei, etwa „PLA-CF“ oder „PA-GF“). Holz- oder Metallfüllungen werden bewusst nicht erkannt:
+Lieber keine Warnung als eine falsche. Der Hinweis sperrt nichts und ändert nicht das Ergebnis der Druckbett-Prüfung. Bei
+„unbekannt“ (Vorgabe), „gehärteter Stahl“, „Hartmetall“ und „Rubin“ gibt es keinen Hinweis.
+
 ### Begleitdateien
 
 Unter „Begleitdateien“ im Detailbereich und auf der Detailseite hängst du einem Modell Bilder,
@@ -2724,7 +2730,8 @@ und rechnet von oben nach unten mit dem gemeinsamen Bedarf. Es wird dabei nichts
 
 Öffne "Printer Manager" in der linken Leiste, um Drucker zu verwalten. Wähle einen Drucker
 und ändere über "Bearbeiten" die Felder "Name", "Hersteller", "Modell", "Düse" (bei
-Filament-Druckern) und "Bauraum X × Y × Z". Unter "Materialzuordnung" verwaltest du Einheiten,
+Filament-Druckern), "Düsenmaterial" (bei Filament-Druckern; „Messing“ löst den Hinweis auf abrasives Filament aus, siehe
+[Druckbett](#druckbett)) und "Bauraum X × Y × Z". Unter "Materialzuordnung" verwaltest du Einheiten,
 unter "Anbindung & Netzwerk" richtest du die Verbindung ein. "Letzte Drucke" zeigt den Druckverlauf.
 Spulen oder Resin-Flaschen einlegen und neue Drucke bestätigen kannst du weiterhin im Material Manager.
 

@@ -214,7 +214,7 @@ fn clean_name(name: &str) -> Result<String, DbError> {
 }
 
 pub fn list_printers(conn: &Connection) -> Result<Vec<PrinterRecord>, DbError> {
-    let mut stmt = conn.prepare("SELECT id, name, kind, manufacturer, model, nozzle_mm, bed_x_mm, bed_y_mm, bed_z_mm, bed_shape, image FROM printers ORDER BY position, id")?;
+    let mut stmt = conn.prepare("SELECT id, name, kind, manufacturer, model, nozzle_mm, bed_x_mm, bed_y_mm, bed_z_mm, bed_shape, image, nozzle_material FROM printers ORDER BY position, id")?;
     let mut rows = stmt
         .query_map([], |r| {
             Ok(PrinterRecord {
@@ -230,6 +230,7 @@ pub fn list_printers(conn: &Connection) -> Result<Vec<PrinterRecord>, DbError> {
                 bed_shape: r.get(9)?,
                 keep_outs: Vec::new(),
                 image: r.get(10)?,
+                nozzle_material: r.get(11)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;

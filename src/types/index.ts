@@ -398,6 +398,9 @@ export interface PrinterKeepOut {
   outline: [number, number][];
 }
 
+/** Nozzle material of a printer; `unknown` (also when missing) never triggers the abrasive-filament hint. */
+export type NozzleMaterial = 'unknown' | 'brass' | 'hardened_steel' | 'tungsten_carbide' | 'ruby';
+
 export interface PrinterDetails {
   /** `circle`: width and depth are the same diameter. Missing means rectangular. */
   bedShape?: 'rect' | 'circle';
@@ -405,6 +408,7 @@ export interface PrinterDetails {
   manufacturer: string | null;
   model: string | null;
   nozzleMm: number | null;
+  nozzleMaterial?: NozzleMaterial;
   bedXMm: number | null;
   bedYMm: number | null;
   bedZMm: number | null;

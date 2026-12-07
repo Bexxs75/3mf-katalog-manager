@@ -491,6 +491,8 @@ pub struct PrinterRecord {
     pub keep_outs: Vec<KeepOutDto>,
     /// Own photo (WebP, PNG or JPEG bytes), if one was chosen.
     pub image: Option<Vec<u8>>,
+    /// `unknown`, `brass`, `hardened_steel`, `tungsten_carbide` or `ruby`.
+    pub nozzle_material: String,
 }
 
 #[derive(Debug, Clone)]

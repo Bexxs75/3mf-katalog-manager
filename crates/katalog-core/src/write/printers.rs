@@ -11,6 +11,8 @@ pub struct PrinterDetails {
     pub manufacturer: Option<String>,
     pub model: Option<String>,
     pub nozzle_mm: Option<f64>,
+    #[serde(default = "default_nozzle_material")]
+    pub nozzle_material: String,
     pub bed_x_mm: Option<f64>,
     pub bed_y_mm: Option<f64>,
     pub bed_z_mm: Option<f64>,
@@ -18,6 +20,11 @@ pub struct PrinterDetails {
     pub bed_shape: String,
     #[serde(default)]
     pub keep_outs: Vec<KeepOutInput>,
+}
+/// Allowed values of `printers.nozzle_material`; `unknown` never triggers the abrasive-filament hint.
+pub const NOZZLE_MATERIALS: &[&str] = &["unknown", "brass", "hardened_steel", "tungsten_carbide", "ruby"];
+fn default_nozzle_material() -> String {
+    "unknown".into()
 }
 fn default_bed_shape() -> String {
     "rect".into()
@@ -28,6 +35,7 @@ impl Default for PrinterDetails {
             manufacturer: None,
             model: None,
             nozzle_mm: None,
+            nozzle_material: default_nozzle_material(),
             bed_x_mm: None,
             bed_y_mm: None,
             bed_z_mm: None,
@@ -181,6 +189,9 @@ pub fn validate_printer_details(details: &PrinterDetails) -> WriteResult<()> {
             });
         }
     }
+    if !NOZZLE_MATERIALS.contains(&details.nozzle_material.as_str()) {
+        return Err(WriteError::coded(ErrorCode::PrinterNozzleMaterialInvalid));
+    }
     validate_bed_geometry(details)?;
     Ok(())
 }
@@ -191,8 +202,8 @@ pub fn update_details(
 ) -> Result<(), db::error::DbError> {
     let clean = |s: Option<String>| s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let changed = tx.execute(
-            "UPDATE printers SET manufacturer=?1, model=?2, nozzle_mm=?3, bed_x_mm=?4, bed_y_mm=?5, bed_z_mm=?6, bed_shape=?8 WHERE id=?7",
-            rusqlite::params![clean(details.manufacturer), clean(details.model), details.nozzle_mm, details.bed_x_mm, details.bed_y_mm, details.bed_z_mm, id, details.bed_shape],
+            "UPDATE printers SET manufacturer=?1, model=?2, nozzle_mm=?3, bed_x_mm=?4, bed_y_mm=?5, bed_z_mm=?6, bed_shape=?8, nozzle_material=?9 WHERE id=?7",
+            rusqlite::params![clean(details.manufacturer), clean(details.model), details.nozzle_mm, details.bed_x_mm, details.bed_y_mm, details.bed_z_mm, id, details.bed_shape, details.nozzle_material],
         )?;
     if changed == 0 {
         return Err(db::error::DbError::coded(ErrorCode::PrinterNotFound));
@@ -407,6 +418,35 @@ mod geometry_tests {
         let mut d = details();
         d.bed_shape = "oval".into();
         rejected(d, ErrorCode::PrinterBedShapeInvalid);
+    }
+    #[test]
+    fn unknown_nozzle_material() {
+        let mut d = details();
+        d.nozzle_material = "gold".into();
+        rejected(d, ErrorCode::PrinterNozzleMaterialInvalid);
+    }
+    #[test]
+    fn every_listed_nozzle_material_is_accepted() {
+        for material in NOZZLE_MATERIALS {
+            let mut d = details();
+            d.nozzle_material = (*material).into();
+            validate_printer_details(&d).unwrap();
+        }
+    }
+    #[test]
+    fn nozzle_material_is_stored_and_defaults_to_unknown() {
+        let mut conn = crate::db::connect_in_memory().unwrap();
+        let id = p::insert_printer_of_kind(&conn, "P", "filament").unwrap();
+        assert_eq!(p::list_printers(&conn).unwrap()[0].nozzle_material, "unknown");
+        let d = PrinterDetails {
+            nozzle_material: "hardened_steel".into(),
+            ..Default::default()
+        };
+        update_printer_details_with_conn(&mut conn, id, d).unwrap();
+        assert_eq!(p::list_printers(&conn).unwrap()[0].nozzle_material, "hardened_steel");
+        // An update without the field (an older client) resets to the default, never to garbage.
+        let from_json: PrinterDetails = serde_json::from_str(r#"{"manufacturer":null,"model":null,"nozzleMm":0.4,"bedXMm":null,"bedYMm":null,"bedZMm":null}"#).unwrap();
+        assert_eq!(from_json.nozzle_material, "unknown");
     }
     #[test]
     fn unequal_circle_axes() {

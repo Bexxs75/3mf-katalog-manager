@@ -223,6 +223,7 @@ error_codes! {
     /// params: axis (X, Y or Z), lowest and highest value in mm.
     PrinterBedOutOfRange => "printerBedOutOfRange",
     PrinterBedShapeInvalid => "printerBedShapeInvalid",
+    PrinterNozzleMaterialInvalid => "printerNozzleMaterialInvalid",
     PrinterCircleDimensionsInvalid => "printerCircleDimensionsInvalid",
     PrinterKeepOutLimit => "printerKeepOutLimit",
     PrinterKeepOutPointCount => "printerKeepOutPointCount",
