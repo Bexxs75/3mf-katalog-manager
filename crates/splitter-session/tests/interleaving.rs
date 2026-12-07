@@ -27,6 +27,15 @@ impl Drop for TempDir {
     }
 }
 
+/// An open access gate with two live bridge connections, `Owner::Bridge(1)` and `(2)`.
+fn open_gate() -> AccessGate {
+    let gate = AccessGate::default();
+    gate.open();
+    assert_eq!(gate.admit(), Ok(Owner::Bridge(1)));
+    assert_eq!(gate.admit(), Ok(Owner::Bridge(2)));
+    gate
+}
+
 /// A session as the catalog keeps it: a folder with the run's files.
 struct Sess {
     dir: PathBuf,
@@ -292,6 +301,7 @@ fn approved_plan_maps_with_the_frozen_printer_and_verified_input_copy() {
         clock.clone(),
         CatalogGeneration::default(),
         HandleConfig::default(),
+        open_gate(),
     );
     let p = open_proposal(&root, &store, &handles, &clock);
     let current = printer_spec(true);
@@ -306,7 +316,10 @@ fn approved_plan_maps_with_the_frozen_printer_and_verified_input_copy() {
         .binding
         .verify_and_materialize(&p.request, &context, job.path())
         .unwrap();
-    let outputs = [root.0.join("jobs").join("o0"), root.0.join("jobs").join("o1")];
+    let outputs = [
+        root.0.join("jobs").join("o0"),
+        root.0.join("jobs").join("o1"),
+    ];
     for dir in &outputs {
         std::fs::create_dir_all(dir).unwrap();
     }
@@ -353,6 +366,7 @@ fn handle_expiry_during_a_run_does_not_touch_the_running_job() {
             ttl_ms: 1_000,
             max_handles: 16,
         },
+        open_gate(),
     );
     let session = finished_run(&store, &root.0);
     let run_handle = handles
@@ -400,9 +414,9 @@ fn handle_expiry_during_a_run_does_not_touch_the_running_job() {
 
 #[test]
 fn cancelling_one_job_leaves_the_other_running() {
-    let jobs = JobRegistry::default();
+    let jobs = JobRegistry::new(open_gate());
     let ui = jobs.begin_exclusive(Owner::Ui).unwrap();
-    let bridge = jobs.begin(Owner::Bridge(1));
+    let bridge = jobs.begin(Owner::Bridge(1)).unwrap();
     let bridge_id = bridge.id();
     // Each job polls its own flag before each step, as the engine client does, and reports every
     // step it did; the test waits for each report, so the order is fixed.
@@ -446,7 +460,7 @@ fn cancelling_one_job_leaves_the_other_running() {
     b.join().unwrap();
     // The window's cancel button (cancel_owner) never reaches a bridge job either.
     let ui = jobs.begin_exclusive(Owner::Ui).unwrap();
-    let other = jobs.begin(Owner::Bridge(2));
+    let other = jobs.begin(Owner::Bridge(2)).unwrap();
     assert_eq!(jobs.cancel_owner(Owner::Ui), 1);
     assert!(ui.token().is_cancelled() && !other.token().is_cancelled());
 }
@@ -460,6 +474,7 @@ fn catalog_generation_rises_while_a_proposal_is_open() {
         clock.clone(),
         CatalogGeneration::default(),
         HandleConfig::default(),
+        open_gate(),
     ));
     let p = open_proposal(&root, &store, &handles, &clock);
     // The catalog is reset from another thread while the proposal waits for approval.

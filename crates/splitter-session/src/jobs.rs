@@ -1,6 +1,12 @@
 //! Running jobs and their cancellation. Every job gets its own [`CancelToken`]; the engine request
 //! of that job watches exactly this token (the line protocol cancels by request id, and each job
 //! runs its own engine process), so cancelling one job never stops another.
+//!
+//! A job of a bridge connection starts only while the [`AccessGate`] lets that connection in; the
+//! gate is asked under the registry's lock, so a revoke (gate closed first, then
+//! [`JobRegistry::cancel_bridge`]) cancels every bridge job that got in before and refuses every
+//! later one.
+use crate::gate::AccessGate;
 use crate::{lock, random_token};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -35,9 +41,14 @@ impl CancelToken {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct JobId(u64);
 
-/// The owner already runs a job and may run only one.
+/// Why a job was not started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Busy;
+pub enum JobRefused {
+    /// The owner already runs a job and may run only one.
+    Busy,
+    /// The owner is a bridge connection whose access ended.
+    Revoked,
+}
 
 #[derive(Default)]
 struct Jobs {
@@ -45,29 +56,40 @@ struct Jobs {
     running: HashMap<JobId, (Owner, CancelToken)>,
 }
 
+/// Running jobs. The default registry has a gate of its own that stays closed: it runs the
+/// window's jobs only. The app gives it the bridge's gate ([`JobRegistry::new`]).
 #[derive(Default, Clone)]
 pub struct JobRegistry {
     inner: Arc<Mutex<Jobs>>,
+    gate: AccessGate,
 }
 
 impl JobRegistry {
+    pub fn new(gate: AccessGate) -> Self {
+        Self {
+            inner: Arc::default(),
+            gate,
+        }
+    }
+
     /// Starts a job of `owner` unless that owner already runs one.
-    pub fn begin_exclusive(&self, owner: Owner) -> Result<JobGuard, Busy> {
+    pub fn begin_exclusive(&self, owner: Owner) -> Result<JobGuard, JobRefused> {
         self.start(owner, true)
     }
 
     /// Starts a job of `owner` next to its other jobs.
-    pub fn begin(&self, owner: Owner) -> JobGuard {
-        match self.start(owner, false) {
-            Ok(job) => job,
-            Err(Busy) => unreachable!("only exclusive starts are refused"),
-        }
+    pub fn begin(&self, owner: Owner) -> Result<JobGuard, JobRefused> {
+        self.start(owner, false)
     }
 
-    fn start(&self, owner: Owner, exclusive: bool) -> Result<JobGuard, Busy> {
+    fn start(&self, owner: Owner, exclusive: bool) -> Result<JobGuard, JobRefused> {
         let mut jobs = lock(&self.inner);
+        // Asked under the registry lock, see the module comment.
+        if !self.gate.allows(owner) {
+            return Err(JobRefused::Revoked);
+        }
         if exclusive && jobs.running.values().any(|(o, _)| *o == owner) {
-            return Err(Busy);
+            return Err(JobRefused::Busy);
         }
         jobs.next += 1;
         let id = JobId(jobs.next);
@@ -94,6 +116,21 @@ impl JobRegistry {
             .filter(|(o, _)| *o == owner)
             .map(|(_, t)| t.cancel())
             .count()
+    }
+
+    /// Cancels every running job of every bridge connection (access revoked); returns how many.
+    pub fn cancel_bridge(&self) -> usize {
+        let jobs = lock(&self.inner);
+        jobs.running
+            .values()
+            .filter(|(o, _)| matches!(o, Owner::Bridge(_)))
+            .map(|(_, t)| t.cancel())
+            .count()
+    }
+
+    /// Whether job `id` still runs.
+    pub fn is_running(&self, id: JobId) -> bool {
+        lock(&self.inner).running.contains_key(&id)
     }
 
     /// Cancels every running job (the catalog they work for was replaced); returns how many.
@@ -167,11 +204,52 @@ impl Drop for JobGuard {
 mod tests {
     use super::*;
 
+    /// A registry whose gate is open with live connections `Owner::Bridge(1)` to `(3)`.
+    fn gated() -> (JobRegistry, AccessGate) {
+        let gate = AccessGate::default();
+        gate.open();
+        for _ in 0..3 {
+            gate.admit().unwrap();
+        }
+        (JobRegistry::new(gate.clone()), gate)
+    }
+
+    #[test]
+    fn the_default_registry_runs_window_jobs_only() {
+        let jobs = JobRegistry::default();
+        assert!(jobs.begin_exclusive(Owner::Ui).is_ok());
+        assert_eq!(
+            jobs.begin(Owner::Bridge(1)).err(),
+            Some(JobRefused::Revoked)
+        );
+    }
+
+    #[test]
+    fn a_revoked_connection_starts_nothing_and_cancel_bridge_spares_the_window() {
+        let (jobs, gate) = gated();
+        let ui = jobs.begin_exclusive(Owner::Ui).unwrap();
+        let bridge = jobs.begin(Owner::Bridge(1)).unwrap();
+        gate.close();
+        assert_eq!(
+            jobs.begin(Owner::Bridge(2)).err(),
+            Some(JobRefused::Revoked)
+        );
+        assert_eq!(jobs.cancel_bridge(), 1);
+        assert!(bridge.token().is_cancelled() && !ui.token().is_cancelled());
+        assert!(jobs.is_running(bridge.id()));
+        let id = bridge.id();
+        drop(bridge);
+        assert!(!jobs.is_running(id));
+    }
+
     #[test]
     fn one_window_job_at_a_time_and_free_again_after_the_end() {
-        let jobs = JobRegistry::default();
+        let (jobs, _gate) = gated();
         let first = jobs.begin_exclusive(Owner::Ui).unwrap();
-        assert_eq!(jobs.begin_exclusive(Owner::Ui).err(), Some(Busy));
+        assert_eq!(
+            jobs.begin_exclusive(Owner::Ui).err(),
+            Some(JobRefused::Busy)
+        );
         let bridge = jobs.begin_exclusive(Owner::Bridge(1)).unwrap();
         assert_eq!(jobs.running(), 2);
         drop(first);
@@ -181,9 +259,9 @@ mod tests {
 
     #[test]
     fn cancel_hits_only_the_named_job_and_ended_jobs_are_unknown() {
-        let jobs = JobRegistry::default();
-        let a = jobs.begin(Owner::Bridge(1));
-        let b = jobs.begin(Owner::Bridge(1));
+        let (jobs, _gate) = gated();
+        let a = jobs.begin(Owner::Bridge(1)).unwrap();
+        let b = jobs.begin(Owner::Bridge(1)).unwrap();
         let ui = jobs.begin_exclusive(Owner::Ui).unwrap();
         assert!(jobs.cancel(a.id()));
         assert!(a.token().is_cancelled());
@@ -219,9 +297,9 @@ mod tests {
 
     #[test]
     fn cancel_all_reaches_every_owner() {
-        let jobs = JobRegistry::default();
+        let (jobs, _gate) = gated();
         let ui = jobs.begin_exclusive(Owner::Ui).unwrap();
-        let bridge = jobs.begin(Owner::Bridge(3));
+        let bridge = jobs.begin(Owner::Bridge(3)).unwrap();
         assert_eq!(jobs.cancel_all(), 2);
         assert!(ui.token().is_cancelled() && bridge.token().is_cancelled());
     }

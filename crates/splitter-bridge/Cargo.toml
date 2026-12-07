@@ -1,0 +1,32 @@
+[package]
+name = "splitter-bridge"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+description = "Local, authenticated channel between the 3MF Katalog Manager and its MCP bridge (mf-splitter-mcp)"
+publish = false
+
+# No Tauri, no catalog, no network: a Unix domain socket (Linux, macOS) or a named pipe
+# (Windows) in a folder only the user can open, a random session token and a same-user check of
+# the peer. The app runs the server side, mf-splitter-mcp the client side. Every dependency is
+# one the workspace already has.
+[dependencies]
+splitter-plan = { path = "../splitter-plan" }
+splitter-session = { path = "../splitter-session" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }

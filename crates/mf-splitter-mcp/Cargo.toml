@@ -1,0 +1,21 @@
+[package]
+name = "mf-splitter-mcp"
+version = "0.19.0"
+edition = "2021"
+license = "MIT"
+description = "MCP server (stdio) that lets an AI client of the user read and propose splits in the running 3MF Katalog Manager"
+publish = false
+
+[[bin]]
+name = "mf-splitter-mcp"
+path = "src/main.rs"
+
+[dependencies]
+splitter-bridge = { path = "../splitter-bridge" }
+splitter-plan = { path = "../splitter-plan" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+splitter-protocol = { path = "../splitter-protocol" }
+splitter-session = { path = "../splitter-session" }

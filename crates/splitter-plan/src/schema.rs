@@ -80,8 +80,8 @@ fn plane() -> Value {
     ]})
 }
 
-fn steps() -> Value {
-    let one_of = vec![
+fn step_variants() -> Vec<Value> {
+    vec![
         tagged(
             "op",
             "cut",
@@ -144,12 +144,31 @@ fn steps() -> Value {
                 "connection": choice(&["auto", "pegs", "rebate", "ribs", "none"]),
             }),
         ),
-    ];
-    json!({"type": "array", "minItems": 1, "maxItems": lim::MAX_STEPS, "items": {"oneOf": one_of}})
+    ]
+}
+
+fn steps() -> Value {
+    json!({"type": "array", "minItems": 1, "maxItems": lim::MAX_STEPS,
+        "items": {"oneOf": step_variants()}})
 }
 
 /// The schema of a plan as the JSON an AI has to produce. Values are the plan's own bounds.
 pub fn plan_schema() -> Value {
+    plan_schema_with(steps())
+}
+
+/// The schema of a plan with exactly one step of kind `op` (`cut`, `fit`, `connectors`, `repair`,
+/// `color_split`): what one proposal tool of the bridge takes. None for another `op`.
+pub fn single_step_schema(op: &str) -> Option<Value> {
+    let variant = step_variants()
+        .into_iter()
+        .find(|v| v["properties"]["op"]["const"] == json!(op))?;
+    Some(plan_schema_with(
+        json!({"type": "array", "minItems": 1, "maxItems": 1, "items": variant}),
+    ))
+}
+
+fn plan_schema_with(steps: Value) -> Value {
     let mut root = Map::new();
     root.insert(
         "$schema".into(),
@@ -164,11 +183,32 @@ pub fn plan_schema() -> Value {
             "printer": handle(),
             "title": text(lim::MAX_TITLE_CHARS),
             "rationale": text(lim::MAX_RATIONALE_CHARS),
-            "steps": steps(),
+            "steps": steps,
         }),
     );
     if let Value::Object(body) = body {
         root.extend(body);
     }
     Value::Object(root)
+}
+
+#[cfg(test)]
+mod single_step_tests {
+    use super::*;
+
+    #[test]
+    fn single_step_schemas_hold_one_variant_and_one_step() {
+        for op in ["cut", "fit", "connectors", "repair", "color_split"] {
+            let schema = single_step_schema(op).unwrap();
+            let steps = &schema["properties"]["steps"];
+            assert_eq!(steps["maxItems"], json!(1));
+            assert_eq!(steps["items"]["properties"]["op"]["const"], json!(op));
+            assert_eq!(schema["additionalProperties"], json!(false));
+        }
+        assert!(single_step_schema("delete_everything").is_none());
+        assert_eq!(
+            plan_schema()["properties"]["steps"]["maxItems"],
+            json!(lim::MAX_STEPS)
+        );
+    }
 }

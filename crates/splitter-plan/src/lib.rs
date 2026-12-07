@@ -22,6 +22,7 @@ pub mod schema;
 pub mod validate;
 
 pub use map::{map_plan, ConnectorRun, EngineOp, HandleResolver, MapError, PlannedOp};
+pub use schema::{plan_schema, single_step_schema};
 pub use validate::{validate, ModelLimits, PlanContext, PlanIssue, PlanIssueKind, ValidPlan};
 
 /// Version of the plan format; a plan with another version is refused.

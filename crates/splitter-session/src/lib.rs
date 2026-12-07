@@ -16,16 +16,24 @@
 //!   catalog generation); [`approval::ApprovalBinding::verify_before_run`] refuses a run when any
 //!   of it changed.
 //! * [`resolver`]: the `splitter-plan` [`splitter_plan::HandleResolver`] on top of an approval.
+//! * [`gate`]: the [`gate::AccessGate`] of the AI bridge (switched on or off, live connections,
+//!   epoch). Handles, jobs and proposals of a bridge connection are only created while the gate
+//!   lets it in, so a revoke leaves nothing behind.
+//! * [`proposals`]: the [`proposals::ProposalBook`] of proposals an AI handed in; approving is the
+//!   app's own call.
 //!
-//! Lock order: no lock of this crate is held while another lock is taken or a callback runs. Every
-//! structure has exactly one mutex; removal callbacks run after it is released. So no lock cycle,
-//! and no deadlock, can arise between them.
+//! Lock order: every structure has exactly one mutex; removal callbacks run after it is released.
+//! The only nesting is the gate's mutex, a leaf that is taken inside the lock of the handle
+//! registry, the job registry or the proposal book and never takes another lock itself. So no lock
+//! cycle, and no deadlock, can arise between them.
 #![forbid(unsafe_code)]
 
 pub mod approval;
 pub mod clock;
+pub mod gate;
 pub mod handles;
 pub mod jobs;
+pub mod proposals;
 pub mod resolver;
 pub mod store;
 
@@ -33,8 +41,14 @@ pub use approval::{
     ApprovalBinding, ApprovalContext, ApprovalError, InputSnapshot, OutputTarget, RunRequest,
 };
 pub use clock::{Clock, ManualClock, SystemClock};
-pub use handles::{CatalogGeneration, HandleConfig, HandleError, HandleKind, HandleRegistry};
-pub use jobs::{Busy, CancelToken, JobDir, JobGuard, JobId, JobRegistry, Owner};
+pub use gate::{revoke_bridge, revoke_connection, AccessGate, RevokeReport, Revoked};
+pub use handles::{
+    CatalogGeneration, HandleConfig, HandleError, HandleKind, HandleRegistry, IssueError,
+};
+pub use jobs::{CancelToken, JobDir, JobGuard, JobId, JobRefused, JobRegistry, Owner};
+pub use proposals::{
+    FinishRefused, ProposalBook, ProposalError, ProposalLimits, ProposalState, ProposalView,
+};
 pub use resolver::{ApprovedResolver, HandleTarget, ResolveError};
 pub use store::{Discard, PinKind, Reservation, SessionPin, SessionStore, StoreError, StoreLimits};
 

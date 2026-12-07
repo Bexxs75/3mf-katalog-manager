@@ -8,7 +8,12 @@
 //! * was issued for an earlier [`CatalogGeneration`] (the catalog was reset or replaced).
 //!
 //! Resolving says which of these applies ([`HandleError`]) and nothing else: no path, no value.
+//!
+//! A handle for a bridge connection is only issued while the [`AccessGate`] lets that connection
+//! in; the gate is asked under the registry's lock, so a revoke (gate closed first, then
+//! [`HandleRegistry::revoke_scope`] or [`HandleRegistry::revoke_all`]) leaves no handle behind.
 use crate::clock::Clock;
+use crate::gate::AccessGate;
 use crate::jobs::Owner;
 use crate::{lock, random_token, NoRandomness};
 use std::collections::HashMap;
@@ -37,6 +42,8 @@ pub enum HandleKind {
     Run,
     Output,
     Printer,
+    /// A proposal an AI handed in (its status, its withdrawal).
+    Proposal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +72,8 @@ pub enum IssueError {
     /// More live handles than the registry keeps.
     Full,
     NoRandomness,
+    /// The owner's access ended (bridge switched off, connection gone).
+    Revoked,
 }
 
 impl From<NoRandomness> for IssueError {
@@ -101,15 +110,22 @@ pub struct HandleRegistry<T> {
     clock: Arc<dyn Clock>,
     generation: CatalogGeneration,
     config: HandleConfig,
+    gate: AccessGate,
 }
 
 impl<T: Clone> HandleRegistry<T> {
-    pub fn new(clock: Arc<dyn Clock>, generation: CatalogGeneration, config: HandleConfig) -> Self {
+    pub fn new(
+        clock: Arc<dyn Clock>,
+        generation: CatalogGeneration,
+        config: HandleConfig,
+        gate: AccessGate,
+    ) -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
             clock,
             generation,
             config,
+            gate,
         }
     }
 
@@ -118,12 +134,18 @@ impl<T: Clone> HandleRegistry<T> {
     }
 
     /// A new handle of `kind` for `target`, valid for the configured time in `scope` and the
-    /// current catalog generation.
+    /// current catalog generation. Refused when `scope` is a bridge connection the gate no longer
+    /// lets in.
     pub fn issue(&self, kind: HandleKind, target: T, scope: Owner) -> Result<String, IssueError> {
         let handle = random_token()?;
         let now = self.clock.now_ms();
         let generation = self.generation.current();
         let mut entries = lock(&self.entries);
+        // Asked under the registry lock: a revoke closes the gate first and clears this map
+        // afterwards, so a handle is either refused here or cleared by that revoke.
+        if !self.gate.allows(scope) {
+            return Err(IssueError::Revoked);
+        }
         if entries.len() >= self.config.max_handles {
             entries.retain(|_, e| e.expires_at > now && e.generation == generation);
             if entries.len() >= self.config.max_handles {
@@ -174,6 +196,24 @@ impl<T: Clone> HandleRegistry<T> {
         lock(&self.entries).clear();
     }
 
+    /// Ends every handle of every bridge connection; the window's handles stay.
+    pub fn revoke_bridge(&self) -> usize {
+        let mut entries = lock(&self.entries);
+        let before = entries.len();
+        entries.retain(|_, e| e.scope == Owner::Ui);
+        before - entries.len()
+    }
+
+    /// The scope a live handle belongs to (none: unknown, expired or stale).
+    pub fn scope_of(&self, kind: HandleKind, handle: &str) -> Option<Owner> {
+        let now = self.clock.now_ms();
+        let generation = self.generation.current();
+        lock(&self.entries)
+            .get(handle)
+            .filter(|e| e.kind == kind && e.generation == generation && now < e.expires_at)
+            .map(|e| e.scope)
+    }
+
     /// Forgets expired and stale handles (they then resolve as unknown).
     pub fn purge(&self) {
         let now = self.clock.now_ms();
@@ -196,7 +236,17 @@ mod tests {
     use crate::clock::ManualClock;
 
     fn registry(ttl_ms: u64, max: usize) -> (HandleRegistry<i64>, Arc<ManualClock>) {
+        let (registry, clock, _) = gated(ttl_ms, max);
+        (registry, clock)
+    }
+
+    /// A registry whose gate is open with two live connections, `Owner::Bridge(1)` and `(2)`.
+    fn gated(ttl_ms: u64, max: usize) -> (HandleRegistry<i64>, Arc<ManualClock>, AccessGate) {
         let clock = Arc::new(ManualClock::new(1_000));
+        let gate = AccessGate::default();
+        gate.open();
+        assert_eq!(gate.admit(), Ok(Owner::Bridge(1)));
+        assert_eq!(gate.admit(), Ok(Owner::Bridge(2)));
         let registry = HandleRegistry::new(
             clock.clone(),
             CatalogGeneration::default(),
@@ -204,8 +254,40 @@ mod tests {
                 ttl_ms,
                 max_handles: max,
             },
+            gate.clone(),
         );
-        (registry, clock)
+        (registry, clock, gate)
+    }
+
+    #[test]
+    fn a_closed_gate_or_an_ended_connection_gets_no_handle_but_the_window_does() {
+        let (reg, _, gate) = gated(100, 10);
+        let kept = reg.issue(HandleKind::Model, 1, Owner::Bridge(2)).unwrap();
+        gate.end(Owner::Bridge(1));
+        assert_eq!(
+            reg.issue(HandleKind::Model, 1, Owner::Bridge(1)),
+            Err(IssueError::Revoked)
+        );
+        assert_eq!(
+            reg.scope_of(HandleKind::Model, &kept),
+            Some(Owner::Bridge(2))
+        );
+        gate.close();
+        assert_eq!(
+            reg.issue(HandleKind::Model, 1, Owner::Bridge(2)),
+            Err(IssueError::Revoked)
+        );
+        assert_eq!(
+            reg.issue(HandleKind::Model, 1, Owner::Bridge(99)),
+            Err(IssueError::Revoked)
+        );
+        let ui = reg.issue(HandleKind::Model, 1, Owner::Ui).unwrap();
+        assert_eq!(reg.revoke_bridge(), 1);
+        assert_eq!(reg.resolve(HandleKind::Model, &ui), Ok(1));
+        assert_eq!(
+            reg.resolve(HandleKind::Model, &kept),
+            Err(HandleError::Unknown)
+        );
     }
 
     #[test]

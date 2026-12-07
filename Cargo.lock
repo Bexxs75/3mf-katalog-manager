@@ -2899,6 +2899,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mf-splitter-mcp"
+version = "0.19.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "splitter-bridge",
+ "splitter-plan",
+ "splitter-protocol",
+ "splitter-session",
+]
+
+[[package]]
 name = "mime"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4798,6 +4810,19 @@ dependencies = [
  "splitter-fit",
  "splitter-mesh",
  "splitter-testkit",
+]
+
+[[package]]
+name = "splitter-bridge"
+version = "0.19.0"
+dependencies = [
+ "getrandom 0.4.3",
+ "libc",
+ "serde",
+ "serde_json",
+ "splitter-plan",
+ "splitter-session",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

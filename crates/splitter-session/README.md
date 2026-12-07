@@ -20,7 +20,17 @@ Befehle, eine spätere MCP-Brücke nutzt dieselben Bausteine.
   Verbinder-Eingaben, normalisierte Parameter, Katalog-Generation; `verify_before_run` bzw.
   `verify_and_materialize` (prüft beim Kopieren, der Lauf liest die Kopie).
 - `resolver.rs`: `ApprovedResolver`, der `HandleResolver` von `splitter-plan` auf einer Freigabe.
+- `gate.rs`: `AccessGate` der KI-Brücke (Phase 1, #57): an/aus, lebende Verbindungen,
+  Verbindungs-Epoche. `HandleRegistry::issue`, `JobRegistry::begin` und `ProposalBook::submit`
+  fragen das Tor **unter ihrer eigenen Sperre**; der Widerruf schließt zuerst das Tor und räumt
+  danach die Strukturen. Was vor dem Schließen entstand, räumt der Widerruf weg; was danach kommt,
+  wird abgewiesen. Verbindungsnummern werden nie wiederverwendet.
+- `proposals.rs`: `ProposalBook` – Vorschläge einer KI (einreichen, eigenen Status lesen,
+  zurückziehen). `approve`/`reject`/`dismiss` ruft nur die App-Oberfläche; `start` und `finish`
+  prüfen das Tor erneut (kein Start und keine Ergebnisveröffentlichung nach einem Widerruf).
+  Widerruf verwirft offene Vorschläge; fertige Ergebnisse bleiben für den User in der App.
 
-Sperren: jede Struktur hat genau einen Mutex; keiner wird gehalten, während ein anderer genommen
-oder ein Rückruf (Ordner löschen) ausgeführt wird. Die Verschränkungstests
+Sperren: jede Struktur hat genau einen Mutex; Rückrufe (Ordner löschen) laufen nach dem Freigeben.
+Einzige Schachtelung: der Mutex des Tors ist ein Blatt, das innerhalb der Sperre von
+`HandleRegistry`, `JobRegistry` oder `ProposalBook` genommen wird und selbst nichts mehr sperrt. Die Verschränkungstests
 (`tests/interleaving.rs`) ordnen Threads über Kanäle und Barrieren, nie über Wartezeiten.
