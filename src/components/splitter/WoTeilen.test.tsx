@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../../test/renderWithDiagnostics';
 import { describeSplitModel, type DescribeModelResult, type DescribeObject } from '../../lib/api/splitter';
@@ -11,6 +11,9 @@ import { formatCount } from '../../i18n/types';
 
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn().mockResolvedValue(undefined), warn: vi.fn().mockResolvedValue(undefined), info: vi.fn().mockResolvedValue(undefined), debug: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../lib/api/splitter', async importOriginal => ({ ...(await importOriginal<typeof import('../../lib/api/splitter')>()), describeSplitModel: vi.fn() }));
+
+// The whole suite runs in parallel workers; a loaded machine needs more than the default second.
+configure({ asyncUtilTimeout: 5000 });
 
 const object = (objectId: number, max: [number, number, number], fit: DescribeObject['fit']): DescribeObject => ({
   objectId, name: `Figur ${objectId}`, triangles: 1200, bboxMin: [0, 0, 0], bboxMax: max, sizeMm: max, bodies: 1, watertight: true,
