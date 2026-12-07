@@ -11,7 +11,7 @@ import {
 } from '../lib/api/splitter';
 import { FIGURE_COMMANDS, chosenBox, figureOfMesh, figureRows, pickFigure, scopeIds } from '../lib/splitFigures';
 import type { SplitterControl, SplitterGuardState } from '../lib/splitterGuard';
-import { boundsOf, cutPlaneOf, defaultPlane, moveIntoBox, sizeOf, type CutPlane, type Box } from '../lib/splitPlanes';
+import { boundsOf, cutPlaneOf, defaultPlane, moveIntoBox, sizeOf, type CutPlane, type Box, type PlaneSpec } from '../lib/splitPlanes';
 import { ErrorText } from '../diagnostics/ErrorText';
 import { catalogActionBase, catalogActionButton } from './CatalogActionDialog';
 import { SplitResultPreview } from './splitter/SplitResultPreview';
@@ -38,6 +38,9 @@ import { MemoryWarning } from './splitter/MemoryWarning';
 import { VolumesNotice } from './splitter/VolumesNotice';
 import { FigureScopeContext } from './splitter/FigureScope';
 import { Icon } from './Icon';
+import { WoTeilen, type WhereTarget } from './splitter/WoTeilen';
+import { listPrinters } from '../lib/api/printers';
+import type { Printer } from '../types';
 
 type Key = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
 
@@ -131,6 +134,10 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const [highlighted, setHighlighted] = useState<number | null>(null);
   const [connectorMarkers, setConnectorMarkers] = useState<ConnectorMarker[] | null>(null);
   const [fitPreview, setFitPreview] = useState<FitPreview | null>(null);
+  // "Where to split?": the printer the splitter works with (the first one until the fit tool picks another) and the planes it suggests.
+  const [printers, setPrinters] = useState<Printer[] | null>(null);
+  const [fitPrinterId, setFitPrinterId] = useState<string | null>(null);
+  const [wherePreview, setWherePreview] = useState<PlaneSpec[] | null>(null);
   const [resultSpread, setResultSpread] = useState(0);
   const [only, setOnly] = useState<Side>(null);
   const sourceChosen = useRef<Set<number>>(new Set());
@@ -210,6 +217,18 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     return () => { current = false; };
   }, [fileId, attempt, canChooseFigures]);
 
+  // Without a printer list the model is still measured, only without a fit check.
+  useEffect(() => {
+    let current = true;
+    listPrinters().then(rows => { if (current) setPrinters(Array.isArray(rows) ? rows : []); }, () => { if (current) setPrinters([]); });
+    return () => { current = false; };
+  }, []);
+  const whereTarget: WhereTarget | null = useMemo(() => {
+    const printer = printers?.find(p => p.id === fitPrinterId) ?? printers?.[0];
+    const sized = !!printer && [printer.bedXMm, printer.bedYMm, printer.bedZMm].every(v => v !== null && v !== undefined && Number.isFinite(v) && v > 0);
+    return printer && sized ? { id: printer.id, name: printer.name } : null;
+  }, [printers, fitPrinterId]);
+
   // A session nobody saved is deleted when the splitter closes.
   useEffect(() => {
     mountedRef.current = true;
@@ -273,8 +292,16 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     setFitPreview(null);
   };
   const cutPlanes = useMemo(() => (settings && box ? settings.planes.map(p => cutPlaneOf(p, box)) : []), [settings, box]);
+  // The suggested planes of "Where to split?" are drawn until they are taken over into the plane tool.
+  const wherePlanes = useMemo(() => (wherePreview && box ? wherePreview.map(p => cutPlaneOf(p, box)) : null), [wherePreview, box]);
+  const takeOverPlanes = (planes: PlaneSpec[]) => {
+    if (!settings || !planes.length) return;
+    changeSettings({ ...settings, planes, selectedId: planes[0].id });
+    selectTool('plane');
+  };
   const selectedIndex = settings ? Math.max(0, settings.planes.findIndex(p => p.id === settings.selectedId)) : 0;
   const canCut = engine.status === 'ready' && engine.info.commands.includes('cut_plane');
+  const canDescribe = engine.status === 'ready' && engine.info.commands.includes('describe_model');
   const canTilt = engine.status === 'ready' && (engine.info.features ?? []).includes('connector_tilt');
   const canInterlock = engine.status === 'ready' && engine.info.commands.includes('color_split.interlock');
   const canColorParts = engine.status === 'ready' && engine.info.commands.includes('color_split.parts');
@@ -502,7 +529,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
       // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
       : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} />
         : geometry.status === 'ready' && settings && box
-          ? <SplitPreview meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={tool === 'plane' ? cutPlanes : []} selected={selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
+          ? <SplitPreview meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={tool === 'plane' ? (wherePlanes ?? cutPlanes) : []} selected={wherePlanes ? -1 : selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
             only={sidesShown ? only : null} onOnly={onOnly}
             paint={tool === 'color' ? { palette: geometry.palette, selected: colorSelection === 'all' ? null : Number(colorSelection), hovered: colorHover,
               onPick: filament => setColorSelection(current => current === String(filament) ? 'all' : String(filament)) } : undefined} />
@@ -572,6 +599,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           {figureRowsList.length > 0 && <FigurePicker rows={figureRowsList} chosen={figureChoice} onChosen={chooseFigures} hovered={figureHover} onHover={setFigureHover}
             disabled={running || !!saving || phase.kind === 'result'} />}
 
+          {phase.kind !== 'result' && printers && canDescribe && <WoTeilen fileId={fileId} printer={whereTarget} scope={scope} disabled={running || !!saving || !settings}
+            onPreview={setWherePreview} onApply={takeOverPlanes} />}
+
           <SplitToolTiles selected={activeTool} onPick={selectTool} locked={locked} busy={running} />
 
           {engine.status === 'loading' && <p role="status" className="m-0 text-small">{t('splitterStarting')}</p>}
@@ -639,7 +669,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
                 {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} canLayer={canColorLayer} canLayerClearance={canLayerClearance} canLayerPegs={canLayerPegs} canLayerRebate={canLayerRebate} canLayerRibs={canLayerRibs} printProfile={printProfile} onConnectors={openConnectors} onHover={setColorHover} />}
                 {x.id === 'paint' && paintStore && geometry.status === 'ready' && <PaintPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} store={paintStore}
                   active={tool === 'paint' && phase.kind !== 'result' && !running} simplified={geometry.simplified} sourceTriangles={geometry.sourceTriangles} />}
-                {x.id === 'fit' && <FitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} />}
+                {x.id === 'fit' && <FitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} onPreview={setFitPreview} onPrinter={setFitPrinterId} />}
                 {x.id === 'connectors' && <ConnectorsPanel fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} source={lastResult} onPlane={toPlane}
                   active={tool === 'connectors' && phase.kind !== 'result' && phase.kind !== 'running'} onMarkers={setConnectorMarkers} canTilt={canTilt} />}
                 </fieldset>

@@ -111,6 +111,30 @@ describe('SplitterWorkspace', () => {
     expect(screen.queryByRole('button', { name: de.splitCancel })).toBeNull();
   });
 
+  it('"Where to split?" measures with the first printer, draws the suggestion and takes it over into the straight cut', async () => {
+    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, commands: ['ping', 'cut_plane', 'describe_model'] });
+    vi.mocked(invoke).mockImplementation(async command => (command === 'list_printers'
+      ? [{ id: 'p1', name: 'Kobra S1', bedXMm: 256, bedYMm: 256, bedZMm: 256 }] : new ArrayBuffer(8)));
+    const object = { objectId: 1, triangles: 6, bboxMin: [0, 0, 0] as [number, number, number], bboxMax: [20, 10, 40] as [number, number, number], sizeMm: [20, 10, 40] as [number, number, number], bodies: 1, watertight: true, filaments: [], fit: { fits: false, overshootMm: 4, bestUp: 'z' as const } };
+    vi.mocked(splitter.describeSplitModel).mockReset().mockResolvedValue({
+      objectCount: 1, complete: true, objectsSkipped: 0, triangles: 6, sizeMm: [20, 10, 40], bodies: 1, watertight: true, filaments: [],
+      fit: { fitsAsIs: false, usableMm: [10, 10, 30], notFitting: [1] }, objects: [object],
+      suggestions: [{ objectId: 1, axis: 'x', extentMm: 20, limitMm: 10, planes: [{ origin: [10, 5, 20], normal: [1, 0, 0] }], complete: true }],
+    });
+    open();
+    const card = await screen.findByRole('region', { name: de.splitWhereTitle });
+    expect(splitter.describeSplitModel).toHaveBeenCalledWith('7', 'p1');
+    await waitFor(() => expect(within(card).getByRole('button', { name: new RegExp(de.splitWhereTitle) })).toHaveAttribute('aria-expanded', 'true'));
+    // Suggested, not yet taken over: the preview shows it instead of the plane tool's own plane.
+    await waitFor(() => expect(planesOf()).toEqual([{ origin: [10, 5, 20], normal: [1, 0, 0] }]));
+    fireEvent.click(within(card).getByRole('button', { name: de.splitWhereApply.replace('{0}', '1') }));
+    expect(within(card).getByText(formatCount(de.splitWhereApplied, 1, 'de'))).toBeInTheDocument();
+    expect(planesOf()).toEqual([{ origin: [10, 5, 20], normal: [1, 0, 0] }]);
+    expect(screen.getByLabelText(de.splitAxisX)).toBeChecked();
+    // Taking over cuts nothing.
+    expect(splitter.cutPlane).not.toHaveBeenCalled();
+  });
+
   it('undoes and redoes changes of the plane from the 3D view', async () => {
     open();
     await screen.findByTestId('preview');

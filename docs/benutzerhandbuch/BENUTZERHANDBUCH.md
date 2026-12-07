@@ -915,6 +915,10 @@ A selected view appears as a filter chip at the top and can be combined with fol
 search (the Duplicates view is the exception: it has its own page without the filter bar; click "Duplicates" in the sidebar again to leave it). Clicking the view again or the ✕ on the chip removes it. Printer Manager, Material Manager and trash are
 still reached via the icons in the left rail.
 
+### Model splitter: "Where to split?"
+
+At the top of the splitter's sidebar, the card **Where to split?** measures the model and says whether it fits the print bed of the printer chosen in the splitter. The header shows the result in one line ("Fits the print bed", or "Does not fit · 3 cuts needed"); click it to open the details. It opens by itself when the model does not fit, and it remembers your own choice for all models. The details show size, bodies, triangles and filaments, and, if the model does not fit, how many millimetres are still missing in the best position (upright or turned). It then suggests evenly spaced cutting planes per axis. Each axis has a checkbox, so you can leave one out; the preview shows the planes that are ticked. **Use planes** enters them in the tool "Straight cut", where you can still move them; nothing is split until you press "Split". With several figures in a file, only the chosen figures count. The suggestion is computed from the sizes alone, without AI. If measuring fails, the card offers "Try again" and everything else keeps working; in the web version the card says that measuring is only available in the desktop app.
+
 ## Opening models directly in your slicer
 
 "Open in slicer" (available in the detail panel, on the detail page, and in the context menu)
@@ -2608,6 +2612,10 @@ kombinieren (die Ansicht „Duplikate“ ist die Ausnahme: sie hat eine eigene S
 ein zweiter Klick auf „Duplikate“ in der Seitenleiste verlässt sie). Ein zweiter
 Klick auf die Ansicht oder das ✕ am Chip hebt sie wieder auf.
 Printer Manager, Material Manager und Papierkorb erreichst du über die Symbole in der linken Leiste.
+
+### Modell-Splitter: „Wo teilen?“
+
+Oben in der Seitenleiste des Splitters misst die Karte **Wo teilen?** das Modell und sagt, ob es auf das Druckbett des im Splitter gewählten Druckers passt. Die Kopfzeile zeigt das Ergebnis in einer Zeile („Passt aufs Druckbett“ oder „Passt nicht · 3 Schnitte nötig“); ein Klick darauf öffnet die Einzelheiten. Sie öffnet sich von selbst, wenn das Modell nicht passt, und merkt sich deine eigene Wahl für alle Modelle. Die Einzelheiten zeigen Maße, Körper, Dreiecke und Filamente und, wenn das Modell nicht passt, wie viele Millimeter in der besten Lage (aufrecht oder gedreht) noch fehlen. Danach schlägt sie gleichmäßig verteilte Schnittebenen je Achse vor. Jede Achse hat ein Häkchen, mit dem du sie abwählst; die Vorschau zeigt die Ebenen, die angehakt sind. **Ebenen übernehmen** trägt sie in das Werkzeug „Gerader Schnitt“ ein, wo du sie noch verschieben kannst; geteilt wird erst mit „Teilen“. Bei einer Datei mit mehreren Figuren zählen nur die gewählten Figuren. Der Vorschlag wird allein aus den Maßen gerechnet, ohne KI. Schlägt das Messen fehl, bietet die Karte „Erneut versuchen“ an und alles andere funktioniert weiter; in der Web-Version sagt sie, dass das Messen nur im Desktop-Programm geht.
 
 ## Modelle direkt im Slicer öffnen
 
