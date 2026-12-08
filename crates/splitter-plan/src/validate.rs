@@ -13,6 +13,11 @@ pub struct ModelLimits {
     pub bbox_max: [f64; 3],
     /// Build objects of the model, for steps that name one.
     pub object_ids: BTreeSet<u32>,
+    /// World bounding box (min, max) of every build object. Empty when the boxes are not known
+    /// for all objects; a plane is then only compared with the box of the whole model. With
+    /// them, a plane that runs through the gap between objects is refused before the user is
+    /// asked, not by the run afterwards.
+    pub object_boxes: Vec<([f64; 3], [f64; 3])>,
 }
 
 /// The handles a plan may use and what is known about them. Anything else is refused.
@@ -33,8 +38,12 @@ pub enum PlanIssueKind {
     MissingPrinter,
     /// A number is not finite or outside its range.
     OutOfRange,
-    /// A plane does not cross the model (or has no usable normal).
+    /// A plane does not cross the model's bounding box.
     PlaneOutsideModel,
+    /// A plane crosses the model's bounding box but none of its objects (it lies in a gap).
+    PlaneBetweenObjects,
+    /// A plane's normal is zero or too short to give a direction.
+    DegenerateNormal,
     UnknownObject,
     TextTooLong,
     TextHasControlCharacters,
@@ -205,9 +214,18 @@ pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<Pl
                             .any(|v| *v < lim::COORD_MM.0 || *v > lim::COORD_MM.1)
                     {
                         i.add(s, "planes", PlanIssueKind::OutOfRange);
+                    } else if normal.iter().map(|v| v * v).sum::<f64>().sqrt() < lim::MIN_NORMAL_LENGTH {
+                        i.add(s, "planes", PlanIssueKind::DegenerateNormal);
                     } else if let Some(m) = model {
                         if !crosses(origin, normal, m.bbox_min, m.bbox_max) {
                             i.add(s, "planes", PlanIssueKind::PlaneOutsideModel);
+                        } else if !m.object_boxes.is_empty()
+                            && !m
+                                .object_boxes
+                                .iter()
+                                .any(|(lo, hi)| crosses(origin, normal, *lo, *hi))
+                        {
+                            i.add(s, "planes", PlanIssueKind::PlaneBetweenObjects);
                         }
                     }
                 }

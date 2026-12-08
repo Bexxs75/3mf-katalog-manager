@@ -262,6 +262,8 @@ pub fn plan_issues(issues: &[splitter_plan::PlanIssue]) -> Vec<PlanIssueDto> {
                 K::MissingPrinter => "missing_printer",
                 K::OutOfRange => "out_of_range",
                 K::PlaneOutsideModel => "plane_outside_model",
+                K::PlaneBetweenObjects => "plane_between_objects",
+                K::DegenerateNormal => "degenerate_normal",
                 K::UnknownObject => "unknown_object",
                 K::TextTooLong => "text_too_long",
                 K::TextHasControlCharacters => "text_has_control_characters",

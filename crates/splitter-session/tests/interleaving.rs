@@ -232,6 +232,7 @@ fn context_for(model: &str, printer: &str) -> PlanContext {
             bbox_min: [0.0; 3],
             bbox_max: [600.0, 50.0, 20.0],
             object_ids: [1].into_iter().collect(),
+            object_boxes: Vec::new(),
         },
     );
     context.printers.insert(Handle::new(printer).unwrap());

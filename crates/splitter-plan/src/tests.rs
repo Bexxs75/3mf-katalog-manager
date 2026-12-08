@@ -14,6 +14,7 @@ fn context() -> PlanContext {
             bbox_min: [0.0; 3],
             bbox_max: [600.0, 50.0, 20.0],
             object_ids: [1, 2].into_iter().collect(),
+            object_boxes: Vec::new(),
         },
     );
     context.printers.insert(handle("printer-1"));
@@ -208,11 +209,11 @@ fn limits_are_enforced_at_and_beyond_the_edge() {
     let free = |n: [f64; 3]| json!({"kind": "free", "origin": [1, 1, 1], "normal": n});
     assert_eq!(
         issues(base(cut(json!([free([0.0; 3])])))),
-        [(Some(0), "planes", PlaneOutsideModel)]
+        [(Some(0), "planes", DegenerateNormal)]
     );
     assert_eq!(
         issues(base(cut(json!([free([1e-9, 0.0, 0.0])])))),
-        [(Some(0), "planes", PlaneOutsideModel)]
+        [(Some(0), "planes", DegenerateNormal)]
     );
     // A huge number is not a plane either (1e308 is valid JSON and a finite f64).
     assert_eq!(
@@ -964,4 +965,37 @@ fn every_valid_key_pair_is_one_the_engine_accepts() {
             }
         }
     }
+}
+
+/// A plane in the gap between two objects crosses the model's box but cuts nothing: refused with
+/// its own reason once the boxes of the objects are known, and still accepted without them.
+#[test]
+fn a_plane_in_the_gap_between_objects_is_refused() {
+    use PlanIssueKind::PlaneOutsideModel as Outside;
+    let mut gapped = context();
+    gapped
+        .models
+        .get_mut(&handle("model-1"))
+        .unwrap()
+        .object_boxes = vec![
+        ([0.0, 0.0, 0.0], [200.0, 50.0, 20.0]),
+        ([400.0, 0.0, 0.0], [600.0, 50.0, 20.0]),
+    ];
+    let plan = |x: f64| {
+        parse(base(json!([{"op": "cut", "planes": [
+            {"kind": "axis", "axis": "x", "offsetMm": x}], "cap": true, "separatePieces": false}])))
+        .unwrap()
+    };
+    let kinds = |x: f64, context: &PlanContext| {
+        validate(plan(x), context)
+            .map_err(|v| v.into_iter().map(|i| i.kind).collect::<Vec<_>>())
+    };
+    assert!(kinds(100.0, &gapped).is_ok());
+    assert!(kinds(500.0, &gapped).is_ok());
+    assert_eq!(
+        kinds(300.0, &gapped).unwrap_err(),
+        [PlanIssueKind::PlaneBetweenObjects]
+    );
+    assert_eq!(kinds(700.0, &gapped).unwrap_err(), [Outside]);
+    assert!(kinds(300.0, &context()).is_ok());
 }

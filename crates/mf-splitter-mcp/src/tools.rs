@@ -166,6 +166,9 @@ splitter (AI access must be switched on in the settings)."
             "The plan was refused; 'issues' lists step, field and reason. Fix those \
 fields and propose again."
         }
+        E::BadRequest => {
+            "An argument was refused; 'issues' names the field and the reason when it is known."
+        }
         E::UnknownHandle | E::ExpiredHandle | E::StaleHandle => {
             "The handle is not valid (any \
 more); call describe_model again for fresh handles."

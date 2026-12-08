@@ -383,6 +383,23 @@ struct OfferedCopy {
     share: katalog_core::import::CatalogShare,
 }
 
+/// The box of every build object of a measurement, or none when the answer does not list them
+/// all (time budget ended early, list cut at its maximum): a partial list would wrongly refuse
+/// planes that cut an object it left out.
+fn object_boxes(summary: &splitter_protocol::DescribeModelResult) -> Vec<([f64; 3], [f64; 3])> {
+    if !summary.complete
+        || summary.objects_skipped != 0
+        || summary.objects.len() as u64 != summary.object_count
+    {
+        return Vec::new();
+    }
+    summary
+        .objects
+        .iter()
+        .map(|o| (o.bbox_min, o.bbox_max))
+        .collect()
+}
+
 /// The one step of a proposal (AI proposals carry exactly one).
 fn single_step(plan: &AiPlan) -> Option<&PlanStep> {
     match plan.steps.as_slice() {
@@ -421,15 +438,27 @@ impl AppBackend {
         command: &str,
         args: Value,
     ) -> Result<Value, ErrorBody> {
-        let program = self.program()?;
-        let cancel = job.token().flag();
-        let answer = ops::run_request(&program, command, args, &cancel, &mut |_| {});
+        let answer = self.engine_request(&job, command, args);
         drop(job);
         self.core
             .gate
             .check(owner)
             .map_err(|_| ErrorBody::from(Wire::Revoked))?;
-        answer.map_err(|_| Wire::EngineFailed.into())
+        answer
+    }
+
+    /// One engine request under `job`, without the access check; for a read that needs a second
+    /// request under the same job.
+    fn engine_request(
+        &self,
+        job: &JobGuard,
+        command: &str,
+        args: Value,
+    ) -> Result<Value, ErrorBody> {
+        let program = self.program()?;
+        let cancel = job.token().flag();
+        ops::run_request(&program, command, args, &cancel, &mut |_| {})
+            .map_err(|_| Wire::EngineFailed.into())
     }
 
     /// The offered model, copied for one bridge read. The lookup and the copy happen under a
@@ -532,6 +561,32 @@ impl AppBackend {
             ..
         } = read;
         drop(share);
+        // The engine would only say it failed for an id the file does not have; the AI should
+        // hear that its argument was wrong.
+        if let Some(id) = args.object_id {
+            let listed = self
+                .engine_request(
+                    &job,
+                    splitter_protocol::cmd::LIST_OBJECTS,
+                    json!(splitter_protocol::ListObjectsArgs {
+                        input: copy.to_string_lossy().into_owned(),
+                    }),
+                )
+                .and_then(|answer| {
+                    serde_json::from_value::<splitter_protocol::ListObjectsResult>(answer)
+                        .map_err(|_| ErrorBody::from(Wire::EngineFailed))
+                })?;
+            if !listed.objects.iter().any(|o| o.object_id == id) {
+                return Err(ErrorBody {
+                    code: Wire::BadRequest,
+                    issues: vec![PlanIssueDto {
+                        step: None,
+                        field: "objectId".into(),
+                        reason: "unknown_object".into(),
+                    }],
+                });
+            }
+        }
         let request = splitter_protocol::DescribeModelArgs {
             input: copy.to_string_lossy().into_owned(),
             object_id: args.object_id,
@@ -563,6 +618,7 @@ impl AppBackend {
                     bbox_min: summary.bbox_min,
                     bbox_max: summary.bbox_max,
                     object_ids: summary.objects.iter().map(|o| o.object_id).collect(),
+                    object_boxes: object_boxes(&summary),
                 },
                 input,
             },
@@ -1596,7 +1652,38 @@ mod tests {
             bbox_min: [0.0; 3],
             bbox_max: [100.0; 3],
             object_ids: BTreeSet::from([1]),
+            object_boxes: Vec::new(),
         }
+    }
+
+    fn measured(complete: bool, skipped: u64, count: u64) -> splitter_protocol::DescribeModelResult {
+        let object = |id: u32, x: f64| {
+            serde_json::from_value(json!({
+                "objectId": id, "triangles": 1, "bboxMin": [x, 0.0, 0.0], "bboxMax": [x + 10.0, 5.0, 5.0],
+                "sizeMm": [10.0, 5.0, 5.0], "volumeMm3": 1.0, "areaMm2": 1.0, "bodies": 1,
+                "watertight": true, "filaments": [], "health": {"openEdges": 0, "nonmanifoldEdges": 0, "holes": 0,
+                    "degenerateTriangles": 0, "flippedFaces": 0, "invertedParts": 0}
+            }))
+            .unwrap()
+        };
+        let mut result: splitter_protocol::DescribeModelResult = serde_json::from_value(json!({
+            "objectCount": count, "complete": complete, "objectsSkipped": skipped, "triangles": 2,
+            "bboxMin": [0.0, 0.0, 0.0], "bboxMax": [110.0, 5.0, 5.0], "sizeMm": [110.0, 5.0, 5.0],
+            "volumeMm3": 2.0, "bodies": 2, "watertight": true, "filaments": [], "suggestions": [], "omitted": [], "objects": []
+        }))
+        .unwrap();
+        result.objects = vec![object(1, 0.0), object(2, 100.0)];
+        result
+    }
+
+    #[test]
+    fn object_boxes_are_kept_only_for_a_complete_list() {
+        assert_eq!(
+            object_boxes(&measured(true, 0, 2)),
+            [([0.0, 0.0, 0.0], [10.0, 5.0, 5.0]), ([100.0, 0.0, 0.0], [110.0, 5.0, 5.0])]
+        );
+        assert!(object_boxes(&measured(false, 1, 3)).is_empty());
+        assert!(object_boxes(&measured(true, 0, 3)).is_empty());
     }
 
     #[test]
