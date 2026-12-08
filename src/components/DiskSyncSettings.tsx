@@ -1,6 +1,7 @@
 import { SettingRow } from './SettingsTools';
 import { SETTING_DEFAULTS } from '../lib/settingsSession';
 import { useEffect, useRef, useState } from 'react';
+import { useOnSettingsRefresh } from '../hooks/SettingsRefreshContext';
 import { useT, useFormatCount } from '../i18n/LanguageContext';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { ErrorText } from '../diagnostics/ErrorText';
@@ -39,6 +40,12 @@ export function DiskSyncSettings() {
       .finally(() => { if (active) { setLoading(false); setBusy(false); } });
     return () => { active = false; };
   }, [web]);
+  // The other window changed these switches or cleared the list: read them again in place.
+  useOnSettingsRefresh(() => {
+    Promise.all([getSyncOnStart(), getSyncAutoAdd(), web ? Promise.resolve(0) : countKnownCopies()])
+      .then(([start, add, copies]) => { setOnStart(start === true); setAutoAdd(add === true); setKnown(typeof copies === 'number' ? copies : 0); setList(null); })
+      .catch(() => { /* what is shown stays */ });
+  });
   const save = async (write: () => Promise<unknown>, apply: () => void) => {
     setBusy(true);
     setError(null);

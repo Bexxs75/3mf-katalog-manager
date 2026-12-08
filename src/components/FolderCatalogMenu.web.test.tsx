@@ -10,9 +10,10 @@ import { makeFolder } from '../test/factories';
 let enabled: boolean;
 let protectedFolder = false;
 let summaryModels = 3;
+let removalIds: string[] | undefined;
 let calls: { command: string; args: unknown }[];
 beforeEach(async () => {
-  enabled = true; protectedFolder = false; summaryModels = 3; calls = []; localStorage.setItem('3mf-katalog-language', 'en');
+  enabled = true; protectedFolder = false; summaryModels = 3; removalIds = undefined; calls = []; localStorage.setItem('3mf-katalog-language', 'en');
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
     if (url === '/api/session') return Response.json({ authenticated: true, writable: true, fileOps: enabled, csrfToken: 'token' });
     const command = url.split('/').pop()!;
@@ -20,13 +21,14 @@ beforeEach(async () => {
     if (command === 'folder_trash_summary') return Response.json({ name: 'source', subfolderCount: 2, modelCount: 3, otherFileCount: 1, otherFileCountTruncated: false, isCatalogRootOrAncestor: protectedFolder });
     if (command === 'trash_folder_start') return Response.json({ token: 'tok', remaining: 3 });
     if (command === 'trash_folder_block') return Response.json({ results: [{ id: '1', ok: true }, { id: '2', ok: true }, { id: '3', ok: true }], remaining: 0, removedFolderCount: 3 });
+    if (command === 'remove_folder_from_catalog') return Response.json({ modelCount: 1, folderCount: 1, fileIds: removalIds });
     return Response.json(command === 'folder_removal_summary' ? { name: 'source', subfolderCount: 2, modelCount: summaryModels } : null);
   }));
   await getSession();
 });
 afterEach(() => { cleanup(); authenticationFailed(401); vi.unstubAllGlobals(); });
-function setup(onTrashed = vi.fn()) {
-  return render(<LanguageProvider><FolderCatalogMenu folderId="2" name="source" x={0} y={0} onClose={vi.fn()} onRemoved={vi.fn()} onTrashed={onTrashed} returnFocus={createRef()} folders={[makeFolder({ id: '2' }), makeFolder({ id: '3', name: 'target' })]} /></LanguageProvider>);
+function setup(onTrashed = vi.fn(), onRemoved = vi.fn()) {
+  return render(<LanguageProvider><FolderCatalogMenu folderId="2" name="source" x={0} y={0} onClose={vi.fn()} onRemoved={onRemoved} onTrashed={onTrashed} returnFocus={createRef()} folders={[makeFolder({ id: '2' }), makeFolder({ id: '3', name: 'target' })]} /></LanguageProvider>);
 }
 it('has no action or requests without capability and removes an open dialog on revocation', async () => {
   enabled = false; await getSession(); const view = setup();
@@ -68,6 +70,13 @@ it('removes a folder without entries without a password', async () => {
   expect(screen.queryByLabelText(/Password to confirm/i)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   await waitFor(() => expect(calls[1]).toEqual({ command: 'remove_folder_from_catalog', args: { folderId: '2' } }));
+});
+it('hands the models the removal sent to the catalog trash to the caller, so the removal can be undone', async () => {
+  summaryModels = 0; removalIds = ['5', '6']; const onRemoved = vi.fn(); setup(vi.fn(), onRemoved);
+  fireEvent.click(screen.getByRole('menuitem', { name: /Remove from catalog/i }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm' })).not.toBeDisabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  await waitFor(() => expect(onRemoved).toHaveBeenCalledWith(['5', '6']));
 });
 it('offers moving the folder to the trash, shows the counts and the web note, and runs start and block', async () => {
   const onTrashed = vi.fn(); setup(onTrashed);

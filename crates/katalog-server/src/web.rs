@@ -191,6 +191,8 @@ struct Limits {
     clients: HashMap<String, Failure>,
     global: VecDeque<u64>,
     pending: usize,
+    /// Recent browser crash reports per session token (or client address without login).
+    crash_reports: HashMap<String, VecDeque<u64>>,
 }
 impl Limits {
     fn prune(&mut self, now: u64) {
@@ -739,198 +741,80 @@ async fn protect(State(app): State<Arc<App>>, mut req: Request, next: Next) -> R
     // A peer outside KATALOG_TRUSTED_PROXIES cannot vouch for anything: its forwarded headers
     // are dropped before any code (client address, HTTPS, host check) can read them.
     if app.config.trust_proxy && !via_trusted_proxy(&app, &req) {
-        let forwarded = req
-            .headers()
-            .keys()
-            .any(|k| k.as_str().starts_with("x-forwarded-") || k.as_str() == "forwarded");
-        let own_health_check =
-            peer_ip(&req).is_some_and(|ip| is_own_health_check(req.uri().path(), ip));
-        if let Some(line) = (forwarded && !own_health_check)
-            .then(|| peer_ip(&req))
-            .flatten()
-            .and_then(|ip| app.config.trusted_proxies.note_untrusted(ip))
-        {
+        let forwarded = req.headers().keys().any(|k| k.as_str().starts_with("x-forwarded-") || k.as_str() == "forwarded");
+        let own_health_check = peer_ip(&req).is_some_and(|ip| is_own_health_check(req.uri().path(), ip));
+        if let Some(line) = (forwarded && !own_health_check).then(|| peer_ip(&req)).flatten().and_then(|ip| app.config.trusted_proxies.note_untrusted(ip)) {
             eprintln!("{line}");
         }
-        for name in [
-            "x-forwarded-for",
-            "x-forwarded-proto",
-            "x-forwarded-host",
-            "x-forwarded-port",
-            "forwarded",
-            "x-real-ip",
-        ] {
+        for name in ["x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-forwarded-port", "forwarded", "x-real-ip"] {
             req.headers_mut().remove(name);
         }
     }
-    let command = req
-        .uri()
-        .path()
-        .strip_prefix("/api/invoke/")
-        .unwrap_or("")
-        .to_owned();
+    let command = req.uri().path().strip_prefix("/api/invoke/").unwrap_or("").to_owned();
     let companion_upload = req.uri().path() == COMPANION_UPLOAD;
-    let restore = req.uri().path() == restore::ROUTE
-        || req.uri().path() == restore_upload::UPLOAD
-        || req.uri().path().starts_with(restore_upload::DELETE_PREFIX);
-    let fileops_disabled = (crate::write::FILE_OPS_COMMANDS.contains(&command.as_str())
-        || companion_upload)
-        && !app.config.file_ops;
+    let restore = req.uri().path() == restore::ROUTE || req.uri().path() == restore_upload::UPLOAD || req.uri().path().starts_with(restore_upload::DELETE_PREFIX);
+    let fileops_disabled = (crate::write::FILE_OPS_COMMANDS.contains(&command.as_str()) || companion_upload) && !app.config.file_ops;
     let upload = req.uri().path() == "/api/upload" && app.uploads.is_some();
     let write_command = WRITE_COMMANDS.contains(&command.as_str());
     let write = (write_command || upload || companion_upload || restore) && app.config.write;
-    let limit = if req.uri().path() == restore::ROUTE {
-        65536
-    } else if restore {
-        restore_upload::MAX_ZIP_BYTES
-    } else if upload {
-        app.config.upload.as_ref().unwrap().max_bytes as usize
-    } else if write {
-        body_limit(&command)
-    } else {
-        65536
-    };
-    let audit_name = if companion_upload {
-        crate::write::ROUTE_WRITES[0]
-    } else if req.uri().path() == restore::ROUTE {
-        "backup_restore"
-    } else if restore {
-        if req.method() == Method::DELETE {
-            "backup_discard"
-        } else {
-            "backup_upload"
-        }
-    } else {
-        command.as_str()
-    };
-    let mut audit = (write && !upload).then(|| {
-        AuditCompletion::new(
-            audit_name,
-            req.headers(),
-            cookie_name(secure(&app, req.headers())),
-            app.clock.now(),
-        )
-    });
-    if let Some(audit) = &audit {
-        req.extensions_mut().insert(audit.progress.clone());
-    }
+    let ui_crash = req.uri().path() == crate::ui_crash::ROUTE;
+    let limit = if ui_crash { crate::ui_crash::MAX_BODY } else if req.uri().path() == restore::ROUTE { 65536 } else if restore { restore_upload::MAX_ZIP_BYTES } else if upload { app.config.upload.as_ref().unwrap().max_bytes as usize } else if write { body_limit(&command) } else { 65536 };
+    let audit_name = if companion_upload { crate::write::ROUTE_WRITES[0] } else if req.uri().path() == restore::ROUTE { "backup_restore" } else if restore { if req.method() == Method::DELETE { "backup_discard" } else { "backup_upload" } } else { command.as_str() };
+    let mut audit = (write && !upload).then(|| AuditCompletion::new(audit_name, req.headers(), cookie_name(secure(&app, req.headers())), app.clock.now()));
+    if let Some(audit) = &audit { req.extensions_mut().insert(audit.progress.clone()); }
 
-    let upload_audit_name = if uploads::command(&command) {
-        Some(command.as_str())
-    } else {
-        match req.uri().path() {
-            "/api/upload" => Some("upload"),
-            "/api/uploads" => Some("list_uploads"),
-            "/api/events" => Some("events"),
-            _ => None,
-        }
-    };
-    let mut upload_audit = upload_audit_name
-        .filter(|_| app.uploads.is_some())
-        .map(|name| {
-            uploads::RequestAudit::new(
-                name,
-                req.headers()
-                    .get(header::CONTENT_LENGTH)
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(0),
-                app.clock.now(),
-            )
-        });
+    let upload_audit_name=if uploads::command(&command){Some(command.as_str())}else{match req.uri().path(){"/api/upload"=>Some("upload"),"/api/uploads"=>Some("list_uploads"),"/api/events"=>Some("events"),_=>None}};
+    let mut upload_audit=upload_audit_name.filter(|_|app.uploads.is_some()).map(|name|uploads::RequestAudit::new(name,req.headers().get(header::CONTENT_LENGTH).and_then(|v|v.to_str().ok()).and_then(|s|s.parse().ok()).unwrap_or(0),app.clock.now()));
     let api = req.uri().path().starts_with("/api/");
-    let mut response = if fileops_disabled {
-        fileops::failure(404, "fileops_disabled")
-    } else {
-        match request_host(req.headers()) {
-            Err(e) => {
-                if write {
-                    error_coded(403, ErrorCode::WebHostHeaderInvalid, &[])
-                } else {
-                    *e
-                }
-            }
-            Ok(host) => {
-                let allowed = app.config.allowed_hosts.as_ref().is_none_or(|list| {
-                    list.iter().any(|s| {
-                        parse_host(s).ok().is_some_and(|(name, port)| {
-                            name == host.0
-                                && port.unwrap_or(if secure(&app, req.headers()) {
-                                    443
-                                } else {
-                                    80
-                                }) == host.1.unwrap_or(if secure(&app, req.headers()) {
+    let mut response = if fileops_disabled { fileops::failure(404,"fileops_disabled") } else { match request_host(req.headers()) {
+        Err(e) => if write { error_coded(403, ErrorCode::WebHostHeaderInvalid, &[]) } else { *e },
+        Ok(host) => {
+            let allowed = app.config.allowed_hosts.as_ref().is_none_or(|list| {
+                list.iter().any(|s| {
+                    parse_host(s).ok().is_some_and(|(name, port)| {
+                        name == host.0
+                            && port.unwrap_or(if secure(&app, req.headers()) { 443 } else { 80 })
+                                == host.1.unwrap_or(if secure(&app, req.headers()) {
                                     443
                                 } else {
                                     80
                                 })
-                        })
                     })
-                });
-                if !allowed {
-                    error_coded(
-                        if write { 403 } else { 421 },
-                        ErrorCode::WebHostNotAllowed,
-                        &[],
-                    )
-                } else if req.method() != Method::GET
-                    && req.method() != Method::POST
-                    && !(restore && req.method() == Method::DELETE)
-                    && !(req.method() == Method::HEAD
-                        && req.uri().path().starts_with(crate::slicer::PREFIX))
-                {
-                    error_coded(405, ErrorCode::WebMethodNotAllowed, &[])
-                } else if (req.method() == Method::POST
-                    || (restore && req.method() == Method::DELETE))
-                    && !app.config.allow_no_auth
-                    && (!origin_ok(&app, req.headers())
-                        || (write
-                            && app.config.write
-                            && !req.headers().contains_key(header::ORIGIN)))
-                {
-                    error_coded(403, ErrorCode::WebOriginNotAllowed, &[])
-                } else if companion_upload {
-                    // The body streams to disk with its own idle limit; a huge file may take hours.
-                    tokio::time::timeout(
-                        std::time::Duration::from_secs(6 * 3600 + 60),
-                        next.run(req),
-                    )
-                    .await
-                    .unwrap_or_else(|_| error(408, "upload_timeout"))
-                } else if upload {
-                    tokio::time::timeout(std::time::Duration::from_secs(3600), next.run(req))
-                        .await
-                        .unwrap_or_else(|_| error(408, "upload_timeout"))
-                } else if restore || req.uri().path() == "/api/backup/export" {
-                    // Preparing the archive scales with the catalog size; only the
-                    // response head is bounded here, the body streams afterwards.
-                    tokio::time::timeout(
-                        std::time::Duration::from_secs(600),
-                        limited(req, next, limit),
-                    )
+                })
+            });
+            if !allowed {
+                error_coded(if write { 403 } else { 421 }, ErrorCode::WebHostNotAllowed, &[])
+            } else if req.method() != Method::GET && req.method() != Method::POST && !(restore && req.method() == Method::DELETE) && !(req.method() == Method::HEAD && req.uri().path().starts_with(crate::slicer::PREFIX)) {
+                error_coded(405, ErrorCode::WebMethodNotAllowed, &[])
+            } else if (req.method() == Method::POST || (restore && req.method() == Method::DELETE))
+                && !app.config.allow_no_auth
+                && (!origin_ok(&app, req.headers()) || ((write || ui_crash) && !req.headers().contains_key(header::ORIGIN)))
+            {
+                error_coded(403, ErrorCode::WebOriginNotAllowed, &[])
+            } else if companion_upload {
+                // The body streams to disk with its own idle limit; a huge file may take hours.
+                tokio::time::timeout(std::time::Duration::from_secs(6 * 3600 + 60), next.run(req)).await.unwrap_or_else(|_| error(408, "upload_timeout"))
+            } else if upload {
+                tokio::time::timeout(std::time::Duration::from_secs(3600), next.run(req)).await.unwrap_or_else(|_| error(408,"upload_timeout"))
+            } else if restore || req.uri().path() == "/api/backup/export" {
+                // Preparing the archive scales with the catalog size; only the
+                // response head is bounded here, the body streams afterwards.
+                tokio::time::timeout(std::time::Duration::from_secs(600), limited(req, next, limit))
                     .await
                     .unwrap_or_else(|_| error_coded(408, ErrorCode::WebRequestTimeout, &[]))
-                } else if req.uri().path() == "/api/invoke/get_model_geometry" {
-                    // Geometry processing has its own bounded admission; its body
-                    // still has the same 15-second read deadline as other routes.
-                    limited(req, next, limit).await
-                } else {
-                    tokio::time::timeout(
-                        std::time::Duration::from_secs(if write { 30 } else { 15 }),
-                        limited(req, next, limit),
-                    )
+            } else if req.uri().path() == "/api/invoke/get_model_geometry" {
+                // Geometry processing has its own bounded admission; its body
+                // still has the same 15-second read deadline as other routes.
+                limited(req, next, limit).await
+            } else {
+                tokio::time::timeout(std::time::Duration::from_secs(if write { 30 } else { 15 }), limited(req, next, limit))
                     .await
                     .unwrap_or_else(|_| error_coded(408, ErrorCode::WebRequestTimeout, &[]))
-                }
             }
         }
-    };
-    if let Some(audit) = &mut audit {
-        audit.status = response.status().as_u16();
-    }
-    if let Some(audit) = &mut upload_audit {
-        audit.status = response.status().as_u16();
-    }
+    }};
+    if let Some(audit) = &mut audit { audit.status = response.status().as_u16(); }
+    if let Some(audit) = &mut upload_audit { audit.status = response.status().as_u16(); }
     for (name, value) in [
         (
             "content-security-policy",
@@ -1206,16 +1090,7 @@ async fn dispatch(State(app): State<Arc<App>>, req: Request) -> Response {
     if path == "/api" || path.starts_with("/api/") {
         if !matches!(
             path.as_str(),
-            "/api/health"
-                | "/api/session"
-                | "/api/login"
-                | "/api/logout"
-                | "/api/password"
-                | "/api/upload"
-                | "/api/uploads"
-                | "/api/events"
-                | "/api/backup/export"
-                | COMPANION_UPLOAD
+            "/api/health" | "/api/session" | "/api/login" | "/api/logout" | "/api/password" | "/api/upload" | "/api/uploads" | "/api/events" | "/api/backup/export" | COMPANION_UPLOAD | crate::ui_crash::ROUTE
         ) && !path.starts_with("/api/invoke/")
             && !restore
             && download_id.is_none()
@@ -1383,6 +1258,7 @@ async fn dispatch(State(app): State<Arc<App>>, req: Request) -> Response {
             return error_coded(403, ErrorCode::WebCsrfInvalid, &[]);
         }
     }
+    if path == crate::ui_crash::ROUTE { return ui_crash(&app, current.as_ref(), &peer, &headers, req.into_body(), now).await; }
     if path == restore::ROUTE {
         if method != Method::POST {
             return error_coded(405, ErrorCode::WebMethodNotAllowed, &[]);
@@ -1835,10 +1711,29 @@ async fn change_password(
 #[path = "web_security_tests.rs"]
 mod security_tests;
 
-fn admit_write(
-    app: &App,
-    current: &Session,
-) -> Result<tokio::sync::OwnedSemaphorePermit, Box<Response>> {
+async fn ui_crash(app: &App, current: Option<&Session>, peer: &str, headers: &HeaderMap, body: Body, now: u64) -> Response {
+    let json = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.split(';').next().unwrap_or("").trim() == "application/json");
+    if !json { return error_coded(400, ErrorCode::ReqInvalidArguments, &[]); }
+    let key = current.map_or_else(|| format!("p{peer}"), |s| format!("s{}", crate::idempotency::session_key(&s.token)));
+    let allowed = {
+        let mut data = app.data.lock().unwrap();
+        let reports = &mut data.limits.crash_reports;
+        reports.retain(|_, t| t.back().is_some_and(|last| now.saturating_sub(*last) < crate::ui_crash::WINDOW_SECONDS));
+        (reports.contains_key(&key) || reports.len() < crate::ui_crash::MAX_SENDERS) && crate::ui_crash::allow(reports.entry(key).or_default(), now)
+    };
+    if !allowed {
+        let mut r = error_coded(429, ErrorCode::WebTooManyRequests, &[]);
+        r.headers_mut().insert("retry-after", crate::ui_crash::WINDOW_SECONDS.to_string().parse().unwrap());
+        return r;
+    }
+    let value = match json_body(body, crate::ui_crash::MAX_BODY, 5).await { Ok(v) => v, Err(e) => return *e };
+    match crate::ui_crash::line(&value) {
+        Some(line) => { eprintln!("{line}"); StatusCode::NO_CONTENT.into_response() }
+        None => error_coded(400, ErrorCode::ReqInvalidArguments, &[]),
+    }
+}
+
+fn admit_write(app: &App, current: &Session) -> Result<tokio::sync::OwnedSemaphorePermit, Box<Response>> {
     let gate = app.writer.as_ref().expect("write connection initialized");
     {
         let mut data = app.data.lock().unwrap();
@@ -2508,6 +2403,10 @@ async fn write_invoke(
     };
     record_outcome(guard, work, clock).await
 }
+
+#[cfg(test)]
+#[path = "ui_crash_tests.rs"]
+mod ui_crash_tests;
 
 #[cfg(test)]
 #[path = "write_tests.rs"]

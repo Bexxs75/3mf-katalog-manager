@@ -66,7 +66,7 @@ it.each([false, true])('flushes pending preferences before install, bounding sta
     uiSettings.setItem('3mf-katalog-sidebar-width', '310');
     const installing = api.installAppUpdate();
     await vi.advanceTimersByTimeAsync(0);
-    expect(invoke).toHaveBeenCalledWith('set_ui_setting', { key: '3mf-katalog-sidebar-width', value: '310' });
+    expect(invoke).toHaveBeenCalledWith('set_ui_setting', { key: '3mf-katalog-sidebar-width', value: '310', rev: expect.any(Number), source: 'main' });
     expect(invoke).not.toHaveBeenCalledWith('install_app_update');
     if (stalled) await vi.advanceTimersByTimeAsync(1500); else saved();
     await installing;

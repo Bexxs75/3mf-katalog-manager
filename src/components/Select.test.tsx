@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { Select } from './Select';
 import { chooseSelect } from '../test/select';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 function setup(disabled = false) {
   const changed = vi.fn();
   function Host() {
@@ -81,7 +81,7 @@ it('uses theme variables in either theme and fits a long popup above a low ancho
     const list = screen.getByRole('listbox');
     expect(list).toHaveClass('bg-[var(--panel)]', 'text-[var(--ink)]');
     expect(list.className).not.toMatch(/dark:|bg-white|bg-black|text-white|text-black/);
-    expect(Number.parseFloat(list.style.left) + Number.parseFloat(list.style.minWidth)).toBeLessThanOrEqual(window.innerWidth - 8);
+    expect(Number.parseFloat(list.style.left) + Number.parseFloat(list.style.width)).toBeLessThanOrEqual(window.innerWidth - 8);
     expect(list.style.bottom).toBe('72px');
     expect(Number.parseFloat(list.style.maxHeight)).toBeLessThanOrEqual(256);
   } finally { document.documentElement.classList.remove('dark'); }
@@ -102,10 +102,33 @@ it('forwards onBlur and still closes', () => {
   expect(screen.queryByRole('listbox')).toBeNull();
 });
 
-it('lets the popup grow past a narrow trigger so labels do not wrap mid-word (#156)', () => {
-  render(<Select aria-label="Filter" value="a" onValueChange={() => {}}><option value="a">Alle</option><option value="b">Kommerziell erlaubt</option></Select>);
-  fireEvent.click(screen.getByRole('combobox'));
+it.each([
+  { minWidth: undefined, anchorWidth: 64, viewport: 1024, expected: 64 },
+  { minWidth: 224, anchorWidth: 64, viewport: 1024, expected: 224 },
+  { minWidth: 224, anchorWidth: 500, viewport: 1024, expected: 352 },
+  { minWidth: undefined, anchorWidth: 500, viewport: 1024, expected: 500 },
+  { minWidth: 224, anchorWidth: 64, viewport: 180, expected: 164 },
+])('sizes only opted-in popups and clamps at the viewport edge ($minWidth, $anchorWidth, $viewport)', ({ minWidth, anchorWidth, viewport, expected }) => {
+  vi.stubGlobal('innerWidth', viewport);
+  render(<Select aria-label="Width" value="a" popupMinWidth={minWidth} onValueChange={() => {}}>
+    <option value="a">Studio Nord</option>
+  </Select>);
+  const trigger = screen.getByRole('combobox', { name: 'Width' });
+  const originalStyle = trigger.getAttribute('style');
+  const originalClass = trigger.className;
+  vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+    left: viewport - anchorWidth - 8, right: viewport - 8, top: 100, bottom: 130,
+    width: anchorWidth, height: 30, x: viewport - anchorWidth - 8, y: 100, toJSON() {},
+  });
+  fireEvent.click(trigger);
   const list = screen.getByRole('listbox');
-  expect(list.style.width).toBe('max-content');
-  expect(list.style.minWidth).not.toBe('');
+  expect(list.style.width).toBe(`${expected}px`);
+  expect(Number.parseFloat(list.style.left)).toBeGreaterThanOrEqual(8);
+  expect(Number.parseFloat(list.style.left) + expected).toBeLessThanOrEqual(viewport - 8);
+  expect(trigger.getAttribute('style')).toBe(originalStyle);
+  expect(trigger.className).toBe(originalClass);
+  expect(trigger).not.toHaveAttribute('popupMinWidth');
+  fireEvent.keyDown(trigger, { key: 'Escape' });
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(trigger).toHaveFocus();
 });

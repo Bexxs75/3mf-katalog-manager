@@ -35,6 +35,12 @@ it('gives native radios the project accent and panel controls a separate two-pix
   expect(css).toMatch(/\.settings-panel :is\(input\[type="radio"\], input\[type="checkbox"\], \[role="switch"\]\):focus-visible \{\s*outline: 2px solid var\(--accent\);\s*outline-offset: 2px;\s*box-shadow: 0 0 0 2px var\(--panel\);/);
   expect(css).toMatch(/\.settings-panel :is\(button, summary\):focus-visible \{\s*outline: 2px solid var\(--ink\);\s*outline-offset: 2px;\s*box-shadow: 0 0 0 2px var\(--panel\);/);
 });
+it('lets half-width comfort action buttons wrap long labels instead of overflowing (nowrap utility on single actions)', () => {
+  const rule = css.match(/\.model-panel-comfort > \.model-panel-actions > button \{([^}]*)\}/)?.[1] ?? '';
+  expect(rule).toMatch(/min-width:\s*0/);
+  expect(rule).toMatch(/white-space:\s*normal/);
+  expect(rule).toMatch(/overflow-wrap:\s*anywhere/);
+});
 it('lets comfort actions scroll with the content in short windows', () => {
   expect(css).toMatch(/@media \(max-height: 800px\) \{\s*\.model-panel-comfort \{ overflow-y: auto; overflow-x: hidden; \}\s*\.model-panel-comfort > \.model-panel-content \{ flex: none; overflow: visible; \}/);
 });

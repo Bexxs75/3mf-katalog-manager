@@ -39,7 +39,8 @@ beforeEach(() => {
 async function setup() {
   return await act(async () => render(<LanguageProviderWithDiagnostics><UiDensityProvider><App /></UiDensityProvider></LanguageProviderWithDiagnostics>));
 }
-const railButton = () => screen.queryByRole('button', { name: de.tvRail });
+// The settings list has an entry of the same name; only the rail's button counts.
+const railButton = () => screen.queryAllByRole('button', { name: de.tvRail }).find(node => !node.hasAttribute('data-settings-nav-item')) ?? null;
 // The source line is unique to the area; the settings block carries the same heading.
 const area = () => screen.queryByText(de.tvAreaSource);
 
@@ -69,7 +70,7 @@ describe('the Thingiverse area in the app', () => {
     await screen.findByText(de.tvAreaSource);
 
     fireEvent.click(screen.getByRole('button', { name: de.settingsTitle }));
-    fireEvent.click(screen.getByRole('tab', { name: de.settingsTabServices }));
+    fireEvent.click(document.querySelector<HTMLElement>('[data-settings-nav-item="thingiverse"]')!);
     const off = await screen.findByRole('switch', { name: de.tvSwitchLabel });
     fireEvent.click(off);
     await waitFor(() => expect(railButton()).toBeNull());

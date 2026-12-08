@@ -297,11 +297,29 @@ fn restore_model(
     }
 
     let Some(trash_path) = file.trash_path.clone() else {
-        // Without trash_path the file was already unreachable when deleted: just make
-        // the entry visible again.
-        return db::restore_file(conn, id, None).map_err(|e| e.to_string().into());
+        // Without trash_path there is no trash copy: the file was unreachable when deleted, or
+        // the model was only removed from the catalog and its file stayed where it is. Just
+        // make the entry visible again. A folder removal also rebuilds the folder rows
+        // (same rule as after a folder trash); every other row keeps its folder as it is.
+        let from_folder_removal = conn
+            .query_row("SELECT 1 FROM folder_trash_origin WHERE file_id = ?1", [id], |_| Ok(()))
+            .is_ok();
+        let restored = (|| -> Result<(), DbError> {
+            let tx = conn.unchecked_transaction()?;
+            db::restore_file(&tx, id, None)?;
+            if from_folder_removal {
+                rebuild_folders_after_removal(&tx, id, Path::new(&file.path))?;
+            }
+            tx.commit().map_err(DbError::from)
+        })();
+        return restored.map_err(|e| e.to_string().into());
     };
 
+    // Said in words instead of the raw "No such file or directory" the move would report. Same test as
+    // "Restore all", which lists such an entry as stuck.
+    if !fs.exists(Path::new(&trash_path)) {
+        return Err(CmdError::coded(ErrorCode::TrashFileMissing));
+    }
     let original = Path::new(&file.path);
     let target_path = if fs.exists(original) {
         let stem = original
@@ -468,6 +486,22 @@ fn relink_restored_folder(
         "UPDATE files SET folder_id = ?1 WHERE id = ?2 AND folder_id IS NOT ?1",
         rusqlite::params![folder_id, id],
     )?;
+    Ok(())
+}
+
+/// Brings the folder rows of a model back that a catalog folder removal took away, and forgets the
+/// removal marks. The removed folder's root decides where the hierarchy is rebuilt when neither a
+/// catalog ancestor nor the catalog base exists (a top-level folder outside the base); without a
+/// remembered root the model's own directory becomes the top-level folder. The marks go only after
+/// the relink went through (an error leaves the caller's transaction to be rolled back).
+pub(crate) fn rebuild_folders_after_removal(tx: &Connection, id: i64, file_path: &Path) -> Result<(), DbError> {
+    let dir = file_path.parent();
+    let root = crate::catalog_removal::folder_removal_root(tx, id)?
+        .filter(|root| dir.is_some_and(|d| comparison_path(d).starts_with(comparison_path(root))))
+        .or_else(|| dir.map(Path::to_path_buf));
+    relink_restored_folder(tx, id, dir, root.as_deref(), true)?;
+    tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
+    crate::catalog_removal::clear_folder_removal_root(tx, id)?;
     Ok(())
 }
 
@@ -734,6 +768,17 @@ mod tests {
         assert!(path.exists());
         assert!(f.file(id).deleted_at.is_none());
         assert_eq!(fs.count("move_file"), 0);
+    }
+
+    #[test]
+    fn restoring_one_model_whose_trash_file_is_gone_names_the_cause_and_changes_nothing() {
+        let f = Fx::new("gone");
+        let (id, path) = f.trashed("m.3mf");
+        let file = f.file(id);
+        std::fs::remove_file(file.trash_path.as_ref().unwrap()).unwrap();
+        let error = restore_file(&StdModelTrashFs, &f.conn, &file, id, &[]).unwrap_err();
+        assert_eq!((error.message.as_str(), error.expected), ("trashFileMissing", true));
+        assert!(!path.exists() && f.file(id).deleted_at.is_some(), "the entry stays in the trash");
     }
 
     #[test]

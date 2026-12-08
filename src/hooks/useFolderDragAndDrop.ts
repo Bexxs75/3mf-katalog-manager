@@ -72,10 +72,11 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
 
   // Models went to the app trash (any way: single, selection, folder): the step brings exactly these
   // back. `silent` leaves the notice to the caller (the folder trash has its own, with more to say).
-  const recordTrashed = useCallback((fileIds: readonly string[], options: { silent?: boolean } = {}) => {
+  // `removed`: "Remove from catalog" (the entries wait in the trash without a file copy), the notice says so.
+  const recordTrashed = useCallback((fileIds: readonly string[], options: { silent?: boolean; removed?: boolean } = {}) => {
     if (fileIds.length === 0) return;
     recordUndo({ kind: 'trashFiles', fileIds: [...fileIds] });
-    if (!options.silent) setMoveToast({ from: '', to: '', trashed: { count: fileIds.length }, canUndo: true });
+    if (!options.silent) setMoveToast({ from: '', to: '', trashed: { count: fileIds.length, ...(options.removed ? { removed: true } : {}) }, canUndo: true });
   }, [recordUndo]);
 
   // One call for all models on the desktop, one request per model on the web. Both reload every
@@ -97,7 +98,7 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
     if (!canManageFiles() || fileIds.length === 0 || undoBusy.current) return undefined;
     undoBusy.current = true;
     try {
-      const outcome = await restoreTrashed(fileIds);
+      const outcome: UndoOutcome = { ...(await restoreTrashed(fileIds)), fromTrashView: true };
       setMoveToast({ from: '', to: '', undo: outcome, error: !outcome.ok });
       return outcome;
     } finally {

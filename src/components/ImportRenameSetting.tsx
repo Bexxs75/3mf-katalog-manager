@@ -1,6 +1,7 @@
 import { SettingRow } from './SettingsTools';
 import { SETTING_DEFAULTS } from '../lib/settingsSession';
 import { useEffect, useState } from 'react';
+import { useOnSettingsRefresh } from '../hooks/SettingsRefreshContext';
 import { invoke } from '../lib/transport';
 import { useT } from '../i18n/LanguageContext';
 import { ErrorText } from '../diagnostics/ErrorText';
@@ -22,6 +23,10 @@ export function ImportRenameSetting() {
       .finally(() => { if (active) { setLoading(false); setBusy(false); } });
     return () => { active = false; };
   }, []);
+  // The other window changed it: read it again in place.
+  useOnSettingsRefresh(() => {
+    invoke<boolean>('get_import_rename_enabled').then(value => setEnabled(value === true)).catch(() => { /* what is shown stays */ });
+  });
   const change = async (value: boolean) => {
     setBusy(true);
     setError(null);

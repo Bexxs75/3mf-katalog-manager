@@ -147,6 +147,39 @@ describe('CompanionSection', () => {
     expect(screen.getByText('1 Begleitdatei hinzugefügt.')).toBeVisible();
   });
 
+  it('scrolls a refusal into view, because the list can fill the whole panel', async () => {
+    const scrolled = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      list = [];
+      handlers.pick_companion_files = () => ['/x/tool.exe'];
+      handlers.add_companion = () => Promise.reject({ message: 'Dieser Dateityp ist als Begleitdatei nicht erlaubt.', expected: true });
+      renderSection();
+      await screen.findByText('Keine Begleitdateien.');
+      fireEvent.click(screen.getByRole('button', { name: 'Hinzufügen …' }));
+      const alert = await screen.findByRole('alert');
+      expect(scrolled.mock.instances).toContain(alert);
+      expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('scrolls an opened menu into view so its last entry is reachable', async () => {
+    const scrolled = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      renderSection();
+      await screen.findByText('Anleitung.pdf');
+      fireEvent.click(screen.getByRole('button', { name: 'Weitere Aktionen für Anleitung.pdf' }));
+      expect(scrolled.mock.instances).toContain(screen.getByRole('menu'));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('removes through the menu, reloads, announces it and keeps focus on a live control', async () => {
     handlers.remove_companion = () => { list = list.filter((item) => item.id !== 'c1'); };
     renderSection();

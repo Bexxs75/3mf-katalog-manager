@@ -73,7 +73,7 @@
     "result": {
       "err": {
         "expected": true,
-        "message": "Dieser Dateityp ist als Begleitdatei nicht erlaubt. Erlaubt sind Bilder (PNG, JPG, GIF, WebP), PDF, Textdateien (TXT, MD) und weitere Formate (FCStd, SCAD, DXF, CSV, DOCX, ODT)."
+        "message": "Dieser Dateityp ist als Begleitdatei nicht erlaubt. Erlaubt sind Bilder (PNG, JPG, GIF, WebP), PDF, Textdateien (TXT, MD) und weitere Formate (FCStd, F3D, SCAD, DXF, CSV, DOCX, ODT)."
       }
     },
     "step": "zip (type refused)"

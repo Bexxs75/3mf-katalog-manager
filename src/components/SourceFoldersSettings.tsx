@@ -1,6 +1,7 @@
 import { SettingRow } from './SettingsTools';
 import { SETTING_DEFAULTS } from '../lib/settingsSession';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useOnSettingsRefresh } from '../hooks/SettingsRefreshContext';
 import { useT, useFormatCount } from '../i18n/LanguageContext';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { ErrorText } from '../diagnostics/ErrorText';
@@ -51,6 +52,8 @@ export function SourceFoldersSettings({ onCheck, onImported }: {
     setLoaded(true); setFolders(Array.isArray(list) ? list : []); setCheckOnStart(start === true); setRejected(declined);
   }, [web]);
   useEffect(() => { load().catch(e => { if (mounted.current) setError(toAppError(e)); }); }, [load]);
+  // The other window changed the folders or the check: read them again in place.
+  useOnSettingsRefresh(() => { load().catch(() => { /* the list on screen stays */ }); });
 
   // One place for the busy flag and error handling; the backend text is shown as is.
   const run = async (action: () => Promise<unknown>, focusAfter = false) => {

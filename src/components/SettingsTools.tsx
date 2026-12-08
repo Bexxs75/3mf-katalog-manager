@@ -3,12 +3,16 @@ import { useT } from '../i18n/LanguageContext';
 import { SETTING_DEFAULTS, settingBaseline, settingsBaselineVersion, subscribeSettingsBaseline, settingChanged, matchesSettingsSearch, type SettingId } from '../lib/settingsSession';
 import type { SettingsTab } from '../lib/settingsNav';
 
-export interface SettingEntry { changed: boolean; baselineKnown: boolean; reset?: () => void | Promise<unknown>; disabled: boolean }
+export interface SettingEntry { section?: string; changed: boolean; baselineKnown: boolean; reset?: () => void | Promise<unknown>; disabled: boolean }
 export const SettingsToolsContext = createContext<{
   query: string;
   report: (id: SettingId, tab: SettingsTab, entry: SettingEntry | null) => void;
-  reportSection: (id: string, tab: SettingsTab, visible: boolean | null) => void;
+  reportSection: (id: string, tab: SettingsTab, visible: boolean | null, title?: string) => void;
+  /** The one section the content shows; without it (tests, embedding) every section shows. */
+  activeSection?: string;
 } | null>(null);
+/** Id of the section a setting sits in, so the overview can mark it as changed. */
+export const SettingsSectionContext = createContext<string | undefined>(undefined);
 export const SettingsTabContext = createContext<{ tab: SettingsTab; label: string }>({ tab: 'general', label: '' });
 export const SettingsSectionSearch = createContext('');
 
@@ -19,6 +23,7 @@ export function SettingActions({ id, value, label, onReset, disabled = false }: 
   useSyncExternalStore(subscribeSettingsBaseline, settingsBaselineVersion); // re-render when the backend baseline arrives
   const tools = useContext(SettingsToolsContext);
   const { tab } = useContext(SettingsTabContext);
+  const section = useContext(SettingsSectionContext);
   const baselineKnown = id === 'primarySlicer' || value === undefined || value === null || settingBaseline(id) !== undefined;
   const changed = settingChanged(value, settingBaseline(id));
   const action = useRef(onReset);
@@ -27,10 +32,10 @@ export function SettingActions({ id, value, label, onReset, disabled = false }: 
   const isDefault = canReset && Object.is(value, SETTING_DEFAULTS[id as keyof typeof SETTING_DEFAULTS]);
   const blocked = disabled || value === undefined || value === null;
   useEffect(() => {
-    tools?.report(id, tab, { changed, baselineKnown, disabled: blocked || !!isDefault,
+    tools?.report(id, tab, { section, changed, baselineKnown, disabled: blocked || !!isDefault,
       reset: canReset ? () => action.current?.() : undefined });
     return () => tools?.report(id, tab, null);
-  }, [tools?.report, id, tab, changed, baselineKnown, blocked, isDefault, canReset]);
+  }, [tools?.report, id, tab, section, changed, baselineKnown, blocked, isDefault, canReset]);
   if (!tools) return null;
   return <div data-setting-actions className="flex items-center gap-2 text-caption mt-1 mb-2">
     {changed && <span role="img" aria-label={`${label}: ${t('settingsChanged')}`} className="inline-flex items-center gap-1 text-[var(--ink-2)]">

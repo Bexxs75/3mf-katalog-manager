@@ -215,6 +215,11 @@ export interface Translations {
   licenseCustom: string;
   licenseSet: string;
   licenseSave: string;
+  creatorSet: string;
+  creatorSave: string;
+  creatorHint: string;
+  creatorFilter: string;
+  creatorFilterAll: string;
   printStatusFilter: string;
   printStatusAll: string;
   printStatusPrinted: string;
@@ -504,6 +509,16 @@ export interface Translations {
   viewerNextPlate: string;
   viewerPrintPlate: string;
   viewerFileColors: string;
+  viewerColorModeLegend: string;
+  viewerColorModeFile: string;
+  viewerColorModeGray: string;
+  viewerColorModeCustom: string;
+  viewerColorModeFileHelp: string;
+  viewerColorModeGrayHelp: string;
+  viewerColorModeCustomHelp: string;
+  viewerColorCustomPalette: string;
+  viewerColorCustomHex: string;
+  viewerColorCustomInvalid: string;
   viewerSingleColor: string;
   viewerColorsLegend: string;
   viewerFilamentSlot: string;
@@ -513,6 +528,7 @@ export interface Translations {
   viewerReset: string;
   viewerNotFoundTitle: string;
   viewerNotFoundText: string;
+  viewerNotFoundTrashText: string;
   viewerUnreadableTitle: string;
   viewerUnreadableText: string;
   viewerTooLargeTitle: string;
@@ -610,6 +626,8 @@ export interface Translations {
   tagSearchPlaceholder: string;
   tagSearchEmpty: string;
   detailDiscardEdits: string;
+  detailDiscardEditsClose: string;
+  detailDiscardAndClose: string;
   detailKeepEditing: string;
   detailDiscardAndGo: string;
 
@@ -954,6 +972,10 @@ export interface Translations {
   undoDoneRename: string;
   undoFailed: string;
   undoFilesPartial: string;
+  undoRestorePartial: string;
+  restoreReasonSourceMissing: string;
+  restoreAllPartial: string;
+  restoreAllFailed: string;
   undoReasonNotInTrash: string;
   undoDoneRestore: PluralForms;
   undoRestoreRenamed: PluralForms;
@@ -1112,9 +1134,14 @@ export interface Translations {
   cardMoreTags: PluralForms;
   modelListLabel: string;
   columnSelect: string;
+  sectionSelectAll: string;
   selectionAnnounce: PluralForms;
   selectionCleared: string;
   bundleCollapseToggle: string;
+  subfoldersToggle: string;
+  subfoldersSetting: string;
+  folderCountWithSub: PluralForms;
+  folderCountWithoutSub: PluralForms;
   bundleCountVariants: PluralForms;
   bundleCountVariantsPartial: PluralForms;
   bundleCountParts: PluralForms;
@@ -1141,6 +1168,7 @@ export interface Translations {
   bundleFavoriteAll: string;
   bundleUnfavoriteAll: string;
   bundleMenuLabel: string;
+  bundleMenuSelectionNote: string;
   bundleDlgCreateTitle: string;
   bundleDlgEditTitle: string;
   bundleDlgAddTitle: string;
@@ -1239,6 +1267,8 @@ export interface Translations {
   bundleAppliedTag: string;
   bundleApplyLicense: string;
   bundleAppliedLicense: string;
+  bundleApplyCreator: string;
+  bundleAppliedCreator: string;
   bundleQueueOpen: string;
   bundleQueueWhich: string;
   bundleQueueIn: string;
@@ -1727,6 +1757,8 @@ export interface Translations {
   detailViewer3d: string;
   detailViewerImage: string;
   metaCreator: string;
+  metaCollections: string;
+  openCollectionAria: string;
   metaPlatform: string;
   metaModelId: string;
   metaProfileId: string;
@@ -1802,6 +1834,12 @@ export interface Translations {
   bulkDeleteTrashHint: string;
   bulkDeleteTickLabel: string;
   removeCatalogTickLabel: string;
+  removeCatalogTickLabelFinal: string;
+  webRemoveFolderHint: string;
+  catalogRemovedDone: PluralForms;
+  trashKeptOnDiskHint: string;
+  trashDropEntryLabel: string;
+  webFileDropEntry: string;
   bulkDeleteFailed: PluralForms;
   bulkDeleteFailedMore: string;
   bulkDeleteFailedDismiss: string;
@@ -1838,6 +1876,7 @@ export interface Translations {
   emptyTrashConfirmQuestion: string;
   restoreLabel: string;
   deletePermanentlyLabel: string;
+  deletePermanentlyQuestion: string;
   trashExpiryHint: string;
 
   collectionsTab: string;
@@ -1864,6 +1903,8 @@ export interface Translations {
   settingsTabServices: string;
   settingsTabMaintenance: string;
   settingsTabsLabel: string;
+  settingsDone: string;
+  settingsBackToOverview: string;
   settingsGoToHandover: string;
   settingsSecAppearance: string;
   settingsSecLanguage: string;
@@ -2409,6 +2450,7 @@ export interface Translations {
   errCatalogBaseDirProtected: string;
   errFileInTrash: string;
   errFileMissingOnDisk: string;
+  errTrashFileMissing: string;
   errMoveTooManyFiles: string;
   errFileTargetExists: string;
   errModelPathInvalid: string;
@@ -3559,6 +3601,23 @@ export interface Translations {
   testBuildBar: string;
   testBuildNotice: string;
   testBuildNoticeClose: string;
+  settingsSizePromptTitle: string;
+  settingsSizePromptLarger: string;
+  settingsSizePromptSmaller: string;
+  settingsSizePromptDontAsk: string;
+  settingsSizePromptDontAskHelp: string;
+  settingsSizePromptNo: string;
+  settingsSizePromptYes: string;
+  settingsWindowSizeTitle: string;
+  settingsWindowSizeAsk: string;
+  settingsWindowSizeAlways: string;
+  settingsWindowSizeNever: string;
+  settingsWindowSizeHintAsk: string;
+  settingsWindowSizeHintAlways: string;
+  settingsWindowSizeHintNever: string;
+  settingsWindowSizeRemembered: string;
+  settingsWindowSizeRememberedNone: string;
+  settingsWindowSizeReset: string;
 }
 
 export function formatCount(forms: PluralForms, n: number, language: Language = 'de'): string {

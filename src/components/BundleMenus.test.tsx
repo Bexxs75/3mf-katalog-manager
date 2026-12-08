@@ -82,6 +82,73 @@ describe('bundle card context menu', () => {
     expect(onMove).toHaveBeenCalledOnce();
   });
 
+  it('adds the members to a chosen collection and closes', async () => {
+    const onCollection = vi.fn(async () => {});
+    const onClose = vi.fn();
+    menu({ onClose, organize: { collections: [{ id: 'c1', name: 'Garten' }, { id: 'c2', name: 'Winter' }], onCollection, onLicense: vi.fn(async () => {}) } } as never);
+    fireEvent.click(screen.getByRole('button', { name: de.addToCollectionLabel }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Winter' })); });
+    expect(onCollection).toHaveBeenCalledWith('c2');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('shows a failure of the collection step without closing, and opens the license editor', async () => {
+    const onCollection = vi.fn(async () => { throw new Error('boom'); });
+    const onClose = vi.fn();
+    menu({ onClose, organize: { collections: [{ id: 'c1', name: 'Garten' }], onCollection, onLicense: vi.fn(async () => {}) } } as never);
+    fireEvent.click(screen.getByRole('button', { name: de.addToCollectionLabel }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Garten' })); });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: de.cancel }));
+    fireEvent.click(screen.getByRole('button', { name: de.licenseSet }));
+    expect(screen.getByRole('button', { name: de.licenseSave })).toBeInTheDocument();
+  });
+
+  it('offers no collection entry without collections and none of the new entries without the organize actions', () => {
+    menu();
+    expect(screen.queryByRole('button', { name: de.addToCollectionLabel })).toBeNull();
+    expect(screen.queryByRole('button', { name: de.licenseSet })).toBeNull();
+    cleanup();
+    menu({ organize: { collections: [], onCollection: vi.fn(), onLicense: vi.fn() } } as never);
+    expect(screen.queryByRole('button', { name: de.addToCollectionLabel })).toBeNull();
+    expect(screen.getByRole('button', { name: de.licenseSet })).toBeInTheDocument();
+  });
+
+  it('keeps the menu open while a license is picked from the dropdown in the page body, then saves it', async () => {
+    const onLicense = vi.fn(async () => {});
+    const onClose = vi.fn();
+    menu({ onClose, organize: { collections: [], onCollection: vi.fn(), onLicense } } as never);
+    fireEvent.click(screen.getByRole('button', { name: de.licenseSet }));
+    fireEvent.click(screen.getByRole('combobox'));
+    const option = within(screen.getByRole('listbox')).getAllByRole('option').find(o => o.getAttribute('data-value')) as HTMLElement;
+    const code = option.getAttribute('data-value') as string;
+    // The list is drawn in document.body: the full mouse sequence must not count as a click outside the menu.
+    fireEvent.mouseDown(option); fireEvent.mouseUp(option); fireEvent.click(option);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: de.licenseSave })); });
+    expect(onLicense).toHaveBeenCalledWith(code);
+  });
+
+  it('sets or clears the creator of all members from the bundle menu', async () => {
+    const onCreator = vi.fn(async () => {});
+    const onClose = vi.fn();
+    menu({ onClose, organize: { collections: [], onCollection: vi.fn(), onLicense: vi.fn(), onCreator } } as never);
+    fireEvent.click(screen.getByRole('button', { name: de.creatorSet }));
+    fireEvent.change(screen.getByRole('textbox', { name: de.metaCreator }), { target: { value: 'Anna' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: de.creatorSave })); });
+    expect(onCreator).toHaveBeenCalledWith('Anna');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('says when the move covers a larger selection and keeps quiet otherwise', () => {
+    menu({ onMove: vi.fn(), selectionCount: 5 } as never);
+    expect(screen.getByText('Verschieben, Sammlung und Lizenz gelten für alle 5 markierten Modelle.')).toBeInTheDocument();
+    cleanup();
+    menu({ onMove: vi.fn() } as never);
+    expect(screen.queryByText(/markierten Modelle/)).toBeNull();
+  });
+
   it('runs the action of the clicked entry', () => {
     menu();
     fireEvent.click(screen.getByRole('button', { name: de.bundleDissolve }));

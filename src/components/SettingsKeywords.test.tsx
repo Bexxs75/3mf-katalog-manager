@@ -17,12 +17,12 @@ function renderWith(query: string) {
 
 it.each([['Tray', 'Schliessen'], ['padding', 'Dichte']])('finds a setting by its keyword %s', (query, label) => {
   const tools = renderWith(query);
-  expect(tools.reportSection).toHaveBeenLastCalledWith('program', expect.anything(), true);
+  expect(tools.reportSection).toHaveBeenLastCalledWith('program', expect.anything(), true, expect.anything());
   expect(screen.getByText(label === 'Schliessen' ? 'Beim Schliessen beenden' : 'Kompakt')).toBeVisible();
 });
 
 it('keeps keywords out of the visible text and the accessibility tree and still hides non-matches', () => {
   const tools = renderWith('zzz');
-  expect(tools.reportSection).toHaveBeenLastCalledWith('program', expect.anything(), false);
+  expect(tools.reportSection).toHaveBeenLastCalledWith('program', expect.anything(), false, expect.anything());
   expect(document.body.textContent).not.toContain('System Tray');
 });

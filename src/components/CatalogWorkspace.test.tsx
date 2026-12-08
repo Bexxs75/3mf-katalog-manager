@@ -169,6 +169,48 @@ it.each(['mouse', 'keyboard'] as const)('offers usage filtering and an individua
   expect(setUsage).toHaveBeenLastCalledWith(null);
 });
 
+it.each(['mouse', 'keyboard'] as const)('offers a creator filter with counts per creator and an individually removable chip (%s)', mode => {
+  const setCreatorFilter = vi.fn();
+  const models = [makeModelFile({id: 'a', creator: 'Jane'}), makeModelFile({id: 'b', creator: 'JANE'}), makeModelFile({id: 'c', creator: 'Max'}), makeModelFile({id: 'd', creator: null})];
+  filterWorkspace({ models, filtered: models, creatorFilter: 'max', setCreatorFilter });
+  const trigger = screen.getByRole('combobox', { name: de.creatorFilter });
+  fireEvent.click(trigger);
+  expect(within(screen.getByRole('listbox')).getAllByRole('option').map(option => option.textContent)).toEqual([de.creatorFilterAll, 'Jane (2)', 'Max (1)']);
+  fireEvent.keyDown(trigger, { key: 'Escape' });
+  chooseSelect(trigger, 'jane', mode);
+  expect(setCreatorFilter).toHaveBeenCalledWith('jane');
+  const chip = screen.getByRole('region', { name: de.filterBarAria }).querySelector('[data-filter-kind]')!.parentElement!;
+  expect(chip).toHaveTextContent(`${de.creatorFilter}Max`);
+  fireEvent.click(within(chip as HTMLElement).getByRole('button', { name: de.chipRemove.replace('{label}', `${de.creatorFilter} Max`) }));
+  expect(setCreatorFilter).toHaveBeenLastCalledWith(null);
+});
+
+it.each(['licenseUsage', 'printStatusFilter'] as const)('opens the %s list wide enough for its longest entry (#156)', name => {
+  filterWorkspace({ setUsage: vi.fn(), setPrintStatus: vi.fn() });
+  fireEvent.click(screen.getByRole('combobox', { name: de[name] }));
+  expect(Number.parseFloat(screen.getByRole('listbox').style.width)).toBeGreaterThanOrEqual(224);
+});
+
+it('keeps long creator names on one line with a tooltip and a separate count', () => {
+  const creator = 'Studio Nord mit einem sehr langen Erstellernamen';
+  const models = [makeModelFile({ id: 'a', creator })];
+  const setCreatorFilter = vi.fn();
+  filterWorkspace({ models, filtered: models, setCreatorFilter });
+  fireEvent.click(screen.getByRole('combobox', { name: de.creatorFilter }));
+  expect(screen.getByRole('listbox')).toHaveStyle({ width: '224px' });
+  const option = screen.getByRole('option', { name: `${creator} (1)` });
+  expect(within(option).getByTitle(creator)).toHaveClass('flex', 'min-w-0');
+  expect(within(option).getByText(creator)).toHaveClass('truncate', 'min-w-0', 'flex-1');
+  expect(within(option).getByText('(1)')).toHaveClass('flex-none', 'whitespace-nowrap');
+  fireEvent.click(option);
+  expect(setCreatorFilter).toHaveBeenCalledWith(creator.toLowerCase());
+});
+
+it('hides the creator filter while no model has a creator', () => {
+  filterWorkspace({ setCreatorFilter: vi.fn() });
+  expect(screen.queryByRole('combobox', { name: de.creatorFilter })).toBeNull();
+});
+
 it('renders centrally filtered licenses in a collection and includes usage in its count and empty state', () => {
   const model = makeModelFile({ id: 'one', license: null });
   filterWorkspace({ models: [model], filtered: [], activeCollection: 'c', usage: 'private', setUsage: vi.fn() });

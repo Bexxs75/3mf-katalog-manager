@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterAndSortModels, selectAllIds, selectQueuedModels } from './catalogFilters';
+import { filterAndSortModels, sectionSelectionState, sectionToggleIds, selectAllIds, selectQueuedModels } from './catalogFilters';
 import { makeModelFile, makeFolder } from '../test/factories';
 
 describe('filterAndSortModels', () => {
@@ -346,5 +346,81 @@ describe('selectAllIds (Strg+A / "Alle auswählen")', () => {
     for (const scope of [{ activeTag: 'red' }, { query: 'x' }, { collectionActive: true }, { toolViewActive: true }]) {
       expect(selectAllIds(models, { ...none, activeFolderId: 'a', ...scope })).toEqual(['1', '2', '3']);
     }
+  });
+});
+
+describe('folder section selection', () => {
+  const ids = ['1', '2', '3'];
+  it('reports none, some and all', () => {
+    expect(sectionSelectionState(ids, new Set())).toBe('none');
+    expect(sectionSelectionState(ids, new Set(['2', 'x']))).toBe('some');
+    expect(sectionSelectionState(ids, new Set(ids))).toBe('all');
+    expect(sectionSelectionState([], new Set(['x']))).toBe('none');
+  });
+  it('flips the unmarked ones, or all of them when the section is full, and never a foreign id', () => {
+    expect(sectionToggleIds(ids, new Set())).toEqual(['1', '2', '3']);
+    expect(sectionToggleIds(ids, new Set(['2', 'x']))).toEqual(['1', '3']);
+    expect(sectionToggleIds(ids, new Set([...ids, 'x']))).toEqual(['1', '2', '3']);
+    expect(sectionToggleIds([], new Set())).toEqual([]);
+  });
+});
+
+describe('creator filter', () => {
+  const models = [
+    makeModelFile({ id: 'a', name: 'a', creator: 'Jane Doe', printStatus: 'printed' }),
+    makeModelFile({ id: 'b', name: 'b', creator: 'jane  doe', printStatus: 'not_printed' }),
+    makeModelFile({ id: 'c', name: 'c', creator: 'Max' }),
+    makeModelFile({ id: 'd', name: 'd', creator: null }),
+  ];
+  const base = { activeFolderId: 'all', activeTag: null, query: '', sort: 'name' as const };
+
+  it('merges spellings that differ in case or blanks and leaves out models without a creator', () => {
+    expect(filterAndSortModels(models, [], { ...base, creator: 'jane doe' }).map(m => m.id)).toEqual(['a', 'b']);
+    expect(filterAndSortModels(models, [], { ...base, creator: null }).map(m => m.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('combines with the other filters and the text search', () => {
+    expect(filterAndSortModels(models, [], { ...base, creator: 'jane doe', printStatus: 'printed' }).map(m => m.id)).toEqual(['a']);
+    expect(filterAndSortModels(models, [], { ...base, creator: 'jane doe', query: 'B' }).map(m => m.id)).toEqual(['b']);
+    expect(filterAndSortModels(models, [], { ...base, query: 'max' }).map(m => m.id)).toEqual(['c']);
+  });
+});
+
+describe('filterAndSortModels without subfolders', () => {
+  const folders = [
+    makeFolder({ id: 'root', parentId: null }), makeFolder({ id: 'a', parentId: 'root' }),
+    makeFolder({ id: 'b', parentId: 'a' }), makeFolder({ id: 'c', parentId: 'b' }),
+  ];
+  const models = [
+    makeModelFile({ id: 'r', folderId: 'root' }), makeModelFile({ id: 'a1', folderId: 'a' }),
+    makeModelFile({ id: 'a2', folderId: 'a' }), makeModelFile({ id: 'b1', folderId: 'b' }), makeModelFile({ id: 'c1', folderId: 'c' }),
+  ];
+  const ids = (folder: string, includeSubfolders?: boolean) => filterAndSortModels(models, folders, {
+    activeFolderId: folder, includeSubfolders, activeTag: null, query: '', sort: 'name', sortDirection: 'asc',
+  }).map(m => m.id).sort();
+
+  it('keeps the whole subtree when on or when not stated', () => {
+    expect(ids('a')).toEqual(['a1', 'a2', 'b1', 'c1']);
+    expect(ids('a', true)).toEqual(['a1', 'a2', 'b1', 'c1']);
+  });
+  it('shows only the models directly in the folder when off, at any depth', () => {
+    expect(ids('a', false)).toEqual(['a1', 'a2']);
+    expect(ids('b', false)).toEqual(['b1']);
+    expect(ids('c', false)).toEqual(['c1']);
+  });
+  it('treats the catalog root folder like any other folder', () => {
+    expect(ids('root', false)).toEqual(['r']);
+    expect(ids('root', true)).toEqual(['a1', 'a2', 'b1', 'c1', 'r']);
+  });
+  it('has no effect on "All models"', () => {
+    expect(ids('all', false)).toEqual(['a1', 'a2', 'b1', 'c1', 'r']);
+  });
+  it('still applies the other filters', () => {
+    const result = filterAndSortModels(models, folders, { activeFolderId: 'a', includeSubfolders: false, activeTag: null, query: 'zzz', sort: 'name' });
+    expect(result).toEqual([]);
+  });
+  it('keeps "select all" consistent with the shown models', () => {
+    const shown = filterAndSortModels(models, folders, { activeFolderId: 'a', includeSubfolders: false, activeTag: null, query: '', sort: 'name' });
+    expect(selectAllIds(shown, { activeFolderId: 'a', activeTag: null, query: '', collectionActive: false, toolViewActive: false }).sort()).toEqual(['a1', 'a2']);
   });
 });

@@ -68,8 +68,8 @@ it('refuses without the file-management right and ends on abort', async () => {
 });
 
 it('knows the allowed extensions', () => {
-  for (const name of ['a.PNG', 'b.jpeg', 'c.pdf', 'd.md', 'e.TXT', 'f.webp', 'g.gif', 'h.FCStd', 'i.scad', 'j.dxf', 'k.csv', 'l.docx', 'm.odt']) expect(isAllowedCompanionName(name)).toBe(true);
-  for (const name of ['a.svg', 'b.exe', 'c', 'd.png.exe', 'e.html', 'f.fcstd.exe', 'g.docm', 'h.step']) expect(isAllowedCompanionName(name)).toBe(false);
+  for (const name of ['a.PNG', 'b.jpeg', 'c.pdf', 'd.md', 'e.TXT', 'f.webp', 'g.gif', 'h.FCStd', 'h2.f3d', 'h3.F3D', 'i.scad', 'j.dxf', 'k.csv', 'l.docx', 'm.odt']) expect(isAllowedCompanionName(name)).toBe(true);
+  for (const name of ['a.svg', 'b.exe', 'c', 'd.png.exe', 'e.html', 'f.fcstd.exe', 'f2.f3d.exe', 'f3.f3z', 'g.docm', 'h.step']) expect(isAllowedCompanionName(name)).toBe(false);
 });
 
 it('keeps the web form and the shared gold list of extensions identical', () => {
@@ -86,7 +86,7 @@ it('keeps the web form and the shared gold list of extensions identical', () => 
 it('offers in the file picker exactly the extensions it accepts by name', () => {
   const offered = COMPANION_ACCEPT.split(',');
   for (const extension of offered) expect(extension.startsWith('.')).toBe(true);
-  for (const extension of ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'txt', 'md', 'svg', 'bmp', 'docx', 'odt', 'fcstd', 'html', 'json', 'step', 'zip', 'exe']) {
+  for (const extension of ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'txt', 'md', 'svg', 'bmp', 'docx', 'odt', 'fcstd', 'f3d', 'f3z', 'html', 'json', 'step', 'zip', 'exe']) {
     expect(isAllowedCompanionName(`file.${extension}`), extension).toBe(offered.includes(`.${extension}`));
   }
 });

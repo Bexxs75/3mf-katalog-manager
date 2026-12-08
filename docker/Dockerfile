@@ -3,17 +3,18 @@ FROM ${BASE_IMAGE} AS app-extract
 
 ARG APP_URL
 ARG APP_VERSION
-# Optional: pin the download; the build fails when the checksum differs.
-ARG APP_SHA256=
+# Required: SHA-256 of the AppImage; the build fails when it is missing or the checksum differs.
+ARG APP_SHA256
 # Keep download tools and the temporary AppImage out of the final stage.
 RUN test -n "${APP_URL}" && test -n "${APP_VERSION}" \
+    && { printf '%s' "${APP_SHA256}" | grep -Eq '^[0-9a-fA-F]{64}$' || { printf 'FEHLER / ERROR: APP_SHA256 fehlt oder ist keine SHA-256-Prüfsumme (64 Hex-Zeichen). / APP_SHA256 is missing or not a SHA-256 checksum (64 hex characters).\n' >&2; exit 1; }; } \
     && case "${APP_URL}" in https://*) ;; *) \
         printf 'FEHLER / ERROR: APP_URL muss mit https:// beginnen, ist aber "%s". Nur die Adresse hinter dem Gleichheitszeichen eintragen, ohne APP_URL= zu wiederholen. / APP_URL must start with https:// but is "%s". Put only the address after the equals sign, do not repeat APP_URL=.\n' "${APP_URL}" "${APP_URL}" >&2; exit 1 ;; esac \
     && apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \
     && mkdir -p /opt/3mf-katalog \
     && curl --fail --location --show-error --proto '=https' --proto-redir '=https' "${APP_URL}" -o /tmp/3mf-katalog.AppImage \
-    && { [ -z "${APP_SHA256}" ] || echo "${APP_SHA256}  /tmp/3mf-katalog.AppImage" | sha256sum -c -; } \
+    && echo "${APP_SHA256}  /tmp/3mf-katalog.AppImage" | sha256sum -c - \
     && chmod +x /tmp/3mf-katalog.AppImage \
     && cd /opt/3mf-katalog \
     && /tmp/3mf-katalog.AppImage --appimage-extract \

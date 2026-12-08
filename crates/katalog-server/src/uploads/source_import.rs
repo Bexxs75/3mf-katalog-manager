@@ -90,6 +90,8 @@ pub(super) async fn start(app: Arc<App>, session: Session, args: Value) -> Respo
             }
             .into();
             view.kind = match result {
+                // A cancelled run ends in an error inside `run`; the user asked for it, so it is no failure.
+                _ if view.state == "cancelled" => Some("cancelled".into()),
                 Ok(Err(e)) if ErrorCode::ALL.iter().any(|code| code.as_str() == e.message) => {
                     Some(e.message)
                 }
@@ -191,6 +193,40 @@ fn copy_file<'a>(
     Ok(owned)
 }
 
+/// The destination must lie in a catalog root and not in the trash or the upload folder. The
+/// folder path comes from the database (which a restored backup can fill with anything), so it
+/// is compared after resolving links, not as written.
+fn target_allowed(app: &App, target: &Path) -> bool {
+    let Ok(target) = std::fs::canonicalize(target) else {
+        return false;
+    };
+    let canonical = |p: &Path| std::fs::canonicalize(p).ok();
+    if !app
+        .config
+        .roots
+        .iter()
+        .filter_map(|r| canonical(r))
+        .any(|r| target.starts_with(r))
+    {
+        return false;
+    }
+    let mut blocked: Vec<PathBuf> = app
+        .config
+        .roots
+        .iter()
+        .filter_map(|r| canonical(r))
+        .map(|r| r.join(katalog_core::fsops::TRASH))
+        .collect();
+    blocked.extend(app.config.upload.iter().filter_map(|u| canonical(&u.dir)));
+    blocked.extend(
+        app.config
+            .db_path
+            .parent()
+            .and_then(|d| canonical(&d.join("trash"))),
+    );
+    !blocked.iter().any(|b| target.starts_with(b))
+}
+
 fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()> {
     let fs = SourceAdapter {
         roots: &app.config.source_roots,
@@ -226,7 +262,7 @@ fn run(app: &App, rt: &Runtime, job: &Job, args: StartSource) -> ImportResult<()
             .cloned()
             .ok_or_else(|| ImportError::coded(ErrorCode::SourceNoCatalogFolder))?
     };
-    if !app.config.roots.iter().any(|r| target.starts_with(r)) {
+    if !target_allowed(app, &target) {
         return Err(ImportError::coded(ErrorCode::SourceRootNotAllowed));
     }
     let destination = Directory::open(&target).map_err(io_error)?;

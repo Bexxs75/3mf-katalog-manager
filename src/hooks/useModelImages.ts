@@ -52,6 +52,19 @@ function resetRetries() {
   if (retryTimer !== null) { clearTimeout(retryTimer); retryTimer = null; }
 }
 
+/**
+ * Asks again for every picture a mounted card still lacks, including those given up on. Called
+ * after a reload that follows a removal: the new list does not bring the pictures back by itself,
+ * and attempts that ran out while the other reloads were still busy must not leave a bare card.
+ * Pictures already in the cache are kept.
+ */
+export function requestMissingModelImages() {
+  resetRetries();
+  invalidation++;
+  traceImages('requested-missing', {});
+  notify();
+}
+
 export function getModelImages(id: string) { return cache.get(id); }
 export function invalidateModelImages(id: string) {
   cache.delete(id);

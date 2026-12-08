@@ -133,7 +133,10 @@ export function useKeyboardShortcuts({
       const selectAll = platformModifier && e.key.toLowerCase() === 'a';
       const shiftDelete = e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Delete';
       const macDelete = isMacPlatform() && platformModifier && e.key === 'Backspace';
-      if (shouldIgnoreCatalogShortcut(e, { allowModifiers: search || selectAll || macDelete || shiftDelete, allowInteractive: search })) return;
+      // Rename and move do nothing on a focused button or checkbox, so they must work right after a
+      // click on a tile's tick box; only a text field keeps the key for itself.
+      const fileAction = (e.key === 'F2' || e.key === 'F6') && !isTextEntryTarget(e.target) && !isTextEntryTarget(document.activeElement);
+      if (shouldIgnoreCatalogShortcut(e, { allowModifiers: search || selectAll || macDelete || shiftDelete, allowInteractive: search || fileAction })) return;
       if (search || (singleKeyShortcuts && e.key === '/')) {
         const input = document.getElementById(SEARCH_INPUT_ID) as HTMLInputElement | null;
         if (input) { e.preventDefault(); input.focus(); input.select(); }

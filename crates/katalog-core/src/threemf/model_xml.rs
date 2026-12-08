@@ -7,6 +7,7 @@ use quick_xml::XmlVersion;
 
 use super::error::ThreeMfError;
 use super::geometry::Matrix3x4;
+use super::paint::Dialect;
 
 // Bound mesh allocations independently of XML size, including vertex-only objects.
 const MAX_VERTICES: usize = 40_000_000;
@@ -171,7 +172,7 @@ fn local_name(qname: &[u8]) -> &str {
 }
 
 /// Paint strings are only needed by the preview, so the import skips them.
-fn record_paint(mesh: &mut Mesh, e: &BytesStart) {
+fn record_paint(mesh: &mut Mesh, e: &BytesStart, dialect: super::paint::Dialect) {
     let code = e.attributes().flatten().find_map(|a| {
         matches!(
             local_name(a.key.as_ref()),
@@ -190,7 +191,7 @@ fn record_paint(mesh: &mut Mesh, e: &BytesStart) {
         .filter(|code| !code.is_empty())
     {
         None => 0,
-        Some(code) => match super::paint::decode(code) {
+        Some(code) => match super::paint::decode(code, dialect) {
             Some(paint) if paint.split => {
                 mesh.paint_split = true;
                 let state = super::paint::dominant(&paint.areas, 0);
@@ -238,6 +239,9 @@ struct ParseCtx {
     metadata_entries: usize,
     limits: (usize, usize),
     paint: bool,
+    /// How the producing slicer writes paint states above 17; set from the
+    /// `Application` entry (the root model names it before any mesh).
+    paint_dialect: super::paint::Dialect,
     current_object: Option<(String, Object)>,
     current_mesh: Option<Mesh>,
     in_vertices: bool,
@@ -321,7 +325,7 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
                         get_attr(e, "p1").and_then(|v| v.parse().ok()),
                     ));
                     if ctx.paint {
-                        record_paint(mesh, e);
+                        record_paint(mesh, e, ctx.paint_dialect);
                     }
                 }
             }
@@ -419,9 +423,13 @@ fn handle_end(ctx: &mut ParseCtx, name: &str) {
         }
         "metadata" => {
             if let Some(key) = ctx.pending_metadata_name.take() {
-                ctx.model
-                    .metadata
-                    .insert(key, ctx.metadata_text.trim().to_string());
+                let value = ctx.metadata_text.trim().to_string();
+                if key == "Application" {
+                    if let Some(dialect) = super::paint::Dialect::from_application(&value) {
+                        ctx.paint_dialect = dialect;
+                    }
+                }
+                ctx.model.metadata.insert(key, value);
             }
         }
         _ => {}
@@ -435,38 +443,29 @@ pub fn parse_model_xml(xml: &str) -> Result<ParsedModel, ThreeMfError> {
 }
 
 pub fn parse_model_xml_reader<R: BufRead>(source: R) -> Result<ParsedModel, ThreeMfError> {
-    parse_model_xml_reader_with_preview(source, None)
+    parse_model_xml_reader_with_preview(source, None, Dialect::default())
 }
 
 /// `preview_cap` is the triangle ceiling of a preview read (`None`: not a preview).
 pub(super) fn parse_model_xml_reader_with_preview<R: BufRead>(
     source: R,
     preview_cap: Option<usize>,
+    dialect: Dialect,
 ) -> Result<ParsedModel, ThreeMfError> {
     let mut limits = mesh_limits();
     if let Some(cap) = preview_cap {
         limits.1 = limits.1.min(cap);
     }
-    parse_model_xml_reader_with_limits(source, limits, preview_cap.is_some())
+    parse_model_xml_reader_with_limits(source, limits, preview_cap.is_some(), dialect)
 }
 
 /// `paint` keeps per-triangle paint strings, which only the preview needs.
-pub(super) fn parse_model_xml_reader_with_limits<R: BufRead>(
-    source: R,
-    limits: (usize, usize),
-    paint: bool,
-) -> Result<ParsedModel, ThreeMfError> {
+/// `dialect` is the default for them until the file's own `Application` entry
+/// names a slicer.
+pub(super) fn parse_model_xml_reader_with_limits<R: BufRead>(source: R, limits: (usize, usize), paint: bool, dialect: Dialect) -> Result<ParsedModel, ThreeMfError> {
     let tripped = std::rc::Rc::new(std::cell::Cell::new(false));
-    let mut reader = Reader::from_reader(EventLimitReader {
-        inner: source,
-        run: 0,
-        tripped: tripped.clone(),
-    });
-    let mut ctx = ParseCtx {
-        limits,
-        paint,
-        ..ParseCtx::default()
-    };
+    let mut reader = Reader::from_reader(EventLimitReader { inner: source, run: 0, tripped: tripped.clone() });
+    let mut ctx = ParseCtx { limits, paint, paint_dialect: dialect, ..ParseCtx::default() };
     let mut buf = Vec::new();
 
     loop {

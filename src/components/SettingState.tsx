@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLanguage, useT } from '../i18n/LanguageContext';
 import { toAppError, type AppError } from '../lib/errors';
 import { ErrorText } from '../diagnostics/ErrorText';
+import { useOnSettingsRefresh } from '../hooks/SettingsRefreshContext';
 
 export type SettingLoadState = 'loading' | 'ready' | 'failed';
 
@@ -19,11 +20,10 @@ export function useLoadedSetting<T>(load: () => Promise<T>) {
   const loadRef = useRef(load);
   loadRef.current = load;
 
-  /** Resolves with whether the read succeeded. */
-  const reload = useCallback(async (): Promise<boolean> => {
+  /** Resolves with whether the read succeeded. `silent` keeps what is shown while reading (no loading state, a failure leaves the value). */
+  const reload = useCallback(async (silent = false): Promise<boolean> => {
     const mine = ++request.current;
-    setState('loading');
-    setError(null);
+    if (!silent) { setState('loading'); setError(null); }
     try {
       const next = await loadRef.current();
       if (!mounted.current || mine !== request.current) return true;
@@ -32,7 +32,7 @@ export function useLoadedSetting<T>(load: () => Promise<T>) {
       setState('ready');
       return true;
     } catch (e) {
-      if (mounted.current && mine === request.current) {
+      if (!silent && mounted.current && mine === request.current) {
         setError(toAppError(e)); setState('failed');
       }
       return false;
@@ -45,6 +45,9 @@ export function useLoadedSetting<T>(load: () => Promise<T>) {
     void reload();
     return () => { mounted.current = false; };
   }, [reload]);
+
+  // The other window changed a backend setting: read it again in place.
+  useOnSettingsRefresh(() => { void reload(true); });
 
   /** Adopts a value the caller just wrote and the backend confirmed. */
   const confirm = useCallback((next: T) => { ++request.current; setValue(next); setError(null); setState('ready'); }, []);

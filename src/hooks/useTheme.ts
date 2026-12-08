@@ -1,5 +1,6 @@
 import { uiSettings } from '../lib/uiSettings';
 import { invoke } from '../lib/transport';
+import { useUiSettingsRefresh } from './useSettingsSync';
 import { useEffect, useState, useCallback } from 'react';
 
 export type ThemeSetting = 'system' | 'white' | 'light' | 'slate' | 'dark';
@@ -34,6 +35,8 @@ export function useTheme() {
   const [setting, setSetting] = useState<ThemeSetting>(readStoredSetting);
 
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(readSystemTheme);
+  // The settings window changes the theme too; both windows follow at once.
+  useUiSettingsRefresh(readStoredSetting, setSetting);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');

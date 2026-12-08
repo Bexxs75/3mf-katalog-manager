@@ -42,7 +42,7 @@ interface Props {
   queueFilament?: Map<string, FilamentCheck> | null;
   folders: Folder[];
   totalModelCount: number;
-  onCatalogRemoved?: () => void;
+  onCatalogRemoved?: (fileIds?: string[]) => void;
   onFolderRenamed?: (info: { id: string; from: string; to: string; count: number }) => void;
   onFolderTrashed?: (result: FolderTrashResult) => void;
   activeFolderId: string;

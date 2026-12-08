@@ -3,6 +3,7 @@
   {
     "result": {
       "ok": {
+        "fileIds": [],
         "folderCount": 3,
         "modelCount": 4
       }
@@ -24,6 +25,7 @@
   {
     "result": {
       "ok": {
+        "fileIds": [],
         "folderCount": 0,
         "modelCount": 0
       }

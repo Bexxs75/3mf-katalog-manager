@@ -5,6 +5,7 @@ pub use repository::{
 pub mod bundles;
 mod collections;
 pub mod error;
+pub mod creators;
 mod folder_subtree;
 pub mod licenses;
 pub mod models;
@@ -21,6 +22,7 @@ pub mod printers;
 pub mod print_technology;
 pub mod printer_link;
 pub mod slicer_reports;
+pub mod settings_window;
 pub mod thingiverse;
 pub use thingiverse::scrub_secrets;
 mod migrations;
@@ -78,8 +80,8 @@ pub use repository::merge_auto_tag_aliases;
 
 pub use collections::{
     add_file_to_collection, create_collection, delete_collection, list_collection_file_ids,
-    list_collections, max_collection_position, remove_file_from_collection, rename_collection,
-    set_collection_position,
+    list_collections, list_collections_of_file, max_collection_position,
+    remove_file_from_collection, rename_collection, set_collection_position,
 };
 
 #[cfg(any(test, feature = "test-support"))]

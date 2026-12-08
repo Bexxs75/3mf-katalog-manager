@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitFileName } from './fileName';
+import { splitFileName, withFileName } from './fileName';
 
 describe('splitFileName', () => {
   it('splits a normal file name into base and extension', () => {
@@ -17,5 +17,13 @@ describe('splitFileName', () => {
 
   it('treats a leading dot (hidden file) as part of the base, not an extension', () => {
     expect(splitFileName('.gitignore')).toEqual({ base: '.gitignore', extension: '' });
+  });
+});
+
+describe('withFileName', () => {
+  it('replaces the last segment and keeps the separator style', () => {
+    expect(withFileName('/home/u/models/alt.3mf', 'neu.3mf')).toBe('/home/u/models/neu.3mf');
+    expect(withFileName('C:\\models\\alt.3mf', 'neu.3mf')).toBe('C:\\models\\neu.3mf');
+    expect(withFileName('alt.3mf', 'neu.3mf')).toBe('neu.3mf');
   });
 });

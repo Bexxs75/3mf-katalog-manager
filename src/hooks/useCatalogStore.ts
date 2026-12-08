@@ -1,6 +1,8 @@
 import { webFileNameParts } from '../lib/webFileName';
+import { withFileName } from '../lib/fileName';
 import { fileOp, fileOpsBatch, emptyWebTrash, type TrashSummary } from '../lib/fileOps';
-import { metadataBatch } from '../lib/metadataBatch';
+import { runMetadataBatch } from '../lib/metadataBatch';
+import { cleanCreator } from '../lib/creators';
 import { reportMetadataError } from '../lib/metadataErrors';
 import { canEditMetadata, canSaveSnapshots, canManageFiles } from '../lib/webSession';
 import { isReadOnly } from '../lib/readOnly';
@@ -83,6 +85,7 @@ const MUTATION_TRACKED_FIELDS: { prefix: string; field: keyof ModelFile }[] = [
   { prefix: 'renderSnapshot', field: 'hasRenderSnapshot' },
   { prefix: 'sourceUrl', field: 'sourceUrl' },
   { prefix: 'license', field: 'license' },
+  { prefix: 'creator', field: 'creator' },
 ];
 
 interface CatalogStoreOptions {
@@ -466,7 +469,9 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
     if (!canManageFiles()) return Promise.resolve();
     if (isReadOnly()) return fileOp('rename_file', { fileId: id, name: webFileNameParts(name).base }).then(() => refreshFiles());
     return filesApi.renameFile(id, name).then(() => {
-      setModels((prev) => prev.map((m) => (m.id === id ? { ...m, name } : m)));
+      // The path follows the name (the file stays in its folder); name and path change together,
+      // otherwise the detail panel shows the new title above the old path until it is reselected.
+      setModels((prev) => prev.map((m) => (m.id === id ? { ...m, name, path: withFileName(m.path, name) } : m)));
       // The new name can change the sort position. Scrolling happens in a
       // useEffect in App.tsx, which reliably runs after the commit
       // (requestAnimationFrame here wouldn't have that guarantee).
@@ -695,38 +700,62 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
     if (import.meta.env.VITE_TARGET === 'web') return save;
   }, []);
 
-  const setModelLicenses = useCallback(async (ids: string[], license: string | null) => {
+  // License and creator are written for a whole selection at once and reconcile the same way.
+  const setSharedText = async (
+    field: 'license' | 'creator',
+    write: (ids: string[], value: string | null) => Promise<void>,
+    ids: string[],
+    value: string | null,
+  ) => {
     if (!canEditMetadata()) return Promise.resolve();
     if (isReadOnly() && ids.length > 1) {
-      return metadataBatch([...new Set(ids)], id => filesApi.setLicense([id], license), async () => {
-        const summaries = await filesApi.listFileSummaries();
-        const selected = new Set(ids);
-        const licenses = new Map(summaries.filter(model => selected.has(model.id)).map(model => [model.id, model.license]));
-        setModels(previous => previous.map(model => licenses.has(model.id) ? { ...model, license: licenses.get(model.id)! } : model));
-      });
+      // The batch takes part in the stale-read protection like the single write: a model read that
+      // started before it must not bring the old value back after the reconciling read.
+      const unique = [...new Set(ids)];
+      unique.forEach(id => beginMutation(`${field}:${id}`));
+      let failures: string[] = [];
+      try {
+        failures = await runMetadataBatch(unique, id => write([id], value), async () => {
+          const summaries = await filesApi.listFileSummaries();
+          const selected = new Set(ids);
+          const values = new Map(summaries.filter(model => selected.has(model.id)).map(model => [model.id, model[field]]));
+          setModels(previous => previous.map(model => values.has(model.id) ? { ...model, [field]: values.get(model.id)! } : model));
+        });
+      } finally {
+        unique.forEach(id => {
+          const key = `${field}:${id}`;
+          if (--pendingMutationCounts[key] === 0) { delete pendingMutationCounts[key]; rollbackValues.delete(key); }
+        });
+      }
+      // A creator editor must stay open on a partial failure, so it gets the failure as a rejection;
+      // the models that did succeed are already shown (reconciled above).
+      if (field === 'creator' && failures.length) throw new Error(failures.join('\n'));
+      return;
     }
     const selected = new Set(ids);
     const startedEpochs = new Map<string, number>();
     let overlapped = false;
     selected.forEach(id => {
-      const key = `license:${id}`;
+      const key = `${field}:${id}`;
       beginMutation(key);
       startedEpochs.set(id, mutationEpochs[key]);
       if (pendingMutationCounts[key] > 1) overlapped = true;
     });
     try {
-      await filesApi.setLicense([...selected], license);
-      setModels(prev => prev.map(model => selected.has(model.id) ? { ...model, license } : model));
+      await write([...selected], value);
+      // The backend cleans a creator text; the reconciling read below is not needed for that
+      // because the cleaned form is what the caller already sends.
+      setModels(prev => prev.map(model => selected.has(model.id) ? { ...model, [field]: value } : model));
     } catch (error) {
       reportMetadataError(error);
       throw error;
     } finally {
       const settled = new Map<string, number>();
       selected.forEach(id => {
-        if (mutationEpochs[`license:${id}`] !== startedEpochs.get(id)) overlapped = true;
+        if (mutationEpochs[`${field}:${id}`] !== startedEpochs.get(id)) overlapped = true;
       });
       selected.forEach(id => {
-        const key = `license:${id}`;
+        const key = `${field}:${id}`;
         if (--pendingMutationCounts[key] === 0) {
           delete pendingMutationCounts[key];
           settled.set(id, mutationEpochs[key]);
@@ -736,17 +765,19 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
       if (overlapped && settled.size) {
         try {
           const summaries = await filesApi.listFileSummaries();
-          const licenses = new Map(summaries.filter(model => settled.has(model.id)
-            && pendingMutationCounts[`license:${model.id}`] === undefined
-            && mutationEpochs[`license:${model.id}`] === settled.get(model.id))
-            .map(model => [model.id, model.license]));
-          setModels(prev => prev.map(model => licenses.has(model.id) ? { ...model, license: licenses.get(model.id)! } : model));
+          const values = new Map(summaries.filter(model => settled.has(model.id)
+            && pendingMutationCounts[`${field}:${model.id}`] === undefined
+            && mutationEpochs[`${field}:${model.id}`] === settled.get(model.id))
+            .map(model => [model.id, model[field]]));
+          setModels(prev => prev.map(model => values.has(model.id) ? { ...model, [field]: values.get(model.id)! } : model));
         } catch (error) {
-          console.error('[license] reloading failed:', error); reportMetadataError(error);
+          console.error(`[${field}] reloading failed:`, error); reportMetadataError(error);
         }
       }
     }
-  }, []);
+  };
+  const setModelLicenses = useCallback((ids: string[], license: string | null) => setSharedText('license', filesApi.setLicense, ids, license), []);
+  const setModelCreators = useCallback((ids: string[], creator: string | null) => setSharedText('creator', filesApi.setCreator, ids, cleanCreator(creator) || null), []);
 
   const setModelSourceUrl = useCallback((id: string, url: string | null) => {
     if (!canEditMetadata()) return Promise.resolve();
@@ -799,7 +830,7 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
     addTag, removeTag, deleteTag, renameTag, mergeTags, renameFile, deleteModel,
     togglePrintStatus, toggleFavorite,
     addToQueue, removeFromQueue, reorderQueue,
-    uploadCustomImage, captureRenderSnapshot, setModelSourceUrl, setModelLicenses,
+    uploadCustomImage, captureRenderSnapshot, setModelSourceUrl, setModelLicenses, setModelCreators,
     rescanMetadata,
     applyLocalDeletion, refetchAfterPartialDelete,
   };

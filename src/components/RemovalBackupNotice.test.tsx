@@ -66,7 +66,7 @@ describe('removing a folder from the catalog', () => {
     fireEvent.contextMenu(screen.getByText('Parts'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Aus Katalog entfernen' }));
     // From 20 models the removal dialog asks for a tick box (#100); the count sits in its own element.
-    fireEvent.click(await screen.findByRole('checkbox', { name: /endgültig aus dem Katalog entfernen/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /aus dem Katalog entfernen/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Aus Katalog entfernen' }));
   };
 
@@ -86,7 +86,7 @@ describe('removing a folder from the catalog', () => {
     const onRemoved = vi.fn();
     render(<Provider><FolderTree folders={folders} totalModelCount={25} activeFolderId="all" onSelect={() => {}} onRemoved={onRemoved} /><RemovalBackupNotice /></Provider>);
     await openRemoval();
-    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Vor dem Entfernen konnte der Katalog nicht gesichert werden, deshalb wurde nichts entfernt. Grund: No space left on device (os error 28)');
     expect(onRemoved).not.toHaveBeenCalled();
     expect(screen.queryByRole('status')).toBeNull();

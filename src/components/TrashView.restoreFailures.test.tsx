@@ -39,9 +39,17 @@ describe('trash entries that could not be restored (Fix #120)', () => {
     await restoreAll();
     const notice = screen.getByRole('region', { name: '1 Eintrag konnte nicht wiederhergestellt werden:' });
     expect(within(notice).getByText(/Weg\.3mf/)).toBeVisible();
-    expect(within(notice).getByText(/Datei fehlt auf der Festplatte/)).toBeVisible();
+    expect(within(notice).getByText(/Datei fehlt im Papierkorb/)).toBeVisible();
     expect(within(notice).getByText(/„Endgültig löschen“.*Begleitdateien/)).toBeVisible();
     expect(within(notice).queryByRole('button')).toBeNull();
+  });
+  it('says the way out once for many entries without their file, not once per entry', async () => {
+    const three = ['a', 'b', 'c'].map(id => makeModelFile({ id, name: `${id}.3mf`, deletedAt: T1 }));
+    render(tree(three, three.map(model => ({ id: model.id, reason: 'source_missing' }))));
+    await restoreAll();
+    const notice = screen.getByRole('region', { name: '3 Einträge konnten nicht wiederhergestellt werden:' });
+    expect(within(notice).getAllByText(/Datei fehlt im Papierkorb/)).toHaveLength(3);
+    expect(notice.textContent!.match(/Begleitdateien/g)).toHaveLength(1);
   });
   it('gives no hint for other reasons and shows nothing for entries that are gone from the trash', async () => {
     render(tree([gone, other], [{ id: 'g', reason: 'sensitive_path' }, { id: 'weg-schon', reason: 'source_missing' }]));
@@ -76,5 +84,19 @@ describe('trash entries that could not be restored (Fix #120)', () => {
     expect(notice.parentElement!.className).toMatch(/overflow-y-auto/);
     expect(notice.parentElement!.className).toMatch(/flex-1/);
     expect(within(notice).getAllByRole('listitem')).toHaveLength(50);
+  });
+});
+
+describe('a single restore that is refused (N20042)', () => {
+  it('shows the message of the refused restore in the trash view', async () => {
+    const onRestore = vi.fn().mockRejectedValue({ message: 'trashFileMissing', expected: true });
+    render(<LanguageProvider><UiDensityProvider><ModelLayoutProvider>
+      <TrashView trashModels={[gone, other]} selectedId="g" onSelect={vi.fn()} view="grid" confirmEmptyTrash={false}
+        onConfirmEmptyTrashChange={vi.fn()} onEmptyTrash={vi.fn()} onRestore={onRestore}
+        onDeletePermanently={vi.fn()} displayPreference="thumbnail" />
+    </ModelLayoutProvider></UiDensityProvider></LanguageProvider>);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Wiederherstellen/ })); });
+    expect(onRestore).toHaveBeenCalledWith('g');
+    expect(screen.getByRole('alert')).toHaveTextContent('Die Datei fehlt im Papierkorb. Wähle „Endgültig löschen“');
   });
 });

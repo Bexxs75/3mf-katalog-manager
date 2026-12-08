@@ -206,7 +206,7 @@ describe('useCatalogStore', () => {
   });
 
   it('renameFile updates the local name only after the backend call resolves', async () => {
-    mockInitialLoad([makeModelFile({ id: 'm1', name: 'alt.3mf' })]);
+    mockInitialLoad([makeModelFile({ id: 'm1', name: 'alt.3mf', path: '/models/Deko/alt.3mf' })]);
     const { result } = renderHook(() => useCatalogStore());
     await waitFor(() => expect(result.current.models).toHaveLength(1));
 
@@ -228,6 +228,8 @@ describe('useCatalogStore', () => {
       await pending;
     });
     expect(result.current.models[0].name).toBe('neu.3mf');
+    // The detail panel reads the path: it must not keep the old file name next to the new title.
+    expect(result.current.models[0].path).toBe('/models/Deko/neu.3mf');
     expect(invoke).toHaveBeenCalledWith('rename_file', { fileId: 'm1', name: 'neu.3mf' });
   });
 
@@ -1051,4 +1053,52 @@ it.each(['renameTag', 'mergeTags'] as const)('%s returns the affected count, ref
   expect(callCount('list_trash')).toBe(before + 1);
   vi.mocked(filesApi[action]).mockRejectedValueOnce(new Error('failed'));
   await act(async () => { await expect(result.current[action]('old', 'new')).rejects.toThrow('failed'); });
+});
+
+it('saves the cleaned creator of a selection in one command, clears it and keeps it on failure', async () => {
+  const models = [makeModelFile({ id: 'm1', creator: 'Designer' }), makeModelFile({ id: 'm2', creator: null })];
+  mockInitialLoad(models);
+  const fallback = vi.mocked(invoke).getMockImplementation()!;
+  let fail = false;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'set_creator') {
+      if (fail) throw new Error('Disk full');
+      const { fileIds, creator } = args as { fileIds: string[]; creator: string | null };
+      models.forEach(model => { if (fileIds.includes(model.id)) model.creator = creator; });
+      return;
+    }
+    return fallback(command, args);
+  });
+  const { result } = renderHook(() => useCatalogStore());
+  await waitFor(() => expect(result.current.models).toHaveLength(2));
+  await act(async () => result.current.setModelCreators(['m1', 'm2'], '  Jane\n Doe '));
+  expect(invoke).toHaveBeenCalledWith('set_creator', { fileIds: ['m1', 'm2'], creator: 'Jane Doe' });
+  expect(result.current.models.map(model => model.creator)).toEqual(['Jane Doe', 'Jane Doe']);
+  await act(async () => result.current.setModelCreators(['m1'], '   '));
+  expect(invoke).toHaveBeenLastCalledWith('set_creator', { fileIds: ['m1'], creator: null });
+  expect(result.current.models.map(model => model.creator)).toEqual([null, 'Jane Doe']);
+  fail = true;
+  await act(async () => {
+    await expect(result.current.setModelCreators(['m1', 'm2'], 'Max')).rejects.toThrow('Disk full');
+  });
+  expect(result.current.models.map(model => model.creator)).toEqual([null, 'Jane Doe']);
+});
+
+it('keeps a saved creator when a full-model read that started before the save arrives late', async () => {
+  const models = [makeModelFile({ id: 'm1', creator: 'Old' })];
+  mockInitialLoad(models);
+  const fallback = vi.mocked(invoke).getMockImplementation()!;
+  const details = createDeferred<unknown>();
+  let stale = true;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'list_files_by_ids' && stale) { stale = false; return details.promise; }
+    if (command === 'set_creator') { models[0].creator = (args as { creator: string | null }).creator; return; }
+    return fallback(command, args);
+  });
+  const { result } = renderHook(() => useCatalogStore());
+  await waitFor(() => expect(result.current.models).toHaveLength(1));
+  act(() => result.current.ensureFullModel('m1'));
+  await act(async () => result.current.setModelCreators(['m1'], 'New'));
+  await act(async () => { details.resolve([makeModelFile({ id: 'm1', creator: 'Old' })]); });
+  expect(result.current.models[0].creator).toBe('New');
 });

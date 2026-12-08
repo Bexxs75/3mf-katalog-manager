@@ -608,13 +608,21 @@ impl Config {
         let archive_mb = positive_limit(&lookup, "KATALOG_ARCHIVE_MAX_MB", 1024, 4096)?;
         let mesh_mb = positive_limit(&lookup, "KATALOG_IMPORT_MAX_MESH_MB", 512, 512)?;
         let unpacked_mb = positive_limit(&lookup, "KATALOG_IMPORT_MAX_UNPACKED_MB", 1024, 1024)?;
-        let vertices =
-            positive_limit(&lookup, "KATALOG_IMPORT_MAX_VERTICES", 2_000_000, 2_000_000)?;
+        use katalog_core::import::files::{
+            WEB_ABSOLUTE_MAX_TRIANGLES, WEB_ABSOLUTE_MAX_VERTICES, WEB_DEFAULT_MAX_TRIANGLES,
+            WEB_DEFAULT_MAX_VERTICES,
+        };
+        let vertices = positive_limit(
+            &lookup,
+            "KATALOG_IMPORT_MAX_VERTICES",
+            WEB_DEFAULT_MAX_VERTICES as u64,
+            WEB_ABSOLUTE_MAX_VERTICES as u64,
+        )?;
         let triangles = positive_limit(
             &lookup,
             "KATALOG_IMPORT_MAX_TRIANGLES",
-            3_000_000,
-            3_000_000,
+            WEB_DEFAULT_MAX_TRIANGLES as u64,
+            WEB_ABSOLUTE_MAX_TRIANGLES as u64,
         )?;
         let upload = lookup("KATALOG_UPLOAD_DIR").map(|dir| UploadConfig {
             dir: PathBuf::from(dir),
@@ -693,8 +701,8 @@ impl Config {
     }
 }
 
-/// Parsed configuration only; callers must additionally enforce HOME_NETWORK
-/// on every resolved address and pin the checked address when connecting.
+/// Parsed configuration only. The address check itself (home network, the entries, pinned
+/// host addresses) lives in `katalog_core::printer_link::address`, built from these entries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PrinterAllow {
     entries: Vec<PrinterAllowEntry>,
@@ -719,24 +727,6 @@ impl PrinterNetwork {
 
     pub fn prefix(&self) -> u8 {
         self.prefix
-    }
-
-    fn contains(&self, ip: IpAddr) -> bool {
-        match (self.address, ip) {
-            (IpAddr::V4(net), IpAddr::V4(ip)) => {
-                let mask = u32::MAX
-                    .checked_shl(32 - u32::from(self.prefix))
-                    .unwrap_or(0);
-                u32::from(net) & mask == u32::from(ip) & mask
-            }
-            (IpAddr::V6(net), IpAddr::V6(ip)) => {
-                let mask = u128::MAX
-                    .checked_shl(128 - u32::from(self.prefix))
-                    .unwrap_or(0);
-                u128::from(net) & mask == u128::from(ip) & mask
-            }
-            _ => false,
-        }
     }
 }
 
@@ -784,29 +774,6 @@ impl PrinterAllow {
             entries.push(entry);
         }
         Ok(Self { entries })
-    }
-
-    /// This is only the allowlist half of the address policy. Metadata endpoints
-    /// remain excluded even under a matching host, broad CIDR or mapped IPv4.
-    pub fn matches(&self, host: &str, ip: IpAddr) -> bool {
-        let normalized = match ip {
-            IpAddr::V6(ip) => ip
-                .to_ipv4_mapped()
-                .map(IpAddr::V4)
-                .unwrap_or(IpAddr::V6(ip)),
-            ip => ip,
-        };
-        if normalized == IpAddr::from([169, 254, 169, 254])
-            || normalized == IpAddr::V6(Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254))
-        {
-            return false;
-        }
-        self.entries.iter().any(|entry| match entry {
-            PrinterAllowEntry::Host(allowed) => {
-                allowed.eq_ignore_ascii_case(host.trim_end_matches('.'))
-            }
-            PrinterAllowEntry::Network(network) => network.contains(ip),
-        })
     }
 }
 
@@ -918,9 +885,9 @@ pub fn validate_upload_config(config: &mut Config) -> Result<(), String> {
         || limits.max_unpacked_bytes == 0
         || limits.max_unpacked_bytes > 1024 * 1024 * 1024
         || limits.max_vertices == 0
-        || limits.max_vertices > 2_000_000
+        || limits.max_vertices > katalog_core::import::files::WEB_ABSOLUTE_MAX_VERTICES
         || limits.max_triangles == 0
-        || limits.max_triangles > 3_000_000
+        || limits.max_triangles > katalog_core::import::files::WEB_ABSOLUTE_MAX_TRIANGLES
     {
         return Err("Ungültige Web-Parsergrenzen".into());
     }
@@ -1297,6 +1264,25 @@ mod tests {
     }
 
     #[test]
+    fn the_import_triangle_and_vertex_limits_have_new_defaults_and_hard_caps() {
+        use katalog_core::import::files::WebImportLimits;
+        let d = WebImportLimits::default();
+        assert_eq!((d.max_triangles, d.max_vertices), (8_000_000, 6_000_000));
+        for (key, ok, over) in [
+            ("KATALOG_IMPORT_MAX_TRIANGLES", "20000000", "20000001"),
+            ("KATALOG_IMPORT_MAX_VERTICES", "15000000", "15000001"),
+        ] {
+            assert!(config(&[(key, ok)]).is_ok(), "{key}={ok}");
+            assert!(config(&[(key, over)]).is_err(), "{key}={over}");
+        }
+        // The old defaults stay valid values.
+        assert!(config(&[("KATALOG_IMPORT_MAX_TRIANGLES", "3000000"), ("KATALOG_IMPORT_MAX_VERTICES", "2000000")]).is_ok());
+        // The caps stay below what the 3MF parser itself allows (60 M triangles, 40 M vertices).
+        const _: () = assert!(katalog_core::import::files::WEB_ABSOLUTE_MAX_TRIANGLES <= 60_000_000);
+        const _: () = assert!(katalog_core::import::files::WEB_ABSOLUTE_MAX_VERTICES <= 40_000_000);
+    }
+
+    #[test]
     fn upload_paths_are_canonical_disjoint_and_writeable() {
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).unwrap();
@@ -1334,6 +1320,8 @@ mod tests {
         assert_eq!(upload.max_bytes, 1024 * 1024 * 1024);
         assert_eq!(upload.max_files, 2);
         assert_eq!(upload.archive_max_bytes, 1024 * 1024 * 1024);
+        assert_eq!(upload.limits.max_triangles, 8_000_000);
+        assert_eq!(upload.limits.max_vertices, 6_000_000);
         assert_eq!(std::fs::read_dir(&upload.dir).unwrap().count(), 0);
         assert!(make(&base.join("outside"), &models).is_err());
         let all = base.to_string_lossy();

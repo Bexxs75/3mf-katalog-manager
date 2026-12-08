@@ -10,12 +10,12 @@ cat config/web-initial-password.txt # beim ersten Start steht dort (nicht im Log
 ```
 - Erreichbar unter `http://127.0.0.1:8080`. Für andere Geräte im Heimnetz `KATALOG_BIND_IP` auf die Adresse des Servers setzen und `KATALOG_ALLOWED_HOSTS` eintragen (Pflicht, sonst startet der Server nicht; Compose leitet für `localhost`/`127.0.0.1` den Standard aus `KATALOG_PORT` ab). Von außen nur per VPN oder Reverse Proxy mit HTTPS.
 - Der Katalog muss zuvor von der Desktop-App (oder dem Desktop-Image) in der **gleichen Version** angelegt oder migriert sein; der Webserver migriert nie.
-- Passwort: erster Start aus `KATALOG_PASSWORD(_FILE)` (z. B. `/config/.kasmvnc-password` des Desktop-Images) oder zufällig; ein erzeugtes Zufallspasswort steht **nicht** im Log, sondern in `config/web-initial-password.txt` (Rechte 0600, der Start-Hinweis im Log nennt nur den Pfad); nach dem ersten Anmelden ändern, die Datei wird dann entfernt. Kann sie nicht geschrieben werden, bricht die Ersteinrichtung ab. Danach als Argon2-Hash in `config/web-auth.json`, änderbar in der Oberfläche. Vergessen: `docker compose exec katalog-web katalog-server set-password` ist im Image ohne Shell nicht möglich, daher `docker compose run --rm -it katalog-web set-password`.
+- Passwort: erster Start aus `KATALOG_PASSWORD(_FILE)` (z. B. `/config/.kasmvnc-password` des Desktop-Images) oder zufällig; ein erzeugtes Zufallspasswort steht **nicht** im Log, sondern in `config/web-initial-password.txt` (Rechte 0600, der Start-Hinweis im Log nennt nur den Pfad); nach dem ersten Anmelden ändern, die Datei wird dann entfernt. Kann sie nicht geschrieben werden, bricht die Ersteinrichtung ab. Danach als Argon2-Hash in `config/web-auth.json`, änderbar in der Oberfläche. Vergessen: Der Aufruf geht über einen eigenen Container: `docker compose run --rm -it katalog-web set-password` (das Image enthält zwar eine einfache `sh` als Teil von Debian, aber der Einstiegspunkt ist `katalog-server`, deshalb hier kein `exec` mit Shell nötig).
 - Das Dateisystem des Containers ist schreibgeschützt, Modelle werden nur lesend eingebunden, der Prozess läuft ohne Root und ohne Linux-Fähigkeiten. Bei `read_only: true` braucht SQLite ein beschreibbares `/tmp` (tmpfs, in `docker-compose.yml` gesetzt), sonst meldet der Server beim ersten Laden „disk I/O error“.
 
 **English.** Image (about 69 MB download, sum of the compressed layers; about 180 MB unpacked) with `katalog-server`, the STEP preview and the web UI. It shows an **existing** catalog **read-only by default** in the browser; no streamed desktop. Same folders as the desktop image: `./config` (app data, the app's home) and `./models`. Run `docker compose up -d --build` in `docker-web/`; a random password is written on first start to `config/web-initial-password.txt` (mode 0600, owner only; it is not printed to the log, which only names the path), and the file is removed once the password has been changed. Reachable at `http://127.0.0.1:8080` by default; set `KATALOG_BIND_IP` and `KATALOG_ALLOWED_HOSTS` (mandatory, the server refuses to start otherwise; Compose derives the `localhost`/`127.0.0.1` default from `KATALOG_PORT`) for other devices in the home network, use a VPN or an HTTPS reverse proxy for access from outside. The catalog must already exist in the same version (the web server never migrates). The password is stored as an Argon2 hash in `config/web-auth.json` and can be changed in the UI; to reset it use `docker compose run --rm -it katalog-web set-password`. With `read_only: true` SQLite needs a writable `/tmp` (tmpfs, set in `docker-compose.yml`), otherwise the server reports "disk I/O error" on the first load.
 
-**Healthcheck:** the image has no shell or curl, so `katalog-server health` asks the server's own `/api/health` (exit code 0 = healthy); the Dockerfile `HEALTHCHECK` and the Compose `healthcheck:` use it.
+**Healthcheck:** the image has no curl (it is Debian slim, so a plain `sh` exists, but no HTTP client), so `katalog-server health` asks the server's own `/api/health` (exit code 0 = healthy); the Dockerfile `HEALTHCHECK` and the Compose `healthcheck:` use it.
 
 **Open:** Material/printer manager views (stage 6, part B), and the import interface (stage 5, part C). Downloads and the optional metadata and material/printer management backend are implemented.
 
@@ -23,7 +23,7 @@ cat config/web-initial-password.txt # beim ersten Start steht dort (nicht im Log
 
 **Network binding and proxies (English).** If `KATALOG_BIND` is not a loopback address, `KATALOG_ALLOWED_HOSTS` is required and the server refuses to start without it (DNS-rebinding protection); list every name and `host:port` browsers use. The server limits connections to 32 per client address (IPv6: per /64) in addition to 256 in total. `KATALOG_TRUST_PROXY=1` makes the server believe `X-Forwarded-For` and `X-Forwarded-Proto`, but only from direct peers listed in `KATALOG_TRUSTED_PROXIES` (comma-separated IPs, CIDR networks or host names, IPv4 and IPv6, e.g. `172.18.0.5,::1,caddy`; `/0` is refused; the server logs a warning for ranges wider than /24 (IPv4) or /64 (IPv6)). **`KATALOG_TRUSTED_PROXIES` is mandatory with `KATALOG_TRUST_PROXY=1`: without a valid list the server does not start.** Headers from any other peer are dropped and that peer counts with its own address. The proxy must append the connecting address to `X-Forwarded-For`; the server reads the chain from the right and takes the first address that is not itself a trusted proxy as the client, so entries a client forges on the left are never used. Trusted proxies are exempt from the per-address connection limit (only the global limit applies to them); every other peer keeps it. **List only the proxy's fixed address (`/32` for IPv4, `/128` for IPv6), not a whole network.** Everyone who can connect from a trusted range can set `X-Forwarded-For` freely, so a broad range such as the Compose subnet `172.18.0.0/16` is NOT recommended: an attacker in that range gets a new "client address" per request and bypasses the per-client login lock (only the global limit of 100 requests per minute and the two simultaneous password checks remain). For the same reason do not publish port 8080 (remove the `ports:` entry of the server in `docker-compose.yml`) when a proxy in front of it is the only way in. Example (Docker, Caddy/nginx on the same Compose network; give the proxy a fixed address with `ipv4_address:` in the Compose file, here `172.18.0.5`): `KATALOG_TRUST_PROXY=1`, `KATALOG_TRUSTED_PROXIES=172.18.0.5/32`, `KATALOG_ALLOWED_HOSTS=katalog.example`, and in nginx `proxy_set_header X-Forwarded-For $remote_addr; proxy_set_header X-Forwarded-Proto $scheme;` (Caddy `reverse_proxy` sets both by default). Complete step-by-step example and troubleshooting: [Behind an HTTPS reverse proxy](#behind-an-https-reverse-proxy-english).
 
-**Healthcheck:** Das Image enthält weder Shell noch curl; `katalog-server health` fragt deshalb das eigene `/api/health` ab (Exit-Code 0 = gesund). Dockerfile-`HEALTHCHECK` und Compose-`healthcheck:` nutzen ihn.
+**Healthcheck:** Das Image enthält kein curl (es basiert auf Debian slim, eine einfache `sh` ist also vorhanden, aber kein HTTP-Client); `katalog-server health` fragt deshalb das eigene `/api/health` ab (Exit-Code 0 = gesund). Dockerfile-`HEALTHCHECK` und Compose-`healthcheck:` nutzen ihn.
 
 **Offen:** Material-/Druckerverwaltungsansichten (Stufe 6, Teil B) und die Import-Oberfläche (Stufe 5, Teil C). Downloads und das optionale Backend für Metadaten sowie Material- und Druckerverwaltung sind umgesetzt.
 
@@ -178,11 +178,12 @@ fehlt.
 
 `KATALOG_UPLOAD_MAX_MB` ist die Dateigrenze in MiB (Standard 1024, 1–4096),
 `KATALOG_UPLOAD_MAX_FILES` begrenzt gleichzeitig laufende Uploads (Standard 2,
-1–32). STL/OBJ sind zusätzlich auf 512 MiB begrenzt. Niedrigere Parsergrenzen:
-`KATALOG_IMPORT_MAX_MESH_MB=512`, `KATALOG_IMPORT_MAX_UNPACKED_MB=1024`,
-`KATALOG_IMPORT_MAX_VERTICES=2000000`, `KATALOG_IMPORT_MAX_TRIANGLES=3000000`.
-Diese vier Werte sind positive ganze Zahlen und dürfen die genannten Standards
-nicht überschreiten. Falsche Zahlen verhindern den Start, auch bei deaktiviertem
+1–32). STL/OBJ sind zusätzlich auf 512 MiB begrenzt. Parsergrenzen:
+`KATALOG_IMPORT_MAX_MESH_MB=512`, `KATALOG_IMPORT_MAX_UNPACKED_MB=1024` (nur senkbar),
+`KATALOG_IMPORT_MAX_VERTICES=6000000` (Obergrenze 15000000) und
+`KATALOG_IMPORT_MAX_TRIANGLES=8000000` (Obergrenze 20000000; vor 0.20.0: 2 bzw. 3 Millionen).
+Alle vier Werte sind positive ganze Zahlen. Richtwert für den Arbeitsspeicher:
+gemessen etwa 70 MB Spitzenspeicher je Million Dreiecke im Parser (5,7 Mio. Dreiecke: 383 MB, 4 s); da nur ein Import-Job läuft, trägt der Server so viel Speicher wie ein Parser. Falsche Zahlen verhindern den Start, auch bei deaktiviertem
 Upload. Ein Import-Job verarbeitet sequenziell; die Grenzen sind keine RSS-Grenze:
 Parser, XML, Mesh und Metadaten können mehrere Kopien benötigen. Mehrere GiB freien
 RAM einplanen und bei knappen Containern die Grenzen senken; gemessener
@@ -275,10 +276,11 @@ lists web companions whose file went missing outside.
 
 `KATALOG_UPLOAD_MAX_MB` sets the per-file MiB limit (default 1024, range 1–4096);
 `KATALOG_UPLOAD_MAX_FILES` limits concurrent uploads (default 2, range 1–32).
-STL/OBJ also have a 512 MiB parser limit. Lower-only parser settings are
-`KATALOG_IMPORT_MAX_MESH_MB=512`, `KATALOG_IMPORT_MAX_UNPACKED_MB=1024`,
-`KATALOG_IMPORT_MAX_VERTICES=2000000`, `KATALOG_IMPORT_MAX_TRIANGLES=3000000`.
-They require positive integers no larger than those defaults. Invalid numeric
+STL/OBJ also have a 512 MiB parser limit. Parser settings are
+`KATALOG_IMPORT_MAX_MESH_MB=512`, `KATALOG_IMPORT_MAX_UNPACKED_MB=1024` (lower only),
+`KATALOG_IMPORT_MAX_VERTICES=6000000` (maximum 15000000) and
+`KATALOG_IMPORT_MAX_TRIANGLES=8000000` (maximum 20000000; before 0.20.0 the defaults were 2 and 3 million).
+All four require positive integers. Rule of thumb: measured about 70 MB peak RAM per million triangles in the parser (5.7 M triangles: 383 MB, 4 s); only one import job runs, so the server carries about one parser at a time. Invalid numeric
 configuration fails startup even with uploads disabled. Only one import job runs,
 parsing sequentially. These limits do not cap RSS: parser/XML/mesh/metadata copies
 can require several GiB RAM. Lower limits for small containers; measured peak

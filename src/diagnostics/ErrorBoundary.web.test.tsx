@@ -6,6 +6,8 @@ import { LanguageProvider } from '../i18n/LanguageContext';
 import { DiagnosticsProvider } from './DiagnosticsContext';
 import { ErrorBoundary, CrashFallback } from './ErrorBoundary';
 
+const report = vi.hoisted(() => vi.fn());
+vi.mock('../lib/reportUiCrash', () => ({ reportUiCrash: report }));
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn(() => Promise.resolve()), info: vi.fn(() => Promise.resolve()) }));
 
 function Boom(): never {
@@ -32,6 +34,8 @@ describe('ErrorBoundary in the web build', () => {
     );
     expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('[ErrorBoundary] kaboom'));
     expect(logError).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalledWith(expect.stringMatching(/kaboom\n[\s\S]*Error: kaboom/));
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: 'kaboom' }));
     expect(screen.getByText(/Browser-Konsole \(F12\)/)).toBeInTheDocument();
     expect(screen.queryByText('Der Fehler steht im Protokoll.')).toBeNull();
   });

@@ -78,8 +78,10 @@ altering credentials when setting up authentication.
 
 ### Local build
 
-Set `APP_URL` (HTTPS, Linux x86_64 AppImage) and matching `APP_VERSION` in `.env`.
-Both lines are already in the file, empty, after you copy `.env.example`: put the
+Set `APP_URL` (HTTPS, Linux x86_64 AppImage), the matching `APP_VERSION` and the
+SHA-256 checksum of that AppImage as `APP_SHA256` (64 hex characters; `sha256sum <file>`)
+in `.env`. The build stops when the checksum is missing or does not match.
+All three lines are already in the file, empty, after you copy `.env.example`: put the
 value **right after the equals sign** and do not repeat `APP_URL=` inside the value
 (right: `APP_URL=https://github.com/…`, wrong: `APP_URL=APP_URL=https://github.com/…`).
 Otherwise the build stops with an error message:
@@ -96,7 +98,7 @@ makes the build fail: remove the line or set the new value from `.env.example`. 
 X11/Openbox), already fixed by SHA256 digest in the Dockerfile and in
 `docker-compose.yml`, so a later build does not point to a different base image.
 The release workflow pins the same base image by digest and computes the release download's SHA256;
-the Dockerfile checks it on the second download through `APP_SHA256`. This checks
+the Dockerfile checks it on the second download through the required `APP_SHA256`. This checks
 consistency, not independent provenance. The revision label records the checked-out
 source commit from the default branch; the version label records the app version.
 The push does not generate SBOM/provenance attestations. Download and extraction
@@ -428,8 +430,10 @@ Zugangsdaten beim Einrichten der Anmeldung verändert.
 
 ### Lokaler Bau
 
-`APP_URL` (HTTPS, Linux x86_64 AppImage) und die dazugehörige `APP_VERSION` in
-`.env` setzen. Beide Zeilen stehen nach dem Kopieren von `.env.example` schon leer
+`APP_URL` (HTTPS, Linux x86_64 AppImage), die dazugehörige `APP_VERSION` und die
+SHA-256-Prüfsumme dieser AppImage als `APP_SHA256` (64 Hex-Zeichen; `sha256sum <Datei>`)
+in `.env` setzen. Der Bau bricht ab, wenn die Prüfsumme fehlt oder nicht stimmt.
+Alle drei Zeilen stehen nach dem Kopieren von `.env.example` schon leer
 in der Datei: Trage den Wert **direkt hinter dem Gleichheitszeichen** ein und
 wiederhole `APP_URL=` nicht noch einmal im Wert (richtig:
 `APP_URL=https://github.com/…`, falsch: `APP_URL=APP_URL=https://github.com/…`).
@@ -449,8 +453,8 @@ Vorgabe ist
 X11/Openbox), im Dockerfile und in `docker-compose.yml` bereits per SHA256-Digest
 festgelegt, damit ein späterer Bau nicht auf ein anderes Basisimage zeigt. Der
 Release-Workflow pinnt dasselbe Basisimage per Digest und berechnet die SHA256-Prüfsumme
-des Release-Downloads; der Dockerfile prüft sie beim erneuten Download über
-`APP_SHA256`. Das ist ein Konsistenzcheck, keine unabhängige Herkunftsbestätigung.
+des Release-Downloads; der Dockerfile prüft sie beim erneuten Download über die
+Pflichtangabe `APP_SHA256`. Das ist ein Konsistenzcheck, keine unabhängige Herkunftsbestätigung.
 Das Revision-Label nennt den ausgecheckten Quellcommit vom Standardbranch,
 das Versionslabel die App-Version. Der Push erzeugt keine SBOM-/Provenance-Attestierungen.
 Der Download und das Entpacken erfolgen in einer eigenen Build-Stufe. `curl`

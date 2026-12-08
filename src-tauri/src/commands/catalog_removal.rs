@@ -16,6 +16,8 @@ pub struct FolderRemovalSummary {
 pub struct CatalogRemovalCount {
     model_count: i64,
     folder_count: i64,
+    /// The models that went to the trash with the folder (empty for a reset), for "Undo".
+    file_ids: Vec<String>,
     /// The backup taken before the removal (large removals only).
     #[serde(skip_serializing_if = "Option::is_none")]
     backup_path: Option<String>,
@@ -37,13 +39,26 @@ pub(super) fn parse_id(id: &str) -> CmdResult<i64> {
         .ok_or_else(|| CmdError::coded(ErrorCode::InvalidCatalogId))
 }
 
+/// "1 Modell", "3 Modelle": the log is read by people, so it gets the singular too.
+fn models_text(count: i64) -> String {
+    format!("{count} {}", if count == 1 { "Modell" } else { "Modelle" })
+}
+
+fn folders_text(count: i64) -> String {
+    format!("{count} Ordner")
+}
+
+fn removal_log_line(result: &CatalogRemovalCount) -> String {
+    format!("{} und {} aus dem Katalog entfernt", models_text(result.model_count), folders_text(result.folder_count))
+}
+
 pub(super) fn remove_files_with_conn(conn: &Connection, file_ids: Vec<String>) -> CmdResult<usize> {
     let ids = file_ids
         .iter()
         .map(|id| parse_id(id))
         .collect::<CmdResult<Vec<_>>>()?;
     let removed = catalog_removal::remove_files(conn, &ids)?;
-    log::info!(target: "catalog", "{removed} Modelle aus dem Katalog entfernt");
+    log::info!(target: "catalog", "{} aus dem Katalog entfernt", models_text(removed as i64));
     Ok(removed)
 }
 
@@ -64,25 +79,22 @@ pub(super) fn remove_folder_with_conn(
     folder_id: &str,
 ) -> CmdResult<CatalogRemovalCount> {
     let result = count_of(catalog_removal::remove_folder(conn, parse_id(folder_id)?)?);
-    log::info!(target: "catalog", "{} Modelle und {} Ordner aus dem Katalog entfernt", result.model_count, result.folder_count);
+    log::info!(target: "catalog", "{}", removal_log_line(&result));
     Ok(result)
 }
 
 pub(super) fn reset_with_conn(conn: &Connection) -> CmdResult<CatalogRemovalCount> {
     let result = count_of(catalog_removal::reset(conn)?);
-    log::info!(target: "catalog", "Katalog zurückgesetzt: {} Modelle, {} Ordner", result.model_count, result.folder_count);
+    log::info!(target: "catalog", "Katalog zurückgesetzt: {}, {}", models_text(result.model_count), folders_text(result.folder_count));
     Ok(result)
 }
 
 fn count_of(c: catalog_removal::CatalogRemovalCount) -> CatalogRemovalCount {
-    CatalogRemovalCount {
-        model_count: c.model_count,
-        folder_count: c.folder_count,
-        backup_path: None,
-    }
+    CatalogRemovalCount { model_count: c.model_count, folder_count: c.folder_count, file_ids: c.file_ids.iter().map(ToString::to_string).collect(), backup_path: None }
 }
 
-/// A removal deletes tags, collections and print log of its models for good. From
+/// A removal of models sends them to the trash without a trash copy (undoable for 7 days), but the
+/// catalog reset deletes for good. From
 /// `REMOVAL_BACKUP_THRESHOLD` models on, the whole catalog is backed up first, next to the
 /// database (`data_dir`), in the format the settings can restore. Without a backup nothing is
 /// removed: the error ends the command before the first row is touched.
@@ -105,7 +117,7 @@ fn backup_before_removal(
         });
     match written {
         Ok(path) => {
-            log::info!(target: "backup", "Sicherung vor dem Entfernen von {model_count} Modellen: {}", path.display());
+            log::info!(target: "backup", "Sicherung vor dem Entfernen von {}: {}", models_text(model_count as i64), path.display());
             Ok(Some(path.to_string_lossy().into_owned()))
         }
         Err(error) => {
@@ -226,6 +238,15 @@ pub async fn reset_catalog(app: tauri::AppHandle) -> CmdResult<CatalogRemovalCou
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_log_says_one_model_in_the_singular() {
+        assert_eq!(models_text(1), "1 Modell");
+        assert_eq!(models_text(0), "0 Modelle");
+        assert_eq!(models_text(25), "25 Modelle");
+        let one = CatalogRemovalCount { model_count: 1, folder_count: 1, file_ids: vec![], backup_path: None };
+        assert_eq!(removal_log_line(&one), "1 Modell und 1 Ordner aus dem Katalog entfernt");
+    }
+
     fn fixture() -> (Connection, i64, i64, i64, i64) {
         let conn = db::connect_in_memory().unwrap();
         assert!(conn
@@ -333,11 +354,7 @@ mod tests {
             if mode == "reset" {
                 assert!(left.is_none(), "{mode}: a reset removes every bundle");
             } else {
-                assert_eq!(
-                    left.map(|b| b.members.len()),
-                    Some(1),
-                    "{mode}: a bundle left with one member stays"
-                );
+                assert_eq!(left.map(|b| b.members.len()), Some(2), "{mode}: a removed member only goes to the trash and stays in its bundle");
             }
             let trash_bundle = db::bundles::get_bundle(&conn, pair_with_trash).unwrap();
             if mode == "reset" {
@@ -399,22 +416,16 @@ mod tests {
             for path in [&disk_file, &unrelated, &trash_file] {
                 assert_eq!(std::fs::read(path).unwrap(), b"unchanged bytes");
             }
-            // Only the trashed file's rows remain; the removed file's print data went with it.
-            for table in [
-                "file_metadata",
-                "file_materials",
-                "print_log",
-                "file_print_info",
-                "file_print_plates",
-            ] {
-                assert_eq!(count(&conn, table), 1, "{mode}: {table}");
+            // A removal keeps the print data of both rows (the removed one only went to the trash);
+            // only the reset drops the removed file's rows for good.
+            for table in ["file_metadata", "file_materials", "print_log", "file_print_info", "file_print_plates"] {
+                assert_eq!(count(&conn, table), if mode == "reset" { 1 } else { 2 }, "{mode}: {table}");
             }
-            for table in ["tags", "collections", "file_tags", "collection_files"] {
-                assert_eq!(
-                    count(&conn, table),
-                    if mode == "reset" { 0 } else { 1 },
-                    "{mode}: {table}"
-                );
+            for table in ["file_tags", "collection_files"] {
+                assert_eq!(count(&conn, table), if mode == "reset" { 0 } else { 2 }, "{mode}: {table}");
+            }
+            for table in ["tags", "collections"] {
+                assert_eq!(count(&conn, table), if mode == "reset" { 0 } else { 1 }, "{mode}: {table}");
             }
             for table in [
                 "filament_spools",
@@ -425,11 +436,12 @@ mod tests {
             ] {
                 assert_eq!(count(&conn, table), 1, "{mode}: {table}");
             }
+            // The job stays booked on the removed model (it is only in the trash); the reset detaches it.
             assert_eq!(
                 conn.query_row("SELECT booked_file_id FROM printer_jobs", [], |r| r
                     .get::<_, Option<i64>>(0))
                     .unwrap(),
-                None
+                if mode == "reset" { None } else { Some(active) }
             );
             assert_eq!(
                 conn.query_row("SELECT booked_spool_id FROM printer_jobs", [], |r| r
@@ -461,7 +473,7 @@ mod tests {
                 remove_folder_with_conn(&conn, &root.to_string())
             };
             assert!(result.is_err());
-            assert!(db::get_file(&conn, active).unwrap().is_some());
+            assert!(db::get_file(&conn, active).unwrap().is_some_and(|file| file.deleted_at.is_none()));
             assert_eq!(count(&conn, "folders"), 2);
         }
     }
@@ -489,7 +501,9 @@ mod tests {
             remove_files_with_conn(&conn, vec![active.to_string(), active.to_string()]).unwrap(),
             1
         );
-        assert!(db::get_file(&conn, active).unwrap().is_none());
+        // Only marked: the row is in the trash without a trash copy.
+        let removed = db::get_file(&conn, active).unwrap().unwrap();
+        assert!(removed.deleted_at.is_some() && removed.trash_path.is_none());
         assert!(db::get_file(&conn, trash).unwrap().is_some());
     }
 
@@ -499,8 +513,9 @@ mod tests {
         let summary = folder_summary_with_conn(&conn, &root.to_string()).unwrap();
         assert_eq!((summary.subfolder_count, summary.model_count), (1, 1));
         assert_eq!(summary.name, "root");
-        remove_folder_with_conn(&conn, &root.to_string()).unwrap();
-        assert!(db::get_file(&conn, active).unwrap().is_none());
+        let removed = remove_folder_with_conn(&conn, &root.to_string()).unwrap();
+        assert_eq!(removed.file_ids, vec![active.to_string()]);
+        assert!(db::get_file(&conn, active).unwrap().is_some_and(|file| file.deleted_at.is_some() && file.trash_path.is_none()));
         let file = db::get_file(&conn, trash).unwrap().unwrap();
         assert_eq!(file.folder_id, None);
         assert_eq!(file.path, "/catalog/child/b.stl");
@@ -525,7 +540,7 @@ mod tests {
                     .expected
             );
         }
-        assert!(db::get_file(&conn, active).unwrap().is_some());
+        assert!(db::get_file(&conn, active).unwrap().is_some_and(|file| file.deleted_at.is_none()));
     }
 
     #[test]
@@ -615,11 +630,12 @@ mod tests {
             })
             .collect();
         assert_eq!(remove_files_with_conn(&conn, ids).unwrap(), 250);
-        assert_eq!(file_count(&conn), 1, "only the trashed row remains");
+        assert_eq!(file_count(&conn), 252, "all rows stay (active ones are only marked)");
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM files WHERE deleted_at IS NULL", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
     }
 
     #[test]
-    fn file_removal_keeps_tags_and_drops_dependent_rows_with_the_file() {
+    fn file_removal_keeps_tags_and_the_data_of_the_row_it_only_marks() {
         let (conn, _root, _child, active, trash) = fixture();
         related_rows(&conn, active, trash);
         db::companions::insert_companion(
@@ -633,15 +649,11 @@ mod tests {
         )
         .unwrap();
         remove_files_with_conn(&conn, vec![active.to_string()]).unwrap();
-        assert_eq!(
-            count(&conn, "tags"),
-            1,
-            "unused tags are not cleaned up here"
-        );
-        assert_eq!(count(&conn, "companion_files"), 0);
-        // The trashed model's rows are untouched.
-        assert_eq!(count(&conn, "file_tags"), 1);
-        assert_eq!(file_count(&conn), 1);
+        assert_eq!(count(&conn, "tags"), 1);
+        assert_eq!(count(&conn, "companion_files"), 1, "the companion rows stay with the row");
+        // Both rows keep their tag links.
+        assert_eq!(count(&conn, "file_tags"), 2);
+        assert_eq!(file_count(&conn), 2);
     }
 }
 
@@ -650,7 +662,7 @@ mod companion_tests {
     use super::*;
 
     #[test]
-    fn removing_from_the_catalog_forgets_the_companion_rows_and_leaves_the_files() {
+    fn removing_from_the_catalog_keeps_the_companion_rows_with_the_marked_row_and_leaves_the_files() {
         let dir = unique_test_dir("catalog_remove_companions");
         let conn = db::connect_in_memory().unwrap();
         let model_path = dir.join("Foo.3mf");
@@ -673,14 +685,9 @@ mod companion_tests {
 
         remove_files_with_conn(&conn, vec![id.to_string()]).unwrap();
 
-        let rows: i64 = conn
-            .query_row("SELECT COUNT(*) FROM companion_files", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(rows, 0, "the rows go with the model entry");
-        assert!(
-            companion.is_file() && model_path.is_file(),
-            "nothing on disk is deleted"
-        );
+        let rows: i64 = conn.query_row("SELECT COUNT(*) FROM companion_files", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 1, "the rows stay with the model entry in the trash");
+        assert!(companion.is_file() && model_path.is_file(), "nothing on disk is deleted");
     }
 
     #[test]
@@ -698,25 +705,10 @@ mod companion_tests {
             let companion = dir.join("Foo_extras").join("pic.png");
             std::fs::create_dir(companion.parent().unwrap()).unwrap();
             std::fs::write(&companion, b"\x89PNG\r\n\x1a\n").unwrap();
-            db::companions::insert_companion(
-                &conn,
-                id,
-                "pic.png",
-                &companion.to_string_lossy(),
-                "image",
-                None,
-                "now",
-            )
-            .unwrap();
-            if mode == "folder" {
-                remove_folder_with_conn(&conn, &folder.to_string()).unwrap();
-            } else {
-                reset_with_conn(&conn).unwrap();
-            }
-            let rows: i64 = conn
-                .query_row("SELECT COUNT(*) FROM companion_files", [], |r| r.get(0))
-                .unwrap();
-            assert_eq!(rows, 0, "{mode}");
+            db::companions::insert_companion(&conn, id, "pic.png", &companion.to_string_lossy(), "image", None, "now").unwrap();
+            if mode == "folder" { remove_folder_with_conn(&conn, &folder.to_string()).unwrap(); } else { reset_with_conn(&conn).unwrap(); }
+            let rows: i64 = conn.query_row("SELECT COUNT(*) FROM companion_files", [], |r| r.get(0)).unwrap();
+            assert_eq!(rows, if mode == "folder" { 1 } else { 0 }, "{mode}");
             assert!(companion.is_file(), "{mode}");
         }
     }

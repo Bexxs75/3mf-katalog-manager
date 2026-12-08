@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
-import { showAfterPaint } from './startup';
+import { PAINT_FALLBACK_MS, showAfterPaint } from './startup';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
 let frames: FrameRequestCallback[];
 beforeEach(() => {
@@ -19,11 +19,36 @@ it('waits for two frames before the native show signal', () => {
   frames.shift()!(1);
   expect(invoke).toHaveBeenCalledExactlyOnceWith('frontend_ready');
 });
+it('shows after the timer when no frame ever runs, and only once', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    showAfterPaint('settings_window_ready');
+    vi.advanceTimersByTime(PAINT_FALLBACK_MS - 1);
+    expect(invoke).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('settings_window_ready');
+    frames.forEach((frame, index) => frame(index));
+    expect(invoke).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+it('does not signal twice when the frames win the race', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    showAfterPaint();
+    frames.shift()!(0);
+    frames.shift()!(1);
+    vi.advanceTimersByTime(PAINT_FALLBACK_MS * 2);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('frontend_ready');
+  } finally { vi.useRealTimers(); }
+});
 it('does not show an unmounted surface', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const cancel = showAfterPaint();
   cancel();
   frames.shift()!(0);
   frames.shift()!(1);
+  vi.advanceTimersByTime(1000);
+  vi.useRealTimers();
   expect(invoke).not.toHaveBeenCalled();
 });
 it('also waits for the local fonts before scheduling paint', async () => {

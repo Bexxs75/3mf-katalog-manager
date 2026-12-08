@@ -51,8 +51,8 @@ interface Props {
   failure?: AppError;
   /** Result of moving files (one or many), replaces the plain "from → to" line. */
   batch?: MoveBatchInfo;
-  /** Models were moved to the app trash; replaces the plain "from → to" line. */
-  trashed?: { count: number };
+  /** Models were moved to the app trash; replaces the plain "from → to" line. `removed`: only removed from the catalog. */
+  trashed?: { count: number; removed?: boolean };
   /** Result of an undo step. */
   undo?: UndoOutcome;
   /** Shows the "Undo" button; the undo itself is the caller's. */
@@ -93,7 +93,9 @@ export function MoveToast({ from, to, error = false, unexpected = false, failure
     return () => clearTimeout(timer);
   }, [from, to, error, failure, collection, blocked, batch, trashed, undo, duration, onDone]);
 
-  const reasonText = (reason?: string, failure?: AppError) => failure ? displayName(formatError(failure))
+  const reasonText = (reason?: string, failure?: AppError, restoring = false) => failure ? displayName(formatError(failure))
+    // Restoring reads the trash, so "missing on disk" would send the user to the wrong place.
+    : restoring && reason === 'source_missing' ? t('restoreReasonSourceMissing')
     : reason ? (REASONS[reason] ? t(REASONS[reason]) : reason) : t('moveReasonError');
   const withCount = (text: string, count: number) => formatCount({ one: text, other: text }, count);
   const fill = (text: string, values: Record<string, string>) =>
@@ -114,14 +116,17 @@ export function MoveToast({ from, to, error = false, unexpected = false, failure
     }
     if (batch.total > 1) names = `${batch.names.map(displayName).join(', ')}${batch.total > batch.names.length ? ', …' : ''}`;
   } else if (trashed) {
-    message = `${formatCount(t('trashFolderDone'), trashed.count)}.`;
+    message = `${formatCount(t(trashed.removed ? 'catalogRemovedDone' : 'trashFolderDone'), trashed.count)}.`;
   } else if (undo) {
     if (undo.kind === 'restore') {
       const done = undo.count ?? 0;
+      // "Restore all" is no undo: its notice must not say "Undo" either.
+      const partialKey = undo.fromTrashView ? 'restoreAllPartial' : 'undoRestorePartial';
+      const failedKey = undo.fromTrashView ? 'restoreAllFailed' : 'undoFailed';
       const parts = [undo.ok ? formatCount(t('undoDoneRestore'), done)
         : done > 0
-          ? fill(t('undoFilesPartial'), { done: String(done), total: String(undo.total ?? 0), reason: reasonText(undo.reason, undo.failure) })
-          : fill(t('undoFailed'), { reason: reasonText(undo.reason, undo.failure) })];
+          ? fill(t(partialKey), { done: String(done), total: String(undo.total ?? 0), reason: reasonText(undo.reason, undo.failure, true) })
+          : fill(t(failedKey), { reason: reasonText(undo.reason, undo.failure, true) })];
       // Said so nobody looks for the old name, or misses a picture that stayed behind.
       if (undo.renamed) parts.push(formatCount(t('undoRestoreRenamed'), undo.renamed));
       if (undo.companionsKept) parts.push(formatCount(t('undoRestoreCompanionsKept'), undo.companionsKept));

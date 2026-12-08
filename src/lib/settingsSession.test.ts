@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { captureSettingsBaseline, captureUiSettingsBaseline, matchesSettingsSearch, resetSettingsBaseline, settingBaseline, settingChanged } from './settingsSession';
+import { captureSettingsBaseline, captureUiSettingsBaseline, restartSettingsBaseline, matchesSettingsSearch, resetSettingsBaseline, importSettingsBaseline, settingBaseline, settingChanged } from './settingsSession';
+import { INITIAL_SORT } from './catalogFilters';
 import { uiSettings } from './uiSettings';
 const backend = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('./transport', () => backend);
@@ -58,4 +59,43 @@ it('compares the close action with the value read at startup, not with the defau
   expect(settingChanged('tray', settingBaseline('close'))).toBe(false);
   // Going back to the default is a change compared with the start of this session.
   expect(settingChanged('exit', settingBaseline('close'))).toBe(true);
+});
+it('takes the start values of the sort from the catalog start, and keeps an adopted baseline', () => {
+  resetSettingsBaseline();
+  captureUiSettingsBaseline();
+  expect(settingBaseline('sort')).toBe(INITIAL_SORT.sort);
+  expect(settingBaseline('direction')).toBe(INITIAL_SORT.sortDirection);
+  importSettingsBaseline([['sort', 'imported'], ['direction', 'desc']]);
+  captureUiSettingsBaseline();
+  expect(settingBaseline('sort')).toBe('imported');
+  expect(settingBaseline('direction')).toBe('desc');
+});
+it('restarts the baseline from the values in effect now, so a stored comfort density or English start at zero changes', async () => {
+  localStorage.setItem('3mf-katalog-density', 'compact');
+  localStorage.setItem('3mf-katalog-language', 'de');
+  backend.invoke.mockImplementation(async (command: string) => (command === 'get_auto_tagging' ? false : Promise.reject(new Error('x'))));
+  captureUiSettingsBaseline();
+  // An earlier settings window changed these; the app start values are now stale.
+  localStorage.setItem('3mf-katalog-density', 'comfort');
+  localStorage.setItem('3mf-katalog-language', 'en');
+  const early = vi.fn();
+  await restartSettingsBaseline({ sort: 'size', sortDirection: 'desc' }, early);
+  expect(early).toHaveBeenCalledTimes(1);
+  expect(settingChanged('comfort', settingBaseline('density'))).toBe(false);
+  expect(settingChanged('en', settingBaseline('language'))).toBe(false);
+  expect(settingChanged('size', settingBaseline('sort'))).toBe(false);
+  expect(settingChanged('desc', settingBaseline('direction'))).toBe(false);
+  expect(settingBaseline('autoTags')).toBe(false);
+  expect(settingChanged('compact', settingBaseline('density'))).toBe(true);
+});
+it('drops the late backend answers of an older session, so they cannot overwrite the new baseline', async () => {
+  const answers: ((value: unknown) => void)[] = [];
+  backend.invoke.mockImplementation((command: string) => (command === 'get_auto_tagging' ? new Promise(resolve => { answers.push(resolve); }) : Promise.reject(new Error('x'))));
+  const first = restartSettingsBaseline({ sort: 'name', sortDirection: 'asc' });
+  const second = restartSettingsBaseline({ sort: 'name', sortDirection: 'asc' });
+  answers[1](false); // the new session answers first: autoTags is false now
+  expect(await second).toBe(true);
+  answers[0](true); // the old session's delayed answer comes back last
+  expect(await first).toBe(false);
+  expect(settingBaseline('autoTags')).toBe(false);
 });

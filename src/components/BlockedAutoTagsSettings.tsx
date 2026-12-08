@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useOnSettingsRefresh } from '../hooks/SettingsRefreshContext';
 import { useLanguage, useT } from '../i18n/LanguageContext';
 import { tagLabel, otherTagNames } from '../lib/autoTags';
 import { toAppError, type AppError } from '../lib/errors';
@@ -33,6 +34,8 @@ export function BlockedAutoTagsSettings() {
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // The other window blocked or released a tag: read the list again in place.
+  useOnSettingsRefresh(() => { void load(); });
 
   useEffect(() => {
     if (focusIndex.current === null || tags === null) return;

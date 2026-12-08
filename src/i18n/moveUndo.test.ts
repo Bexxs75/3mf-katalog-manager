@@ -8,7 +8,7 @@ import type { Translations } from './types';
 const KEYS = [
   'moveBatchDone', 'moveBatchMoved', 'moveBatchNothing', 'moveBatchSkippedExists', 'moveBatchSkippedThere', 'moveBatchFailed',
   'moveReasonSourceMissing', 'moveReasonFolderMissing', 'moveReasonGone', 'moveReasonSensitive', 'moveReasonError',
-  'undoReasonNameExists', 'undoButton', 'undoDoneFiles', 'undoDoneFolderMove', 'undoDoneRename', 'undoFailed', 'undoFilesPartial',
+  'undoReasonNameExists', 'undoButton', 'undoDoneFiles', 'undoDoneFolderMove', 'undoDoneRename', 'undoFailed', 'undoFilesPartial', 'restoreAllPartial', 'restoreAllFailed',
   'dropHereMany', 'moveDialogTitle', 'moveDialogTreeLabel', 'moveDialogHint', 'moveDialogConfirm', 'moveDialogNoFolders',
   'moveBulkLabel', 'moveContextLabel', 'keyboardMove', 'keyboardUndo',
 ] as const satisfies readonly (keyof Translations)[];

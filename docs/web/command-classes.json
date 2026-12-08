@@ -141,6 +141,7 @@
     "list_bundles": "web",
     "list_collection_files": "web",
     "list_collections": "web",
+    "list_file_collections": "web",
     "list_companions": "web",
     "list_filament_spools": "web",
     "list_file_images": "web",
@@ -234,6 +235,7 @@
     "set_favorite": "web",
     "set_import_rename_enabled": "B",
     "set_license": "web",
+    "set_creator": "web",
     "set_linux_menu_enabled": "C",
     "set_print_status": "web",
     "set_print_technology": "B",
@@ -274,7 +276,14 @@
     "update_printer_details": "web",
     "set_printer_image": "web",
     "update_unit": "web",
-    "upload_custom_image": "B"
+    "upload_custom_image": "B",
+    "close_settings_window": "C",
+    "focus_main_window": "C",
+    "get_settings_window_prefs": "C",
+    "open_settings_window": "C",
+    "set_settings_window_prefs": "C",
+    "set_settings_window_title": "C",
+    "settings_window_ready": "C"
   },
   "routes": {
     "add_companion": "POST /api/companion-upload",

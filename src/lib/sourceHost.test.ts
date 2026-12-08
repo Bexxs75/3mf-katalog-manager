@@ -8,6 +8,13 @@ describe('sourceHost', () => {
   it('strips a leading www.', () => {
     expect(sourceHost('https://www.thingiverse.com/thing:1')).toBe('thingiverse.com');
   });
+  it('keeps www. when nothing else is left of the domain', () => {
+    expect(sourceHost('https://www.com/x')).toBe('www.com');
+    expect(sourceHost('https://WWW.Example.org/x')).toBe('example.org');
+  });
+  it('never shows credentials', () => {
+    expect(sourceHost('https://user:secret@www.example.org:8443/x')).toBe('example.org:8443');
+  });
   it('keeps the port', () => {
     expect(sourceHost('http://localhost:8080/x')).toBe('localhost:8080');
   });

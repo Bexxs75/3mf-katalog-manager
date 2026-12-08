@@ -1,6 +1,7 @@
 import { SettingRow } from './SettingsTools';
 import { SETTING_DEFAULTS } from '../lib/settingsSession';
 import { useEffect, useState } from 'react';
+import { useOnSettingsRefresh } from '../hooks/SettingsRefreshContext';
 import { useT } from '../i18n/LanguageContext';
 import * as api from '../lib/api/updater';
 import { CatalogActionDialog, catalogActionButton } from './CatalogActionDialog';
@@ -25,6 +26,8 @@ export function UpdateChannelControl({ disabled, onExport, onChanged, exportErro
   useEffect(() => {
     api.getUpdateChannel().then(setChannel).catch(e => setError(toAppError(e)));
   }, []);
+  // The other window changed the channel: read it again in place.
+  useOnSettingsRefresh(() => { api.getUpdateChannel().then(setChannel).catch(() => { /* what is shown stays */ }); });
   async function change(next: api.UpdateChannel) {
     setBusy(true);
     setError(null);

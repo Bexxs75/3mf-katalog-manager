@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import * as api from '../lib/api/printTechnology';
 import type { PrintTechnology } from '../lib/printTechnology';
+import { useSettingsChanged } from './useSettingsSync';
 
 interface PrintTechnologyValue {
   technology: PrintTechnology;
@@ -27,6 +28,13 @@ export function PrintTechnologyProvider({ children }: { children: ReactNode }) {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
+  // The settings window answers the same question; this window follows.
+  useSettingsChanged(change => {
+    if (change.kind !== 'backend' || change.command !== 'set_print_technology') return;
+    api.getPrintTechnology()
+      .then((s) => setState({ technology: s.value, asked: s.asked }))
+      .catch((e) => console.error('[print-technology] could not read the choice again:', e));
+  });
   const save = useCallback(async (value: PrintTechnology) => {
     const s = await api.setPrintTechnology(value);
     setState({ technology: s.value, asked: s.asked });

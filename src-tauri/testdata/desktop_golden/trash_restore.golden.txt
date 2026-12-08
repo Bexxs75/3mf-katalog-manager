@@ -36,8 +36,8 @@
   {
     "result": {
       "err": {
-        "expected": false,
-        "message": "<io error: not found>"
+        "expected": true,
+        "message": "trashFileMissing"
       }
     },
     "step": "restore with the trash file gone"
@@ -45,8 +45,8 @@
   {
     "result": {
       "err": {
-        "expected": false,
-        "message": "<io error: not found>"
+        "expected": true,
+        "message": "trashFileMissing"
       }
     },
     "step": "restore again (still marked as deleted)"

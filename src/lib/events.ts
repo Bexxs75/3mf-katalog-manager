@@ -1,4 +1,4 @@
-import { listen as tauriListen } from '@tauri-apps/api/event';
+import { listen as tauriListen, emit as tauriEmit } from '@tauri-apps/api/event';
 import type { EventCallback, UnlistenFn } from '@tauri-apps/api/event';
 import { getSnapshot, subscribe } from './webSession';
 export type { Event, UnlistenFn } from '@tauri-apps/api/event';
@@ -73,3 +73,12 @@ const webListen = (async (name: string, handler: Handler): Promise<UnlistenFn> =
 }) as unknown as typeof tauriListen;
 
 export const listen: typeof tauriListen = import.meta.env.VITE_TARGET === 'web' ? webListen : tauriListen;
+
+/**
+ * Sends an event to every window of the desktop app. The browser build has no second window, so there it does nothing.
+ * A function that looks the Tauri call up when it runs, not when the module loads.
+ */
+export async function emit(event: string, payload?: unknown): Promise<void> {
+  if (import.meta.env.VITE_TARGET === 'web') return;
+  await tauriEmit(event, payload);
+}

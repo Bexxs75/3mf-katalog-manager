@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { error as logError } from '../lib/logger';
+import { reportUiCrash } from '../lib/reportUiCrash';
 import { useT } from '../i18n/LanguageContext';
 import { resolveTheme } from '../hooks/useTheme';
 import { ReportProblemLink } from './ReportProblemLink';
@@ -20,8 +21,10 @@ export class ErrorBoundary extends Component<Props, { failed: boolean }> {
   componentDidCatch(error: Error, info: { componentStack?: string | null }) {
     const text = `${error.message}\n${error.stack ?? ''}\n${info.componentStack ?? ''}`;
     // The web build has no log file (logger.ts is a no-op there), so the browser console is the only place.
-    if (import.meta.env.VITE_TARGET === 'web') console.error(`[ErrorBoundary] ${text}`);
-    else logError(text).catch(() => {});
+    if (import.meta.env.VITE_TARGET === 'web') {
+      console.error(`[ErrorBoundary] ${text}`);
+      reportUiCrash(error);
+    } else logError(text).catch(() => {});
   }
 
   render() {

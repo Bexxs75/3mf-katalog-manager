@@ -3,7 +3,8 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import { clearUiSettingsError, getUiSettingsError, initializeUiSettings, isDesktopUiSettings, subscribeUiSettings } from '../lib/uiSettings';
 import { useT } from '../i18n/LanguageContext';
 
-export function UiSettingsGate({ children }: { children: ReactNode }) {
+/** `baseline` false: another window hands over the start values the "changed" marks compare against (the settings window). */
+export function UiSettingsGate({ children, baseline = true }: { children: ReactNode; baseline?: boolean }) {
   const [ready, setReady] = useState(() => { if (isDesktopUiSettings() || import.meta.env.VITE_TARGET === 'web') return false; captureUiSettingsBaseline(); return true; });
   useEffect(() => {
     let active = true;
@@ -11,7 +12,7 @@ export function UiSettingsGate({ children }: { children: ReactNode }) {
       captureUiSettingsBaseline();
       if (active) setReady(true);
       // Backend values load in the background; the dialog treats them as unknown until then.
-      if (isDesktopUiSettings() || import.meta.env.VITE_TARGET === 'web') void captureSettingsBaseline();
+      if (baseline && (isDesktopUiSettings() || import.meta.env.VITE_TARGET === 'web')) void captureSettingsBaseline();
     });
     return () => { active = false; };
   }, []);

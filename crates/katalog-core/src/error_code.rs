@@ -97,6 +97,8 @@ error_codes! {
     FileInTrash => "fileInTrash",
     /// params: path of the file.
     FileMissingOnDisk => "fileMissingOnDisk",
+    /// The model's file is no longer in the trash folder (restoring it alone is impossible).
+    TrashFileMissing => "trashFileMissing",
     /// params: number of files, limit.
     MoveTooManyFiles => "moveTooManyFiles",
     /// params: path of the existing target.

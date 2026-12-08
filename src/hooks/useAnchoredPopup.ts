@@ -13,8 +13,8 @@ export interface AnchoredPopupStyle {
   width: number;
 }
 
-function popupPosition(rect: DOMRect, minWidth: number): AnchoredPopupStyle {
-  const width = Math.min(Math.max(rect.width, minWidth), window.innerWidth - VIEWPORT_MARGIN * 2);
+function popupPosition(rect: DOMRect, minWidth: number, maxWidth: number): AnchoredPopupStyle {
+  const width = Math.min(Math.max(rect.width, minWidth), maxWidth, window.innerWidth - VIEWPORT_MARGIN * 2);
   let left = rect.left;
   if (left + width > window.innerWidth - VIEWPORT_MARGIN) {
     // Doesn't fit into the viewport on the right - align to the anchor's right
@@ -37,6 +37,7 @@ export function useAnchoredPopup<Anchor extends HTMLElement, Popup extends HTMLE
   onClose: () => void,
   minWidth: number,
   restoreFocus = true,
+  maxWidth = Infinity,
 ): { popupRef: RefObject<Popup | null>; style: AnchoredPopupStyle | null } {
   const popupRef = useRef<Popup>(null);
   const [style, setStyle] = useState<AnchoredPopupStyle | null>(null);
@@ -65,9 +66,9 @@ export function useAnchoredPopup<Anchor extends HTMLElement, Popup extends HTMLE
     if (!open) return;
     const anchor = anchorRef.current;
     if (!anchor) return;
-    setStyle(popupPosition(anchor.getBoundingClientRect(), minWidth));
+    setStyle(popupPosition(anchor.getBoundingClientRect(), minWidth, maxWidth));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, minWidth]);
+  }, [open, minWidth, maxWidth]);
 
   // After the first render with the position above, check the popup's
   // actual height and flip upward if there isn't enough room below

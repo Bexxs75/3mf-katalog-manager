@@ -15,10 +15,10 @@ type Action = 'rename' | 'move' | 'trash' | 'restore' | 'permanent' | 'empty';
 export { webFileNameParts };
 
 /** Web-only actions share one confirmation and never route through desktop handlers. */
-export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false, returnFocus, menuAction, menuLabel, menuClassName, menuShortcut, fileIds = [], names, hiddenCount = 0, name, trash = false, desktopTrash = false, empty = false, onDone, requestTrashConfirm = false, onConfirmationClosed, onTrashRequest }: {
+export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false, returnFocus, menuAction, menuLabel, menuClassName, menuShortcut, fileIds = [], names, hiddenCount = 0, name, trash = false, desktopTrash = false, keptOnDisk = false, empty = false, onDone, requestTrashConfirm = false, onConfirmationClosed, onTrashRequest }: {
   hideTrigger?: boolean; requestMoveConfirm?: boolean; returnFocus?: RefObject<HTMLButtonElement | null>;
   menuAction?: 'rename' | 'move' | 'trash'; menuLabel?: ReactNode; menuClassName?: string; menuShortcut?: string;
-  fileIds?: string[]; names?: string[]; hiddenCount?: number; name?: string; trash?: boolean; desktopTrash?: boolean; empty?: boolean; onDone?: () => void; requestTrashConfirm?: boolean; onConfirmationClosed?: () => void;
+  fileIds?: string[]; names?: string[]; hiddenCount?: number; name?: string; trash?: boolean; desktopTrash?: boolean; keptOnDisk?: boolean; empty?: boolean; onDone?: () => void; requestTrashConfirm?: boolean; onConfirmationClosed?: () => void;
   /** The caller decides how a trash request goes on (it may ask something first); it answers through `requestTrashConfirm`. */
   onTrashRequest?: () => void;
 }) {
@@ -34,7 +34,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
     rename: t('webFileRename'),
     trash: t('webFileTrash'),
     restore: t('webFileRestore'),
-    permanent: t('webFilePermanent'),
+    permanent: t(keptOnDisk ? 'webFileDropEntry' : 'webFilePermanent'),
     empty: t('webFileEmpty'),
     password: t('webFilePassword'),
     summary: t('webFileSummary'),
@@ -103,7 +103,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
     return () => { current = false; };
   }, [action]);
   if (import.meta.env.VITE_TARGET !== 'web' || (!allowed && !action)) return null;
-  const labels = { rename: t('renameLabel'), move: c.move, trash: c.trashLabel, restore: t('restoreLabel'), permanent: t('deletePermanentlyLabel'), empty: t('emptyTrashButton') };
+  const labels = { rename: t('renameLabel'), move: c.move, trash: c.trashLabel, restore: t('restoreLabel'), permanent: t(keptOnDisk ? 'trashDropEntryLabel' : 'deletePermanentlyLabel'), empty: t('emptyTrashButton') };
   // While a run is active, closing means "stop before the next file/block"; the request already sent is never aborted.
   const close = () => {
     if (submitting.current) { cancelRequested.current = true; setCancelling(true); return; }

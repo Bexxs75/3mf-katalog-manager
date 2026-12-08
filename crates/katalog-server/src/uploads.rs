@@ -225,29 +225,13 @@ pub(super) fn reconcile(config: &Config, runtime: Option<&Arc<Runtime>>) -> Resu
         return Ok(());
     };
     let conn = db::open_read_only(&config.db_path).map_err(|_| "upload_database")?;
-    let mut stmt = conn
-        .prepare("SELECT path,id,content_hash FROM files")
-        .map_err(|_| "upload_database")?;
-    let rows: Vec<(PathBuf, String, Option<String>)> = stmt
-        .query_map([], |r| {
-            Ok((
-                PathBuf::from(r.get::<_, String>(0)?),
-                r.get::<_, i64>(1)?.to_string(),
-                r.get(2)?,
-            ))
-        })
-        .map_err(|_| "upload_database")?
-        .collect::<Result<_, _>>()
-        .map_err(|_| "upload_database")?;
-    let ids = rows
-        .iter()
-        .map(|(p, id, _)| (p.clone(), id.clone()))
-        .collect();
-    let hashes = rows.into_iter().map(|(p, _, h)| (p, h)).collect();
-    runtime
-        .store
-        .reconcile_catalog(&ids, &hashes)
-        .map_err(|e| e.kind.to_owned())
+    // A model only removed from the catalog (no trash copy) no longer holds its upload: the upload is open again.
+    let mut stmt = conn.prepare("SELECT path,id,content_hash FROM files WHERE NOT (deleted_at IS NOT NULL AND trash_path IS NULL)").map_err(|_| "upload_database")?;
+    let rows: Vec<(PathBuf, String, Option<String>)> = stmt.query_map([], |r| Ok((PathBuf::from(r.get::<_,String>(0)?), r.get::<_,i64>(1)?.to_string(), r.get(2)?)))
+        .map_err(|_| "upload_database")?.collect::<Result<_,_>>().map_err(|_| "upload_database")?;
+    let ids = rows.iter().map(|(p,id,_)| (p.clone(),id.clone())).collect();
+    let hashes = rows.into_iter().map(|(p,_,h)| (p,h)).collect();
+    runtime.store.reconcile_catalog(&ids, &hashes).map_err(|e| e.kind.to_owned())
 }
 pub(super) fn authenticated(app: &App, s: &Session) -> bool {
     let mut data = app.data.lock().unwrap();
@@ -483,11 +467,19 @@ pub(super) async fn invoke(
                 Err(_) => return crate::barrier::maintenance(),
             };
             let copy = rt.clone();
+            let db_path = app.config.db_path.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let _catalog_guard = catalog_guard;
-                copy.store.discard(&arg.upload_id)
-            })
-            .await;
+                // A model that is active in the catalog owns the file: never unlink it.
+                copy.store.discard_unless(&arg.upload_id, |path| {
+                    let conn = db::open_read_only(&db_path).map_err(|_| StoreError::new(500, "upload_database"))?;
+                    conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM files WHERE path=?1 AND deleted_at IS NULL)",
+                        [path.to_string_lossy().as_ref()],
+                        |r| r.get::<_, bool>(0),
+                    ).map_err(|_| StoreError::new(500, "upload_database"))
+                })
+            }).await;
             rt.changed().await;
             match result {
                 Ok(Ok(())) => Json(json!({"ok":true})).into_response(),

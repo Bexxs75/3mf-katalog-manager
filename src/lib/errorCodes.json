@@ -38,6 +38,7 @@
     "catalogBaseDirProtected",
     "fileInTrash",
     "fileMissingOnDisk",
+    "trashFileMissing",
     "moveTooManyFiles",
     "fileTargetExists",
     "modelPathInvalid",

@@ -27,7 +27,7 @@ export function useBulkDeleteTick(count: number, resetKey: unknown) {
 /** The extra checkbox; renders nothing below the threshold. `label` names the action it confirms. */
 export function BulkDeleteTick({ count, ticked, onChange, disabled, label = 'bulkDeleteTickLabel' }: {
   count: number; ticked: boolean; onChange: (ticked: boolean) => void; disabled?: boolean;
-  label?: 'bulkDeleteTickLabel' | 'removeCatalogTickLabel';
+  label?: 'bulkDeleteTickLabel' | 'removeCatalogTickLabel' | 'removeCatalogTickLabelFinal';
 }) {
   const t = useT();
   const { language } = useLanguage();

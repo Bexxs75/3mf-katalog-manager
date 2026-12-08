@@ -421,39 +421,19 @@ mod write_adapter_tests {
     #[test]
     fn write_adapters_preserve_expected_flags_messages_and_partial_desktop_effects() {
         let mut c = db::connect_in_memory().unwrap();
-        let id = db::test_insert_minimal_file(&c, "/one", None).unwrap();
-        let e = CmdError::from(write::add_tag_with_conn(&c, id, &"😀".repeat(51)).unwrap_err());
-        assert!(e.expected);
-        assert_eq!(e.message, "tagNameTooLong");
-        assert_eq!(e.params, vec!["100".to_string()]);
-        let e = CmdError::from(
-            write::set_source_url(&c, id.to_string(), Some("file:///x".into())).unwrap_err(),
-        );
-        assert!(e.expected);
-        assert_eq!(e.message, "invalidSourceUrl");
-        let e = CmdError::from(
-            write::set_license(&mut c, vec![id.to_string()], Some("x".repeat(201))).unwrap_err(),
-        );
-        assert!(!e.expected);
-        assert_eq!(
-            e.message,
-            "Lizenz darf höchstens 200 Zeichen und keine Steuerzeichen enthalten"
-        );
-        let collection = write::create_collection(&c, "x".into()).unwrap();
-        let e = CmdError::from(
-            write::add_files_to_collection(
-                &c,
-                collection.id.clone(),
-                vec![id.to_string(), "bad".into()],
-            )
-            .unwrap_err(),
-        );
-        assert!(!e.expected);
-        assert_eq!(e.message, "invalid file id");
-        assert_eq!(
-            db::list_collection_file_ids(&c, collection.id.parse().unwrap()).unwrap(),
-            vec![id]
-        );
+        let id = db::test_insert_minimal_file(&c,"/one",None).unwrap();
+        let e = CmdError::from(write::add_tag_with_conn(&c,id,&"😀".repeat(51)).unwrap_err());
+        assert!(e.expected); assert_eq!(e.message,"tagNameTooLong"); assert_eq!(e.params,vec!["100".to_string()]);
+        let e = CmdError::from(write::set_source_url(&c,id.to_string(),Some("file:///x".into())).unwrap_err());
+        assert!(e.expected); assert_eq!(e.message,"invalidSourceUrl");
+        let e = CmdError::from(write::set_license(&mut c,vec![id.to_string()],Some("x".repeat(201))).unwrap_err());
+        assert!(!e.expected); assert_eq!(e.message,"Lizenz darf höchstens 200 Zeichen und keine Steuerzeichen enthalten");
+        let e = CmdError::from(write::set_creator(&mut c,vec![id.to_string()],Some("x".repeat(201))).unwrap_err());
+        assert!(e.expected); assert_eq!(e.message,"textTooLong"); assert_eq!(e.params,vec!["200".to_string()]);
+        let collection = write::create_collection(&c,"x".into()).unwrap();
+        let e = CmdError::from(write::add_files_to_collection(&c,collection.id.clone(),vec![id.to_string(),"bad".into()]).unwrap_err());
+        assert!(!e.expected); assert_eq!(e.message,"invalid file id");
+        assert_eq!(db::list_collection_file_ids(&c,collection.id.parse().unwrap()).unwrap(),vec![id]);
     }
 }
 

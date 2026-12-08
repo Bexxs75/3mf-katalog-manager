@@ -11,6 +11,7 @@ use super::model_xml::{
     parse_model_xml_reader, parse_model_xml_reader_with_preview, Object, ParsedModel,
     MAX_PREVIEW_TRIANGLES,
 };
+use super::paint::Dialect;
 
 const RELS_PATH: &str = "_rels/.rels";
 const MODEL_RELATIONSHIP_TYPE: &str =
@@ -259,6 +260,7 @@ fn read_package_inner<R: Read + Seek>(
         &mut total_unpacked,
         preview_cap,
         &mut mesh_remaining,
+        Dialect::default(),
     ) {
         Ok(model) => model,
         Err(
@@ -275,6 +277,7 @@ fn read_package_inner<R: Read + Seek>(
             &mut total_unpacked,
             preview_cap,
             &mut mesh_remaining,
+            Dialect::default(),
         ) {
             Ok(model) => model,
             Err(
@@ -288,6 +291,8 @@ fn read_package_inner<R: Read + Seek>(
         },
     };
 
+    // The part files rarely repeat the Application entry, so they follow the root.
+    let paint_dialect = root_model.metadata.get("Application").and_then(|a| Dialect::from_application(a)).unwrap_or_default();
     let mut referenced_models: HashMap<String, ParsedModel> = HashMap::new();
     let mut visited: HashSet<String> = HashSet::new();
     let mut queue: Vec<String> = referenced_paths(&root_model);
@@ -316,6 +321,7 @@ fn read_package_inner<R: Read + Seek>(
             &mut total_unpacked,
             preview_cap,
             &mut mesh_remaining,
+            paint_dialect,
         ) {
             Ok(model) => model,
             Err(
@@ -472,7 +478,7 @@ fn read_model_entry<R: Read + Seek>(
     preview: bool,
 ) -> Result<ParsedModel, ThreeMfError> {
     let cap = preview.then_some(MAX_PREVIEW_TRIANGLES);
-    read_model_entry_limited(archive, path, max, total, cap, &mut None)
+    read_model_entry_limited(archive, path, max, total, cap, &mut None, Dialect::default())
 }
 
 fn read_model_entry_limited<R: Read + Seek>(
@@ -482,6 +488,7 @@ fn read_model_entry_limited<R: Read + Seek>(
     total: &mut u64,
     preview_cap: Option<usize>,
     mesh_remaining: &mut Option<(usize, usize)>,
+    dialect: Dialect,
 ) -> Result<ParsedModel, ThreeMfError> {
     let preview = preview_cap.is_some();
     let file = archive.by_name(path)?;
@@ -495,13 +502,9 @@ fn read_model_entry_limited<R: Read + Seek>(
         exceeded_total: false,
     };
     let result = if let Some(limits) = mesh_remaining {
-        super::model_xml::parse_model_xml_reader_with_limits(
-            BufReader::new(&mut source),
-            *limits,
-            preview,
-        )
+        super::model_xml::parse_model_xml_reader_with_limits(BufReader::new(&mut source), *limits, preview, dialect)
     } else if preview {
-        parse_model_xml_reader_with_preview(BufReader::new(&mut source), preview_cap)
+        parse_model_xml_reader_with_preview(BufReader::new(&mut source), preview_cap, dialect)
     } else {
         parse_model_xml_reader(BufReader::new(&mut source))
     };

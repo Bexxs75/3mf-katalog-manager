@@ -98,10 +98,12 @@ it('waits for the upgrade notice, then news, then Linux; settings reopens curren
   fireEvent.click(screen.getByRole('button', { name: de.linuxMenuNotNow }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: de.settingsTitle }));
-  fireEvent.click(screen.getByRole('tab', { name: de.settingsTabInfo }));
-  const settings = screen.getByRole('complementary', { name: de.settingsTitle });
+  fireEvent.click(document.querySelector<HTMLElement>('[data-settings-nav-item="version"]')!);
+  const settings = screen.getByRole('dialog', { name: de.settingsTitle });
   fireEvent.click(within(settings).getByRole('button', { name: de.whatsNew }));
-  await onlyDialog(de.whatsNewTitle.replace('{version}', currentVersion));
+  // The settings are a dialog of their own; the notes open above them.
+  const whatsNew = await screen.findByRole('dialog', { name: de.whatsNewTitle.replace('{version}', currentVersion) });
+  expect(screen.getAllByRole('dialog')).toEqual([settings, whatsNew]);
 });
 it.each(['get_upgrade_notice', 'get_print_technology', 'get_linux_menu_status', 'answer_linux_menu_prompt', 'set_print_technology'])('releases failed startup step %s', async command => {
   fail = command; pending = [external];

@@ -93,6 +93,8 @@ export interface UndoOutcome {
   total?: number;
   /** Of `count`: back under a new name because the old one is taken (kind "restore"). */
   renamed?: number;
+  /** "Restore all" in the trash: the notice then speaks of restoring, not of undoing (kind "restore"). */
+  fromTrashView?: boolean;
   /** Companion files that stayed in the trash although their model came back (kind "restore"). */
   companionsKept?: number;
   /** Folder name for folder steps; for a rename the name before the undo. */
@@ -116,8 +118,8 @@ export interface MoveToastState {
   collection?: 'added' | 'already';
   blocked?: FolderMoveBlock;
   batch?: MoveBatchInfo;
-  /** Models were moved to the app trash; replaces the "from → to" line. */
-  trashed?: { count: number };
+  /** Models were moved to the app trash; replaces the "from → to" line. `removed`: they were only removed from the catalog (their files stay on disk). */
+  trashed?: { count: number; removed?: boolean };
   undo?: UndoOutcome;
   /** An undo step was recorded for this action, so the toast offers it. */
   canUndo?: boolean;

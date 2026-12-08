@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import { Header } from './Header';
 
@@ -112,4 +113,44 @@ it('offers news as a labelled fixed-width icon button without submitting a form'
   expect(button).toHaveClass('shrink-0', 'whitespace-nowrap', 'w-8', 'h-8');
   expect(button.textContent).toBe('');
   expect(button.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+});
+
+describe('subfolder switch', () => {
+  const base = { mainView: 'catalog' as const, view: 'grid' as const, sort: 'name' as const, sortDirection: 'asc' as const, onSortDirectionChange: vi.fn(), count: 17,
+    onViewChange: vi.fn(), onSortChange: vi.fn(), onImportFiles: vi.fn(), onImportFolder: vi.fn(), onImportFolderContents: vi.fn(), onCheckSourceFolders: vi.fn(),
+    allFoldersCollapsed: false, onToggleAllFolders: vi.fn() };
+  const show = (props: Partial<ComponentProps<typeof Header>> = {}) => render(<LanguageProvider><Header {...base} {...props} /></LanguageProvider>);
+
+  it('is absent without a chosen folder and in other main views', () => {
+    show();
+    expect(screen.queryByRole('switch', { name: 'Unterordner einbeziehen' })).toBeNull();
+  });
+  it('is a keyboard operable switch that reports and changes its state', () => {
+    const onChange = vi.fn();
+    show({ folderScope: { includeSubfolders: true, onChange, direct: 8, nested: 9 } });
+    const toggle = screen.getByRole('switch', { name: 'Unterordner einbeziehen' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(toggle.tagName).toBe('BUTTON');
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenCalledWith(false);
+  });
+  it('shows off as unchecked and offers to turn it on', () => {
+    const onChange = vi.fn();
+    show({ count: 8, folderScope: { includeSubfolders: false, onChange, direct: 8, nested: 0 } });
+    const toggle = screen.getByRole('switch', { name: 'Unterordner einbeziehen' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+  it('names the split when on and the hidden subfolders when off', () => {
+    const { unmount } = show({ folderScope: { includeSubfolders: true, onChange: vi.fn(), direct: 8, nested: 9 } });
+    expect(screen.getByText('17 Modelle · 8 direkt, 9 aus Unterordnern')).toBeVisible();
+    unmount();
+    show({ count: 8, folderScope: { includeSubfolders: false, onChange: vi.fn(), direct: 8, nested: 0 } });
+    expect(screen.getByText('8 Modelle · Unterordner ausgeblendet')).toBeVisible();
+  });
+  it('keeps the plain count when a folder has nothing from subfolders', () => {
+    show({ count: 5, folderScope: { includeSubfolders: true, onChange: vi.fn(), direct: 5, nested: 0 } });
+    expect(screen.getByText('5 Dateien')).toBeVisible();
+  });
 });

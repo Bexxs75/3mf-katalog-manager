@@ -8,7 +8,8 @@ export function sourceHost(url: string | null | undefined): string | null {
   try {
     const u = new URL(url);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    const host = u.host.replace(/^www\./i, '');
+    // Strip "www." only when a real domain remains ("www.com" stays as it is).
+    const host = u.host.replace(/^www\.(?=[^.]+\.)/i, '');
     return host || null;
   } catch {
     return null;

@@ -172,6 +172,9 @@ function SyncDialog({ scan, error, failedPaths, busy, onClose, onRetry, onApply 
   </div>, document.body);
 }
 
+const FRESH_MIN_MS = 6000;
+const FRESH_MAX_MS = 120000;
+
 export function CatalogDiskSync({ onApplied, onScanned, active = true }: { onApplied?: (result: DiskApplied) => Promise<unknown>; onScanned?: () => unknown; active?: boolean }) {
   const t = useT(); const count = useFormatCount(); const { language } = useLanguage();
   const { jobActive } = useImportLock();
@@ -184,7 +187,25 @@ export function CatalogDiskSync({ onApplied, onScanned, active = true }: { onApp
   const [toast, setToast] = useState<string | null>(null);
   const [fresh, setFresh] = useState<DiskApplied | null>(null);
   useEffect(() => { if (toast) { const timer = setTimeout(() => setToast(null), 5000); return () => clearTimeout(timer); } }, [toast]);
-  useEffect(() => { if (fresh) { const timer = setTimeout(() => setFresh(null), 6000); return () => clearTimeout(timer); } }, [fresh]);
+  // The highlight stays until the user clicks or presses a key (moving the mouse does not count), but at least FRESH_MIN_MS so it is seen, and at most FRESH_MAX_MS.
+  useEffect(() => {
+    if (!fresh) return undefined;
+    const started = Date.now();
+    let minTimer: ReturnType<typeof setTimeout> | undefined;
+    const dismiss = () => {
+      const wait = FRESH_MIN_MS - (Date.now() - started);
+      if (wait <= 0) setFresh(null);
+      else if (minTimer === undefined) minTimer = setTimeout(() => setFresh(null), wait);
+    };
+    const maxTimer = setTimeout(() => setFresh(null), FRESH_MAX_MS);
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('keydown', dismiss, true);
+    return () => {
+      clearTimeout(maxTimer); clearTimeout(minTimer);
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('keydown', dismiss, true);
+    };
+  }, [fresh]);
   const run = useCallback(async () => {
     if (running.current || jobActive) return;
     running.current = true; setBusy(true); setError(null); setScan(null); setToast(null); setFailedPaths([]);
@@ -216,9 +237,10 @@ export function CatalogDiskSync({ onApplied, onScanned, active = true }: { onApp
     try {
       const result = await applyCatalogDiskSync(scan, remove, picked);
       setScan(null);
+      // The ids are known now; the sheet matches by selector, so cards and folders light up as soon as the refreshed list shows them.
+      setFresh(result);
       try { await onApplied?.(result); }
       catch (e) { console.error('Catalog refresh after disk sync failed', e); }
-      setFresh(result);
       const failures = result.failedPaths;
       // Folders that were not compared are named in the result, so a skip is never silent.
       const skippedRoots = result.skippedRoots?.length ? `\n${t('diskSyncSkippedRoots')}\n${result.skippedRoots.map(p => displayName(p)).join('\n')}` : '';
@@ -246,8 +268,12 @@ export function CatalogDiskSync({ onApplied, onScanned, active = true }: { onApp
     return () => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== sheet); };
   }, [selectorKey]);
   return <>
-    {active && <button type="button" className={`${button} shrink-0 flex gap-2 items-center !py-1.5`} disabled={busy || jobActive} onClick={() => void run()} title={`${t('diskSyncLast')}: ${lastScan ? lastScan.toLocaleString(language) : t('diskSyncNever')} (F5)`}>
-      <Icon name="restore" size={16} className={busy ? 'motion-safe:animate-spin' : undefined} /><span className="max-[1279px]:sr-only">{t(busy ? 'diskSyncRunning' : 'diskSyncRefresh')}</span>
+    {active && <button type="button" className={`${button} shrink-0 flex gap-2 items-center whitespace-nowrap !py-1.5`} disabled={busy || jobActive} onClick={() => void run()} title={`${t('diskSyncLast')}: ${lastScan ? lastScan.toLocaleString(language) : t('diskSyncNever')} (F5)`}>
+      <Icon name="restore" size={16} className={busy ? 'motion-safe:animate-spin' : undefined} /><span className="inline-grid max-[1279px]:sr-only" data-disk-sync-label>
+        {/* Both labels share one cell, so the button keeps the width of the longer one in every language and the header does not jump. */}
+        <span className={`col-start-1 row-start-1 ${busy ? 'invisible' : ''}`} aria-hidden={busy || undefined}>{t('diskSyncRefresh')}</span>
+        <span className={`col-start-1 row-start-1 ${busy ? '' : 'invisible'}`} aria-hidden={!busy || undefined}>{t('diskSyncRunning')}</span>
+      </span>
     </button>}
     {(scan || error || failedPaths.length > 0) && <SyncDialog scan={scan} error={error} failedPaths={failedPaths} busy={busy} onClose={() => { setScan(null); setError(null); setFailedPaths([]); }} onRetry={() => void run()} onApply={(remove, picked) => void apply(remove, picked)} />}
     {toast && createPortal(<div role="status" className="whitespace-pre-wrap break-all max-w-[90vw] max-h-[50vh] overflow-auto fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-[var(--ink)] text-[var(--bg)] px-4 py-3 shadow-lg">{toast}</div>, document.body)}

@@ -142,6 +142,71 @@ describe('catalog disk sync', () => {
       Reflect.deleteProperty(document, 'adoptedStyleSheets');
     }
   });
+  it('keeps the highlight until a click or key press, but at least 6 s and at most 120 s, and sets it before the refresh ends', async () => {
+    const rules: string[] = [];
+    class FakeSheet { replaceSync(css: string) { rules.push(css); } }
+    vi.stubGlobal('CSSStyleSheet', FakeSheet);
+    Object.defineProperty(document, 'adoptedStyleSheets', { value: [], writable: true, configurable: true });
+    const sheets = () => document.adoptedStyleSheets.length;
+    const applied = { fileIds: ['7'], folderIds: [], failedPaths: [], removedCount: 0 };
+    const open = async (onApplied: () => Promise<unknown>) => {
+      vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce(applied);
+      const view = render(<LanguageProvider><CatalogDiskSync onApplied={onApplied} /></LanguageProvider>);
+      fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
+      await screen.findByRole('dialog');
+      await act(async () => {});
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      return view;
+    };
+    try {
+      // The refresh never finishes, yet the highlight is already there.
+      let view = await open(() => new Promise(() => {}));
+      expect(sheets()).toBe(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
+      expect(sheets()).toBe(1); // no interaction: stays beyond 6 s
+      fireEvent.mouseMove(document.body);
+      expect(sheets()).toBe(1); // moving the mouse does not count
+      fireEvent.pointerDown(document.body);
+      expect(sheets()).toBe(0);
+      view.unmount(); vi.useRealTimers();
+
+      // An early key press waits for the 6 s minimum.
+      view = await open(() => Promise.resolve());
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      fireEvent.keyDown(document, { key: 'ArrowDown' });
+      expect(sheets()).toBe(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+      expect(sheets()).toBe(0);
+      view.unmount(); vi.useRealTimers();
+
+      // Without any input it ends after 120 s.
+      view = await open(() => Promise.resolve());
+      await act(async () => { await vi.advanceTimersByTimeAsync(119000); });
+      expect(sheets()).toBe(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(sheets()).toBe(0);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(document, 'adoptedStyleSheets');
+    }
+  });
+  it.each([['de', de], ['en', en], ['es', es], ['fr', fr]] as const)('the sync button holds both labels in one cell so its width does not change while running (%s)', (language, dictionary) => {
+    localStorage.setItem('3mf-katalog-language', language);
+    render(<LanguageProvider><CatalogDiskSync /></LanguageProvider>);
+    const button = screen.getByRole('button', { name: dictionary.diskSyncRefresh });
+    expect(button.className).toContain('whitespace-nowrap');
+    const label = button.querySelector('[data-disk-sync-label]')!;
+    expect(label.className).toContain('inline-grid');
+    const [idle, running] = Array.from(label.children);
+    expect(idle).toHaveTextContent(dictionary.diskSyncRefresh);
+    expect(running).toHaveTextContent(dictionary.diskSyncRunning);
+    expect(running.className).toContain('invisible');
+    expect(running).toHaveAttribute('aria-hidden', 'true');
+  });
   it('keeps the success toast when refreshing after apply fails', async () => {
     vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce({ fileIds: ['7'], folderIds: [], failedPaths: [], removedCount: 0 });
     renderSync(vi.fn().mockRejectedValue(new Error('refresh failed')));

@@ -7,6 +7,9 @@ export function listCollections() {
 export function listCollectionFiles(collectionId: string) {
   return invoke<ModelFile[]>('list_collection_files', { collectionId });
 }
+export function listFileCollections(fileId: string) {
+  return invoke<Collection[]>('list_file_collections', { fileId });
+}
 export function createCollection(name: string) {
   return invoke<Collection>('create_collection', { name });
 }
