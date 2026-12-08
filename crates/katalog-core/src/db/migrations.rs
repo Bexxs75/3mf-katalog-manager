@@ -4712,3 +4712,145 @@ mod bed_geometry_tests {
             .is_err());
     }
 }
+
+/// Catalogs written before the printer steps (bed shape, photo, nozzle material) must reach the current
+/// schema with everything the app stored meanwhile: models only removed from the catalog (no trash copy),
+/// models in the trash, creators, collections, the remembered settings window size and printers with units.
+#[cfg(test)]
+mod older_catalog_tests {
+    use super::*;
+    use crate::db::settings_window::{self, SizeMode, WindowSize};
+
+    /// The last schema version without the printer steps.
+    const BEFORE_PRINTER_STEPS: i64 = AMS_3P_MIGRATION_VERSION - 2;
+
+    /// A current catalog taken back to that version: the tables and columns of the printer steps go.
+    fn older_catalog() -> Connection {
+        let conn = crate::db::connect_in_memory().unwrap();
+        conn.execute_batch(
+            "DROP TABLE printer_keep_outs;
+             ALTER TABLE printers DROP COLUMN bed_shape;
+             ALTER TABLE printers DROP COLUMN image;
+             ALTER TABLE printers DROP COLUMN nozzle_material;",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", BEFORE_PRINTER_STEPS)
+            .unwrap();
+        conn
+    }
+
+    #[test]
+    fn the_printer_steps_follow_directly_on_the_older_schema() {
+        // Both older lines end at the same version; the new steps must start right after it, one each.
+        assert_eq!(BEFORE_PRINTER_STEPS, AMS_3H_MIGRATION_VERSION + 1);
+        assert_eq!(
+            [
+                AMS_3P_MIGRATION_VERSION,
+                PRINTER_IMAGE_MIGRATION_VERSION,
+                NOZZLE_MATERIAL_MIGRATION_VERSION
+            ],
+            [
+                BEFORE_PRINTER_STEPS + 2,
+                BEFORE_PRINTER_STEPS + 3,
+                BEFORE_PRINTER_STEPS + 4
+            ]
+        );
+        assert_eq!(CURRENT_SCHEMA_VERSION, NOZZLE_MATERIAL_MIGRATION_VERSION);
+    }
+
+    #[test]
+    fn an_older_catalog_keeps_its_removed_models_settings_and_printers() {
+        let mut conn = older_catalog();
+        let folder =
+            crate::db::insert_folder_with_parent(&conn, "Teile", None, "/old/Teile").unwrap();
+        let kept = crate::db::test_insert_minimal_file(&conn, "/old/Teile/kept.3mf", Some(folder))
+            .unwrap();
+        let removed =
+            crate::db::test_insert_minimal_file(&conn, "/old/Teile/removed.3mf", Some(folder))
+                .unwrap();
+        let trashed =
+            crate::db::test_insert_minimal_file(&conn, "/old/Teile/trashed.3mf", Some(folder))
+                .unwrap();
+        crate::db::creators::set_creator(&mut conn, &[kept], Some("Studio Nord")).unwrap();
+        let collection =
+            crate::db::create_collection(&conn, "Werkstatt", "2026-12-01T00:00:00Z").unwrap();
+        crate::db::add_file_to_collection(&conn, collection, kept, 0).unwrap();
+        // Removed from the catalog only: marked deleted, the file stays where it is (no trash copy).
+        assert_eq!(
+            crate::catalog_removal::remove_files(&conn, &[removed]).unwrap(),
+            1
+        );
+        conn.execute(
+            "UPDATE files SET deleted_at = '2026-12-02T00:00:00Z', trash_path = '/trash/trashed.3mf' WHERE id = ?1",
+            [trashed],
+        )
+        .unwrap();
+        settings_window::set_mode(&conn, SizeMode::Always).unwrap();
+        assert!(settings_window::set_size(
+            &conn,
+            WindowSize {
+                width: 900,
+                height: 700
+            }
+        )
+        .unwrap());
+        let printer = crate::db::printers::insert_printer(&conn, "X1C").unwrap();
+        crate::db::printers::insert_unit(&conn, printer, "bambu_ams", "AMS", None).unwrap();
+
+        run_migrations(&mut conn).unwrap();
+
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, CURRENT_SCHEMA_VERSION);
+        let kept_row = crate::db::get_file(&conn, kept).unwrap().unwrap();
+        assert_eq!(kept_row.creator.as_deref(), Some("Studio Nord"));
+        assert!(kept_row.deleted_at.is_none());
+        let removed_row = crate::db::get_file(&conn, removed).unwrap().unwrap();
+        assert!(removed_row.deleted_at.is_some() && removed_row.trash_path.is_none());
+        let trashed_row = crate::db::get_file(&conn, trashed).unwrap().unwrap();
+        assert_eq!(
+            trashed_row.trash_path.as_deref(),
+            Some("/trash/trashed.3mf")
+        );
+        assert_eq!(crate::read::list_trash(&conn).unwrap().len(), 2);
+        let collections = crate::db::list_collections_of_file(&conn, kept).unwrap();
+        assert_eq!(
+            collections
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Werkstatt"]
+        );
+        let prefs = settings_window::get_prefs(&conn).unwrap();
+        assert_eq!(prefs.mode, SizeMode::Always);
+        assert_eq!(
+            prefs.size,
+            Some(WindowSize {
+                width: 900,
+                height: 700
+            })
+        );
+        let printers = crate::db::printers::list_printers(&conn).unwrap();
+        assert_eq!(printers.len(), 1);
+        assert_eq!(
+            (
+                printers[0].name.as_str(),
+                printers[0].bed_shape.as_str(),
+                printers[0].nozzle_material.as_str()
+            ),
+            ("X1C", "rect", "unknown")
+        );
+        assert!(printers[0].image.is_none() && printers[0].keep_outs.is_empty());
+        let units: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM material_units WHERE printer_id = ?1",
+                [printer],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(units, 1);
+        // The new unit kind of the printer steps is accepted afterwards.
+        crate::db::printers::insert_unit(&conn, printer, "bambu_ams_3p", "AMS 3P", None).unwrap();
+    }
+}
