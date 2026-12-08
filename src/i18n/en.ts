@@ -1005,6 +1005,7 @@ export const en: Translations = {
   resetSafeInventory: "Material Manager, printers and settings stay",
   resetSafeTrash: "The trash stays as it is",
   resetBackupTip: "Tip: A backup lets you restore everything.",
+  resetAutoBackupNote: "Before the catalog is emptied, the app saves a backup of it automatically. If that fails, nothing is reset. Restore it under Settings → Maintenance (“Restore catalog from backup …”).",
   resetBackupFirst: "Back up first …",
   resetBackupDone: "Backed up",
   resetConfirm: "Reset catalog",

@@ -46,6 +46,8 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- Settings window: Ctrl+W (Cmd+W on macOS) now closes it, like Esc. Which commands a window may call is now decided by an explicit list for every command of the app, and a window without a list may call none, so a command added later cannot become reachable from the settings window by accident.
+- "Reset catalog" now always saves a backup of the catalog first, whatever the front end did before, and empties nothing if that backup fails. The dialog says so and where to restore it.
 - Model splitter, colour layers: loose small colour pieces that stand only on a point or an edge are now marked for printing with supports, so OrcaSlicer no longer rejects the file with "empty first layer" (Bambu Studio showed only a warning). A support setting you made on the original object stays as it is.
 - Model splitter, colour layers: parts no longer lie over the plate border or on top of each other. They stay where the original stood when they fit, otherwise they move to free room on their plate, another plate or a new one; empty plates are left out.
 - Model splitter, paint: adding a filament now grows every per-filament list of a Bambu project. Bambu Studio's command line crashed on such files.
@@ -1113,6 +1115,8 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- Einstellungsfenster: Strg+W (Cmd+W auf macOS) schließt es jetzt, wie Esc. Welche Befehle ein Fenster aufrufen darf, steht jetzt für jeden Befehl der App in einer ausdrücklichen Liste, und ein Fenster ohne Liste darf keinen aufrufen, sodass ein später hinzugefügter Befehl nicht versehentlich aus dem Einstellungsfenster erreichbar wird.
+- „Katalog zurücksetzen“ legt jetzt immer zuerst eine Sicherung des Katalogs an, unabhängig davon, was die Oberfläche vorher getan hat, und leert nichts, wenn diese Sicherung scheitert. Der Dialog sagt das und nennt, wo man sie einspielt.
 - Modell-Splitter, Farbschichten: Lose kleine Farbteile, die nur auf einer Spitze oder Kante stehen, werden jetzt für den Druck mit Stützen markiert, sodass OrcaSlicer die Datei nicht mehr mit „empty first layer“ ablehnt (Bambu Studio zeigte nur eine Warnung). Eine Stützen-Einstellung, die du am Originalobjekt gesetzt hast, bleibt unverändert.
 - Modell-Splitter, Farbschichten: Teile liegen nicht mehr über dem Plattenrand oder ineinander. Sie bleiben, wo das Original stand, wenn sie dort passen, sonst rücken sie auf freien Platz ihrer Platte, einer anderen oder einer neuen; leere Platten entfallen.
 - Modell-Splitter, Bemalen: Ein neues Filament verlängert jetzt alle Filament-Listen eines Bambu-Projekts. Die Kommandozeile von Bambu Studio stürzte bei solchen Dateien ab.

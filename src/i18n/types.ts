@@ -1015,6 +1015,7 @@ export interface Translations {
   resetSafeInventory: string;
   resetSafeTrash: string;
   resetBackupTip: string;
+  resetAutoBackupNote: string;
   resetBackupFirst: string;
   resetBackupDone: string;
   resetConfirm: string;

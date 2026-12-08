@@ -1005,6 +1005,7 @@ export const es: Translations = {
   resetSafeInventory: "Material Manager, las impresoras y los ajustes se mantienen",
   resetSafeTrash: "La papelera permanece como está",
   resetBackupTip: "Consejo: Una copia de seguridad permite restaurarlo todo.",
+  resetAutoBackupNote: "Antes de vaciar el catálogo, la app crea una copia de seguridad automáticamente. Si falla, no se restablece nada. Para restaurarla: Ajustes → Mantenimiento («Restaurar el catálogo desde una copia de seguridad …»).",
   resetBackupFirst: "Crear una copia primero …",
   resetBackupDone: "Copia guardada",
   resetConfirm: "Restablecer catálogo",

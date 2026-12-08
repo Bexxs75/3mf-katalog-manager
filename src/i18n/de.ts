@@ -1005,6 +1005,7 @@ export const de: Translations = {
   resetSafeInventory: "Material Manager, Drucker und Einstellungen bleiben",
   resetSafeTrash: "Der Papierkorb bleibt, wie er ist",
   resetBackupTip: "Tipp: Mit einer Sicherung kannst du alles wiederherstellen.",
+  resetAutoBackupNote: "Bevor der Katalog geleert wird, legt die App automatisch eine Sicherung an. Schlägt das fehl, wird nichts zurückgesetzt. Einspielen unter Einstellungen → Wartung („Katalog aus Sicherung wiederherstellen …“).",
   resetBackupFirst: "Erst sichern …",
   resetBackupDone: "Gesichert",
   resetConfirm: "Katalog zurücksetzen",

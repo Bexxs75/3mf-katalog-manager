@@ -1005,6 +1005,7 @@ export const fr: Translations = {
   resetSafeInventory: "Material Manager, les imprimantes et les réglages restent",
   resetSafeTrash: "La corbeille reste telle quelle",
   resetBackupTip: "Conseil : Une sauvegarde permet de tout restaurer.",
+  resetAutoBackupNote: "Avant de vider le catalogue, l’app crée automatiquement une sauvegarde. Si cela échoue, rien n’est réinitialisé. Pour la restaurer : Paramètres → Maintenance (« Restaurer le catalogue depuis une sauvegarde … »).",
   resetBackupFirst: "Sauvegarder d’abord …",
   resetBackupDone: "Sauvegardé",
   resetConfirm: "Réinitialiser le catalogue",

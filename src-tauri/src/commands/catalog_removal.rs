@@ -106,6 +106,11 @@ fn backup_before_removal(
     if model_count < katalog_core::backup::REMOVAL_BACKUP_THRESHOLD {
         return Ok(None);
     }
+    write_removal_backup(conn, data_dir, model_count).map(Some)
+}
+
+/// The backup itself, whatever the size of the removal.
+fn write_removal_backup(conn: &Connection, data_dir: &Path, model_count: usize) -> CmdResult<String> {
     let written = katalog_core::ui_settings::backup(data_dir)
         .map_err(|code| RemovalBackupError::Failed(code.as_str().to_string()))
         .and_then(|settings| {
@@ -118,7 +123,7 @@ fn backup_before_removal(
     match written {
         Ok(path) => {
             log::info!(target: "backup", "Sicherung vor dem Entfernen von {}: {}", models_text(model_count as i64), path.display());
-            Ok(Some(path.to_string_lossy().into_owned()))
+            Ok(path.to_string_lossy().into_owned())
         }
         Err(error) => {
             log::error!(target: "backup", "Sicherung vor dem Entfernen fehlgeschlagen, nichts entfernt: {error}");
@@ -130,6 +135,20 @@ fn backup_before_removal(
             })
         }
     }
+}
+
+/// The catalog reset behind the backup step. Unlike a removal of models it always backs up, however small the
+/// catalog is: a reset also takes tags, collections, bundles and the catalog location, and it is final. The command
+/// does this itself, so it does not depend on what the front end did before.
+pub(super) fn reset_guarded(conn: &Connection, data_dir: &Path) -> CmdResult<CatalogRemovalCount> {
+    let model_count = conn
+        .query_row("SELECT COUNT(*) FROM files WHERE deleted_at IS NULL", [], |row| row.get::<_, i64>(0))
+        .map_err(katalog_core::db::error::DbError::from)?;
+    let backup_path = write_removal_backup(conn, data_dir, usize::try_from(model_count).unwrap_or(0))?;
+    Ok(CatalogRemovalCount {
+        backup_path: Some(backup_path),
+        ..reset_with_conn(conn)?
+    })
 }
 
 /// `remove_files_with_conn` behind the backup step.
@@ -221,8 +240,9 @@ pub async fn reset_catalog(app: tauri::AppHandle) -> CmdResult<CatalogRemovalCou
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let _catalog_share = state.import_jobs.gate.exclusive()?;
+        let data_dir = data_dir_of(&state)?;
         let conn = lock_db(&state)?;
-        let result = reset_with_conn(&conn)?;
+        let result = reset_guarded(&conn, &data_dir)?;
         app.state::<ApprovedTargets>().clear();
         app.state::<ApprovedCatalogParents>().clear();
         // Handles and approvals of the splitter belong to the catalog that is gone now.
@@ -816,6 +836,29 @@ mod backup_tests {
             (all, all),
             "the archive holds the catalog as it was before the removal"
         );
+    }
+
+    #[test]
+    fn a_reset_always_backs_the_catalog_up_first_and_names_the_archive() {
+        let w = World::new("reset_backup", 2);
+        let result = reset_guarded(&w.conn, &w.dir).unwrap();
+        assert_eq!(w.active(), 0);
+        let backups = w.backups();
+        assert_eq!(backups.len(), 1, "even a small catalog is backed up");
+        assert_eq!(result.backup_path.as_deref(), Some(&*backups[0].to_string_lossy()));
+        assert_eq!(w.archived(&backups[0]), (2, 2), "the archive holds the catalog as it was before the reset");
+    }
+
+    #[test]
+    fn a_reset_with_a_failed_backup_empties_nothing() {
+        let w = World::new("reset_backup_fails", 2);
+        std::fs::write(w.dir.join(db::BACKUP_DIR_NAME), b"in the way").unwrap();
+        let error = reset_guarded(&w.conn, &w.dir).unwrap_err();
+        assert_eq!(error.message, "removalBackupFailed");
+        assert!(error.expected);
+        assert_eq!(w.active(), 2, "no backup, no reset");
+        assert_eq!(w.conn.query_row("SELECT COUNT(*) FROM folders", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        assert_eq!(w.conn.query_row("SELECT COUNT(*) FROM tags", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     }
 
     #[test]

@@ -3,6 +3,7 @@ import { useImportLock } from '../hooks/ImportLockContext';
 import { useState } from 'react';
 import { invoke } from '../lib/transport';
 import { useT, useFormatCount } from '../i18n/LanguageContext';
+import { noteRemovalBackup } from '../lib/removalBackup';
 import { toAppError, type AppError } from '../lib/errors';
 import { ErrorText } from '../diagnostics/ErrorText';
 import { CatalogActionDialog, catalogActionBase, catalogActionButton } from './CatalogActionDialog';
@@ -27,6 +28,7 @@ export function CatalogResetSection({ modelCount, folderCount, onExport, onReset
         <li><Icon name="check" size={14} /> {t('resetSafeFiles')}</li><li><Icon name="check" size={14} /> {t('resetSafeInventory')}</li><li><Icon name="check" size={14} /> {t('resetSafeTrash')}</li>
       </ul>
       <p>{t('resetBackupTip')}</p>
+      <p>{t('resetAutoBackupNote')}</p>
       {(error ?? backupError) && <div role="alert"><ErrorText error={(error ?? backupError)!} /></div>}
       <div className="flex flex-wrap gap-2 justify-end">
         <button className={`${catalogActionButton} mr-auto`} disabled={saved || busy} onClick={async () => {
@@ -37,7 +39,7 @@ export function CatalogResetSection({ modelCount, folderCount, onExport, onReset
         <button data-initial-focus className={catalogActionButton} disabled={busy} onClick={() => setOpen(false)}>{t('cancel')}</button>
         <button className={`${catalogActionBase} hover:bg-[var(--panel-2)] hover:text-[var(--ink)] border-[var(--crit)] bg-[var(--crit)] text-white`} disabled={busy} {...lockProps} onClick={async () => {
           setBusy(true); setError(null);
-          try { await invoke('reset_catalog'); setOpen(false); onReset(); }
+          try { noteRemovalBackup(await invoke('reset_catalog')); setOpen(false); onReset(); }
           catch (e) { setError(toAppError(e)); }
           finally { setBusy(false); }
         }}>{t('resetConfirm')}</button>
