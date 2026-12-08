@@ -37,7 +37,7 @@ RUN collect-occt-runtime.sh /w/src-tauri/target/release/katalog-server /occt
 
 # debian-slim instead of distroless: the OCCT libraries need X11/fontconfig/FreeImage from apt
 # (the STEP translator links the visualisation toolkit even though nothing is drawn).
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 LABEL org.opencontainers.image.title="3MF Katalog Manager (web)" \
       org.opencontainers.image.licenses="MIT AND LGPL-2.1-only WITH OCCT-exception-1.0" \
       org.opencontainers.image.source="https://github.com/Bexxs75/3mf-katalog-manager"
