@@ -5,6 +5,339 @@ export const currentVersion = version;
 export interface ReleaseGroups { new: string[]; improved: string[]; fixed: string[] }
 export interface ReleaseNote { date: string; notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups } }
 export const releaseNotes: Record<string, ReleaseNote> = {
+  "0.20.0": {
+    "date": "2026-12-08",
+    "notes": {
+      "en": {
+        "new": [
+          "Settings: an overview on the left with search and a mark for changed settings, and on the desktop a window of its own that stays open next to the catalog.",
+          "Remove from catalog can be undone: the entries go to the trash for 7 days (the files on disk stay untouched), and the trash marks them.",
+          "Fusion (.f3d) files can be kept as companion files, also in the web version.",
+          "The detail view lists the collections a model is in; in the list view every folder section has a box in the header row that selects all its models.",
+          "Several bundles can be moved at once from the bundle card's right-click menu, which also adds to a collection and sets a license.",
+          "The creator can be set and changed by hand (detail page, selection bar, right-click menu, bundles) and filtered.",
+          "3D view: the model color is selectable (file colors, uniform gray or a custom color).",
+          "A new switch \"Include subfolders\" decides whether a folder shows the models of its subfolders."
+        ],
+        "improved": [
+          "Web: large models are no longer rejected on import (higher default limits), and a bulk action on a large selection waits and retries instead of reporting models as failed.",
+          "Several clearer messages and four-language texts for the trash and the web server."
+        ],
+        "fixed": [
+          "Rename no longer overwrites a file or folder that appears at the target name meanwhile.",
+          "Settings window: the change counter starts at 0 on every opening, the title follows the language, and sizes and positions behave correctly on narrow windows and on Windows and macOS.",
+          "Printer sync (Moonraker): a print that ran longer than 48 hours before connecting is taken over after it ends.",
+          "Right-click menu: the \"Move to trash?\" question no longer cuts off its buttons in English, Spanish and French.",
+          "Disk sync: the highlight of new files appears at once and the button keeps its width while running.",
+          "Settings: the main window and the settings window share one update check, and switching the update channel no longer leaves a download of the old channel ready to install; changes made in both windows at once are applied in order.",
+          "The settings window opens centered over the main window on every system, and a remembered size that does not fit the screen is replaced by the standard size.",
+          "Creator filter: long names are shortened with a tooltip; side panel in Comfort density: action buttons sit in rows and leave more height to the content.",
+          "Web: removing a whole folder from the catalog can now be undone too, and importing a single model from a removed folder again restores its folders.",
+          "The detail page asks before a click on a collection drops unsaved changes."
+        ]
+      },
+      "de": {
+        "new": [
+          "Einstellungen: Übersicht links mit Suche und Markierung geänderter Einstellungen, am Desktop in einem eigenen Fenster, das neben dem Katalog offen bleibt.",
+          "„Aus dem Katalog entfernen“ lässt sich rückgängig machen: Die Einträge liegen 7 Tage im Papierkorb (die Dateien auf der Festplatte bleiben unberührt), der Papierkorb kennzeichnet sie.",
+          "Fusion-Dateien (.f3d) lassen sich als Begleitdateien aufbewahren, auch in der Web-Version.",
+          "Die Detailansicht listet die Sammlungen eines Modells; in der Listenansicht hat jeder Ordnerabschnitt ein Kästchen in der Kopfzeile, das alle seine Modelle auswählt.",
+          "Das Rechtsklickmenü einer Bündelkarte verschiebt mehrere Bündel auf einmal, fügt zu einer Sammlung hinzu und setzt eine Lizenz.",
+          "Der Ersteller lässt sich von Hand setzen und ändern (Detailseite, Auswahlleiste, Rechtsklickmenü, Bündel) und filtern.",
+          "3D-Ansicht: Die Modellfarbe ist wählbar (Dateifarben, einheitliches Grau oder eigene Farbe).",
+          "Ein neuer Schalter „Unterordner einbeziehen“ bestimmt, ob ein Ordner die Modelle seiner Unterordner zeigt."
+        ],
+        "improved": [
+          "Web: Große Modelle werden beim Import nicht mehr abgelehnt (höhere Standardgrenzen), und eine Sammelaktion auf einer großen Auswahl wartet und versucht es erneut, statt Modelle als fehlgeschlagen zu melden.",
+          "Mehrere verständlichere Meldungen und viersprachige Texte für Papierkorb und Web-Server."
+        ],
+        "fixed": [
+          "Umbenennen überschreibt keine Datei und keinen Ordner mehr, der in der Zwischenzeit unter dem Zielnamen auftaucht.",
+          "Einstellungsfenster: Der Änderungszähler beginnt bei jedem Öffnen bei 0, der Titel folgt der Sprache, Größe und Lage stimmen in schmalen Fenstern sowie unter Windows und macOS.",
+          "Druckersynchronisation (Moonraker): Ein Druck, der vor der Verbindung länger als 48 Stunden lief, wird nach seinem Ende übernommen.",
+          "Rechtsklickmenü: Die Rückfrage „In den Papierkorb verschieben?“ schneidet ihre Schaltflächen auf Englisch, Spanisch und Französisch nicht mehr ab.",
+          "Abgleich mit der Festplatte: Die Hervorhebung neuer Dateien erscheint sofort, und die Schaltfläche behält beim Lauf ihre Breite.",
+          "Einstellungen: Hauptfenster und Einstellungsfenster teilen sich eine Aktualisierungsprüfung, und ein Kanalwechsel lässt keinen Download des alten Kanals mehr zur Installation stehen; Änderungen in beiden Fenstern gleichzeitig werden geordnet übernommen.",
+          "Das Einstellungsfenster öffnet auf jedem System über dem Hauptfenster zentriert, und eine gemerkte Größe, die nicht auf den Bildschirm passt, wird durch die Standardgröße ersetzt.",
+          "Ersteller-Filter: Lange Namen werden mit Tooltip gekürzt; Seitenpanel in der Dichte „Komfort“: Die Aktionsknöpfe stehen in Reihen und lassen dem Inhalt mehr Höhe.",
+          "Web: Auch das Entfernen eines ganzen Ordners aus dem Katalog lässt sich jetzt rückgängig machen, und der einzelne erneute Import eines Modells aus einem entfernten Ordner stellt dessen Ordner wieder her.",
+          "Die Detailseite fragt nach, bevor ein Klick auf eine Sammlung ungespeicherte Änderungen verwirft."
+        ]
+      },
+      "es": {
+        "new": [
+          "Ajustes: resumen a la izquierda con búsqueda y marca de los ajustes cambiados; en el escritorio, en una ventana propia que permanece abierta junto al catálogo.",
+          "«Quitar del catálogo» se puede deshacer: las entradas pasan 7 días en la papelera (los archivos del disco no se tocan) y la papelera las señala.",
+          "Los archivos de Fusion (.f3d) se pueden guardar como archivos asociados, también en la versión web.",
+          "La vista de detalle lista las colecciones de un modelo; en la vista de lista, cada sección de carpeta tiene una casilla en la cabecera que selecciona todos sus modelos.",
+          "El menú contextual de una tarjeta de paquete mueve varios paquetes a la vez, añade a una colección y asigna una licencia.",
+          "El creador se puede fijar y cambiar a mano (página de detalle, barra de selección, menú contextual, paquetes) y filtrar.",
+          "Vista 3D: el color del modelo es seleccionable (colores del archivo, gris uniforme o color propio).",
+          "Un nuevo interruptor «Incluir subcarpetas» decide si una carpeta muestra los modelos de sus subcarpetas."
+        ],
+        "improved": [
+          "Web: los modelos grandes ya no se rechazan al importar (límites predeterminados más altos), y una acción masiva sobre una selección grande espera y reintenta en lugar de notificar fallos.",
+          "Varios mensajes más claros y textos en cuatro idiomas para la papelera y el servidor web."
+        ],
+        "fixed": [
+          "Renombrar ya no sobrescribe un archivo o carpeta que aparece con el nombre de destino durante la operación.",
+          "Ventana de ajustes: el contador de cambios empieza en 0 en cada apertura, el título sigue el idioma, y tamaño y posición se comportan bien en ventanas estrechas y en Windows y macOS.",
+          "Sincronización de impresora (Moonraker): una impresión que duró más de 48 horas antes de conectar se incorpora al terminar.",
+          "Menú contextual: la pregunta «¿Mover a la papelera?» ya no corta sus botones en inglés, español y francés.",
+          "Comparación con el disco: el resaltado de archivos nuevos aparece al instante y el botón mantiene su anchura durante la ejecución.",
+          "Ajustes: la ventana principal y la de ajustes comparten una comprobación de actualizaciones, y cambiar de canal ya no deja lista para instalar una descarga del canal anterior; los cambios hechos a la vez en ambas ventanas se aplican en orden.",
+          "La ventana de ajustes se abre centrada sobre la ventana principal en cualquier sistema, y un tamaño recordado que no cabe en la pantalla se sustituye por el tamaño estándar.",
+          "Filtro de creador: los nombres largos se acortan con una descripción emergente; panel lateral en densidad Cómoda: los botones de acción van en filas y dejan más altura al contenido.",
+          "Web: quitar del catálogo una carpeta entera también se puede deshacer, y al importar de nuevo un modelo suelto de una carpeta quitada se restauran sus carpetas.",
+          "La página de detalle pregunta antes de que un clic en una colección descarte cambios sin guardar."
+        ]
+      },
+      "fr": {
+        "new": [
+          "Réglages : aperçu à gauche avec recherche et marque des réglages modifiés ; sur le poste de travail, dans une fenêtre propre qui reste ouverte à côté du catalogue.",
+          "« Retirer du catalogue » peut être annulé : les entrées passent 7 jours dans la corbeille (les fichiers sur le disque ne sont pas touchés) et la corbeille les signale.",
+          "Les fichiers Fusion (.f3d) peuvent être conservés comme fichiers associés, aussi dans la version web.",
+          "La vue détaillée liste les collections d’un modèle ; dans la vue liste, chaque section de dossier a une case dans l’en-tête qui sélectionne tous ses modèles.",
+          "Le menu contextuel d’une carte de lot déplace plusieurs lots à la fois, ajoute à une collection et définit une licence.",
+          "Le créateur peut être défini et modifié à la main (page de détail, barre de sélection, menu contextuel, lots) et filtré.",
+          "Vue 3D : la couleur du modèle est au choix (couleurs du fichier, gris uniforme ou couleur personnalisée).",
+          "Un nouvel interrupteur « Inclure les sous-dossiers » décide si un dossier affiche les modèles de ses sous-dossiers."
+        ],
+        "improved": [
+          "Web : les gros modèles ne sont plus refusés à l’import (limites par défaut plus élevées), et une action groupée sur une grande sélection attend et réessaie au lieu de signaler des échecs.",
+          "Plusieurs messages plus clairs et des textes en quatre langues pour la corbeille et le serveur web."
+        ],
+        "fixed": [
+          "Renommer n’écrase plus un fichier ou un dossier qui apparaît sous le nom cible entre-temps.",
+          "Fenêtre des réglages : le compteur de modifications repart de 0 à chaque ouverture, le titre suit la langue, et la taille et la position se comportent correctement sur les fenêtres étroites et sous Windows et macOS.",
+          "Synchronisation d’imprimante (Moonraker) : une impression qui a duré plus de 48 heures avant la connexion est reprise à sa fin.",
+          "Menu contextuel : la question « Déplacer vers la corbeille ? » ne coupe plus ses boutons en anglais, espagnol et français.",
+          "Comparaison avec le disque : la mise en évidence des nouveaux fichiers apparaît aussitôt et le bouton garde sa largeur pendant l’exécution.",
+          "Réglages : la fenêtre principale et celle des réglages partagent une seule vérification des mises à jour, et changer de canal ne laisse plus un téléchargement de l’ancien canal prêt à installer ; les modifications faites en même temps dans les deux fenêtres sont appliquées dans l’ordre.",
+          "La fenêtre des réglages s’ouvre centrée sur la fenêtre principale sur tous les systèmes, et une taille mémorisée qui ne tient pas à l’écran est remplacée par la taille standard.",
+          "Filtre créateur : les noms longs sont raccourcis avec une info-bulle ; panneau latéral en densité Confort : les boutons d’action sont en rangées et laissent plus de hauteur au contenu.",
+          "Web : retirer un dossier entier du catalogue peut aussi être annulé, et réimporter seul un modèle d’un dossier retiré rétablit ses dossiers.",
+          "La page de détail demande confirmation avant qu’un clic sur une collection ne perde des modifications non enregistrées."
+        ]
+      }
+    }
+  },
+  "0.19.4": {
+    "date": "2026-11-29",
+    "notes": {
+      "en": {
+        "new": [],
+        "improved": [
+          "Trash: after \"Restore all\", entries that could not be restored are listed with the reason (with a pointer to \"Delete permanently\").",
+          "The folder trash dialog says the model count includes the models in subfolders."
+        ],
+        "fixed": [
+          "After \"Move to …\" or dropping on a folder, the moved models no longer stay selected."
+        ]
+      },
+      "de": {
+        "new": [],
+        "improved": [
+          "Papierkorb: Nach „Alle wiederherstellen“ werden nicht wiederherstellbare Einträge mit Grund aufgelistet (Hinweis auf „Endgültig löschen“).",
+          "Der Ordner-Papierkorb-Dialog nennt, dass die Modellzahl die Modelle in Unterordnern einschließt."
+        ],
+        "fixed": [
+          "Nach „Verschieben nach …“ oder dem Ablegen auf einem Ordner bleiben die verschobenen Modelle nicht mehr ausgewählt."
+        ]
+      },
+      "es": {
+        "new": [],
+        "improved": [
+          "Papelera: tras «Restaurar todo», las entradas que no se pudieron restaurar se listan con el motivo (con referencia a «Eliminar definitivamente»).",
+          "El diálogo de la papelera de carpeta indica que el número de modelos incluye los de las subcarpetas."
+        ],
+        "fixed": [
+          "Tras «Mover a …» o soltar sobre una carpeta, los modelos movidos ya no siguen seleccionados."
+        ]
+      },
+      "fr": {
+        "new": [],
+        "improved": [
+          "Corbeille : après « Tout restaurer », les entrées non restaurables sont listées avec le motif (avec renvoi à « Supprimer définitivement »).",
+          "La boîte de dialogue de la corbeille de dossier indique que le nombre de modèles inclut ceux des sous-dossiers."
+        ],
+        "fixed": [
+          "Après « Déplacer vers … » ou un dépôt sur un dossier, les modèles déplacés ne restent plus sélectionnés."
+        ]
+      }
+    }
+  },
+  "0.19.3": {
+    "date": "2026-11-29",
+    "notes": {
+      "en": {
+        "new": [],
+        "improved": [
+          "Web: an upload rejected for exceeding a server limit now says so, and the server log records why a file was rejected."
+        ],
+        "fixed": [
+          "After \"Compare with disk\", the highlight of newly found files and folders works again.",
+          "The trash question in the context menu uses the singular for one model."
+        ]
+      },
+      "de": {
+        "new": [],
+        "improved": [
+          "Web: Ein Upload, der ein Serverlimit überschreitet, wird jetzt so benannt, und das Serverlog hält fest, warum eine Datei abgelehnt wurde."
+        ],
+        "fixed": [
+          "Nach „Mit Festplatte abgleichen“ funktioniert die Hervorhebung neu gefundener Dateien und Ordner wieder.",
+          "Die Papierkorb-Frage im Kontextmenü verwendet bei einem Modell die Einzahl."
+        ]
+      },
+      "es": {
+        "new": [],
+        "improved": [
+          "Web: una subida rechazada por superar un límite del servidor ahora lo indica, y el registro del servidor anota por qué se rechazó un archivo."
+        ],
+        "fixed": [
+          "Tras «Sincronizar con el disco», vuelve a funcionar el resaltado de los archivos y carpetas nuevos.",
+          "La pregunta de la papelera en el menú contextual usa el singular para un modelo."
+        ]
+      },
+      "fr": {
+        "new": [],
+        "improved": [
+          "Web : un envoi refusé parce qu'il dépasse une limite du serveur le dit désormais, et le journal du serveur indique pourquoi un fichier a été refusé."
+        ],
+        "fixed": [
+          "Après « Synchroniser avec le disque », la mise en évidence des fichiers et dossiers nouveaux fonctionne de nouveau.",
+          "La question de la corbeille dans le menu contextuel utilise le singulier pour un modèle."
+        ]
+      }
+    }
+  },
+  "0.19.2": {
+    "date": "2026-11-28",
+    "notes": {
+      "en": {
+        "new": [
+          "Web server (Docker): KATALOG_TRUSTED_PROXIES now accepts host names such as a Compose service name; the server warns about loopback entries and unresolvable names.",
+          "Web: if the interface crashes, the error text is now written to the browser console (F12)."
+        ],
+        "improved": [
+          "The tick box from 20 models on now also applies to the trash in the context menu, the folder trash dialog and the web trash.",
+          "If the catalog is too large for the automatic backup before \"Remove from catalog\", nothing is removed and a notice explains why."
+        ],
+        "fixed": [
+          "The clean-up of automatic removal backups deletes only the files it created itself, never other ZIP files in the folder.",
+          "The context menu's trash dialog now respects the lock during an import."
+        ]
+      },
+      "de": {
+        "new": [
+          "Webserver (Docker): KATALOG_TRUSTED_PROXIES nimmt jetzt Hostnamen an, etwa einen Compose-Dienstnamen; der Server warnt vor Loopback-Einträgen und nicht auflösbaren Namen.",
+          "Web: Stürzt die Oberfläche ab, steht der Fehlertext jetzt in der Browser-Konsole (F12)."
+        ],
+        "improved": [
+          "Das Häkchen ab 20 Modellen gilt jetzt auch im Papierkorb des Kontextmenüs, im Ordner-Papierkorb-Dialog und im Web-Papierkorb.",
+          "Ist der Katalog für die automatische Sicherung vor „Aus Katalog entfernen“ zu groß, wird nichts entfernt, und eine Meldung erklärt es."
+        ],
+        "fixed": [
+          "Die Aufräumregel für die automatischen Sicherungen vor dem Entfernen löscht nur die selbst erzeugten Dateien, nie andere ZIP-Dateien im Ordner.",
+          "Der Papierkorb-Dialog des Kontextmenüs beachtet jetzt die Sperre während eines Imports."
+        ]
+      },
+      "es": {
+        "new": [
+          "Servidor web (Docker): KATALOG_TRUSTED_PROXIES acepta ahora nombres de host, por ejemplo el nombre de un servicio de Compose; el servidor avisa de entradas de loopback y de nombres que no se pueden resolver.",
+          "Web: si la interfaz falla, el texto del error se escribe ahora en la consola del navegador (F12)."
+        ],
+        "improved": [
+          "La casilla a partir de 20 modelos se aplica ahora también a la papelera del menú contextual, al diálogo de papelera de carpeta y a la papelera web.",
+          "Si el catálogo es demasiado grande para la copia de seguridad automática antes de «Quitar del catálogo», no se quita nada y un aviso lo explica."
+        ],
+        "fixed": [
+          "La limpieza de las copias de seguridad automáticas antes de quitar solo borra los archivos que ella misma creó, nunca otros archivos ZIP de la carpeta.",
+          "El diálogo de papelera del menú contextual respeta ahora el bloqueo durante una importación."
+        ]
+      },
+      "fr": {
+        "new": [
+          "Serveur web (Docker) : KATALOG_TRUSTED_PROXIES accepte désormais des noms d'hôte, par exemple un nom de service Compose ; le serveur signale les entrées de bouclage et les noms non résolubles.",
+          "Web : si l'interface plante, le texte de l'erreur est désormais écrit dans la console du navigateur (F12)."
+        ],
+        "improved": [
+          "La case à cocher à partir de 20 modèles s'applique désormais aussi à la corbeille du menu contextuel, à la boîte de dialogue de corbeille de dossier et à la corbeille web.",
+          "Si le catalogue est trop volumineux pour la sauvegarde automatique avant « Retirer du catalogue », rien n'est retiré et un avis l'explique."
+        ],
+        "fixed": [
+          "Le nettoyage des sauvegardes automatiques avant retrait ne supprime que les fichiers qu'il a créés lui-même, jamais d'autres fichiers ZIP du dossier.",
+          "La boîte de dialogue de corbeille du menu contextuel respecte désormais le verrou pendant un import."
+        ]
+      }
+    }
+  },
+  "0.19.1": {
+    "date": "2026-11-28",
+    "notes": {
+      "en": {
+        "new": [
+          "Moving models to the trash can be undone: the notice offers \"Undo\", and Ctrl+Z does the same; the trash has \"Restore all\".",
+          "Before \"Remove from catalog\" removes 20 or more models, the desktop app backs up the whole catalog automatically and tells you where the backup is.",
+          "The disk comparison no longer stops when a catalog folder was deleted: you can skip it or remove it with its entries."
+        ],
+        "improved": [
+          "Deleting and removing ask more carefully: the number is highlighted, from 20 models a tick box is required, and the hint says what is lost.",
+          "The web server warns at start-up about misspelt KATALOG_* variables; the Docker guide has a reverse-proxy example."
+        ],
+        "fixed": [
+          "Ctrl+A in a folder selects only the models of that folder, no longer those of its subfolders.",
+          "Preview images that were missing after removing a model are requested again."
+        ]
+      },
+      "de": {
+        "new": [
+          "„In den Papierkorb“ lässt sich rückgängig machen: Der Hinweis bietet „Rückgängig“ an, Strg+Z tut dasselbe; der Papierkorb hat „Alle wiederherstellen“.",
+          "Bevor „Aus Katalog entfernen“ 20 oder mehr Modelle entfernt, sichert die Desktop-App automatisch den ganzen Katalog und nennt den Ablageort.",
+          "Der Festplattenabgleich bricht nicht mehr ab, wenn ein Katalogordner gelöscht wurde: Du kannst ihn überspringen oder samt Einträgen entfernen."
+        ],
+        "improved": [
+          "Löschen und Entfernen fragen sorgfältiger: Die Anzahl ist hervorgehoben, ab 20 Modellen ist ein Häkchen nötig, und der Hinweis nennt, was verloren geht.",
+          "Der Webserver warnt beim Start vor falsch geschriebenen KATALOG_*-Variablen; die Docker-Anleitung hat ein Reverse-Proxy-Beispiel."
+        ],
+        "fixed": [
+          "Strg+A in einem Ordner markiert nur die Modelle dieses Ordners, nicht mehr die seiner Unterordner.",
+          "Vorschaubilder, die nach dem Entfernen eines Modells fehlten, werden erneut angefordert."
+        ]
+      },
+      "es": {
+        "new": [
+          "Mover modelos a la papelera se puede deshacer: el aviso ofrece «Deshacer» y Ctrl+Z hace lo mismo; la papelera tiene «Restaurar todo».",
+          "Antes de que «Quitar del catálogo» elimine 20 o más modelos, la aplicación de escritorio hace una copia de seguridad de todo el catálogo y indica dónde está.",
+          "La comparación con el disco ya no se detiene cuando se borró una carpeta del catálogo: puedes omitirla o quitarla con sus entradas."
+        ],
+        "improved": [
+          "Borrar y quitar preguntan con más cuidado: el número aparece resaltado, a partir de 20 modelos hace falta una casilla y el aviso dice qué se pierde.",
+          "El servidor web avisa al arrancar de variables KATALOG_* mal escritas; la guía de Docker tiene un ejemplo de proxy inverso."
+        ],
+        "fixed": [
+          "Ctrl+A en una carpeta selecciona solo los modelos de esa carpeta, ya no los de sus subcarpetas.",
+          "Las vistas previas que faltaban tras quitar un modelo se vuelven a solicitar."
+        ]
+      },
+      "fr": {
+        "new": [
+          "Le déplacement de modèles vers la corbeille peut être annulé : l'avis propose « Annuler » et Ctrl+Z fait de même ; la corbeille a « Tout restaurer ».",
+          "Avant que « Retirer du catalogue » ne retire 20 modèles ou plus, l'application de bureau sauvegarde automatiquement tout le catalogue et indique où se trouve la sauvegarde.",
+          "La comparaison avec le disque ne s'arrête plus lorsqu'un dossier du catalogue a été supprimé : on peut l'ignorer ou le retirer avec ses entrées."
+        ],
+        "improved": [
+          "Supprimer et retirer demandent plus de précautions : le nombre est mis en évidence, une case est requise à partir de 20 modèles et l'avis indique ce qui est perdu.",
+          "Le serveur web signale au démarrage les variables KATALOG_* mal écrites ; le guide Docker contient un exemple de proxy inverse."
+        ],
+        "fixed": [
+          "Ctrl+A dans un dossier sélectionne uniquement les modèles de ce dossier, plus ceux de ses sous-dossiers.",
+          "Les aperçus manquants après le retrait d'un modèle sont demandés à nouveau."
+        ]
+      }
+    }
+  },
   "0.19.0": {
     "date": "2026-11-26",
     "notes": {

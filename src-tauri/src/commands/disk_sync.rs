@@ -555,8 +555,11 @@ mod tests {
         let preview = scan(&f.conn).unwrap();
         assert_eq!(preview.unreachable_roots.len(), 1);
         assert!(preview.missing_files.is_empty());
-        assert!(apply(&mut f.conn, selection).is_err());
+        // Issue #99: the unavailable root is skipped (named in the result), nothing changes.
+        let applied = apply(&mut f.conn, selection).unwrap();
+        assert_eq!((applied.removed_count, applied.skipped_roots), (0, vec![f.root.to_string_lossy().into_owned()]));
         assert_eq!(db::list_files(&f.conn).unwrap().len(), 1);
+        assert!(db::list_trash(&f.conn).unwrap().is_empty());
     }
     #[test]
     fn empty_root_with_catalogued_files_is_unreachable_and_apply_changes_nothing() {
@@ -635,7 +638,9 @@ mod tests {
             remove_missing: true,
             ..Default::default()
         };
-        assert!(apply(&mut f.conn, selection).is_err());
+        // Issue #99: skipped and named, never removed without an explicit choice.
+        let applied = apply(&mut f.conn, selection).unwrap();
+        assert_eq!((applied.removed_count, applied.skipped_roots), (0, vec![drive.to_string_lossy().into_owned()]));
         assert_eq!(db::list_files(&f.conn).unwrap().len(), 1);
     }
 

@@ -305,8 +305,10 @@ where
                 if let Some(origin) = refusal.origin {
                     drop(E::from(*origin));
                 }
-                drop(E::from(refusal.error));
-                let status = if refusal.code == "name_exists" { "skipped" } else { "failed" };
+                // A name clash is expected (the batch reports "skipped"), so it is logged as such, not as an error.
+                let clash = refusal.code == "name_exists";
+                drop(E::from(if clash { CmdError { expected: true, ..refusal.error } } else { refusal.error }));
+                let status = if clash { "skipped" } else { "failed" };
                 MoveFileResult::with_reason(id_str, status, refusal.code)
             }
         });

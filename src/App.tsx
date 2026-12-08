@@ -2,8 +2,9 @@ import { isSlicedOutput } from './lib/fileKind';
 import { contextSelection, selectionState, runModelSelection } from './lib/modelMenuActions';
 import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { useWhatsNew } from './hooks/useWhatsNew';
-import { subscribeFileOpsApplied, subscribeFileOpsRefresh } from './lib/fileOps';
+import { subscribeFileOpsApplied, subscribeFileOpsMoved, subscribeFileOpsRefresh, subscribeFileOpsTrashed } from './lib/fileOps';
 import { MIN_BUNDLE_MEMBERS } from './lib/bundles';
+import { selectAllIds } from './lib/catalogFilters';
 import { canEditMetadata, canManageFiles, useCanEditMetadata, useCanManageFiles } from './lib/webSession';
 import { reportMetadataError } from './lib/metadataErrors';
 import { WebImport } from './components/WebImport';
@@ -14,7 +15,7 @@ import { NetworkFilesystemWarning } from './components/NetworkFilesystemWarning'
 import { KeyboardTipsDialog } from './components/KeyboardTipsDialog';
 import { useSingleKeyShortcuts } from './hooks/useSingleKeyShortcuts';
 import { ModelLayoutContext } from './hooks/ModelLayoutContext';
-import { useModelImages } from './hooks/useModelImages';
+import { requestMissingModelImages, useModelImages } from './hooks/useModelImages';
 import { ImportLockContext } from './hooks/ImportLockContext';
 import { PlateOverviewContext } from './hooks/PlateOverviewContext';
 import { useDuplicateRemoval } from './hooks/useDuplicateRemoval';
@@ -42,7 +43,7 @@ import { fileKindOf } from './lib/fileKind';
 import { nextRendererGeneration, snapshotQueue } from './lib/snapshotQueue';
 import { Rail } from './components/Rail';
 import { SettingsPanel } from './components/SettingsPanel';
-import type { SettingsRequest, SettingsTab, SettingsTarget } from './lib/settingsNav';
+import { parseSettingsHash, settingsHash, type SettingsRequest, type SettingsSectionId, type SettingsTarget } from './lib/settingsNav';
 import { ContextMenu } from './components/ContextMenu';
 import { FilamentView } from './components/FilamentView';
 import { ImportProgressRow } from './components/ImportProgressRow';
@@ -67,6 +68,8 @@ import { TrashView } from './components/TrashView';
 import { CatalogWorkspace } from './components/CatalogWorkspace';
 import { UpgradeNoticeDialog } from './components/UpgradeNoticeDialog';
 import { NoticeStack } from './components/NoticeStack';
+import { RemovalBackupNotice } from './components/RemovalBackupNotice';
+import { noteRemovalBackup } from './lib/removalBackup';
 import { StartSyncBanner } from './components/StartSyncBanner';
 import { useStartSync } from './hooks/useStartSync';
 import { requestDiskSync } from './lib/api/diskSync';
@@ -80,6 +83,7 @@ import { useSlicers } from './hooks/useSlicers';
 import { useDisplayPreference } from './hooks/useDisplayPreference';
 import { useCatalogBaseDir, useRegisterCatalogBaseDirOnStartup } from './hooks/useCatalogBaseDir';
 import { licenseUsage } from './lib/licenses';
+import { matchesCreator } from './lib/creators';
 import { modelMayFitBed } from './lib/buildPlateFit';
 import { useCatalogStore } from './hooks/useCatalogStore';
 import { useCatalogFilters } from './hooks/useCatalogFilters';
@@ -119,7 +123,10 @@ import { useHasStepPreview } from './hooks/useHasStepPreview';
 import { useKeyboardShortcuts, scrollTileIntoView } from './hooks/useKeyboardShortcuts';
 import { usePrinterLink } from './hooks/usePrinterLink';
 import { usePrinters } from './hooks/usePrinters';
-import { useLanguage } from './i18n/LanguageContext';
+import { useLanguage, useT } from './i18n/LanguageContext';
+import { SettingsWindowHost } from './components/SettingsWindowHost';
+import { openSettingsWindow, closeSettingsWindow, settingsWindowSupported } from './lib/settingsWindow';
+import { useUiSettingsRefresh } from './hooks/useSettingsSync';
 
 export default function App() {
   const layouts = useContext(ModelLayoutContext);
@@ -136,11 +143,14 @@ export default function App() {
   const store = useCatalogStore({ detailModelId, preselectFirst: detailPanel === 'pinned' });
   useRegisterCatalogBaseDirOnStartup(catalogBaseDir, store.refreshFolders);
   const { language } = useLanguage();
+  const t = useT();
   const bundleStore = useBundles();
   const { bundles, refreshBundles } = bundleStore;
   const suggestions = useBundleSuggestions({ models: store.models, bundles, enabled: useCanEditMetadata() });
   const [collapseBundles, setCollapseBundlesState] = useState(loadBundleCollapse);
   const setCollapseBundles = useCallback((collapse: boolean) => { setCollapseBundlesState(collapse); saveBundleCollapse(collapse); }, []);
+  // The settings window changes this one too.
+  useUiSettingsRefresh(loadBundleCollapse, setCollapseBundlesState);
   // The search also finds a bundle by its name, but only while the bundle is shown as a card.
   const filters = useCatalogFilters(store.models, store.folders, language, printers.printers, collapseBundles ? bundles : undefined);
   // Files that move into or out of the trash change which bundle members count; read the bundles again then.
@@ -208,7 +218,11 @@ export default function App() {
   const backup = useCatalogBackup();
   const cleanup = useCatalogCleanup();
   const removeDuplicates = useDuplicateRemoval(store.refetchAfterPartialDelete);
+  // Set once the undo steps exist (below): every way into the trash reports its models here, so the notice can offer "Undo".
+  const recordTrashed = useRef<(ids: string[]) => void>(() => {});
+  const onBulkTrashed = useCallback((ids: string[]) => recordTrashed.current(ids), []);
   const bulk = useBulkSelection({
+    onTrashed: onBulkTrashed,
     models: store.models,
     setModels: store.setModels,
     refreshFolders: store.refreshFolders,
@@ -221,7 +235,10 @@ export default function App() {
   const dragDrop = useFolderDragAndDrop(store.models, store.folders, {
     refreshFolders: store.refreshFolders,
     refreshFiles: store.refreshFiles,
+    onMoved: bulk.deselectBulk,
   }, collections, catalogBaseDir, bulk.selectedForBulk);
+  recordTrashed.current = dragDrop.recordTrashed;
+  useEffect(() => subscribeFileOpsTrashed(ids => recordTrashed.current(ids)), []);
 
   const dragOut = useDragOutTransition({ active: dragDrop.draggedFileId !== null, ids: dragDrop.draggedFileIds, models: store.models, onHandOver: dragDrop.cancelFileDrag });
 
@@ -229,27 +246,66 @@ export default function App() {
   const [webImportOpen, setWebImportOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
   const [singleKeyShortcuts, setSingleKeyShortcuts] = useSingleKeyShortcuts();
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const closeSettings = useCallback(() => setSettingsOpen(false), []);
-  // The last tab used stays for the session; a request names the section the settings should show.
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
-  const [settingsRequest, setSettingsRequest] = useState<SettingsRequest | null>(null);
-  const requestCount = useRef(0);
-  const openSettingsAt = useCallback((target: SettingsTarget) => {
-    setSettingsRequest({ target, nonce: ++requestCount.current });
-    setSettingsOpen(true);
-  }, []);
-  // A request that was served must not move the panel again when it is opened the next time.
-  useEffect(() => { if (!settingsOpen) setSettingsRequest(null); }, [settingsOpen]);
   // Start sync, companions, date rename, move history and the Linux menu have no web server command.
   const web = import.meta.env.VITE_TARGET === 'web';
+  // In the browser the address (#einstellungen/<section>) decides whether the settings are open.
+  const [settingsOpen, setSettingsOpen] = useState(() => web && parseSettingsHash(window.location.hash).open);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
+  // The last section used stays for the session; a request names the section the settings should show.
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId | null>(() => (web ? parseSettingsHash(window.location.hash).section : null));
+  // The section the address itself named when the settings opened (a bookmark, a typed address): on a narrow screen that
+  // opens its content at once. Opening by the gear, with only the remembered section, does not count.
+  const [settingsEntry, setSettingsEntry] = useState<SettingsSectionId | null>(() => (web ? parseSettingsHash(window.location.hash).section : null));
+  useEffect(() => { if (!settingsOpen) setSettingsEntry(null); }, [settingsOpen]);
+  useEffect(() => {
+    if (!web) return;
+    const follow = () => {
+      const route = parseSettingsHash(window.location.hash);
+      setSettingsOpen(route.open);
+      if (route.section) setSettingsSection(route.section);
+      setSettingsEntry(route.open ? route.section : null);
+    };
+    window.addEventListener('hashchange', follow);
+    window.addEventListener('popstate', follow);
+    return () => { window.removeEventListener('hashchange', follow); window.removeEventListener('popstate', follow); };
+  }, [web]);
+  useEffect(() => {
+    if (!web) return;
+    const route = parseSettingsHash(window.location.hash);
+    if (settingsOpen) {
+      const wanted = settingsHash(settingsSection);
+      // Opening adds a history entry, so "back" returns to the catalog; changing the section only rewrites the address.
+      if (!route.open) window.history.pushState({ settings: true }, '', wanted);
+      else if (window.location.hash !== wanted) window.history.replaceState(window.history.state, '', wanted);
+    } else if (route.open) {
+      if (window.history.state?.settings) window.history.back();
+      else window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, [web, settingsOpen, settingsSection]);
+  const [settingsRequest, setSettingsRequest] = useState<SettingsRequest | null>(null);
+  const requestCount = useRef(0);
+  // The panel inside this window: the browser's full page, and the fallback when the settings window cannot be opened.
+  const showSettingsPanel = useCallback((target?: SettingsTarget) => {
+    if (target) setSettingsRequest({ target, nonce: ++requestCount.current });
+    setSettingsOpen(true);
+  }, []);
+  // The desktop shows the settings in a window of their own (an open one only comes forward); if that fails, the panel takes over.
+  const openSettings = useCallback((target?: SettingsTarget) => {
+    if (!settingsWindowSupported()) { showSettingsPanel(target); return; }
+    openSettingsWindow(target, t('settingsTitle')).catch(error => {
+      console.error('[settings] the settings window could not be opened; showing the panel instead:', error);
+      showSettingsPanel(target);
+    });
+  }, [showSettingsPanel, t]);
+  // A request that was served must not move the panel again when it is opened the next time.
+  useEffect(() => { if (!settingsOpen) setSettingsRequest(null); }, [settingsOpen]);
   const sourceCheck = useSourceFolderCheck({
     ready: !store.initialLoading,
     jobActive: fileImport.jobActive,
     // Without a source folder the check has nothing to do; show where to add one.
-    onNoFolders: () => openSettingsAt('sourceFolders'),
+    onNoFolders: () => openSettings('sourceFolders'),
   });
-  const slicerLauncher = useSlicerLauncher(slicers, primaryId, () => openSettingsAt('slicers'));
+  const slicerLauncher = useSlicerLauncher(slicers, primaryId, () => openSettings('slicers'));
   const update = useUpdater();
 
   // Whether this start is the very first one decides how "what do you print with" is asked.
@@ -322,7 +378,8 @@ export default function App() {
     void Promise.all([store.refreshFiles(), store.refreshFolders(), store.refreshTags(),
       store.refreshTrash(), collections.refreshCollections(), printerLink.refresh(),
       ...(includeActiveCollection && collections.activeCollection ? [collections.refreshCollectionModels(collections.activeCollection)] : []),
-    ]).catch((e) => console.error('[catalog] refresh after removal failed:', e));
+    ]).then(() => requestMissingModelImages()) // issue #103: the cards left over must get their pictures again
+      .catch((e) => console.error('[catalog] refresh after removal failed:', e));
   };
   const fileOpsRefresh = useRef<() => Promise<unknown>>(async () => {});
   fileOpsRefresh.current = async () => {
@@ -342,11 +399,15 @@ export default function App() {
     bulk.deselectBulk(ids);
   };
   useEffect(() => subscribeFileOpsApplied(ids => dropSelection.current(ids)), []);
+  // Like the desktop move: what moved leaves the selection, what failed or never started stays marked.
+  const deselectMoved = useRef<(ids: string[]) => void>(() => {});
+  deselectMoved.current = (ids) => bulk.deselectBulk(ids);
+  useEffect(() => subscribeFileOpsMoved(ids => deselectMoved.current(ids)), []);
 
   const [renameToast, setRenameToast] = useState<{ from: string; to: string; count: number } | null>(null);
   const dismissRenameToast = useCallback(() => setRenameToast(null), []);
   const hasMoveToast = !!dragDrop.moveToast;
-  useEffect(() => { if (hasMoveToast) setRenameToast(null); }, [hasMoveToast, dragDrop.moveToast]);
+  useEffect(() => { if (hasMoveToast) { setRenameToast(null); setTrashToast(null); } }, [hasMoveToast, dragDrop.moveToast]);
   // Same reload as after move_folder: folder paths changed, and so did the paths of the models below it.
   const onFolderRenamed = (info: { id: string; from: string; to: string; count: number }) => {
     if (!web) dragDrop.recordFolderRename({ folderId: info.id, oldName: info.from, newName: info.to });
@@ -360,8 +421,17 @@ export default function App() {
   const dismissTrashToast = useCallback(() => setTrashToast(null), []);
   // Models left the catalog list and entered the trash, so lists, selection and trash all reload.
   const onFolderTrashed = (result: FolderTrashResult) => {
+    // One toast at a time; the folder notice carries the "Undo" for the models that went with it.
+    dragDrop.dismissMoveToast();
+    dragDrop.recordTrashed(result.trashedFileIds ?? [], { silent: true });
     setTrashToast(result);
     refreshAfterRemoval();
+  };
+  // Single models (detail view, context menu) on the desktop; the web reports through its file operations.
+  const trashModels = async (ids: string[]) => {
+    const done: string[] = [];
+    try { await runModelSelection(ids, async (id) => { await store.deleteModel(id); done.push(id); }); }
+    finally { if (!web && canManageFiles()) dragDrop.recordTrashed(done); }
   };
   // One notice at a time: the newest "Undo" is the one a shortcut reaches.
   const dismissOtherToasts = useCallback(() => { dragDrop.dismissMoveToast(); setRenameToast(null); setTrashToast(null); }, [dragDrop.dismissMoveToast]);
@@ -409,8 +479,10 @@ export default function App() {
   const removeCatalogModels = async (fileIds: string[], password?: string) => {
     if (!canEditMetadata()) return;
     try {
-      await invoke('remove_files_from_catalog', password === undefined ? { fileIds } : { fileIds, password });
+      noteRemovalBackup(await invoke('remove_files_from_catalog', password === undefined ? { fileIds } : { fileIds, password }));
       store.setModels((models) => models.filter((model) => !fileIds.includes(model.id)));
+      // The entries wait in the trash (no file copy), so the notice can offer "Undo" like after "Move to trash".
+      if (canManageFiles()) dragDrop.recordTrashed(fileIds, { removed: true });
       if (isReadOnly()) {
         store.setSelectedId(null);
         setDetailModelId(null);
@@ -426,12 +498,18 @@ export default function App() {
       throw error;
     }
   };
+  // A folder removal (desktop) sent its models to the trash the same way: same notice, same "Undo".
+  const onFolderRemoved = (fileIds?: string[]) => {
+    if (fileIds?.length && canManageFiles()) dragDrop.recordTrashed(fileIds, { removed: true });
+    refreshAfterRemoval();
+  };
   const clearCatalogFilters = () => {
     collections.setActiveCollection(null);
     collections.setCollectionsGalleryOpen(false);
     filters.setActiveFolderId('all');
     filters.setActiveTag(null);
     filters.setUsage(null);
+    filters.setCreator(null);
     filters.setPrintStatus(null);
     filters.setFileKind('all');
     filters.setFitPrinterId(null);
@@ -458,6 +536,7 @@ export default function App() {
     clearCatalogFilters();
     setContextMenu(null);
     setSettingsOpen(false);
+    if (settingsWindowSupported()) closeSettingsWindow().catch(error => console.warn('[settings] closing the settings window failed:', error));
     setMainView('catalog');
     store.setModels([]);
     refreshAfterRemoval(false);
@@ -486,6 +565,11 @@ export default function App() {
   const contextBundleModels = contextBundle
     ? contextBundle.members.flatMap(member => member.inTrash ? [] : store.models.find(model => model.id === member.fileId) ?? [])
     : [];
+  // A bundle card that is part of the selection stands for the whole selection when it moves or gets a
+  // collection or license; a card outside the selection (or a partly marked one) acts on its own members.
+  const bundleCardSelected = contextBundleModels.length > 0 && contextBundleModels.every(model => bulk.selectedForBulk.has(model.id));
+  const bundleMenuModels = contextModel && bundleCardSelected ? contextSelection(store.models, contextModel.id, bulk.selectedForBulk) : contextBundleModels;
+  const bundleMenuIds = bundleMenuModels.map(model => model.id);
   const contextModels = contextModel ? contextSelection(store.models, contextModel.id, bulk.selectedForBulk) : [];
   const contextFileIds = contextModels.map(model => model.id);
   const contextStlModels = contextModels.filter(model => (isReadOnly() ? ['3mf', 'obj'] : ['3mf', 'obj', 'stp', 'step']).includes(modelFileType(model)));
@@ -511,17 +595,31 @@ export default function App() {
     // filters apply there. Selection, detail navigation and the grid all use this one list.
     const members = collections.collectionModels.map(model => {
       const current = currentModels.get(model.id);
-      return current ? { ...model, license: current.license, printStatus: current.printStatus } : model;
+      return current ? { ...model, license: current.license, creator: current.creator, printStatus: current.printStatus } : model;
     })
       .filter(model => !filters.printStatus || (model.printStatus === 'printed') === (filters.printStatus === 'printed'))
       .filter(model => !filters.usage || licenseUsage(model.license) === filters.usage)
+      .filter(model => matchesCreator(model, filters.creator))
       .filter(model => filters.fileKind === 'all' || fileKindOf(model) === filters.fileKind)
       .filter(model => !filters.fitBed || modelMayFitBed(model.dimensionsMm, filters.fitBed, model.plateDimensions, model.plateCount));
     // The print data filter applies in a collection as well; the notice counts what it holds back there.
     const split = splitByPrintData(members, filters.printFilter);
     return { displayedModels: split.visible, printNotice: { hidden: split.hidden, shownUnknown: split.shownUnknown, unread: split.unread } };
-  }, [collections.activeCollection, collections.collectionModels, filters.filtered, filters.printNotice, filters.printFilter, filters.printStatus, filters.usage, filters.fileKind, filters.fitBed, store.models]);
+  }, [collections.activeCollection, collections.collectionModels, filters.filtered, filters.printNotice, filters.printFilter, filters.printStatus, filters.usage, filters.creator, filters.fileKind, filters.fitBed, store.models]);
   const filteredIds = displayedModels.map(model => model.id);
+  // The subfolder switch belongs to a plain folder view in the grid only; a collection, a tool view and the
+  // grouped views (Folder, List) have no folder scope and always show the whole subtree.
+  const folderScope = filters.activeFolderId !== 'all' && collections.activeCollection === null && filters.toolView === null && filters.view === 'grid'
+    ? {
+      includeSubfolders: filters.includeSubfolders, onChange: filters.setIncludeSubfolders,
+      direct: filters.filtered.filter(model => model.folderId === filters.activeFolderId).length,
+      nested: filters.filtered.filter(model => model.folderId !== filters.activeFolderId).length,
+    }
+    : null;
+  const selectAllTargetIds = () => selectAllIds(displayedModels, {
+    activeFolderId: filters.activeFolderId, activeTag: filters.activeTag, query: filters.query,
+    collectionActive: collections.activeCollection !== null, toolViewActive: filters.toolView !== null,
+  });
   const navigateDetail = (direction: DetailDirection) => {
     const id = detailNeighbor(filteredIds, detailModelId, direction);
     if (!id) return;
@@ -559,7 +657,7 @@ export default function App() {
     singleKeyShortcuts,
     onOpenTips: () => setTipsOpen(true),
     onOpenDetail: setDetailModelId,
-    selectAllVisible: () => bulk.selectAllVisible(filteredIds),
+    selectAllVisible: () => bulk.selectAllVisible(selectAllTargetIds()),
     filteredIds,
     selectedId: store.selectedId,
     selectModel: store.selectModel,
@@ -611,9 +709,12 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     filters.activeFolderId,
+    // Also when the switch is flipped in the settings window: the models it hides leave the selection.
+    filters.effectiveIncludeSubfolders,
     filters.activeTag,
     filters.query,
     filters.usage,
+    filters.creator,
     filters.printStatus,
     filters.fileKind,
     filters.fitPrinterId,
@@ -654,20 +755,51 @@ export default function App() {
   // A copy from a server folder adds files, folders and tags just like the upload import does.
   const reloadAfterSourceImport = () => Promise.all([store.refreshFiles(), store.refreshFolders(), store.refreshTags()]);
 
+  // The settings window (desktop) shows what only this window knows and asks it to do what only it can do.
+  const settingsWindowFacts = useMemo(() => ({
+    modelCount: store.models.length,
+    folderCount: store.folders.length,
+    cleanupScanning: cleanup.cleanupScanning,
+    cleanupError: cleanup.cleanupError,
+    sort: filters.sort,
+    sortDirection: filters.sortDirection,
+    importActive: fileImport.jobActive,
+  }), [store.models.length, store.folders.length, cleanup.cleanupScanning, cleanup.cleanupError, filters.sort, filters.sortDirection, fileImport.jobActive]);
+  const settingsWindowActions = {
+    openPrinters: () => changeMainView('printers'),
+    openTips: () => setTipsOpen(true),
+    openWhatsNew: whatsNew.reopen,
+    openCatalogSetup: () => setSetupDialogOpen(true),
+    openSlicerInbox: slicerReports.openInbox,
+    scanCatalogIssues: () => void cleanup.scanCatalogIssues(),
+    checkSourceFolders: () => void sourceCheck.check(),
+    catalogResetDone: finishCatalogReset,
+    reload: () => window.location.reload(),
+    setSort: filters.setSort,
+    setSortDirection: filters.setSortDirection,
+  };
+  // A setting the settings window wrote that this window shows too (the Thingiverse entry in the rail).
+  const readSettingsAgain = useCallback(() => {
+    getThingiverseSettings().then(s => setThingiverseEnabled(s.enabled)).catch(e => console.error('Reading the Thingiverse setting failed', e));
+  }, []);
+
   // The settings take the detail panel's place in the catalog and lie over the main area
   // elsewhere, so every view reaches them from the same gear in the rail.
-  const renderSettingsPanel = (overlay: boolean) => (
+  // The overview beside the content needs room, so the desktop panel always lies over the main area.
+  const renderSettingsPanel = () => (
     <SettingsPanel
       onOpenWhatsNew={whatsNew.reopen}
       onCheckSourceFolders={() => void sourceCheck.check()}
       onSourceFoldersImported={reloadAfterSourceImport}
-      overlay={overlay}
+      overlay
+      page={web}
       onClose={closeSettings}
       onOpenPrinters={() => { setSettingsOpen(false); changeMainView('printers'); }}
       onThingiverseEnabledChange={setThingiverseEnabled}
       request={settingsRequest}
-      initialTab={settingsTab}
-      onTabChange={setSettingsTab}
+      section={settingsSection}
+      entrySection={settingsEntry}
+      onSectionChange={setSettingsSection}
       singleKeyShortcuts={singleKeyShortcuts}
       onSingleKeyShortcutsChange={setSingleKeyShortcuts}
       onOpenTips={() => setTipsOpen(true)}
@@ -679,6 +811,7 @@ export default function App() {
       sort={filters.sort} onSortChange={filters.setSort}
       sortDirection={filters.sortDirection} onSortDirectionChange={filters.setSortDirection}
       collapseBundles={collapseBundles} onCollapseBundlesChange={setCollapseBundles}
+      includeSubfolders={filters.includeSubfolders} onIncludeSubfoldersChange={filters.setIncludeSubfolders}
       uiDensity={density}
       onUiDensityChange={setDensity}
       displayPreference={displayPreference}
@@ -717,6 +850,7 @@ export default function App() {
       onMouseMoveCapture={(event) => { dragPointer.current = { x: event.clientX, y: event.clientY }; }}
       style={{ fontSize: 'var(--fs-body)', '--sidebar-width': mainView === 'printers' ? 'var(--pm-master-width)' : `${mainView === 'catalog' ? sidebarWidth.width : 0}px` } as CSSProperties}
     >
+      {settingsWindowSupported() && <SettingsWindowHost facts={settingsWindowFacts} actions={settingsWindowActions} update={update} onBackendChange={readSettingsAgain} />}
       {import.meta.env.VITE_TARGET === 'web' && <WebBackgroundSnapshots ids={snapshotIds} noWebGL={noWebGL} capture={store.captureRenderSnapshot} skip={store.skipSnapshot} />}
       {import.meta.env.VITE_TARGET !== 'web' && !noWebGL && snapshotIds.length > 0 && (
         <BackgroundSnapshotRenderer
@@ -767,6 +901,7 @@ export default function App() {
         onImportFolderContents={fileImport.importFolderContents}
         onCheckSourceFolders={() => void sourceCheck.check()}
         mainView={mainView}
+        folderScope={folderScope}
       />
 
       {import.meta.env.VITE_TARGET === 'web' && <WebImport refreshKey={uploadRefreshKey} open={webImportOpen} onClose={() => setWebImportOpen(false)} onImported={() => Promise.all([store.refreshFiles(), store.refreshFolders(), store.refreshTags()])} />}
@@ -777,7 +912,7 @@ export default function App() {
           onMainViewChange={changeMainView}
           trashCount={store.trashModels.length}
           settingsOpen={settingsOpen}
-          onSettingsOpenChange={setSettingsOpen}
+          onSettingsOpenChange={open => { if (open) openSettings(); else setSettingsOpen(false); }}
           thingiverseEnabled={thingiverseAllowed}
         />
         <div className="relative flex-1 min-w-0 flex flex-col min-h-0">
@@ -793,6 +928,7 @@ export default function App() {
               onConfirmEmptyTrashChange={setConfirmEmptyTrash}
               onEmptyTrash={() => store.emptyTrashAction().then(() => setConfirmEmptyTrash(false))}
               onRestore={store.restoreModel}
+              onRestoreAll={web ? undefined : () => dragDrop.restoreFromTrash(store.trashModels.map(model => model.id))}
               onDeletePermanently={store.deleteModelPermanently}
               displayPreference={displayPreference}
               bundles={bundles}
@@ -868,12 +1004,12 @@ export default function App() {
               bulkDelete={bulk.bulkDelete}
               onBulkMove={web ? undefined : () => openMoveDialog([...bulk.selectedForBulk], document.activeElement as HTMLElement | null)}
               bulkRemove={(password) => removeCatalogModels(Array.from(bulk.selectedForBulk), password)}
-              onCatalogRemoved={refreshAfterRemoval}
+              onCatalogRemoved={onFolderRemoved}
               onFolderRenamed={onFolderRenamed}
               onFolderTrashed={onFolderTrashed}
               onDateRenamed={onDateRenamed}
               onRemoveModelFromCatalog={(id) => removeCatalogModels([id])}
-              selectAllVisible={() => bulk.selectAllVisible(filteredIds)}
+              selectAllVisible={() => bulk.selectAllVisible(selectAllTargetIds())}
               clearBulkSelection={bulk.clearBulkSelection}
               bulkAddToQueue={bulk.bulkAddToQueue}
               addToCollectionMenuOpen={bulk.addToCollectionMenuOpen}
@@ -894,7 +1030,7 @@ export default function App() {
               setDetailModelId={setDetailModelId}
               addTag={store.addTag}
               removeTag={store.removeTag}
-              deleteModel={store.deleteModel}
+              deleteModel={(id) => void trashModels([id])}
               togglePrintStatus={store.togglePrintStatus}
               toggleFavorite={store.toggleFavorite}
               addToQueue={store.addToQueue}
@@ -902,12 +1038,15 @@ export default function App() {
               captureRenderSnapshot={store.captureRenderSnapshot}
               setModelSourceUrl={store.setModelSourceUrl}
               setModelLicenses={store.setModelLicenses}
+              setModelCreators={store.setModelCreators}
               printStatus={filters.printStatus}
               setPrintStatus={filters.setPrintStatus}
               fileKind={filters.fileKind}
               setFileKind={filters.setFileKind}
               usage={filters.usage}
               setUsage={filters.setUsage}
+              creatorFilter={filters.creator}
+              setCreatorFilter={filters.setCreator}
               printers={printers.printers}
               fitPrinterId={filters.fitPrinterId}
               setFitPrinterId={filters.setFitPrinterId}
@@ -941,7 +1080,7 @@ export default function App() {
               toolView={filters.toolView}
               setToolView={filters.setToolView}
               onRemoveDuplicates={removeDuplicates}
-              onOpenPrintDataReread={() => openSettingsAt('printData')}
+              onOpenPrintDataReread={() => openSettings('printData')}
               onOpenCleanup={() => void cleanup.scanCatalogIssues()}
               cleanupScanning={cleanup.cleanupScanning}
               cleanupError={cleanup.cleanupError}
@@ -949,7 +1088,7 @@ export default function App() {
               onOpenBundleSuggestions={suggestions.openDialog}
             />
           ) : mainView === 'thingiverse' ? (
-            <ThingiverseView onOpenSettings={() => openSettingsAt('thingiverse')} />
+            <ThingiverseView onOpenSettings={() => openSettings('thingiverse')} />
           ) : mainView === 'printers' ? (
             <PrinterManagerView printers={printers} printerLink={printerLink} printerId={printerContext.printerId}
               onMaterial={context => changeMainView('filament', context)} />
@@ -958,7 +1097,7 @@ export default function App() {
               printerContext={printerContext} onPrinterManager={printerId => changeMainView('printers', { printerId })} />
           )}
 
-          {settingsOpen && mainView !== 'catalog' && renderSettingsPanel(true)}
+          {settingsOpen && mainView !== 'catalog' && renderSettingsPanel()}
 
           {contextMenu && contextModel && contextBundle && (
             <BundleContextMenu
@@ -988,9 +1127,16 @@ export default function App() {
                 for (const model of contextBundleModels) if (model.favorite === favorite) void store.toggleFavorite(model.id);
               }}
               onDissolve={() => void bundleActions.dissolve([contextBundle.id])}
-              onMove={web || !canManageFiles() ? undefined : () => openMoveDialog(contextBundleModels.map(model => model.id), tileOf(contextModel.id))}
+              onMove={web || !canManageFiles() ? undefined : () => openMoveDialog(bundleMenuIds, tileOf(contextModel.id))}
               autoMove={contextMenu.initialView === 'move'}
-              moveFileIds={web && canManageFiles() ? contextBundleModels.map(model => model.id) : undefined}
+              moveFileIds={web && canManageFiles() ? bundleMenuIds : undefined}
+              selectionCount={bundleMenuIds.length > contextBundleModels.length ? bundleMenuIds.length : undefined}
+              organize={{
+                collections: collections.collections,
+                onCollection: id => collections.bulkAddToCollection(bundleMenuIds, id),
+                onLicense: license => store.setModelLicenses(bundleMenuIds, license),
+                onCreator: creator => store.setModelCreators(bundleMenuIds, creator),
+              }}
               name={contextBundle.name}
               onDelete={() => bundleActions.askDeleteBundle(contextBundle, tileOf(contextModel.id))}
             />
@@ -1014,7 +1160,7 @@ export default function App() {
                 setPendingStlModels(models.slice(1)); setStlExportModel(models[0]);
               } : undefined}
               stlModel={contextStlModels.find(model => ['step', 'stp'].includes(modelFileType(model))) ?? contextStlModels[0] ?? contextModel}
-              onDelete={() => runModelSelection(contextFileIds, id => store.deleteModel(id))}
+              onDelete={() => trashModels(contextFileIds)}
               onRemove={(password) => removeCatalogModels(contextFileIds, password)}
               inQueue={selectionState(contextModels.map(model => model.queuePosition !== null))}
               onToggleQueue={() => {
@@ -1031,6 +1177,7 @@ export default function App() {
                 onCollection: id => collections.bulkAddToCollection(contextFileIds, id),
                 onUncollect: collections.activeCollection ? () => collections.bulkRemoveFromCollection(contextFileIds) : undefined,
                 onLicense: license => store.setModelLicenses(contextFileIds, license),
+                onCreator: creator => store.setModelCreators(contextFileIds, creator),
               }}
               fileId={contextModel.id}
               currentName={contextModel.name}
@@ -1086,7 +1233,7 @@ export default function App() {
 
           <NoticeStack>
             {!web && <PrintTechnologyPrompt firstRun={firstRunRef.current} wait={setupDialogOpen || !upgradeNoticeSettled || !whatsNew.settled || whatsNew.versions.length > 0}
-              onSettled={() => setPrintTechnologySettled(true)} onChoose={() => openSettingsAt('printMethod')} />}
+              onSettled={() => setPrintTechnologySettled(true)} onChoose={() => openSettings('printMethod')} />}
             {!web && <SlicerReportNotice />}
             {sourceCheck.notice && <SourceFolderNotice notice={sourceCheck.notice} onView={sourceCheck.openDialog} onClose={sourceCheck.dismissNotice} />}
             {fileImport.importBanner && (
@@ -1110,6 +1257,7 @@ export default function App() {
             <BulkDeleteFailureBanner names={bulk.deleteFailures} onClose={bulk.dismissDeleteFailures} />
             <StartSyncBanner notice={startSync.notice} onView={() => { startSync.dismiss(); requestDiskSync(); }} onClose={() => { startSync.dismiss(); setTimeout(() => document.querySelector<HTMLElement>('[data-catalog-main]')?.focus(), 0); }} />
             <DateRenameBanner outcome={dateRenameOutcome} onClose={dismissDateRenameNotice} />
+            <RemovalBackupNotice />
             <UpdateToast view={update} />
             {mainView === 'catalog' && <DragDropTip modelCount={store.models.length} folderCount={store.folders.length} />}
           </NoticeStack>
@@ -1129,7 +1277,7 @@ export default function App() {
             />
           )}
 
-          {dragOut.hint && <DragOutToast hint={dragOut.hint} onDone={dragOut.dismissHint} onSettings={() => openSettingsAt('dragOut')} />}
+          {dragOut.hint && <DragOutToast hint={dragOut.hint} onDone={dragOut.dismissHint} onSettings={() => openSettings('dragOut')} />}
           {draggedModel && <DragGhost initialPosition={dragPointer.current} key={draggedModel.id} count={dragDrop.draggedFileIds.length} name={draggedModel.name} image={resolveDisplayImage(draggedModel, displayPreference, draggedImages.get(draggedModel.id))} />}
           {dragDrop.moveToast && (
             <MoveToast
@@ -1140,6 +1288,7 @@ export default function App() {
               blocked={dragDrop.moveToast.blocked}
               failure={dragDrop.moveToast.failure}
               batch={dragDrop.moveToast.batch}
+              trashed={dragDrop.moveToast.trashed}
               undo={dragDrop.moveToast.undo}
               onUndo={dragDrop.moveToast.canUndo && !fileImport.jobActive ? () => {
                 // The button is about to disappear; park focus in the catalog instead of losing it.
@@ -1155,7 +1304,8 @@ export default function App() {
           )}
           {renameToast && <RenameToast from={renameToast.from} to={renameToast.to} count={renameToast.count} onDone={dismissRenameToast}
             onUndo={web || fileImport.jobActive ? undefined : () => { focusCatalogMain(); dismissRenameToast(); void dragDrop.undo(); }} />}
-          {trashToast && <FolderTrashToast result={trashToast} onDone={dismissTrashToast} />}
+          {trashToast && <FolderTrashToast result={trashToast} onDone={dismissTrashToast}
+            onUndo={fileImport.jobActive || !trashToast.trashedFileIds?.length ? undefined : () => { focusCatalogMain(); dismissTrashToast(); void dragDrop.undo(); }} />}
           {bundleActions.toast && <BundleToast text={bundleActions.toast.text} onUndo={bundleActions.undoable ? bundleActions.runUndo : undefined} onDone={bundleActions.dismissToast} />}
           {bundleActions.dialog && (
             <BundleDialog request={bundleActions.dialog} models={store.models} bundles={bundles} returnFocus={bundleActions.returnFocus}

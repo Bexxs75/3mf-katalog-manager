@@ -245,6 +245,29 @@ fn batch(w: &World, fs: &dyn FileMoveFs, ids: &[String], folder: i64) -> Result<
     move_files(fs, || Ok::<_, CmdError>(&w.conn), ids, folder, &[], false)
 }
 
+thread_local! { static SEEN: std::cell::RefCell<Vec<(String, bool)>> = const { std::cell::RefCell::new(Vec::new()) }; }
+/// The caller's error type: built (and so logged) once per refused file; this one records the "expected" flag.
+struct Spy;
+impl From<CmdError> for Spy {
+    fn from(error: CmdError) -> Self {
+        SEEN.with(|seen| seen.borrow_mut().push((error.message, error.expected)));
+        Spy
+    }
+}
+
+#[test]
+fn a_name_clash_reaches_the_callers_error_type_as_expected_but_a_fault_does_not() {
+    let w = World::new("batch_log_level");
+    let (dup, _) = w.model("dup.3mf");
+    std::fs::write(w.dst.join("dup.3mf"), b"other").unwrap();
+    let ids: Vec<String> = [dup.to_string(), "9999".into()].into();
+    SEEN.with(|seen| seen.borrow_mut().clear());
+    let results = move_files(&StdFileMoveFs, || Ok::<_, Spy>(&w.conn), &ids, w.dst_id, &[], false).ok().unwrap();
+    assert_eq!(results.iter().map(|r| r.status).collect::<Vec<_>>(), vec!["skipped", "failed"]);
+    let seen = SEEN.with(|seen| seen.borrow().clone());
+    assert_eq!(seen.iter().map(|(_, expected)| *expected).collect::<Vec<_>>(), vec![true, false], "{seen:?}");
+}
+
 #[test]
 fn the_batch_reports_each_file_and_keeps_going() {
     let w = World::new("batch");

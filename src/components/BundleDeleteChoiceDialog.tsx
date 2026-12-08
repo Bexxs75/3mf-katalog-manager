@@ -5,6 +5,7 @@ import { useT, useFormatCount } from '../i18n/LanguageContext';
 import { toAppError, type AppError } from '../lib/errors';
 import { ErrorText } from '../diagnostics/ErrorText';
 import { CatalogActionDialog, catalogActionBase, catalogActionButton } from './CatalogActionDialog';
+import { BulkDeleteTick, HighlightedCount, useBulkDeleteTick } from './BulkDeleteSafeguard';
 
 interface Props {
   /** Names of the bundles that the selection is made of. */
@@ -33,7 +34,12 @@ export function BundleDeleteChoiceDialog({ bundleNames, fileNames, onClose, retu
     ? t('bundleDeleteTitle').replace('{name}', displayName(bundleNames[0]))
     : t('bundleDeleteTitleMany').replace('{count}', String(bundleNames.length));
   const trashLabel = formatCount(t('bundleDeleteTrash'), count);
+  // Same safeguard as the bulk trash confirmation: from 20 models on an extra tick, cleared
+  // whenever the choice or the count changes.
+  const tick = useBulkDeleteTick(count, choice);
+  const trashBlocked = choice === 'trash' && tick.blocked;
   const confirm = async () => {
+    if (trashBlocked) return;
     setBusy(true);
     setError(null);
     try {
@@ -59,18 +65,19 @@ export function BundleDeleteChoiceDialog({ bundleNames, fileNames, onClose, retu
         <label className="flex items-start gap-2 cursor-pointer">
           <input type="radio" name="bundle-delete" checked={choice === 'trash'} onChange={() => setChoice('trash')} className="mt-1" />
           <span>
-            <span className="font-semibold">{trashLabel}</span>
-            <span className="block text-small text-[var(--ink-2)]">{t('bundleDeleteTrashHint')}</span>
+            <span className="font-semibold"><HighlightedCount sentence={trashLabel} count={count} /></span>
+            <span className="block text-small text-[var(--ink-2)]">{t('bulkDeleteTrashHint')} {t('bundleDeleteTrashHint')}</span>
             <ul className="mt-1.5 pl-5 list-disc text-small max-h-40 overflow-auto">
               {fileNames.map((name, index) => <li key={index} className="break-words">{displayName(name)}</li>)}
             </ul>
           </span>
         </label>
       </fieldset>
+      {choice === 'trash' && <BulkDeleteTick count={count} ticked={tick.ticked} onChange={tick.setTicked} disabled={busy} />}
       {error && <div role="alert" className="text-[var(--crit)]"><ErrorText error={error} /></div>}
       <div className="flex gap-2 justify-end">
         <button type="button" className={catalogActionButton} disabled={busy} onClick={onClose}>{t('cancel')}</button>
-        <button type="button" disabled={busy} {...(choice === 'trash' ? lockProps : {})} onClick={() => void confirm()}
+        <button type="button" disabled={busy || trashBlocked} {...(choice === 'trash' ? lockProps : {})} onClick={() => void confirm()}
           className={choice === 'trash'
             ? `${catalogActionBase} border-red-500 bg-red-600 text-white hover:bg-red-700`
             : `${catalogActionBase} border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]`}>

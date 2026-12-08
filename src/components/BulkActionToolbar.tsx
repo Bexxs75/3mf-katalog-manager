@@ -2,6 +2,7 @@ import { WebFileActions } from './WebFileActions';
 import { canEditMetadata, useCanEditMetadata, useCanManageFiles } from '../lib/webSession';
 import { isReadOnly } from '../lib/readOnly';
 import { LicenseEditor } from './LicenseEditor';
+import { CreatorEditor } from './CreatorEditor';
 import { shouldIgnoreCatalogShortcut } from '../lib/keyboardGuard';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -17,6 +18,7 @@ import { usePrintDataReread } from '../hooks/usePrintDataReread';
 import { REMOVAL_PASSWORD_FROM } from '../lib/api/diskSync';
 import { PrintDataRereadJob } from './PrintDataRereadJob';
 import { DateRenameDialog, type DateRenameOutcome } from './DateRenameDialog';
+import { BulkDeleteTick, HighlightedCount, useBulkDeleteTick } from './BulkDeleteSafeguard';
 
 /** Bundle group entries; each handler gets the element focus should return to. */
 export interface BulkBundleActions {
@@ -56,6 +58,7 @@ interface BulkActionToolbarProps {
   activeCollection: string | null;
   onBulkRemoveFromCollection: () => void;
   onBulkSetLicense?: (license: string | null) => Promise<void>;
+  onBulkSetCreator?: (creator: string | null) => Promise<void>;
   onBulkSetPrintStatus: (status: 'printed' | 'not_printed') => void;
   onBulkDelete: () => void;
   onBulkMove?: () => void;
@@ -138,6 +141,7 @@ export function BulkActionToolbar({
   onBulkRemoveFromCollection,
   onBulkSetPrintStatus,
   onBulkSetLicense,
+  onBulkSetCreator,
   onBulkDelete,
   onBulkMove,
   onBulkRemove,
@@ -164,10 +168,15 @@ export function BulkActionToolbar({
   const formatCount = useFormatCount();
   const [webMoveOpen, setWebMoveOpen] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
+  const [creatorOpen, setCreatorOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [group, setGroup] = useState<'quick' | 'organize' | 'bundle'>('organize');
 
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // From BULK_DELETE_EXTRA_CONFIRM_FROM models on, deleting needs a deliberate extra tick.
+  const bulkDeleteTick = useBulkDeleteTick(selectedCount, confirmBulkDelete);
+  // Removing from the catalog is final (tags, print log, collections are gone), so it gets the same safeguard.
+  const removeTick = useBulkDeleteTick(selectedCount, confirmRemove);
   const [removePassword, setRemovePassword] = useState('');
   // In the web version one call removing this many entries or more needs the password.
   const removeNeedsPassword = import.meta.env.VITE_TARGET === 'web' && selectedCount >= REMOVAL_PASSWORD_FROM;
@@ -208,7 +217,7 @@ export function BulkActionToolbar({
   useEffect(() => {
     if (selectedCount > 0) return;
     setMoreOpen(false);
-    setLicenseOpen(false);
+    setLicenseOpen(false); setCreatorOpen(false);
     setConfirmRemove(false);
     if (confirmBulkDelete) onConfirmBulkDeleteChange(false);
     if (addToCollectionMenuOpen) onAddToCollectionMenuOpenChange(false);
@@ -218,7 +227,7 @@ export function BulkActionToolbar({
 
   // The menus stay open until they are closed explicitly; without Escape a
   // stray click after trying to dismiss one lands on a menu entry, e.g. removes a tag.
-  const anyMenuOpen = moreOpen || licenseOpen || addToCollectionMenuOpen || addTagMenuOpen || removeTagMenuOpen;
+  const anyMenuOpen = moreOpen || licenseOpen || creatorOpen || addToCollectionMenuOpen || addTagMenuOpen || removeTagMenuOpen;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (shouldIgnoreCatalogShortcut(e, { allowInteractive: anyMenuOpen || confirmRemove || confirmBulkDelete, allowMenus: anyMenuOpen, preserveEscapeSelection: !anyMenuOpen && !confirmRemove && !confirmBulkDelete })) return;
@@ -226,9 +235,9 @@ export function BulkActionToolbar({
       // The dialog handles its own Escape; it must not also clear the selection.
       if (dateRenameIds) return;
       if (anyMenuOpen) {
-        (moreOpen || licenseOpen ? moreRef : addToCollectionMenuOpen ? collectionRef : addTagMenuOpen ? addTagRef : removeTagFocusRef).current?.focus();
+        (moreOpen || licenseOpen || creatorOpen ? moreRef : addToCollectionMenuOpen ? collectionRef : addTagMenuOpen ? addTagRef : removeTagFocusRef).current?.focus();
         setMoreOpen(false);
-        setLicenseOpen(false);
+        setLicenseOpen(false); setCreatorOpen(false);
         onAddToCollectionMenuOpenChange(false);
         onAddTagMenuOpenChange(false);
         onRemoveTagMenuOpenChange(false);
@@ -247,7 +256,7 @@ export function BulkActionToolbar({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [anyMenuOpen, moreOpen, licenseOpen, addToCollectionMenuOpen, addTagMenuOpen, removeTagFocusRef, selectedCount, confirmRemove, confirmBulkDelete, busy, dateRenameIds, onConfirmBulkDeleteChange, onClearSelection, onAddToCollectionMenuOpenChange, onAddTagMenuOpenChange, onRemoveTagMenuOpenChange]);
+  }, [anyMenuOpen, moreOpen, licenseOpen, creatorOpen, addToCollectionMenuOpen, addTagMenuOpen, removeTagFocusRef, selectedCount, confirmRemove, confirmBulkDelete, busy, dateRenameIds, onConfirmBulkDeleteChange, onClearSelection, onAddToCollectionMenuOpenChange, onAddTagMenuOpenChange, onRemoveTagMenuOpenChange]);
   // A confirmation replaces the bar's buttons, so a menu left open behind it
   // would be invisible: Escape would seem to do nothing, and the menu would
   // reappear after cancelling. Opening a confirmation therefore closes the menus.
@@ -255,7 +264,7 @@ export function BulkActionToolbar({
   useEffect(() => {
     if (!confirmationOpen) return;
     setMoreOpen(false);
-    setLicenseOpen(false);
+    setLicenseOpen(false); setCreatorOpen(false);
     onAddToCollectionMenuOpenChange(false);
     onAddTagMenuOpenChange(false);
     onRemoveTagMenuOpenChange(false);
@@ -279,6 +288,10 @@ export function BulkActionToolbar({
     if (!licenseOpen) return;
     moreWrapRef.current?.querySelector<HTMLElement>('[data-license-popover] [role="combobox"]')?.focus({ preventScroll: true });
   }, [licenseOpen]);
+  useEffect(() => {
+    if (!creatorOpen) return;
+    moreWrapRef.current?.querySelector<HTMLElement>('[data-creator-popover] input')?.focus({ preventScroll: true });
+  }, [creatorOpen]);
   useEffect(() => {
     if (!removeTagMenuOpen) return;
     const popover = moreWrapRef.current?.querySelector<HTMLElement>('[data-remove-tag-popover]');
@@ -311,7 +324,7 @@ export function BulkActionToolbar({
   const act = (fn: () => void) => () => { if (!noSelection) fn(); };
 
   const openGroup = (id: typeof group, toggle = false) => {
-    setLicenseOpen(false);
+    setLicenseOpen(false); setCreatorOpen(false);
     if (addToCollectionMenuOpen) onAddToCollectionMenuOpenChange(false);
     if (addTagMenuOpen) onAddTagMenuOpenChange(false);
     if (removeTagMenuOpen) onRemoveTagMenuOpenChange(false);
@@ -334,6 +347,7 @@ export function BulkActionToolbar({
     collection: { opensOwnUi: true, onSelect: () => onAddToCollectionMenuOpenChange(true) },
     uncollect: activeCollection ? { onSelect: onBulkRemoveFromCollection } : undefined,
     license: onBulkSetLicense ? { locked: true, opensOwnUi: true, onSelect: () => setLicenseOpen(true) } : undefined,
+    creator: onBulkSetCreator ? { locked: true, opensOwnUi: true, onSelect: () => setCreatorOpen(true) } : undefined,
     move: isReadOnly() && canManage ? { locked: true, opensOwnUi: true, onSelect: () => setWebMoveOpen(true) } : onBulkMove ? { locked: true, onSelect: onBulkMove } : undefined,
     remove: onBulkRemove ? { locked: true, opensOwnUi: true, onSelect: () => { setError(null); setConfirmRemove(true); } } : undefined,
     dateRename: selectedIds && onDateRenamed && (!isReadOnly() || canManage) ? { locked: true, opensOwnUi: true, onSelect: () => setDateRenameIds([...selectedIds]) } : undefined,
@@ -376,13 +390,14 @@ export function BulkActionToolbar({
     <div role="toolbar" aria-label={t('bulkToolbarLabel')} className="flex-none flex flex-wrap items-center gap-x-2 gap-y-1.5 px-4 py-2 min-h-12 border-b border-[var(--line)] bg-[var(--panel-2)] [&_button]:whitespace-nowrap">
       {canEdit && confirmRemove ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-small font-medium text-[var(--ink)]">{formatCount(t('removeModelsQuestion'), selectedCount)}</span>
+          <span className="text-small font-semibold text-[var(--ink)]" data-testid="bulk-remove-question"><HighlightedCount sentence={formatCount(t('removeModelsQuestion'), selectedCount)} count={selectedCount} /></span>
           <span className="text-small text-[var(--ink-2)]">{t(isReadOnly() ? 'webRemoveModelHint' : 'removeModelHint')}</span>
+          <BulkDeleteTick count={selectedCount} ticked={removeTick.ticked} onChange={removeTick.setTicked} disabled={busy} label="removeCatalogTickLabel" />
           {removeNeedsPassword && <label className="flex items-center gap-2 text-small">{t('webFilePassword')}<input type="password" autoComplete="new-password" data-1p-ignore data-lpignore="true" className="h-8 border px-2 bg-[var(--panel)]" value={removePassword} disabled={busy} onChange={event => setRemovePassword(event.target.value)} /></label>}
           {error && <span role="alert" className="font-medium tabular-nums text-[length:var(--font-size-meta)] text-[var(--accent)]"><ErrorText error={error} /></span>}
           <button ref={cancelRef} className="h-8 px-3 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" disabled={busy} onClick={() => { setConfirmRemove(false); setRemovePassword(''); }}>{t('cancel')}</button>
-          <button className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer disabled:opacity-50" disabled={busy || (removeNeedsPassword && !removePassword)} {...lockProps} onClick={async () => {
-            if (!onBulkRemove || !canEditMetadata() || busy || (removeNeedsPassword && !removePassword)) return;
+          <button className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer disabled:opacity-50" disabled={busy || removeTick.blocked || (removeNeedsPassword && !removePassword)} {...lockProps} onClick={async () => {
+            if (!onBulkRemove || !canEditMetadata() || busy || removeTick.blocked || (removeNeedsPassword && !removePassword)) return;
             setBusy(true); setError(null);
             const secret = removePassword; setRemovePassword('');
             try { await (removeNeedsPassword ? onBulkRemove(secret) : onBulkRemove()); setConfirmRemove(false); }
@@ -392,9 +407,11 @@ export function BulkActionToolbar({
         </div>
       ) : !isReadOnly() && confirmBulkDelete ? (
         <>
-          <span className="text-small font-medium text-[var(--ink)]">
-            {formatCount(t('bulkDeleteConfirmQuestion'), selectedCount)}
+          <span className="text-small font-semibold text-[var(--ink)]" data-testid="bulk-delete-question">
+            <HighlightedCount sentence={formatCount(t('bulkDeleteConfirmQuestion'), selectedCount)} count={selectedCount} />
           </span>
+          <span className="text-small text-[var(--ink-2)]">{t('bulkDeleteTrashHint')}</span>
+          <BulkDeleteTick count={selectedCount} ticked={bulkDeleteTick.ticked} onChange={bulkDeleteTick.setTicked} />
           <button
             ref={cancelRef}
             onClick={() => onConfirmBulkDeleteChange(false)}
@@ -404,7 +421,8 @@ export function BulkActionToolbar({
           </button>
           <button {...lockProps}
             onClick={onBulkDelete}
-            className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
+            disabled={bulkDeleteTick.blocked}
+            className="disabled:opacity-50 disabled:cursor-not-allowed hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
           >
             {t('modelMenuTrash')}
           </button>
@@ -496,7 +514,10 @@ export function BulkActionToolbar({
                 </ViewportPopover>
               )}
                     {licenseOpen && onBulkSetLicense && <ViewportPopover data-navigation-menu data-license-popover className="absolute top-9 right-0 w-80 max-w-[85vw] px-3 bg-[var(--panel)] border border-[var(--line)] rounded shadow-[var(--shadow)] z-40">
-              <LicenseEditor value={null} bulk onSave={async value => { await onBulkSetLicense(value); setLicenseOpen(false); moreRef.current?.focus(); }} />
+              <LicenseEditor value={null} bulk onSave={async value => { await onBulkSetLicense(value); setLicenseOpen(false); setCreatorOpen(false); moreRef.current?.focus(); }} />
+            </ViewportPopover>}
+                    {creatorOpen && onBulkSetCreator && <ViewportPopover data-navigation-menu data-creator-popover className="absolute top-9 right-0 w-80 max-w-[85vw] px-3 bg-[var(--panel)] border border-[var(--line)] rounded shadow-[var(--shadow)] z-40">
+              <CreatorEditor value={null} bulk onSave={async value => { await onBulkSetCreator(value); setCreatorOpen(false); moreRef.current?.focus(); }} />
             </ViewportPopover>}
             {removeTagPopover}
                   </>}

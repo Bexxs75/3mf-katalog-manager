@@ -114,6 +114,99 @@ describe('catalog disk sync', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
     await waitFor(() => expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ fileIds: ['7'] })));
   });
+  it('highlights new files with a constructed stylesheet, never a style element (strict CSP)', async () => {
+    const rules: string[] = [];
+    class FakeSheet { replaceSync(css: string) { rules.push(css); } }
+    vi.stubGlobal('CSSStyleSheet', FakeSheet);
+    Object.defineProperty(document, 'adoptedStyleSheets', { value: [], writable: true, configurable: true });
+    let unmountView = () => {};
+    try {
+      const applied = { fileIds: ['7'], folderIds: ['f1'], failedPaths: [], removedCount: 0 };
+      vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce(applied);
+      const { unmount } = render(<LanguageProvider><CatalogDiskSync onApplied={vi.fn().mockResolvedValue(undefined)} /></LanguageProvider>);
+      unmountView = unmount;
+      fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
+      await screen.findByRole('dialog');
+      await act(async () => {});
+      fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
+      await waitFor(() => expect(rules).toHaveLength(1));
+      expect(rules[0]).toContain('[data-model-id="' + CSS.escape('7') + '"]');
+      expect(rules[0]).toContain('[data-sync-folder-id="f1"]');
+      expect(document.adoptedStyleSheets).toHaveLength(1);
+      expect(document.querySelector('style')).toBeNull();
+      unmountView();
+      expect(document.adoptedStyleSheets).toHaveLength(0);
+    } finally {
+      unmountView();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(document, 'adoptedStyleSheets');
+    }
+  });
+  it('keeps the highlight until a click or key press, but at least 6 s and at most 120 s, and sets it before the refresh ends', async () => {
+    const rules: string[] = [];
+    class FakeSheet { replaceSync(css: string) { rules.push(css); } }
+    vi.stubGlobal('CSSStyleSheet', FakeSheet);
+    Object.defineProperty(document, 'adoptedStyleSheets', { value: [], writable: true, configurable: true });
+    const sheets = () => document.adoptedStyleSheets.length;
+    const applied = { fileIds: ['7'], folderIds: [], failedPaths: [], removedCount: 0 };
+    const open = async (onApplied: () => Promise<unknown>) => {
+      vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce(applied);
+      const view = render(<LanguageProvider><CatalogDiskSync onApplied={onApplied} /></LanguageProvider>);
+      fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
+      await screen.findByRole('dialog');
+      await act(async () => {});
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      fireEvent.click(screen.getByRole('button', { name: 'Änderungen übernehmen' }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      return view;
+    };
+    try {
+      // The refresh never finishes, yet the highlight is already there.
+      let view = await open(() => new Promise(() => {}));
+      expect(sheets()).toBe(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
+      expect(sheets()).toBe(1); // no interaction: stays beyond 6 s
+      fireEvent.mouseMove(document.body);
+      expect(sheets()).toBe(1); // moving the mouse does not count
+      fireEvent.pointerDown(document.body);
+      expect(sheets()).toBe(0);
+      view.unmount(); vi.useRealTimers();
+
+      // An early key press waits for the 6 s minimum.
+      view = await open(() => Promise.resolve());
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      fireEvent.keyDown(document, { key: 'ArrowDown' });
+      expect(sheets()).toBe(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+      expect(sheets()).toBe(0);
+      view.unmount(); vi.useRealTimers();
+
+      // Without any input it ends after 120 s.
+      view = await open(() => Promise.resolve());
+      await act(async () => { await vi.advanceTimersByTimeAsync(119000); });
+      expect(sheets()).toBe(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(sheets()).toBe(0);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(document, 'adoptedStyleSheets');
+    }
+  });
+  it.each([['de', de], ['en', en], ['es', es], ['fr', fr]] as const)('the sync button holds both labels in one cell so its width does not change while running (%s)', (language, dictionary) => {
+    localStorage.setItem('3mf-katalog-language', language);
+    render(<LanguageProvider><CatalogDiskSync /></LanguageProvider>);
+    const button = screen.getByRole('button', { name: dictionary.diskSyncRefresh });
+    expect(button.className).toContain('whitespace-nowrap');
+    const label = button.querySelector('[data-disk-sync-label]')!;
+    expect(label.className).toContain('inline-grid');
+    const [idle, running] = Array.from(label.children);
+    expect(idle).toHaveTextContent(dictionary.diskSyncRefresh);
+    expect(running).toHaveTextContent(dictionary.diskSyncRunning);
+    expect(running.className).toContain('invisible');
+    expect(running).toHaveAttribute('aria-hidden', 'true');
+  });
   it('keeps the success toast when refreshing after apply fails', async () => {
     vi.mocked(invoke).mockResolvedValueOnce(changes).mockResolvedValueOnce({ fileIds: ['7'], folderIds: [], failedPaths: [], removedCount: 0 });
     renderSync(vi.fn().mockRejectedValue(new Error('refresh failed')));
@@ -252,15 +345,80 @@ describe('catalog disk sync', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     } else expect(screen.queryByRole('dialog')).toBeNull();
   });
-  it('shows unreachable roots and retries without applying', async () => {
-    vi.mocked(invoke).mockResolvedValueOnce({ ...empty, unreachableRoots: ['/models/Eingang'] }).mockResolvedValueOnce(empty);
-    renderSync();
+  // Issue #99: a catalog folder that is gone or not connected no longer blocks the rest.
+  const unavailable = (kind: 'deleted' | 'unreachable' | 'empty', modelCount = 3, over: Partial<DiskScan> = {}): DiskScan =>
+    ({ ...empty, unreachableRoots: ['/models/Eingang'], unavailableRoots: [{ path: '/models/Eingang', kind, modelCount }], ...over });
+  const appliedResult = (over = {}) => ({ fileIds: [], folderIds: [], renamedIds: [], renamedCount: 0, removedCount: 0, failedPaths: [], notedCopyCount: 0, knownCopyCount: 0, removedRoots: [], skippedRoots: [], ...over });
+  const openDialog = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mit Festplatte abgleichen' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('/models/Eingang');
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Alles aktuell');
+    const dialog = await screen.findByRole('dialog');
+    await act(async () => {});
+    return dialog;
+  };
+  it('names an unavailable folder, still offers the other findings, and skipping removes nothing', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(unavailable('deleted', 3, { newFiles: changes.newFiles }))
+      .mockResolvedValueOnce(appliedResult({ fileIds: ['7'], skippedRoots: ['/models/Eingang'] }));
+    renderSync();
+    const dialog = await openDialog();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(within(dialog).getByText(de.diskSyncUnavailableHeading)).toBeTruthy();
+    expect(within(dialog).getByText(de.diskSyncUnavailableCount.one.replace('{count}', '1'))).toBeTruthy();
+    const group = within(dialog).getByRole('group', { name: '/models/Eingang' });
+    expect(group).toHaveAccessibleDescription(de.diskSyncUnavailableDeleted);
+    expect(within(group).getByRole('radio', { name: de.diskSyncRootSkip })).toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: 'new.obj' })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: de.diskSyncApply }));
+    await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('apply_catalog_disk_sync', { selection: { newPaths: ['/models/new.obj'], missingIds: [], removeMissing: false, renames: [] } }));
+    const toast = await screen.findByRole('status');
+    expect(toast).toHaveTextContent(de.diskSyncSkippedRoots);
+    expect(toast).toHaveTextContent('/models/Eingang');
+  });
+  it('removes a deleted folder from the catalog with a plain choice', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(unavailable('deleted')).mockResolvedValueOnce(appliedResult({ removedCount: 3, removedRoots: ['/models/Eingang'] }));
+    renderSync();
+    const dialog = await openDialog();
+    expect(within(dialog).queryByRole('button', { name: de.diskSyncRemoveAction })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('radio', { name: de.diskSyncRootRemove.other.replace('{count}', '3') }));
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: de.diskSyncRemoveAction }));
+    await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('apply_catalog_disk_sync', { selection: { newPaths: [], missingIds: [], removeMissing: false, renames: [], removeRoots: [{ path: '/models/Eingang' }] } }));
+    expect(await screen.findByRole('status')).toHaveTextContent(de.diskSyncRemoved.other.replace('{count}', '3'));
+  });
+  it.each(['unreachable', 'empty'] as const)('a %s folder is only removed after the extra confirmation naming the model count', async kind => {
+    vi.mocked(invoke).mockResolvedValueOnce(unavailable(kind, 5)).mockResolvedValueOnce(appliedResult({ removedCount: 5, removedRoots: ['/models/Eingang'] }));
+    renderSync();
+    const dialog = await openDialog();
+    const group = within(dialog).getByRole('group', { name: '/models/Eingang' });
+    expect(group).toHaveAccessibleDescription(kind === 'empty' ? de.diskSyncUnavailableEmpty : de.diskSyncUnavailableUnreachable);
+    expect(within(group).queryByRole('radio', { name: de.diskSyncRootRemove.other.replace('{count}', '5') })).toBeNull();
+    fireEvent.click(within(group).getByRole('radio', { name: de.diskSyncRootRemoveAnyway }));
+    expect(within(dialog).queryByRole('button', { name: de.diskSyncRemoveAction })).toBeNull();
+    const confirm = within(group).getByRole('checkbox', { name: de.diskSyncRootConfirm.other.replace('{count}', '5') });
+    fireEvent.click(confirm);
+    fireEvent.click(within(dialog).getByRole('button', { name: de.diskSyncRemoveAction }));
+    await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('apply_catalog_disk_sync', { selection: { newPaths: [], missingIds: [], removeMissing: false, renames: [], removeRoots: [{ path: '/models/Eingang', confirmedModels: 5 }] } }));
+  });
+  it('going back to skip drops the removal and the confirmation', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(unavailable('unreachable', 5));
+    renderSync();
+    const dialog = await openDialog();
+    fireEvent.click(within(dialog).getByRole('radio', { name: de.diskSyncRootRemoveAnyway }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: de.diskSyncRootConfirm.other.replace('{count}', '5') }));
+    fireEvent.click(within(dialog).getByRole('radio', { name: de.diskSyncRootSkip }));
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: de.diskSyncRemoveAction })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: de.diskSyncClose }));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(vi.mocked(invoke).mock.calls.every(([command]) => command === 'scan_catalog_disk')).toBe(true);
+  });
+  it.each(Object.entries({ de, en, es, fr }))('has the texts for unavailable folders in %s', (_, dictionary) => {
+    for (const key of ['diskSyncUnavailableCount', 'diskSyncRootRemove', 'diskSyncRootConfirm'] as const) {
+      expect(dictionary[key].one).toContain('{count}');
+      expect(dictionary[key].other).toContain('{count}');
+    }
+    for (const key of ['diskSyncUnavailableHeading', 'diskSyncUnavailableDeleted', 'diskSyncUnavailableUnreachable', 'diskSyncUnavailableEmpty', 'diskSyncRootSkip', 'diskSyncRootRemoveAnyway', 'diskSyncRootRemoveHint', 'diskSyncSkippedRoots'] as const) {
+      expect(dictionary[key].length).toBeGreaterThan(3);
+    }
   });
   it('shows backend errors and Escape restores focus without applying', async () => {
     vi.mocked(invoke).mockRejectedValue({ code: 'diskSyncFailed', paths: [] });

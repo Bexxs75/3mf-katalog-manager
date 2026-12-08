@@ -219,7 +219,8 @@ pub(super) fn initialize(config: &Config) -> Result<Option<Arc<Runtime>>, String
 pub(super) fn reconcile(config: &Config, runtime: Option<&Arc<Runtime>>) -> Result<(), String> {
     let Some(runtime) = runtime else { return Ok(()) };
     let conn = db::open_read_only(&config.db_path).map_err(|_| "upload_database")?;
-    let mut stmt = conn.prepare("SELECT path,id,content_hash FROM files").map_err(|_| "upload_database")?;
+    // A model only removed from the catalog (no trash copy) no longer holds its upload: the upload is open again.
+    let mut stmt = conn.prepare("SELECT path,id,content_hash FROM files WHERE NOT (deleted_at IS NOT NULL AND trash_path IS NULL)").map_err(|_| "upload_database")?;
     let rows: Vec<(PathBuf, String, Option<String>)> = stmt.query_map([], |r| Ok((PathBuf::from(r.get::<_,String>(0)?), r.get::<_,i64>(1)?.to_string(), r.get(2)?)))
         .map_err(|_| "upload_database")?.collect::<Result<_,_>>().map_err(|_| "upload_database")?;
     let ids = rows.iter().map(|(p,id,_)| (p.clone(),id.clone())).collect();
@@ -446,9 +447,18 @@ pub(super) async fn invoke(
             };
             let catalog_guard = match app.geometry.barrier.writer() { Ok(g) => g, Err(_) => return crate::barrier::maintenance() };
             let copy = rt.clone();
+            let db_path = app.config.db_path.clone();
             let result = tokio::task::spawn_blocking(move || {
                 let _catalog_guard = catalog_guard;
-                copy.store.discard(&arg.upload_id)
+                // A model that is active in the catalog owns the file: never unlink it.
+                copy.store.discard_unless(&arg.upload_id, |path| {
+                    let conn = db::open_read_only(&db_path).map_err(|_| StoreError::new(500, "upload_database"))?;
+                    conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM files WHERE path=?1 AND deleted_at IS NULL)",
+                        [path.to_string_lossy().as_ref()],
+                        |r| r.get::<_, bool>(0),
+                    ).map_err(|_| StoreError::new(500, "upload_database"))
+                })
             }).await;
             rt.changed().await;
             match result {
@@ -585,7 +595,7 @@ impl ImportReader for Reader {
             .find(|e| self.rt.store.path(e) == path)
             .ok_or("invalid")?;
         let file = self.rt.store.checked_file(entry).map_err(|_| "invalid")?;
-        files::read_web_model(file, path, &entry.name, self.limits).map_err(|_| "invalid".into())
+        files::read_web_model(file, path, &entry.name, self.limits).map_err(Into::into)
     }
 }
 struct Database<'a> {
@@ -879,7 +889,11 @@ fn run_inner(app: &App, rt: &Arc<Runtime>, job: &Job, entries: &mut Vec<Entry>) 
                     new_file,
                 });
             }
-            Err(_) => record(&mut records, entry, "invalid", None, None, None, Some("invalid")),
+            // A limit is a property of this server, not of the file; say so instead of "unreadable".
+            Err(e) => {
+                let kind = if e.message == "resource_limit" { "resource_limit" } else { "invalid" };
+                record(&mut records, entry, "invalid", None, None, None, Some(kind));
+            }
         }
         if (index + 1) % 20 == 0 || batch_bytes >= 16 * 1024 * 1024 {
             flush(&mut database, rt, job, entries, &mut batch, &mut records)?;

@@ -34,12 +34,17 @@ describe('viewer recovery actions', () => {
     render(card({ onRemoveFromCatalog: remove }));
     fireEvent.click(screen.getByRole('button', { name: 'Aus Katalog entfernen' }));
     expect(remove).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog')).toHaveTextContent('Die Datei bleibt unverändert auf der Festplatte.');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Auf der Festplatte bleibt alles unverändert.');
     fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
     expect(remove).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Aus Katalog entfernen' }));
     fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }));
     await waitFor(() => expect(remove).toHaveBeenCalledOnce());
+  });
+  it('sends a missing file of a trash entry to "Delete permanently", not to the catalog removal', () => {
+    render(card({ inTrash: true }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Die Datei fehlt im Papierkorb. Wähle „Endgültig löschen“');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('aus dem Katalog');
   });
   it('retains the import lock on removal', () => {
     render(<ImportLockContext.Provider value={true}>{card({ onRemoveFromCatalog: vi.fn() })}</ImportLockContext.Provider>);

@@ -11,6 +11,7 @@ import { DetailPanelResizer } from './DetailPanelResizer';
 import type { CSSProperties } from 'react';
 import { displayName } from '../lib/displayName';
 import { usageLabels, type LicenseUsage } from '../lib/licenses';
+import { creatorFacets } from '../lib/creators';
 import { printerBuildVolume } from '../lib/buildPlateFit';
 import { ModelLayoutContext } from '../hooks/ModelLayoutContext';
 import { scrollTileIntoView } from '../hooks/useKeyboardShortcuts';
@@ -120,7 +121,7 @@ interface CatalogWorkspaceProps {
   bulkDelete: () => void;
   onBulkMove?: () => void;
   bulkRemove?: (password?: string) => Promise<void>;
-  onCatalogRemoved?: () => void;
+  onCatalogRemoved?: (fileIds?: string[]) => void;
   onFolderRenamed?: (info: { id: string; from: string; to: string; count: number }) => void;
   onFolderTrashed?: (result: FolderTrashResult) => void;
   onDateRenamed?: (outcome: { renamed: number; failed: number }) => void;
@@ -153,6 +154,7 @@ interface CatalogWorkspaceProps {
   uploadCustomImage: (id: string, file?: File) => void | Promise<void>;
   captureRenderSnapshot: (id: string, base64: string) => void;
   setModelLicenses?: (ids: string[], license: string | null) => Promise<void>;
+  setModelCreators?: (ids: string[], creator: string | null) => Promise<void>;
   printStatus?: ModelFile['printStatus'] | null;
   setPrintStatus?: (status: ModelFile['printStatus'] | null) => void;
   /** File type filter (models, G-code); the group only appears once the catalog holds G-code. */
@@ -160,6 +162,9 @@ interface CatalogWorkspaceProps {
   setFileKind?: (kind: FileKindFilter) => void;
   usage?: LicenseUsage | null;
   setUsage?: (usage: LicenseUsage | null) => void;
+  /** Key of the chosen creator (see `creatorKey`), or null for all. */
+  creatorFilter?: string | null;
+  setCreatorFilter?: (key: string | null) => void;
   /** Printers of the Printer Manager; those with a build volume feed the "Fits on" filter and the print-bed section. */
   printers?: Printer[];
   fitPrinterId?: string | null;
@@ -301,12 +306,15 @@ export function CatalogWorkspace({
   captureRenderSnapshot,
   setModelSourceUrl,
   setModelLicenses,
+  setModelCreators,
   printStatus = null,
   setPrintStatus,
   fileKind = 'all',
   setFileKind,
   usage = null,
   setUsage,
+  creatorFilter = null,
+  setCreatorFilter,
   printers = [],
   fitPrinterId = null,
   setFitPrinterId,
@@ -459,7 +467,7 @@ export function CatalogWorkspace({
   const t = useT();
   const formatCount = useFormatCount();
   const scrollRef = useCatalogScroll(detailModel !== null, JSON.stringify([
-    view, sort, language, query, usage, printStatus, fileKind, fitPrinterId, printFilter, activeFolderId, activeTag, activeCollection, collectionsGalleryOpen, toolView,
+    view, sort, language, query, usage, creatorFilter, printStatus, fileKind, fitPrinterId, printFilter, activeFolderId, activeTag, activeCollection, collectionsGalleryOpen, toolView,
   ]), selectedId);
   const refreshKey = `${printerRefreshKey}:${models.map(m => `${m.id}:${m.sliceInfo?.totalWeightG ?? ''}`).join('|')}`;
   const queueFilament = useFilamentCheck(queue.map(m => m.id), refreshKey);
@@ -467,6 +475,9 @@ export function CatalogWorkspace({
   const lastPrinter = useLastPrinter(import.meta.env.VITE_TARGET === 'web' ? null : selected?.id ?? null, printerRefreshKey);
   // Counts over the whole catalog (without folder/tag/search) so they stay stable.
   const counts = useMemo(() => computeToolCounts(models, new Date()), [models]);
+  // Over the whole catalog like the folder counts, so the numbers stay put while other filters change.
+  const creators = useMemo(() => creatorFacets(models), [models]);
+  const activeCreator = creatorFilter ? creators.find(facet => facet.key === creatorFilter) ?? { key: creatorFilter, label: creatorFilter, count: 0 } : null;
   const tagHues = useMemo(() => Object.fromEntries(tags.map(tag => [tag.label, tag.colorHue])), [tags]);
   const displayedModels = filtered;
   // Tool views and open collections have an order of their own and list files, not bundles.
@@ -524,6 +535,8 @@ export function CatalogWorkspace({
       removeLabel: t('chipRemove').replace('{label}', `${t('fileKindFilter')} ${kindLabel(fileKind)}`), remove: () => setFileKind?.('all')}] : []),
     ...(usage ? [{kind: 'licenseUsage' as const, value: t(usageLabels[usage]),
       removeLabel: t('chipRemove').replace('{label}', t(usageLabels[usage])), remove: () => setUsage?.(null)}] : []),
+    ...(activeCreator ? [{kind: 'creatorFilter' as const, value: activeCreator.label,
+      removeLabel: t('chipRemove').replace('{label}', `${t('creatorFilter')} ${activeCreator.label}`), remove: () => setCreatorFilter?.(null)}] : []),
     ...(fitPrinter ? [{kind: 'fitPrinterFilter' as const, value: fitPrinter.name,
       removeLabel: t('chipRemove').replace('{label}', `${t('fitPrinterFilter')} ${fitPrinter.name}`), remove: () => setFitPrinterId?.(null)}] : []),
     ...(toolView ? [{kind: 'filterBarView' as const, value: t(TOOL_VIEW_LABEL_KEY[toolView]),
@@ -554,7 +567,7 @@ export function CatalogWorkspace({
   // The duplicates view stands in for the catalog list: it has its own selection and ignores the filters.
   const duplicatesMode = toolView === 'duplicates' && !detailModel && !collectionsGalleryOpen && !activeCollection;
   const showBulkBar = !detailModel && !duplicatesMode && (selectedForBulk.size > 0 || (!collectionsGalleryOpen && models.length > 0));
-  const toolOnly = toolView && !activeCollection && activeFolderId === 'all' && !activeTag && !query && !usage && !printStatus && fileKind === 'all' && !fitPrinter && !printFilterIsActive;
+  const toolOnly = toolView && !activeCollection && activeFolderId === 'all' && !activeTag && !query && !usage && !creatorFilter && !printStatus && fileKind === 'all' && !fitPrinter && !printFilterIsActive;
   return (
     <PrintFilterContext.Provider value={printFilterIsActive && printFilter ? printFilter : null}>
     <BundleCardsContext.Provider value={bundleCards}>
@@ -655,20 +668,36 @@ export function CatalogWorkspace({
       <main tabIndex={-1} data-catalog-main className="isolate overflow-hidden flex-1 min-w-0 flex flex-col min-h-0">
         <SelectionAnnouncer count={selectedForBulk.size} bundleCount={selectedBundleCount} />
         {importRow}
-        {!duplicatesMode && (setUsage || setPrintStatus || setPrintFilter || showBundleSwitch || (setFitPrinterId && fitPrinters.length > 0) || chips.length > 0) && (
+        {!duplicatesMode && (setUsage || (setCreatorFilter && creators.length > 0) || setPrintStatus || setPrintFilter || showBundleSwitch || (setFitPrinterId && fitPrinters.length > 0) || chips.length > 0) && (
           <section ref={barRef} aria-label={t('filterBarAria')} className="flex-none flex flex-wrap items-center gap-x-2 gap-y-1.5 px-4 py-2 border-b border-[var(--line)] bg-[var(--bg)]">
             <span ref={filterHeadingRef} tabIndex={-1} className="ui-label text-[var(--ink-3)]">{t('filterBarHeading')}</span>
             {setUsage && <label className="flex items-center gap-2 text-small text-[var(--ink-2)]">
               {t('licenseUsage')}
-              <Select aria-label={t('licenseUsage')} value={usage ?? ''} onValueChange={value => setUsage((value || null) as LicenseUsage | null)}
+              <Select popupMinWidth={224} aria-label={t('licenseUsage')} value={usage ?? ''} onValueChange={value => setUsage((value || null) as LicenseUsage | null)}
                 className="max-w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1">
                 <option value="">{t('licenseUsageAll')}</option>
                 {(['commercial', 'private', 'unknown'] as const).map(value => <option key={value} value={value}>{t(usageLabels[value])}</option>)}
               </Select>
             </label>}
+            {setCreatorFilter && (creators.length > 0 || activeCreator) && <label className="flex min-w-0 items-center gap-2 text-small text-[var(--ink-2)]">
+              {t('creatorFilter')}
+              <Select popupMinWidth={224} aria-label={t('creatorFilter')} value={activeCreator?.key ?? ''} onValueChange={value => setCreatorFilter(value || null)}
+                renderOption={(value, text) => {
+                  const facet = creators.find(entry => entry.key === value) ?? (value ? activeCreator : null);
+                  return <span className="flex min-w-0 items-center gap-2" title={facet?.label ?? text}>
+                    <span className="min-w-0 flex-1 truncate">{facet?.label ?? text}</span>
+                    {facet && <span className="flex-none whitespace-nowrap"> ({facet.count})</span>}
+                  </span>;
+                }}
+                className="max-w-[16rem] rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1">
+                <option value="">{t('creatorFilterAll')}</option>
+                {[...creators, ...(activeCreator && !creators.some(facet => facet.key === activeCreator.key) ? [activeCreator] : [])]
+                  .map(facet => <option key={facet.key} value={facet.key}>{`${facet.label} (${facet.count})`}</option>)}
+              </Select>
+            </label>}
             {setPrintStatus && <label className="flex items-center gap-2 text-small text-[var(--ink-2)]">
               {t('printStatusFilter')}
-              <Select aria-label={t('printStatusFilter')} value={printStatus ?? ''} onValueChange={value => setPrintStatus((value || null) as ModelFile['printStatus'] | null)}
+              <Select popupMinWidth={224} aria-label={t('printStatusFilter')} value={printStatus ?? ''} onValueChange={value => setPrintStatus((value || null) as ModelFile['printStatus'] | null)}
                 className="max-w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1">
                 <option value="">{t('printStatusAll')}</option>
                 <option value="printed">{t('printStatusPrinted')}</option>
@@ -754,6 +783,7 @@ export function CatalogWorkspace({
             activeCollection={activeCollection}
             onBulkRemoveFromCollection={bulkRemoveFromCollection}
             onBulkSetLicense={setModelLicenses ? value => setModelLicenses([...selectedForBulk], value) : undefined}
+            onBulkSetCreator={setModelCreators ? value => setModelCreators([...selectedForBulk], value) : undefined}
             onBulkSetPrintStatus={bulkSetPrintStatus}
             onBulkDelete={bulkDelete}
             onBulkMove={onBulkMove}
@@ -815,12 +845,19 @@ export function CatalogWorkspace({
             onUploadImage={(file) => uploadCustomImage(detailModel.id, file)}
             onSnapshotCaptured={(base64) => captureRenderSnapshot(detailModel.id, base64)}
             onSetLicense={setModelLicenses}
+            onSetCreator={setModelCreators}
             onSetSourceUrl={(fileId, url) => setModelSourceUrl(fileId, url)}
             onOpenInSlicer={() => openInSlicer(detailModel.id)}
             onRemoveFromCatalog={onRemoveModelFromCatalog ? () => onRemoveModelFromCatalog(detailModel.id) : undefined}
             onRescanMetadata={() => rescanMetadata(detailModel.id)}
             onAddToCollection={(collectionId) => addModelToCollection(detailModel.id, collectionId)}
             collections={collections}
+            onOpenCollection={(id) => {
+              setDetailModelId(null);
+              setActiveCollection(id);
+              setCollectionsGalleryOpen(false);
+              setToolView(null);
+            }}
             slicers={slicers}
             slicerError={slicerError}
             rescanError={
@@ -954,6 +991,7 @@ export function CatalogWorkspace({
             onSetFavorite={(targets) => targets.forEach(model => toggleFavorite(model.id))}
             onAddTag={(targets, tag) => targets.forEach(model => addTag(model.id, tag))}
             onSetLicense={setModelLicenses}
+            onSetCreator={setModelCreators}
             onQueue={(targets) => targets.forEach(model => addToQueue(model.id))}
           />
         ) : <DetailPanel
@@ -976,6 +1014,12 @@ export function CatalogWorkspace({
           onSetLicense={setModelLicenses}
           onSetSourceUrl={(fileId, url) => setModelSourceUrl(fileId, url)}
           onOpenInSlicer={() => selected && openInSlicer(selected.id)}
+          collections={collections}
+          onOpenCollection={(id) => {
+            setActiveCollection(id);
+            setCollectionsGalleryOpen(false);
+            setToolView(null);
+          }}
           hasSlicer={slicers.length > 0}
           onRemoveFromCatalog={selected && onRemoveModelFromCatalog ? () => onRemoveModelFromCatalog(selected.id) : undefined}
           slicerError={slicerError}

@@ -126,7 +126,11 @@ pub struct DiskScan {
     /// Topmost catalog folders that are gone from disk although their catalog root is
     /// reachable. Only reported: the sync never removes one on its own.
     pub missing_folders: Vec<DiskFolderEntry>,
+    /// Stored spellings of the roots in `unavailable_roots`; nothing below them was compared.
     pub unreachable_roots: Vec<String>,
+    /// Catalog roots (and directories of loose models) that could not be compared, with what
+    /// the scan could tell about them. The other roots are compared as usual.
+    pub unavailable_roots: Vec<DiskUnavailableRoot>,
     pub skipped_paths: Vec<String>,
     /// Supported files on disk that would be new but whose path is still held by a trash
     /// row. The sync never restores them; the count only lets the dialog say why they
@@ -148,6 +152,42 @@ pub struct DiskFolderEntry {
     pub root: String,
     /// Models below the folder, subfolders included, trash excluded.
     pub model_count: i64,
+}
+/// Why a root was not compared. Only `Deleted` is proof enough to offer removing its catalog
+/// rows with a plain choice; the others need the model count confirmed (see [`RootRemoval`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnavailableKind {
+    /// Gone, and its parent directory is there, readable and not empty (not a mount point
+    /// location for removable media): most likely deleted by hand.
+    Deleted,
+    /// Not reachable and no proof of a deletion (drive or share not connected, no
+    /// permission, a link that leads nowhere, the folder now resolves elsewhere).
+    Unreachable,
+    /// Empty although the catalog holds models there: most likely an unmounted volume.
+    Empty,
+}
+/// A root the scan did not compare.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskUnavailableRoot {
+    /// Stored spelling, as in `unreachable_roots`.
+    pub path: String,
+    pub kind: UnavailableKind,
+    /// Active models whose catalog rows a removal would take (trash excluded).
+    pub model_count: i64,
+    /// The directory of loose models (no folder row) rather than a catalog root.
+    #[serde(skip)]
+    pub loose: bool,
+}
+/// The user's choice to drop the catalog rows of an unavailable root. `confirmed_models`
+/// must repeat the root's model count unless the root is `Deleted`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RootRemoval {
+    pub path: String,
+    #[serde(default)]
+    pub confirmed_models: Option<i64>,
 }
 /// A catalog row whose file was renamed or moved outside the app.
 #[derive(Debug, Clone, Serialize)]
@@ -210,6 +250,9 @@ pub struct DiskSelection {
     /// Copies of present models the user left unticked; they are remembered so the next
     /// sync does not offer them again. Only paths the re-scan lists as copies count.
     pub declined_copies: Vec<String>,
+    /// Unavailable roots whose catalog rows go away (models to the trash, folder rows
+    /// deleted). Files on disk are never touched. Every other unavailable root is skipped.
+    pub remove_roots: Vec<RootRemoval>,
     // Filled by the command from app state, never taken from the webview.
     #[serde(skip)]
     pub sensitive_dirs: Vec<PathBuf>,
@@ -226,6 +269,10 @@ pub struct DiskApplied {
     pub noted_copy_count: usize,
     pub known_copy_count: i64,
     pub failed_paths: Vec<DiskFailedPath>,
+    /// Unavailable roots whose catalog rows were removed by this run.
+    pub removed_roots: Vec<String>,
+    /// Unavailable roots that were left as they are (not compared, nothing changed).
+    pub skipped_roots: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -310,7 +357,9 @@ impl<'a> KeyResolver<'a> {
                 .map_or_else(|| normalized.clone(), |dir| dir.join(name)),
             _ => normalized,
         };
-        // The file itself may be a symlink; the scan lists its target instead.
+        // The file itself may be a symlink; the scan lists its target instead. A lookup that
+        // fails (no permission, file just gone) deliberately keeps the plain spelling: the key is
+        // only a comparison, so the worst case is the same spelling as before, never a hidden file.
         if self.fs.symlink_metadata(&resolved).is_ok_and(|m| m.file_type().is_symlink()) {
             if let Ok(target) = self.fs.canonicalize(&resolved) {
                 resolved = target;
@@ -534,15 +583,16 @@ pub fn scan(
         .collect();
     configured.sort();
     let mut result = DiskScan::default();
+    // Roots that are not compared; the others are, so one deleted or unplugged folder never
+    // holds up the rest. Nothing below these roots is listed.
+    let mut unavailable: Vec<(PathBuf, UnavailableKind, bool)> = Vec::new();
     for stored in &configured {
         match fs.canonicalize(stored) {
             Ok(canonical) if fs.is_dir(&canonical) => result.roots.push(DiskRoot {
                 stored: stored.clone(),
                 canonical,
             }),
-            _ => result
-                .unreachable_roots
-                .push(stored.to_string_lossy().into_owned()),
+            _ => unavailable.push((stored.clone(), missing_root_kind(fs, stored), false)),
         }
     }
     // Aliases and overlapping configured roots must not produce duplicate entries.
@@ -600,7 +650,16 @@ pub fn scan(
         .map(|dir| resolver.key(&dir))
         .collect();
     let mut seen_files = HashSet::new();
+    let mut failed_roots: HashSet<usize> = HashSet::new();
     for (index, root) in roots.iter().enumerate() {
+        // What this root adds is dropped again when it turns out not to be comparable.
+        let before = (
+            result.new_folders.len(),
+            result.new_files.len(),
+            result.missing_files.len(),
+            result.skipped_paths.len(),
+            result.trash_blocked_count,
+        );
         let checked = (|| -> std::io::Result<()> {
             // An empty directory holding catalogued files is most likely an unmounted
             // volume or a container without its model volume, not a real deletion.
@@ -664,10 +723,15 @@ pub fn scan(
             }
             Ok(())
         })();
-        if checked.is_err() {
-            result
-                .unreachable_roots
-                .push(root.stored.to_string_lossy().into_owned());
+        if let Err(error) = checked {
+            result.new_folders.truncate(before.0);
+            result.new_files.truncate(before.1);
+            result.missing_files.truncate(before.2);
+            result.skipped_paths.truncate(before.3);
+            result.trash_blocked_count = before.4;
+            let kind = if error.to_string() == "diskSyncRootEmpty" { UnavailableKind::Empty } else { UnavailableKind::Unreachable };
+            unavailable.push((root.stored.clone(), kind, false));
+            failed_roots.insert(index);
         }
     }
     for (id, path, active, unassigned) in &rows {
@@ -679,9 +743,11 @@ pub fn scan(
         {
             // Without its parent folder (unplugged drive) a loose file is unreachable, not missing.
             if !parent_exists(fs, path) {
-                result
-                    .unreachable_roots
-                    .push(path.parent().unwrap_or(path).to_string_lossy().into_owned());
+                let dir = path.parent().unwrap_or(path).to_path_buf();
+                if !unavailable.iter().any(|(p, _, _)| *p == dir) {
+                    let kind = missing_root_kind(fs, &dir);
+                    unavailable.push((dir, kind, true));
+                }
             } else if is_missing_fs(fs, path).unwrap_or(false) {
                 result
                     .missing_files
@@ -703,25 +769,37 @@ pub fn scan(
         });
         suppress_case_only_new_files(&mut result, case_insensitive);
     }
-    result.roots = roots;
-    if !result.unreachable_roots.is_empty() {
-        result.new_folders.clear();
-        result.new_files.clear();
-        result.missing_files.clear();
-        result.trash_blocked_count = 0;
-    }
+    // Only roots that were compared take part in what follows (content match, missing
+    // folders, the apply step): a root that failed must not look like deleted folders.
+    result.roots = roots
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !failed_roots.contains(i))
+        .map(|(_, r)| r)
+        .collect();
     result.new_folders.sort_by(|a, b| a.path.cmp(&b.path));
     result.new_files.sort_by(|a, b| a.path.cmp(&b.path));
     result.missing_files.sort_by(|a, b| a.path.cmp(&b.path));
     result.missing_files.dedup_by(|a, b| a.id == b.id);
-    if result.unreachable_roots.is_empty() {
-        skip_known_copies(fs, conn, &mut result, case_insensitive)?;
-        classify_by_content(fs, conn, &mut result, case_insensitive, hash)?;
-        // After the content match: a folder whose files were recognised as moved is not gone.
-        result.missing_folders = find_missing_folders(fs, conn, &result, case_insensitive)?;
-    }
-    result.unreachable_roots.sort();
-    result.unreachable_roots.dedup();
+    unavailable.sort_by(|a, b| a.0.cmp(&b.0));
+    unavailable.dedup_by(|a, b| a.0 == b.0);
+    result.unavailable_roots = unavailable
+        .into_iter()
+        .map(|(path, kind, loose)| DiskUnavailableRoot {
+            model_count: rows
+                .iter()
+                .filter(|(_, p, active, unassigned)| *active && removal_covers(&path, loose, Path::new(p), *unassigned))
+                .count() as i64,
+            path: path.to_string_lossy().into_owned(),
+            kind,
+            loose,
+        })
+        .collect();
+    result.unreachable_roots = result.unavailable_roots.iter().map(|r| r.path.clone()).collect();
+    skip_known_copies(fs, conn, &mut result, case_insensitive)?;
+    classify_by_content(fs, conn, &mut result, case_insensitive, hash)?;
+    // After the content match: a folder whose files were recognised as moved is not gone.
+    result.missing_folders = find_missing_folders(fs, conn, &result, case_insensitive)?;
     result.skipped_paths.sort();
     result.skipped_paths.dedup();
     Ok(result)
@@ -797,6 +875,8 @@ pub fn skip_known_copies(fs: &dyn DiskScanFs, conn: &Connection, scan: &mut Disk
             Some(i) if still_a_copy => {
                 skipped.insert(i);
             }
+            // Below a root that was not compared nothing is known; keep the row.
+            None if scan.unreachable_roots.iter().any(|r| Path::new(&row.path).starts_with(r)) => {}
             _ => stale.push(row.id),
         }
     }
@@ -885,10 +965,13 @@ pub fn classify_by_content(
     let mut sizes: HashMap<usize, i64> = HashMap::new();
     for (index, e) in scan.new_files.iter().enumerate() {
         let disk_path = disk_path_of(scan, e);
-        // Size first: it is what a remembered copy is later compared with.
-        let size = disk_path.as_ref().and_then(|p| fs.metadata(p).ok()).map_or(0, |m| m.len() as i64);
+        // Size first: it is what a remembered copy is later compared with. Without a readable size
+        // the file is never offered as a copy (see below), so no made-up size gets remembered.
+        let size = disk_path.as_ref().and_then(|p| fs.metadata(p).ok()).map(|m| m.len() as i64);
         if let Some(content_hash) = disk_path.and_then(|p| hash(&p)) {
-            sizes.insert(index, size);
+            if let Some(size) = size {
+                sizes.insert(index, size);
+            }
             new_by_hash.entry(content_hash).or_default().push(index);
         }
     }
@@ -899,13 +982,16 @@ pub fn classify_by_content(
             // Even when a missing row has this content too: a copy of a present model is
             // never silently treated as the move of another one.
             for &i in indices {
+                // A copy remembered with a made-up size would never match on the next scan and would
+                // be offered again; a file whose size cannot be read stays among the new files instead.
+                let Some(&size_bytes) = sizes.get(&i) else { continue };
                 moved.insert(i);
                 scan.duplicate_files.push(DiskDuplicate {
                     entry: scan.new_files[i].clone(),
                     duplicate_of_name: name.clone(),
                     duplicate_of_path: path.clone(),
                     content_hash: content_hash.clone(),
-                    size_bytes: sizes.get(&i).copied().unwrap_or(0),
+                    size_bytes,
                 });
             }
             continue;
@@ -1122,6 +1208,114 @@ fn parent_exists(fs: &dyn DiskScanFs, path: &Path) -> bool {
         .is_some_and(|p| fs.metadata(p).is_ok_and(|m| m.is_dir()))
 }
 
+/// Below the places where removable media and shares are mounted by the system. Such a
+/// directory disappears together with the drive, so its absence proves no deletion.
+fn on_removable_media(path: &Path) -> bool {
+    ["/media", "/run/media", "/Volumes"]
+        .iter()
+        .any(|base| path.strip_prefix(base).is_ok_and(|rest| rest.components().next().is_some()))
+}
+
+/// What a root that cannot be opened most likely is. `Deleted` only when nothing (not even a
+/// dangling link) is at the path and its parent is a readable directory that still holds
+/// something: an empty parent looks like a mount point without its drive.
+fn missing_root_kind(fs: &dyn DiskScanFs, path: &Path) -> UnavailableKind {
+    let nothing_there = matches!(fs.symlink_metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound);
+    let parent_in_use = || {
+        path.parent().is_some_and(|parent| {
+            fs.is_dir(parent) && fs.read_dir_entries(parent, &|_| false).is_ok_and(|entries| !entries.is_empty())
+        })
+    };
+    if nothing_there && !on_removable_media(path) && parent_in_use() {
+        UnavailableKind::Deleted
+    } else {
+        UnavailableKind::Unreachable
+    }
+}
+
+/// The unavailable root still is what the scan said: not there (or, for `Empty`, still empty).
+fn still_unavailable(fs: &dyn DiskScanFs, root: &DiskUnavailableRoot) -> bool {
+    let path = Path::new(&root.path);
+    match root.kind {
+        UnavailableKind::Deleted => missing_root_kind(fs, path) == UnavailableKind::Deleted,
+        UnavailableKind::Empty => fs.read_dir_entries(path, &|_| false).is_ok_and(|e| e.is_empty()),
+        UnavailableKind::Unreachable => !fs.is_dir(path) || fs.read_dir_entries(path, &|_| false).is_err(),
+    }
+}
+
+/// Whether removing the unavailable `root` takes the catalog row at `path`: everything below
+/// a catalog root, for a directory of loose models only the loose models directly in it.
+fn removal_covers(root: &Path, loose: bool, path: &Path, unassigned: bool) -> bool {
+    if loose {
+        unassigned && path.parent() == Some(root)
+    } else {
+        path.starts_with(root)
+    }
+}
+
+/// Drops the catalog rows of an unavailable root: its active models go to the trash (as
+/// for missing files), then the folder rows below it that hold no active model any more.
+/// A subtree holding the catalog base directory keeps its folder rows. Returns the number
+/// of models removed.
+fn remove_root_rows(
+    tx: &Connection,
+    effects: &dyn DiskSyncEffects,
+    root: &DiskUnavailableRoot,
+) -> SyncResult<usize> {
+    let path = Path::new(&root.path);
+    let ids: Vec<i64> = {
+        let mut stmt = tx
+            .prepare("SELECT id, path, folder_id IS NULL FROM files WHERE deleted_at IS NULL")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        rows.into_iter()
+            .filter(|(_, p, unassigned)| removal_covers(path, root.loose, Path::new(p), *unassigned))
+            .map(|(id, _, _)| id)
+            .collect()
+    };
+    if ids.len() as i64 != root.model_count {
+        return Err(DiskSyncError::new("diskSyncStale", vec![]));
+    }
+    for id in &ids {
+        effects
+            .delete_missing_file(tx, *id)
+            .map_err(|message| DiskSyncError::from_message(&message))?;
+    }
+    if root.loose {
+        return Ok(ids.len());
+    }
+    let base: Option<String> = tx
+        .query_row("SELECT value FROM app_settings WHERE key = ?1", [SETTING_CATALOG_BASE_DIR], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let folders: Vec<i64> = db::list_folders(tx)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|f| !f.path.is_empty() && Path::new(&f.path).starts_with(path))
+        .map(|f| f.id)
+        .collect();
+    let holds_base = base.as_deref().is_some_and(|b| Path::new(b).starts_with(path));
+    if !folders.is_empty() && !holds_base {
+        let list = folders.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let active: i64 = tx
+            .query_row(
+                &format!("SELECT COUNT(*) FROM files WHERE folder_id IN ({list}) AND deleted_at IS NULL"),
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if active == 0 {
+            tx.execute(&format!("DELETE FROM folders WHERE id IN ({list})"), [])
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(ids.len())
+}
+
 pub fn suppress_case_only_new_files(scan: &mut DiskScan, case_insensitive: bool) {
     let missing: HashSet<_> = scan
         .missing_files
@@ -1305,6 +1499,7 @@ fn move_emptied_folders(
     scan: &DiskScan,
     renames: &[&DiskRename],
     expanded_sensitive: &[PathBuf],
+    case_insensitive: bool,
 ) {
     let sep = std::path::MAIN_SEPARATOR;
     let Ok(folders) = db::list_folders(tx) else {
@@ -1349,7 +1544,7 @@ fn move_emptied_folders(
                 .ok_or("outside roots")?
                 .stored
                 .clone();
-            let parent_id = ensure_sync_folder(tx, scan, &stored_root, parent_dir, CASE_INSENSITIVE_PATHS)
+            let parent_id = ensure_sync_folder(tx, scan, &stored_root, parent_dir, case_insensitive)
                 .map_err(|e| e.code.to_string())?;
             db::rename_folder_name(tx, folder.id, &name).map_err(|e| e.to_string())?;
             db::set_folder_parent(tx, folder.id, Some(parent_id)).map_err(|e| e.to_string())?;
@@ -1481,11 +1676,24 @@ pub fn apply(
 ) -> SyncResult<DiskApplied> {
     // Re-scan under the exclusive catalog gate; the webview is not authoritative.
     let current = scan(fs, conn, &mut |dir| read_directory(fs, dir), case_insensitive, &|p| hash_for_match(fs, effects, p))?;
-    if !current.unreachable_roots.is_empty() {
-        return Err(DiskSyncError::new(
-            "diskSyncRootUnreachable",
-            current.unreachable_roots,
-        ));
+    // Unavailable roots are skipped unless the user chose to remove their rows; a removal
+    // must match what this scan sees, and only a deleted root goes without the confirmed
+    // model count.
+    let mut root_removals: Vec<&DiskUnavailableRoot> = Vec::new();
+    for choice in &selection.remove_roots {
+        let root = current
+            .unavailable_roots
+            .iter()
+            .find(|r| r.path == choice.path)
+            .ok_or_else(|| DiskSyncError::new("diskSyncStale", vec![]))?;
+        let confirmed = choice.confirmed_models == Some(root.model_count);
+        let plain = root.kind == UnavailableKind::Deleted && choice.confirmed_models.is_none();
+        if !(confirmed || plain) {
+            return Err(DiskSyncError::new("diskSyncStale", vec![]));
+        }
+        if !root_removals.iter().any(|r| r.path == root.path) {
+            root_removals.push(root);
+        }
     }
     let chosen: HashSet<_> = selection.new_paths.into_iter().collect();
     // Copies of present models are offered separately but are imported like any new file.
@@ -1506,6 +1714,15 @@ pub fn apply(
         .iter()
         .filter_map(|e| e.id.as_ref())
         .collect();
+    // A choice the fresh scan no longer offers. When a root became unavailable since the
+    // dialog was filled, that is the likely reason, so it is named.
+    let stale = || {
+        if current.unreachable_roots.is_empty() {
+            DiskSyncError::new("diskSyncStale", vec![])
+        } else {
+            DiskSyncError::new("diskSyncRootUnreachable", current.unreachable_roots.clone())
+        }
+    };
     let chosen_renames: Vec<&DiskRename> = selection
         .renames
         .iter()
@@ -1516,11 +1733,11 @@ pub fn apply(
                 .find(|r| r.id == choice.id && r.new_path == choice.new_path)
         })
         .collect::<Option<_>>()
-        .ok_or_else(|| DiskSyncError::new("diskSyncStale", vec![]))?;
+        .ok_or_else(stale)?;
     if chosen.iter().any(|p| !available.contains(p))
         || (selection.remove_missing && missing.iter().any(|id| !missing_now.contains(id)))
     {
-        return Err(DiskSyncError::new("diskSyncStale", vec![]));
+        return Err(stale());
     }
     // Parsing, thumbnails and hashing can take minutes. Keep SQLite writable.
     let mut prepared = Vec::new();
@@ -1558,6 +1775,11 @@ pub fn apply(
         for root in &current.roots {
             if !root.unchanged(fs) {
                 return Err(DiskSyncError::path("diskSyncRootUnreachable", &root.stored));
+            }
+        }
+        for root in &root_removals {
+            if !still_unavailable(fs, root) {
+                return Err(DiskSyncError::path("diskSyncPathChanged", Path::new(&root.path)));
             }
         }
         for e in current
@@ -1607,7 +1829,7 @@ pub fn apply(
     }
     let renames = confirmed;
     // Before the path set is read: a renamed folder rewrites the paths below it.
-    move_emptied_folders(fs, effects, &tx, &current, &renames, &expanded_sensitive);
+    move_emptied_folders(fs, effects, &tx, &current, &renames, &expanded_sensitive, case_insensitive);
     let resolver = KeyResolver::with_fs(fs, &current.roots, case_insensitive);
     let key = |p: &Path| resolver.key(p);
     let mut known_files: HashSet<_> = {
@@ -1700,6 +1922,16 @@ pub fn apply(
         }
         remove_missing_folders(&tx, &current)?;
     }
+    for root in &root_removals {
+        result.removed_count += remove_root_rows(&tx, effects, root)?;
+        result.removed_roots.push(root.path.clone());
+    }
+    result.skipped_roots = current
+        .unreachable_roots
+        .iter()
+        .filter(|p| !result.removed_roots.contains(p))
+        .cloned()
+        .collect();
     remember_declined_copies(&tx, &current, &selection.declined_copies, &chosen, case_insensitive, &mut result)?;
     result.folder_ids = db::list_folders(&tx)
         .map_err(|e| e.to_string())?
@@ -1752,6 +1984,10 @@ fn remember_declined_copies(
 
 
 #[cfg(test)]
+#[path = "disk_sync_root_tests.rs"]
+mod root_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1798,6 +2034,133 @@ mod tests {
         assert_eq!(applied.renamed_count, 1);
         let after = scan_std(&conn, false);
         assert!(after.new_files.is_empty() && after.missing_files.is_empty() && after.renamed_files.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The disk of `StdDiskScanFs`, except that the given operations fail for paths below `broken`.
+    struct BrokenFs {
+        broken: PathBuf,
+        metadata: bool,
+        symlink_metadata: bool,
+    }
+    impl BrokenFs {
+        fn fails(&self, path: &Path) -> io::Result<()> {
+            if path.starts_with(&self.broken) {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            } else {
+                Ok(())
+            }
+        }
+    }
+    impl DiskScanFs for BrokenFs {
+        fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+            StdDiskScanFs.canonicalize(path)
+        }
+        fn metadata(&self, path: &Path) -> io::Result<Metadata> {
+            if self.metadata {
+                self.fails(path)?;
+            }
+            StdDiskScanFs.metadata(path)
+        }
+        fn symlink_metadata(&self, path: &Path) -> io::Result<Metadata> {
+            if self.symlink_metadata {
+                self.fails(path)?;
+            }
+            StdDiskScanFs.symlink_metadata(path)
+        }
+        fn read_dir_entries(&self, dir: &Path, ignore: &dyn Fn(&Path) -> bool) -> io::Result<Vec<(PathBuf, FileType)>> {
+            StdDiskScanFs.read_dir_entries(dir, ignore)
+        }
+    }
+
+    fn root_of(dir: &Path) -> DiskRoot {
+        DiskRoot { stored: dir.to_path_buf(), canonical: dir.to_path_buf() }
+    }
+
+    /// A moved folder reuses the catalog row of its new parent under the spelling rule the
+    /// caller names, not the one of the system the code was compiled for.
+    #[test]
+    fn a_moved_folder_joins_its_new_parent_by_the_spelling_rule_of_the_caller() {
+        for (case_insensitive, expected_parents) in [(true, 1), (false, 2)] {
+            let dir = crate::unique_test_dir("core_disk_sync_case").canonicalize().unwrap();
+            let root = dir.join("models");
+            std::fs::create_dir_all(root.join("Old/Sub")).unwrap();
+            std::fs::create_dir_all(root.join("Neu")).unwrap();
+            std::fs::write(root.join("Old/Sub/a.obj"), OBJ_A).unwrap();
+            std::fs::write(root.join("Neu/b.obj"), "v 0 0 0\nv 5 0 0\nv 0 5 0\nf 1 2 3\n").unwrap();
+            let mut conn = db::connect_in_memory().unwrap();
+            db::ensure_folder_path(&conn, &root, &root).unwrap();
+            let all = |conn: &Connection, ci: bool| {
+                let plan = scan_std(conn, ci);
+                DiskSelection { new_paths: plan.new_folders.iter().chain(&plan.new_files).map(|e| e.path.clone()).collect(), ..Default::default() }
+            };
+            let selection = all(&conn, case_insensitive);
+            apply(&StdDiskScanFs, &StdDiskSyncEffects, &mut conn, selection, read, case_insensitive).unwrap();
+            // The folder moves below a directory that differs from "Neu" in case only.
+            // On a case-insensitive file system "neu" is the existing "Neu": one parent whatever the rule.
+            let fs_folds_case = root.join("neu").exists();
+            let expected_parents = if fs_folds_case { 1 } else { expected_parents };
+            std::fs::create_dir_all(root.join("neu")).unwrap();
+            std::fs::rename(root.join("Old/Sub"), root.join("neu/Sub")).unwrap();
+            let plan = scan_std(&conn, case_insensitive);
+            let renames = plan.renamed_files.iter().map(|r| RenameChoice { id: r.id.clone(), new_path: r.new_path.clone() }).collect();
+            apply(&StdDiskScanFs, &StdDiskSyncEffects, &mut conn, DiskSelection { renames, ..Default::default() }, read, case_insensitive).unwrap();
+            let parents = db::list_folders(&conn)
+                .unwrap()
+                .into_iter()
+                .filter(|f| matches!(Path::new(&f.path).file_name().and_then(|n| n.to_str()), Some("Neu" | "neu")))
+                .count();
+            assert_eq!(parents, expected_parents, "case_insensitive={case_insensitive}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// A file whose size cannot be read is not classified: remembering it as a copy with size 0
+    /// would make the next scan offer it again.
+    #[test]
+    fn a_copy_with_unreadable_size_is_left_unclassified() {
+        let dir = crate::unique_test_dir("core_disk_sync_size").canonicalize().unwrap();
+        let root = dir.join("models");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.obj"), OBJ_A).unwrap();
+        let mut conn = db::connect_in_memory().unwrap();
+        db::ensure_folder_path(&conn, &root, &root).unwrap();
+        let plan = scan_std(&conn, false);
+        let selection = DiskSelection { new_paths: plan.new_files.iter().map(|e| e.path.clone()).collect(), ..Default::default() };
+        apply(&StdDiskScanFs, &StdDiskSyncEffects, &mut conn, selection, read, false).unwrap();
+        std::fs::write(root.join("copy.obj"), OBJ_A).unwrap();
+        let hash = |p: &Path| crate::import::files::compute_content_hash(p).ok();
+        let classify = |fs: &dyn DiskScanFs| {
+            let mut plan = scan_std(&conn, false);
+            // Undo the classification of the real scan to feed the step under test directly.
+            plan.new_files.extend(plan.duplicate_files.drain(..).map(|d| d.entry));
+            classify_by_content(fs, &conn, &mut plan, false, &hash).unwrap();
+            plan
+        };
+        let healthy = classify(&StdDiskScanFs);
+        assert_eq!((healthy.new_files.len(), healthy.duplicate_files.len()), (0, 1));
+        assert_eq!(healthy.duplicate_files[0].size_bytes, OBJ_A.len() as i64);
+        let broken = classify(&BrokenFs { broken: root.join("copy.obj"), metadata: true, symlink_metadata: false });
+        assert_eq!((broken.new_files.len(), broken.duplicate_files.len()), (1, 0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A failing symlink lookup keeps the plain spelling as the comparison key, so a damaged
+    /// entry never hides a file or merges two of them.
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_symlink_lookup_keeps_the_plain_spelling() {
+        let dir = crate::unique_test_dir("core_disk_sync_key").canonicalize().unwrap();
+        let root = dir.join("models");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.obj"), OBJ_A).unwrap();
+        std::os::unix::fs::symlink(root.join("a.obj"), root.join("link.obj")).unwrap();
+        let roots = [root_of(&root)];
+        let link = root.join("link.obj");
+        let healthy = KeyResolver::with_fs(&StdDiskScanFs, &roots, false);
+        assert_eq!(healthy.key(&link), root.join("a.obj"));
+        let fs = BrokenFs { broken: root.clone(), metadata: false, symlink_metadata: true };
+        assert_eq!(KeyResolver::with_fs(&fs, &roots, false).key(&link), link);
         let _ = std::fs::remove_dir_all(dir);
     }
 

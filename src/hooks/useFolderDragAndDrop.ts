@@ -4,11 +4,13 @@ import { isReadOnly } from '../lib/readOnly';
 import { dismissDragDropTip } from '../lib/dragDropTip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as collectionsApi from '../lib/api/collections';
+import * as filesApi from '../lib/api/files';
 import * as foldersApi from '../lib/api/folders';
+import { refreshAfterFileOps, restoreFilesWeb } from '../lib/fileOps';
 import { folderMoveBlock, sharedFolderId } from '../lib/folderTree';
 import { toAppError, type AppError } from '../lib/errors';
 import {
-  groupByOldFolder, pushUndoStep, summarizeMoveResults, undoItemsFromResults,
+  groupByOldFolder, pushUndoStep, restoreOutcome, summarizeMoveResults, undoItemsFromResults,
   type MoveToastState, type UndoOutcome, type UndoStep,
 } from '../lib/moveUndo';
 import type { ModelFile, Folder, Collection } from '../types';
@@ -22,6 +24,8 @@ function failureToast(from: string, e: unknown): MoveToastState {
 interface Refreshers {
   refreshFolders: () => void;
   refreshFiles: () => void;
+  /** Called with the ids that really moved, so the caller can drop them from its selection. */
+  onMoved?: (ids: string[]) => void;
 }
 
 interface CollectionTargets {
@@ -29,7 +33,7 @@ interface CollectionTargets {
   addModelToCollection: (fileId: string, collectionId: string) => Promise<unknown>;
 }
 
-export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { refreshFolders, refreshFiles }: Refreshers, collectionTargets?: CollectionTargets, catalogBaseDir: string | null = null, selectedIds?: ReadonlySet<string>) {
+export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { refreshFolders, refreshFiles, onMoved }: Refreshers, collectionTargets?: CollectionTargets, catalogBaseDir: string | null = null, selectedIds?: ReadonlySet<string>) {
   const canManage = useCanManageFiles();
   // Mouse-based dragging instead of HTML5 DnD: under Tauri/WebKitGTK
   // dragDropEnabled intercepts native drag sessions at window level.
@@ -65,6 +69,42 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
     (step: { folderId: string; oldName: string; newName: string }) => recordUndo({ kind: 'renameFolder', ...step }),
     [recordUndo],
   );
+
+  // Models went to the app trash (any way: single, selection, folder): the step brings exactly these
+  // back. `silent` leaves the notice to the caller (the folder trash has its own, with more to say).
+  // `removed`: "Remove from catalog" (the entries wait in the trash without a file copy), the notice says so.
+  const recordTrashed = useCallback((fileIds: readonly string[], options: { silent?: boolean; removed?: boolean } = {}) => {
+    if (fileIds.length === 0) return;
+    recordUndo({ kind: 'trashFiles', fileIds: [...fileIds] });
+    if (!options.silent) setMoveToast({ from: '', to: '', trashed: { count: fileIds.length, ...(options.removed ? { removed: true } : {}) }, canUndo: true });
+  }, [recordUndo]);
+
+  // One call for all models on the desktop, one request per model on the web. Both reload every
+  // view that shows models or the trash; the web run does it itself.
+  const restoreTrashed = useCallback(async (fileIds: string[]): Promise<UndoOutcome> => {
+    try {
+      const results = isReadOnly() ? await restoreFilesWeb(fileIds) : await filesApi.restoreFiles(fileIds);
+      const outcome = restoreOutcome(results, fileIds.length);
+      if (!isReadOnly() && (outcome.count ?? 0) > 0) await refreshAfterFileOps(false);
+      return outcome;
+    } catch (e) {
+      if (!isReadOnly()) console.error('[trash] restoring failed:', e);
+      return { kind: 'restore', ok: false, count: 0, total: fileIds.length, failure: toAppError(e) };
+    }
+  }, []);
+
+  // "Restore all" in the trash: the same batch as the undo, without an undo step of its own.
+  const restoreFromTrash = useCallback(async (fileIds: string[]): Promise<UndoOutcome | undefined> => {
+    if (!canManageFiles() || fileIds.length === 0 || undoBusy.current) return undefined;
+    undoBusy.current = true;
+    try {
+      const outcome: UndoOutcome = { ...(await restoreTrashed(fileIds)), fromTrashView: true };
+      setMoveToast({ from: '', to: '', undo: outcome, error: !outcome.ok });
+      return outcome;
+    } finally {
+      undoBusy.current = false;
+    }
+  }, [restoreTrashed]);
 
   const fileDragCancelled = useRef(false);
   const cancelFileDrag = useCallback(() => {
@@ -167,6 +207,7 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
       try {
         await foldersApi.moveFilesToFolderWeb(ids, folderId);
         dismissDragDropTip();
+        onMoved?.(ids);
         // A failed batch throws before this point, so only a fully applied move can be undone.
         if (items.length > 0) recordUndo({ kind: 'moveFiles', items });
         setMoveToast({ from: label, to: target.name, canUndo: items.length > 0 });
@@ -182,6 +223,7 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
         dismissDragDropTip();
         refreshFolders();
         refreshFiles();
+        onMoved?.(results.filter((r) => r.status === 'moved').map((r) => r.id));
       }
       const items = undoItemsFromResults(results);
       if (items.length > 0) recordUndo({ kind: 'moveFiles', items });
@@ -192,7 +234,7 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
       console.error('[folders] moving files failed:', e);
       setMoveToast(failureToast(nameOf(ids[0]), e));
     }
-  }, [folders, models, recordUndo, refreshFolders, refreshFiles]);
+  }, [folders, models, recordUndo, refreshFolders, refreshFiles, onMoved]);
 
   // Runs the opposite action without checking anything first: the backend
   // knows the real disk state, and a refusal is reported instead of guessed.
@@ -206,7 +248,9 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
     setUndoCount(undoStack.current.length);
     let outcome: UndoOutcome;
     try {
-      if (step.kind === 'moveFiles') {
+      if (step.kind === 'trashFiles') {
+        outcome = await restoreTrashed(step.fileIds);
+      } else if (step.kind === 'moveFiles') {
         let moved = 0;
         let reason: string | undefined;
         let failure: AppError | undefined;
@@ -246,12 +290,13 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
     } finally {
       undoBusy.current = false;
     }
-    if (outcome.ok || (outcome.count ?? 0) > 0) {
+    // A restore reloaded everything already (the trash and the tags changed as well).
+    if (outcome.kind !== 'restore' && (outcome.ok || (outcome.count ?? 0) > 0)) {
       refreshFolders();
       refreshFiles();
     }
     setMoveToast({ from: outcome.name ?? '', to: '', undo: outcome, error: !outcome.ok });
-  }, [refreshFolders, refreshFiles]);
+  }, [refreshFolders, refreshFiles, restoreTrashed]);
 
   useEffect(() => {
     if (!draggedFileId) return;
@@ -353,5 +398,7 @@ export function useFolderDragAndDrop(models: ModelFile[], folders: Folder[], { r
     undoCount,
     clearUndo,
     recordFolderRename,
+    recordTrashed,
+    restoreFromTrash,
   };
 }

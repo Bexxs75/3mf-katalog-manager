@@ -1,6 +1,7 @@
 import { WebFileActions } from './WebFileActions';
 import { WebRemoveFromCatalogButton } from './WebRemoveFromCatalogButton';
 import { LicenseEditor } from './LicenseEditor';
+import { CreatorEditor } from './CreatorEditor';
 import { modelMenuActions, type ModelMenuActionId } from '../lib/modelMenuActions';
 import { DownloadFileButton } from './DownloadFileButton';
 import { useCanEditMetadata } from '../lib/webSession';
@@ -10,7 +11,8 @@ import { RevealFileButton } from './RevealFileButton';
 import { useStlEntry } from '../hooks/useStlEntry';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { useT } from '../i18n/LanguageContext';
+import { useFormatCount, useLanguage, useT } from '../i18n/LanguageContext';
+import { BulkDeleteTick, HighlightedCount, useBulkDeleteTick } from './BulkDeleteSafeguard';
 import { splitFileName } from '../lib/fileName';
 import { toAppError, type AppError } from '../lib/errors';
 import { useFormatError } from '../diagnostics/useFormatError';
@@ -23,6 +25,11 @@ export interface BundleMenuActions {
   onAddTo?: () => void;
   onRemove?: () => void;
 }
+
+// A fixed-position frame near the right window edge shrinks to the space left of it, so the confirmations set their own width (capped by the window) and let the buttons wrap instead of cutting them off.
+const CONFIRM_WIDTH = 'w-[300px] max-w-[calc(100vw-32px)]';
+const CONFIRM_ROW = 'flex flex-wrap gap-1.5';
+const CONFIRM_BUTTON = 'flex-1 min-w-fit whitespace-nowrap h-7 px-2.5 rounded-[3px] border text-caption font-semibold cursor-pointer';
 
 const MENU_BUTTON = 'block w-full text-left px-3 py-2 text-[length:var(--font-size-title)] text-[var(--ink)] cursor-pointer hover:bg-[var(--panel-2)]';
 
@@ -39,6 +46,7 @@ interface Props {
     onCollection: (id: string) => Promise<void>;
     onUncollect?: () => Promise<void>;
     onLicense: (license: string | null) => Promise<void>;
+    onCreator: (creator: string | null) => Promise<void>;
   };
   x: number;
   y: number;
@@ -64,7 +72,7 @@ interface Props {
   bundleActions?: BundleMenuActions;
 }
 
-type View = 'menu' | 'confirmDelete' | 'confirmRemove' | 'rename' | 'addTag' | 'removeTag' | 'collection' | 'license';
+type View = 'menu' | 'confirmDelete' | 'confirmRemove' | 'rename' | 'addTag' | 'removeTag' | 'collection' | 'license' | 'creator';
 
 function ModelContextMenu({
   initialView = 'menu', fileIds, favorite = false, onToggleFavorite, organize,
@@ -94,6 +102,7 @@ function ModelContextMenu({
   const { lockProps } = useImportLock();
   const { container } = useRuntimeEnvironment();
   const t = useT();
+  const formatCount = useFormatCount();
   const stlState = useStlEntry(onSaveAsStl && stlModel ? stlModel : {});
   const formatError = useFormatError();
   const [submenu, setSubmenu] = useState<'organize' | 'bundle' | null>(null);
@@ -103,6 +112,9 @@ function ModelContextMenu({
   useEffect(() => { if (submenu) submenuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus(); }, [submenu]);
   const closeSubmenu = () => { setSubmenu(null); submenuTrigger.current?.focus(); };
   const [view, setView] = useState<View>(web || initialView === 'move' ? 'menu' : initialView);
+  const { language } = useLanguage();
+  // Removing from the catalog is final and trashing is bulk; from 20 models on either needs the extra tick (issue #100).
+  const removeTick = useBulkDeleteTick(count, view);
   const [baseNameDraft, setBaseNameDraft] = useState(initialView === 'rename' ? splitFileName(currentName).base : '');
   // Derived when the rename view opens; the extension is not editable.
   const [extension, setExtension] = useState(initialView === 'rename' ? splitFileName(currentName).extension : '');
@@ -160,6 +172,7 @@ function ModelContextMenu({
       removeTag: organize?.tags.length ? () => setView('removeTag') : undefined,
       collection: organize?.collections.length ? () => setView('collection') : undefined,
       uncollect: organize?.onUncollect, license: organize ? () => setView('license') : undefined,
+      creator: organize ? () => setView('creator') : undefined,
       bundle: bundleActions?.onCreate, addBundle: bundleActions?.onAddTo, unbundle: bundleActions?.onRemove,
       remove: onRemove ? () => { setMenuError(null); setView('confirmRemove'); } : undefined,
     } : {}),
@@ -172,7 +185,7 @@ function ModelContextMenu({
     plates: onOpenPlateOverview,
   };
   const entries = modelMenuActions({ web, count, favorite, queue: inQueue, printed });
-  const localViews = new Set<ModelMenuActionId>(['rename', 'remove', 'trash', 'addTag', 'removeTag', 'collection', 'license']);
+  const localViews = new Set<ModelMenuActionId>(['rename', 'remove', 'trash', 'addTag', 'removeTag', 'collection', 'license', 'creator']);
   const importLockedIds = new Set<ModelMenuActionId>(['rename', 'move', 'remove', 'trash']);
   const renderAction = (entry: typeof entries[number]) => {
     const label = t(entry.label) + suffix;
@@ -230,14 +243,15 @@ function ModelContextMenu({
       }
     }}>
       {view === 'confirmRemove' ? (
-        <div className="px-3 py-2.5 max-w-[260px]" aria-busy={renaming}>
-          <div className="text-small font-medium text-[var(--ink)] pb-1">{count > 1 ? t('modelMenuRemoveQuestion').replace('{count}', String(count)) : t('removeModelQuestion').replace('{name}', displayName(currentName))}</div>
+        <div className={`px-3 py-2.5 ${CONFIRM_WIDTH}`} aria-busy={renaming}>
+          <div className="text-small font-medium text-[var(--ink)] pb-1">{count > 1 ? <HighlightedCount sentence={t('modelMenuRemoveQuestion').replace('{count}', new Intl.NumberFormat(language).format(count))} count={count} /> : t('removeModelQuestion').replace('{name}', displayName(currentName))}</div>
           <div className="text-caption leading-snug text-[var(--ink-2)] pb-2">{t(web ? 'webRemoveModelHint' : 'removeModelHint')}</div>
+          <div className="pb-2"><BulkDeleteTick count={count} ticked={removeTick.ticked} onChange={removeTick.setTicked} disabled={renaming} label="removeCatalogTickLabel" /></div>
           {renameError && <div role="alert" className="pb-1.5 font-medium tabular-nums text-compact-meta text-[var(--accent)] break-words">{renameError}{renameUnexpected && <> <ReportProblemLink /></>}</div>}
-          <div className="flex gap-1.5">
-            <button className="flex-1 h-7 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-caption font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" disabled={renaming} onClick={() => setView('menu')}>{t('cancel')}</button>
-            <button className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-7 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-caption font-semibold cursor-pointer disabled:opacity-50" disabled={renaming} {...lockProps} onClick={async () => {
-              if (!onRemove) return;
+          <div className={CONFIRM_ROW}>
+            <button className={`${CONFIRM_BUTTON} border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50`} disabled={renaming} onClick={() => setView('menu')}>{t('cancel')}</button>
+            <button className={`${CONFIRM_BUTTON} hover:bg-[var(--panel-2)] hover:text-[var(--ink)] border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] disabled:opacity-50`} {...lockProps} disabled={lockProps.disabled || renaming || removeTick.blocked} onClick={async () => {
+              if (!onRemove || lockProps.disabled || removeTick.blocked) return;
               setRenaming(true); setMenuError(null);
               try { await onRemove(); onClose(); }
               catch (e) { setMenuError({ error: toAppError(e), renameFailed: false }); setRenaming(false); }
@@ -245,20 +259,23 @@ function ModelContextMenu({
           </div>
         </div>
       ) : view === 'confirmDelete' ? (
-        <div className="px-3 py-2.5">
-          <div className="text-small font-medium text-[var(--ink)] pb-2">{t('modelMenuTrashQuestion').replace('{count}', String(count))}</div>
-          <div className="flex gap-1.5">
+        <div className={`px-3 py-2.5 ${CONFIRM_WIDTH}`}>
+          <div className="text-small font-medium text-[var(--ink)] pb-2">{formatCount(t('modelMenuTrashQuestion'), count)}</div>
+          <div className="pb-2"><BulkDeleteTick count={count} ticked={removeTick.ticked} onChange={removeTick.setTicked} /></div>
+          <div className={CONFIRM_ROW}>
             <button
               onClick={() => setView('menu')}
-              className="flex-1 h-7 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-caption font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              className={`${CONFIRM_BUTTON} border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)]`}
             >
               {t('cancel')}
             </button>
             <button {...lockProps}
+              disabled={lockProps.disabled || removeTick.blocked}
               onClick={() => {
+                if (lockProps.disabled || removeTick.blocked) return;
                 void run(onDelete);
               }}
-              className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-7 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-caption font-semibold cursor-pointer"
+              className={`${CONFIRM_BUTTON} disabled:opacity-50 hover:bg-[var(--panel-2)] hover:text-[var(--ink)] border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]`}
             >
               {t('modelMenuTrash')}
             </button>
@@ -326,6 +343,7 @@ function ModelContextMenu({
           {view === 'removeTag' && organize?.tags.map(tag => <button className={MENU_BUTTON} key={tag} disabled={renaming} onClick={() => void run(() => organize.onRemoveTag(tag))}>{tag}</button>)}
           {view === 'collection' && organize?.collections.map(collection => <button className={MENU_BUTTON} key={collection.id} disabled={renaming} onClick={() => void run(() => organize.onCollection(collection.id))}>{collection.name}</button>)}
           {view === 'license' && organize && <LicenseEditor value={null} bulk onSave={async license => { await organize.onLicense(license); onClose(); }} />}
+          {view === 'creator' && organize && <CreatorEditor value={null} bulk onSave={async creator => { await organize.onCreator(creator); onClose(); }} />}
         </div>
       ) : (
         <>
@@ -394,6 +412,8 @@ export function ContextMenuFrame({ x, y, onClose, onEscape = onClose, children }
     const pointer = (event: MouseEvent) => {
       // A web removal confirmation is portalled outside this menu.
       if (isWebConfirmationOpen()) return;
+      // A dropdown list of a control inside the menu is drawn in the page body, but still belongs to the menu.
+      if ((event.target as Element).closest?.('[role="listbox"]')) return;
       if (ref.current && !ref.current.contains(event.target as Node)) onClose();
     };
     const key = (event: KeyboardEvent) => {

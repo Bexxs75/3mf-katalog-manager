@@ -92,7 +92,7 @@ mod tests {
         let update_valid = valid.clone();
         conn.update_hook(Some(
             move |action: Action, _db: &str, table: &str, _id: i64| {
-                if action == Action::SQLITE_DELETE && table == "files" {
+                if action == Action::SQLITE_UPDATE && table == "files" {
                     update_valid.store(false, Ordering::Release)
                 }
             },

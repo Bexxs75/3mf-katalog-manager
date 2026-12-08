@@ -35,24 +35,26 @@ async function setup() {
   return await act(async () => render(<LanguageProviderWithDiagnostics><UiDensityProvider><App /></UiDensityProvider></LanguageProviderWithDiagnostics>));
 }
 const gear = () => screen.getByRole('button', { name: de.settingsTitle });
-// Docked it is a region next to the catalog; laid over a view it is a modal window.
-const settings = () => screen.queryByRole('complementary', { name: de.settingsTitle }) ?? screen.queryByRole('dialog', { name: de.settingsTitle });
+// The overview beside the content needs room, so the settings are always a modal window over the app.
+const settings = () => screen.queryByRole('dialog', { name: de.settingsTitle });
+const navItem = (id: string) => document.querySelector<HTMLElement>(`[data-settings-nav-item="${id}"]`)!;
+const currentItem = () => document.querySelector('[data-settings-nav-item][aria-current="page"]');
 const details = () => screen.queryByRole('complementary', { name: de.detailPanelTitle });
 const tile = (id: string) => document.querySelector<HTMLElement>(`[data-model-id="${id}"]`)!;
 
 describe('settings in the right-hand panel', () => {
-  it('opens in the detail panel place and hides the details; the gear closes it again with the same model', async () => {
+  it('opens over the catalog, hides the details; the gear closes it again with the same model', async () => {
     await setup();
     fireEvent.click(tile('a'));
     expect(details()).toBeVisible();
     fireEvent.click(gear());
     expect(settings()).toBeVisible();
     expect(details()).toBeNull();
-    // Models, folders and the rail stay uncovered: the panel is a layout sibling, not an overlay.
-    expect(settings()).not.toHaveClass('settings-panel-overlay');
+    // The overview needs room: the settings lie over the catalog as a window.
+    expect(settings()).toHaveClass('settings-panel-overlay');
     expect(document.querySelector('[data-catalog-main]')).toHaveClass('isolate', 'overflow-hidden', 'min-w-0');
     expect(tile('a')).toBeInTheDocument();
-    fireEvent.click(gear());
+    fireEvent.click(screen.getByRole('button', { name: de.settingsClose }));
     expect(settings()).toBeNull();
     expect(within(details()!).getByText('Alpha.stl')).toBeVisible();
   });
@@ -67,8 +69,8 @@ describe('settings in the right-hand panel', () => {
     expect(within(details()!).getByText('Alpha.stl')).toBeVisible();
 
     fireEvent.click(gear());
-    expect(screen.getByRole('tab', { name: de.settingsTabGeneral })).toHaveFocus();
-    fireEvent.keyDown(screen.getByRole('tab', { name: de.settingsTabGeneral }), { key: 'Escape' });
+    expect(navItem('appearance')).toHaveFocus();
+    fireEvent.keyDown(navItem('appearance'), { key: 'Escape' });
     expect(settings()).toBeNull();
     expect(gear()).toHaveFocus();
     expect(within(details()!).getByText('Alpha.stl')).toBeVisible();
@@ -78,21 +80,10 @@ describe('settings in the right-hand panel', () => {
     await setup();
     fireEvent.click(tile('a'));
     fireEvent.click(gear());
-    await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
+    await act(async () => { fireEvent.keyDown(navItem('appearance'), { key: 'Escape' }); });
     expect(settings()).toBeNull();
     // The catalog's own Escape must not also clear the selection.
     expect(within(details()!).getByText('Alpha.stl')).toBeVisible();
-  });
-
-  it('keeps the settings open when a model is clicked and shows its details after closing', async () => {
-    await setup();
-    fireEvent.click(tile('a'));
-    fireEvent.click(gear());
-    fireEvent.click(tile('b'));
-    expect(settings()).toBeVisible();
-    expect(details()).toBeNull();
-    fireEvent.click(gear());
-    expect(within(details()!).getByText('Beta.stl')).toBeVisible();
   });
 
   it('opens only the settings when the detail panel is off and leaves it off afterwards', async () => {
@@ -101,7 +92,7 @@ describe('settings in the right-hand panel', () => {
     fireEvent.click(gear());
     expect(settings()).toBeVisible();
     expect(details()).toBeNull();
-    fireEvent.click(gear());
+    fireEvent.click(screen.getByRole('button', { name: de.settingsClose }));
     expect(settings()).toBeNull();
     expect(details()).toBeNull();
   });
@@ -113,29 +104,35 @@ describe('settings in the right-hand panel', () => {
     fireEvent.click(gear());
     expect(details()).toBeNull();
     expect(settings()).toBeVisible();
-    fireEvent.click(gear());
+    fireEvent.click(screen.getByRole('button', { name: de.settingsClose }));
     expect(details()).toBeVisible();
   });
 
-  it('switches tabs inside the panel and keeps every General section', async () => {
+  it('switches sections inside the panel and shows one section at a time', async () => {
     await setup();
     fireEvent.click(gear());
     expect(screen.getByRole('heading', { name: de.settingsSecAppearance })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: de.settingsSecControls })).toBeNull();
+    fireEvent.click(navItem('controls'));
+    expect(navItem('controls')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { name: de.settingsSecControls })).toBeVisible();
-    fireEvent.click(screen.getByRole('tab', { name: de.settingsTabCatalog }));
-    expect(screen.getByRole('tab', { name: de.settingsTabCatalog })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('heading', { name: de.settingsSecAppearance })).toBeNull();
+    fireEvent.click(navItem('sources'));
     expect(screen.getByRole('heading', { name: de.settingsSecSources })).toBeVisible();
+    fireEvent.click(navItem('sync'));
     expect(screen.getByRole('heading', { name: de.settingsSecSync })).toBeVisible();
+    expect(currentItem()).toBe(navItem('sync'));
   });
 
   it('Escape in an open dialog closes only the dialog', async () => {
     await setup();
     fireEvent.click(gear());
+    fireEvent.click(navItem('controls'));
     const tips = within(settings()!).getByRole('button', { name: de.keyboardTipsTitle });
     tips.focus(); fireEvent.click(tips);
     const dialog = screen.getByRole('dialog', { name: de.keyboardTipsTitle });
     fireEvent.keyDown(within(dialog).getByRole('tab', { name: de.keyboardTab }), { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: de.keyboardTipsTitle })).toBeNull();
     expect(settings()).toBeVisible();
   });
 
@@ -162,8 +159,8 @@ describe('settings in the right-hand panel', () => {
     fireEvent.click(screen.getByRole('button', { name: de.settingsClose }));
     fireEvent.click(screen.getByRole('button', { name: de.railCatalog }));
     fireEvent.click(gear());
-    expect(settings()).not.toHaveClass('settings-panel-overlay');
-    fireEvent.click(screen.getByRole('tab', { name: de.settingsTabServices }));
+    expect(settings()).toHaveClass('settings-panel-overlay');
+    fireEvent.click(navItem('printers'));
     fireEvent.click(screen.getByRole('button', { name: de.pmOpen }));
     expect(settings()).toBeNull();
   });
@@ -175,7 +172,7 @@ describe('settings in the right-hand panel', () => {
     expect(previous()).toBeInTheDocument();
     fireEvent.click(gear());
     expect(settings()).toBeVisible();
-    fireEvent.keyDown(screen.getByRole('tab', { name: de.settingsTabGeneral }), { key: 'Escape' });
+    fireEvent.keyDown(navItem('appearance'), { key: 'Escape' });
     expect(settings()).toBeNull();
     expect(previous()).toBeInTheDocument();
     // With the settings gone, Escape closes the detail view as before.
@@ -183,15 +180,15 @@ describe('settings in the right-hand panel', () => {
     expect(previous()).toBeNull();
   });
 
-  it('opens on the tab used last in this session, and on General the first time', async () => {
+  it('opens on the section used last in this session, and on the first one the first time', async () => {
     await setup();
     fireEvent.click(gear());
-    expect(screen.getByRole('tab', { name: de.settingsTabGeneral })).toHaveAttribute('aria-selected', 'true');
-    fireEvent.click(screen.getByRole('tab', { name: de.settingsTabMaintenance }));
+    expect(currentItem()).toBe(navItem('appearance'));
+    fireEvent.click(navItem('backup'));
     fireEvent.click(screen.getByRole('button', { name: de.settingsClose }));
     fireEvent.click(gear());
-    expect(screen.getByRole('tab', { name: de.settingsTabMaintenance })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: de.settingsTabMaintenance })).toHaveFocus();
+    expect(navItem('backup')).toHaveAttribute('aria-current', 'page');
+    expect(navItem('backup')).toHaveFocus();
   });
 
   it('returns the focus to the gear that opened the docked panel', async () => {
@@ -208,7 +205,7 @@ describe('direct entries into the settings', () => {
     await setup();
     fireEvent.click(screen.getByRole('button', { name: de.import }));
     await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: de.sfMenuCheck })); });
-    expect(await screen.findByRole('tab', { name: de.settingsTabCatalog, selected: true })).toBeInTheDocument();
+    await waitFor(() => expect(navItem('sources')).toHaveAttribute('aria-current', 'page'));
     expect(screen.getByRole('heading', { level: 3, name: de.settingsSecSources })).toHaveFocus();
   });
 
@@ -216,7 +213,7 @@ describe('direct entries into the settings', () => {
     await setup();
     fireEvent.contextMenu(tile('a'));
     fireEvent.click((await screen.findAllByRole('button', { name: de.openInSlicer })).slice(-1)[0]);
-    expect(await screen.findByRole('tab', { name: de.settingsTabServices, selected: true })).toBeInTheDocument();
+    await waitFor(() => expect(navItem('slicers')).toHaveAttribute('aria-current', 'page'));
     await waitFor(() => expect(screen.getByRole('heading', { level: 3, name: de.settingsSecSlicers })).toHaveFocus());
   });
 
@@ -225,11 +222,11 @@ describe('direct entries into the settings', () => {
     fireEvent.contextMenu(tile('a'));
     fireEvent.click((await screen.findAllByRole('button', { name: de.openInSlicer })).slice(-1)[0]);
     await screen.findByRole('heading', { level: 3, name: de.settingsSecSlicers });
-    fireEvent.click(screen.getByRole('tab', { name: de.settingsTabInfo }));
+    fireEvent.click(navItem('about'));
     fireEvent.click(screen.getByRole('button', { name: de.settingsClose }));
     fireEvent.click(gear());
-    expect(screen.getByRole('tab', { name: de.settingsTabInfo })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: de.settingsTabInfo })).toHaveFocus();
+    expect(navItem('about')).toHaveAttribute('aria-current', 'page');
+    expect(navItem('about')).toHaveFocus();
   });
 
   it('leads the Thingiverse area to the Thingiverse section', async () => {
@@ -244,7 +241,7 @@ describe('direct entries into the settings', () => {
     await setup();
     fireEvent.click(await screen.findByRole('button', { name: de.tvRail }));
     fireEvent.click(await screen.findByRole('button', { name: de.tvOpenSettings }));
-    expect(await screen.findByRole('tab', { name: de.settingsTabServices, selected: true })).toBeInTheDocument();
+    await waitFor(() => expect(navItem('thingiverse')).toHaveAttribute('aria-current', 'page'));
     expect(screen.getByRole('heading', { level: 3, name: new RegExp(de.settingsSecThingiverse) })).toHaveFocus();
   });
 });

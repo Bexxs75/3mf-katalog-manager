@@ -1676,6 +1676,44 @@ mod slicer_color_tests {
         assert!(meshes[1].colors_unresolved);
     }
 
+    /// State 33 written as each slicer does, in a project with 40 filaments;
+    /// the part file does not repeat the Application entry.
+    fn paint_33(application: &str, code: &str) -> RenderMesh {
+        let root = format!(r#"<model {NS}><metadata name="Application">{application}</metadata><resources>
+            <object id="5" type="model"><components><component p:path="/3D/Objects/object_1.model" objectid="1"/></components></object>
+            </resources><build><item objectid="5"/></build></model>"#);
+        let part = format!(r#"<model {NS}><resources><object id="1" type="model">{}</object></resources><build/></model>"#,
+            mesh(&[&format!(r#"paint_color="{code}""#)]));
+        let colours: Vec<String> = (1..=40).map(|i| format!(r##""#0000{i:02X}""##)).collect();
+        let filaments = format!(r#"{{"filament_colour": [{}]}}"#, colours.join(","));
+        let settings = r#"<config><object id="5"><metadata key="extruder" value="1"/><part id="1" subtype="normal_part"><metadata key="extruder" value="1"/></part></object></config>"#;
+        render(&[("3D/3dmodel.model", &root), ("3D/Objects/object_1.model", &part),
+            ("Metadata/model_settings.config", settings), ("Metadata/project_settings.config", &filaments)]).remove(0)
+    }
+
+    #[test]
+    fn paint_states_from_33_are_read_in_the_dialect_of_the_producing_slicer() {
+        // Filament 33 is #000021.
+        let bambu = paint_33("BambuStudio-02.08.00.00", "0FFC");
+        assert_eq!(colors(&bambu), vec![(Some("#000021"), 1)]);
+        assert!(!bambu.colors_unresolved);
+        let orca = paint_33("OrcaSlicer-2.3.0", "FFC");
+        assert_eq!(colors(&orca), vec![(Some("#000021"), 1)]);
+        assert!(!orca.colors_unresolved);
+        // Read in the wrong dialect the string is damaged, not a wrong color.
+        assert!(paint_33("OrcaSlicer-2.3.0", "0FFC").colors_unresolved);
+        assert!(paint_33("BambuStudio-02.08.00.00", "FFC").colors_unresolved);
+    }
+
+    #[test]
+    fn very_long_paint_chains_are_read_in_the_preview() {
+        // 20 000 levels of nested splits (40 001 digits) exceed the old limit.
+        let code: String = format!("{}{}", "4", "81".repeat(20_000)).chars().collect();
+        let meshes = painted(&[&format!(r#"paint_color="{code}""#), ""], Some(FILAMENTS));
+        assert!(!meshes[1].colors_unresolved);
+        assert!(meshes[1].paint_simplified);
+    }
+
     #[test]
     fn single_filament_projects_get_their_color_without_the_note() {
         let root = format!(r#"<model {NS}><resources><object id="1" type="model">{}</object></resources><build><item objectid="1"/></build></model>"#, mesh(&[""]));

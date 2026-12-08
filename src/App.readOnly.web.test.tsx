@@ -119,7 +119,7 @@ it.each(['compact', 'comfort'])('hides model editors in %s density and preserves
   }
   await openDetail(); noMutationControls();
   expect(screen.getByText('Existing print note')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'https://example.org/model' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'example.org' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: de.pmEdit })).toBeNull();
   expect(screen.queryByRole('button', { name: de.chipRemove.replace('{label}', 'web-tag') })).toBeNull();
   expect(screen.getByRole('button', { name: de.notPrintedLabel })).toBeDisabled();
@@ -165,23 +165,26 @@ it('offers browser display preferences and read-only information without desktop
   for (const label of [de.queueHeading]) expect(screen.queryByRole('button', { name: label })).toBeNull();
   for (const label of [de.railFilament, de.railPrinters]) expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
   await click(screen.getByRole('button', { name: de.settingsTitle }));
+  const item = (id: string) => document.querySelector<HTMLElement>(`[data-settings-nav-item="${id}"]`)!;
+  await click(item('printers'));
   expect(screen.getByRole('button', { name: de.pmOpen })).toBeInTheDocument();
-  // No tab for slicers and services in the browser, and no single-key switch.
-  expect(screen.queryByRole('tab', { name: de.settingsTabServices })).toBeNull();
-  expect(screen.getAllByRole('tab').map(node => node.textContent)).toEqual([de.settingsTabGeneral, de.settingsTabCatalog, de.settingsTabMaintenance, de.settingsTabInfo]);
+  // No group for slicers and services in the browser, and no single-key switch.
+  const groups = [...document.querySelectorAll('[data-settings-nav] [role="group"]')].map(node => node.firstElementChild?.textContent);
+  expect(groups).toEqual([de.settingsTabGeneral, de.settingsTabCatalog, de.settingsTabMaintenance, de.settingsTabInfo]);
+  expect(document.querySelector('[data-settings-nav-item="slicers"]')).toBeNull();
   expect(screen.queryByText(de.singleKeyShortcutsTitle)).toBeNull();
   // The web catalog tab holds the automatic-tags switch, the maintenance tab the backup download: no cleanup, import or reset.
-  await click(screen.getByRole('tab', { name: de.settingsTabCatalog }));
+  await click(item('autoTags'));
   expect(await screen.findByRole('switch', { name: de.autoTaggingLabel })).toBeInTheDocument();
-  await click(screen.getByRole('tab', { name: de.settingsTabMaintenance }));
+  await click(item('webBackup'));
   expect(screen.queryByText(de.settingsSecCheck)).toBeNull();
   expect(screen.queryByText(de.settingsSecReset)).toBeNull();
   expect(screen.queryByText(de.importCatalogButton)).toBeNull();
   expect(screen.getByRole('link', { name: de.exportCatalogWebButton })).toHaveAttribute('href', '/api/backup/export');
-  await click(screen.getByRole('tab', { name: de.settingsTabGeneral }));
+  await click(item('appearance'));
   await click(screen.getByRole('radio', { name: de.themeDark }));
   expect(document.documentElement.dataset.app).toBe('dark');
-  await click(screen.getByRole('tab', { name: de.settingsTabInfo }));
+  await click(item('about'));
   for (const name of ['GitHub', 'Discord', 'Open CASCADE', 'UnRAR']) {
     const link = screen.getByRole('link', { name });
     expect(link).toHaveAttribute('target', '_blank');

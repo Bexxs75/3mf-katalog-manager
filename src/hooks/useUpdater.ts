@@ -45,9 +45,18 @@ export interface UpdaterView {
   later: () => void;
   dismiss: () => void;
   openNotes: () => void;
+  /** The update channel was switched: whatever an earlier channel checked or downloaded is dropped, then the new one is checked. */
+  channelChanged: () => void;
   /** Null until the build kind is known, so channel controls cannot flash on preview builds. */
   preview: boolean | null;
 }
+
+/** The state of the updater without its actions: what the main window hands to the settings window. */
+export type UpdaterMirror = Pick<UpdaterView, 'currentVersion' | 'info' | 'phase' | 'progress' | 'error' | 'notesError' | 'dismissed' | 'preview'>;
+
+export const IDLE_UPDATER_MIRROR: UpdaterMirror = {
+  currentVersion: '', info: null, phase: 'idle', progress: null, error: null, notesError: null, dismissed: false, preview: null,
+};
 
 export function isUpdateCheckDisabled(phase: UpdatePhase): boolean {
   return phase === 'checking' || BUSY_PHASES.includes(phase);
@@ -80,20 +89,28 @@ export function useUpdater(): UpdaterView {
   // clicks in the same tick), since the guard would still read the old phase.
   const downloadBusyRef = useRef(false);
   const installBusyRef = useRef(false);
+  // Counts channel switches: an answer that belongs to an earlier channel is dropped (a release candidate
+  // found or downloaded before the switch to stable must never be offered afterwards).
+  const generationRef = useRef(0);
+  // A download asked for while the download of an earlier channel is still running: it starts once that one has ended
+  // and its package is discarded (the backend has one slot for a downloaded update, so two must never overlap).
+  const startAfterStaleRef = useRef(false);
+  const staleDownloadRef = useRef(false);
 
   const checkNow = useCallback(() => {
     if (import.meta.env.VITE_TARGET === 'web' || container) return;
     if (BUSY_PHASES.includes(phaseRef.current)) return;
+    const generation = generationRef.current;
     setDismissed(false);
     setPhase('checking');
     api
       .checkAppUpdate()
-      .then(setInfo)
+      .then((result) => { if (generation === generationRef.current) setInfo(result); })
       // The backend itself never rejects for a network problem - it logs that
       // and resolves with availableVersion: null. A rejection here means the
       // IPC call broke down some other way, worth a log line.
       .catch((e) => console.warn('[updater] check failed:', e))
-      .finally(() => setPhase((p) => (p === 'checking' ? 'idle' : p)));
+      .finally(() => { if (generation === generationRef.current) setPhase((p) => (p === 'checking' ? 'idle' : p)); });
   }, [container]);
 
   useEffect(() => {
@@ -108,18 +125,37 @@ export function useUpdater(): UpdaterView {
     checkNow();
   }, [checkNow]);
 
+  const startUpdateRef = useRef<() => void>(() => {});
+  const endStale = () => {
+    staleDownloadRef.current = false;
+    downloadBusyRef.current = false;
+    if (startAfterStaleRef.current) { startAfterStaleRef.current = false; startUpdateRef.current(); }
+  };
+
   const startUpdate = useCallback(() => {
     if (import.meta.env.VITE_TARGET === 'web' || container) return;
-    if (downloadBusyRef.current) return;
+    if (downloadBusyRef.current) {
+      if (staleDownloadRef.current) startAfterStaleRef.current = true;
+      return;
+    }
     downloadBusyRef.current = true;
+    const generation = generationRef.current;
     setError(null);
     setFailedStep(null);
     setDismissed(false);
     setProgress({ downloaded: 0, total: null });
     setPhase('downloading');
     api
-      .downloadAppUpdate(setProgress)
+      .downloadAppUpdate((p) => { if (generation === generationRef.current) setProgress(p); })
       .then((version) => {
+        if (generation !== generationRef.current) {
+          // The channel changed while this was downloading: the package is from the old channel. The download
+          // counts as running until it is discarded, so a download of the new channel cannot be overwritten by it.
+          api.discardAppUpdate()
+            .catch((e) => console.warn('[updater] could not discard the stale update:', e))
+            .finally(endStale);
+          return;
+        }
         downloadBusyRef.current = false;
         // The download can resolve to a different version than the last check
         // showed (e.g. a newer release went up meanwhile) - the "ready" and
@@ -131,12 +167,14 @@ export function useUpdater(): UpdaterView {
         setPhase('ready');
       })
       .catch((e) => {
+        if (generation !== generationRef.current) { endStale(); return; }
         downloadBusyRef.current = false;
         setError(toAppError(e));
         setFailedStep('download');
         setPhase('error');
       });
   }, [container]);
+  startUpdateRef.current = startUpdate;
 
   const install = useCallback(() => {
     if (import.meta.env.VITE_TARGET === 'web' || container) return;
@@ -186,6 +224,21 @@ export function useUpdater(): UpdaterView {
 
   const dismiss = useCallback(() => setDismissed(true), []);
 
+  const channelChanged = useCallback(() => {
+    if (import.meta.env.VITE_TARGET === 'web' || container) return;
+    generationRef.current += 1;
+    // A download of the earlier channel keeps the busy lock until it has ended and been discarded.
+    if (downloadBusyRef.current) staleDownloadRef.current = true;
+    phaseRef.current = 'idle';
+    api.discardAppUpdate().catch((e) => console.warn('[updater] could not discard the pending update:', e));
+    setInfo(null);
+    setProgress(null);
+    setError(null);
+    setFailedStep(null);
+    setPhase('idle');
+    checkNow();
+  }, [container, checkNow]);
+
   return {
     currentVersion,
     info,
@@ -201,6 +254,7 @@ export function useUpdater(): UpdaterView {
     later,
     dismiss,
     openNotes,
+    channelChanged,
     preview,
   };
 }

@@ -67,10 +67,11 @@ it('bundles two selected files through the dialog and says so', async () => {
   expect((within(dialog).getByLabelText(de.bundleDlgName) as HTMLInputElement).value).toBe('Cube');
   fireEvent.change(within(dialog).getByLabelText(/Beschriftung für Dice\.stl/), { target: { value: 'Würfel' } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Bündel anlegen (2 Modelle)' }));
+  // The dialog, the calls and the notice are separate results of one async action: wait for each, do not assume their order.
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(calls('create_bundle')).toEqual([{ name: 'Cube', kind: 'variants', fileIds: ['3', '4'] }]);
-  expect(calls('update_bundle_member')).toEqual([{ fileId: '4', label: 'Würfel' }]);
-  expect(screen.getByText('Bündel „Cube“ angelegt: 2 Modelle.')).toBeInTheDocument();
+  await waitFor(() => expect(calls('create_bundle')).toEqual([{ name: 'Cube', kind: 'variants', fileIds: ['3', '4'] }]));
+  await waitFor(() => expect(calls('update_bundle_member')).toEqual([{ fileId: '4', label: 'Würfel' }]));
+  expect(await screen.findByText('Bündel „Cube“ angelegt: 2 Modelle.')).toBeInTheDocument();
 });
 
 it('announces whole bundle cards in the selection', async () => {

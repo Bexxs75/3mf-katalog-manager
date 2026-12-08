@@ -113,7 +113,7 @@ export interface Translations {
   modelMenuDeleteKey: string;
   modelMenuTrashKey: string;
   modelMenuRemoveQuestion: string;
-  modelMenuTrashQuestion: string;
+  modelMenuTrashQuestion: PluralForms;
 
   errUiSettingsUnavailable: string;
   errUiSettingsInvalid: string;
@@ -139,6 +139,7 @@ export interface Translations {
   webUploadModelsTaken: PluralForms;
   webUploadSkipped: PluralForms;
   webUploadReasonUnreadable: string;
+  webUploadReasonTooLarge: string;
   webUploadReasonDatabase: string;
   webUploadArchiveTooMany: string;
   webUploadArchiveMemory: string;
@@ -214,6 +215,11 @@ export interface Translations {
   licenseCustom: string;
   licenseSet: string;
   licenseSave: string;
+  creatorSet: string;
+  creatorSave: string;
+  creatorHint: string;
+  creatorFilter: string;
+  creatorFilterAll: string;
   printStatusFilter: string;
   printStatusAll: string;
   printStatusPrinted: string;
@@ -381,6 +387,17 @@ export interface Translations {
   diskSyncFolderModels: PluralForms;
   diskSyncRemoved: PluralForms;
   diskSyncSkipped: PluralForms;
+  diskSyncUnavailableHeading: string;
+  diskSyncUnavailableCount: PluralForms;
+  diskSyncUnavailableDeleted: string;
+  diskSyncUnavailableUnreachable: string;
+  diskSyncUnavailableEmpty: string;
+  diskSyncRootSkip: string;
+  diskSyncRootRemove: PluralForms;
+  diskSyncRootRemoveAnyway: string;
+  diskSyncRootConfirm: PluralForms;
+  diskSyncRootRemoveHint: string;
+  diskSyncSkippedRoots: string;
   diskSyncTrashBlocked: PluralForms;
   diskSyncSelectAll: string;
   diskSyncSelectNone: string;
@@ -492,6 +509,16 @@ export interface Translations {
   viewerNextPlate: string;
   viewerPrintPlate: string;
   viewerFileColors: string;
+  viewerColorModeLegend: string;
+  viewerColorModeFile: string;
+  viewerColorModeGray: string;
+  viewerColorModeCustom: string;
+  viewerColorModeFileHelp: string;
+  viewerColorModeGrayHelp: string;
+  viewerColorModeCustomHelp: string;
+  viewerColorCustomPalette: string;
+  viewerColorCustomHex: string;
+  viewerColorCustomInvalid: string;
   viewerSingleColor: string;
   viewerColorsLegend: string;
   viewerFilamentSlot: string;
@@ -501,6 +528,7 @@ export interface Translations {
   viewerReset: string;
   viewerNotFoundTitle: string;
   viewerNotFoundText: string;
+  viewerNotFoundTrashText: string;
   viewerUnreadableTitle: string;
   viewerUnreadableText: string;
   viewerTooLargeTitle: string;
@@ -598,6 +626,8 @@ export interface Translations {
   tagSearchPlaceholder: string;
   tagSearchEmpty: string;
   detailDiscardEdits: string;
+  detailDiscardEditsClose: string;
+  detailDiscardAndClose: string;
   detailKeepEditing: string;
   detailDiscardAndGo: string;
 
@@ -874,7 +904,6 @@ export interface Translations {
   removeFolderQuestion: string;
   removeFolderList: PluralForms;
   removeFolderModels: PluralForms;
-  removeFolderSafe: string;
   removeFolderPasswordHint: string;
   removeFolderReimport: string;
   renameFolder: string;
@@ -888,6 +917,7 @@ export interface Translations {
   trashFolderQuestion: string;
   trashFolderSubfolders: PluralForms;
   trashFolderModels: PluralForms;
+  trashFolderModelsWithSubfolders: PluralForms;
   trashFolderOthers: PluralForms;
   trashFolderOthersAtLeast: PluralForms;
   trashFolderEmptyNote: string;
@@ -916,6 +946,19 @@ export interface Translations {
   undoDoneRename: string;
   undoFailed: string;
   undoFilesPartial: string;
+  undoRestorePartial: string;
+  restoreReasonSourceMissing: string;
+  restoreAllPartial: string;
+  restoreAllFailed: string;
+  undoReasonNotInTrash: string;
+  undoDoneRestore: PluralForms;
+  undoRestoreRenamed: PluralForms;
+  undoRestoreCompanionsKept: PluralForms;
+  trashRestoreAll: string;
+  trashRestoreFailedTitle: PluralForms;
+  trashSourceMissingWay: string;
+  removalBackupDone: string;
+  removalBackupRestoreHint: string;
   dropHereMany: PluralForms;
   dzDropMany: PluralForms;
   dzNoTarget: string;
@@ -1065,9 +1108,14 @@ export interface Translations {
   cardMoreTags: PluralForms;
   modelListLabel: string;
   columnSelect: string;
+  sectionSelectAll: string;
   selectionAnnounce: PluralForms;
   selectionCleared: string;
   bundleCollapseToggle: string;
+  subfoldersToggle: string;
+  subfoldersSetting: string;
+  folderCountWithSub: PluralForms;
+  folderCountWithoutSub: PluralForms;
   bundleCountVariants: PluralForms;
   bundleCountVariantsPartial: PluralForms;
   bundleCountParts: PluralForms;
@@ -1094,6 +1142,7 @@ export interface Translations {
   bundleFavoriteAll: string;
   bundleUnfavoriteAll: string;
   bundleMenuLabel: string;
+  bundleMenuSelectionNote: string;
   bundleDlgCreateTitle: string;
   bundleDlgEditTitle: string;
   bundleDlgAddTitle: string;
@@ -1186,6 +1235,8 @@ export interface Translations {
   bundleAppliedTag: string;
   bundleApplyLicense: string;
   bundleAppliedLicense: string;
+  bundleApplyCreator: string;
+  bundleAppliedCreator: string;
   bundleQueueOpen: string;
   bundleQueueWhich: string;
   bundleQueueIn: string;
@@ -1674,6 +1725,8 @@ export interface Translations {
   detailViewer3d: string;
   detailViewerImage: string;
   metaCreator: string;
+  metaCollections: string;
+  openCollectionAria: string;
   metaPlatform: string;
   metaModelId: string;
   metaProfileId: string;
@@ -1746,6 +1799,15 @@ export interface Translations {
   selectAllLabel: string;
   clearSelectionLabel: string;
   bulkDeleteConfirmQuestion: PluralForms;
+  bulkDeleteTrashHint: string;
+  bulkDeleteTickLabel: string;
+  removeCatalogTickLabel: string;
+  removeCatalogTickLabelFinal: string;
+  webRemoveFolderHint: string;
+  catalogRemovedDone: PluralForms;
+  trashKeptOnDiskHint: string;
+  trashDropEntryLabel: string;
+  webFileDropEntry: string;
   bulkDeleteFailed: PluralForms;
   bulkDeleteFailedMore: string;
   bulkDeleteFailedDismiss: string;
@@ -1782,6 +1844,7 @@ export interface Translations {
   emptyTrashConfirmQuestion: string;
   restoreLabel: string;
   deletePermanentlyLabel: string;
+  deletePermanentlyQuestion: string;
   trashExpiryHint: string;
 
   collectionsTab: string;
@@ -1808,6 +1871,8 @@ export interface Translations {
   settingsTabServices: string;
   settingsTabMaintenance: string;
   settingsTabsLabel: string;
+  settingsDone: string;
+  settingsBackToOverview: string;
   settingsGoToHandover: string;
   settingsSecAppearance: string;
   settingsSecLanguage: string;
@@ -2176,6 +2241,7 @@ export interface Translations {
   bugReportLogPreviewLabel: string;
   unexpectedErrorTitle: string;
   unexpectedErrorText: string;
+  unexpectedErrorWebText: string;
   reportProblemLink: string;
   errorBoundaryReload: string;
   sfDescription: string;
@@ -2329,6 +2395,7 @@ export interface Translations {
   errCatalogBaseDirProtected: string;
   errFileInTrash: string;
   errFileMissingOnDisk: string;
+  errTrashFileMissing: string;
   errMoveTooManyFiles: string;
   errFileTargetExists: string;
   errModelPathInvalid: string;
@@ -2577,6 +2644,8 @@ export interface Translations {
   errArchiveTypeUnknown: string;
   errOnlyWebAddresses: string;
   errLogPreviewExpired: string;
+  errRemovalBackupFailed: string;
+  errRemovalBackupTooLarge: string;
   kcDialogHint: string;
   kcNoted: PluralForms;
   kcCount: PluralForms;
@@ -2768,6 +2837,23 @@ export interface Translations {
   errSlicerReportNotFound: string;
   errSlicerReportModelInvalid: string;
   errSlicerReportActionInvalid: string;
+  settingsSizePromptTitle: string;
+  settingsSizePromptLarger: string;
+  settingsSizePromptSmaller: string;
+  settingsSizePromptDontAsk: string;
+  settingsSizePromptDontAskHelp: string;
+  settingsSizePromptNo: string;
+  settingsSizePromptYes: string;
+  settingsWindowSizeTitle: string;
+  settingsWindowSizeAsk: string;
+  settingsWindowSizeAlways: string;
+  settingsWindowSizeNever: string;
+  settingsWindowSizeHintAsk: string;
+  settingsWindowSizeHintAlways: string;
+  settingsWindowSizeHintNever: string;
+  settingsWindowSizeRemembered: string;
+  settingsWindowSizeRememberedNone: string;
+  settingsWindowSizeReset: string;
 }
 
 export function formatCount(forms: PluralForms, n: number, language: Language = 'de'): string {

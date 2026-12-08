@@ -30,7 +30,7 @@ function renderPanel(overrides: Partial<SettingsPanelProps> = {}, container = fa
       currentVersion: '0.15.0', info: null, phase: 'idle', progress: null,
       error: null, notesError: null, dismissed: false, preview: false,
       checkNow: vi.fn(), startUpdate: vi.fn(), install: vi.fn(), retry: vi.fn(),
-      later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn(),
+      later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn(), channelChanged: vi.fn(),
     },
     ...overrides,
   };
@@ -41,72 +41,114 @@ function renderPanel(overrides: Partial<SettingsPanelProps> = {}, container = fa
 
 function openAdvanced(id: string) { const details = document.getElementById(`settings-sec-${id}`)!.closest('section')!.querySelector('details')!; if (!details.open) fireEvent.click(details.querySelector('summary')!); }
 
-const tab = (name: string) => screen.getByRole('tab', { name });
+// The overview on the left: tabs are its groups, each section is one entry; the content shows only the chosen section.
+const TAB_KEYS: Record<string, string> = { Allgemein: 'general', Katalog: 'catalog', 'Slicer & Dienste': 'services', Wartung: 'maintenance', Info: 'info' };
+const navItem = (id: string) => document.querySelector<HTMLElement>(`[data-settings-nav-item="${id}"]`)!;
+const section = (id: string) => fireEvent.click(navItem(id));
+const groupItems = (key: string) => [...document.getElementById(`settings-group-${key}`)!.parentElement!.querySelectorAll<HTMLElement>('[data-settings-nav-item]')];
+const groupTitles = () => [...document.querySelectorAll('[data-settings-nav] [id^="settings-group-"]')].map(node => node.textContent);
+const titlesOf = (name: string) => groupItems(TAB_KEYS[name]).map(node => node.textContent);
+/** The first entry of a group, as the old tab button was the way into a tab. */
+const tab = (name: string) => groupItems(TAB_KEYS[name])[0];
+const allItems = () => [...document.querySelectorAll<HTMLElement>('[data-settings-nav-item]')];
+const content = () => document.querySelector<HTMLElement>('[data-settings-content]')!;
 
 describe('SettingsPanel structure and keyboard', () => {
-  it('is a named complementary region with real tabs, and focuses the selected tab on open', () => {
+  it('is a named complementary region with an overview of grouped sections, and focuses the selected entry on open', () => {
     renderPanel();
     const region = screen.getByRole('complementary', { name: 'Einstellungen' });
-    const tabs = within(region).getAllByRole('tab');
-    expect(tabs.map(node => node.textContent)).toEqual(['Allgemein', 'Katalog', 'Slicer & Dienste', 'Wartung', 'Info']);
-    expect(tab('Allgemein')).toHaveAttribute('aria-selected', 'true');
-    expect(tab('Allgemein')).toHaveFocus();
-    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tab('Allgemein').id);
+    const nav = within(region).getByRole('navigation', { name: 'Bereiche der Einstellungen' });
+    expect(nav).toHaveAttribute('data-settings-nav');
+    expect(within(nav).getAllByRole('group').map(group => group.firstElementChild?.textContent)).toEqual(['Allgemein', 'Katalog', 'Slicer & Dienste', 'Wartung', 'Info']);
+    expect(groupTitles()).toEqual(['Allgemein', 'Katalog', 'Slicer & Dienste', 'Wartung', 'Info']);
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tabpanel')).toBeNull();
+    expect(navItem('appearance')).toHaveAttribute('aria-current', 'page');
+    expect(allItems().filter(node => node.hasAttribute('aria-current'))).toHaveLength(1);
+    expect(navItem('appearance')).toHaveFocus();
+    expect(content()).toHaveAttribute('id', 'settings-content');
   });
 
-  it('moves between tabs with the arrow keys, Home and End using a roving tab stop', () => {
-    renderPanel();
-    fireEvent.keyDown(tab('Allgemein'), { key: 'ArrowRight' });
-    expect(tab('Katalog')).toHaveFocus();
-    expect(tab('Katalog')).toHaveAttribute('aria-selected', 'true');
-    expect(tab('Katalog')).toHaveAttribute('tabindex', '0');
-    expect(tab('Allgemein')).toHaveAttribute('tabindex', '-1');
-    fireEvent.keyDown(tab('Katalog'), { key: 'End' });
-    expect(tab('Info')).toHaveFocus();
-    fireEvent.keyDown(tab('Info'), { key: 'ArrowRight' });
-    expect(tab('Allgemein')).toHaveFocus();
-    fireEvent.keyDown(tab('Allgemein'), { key: 'ArrowLeft' });
-    expect(tab('Info')).toHaveFocus();
-    fireEvent.keyDown(tab('Info'), { key: 'Home' });
-    expect(tab('Allgemein')).toHaveFocus();
+  it('moves the focus through the overview with the arrow keys, Home and End using a roving tab stop, and selects only by click', () => {
+    const onSectionChange = vi.fn();
+    renderPanel({ onSectionChange });
+    // The section shown first is reported once (the browser address names it); moving the focus reports nothing more.
+    expect(onSectionChange).toHaveBeenCalledWith('appearance');
+    onSectionChange.mockClear();
+    const items = allItems();
+    expect(items.length).toBeGreaterThan(10);
+    const [first, second] = items; const last = items[items.length - 1];
+    expect(first).toBe(navItem('appearance'));
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(second).toHaveFocus();
+    // The arrows only move the focus: the chosen section stays, and so does the tab stop.
+    expect(first).toHaveAttribute('aria-current', 'page');
+    expect(second).not.toHaveAttribute('aria-current');
+    expect(first).toHaveAttribute('tabindex', '0');
+    expect(second).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('heading', { level: 3, name: 'Darstellung' })).toBeVisible();
+    expect(onSectionChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(second, { key: 'End' });
+    expect(last).toHaveFocus();
+    fireEvent.keyDown(last, { key: 'ArrowDown' });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: 'ArrowUp' });
+    expect(last).toHaveFocus();
+    fireEvent.keyDown(last, { key: 'Home' });
+    expect(first).toHaveFocus();
+    expect(onSectionChange).not.toHaveBeenCalled();
+    // A click chooses: the entry becomes the current one and only its section shows.
+    fireEvent.click(second);
+    expect(second).toHaveAttribute('aria-current', 'page');
+    expect(second).toHaveAttribute('tabindex', '0');
+    expect(first).not.toHaveAttribute('aria-current');
+    expect(first).toHaveAttribute('tabindex', '-1');
+    expect(onSectionChange).toHaveBeenLastCalledWith('language');
+    expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['Sprache']);
   });
 
-  it('shows the sections of the General tab as level-3 headings in the agreed order', () => {
+  it('shows the sections of the General group in the agreed order and one section at a time', () => {
     renderPanel({ onDetailPanelChange: vi.fn() });
     expect(screen.getByRole('heading', { level: 2, name: 'Einstellungen' })).toBeVisible();
     // Program behavior comes last and only shows where the platform has something to offer.
-    const headings = screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent);
-    expect(headings.slice(0, 4)).toEqual(['Darstellung', 'Sprache', 'Bedienung', 'Druckverfahren']);
-    expect(screen.getByRole('switch', { name: 'Einzeltasten-Kürzel' })).toBeVisible();
+    expect(titlesOf('Allgemein').slice(0, 4)).toEqual(['Darstellung', 'Sprache', 'Bedienung', 'Druckverfahren']);
+    expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['Darstellung']);
     expect(screen.getByRole('radio', { name: 'Immer sichtbar' })).toBeVisible();
+    expect(screen.queryByRole('switch', { name: 'Einzeltasten-Kürzel' })).toBeNull();
+    section('controls');
+    expect(screen.getByRole('switch', { name: 'Einzeltasten-Kürzel' })).toBeVisible();
+    expect(screen.queryByRole('radio', { name: 'Immer sichtbar' })).toBeNull();
   });
 
-  it('puts storage, source folders, import, sync, tags and print data on the Catalog tab', () => {
+  it('puts storage, source folders, import, sync, tags and print data in the Catalog group', () => {
     renderPanel();
-    fireEvent.click(tab('Katalog'));
-    expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual([
+    expect(titlesOf('Katalog')).toEqual([
       'Speicherort', 'Quellordner', 'Beim Import', 'Katalogordner abgleichen', 'Automatische Tags', 'Druckdaten',
     ]);
   });
 
-  it('lists the sections of the Services, Maintenance and Info tabs in the agreed order', () => {
+  it('lists the sections of the Services, Maintenance and Info groups in the agreed order', () => {
     renderPanel();
-    const headingsOf = (name: string) => { fireEvent.click(tab(name)); return screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent?.replace(/\s*Experimentell$/, '')); };
-    expect(headingsOf('Slicer & Dienste')).toEqual(['Dateien weitergeben', 'Installierte Slicer', 'Meldungen vom Slicer', 'Drucker', 'Thingiverse']);
-    expect(headingsOf('Wartung')).toEqual(['Katalog prüfen', 'Sichern und wiederherstellen', 'Katalog zurücksetzen']);
-    expect(headingsOf('Info')).toEqual(['Version und Updates', 'Vorab-Versionen', 'Hilfe und Fehlersuche', 'App-Daten und Protokolle', 'Über die App']);
+    expect(titlesOf('Slicer & Dienste')).toEqual(['Dateien weitergeben', 'Installierte Slicer', 'Meldungen vom Slicer', 'Drucker', 'Thingiverse']);
+    expect(titlesOf('Wartung')).toEqual(['Katalog prüfen', 'Sichern und wiederherstellen', 'Katalog zurücksetzen']);
+    expect(titlesOf('Info')).toEqual(['Version und Updates', 'Vorab-Versionen', 'Hilfe und Fehlersuche', 'App-Daten und Protokolle', 'Über die App']);
   });
 
   it('marks drag-out and Thingiverse as experimental and nothing else', () => {
     renderPanel();
-    fireEvent.click(tab('Slicer & Dienste'));
-    const experimental = screen.getAllByRole('heading', { level: 3 }).filter(h => h.textContent?.includes(de.tvExperimental));
-    expect(experimental.map(h => h.textContent?.replace(de.tvExperimental, '').trim())).toEqual(['Dateien weitergeben', 'Thingiverse']);
+    const experimental: (string | null)[] = [];
+    for (const item of groupItems('services')) {
+      fireEvent.click(item);
+      const heading = screen.getByRole('heading', { level: 3 });
+      if (heading.textContent?.includes(de.tvExperimental)) experimental.push(heading.textContent.replace(de.tvExperimental, '').trim());
+    }
+    expect(experimental).toEqual(['Dateien weitergeben', 'Thingiverse']);
   });
 
-  it('keeps the reset action visibly set apart in the Maintenance tab', () => {
+  it('keeps the reset action visibly set apart in the Maintenance group', () => {
     renderPanel();
-    fireEvent.click(tab('Wartung'));
+    section('reset');
     const heading = screen.getByRole('heading', { level: 3, name: 'Katalog zurücksetzen' });
     expect(heading).toHaveClass('text-[var(--crit)]');
     expect(screen.getByRole('button', { name: 'Katalog zurücksetzen …' })).toBeVisible();
@@ -114,19 +156,21 @@ describe('SettingsPanel structure and keyboard', () => {
 
   it('hides the preview-version section in a preview build', () => {
     const view = { currentVersion: '0.15.0', info: null, phase: 'idle', progress: null, error: null, notesError: null, dismissed: false, preview: true,
-      checkNow: vi.fn(), startUpdate: vi.fn(), install: vi.fn(), retry: vi.fn(), later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn() } as unknown as SettingsPanelProps['update'];
+      checkNow: vi.fn(), startUpdate: vi.fn(), install: vi.fn(), retry: vi.fn(), later: vi.fn(), dismiss: vi.fn(), openNotes: vi.fn(), channelChanged: vi.fn() } as unknown as SettingsPanelProps['update'];
     renderPanel({ update: view });
-    fireEvent.click(tab('Info'));
+    expect(navItem('preRelease')).toBeNull();
+    expect(titlesOf('Info')).not.toContain('Vorab-Versionen');
+    section('version');
     expect(screen.queryByRole('heading', { name: 'Vorab-Versionen' })).toBeNull();
     expect(screen.queryByRole('switch', { name: de.updateChannelLabel })).toBeNull();
   });
 
   it('puts the preview-version switch under Info in its own section', () => {
     renderPanel();
-    fireEvent.click(tab('Info'));
-    const section = screen.getByRole('heading', { level: 3, name: 'Vorab-Versionen' }).closest('section')!;
+    section('preRelease');
+    const block = screen.getByRole('heading', { level: 3, name: 'Vorab-Versionen' }).closest('section')!;
     openAdvanced('preRelease');
-    expect(within(section).getByRole('switch', { name: de.updateChannelLabel })).toBeVisible();
+    expect(within(block).getByRole('switch', { name: de.updateChannelLabel })).toBeVisible();
   });
 
   it('closes with the cross', () => {
@@ -166,7 +210,7 @@ describe('SettingsPanel structure and keyboard', () => {
 
   it('Escape in a portalled catalog confirmation closes only that dialog', () => {
     const { props } = renderPanel();
-    fireEvent.click(tab('Wartung'));
+    section('reset');
     const trigger = screen.getByRole('button', { name: 'Katalog zurücksetzen …' });
     trigger.focus(); fireEvent.click(trigger);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -185,44 +229,57 @@ describe('SettingsPanel layout', () => {
   const originalWidth = window.innerWidth;
   afterEach(() => setWindowWidth(originalWidth));
 
-  it('docks at 480 px in a wide window and takes the detail panel place', () => {
+  it('does not dock any more: the panel keeps the detail-panel shell but takes the full width of its place', () => {
     setWindowWidth(1440);
     renderPanel();
     const region = screen.getByRole('complementary', { name: 'Einstellungen' });
     expect(region).toHaveClass('detail-panel-shell', 'settings-panel');
     expect(region).not.toHaveClass('settings-panel-overlay');
     expect(region).not.toHaveClass('detail-panel-overlay');
-    expect(region.style.getPropertyValue('--settings-panel-width')).toBe('480px');
+    expect(region.style.getPropertyValue('--settings-panel-width')).toBe('100%');
     expect(region.style.getPropertyValue('--settings-pad')).toBe('20px');
     expect(region.querySelector('aside')).toHaveClass('settings-panel-aside', 'min-h-0');
   });
 
-  it('docks at 440 px in a medium window when the catalog keeps its room', () => {
-    setWindowWidth(1100);
-    renderPanel();
-    const region = screen.getByRole('complementary', { name: 'Einstellungen' });
-    expect(region.style.getPropertyValue('--settings-panel-width')).toBe('440px');
+  it('stays a complementary region without the overlay class in a medium and in a narrower window', () => {
+    for (const width of [1100, 999]) {
+      setWindowWidth(width);
+      const { unmountAll } = renderPanel();
+      const region = screen.getByRole('complementary', { name: 'Einstellungen' });
+      expect(region).not.toHaveClass('settings-panel-overlay');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      unmountAll();
+    }
   });
 
-  it('becomes a modal overlay when the view cannot dock it', () => {
+  it('becomes a modal overlay window of at most 960 px when the view asks for an overlay', () => {
     setWindowWidth(1440);
-    renderPanel({ overlay: true });
+    const first = renderPanel({ overlay: true });
     const dialog = screen.getByRole('dialog', { name: 'Einstellungen' });
     expect(dialog).toHaveClass('settings-panel-overlay');
     expect(dialog).not.toHaveClass('detail-panel-overlay');
-    expect(dialog.style.getPropertyValue('--settings-panel-width')).toBe('480px');
+    expect(dialog.style.getPropertyValue('--settings-panel-width')).toBe('960px');
+    first.unmountAll();
+    setWindowWidth(1000);
+    renderPanel({ overlay: true });
+    expect(screen.getByRole('dialog', { name: 'Einstellungen' }).style.getPropertyValue('--settings-panel-width')).toBe('952px');
   });
 
-  it('becomes an overlay below the exact 1000 px window threshold', () => {
-    setWindowWidth(999);
-    renderPanel();
-    expect(screen.getByRole('dialog', { name: 'Einstellungen' })).toHaveClass('settings-panel-overlay');
+  it('is a page region without the overlay class and without a modal limit, with a labelled Done button', () => {
+    const { props } = renderPanel({ page: true });
+    const region = screen.getByRole('region', { name: 'Einstellungen' });
+    expect(region).toHaveClass('settings-panel-page');
+    expect(region).not.toHaveClass('settings-panel-overlay');
+    expect(region).not.toHaveAttribute('aria-modal');
+    expect(screen.queryByRole('button', { name: 'Einstellungen schließen' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: de.settingsDone }));
+    expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
   it('covers the full width with 16 px padding below 600 px and follows window resizes', () => {
     setWindowWidth(1440);
-    renderPanel();
-    expect(screen.getByRole('complementary', { name: 'Einstellungen' })).toBeInTheDocument();
+    renderPanel({ overlay: true });
+    expect(screen.getByRole('dialog', { name: 'Einstellungen' }).style.getPropertyValue('--settings-panel-width')).toBe('960px');
     act(() => { setWindowWidth(500); window.dispatchEvent(new Event('resize')); });
     const dialog = screen.getByRole('dialog', { name: 'Einstellungen' });
     expect(dialog.style.getPropertyValue('--settings-panel-width')).toBe('100%');
@@ -237,41 +294,43 @@ describe('SettingsPanel layout', () => {
     expect(path).not.toHaveClass('truncate');
   });
 
-  it('keeps every tab reachable: the bar wraps instead of clipping, and the buttons have no fixed height', () => {
+  it('keeps every section reachable: the overview scrolls on its own and its entries use the full width', () => {
     renderPanel();
-    expect(screen.getByRole('tablist')).toHaveClass('flex-wrap');
-    for (const node of screen.getAllByRole('tab')) expect(node).toHaveClass('!h-auto', 'min-h-[26px]');
+    expect(screen.getByRole('navigation', { name: 'Bereiche der Einstellungen' })).toHaveClass('overflow-y-auto', 'scrollbar-stable');
+    for (const node of allItems()) expect(node).toHaveClass('w-full', 'text-left');
   });
 
   it('scrolls its content without a second floating scroller', () => {
     renderPanel();
-    expect(screen.getByRole('tabpanel')).toHaveClass('overflow-y-auto', 'scrollbar-stable');
+    expect(content()).toHaveClass('overflow-y-auto', 'scrollbar-stable');
+    expect(content().querySelectorAll('.overflow-y-auto')).toHaveLength(0);
   });
 });
 
 describe('SettingsPanel content', () => {
   it.each([
-    ['printMethod', 'Allgemein', 'Druckverfahren'],
-    ['sourceFolders', 'Katalog', 'Quellordner'],
-    ['printData', 'Katalog', 'Druckdaten'],
-    ['storage', 'Katalog', 'Speicherort'],
-    ['dragOut', 'Slicer & Dienste', /Dateien weitergeben/],
-    ['slicers', 'Slicer & Dienste', 'Installierte Slicer'],
-    ['thingiverse', 'Slicer & Dienste', /Thingiverse/],
-  ] as const)('opens the %s target on its tab and puts the focus on the section heading', (target, tabName, heading) => {
+    ['printMethod', 'printMethod', 'Druckverfahren'],
+    ['sourceFolders', 'sources', 'Quellordner'],
+    ['printData', 'printData', 'Druckdaten'],
+    ['storage', 'storage', 'Speicherort'],
+    ['dragOut', 'handover', /Dateien weitergeben/],
+    ['slicers', 'slicers', 'Installierte Slicer'],
+    ['thingiverse', 'thingiverse', /Thingiverse/],
+  ] as const)('opens the %s target on its section and puts the focus on the section heading', (target, sectionId, heading) => {
     renderPanel({ request: { target, nonce: 1 } });
-    expect(tab(tabName)).toHaveAttribute('aria-selected', 'true');
+    expect(navItem(sectionId)).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { level: 3, name: heading })).toHaveFocus();
   });
 
   it('moves to the requested section again for a new request, also from another tab', () => {
     const { rerender } = renderPanel({ request: { target: 'sourceFolders', nonce: 1 } });
     fireEvent.click(tab('Info'));
+    expect(navItem('sources')).not.toHaveAttribute('aria-current');
     rerender({ request: { target: 'sourceFolders', nonce: 2 } });
-    expect(tab('Katalog')).toHaveAttribute('aria-selected', 'true');
+    expect(navItem('sources')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { name: 'Quellordner' })).toHaveFocus();
     rerender({ request: { target: 'slicers', nonce: 3 } });
-    expect(tab('Slicer & Dienste')).toHaveAttribute('aria-selected', 'true');
+    expect(navItem('slicers')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { name: 'Installierte Slicer' })).toHaveFocus();
   });
 
@@ -291,7 +350,7 @@ describe('SettingsPanel content', () => {
     renderPanel();
     fireEvent.click(tab('Katalog'));
     fireEvent.click(screen.getByRole('button', { name: de.settingsGoToHandover }));
-    expect(tab('Slicer & Dienste')).toHaveAttribute('aria-selected', 'true');
+    expect(navItem('handover')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { name: /Dateien weitergeben/ })).toHaveFocus();
     openAdvanced('handover');
     expect(screen.getAllByRole('switch', { name: de.dgSwitchLabel })).toHaveLength(1);
@@ -308,20 +367,34 @@ describe('SettingsPanel content', () => {
     expect(screen.queryByRole('button', { name: de.bkrOpen })).toBeNull();
   });
 
-  it('starts on the tab given by the app and reports every change of tab', () => {
-    const onTabChange = vi.fn();
-    renderPanel({ initialTab: 'maintenance', onTabChange });
-    expect(tab('Wartung')).toHaveAttribute('aria-selected', 'true');
-    expect(tab('Wartung')).toHaveFocus();
-    fireEvent.keyDown(tab('Wartung'), { key: 'ArrowRight' });
-    expect(onTabChange).toHaveBeenLastCalledWith('info');
+  it('starts on the first section of the tab given by the app and reports every change of section', () => {
+    const onSectionChange = vi.fn();
+    renderPanel({ initialTab: 'maintenance', onSectionChange });
+    expect(navItem('check')).toHaveAttribute('aria-current', 'page');
+    expect(navItem('check')).toHaveFocus();
+    expect(onSectionChange).toHaveBeenCalledWith('check');
+    onSectionChange.mockClear();
+    fireEvent.keyDown(navItem('check'), { key: 'ArrowDown' });
+    expect(navItem('backup')).toHaveFocus();
+    expect(onSectionChange).not.toHaveBeenCalled();
+    fireEvent.click(navItem('backup'));
+    expect(onSectionChange).toHaveBeenLastCalledWith('backup');
     fireEvent.click(tab('Katalog'));
-    expect(onTabChange).toHaveBeenLastCalledWith('catalog');
+    expect(onSectionChange).toHaveBeenLastCalledWith('storage');
   });
 
-  it('starts every tab at the top instead of keeping the scroll position of the last one', () => {
+  it('starts on the section given by the app, and follows a new one from outside', () => {
+    const { rerender, props } = renderPanel({ section: 'thingiverse' });
+    expect(navItem('thingiverse')).toHaveAttribute('aria-current', 'page');
+    rerender({ section: 'about' });
+    expect(navItem('about')).toHaveAttribute('aria-current', 'page');
+    expect(navItem('thingiverse')).not.toHaveAttribute('aria-current');
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it('starts every section at the top instead of keeping the scroll position of the last one', () => {
     renderPanel();
-    const body = screen.getByRole('tabpanel');
+    const body = content();
     body.scrollTop = 240;
     fireEvent.click(tab('Katalog'));
     expect(body.scrollTop).toBe(0);
@@ -336,16 +409,16 @@ describe('SettingsPanel content', () => {
 
   it('shows the printer pointer under Slicer & Dienste and opens Printer Manager', () => {
     const { props } = renderPanel();
-    expect(screen.queryByRole('tab', { name: 'Drucker' })).toBeNull();
-    fireEvent.click(tab('Slicer & Dienste'));
-    expect(screen.getByText(de.settingsPrintersMovedHint)).toBeInTheDocument();
+    expect(titlesOf('Allgemein')).not.toContain('Drucker');
+    section('printers');
+    expect(screen.getByText(de.settingsPrintersMovedHint)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Printer Manager öffnen' }));
     expect(props.onOpenPrinters).toHaveBeenCalledTimes(1);
   });
 
   it('clears backup feedback when opening the import confirmation', () => {
     const { props } = renderPanel();
-    fireEvent.click(tab('Wartung'));
+    section('backup');
     fireEvent.click(screen.getByRole('button', { name: de.importCatalogButton }));
     expect(props.onClearCatalogBackupError).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Ersetzt den kompletten aktuellen Katalog. Fortfahren?')).toBeVisible();
@@ -355,19 +428,21 @@ describe('SettingsPanel content', () => {
 
   it('replaces container slicer settings with a translated explanation', () => {
     renderPanel({}, true);
-    expect(screen.queryByRole('tab', { name: 'Slicer & Dienste' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Slicer & Dienste' })).toBeInTheDocument();
+    // What the container can do stays in the group: printers and Thingiverse.
+    expect(titlesOf('Slicer & Dienste')).toEqual(['Drucker', 'Thingiverse']);
     fireEvent.click(tab('Slicer & Dienste'));
     expect(screen.getByText('Lokale Slicer und Dateiübergabe sind im Container nicht verfügbar.')).toBeVisible();
     expect(screen.queryByText('Slicer hinzufügen')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Dateien weitergeben|Installierte Slicer|Meldungen vom Slicer/ })).toBeNull();
-    // What the container can do stays: printers and Thingiverse.
     expect(screen.getByRole('heading', { name: 'Drucker' })).toBeVisible();
+    section('thingiverse');
     expect(screen.getByRole('heading', { name: /Thingiverse/ })).toBeVisible();
   });
 
   it.each([false, true])('keeps Info links usable with container=%s', async container => {
     renderPanel({}, container);
-    fireEvent.click(tab('Info'));
+    section('about');
     for (const [label, url] of [
       ['GitHub', 'https://github.com/Bexxs75/3mf-katalog-manager/'],
       ['Discord', 'https://discord.gg/abfVNfFqu3'],
@@ -383,7 +458,7 @@ describe('SettingsPanel content', () => {
         else expect(invoke).toHaveBeenCalledWith('open_release_url', { url });
       }
     }
-    if (container) openAdvanced('appData');
+    if (container) { section('appData'); openAdvanced('appData'); }
     if (container) expect(await screen.findByText(/Daten unter \/config\/data/)).toBeVisible();
   });
 });
@@ -393,8 +468,8 @@ describe('SettingsPanel blocked automatic tags', () => {
     vi.mocked(invoke).mockImplementation((async (command: string) => command === 'list_blocked_auto_tags' ? ['miniatur'] : command === 'list_source_folders' ? [] : { enabled: false, untilMs: null }) as typeof invoke);
     renderPanel();
     expect(screen.getByText('Gesperrte automatische Tags')).not.toBeVisible();
-    fireEvent.click(tab('Katalog'));
-    expect(screen.getByText('Gesperrte automatische Tags')).toBeInTheDocument();
+    section('autoTags');
+    expect(screen.getByText('Gesperrte automatische Tags')).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Sperre für #miniatur aufheben' })).toBeInTheDocument();
   });
 });
@@ -402,7 +477,7 @@ describe('SettingsPanel blocked automatic tags', () => {
 describe('SettingsPanel catalog backup on the desktop', () => {
   it('keeps the export button that calls the backend and shows no web download link', () => {
     const { props } = renderPanel();
-    fireEvent.click(tab('Wartung'));
+    section('backup');
     fireEvent.click(screen.getByRole('button', { name: de.exportCatalogButton }));
     expect(props.onExportCatalog).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('link', { name: de.exportCatalogButton })).toBeNull();
@@ -418,20 +493,23 @@ describe('SettingsPanel selection groups', () => {
       ['Darstellungsdichte', ['Kompakt', 'Komfort']],
       ['Modellvorschau', [de.displayPreferenceThumbnail, de.displayPreferenceRender]],
       [de.settingsDetailDefault, [de.detailPanelAuto, de.detailPanelPinned]],
-      ['Sprache', ['Deutsch', 'English', 'Español', 'Français']],
     ] as const) {
       const group = screen.getByRole('group', { name: legend });
       expect(within(group).getAllByRole('radio').map(r => r.closest('label')?.textContent)).toEqual(options);
     }
-    expect(within(screen.getByRole('group', { name: 'Sprache' })).getByRole('radio', { name: 'Deutsch' })).toBeChecked();
     fireEvent.click(within(screen.getByRole('group', { name: 'Farbschema' })).getByRole('radio', { name: 'Dunkel' }));
     expect(onThemeChange).toHaveBeenCalledWith('dark');
     fireEvent.click(screen.getByRole('radio', { name: 'Weiß' }));
     expect(onThemeChange).toHaveBeenCalledWith('white');
+    section('language');
+    const language = screen.getByRole('group', { name: 'Sprache' });
+    expect(within(language).getAllByRole('radio').map(r => r.closest('label')?.textContent)).toEqual(['Deutsch', 'English', 'Español', 'Français']);
+    expect(within(language).getByRole('radio', { name: 'Deutsch' })).toBeChecked();
   });
 
   it('switches the language through the radio group', () => {
     renderPanel();
+    section('language');
     fireEvent.click(screen.getByRole('radio', { name: 'English' }));
     expect(screen.getByRole('group', { name: 'Language' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'English' })).toBeChecked();
@@ -447,17 +525,22 @@ describe('SettingsPanel slicer list', () => {
 
   it('puts the drag-out section above the slicer list', async () => {
     renderPanel({ slicers, primarySlicerId: 'a' });
-    fireEvent.click(tab('Slicer & Dienste'));
+    section('handover');
     const heading = await screen.findByRole('heading', { level: 3, name: new RegExp(de.settingsSecHandover) });
     openAdvanced('handover');
     expect(screen.getAllByRole('switch', { name: de.dgSwitchLabel })).toHaveLength(1);
+    // The slicer list is the next entry of the overview, and its section follows the drag-out section in the page.
+    expect(titlesOf('Slicer & Dienste').slice(0, 2)).toEqual([de.settingsSecHandover, 'Installierte Slicer']);
+    const slicerSection = document.getElementById('settings-sec-slicers')!.closest('section')!;
+    expect(heading.compareDocumentPosition(slicerSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    section('slicers');
     const firstRemove = screen.getAllByRole('button', { name: /aus der Slicer-Liste entfernen/ })[0];
     expect(heading.compareDocumentPosition(firstRemove) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('removes with a real, individually named button', () => {
     const { props } = renderPanel({ slicers, primarySlicerId: 'a' });
-    fireEvent.click(tab('Slicer & Dienste'));
+    section('slicers');
     const button = screen.getByRole('button', { name: 'OrcaSlicer aus der Slicer-Liste entfernen' });
     expect(button.tagName).toBe('BUTTON');
     expect(button).toHaveAttribute('type', 'button');
@@ -468,7 +551,7 @@ describe('SettingsPanel slicer list', () => {
 
   it('offers the default slicer as a radio group with one named option per slicer', () => {
     const { props } = renderPanel({ slicers, primarySlicerId: 'b' });
-    fireEvent.click(tab('Slicer & Dienste'));
+    section('slicers');
     const group = screen.getByRole('group', { name: de.slicerDefaultLegend });
     expect(within(group).getAllByRole('radio').map(r => r.getAttribute('aria-label'))).toEqual(['Bambu Studio', 'OrcaSlicer', 'PrusaSlicer']);
     expect(within(group).getByRole('radio', { name: 'OrcaSlicer' })).toBeChecked();
@@ -479,7 +562,7 @@ describe('SettingsPanel slicer list', () => {
 
   it('moves the focus to the next entry after a removal, and to the add button after the last one', () => {
     const { rerender } = renderPanel({ slicers, primarySlicerId: 'a' });
-    fireEvent.click(tab('Slicer & Dienste'));
+    section('slicers');
     fireEvent.click(screen.getByRole('button', { name: 'OrcaSlicer aus der Slicer-Liste entfernen' }));
     rerender({ slicers: [slicers[0], slicers[2]] });
     expect(screen.getByRole('radio', { name: 'PrusaSlicer' })).toHaveFocus();
@@ -490,7 +573,7 @@ describe('SettingsPanel slicer list', () => {
 
   it('keeps the focus where it is while the removal has not happened', () => {
     const { rerender } = renderPanel({ slicers, primarySlicerId: 'a' });
-    fireEvent.click(tab('Slicer & Dienste'));
+    section('slicers');
     const button = screen.getByRole('button', { name: 'Bambu Studio aus der Slicer-Liste entfernen' });
     button.focus();
     fireEvent.click(button);
@@ -543,7 +626,7 @@ describe('SettingsPanel focus handling', () => {
 
   it('as an overlay Escape closes the topmost layer first: a confirmation, then the panel', () => {
     const { props } = renderPanel({ overlay: true });
-    fireEvent.click(tab('Wartung'));
+    section('reset');
     fireEvent.click(screen.getByRole('button', { name: 'Katalog zurücksetzen …' }));
     expect(screen.getAllByRole('dialog')).toHaveLength(2);
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
@@ -572,14 +655,19 @@ describe('SettingsPanel program behavior section', () => {
   it('drops its title once both controls report that the system offers nothing', async () => {
     answer(null);
     renderPanel();
+    section('controls');
     expect(await screen.findByRole('switch', { name: de.singleKeyShortcutsTitle })).toBeVisible();
-    await waitFor(() => expect(screen.queryByRole('heading', { level: 3, name: de.settingsSecProgram })).toBeNull());
+    await waitFor(() => expect(navItem('program')).toBeNull());
+    expect(titlesOf('Allgemein')).not.toContain(de.settingsSecProgram);
+    expect(screen.queryByRole('heading', { level: 3, name: de.settingsSecProgram })).toBeNull();
     expect(screen.queryByRole('radio', { name: de.closeActionExit })).toBeNull();
   });
 
   it('shows the section while a control has something to offer', async () => {
     answer({ action: 'exit', trayAvailable: true, supported: true, platform: 'windows' });
     renderPanel();
+    await waitFor(() => expect(navItem('program')).not.toBeNull());
+    section('program');
     openAdvanced('program');
     expect(await screen.findByRole('radio', { name: de.closeActionExit })).toBeVisible();
     expect(screen.getByRole('heading', { level: 3, name: de.settingsSecProgram })).toBeVisible();
@@ -598,6 +686,7 @@ describe('SettingsPanel switches and container paths', () => {
   it('turns the single-key shortcuts on and off with a switch that is tied to its explanation', () => {
     const onSingleKeyShortcutsChange = vi.fn();
     renderPanel({ singleKeyShortcuts: true, onSingleKeyShortcutsChange });
+    section('controls');
     const toggle = screen.getByRole('switch', { name: de.singleKeyShortcutsTitle });
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     expect(toggle).toHaveAccessibleDescription(de.singleKeyShortcutsDescription);
@@ -627,7 +716,7 @@ it.each([[1440, 800], [800, 1440]])('returns focus to the original opener after 
 it('keeps an open reset confirmation above the panel when resizing to an overlay', async () => {
   const original = window.innerWidth;
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
-  const { props } = renderPanel({ initialTab: 'maintenance' });
+  const { props } = renderPanel({ section: 'reset' });
   const reset = screen.getByRole('button', { name: `${de.resetCatalog} …` });
   reset.focus(); fireEvent.click(reset);
   const confirmation = screen.getByRole('dialog', { name: de.resetCatalogQuestion });
@@ -654,9 +743,10 @@ it('preserves token drafts only for the open panel and never duplicates section 
   vi.mocked(invoke).mockImplementation(async (command, args) => command === 'get_thingiverse_settings'
     ? { enabled: true, hasToken: false, tokenMask: null, usageToday: 0, dailyLimit: 1000 } : previous(command, args));
   try {
-    const { unmountAll } = renderPanel({ initialTab: 'services', overlay: true });
+    const { unmountAll } = renderPanel({ section: 'thingiverse', overlay: true });
     openAdvanced('thingiverse');
     const field = await screen.findByLabelText(de.tvTokenLabel);
+    expect(field).toBeVisible();
     fireEvent.change(field, { target: { value: 'unsaved-secret' } });
     fireEvent.click(tab('Allgemein'));
     expect(field).not.toBeVisible();
@@ -665,14 +755,14 @@ it('preserves token drafts only for the open panel and never duplicates section 
     fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
     expect(document.activeElement?.closest('[hidden]')).toBeNull();
     expect(field).not.toHaveFocus();
-    fireEvent.click(tab('Slicer & Dienste'));
+    section('thingiverse');
     expect(screen.getByLabelText(de.tvTokenLabel)).toBe(field);
     expect(field).toHaveValue('unsaved-secret');
     const ids = [...document.querySelectorAll('[id]')].map(node => node.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === 'test_thingiverse_token')).toHaveLength(0);
     unmountAll();
-    renderPanel({ initialTab: 'services' });
+    renderPanel({ section: 'thingiverse' });
     openAdvanced('thingiverse');
     expect(await screen.findByLabelText(de.tvTokenLabel)).toHaveValue('');
   } finally { vi.mocked(invoke).mockImplementation(previous); }
@@ -681,7 +771,8 @@ it('preserves token drafts only for the open panel and never duplicates section 
 it('does not skip the Windows disclosure while tabbing through Services', async () => {
   const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
   try {
-    renderPanel({ initialTab: 'services', overlay: true });
+    // A changed theme enables "Reset all" in the footer, so a control follows the disclosure and the dialog does not wrap there.
+    renderPanel({ initialTab: 'services', overlay: true, themeSetting: 'dark' });
     openAdvanced('handover');
     const summary = await screen.findByText(de.dgWinSummary);
     summary.focus();
@@ -701,7 +792,7 @@ it('renders an inert scrim beside the scrollable overlay content', () => {
   expect(dialog.querySelector('.overflow-y-auto')).not.toBeNull();
 });
 it('aligns the version block with the other settings content', () => {
-  renderPanel({ initialTab: 'info' });
+  renderPanel({ section: 'about' });
   expect(screen.getByText('3MF Katalog Manager').parentElement).toHaveClass('text-left');
 });
 
@@ -738,7 +829,7 @@ it('ignores panel clicks, incomplete clicks, right clicks and drags out of the p
 
 it('ignores the scrim while a reset confirmation is above the settings', () => {
   const { props } = renderPanel({ overlay: true });
-  fireEvent.click(tab('Wartung'));
+  section('reset');
   fireEvent.click(screen.getByRole('button', { name: 'Katalog zurücksetzen …' }));
   mouseClick(document.querySelector('.settings-panel-scrim')!);
   expect(screen.getAllByRole('dialog')).toHaveLength(2);
@@ -751,22 +842,49 @@ it('ignores the scrim while a reset confirmation is above the settings', () => {
 
 describe('settings search, session changes and defaults', () => {
   beforeEach(() => { resetSettingsBaseline(); captureUiSettingsBaseline(); });
-  it('filters across tabs by help, section and tab names and reports no results', async () => {
+  it('filters the overview by help, section and tab names, jumps to the next match and reports no results', async () => {
     renderPanel();
     const search = screen.getByRole('searchbox', { name: de.settingsSearch });
     fireEvent.change(search, { target: { value: 'neu importierter' } });
-    expect(tab('Katalog')).toHaveAttribute('aria-selected', 'true');
+    expect(navItem('import')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { name: de.settingsSecImport })).toBeVisible();
+    expect(navItem('appearance')).toBeNull();
     expect(screen.queryByRole('heading', { name: de.settingsSecAppearance })).toBeNull();
     fireEvent.change(search, { target: { value: 'Darstellung' } });
+    expect(navItem('appearance')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('group', { name: de.themeLegend })).toBeVisible();
+    // The name of a tab finds all of its sections.
     fireEvent.change(search, { target: { value: 'Allgemein' } });
+    expect(titlesOf('Allgemein').slice(0, 2)).toEqual(['Darstellung', 'Sprache']);
+    expect(groupTitles()).toEqual(['Allgemein']);
+    section('language');
     expect(screen.getByRole('group', { name: de.languageTitle })).toBeVisible();
     fireEvent.change(search, { target: { value: 'zzzzzzzz' } });
     expect(screen.getByText(de.settingsNoResults)).toBeVisible();
-    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    expect(allItems()).toHaveLength(0);
+    expect(groupTitles()).toHaveLength(0);
     fireEvent.change(search, { target: { value: '' } });
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(groupTitles()).toHaveLength(5);
+    await act(async () => {});
+  });
+  it('only shows another section while searching: the chosen one is kept and comes back', async () => {
+    const onSectionChange = vi.fn();
+    renderPanel({ onSectionChange });
+    section('language');
+    onSectionChange.mockClear();
+    const search = screen.getByRole('searchbox', { name: de.settingsSearch });
+    fireEvent.change(search, { target: { value: 'neu importierter' } });
+    expect(navItem('import')).toHaveAttribute('aria-current', 'page');
+    fireEvent.change(search, { target: { value: 'Tray' } });
+    fireEvent.change(search, { target: { value: '' } });
+    expect(onSectionChange).not.toHaveBeenCalled();
+    expect(navItem('language')).toHaveAttribute('aria-current', 'page');
+    // Cleared straight from a search that matched another section, without a step in between.
+    fireEvent.change(search, { target: { value: 'neu importierter' } });
+    fireEvent.change(search, { target: { value: '' } });
+    await act(async () => {});
+    expect(onSectionChange).not.toHaveBeenCalled();
+    expect(navItem('language')).toHaveAttribute('aria-current', 'page');
     await act(async () => {});
   });
   it('opens advanced search results and keeps the matching control keyboard reachable', async () => {
@@ -777,6 +895,7 @@ describe('settings search, session changes and defaults', () => {
     expect(section.querySelector('details')).toHaveAttribute('open');
     fireEvent.click(tab('Slicer & Dienste'));
     await act(async () => {});
+    expect(navItem('handover')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('switch', { name: de.dgSwitchLabel })).toBeVisible();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: de.settingsAdvanced } });
     expect(screen.getByRole('switch', { name: de.dgSwitchLabel })).toBeVisible();
@@ -787,7 +906,10 @@ describe('settings search, session changes and defaults', () => {
     const panel = renderPanel({ onSingleKeyShortcutsChange: vi.fn() });
     panel.rerender({ themeSetting: 'dark', singleKeyShortcuts: false });
     expect(screen.getByRole('img', { name: `${de.themeLegend}: ${de.settingsChanged}` })).toBeVisible();
-    expect(tab('Allgemein (2)')).toBeVisible();
+    // Each changed section gets a dot in the overview that names it; an untouched one gets none.
+    expect(within(navItem('appearance')).getByRole('img', { name: `${de.settingsSecAppearance}: ${de.settingsChanged}` })).toBeVisible();
+    expect(within(navItem('controls')).getByRole('img', { name: `${de.settingsSecControls}: ${de.settingsChanged}` })).toBeVisible();
+    expect(within(navItem('language')).queryByRole('img')).toBeNull();
     expect(screen.getByText('2 seit dem Öffnen geändert')).toBeVisible();
     panel.unmountAll();
     const reopened = renderPanel({ themeSetting: 'dark' });
@@ -845,17 +967,20 @@ describe('settings search, session changes and defaults', () => {
       return previous(command, args);
     });
     try {
-      renderPanel({ initialTab: 'catalog' });
+      renderPanel({ section: 'import' });
       await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0));
-      for (const label of [de.importRenameTitle, de.syncOnStartLabel, de.syncAutoAddLabel]) {
+      for (const [label, id] of [[de.importRenameTitle, 'import'], [de.syncOnStartLabel, 'sync'], [de.syncAutoAddLabel, 'sync']]) {
+        section(id);
         expect(screen.queryByRole('img', { name: `${label}: ${de.settingsChanged}` })).toBeNull();
         expect(screen.getByRole('button', { name: `${de.settingsReset}: ${label}` })).toBeDisabled();
       }
+      expect(document.querySelectorAll('[data-settings-nav-item] [role="img"]')).toHaveLength(0);
     } finally { vi.mocked(invoke).mockImplementation(previous); }
   });
   it('provides the search and reset labels in German and English', async () => {
     renderPanel();
     expect(screen.getByRole('searchbox', { name: de.settingsSearch })).toBeVisible();
+    section('language');
     fireEvent.click(screen.getByRole('radio', { name: 'English' }));
     expect(screen.getByRole('searchbox', { name: en.settingsSearch })).toBeVisible();
     expect(screen.getByRole('button', { name: en.settingsResetAll })).toBeVisible();
@@ -877,5 +1002,19 @@ it('wires catalog view, all sort keys, direction and bundles through existing ha
   expect(onSortDirectionChange).toHaveBeenCalledWith('desc');
   fireEvent.click(screen.getByRole('switch', { name: de.bundleCollapseToggle }));
   expect(onCollapseBundlesChange).toHaveBeenCalledWith(false);
+  await act(async () => {});
+});
+
+it('offers the subfolder scope as a switch with reset and a changed mark', async () => {
+  const onIncludeSubfoldersChange = vi.fn();
+  const panel = renderPanel({ includeSubfolders: true, onIncludeSubfoldersChange });
+  section('controls');
+  fireEvent.click(screen.getByRole('switch', { name: de.subfoldersSetting }));
+  expect(onIncludeSubfoldersChange).toHaveBeenCalledWith(false);
+  panel.rerender({ includeSubfolders: false });
+  expect(screen.getByRole('switch', { name: de.subfoldersSetting })).toHaveAttribute('aria-checked', 'false');
+  expect(screen.getByRole('img', { name: `${de.subfoldersSetting}: ${de.settingsChanged}` })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(de.settingsReset) }));
+  expect(onIncludeSubfoldersChange).toHaveBeenLastCalledWith(true);
   await act(async () => {});
 });

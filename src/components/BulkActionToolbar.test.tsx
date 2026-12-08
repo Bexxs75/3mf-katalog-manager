@@ -90,6 +90,45 @@ describe('BulkActionToolbar', () => {
     expect(props.onClearSelection).not.toHaveBeenCalled();
   });
 
+  it('names the count prominently and says the models go to the trash first', () => {
+    renderToolbar({ confirmBulkDelete: true, selectedCount: 3 });
+    expect(screen.getByTestId('bulk-delete-question')).toHaveTextContent('3 Modelle in den Papierkorb legen?');
+    expect(screen.getByTestId('bulk-delete-count')).toHaveTextContent(/^3$/);
+    expect(screen.getByText(de.bulkDeleteTrashHint)).toBeVisible();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByRole('button', { name: de.modelMenuTrash })).toBeEnabled();
+  });
+
+  it('below 20 models trashing works without an extra confirmation', () => {
+    const { props } = renderToolbar({ confirmBulkDelete: true, selectedCount: 19 });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: de.modelMenuTrash }));
+    expect(props.onBulkDelete).toHaveBeenCalledOnce();
+  });
+
+  it('from 20 models on trashing needs the extra tick', () => {
+    const { props } = renderToolbar({ confirmBulkDelete: true, selectedCount: 20 });
+    const trash = screen.getByRole('button', { name: de.modelMenuTrash });
+    expect(trash).toBeDisabled();
+    fireEvent.click(trash);
+    expect(props.onBulkDelete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 20 Modelle in den Papierkorb legen' }));
+    expect(trash).toBeEnabled();
+    fireEvent.click(trash);
+    expect(props.onBulkDelete).toHaveBeenCalledOnce();
+  });
+
+  it('clears the extra tick when the confirmation closes and opens again', () => {
+    const { view, props } = renderToolbar({ confirmBulkDelete: true, selectedCount: 1250 });
+    const rerender = (ui: Parameters<typeof view.rerender>[0]) => view.rerender(<LanguageProvider>{ui}</LanguageProvider>);
+    expect(screen.getByTestId('bulk-delete-count')).toHaveTextContent('1.250');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ja, alle 1.250 Modelle in den Papierkorb legen' }));
+    rerender(<BulkActionToolbar {...props} confirmBulkDelete={false} />);
+    rerender(<BulkActionToolbar {...props} confirmBulkDelete />);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByRole('button', { name: de.modelMenuTrash })).toBeDisabled();
+  });
+
   it('cancels remove confirmation without clearing until the next Escape', () => {
     const { props } = renderToolbar();
     clickBulkMore('Aus Katalog entfernen');
@@ -614,7 +653,7 @@ describe('BulkActionToolbar focus handover from a group menu', () => {
 
 it.each(['de', 'en'] as const)('renders shared action labels in shared order (%s)', language => {
   localStorage.setItem('3mf-katalog-language', language);
-  renderToolbar({ onBulkMove: vi.fn(), onBulkSetLicense: vi.fn(), activeCollection: 'c',
+  renderToolbar({ onBulkMove: vi.fn(), onBulkSetLicense: vi.fn(), onBulkSetCreator: vi.fn(), activeCollection: 'c',
     bundleActions: { canCreate: true, canAddTo: true, canRemove: true, canEdit: false, canDissolve: false,
       onCreate: vi.fn(), onAddTo: vi.fn(), onRemove: vi.fn(), onEdit: vi.fn(), onDissolve: vi.fn() } });
   const translations = language === 'de' ? de : en;
@@ -628,9 +667,9 @@ it.each(['de', 'en'] as const)('renders shared action labels in shared order (%s
 });
 
 it('locks file changes, license and re-reading during import, keeping tags and collections available', () => {
-  const { props, view } = renderToolbar({ onBulkMove: vi.fn(), onBulkSetLicense: vi.fn(), selectedIds: ['a', 'b'], onDateRenamed: vi.fn() });
+  const { props, view } = renderToolbar({ onBulkMove: vi.fn(), onBulkSetLicense: vi.fn(), onBulkSetCreator: vi.fn(), selectedIds: ['a', 'b'], onDateRenamed: vi.fn() });
   view.rerender(<LanguageProvider><ImportLockContext.Provider value={true}><BulkActionToolbar {...props} /></ImportLockContext.Provider></LanguageProvider>);
-  for (const name of ['Verschieben nach …', 'Aus Katalog entfernen', 'Mit Datum umbenennen …', 'Lizenz setzen', 'Druckdaten nachlesen']) {
+  for (const name of ['Verschieben nach …', 'Aus Katalog entfernen', 'Mit Datum umbenennen …', 'Lizenz setzen', 'Ersteller setzen', 'Druckdaten nachlesen']) {
     expect(within(openBulkMore()).getByRole('menuitem', { name })).toBeDisabled();
   }
   for (const name of ['Tag hinzufügen', 'Zu Sammlung hinzufügen']) {
@@ -658,4 +697,30 @@ it('toggles all-marked states back through the bulk handlers', () => {
   expect(props.onBulkToggleFavorite).toHaveBeenCalledOnce();
   expect(props.onBulkRemoveFromQueue).toHaveBeenCalledOnce();
   expect(props.onBulkSetPrintStatus).toHaveBeenCalledExactlyOnceWith('not_printed');
+});
+
+it('sets a bulk creator, clears it with an empty text and closes its menu on Escape', async () => {
+  const onBulkSetCreator = vi.fn().mockResolvedValue(undefined);
+  const { props } = renderToolbar({ onBulkSetCreator });
+  clickBulkMore('Ersteller setzen');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ersteller' }), { target: { value: ' Jane  Doe ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Ersteller speichern' }));
+  await waitFor(() => expect(onBulkSetCreator).toHaveBeenCalledWith('Jane Doe'));
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  clickBulkMore('Ersteller setzen');
+  fireEvent.click(screen.getByRole('button', { name: 'Ersteller speichern' }));
+  await waitFor(() => expect(onBulkSetCreator).toHaveBeenLastCalledWith(null));
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  clickBulkMore('Ersteller setzen');
+  expect(screen.getByRole('textbox', { name: 'Ersteller' })).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(props.onClearSelection).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Ablegen' })).toHaveFocus();
+});
+
+it('offers no creator entry without a handler', () => {
+  renderToolbar({});
+  fireEvent.click(screen.getByRole('button', { name: 'Ablegen' }));
+  expect(screen.queryByRole('menuitem', { name: 'Ersteller setzen' })).toBeNull();
 });

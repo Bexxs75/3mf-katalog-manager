@@ -16,17 +16,31 @@ async fn run<T: Send + 'static>(
         .map_err(|_| CmdError::coded(ErrorCode::UiSettingsUnavailable))?
         .map_err(CmdError::coded)
 }
+/// The preferences plus the clock of the latest change per key, so that a window opened later (the
+/// settings window is created anew every time) continues the same order as the window that stayed.
+#[derive(serde::Serialize)]
+pub struct UiSettingsSnapshot {
+    #[serde(flatten)]
+    settings: Settings,
+    revisions: std::collections::BTreeMap<String, (u64, String)>,
+}
 #[tauri::command]
-pub async fn get_ui_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
-    run(state, |dir| ui_settings::get(&dir)).await
+pub async fn get_ui_settings(state: State<'_, AppState>) -> CmdResult<UiSettingsSnapshot> {
+    run(state, |dir| {
+        let (settings, revisions) = ui_settings::snapshot(&dir)?;
+        Ok(UiSettingsSnapshot { settings, revisions })
+    }).await
 }
 #[tauri::command]
 pub async fn set_ui_setting(
     state: State<'_, AppState>,
     key: String,
     value: Option<String>,
-) -> CmdResult<()> {
-    run(state, move |dir| ui_settings::set(&dir, key, value)).await
+    rev: Option<u64>,
+    source: Option<String>,
+) -> CmdResult<bool> {
+    let revision = rev.zip(source);
+    run(state, move |dir| ui_settings::set_ordered(&dir, key, value, revision)).await
 }
 #[tauri::command]
 pub async fn migrate_ui_settings(

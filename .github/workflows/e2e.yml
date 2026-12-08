@@ -43,20 +43,26 @@ jobs:
   e2e-linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      # One place for the version: the cache key and the install use it, so a new version is a
+      # deliberate change here and never a stale binary under an old key.
+      TAURI_DRIVER_VERSION: "2.2.0"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
 
       - name: Rust cache (app)
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri -> target
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # >= 22.13: node:sqlite (used to seed the catalog) needs no flag.
           node-version: 22
@@ -76,14 +82,15 @@ jobs:
       # tauri-driver is a separate binary; cache it so the install runs once.
       - name: Cache tauri-driver
         id: tauri-driver-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cargo/bin/tauri-driver
-          key: tauri-driver-${{ runner.os }}-v2
+          key: tauri-driver-${{ runner.os }}-${{ env.TAURI_DRIVER_VERSION }}
 
       - name: Install tauri-driver
         if: steps.tauri-driver-cache.outputs.cache-hit != 'true'
-        run: cargo install tauri-driver --locked
+        shell: bash
+        run: cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
 
       - name: Install dependencies
         run: |
@@ -102,7 +109,7 @@ jobs:
 
       - name: Upload screenshots and app logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-linux-failures
           path: |
@@ -118,20 +125,24 @@ jobs:
     continue-on-error: true
     runs-on: windows-2022
     timeout-minutes: 75
+    env:
+      TAURI_DRIVER_VERSION: "2.2.0" # keep equal to e2e-linux
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
 
       - name: Rust cache (app)
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri -> target
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -141,14 +152,15 @@ jobs:
 
       - name: Cache tauri-driver
         id: tauri-driver-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cargo/bin/tauri-driver.exe
-          key: tauri-driver-${{ runner.os }}-v2
+          key: tauri-driver-${{ runner.os }}-${{ env.TAURI_DRIVER_VERSION }}
 
       - name: Install tauri-driver
         if: steps.tauri-driver-cache.outputs.cache-hit != 'true'
-        run: cargo install tauri-driver --locked
+        shell: bash
+        run: cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
 
       - name: Install msedgedriver matching WebView2
         shell: pwsh
@@ -176,7 +188,7 @@ jobs:
 
       - name: Upload screenshots and app logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: e2e-windows-failures
           path: |

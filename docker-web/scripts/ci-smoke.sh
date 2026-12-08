@@ -69,6 +69,18 @@ ok 'server is ready'
 code=$(curl -s -o /dev/null -w '%{http_code}' "$base/")
 [ "$code" = 200 ] || fail "web UI answered $code instead of 200"
 ok 'web UI is served (200)'
+# Security headers on the page and on an API answer: a missing header would silently weaken
+# CORP/COOP/CSP, and the unit tests do not see the built image.
+for url in "$base/" "$base/api/health"; do
+    headers=$(curl -s -D - -o /dev/null "$url" | tr -d '\r')
+    for expected in 'cross-origin-resource-policy: same-origin' 'cross-origin-opener-policy: same-origin' \
+        'x-content-type-options: nosniff' 'referrer-policy: no-referrer'; do
+        printf '%s\n' "$headers" | grep -qix "$expected" || fail "$url lacks the header '$expected'"
+    done
+    printf '%s\n' "$headers" | grep -qi "^content-security-policy:.*frame-ancestors 'none'" || fail "$url lacks a content-security-policy with frame-ancestors 'none'"
+    printf '%s\n' "$headers" | grep -qi '^permissions-policy:.*camera=()' || fail "$url lacks the permissions-policy"
+done
+ok 'CORP, COOP, CSP, nosniff, referrer and permissions policy are set on the page and on an API answer'
 
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$base/api/invoke/list_tag_counts")
 [ "$code" = 401 ] || fail "API without login answered $code instead of 401"

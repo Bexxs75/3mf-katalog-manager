@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ImportLockContext } from '../hooks/ImportLockContext';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
 import { ContextMenu } from './ContextMenu';
 
@@ -79,10 +79,71 @@ it('confirms catalog removal separately from deletion and focuses Cancel', async
     printed={false} onTogglePrintStatus={() => {}} fileId="42" currentName="Cube.stl" onRename={async () => {}} /></LanguageProvider>);
   fireEvent.click(screen.getByText('Aus Katalog entfernen'));
   expect(screen.getByText('„Cube.stl“ aus dem Katalog entfernen?')).toBeTruthy();
-  expect(screen.getByText(/Die Datei bleibt unverändert auf der Festplatte/)).toBeTruthy();
+  expect(screen.getByText(/Auf der Festplatte bleibt alles unverändert/)).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByText('Abbrechen'));
   fireEvent.click(screen.getByText('Entfernen'));
   expect(onRemove).toHaveBeenCalledOnce();
+});
+
+it.each([19, 20])('context menu removal of %i models highlights the count and asks for the tick from 20 on (issue #100)', async (n) => {
+  const onRemove = vi.fn().mockResolvedValue(undefined);
+  const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+  render(<LanguageProvider><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+    onDelete={() => {}} onRemove={onRemove} inQueue={false} onToggleQueue={() => {}}
+    printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={ids} currentName="Cube.stl" onRename={async () => {}} initialView="confirmRemove" /></LanguageProvider>);
+  expect(screen.getByTestId('bulk-delete-count')).toHaveTextContent(new RegExp(`^${n}$`));
+  const remove = screen.getByRole('button', { name: 'Entfernen' });
+  if (n >= 20) {
+    expect(remove).toBeDisabled();
+    fireEvent.click(remove);
+    expect(onRemove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${n} Modelle aus dem Katalog entfernen` }));
+  } else expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(remove);
+  await waitFor(() => expect(onRemove).toHaveBeenCalledOnce());
+});
+
+it.each([19, 20])('context menu trash of %i models asks for the tick from 20 on, on the button and on the submit (issue #100)', async (n) => {
+  const onDelete = vi.fn().mockResolvedValue(undefined);
+  const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+  render(<LanguageProvider><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+    onDelete={onDelete} onRemove={vi.fn()} inQueue={false} onToggleQueue={() => {}}
+    printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={ids} currentName="Cube.stl" onRename={async () => {}} initialView="confirmDelete" /></LanguageProvider>);
+  const trash = screen.getByRole('button', { name: 'In den Papierkorb' });
+  if (n >= 20) {
+    expect(trash).toBeDisabled();
+    fireEvent.click(trash);
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${n} Modelle in den Papierkorb legen` }));
+    expect(trash).toBeEnabled();
+  } else expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(trash);
+  await waitFor(() => expect(onDelete).toHaveBeenCalledOnce());
+});
+
+it.each([[1, '1 Modell in den Papierkorb verschieben?'], [3, '3 Modelle in den Papierkorb verschieben?']])('the trash question uses the singular for one model (%i)', (n, text) => {
+  const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+  render(<LanguageProvider><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+    onDelete={vi.fn()} onRemove={vi.fn()} inQueue={false} onToggleQueue={() => {}}
+    printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={ids} currentName="Cube.stl" onRename={async () => {}} initialView="confirmDelete" /></LanguageProvider>);
+  expect(screen.getByText(text)).toBeVisible();
+});
+
+it.each(['confirmDelete', 'confirmRemove'] as const)('the %s confirmation has its own width and unclippable buttons in every language', (view) => {
+  for (const language of ['en', 'es', 'fr'] as const) {
+    localStorage.setItem('3mf-katalog-language', language);
+    const { unmount } = render(<LanguageProvider><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+      onDelete={vi.fn()} onRemove={vi.fn()} inQueue={false} onToggleQueue={() => {}}
+      printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={['1']} currentName="Cube.stl" onRename={async () => {}} initialView={view} /></LanguageProvider>);
+    const buttons = screen.getAllByRole('button');
+    const row = buttons[0].parentElement!;
+    expect(row.className).toContain('flex-wrap');
+    expect(row.parentElement!.className).toMatch(/\bw-\[300px\]/);
+    expect(row.parentElement!.className).toContain('max-w-[calc(100vw-32px)]');
+    for (const button of buttons.slice(0, 2)) expect(button.className).toContain('whitespace-nowrap');
+    unmount();
+  }
+  localStorage.removeItem('3mf-katalog-language');
 });
 
 function renderKeyboardMenu() {
@@ -224,7 +285,7 @@ describe('model action menu', () => {
     favorite: false, onToggleFavorite: vi.fn(), inQueue: false, onToggleQueue: vi.fn(), printed: false,
     onTogglePrintStatus: vi.fn(), fileId: 'a', currentName: 'a.3mf', onRename: vi.fn(), onMove: vi.fn(),
     organize: { tags: ['tag'], collections: [{ id: 'c', name: 'Collection' }], onAddTag: vi.fn(), onRemoveTag: vi.fn(),
-      onCollection: vi.fn(), onUncollect: vi.fn(), onLicense: vi.fn() },
+      onCollection: vi.fn(), onUncollect: vi.fn(), onLicense: vi.fn(), onCreator: vi.fn() },
     bundleActions: { onCreate: vi.fn(), onAddTo: vi.fn(), onRemove: vi.fn() } };
 
   it.each([1, 3])('shows selection size %s and hides rename for multiple files', count => {
@@ -269,5 +330,41 @@ describe('model action menu', () => {
     render(<LanguageProvider><ContextMenu {...base} /></LanguageProvider>);
     fireEvent.keyDown(document.activeElement!, { key, shiftKey });
     expect(target === 'textbox' ? screen.getByRole('textbox') : screen.getByRole('button', { name: target })).toBeVisible();
+  });
+});
+
+it.each([['confirmDelete', 'In den Papierkorb', 'in den Papierkorb legen'], ['confirmRemove', 'Entfernen', 'aus dem Katalog entfernen']] as const)(
+  'keeps the %s button locked during an import, below 20 models and with the tick set (R192-03)', (view, label, tickText) => {
+    for (const n of [19, 20]) {
+      const onDelete = vi.fn().mockResolvedValue(undefined); const onRemove = vi.fn().mockResolvedValue(undefined);
+      const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+      const { unmount } = render(<LanguageProvider><ImportLockContext.Provider value={true}><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}}
+        onDelete={onDelete} onRemove={onRemove} inQueue={false} onToggleQueue={() => {}}
+        printed={false} onTogglePrintStatus={() => {}} fileId="1" fileIds={ids} currentName="Cube.stl" onRename={async () => {}} initialView={view} /></ImportLockContext.Provider></LanguageProvider>);
+      const button = screen.getByRole('button', { name: label });
+      if (n >= 20) fireEvent.click(screen.getByRole('checkbox', { name: `Ja, alle ${n} Modelle ${tickText}` }));
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      expect(onDelete).not.toHaveBeenCalled(); expect(onRemove).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+
+describe('creator entry of the model menu', () => {
+  const base = { x: 0, y: 0, onClose: vi.fn(), onOpenInSlicer: vi.fn(), onDelete: vi.fn(), onRemove: vi.fn(),
+    favorite: false, onToggleFavorite: vi.fn(), inQueue: false, onToggleQueue: vi.fn(), printed: false,
+    onTogglePrintStatus: vi.fn(), fileId: 'a', currentName: 'a.3mf', onRename: vi.fn(), onMove: vi.fn() };
+
+  it('opens the creator editor for the selection, saves the text and closes', async () => {
+    const onCreator = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    render(<LanguageProvider><ContextMenu {...base} onClose={onClose} fileIds={['a', 'b']}
+      organize={{ tags: [], collections: [], onAddTag: vi.fn(), onRemoveTag: vi.fn(), onCollection: vi.fn(), onLicense: vi.fn(), onCreator }} /></LanguageProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Organisieren (2 Modelle)' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Ersteller setzen (2 Modelle)' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ersteller' }), { target: { value: ' Jane ' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ersteller speichern' })); });
+    expect(onCreator).toHaveBeenCalledWith('Jane');
+    expect(onClose).toHaveBeenCalled();
   });
 });

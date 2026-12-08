@@ -1,5 +1,6 @@
 import { uiSettings } from '../lib/uiSettings';
 import { useRuntimeEnvironment } from './useRuntimeEnvironment';
+import { useSettingsChanged, useUiSettingsRefresh } from './useSettingsSync';
 import { useCallback, useEffect, useState } from 'react';
 import * as catalogMetaApi from '../lib/api/catalogMeta';
 import * as slicerApi from '../lib/api/slicer';
@@ -55,6 +56,15 @@ export function useSlicers() {
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [container]);
+
+  // The settings window adds slicers (backend registry) and picks the primary one or hides one (stored preferences).
+  useUiSettingsRefresh(() => uiSettings.getItem(PRIMARY_ID_STORAGE_KEY), setPrimaryIdState);
+  useUiSettingsRefresh(() => uiSettings.getItem(HIDDEN_IDS_STORAGE_KEY), () => setHiddenIds(loadHiddenIds()));
+  useSettingsChanged(change => {
+    if (import.meta.env.VITE_TARGET === 'web' || container || change.kind !== 'backend' || change.command !== 'pick_and_register_slicer') return;
+    slicerApi.listRegisteredSlicers().then(applyRegistry)
+      .catch((e) => console.warn('[slicer-scan] reading the registry again failed:', e));
+  });
 
   const addSlicer = useCallback(async () => {
     if (import.meta.env.VITE_TARGET === 'web' || container) return null;

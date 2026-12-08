@@ -29,6 +29,11 @@ pub trait UploadLedger {
     fn identity(&mut self, _file_id: i64) -> Result<Option<Identity>> {
         Ok(None)
     }
+    /// A catalog-only removed model came back at `path`: an upload that waits for it
+    /// (reset to uploaded by the removal) must not stay discardable. Default: nothing tracked.
+    fn release_restored(&mut self, _path: &str) -> Result<()> {
+        Ok(())
+    }
 }
 /// What `remove_missing_entry` leaves of the row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +203,7 @@ pub(super) fn commit(c: &mut Connection, intent: &Intent) -> Result<()> {
         if intent.restore.is_some() || intent.operation == Operation::Restore {
             super::restore::relink(&tx, intent)?;
             tx.execute("DELETE FROM folder_trash_origin WHERE file_id=?1", [s.id])?;
+            crate::catalog_removal::clear_folder_removal_root(&tx, s.id).map_err(|_| Error::Internal)?;
         }
         apply_steps(&tx, &intent.companions)?;
     } else {
@@ -278,6 +284,14 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         self.journal.phase(&intent.op_id, Phase::Committed)?;
         if self.ledger.detach(&[intent.before.id]).is_err() {
             return Err(self.journal.block(&intent.op_id));
+        }
+        let restored_db_only = intent.operation == Operation::DbOnly
+            && intent.before.deleted_at.is_some()
+            && intent.before.trash_path.is_none();
+        if let (true, Some(after)) = (restored_db_only, intent.after.as_ref().filter(|a| a.deleted_at.is_none())) {
+            if self.ledger.release_restored(&after.path).is_err() {
+                return Err(self.journal.block(&intent.op_id));
+            }
         }
         self.journal.remove(&intent.op_id)?;
         self.cleanup_old_extras(intent);

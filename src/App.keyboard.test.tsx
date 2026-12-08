@@ -8,7 +8,7 @@ import App from './App';
 import { LanguageProviderWithDiagnostics } from './test/renderWithDiagnostics';
 import { UiDensityProvider } from './hooks/UiDensityContext';
 import { de } from './i18n/de';
-import { makeModelFile, makeModelFileSummary } from './test/factories';
+import { makeFolder, makeModelFile, makeModelFileSummary } from './test/factories';
 import { clickBulkMore } from './test/bulkBar';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), convertFileSrc: (path: string) => path }));
@@ -45,15 +45,18 @@ it('opens help from ?, the header button and the settings Info tab', async () =>
   const headerButton = within(screen.getByRole('banner')).getByRole('button', { name: de.keyboardTipsTitle }); headerButton.focus(); fireEvent.click(headerButton);
   fireEvent.keyDown(screen.getByRole('tab', { name: de.keyboardTab }), { key: 'Escape' }); expect(headerButton).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: de.settingsTitle }));
-  const infoButton = within(screen.getByRole('complementary', { name: de.settingsTitle })).getByRole('button', { name: de.keyboardTipsTitle }); infoButton.focus(); fireEvent.click(infoButton);
+  fireEvent.click(document.querySelector<HTMLElement>('[data-settings-nav-item="controls"]')!);
+  const infoButton = within(screen.getByRole('dialog', { name: de.settingsTitle })).getByRole('button', { name: de.keyboardTipsTitle }); infoButton.focus(); fireEvent.click(infoButton);
   expect(screen.getByRole('dialog', { name: de.keyboardTipsTitle })).toBeVisible(); fireEvent.keyDown(screen.getByRole('tab', { name: de.keyboardTab }), { key: 'Escape' }); expect(infoButton).toHaveFocus();
 });
 it('persists the General single-key switch and disables help', async () => {
   const result = await setup(); fireEvent.click(screen.getByRole('button', { name: de.settingsTitle }));
+  fireEvent.click(document.querySelector<HTMLElement>('[data-settings-nav-item="controls"]')!);
   const toggle = screen.getByRole('switch', { name: de.singleKeyShortcutsTitle }); expect(toggle).toHaveAttribute('aria-checked', 'true'); fireEvent.click(toggle);
   expect(uiSettings.getItem('3mf-katalog-single-key-shortcuts')).toBe('false');
+  fireEvent.click(screen.getByRole('button', { name: de.settingsClose }));
   fireEvent.keyDown(document.body, { key: '?' }); expect(screen.queryByRole('dialog')).toBeNull(); result.unmount(); await setup();
-  fireEvent.click(screen.getByRole('button', { name: de.settingsTitle })); expect(screen.getByRole('switch', { name: de.singleKeyShortcutsTitle })).toHaveAttribute('aria-checked', 'false');
+  fireEvent.click(screen.getByRole('button', { name: de.settingsTitle })); fireEvent.click(document.querySelector<HTMLElement>('[data-settings-nav-item="controls"]')!); expect(screen.getByRole('switch', { name: de.singleKeyShortcutsTitle })).toHaveAttribute('aria-checked', 'false');
 });
 it('shows hints only when the entire catalog is empty', async () => {
   const result = await setup(); expect(screen.getByRole('heading', { name: de.emptyCatalogTitle })).toBeVisible(); result.unmount();
@@ -84,11 +87,13 @@ it('keeps the persisted detail default separate from the header pin for this ses
   fireEvent.click(pinned);
   expect(uiSettings.getItem('3mf-katalog-detail-panel')).toBe('pinned');
   expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(screen.getByRole('button', { name: de.settingsClose }));
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-pressed', 'false');
   expect(uiSettings.getItem('3mf-katalog-detail-panel')).toBe('pinned');
+  fireEvent.click(screen.getByRole('button', { name: de.settingsTitle }));
   expect(screen.getByRole('radio', { name: de.detailPanelPinned })).toBeChecked();
 });
 
@@ -150,4 +155,25 @@ it('uses the displayed collection for detail boundaries, position and arrow navi
   fireEvent.keyDown(window, {key: 'ArrowRight'});
   expect(screen.getByText('1 von 1')).toBeVisible();
   expect(invoke).not.toHaveBeenCalledWith('list_files_by_ids', {ids: ['b']});
+});
+
+it.each(['keyboard', 'toolbar'])('select all via %s in a folder marks only its own models, in "All" everything', async mode => {
+  const fallback = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === 'list_folders') return [makeFolder({ id: 'p', name: 'ParentDir' }), makeFolder({ id: 'c', name: 'ChildDir', parentId: 'p' })];
+    if (cmd === 'list_file_summaries') return [
+      makeModelFileSummary({ id: 'a', name: 'A.stl', folderId: 'p' }),
+      makeModelFileSummary({ id: 'b', name: 'B.stl', folderId: 'c' }),
+      makeModelFileSummary({ id: 'x', name: 'X.stl', folderId: 'other' }),
+    ];
+    return fallback(cmd, args);
+  });
+  const selectAll = () => { if (mode === 'keyboard') fireEvent.keyDown(document.body, { key: 'a', ctrlKey: true }); else fireEvent.click(screen.getByRole('button', { name: de.selectAllLabel })); };
+  await setup();
+  selectAll();
+  expect(screen.getByText(de.bulkSelectedCount.replace('{count}', '3'))).toBeVisible();
+  fireEvent.keyDown(screen.getByRole('main'), { key: 'Escape' });
+  await act(async () => { fireEvent.click(screen.getByText('ParentDir')); });
+  selectAll();
+  expect(screen.getByText(de.bulkSelectedCount.replace('{count}', '1'))).toBeVisible();
 });

@@ -170,7 +170,7 @@ it.each([false, true])('renders the source URL for container=%s', container => {
     expect(screen.queryByRole('link', { name: sourceUrl })).not.toBeInTheDocument();
     expect(screen.getByText(sourceUrl)).toBeVisible();
     expect(screen.getByRole('button', { name: `Link kopieren: ${sourceUrl}` })).toBeVisible();
-  } else expect(screen.getByRole('link', { name: sourceUrl })).toHaveAttribute('href', sourceUrl);
+  } else { const link = screen.getByRole('link', { name: 'example.com' }); expect(link).toHaveAttribute('href', sourceUrl); expect(link).toHaveAttribute('title', sourceUrl); }
 });
 
 it('keeps the desktop slicer action', () => {
@@ -216,6 +216,50 @@ it('does not block unchanged custom text or a saved license', async () => {
   fireEvent.click(screen.getByLabelText('Nächstes Modell'));
   expect(onNavigate).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('edits and clears the creator on the detail page and protects unsaved text', async () => {
+  const onSetCreator = vi.fn().mockResolvedValue(undefined);
+  const onNavigate = vi.fn();
+  render(<LanguageProvider><ModelDetailPage {...props} model={makeModelFile({ creator: 'Jane' })} onSetCreator={onSetCreator}
+    onNavigate={onNavigate} hasPrevious={false} hasNext /></LanguageProvider>);
+  const input = screen.getByRole('textbox', { name: 'Ersteller' });
+  expect(input).toHaveValue('Jane');
+  fireEvent.change(input, { target: { value: 'Max' } });
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  expect(onNavigate).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ersteller speichern' })); });
+  expect(onSetCreator).toHaveBeenCalledWith([props.model.id], 'Max');
+  fireEvent.change(input, { target: { value: '' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ersteller speichern' })); });
+  expect(onSetCreator).toHaveBeenLastCalledWith([props.model.id], null);
+  fireEvent.click(screen.getByLabelText('Nächstes Modell'));
+  expect(onNavigate).toHaveBeenCalledTimes(1);
+});
+
+it.each(['back button', 'Escape'])('asks before unsaved creator text is dropped when leaving the page (%s)', via => {
+  const onClose = vi.fn();
+  render(<LanguageProvider><ModelDetailPage {...props} onClose={onClose} model={makeModelFile({ creator: 'Jane' })}
+    onSetCreator={vi.fn()} hasPrevious={false} hasNext={false} /></LanguageProvider>);
+  const leave = () => via === 'Escape' ? fireEvent.keyDown(screen.getByTitle(de.backToCatalog), { key: 'Escape' }) : fireEvent.click(screen.getByTitle(de.backToCatalog));
+  // Without edits the page closes at once (Escape is then left to the app's own handler).
+  if (via === 'back button') { leave(); expect(onClose).toHaveBeenCalledTimes(1); onClose.mockClear(); }
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ersteller' }), { target: { value: 'Max' } });
+  leave();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog')).toHaveTextContent(de.detailDiscardEditsClose);
+  fireEvent.click(screen.getByRole('button', { name: de.detailKeepEditing }));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: 'Ersteller' })).toHaveValue('Max');
+  leave();
+  fireEvent.click(screen.getByRole('button', { name: de.detailDiscardAndClose }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('only shows the creator without a save handler', () => {
+  render(<LanguageProvider><ModelDetailPage {...props} model={makeModelFile({ creator: 'Jane' })} hasPrevious={false} hasNext={false} /></LanguageProvider>);
+  expect(screen.queryByRole('textbox', { name: 'Ersteller' })).toBeNull();
+  expect(screen.getByText('Jane')).toBeVisible();
 });
 
 it('offers original-file download only in the web build', () => {
@@ -381,4 +425,51 @@ it('retains the native drag handle on the detail page when enabled', () => {
   } finally {
     act(() => setNativeDragEnabled(false));
   }
+});
+
+it('shows the collections of the model as chips that open the collection, without a remove control', async () => {
+  vi.mocked(invoke).mockImplementation(((command: string) =>
+    Promise.resolve(command === 'list_file_collections' ? [{ id: '7', name: 'Garten', modelCount: 3 }, { id: '9', name: 'Winter', modelCount: 1 }] : [])) as never);
+  const onOpenCollection = vi.fn();
+  render(<LanguageProvider><ModelDetailPage {...props} hasPrevious={false} hasNext={false} onOpenCollection={onOpenCollection} /></LanguageProvider>);
+  const row = await screen.findByTestId('detail-collections');
+  expect(within(row).getByText('Sammlungen')).toBeVisible();
+  const chip = within(row).getByRole('button', { name: 'Sammlung „Winter“ öffnen' });
+  fireEvent.click(chip);
+  expect(onOpenCollection).toHaveBeenCalledWith('9');
+  expect(within(row).getAllByRole('button')).toHaveLength(2);
+  expect(vi.mocked(invoke)).toHaveBeenCalledWith('list_file_collections', { fileId: props.model.id });
+});
+
+it('asks before a collection chip drops unsaved text, and opens the collection only after the answer', async () => {
+  vi.mocked(invoke).mockImplementation(((command: string) =>
+    Promise.resolve(command === 'list_file_collections' ? [{ id: '9', name: 'Winter', modelCount: 1 }] : [])) as never);
+  const onOpenCollection = vi.fn(); const onClose = vi.fn();
+  render(<LanguageProvider><ModelDetailPage {...props} model={makeModelFile({ creator: 'Jane' })} onSetCreator={vi.fn()} hasPrevious={false} hasNext={false}
+    onOpenCollection={onOpenCollection} onClose={onClose} /></LanguageProvider>);
+  const chip = await screen.findByRole('button', { name: 'Sammlung „Winter“ öffnen' });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Ersteller' }), { target: { value: 'Max' } });
+  fireEvent.click(chip);
+  expect(onOpenCollection).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog')).toHaveTextContent(de.detailDiscardEditsClose);
+  fireEvent.click(screen.getByRole('button', { name: de.detailKeepEditing }));
+  expect(onOpenCollection).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: 'Ersteller' })).toHaveValue('Max');
+  // Declining must not leave the collection behind for a later "close".
+  fireEvent.click(screen.getByTitle(de.backToCatalog));
+  fireEvent.click(screen.getByRole('button', { name: de.detailDiscardAndClose }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(onOpenCollection).not.toHaveBeenCalled();
+  fireEvent.click(chip);
+  fireEvent.click(screen.getByRole('button', { name: de.detailDiscardAndClose }));
+  expect(onOpenCollection).toHaveBeenCalledWith('9');
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('hides the collections row when the model is in no collection', async () => {
+  vi.mocked(invoke).mockImplementation((() => Promise.resolve([])) as never);
+  render(<LanguageProvider><ModelDetailPage {...props} hasPrevious={false} hasNext={false} onOpenCollection={vi.fn()} /></LanguageProvider>);
+  await screen.findByText('Ersteller');
+  expect(screen.queryByTestId('detail-collections')).toBeNull();
+  expect(screen.queryByText('Sammlungen')).toBeNull();
 });

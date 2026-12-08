@@ -39,6 +39,10 @@ pub struct ModelFileDto {
     pub slice_info: Option<SliceInfoDto>,
     pub cost_estimate: Option<CostEstimateDto>,
     pub deleted_at: Option<String>,
+    /// Only for a model in the trash: it was removed from the catalog (or its folder was) and has no
+    /// trash copy, its file still lies where it was. "Delete permanently" then only drops the entry.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub kept_on_disk: bool,
     /// `None` for non-3MF files and for a 3MF without a stored row.
     pub print_info: Option<PrintInfoDto>,
 }
@@ -279,6 +283,7 @@ pub fn to_dto(file: FileRecord, spools: &[db::models::FilamentSpoolRecord]) -> M
     let custom_image = encode_image(file.custom_image_png);
     let thumbnail_image = encode_image(file.thumbnail_png);
     let render_snapshot_image = encode_image(file.render_snapshot_png);
+    let kept_on_disk = file.deleted_at.is_some() && file.trash_path.is_none() && std::path::Path::new(&file.path).is_file();
     ModelFileDto {
         id: file.id.to_string(),
         name: file.name,
@@ -322,6 +327,7 @@ pub fn to_dto(file: FileRecord, spools: &[db::models::FilamentSpoolRecord]) -> M
         slice_info: slice_info.map(SliceInfoDto::from),
         cost_estimate,
         deleted_at: file.deleted_at,
+        kept_on_disk,
         print_info: file.print_info.map(|record| {
             let current = file.file_type.expected_reader_version() == Some(record.reader_version);
             PrintInfoDto { reader_current: current, ..PrintInfoDto::from(record) }

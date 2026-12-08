@@ -14,7 +14,9 @@ pub use katalog_core::obj;
 pub use katalog_core::printer_link;
 pub use katalog_core::safe_file;
 mod slicers;
+mod settings_window;
 mod single_instance;
+mod window_access;
 #[cfg(feature = "step-preview")]
 pub use katalog_core::step;
 pub use katalog_core::stl;
@@ -124,6 +126,22 @@ fn report_sliced_and_exit_code(request: Result<std::path::PathBuf, katalog_core:
     }
 }
 
+/// Puts the window check in front of every app command: the settings window may call only its own list
+/// (`window_access`), and a call it may not make is rejected before the command runs.
+fn restricted_by_window<F>(handler: F) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static
+where
+    F: Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static,
+{
+    move |invoke| {
+        let (label, command) = (invoke.message.webview_ref().label().to_string(), invoke.message.command().to_string());
+        if window_access::allows(&label, &command) {
+            return handler(invoke);
+        }
+        invoke.resolver.reject(commands::CmdError::from(format!("command is not available to the window '{label}'")));
+        true
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
@@ -204,6 +222,8 @@ pub fn run() {
         // VISIBLE is left out too: the startup code decides when the window is shown.
         .plugin(
             tauri_plugin_window_state::Builder::default()
+                // The settings window keeps its size in the catalog settings (it asks before it does), not in this file.
+                .with_denylist(&[settings_window::SETTINGS_LABEL])
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
                         | tauri_plugin_window_state::StateFlags::MAXIMIZED
@@ -329,6 +349,15 @@ pub fn run() {
                         let _ = window.hide();
                     }
                 }
+                // The settings window belongs to the main window: it goes away with it, also when the main
+                // window only hides in the tray (a settings window alone would stay on screen and keep the app alive).
+                // It first gets a moment (bounded) to store a change still waiting in its debounce.
+                if window.label() == "main" {
+                    settings_window::destroy_after_flush(window.app_handle());
+                }
+            }
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                settings_window::destroy_after_flush(window.app_handle());
             }
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 if window.try_state::<commands::NativeDragState>().is_some_and(|state| state.is_active()) { return; }
@@ -338,11 +367,18 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(restricted_by_window(tauri::generate_handler![
             commands::get_ui_settings,
             commands::set_ui_setting,
             commands::migrate_ui_settings,
             startup::frontend_ready,
+            settings_window::open_settings_window,
+            settings_window::settings_window_ready,
+            settings_window::set_settings_window_title,
+            settings_window::focus_main_window,
+            settings_window::close_settings_window,
+            settings_window::get_settings_window_prefs,
+            settings_window::set_settings_window_prefs,
             startup::save_window_theme,
             commands::discard_archive_imports,
             commands::start_import,
@@ -465,6 +501,7 @@ pub fn run() {
             commands::set_render_snapshot,
             commands::set_source_url,
             commands::set_license,
+            commands::set_creator,
             commands::rescan_file_metadata,
             commands::export_catalog,
             commands::import_catalog,
@@ -518,6 +555,7 @@ pub fn run() {
             commands::reset_catalog,
             commands::list_trash,
             commands::restore_file,
+            commands::restore_files,
             commands::delete_file_permanently,
             commands::empty_trash,
             commands::list_collections,
@@ -528,6 +566,7 @@ pub fn run() {
             commands::remove_file_from_collection,
             commands::reorder_collection,
             commands::list_collection_files,
+            commands::list_file_collections,
             commands::list_bundles,
             commands::create_bundle,
             commands::update_bundle,
@@ -566,7 +605,7 @@ pub fn run() {
             commands::save_log_export,
             commands::open_log_folder,
             commands::open_bug_report_form,
-        ])
+        ]))
         .build(context)
         .expect("error while building tauri application")
         .run(|_app, _event| {

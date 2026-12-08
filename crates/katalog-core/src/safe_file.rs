@@ -86,7 +86,7 @@ pub fn harden_permissions(path: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
     let mode = if path.is_dir() { 0o700 } else { 0o600 };
     if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)) {
-        log::error!(target: "startup", "could not harden file permissions for {path:?}: {e}");
+        log::error!(target: "permissions", "could not harden file permissions for {path:?}: {e}");
     }
 }
 

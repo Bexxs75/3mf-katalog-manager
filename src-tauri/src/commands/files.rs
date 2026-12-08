@@ -527,14 +527,20 @@ pub(crate) fn compute_content_hash(path: &Path) -> CmdResult<String> {
 /// File I/O runs on a worker without a catalog or database lock, so slow disks
 /// cannot delay the window or other catalog operations.
 pub(crate) fn backfill_content_hashes(state: &AppState) {
-    if let Err(error) = backfill_hashes_with_reader(state, compute_content_hash) {
+    if let Err(error) = backfill_hashes_with_reader(state, read_content_hash) {
         log::warn!(target: "startup", "content_hash backfill: {error}");
     }
 }
 
+/// The backfill's reader. A plain error text, not a `CmdError`: that one logs itself as an error
+/// without the file, and the backfill names the file in its own (warning) line.
+fn read_content_hash(path: &Path) -> Result<String, String> {
+    katalog_core::import::files::compute_content_hash(path).map_err(|error| error.message)
+}
+
 fn backfill_hashes_with_reader(
     state: &AppState,
-    hash_file: impl FnMut(&Path) -> CmdResult<String>,
+    hash_file: impl FnMut(&Path) -> Result<String, String>,
 ) -> Result<(), DbError> {
     use katalog_core::import::hash_backfill::{self, CatalogWork, HashBackfill};
     struct Desktop<'a, F> {
@@ -542,7 +548,7 @@ fn backfill_hashes_with_reader(
         hash_file: F,
         known_folders: Vec<String>,
     }
-    impl<F: FnMut(&Path) -> CmdResult<String>> HashBackfill for Desktop<'_, F> {
+    impl<F: FnMut(&Path) -> Result<String, String>> HashBackfill for Desktop<'_, F> {
         fn read_batch(&mut self, work: CatalogWork<'_>) -> Result<(), DbError> {
             let known_folders = &mut self.known_folders;
             file_modified_backfill::with_catalog(self.state, |conn| {
@@ -558,7 +564,7 @@ fn backfill_hashes_with_reader(
             if backup::validate_imported_local_path(path, &self.known_folders).is_err() {
                 return None;
             }
-            Some((self.hash_file)(Path::new(path)).map_err(|error| error.to_string()))
+            Some((self.hash_file)(Path::new(path)))
         }
         fn failed(&mut self, path: &str, error: &str) {
             log::warn!(target: "startup", "content_hash backfill übersprungen: {path}: {error}");
@@ -1010,6 +1016,22 @@ mod tests {
         assert_eq!(db::get_file(&conn, 2).unwrap().unwrap().content_hash.as_deref(), Some("new"));
         let renamed = db::get_file(&conn, 3).unwrap().unwrap();
         assert_eq!((renamed.path.as_str(), renamed.content_hash.as_deref()), (crate::commands::native_test_path("/tmp/renamed.stl").as_str(), Some("computed")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn hash_backfill_names_a_missing_file_once_as_a_warning_and_logs_no_error() {
+        let conn = db::connect_in_memory().unwrap();
+        let dir = unique_test_dir("hash_backfill_missing");
+        db::insert_folder_with_parent(&conn, "Models", None, dir.to_str().unwrap()).unwrap();
+        let missing = dir.join("gone.stl");
+        db::test_insert_minimal_file(&conn, missing.to_str().unwrap(), None).unwrap();
+        let state = hash_backfill_state(conn);
+        let records = super::super::test_log::capture(|| backfill_hashes_with_reader(&state, read_content_hash).unwrap());
+        assert!(!records.iter().any(|(level, ..)| *level == log::Level::Error), "{records:?}");
+        let skipped: Vec<_> = records.iter().filter(|(_, _, text)| text.contains("übersprungen")).collect();
+        assert_eq!(skipped.len(), 1, "{records:?}");
+        assert!(skipped[0].2.contains("gone.stl"), "{records:?}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -2959,6 +2981,13 @@ mod tests {
 
 
 
+
+#[tauri::command]
+pub fn set_creator(state: State<AppState>, file_ids: Vec<String>, creator: Option<String>) -> CmdResult<()> {
+    for id in &file_ids { let _: i64 = id.parse().map_err(|_| "invalid file id".to_string())?; }
+    let mut conn = lock_db(&state)?;
+    katalog_core::write::set_creator(&mut conn, file_ids, creator).map_err(Into::into)
+}
 
 #[tauri::command]
 pub fn set_license(state: State<AppState>, file_ids: Vec<String>, license: Option<String>) -> CmdResult<()> {

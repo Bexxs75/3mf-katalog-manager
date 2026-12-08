@@ -44,6 +44,7 @@ pub trait CompanionFs {
     fn create_dir(&self, path: &Path) -> io::Result<()>;
     fn remove_dir(&self, path: &Path) -> io::Result<()>;
     fn remove_file(&self, path: &Path) -> io::Result<()>;
+    /// Like `std::fs::rename`, but never replaces an existing target (`AlreadyExists`).
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     /// Creates a new file for writing; never replaces and never follows a link at `path`.
     fn create_new(&self, path: &Path) -> io::Result<File>;
@@ -75,7 +76,7 @@ impl CompanionFs for StdCompanionFs {
         std::fs::remove_file(path)
     }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        std::fs::rename(from, to)
+        crate::file_rename::rename_no_replace(from, to)
     }
     fn create_new(&self, path: &Path) -> io::Result<File> {
         std::fs::OpenOptions::new().write(true).create_new(true).open(path)
@@ -88,7 +89,7 @@ impl CompanionFs for StdCompanionFs {
 /// The user-facing text for a refusal of a type or content.
 pub fn refusal_message(refusal: Refusal) -> &'static str {
     match refusal {
-        Refusal::Type => "Dieser Dateityp ist als Begleitdatei nicht erlaubt. Erlaubt sind Bilder (PNG, JPG, GIF, WebP), PDF, Textdateien (TXT, MD) und weitere Formate (FCStd, SCAD, DXF, CSV, DOCX, ODT).",
+        Refusal::Type => "Dieser Dateityp ist als Begleitdatei nicht erlaubt. Erlaubt sind Bilder (PNG, JPG, GIF, WebP), PDF, Textdateien (TXT, MD) und weitere Formate (FCStd, F3D, SCAD, DXF, CSV, DOCX, ODT).",
         Refusal::Content => "Der Inhalt der Datei passt nicht zu ihrem Dateityp und wird nicht übernommen.",
     }
 }

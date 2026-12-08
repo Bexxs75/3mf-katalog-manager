@@ -19,6 +19,7 @@ import { toAppError, type AppError } from '../lib/errors';
 import { hasStepPreview } from '../lib/api/stepPreview';
 import { ViewerErrorCard, type ViewerActions } from './ViewerErrorCard';
 import { createViewerFloor, gridColor } from '../lib/viewerFloor';
+import { useViewerColor, viewerSingleColor } from '../hooks/useViewerColor';
 
 interface Props extends ViewerActions {
   surfaceClassName?: string;
@@ -153,7 +154,7 @@ function fitViewer(ctx: ViewerContext) {
   ctx.floor.visible = true;
 }
 
-export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourceId, needsSnapshot, onSnapshotCaptured, onError, onContextLost, showRotationControls, model, onOpenInSlicer, onRemoveFromCatalog }: Props) {
+export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourceId, needsSnapshot, onSnapshotCaptured, onError, onContextLost, showRotationControls, model, onOpenInSlicer, onRemoveFromCatalog, inTrash }: Props) {
   const t = useT();
   const containerRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<ViewerContext | null>(null);
@@ -162,7 +163,12 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
   const [compact, setCompact] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [autoRotating, setAutoRotating] = useState(false);
-  const [fileColors, setFileColors] = useState(true);
+  const [fileColorsChoice, setFileColors] = useState(true);
+  const { mode: colorMode, customColor } = useViewerColor();
+  const fileColors = colorMode === 'file' && fileColorsChoice;
+  const settingColors = colorMode === 'file';
+  // Puts the on-screen look back after a preview image was taken (see the capture below); set on every render.
+  const restoreLook = useRef<() => void>(() => {});
   const [palette, setPalette] = useState<GeometryColor[]>([]);
   const [colorsUnresolved, setColorsUnresolved] = useState(false);
   const [paintSimplified, setPaintSimplified] = useState(false);
@@ -414,8 +420,17 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
             requestAnimationFrame(() => {
               if (cancelled || contextLost) { finishAttempt(); return; }
               try {
-                ctx.renderer.render(ctx.scene, ctx.camera);
-                const dataUrl = ctx.renderer.domElement.toDataURL('image/png');
+                // A saved preview always shows the file's own colors, whatever the display setting or an
+                // interactive choice is right now (another view of the same model may have changed them).
+                ctx.material.color.set(viewerSingleColor('file', ''));
+                ctx.currentObject?.traverse(child => {
+                  if (child instanceof THREE.Mesh) child.material = child.userData.fileMaterials;
+                });
+                let dataUrl: string;
+                try {
+                  ctx.renderer.render(ctx.scene, ctx.camera);
+                  dataUrl = ctx.renderer.domElement.toDataURL('image/png');
+                } finally { restoreLook.current(); }
                 const base64 = dataUrl.split(',')[1];
                 if (base64) {
                   captureDelivered = true;
@@ -451,13 +466,21 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
     };
   }, [fileId, externalSourceId]);
 
+  // The single-color material follows the setting (coral again when the setting is "file colors").
+  useEffect(() => {
+    const ctx = ctxRef.current;
+    if (!ctx) return;
+    ctx.material.color.set(viewerSingleColor(colorMode, customColor));
+    ctx.invalidate();
+  }, [colorMode, customColor]);
+
   useEffect(() => {
     const ctx = ctxRef.current;
     ctx?.currentObject?.traverse(child => {
       if (child instanceof THREE.Mesh) child.material = fileColors ? child.userData.fileMaterials : ctx.material;
     });
     ctx?.invalidate();
-  }, [fileColors]);
+  }, [fileColors, status]);
 
   useLayoutEffect(() => {
     const ctx = ctxRef.current;
@@ -506,6 +529,18 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
     ctx.invalidate();
   }, [highlightPart, status, fileColors]);
   useEffect(() => () => { highlightMaterial.current?.dispose(); highlightMaterial.current = null; }, []);
+
+  restoreLook.current = () => {
+    const ctx = ctxRef.current;
+    if (!ctx) return;
+    ctx.material.color.set(viewerSingleColor(colorMode, customColor));
+    ctx.currentObject?.traverse(child => {
+      if (!(child instanceof THREE.Mesh)) return;
+      child.material = child.userData.part === highlightPart && highlightMaterial.current ? highlightMaterial.current
+        : fileColors ? child.userData.fileMaterials : ctx.material;
+    });
+    ctx.invalidate();
+  };
 
   const savePartsAs = (what: 'selected' | 'visible' | 'each') => {
     const visible = parts.map(part => part.index).filter(index => !hiddenParts.has(index));
@@ -559,11 +594,11 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
         </div>
       )}
       {status === 'error' && <ViewerErrorCard key={fileId} error={error} noWebGL={noWebGL} compact={compact}
-        model={model} onOpenInSlicer={onOpenInSlicer} onRemoveFromCatalog={onRemoveFromCatalog} />}
+        model={model} onOpenInSlicer={onOpenInSlicer} onRemoveFromCatalog={onRemoveFromCatalog} inTrash={inTrash} />}
       {showRotationControls && status === 'ready' && <>
         <button className={`viewer-pill absolute top-3 left-3 ${compact ? 'viewer-icon' : ''}`} aria-label={t('viewerReset')} title={t('viewerReset')}
           onClick={() => { setAutoRotating(false); fit(); }}>{compact ? <Icon name="reset-view" size={16} /> : t('viewerReset')}</button>
-        {palette.length > 0 && <>
+        {palette.length > 0 && settingColors && <>
           <div role="group" aria-label={t('viewerColorsLegend')} className={`viewer-toggle absolute right-3 top-14 ${compact ? 'viewer-toggle-compact' : ''}`}>
             <button aria-pressed={fileColors} onClick={() => setFileColors(true)}>{t('viewerFileColors')}</button>
             <button aria-pressed={!fileColors} onClick={() => setFileColors(false)}>{t('viewerSingleColor')}</button>
@@ -580,7 +615,7 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
             {colorsUnresolved && unresolvedNote}
           </div>}
         </>}
-        {colorsUnresolved && !legendVisible && <div className={`viewer-legend absolute left-3 ${compact ? 'bottom-20' : 'bottom-14'}`}>{unresolvedNote}</div>}
+        {colorsUnresolved && settingColors && !legendVisible && <div className={`viewer-legend absolute left-3 ${compact ? 'bottom-20' : 'bottom-14'}`}>{unresolvedNote}</div>}
       </>}
       {showRotationControls && status === 'ready' && parts.length > 1 && <StepPartsPanel parts={parts} hidden={hiddenParts} selected={selectedPart}
         onToggle={index => setHiddenParts(current => { const next = new Set(current); if (!next.delete(index)) next.add(index); return next; })}

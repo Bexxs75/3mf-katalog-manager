@@ -595,15 +595,22 @@ fn rejections_carry_codes_and_numbers_not_sentences() {
 }
 
 #[test]
-fn web_removing_files_from_the_catalog_dissolves_a_bundle_left_without_a_member() {
+fn web_removing_files_keeps_their_bundle_membership_until_the_rows_are_dropped() {
     let mut c = db::connect_in_memory().unwrap();
     let ids: Vec<i64> = (0..3).map(|i| db::test_insert_minimal_file(&c, &format!("/r{i}.3mf"), None).unwrap()).collect();
     let bundle = db::bundles::create_bundle(&c, "Trio", db::bundles::BundleKind::Parts, &ids, "t").unwrap();
-    remove_files_from_catalog(&mut c, &[ids[0]]).unwrap();
+    // Removal only sends the models to the trash, so the bundle keeps all of them (like after "Move to trash").
+    let removed = remove_files_from_catalog(&mut c, &ids).unwrap();
+    assert_eq!(removed.value, 3);
+    let members: i64 = c.query_row("SELECT COUNT(*) FROM bundle_members", [], |r| r.get(0)).unwrap();
+    assert_eq!(members, 3);
+    let deleted: i64 = c.query_row("SELECT COUNT(*) FROM files WHERE deleted_at IS NOT NULL AND trash_path IS NULL", [], |r| r.get(0)).unwrap();
+    assert_eq!(deleted, 3);
+    // Dropping the rows (7-day clean-up / delete permanently) dissolves the bundle at the end.
+    db::delete_file(&c, ids[0]).unwrap();
     assert!(db::bundles::get_bundle(&c, bundle).unwrap().is_some(), "two members are still a bundle");
-    remove_files_from_catalog(&mut c, &[ids[1]]).unwrap();
-    assert!(db::bundles::get_bundle(&c, bundle).unwrap().is_some(), "one member is still a bundle");
-    remove_files_from_catalog(&mut c, &[ids[2]]).unwrap();
+    db::delete_file(&c, ids[1]).unwrap();
+    db::delete_file(&c, ids[2]).unwrap();
     assert!(db::bundles::get_bundle(&c, bundle).unwrap().is_none());
     let rows: i64 = c.query_row("SELECT COUNT(*) FROM bundles", [], |r| r.get(0)).unwrap();
     let members: i64 = c.query_row("SELECT COUNT(*) FROM bundle_members", [], |r| r.get(0)).unwrap();
@@ -859,4 +866,31 @@ fn collection_file_quota_counts_only_models_that_are_not_members_yet() {
     limit_reached(add_files_to_collection(&mut c, cid, &[extra[0], full[0]]), MAX_COLLECTION_FILES);
     add_files_to_collection(&mut c, cid, &[extra[0], extra[0]]).unwrap();
     assert_eq!(count_rows(&c, "collection_files"), MAX_COLLECTION_FILES);
+}
+
+#[test]
+fn web_creator_is_cleaned_bounded_and_atomic() {
+    let mut c = db::connect_in_memory().unwrap();
+    let a = db::test_insert_minimal_file(&c, "/a.3mf", None).unwrap();
+    let b = db::test_insert_minimal_file(&c, "/b.3mf", None).unwrap();
+    let creator = |c: &Connection, id| db::get_file(c, id).unwrap().unwrap().creator;
+    assert_eq!(set_creator(&mut c, &[a, b, a], Some("  Jane\n Doe ")).unwrap().changes, 3);
+    assert_eq!(creator(&c, a).as_deref(), Some("Jane Doe"));
+    assert_eq!(creator(&c, b).as_deref(), Some("Jane Doe"));
+    // A missing model, a text that is too long or too many ids change nothing.
+    assert!(matches!(
+        set_creator(&mut c, &[a, 999], Some("Max")),
+        Err(WriteError::NotFound { .. } | WriteError::Coded { kind: crate::write::CodedKind::NotFound, .. })
+    ));
+    let too_long = set_creator(&mut c, &[a], Some(&"x".repeat(201))).unwrap_err();
+    assert!(matches!(too_long, WriteError::Coded { code: ErrorCode::TextTooLong, ref params, .. } if params == &["200".to_string()]));
+    assert!(matches!(
+        set_creator(&mut c, &vec![a; 501], None),
+        Err(WriteError::Coded { code: ErrorCode::ReqIdsTooMany, .. })
+    ));
+    assert_eq!(creator(&c, a).as_deref(), Some("Jane Doe"));
+    // 500 is allowed, an empty value clears.
+    set_creator(&mut c, &vec![a; 500], Some("")).unwrap();
+    assert_eq!(creator(&c, a), None);
+    assert_eq!(creator(&c, b).as_deref(), Some("Jane Doe"));
 }

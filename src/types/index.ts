@@ -159,6 +159,8 @@ export interface ModelFile {
   queuePosition: number | null;
   favorite: boolean;
   desktopTrash?: boolean;
+  /** Only in the trash: removed from the catalog without a trash copy, the file still lies where it was. */
+  keptOnDisk?: boolean;
   deletedAt: string | null;
   /**
    * Set while this record only carries the list summary (fields such as
@@ -239,6 +241,8 @@ export interface FolderTrashFailure {
 
 export interface FolderTrashResult {
   trashedModelCount: number;
+  /** The models that went to the trash, for "Undo". */
+  trashedFileIds?: string[];
   failed: FolderTrashFailure[];
   removedFolderCount: number;
   /** Folders of the tree that still exist on disk. */

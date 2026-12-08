@@ -92,6 +92,116 @@ fn create_named(conn: &Connection, dir: &Path, name: &str) -> Result<PathBuf, St
     Ok(path)
 }
 
+/// From this many models on, removing models from the catalog takes a backup first: the removal
+/// deletes their tags, collections and print log for good, and nothing else could bring them back.
+pub const REMOVAL_BACKUP_THRESHOLD: usize = 20;
+const REMOVAL_SUFFIX: &str = "_vor-Entfernen";
+
+/// True only for the names `create_before_removal` writes: `<prefix><date>_<HHMM>_vor-Entfernen.zip`,
+/// or with the collision suffix `_<n>` (n >= 2) before `.zip`. Any other ZIP in the folder is not ours.
+fn is_removal_backup(name: &str) -> bool {
+    static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^Katalog-Sicherung_(\d{4}-\d{2}-\d{2}_\d{4})_vor-Entfernen(?:_(\d+))?\.zip$").unwrap()
+    });
+    let Some(caps) = NAME.captures(name) else { return false };
+    if chrono::NaiveDateTime::parse_from_str(&caps[1], "%Y-%m-%d_%H%M").is_err() {
+        return false;
+    }
+    caps.get(2).is_none_or(|n| !n.as_str().starts_with('0') && n.as_str().parse::<u64>().is_ok_and(|n| n >= 2))
+}
+
+/// Why no backup before a removal was made. Both mean the caller must not remove anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemovalBackupError {
+    /// The catalog database is bigger than "Restore catalog" accepts, so the archive could not be restored.
+    TooLarge,
+    Failed(String),
+}
+
+impl std::fmt::Display for RemovalBackupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge => f.write_str("catalog.db is larger than the restore accepts"),
+            Self::Failed(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl From<String> for RemovalBackupError {
+    fn from(reason: String) -> Self {
+        Self::Failed(reason)
+    }
+}
+
+/// Writes a complete catalog backup into `dir` before models are removed from the catalog. It is
+/// the same archive "Back up catalog" writes (database without secrets plus `settings_json`), so
+/// it can be restored in the settings. Only the newest [`KEEP`] of these archives stay.
+/// Any error means there is no backup, and the caller must not remove anything.
+/// A catalog whose database exceeds what the restore accepts gets no archive and
+/// [`RemovalBackupError::TooLarge`]: a backup that cannot be restored is no backup.
+pub fn create_before_removal(conn: &Connection, dir: &Path, settings_json: &str) -> Result<PathBuf, RemovalBackupError> {
+    create_before_removal_limited(conn, dir, settings_json, crate::catalog_restore::MAX_IMPORT_DB_BYTES)
+}
+
+fn create_before_removal_limited(
+    conn: &Connection,
+    dir: &Path,
+    settings_json: &str,
+    max_db_bytes: u64,
+) -> Result<PathBuf, RemovalBackupError> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    crate::safe_file::harden_permissions(dir);
+    let stem = format!("{PREFIX}{}{REMOVAL_SUFFIX}", chrono::Local::now().format("%Y-%m-%d_%H%M"));
+    // Never replace an earlier archive: a second removal within the minute gets its own name.
+    let mut dest = dir.join(format!("{stem}.zip"));
+    let mut suffix = 1;
+    while std::fs::symlink_metadata(&dest).is_ok() {
+        suffix += 1;
+        dest = dir.join(format!("{stem}_{suffix}.zip"));
+    }
+    let (snapshot_path, snapshot_file) =
+        crate::safe_file::create_private_temp(dir, ".removal-snapshot", ".db").map_err(|e| e.to_string())?;
+    drop(snapshot_file);
+    let written = crate::catalog_export::snapshot(conn, &snapshot_path)
+        .map_err(RemovalBackupError::Failed)
+        .and_then(|()| {
+            // The snapshot is exactly the `catalog.db` the archive will hold: check it before writing.
+            let size = std::fs::metadata(&snapshot_path).map_err(|e| RemovalBackupError::Failed(e.to_string()))?.len();
+            if size > max_db_bytes {
+                return Err(RemovalBackupError::TooLarge);
+            }
+            crate::catalog_export::write_zip_atomically(&snapshot_path, settings_json, &dest)
+                .map_err(|e| RemovalBackupError::Failed(e.to_string()))
+        });
+    let _ = std::fs::remove_file(&snapshot_path);
+    written?;
+    crate::safe_file::harden_permissions(&dest);
+    // A surplus archive that cannot be deleted must not undo the backup that just succeeded.
+    if let Err(e) = prune_removal_backups(dir, KEEP, &dest) {
+        log::warn!(target: "backup", "Alte Sicherungen vor dem Entfernen konnten nicht aufgeräumt werden: {e}");
+    }
+    Ok(dest)
+}
+
+/// Keeps the newest `keep` removal backups, `newest` among them; nothing else in `dir` is touched.
+fn prune_removal_backups(dir: &Path, keep: usize, newest: &Path) -> std::io::Result<()> {
+    let mut older = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path == newest || !entry.file_type()?.is_file() || !is_removal_backup(&entry.file_name().to_string_lossy()) {
+            continue;
+        }
+        older.push((entry.metadata()?.modified()?, path));
+    }
+    older.sort();
+    let excess = (older.len() + 1).saturating_sub(keep);
+    for (_, path) in older.into_iter().take(excess) {
+        std::fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
 // Keep the unprotected entry point available for callers pruning outside create().
 #[allow(dead_code)]
 pub fn prune(dir: &Path, keep: usize) -> std::io::Result<()> {
@@ -569,5 +679,144 @@ mod tests {
         std::fs::write(&dir, b"a file, not a directory").unwrap();
         assert!(create(&conn, &dir, "0.15.0", "0.15.1").is_err());
         std::fs::remove_file(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_names_written_by_the_removal_backup_count_as_removal_backups() {
+        for name in [
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_2.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_17.zip",
+        ] {
+            assert!(is_removal_backup(name), "{name}");
+        }
+        for name in [
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_archiv.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_1.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_02.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen_2.zip.bak",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Entfernen.db",
+            "Katalog-Sicherung_2026-13-45_2561_vor-Entfernen.zip",
+            "Katalog-Sicherung_2026-11-28_14_vor-Entfernen.zip",
+            "Katalog-Sicherung_xxxx-xx-xx_xxxx_vor-Entfernen.zip",
+            "Meine-Katalog-Sicherung_2026-11-28_1405_vor-Entfernen.zip",
+            "Fremd_Katalog-Sicherung_2026-11-28_1405_vor-Entfernen.zip",
+            "Katalog-Sicherung_2026-11-28_1405_vor-Update_0.18.0_auf_0.19.0.zip",
+        ] {
+            assert!(!is_removal_backup(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_foreign_zip_with_a_similar_name_survives_the_removal_backup_rotation() {
+        let dir = tmp("removal-rotation");
+        let conn = crate::db::connect_in_memory().unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let foreign = dir.join("Katalog-Sicherung_2026-01-01_1200_vor-Entfernen_archiv.zip");
+        std::fs::write(&foreign, b"mine").unwrap();
+        for _ in 0..5 {
+            create_before_removal(&conn, &dir, "{}").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(std::fs::read(&foreign).unwrap(), b"mine");
+        let ours = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter(|e| is_removal_backup(&e.as_ref().unwrap().file_name().to_string_lossy()))
+            .count();
+        assert_eq!(ours, KEEP);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The timestamp part of a removal-backup name (`Katalog-Sicherung_YYYY-MM-DD_HHMM`), cut off at the marker.
+    fn minute_stamp_of(path: &Path) -> String {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        name.split("_vor-Entfernen").next().unwrap().to_string()
+    }
+
+    /// Issue #121: the name only has minute precision. Two removals in the same minute must not
+    /// replace each other, and the retention rule (newest `KEEP`) must count the `_<n>` names.
+    #[test]
+    fn removal_backups_of_the_same_minute_do_not_overwrite_each_other_and_are_counted_by_the_rotation() {
+        let stem_of = minute_stamp_of;
+        // The clock may roll over to the next minute mid-test; then the scenario is not the one under test, so try again.
+        for attempt in 0..5 {
+            let dir = tmp(&format!("removal-same-minute-{attempt}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let conn = crate::db::connect_in_memory().unwrap();
+            let older = dir.join("Katalog-Sicherung_2020-01-01_0000_vor-Entfernen.zip");
+            std::fs::write(&older, b"older minute").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+
+            let first = create_before_removal(&conn, &dir, r#"{"n":1}"#).unwrap();
+            let first_bytes = std::fs::read(&first).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let second = create_before_removal(&conn, &dir, r#"{"n":2}"#).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let third = create_before_removal(&conn, &dir, r#"{"n":3}"#).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let fourth = create_before_removal(&conn, &dir, r#"{"n":4}"#).unwrap();
+            let all = [&first, &second, &third, &fourth];
+            if all.iter().any(|path| stem_of(path) != stem_of(&first)) {
+                std::fs::remove_dir_all(&dir).unwrap();
+                continue;
+            }
+
+            // Same minute: four different names (plain, _2, _3, _4), all valid removal-backup names.
+            let names: Vec<String> = all.iter().map(|path| path.file_name().unwrap().to_string_lossy().into_owned()).collect();
+            let base = names[0].trim_end_matches(".zip").to_string();
+            assert_eq!(names, [format!("{base}.zip"), format!("{base}_2.zip"), format!("{base}_3.zip"), format!("{base}_4.zip")]);
+            assert!(names.iter().all(|name| is_removal_backup(name)), "{names:?}");
+
+            // Rotation: five archives were there (older minute + four of this minute), the newest KEEP stay.
+            let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| is_removal_backup(name))
+                .collect();
+            left.sort();
+            assert_eq!(left.len(), KEEP, "{left:?}");
+            assert_eq!(left, [names[1].clone(), names[2].clone(), names[3].clone()]);
+            assert!(!older.exists() && !first.exists());
+            // The archive written last is intact and is not the one written first (nothing was overwritten with it).
+            assert!(fourth.is_file() && std::fs::metadata(&fourth).unwrap().len() > 0);
+            assert_ne!(std::fs::read(&fourth).unwrap(), first_bytes);
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        panic!("the clock rolled over to a new minute in every attempt");
+    }
+
+    /// Issue #121, second half: an archive of the same minute that exists already is never replaced.
+    #[test]
+    fn an_existing_archive_of_the_current_minute_is_kept_untouched() {
+        for attempt in 0..5 {
+            let dir = tmp(&format!("removal-existing-{attempt}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let conn = crate::db::connect_in_memory().unwrap();
+            let first = create_before_removal(&conn, &dir, "{}").unwrap();
+            let before = std::fs::read(&first).unwrap();
+            let second = create_before_removal(&conn, &dir, "{}").unwrap();
+            if minute_stamp_of(&first) != minute_stamp_of(&second) {
+                std::fs::remove_dir_all(&dir).unwrap();
+                continue;
+            }
+            assert_ne!(first, second);
+            assert_eq!(std::fs::read(&first).unwrap(), before, "the earlier archive must stay byte-identical");
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        panic!("the clock rolled over to a new minute in every attempt");
+    }
+
+    #[test]
+    fn a_catalog_database_over_the_restore_limit_gets_no_backup_and_leaves_nothing_behind() {
+        let dir = tmp("removal-too-large");
+        let conn = crate::db::connect_in_memory().unwrap();
+        // The real limit is 256 MiB; a tiny one stands in for it.
+        assert_eq!(create_before_removal_limited(&conn, &dir, "{}", 1024), Err(RemovalBackupError::TooLarge));
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(left.is_empty(), "no archive and no temp file may stay: {left:?}");
+        let path = create_before_removal_limited(&conn, &dir, "{}", u64::MAX).unwrap();
+        assert!(path.is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

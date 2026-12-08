@@ -5,6 +5,7 @@ vi.hoisted(() => vi.stubEnv('VITE_TARGET', 'web'));
 import { ContextMenu } from './ContextMenu';
 import { WebFileActions, webFileNameParts } from './WebFileActions';
 import { LanguageProvider } from '../i18n/LanguageContext';
+import { ImportLockContext } from '../hooks/ImportLockContext';
 import { subscribeFileOpsApplied } from '../lib/fileOps';
 import { useEffect, useState } from 'react';
 import { authenticationFailed, getSession, login } from '../lib/webSession';
@@ -223,4 +224,36 @@ it('uses the shared model menu for multiple web files and confirms trash for all
   expect(calls).toEqual([]);
   await confirm('In den Papierkorb');
   expect(calls).toContainEqual({ command: 'delete_files', args: { fileIds: ['7', '8'] } });
+});
+
+it.each([19, 20])('asks for the extra tick from 20 files on before trashing %i web files (issue #100)', async n => {
+  const ids = Array.from({ length: n }, (_, i) => String(i + 1));
+  response = command => command === 'delete_files' ? ids.map(id => ({ id, ok: true })) : null;
+  mount({ fileIds: ids, name: undefined });
+  fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb' }));
+  const dialog = within(screen.getByRole('dialog'));
+  const submit = dialog.getByRole('button', { name: 'In den Papierkorb' });
+  if (n >= 20) {
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(calls).toEqual([]);
+    fireEvent.click(dialog.getByRole('checkbox', { name: `Ja, alle ${n} Modelle in den Papierkorb legen` }));
+    expect(submit).toBeEnabled();
+  } else expect(dialog.queryByRole('checkbox')).toBeNull();
+  await confirm('In den Papierkorb');
+  expect(calls.filter(c => c.command === 'delete_files')).toHaveLength(1);
+});
+
+it('keeps the trash action locked during an import, also when it starts with the dialog open (R192-03)', async () => {
+  const tree = (locked: boolean) => <LanguageProvider><ImportLockContext.Provider value={locked}><WebFileActions fileIds={['7']} name="model.gcode.3mf" /></ImportLockContext.Provider></LanguageProvider>;
+  const { rerender, unmount } = render(tree(true));
+  expect(screen.getByRole('button', { name: 'In den Papierkorb' })).toBeDisabled();
+  unmount();
+  const second = render(tree(false));
+  fireEvent.click(screen.getByRole('button', { name: 'In den Papierkorb' }));
+  second.rerender(tree(true));
+  const confirmButton = within(screen.getByRole('dialog')).getByRole('button', { name: 'In den Papierkorb' });
+  expect(confirmButton).toBeDisabled();
+  fireEvent.click(confirmButton);
+  expect(calls).toEqual([]); void rerender;
 });

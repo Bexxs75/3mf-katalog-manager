@@ -95,7 +95,7 @@ Your model files themselves are never touched — they stay in your catalog fold
 
 ### Browser server: operator precautions
 
-Keep the optional web server on a home network or VPN; never forward its port or expose it through a public tunnel. Use a dedicated host name and an HTTPS proxy for encrypted access. Behind a proxy, users share the login lock unless client addresses are forwarded correctly. Set `KATALOG_TRUST_PROXY=1` only behind a shielding proxy that overwrites or appends `X-Forwarded-For`, with no direct access to the backend. The generated initial password remains in logs: change it after first sign-in and protect log access. Do not allow untrusted local writers in the model, upload or config directories; path checks cannot protect against hard links or concurrent directory replacement. See [SECURITY.md](../../SECURITY.md).
+Keep the optional web server on a home network or VPN; never forward its port or expose it through a public tunnel. Use a dedicated host name and an HTTPS proxy for encrypted access. Behind a proxy, users share the login lock unless client addresses are forwarded correctly. Set `KATALOG_TRUST_PROXY=1` only behind a shielding proxy that overwrites or appends `X-Forwarded-For`, with no direct access to the backend. A complete example (`KATALOG_TRUST_PROXY=1`, the proxy container's IP in `KATALOG_TRUSTED_PROXIES`, `KATALOG_ALLOWED_HOSTS`, `Host` and `X-Forwarded-Proto` headers) and troubleshooting for a sign-in that fails because of "Origin" are in [docker-web/README.md](../../docker-web/README.md#behind-an-https-reverse-proxy-english). Misspelt `KATALOG_*` variable names are reported at start-up with a `WARNUNG:` line in the log. The generated initial password is not written to the log but to `web-initial-password.txt` next to the password file (owner only); change it after first sign-in, the file is then removed. The sign-in lock is a deliberate compromise: failed attempts are counted per client address and also across all clients (100 per minute), so someone who can reach the login page can keep everybody, the owner included, from signing in for a minute at a time without learning anything; this is why the server belongs on a home network or VPN, and why behind a proxy `KATALOG_TRUST_PROXY=1` must be set correctly, otherwise every user counts as the proxy's one address. Do not allow untrusted local writers in the model, upload or config directories; path checks cannot protect against hard links or concurrent directory replacement. See [SECURITY.md](../../SECURITY.md).
 
 ## Getting started
 
@@ -309,6 +309,8 @@ The same bar has two drop-downs: **Usage** ("All", "Commercial use allowed", "Pr
 ("All", "Printed", "Not yet printed"). Both combine with each other and with folder, tag, search
 and the other filters; an active choice also appears as a chip that you can remove.
 
+A drop-down **Creator** appears as soon as at least one model has a creator. It lists the creators with the number of models in brackets (counted over the whole catalog, like the folder counts; spellings that differ only in case or blanks count as one and appear in the most frequent spelling). It combines with all other filters and shows as a chip that you can remove. How to set a creator is described under [Creator](#creator).
+
 A further drop-down, **Fits on**, appears once at least one printer of the Printer Manager has a
 build volume entered. It lists those printers ("All" shows everything). With a printer chosen, only models that fit its print bed stay
 visible; models whose size is not known stay visible too. How the fit is judged is described under
@@ -346,6 +348,14 @@ tags used by only one model. When adding tags in the model details, typing
 offers existing tags as suggestions. Colored dots identify tags in the sidebar, detail panel
 and detail page. Drag the sidebar edge to change its width. "Collapse all folders" folds up the
 tree; icons distinguish folders, collections and tags.
+
+### Folders with or without subfolders
+
+When you choose a folder in the sidebar, the list shows its own models **and** those of all its subfolders. If you only want to see what lies directly in that folder, turn off **Include subfolders** in the header (a switch next to the view and sort controls; it only appears while a folder is chosen). The header then says, for example, "8 models · subfolders hidden"; with the switch on it says "17 models · 8 direct, 9 from subfolders".
+
+- The choice applies to every folder and is kept after a restart. In the desktop app it takes effect at once in both windows. You can also change it, and reset it, in Settings → General → Controls ("Include subfolders in a folder").
+- "All models", collections and the tool views (for example "New") are not affected. The numbers in the folder tree stay the total including subfolders. "Select all" (`Ctrl+A`) marks only the models directly in the folder, as before.
+- The **Folder** view below is not affected either; it always shows every folder as its own section.
 
 ### Folder view
 
@@ -389,7 +399,7 @@ without clearing the query. Open "Keyboard shortcuts and tips" with `?`, the hel
 header or Settings → General → Controls. Settings → General → Controls → "Single-key shortcuts" disables shortcuts
 such as `/` and `?`; Ctrl/Cmd shortcuts remain available. With single-key shortcuts enabled, `M`
 moves the selected models to a folder. `F2` renames the focused folder in the folder tree, and
-Ctrl+Z (Cmd+Z on macOS) undoes the last move or folder rename (see
+Ctrl+Z (Cmd+Z on macOS) undoes the last move, folder rename or move to the trash (see
 [Moving models and managing folders](#moving-models-and-managing-folders)).
 
 Screen readers announce model cards and list rows with the name and the selection state, and
@@ -432,7 +442,8 @@ spare part, lamp and small. The German name is what is stored; names you typed b
   folder or the file is missing on disk). Moved files keep the permissions and modification time
   of the original.
 - **Undo:** "Undo" in the notice, or Ctrl+Z (Cmd+Z on macOS), takes back moving models, moving
-  folders and renaming folders, several steps in a row, as long as the app is running.
+  folders, renaming folders and moving models to the trash, several steps in a row, as long as
+  the app is running.
 - **Rename a folder:** in the folder tree, right-click a folder and choose "Rename", or press
   `F2`. The folder is renamed on disk too, and its models are carried along. The name must not
   contain "/" or "\". Renaming or moving a folder also carries files whose catalog entry is not
@@ -604,6 +615,16 @@ of the multi-selection (see [Quick actions](#quick-actions-context-menu-and-mult
 opens the same drop-down and applies the choice to all selected models. Existing tags are not
 changed.
 
+### Creator
+
+Each model has a **creator** (the author or maker). At the first import it is taken from the `Designer` entry of a 3MF file; STL, OBJ and STEP files usually have none. You can set or change it by hand:
+
+- **Detail page:** the text field "Creator" with "Save creator". Leave the field empty to remove the creator. Unsaved text counts as an unsaved change and asks before "Next model" discards it.
+- **Several models:** select them and use "Set creator" in the "More" menu of the selection bar, or in the right-click menu under "Organize". The text applies to all selected models; an empty text removes the creator of all of them.
+- **Bundle cards:** "Set creator" in the right-click menu of a bundle card and "Set creator for all …" in the bundle panel apply to every member (or to the whole selection when the card is ticked).
+
+The text is cleaned when it is saved: line breaks and control characters become blanks, repeated blanks collapse and the ends are trimmed; at most 200 characters. A value you set (or cleared) by hand is never overwritten: "Rescan metadata", a rescan of the file or a restored backup leave it alone, and only the first import of a file fills the field from the 3MF. Values already read from files stay as they are, and the search box still looks at the creator. In the web version the same works while writing is allowed. The **Creator** filter in the filter bar is described under [Browsing and organizing your catalog](#browsing-and-organizing-your-catalog).
+
 ### Print bed
 
 Multi-plate 3MF files are checked **per plate** when all objects have a readable plate assignment.
@@ -760,7 +781,7 @@ merged into one last part "Further parts". A file with one body shows no list.
 
 ### More companion formats
 
-Besides pictures, PDF and text, a model can keep FreeCAD (`.fcstd`), OpenSCAD (`.scad`), DXF, CSV, Word (`.docx`) and OpenDocument
+Besides pictures, PDF and text, a model can keep FreeCAD (`.fcstd`), Fusion (`.f3d`), OpenSCAD (`.scad`), DXF, CSV, Word (`.docx`) and OpenDocument
 text (`.odt`) files as [companion files](#companion-files). They are stored and handed back, never opened by the program: the app
 offers "Show in file manager" instead of "Open".
 
@@ -791,9 +812,15 @@ multi-selection active, the Delete/Backspace key also opens the delete confirmat
 
 The selection bar is always visible and no longer hidden by the detail panel. Its actions are
 grouped by purpose ("Selection", "Edit", "File away"), and rarely used ones are in the "More" menu:
-"Set license", "Not printed", "Rename with date …", "Read print data" and "Remove from catalog". "Move …" moves the
+"Set license", "Set creator", "Not printed", "Rename with date …", "Read print data" and "Remove from catalog". "Move …" moves the
 selection to a folder (see [Moving models and managing folders](#moving-models-and-managing-folders)).
 Screen readers announce the number of selected models.
+
+Several bundles, also mixed with single files, move together in one step: tick their cards, then use "Move …" in the selection bar, F6, or "Move to …" in the right-click menu of a ticked bundle card (the menu then says it applies to all ticked models). Files that cannot move (for example a name already taken in the target) stay where they are, and the message reports both numbers. A bundle card that is not ticked still moves only its own members.
+
+"Add to collection", "Set license" and "Set creator" work the same way on bundle cards: in the selection bar for ticked cards and in the right-click menu of a bundle card. They apply to every file of the bundle (the collection then holds the single files) or, when the card is ticked, to the whole selection.
+
+In the list view every folder section has a box in its header row ("Select all in this folder"). It marks all models of that section, not those of its subfolders; a second click clears them again, and a partial selection shows the box half filled. There is no extra question when marking.
 
 ### Rename with date
 
@@ -814,13 +841,28 @@ the dialog asks you to select fewer.
 
 Use **Remove from catalog** in a model's context menu or in the selection bar to remove
 catalog entries. The confirmation names the model or shows the number of selected models.
-Confirm with **Remove**. The files on disk stay unchanged; the models are not moved to the trash.
+Confirm with **Remove**. The files on disk stay unchanged and are never moved. The entries wait
+in the trash for 7 days (without a file copy) and can be brought back with **Undo** in the notice,
+with **Restore** or with **Restore all**, including tags, collections, print log and bundle
+membership. In the trash such an entry says that its file still lies on disk; **Permanently drop
+from the catalog** and the 7-day clean-up only remove the catalog entry, never the file. Adding
+the same file again also restores the entry, as long as the file is unchanged (same content hash);
+an entry without a stored hash or a file with other content is reported as a duplicate by path.
 
 Right-click a folder and choose **Remove from catalog** to remove it and its catalog subtree.
 The confirmation shows the folder name, the number of subfolders (excluding the selected folder),
-and the number of models in the whole subtree (excluding trash entries). Removing them also
-removes their tag assignments and print log entries. Folders and files on disk stay unchanged,
-and you can import them again later. Existing trash entries are kept.
+and the number of models in the whole subtree (excluding trash entries). The models go to the trash
+like above (**Undo** brings the folder back with them). Folders and files on disk stay unchanged.
+Existing trash entries are kept. On the web server, removing a folder is final; **Reset catalog**
+is final too.
+
+After the 7 days (or **Permanently drop**) the entry is gone: tags, collections and print log of the
+removed models are lost then. As a safety net, the desktop app backs up the whole catalog automatically before it removes 20 or more
+models at once (models, a selection or a folder). Afterwards a notice names the backup file; it
+lies in the folder `update-backups` next to the catalog database, and the newest three of these
+backups are kept. Restore it under Settings → Maintenance with "Restore catalog from backup …".
+If the backup cannot be written (no space, no permission), nothing is removed and a message says
+why.
 
 ![Remove a folder from the catalog](bilder/en/31-aus-katalog-entfernen.png)
 
@@ -878,6 +920,8 @@ collection in the sidebar filters the catalog down to its models:
 
 Right-click a collection in the sidebar to choose "Rename" or "Delete". Drag models onto a
 collection to add them. The back button leaves the collections gallery.
+
+In a model's detail view the "Collections" row lists the collections the model is in. Click a name to open that collection. The row is read-only (nothing is removed there) and missing when the model is in no collection.
 
 ## Tools in the sidebar
 
@@ -1159,6 +1203,15 @@ during that time:
 
 "Empty trash" top right removes everything it contains immediately and permanently.
 
+Deleted by mistake? Right after moving models to the trash (one model, a selection or a whole
+folder), the notice at the bottom offers "Undo" for 15 seconds, and Ctrl+Z (Cmd+Z on macOS) does
+the same afterwards: exactly these models come back to their folders, with their tags,
+collections, bundle, print log and companion files. If the old name is taken in the meantime, the
+desktop app brings the model back as "name (wiederhergestellt)" and says so; in the web interface
+it stays in the trash. A model that cannot come back stays in the trash and the notice says why.
+In the desktop app, "Restore all" next to "Empty trash" brings back everything in the trash at
+once.
+
 Models of a folder that you moved to the trash with "Move to trash …" and models you removed with
 the sync appear here as well. Restoring a model recreates its folder if it no longer exists, so
 models of a deleted folder can be brought back. Companion files go to the trash together with their
@@ -1185,17 +1238,24 @@ The Thingiverse area is an extra for finding models on Thingiverse. It is **off 
 
 ## Settings
 
-The gear icon at the bottom of the navigation rail opens Settings in the right-hand panel, next to
-your models and folders. They're split into five tabs, in this order:
-**General**, **Catalog**, **Slicers & services**, **Maintenance**, and **Info**. The browser version has no
-"Slicers & services" tab. In the container version that tab says "Local slicers and file handover are not available in the
-container." and offers only printers and Thingiverse. Each tab is divided into titled sections.
+The gear icon at the bottom of the navigation rail opens Settings. On the left is the overview, on the right the content of one
+section. The overview has five groups in this order: **General**, **Catalog**, **Slicers & services**, **Maintenance** and **Info**;
+under each group every section can be chosen at once. The browser version has no "Slicers & services" group. In the container version that group says
+"Local slicers and file handover are not available in the container." and offers only printers and Thingiverse. The search above the overview
+filters the list, a dot behind a section marks a setting changed since you opened Settings, and "Reset all" at the bottom still resets everything.
+Unsaved Thingiverse key drafts survive section changes while Settings is open; closing Settings discards them.
 
-Unsaved Thingiverse key drafts survive tab changes while Settings is open; closing Settings discards them.
+On the desktop the window lies over the application (up to 960 px wide, otherwise the free width minus 48 px) and dims the background.
+Below 720 px of window width, and on phones, the overview is a list; choosing a section opens it on a view of its own with a "Back to overview" button.
+In the overview the arrow keys, Home and End move between the sections and Enter opens one. Paths, for example the catalog folder, wrap instead of being cut off and can be selected and copied.
 
-How wide the panel is depends on the window: from 1280 px of window width it sits docked beside the catalog at 480 px, from 1000 to 1279 px at 440 px. Below 1000 px, it lies over the view instead (480 px, at most the free width minus 32 px; below 600 px over the full width). On the detail page and in the other main views it always lies over the view, also at 480 px between 1000 and 1279 px window width (subject to the same available-width limit). The overlay covers the full application height, dims the background and scrolls independently. When the five tab labels do not fit in one row they wrap onto a second row; all tabs stay visible and reachable with the arrow keys. Paths, for example the catalog folder, wrap instead of being cut off and can be selected and copied.
+In the browser Settings are a page of their own, not a dialog, with the address `#einstellungen` or `#einstellungen/<section>`, for example
+`#einstellungen/quellordner` (source folders). The names are: `aussehen`, `sprache`, `bedienung`, `druckverfahren`, `drucker`, `programm`,
+`speicherort`, `quellordner`, `import`, `abgleich`, `tags`, `druckdaten`, `weitergabe`, `slicer`, `slicer-meldungen`, `thingiverse`, `pruefen`, `sicherung`,
+`web-sicherung`, `zuruecksetzen`, `version`, `vorabversion`, `hilfe`, `appdaten`, `ueber`. A name the browser version does not have opens the first section.
+"Done" returns to the catalog; the browser's back button does the same, and you can bookmark a section.
 
-| Tab | Sections |
+| Group | Sections |
 |---|---|
 | General | Appearance, Language, Controls, Printing method, App behavior (browser: Printers) |
 | Catalog | Storage location, Source folders, On import, Sync the catalog folder, Automatic tags, Print data (browser: Automatic tags and Print data only) |
@@ -1203,11 +1263,11 @@ How wide the panel is depends on the window: from 1280 px of window width it sit
 | Maintenance | Check the catalog, Back up and restore, Reset the catalog (browser: Back up the catalog) |
 | Info | Version and updates, Preview versions, Help and troubleshooting, App data and logs, About the app (browser: Version and About the app only; container: no Preview versions) |
 
-Other parts of the app that point into Settings jump straight to the right section: the tab opens, the page scrolls to the
-section and the focus lands on its heading. Opened with the gear, the panel shows the tab you used last in this session
-(General the first time) and every tab starts at its top. When there is no room beside the catalog, Settings is laid over the
-view as a window: focus stays inside it, the background cannot be used, and Escape closes a confirmation first and then Settings.
-Closing returns the focus to the gear.
+Other parts of the app that point into Settings jump straight to the right section: it is chosen in the overview and the focus lands on its heading.
+
+On the desktop (and in the Docker desktop) Settings open in a window of their own: you can move it, resize it freely and keep it open next to the catalog. The gear opens it or, when it is already open, brings it forward. Changes apply at once, also in the catalog window. When Settings need something only the main window can do (the printer dialog, keyboard tips, "What's new", the catalog set-up, the slicer inbox, the catalog check), the main window comes forward and does it. If you change the size of the window and close it, the program asks "Keep the window size?": "Yes, keep it" opens the window at that size from now on, "No, standard size" forgets it, "Don't ask again" turns the question off (after "Yes" the size is then always kept, after "No" never). Escape closes the question without changing anything. You can change this under Settings > General > App behavior ("Remember the size of the settings window": ask, always, never; the button "Reset the remembered window size" returns to the standard size). A maximized, full-screen or minimized window is not remembered. If the window cannot be opened, Settings appear as a panel over the catalog as before. When you quit the program, the settings window closes too. The browser version shows Settings as a page, as described above.
+Opened with the gear, Settings show the section you used last in this session (Appearance the first time). As a window over the application,
+focus stays inside it, the background cannot be used, and Escape closes a confirmation first and then Settings. Closing returns the focus to the gear.
 
 ### General
 
@@ -1218,7 +1278,10 @@ Closing returns the focus to the gear.
   text, graphics, and controls, noticeably easier to read). "Model preview" decides whether the catalog and the detail
   page default to the stored preview image or the rendered 3D view. Missing snapshots are rendered automatically in the
   background, one file after another. With "Image", this happens for files without an image of
-  their own (e.g. STL, OBJ). "Detail panel" is "Automatic (appears when clicked)" or "Always visible".
+  their own (e.g. STL, OBJ). "Model color in the 3D view" is "File colors" (default), "Uniform gray" or
+  "Custom color" (palette or a hex value such as #d0603f). It applies to the 3D view only and takes effect at once in
+  an open view; multi-color or painted models appear in one color with gray or custom color. Saved preview images
+  (thumbnails) are not changed by it. "Detail panel" is "Automatic (appears when clicked)" or "Always visible".
 - **Language** — German, English, Spanish, or French, effective immediately without a restart.
 - **Controls** — the switch for single-key shortcuts and the button "Keyboard shortcuts and tips" (the browser version only has the button).
 - **Printing method** — Filament, Resin or Both (see [What do you print with?](#what-do-you-print-with)).
@@ -1915,6 +1978,8 @@ als Chip, den du entfernen kannst.
 
 ![Filter für Nutzung und Druckstatus und das Sortiermenü](bilder/42-filter-sortierung.png)
 
+Ein Auswahlfeld **Ersteller** erscheint, sobald mindestens ein Modell einen Ersteller hat. Es listet die Ersteller mit der Zahl der Modelle in Klammern (gezählt über den ganzen Katalog wie die Ordnerzähler; Schreibweisen, die sich nur in Groß-/Kleinschreibung oder Leerzeichen unterscheiden, zählen als einer und erscheinen in der häufigsten Schreibweise). Es lässt sich mit allen anderen Filtern kombinieren und erscheint als Chip, den du entfernen kannst. Wie du einen Ersteller setzt, steht unter [Ersteller](#ersteller).
+
 Ein weiteres Auswahlfeld, **Passt auf**, erscheint, sobald bei mindestens einem Drucker des Printer
 Managers ein Bauraum eingetragen ist. Es listet diese Drucker („Alle“ zeigt alles). Ist ein Drucker
 gewählt, bleiben nur Modelle sichtbar, die auf dessen Druckbett passen; Modelle mit unbekannter
@@ -1953,6 +2018,14 @@ auch Tags mit nur einem Modell ein. Beim Hinzufügen von Tags in den
 Modelldetails erscheinen vorhandene Tags als Vorschläge. Farbpunkte kennzeichnen die Tags in
 Seitenleiste, Detailbereich und Detailseite. Zieh den Rand der Seitenleiste, um ihre Breite zu
 ändern. "Alle Ordner zuklappen" klappt den Baum ein. Symbole unterscheiden Ordner, Sammlungen und Tags.
+
+### Ordner mit oder ohne Unterordner
+
+Wählst du in der Seitenleiste einen Ordner, zeigt die Liste seine eigenen Modelle **und** die aller Unterordner. Willst du nur sehen, was direkt in diesem Ordner liegt, schalte in der Kopfzeile **Unterordner einbeziehen** aus (ein Schalter neben Ansicht und Sortierung; er erscheint nur, solange ein Ordner gewählt ist). Die Kopfzeile nennt dann zum Beispiel „8 Modelle · Unterordner ausgeblendet“; bei eingeschaltetem Schalter steht dort „17 Modelle · 8 direkt, 9 aus Unterordnern“.
+
+- Die Wahl gilt für alle Ordner und bleibt nach einem Neustart erhalten. In der Desktop-App wirkt sie sofort in beiden Fenstern. Du kannst sie auch unter Einstellungen → Allgemein → Bedienung ändern und zurücksetzen („Unterordner im Ordner einbeziehen“).
+- „Alle Modelle“, Sammlungen und die Werkzeugansichten (etwa „Neu“) bleiben unberührt. Die Zahlen im Ordnerbaum bleiben die Gesamtzahl samt Unterordnern. „Alle auswählen“ (`Strg+A`) markiert wie bisher nur die Modelle direkt im Ordner.
+- Auch die Ansichten **Ordner** (unten) und **Liste** bleiben unverändert; sie zeigen immer jeden Ordner als eigenen Abschnitt, samt Unterordnern. Der Schalter erscheint dort nicht, nur im Raster.
 
 ### Ordner-Ansicht
 
@@ -1998,7 +2071,8 @@ Im Suchfeld verlässt Escape das Feld, ohne den Suchtext zu löschen. "Tastenkü
 Einstellungen → Allgemein → Bedienung → "Einzeltasten-Kürzel" schaltet Kürzel wie `/` und `?` ab.
 Strg/Cmd-Kürzel bleiben verfügbar. Sind Einzeltasten-Kürzel eingeschaltet, verschiebt `M` die
 ausgewählten Modelle in einen Ordner. `F2` benennt den fokussierten Ordner im Ordnerbaum um, und
-Strg+Z (Cmd+Z unter macOS) macht das letzte Verschieben oder Umbenennen eines Ordners rückgängig
+Strg+Z (Cmd+Z unter macOS) macht das letzte Verschieben, Umbenennen eines Ordners oder „In den
+Papierkorb“ rückgängig
 (siehe [Modelle verschieben und Ordner verwalten](#modelle-verschieben-und-ordner-verwalten)).
 
 Screenreader sagen Modellkarten und Listenzeilen mit Namen und Auswahlstatus an und nennen die
@@ -2043,8 +2117,8 @@ Name; von Hand getippte Namen wie „lid“ oder „couvercle“ werden mit „d
   der Festplatte fehlt). Verschobene Dateien behalten Berechtigungen und Änderungszeit der
   Originaldatei.
 - **Rückgängig:** „Rückgängig“ im Hinweis oder Strg+Z (Cmd+Z unter macOS) nimmt das Verschieben
-  von Modellen, das Verschieben von Ordnern und das Umbenennen von Ordnern zurück, auch mehrere
-  Schritte hintereinander, solange die App läuft.
+  von Modellen, das Verschieben von Ordnern, das Umbenennen von Ordnern und „In den Papierkorb“
+  zurück, auch mehrere Schritte hintereinander, solange die App läuft.
 - **Ordner umbenennen:** Im Ordnerbaum einen Ordner per Rechtsklick auf „Umbenennen“ wählen oder
   `F2` drücken. Der Ordner wird auch auf der Festplatte umbenannt, seine Modelle wandern mit. Der
   Name darf weder „/“ noch „\“ enthalten. Beim Umbenennen oder Verschieben eines Ordners wandern
@@ -2240,6 +2314,16 @@ in der Aktionsleiste der Mehrfachauswahl (siehe
 Auswahlfeld und übernimmt die Wahl für alle ausgewählten Modelle. Vorhandene Tags bleiben
 unverändert.
 
+### Ersteller
+
+Jedes Modell hat einen **Ersteller** (Urheber oder Hersteller). Beim ersten Import wird er bei 3MF-Dateien aus dem Eintrag `Designer` übernommen; STL-, OBJ- und STEP-Dateien haben meist keinen. Du kannst ihn von Hand setzen oder ändern:
+
+- **Detailseite:** das Textfeld „Ersteller“ mit „Ersteller speichern“. Ein leeres Feld entfernt den Ersteller. Nicht gespeicherter Text zählt als ungespeicherte Änderung und fragt nach, bevor „Nächstes Modell“ ihn verwirft.
+- **Mehrere Modelle:** markieren und „Ersteller setzen“ im Menü „Mehr“ der Auswahlleiste oder im Rechtsklickmenü unter „Organisieren“ wählen. Der Text gilt für alle markierten Modelle; ein leerer Text entfernt bei allen den Ersteller.
+- **Bündelkarten:** „Ersteller setzen“ im Rechtsklickmenü einer Bündelkarte und „Ersteller für alle setzen …“ im Bündelfeld gelten für jedes Mitglied (bzw. für die ganze Auswahl, wenn die Karte markiert ist).
+
+Der Text wird beim Speichern bereinigt: Zeilenumbrüche und Steuerzeichen werden zu Leerzeichen, mehrfache Leerzeichen zusammengefasst und die Ränder entfernt; höchstens 200 Zeichen. Ein von Hand gesetzter (oder gelöschter) Wert wird nie überschrieben: „Metadaten neu einlesen“, ein erneutes Einlesen der Datei und eine wiederhergestellte Sicherung lassen ihn unberührt, und nur der erste Import einer Datei füllt das Feld aus der 3MF. Bereits aus Dateien gelesene Werte bleiben, wie sie sind, und das Suchfeld durchsucht den Ersteller weiterhin. In der Web-Version funktioniert dasselbe, solange Schreiben erlaubt ist. Den Filter **Ersteller** der Filterleiste beschreibt der Abschnitt [Katalog durchsuchen und organisieren](#katalog-durchsuchen-und-organisieren).
+
 ### Druckbett
 
 Mehrplatten-3MF werden bei vollständiger lesbarer Objektzuordnung **je Platte** geprüft.
@@ -2409,7 +2493,7 @@ Eine Datei mit einem Körper zeigt keine Liste.
 
 ### Weitere Begleitdatei-Formate
 
-Neben Bildern, PDF und Text kann ein Modell auch FreeCAD- (`.fcstd`), OpenSCAD- (`.scad`), DXF-, CSV-, Word- (`.docx`) und
+Neben Bildern, PDF und Text kann ein Modell auch FreeCAD- (`.fcstd`), Fusion- (`.f3d`), OpenSCAD- (`.scad`), DXF-, CSV-, Word- (`.docx`) und
 OpenDocument-Text-Dateien (`.odt`) als [Begleitdateien](#begleitdateien) behalten. Sie werden gespeichert und zurückgegeben, aber nie vom
 Programm geöffnet: Statt „Öffnen“ bietet die App „Im Dateimanager zeigen“ an.
 
@@ -2442,11 +2526,17 @@ aktiver Mehrfachauswahl öffnet auch die Taste Entf/Rücktaste direkt die Lösch
 
 Die Auswahlleiste ist immer sichtbar und wird nicht mehr vom Detailbereich verdeckt. Ihre Aktionen
 sind nach Zweck gruppiert („Auswahl“, „Bearbeiten“, „Ablegen“), selten genutzte stehen im Menü
-„Mehr“: „Lizenz setzen“, „Nicht gedruckt“, „Mit Datum umbenennen …“, „Druckdaten nachlesen“ und
+„Mehr“: „Lizenz setzen“, „Ersteller setzen“, „Nicht gedruckt“, „Mit Datum umbenennen …“, „Druckdaten nachlesen“ und
 „Aus Katalog entfernen“.
 „Verschieben …“ verschiebt die Auswahl in einen Ordner (siehe
 [Modelle verschieben und Ordner verwalten](#modelle-verschieben-und-ordner-verwalten)).
 Screenreader nennen die Anzahl der ausgewählten Modelle.
+
+Mehrere Bündel, auch gemischt mit Einzeldateien, verschiebst du in einem Schritt: Karten markieren, dann „Verschieben …“ in der Auswahlleiste, F6 oder „Verschieben nach …“ im Rechtsklickmenü einer markierten Bündelkarte (das Menü weist darauf hin, dass es für alle markierten Modelle gilt). Dateien, die sich nicht verschieben lassen (z. B. weil der Name im Ziel vergeben ist), bleiben liegen; die Meldung nennt beide Zahlen. Eine nicht markierte Bündelkarte verschiebt weiterhin nur ihre eigenen Mitglieder.
+
+„Zur Sammlung hinzufügen“, „Lizenz setzen“ und „Ersteller setzen“ funktionieren bei Bündelkarten ebenso: in der Auswahlleiste für markierte Karten und im Rechtsklickmenü einer Bündelkarte. Sie gelten für jede Datei des Bündels (die Sammlung enthält dann die einzelnen Dateien) oder, wenn die Karte markiert ist, für die ganze Auswahl.
+
+In der Listenansicht hat jeder Ordnerabschnitt in der Kopfzeile ein Kästchen („Alle in diesem Ordner markieren“). Es markiert alle Modelle dieses Abschnitts, nicht die der Unterordner; ein zweiter Klick hebt sie wieder auf, eine teilweise Auswahl zeigt das Kästchen halb gefüllt. Beim Markieren gibt es keine Zusatzfrage.
 
 ### Mit Datum umbenennen
 
@@ -2470,14 +2560,29 @@ Auswahl bittet der Dialog, weniger auszuwählen.
 Mit **Aus dem Katalog entfernen** im Modell-Kontextmenü oder **Aus Katalog entfernen** in der
 Auswahlleiste entfernst du Katalogeinträge. Die Bestätigung nennt das Modell oder die Anzahl der
 ausgewählten Modelle. Bestätige mit **Entfernen**. Die Dateien auf der Festplatte bleiben
-unverändert; die Modelle werden nicht in den Papierkorb verschoben.
+unverändert und werden nie verschoben. Die Einträge liegen 7 Tage im Papierkorb (ohne Dateikopie)
+und lassen sich mit **Rückgängig** in der Einblendung, mit **Wiederherstellen** oder **Alle
+wiederherstellen** zurückholen, samt Tags, Sammlungen, Druckprotokoll und Bündelzugehörigkeit. Im
+Papierkorb steht bei solchen Einträgen, dass die Datei weiter auf der Platte liegt; **Endgültig aus
+dem Katalog streichen** und das Abräumen nach 7 Tagen entfernen nur den Katalogeintrag, nie die
+Datei. Auch das erneute Hinzufügen derselben Datei stellt den Eintrag wieder her.
 
 Klicke mit der rechten Maustaste auf einen Ordner und wähle **Aus dem Katalog entfernen**, um ihn
 und seinen Katalog-Unterbaum zu entfernen. Die Bestätigung zeigt den Ordnernamen, die Anzahl der
 Unterordner (ohne den gewählten Ordner) und die Anzahl der Modelle im gesamten Unterbaum (ohne
-Papierkorb-Einträge). Dabei verschwinden auch deren Tag-Zuordnungen und Einträge im Druckprotokoll.
-Ordner und Dateien auf der Festplatte bleiben unverändert und können später wieder importiert
-werden. Vorhandene Papierkorb-Einträge bleiben erhalten.
+Papierkorb-Einträge). Die Modelle gehen wie oben in den Papierkorb („Rückgängig“ bringt den Ordner
+mit ihnen zurück). Ordner und Dateien auf der Festplatte bleiben unverändert. Vorhandene
+Papierkorb-Einträge bleiben erhalten. Auf dem Webserver ist das Ordner-Entfernen endgültig, ebenso
+„Katalog zurücksetzen“.
+
+Nach den 7 Tagen (oder „Endgültig streichen“) ist der Eintrag weg: Tags, Sammlungen und
+Druckprotokoll der entfernten Modelle gehen dann verloren. Als Sicherheitsnetz sichert die Desktop-App den ganzen Katalog automatisch,
+bevor sie 20 oder mehr Modelle auf einmal entfernt (Modelle, eine Auswahl oder einen Ordner).
+Danach nennt ein Hinweis die Sicherungsdatei; sie liegt im Ordner `update-backups` neben der
+Katalog-Datenbank, die neuesten drei dieser Sicherungen bleiben erhalten. Einspielen unter
+Einstellungen → Wartung mit „Katalog aus Sicherung wiederherstellen …“. Kann die Sicherung nicht
+geschrieben werden (kein Platz, keine Rechte), wird nichts entfernt, und eine Meldung nennt den
+Grund.
 
 ![Ordner aus dem Katalog entfernen](bilder/31-aus-katalog-entfernen.png)
 
@@ -2535,6 +2640,8 @@ Modelle:
 
 Per Rechtsklick auf eine Sammlung in der Seitenleiste erreichst du "Umbenennen" und "Löschen".
 Zieh Modelle auf eine Sammlung, um sie hinzuzufügen. Der Zurück-Knopf verlässt die Sammlungsgalerie.
+
+In der Detailansicht eines Modells nennt die Zeile „Sammlungen“ die Sammlungen, in denen es liegt. Ein Klick auf einen Namen öffnet die Sammlung. Die Zeile dient nur zur Ansicht (hier wird nichts entfernt) und fehlt, wenn das Modell in keiner Sammlung liegt.
 
 ## Werkzeuge in der Seitenleiste
 
@@ -2828,6 +2935,15 @@ lassen sich in dieser Zeit wiederherstellen:
 
 Über "Papierkorb leeren" oben rechts entfernst du alle enthaltenen Modelle sofort und endgültig.
 
+Versehentlich gelöscht? Direkt nach „In den Papierkorb“ (ein Modell, eine Auswahl oder ein ganzer
+Ordner) bietet der Hinweis unten 15 Sekunden lang „Rückgängig“ an, und Strg+Z (Cmd+Z unter macOS)
+tut danach dasselbe: Genau diese Modelle kommen in ihre Ordner zurück, mit Tags, Sammlungen,
+Bündel, Druckprotokoll und Begleitdateien. Ist der alte Name inzwischen vergeben, holt die
+Desktop-App das Modell als „Name (wiederhergestellt)“ zurück und sagt das dazu; in der
+Weboberfläche bleibt es im Papierkorb. Ein Modell, das nicht zurückkommen kann, bleibt im
+Papierkorb, und der Hinweis nennt den Grund. In der Desktop-App holt „Alle wiederherstellen“
+neben „Papierkorb leeren“ alles auf einmal aus dem Papierkorb zurück.
+
 Hier erscheinen auch Modelle eines Ordners, den du mit „In den Papierkorb legen …“ gelöscht hast,
 und Modelle, die der Abgleich entfernt hat. Stellst du ein Modell wieder her, legt die App seinen
 Ordner neu an, falls es ihn nicht mehr gibt; so lassen sich Modelle eines gelöschten Ordners
@@ -2854,17 +2970,24 @@ Der Bereich „Thingiverse“ ist ein Zusatz, um Modelle bei Thingiverse zu find
 
 ## Einstellungen
 
-Über das Zahnrad-Symbol unten in der Navigationsleiste öffnest du die Einstellungen im rechten
-Bereich neben deinen Modellen und Ordnern. Sie sind in
-fünf Reiter aufgeteilt, in dieser Reihenfolge: **Allgemein**, **Katalog**, **Slicer & Dienste**, **Wartung** und **Info**.
-Die Browserversion hat keinen Reiter „Slicer & Dienste“. In der Container-Version steht dort „Lokale Slicer und Dateiübergabe sind im
-Container nicht verfügbar.“, dazu nur Drucker und Thingiverse. Jeder Reiter ist in Abschnitte mit Überschrift gegliedert.
+Über das Zahnrad-Symbol unten in der Navigationsleiste öffnest du die Einstellungen. Links steht die Übersicht, rechts der Inhalt eines
+Abschnitts. Die Übersicht hat fünf Gruppen in dieser Reihenfolge: **Allgemein**, **Katalog**, **Slicer & Dienste**, **Wartung** und **Info**;
+unter jeder Gruppe lässt sich jeder Abschnitt sofort anwählen. Die Browserversion hat keine Gruppe „Slicer & Dienste“. In der Container-Version steht dort „Lokale Slicer und Dateiübergabe sind im
+Container nicht verfügbar.“, dazu nur Drucker und Thingiverse. Die Suche über der Übersicht filtert die Liste, ein Punkt hinter einem Abschnitt kennzeichnet eine
+Einstellung, die seit dem Öffnen geändert wurde, und „Alle zurücksetzen“ unten setzt weiterhin alles zurück.
+Nicht gespeicherte Thingiverse-Schlüsselentwürfe bleiben beim Abschnittswechsel erhalten, solange die Einstellungen geöffnet sind; beim Schließen werden sie verworfen.
 
-Nicht gespeicherte Thingiverse-Schlüsselentwürfe bleiben beim Reiterwechsel erhalten, solange die Einstellungen geöffnet sind; beim Schließen werden sie verworfen.
+Auf dem Desktop liegt das Fenster über der Anwendung (bis 960 px breit, sonst die freie Breite minus 48 px) und dunkelt den Hintergrund ab.
+Unter 720 px Fensterbreite und auf dem Telefon ist die Übersicht eine Liste; ein Abschnitt öffnet sich auf einer eigenen Ansicht mit dem Knopf „Zurück zur Übersicht“.
+In der Übersicht bewegen Pfeiltasten, Pos1 und Ende zwischen den Abschnitten, Enter öffnet einen. Pfade, zum Beispiel der Katalogordner, brechen um statt abgeschnitten zu werden und lassen sich markieren und kopieren.
 
-Die Breite des Bereichs richtet sich nach dem Fenster: Ab 1280 px Fensterbreite sitzt er angedockt neben dem Katalog (480 px), von 1000 bis 1279 px mit 440 px. Unter 1000 px legt er sich stattdessen über die Ansicht (480 px, höchstens die freie Breite minus 32 px; unter 600 px über die volle Breite). Auf der Detailseite und in den anderen Hauptansichten liegt er immer über der Ansicht, auch bei 1000–1279 px Fensterbreite mit 480 px (mit derselben Begrenzung auf die verfügbare Breite). Das Overlay bedeckt die volle Höhe der Anwendung, dunkelt den Hintergrund ab und lässt sich unabhängig scrollen. Passen die fünf Reiter nicht in eine Zeile, brechen sie in eine zweite um; alle Reiter bleiben sichtbar und mit den Pfeiltasten erreichbar. Pfade, zum Beispiel der Katalogordner, brechen um statt abgeschnitten zu werden und lassen sich markieren und kopieren.
+Im Browser sind die Einstellungen eine eigene Seite statt eines Dialogs, mit der Adresse `#einstellungen` oder `#einstellungen/<Abschnitt>`, zum Beispiel
+`#einstellungen/quellordner`. Die Namen sind: `aussehen`, `sprache`, `bedienung`, `druckverfahren`, `drucker`, `programm`,
+`speicherort`, `quellordner`, `import`, `abgleich`, `tags`, `druckdaten`, `weitergabe`, `slicer`, `slicer-meldungen`, `thingiverse`, `pruefen`, `sicherung`,
+`web-sicherung`, `zuruecksetzen`, `version`, `vorabversion`, `hilfe`, `appdaten`, `ueber`. Ein Name, den die Browserversion nicht hat, öffnet den ersten Abschnitt.
+„Fertig“ führt zurück in den Katalog; der Zurück-Knopf des Browsers tut dasselbe, und ein Abschnitt lässt sich als Lesezeichen speichern.
 
-| Reiter | Abschnitte |
+| Gruppe | Abschnitte |
 |---|---|
 | Allgemein | Darstellung, Sprache, Bedienung, Druckverfahren, Programmverhalten (Browser: Drucker) |
 | Katalog | Speicherort, Quellordner, Beim Import, Katalogordner abgleichen, Automatische Tags, Druckdaten (Browser: nur Automatische Tags und Druckdaten) |
@@ -2872,11 +2995,11 @@ Die Breite des Bereichs richtet sich nach dem Fenster: Ab 1280 px Fensterbreite 
 | Wartung | Katalog prüfen, Sichern und wiederherstellen, Katalog zurücksetzen (Browser: Katalog sichern) |
 | Info | Version und Updates, Vorab-Versionen, Hilfe und Fehlersuche, App-Daten und Protokolle, Über die App (Browser: nur Version und Über die App; Container: keine Vorab-Versionen) |
 
-Andere Stellen der App, die in die Einstellungen verweisen, springen gleich zum passenden Abschnitt: Der Reiter öffnet sich, die Seite
-scrollt zum Abschnitt und der Fokus landet auf dessen Überschrift. Mit dem Zahnrad geöffnet zeigt das Panel den in dieser Sitzung
-zuletzt benutzten Reiter (beim ersten Mal Allgemein), und jeder Reiter beginnt oben. Ist neben dem Katalog kein Platz, liegen die
-Einstellungen als Fenster über der Ansicht: Der Fokus bleibt darin, der Hintergrund ist nicht bedienbar, und Escape schließt zuerst eine
-Rückfrage und dann die Einstellungen. Beim Schließen kehrt der Fokus zum Zahnrad zurück.
+Andere Stellen der App, die in die Einstellungen verweisen, springen gleich zum passenden Abschnitt: Er wird in der Übersicht gewählt und der Fokus landet auf dessen Überschrift.
+
+Auf dem Desktop (und im Docker-Desktop) öffnen die Einstellungen in einem eigenen Fenster: Du kannst es verschieben, frei in der Größe ändern und neben dem Katalog offen lassen. Das Zahnrad öffnet es oder holt es nach vorn, wenn es schon offen ist. Änderungen wirken sofort, auch im Katalogfenster. Braucht ein Punkt in den Einstellungen etwas, das nur das Hauptfenster kann (Druckerdialog, Tastenhinweise, „Neuigkeiten“, die Katalog-Einrichtung, der Slicer-Eingang, die Katalogprüfung), kommt das Hauptfenster nach vorn und erledigt es. Hast du die Größe des Fensters geändert und schließt es, fragt das Programm „Fenstergröße beibehalten?“: „Ja, beibehalten“ öffnet das Fenster künftig in dieser Größe, „Nein, Standardgröße“ vergisst sie, „Nicht mehr fragen“ schaltet die Frage ab (nach „Ja“ wird die Größe dann immer gemerkt, nach „Nein“ nie). Escape schließt die Frage, ohne etwas zu ändern. Ändern kannst du das unter Einstellungen > Allgemein > Programmverhalten („Größe des Einstellungsfensters merken“: fragen, immer, nie; die Schaltfläche „Gemerkte Fenstergröße zurücksetzen“ stellt die Standardgröße wieder her). Ein maximiertes, im Vollbild stehendes oder minimiertes Fenster wird nicht gemerkt. Lässt sich das Fenster nicht öffnen, erscheinen die Einstellungen wie bisher als Fläche über dem Katalog. Beendest du das Programm, schließt auch das Einstellungsfenster. Die Browserversion zeigt die Einstellungen als Seite, wie oben beschrieben.
+Mit dem Zahnrad geöffnet zeigen die Einstellungen den in dieser Sitzung zuletzt benutzten Abschnitt (beim ersten Mal Darstellung). Als Fenster über der Anwendung
+bleibt der Fokus darin, der Hintergrund ist nicht bedienbar, und Escape schließt zuerst eine Rückfrage und dann die Einstellungen. Beim Schließen kehrt der Fokus zum Zahnrad zurück.
 
 ### Allgemein
 
@@ -2888,7 +3011,10 @@ Rückfrage und dann die Einstellungen. Beim Schließen kehrt der Fokus zum Zahnr
   ob Katalog und Detailseite standardmäßig das hinterlegte Vorschaubild
   oder die gerenderte 3D-Ansicht zeigen. Fehlende Schnappschüsse werden automatisch im Hintergrund
   nachgerendert, eine Datei nach der anderen. Bei „Bild“ passiert das für Dateien ohne eigenes Bild
-  (z. B. STL, OBJ). Der „Detailbereich“ ist „Automatisch (erscheint beim Anklicken)“ oder „Immer sichtbar“.
+  (z. B. STL, OBJ). Die „Modellfarbe in der 3D-Ansicht“ ist „Farben der Datei“ (Standard), „Einheitlich grau“ oder
+  „Eigene Farbe“ (Palette oder Hex-Wert wie #d0603f). Sie gilt nur für die 3D-Ansicht und wirkt sofort auf eine
+  offene Ansicht; mehrfarbige oder bemalte Modelle erscheinen bei Grau oder eigener Farbe einfarbig. Gespeicherte
+  Vorschaubilder (Thumbnails) ändern sich dadurch nicht. Der „Detailbereich“ ist „Automatisch (erscheint beim Anklicken)“ oder „Immer sichtbar“.
 - **Sprache** — Deutsch, Englisch, Spanisch oder Französisch, sofort wirksam ohne Neustart.
 - **Bedienung** — der Schalter für Einzeltasten-Kürzel und der Knopf „Tastenkürzel und Tipps“ (die Browserversion hat nur den Knopf).
 - **Druckverfahren** — Filament, Resin oder Beides (siehe [Womit druckst du?](#womit-druckst-du)).
@@ -3256,7 +3382,7 @@ IBM Plex Mono verwendet.
 
 ### Webserver: Hinweise für Betreiber
 
-Den optionalen Webserver nur im Heimnetz oder VPN betreiben; keine Portweiterleitung und keinen öffentlichen Tunnel verwenden. Eigenen Hostnamen und für verschlüsselten Zugriff einen HTTPS-Proxy einsetzen. Hinter einem Proxy teilen sich Nutzer die Anmeldesperre, sofern Client-Adressen nicht korrekt weitergereicht werden. `KATALOG_TRUST_PROXY=1` nur hinter einem abschirmenden Proxy setzen, der `X-Forwarded-For` überschreibt oder ergänzt; direkter Zugriff auf den Server muss ausgeschlossen sein. Das erzeugte Erstpasswort bleibt im Protokoll: nach der ersten Anmeldung ändern und Protokollzugriff schützen. Modell-, Upload- und Konfigurationsordner dürfen nicht von nicht vertrauenswürdigen lokalen Benutzern beschrieben werden; Pfadprüfungen schützen nicht vor Hardlinks oder gleichzeitigem Austausch von Verzeichnissen. Siehe [SECURITY.md](../../SECURITY.md).
+Den optionalen Webserver nur im Heimnetz oder VPN betreiben; keine Portweiterleitung und keinen öffentlichen Tunnel verwenden. Eigenen Hostnamen und für verschlüsselten Zugriff einen HTTPS-Proxy einsetzen. Hinter einem Proxy teilen sich Nutzer die Anmeldesperre, sofern Client-Adressen nicht korrekt weitergereicht werden. `KATALOG_TRUST_PROXY=1` nur hinter einem abschirmenden Proxy setzen, der `X-Forwarded-For` überschreibt oder ergänzt; direkter Zugriff auf den Server muss ausgeschlossen sein. Ein vollständiges Beispiel (`KATALOG_TRUST_PROXY=1`, IP des Proxy-Containers in `KATALOG_TRUSTED_PROXIES`, `KATALOG_ALLOWED_HOSTS`, Header `Host` und `X-Forwarded-Proto`) und die Fehlersuche, wenn die Anmeldung an „Origin“ scheitert, stehen in [docker-web/README.md](../../docker-web/README.md#hinter-einem-reverse-proxy-mit-https-deutsch). Falsch geschriebene `KATALOG_*`-Variablen meldet der Start mit einer `WARNUNG:`-Zeile im Log. Das erzeugte Erstpasswort steht nicht im Protokoll, sondern in `web-initial-password.txt` neben der Passwortdatei (nur für den Besitzer lesbar); nach der ersten Anmeldung ändern, die Datei wird dann entfernt. Die Anmeldesperre ist ein bewusster Kompromiss: Fehlversuche werden je Client-Adresse und zusätzlich über alle Clients gezählt (100 pro Minute); wer die Anmeldeseite erreicht, kann deshalb alle, auch den Besitzer, jeweils eine Minute lang am Anmelden hindern, ohne etwas zu erfahren. Darum gehört der Server ins Heimnetz oder VPN, und hinter einem Proxy muss `KATALOG_TRUST_PROXY=1` korrekt gesetzt sein, sonst zählen alle Nutzer als die eine Adresse des Proxys. Modell-, Upload- und Konfigurationsordner dürfen nicht von nicht vertrauenswürdigen lokalen Benutzern beschrieben werden; Pfadprüfungen schützen nicht vor Hardlinks oder gleichzeitigem Austausch von Verzeichnissen. Siehe [SECURITY.md](../../SECURITY.md).
 
 ### Katalog-Instanzsperre
 

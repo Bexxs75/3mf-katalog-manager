@@ -6,10 +6,35 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::address::{base_url, resolve_within, AddressPolicy};
+use super::address::{base_url, resolve_within, AddressPolicy, LookupGate};
 use super::api_key::ApiKey;
 use super::sync::unix_now;
 use super::{ConnectionInfo, JobOutcome, LinkError, PrinterLink, RemoteJob};
+
+/// Helper threads of printer requests that exist at once. A request on a dead printer ends at its own
+/// time limit, so the cap only bites when many requests pile up; beyond it a request fails as
+/// "busy" instead of starting another thread.
+const MAX_FETCH_THREADS: usize = 16;
+static FETCH_THREADS: LookupGate = LookupGate::new(MAX_FETCH_THREADS);
+
+/// Runs `job` on its own thread and waits at most `timeout` for it. The slot stays with the thread
+/// until the job is over, also when the caller already gave up waiting.
+fn helper_thread<T: Send + 'static>(
+    gate: &'static LookupGate,
+    timeout: Duration,
+    job: impl FnOnce() -> Result<T, LinkError> + Send + 'static,
+) -> Result<T, LinkError> {
+    let slot = gate.enter().ok_or(LinkError::ServerBusy)?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("printer-fetch".into())
+        .spawn(move || {
+            let _slot = slot;
+            let _ = tx.send(job());
+        })
+        .map_err(|_| LinkError::ServerBusy)?;
+    rx.recv_timeout(timeout).unwrap_or(Err(LinkError::Timeout))
+}
 
 fn bad(msg: &str) -> LinkError {
     LinkError::BadResponse(msg.to_string())
@@ -178,6 +203,9 @@ const MAX_COLLECTED_JOBS: usize = 1000;
 /// Moonraker filters `since` by the job start; a print that started before
 /// `since` and ended after it would otherwise be missing.
 pub const LOOKBACK_S: f64 = 2.0 * 24.0 * 3600.0;
+/// A print that started before the lookback window is still taken over (see `spanning_job`) if it
+/// started at most this long before the window: an upper bound for absurd start times.
+pub const MAX_PRINT_SPAN_S: f64 = 30.0 * 24.0 * 3600.0;
 /// Smaller clock differences are ignored: the HTTP `Date` header only has whole
 /// seconds, and a few minutes of drift don't matter for finished prints.
 pub const CLOCK_TOLERANCE_S: f64 = 300.0;
@@ -333,11 +361,9 @@ impl MoonrakerLink {
         let client = self.client.clone();
         let api_key = self.api_key.clone();
         let timeout = self.request_limit(own_timeout)?;
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(Self::fetch_bytes(&client, url, limit, timeout, api_key.as_ref()));
-        });
-        rx.recv_timeout(timeout).unwrap_or(Err(LinkError::Timeout))
+        helper_thread(&FETCH_THREADS, timeout, move || {
+            Self::fetch_bytes(&client, url, limit, timeout, api_key.as_ref())
+        })
     }
 
     /// Network part of `get_bytes` on the helper thread: reads in chunks with its own time limit check.
@@ -520,6 +546,30 @@ impl MoonrakerLink {
     }
 }
 
+impl MoonrakerLink {
+    /// The one print that started before `query_since` (printer time) and may still end after the
+    /// cursor: a printer prints one job at a time, so it is the newest job started before the
+    /// window. A long print (over `LOOKBACK_S`) is otherwise never found, because Moonraker
+    /// filters `since` by the start. A running print or one older than `MAX_PRINT_SPAN_S` before
+    /// the window yields `None`; the caller filters by end time.
+    fn spanning_job(&self, base: &str, query_since: f64) -> Result<Option<RemoteJob>, LinkError> {
+        if query_since <= 0.0 {
+            return Ok(None);
+        }
+        let f = self.fetch(
+            url(base, &format!("/server/history/list?before={query_since}&order=desc&limit=1&start=0"))?,
+            MAX_JSON_BYTES,
+            self.page_timeout,
+        )?;
+        let v: Value = serde_json::from_slice(&f.body).map_err(|e| bad(&e.to_string()))?;
+        check_page_len(&v)?;
+        let first = v.pointer("/result/jobs").and_then(Value::as_array).and_then(|a| a.first());
+        Ok(first
+            .filter(|j| j.get("start_time").and_then(Value::as_f64).is_some_and(|s| s < query_since && s >= query_since - MAX_PRINT_SPAN_S))
+            .and_then(parse_job))
+    }
+}
+
 impl PrinterLink for MoonrakerLink {
     fn test(&self) -> Result<ConnectionInfo, LinkError> {
         let mut last = LinkError::Unreachable;
@@ -551,7 +601,13 @@ impl PrinterLink for MoonrakerLink {
         // the query and shift the answers back into local time.
         let offset = info.clock_offset_s;
         let query_since = (since + offset - LOOKBACK_S).max(0.0);
-        let jobs = self.read_pages(base, &format!("since={query_since}&order=asc"))?;
+        let mut jobs = self.read_pages(base, &format!("since={query_since}&order=asc"))?;
+        // A failing probe fails the pass: the cursor must not move past a long print we could not look for.
+        if let Some(long) = self.spanning_job(base, query_since)? {
+            if !jobs.iter().any(|j| j.remote_id == long.remote_id) {
+                jobs.push(long);
+            }
+        }
         Ok(jobs
             .into_iter()
             .filter_map(|mut j| {
@@ -914,6 +970,32 @@ mod parse_tests {
 
 #[cfg(test)]
 mod client_tests {
+    #[test]
+    fn helper_threads_are_capped_and_the_slot_returns_when_the_job_ends() {
+        use std::sync::Mutex;
+        static GATE: LookupGate = LookupGate::new(1);
+        let (release, wait) = mpsc::channel::<()>();
+        let held = std::sync::Arc::new(Mutex::new(wait));
+        // The first job hangs: the caller times out but the job still holds the only slot.
+        let r: Result<u8, LinkError> = helper_thread(&GATE, Duration::from_millis(50), move || {
+            let _ = held.lock().unwrap().recv();
+            Ok(1)
+        });
+        assert_eq!(r, Err(LinkError::Timeout));
+        // No slot left: the next request fails at once without starting a thread.
+        let t = Instant::now();
+        assert_eq!(helper_thread(&GATE, Duration::from_secs(5), || Ok(2u8)), Err(LinkError::ServerBusy));
+        assert!(t.elapsed() < Duration::from_millis(500));
+        drop(release);
+        let end = Instant::now() + Duration::from_secs(5);
+        loop {
+            match helper_thread(&GATE, Duration::from_secs(5), || Ok(3u8)) {
+                Ok(v) => { assert_eq!(v, 3); break; }
+                Err(LinkError::ServerBusy) if Instant::now() < end => std::thread::sleep(Duration::from_millis(10)),
+                Err(e) => panic!("{e:?}"),
+            }
+        }
+    }
     use super::*;
     use crate::printer_link::address::AddressPolicy;
     use crate::printer_link::fake_moonraker::qidi_smart3;
@@ -1160,6 +1242,94 @@ mod client_tests {
         let expected_since = 1_788_970_000.0 - LOOKBACK_S;
         assert!(query.contains(&format!("since={expected_since}")), "{query}");
         assert!(query.contains("order=asc") && query.contains("limit=50") && query.contains("start=0"));
+    }
+
+    /// Fake history that filters like Moonraker: `since`/`before` by the job start, `order`, `limit`, `start`.
+    /// Jobs are (job_id, start, end, status); the running one has end 0.
+    fn timed_history(jobs: &'static [(&'static str, f64, f64, &'static str)]) -> FakeServer {
+        FakeServer::start(move |target| {
+            if !target.starts_with("/server/history/list") {
+                return Some((200, fixture_bytes("server_info_v0_8_0_209.json")));
+            }
+            let param = |k: &str| target.split(&format!("{k}=")).nth(1).map(|v| v.split('&').next().unwrap().to_string());
+            let since = param("since").map_or(0.0, |v| v.parse().unwrap());
+            let before = param("before").map_or(f64::MAX, |v| v.parse().unwrap());
+            let limit: usize = param("limit").map_or(50, |v| v.parse().unwrap());
+            let skip: usize = param("start").map_or(0, |v| v.parse().unwrap());
+            let mut hit: Vec<_> = jobs.iter().filter(|j| j.1 >= since && j.1 < before).collect();
+            hit.sort_by(|a, b| a.1.total_cmp(&b.1));
+            if param("order").as_deref() == Some("desc") {
+                hit.reverse();
+            }
+            let count = hit.len();
+            let page: Vec<String> = hit
+                .into_iter()
+                .skip(skip)
+                .take(limit)
+                .map(|(id, st, en, status)| format!(r#"{{"job_id": "{id}", "start_time": {st}, "end_time": {en}, "filament_used": 100.0, "filename": "a.gcode", "metadata": {{}}, "print_duration": 1.0, "status": "{status}"}}"#))
+                .collect();
+            Some((200, format!(r#"{{"result": {{"count": {count}, "jobs": [{}]}}}}"#, page.join(",")).into_bytes()))
+        })
+    }
+
+    const H: f64 = 3600.0;
+    const T: f64 = 1_800_000_000.0;
+
+    #[test]
+    fn a_print_longer_than_the_lookback_is_taken_after_it_ended() {
+        // Started 60 h before the connection (T), ended 2 h after it; a short one followed.
+        static JOBS: [(&str, f64, f64, &str); 3] = [
+            ("old", T - 200.0 * H, T - 190.0 * H, "completed"),
+            ("long", T - 60.0 * H, T + 2.0 * H, "completed"),
+            ("short", T + 3.0 * H, T + 4.0 * H, "completed"),
+        ];
+        let server = timed_history(&JOBS);
+        let link = MoonrakerLink::new(&server.address(), AddressPolicy::TEST);
+        let info = link.test().unwrap();
+        let jobs = link.jobs_ended_since(&info, T).unwrap();
+        let mut ids: Vec<_> = jobs.iter().map(|j| j.remote_id.clone()).collect();
+        ids.sort();
+        assert_eq!(ids, vec![format!("long@{}", (T - 60.0 * H) as u64), format!("short@{}", (T + 3.0 * H) as u64)]);
+        // the cursor then sits after the long print: it is not delivered a second time
+        let again = link.jobs_ended_since(&info, T + 4.0 * H - 0.001).unwrap();
+        assert_eq!(again.len(), 1, "only the print ending at the cursor (tie) is offered again");
+    }
+
+    #[test]
+    fn a_short_print_needs_no_extra_job_and_a_running_long_print_is_skipped() {
+        static SHORT: [(&str, f64, f64, &str); 1] = [("short", T + 1.0 * H, T + 2.0 * H, "completed")];
+        let server = timed_history(&SHORT);
+        let link = MoonrakerLink::new(&server.address(), AddressPolicy::TEST);
+        let info = link.test().unwrap();
+        assert_eq!(link.jobs_ended_since(&info, T).unwrap().len(), 1);
+
+        static RUNNING: [(&str, f64, f64, &str); 1] = [("long", T - 60.0 * H, 0.0, "in_progress")];
+        let server = timed_history(&RUNNING);
+        let link = MoonrakerLink::new(&server.address(), AddressPolicy::TEST);
+        let info = link.test().unwrap();
+        assert!(link.jobs_ended_since(&info, T).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_job_that_ended_before_the_cursor_is_not_offered_and_the_span_has_an_upper_bound() {
+        // Ended before the connection: not new, however the probe finds it.
+        static BEFORE: [(&str, f64, f64, &str); 1] = [("done", T - 60.0 * H, T - 1.0 * H, "completed")];
+        let server = timed_history(&BEFORE);
+        let link = MoonrakerLink::new(&server.address(), AddressPolicy::TEST);
+        let info = link.test().unwrap();
+        assert!(link.jobs_ended_since(&info, T).unwrap().is_empty());
+        // Started more than 30 days before the window: ignored.
+        static TOO_LONG: [(&str, f64, f64, &str); 1] = [("endless", T - 2.0 * H - LOOKBACK_S - MAX_PRINT_SPAN_S, T + H, "completed")];
+        let server = timed_history(&TOO_LONG);
+        let link = MoonrakerLink::new(&server.address(), AddressPolicy::TEST);
+        let info = link.test().unwrap();
+        assert!(link.jobs_ended_since(&info, T).unwrap().is_empty());
+        // Just inside the bound: taken.
+        static EDGE: [(&str, f64, f64, &str); 1] = [("edge", T - LOOKBACK_S - MAX_PRINT_SPAN_S + H, T + H, "completed")];
+        let server = timed_history(&EDGE);
+        let link = MoonrakerLink::new(&server.address(), AddressPolicy::TEST);
+        let info = link.test().unwrap();
+        assert_eq!(link.jobs_ended_since(&info, T).unwrap().len(), 1);
     }
 
     #[test]

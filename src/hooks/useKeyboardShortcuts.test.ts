@@ -333,3 +333,15 @@ it('separates catalog removal, trash, rename and move shortcuts', () => {
   fireEvent.keyDown(window, { key: 'F2' }); fireEvent.keyDown(window, { key: 'F6' });
   expect(onRenameSelection).toHaveBeenCalledOnce(); expect(onMoveSelection).toHaveBeenCalledOnce();
 });
+
+it('moves and renames from a focused tick box or button, but not from a text field', () => {
+  const onRenameSelection = vi.fn(), onMoveSelection = vi.fn();
+  setup({ onRenameSelection, onMoveSelection });
+  const box = document.createElement('input'); box.type = 'checkbox'; document.body.append(box); box.focus();
+  fireEvent.keyDown(box, { key: 'F6' }); fireEvent.keyDown(box, { key: 'F2' });
+  expect(onMoveSelection).toHaveBeenCalledOnce(); expect(onRenameSelection).toHaveBeenCalledOnce();
+  const field = document.createElement('input'); field.type = 'text'; document.body.append(field); field.focus();
+  fireEvent.keyDown(field, { key: 'F6' }); fireEvent.keyDown(field, { key: 'F2' });
+  expect(onMoveSelection).toHaveBeenCalledOnce(); expect(onRenameSelection).toHaveBeenCalledOnce();
+  box.remove(); field.remove();
+});

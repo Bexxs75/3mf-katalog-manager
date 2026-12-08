@@ -4,6 +4,7 @@ use crate::{obj, stl, threemf, tagging::{self, TaggingContext}};
 use crate::db::models::{FileType, MaterialRecord};
 use crate::read::to_dto;
 use std::collections::BTreeMap;
+use rusqlite::OptionalExtension;
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportResultDto {
@@ -313,6 +314,15 @@ fn print_info_record(info: Option<&threemf::print_info::PrintInfo>) -> Option<cr
     info.map(|info| crate::db::models::PrintInfoRecord::from_print_info(info, chrono::Utc::now().to_rfc3339()))
 }
 
+/// Web import defaults and the largest values the server accepts (`KATALOG_IMPORT_MAX_*`).
+/// Measured with the release build of `read_web_model`: about 70 MB of peak RAM per million
+/// triangles (5.7 M triangles: 383 MB, 4.1 s). Imports run one job at a time, so the peak
+/// is roughly one parser; the absolute caps stay far below the parser's own 40 M / 60 M.
+pub const WEB_DEFAULT_MAX_VERTICES: usize = 6_000_000;
+pub const WEB_DEFAULT_MAX_TRIANGLES: usize = 8_000_000;
+pub const WEB_ABSOLUTE_MAX_VERTICES: usize = 15_000_000;
+pub const WEB_ABSOLUTE_MAX_TRIANGLES: usize = 20_000_000;
+
 /// Explicit web budgets; desktop parser defaults are unaffected.
 #[derive(Debug, Clone, Copy)]
 pub struct WebImportLimits {
@@ -329,8 +339,14 @@ pub struct WebImportLimits {
 impl Default for WebImportLimits {
     fn default() -> Self {
         Self { max_file_bytes: 1024 * 1024 * 1024, max_mesh_file_bytes: 512 * 1024 * 1024,
-            max_unpacked_bytes: 1024 * 1024 * 1024, max_vertices: 2_000_000, max_triangles: 3_000_000 }
+            max_unpacked_bytes: 1024 * 1024 * 1024, max_vertices: WEB_DEFAULT_MAX_VERTICES, max_triangles: WEB_DEFAULT_MAX_TRIANGLES }
     }
+}
+
+/// The stable reason kind is all the client gets; the parser's own message goes to the log so a
+/// rejected upload can still be diagnosed.
+fn log_web_parse_failure(name: &str, error: &dyn std::fmt::Display) {
+    log::warn!(target: "import", "could not read \"{name}\": {error}");
 }
 
 /// Parse only the supplied descriptor. `path` is a logical DB path, never opened.
@@ -391,7 +407,13 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
         slice_info_json,
     ) = match extension.as_deref() {
         Some("3mf") => {
-            let doc = threemf::parse_web_reader(&mut file, WebImportLimits { max_unpacked_bytes: limits.max_unpacked_bytes.min(1024 * 1024 * 1024), ..limits }).map_err(|_| "invalid")?;
+            let doc = threemf::parse_web_reader(&mut file, WebImportLimits { max_unpacked_bytes: limits.max_unpacked_bytes.min(1024 * 1024 * 1024), ..limits }).map_err(|e| {
+                log_web_parse_failure(name, &e);
+                match e {
+                    threemf::error::ThreeMfError::ResourceLimitExceeded(_) | threemf::error::ThreeMfError::EntryTooLarge { .. } | threemf::error::ThreeMfError::MaxDepthExceeded => "resource_limit",
+                    _ => "invalid",
+                }
+            })?;
             plate_dimensions_json = doc.plate_dimensions.as_ref().and_then(|p| serde_json::to_string(p).ok());
             tagging_extent_mm = doc.tagging_extent_mm;
             print_info = print_info_record(doc.print_info.as_ref());
@@ -414,7 +436,10 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
             )
         }
         Some("stl") => {
-            let doc = stl::parse_stl_bytes_limited(&bytes, limits.max_vertices, limits.max_triangles).map_err(|_| "invalid")?;
+            let doc = stl::parse_stl_bytes_limited(&bytes, limits.max_vertices, limits.max_triangles).map_err(|e| {
+                log_web_parse_failure(name, &e);
+                if matches!(e, stl::StlError::TooLarge) { "resource_limit" } else { "invalid" }
+            })?;
             (
                 FileType::Stl,
                 doc.dimensions_mm,
@@ -442,7 +467,10 @@ pub fn read_web_model(mut file: std::fs::File, path: &Path, name: &str, limits: 
             )
         }
         Some("obj") => {
-            let doc = obj::parse_obj_bytes_limited(&bytes, limits.max_vertices, Some(limits.max_triangles as u64)).map_err(|_| "invalid")?;
+            let doc = obj::parse_obj_bytes_limited(&bytes, limits.max_vertices, Some(limits.max_triangles as u64)).map_err(|e| {
+                log_web_parse_failure(name, &e);
+                if matches!(e, obj::ObjError::TooLarge) { "resource_limit" } else { "invalid" }
+            })?;
             (
                 FileType::Obj,
                 doc.dimensions_mm,
@@ -848,6 +876,55 @@ fn store_transaction_controlled(
             if !valid { return Err(CmdError::expected("targetMissing")); }
         }
         for item in pending {
+            // A model that was only removed from the catalog (no trash copy, its file stayed on disk)
+            // and is added again comes back with everything it had instead of counting as a duplicate.
+            // Only for the same content, proven by two present, equal hashes: a row without a hash (an old
+            // catalog or backup) or a file that could not be hashed stays a path duplicate as before.
+            let removed_row: Option<i64> = tx.query_row(
+                "SELECT id FROM files WHERE path = ?1 AND deleted_at IS NOT NULL AND trash_path IS NULL
+                 AND content_hash = ?2",
+                rusqlite::params![&item.new_file.path, &item.new_file.content_hash], |row| row.get(0)).optional().map_err(database_error)?;
+            if let Some(id) = removed_row {
+                control(&tx, "SAVEPOINT import_file").map_err(database_error)?;
+                let restored: Result<ModelFileDto, DbError> = (|| {
+                    db::restore_file(&tx, id, None)?;
+                    // A model that a folder removal took out of the catalog keeps a mark; it is only cleared once
+                    // its folder rows are back (rebuilt from the remembered root like a restore), or once the
+                    // caller named the folder explicitly or imported below a root of its own.
+                    let from_folder_removal: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM folder_trash_origin WHERE file_id = ?1)", [id], |r| r.get(0))?;
+                    let folder_id = if let Some(folder) = &options.fixed_folder { Some(folder.id) } else { match item.folder_root.as_deref().zip(item.path.parent()) {
+                        Some((root, dir)) => {
+                            let root_is_new = !db::folder_path_exists(&tx, root)?;
+                            let folder = db::ensure_folder_path(&tx, root, dir)?;
+                            if root_is_new { db::attach_folder_to_parent_by_path(&tx, root)?; }
+                            Some(folder)
+                        }
+                        None => None,
+                    }};
+                    if let Some(folder_id) = folder_id {
+                        tx.execute("UPDATE files SET folder_id = ?1 WHERE id = ?2", rusqlite::params![folder_id, id])?;
+                        tx.execute("DELETE FROM folder_trash_origin WHERE file_id = ?1", [id])?;
+                        crate::catalog_removal::clear_folder_removal_root(&tx, id)?;
+                    } else if from_folder_removal {
+                        crate::model_trash::rebuild_folders_after_removal(&tx, id, Path::new(&item.new_file.path))?;
+                    }
+                    let file = db::get_file(&tx, id)?.ok_or_else(|| DbError::Other("restored file missing".into()))?;
+                    let spools = db::list_filament_spools_with_images(&tx, options.fixed_folder.is_none())?;
+                    Ok(to_dto(file, &spools))
+                })();
+                match restored {
+                    Ok(dto) => {
+                        control(&tx, "RELEASE import_file").map_err(database_error)?;
+                        local.imported.push(dto);
+                    }
+                    Err(error) => {
+                        control(&tx, "ROLLBACK TO import_file; RELEASE import_file").map_err(database_error)?;
+                        if mode == ImportMode::Atomic || !file_statement_error(&error) { return Err(database_error(error)); }
+                        local.skip(item.path.to_string_lossy().into_owned(), SkipReason::Failed);
+                    }
+                }
+                continue;
+            }
             if tx.query_row("SELECT EXISTS(SELECT 1 FROM files WHERE path = ?1)", [&item.new_file.path], |row| row.get::<_, bool>(0)).map_err(database_error)? {
                 local.duplicate_count += 1;
                 // The row may be soft-deleted (still blocks the unique path); the live-only lookup then yields no name.
@@ -973,6 +1050,76 @@ mod web_reader_tests {
         for limits in [WebImportLimits { max_unpacked_bytes: 10, ..WebImportLimits::default() }, WebImportLimits { max_vertices: 2, ..WebImportLimits::default() }, WebImportLimits { max_triangles: 0, ..WebImportLimits::default() }] {
             assert!(read_web_model(fixture(&bytes), Path::new("x.3mf"), "x.3mf", limits).is_err());
         }
+    }
+    #[test]
+    fn web_reader_names_a_limit_but_not_a_broken_package() {
+        let package = |entries: &[(&str, &[u8])]| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for (name, data) in entries {
+                zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(data).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        let xml: &[u8] = br#"<model unit="millimeter"><resources><object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#;
+        let good = package(&[("3D/3dmodel.model", xml)]);
+        let limited = WebImportLimits { max_triangles: 0, ..WebImportLimits::default() };
+        assert_eq!(read_web_model(fixture(&good), Path::new("x.3mf"), "x.3mf", limited).err().as_deref(), Some("resource_limit"));
+        let broken = b"this is not a zip archive".to_vec();
+        assert_eq!(read_web_model(fixture(&broken), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).err().as_deref(), Some("invalid"));
+    }
+    /// 3MF with three vertices and `count` triangles (indexed, like a Bambu export).
+    fn many_triangle_3mf(count: usize) -> std::fs::File {
+        let mut xml = String::with_capacity(count * 36 + 400);
+        xml.push_str(r#"<model unit="millimeter"><resources><object id="1"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles>"#);
+        for _ in 0..count { xml.push_str(r#"<triangle v1="0" v2="1" v3="2"/>"#); }
+        xml.push_str(r#"</triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#);
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(xml.as_bytes()).unwrap();
+        fixture(&zip.finish().unwrap().into_inner())
+    }
+    /// 0.20.0: a model with 3.5 million triangles passes the web defaults (they were 3 million);
+    /// the old limit still rejects it, and a file above the new default is still named a limit.
+    #[test]
+    fn web_defaults_accept_3_5_million_triangles_and_still_reject_above_the_limit() {
+        let old = WebImportLimits { max_vertices: 2_000_000, max_triangles: 3_000_000, ..WebImportLimits::default() };
+        assert_eq!(read_web_model(many_triangle_3mf(3_500_000), Path::new("x.3mf"), "x.3mf", old).err().as_deref(), Some("resource_limit"), "Gegenprobe: die alte Grenze lehnt ab");
+        let accepted = read_web_model(many_triangle_3mf(3_500_000), Path::new("x.3mf"), "x.3mf", WebImportLimits::default());
+        assert!(accepted.is_ok(), "{:?}", accepted.err());
+        // Above the new default: a binary STL header with 8 000 001 triangles (sparse file, no memory).
+        let mut stl = fixture(&[0u8; 80]);
+        let over = WEB_DEFAULT_MAX_TRIANGLES as u32 + 1;
+        stl.write_all(&over.to_le_bytes()).unwrap();
+        stl.set_len(84 + 50 * u64::from(over)).unwrap();
+        assert_eq!(read_web_model(stl, Path::new("x.stl"), "x.stl", WebImportLimits::default()).err().as_deref(), Some("resource_limit"));
+    }
+    #[test]
+    fn web_reader_names_stl_and_nesting_limits_but_not_broken_geometry() {
+        let stl = b"solid x\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendsolid x\n";
+        let tight = WebImportLimits { max_triangles: 0, ..WebImportLimits::default() };
+        assert_eq!(read_web_model(fixture(stl), Path::new("x.stl"), "x.stl", tight).err().as_deref(), Some("resource_limit"));
+        let mut binary = vec![0u8; 80];
+        binary.extend_from_slice(&2u32.to_le_bytes());
+        binary.extend_from_slice(&[0u8; 100]);
+        let one = WebImportLimits { max_triangles: 1, ..WebImportLimits::default() };
+        assert_eq!(read_web_model(fixture(&binary), Path::new("x.stl"), "x.stl", one).err().as_deref(), Some("resource_limit"));
+        assert_eq!(read_web_model(fixture(b"solid x\nendsolid x\n"), Path::new("x.stl"), "x.stl", WebImportLimits::default()).err().as_deref(), Some("invalid"));
+
+        let package = |xml: String| {
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            zip.start_file("3D/3dmodel.model", zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+            zip.finish().unwrap().into_inner()
+        };
+        let wrap = |resources: String| format!(r#"<model unit="millimeter"><resources>{resources}</resources><build><item objectid="1"/></build></model>"#);
+        let mut deep = String::new();
+        for i in 1..=300 { deep.push_str(&format!(r#"<object id="{i}"><components><component objectid="{}"/></components></object>"#, i + 1)); }
+        deep.push_str(r#"<object id="301"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>"#);
+        let deep = package(wrap(deep));
+        assert_eq!(read_web_model(fixture(&deep), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).err().as_deref(), Some("resource_limit"));
+        let cycle = package(wrap(r#"<object id="1"><components><component objectid="2"/></components></object><object id="2"><components><component objectid="1"/></components></object>"#.into()));
+        assert_eq!(read_web_model(fixture(&cycle), Path::new("x.3mf"), "x.3mf", WebImportLimits::default()).err().as_deref(), Some("invalid"));
     }
 
 }

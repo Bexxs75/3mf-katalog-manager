@@ -16,6 +16,7 @@ import type { ModelFile, ModelImages } from '../types';
 import { useBundleText } from './BundleCardParts';
 import { Icon } from './Icon';
 import { LicenseEditor } from './LicenseEditor';
+import { CreatorEditor } from './CreatorEditor';
 import { TagInput } from './TagInput';
 
 /** What the bundle views (panel, detail page) can ask the app to do with a whole bundle. */
@@ -41,6 +42,7 @@ interface Props {
   onSetFavorite: (models: ModelFile[], favorite: boolean) => void;
   onAddTag: (models: ModelFile[], tag: string) => void;
   onSetLicense?: (ids: string[], license: string | null) => Promise<void>;
+  onSetCreator?: (ids: string[], creator: string | null) => Promise<void>;
   onQueue: (models: ModelFile[]) => void;
 }
 
@@ -70,7 +72,7 @@ function MemberThumb({ model, displayPreference, images }: { model: ModelFile; d
 }
 
 /** Panel of a bundle card: members, combined values and the actions that reach every member. */
-export function BundlePanel({ card, members, allTags, displayPreference, actions, onOpenMember, onSetPrinted, onSetFavorite, onAddTag, onSetLicense, onQueue }: Props) {
+export function BundlePanel({ card, members, allTags, displayPreference, actions, onOpenMember, onSetPrinted, onSetFavorite, onAddTag, onSetLicense, onSetCreator, onQueue }: Props) {
   const t = useT();
   const { density } = useUiDensity();
   const formatCount = useFormatCount();
@@ -90,6 +92,8 @@ export function BundlePanel({ card, members, allTags, displayPreference, actions
   const [status, setStatus] = useState('');
   const [tagOpen, setTagOpen] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const creatorButton = useRef<HTMLButtonElement>(null);
   const [variantId, setVariantId] = useState('');
   const tagButton = useRef<HTMLButtonElement>(null);
   const licenseButton = useRef<HTMLButtonElement>(null);
@@ -99,7 +103,7 @@ export function BundlePanel({ card, members, allTags, displayPreference, actions
   const queueAsk = actions.queueAskBundleId === bundle.id;
 
   // Another bundle's panel starts clean: no leftover message, no open editor.
-  useEffect(() => { setStatus(''); setTagOpen(false); setLicenseOpen(false); }, [bundle.id]);
+  useEffect(() => { setStatus(''); setTagOpen(false); setLicenseOpen(false); setCreatorOpen(false); }, [bundle.id]);
   // The question starts on the first variant that is not queued yet.
   useEffect(() => {
     if (!queueAsk) return;
@@ -232,8 +236,9 @@ export function BundlePanel({ card, members, allTags, displayPreference, actions
           <div className="flex flex-wrap gap-1.5 mt-2.5">
             <button type="button" className={BUTTON} onClick={togglePrinted}>{named(allPrinted ? 'bundleMarkAllNotPrinted' : 'bundleMarkAllPrinted')}</button>
             <button type="button" className={BUTTON} onClick={toggleFavorite}>{named(allFavorite ? 'bundleUnfavoriteAll' : 'bundleFavoriteAll')}</button>
-            <button ref={tagButton} type="button" className={BUTTON} aria-expanded={tagOpen} onClick={() => { setTagOpen(open => !open); setLicenseOpen(false); }}>{t('bundleApplyTag')}</button>
-            {onSetLicense && <button ref={licenseButton} type="button" className={BUTTON} aria-expanded={licenseOpen} onClick={() => { setLicenseOpen(open => !open); setTagOpen(false); }}>{t('bundleApplyLicense')}</button>}
+            <button ref={tagButton} type="button" className={BUTTON} aria-expanded={tagOpen} onClick={() => { setTagOpen(open => !open); setLicenseOpen(false); setCreatorOpen(false); }}>{t('bundleApplyTag')}</button>
+            {onSetLicense && <button ref={licenseButton} type="button" className={BUTTON} aria-expanded={licenseOpen} onClick={() => { setLicenseOpen(open => !open); setTagOpen(false); setCreatorOpen(false); }}>{t('bundleApplyLicense')}</button>}
+            {onSetCreator && <button ref={creatorButton} type="button" className={BUTTON} aria-expanded={creatorOpen} onClick={() => { setCreatorOpen(open => !open); setTagOpen(false); setLicenseOpen(false); }}>{t('bundleApplyCreator')}</button>}
             <button ref={queueButton} type="button" className={BUTTON} aria-expanded={queueAsk}
               onClick={() => actions.setQueueAskBundleId(queueAsk ? null : bundle.id)}>{t('bundleQueueOpen')}</button>
           </div>
@@ -257,6 +262,16 @@ export function BundlePanel({ card, members, allTags, displayPreference, actions
                 setStatus(t('bundleAppliedLicense').replace('{count}', String(count)));
                 setLicenseOpen(false);
                 licenseButton.current?.focus();
+              }} />
+            </div>
+          )}
+          {creatorOpen && onSetCreator && (
+            <div className="mt-2.5 px-2.5 border border-[var(--line)] rounded-md bg-[var(--panel-2)]" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setCreatorOpen(false); creatorButton.current?.focus(); } }}>
+              <CreatorEditor value={null} bulk onSave={async value => {
+                await onSetCreator(models.map(model => model.id), value);
+                setStatus(t('bundleAppliedCreator').replace('{count}', String(count)));
+                setCreatorOpen(false);
+                creatorButton.current?.focus();
               }} />
             </div>
           )}

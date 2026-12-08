@@ -479,15 +479,27 @@ fn desktop_trash_entries_stay_blocked_and_untouched() {
 
 #[test]
 fn an_active_row_of_a_trashed_model_blocks_the_delete() {
-    // The legacy state: the model was marked trashed without moving its companion.
+    // A trash entry with a trash path whose companion was not moved along stays protected.
     let mut f = standard();
-    f.ops.db.execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path=NULL WHERE id=1", []).unwrap();
+    f.ops.db.execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path='/elsewhere/Foo.3mf' WHERE id=1", []).unwrap();
     assert_eq!(f.ops.delete_file_permanently(1), Err(Error::HasCompanions));
     assert!(f.p("Foo_extras/pic.png").is_file());
     assert_eq!(count(&f, "companion_files"), 2);
+}
+
+#[test]
+fn a_catalog_only_removed_model_is_purged_rows_only_and_restores_untouched() {
+    // R200-03: "Remove from catalog" leaves no trash path; the companions stay active and on disk.
+    let mut f = standard();
+    f.ops.db.execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path=NULL WHERE id=1", []).unwrap();
     // Restoring it just flips the model back; the active rows are not ours to touch.
     f.ops.restore_file(1).unwrap();
     assert_eq!(crow(&f, 1).2, None);
+    f.ops.db.execute("UPDATE files SET deleted_at='2026-01-02T00:00:00Z', trash_path=NULL WHERE id=1", []).unwrap();
+    assert_eq!(f.ops.blocked_by_companions(1), Ok(false));
+    assert!(f.ops.delete_file_permanently(1).unwrap().kept_on_disk);
+    assert!(f.p("Foo_extras/pic.png").is_file(), "the files stay");
+    assert_eq!(count(&f, "companion_files"), 0);
 }
 
 #[test]

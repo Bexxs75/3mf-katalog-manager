@@ -121,14 +121,44 @@ impl AddressAllowlist {
     {
         // All host lookups together get one budget, so a hanging system resolver cannot hold the caller for long.
         let end = Instant::now() + ALLOWLIST_DNS_BUDGET;
-        Self::from_strings_with_resolver(entries, |host| lookup_ips(host, end.saturating_duration_since(Instant::now()).min(DNS_TIMEOUT)))
+        Self::from_strings_with_resolver(entries, |host| lookup_ips_in(&ALLOWLIST_LOOKUPS, host, end.saturating_duration_since(Instant::now()).min(DNS_TIMEOUT)))
     }
 
-    fn from_strings_with_resolver<I, S>(entries: I, mut resolver: impl FnMut(&str) -> Result<Vec<IpAddr>, LinkError>) -> Result<Self, LinkError>
+    /// Like `from_strings`, but a host name that does not resolve (or whose lookup has no time or
+    /// slot left) is skipped and returned instead of failing the whole list, so one printer that is
+    /// switched off or one slow resolver does not disable the feature for the other entries. A
+    /// skipped host permits nothing until the list is built again; malformed entries still fail.
+    pub fn from_strings_lenient<I, S>(entries: I) -> Result<(Self, Vec<String>), LinkError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
+        let end = Instant::now() + ALLOWLIST_DNS_BUDGET;
+        Self::build(
+            entries,
+            |host| lookup_ips_in(&ALLOWLIST_LOOKUPS, host, end.saturating_duration_since(Instant::now()).min(DNS_TIMEOUT)),
+            true,
+        )
+    }
+
+    fn from_strings_with_resolver<I, S>(entries: I, resolver: impl FnMut(&str) -> Result<Vec<IpAddr>, LinkError>) -> Result<Self, LinkError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        Self::build(entries, resolver, false).map(|(list, _)| list)
+    }
+
+    fn build<I, S>(
+        entries: I,
+        mut resolver: impl FnMut(&str) -> Result<Vec<IpAddr>, LinkError>,
+        skip_unresolved: bool,
+    ) -> Result<(Self, Vec<String>), LinkError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut skipped = Vec::new();
         let mut networks = Vec::new();
         for entry in entries {
             let entry = entry.as_ref().trim();
@@ -151,7 +181,15 @@ impl AddressAllowlist {
                     if !valid_allowlist_host(&host) || entry.starts_with('[') {
                         return Err(LinkError::AddressNotAllowed);
                     }
-                    resolver(&host)?
+                    match resolver(&host) {
+                        Ok(ips) if !ips.is_empty() => ips,
+                        Ok(_) | Err(LinkError::NameResolutionFailed | LinkError::Timeout) if skip_unresolved => {
+                            skipped.push(host);
+                            continue;
+                        }
+                        Ok(_) => return Err(LinkError::NameResolutionFailed),
+                        Err(error) => return Err(error),
+                    }
                 };
                 if ips.is_empty() {
                     return Err(LinkError::NameResolutionFailed);
@@ -161,7 +199,7 @@ impl AddressAllowlist {
                 }
             }
         }
-        Ok(Self { networks })
+        Ok((Self { networks }, skipped))
     }
 
     fn contains(&self, ip: IpAddr) -> bool {
@@ -186,16 +224,21 @@ const DNS_TIMEOUT: Duration = Duration::from_secs(5);
 const ALLOWLIST_DNS_BUDGET: Duration = Duration::from_secs(15);
 /// The system resolver cannot be interrupted, so a hanging lookup keeps its thread until it returns.
 /// At most this many such threads exist at once; further lookups fail fast instead of adding more.
-const MAX_LOOKUP_THREADS: usize = 8;
+///
+/// Names a client may type (connection test, a stored printer address) and the host names of the
+/// operator's own allowlist have separate pools: a client that sends names which never resolve
+/// can use up its own slots but cannot make the allowlist fail to resolve.
+const MAX_LOOKUP_THREADS: usize = 4;
 
-static LOOKUPS: LookupGate = LookupGate { running: AtomicUsize::new(0), max: MAX_LOOKUP_THREADS };
+static LOOKUPS: LookupGate = LookupGate::new(MAX_LOOKUP_THREADS);
+static ALLOWLIST_LOOKUPS: LookupGate = LookupGate::new(MAX_LOOKUP_THREADS);
 
-struct LookupGate {
+pub(super) struct LookupGate {
     running: AtomicUsize,
     max: usize,
 }
 
-struct LookupSlot<'a>(&'a LookupGate);
+pub(super) struct LookupSlot<'a>(&'a LookupGate);
 
 impl Drop for LookupSlot<'_> {
     fn drop(&mut self) {
@@ -204,7 +247,11 @@ impl Drop for LookupSlot<'_> {
 }
 
 impl LookupGate {
-    fn enter(&self) -> Option<LookupSlot<'_>> {
+    pub(super) const fn new(max: usize) -> Self {
+        Self { running: AtomicUsize::new(0), max }
+    }
+
+    pub(super) fn enter(&self) -> Option<LookupSlot<'_>> {
         // A compare-exchange loop: `fetch_update` is deprecated on newer toolchains (renamed `try_update`).
         let mut current = self.running.load(Ordering::SeqCst);
         loop {
@@ -252,7 +299,11 @@ fn system_lookup(host: &str) -> Result<Vec<IpAddr>, LinkError> {
 }
 
 fn lookup_ips(host: &str, limit: Duration) -> Result<Vec<IpAddr>, LinkError> {
-    bounded_lookup(&LOOKUPS, host, limit, system_lookup)
+    lookup_ips_in(&LOOKUPS, host, limit)
+}
+
+fn lookup_ips_in(gate: &'static LookupGate, host: &str, limit: Duration) -> Result<Vec<IpAddr>, LinkError> {
+    bounded_lookup(gate, host, limit, system_lookup)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -548,7 +599,7 @@ mod tests {
     #[test]
     fn blocked_lookup_times_out_and_frees_its_slot() {
         use std::sync::{mpsc, Mutex};
-        static GATE: LookupGate = LookupGate { running: AtomicUsize::new(0), max: 2 };
+        static GATE: LookupGate = LookupGate::new(2);
         let (release, wait) = mpsc::channel::<()>();
         let wait = Arc::new(Mutex::new(wait));
         let started = Instant::now();
@@ -587,6 +638,31 @@ mod tests {
         assert_eq!(
             AddressAllowlist::from_strings_with_resolver(["printer.local"], |_| Err(LinkError::NameResolutionFailed)),
             Err(LinkError::NameResolutionFailed)
+        );
+    }
+
+    #[test]
+    fn lenient_allowlist_skips_unresolved_hosts_and_keeps_the_rest() {
+        let (list, skipped) = AddressAllowlist::build(
+            ["192.168.1.0/24", "off.local", "slow.local", "empty.local", "on.local"],
+            |host| match host {
+                "off.local" => Err(LinkError::NameResolutionFailed),
+                "slow.local" => Err(LinkError::Timeout),
+                "empty.local" => Ok(vec![]),
+                _ => Ok(vec![ip("10.0.0.7")]),
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(skipped, ["off.local", "slow.local", "empty.local"]);
+        let p = AddressPolicy::HOME_NETWORK.with_allowlist(list);
+        assert!(is_allowed_ip(ip("192.168.1.5"), p.clone()));
+        assert!(is_allowed_ip(ip("10.0.0.7"), p.clone()));
+        assert!(!is_allowed_ip(ip("10.0.0.8"), p));
+        // Malformed entries are never skipped, even in the lenient mode.
+        assert_eq!(
+            AddressAllowlist::build(["bad host!"], |_| Ok(vec![ip("10.0.0.7")]), true).map(|_| ()),
+            Err(LinkError::AddressNotAllowed)
         );
     }
 

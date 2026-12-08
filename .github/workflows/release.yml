@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version without v, e.g. 0.15.0 or 0.15.0-1 (MSI needs a numeric pre-release; a pre-release also gets the NSIS installer)"
+        description: "Version without v, e.g. 0.15.0 or 0.15.0-1 (MSI needs a numeric pre-release)"
         required: true
         type: string
 
@@ -25,12 +25,12 @@ jobs:
       contents: read
       actions: read
     outputs:
-      # The NSIS installer is only built for pre-release versions (release
-      # candidates, e.g. 0.18.0-1) until it has proven itself; a stable version
-      # ships the MSI alone, exactly as before.
+      # The NSIS installer is built for every version: an installation made with it
+      # updates through its own updater key, so a stable release must not push an
+      # NSIS user onto the MSI (that leaves two installations side by side).
       nsis: ${{ steps.nsis.outputs.nsis }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # Passed through env instead of being pasted into the script, so the input
       # can never be interpreted as shell code.
       # A red or missing CI run on exactly this commit must stop the build: an
@@ -56,12 +56,9 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: python3 tools/release_assets.py check-release-texts "$VERSION"
-      - name: NSIS installer only for pre-release versions
+      - name: NSIS installer for every version
         id: nsis
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          case "$VERSION" in *-*) echo "nsis=true" >> "$GITHUB_OUTPUT";; *) echo "nsis=false" >> "$GITHUB_OUTPUT";; esac
+        run: echo "nsis=true" >> "$GITHUB_OUTPUT"
 
   windows-step:
     needs: verify
@@ -106,20 +103,20 @@ jobs:
       contents: write
     env:
       VERSION: ${{ inputs.version }}
-      # "--require-nsis" for a pre-release: the build must have produced the
+      # "--require-nsis" for every version: the build must have produced the
       # installer, otherwise the draft is not created.
       NSIS_FLAG: ${{ needs.verify.outputs.nsis == 'true' && '--require-nsis' || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
       # Only the final packages; the single-arch .app bundles of the STEP macOS
       # build are intermediate artifacts and not needed here.
       - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: 3mf-katalog-manager-*
           path: artifacts

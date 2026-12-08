@@ -100,6 +100,7 @@ fn every_allowed_type_is_accepted_with_matching_content() {
         ("a.md", TEXT, CompanionKind::Text),
         ("empty.txt", b"", CompanionKind::Text),
         ("a.FCStd", ZIP, CompanionKind::Other),
+        ("a.f3d", ZIP, CompanionKind::Other),
         ("a.docx", ZIP, CompanionKind::Other),
         ("a.odt", ZIP, CompanionKind::Other),
         ("a.scad", TEXT, CompanionKind::Other),

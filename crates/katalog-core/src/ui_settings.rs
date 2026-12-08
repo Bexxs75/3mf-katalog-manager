@@ -50,7 +50,8 @@ fn valid(key: &str, value: &str) -> bool {
         "density" => Some(&["compact", "comfort"]),
         "display-preference" => Some(&["thumbnail", "render"]),
         "detail-panel" => Some(&["auto", "pinned"]),
-        "single-key-shortcuts" | "dnd-tip-dismissed" => Some(&["true", "false"]),
+        "viewer-color-mode" => Some(&["file", "gray", "custom"]),
+        "single-key-shortcuts" | "dnd-tip-dismissed" | "include-subfolders" => Some(&["true", "false"]),
         "setup-seen" => Some(&["1"]),
         "bundle-collapse" => Some(&["on", "off"]),
         "filament-kind" => Some(&["filament", "resin"]),
@@ -69,6 +70,11 @@ fn valid(key: &str, value: &str) -> bool {
         "sidebar-width" | "detail-width" => value
             .parse::<f64>()
             .is_ok_and(|n| n.is_finite() && n > 0.0 && n <= 10000.0),
+        "viewer-custom-color" => {
+            value.len() == 7
+                && value.starts_with('#')
+                && value[1..].bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        }
         "collapsed-folders" | "sidebar-expanded" | "hidden-slicer-ids" => {
             serde_json::from_str::<Vec<String>>(value).is_ok()
         }
@@ -210,8 +216,45 @@ pub fn get_readonly(dir: &Path) -> Result<Settings, ErrorCode> {
     let _guard = LOCK.lock().map_err(|_| ErrorCode::UiSettingsUnavailable)?;
     Ok(read(dir, false).unwrap_or_default())
 }
+/// Who made the latest accepted change of a key, as `(clock, window)`; kept for the life of the process.
+/// The two windows order their changes with a logical clock; the backend refuses to let an older change
+/// overwrite a newer one, whatever order the writes arrive in, and hands the table to a new window.
+pub type Revisions = BTreeMap<String, (u64, String)>;
+static REVISIONS: Mutex<Revisions> = Mutex::new(BTreeMap::new());
+
+pub fn revisions() -> Revisions {
+    REVISIONS.lock().map(|r| r.clone()).unwrap_or_default()
+}
+
+/// The preferences and the table of clocks read together under the lock that `set_ordered` writes under, so a
+/// snapshot never pairs an old value with a newer clock.
+pub fn snapshot(dir: &Path) -> Result<(Settings, Revisions), ErrorCode> {
+    let _guard = LOCK.lock().map_err(|_| ErrorCode::UiSettingsUnavailable)?;
+    let settings = read(dir, true)?;
+    let table = REVISIONS.lock().map_err(|_| ErrorCode::UiSettingsUnavailable)?.clone();
+    Ok((settings, table))
+}
+
+/// `set` for a change that carries its clock: an older change (lower clock, or equal clock and lower window
+/// name) than the one stored is ignored and `false` is returned ("not applied"; the caller reads the current value).
+pub fn set_ordered(dir: &Path, key: String, value: Option<String>, revision: Option<(u64, String)>) -> Result<bool, ErrorCode> {
+    let Some(revision) = revision else { return set(dir, key, value).map(|()| true) };
+    // Check, write and record under one lock, so two racing writes cannot swap.
+    let _guard = LOCK.lock().map_err(|_| ErrorCode::UiSettingsUnavailable)?;
+    let mut table = REVISIONS.lock().map_err(|_| ErrorCode::UiSettingsUnavailable)?;
+    if table.get(&key).is_some_and(|stored| *stored > revision) {
+        return Ok(false);
+    }
+    set_locked(dir, key.clone(), value)?;
+    table.insert(key, revision);
+    Ok(true)
+}
+
 pub fn set(dir: &Path, key: String, value: Option<String>) -> Result<(), ErrorCode> {
     let _guard = LOCK.lock().map_err(|_| ErrorCode::UiSettingsUnavailable)?;
+    set_locked(dir, key, value)
+}
+fn set_locked(dir: &Path, key: String, value: Option<String>) -> Result<(), ErrorCode> {
     if !valid(&key, value.as_deref().unwrap_or("1")) && value.is_some() {
         return Err(ErrorCode::UiSettingsInvalid);
     }
@@ -295,6 +338,29 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).into(), (*v).into()))
             .collect()
+    }
+
+    #[test]
+    fn an_older_change_never_overwrites_a_newer_one_whatever_order_the_writes_arrive_in() {
+        let dir = dir("ui-ordered");
+        let key = || "3mf-katalog-theme".to_string();
+        let read = |d: &Path| get(d).unwrap().values.get("3mf-katalog-theme").cloned();
+        // Clock 2 is stored first, clock 1 arrives last (the reverse of their order).
+        set_ordered(&dir, key(), Some("dark".into()), Some((2, "settings".into()))).unwrap();
+        assert!(!set_ordered(&dir, key(), Some("light".into()), Some((1, "main".into()))).unwrap());
+        assert_eq!(read(&dir).as_deref(), Some("dark"));
+        let (settings, table) = snapshot(&dir).unwrap();
+        assert_eq!(settings.values.get("3mf-katalog-theme").map(String::as_str), Some("dark"));
+        assert_eq!(table.get(&key()), Some(&(2, "settings".to_string())));
+        assert_eq!(revisions().get(&key()), Some(&(2, "settings".to_string())));
+        // An equal clock is decided by the window name, the same way the windows decide it.
+        set_ordered(&dir, key(), Some("slate".into()), Some((2, "main".into()))).unwrap();
+        assert_eq!(read(&dir).as_deref(), Some("dark"));
+        // A newer one wins, a removal included; an unversioned write still goes through.
+        set_ordered(&dir, key(), None, Some((3, "main".into()))).unwrap();
+        assert_eq!(read(&dir), None);
+        set_ordered(&dir, key(), Some("white".into()), None).unwrap();
+        assert_eq!(read(&dir).as_deref(), Some("white"));
     }
 
     #[test]
@@ -566,5 +632,27 @@ mod tests {
         assert!(!restored.values.contains_key("3mf-katalog-theme"));
         assert_eq!(restored.values["3mf-katalog-language"], "en");
         assert!(restored.migrated_from_webview);
+    }
+
+    #[test]
+    fn viewer_color_values_are_checked() {
+        for ok in ["file", "gray", "custom"] {
+            assert!(valid("3mf-katalog-viewer-color-mode", ok));
+        }
+        assert!(!valid("3mf-katalog-viewer-color-mode", "red"));
+        assert!(valid("3mf-katalog-viewer-custom-color", "#d0603f"));
+        for bad in ["d0603f", "#d0603", "#d0603ff", "#zzzzzz", "#D0603F", ""] {
+            assert!(!valid("3mf-katalog-viewer-custom-color", bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn include_subfolders_accepts_only_booleans() {
+        for ok in ["true", "false"] {
+            assert!(valid("3mf-katalog-include-subfolders", ok));
+        }
+        for bad in ["on", "1", "", "True"] {
+            assert!(!valid("3mf-katalog-include-subfolders", bad), "{bad}");
+        }
     }
 }

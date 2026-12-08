@@ -3,17 +3,17 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
 import { useT } from '../i18n/LanguageContext';
 
-export function ExternalLink({ url, label, onOpen, children, className, style }: {
-  url: string; label: string; onOpen?: () => void; children?: ReactNode;
+export function ExternalLink({ url, label, onOpen, children, className, style, title }: {
+  url: string; label: string; title?: string; onOpen?: () => void; children?: ReactNode;
   className?: string; style?: CSSProperties;
 }) {
   const { container } = useRuntimeEnvironment();
   const t = useT();
   const [result, setResult] = useState<{ url: string; ok: boolean } | null>(null);
-  if (isReadOnly()) return <a href={url} target="_blank" rel="noreferrer" className={className} style={style}>{children ?? label}</a>;
+  if (isReadOnly()) return <a href={url} target="_blank" rel="noreferrer" title={title} className={className} style={style}>{children ?? label}</a>;
   if (!container) return onOpen
-    ? <button type="button" onClick={onOpen} className={className} style={style}>{children ?? label}</button>
-    : <a href={url} target="_blank" rel="noreferrer" className={className} style={style}>{children ?? label}</a>;
+    ? <button type="button" onClick={onOpen} title={title} className={className} style={style}>{children ?? label}</button>
+    : <a href={url} target="_blank" rel="noreferrer" title={title} className={className} style={style}>{children ?? label}</a>;
 
   const copy = async () => {
     setResult(null);

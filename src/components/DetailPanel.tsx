@@ -20,9 +20,11 @@ import { CompanionSection } from './CompanionSection';
 import { CompanionWebSection } from './CompanionWebSection';
 import { BuildPlateFit } from './BuildPlateFit';
 import { useImportLock } from '../hooks/ImportLockContext';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StatusBadges } from './StatusBadges';
-import type { BundleKind, FilamentCheck, Printer } from '../types';
+import type { BundleKind, Collection, FilamentCheck, Printer } from '../types';
+import { useFileCollections } from '../hooks/useFileCollections';
+import { CollectionChipsRow } from './CollectionChipsRow';
 import type { LastPrinter } from '../lib/api/lastPrinter';
 import { TagDot } from './TagDot';
 import { TagInput } from './TagInput';
@@ -40,11 +42,14 @@ import { SourcePlatformRows } from './SourcePlatformRows';
 import { PrintDataCard } from './PrintDataCard';
 import { showsPrintData } from '../lib/printData';
 import { isSafeHttpUrl } from '../lib/safeUrl';
+import { sourceHost } from '../lib/sourceHost';
 import { formatDate } from '../i18n/format';
 import { useEditableSourceUrl } from '../hooks/useEditableSourceUrl';
 import { shortTagLabel, tagLabel } from '../lib/autoTags';
 import type { AppError } from '../lib/errors';
 import { ErrorText } from '../diagnostics/ErrorText';
+
+const NO_COLLECTIONS: Collection[] = [];
 
 interface Props {
   filament?: FilamentCheck | null;
@@ -71,6 +76,10 @@ interface Props {
   onSetLicense?: (ids: string[], license: string | null) => Promise<void>;
   onSetSourceUrl: (fileId: string, url: string | null) => void;
   onOpenInSlicer: () => void;
+  /** All collections; the model's own ones are reloaded when this list changes. */
+  collections?: Collection[];
+  /** Opens a collection the model belongs to; without it the chips are not shown. */
+  onOpenCollection?: (collectionId: string) => void;
   onRemoveFromCatalog?: () => Promise<void>;
   hasSlicer?: boolean;
   slicerError: AppError | null;
@@ -97,6 +106,8 @@ export function DetailPanel({
   onSetSourceUrl,
   onSetLicense,
   onOpenInSlicer,
+  collections,
+  onOpenCollection,
   onRemoveFromCatalog,
   hasSlicer,
   slicerError,
@@ -110,6 +121,10 @@ export function DetailPanel({
   const sliced = model ? isSlicedOutput(model) : false;
   const { density } = useUiDensity();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmPurge, setConfirmPurge] = useState(false);
+  // Where focus returns to when the question is cancelled, so keyboard use does not start over.
+  const purgeButton = useRef<HTMLButtonElement>(null);
+  const memberCollections = useFileCollections(trashMode ? undefined : model?.id, collections ?? NO_COLLECTIONS);
   const autoTagBlock = useAutoTagBlock(trashMode || !canEdit ? null : model, onRemoveTag, onAddTag);
   const {
     editing: editingSourceUrl,
@@ -122,6 +137,7 @@ export function DetailPanel({
 
   useEffect(() => {
     setConfirmDelete(false);
+    setConfirmPurge(false);
   }, [model?.id]);
 
   if (!model) {
@@ -153,7 +169,7 @@ export function DetailPanel({
         <div className="relative h-[248px] bg-[var(--plate)] border-b border-[var(--line)] overflow-hidden">
           {isSlicedOutput(model)
             ? <SlicedPreview model={model} surfaceClassName="h-full" />
-            : <ModelPreview model={model} needsSnapshot={false} onSnapshotCaptured={() => {}} />}
+            : <ModelPreview model={model} needsSnapshot={false} onSnapshotCaptured={() => {}} inTrash />}
         </div>
 
         <div className="flex-1 overflow-y-auto px-4 pt-3.5 pb-1">
@@ -174,23 +190,41 @@ export function DetailPanel({
               {t('trashExpiryHint').replace('{date}', formatDate(expiryDate.toISOString(), language))}
             </p>
           )}
+          {model.keptOnDisk && <p data-kept-on-disk className="text-caption text-[var(--ink-2)]">{t('trashKeptOnDiskHint')}</p>}
           {import.meta.env.VITE_TARGET === 'web' && model.desktopTrash && (
             <p className="text-caption text-[var(--ink-3)]">{t('webDesktopTrashHint')}</p>
           )}
+          {confirmPurge && !isReadOnly() && !model.keptOnDisk && (
+            <p role="alert" className="text-small font-medium text-[var(--ink)]">{t('deletePermanentlyQuestion')}</p>
+          )}
           <div className="flex gap-2">
-            <WebFileActions key={model.id} fileIds={[model.id]} name={model.name} trash desktopTrash={model.desktopTrash} />
+            {confirmPurge && !isReadOnly() && !model.keptOnDisk ? <>
+              <button autoFocus onClick={() => { setConfirmPurge(false); requestAnimationFrame(() => purgeButton.current?.focus()); }}
+                className="flex-1 h-8 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              >
+                {t('cancel')}
+              </button>
+              <button {...lockProps}
+                onClick={() => { setConfirmPurge(false); onDeletePermanently?.(); }}
+                className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 min-h-8 py-1 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
+              >
+                {t('deletePermanentlyLabel')}
+              </button>
+            </> : <>
+            <WebFileActions key={model.id} fileIds={[model.id]} name={model.name} trash desktopTrash={model.desktopTrash} keptOnDisk={model.keptOnDisk} />
             <>{!isReadOnly() && <button {...lockProps}
               onClick={onRestore}
               className="flex-1 h-8 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)]"
             >
               {t('restoreLabel')}
             </button>}</>
-            <>{!isReadOnly() && <button {...lockProps}
-              onClick={onDeletePermanently}
-              className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 h-8 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
+            <>{!isReadOnly() && <button ref={purgeButton} {...lockProps}
+              onClick={model.keptOnDisk ? onDeletePermanently : () => setConfirmPurge(true)}
+              className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] flex-1 min-h-8 py-1 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer"
             >
-              {t('deletePermanentlyLabel')}
+              {t(model.keptOnDisk ? 'trashDropEntryLabel' : 'deletePermanentlyLabel')}
             </button>}</>
+            </>}
           </div>
         </div>
       </aside>
@@ -282,6 +316,7 @@ export function DetailPanel({
               <span className="flex-1 min-w-0 break-words font-medium tabular-nums text-small text-right">{row.value}</span>
             </div>
           ))}
+          {onOpenCollection && <CollectionChipsRow collections={memberCollections} onOpen={onOpenCollection} variant="compact" />}
           <SourcePlatformRows model={model} variant="compact" />
           <div className="flex items-baseline gap-3 py-1.5 border-b border-[var(--line)]">
             <span className="flex-none w-[108px] text-small text-[var(--ink-2)]">
@@ -299,10 +334,10 @@ export function DetailPanel({
                   className="flex-1 min-w-0 h-6 px-1.5 rounded-[3px] border border-[var(--line-strong)] bg-transparent text-[var(--ink)] outline-none font-medium tabular-nums text-small"
                 />
               ) : isSafeHttpUrl(model.sourceUrl) ? (
-                <ExternalLink url={model.sourceUrl} label={model.sourceUrl}
+                <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl}
                   className="flex-1 min-w-0 truncate text-right text-[var(--accent)] hover:underline"
                 >
-                  {model.sourceUrl}
+                  {sourceHost(model.sourceUrl) ?? model.sourceUrl}
                 </ExternalLink>
               ) : model.sourceUrl ? (
                 // Not an http(s) value: plain text, never a clickable link.
@@ -512,6 +547,7 @@ export function DetailPanel({
               <span className="font-semibold">{row.value}</span>
             </div>
           ))}
+          {onOpenCollection && <CollectionChipsRow collections={memberCollections} onOpen={onOpenCollection} variant="comfort" />}
           <div style={{ fontSize: 'var(--font-size-body)' }}><SourcePlatformRows model={model} variant="comfort" /></div>
           <div className="flex justify-between items-center gap-2 py-2" style={{ fontSize: 'var(--font-size-body)' }}>
             <span className="text-[var(--ink-2)]">{t('metaSourceUrl')}</span>
@@ -528,10 +564,10 @@ export function DetailPanel({
             ) : (
               <span className="flex-1 flex items-center justify-end gap-1.5 min-w-0">
                 {isSafeHttpUrl(model.sourceUrl) ? (
-                  <ExternalLink url={model.sourceUrl} label={model.sourceUrl}
+                  <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl}
                     className="flex-1 min-w-0 truncate text-right text-[var(--accent)] hover:underline"
                   >
-                    {model.sourceUrl}
+                    {sourceHost(model.sourceUrl) ?? model.sourceUrl}
                   </ExternalLink>
                 ) : model.sourceUrl ? (
                   // Not an http(s) value: plain text, never a clickable link.
@@ -560,7 +596,7 @@ export function DetailPanel({
           : <CompanionSection key={model.id} fileId={model.id} variant="comfort" />}
       </div>
 
-      <div className="flex-none px-[18px] py-4 border-t border-[var(--line)] bg-[var(--panel-2)] flex flex-col gap-2">
+      <div className="model-panel-actions flex-none px-[18px] py-4 border-t border-[var(--line)] bg-[var(--panel-2)] flex flex-col gap-2">
         {slicerError && (
           <div className="text-[var(--accent)] break-words" style={{ fontSize: 'var(--font-size-meta)' }}>
             {t('slicerLaunchError')} <ErrorText error={slicerError} />

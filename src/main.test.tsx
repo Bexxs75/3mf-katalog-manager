@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: vi.fn().mockResolvedValue(vi.fn()), destroy: vi.fn().mockResolvedValue(undefined) }) }));
 vi.mock('./App', () => ({ default: () => <div>App surface</div> }));
+vi.mock('./components/SettingsWindowApp', () => ({ default: () => <div>Settings window surface</div> }));
 vi.mock('./i18n/LanguageContext', () => ({ LanguageProvider: ({ children }: { children: ReactNode }) => children, useT: () => (key: string) => key }));
 vi.mock('./hooks/UiDensityContext', () => ({ UiDensityProvider: ({ children }: { children: ReactNode }) => children }));
 vi.mock('./hooks/ModelLayoutContext', () => ({ ModelLayoutProvider: ({ children }: { children: ReactNode }) => children }));
@@ -69,4 +70,24 @@ it.each(['get_ui_settings', 'migrate_ui_settings'])('mounts and calls frontend_r
     expect(invoke).toHaveBeenCalledWith('frontend_ready');
     expect(localStorage.getItem('3mf-katalog-theme')).toBe('dark');
   } finally { vi.useRealTimers(); }
+});
+
+it('renders the settings window page, not the catalog, for ?window=settings, and shows it through its own command', async () => {
+  vi.resetModules();
+  const frames = new Map<number, FrameRequestCallback>();
+  let frame = 0;
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.set(++frame, callback); return frame; });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+  vi.stubGlobal('__TAURI_INTERNALS__', {});
+  window.history.replaceState(null, '', '/?window=settings');
+  try {
+    vi.mocked(invoke).mockReset().mockImplementation(command => command === 'get_runtime_environment' ? Promise.resolve({ container: false })
+      : command === 'get_ui_settings' ? Promise.resolve({ schema_version: 1, migrated_from_webview: true, values: {} }) : Promise.resolve());
+    document.body.innerHTML = '<div id="root"></div>';
+    await act(async () => { await import('./main'); });
+    await act(async () => {});
+    expect(document.body).toHaveTextContent('Settings window surface');
+    expect(document.body).not.toHaveTextContent('App surface');
+    expect(invoke).not.toHaveBeenCalledWith('frontend_ready');
+  } finally { window.history.replaceState(null, '', '/'); }
 });

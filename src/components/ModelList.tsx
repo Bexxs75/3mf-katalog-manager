@@ -17,6 +17,7 @@ import { useLanguage, useT } from '../i18n/LanguageContext';
 import { formatBytes, formatVolumeCm3 } from '../i18n/format';
 import { BulkCheckbox } from './BulkCheckbox';
 import { shortTagLabel, tagLabel } from '../lib/autoTags';
+import { sectionSelectionState, sectionToggleIds } from '../lib/catalogFilters';
 import { useActivePrintFilter } from '../hooks/PrintFilterContext';
 import { isSlicedOutput, kindBadge } from '../lib/fileKind';
 import { missingFilterNames } from './PrintFactsExtra';
@@ -39,9 +40,11 @@ interface Props {
   onDragFileStart?: (id: string, memberIds?: readonly string[]) => void;
   // Accessible name of the grid; grouped views pass the folder name.
   label?: string;
+  // Folder sections show a header box that marks all models of the section.
+  sectionSelect?: boolean;
 }
 
-export function ModelList({ containerRef, windowed = true, models, selectedId, onSelect, onOpenDetail, onContextMenu, readOnly, selectedForBulk, onToggleBulkSelect, onToggleFavorite, onDragFileStart, label }: Props) {
+export function ModelList({ containerRef, windowed = true, models, selectedId, onSelect, onOpenDetail, onContextMenu, readOnly, selectedForBulk, onToggleBulkSelect, onToggleFavorite, onDragFileStart, label, sectionSelect }: Props) {
   const canEdit = useCanEditMetadata();
   const { language } = useLanguage();
   const t = useT();
@@ -70,6 +73,10 @@ export function ModelList({ containerRef, windowed = true, models, selectedId, o
   const dragMembers = useRef<readonly string[] | undefined>(undefined);
   const fileDrag = useDragThreshold(onDragFileStart ? (id: string) => (dragMembers.current ? onDragFileStart(id, dragMembers.current) : onDragFileStart(id)) : undefined);
   const selectionAria = useRowSelectionAria(selectedId, selectedForBulk);
+
+  const sectionIds = useMemo(() => models.map(model => model.id), [models]);
+  const sectionState = sectionSelectionState(sectionIds, selectedForBulk);
+  const showSectionBox = sectionSelect && canEdit && !readOnly && sectionIds.length > 0;
 
   const rowLabel = (m: ModelFile, partOf: string | null) => {
     const label = modelLicenseAriaLabel(displayName(m.name), m.license, t);
@@ -305,7 +312,12 @@ export function ModelList({ containerRef, windowed = true, models, selectedId, o
         data-model-list-header className="min-w-[680px] grid gap-2.5 items-center px-3 py-2 bg-[var(--panel-2)] border-b border-[var(--line)] ui-label text-[var(--ink-3)]"
         style={{ gridTemplateColumns: '24px minmax(150px,2.2fr) minmax(110px,1.6fr) 92px 82px' }}
       >
-        <span role="columnheader"><span className="sr-only">{t('columnSelect')}</span></span>
+        <span role="columnheader" className="flex justify-center">
+          {showSectionBox
+            ? <BulkCheckbox checked={sectionState === 'all'} mixed={sectionState === 'some'} label={t('sectionSelectAll')}
+                onToggle={() => sectionToggleIds(sectionIds, selectedForBulk).forEach(onToggleBulkSelect)} />
+            : <span className="sr-only">{t('columnSelect')}</span>}
+        </span>
         <span role="columnheader">{t('columnName')}</span>
         <span role="columnheader">{t('columnTags')}</span>
         <span role="columnheader">{t('columnVolume')}</span>

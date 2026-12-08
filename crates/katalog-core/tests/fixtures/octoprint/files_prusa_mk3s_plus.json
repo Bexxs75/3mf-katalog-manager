@@ -1,0 +1,356 @@
+{
+  "files": [
+    {
+      "date": 1751216446,
+      "display": "Datei 1.gcode",
+      "gcodeAnalysis": {
+        "dimensions": {
+          "depth": 119.066,
+          "height": 18.0,
+          "width": 138.588
+        },
+        "estimatedPrintTime": 855.187203946115,
+        "filament": {
+          "tool0": {
+            "length": 555.5066299999955,
+            "volume": 1.3361500288061259
+          }
+        },
+        "printingArea": {
+          "maxX": 138.588,
+          "maxY": 116.066,
+          "maxZ": 18.0,
+          "minX": 0.0,
+          "minY": -3.0,
+          "minZ": 0.0
+        },
+        "travelArea": {
+          "maxX": 138.588,
+          "maxY": 200.0,
+          "maxZ": 67.0,
+          "minX": 0.0,
+          "minY": -3.0,
+          "minZ": 0.0
+        },
+        "travelDimensions": {
+          "depth": 203.0,
+          "height": 67.0,
+          "width": 138.588
+        }
+      },
+      "hash": "5535abf2f6827da1cfcb809f5b7dc0732199a96e",
+      "name": "Datei 1.gcode",
+      "origin": "local",
+      "path": "Datei 1.gcode",
+      "prints": {
+        "failure": 0,
+        "last": {
+          "date": 1751217773.0,
+          "printTime": 1176.1807360240018,
+          "printerProfile": "_default",
+          "success": true
+        },
+        "success": 1
+      },
+      "refs": {
+        "download": "https://IP-ADRESS/downloads/files/local/Datei 1.gcode",
+        "resource": "https://IP-ADRESS/api/files/local/Datei 1.gcode"
+      },
+      "size": 322485,
+      "statistics": {
+        "averagePrintTime": {
+          "_default": 1176.1807360240018
+        },
+        "lastPrintTime": {
+          "_default": 1176.1807360240018
+        }
+      },
+      "type": "machinecode",
+      "typePath": [
+        "machinecode",
+        "gcode"
+      ],
+      "user": "NAME"
+    },
+    {
+      "date": 1751822838,
+      "display": "Datei 2.gcode",
+      "gcodeAnalysis": {
+        "dimensions": {
+          "depth": 136.364,
+          "height": 36.2,
+          "width": 182.377
+        },
+        "estimatedPrintTime": 8760.891046580131,
+        "filament": {
+          "tool0": {
+            "length": 13219.328079999863,
+            "volume": 31.796210235851888,
+            "weight": null
+          }
+        },
+        "printingArea": {
+          "maxX": 182.377,
+          "maxY": 133.364,
+          "maxZ": 36.2,
+          "minX": 0.0,
+          "minY": -3.0,
+          "minZ": 0.0
+        },
+        "travelArea": {
+          "maxX": 182.377,
+          "maxY": 200.0,
+          "maxZ": 85.2,
+          "minX": 0.0,
+          "minY": -3.0,
+          "minZ": 0.0
+        },
+        "travelDimensions": {
+          "depth": 203.0,
+          "height": 85.2,
+          "width": 182.377
+        }
+      },
+      "hash": "52daea8ec732dd137664f49ce44a6e22c2348d4c",
+      "name": "Datei 2.gcode",
+      "origin": "local",
+      "path": "Datei 2.gcode",
+      "prints": {
+        "failure": 1,
+        "last": {
+          "date": 1772196181.0,
+          "printTime": 11464.339208342004,
+          "printerProfile": "_default",
+          "success": true
+        },
+        "success": 4
+      },
+      "refs": {
+        "download": "https://IP-ADRESS/downloads/files/local/Datei 2.gcode",
+        "resource": "https://IP-ADRESS/api/files/local/Datei 2.gcode"
+      },
+      "size": 6456761,
+      "statistics": {
+        "averagePrintTime": {
+          "_default": 11662.650284908003
+        },
+        "lastPrintTime": {
+          "_default": 11464.339208342004
+        }
+      },
+      "type": "machinecode",
+      "typePath": [
+        "machinecode",
+        "gcode"
+      ],
+      "user": "NAME"
+    },
+    {
+      "date": 1796206501,
+      "display": "Datei 3.gcode",
+      "gcodeAnalysis": {
+        "dimensions": {
+          "depth": 120.161,
+          "height": 15.0,
+          "width": 199.77
+        },
+        "estimatedPrintTime": 2143.874053097592,
+        "filament": {
+          "tool0": {
+            "length": 2417.0558000000465,
+            "volume": 5.813700507581883,
+            "weight": null
+          }
+        },
+        "printingArea": {
+          "maxX": 199.77,
+          "maxY": 117.161,
+          "maxZ": 15.0,
+          "minX": 0.0,
+          "minY": -3.0,
+          "minZ": 0.0
+        },
+        "travelArea": {
+          "maxX": 199.77,
+          "maxY": 200.0,
+          "maxZ": 64.0,
+          "minX": 0.0,
+          "minY": -3.0,
+          "minZ": 0.0
+        },
+        "travelDimensions": {
+          "depth": 203.0,
+          "height": 64.0,
+          "width": 199.77
+        }
+      },
+      "name": "Datei 3.gcode",
+      "origin": "local",
+      "path": "Datei 3.gcode",
+      "prints": null,
+      "refs": {
+        "download": "https://IP-ADRESS/downloads/files/local/Datei 3.gcode",
+        "resource": "https://IP-ADRESS/api/files/local/Datei 3.gcode"
+      },
+      "size": 1175024,
+      "statistics": {
+        "averagePrintTime": {},
+        "lastPrintTime": {}
+      },
+      "type": "machinecode",
+      "typePath": [
+        "machinecode",
+        "gcode"
+      ],
+      "user": "NAME"
+    },
+    {
+      "date": 1746207142,
+      "display": "Datei 4.gcode",
+      "gcodeAnalysis": {
+        "dimensions": {
+          "depth": 132.188,
+          "height": 60.0,
+          "width": 149.188
+        },
+        "estimatedPrintTime": 5165.814004962342,
+        "filament": {
+          "tool0": {
+            "length": 5718.263779999558,
+            "volume": 13.754036228816021,
+            "weight": null
+          }
+        },
+        "printingArea": {
+          "maxX": 149.188,
+          "maxY": 129.188,
+          "maxZ": 60.0,
+          "minX": 0.0,
+          "minY": -3.0,
+          "minZ": 0.0
+        },
+        "travelArea": {
+          "maxX": 149.188,
+          "maxY": 200.0,
+          "maxZ": 109.0,
+          "minX": 0.0,
+          "minY": -3.0,
+          "minZ": 0.0
+        },
+        "travelDimensions": {
+          "depth": 203.0,
+          "height": 109.0,
+          "width": 149.188
+        }
+      },
+      "hash": "eaca1308fd92064827316bf6047c0514c1a7476e",
+      "name": "Datei 4.gcode",
+      "origin": "local",
+      "path": "Datei 4.gcode",
+      "prints": {
+        "failure": 0,
+        "last": {
+          "date": 1746221264.0,
+          "printTime": 6197.0966247219985,
+          "printerProfile": "_default",
+          "success": true
+        },
+        "success": 2
+      },
+      "refs": {
+        "download": "https://IP-ADRESS/downloads/files/local/Datei 4.gcode",
+        "resource": "https://IP-ADRESS/api/files/local/Datei 4.gcode"
+      },
+      "size": 5577879,
+      "statistics": {
+        "averagePrintTime": {
+          "_default": 6214.840876358499
+        },
+        "lastPrintTime": {
+          "_default": 6197.0966247219985
+        }
+      },
+      "type": "machinecode",
+      "typePath": [
+        "machinecode",
+        "gcode"
+      ],
+      "user": "NAME"
+    },
+    {
+      "date": 1751223516,
+      "display": "Datei 5.gcode",
+      "gcodeAnalysis": {
+        "dimensions": {
+          "depth": 142.689,
+          "height": 93.0,
+          "width": 161.433
+        },
+        "estimatedPrintTime": 4853.114336770066,
+        "filament": {
+          "tool0": {
+            "length": 4045.816830000112,
+            "volume": 9.731329892406508,
+            "weight": null
+          }
+        },
+        "printingArea": {
+          "maxX": 161.433,
+          "maxY": 139.689,
+          "maxZ": 93.0,
+          "minX": 0.0,
+          "minY": -3.0,
+          "minZ": 0.0
+        },
+        "travelArea": {
+          "maxX": 161.433,
+          "maxY": 200.0,
+          "maxZ": 142.0,
+          "minX": 0.0,
+          "minY": -3.0,
+          "minZ": 0.0
+        },
+        "travelDimensions": {
+          "depth": 203.0,
+          "height": 142.0,
+          "width": 161.433
+        }
+      },
+      "hash": "e73fe7f52ee84ee5e26c1591abde155feb402e27",
+      "name": "Datei 5.gcode",
+      "origin": "local",
+      "path": "Datei 5.gcode",
+      "prints": {
+        "failure": 0,
+        "last": {
+          "date": 1751229837.0,
+          "printTime": 6276.434848520999,
+          "printerProfile": "_default",
+          "success": true
+        },
+        "success": 1
+      },
+      "refs": {
+        "download": "https://IP-ADRESS/downloads/files/local/Datei 5.gcode",
+        "resource": "https://IP-ADRESS/api/files/local/Datei 5.gcode"
+      },
+      "size": 3867710,
+      "statistics": {
+        "averagePrintTime": {
+          "_default": 6276.434848520999
+        },
+        "lastPrintTime": {
+          "_default": 6276.434848520999
+        }
+      },
+      "type": "machinecode",
+      "typePath": [
+        "machinecode",
+        "gcode"
+      ],
+      "user": "NAME"
+    }
+  ],
+  "free": 246739615744,
+  "total": 251288592384
+}

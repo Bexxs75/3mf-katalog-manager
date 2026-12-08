@@ -1,7 +1,9 @@
 pub mod barrier;
 pub mod config;
+pub mod env_check;
 pub mod health;
 pub mod invoke;
+pub mod logger;
 pub mod password;
 pub mod step_worker;
 mod web;
@@ -18,6 +20,7 @@ mod slicer;
 mod export;
 
 mod write;
+mod ui_crash;
 mod idempotency;
 pub use invoke::READ_COMMANDS;
 pub use write::WRITE_COMMANDS;

@@ -7,6 +7,7 @@ use quick_xml::XmlVersion;
 use zip::ZipArchive;
 
 use super::error::ThreeMfError;
+use super::paint::Dialect;
 use super::model_xml::{parse_model_xml_reader, parse_model_xml_reader_with_preview, Object, ParsedModel};
 
 const RELS_PATH: &str = "_rels/.rels";
@@ -222,11 +223,11 @@ fn read_package_inner<R: Read + Seek>(
     check_total_budget(total_unpacked)?;
     let model_path = model_path.unwrap_or_else(|| DEFAULT_MODEL_PATH.to_string());
 
-    let root_model = match read_model_entry_limited(&mut archive, &model_path, MAX_MODEL_XML_BYTES, &mut total_unpacked, geometry, &mut mesh_remaining) {
+    let root_model = match read_model_entry_limited(&mut archive, &model_path, MAX_MODEL_XML_BYTES, &mut total_unpacked, geometry, &mut mesh_remaining, Dialect::default()) {
         Ok(model) => model,
         Err(err @ (ThreeMfError::Xml(_) | ThreeMfError::InvalidGeometry(_) | ThreeMfError::InvalidTransform(_) | ThreeMfError::ResourceLimitExceeded(_))) => return Err(err),
         Err(err @ ThreeMfError::EntryTooLarge { .. }) if geometry => return Err(err),
-        Err(_) => match read_model_entry_limited(&mut archive, DEFAULT_MODEL_PATH, MAX_MODEL_XML_BYTES, &mut total_unpacked, geometry, &mut mesh_remaining) {
+        Err(_) => match read_model_entry_limited(&mut archive, DEFAULT_MODEL_PATH, MAX_MODEL_XML_BYTES, &mut total_unpacked, geometry, &mut mesh_remaining, Dialect::default()) {
             Ok(model) => model,
             Err(err @ (ThreeMfError::Xml(_) | ThreeMfError::InvalidGeometry(_) | ThreeMfError::InvalidTransform(_) | ThreeMfError::ResourceLimitExceeded(_))) => return Err(err),
             Err(err @ ThreeMfError::EntryTooLarge { .. }) if geometry => return Err(err),
@@ -234,6 +235,8 @@ fn read_package_inner<R: Read + Seek>(
         },
     };
 
+    // The part files rarely repeat the Application entry, so they follow the root.
+    let paint_dialect = root_model.metadata.get("Application").and_then(|a| Dialect::from_application(a)).unwrap_or_default();
     let mut referenced_models: HashMap<String, ParsedModel> = HashMap::new();
     let mut visited: HashSet<String> = HashSet::new();
     let mut queue: Vec<String> = referenced_paths(&root_model);
@@ -255,7 +258,7 @@ fn read_package_inner<R: Read + Seek>(
         // Missing or broken references are tolerated, an oversized entry is not:
         // otherwise the limit could be bypassed with references just too large, which
         // would then silently be missing.
-        let parsed = match read_model_entry_limited(&mut archive, &path, MAX_MODEL_XML_BYTES, &mut total_unpacked, geometry, &mut mesh_remaining) {
+        let parsed = match read_model_entry_limited(&mut archive, &path, MAX_MODEL_XML_BYTES, &mut total_unpacked, geometry, &mut mesh_remaining, paint_dialect) {
             Ok(model) => model,
             Err(err @ (ThreeMfError::EntryTooLarge { .. } | ThreeMfError::ResourceLimitExceeded(_))) => return Err(err),
             Err(_) => {
@@ -386,19 +389,19 @@ impl<R: Read> Read for ModelReader<'_, R> {
 
 #[cfg(test)]
 fn read_model_entry<R: Read + Seek>(archive: &mut ZipArchive<R>, path: &str, max: u64, total: &mut u64, preview: bool) -> Result<ParsedModel, ThreeMfError> {
-    read_model_entry_limited(archive, path, max, total, preview, &mut None)
+    read_model_entry_limited(archive, path, max, total, preview, &mut None, Dialect::default())
 }
 
 fn read_model_entry_limited<R: Read + Seek>(
-    archive: &mut ZipArchive<R>, path: &str, max: u64, total: &mut u64, preview: bool, mesh_remaining: &mut Option<(usize, usize)>,
+    archive: &mut ZipArchive<R>, path: &str, max: u64, total: &mut u64, preview: bool, mesh_remaining: &mut Option<(usize, usize)>, dialect: Dialect,
 ) -> Result<ParsedModel, ThreeMfError> {
     let file = archive.by_name(path)?;
     reject_oversized_entry(path, file.size(), max)?;
     let mut source = ModelReader { inner: file, read: 0, max, total, exceeded_entry: false, exceeded_total: false };
     let result = if let Some(limits) = mesh_remaining {
-        super::model_xml::parse_model_xml_reader_with_limits(BufReader::new(&mut source), *limits, preview)
+        super::model_xml::parse_model_xml_reader_with_limits(BufReader::new(&mut source), *limits, preview, dialect)
     } else if preview {
-        parse_model_xml_reader_with_preview(BufReader::new(&mut source), true)
+        parse_model_xml_reader_with_preview(BufReader::new(&mut source), true, dialect)
     } else {
         parse_model_xml_reader(BufReader::new(&mut source))
     };

@@ -1,7 +1,7 @@
 import manual from '../../docs/benutzerhandbuch/BENUTZERHANDBUCH.md?raw';
 import { describe, expect, it } from 'vitest';
 import {
-  resolveSettingsLayout, SETTINGS_MIN_WORKSPACE_WIDTH, SETTINGS_RAIL_WIDTH,
+  resolveSettingsLayout, resolveSettingsWindow, SETTINGS_MIN_WORKSPACE_WIDTH, SETTINGS_RAIL_WIDTH,
 } from './settingsLayout';
 
 describe('resolveSettingsLayout', () => {
@@ -43,6 +43,16 @@ describe('resolveSettingsLayout', () => {
     expect(resolveSettingsLayout(1600, true)).toEqual({ overlay: true, width: 480, pad: 20 });
     expect(resolveSettingsLayout(1100, true)).toEqual({ overlay: true, width: 480, pad: 20 });
     expect(resolveSettingsLayout(500, true)).toEqual({ overlay: true, width: null, pad: 16 });
+  });
+});
+
+describe('resolveSettingsWindow', () => {
+  it.each([
+    // window width, two columns, width (null = full)
+    [320, false, null], [719, false, null],
+    [720, true, 672], [800, true, 752], [1008, true, 960], [1920, true, 960],
+  ])('window %i px -> two columns %s, width %s', (width, twoColumns, panel) => {
+    expect(resolveSettingsWindow(width)).toEqual({ twoColumns, width: panel });
   });
 });
 

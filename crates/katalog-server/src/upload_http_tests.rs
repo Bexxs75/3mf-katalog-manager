@@ -1117,6 +1117,48 @@ async fn catalog_removal_reopens_upload_then_reimports_and_discards_only_owned_f
 }
 
 #[tokio::test]
+async fn r200_01_restored_model_keeps_its_file_when_the_waiting_upload_is_discarded() {
+    let f=Fixture::with_env(true,&[("KATALOG_FILE_OPS","1")]);
+    let upload=f.upload("back.obj",MODEL).await;
+    let start=f.invoke("start_upload_import",json!({"uploadIds":[upload["uploadId"]]})).await;
+    let job=value(start).await;
+    let result=wait_result(&f,&job["jobId"]).await;
+    let file_id=result["files"][0]["fileId"].clone();
+    assert_eq!(f.invoke("remove_files_from_catalog",json!({"fileIds":[file_id]})).await.status(),200);
+    // The removal reopened the upload; the model returns from the trash.
+    assert_eq!(f.app.uploads.as_ref().unwrap().store.pending_list().unwrap().len(),1);
+    let r=f.invoke("restore_file",json!({"fileId":file_id})).await;
+    assert_eq!(r.status(),200);
+    // The restored model owns the file again: no waiting upload is left to discard it.
+    assert!(f.app.uploads.as_ref().unwrap().store.pending_list().unwrap().is_empty());
+    let r=f.invoke("discard_upload",json!({"uploadId":upload["uploadId"]})).await;
+    assert_ne!(r.status(),200);
+    assert_eq!(std::fs::read(f.dir.join("models/uploads/back.obj")).unwrap(),MODEL);
+}
+
+#[tokio::test]
+async fn r200_01_discard_never_unlinks_a_file_an_active_model_owns() {
+    // Restart path: the restored model and the open upload exist side by side (the release
+    // step did not run); discarding must still keep the file.
+    let f=Fixture::with_env(true,&[("KATALOG_FILE_OPS","1")]);
+    let upload=f.upload("keep.obj",MODEL).await;
+    let start=f.invoke("start_upload_import",json!({"uploadIds":[upload["uploadId"]]})).await;
+    let job=value(start).await;
+    let result=wait_result(&f,&job["jobId"]).await;
+    let file_id=result["files"][0]["fileId"].clone();
+    assert_eq!(f.invoke("remove_files_from_catalog",json!({"fileIds":[file_id]})).await.status(),200);
+    {
+        // Brings the row back behind the ledger's back, as a crash between commit and release would.
+        let c=f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        c.execute("UPDATE files SET deleted_at=NULL WHERE deleted_at IS NOT NULL",[]).unwrap();
+    }
+    let r=f.invoke("discard_upload",json!({"uploadId":upload["uploadId"]})).await;
+    assert_eq!(r.status(),200);
+    assert_eq!(std::fs::read(f.dir.join("models/uploads/keep.obj")).unwrap(),MODEL);
+    // Gegenprobe: without an owning model the file is removed (see the removal test above).
+}
+
+#[tokio::test]
 async fn catalog_removal_rejects_importing_journal_entry() {
     let f=Fixture::new(true);
     let upload=f.upload("busy.obj",MODEL).await;
@@ -1968,7 +2010,9 @@ async fn source_import_http_cancel_keeps_source_and_releases_worker_guard() {
     assert_eq!(f.invoke("cancel_import", json!({"jobId":start["jobId"]})).await.status(), 200);
     release_tx.send(()).unwrap();
     holder.join().unwrap();
-    assert_eq!(wait_result(&f, &start["jobId"]).await["state"], "cancelled");
+    let result = wait_result(&f, &start["jobId"]).await;
+    assert_eq!(result["state"], "cancelled");
+    assert_eq!(result["kind"], "cancelled", "a cancelled run is not an import failure: {result}");
     assert!(!target.exists());
     assert_eq!(std::fs::read(f.dir.join("source/source.obj")).unwrap(), MODEL);
     assert_eq!(source_catalog_count(&f), 0);
@@ -1993,6 +2037,35 @@ async fn source_import_http_target_folder_and_collision_preserve_existing_bytes(
     assert_eq!(std::fs::read(target.join("source.obj")).unwrap(), b"existing");
     assert_eq!(std::fs::read(target.join("source (1).obj")).unwrap(), MODEL);
     assert_eq!(source_catalog_count(&f), 1);
+}
+
+#[tokio::test]
+async fn source_import_http_refuses_a_database_folder_in_the_trash_or_behind_a_link() {
+    let f = source_fixture(false);
+    let models = f.dir.join("models");
+    let trash = models.join(katalog_core::fsops::TRASH);
+    std::fs::create_dir(&trash).unwrap();
+    // A folder row can say anything after a restore; a link inside the root leads out of it.
+    let outside = f.dir.join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, models.join("link")).unwrap();
+    let trash_link = models.join("to-trash");
+    std::os::unix::fs::symlink(&trash, &trash_link).unwrap();
+    let ids: Vec<i64> = {
+        let conn = f.app.writer.as_ref().unwrap().conn.lock().unwrap();
+        [trash.clone(), models.join("link"), trash_link]
+            .iter()
+            .map(|p| db::ensure_folder_path(&conn, &models, p).unwrap())
+            .collect()
+    };
+    for id in ids {
+        let start = value(f.invoke("start_source_import", json!({"rootIdx":0,"targetFolderId":id.to_string()})).await).await;
+        let result = wait_result(&f, &start["jobId"]).await;
+        assert_eq!(result["state"], "failed", "{result}");
+    }
+    assert_eq!(source_catalog_count(&f), 0);
+    assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
 }
 
 mod hash_backfill_http_tests {

@@ -163,7 +163,7 @@ pub fn loose_companions(c: &Connection, roots: &[PathBuf]) -> Result<Vec<LooseCo
 pub fn trash_entries(c: &Connection, roots: &[PathBuf]) -> Result<Vec<TrashEntry>> {
     let mut companions: HashMap<i64, (bool, usize, u64)> = HashMap::new();
     let mut stmt = c.prepare(
-        "SELECT c.file_id,c.id,c.deleted_at IS NULL,c.trash_path,c.size_bytes,f.path FROM companion_files c
+        "SELECT c.file_id,c.id,c.deleted_at IS NULL,c.trash_path,c.size_bytes,f.path,f.trash_path IS NULL FROM companion_files c
          JOIN files f ON f.id=c.file_id WHERE f.deleted_at IS NOT NULL",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -174,14 +174,16 @@ pub fn trash_entries(c: &Connection, roots: &[PathBuf]) -> Result<Vec<TrashEntry
             r.get::<_, Option<String>>(3)?,
             r.get::<_, Option<i64>>(4)?,
             r.get::<_, String>(5)?,
+            r.get::<_, bool>(6)?,
         ))
     })?;
     for row in rows {
-        let (file_id, id, active, trash_path, size, model_path) = row?;
+        let (file_id, id, active, trash_path, size, model_path, catalog_only) = row?;
         let entry = companions.entry(file_id).or_default();
-        // An active row still has its file in the catalog, whatever its trash_path says.
+        // An active row still has its file in the catalog, whatever its trash_path says. A model only
+        // removed from the catalog has no trash file to protect: its rows go, the files stay.
         if active {
-            entry.0 = true;
+            entry.0 |= !catalog_only;
             continue;
         }
         let Some(p) = trash_path else { continue };

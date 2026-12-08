@@ -10,6 +10,7 @@ import { DownloadFileButton } from './DownloadFileButton';
 import { isReadOnly } from '../lib/readOnly';
 import { displayName } from '../lib/displayName';
 import { LicenseEditor } from './LicenseEditor';
+import { CreatorEditor } from './CreatorEditor';
 import { CatalogWebButton } from './CatalogWebButton';
 import { ExternalLink } from './ExternalLink';
 import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
@@ -22,6 +23,8 @@ import { ImageUploadButton } from './ImageUploadButton';
 import { useModelImages } from '../hooks/useModelImages';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { useEffect, useRef, useState } from 'react';
+import { useFileCollections } from '../hooks/useFileCollections';
+import { CollectionChipsRow } from './CollectionChipsRow';
 import { CatalogActionDialog, catalogActionButton } from './CatalogActionDialog';
 import { Icon } from './Icon';
 import { useDetailNavigation, type DetailDirection } from '../hooks/useDetailNavigation';
@@ -36,6 +39,7 @@ import { useT, useLanguage } from '../i18n/LanguageContext';
 import { buildMetaRows } from '../lib/modelMetadata';
 import { SourcePlatformRows } from './SourcePlatformRows';
 import { isSafeHttpUrl } from '../lib/safeUrl';
+import { sourceHost } from '../lib/sourceHost';
 import { SlicedPreview } from './SlicedPreview';
 import { isSlicedOutput } from '../lib/fileKind';
 import { ModelPreview } from './ModelPreview';
@@ -79,12 +83,15 @@ interface Props {
   onUploadImage: (file?: File) => void | Promise<void>;
   onSnapshotCaptured: (base64: string) => void;
   onSetLicense?: (ids: string[], license: string | null) => Promise<void>;
+  onSetCreator?: (ids: string[], creator: string | null) => Promise<void>;
   onSetSourceUrl: (fileId: string, url: string | null) => void;
   onOpenInSlicer: () => void;
   onRemoveFromCatalog?: () => Promise<void>;
   onRescanMetadata: () => void;
   onAddToCollection: (collectionId: string) => void;
   collections: Collection[];
+  /** Opens a collection the model belongs to; without it the chips are not shown. */
+  onOpenCollection?: (collectionId: string) => void;
   /** Printers of the Printer Manager, for the "print bed" section (those with a build volume). */
   printers?: Printer[];
   slicers: SlicerConfig[];
@@ -115,11 +122,13 @@ export function ModelDetailPage({
   onSnapshotCaptured,
   onSetSourceUrl,
   onSetLicense,
+  onSetCreator,
   onOpenInSlicer,
   onRemoveFromCatalog,
   onRescanMetadata,
   onAddToCollection,
   collections,
+  onOpenCollection,
   printers = [],
   slicers,
   slicerError,
@@ -129,7 +138,13 @@ export function ModelDetailPage({
   bundleView,
 }: Props) {
   const canEdit = useCanEditMetadata();
-  const [pendingNavigation, setPendingNavigation] = useState<DetailDirection | null>(null);
+  const [pendingNavigation, setPendingNavigationState] = useState<DetailDirection | 'close' | null>(null);
+  // A collection chip asked to leave the page: remembered while the question about unsaved text is open.
+  const [pendingCollection, setPendingCollection] = useState<string | null>(null);
+  const setPendingNavigation = (next: DetailDirection | 'close' | null) => {
+    setPendingNavigationState(next);
+    if (next === null) setPendingCollection(null);
+  };
   const navigationTrigger = useRef<HTMLButtonElement | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const { lockProps } = useImportLock();
@@ -169,6 +184,7 @@ export function ModelDetailPage({
   const sliced = isSlicedOutput(model);
   const { language } = useLanguage();
   const [addToCollectionMenuOpen, setAddToCollectionMenuOpen] = useState(false);
+  const memberCollections = useFileCollections(model?.id, collections);
   const {
     editing: editingSource,
     draft: sourceDraft,
@@ -205,13 +221,44 @@ export function ModelDetailPage({
   const [printLogPhoto, setPrintLogPhoto] = useState<string | null>(null);
 
   const [licenseDirty, setLicenseDirty] = useState(false);
-  const isEditing = () => licenseDirty || editingSource || showPrintLogForm ||
-    Array.from(pageRef.current?.querySelectorAll<HTMLInputElement>('input:not([data-license-draft])') ?? [])
+  const [creatorDirty, setCreatorDirty] = useState(false);
+  const isEditing = () => licenseDirty || creatorDirty || editingSource || showPrintLogForm ||
+    Array.from(pageRef.current?.querySelectorAll<HTMLInputElement>('input:not([data-license-draft]):not([data-creator-draft])') ?? [])
       .some(input => input.value.trim() !== '');
   const navigate = (direction: DetailDirection) => {
     if ((direction === 'previous' ? hasPrevious : hasNext)) onNavigate?.(direction);
   };
   useDetailNavigation(onNavigate ? navigate : undefined, isEditing);
+  // Every way out of the page (back button, Escape, the tag field's Escape) asks before it drops unsaved text.
+  const requestClose = (trigger?: HTMLElement | null) => {
+    if (isEditing()) {
+      navigationTrigger.current = (trigger ?? document.activeElement) as HTMLButtonElement | null;
+      setPendingNavigation('close');
+    } else onClose();
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || pendingNavigation !== null || confirmDelete) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (!isEditing()) return;
+      // Runs before the app's Escape handler, which would close the page and lose the text.
+      event.stopPropagation();
+      requestClose();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  });
+  // A collection chip leaves the page like the back button does: unsaved text is asked about first.
+  const openCollection = (id: string) => {
+    if (!onOpenCollection) return;
+    if (isEditing()) {
+      navigationTrigger.current = document.activeElement as HTMLButtonElement | null;
+      setPendingCollection(id);
+      setPendingNavigation('close');
+    } else onOpenCollection(id);
+  };
   const navigateByButton = (direction: DetailDirection, trigger: HTMLButtonElement) => {
     if (isEditing()) {
       navigationTrigger.current = trigger;
@@ -241,15 +288,15 @@ export function ModelDetailPage({
 
   return (
     <div ref={pageRef} className="flex-1 min-w-0 overflow-y-auto [scrollbar-gutter:stable] p-6 flex flex-col gap-6 max-w-[1600px] w-full mx-auto">
-      {pendingNavigation !== null && <CatalogActionDialog title={t('detailDiscardEdits')} returnFocus={navigationTrigger} onClose={() => setPendingNavigation(null)}>
+      {pendingNavigation !== null && <CatalogActionDialog title={t(pendingNavigation === 'close' ? 'detailDiscardEditsClose' : 'detailDiscardEdits')} returnFocus={navigationTrigger} onClose={() => setPendingNavigation(null)}>
         <div className="flex justify-end gap-2">
           <button data-initial-focus className={catalogActionButton} onClick={() => setPendingNavigation(null)}>{t('detailKeepEditing')}</button>
-          <button className={catalogActionButton} onClick={() => { const direction = pendingNavigation; setPendingNavigation(null); navigate(direction); }}>{t('detailDiscardAndGo')}</button>
+          <button className={catalogActionButton} onClick={() => { const direction = pendingNavigation; const collection = pendingCollection; setPendingNavigation(null); if (collection !== null) onOpenCollection?.(collection); else if (direction === 'close') onClose(); else navigate(direction); }}>{t(pendingNavigation === 'close' ? 'detailDiscardAndClose' : 'detailDiscardAndGo')}</button>
         </div>
       </CatalogActionDialog>}
       <header className="flex items-start gap-4">
         <button
-          onClick={onClose}
+          onClick={event => requestClose(event.currentTarget)}
           title={t('backToCatalog')}
           className="flex-none w-11 h-11 rounded-md border border-[var(--line)] bg-[var(--panel)] text-[var(--ink-2)] grid place-items-center hover:border-[var(--line-strong)] hover:text-[var(--ink)]"
         >
@@ -331,10 +378,13 @@ export function ModelDetailPage({
                 <span className="font-medium tabular-nums tabular-nums text-right">{row.value}</span>
               </div>
             ))}
-            <div className="flex justify-between items-baseline gap-4 py-2 border-b border-[var(--line)] text-body">
-              <span className="text-[var(--ink-3)]">{t('metaCreator')}</span>
-              <span className="font-medium tabular-nums text-right">{model.creator ?? t('noValue')}</span>
-            </div>
+            {onSetCreator && canEdit
+              ? <div className="border-b border-[var(--line)]"><CreatorEditor key={model.id} onDirtyChange={setCreatorDirty} value={model.creator} onSave={value => onSetCreator([model.id], value)} /></div>
+              : <div className="flex justify-between items-baseline gap-4 py-2 border-b border-[var(--line)] text-body">
+                <span className="text-[var(--ink-3)]">{t('metaCreator')}</span>
+                <span className="font-medium tabular-nums text-right">{model.creator ?? t('noValue')}</span>
+              </div>}
+            {onOpenCollection && <CollectionChipsRow collections={memberCollections} onOpen={openCollection} variant="page" />}
             <SourcePlatformRows model={model} variant="page" />
             <div className="flex justify-between items-baseline gap-4 py-2 text-body">
               <span className="text-[var(--ink-3)]">{t('metaSourceUrl')}</span>
@@ -351,8 +401,8 @@ export function ModelDetailPage({
               ) : model.sourceUrl ? (
                 <span className="text-right">
                   {isSafeHttpUrl(model.sourceUrl) ? (
-                    <ExternalLink url={model.sourceUrl} label={model.sourceUrl} className="underline decoration-[var(--line-strong)] underline-offset-2">
-                      {model.sourceUrl}
+                    <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl} className="underline decoration-[var(--line-strong)] underline-offset-2">
+                      {sourceHost(model.sourceUrl) ?? model.sourceUrl}
                     </ExternalLink>
                   ) : (
                     // Not an http(s) value: plain text, never a clickable link.
@@ -384,7 +434,8 @@ export function ModelDetailPage({
                   allTags={allTags}
                   tags={model.tags}
                   onAddTag={onAddTag}
-                  onEscape={onClose}
+                  // The tag field's own Escape drops its draft on purpose; other unsaved edits still ask first.
+                  onEscape={() => (licenseDirty || creatorDirty || editingSource || showPrintLogForm ? requestClose() : onClose())}
                   inputClassName="font-medium tabular-nums text-small px-2.5 py-1 rounded-full bg-transparent border border-dashed border-[var(--line)] text-[var(--ink-3)] w-32"
                 />
               </div>

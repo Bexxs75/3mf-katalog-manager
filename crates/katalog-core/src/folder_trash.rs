@@ -188,6 +188,8 @@ pub struct FolderTrashFailure {
 #[serde(rename_all = "camelCase")]
 pub struct FolderTrashResult {
     pub trashed_model_count: i64,
+    /// The models that went to the app trash, so the caller can offer to bring exactly these back.
+    pub trashed_file_ids: Vec<String>,
     /// Models that could not be moved to the app trash; they stay where they are.
     pub failed: Vec<FolderTrashFailure>,
     pub removed_folder_count: i64,
@@ -398,6 +400,7 @@ pub fn trash_folder_with_conn(
     // One file at a time through the same code as `delete_file`, so its move-back
     // compensation applies; a failure must not stop the others.
     let mut trashed = 0i64;
+    let mut trashed_file_ids = Vec::new();
     let mut failed = Vec::new();
     let resolved = resolved_root(fs, &subtree[0]);
     for (file_id, path) in active_files_in_subtree(conn, id)? {
@@ -423,6 +426,7 @@ pub fn trash_folder_with_conn(
         match outcome {
             Ok(()) => {
                 trashed += 1;
+                trashed_file_ids.push(file_id.to_string());
                 // Remember that the folder went with it, so a restore may recreate its rows.
                 if let Err(e) = conn.execute(
                     "INSERT OR IGNORE INTO folder_trash_origin (file_id) VALUES (?1)",
@@ -527,6 +531,7 @@ pub fn trash_folder_with_conn(
     );
     Ok(FolderTrashResult {
         trashed_model_count: trashed,
+        trashed_file_ids,
         failed,
         removed_folder_count: removable.len() as i64,
         kept_on_disk,

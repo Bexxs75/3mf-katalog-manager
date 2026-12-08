@@ -15,7 +15,10 @@ services:
       # to the server's address; for access from outside use a VPN or a reverse proxy with HTTPS.
       # With a proxy in front of the server, remove this ports entry (the proxy reaches the server
       # over the Compose network) and trust only the proxy's fixed address in
-      # KATALOG_TRUSTED_PROXIES (/32), never a whole network; see README.
+      # KATALOG_TRUSTED_PROXIES (/32), never a whole network. Full example (KATALOG_TRUST_PROXY=1,
+      # KATALOG_TRUSTED_PROXIES, KATALOG_ALLOWED_HOSTS, proxy headers, --force-recreate):
+      # README.md, section "Behind an HTTPS reverse proxy" / "Hinter einem Reverse-Proxy mit HTTPS".
+      # Misspelt KATALOG_* names are reported at start-up as WARNUNG (docker compose logs).
       - "${KATALOG_BIND_IP:-127.0.0.1}:${KATALOG_PORT:-8080}:8080"
     volumes:
       - ./config:/config
@@ -53,11 +56,11 @@ services:
     #   - KATALOG_UPLOAD_MAX_FILES=2
     #   # ZIP/7z uploads: largest size ONE archive may unpack to (MiB, 1-4096):
     #   - KATALOG_ARCHIVE_MAX_MB=1024
-    #   # Lower-only parser limits (MiB/counts):
+    #   # Parser limits (MiB/counts; vertices/triangles: defaults 6000000/8000000, maxima 15000000/20000000):
     #   - KATALOG_IMPORT_MAX_MESH_MB=512
     #   - KATALOG_IMPORT_MAX_UNPACKED_MB=1024
-    #   - KATALOG_IMPORT_MAX_VERTICES=2000000
-    #   - KATALOG_IMPORT_MAX_TRIANGLES=3000000
+    #   - KATALOG_IMPORT_MAX_VERTICES=6000000
+    #   - KATALOG_IMPORT_MAX_TRIANGLES=8000000
     #   # "Open in slicer" via signed, short-lived download links (works in read-only mode, too):
     #   - KATALOG_SLICER_LINKS=1
     #   # Link lifetime in seconds (60-86400):
@@ -68,7 +71,7 @@ services:
     #   # Extra printer addresses: hosts/IPs/CIDRs, comma-separated, no ports, empty = off.
     #   # Adds to the home-network check; metadata and loopback addresses are always refused:
     #   - KATALOG_PRINTER_ALLOW=192.168.1.0/24
-    #   # First-time password only (otherwise a random one is printed once in the log):
+    #   # First-time password only (otherwise a random one is written to config/web-initial-password.txt, not to the log):
     #   - KATALOG_PASSWORD_FILE=/config/.kasmvnc-password   # reuse the desktop image's password
     # Same check as the image's HEALTHCHECK (`docker ps` shows healthy/unhealthy); keep it
     # when changing the port mapping, the server asks its own bind address inside the container.

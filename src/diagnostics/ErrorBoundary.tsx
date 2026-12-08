@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { error as logError } from '../lib/logger';
+import { reportUiCrash } from '../lib/reportUiCrash';
 import { useT } from '../i18n/LanguageContext';
 import { resolveTheme } from '../hooks/useTheme';
 import { ReportProblemLink } from './ReportProblemLink';
@@ -18,7 +19,12 @@ export class ErrorBoundary extends Component<Props, { failed: boolean }> {
   }
 
   componentDidCatch(error: Error, info: { componentStack?: string | null }) {
-    logError(`${error.message}\n${error.stack ?? ''}\n${info.componentStack ?? ''}`).catch(() => {});
+    const text = `${error.message}\n${error.stack ?? ''}\n${info.componentStack ?? ''}`;
+    // The web build has no log file (logger.ts is a no-op there), so the browser console is the only place.
+    if (import.meta.env.VITE_TARGET === 'web') {
+      console.error(`[ErrorBoundary] ${text}`);
+      reportUiCrash(error);
+    } else logError(text).catch(() => {});
   }
 
   render() {
@@ -38,7 +44,7 @@ export function CrashFallback({ onReload }: { onReload: () => void }) {
     <div data-app={theme} className="h-screen grid place-items-center bg-[var(--bg)] text-[var(--ink)]">
       <div className="text-center">
         <div className="text-title font-semibold">{t('unexpectedErrorTitle')}</div>
-        <div className="mt-1 text-small text-[var(--ink-2)]">{t('unexpectedErrorText')}</div>
+        <div className="mt-1 text-small text-[var(--ink-2)]">{t(import.meta.env.VITE_TARGET === 'web' ? 'unexpectedErrorWebText' : 'unexpectedErrorText')}</div>
         <div className="mt-3 flex gap-3 justify-center text-small">
           <ReportProblemLink />
           <button

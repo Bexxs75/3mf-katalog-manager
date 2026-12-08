@@ -53,6 +53,11 @@ fn reorder_collection_with_conn(
     katalog_core::write::reorder_collection_with_conn(conn, collection_id, updates).map_err(Into::into)
 }
 #[tauri::command]
+pub fn list_file_collections(state: State<AppState>, file_id: String) -> CmdResult<Vec<CollectionDto>> {
+    let conn = lock_db(&state)?;
+    katalog_core::read::list_file_collections(&conn, file_id).map_err(Into::into)
+}
+#[tauri::command]
 pub fn list_collection_files(state: State<AppState>, collection_id: String) -> CmdResult<Vec<ModelFileDto>> {
     let conn = lock_db(&state)?;
     katalog_core::read::list_collection_files(&conn, collection_id).map_err(Into::into)

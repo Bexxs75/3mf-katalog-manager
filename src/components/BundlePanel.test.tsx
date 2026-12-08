@@ -35,7 +35,7 @@ function setup(kind: BundleKind, extra: { actions?: Partial<BundleViewActions>; 
   const { models, bundle, card } = fixture(kind, extra.longName);
   const handlers = {
     onOpenMember: vi.fn(), onSetPrinted: vi.fn(), onSetFavorite: vi.fn(), onAddTag: vi.fn(), onQueue: vi.fn(),
-    onSetLicense: vi.fn().mockResolvedValue(undefined),
+    onSetLicense: vi.fn().mockResolvedValue(undefined), onSetCreator: vi.fn().mockResolvedValue(undefined),
   };
   const base = { onEdit: vi.fn(), onDissolve: vi.fn(), onRemoveMember: vi.fn() };
   // The ask state lives in the caller; a tiny host keeps it like the app does.
@@ -44,7 +44,7 @@ function setup(kind: BundleKind, extra: { actions?: Partial<BundleViewActions>; 
     const actions: BundleViewActions = { ...base, queueAskBundleId: ask, setQueueAskBundleId: setAsk, ...extra.actions };
     return <LanguageProvider><UiDensityProvider><div className={`detail-panel-shell ${extra.overlay ? 'detail-panel-overlay' : ''}`}><BundlePanel card={card} members={panelMembers(bundle, models)} allTags={['home', 'holder', 'other']}
       displayPreference="thumbnail" actions={actions} onOpenMember={handlers.onOpenMember} onSetPrinted={handlers.onSetPrinted}
-      onSetFavorite={handlers.onSetFavorite} onAddTag={handlers.onAddTag} onSetLicense={extra.onSetLicense === false ? undefined : handlers.onSetLicense}
+      onSetFavorite={handlers.onSetFavorite} onAddTag={handlers.onAddTag} onSetLicense={extra.onSetLicense === false ? undefined : handlers.onSetLicense} onSetCreator={handlers.onSetCreator}
       onQueue={handlers.onQueue} /></div></UiDensityProvider></LanguageProvider>;
   }
   render(<Host />);
@@ -165,6 +165,17 @@ describe('BundlePanel actions', () => {
     fireEvent.click(screen.getByRole('button', { name: de.licenseSave }));
     await screen.findByText('Lizenz für alle 3 Mitglieder gesetzt.');
     expect(onSetLicense).toHaveBeenCalledWith(['a', 'b', 'c'], null);
+  });
+
+  it('sets the creator for every member and returns focus to its button', async () => {
+    const { onSetCreator } = setup('parts');
+    const opener = screen.getByRole('button', { name: de.bundleApplyCreator });
+    fireEvent.click(opener);
+    fireEvent.change(screen.getByRole('textbox', { name: de.metaCreator }), { target: { value: ' Anna ' } });
+    fireEvent.click(screen.getByRole('button', { name: de.creatorSave }));
+    await screen.findByText('Ersteller für alle 3 Mitglieder gesetzt.');
+    expect(onSetCreator).toHaveBeenCalledWith(['a', 'b', 'c'], 'Anna');
+    expect(opener).toHaveFocus();
   });
 
   it('closes an open editor with Escape and returns focus to its button', () => {

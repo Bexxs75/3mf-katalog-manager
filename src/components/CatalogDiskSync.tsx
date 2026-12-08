@@ -1,10 +1,10 @@
 import { displayName } from '../lib/displayName';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT, useLanguage, useFormatCount } from '../i18n/LanguageContext';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { useModalDialog } from '../hooks/useModalDialog';
-import { applyCatalogDiskSync, scanCatalogDisk, diskSyncError, onDiskSyncRequest, type DiskSyncError, type DiskScan, type DiskApplied, type DiskEntry, type DiskFolderEntry, type DiskFailedPath, type DiskPicked, type DiskRename } from '../lib/api/diskSync';
+import { applyCatalogDiskSync, scanCatalogDisk, diskSyncError, onDiskSyncRequest, type DiskSyncError, type DiskScan, type DiskApplied, type DiskEntry, type DiskFolderEntry, type DiskFailedPath, type DiskPicked, type DiskRename, type DiskUnavailableRoot } from '../lib/api/diskSync';
 import { Icon } from './Icon';
 
 const button = 'px-3 py-2 rounded border border-[var(--line)] bg-[var(--panel)] text-body cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
@@ -18,6 +18,10 @@ const withToggled = (set: ReadonlySet<string>, value: string, on: boolean) => {
 // New files and renames start ticked; copies of existing models are opt-in.
 const initialPaths = (scan: DiskScan | null) => new Set(scan?.newFiles.map(e => e.path));
 const initialRenames = (scan: DiskScan | null) => new Set(scan?.renamedFiles.map(r => r.id));
+/** Per unavailable root: no entry means skip. A deleted root needs `remove`; one that may only be disconnected needs `confirmed` (after `anyway`). */
+type RootChoice = 'remove' | 'anyway' | 'confirmed';
+const removedRoots = (roots: DiskUnavailableRoot[], choices: ReadonlyMap<string, RootChoice>) =>
+  new Set(roots.filter(r => choices.get(r.path) === (r.kind === 'deleted' ? 'remove' : 'confirmed')).map(r => r.path));
 const linkButton = 'underline text-[var(--accent)] text-small cursor-pointer disabled:opacity-50 disabled:cursor-default focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
 const tag = 'rounded-full px-2 py-0.5 bg-[var(--accent-soft)] text-[var(--accent)] text-small font-semibold normal-case tracking-normal';
 const hintBox = 'rounded bg-[var(--panel-2)] px-2.5 py-1.5 mt-2 text-small text-[var(--ink-2)]';
@@ -31,14 +35,23 @@ function SyncDialog({ scan, error, failedPaths, busy, onClose, onRetry, onApply 
   const [remove, setRemove] = useState(false);
   const [paths, setPaths] = useState<ReadonlySet<string>>(() => initialPaths(scan));
   const [renameIds, setRenameIds] = useState<ReadonlySet<string>>(() => initialRenames(scan));
-  useEffect(() => { setPaths(initialPaths(scan)); setRenameIds(initialRenames(scan)); }, [scan]);
+  const [rootChoices, setRootChoices] = useState<ReadonlyMap<string, RootChoice>>(() => new Map());
+  useEffect(() => { setPaths(initialPaths(scan)); setRenameIds(initialRenames(scan)); setRootChoices(new Map()); }, [scan]);
+  const radioGroup = useId();
+  const unavailable = scan?.unavailableRoots ?? [];
+  const removeRoots = removedRoots(unavailable, rootChoices);
+  const chooseRoot = (path: string, choice?: RootChoice) => setRootChoices(prev => {
+    const next = new Map(prev);
+    if (choice) next.set(path, choice); else next.delete(path);
+    return next;
+  });
   const selectable = !!scan && (scan.newFiles.length > 0 || scan.renamedFiles.length > 0 || scan.duplicateFiles.length > 0);
   const hasMissing = !!scan && (scan.missingFiles.length > 0 || scan.missingFolders.length > 0);
   // The reset effect runs after the render that drops the scan; do not trust stale ticks until then.
   // Copies can be applied with nothing ticked: that is how the user declines them, and the backend remembers them.
-  const canApply = (!!scan && (paths.size + renameIds.size > 0 || scan.duplicateFiles.length > 0)) || (remove && hasMissing);
+  const canApply = (!!scan && (paths.size + renameIds.size > 0 || scan.duplicateFiles.length > 0)) || (remove && hasMissing) || removeRoots.size > 0;
   // The trash notice can be the only finding; then the all-zero counters would only add noise.
-  const hasFindings = !!scan && (selectable || hasMissing || scan.newFolders.length > 0 || scan.skippedPaths.length > 0);
+  const hasFindings = !!scan && (selectable || hasMissing || scan.newFolders.length > 0 || scan.skippedPaths.length > 0 || unavailable.length > 0);
   const ref = useModalDialog({ open: true, onClose, busy });
   const rows = (e: DiskEntry, label = t('diskSyncFileLabel')) => <>
     <div className="flex gap-2">
@@ -93,6 +106,21 @@ function SyncDialog({ scan, error, failedPaths, busy, onClose, onRetry, onApply 
       : t('diskSyncRenamedFolderSub').replace('{from}', displayName(from || t('diskSyncTopLevel'))).replace('{to}', displayName(to || t('diskSyncTopLevel')));
     return `${what} · ${t('diskSyncKeepsData')}`;
   };
+  // A folder that was not compared: skipping is the default; removing takes only catalog entries.
+  const unavailableRows = (roots: DiskUnavailableRoot[]) => <ul className="space-y-1">{roots.map((r, i) => {
+    const choice = rootChoices.get(r.path);
+    const name = `${radioGroup}-${i}`;
+    const reason = r.kind === 'deleted' ? 'diskSyncUnavailableDeleted' : r.kind === 'empty' ? 'diskSyncUnavailableEmpty' : 'diskSyncUnavailableUnreachable';
+    return <li key={r.path} title={displayName(r.path)} className="rounded bg-[var(--panel-2)] p-2 text-small">
+      <fieldset aria-describedby={`${name}-why`}>
+        <legend className="break-all font-code">{displayName(r.path)}</legend>
+        <p id={`${name}-why`} className="mt-1 text-[var(--ink-2)]">{t(reason)}</p>
+        <label className="flex gap-2 items-start mt-1.5 cursor-pointer"><input type="radio" className="mt-0.5 shrink-0" name={name} checked={!choice} disabled={busy} onChange={() => chooseRoot(r.path)} />{t('diskSyncRootSkip')}</label>
+        <label className="flex gap-2 items-start mt-1 cursor-pointer"><input type="radio" className="mt-0.5 shrink-0" name={name} checked={!!choice} disabled={busy} onChange={() => chooseRoot(r.path, r.kind === 'deleted' ? 'remove' : 'anyway')} />{r.kind === 'deleted' ? count(t('diskSyncRootRemove'), r.modelCount) : t('diskSyncRootRemoveAnyway')}</label>
+        {r.kind !== 'deleted' && choice && <label className="flex gap-2 items-start mt-1 ml-6 cursor-pointer"><input type="checkbox" className="mt-0.5 shrink-0" checked={choice === 'confirmed'} disabled={busy} onChange={e => chooseRoot(r.path, e.target.checked ? 'confirmed' : 'anyway')} />{count(t('diskSyncRootConfirm'), r.modelCount)}</label>}
+      </fieldset>
+    </li>;
+  })}</ul>;
   const renamed = (entries: DiskRename[]) => <ul className="space-y-1">{entries.map(r => {
     const [oldName, newName] = [displayName(r.oldRelativePath), displayName(r.newRelativePath)];
     return <li key={r.id} title={`${displayName(r.oldPath)} → ${displayName(r.newPath)}`} className="rounded bg-[var(--panel-2)] p-2 text-small">
@@ -116,7 +144,9 @@ function SyncDialog({ scan, error, failedPaths, busy, onClose, onRetry, onApply 
             count(t('diskSyncNewFiles'), scan.newFiles.length), count(t('diskSyncNewFolders'), scan.newFolders.length), count(t('diskSyncMissing'), scan.missingFiles.length),
             ...(scan.missingFolders.length > 0 ? [count(t('diskSyncMissingFolders'), scan.missingFolders.length)] : []),
             ...(scan.duplicateFiles.length > 0 ? [count(t('diskSyncDuplicates'), scan.duplicateFiles.length)] : []),
+            ...(unavailable.length > 0 ? [count(t('diskSyncUnavailableCount'), unavailable.length)] : []),
           ]).map(text => <span key={text} className="rounded-full px-3 py-1 bg-[var(--panel-2)] text-small">{text}</span>)}</div>}
+          {unavailable.length > 0 && <section><h3 className="ui-label mb-2">{t('diskSyncUnavailableHeading')}</h3>{unavailableRows(unavailable)}<p className={hintBox}>{t('diskSyncRootRemoveHint')}</p></section>}
           {scan.skippedPaths.length > 0 && <section><h3 className="ui-label mb-2">{count(t('diskSyncSkipped'), scan.skippedPaths.length)}</h3><ul>{scan.skippedPaths.map(path => <li key={path} className="font-code break-all">{displayName(path)}</li>)}</ul></section>}
           {scan.trashBlockedCount > 0 && <p role="status" className={hintBox}>{count(t('diskSyncTrashBlocked'), scan.trashBlockedCount)}</p>}
           {scan.renamedFiles.length > 0 && <section><h3 className="ui-label mb-2 flex flex-wrap gap-2 items-center">{t('diskSyncRenamedHeading')}<span className={tag}>{t('diskSyncPreselected')}</span></h3>{renamed(scan.renamedFiles)}<p className={hintBox}>{t('diskSyncRenamedHint')}</p></section>}
@@ -136,11 +166,14 @@ function SyncDialog({ scan, error, failedPaths, busy, onClose, onRetry, onApply 
       </div>
       <div className="flex justify-end gap-2 p-4 border-t border-[var(--line)]">
         <button className={button} disabled={busy} onClick={onClose}>{t(selectable || canApply ? 'diskSyncLater' : 'diskSyncClose')}</button>
-        {(error || selectable || canApply) && <button className={`${button} !bg-[var(--accent)] !text-[var(--accent-ink)]`} disabled={busy || (!error && !canApply)} onClick={() => error ? onRetry() : onApply(remove, { paths, renameIds })}>{t(busy ? 'diskSyncRunning' : error ? 'diskSyncRetry' : selectable ? 'diskSyncApply' : 'diskSyncRemoveAction')}</button>}
+        {(error || selectable || canApply) && <button className={`${button} !bg-[var(--accent)] !text-[var(--accent-ink)]`} disabled={busy || (!error && !canApply)} onClick={() => error ? onRetry() : onApply(remove, { paths, renameIds, removeRoots })}>{t(busy ? 'diskSyncRunning' : error ? 'diskSyncRetry' : selectable ? 'diskSyncApply' : 'diskSyncRemoveAction')}</button>}
       </div>
     </div>
   </div>, document.body);
 }
+
+const FRESH_MIN_MS = 6000;
+const FRESH_MAX_MS = 120000;
 
 export function CatalogDiskSync({ onApplied, onScanned, active = true }: { onApplied?: (result: DiskApplied) => Promise<unknown>; onScanned?: () => unknown; active?: boolean }) {
   const t = useT(); const count = useFormatCount(); const { language } = useLanguage();
@@ -154,20 +187,36 @@ export function CatalogDiskSync({ onApplied, onScanned, active = true }: { onApp
   const [toast, setToast] = useState<string | null>(null);
   const [fresh, setFresh] = useState<DiskApplied | null>(null);
   useEffect(() => { if (toast) { const timer = setTimeout(() => setToast(null), 5000); return () => clearTimeout(timer); } }, [toast]);
-  useEffect(() => { if (fresh) { const timer = setTimeout(() => setFresh(null), 6000); return () => clearTimeout(timer); } }, [fresh]);
+  // The highlight stays until the user clicks or presses a key (moving the mouse does not count), but at least FRESH_MIN_MS so it is seen, and at most FRESH_MAX_MS.
+  useEffect(() => {
+    if (!fresh) return undefined;
+    const started = Date.now();
+    let minTimer: ReturnType<typeof setTimeout> | undefined;
+    const dismiss = () => {
+      const wait = FRESH_MIN_MS - (Date.now() - started);
+      if (wait <= 0) setFresh(null);
+      else if (minTimer === undefined) minTimer = setTimeout(() => setFresh(null), wait);
+    };
+    const maxTimer = setTimeout(() => setFresh(null), FRESH_MAX_MS);
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('keydown', dismiss, true);
+    return () => {
+      clearTimeout(maxTimer); clearTimeout(minTimer);
+      document.removeEventListener('pointerdown', dismiss, true);
+      document.removeEventListener('keydown', dismiss, true);
+    };
+  }, [fresh]);
   const run = useCallback(async () => {
     if (running.current || jobActive) return;
     running.current = true; setBusy(true); setError(null); setScan(null); setToast(null); setFailedPaths([]);
     try {
       const result = await scanCatalogDisk();
-      if (result.unreachableRoots.length) setError({ code: 'diskSyncRootUnreachable', paths: result.unreachableRoots });
-      else {
-        setLastScan(new Date());
-        // The folder tree marks missing folders; it should not wait for the next reload to learn what the scan saw.
-        try { void Promise.resolve(onScanned?.()).catch(() => undefined); } catch { /* the scan result matters more */ }
-        if (result.newFiles.length || result.newFolders.length || result.renamedFiles.length || result.duplicateFiles.length || result.missingFiles.length || result.missingFolders.length || result.skippedPaths.length || result.trashBlockedCount > 0) setScan(result);
-        else setToast(t('diskSyncCurrent'));
-      }
+      // A folder that could not be compared no longer stops the rest (issue #99); the dialog names it and offers a way out.
+      setLastScan(new Date());
+      // The folder tree marks missing folders; it should not wait for the next reload to learn what the scan saw.
+      try { void Promise.resolve(onScanned?.()).catch(() => undefined); } catch { /* the scan result matters more */ }
+      if (result.newFiles.length || result.newFolders.length || result.renamedFiles.length || result.duplicateFiles.length || result.missingFiles.length || result.missingFolders.length || result.skippedPaths.length || result.trashBlockedCount > 0 || result.unreachableRoots.length || result.unavailableRoots?.length) setScan(result);
+      else setToast(t('diskSyncCurrent'));
     } catch (e) { setError(diskSyncError(e)); }
     finally { running.current = false; setBusy(false); }
   }, [t, jobActive, onScanned]);
@@ -188,26 +237,45 @@ export function CatalogDiskSync({ onApplied, onScanned, active = true }: { onApp
     try {
       const result = await applyCatalogDiskSync(scan, remove, picked);
       setScan(null);
+      // The ids are known now; the sheet matches by selector, so cards and folders light up as soon as the refreshed list shows them.
+      setFresh(result);
       try { await onApplied?.(result); }
       catch (e) { console.error('Catalog refresh after disk sync failed', e); }
-      setFresh(result);
       const failures = result.failedPaths;
+      // Folders that were not compared are named in the result, so a skip is never silent.
+      const skippedRoots = result.skippedRoots?.length ? `\n${t('diskSyncSkippedRoots')}\n${result.skippedRoots.map(p => displayName(p)).join('\n')}` : '';
       if (failures.length && !result.fileIds.length && !result.folderIds.length && !result.removedCount && !result.renamedCount) {
         setFailedPaths(failures);
+        if (skippedRoots) setToast(skippedRoots.trim());
       } else {
         const summary = [...(result.renamedCount > 0 ? [count(t('diskSyncRenamed'), result.renamedCount)] : []), count(t('diskSyncNewFiles'), result.fileIds.length), count(t('diskSyncNewFolders'), result.folderIds.length), count(t('diskSyncRemoved'), result.removedCount), ...(result.notedCopyCount > 0 ? [count(t('kcNoted'), result.notedCopyCount)] : [])].join(' · ');
-        setToast(failures.length ? `${summary}\n${count(t('diskSyncUnreadable'), failures.length)}\n${failures.map(f => displayName(f.path)).join('\n')}` : summary);
+        setToast((failures.length ? `${summary}\n${count(t('diskSyncUnreadable'), failures.length)}\n${failures.map(f => displayName(f.path)).join('\n')}` : summary) + skippedRoots);
       }
     } catch (e) { setScan(null); setError(diskSyncError(e)); }
     finally { running.current = false; setBusy(false); }
   };
   const selectors = fresh ? [...[...fresh.fileIds, ...(fresh.renamedIds ?? [])].map(id => `[data-model-id="${CSS.escape(id)}"]`), ...fresh.folderIds.map(id => `[data-sync-folder-id="${CSS.escape(id)}"]`)] : [];
+  // A constructed stylesheet is not a <style> element, so the strict style-src of the packaged app and the web build lets it through.
+  const selectorKey = selectors.join(',');
+  useEffect(() => {
+    if (!selectorKey || typeof CSSStyleSheet === 'undefined' || !('adoptedStyleSheets' in document)) return undefined;
+    let sheet: CSSStyleSheet;
+    try {
+      sheet = new CSSStyleSheet();
+      sheet.replaceSync(`${selectorKey} { outline: 2px solid var(--accent); outline-offset: -2px; background-color: var(--accent-soft); }`);
+    } catch { return undefined; }
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    return () => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== sheet); };
+  }, [selectorKey]);
   return <>
-    {active && <button type="button" className={`${button} shrink-0 flex gap-2 items-center !py-1.5`} disabled={busy || jobActive} onClick={() => void run()} title={`${t('diskSyncLast')}: ${lastScan ? lastScan.toLocaleString(language) : t('diskSyncNever')} (F5)`}>
-      <Icon name="restore" size={16} className={busy ? 'motion-safe:animate-spin' : undefined} /><span className="max-[1279px]:sr-only">{t(busy ? 'diskSyncRunning' : 'diskSyncRefresh')}</span>
+    {active && <button type="button" className={`${button} shrink-0 flex gap-2 items-center whitespace-nowrap !py-1.5`} disabled={busy || jobActive} onClick={() => void run()} title={`${t('diskSyncLast')}: ${lastScan ? lastScan.toLocaleString(language) : t('diskSyncNever')} (F5)`}>
+      <Icon name="restore" size={16} className={busy ? 'motion-safe:animate-spin' : undefined} /><span className="inline-grid max-[1279px]:sr-only" data-disk-sync-label>
+        {/* Both labels share one cell, so the button keeps the width of the longer one in every language and the header does not jump. */}
+        <span className={`col-start-1 row-start-1 ${busy ? 'invisible' : ''}`} aria-hidden={busy || undefined}>{t('diskSyncRefresh')}</span>
+        <span className={`col-start-1 row-start-1 ${busy ? '' : 'invisible'}`} aria-hidden={!busy || undefined}>{t('diskSyncRunning')}</span>
+      </span>
     </button>}
     {(scan || error || failedPaths.length > 0) && <SyncDialog scan={scan} error={error} failedPaths={failedPaths} busy={busy} onClose={() => { setScan(null); setError(null); setFailedPaths([]); }} onRetry={() => void run()} onApply={(remove, picked) => void apply(remove, picked)} />}
     {toast && createPortal(<div role="status" className="whitespace-pre-wrap break-all max-w-[90vw] max-h-[50vh] overflow-auto fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-lg bg-[var(--ink)] text-[var(--bg)] px-4 py-3 shadow-lg">{toast}</div>, document.body)}
-    {selectors.length > 0 && <style>{`${selectors.join(',')} { outline: 2px solid var(--accent); outline-offset: -2px; background-color: var(--accent-soft); }`}</style>}
   </>;
 }

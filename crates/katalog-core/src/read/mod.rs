@@ -423,6 +423,13 @@ pub fn list_collections(conn: &Connection) -> ReadResult<Vec<CollectionDto>> {
     Ok(collections.into_iter().map(to_collection_dto).collect())
 }
 
+/// The collections one model belongs to, sorted by name.
+pub fn list_file_collections(conn: &Connection, file_id: String) -> ReadResult<Vec<CollectionDto>> {
+    let fid: i64 = file_id.parse().map_err(|_| "invalid file id".to_string())?;
+    let collections = db::list_collections_of_file(conn, fid).map_err(ReadError::from)?;
+    Ok(collections.into_iter().map(to_collection_dto).collect())
+}
+
 /// Every bundle with at least one member (members in the trash included), oldest first.
 pub fn list_bundles(conn: &Connection) -> ReadResult<Vec<BundleDto>> {
     let bundles = db::bundles::list_bundles(conn).map_err(ReadError::from)?;

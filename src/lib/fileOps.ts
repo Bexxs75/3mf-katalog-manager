@@ -4,6 +4,7 @@ import { clearMetadataError, getMetadataError, reportMetadataError } from './met
 import { messageOf } from './errors';
 import { fileOpsError, fileOpsMessage, isDomainRejection } from './fileOpsErrors';
 import type { FolderTrashResult } from '../types';
+import type { RestoreFileResult } from './moveUndo';
 import { diskSyncApplyBlock, diskSyncApplyStart, diskSyncPreview, type DiskBlock, type DiskSyncPreview, type DiskSyncSelection, type DiskSyncSkip } from './api/diskSync';
 export interface ItemResult { id: string; ok: boolean; kind?: string; kept_on_disk?: boolean; companions_moved?: number; companions_kept_in_trash?: number }
 /** `companionCount` and `blockedByCompanions` are absent from servers that predate companion handling. */
@@ -24,6 +25,16 @@ const appliedListeners = new Set<AppliedListener>();
 /** Lets selection state drop IDs that a delete/restore/purge just touched, whatever surface started it. */
 export function subscribeFileOpsApplied(listener: AppliedListener) {
   appliedListeners.add(listener); return () => { appliedListeners.delete(listener); };
+}
+const trashedListeners = new Set<AppliedListener>();
+/** Tells who offers "Undo" which models a finished `delete_files` run moved to the trash (once per run, not per chunk). */
+export function subscribeFileOpsTrashed(listener: AppliedListener) {
+  trashedListeners.add(listener); return () => { trashedListeners.delete(listener); };
+}
+const movedListeners = new Set<AppliedListener>();
+/** Tells who keeps a selection which models a web "move to folder" run really moved, also from a run that failed halfway. */
+export function subscribeFileOpsMoved(listener: AppliedListener) {
+  movedListeners.add(listener); return () => { movedListeners.delete(listener); };
 }
 function affectedIds(command: string, args: Record<string, unknown>, result: unknown): string[] {
   if (command === 'delete_files') return Array.isArray(args.fileIds) ? args.fileIds.map(String) : [];
@@ -61,7 +72,7 @@ function checkResults(results: ItemResult[], labels: FileLabels = {}) {
   if (failures.length) throw { fileOpsMessage: results.map(result => `${who(result.id)}${result.ok ? '✓' : fileOpsMessage(result.kind ?? 'generic')}`).join('\n'), kind: failures[0].kind, plain: failures.every(result => isDomainRejection(result.kind)) };
 }
 /** `quietKept`: the caller explains kept-on-disk itself (the confirmation dialog does). */
-export async function fileOp<T = unknown>(command: string, args: Record<string, unknown>, options: { quietKept?: boolean; labels?: FileLabels } = {}): Promise<T> {
+export async function fileOp<T = unknown>(command: string, args: Record<string, unknown>, options: { quietKept?: boolean; labels?: FileLabels; onApplied?: (ids: string[]) => void } = {}): Promise<T> {
   if (!canManageFiles()) throw fileOpsError({kind:'revoked'});
   let failed = false; let outcome: unknown;
   try {
@@ -82,7 +93,12 @@ export async function fileOp<T = unknown>(command: string, args: Record<string, 
   } finally {
     // A refused action changed nothing it names; announcing its IDs would clear the selection and tear down the dialog showing the refusal.
     const ids = failed ? appliedDespiteFailure(command, outcome) : affectedIds(command, args, outcome);
-    if (ids.length) appliedListeners.forEach(listener => listener(ids));
+    // A move names its moved files in the result only; it reports them to its caller and the movement listeners, not as "removed".
+    if (command === 'move_files_to_folder' && !failed && Array.isArray(outcome)) {
+      const moved = (outcome as ItemResult[]).filter(item => item.ok).map(item => String(item.id));
+      if (moved.length) options.onApplied?.(moved);
+    }
+    if (ids.length) { appliedListeners.forEach(listener => listener(ids)); options.onApplied?.(ids); }
     // A failed reload must not hide the action's own error.
     await refreshAfterFileOps(!failed);
   }
@@ -91,18 +107,55 @@ const cancelled = (pending: string[]) => ({ message: [fileOpsMessage('cancelled'
 export async function fileOpsBatch(command: string, ids: string[], extra: Record<string, unknown> = {}, shouldStop: () => boolean = () => false, labels?: FileLabels): Promise<void> {
   const initiatingToken = getSnapshot().csrfToken;
   const unique = [...new Set(ids)];
-  for (let offset = 0; offset < unique.length; offset += 200) {
-    if (!canManageFiles() || getSnapshot().csrfToken !== initiatingToken) throw fileOpsError({kind:'revoked'});
-    // Stops between chunks only; a chunk already sent is never aborted halfway.
-    if (shouldStop()) { const error = cancelled(unique.slice(offset)); reportOnce(error); throw error; }
-    try { await fileOp(command, { ...extra, fileIds: unique.slice(offset, offset + 200) }, { labels }); }
-    catch (reason) {
-      const pending = unique.slice(offset + 200);
-      if (!pending.length) throw reason;
-      const message = (reason as {message:string}).message + '\n' + pending.map(id => `${id}: ${fileOpsMessage('not_started')}`).join('\n');
-      const error = {message, expected:true, ...((reason as {plain?: true}).plain ? {plain: true as const} : {})}; reportOnce(error); throw error;
+  // What the server reported as done, also from a run that failed or was stopped halfway.
+  const applied: string[] = [];
+  try {
+    for (let offset = 0; offset < unique.length; offset += 200) {
+      if (!canManageFiles() || getSnapshot().csrfToken !== initiatingToken) throw fileOpsError({kind:'revoked'});
+      // Stops between chunks only; a chunk already sent is never aborted halfway.
+      if (shouldStop()) { const error = cancelled(unique.slice(offset)); reportOnce(error); throw error; }
+      try { await fileOp(command, { ...extra, fileIds: unique.slice(offset, offset + 200) }, { labels, onApplied: done => applied.push(...done) }); }
+      catch (reason) {
+        const pending = unique.slice(offset + 200);
+        if (!pending.length) throw reason;
+        const message = (reason as {message:string}).message + '\n' + pending.map(id => `${id}: ${fileOpsMessage('not_started')}`).join('\n');
+        const error = {message, expected:true, ...((reason as {plain?: true}).plain ? {plain: true as const} : {})}; reportOnce(error); throw error;
+      }
     }
+  } finally {
+    if (command === 'delete_files' && applied.length) trashedListeners.forEach(listener => listener(applied));
+    if (command === 'move_files_to_folder' && applied.length) movedListeners.forEach(listener => listener([...new Set(applied)]));
   }
+}
+/**
+ * Brings models back from the server trash one request after the other (the server restores one
+ * model per request) and reloads the views once at the end. A refusal is that model's result and
+ * never stops the others; only a lost permission ends the run, the rest then counts as not restored.
+ */
+export async function restoreFilesWeb(ids: string[]): Promise<RestoreFileResult[]> {
+  if (!canManageFiles()) throw fileOpsError({ kind: 'revoked' });
+  const initiatingToken = getSnapshot().csrfToken;
+  const results: RestoreFileResult[] = [];
+  try {
+    for (const id of new Set(ids)) {
+      if (!canManageFiles() || getSnapshot().csrfToken !== initiatingToken) {
+        results.push({ id, status: 'failed', reason: fileOpsError({ kind: 'revoked' }).message });
+        continue;
+      }
+      try {
+        const answer = await invoke<{ companions_kept_in_trash?: number } | null>('restore_file', { fileId: id });
+        results.push({ id, status: 'restored', companionsKeptInTrash: answer?.companions_kept_in_trash ?? 0 });
+      } catch (reason) {
+        if ((reason as { kind?: unknown } | null)?.kind === 'restart_required') blockFileOperations();
+        results.push({ id, status: 'failed', reason: fileOpsError(reason).message });
+      }
+    }
+  } finally {
+    const done = results.filter(result => result.status !== 'failed').map(result => result.id);
+    if (done.length) appliedListeners.forEach(listener => listener(done));
+    await refreshAfterFileOps();
+  }
+  return results;
 }
 const validRemaining = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const progressText = (done: number, total: number) => fileOpsMessage('progress').replace('{done}', String(done)).replace('{total}', String(total));
@@ -155,6 +208,8 @@ export async function companionFileOp(command: 'remove_companion' | 'restore_com
   }
 }
 
+/** What `trashFolderWeb` throws after at least one block succeeded: the refusal plus the models already in the trash. */
+export type FolderTrashPartialError = ReturnType<typeof fileOpsError> & { partial: FolderTrashResult };
 interface FolderTrashBlock { results: ItemResult[]; remaining: number; removedFolderCount?: number; keptFolderCount?: number; folderError?: string }
 /**
  * Moves a folder's models to the server trash block by block (at most 200 per block) and reports
@@ -167,29 +222,35 @@ export async function trashFolderWeb(folderId: string, onProgress: (done: number
   if (!start || typeof start.token !== 'string' || !validRemaining(start.remaining)) { const error = fileOpsError({ kind: 'not_started' }); reportOnce(error); throw error; }
   const total = start.remaining;
   let remaining = total;
-  const result: FolderTrashResult = { trashedModelCount: 0, failed: [], removedFolderCount: 0, keptOnDisk: [] };
+  const result: FolderTrashResult = { trashedModelCount: 0, trashedFileIds: [], failed: [], removedFolderCount: 0, keptOnDisk: [] };
   onProgress(0, total);
-  for (let first = true; ; first = false) {
-    if (!canManageFiles() || getSnapshot().csrfToken !== initiatingToken) throw fileOpsError({ kind: 'revoked' });
-    if (!first) await new Promise(resolve => setTimeout(resolve, 2000));
-    let block: FolderTrashBlock;
-    try { block = await fileOp<FolderTrashBlock>('trash_folder_block', { token: start.token }); }
-    // A refused block (limit, wait) ends the run; what is already in the trash stays there and the folder can be trashed again.
-    catch (reason) { throw fileOpsError(reason); }
-    if (!block || !Array.isArray(block.results) || !validRemaining(block.remaining)) { const error = fileOpsError({ kind: 'not_started' }); reportOnce(error); throw error; }
-    for (const item of block.results) {
-      if (item.ok) result.trashedModelCount += 1;
-      else if (item.kind !== 'not_started') result.failed.push({ fileId: item.id, path: '', reason: item.kind ?? 'generic' });
+  // A later block that fails must not hide what earlier blocks already moved: the error carries it as `partial`.
+  try {
+    for (let first = true; ; first = false) {
+      if (!canManageFiles() || getSnapshot().csrfToken !== initiatingToken) throw fileOpsError({ kind: 'revoked' });
+      if (!first) await new Promise(resolve => setTimeout(resolve, 2000));
+      let block: FolderTrashBlock;
+      try { block = await fileOp<FolderTrashBlock>('trash_folder_block', { token: start.token }); }
+      // A refused block (limit, wait) ends the run; what is already in the trash stays there and the folder can be trashed again.
+      catch (reason) { throw fileOpsError(reason); }
+      if (!block || !Array.isArray(block.results) || !validRemaining(block.remaining)) { const error = fileOpsError({ kind: 'not_started' }); reportOnce(error); throw error; }
+      for (const item of block.results) {
+        if (item.ok) { result.trashedModelCount += 1; if (/^\d+$/.test(item.id)) result.trashedFileIds!.push(item.id); }
+        else if (item.kind !== 'not_started') result.failed.push({ fileId: item.id, path: '', reason: item.kind ?? 'generic' });
+      }
+      result.removedFolderCount += block.removedFolderCount ?? 0;
+      onProgress(total - block.remaining, total);
+      if (block.remaining === 0) {
+        if (block.folderError) { const error = fileOpsError({ kind: block.folderError }); reportOnce(error); throw error; }
+        return result;
+      }
+      // A block that moved nothing must not loop forever.
+      if (block.remaining >= remaining && !block.results.some(item => item.ok || item.kind !== 'not_started')) { const error = fileOpsError({ kind: 'not_started' }); reportOnce(error); throw error; }
+      remaining = block.remaining;
     }
-    result.removedFolderCount += block.removedFolderCount ?? 0;
-    onProgress(total - block.remaining, total);
-    if (block.remaining === 0) {
-      if (block.folderError) { const error = fileOpsError({ kind: block.folderError }); reportOnce(error); throw error; }
-      return result;
-    }
-    // A block that moved nothing must not loop forever.
-    if (block.remaining >= remaining && !block.results.some(item => item.ok || item.kind !== 'not_started')) { const error = fileOpsError({ kind: 'not_started' }); reportOnce(error); throw error; }
-    remaining = block.remaining;
+  } catch (error) {
+    if (result.trashedModelCount === 0) throw error;
+    throw { ...(error as object), partial: result } as FolderTrashPartialError;
   }
 }
 

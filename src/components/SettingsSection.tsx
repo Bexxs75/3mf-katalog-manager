@@ -1,4 +1,4 @@
-import { SettingsToolsContext, SettingsTabContext, SettingsSectionSearch } from './SettingsTools';
+import { SettingsToolsContext, SettingsTabContext, SettingsSectionSearch, SettingsSectionContext } from './SettingsTools';
 import { matchesSettingsSearch } from '../lib/settingsSession';
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../i18n/LanguageContext';
@@ -65,16 +65,17 @@ export function SettingsSection({ id, title, experimental, help, advanced, dange
       const keywords = [...content.querySelectorAll('[data-setting-keywords]')].map(element => element.getAttribute('data-setting-keywords') ?? '').join(' ');
       const visible = !(hideWhenEmpty && empty) && matchesSettingsSearch(tools?.query ?? '', tabLabel, title, help ?? '', content.textContent ?? '', keywords);
       setMatches(visible);
-      tools?.reportSection(id, tab, visible);
+      tools?.reportSection(id, tab, visible, title);
     };
     update();
     const observer = new MutationObserver(update);
     observer.observe(section, { childList: true, subtree: true, characterData: true });
     return () => { observer.disconnect(); tools?.reportSection(id, tab, null); };
   }, [tools?.query, tools?.reportSection, id, tab, tabLabel, title, help, hideWhenEmpty, empty]);
-  const content = <SettingsSectionSearch.Provider value={`${title} ${help ?? ''} ${advanced ? t('settingsAdvanced') : ''}`}><SectionContent.Provider value={reportContent}>{children}</SectionContent.Provider></SettingsSectionSearch.Provider>;
+  const shown = tools?.activeSection === undefined || tools.activeSection === id;
+  const content = <SettingsSectionContext.Provider value={id}><SettingsSectionSearch.Provider value={`${title} ${help ?? ''} ${advanced ? t('settingsAdvanced') : ''}`}><SectionContent.Provider value={reportContent}>{children}</SectionContent.Provider></SettingsSectionSearch.Provider></SettingsSectionContext.Provider>;
   return (
-    <section ref={node} aria-labelledby={headingId} hidden={!matches || (hideWhenEmpty && empty) ? true : undefined}
+    <section ref={node} aria-labelledby={headingId} hidden={!matches || !shown || (hideWhenEmpty && empty) ? true : undefined}
       className={danger ? 'mt-3 rounded-[6px] bg-[var(--panel-2)] px-3 py-4' : 'py-4 border-b border-[var(--line)] first:pt-1 last:border-b-0'}>
       <h3 id={headingId} tabIndex={-1}
         className={`mb-2 text-[length:var(--font-size-body)] font-semibold outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${danger ? 'text-[var(--crit)]' : 'text-[var(--ink)]'}`}>

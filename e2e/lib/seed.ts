@@ -7,7 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { DatabaseSync } from 'node:sqlite';
 import { basename, dirname, join } from 'node:path';
 import { buildFixtures, CATALOG, stripedPng } from '../fixtures/make-fixtures.mjs';
-import { appStateDirs, appUnderTest, assertDisposableWindowsProfile, dataRoot, findAppDataDir, IS_WINDOWS, isolatedEnv, makeScratchDir, OUT_DIR } from './run-env.js';
+import { appStateDirs, appUnderTest, assertDisposableWindowsProfile, dataRoot, E2E_ROOT, findAppDataDir, IS_WINDOWS, isolatedEnv, makeScratchDir, OUT_DIR } from './run-env.js';
 
 export interface Scratch {
   home: string;
@@ -33,15 +33,54 @@ function killTree(child: ChildProcess) {
 
 async function sleep(ms: number) { await new Promise((r) => setTimeout(r, ms)); }
 
-function schemaReady(dbPath: string): boolean {
+/** The migrations source of this checkout; the app under test is built from it. */
+const MIGRATIONS_RS = join(E2E_ROOT, '..', 'crates', 'katalog-core', 'src', 'db', 'migrations.rs');
+
+/**
+ * Schema version a fully migrated catalog has: `CURRENT_SCHEMA_VERSION` of katalog-core, which is the number of steps
+ * in its `MIGRATIONS` list. Read from the source of this checkout (MFK_E2E_SCHEMA_VERSION overrides it for an app that
+ * was built from another one), so a new migration needs no change here.
+ */
+function expectedSchemaVersion(): number {
+  const override = process.env.MFK_E2E_SCHEMA_VERSION;
+  if (override) {
+    const v = Number(override);
+    if (!Number.isInteger(v) || v <= 0) throw new Error(`MFK_E2E_SCHEMA_VERSION is not a positive whole number: ${override}`);
+    return v;
+  }
+  const source = readFileSync(MIGRATIONS_RS, 'utf8');
+  if (!/pub const CURRENT_SCHEMA_VERSION: i64 = MIGRATIONS\.len\(\) as i64;/.test(source)) {
+    throw new Error(`${MIGRATIONS_RS}: CURRENT_SCHEMA_VERSION is no longer MIGRATIONS.len(); update expectedSchemaVersion()`);
+  }
+  const start = source.indexOf('const MIGRATIONS: &[MigrationStep] = &[');
+  const end = source.indexOf('pub const CURRENT_SCHEMA_VERSION');
+  if (start < 0 || end < start) throw new Error(`${MIGRATIONS_RS}: the MIGRATIONS list was not found`);
+  const list = source.slice(start, end).replace(/\/\/[^\n]*/g, '');
+  const steps = (list.match(/\bMigrationStep::(?:Simple|Rebuild)\s*\(/g) ?? []).length;
+  // Every named step version must lie inside the list, or the count above missed steps.
+  const named = [...source.matchAll(/_MIGRATION_VERSION: i64 = (\d+);/g)].map((m) => Number(m[1]));
+  const highest = Math.max(0, ...named);
+  if (steps === 0 || steps < highest) throw new Error(`${MIGRATIONS_RS}: counted ${steps} migration steps, but step ${highest} is named`);
+  return steps;
+}
+
+/**
+ * Whether a catalog is fully migrated: `user_version` is the expected version of this build and the last tables and
+ * columns the seed relies on exist. The app runs every migration step in a transaction of its own, so a version above
+ * 0 or one that stays the same for a while says nothing about the end; only the expected version does. A read can
+ * also fail for a moment while a step holds the write lock.
+ */
+function schemaState(dbPath: string, expected: number): { version: number } | { problem: string } {
   try {
     const db = new DatabaseSync(dbPath, { readOnly: true });
     try {
       const v = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
-      const has = db.prepare("SELECT 1 AS x FROM sqlite_master WHERE name = 'printer_jobs'").get();
-      return v > 0 && !!has;
+      const jobs = db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'printer_jobs'").get();
+      const kind = db.prepare("SELECT 1 AS x FROM pragma_table_info('printers') WHERE name = 'kind'").get();
+      if (v === expected && jobs && kind) return { version: v };
+      return { problem: `schema not ready (user_version ${v} of ${expected}, printer_jobs ${jobs ? 'present' : 'missing'}, printers.kind ${kind ? 'present' : 'missing'})` };
     } finally { db.close(); }
-  } catch { return false; }
+  } catch (e) { return { problem: `not readable: ${(e as Error).message}` }; }
 }
 
 /** Waits until a launched app process has exited (single-instance lock released). */
@@ -58,6 +97,7 @@ export async function waitForExit(child: ChildProcess, ms = 15000) {
 export async function ensureTemplate(): Promise<void> {
   assertDisposableWindowsProfile();
   if (existsSync(TEMPLATE)) rmSync(TEMPLATE);
+  const expected = expectedSchemaVersion();
   const home = makeScratchDir('template');
   const child = spawn(appUnderTest(), [], { env: { ...process.env, ...isolatedEnv(home) }, stdio: ['ignore', 'pipe', 'pipe'] });
   // Without the app's own output a failed start (missing DLL, crash) is invisible on CI.
@@ -68,14 +108,24 @@ export async function ensureTemplate(): Promise<void> {
   try {
     // The first start on a Windows runner (web view, antivirus scan) can take well over a minute.
     const startupMs = IS_WINDOWS ? 180000 : 60000;
-    const deadline = Date.now() + startupMs;
+    const started = Date.now();
+    const deadline = started + startupMs;
     let dir: string | null = null;
+    // Decided once per poll and remembered: asking again after the loop could hit the next migration step's write
+    // lock and report "not ready" for a catalog that was just found ready (seen on a Windows runner after ~5 s).
+    let ready = false;
+    let lastProblem = 'no catalog folder yet';
     while (Date.now() < deadline) {
       dir = findAppDataDir(home);
-      if (dir && schemaReady(join(dir, 'catalog.db'))) break;
+      if (dir) {
+        const state = schemaState(join(dir, 'catalog.db'), expected);
+        if ('version' in state) { ready = true; break; }
+        // A failed read only means a migration step was writing at that moment; the next poll asks again.
+        lastProblem = state.problem;
+      }
       await sleep(500);
     }
-    if (!dir || !schemaReady(join(dir, 'catalog.db'))) {
+    if (!dir || !ready) {
       const roots = [dataRoot(home), ...(IS_WINDOWS ? [process.env.LOCALAPPDATA ?? ''] : [])].filter(Boolean);
       const listing = roots.map((r) => {
         if (!existsSync(r)) return `${r}: (missing)`;
@@ -86,7 +136,8 @@ export async function ensureTemplate(): Promise<void> {
       const log = join(OUT_DIR, 'app-logs', 'template-launch.log');
       mkdirSync(dirname(log), { recursive: true });
       writeFileSync(log, output);
-      throw new Error(`the app did not create its catalog database within ${startupMs / 1000} s (exit ${child.exitCode ?? 'still running'}, signal ${child.signalCode ?? 'none'})\n${listing}\napp output (last 2000 chars):\n${output.slice(-2000)}`);
+      const waited = Math.round((Date.now() - started) / 1000);
+      throw new Error(`the app did not create its catalog database within ${waited} s (limit ${startupMs / 1000} s, last check: ${lastProblem}; exit ${child.exitCode ?? 'still running'}, signal ${child.signalCode ?? 'none'})\n${listing}\napp output (last 2000 chars):\n${output.slice(-2000)}`);
     }
     // Let the startup tasks (hash backfill etc.) finish before the copy.
     await sleep(1500);
@@ -96,9 +147,12 @@ export async function ensureTemplate(): Promise<void> {
     if (IS_WINDOWS) await sleep(3000);
   }
   const dir = findAppDataDir(home)!;
+  // Opening for writing also rolls back what a killed app may have left half written.
   const db = new DatabaseSync(join(dir, 'catalog.db'));
   db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   db.close();
+  const after = schemaState(join(dir, 'catalog.db'), expected);
+  if (!('version' in after)) throw new Error(`the template catalog is not usable after the app was closed: ${after.problem}`);
   mkdirSync(dirname(TEMPLATE), { recursive: true });
   copyFileSync(join(dir, 'catalog.db'), TEMPLATE);
   writeFileSync(TEMPLATE_ID, basename(dir));

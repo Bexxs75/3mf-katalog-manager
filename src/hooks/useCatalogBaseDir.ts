@@ -1,6 +1,7 @@
 import { uiSettings } from '../lib/uiSettings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '../lib/transport';
+import { useUiSettingsRefresh } from './useSettingsSync';
 
 const BASE_DIR_KEY = '3mf-katalog-base-dir';
 const SETUP_SEEN_KEY = '3mf-katalog-setup-seen';
@@ -18,6 +19,10 @@ export function useCatalogBaseDir() {
   const [setupSeen, setSetupSeenState] = useState<boolean>(
     () => uiSettings.getItem(SETUP_SEEN_KEY) === '1',
   );
+
+  // The setup dialog of the main window changes the location while the settings window may be showing it.
+  useUiSettingsRefresh(() => uiSettings.getItem(BASE_DIR_KEY), setCatalogBaseDirState);
+  useUiSettingsRefresh(() => uiSettings.getItem(SETUP_SEEN_KEY) === '1', setSetupSeenState);
 
   const setCatalogBaseDir = useCallback((path: string | null) => {
     setCatalogBaseDirState(path);

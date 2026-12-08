@@ -279,6 +279,20 @@ pub fn set_license(
     // Each successful main UPDATE affects exactly one row (enforced by licenses).
     Ok(outcome((), ids.len() as u64))
 }
+/// Like the license operation: one transaction for the whole selection, checked before and inside.
+pub fn set_creator(
+    c: &mut Connection,
+    ids: &[i64],
+    creator: Option<&str>,
+) -> WriteResult<Outcome<()>> {
+    count(ids.len())?;
+    db::creators::normalize_creator(creator)?;
+    for &id in ids {
+        exists(c, "files", id)?;
+    }
+    db::creators::set_creator(c, ids, creator)?;
+    Ok(outcome((), ids.len() as u64))
+}
 pub fn add_print_log_entry(
     c: &mut Connection,
     id: i64,

@@ -63,6 +63,13 @@ fn background(marker: &str, system: Option<Theme>) -> Color {
     if dark { DARK } else { SAND }
 }
 
+/// First-frame color of a further window, from the theme the main window saved last.
+pub(crate) fn saved_background(app: &tauri::AppHandle) -> Color {
+    let marker = app.path().app_data_dir().ok()
+        .and_then(|dir| std::fs::read_to_string(dir.join(MARKER)).ok()).unwrap_or_default();
+    background(&marker, None)
+}
+
 pub fn create_window(app: &tauri::App) -> tauri::Result<()> {
     app.manage(StartupShown::default());
     let marker = app.path().app_data_dir().ok()

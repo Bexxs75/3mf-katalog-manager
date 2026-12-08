@@ -21,8 +21,8 @@ ARTIFACTS = [
     ("3mf-katalog-manager-macos-updater-step", ".app.tar.gz", "macOS-universal"),
     ("3mf-katalog-manager-linux-appimage-step", ".AppImage", "Linux-x86_64"),
 ]
-# The NSIS installer comes in addition to the MSI (not part of ARTIFACTS: it is
-# built only for pre-releases and previews so far, see --require-nsis).
+# The NSIS installer comes in addition to the MSI (not part of ARTIFACTS: the release
+# workflow passes --require-nsis for every version, so the file must be there).
 NSIS_ARTIFACT = ("3mf-katalog-manager-windows-nsis-step", ".exe", "Windows-x64-Setup")
 # Updater platform key -> (platform part, extension). Apple Silicon and Intel share the universal bundle.
 UPDATE_TARGETS = {

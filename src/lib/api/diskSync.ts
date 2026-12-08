@@ -8,6 +8,12 @@ export interface DiskRename {
 /** A catalog folder whose directory is gone from disk; `modelCount` includes subfolders, not the trash. */
 export interface DiskFolderEntry { id: string; path: string; relativePath: string; root: string; modelCount: number }
 export interface DiskDuplicate extends DiskEntry { duplicateOfName: string; duplicateOfPath: string }
+/**
+ * A catalog folder (or the directory of loose models) the scan could not compare; the others were compared.
+ * `deleted`: gone while its parent folder is there, so removing its catalog entries is a plain choice.
+ * `unreachable` / `empty`: maybe only not connected, so removal needs `modelCount` confirmed.
+ */
+export interface DiskUnavailableRoot { path: string; kind: 'deleted' | 'unreachable' | 'empty'; modelCount: number }
 export interface DiskScan {
   newFolders: DiskEntry[];
   newFiles: DiskEntry[];
@@ -16,6 +22,8 @@ export interface DiskScan {
   missingFiles: DiskEntry[];
   missingFolders: DiskFolderEntry[];
   unreachableRoots: string[];
+  /** The roots in `unreachableRoots` with what the scan could tell about them. */
+  unavailableRoots?: DiskUnavailableRoot[];
   skippedPaths: string[];
   /** Files on disk that are not offered as new only because their path is held by a trash row. */
   trashBlockedCount: number;
@@ -27,9 +35,11 @@ export interface DiskApplied {
   fileIds: string[]; folderIds: string[]; renamedIds: string[]; renamedCount: number; removedCount: number; failedPaths: DiskFailedPath[];
   /** Copies remembered by this run, and all remembered copies afterwards. */
   notedCopyCount: number; knownCopyCount: number;
+  /** Unavailable roots whose catalog entries were removed, and those left as they were. */
+  removedRoots?: string[]; skippedRoots?: string[];
 }
-/** What the user ticked: paths of new files/copies and ids of renamed rows. */
-export interface DiskPicked { paths: ReadonlySet<string>; renameIds: ReadonlySet<string> }
+/** What the user ticked: paths of new files/copies, ids of renamed rows and unavailable roots to remove (already confirmed where needed). */
+export interface DiskPicked { paths: ReadonlySet<string>; renameIds: ReadonlySet<string>; removeRoots?: ReadonlySet<string> }
 export const scanCatalogDisk = () => invoke<DiskScan>('scan_catalog_disk');
 export const applyCatalogDiskSync = (scan: DiskScan, removeMissing: boolean, picked: DiskPicked) => invoke<DiskApplied>('apply_catalog_disk_sync', {
   selection: {
@@ -41,6 +51,8 @@ export const applyCatalogDiskSync = (scan: DiskScan, removeMissing: boolean, pic
     missingIds: scan.missingFiles.flatMap(e => e.id ? [e.id] : []),
     removeMissing,
     renames: scan.renamedFiles.filter(r => picked.renameIds.has(r.id)).map(r => ({ id: r.id, newPath: r.newPath })),
+    // A root that may only be disconnected goes only with its model count, which the backend checks against its own scan.
+    ...(picked.removeRoots?.size ? { removeRoots: (scan.unavailableRoots ?? []).filter(r => picked.removeRoots?.has(r.path)).map(r => r.kind === 'deleted' ? { path: r.path } : { path: r.path, confirmedModels: r.modelCount }) } : {}),
     // Copies left unticked are remembered by the backend so the next sync does not offer them again.
     ...(declinedCopies(scan, picked).length > 0 ? { declinedCopies: declinedCopies(scan, picked) } : {}),
   },

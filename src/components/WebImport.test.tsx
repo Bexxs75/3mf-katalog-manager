@@ -162,3 +162,10 @@ it('uses the singular in the archive summary line', async () => {
   ] }));
   expect(await screen.findByRole('dialog', { name: de.webImportResultTitle })).toHaveTextContent('1 Modell übernommen, 1 Datei übersprungen');
 });
+
+it('shows only the two latest completed jobs in the job list', async () => {
+  await start(true);
+  const done = (n: string) => ({ jobId: n, state: 'completed', total: 1, done: 1, current: null, kind: null, source: true, files: [] });
+  await act(async () => { for (const n of ['j1', 'j2', 'j3']) Events.latest.emit(done(n)); });
+  expect(screen.getAllByRole('button', { name: de.webUploadResults })).toHaveLength(2);
+});

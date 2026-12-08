@@ -1,0 +1,32 @@
+{
+  "error": null,
+  "job": {
+    "estimatedPrintTime": 855.187203946115,
+    "filament": {
+      "tool0": {
+        "length": 555.5066299999955,
+        "volume": 1.3361500288061259,
+        "weight": null
+      }
+    },
+    "file": {
+      "date": 1751216446,
+      "display": "Datei 1.gcode",
+      "name": "Datei 1.gcode",
+      "origin": "local",
+      "path": "Datei 1.gcode",
+      "size": 322485,
+      "upload": false
+    },
+    "lastPrintTime": null,
+    "user": "NAME"
+  },
+  "progress": {
+    "completion": null,
+    "filepos": null,
+    "printTime": null,
+    "printTimeLeft": null,
+    "printTimeLeftOrigin": null
+  },
+  "state": "Operational"
+}

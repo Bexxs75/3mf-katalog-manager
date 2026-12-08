@@ -3,7 +3,8 @@
 //! The flows `move_file_core`, `rename_file_with_conn`, `rename::*`, the trash of a model
 //! and the companion carry/trash code do their disk access through the small [`Fs`] trait.
 //! Production code always passes [`RealFs`], which delegates 1:1 to `std::fs` (same calls,
-//! same errors). Tests pass [`FaultFs`] to fail the n-th call of one operation with a chosen
+//! same errors), except `rename`, which never replaces (`katalog_core::file_rename::rename_no_replace`).
+//! Tests pass [`FaultFs`] to fail the n-th call of one operation with a chosen
 //! `io::ErrorKind`, without needing Windows or macOS. See
 //! `docs/plans/issue20-p0a-fs-grenzen.md` for what is and is not injected.
 use std::ffi::OsString;
@@ -67,8 +68,11 @@ impl Fs for RealFs {
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         std::fs::canonicalize(path)
     }
+    /// Never replaces an existing target (`AlreadyExists`, also for a name that appeared after
+    /// the caller's own check); a case-only change goes over a free intermediate name. Every
+    /// caller (file, folder and companion rename, carry and undo) relies on that.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        std::fs::rename(from, to)
+        katalog_core::file_rename::rename_no_replace(from, to)
     }
     fn hard_link(&self, from: &Path, to: &Path) -> io::Result<()> {
         std::fs::hard_link(from, to)
@@ -267,7 +271,7 @@ mod fault {
         }
         fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
             self.enter(Op::Rename, from, Some(to))?;
-            std::fs::rename(from, to)
+            RealFs.rename(from, to)
         }
         fn hard_link(&self, from: &Path, to: &Path) -> io::Result<()> {
             self.enter(Op::HardLink, from, Some(to))?;

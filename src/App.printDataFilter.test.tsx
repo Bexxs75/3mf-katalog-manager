@@ -149,7 +149,7 @@ it('says how many held-back files are unread and leads to the block that reads t
   const notice = (await screen.findByText('2 Dateien ohne Druckdaten ausgeblendet')).closest('[role="status"]') as HTMLElement;
   expect(notice).toHaveTextContent('Davon ist 1 noch nicht gelesen.');
   fireEvent.click(within(notice).getByRole('button', { name: de.pfUnreadReread }));
-  expect(await screen.findByRole('tab', { name: de.settingsTabCatalog, selected: true })).toBeInTheDocument();
+  await waitFor(() => expect(document.querySelector('[data-settings-nav-item="printData"]')).toHaveAttribute('aria-current', 'page'));
   expect(screen.getByRole('heading', { name: de.settingsSecPrintData })).toHaveFocus();
   expect(screen.getByRole('button', { name: de.printDataRereadAll })).toBeVisible();
 });

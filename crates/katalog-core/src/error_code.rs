@@ -97,6 +97,8 @@ error_codes! {
     FileInTrash => "fileInTrash",
     /// params: path of the file.
     FileMissingOnDisk => "fileMissingOnDisk",
+    /// The model's file is no longer in the trash folder (restoring it alone is impossible).
+    TrashFileMissing => "trashFileMissing",
     /// params: number of files, limit.
     MoveTooManyFiles => "moveTooManyFiles",
     /// params: path of the existing target.
@@ -342,6 +344,10 @@ error_codes! {
     ArchiveTypeUnknown => "archiveTypeUnknown",
     OnlyWebAddresses => "onlyWebAddresses",
     LogPreviewExpired => "logPreviewExpired",
+    /// params: what went wrong while writing the backup.
+    RemovalBackupFailed => "removalBackupFailed",
+    /// The catalog database is larger than the restore accepts, so no usable backup can be made.
+    RemovalBackupTooLarge => "removalBackupTooLarge",
     // Startup notice after an update.
     UpdateBackupFolderMissing => "updateBackupFolderMissing",
     // Reading sliced G-code files. The file name never appears in a code or its params.

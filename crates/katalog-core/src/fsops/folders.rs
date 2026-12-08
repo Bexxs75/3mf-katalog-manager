@@ -61,6 +61,8 @@ pub struct FolderRemovalSummary {
 pub struct FolderRemovalCount {
     pub model_count: usize,
     pub folder_count: usize,
+    /// The active models the removal sent to the catalog trash, so the caller can offer "Undo".
+    pub file_ids: Vec<String>,
 }
 fn folder(c: &Connection, id: i64) -> Result<Option<FolderState>> {
     Ok(c.query_row(
@@ -273,13 +275,25 @@ impl FolderIntent {
                 }
             }
             FolderOperation::Remove => {
+                // Already trashed models keep their state (the folder row goes, `folder_id`
+                // becomes NULL); active ones become catalog-trash entries: marked deleted, no
+                // trash copy, nothing else changed.
                 let mut expected = FolderTree::default();
                 for f in &self.before.files {
-                    if f.deleted_at.is_some() {
-                        let mut f = f.clone();
-                        f.folder_id = None;
-                        expected.files.push(f);
+                    let mut f = f.clone();
+                    f.folder_id = None;
+                    if f.deleted_at.is_none() {
+                        // Journals written before the removal became reversible have no entry for an
+                        // active model: its row is deleted (old meaning), not marked.
+                        let Some(mark) = self.after.files.iter().find(|a| a.id == f.id) else {
+                            continue;
+                        };
+                        f.deleted_at = mark.deleted_at.clone();
+                        if f.deleted_at.is_none() {
+                            return Err(Error::Changed);
+                        }
                     }
+                    expected.files.push(f);
                 }
                 if expected != self.after || self.target.is_some() {
                     return Err(Error::Changed);
@@ -461,13 +475,34 @@ fn commit(c: &mut Connection, i: &FolderIntent) -> Result<()> {
             }
         }
         FolderOperation::Remove => {
+            // Reversible like the desktop removal (catalog_removal::remove_folder): active models
+            // are only marked deleted, so tags, collections, print log, bundle membership and
+            // companions stay; the removed folder root is remembered for "Undo".
+            let root = anchor(i)?.path.clone();
+            let mut active = Vec::new();
+            let mut at = None;
             for f in &i.before.files {
-                if f.deleted_at.is_none() {
-                    tx.execute("DELETE FROM files WHERE id=?1", [f.id])?;
+                if f.deleted_at.is_some() {
+                    continue;
+                }
+                match i.after.files.iter().find(|a| a.id == f.id) {
+                    Some(mark) => {
+                        at = Some(mark.deleted_at.clone().ok_or(Error::Changed)?);
+                        active.push(f.id);
+                    }
+                    // Legacy journal (no entry for an active model): finish it with the old meaning.
+                    None => {
+                        tx.execute("DELETE FROM files WHERE id=?1", [f.id])?;
+                    }
                 }
             }
-            crate::db::bundles::prune_bundles(&tx).map_err(|_| Error::Internal)?;
-            // Direct deletion deliberately retains unused tags, matching desktop catalog_removal.
+            if i.before.files.iter().any(|f| f.deleted_at.is_none() && !active.contains(&f.id)) {
+                crate::db::bundles::prune_bundles(&tx).map_err(|_| Error::Internal)?;
+            }
+            if let Some(at) = at {
+                crate::catalog_removal::mark_folder_removed(&tx, &active, Some(&root), &at)
+                    .map_err(|_| Error::Internal)?;
+            }
             tx.execute("DELETE FROM folders WHERE id=?1", [anchor(i)?.id])?;
         }
     }
@@ -856,13 +891,21 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
             .count();
         let folder_count = before.folders.len();
         let mut after = FolderTree::default();
+        let deleted_at = chrono::Utc::now().to_rfc3339();
         for f in &before.files {
-            if f.deleted_at.is_some() {
-                let mut f = f.clone();
-                f.folder_id = None;
-                after.files.push(f);
+            let mut f = f.clone();
+            f.folder_id = None;
+            if f.deleted_at.is_none() {
+                f.deleted_at = Some(deleted_at.clone());
             }
+            after.files.push(f);
         }
+        let file_ids: Vec<String> = before
+            .files
+            .iter()
+            .filter(|f| f.deleted_at.is_none())
+            .map(|f| f.id.to_string())
+            .collect();
         let r = &self.context.roots[root];
         let i = FolderIntent {
             op_id: journal::op_id()?,
@@ -886,6 +929,7 @@ impl<D: FsDatabase, L: UploadLedger> FileOps<D, L> {
         Ok(FolderRemovalCount {
             model_count,
             folder_count,
+            file_ids,
         })
     }
     pub(super) fn recover_folders(&mut self, report: &mut RecoveryReport) {

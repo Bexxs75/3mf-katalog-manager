@@ -91,6 +91,27 @@ pub fn set_collection_position(
     Ok(())
 }
 
+/// The collections a file belongs to, by name. Needed for the detail view only, so a
+/// per-file query is cheaper than loading every collection's members.
+pub fn list_collections_of_file(conn: &Connection, file_id: i64) -> Result<Vec<CollectionRecord>, DbError> {
+    let mut stmt = conn.prepare(
+        "SELECT c.id, c.name,
+                (SELECT COUNT(*) FROM collection_files cf2
+                 JOIN files f2 ON f2.id = cf2.file_id
+                 WHERE cf2.collection_id = c.id AND f2.deleted_at IS NULL)
+         FROM collections c
+         JOIN collection_files cf ON cf.collection_id = c.id
+         WHERE cf.file_id = ?1
+         ORDER BY c.name COLLATE NOCASE, c.created_at",
+    )?;
+    let rows = stmt
+        .query_map(params![file_id], |row| {
+            Ok(CollectionRecord { id: row.get(0)?, name: row.get(1)?, model_count: row.get(2)? })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
 pub fn list_collection_file_ids(conn: &Connection, collection_id: i64) -> Result<Vec<i64>, DbError> {
     let mut stmt = conn.prepare(
         "SELECT cf.file_id FROM collection_files cf
@@ -161,6 +182,25 @@ mod tests {
         assert_eq!(names, vec!["Apple", "apple", "banana", "Zebra"]);
         assert_eq!(collections[0].id, earlier);
         assert_eq!(collections[1].id, later);
+    }
+
+    #[test]
+    fn a_file_lists_only_its_own_collections_sorted_by_name() {
+        let mut conn = connect_in_memory().unwrap();
+        let file = insert_file(&mut conn, &sample_file("/tmp/a.3mf")).unwrap();
+        let other = insert_file(&mut conn, &sample_file("/tmp/b.3mf")).unwrap();
+        let zebra = create_collection(&conn, "Zebra", "2026-09-10T10:00:00Z").unwrap();
+        let apple = create_collection(&conn, "apple", "2026-09-11T10:00:00Z").unwrap();
+        let alone = create_collection(&conn, "Other", "2026-09-12T10:00:00Z").unwrap();
+        create_collection(&conn, "Empty", "2026-09-13T10:00:00Z").unwrap();
+        add_file_to_collection(&conn, zebra, file, 0).unwrap();
+        add_file_to_collection(&conn, apple, file, 0).unwrap();
+        add_file_to_collection(&conn, apple, other, 1).unwrap();
+        add_file_to_collection(&conn, alone, other, 0).unwrap();
+
+        let mine = list_collections_of_file(&conn, file).unwrap();
+        assert_eq!(mine.iter().map(|c| (c.name.as_str(), c.model_count)).collect::<Vec<_>>(), vec![("apple", 2), ("Zebra", 1)]);
+        assert!(list_collections_of_file(&conn, 9999).unwrap().is_empty());
     }
 
     #[test]

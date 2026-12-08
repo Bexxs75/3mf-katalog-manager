@@ -186,7 +186,8 @@ pub fn encode_render_meshes(meshes: &[RenderMesh]) -> Vec<u8> {
 }
 pub fn geometry_io_error(e: std::io::Error) -> ReadError {
     use super::GeometryErrorCode as Code;
-    let code = if e.kind() == std::io::ErrorKind::NotFound {
+    // A parent folder replaced by a file (ENOTDIR) means the same as a missing file.
+    let code = if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) {
         Code::NotFound
     } else {
         Code::Unreadable
@@ -355,6 +356,22 @@ fn load_geometry_with_obj_limit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A parent folder replaced by a file answers "file not found", not an internal error.
+    #[test]
+    fn a_parent_replaced_by_a_file_is_file_not_found() {
+        let dir = std::env::temp_dir().join(format!("geom-notdir-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("was-a-folder"), b"x").unwrap();
+        let path = dir.join("was-a-folder").join("model.3mf");
+        let roots = [dir.clone()];
+        let error = get_model_geometry_with_limits(&path, Some(&roots), None).unwrap_err();
+        assert_eq!(error.message, "fileNotFound");
+        assert!(error.expected);
+        assert_eq!(error.code, Some(crate::read::GeometryErrorCode::NotFound));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct HeaderEntryForTest {
