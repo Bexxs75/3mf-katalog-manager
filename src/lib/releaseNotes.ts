@@ -5,6 +5,83 @@ export const currentVersion = version;
 export interface ReleaseGroups { new: string[]; improved: string[]; fixed: string[] }
 export interface ReleaseNote { date: string; notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups } }
 export const releaseNotes: Record<string, ReleaseNote> = {
+  "0.21.0": {
+    "date": "2026-12-08",
+    "notes": {
+      "en": {
+        "new": [
+          "Model splitter, built into the app: its own area in the left bar and \"Open in splitter\" in the model context menu. It cuts a model into parts with straight or tilted planes, closes the cut faces and saves the parts as new catalog models next to the original (the original is never changed) or exports them as 3MF or STL. A card \"Where to split?\" measures the model and suggests cutting planes for your printer's bed.",
+          "Splitter, connectors: pegs, loose dowels or a ridge with groove, with a loose, normal or tight fit; where a part grows at a slant, they can be tilted. \"Fit to printer\" can add the connectors automatically and shows the plan before anything is cut.",
+          "Splitter, colours: separate a model by colour (the parts keep the project's filaments), hold colour parts in their base part with pegs, an internal rebate or ribs, and paint a model in the 3D view with brush, fill, smart fill or height range; the result is a new painted 3MF for Bambu Studio and OrcaSlicer.",
+          "Splitter, AI access (MCP): optional and off by default. An AI program you set up yourself can read the model's measurements and propose steps; nothing runs before you approve it in the splitter, and the AI sees no file paths and no printer names.",
+          "Printer Manager: a printer can get its own photo, a nozzle material (a note appears when abrasive filament meets a brass nozzle), a searchable list of checked printer templates when you add one, and the new Bambu AMS 3P template (7 slots).",
+          "Picture packs (mechanism): optional, signed packs with manufacturer pictures for the printer templates can be installed under Settings → Services → Add-ons. No pictures are offered yet."
+        ],
+        "improved": [
+          "Splitter: plainer wording (\"gap\", \"colour areas\"), and numbers follow the app language."
+        ],
+        "fixed": [
+          "Colour layers: loose small colour pieces that stand only on a point or an edge are marked for printing with supports, so OrcaSlicer no longer rejects the file with \"empty first layer\"; parts no longer lie over the plate border or on top of each other.",
+          "\"Reset catalog\" always saves a backup of the catalog first and empties nothing if that backup fails.",
+          "Settings window: Ctrl+W (Cmd+W on macOS) closes it, like Esc."
+        ]
+      },
+      "de": {
+        "new": [
+          "Modell-Splitter, in die App eingebaut: eigener Bereich in der linken Leiste und „Im Splitter öffnen“ im Kontextmenü eines Modells. Er teilt ein Modell mit geraden oder schrägen Ebenen in Teile, schließt die Schnittflächen und speichert die Teile als neue Katalogmodelle neben dem Original (das Original wird nie verändert) oder exportiert sie als 3MF oder STL. Eine Karte „Wo teilen?“ vermisst das Modell und schlägt Schnittebenen für das Druckbett deines Druckers vor.",
+          "Splitter, Verbindungen: Zapfen, lose Dübel oder eine Leiste mit Nut, mit lockerem, normalem oder festem Sitz; wo ein Teil schräg wächst, lassen sie sich neigen. „An Drucker anpassen“ kann die Verbindungen automatisch setzen und zeigt den Plan, bevor etwas geschnitten wird.",
+          "Splitter, Farben: ein Modell nach Farben trennen (die Teile behalten die Filamente des Projekts), Farbteile mit Zapfen, innerem Falz oder Rippen im Grundteil halten und ein Modell in der 3D-Ansicht mit Pinsel, Füllung, Smart-Füllung oder Höhenbereich bemalen; das Ergebnis ist eine neue bemalte 3MF für Bambu Studio und OrcaSlicer.",
+          "Splitter, KI-Zugang (MCP): optional und standardmäßig aus. Ein KI-Programm, das du selbst einrichtest, kann die Maße des Modells lesen und Schritte vorschlagen; nichts läuft, bevor du es im Splitter bestätigst, und die KI sieht weder Dateipfade noch Druckernamen.",
+          "Druckerverwaltung: Ein Drucker kann ein eigenes Foto bekommen, ein Düsenmaterial (ein Hinweis erscheint, wenn abrasives Filament auf eine Messingdüse trifft), beim Hinzufügen eine durchsuchbare Liste geprüfter Druckervorlagen und die neue Vorlage Bambu AMS 3P (7 Plätze).",
+          "Bilder-Pakete (Mechanismus): Optionale, signierte Pakete mit Herstellerbildern für die Druckervorlagen lassen sich unter Einstellungen → Dienste → Add-ons installieren. Bisher werden keine Bilder angeboten."
+        ],
+        "improved": [
+          "Splitter: einfachere Begriffe („Spiel“, „Farbbereiche“), und Zahlen folgen der Sprache der App."
+        ],
+        "fixed": [
+          "Farbschichten: Lose kleine Farbstücke, die nur auf einem Punkt oder einer Kante stehen, werden für den Druck mit Stützen markiert, sodass OrcaSlicer die Datei nicht mehr mit „leere erste Schicht“ ablehnt; Teile liegen nicht mehr über dem Plattenrand oder aufeinander.",
+          "„Katalog zurücksetzen“ sichert den Katalog immer zuerst und leert nichts, wenn die Sicherung fehlschlägt.",
+          "Einstellungsfenster: Strg+W (Cmd+W auf macOS) schließt es, wie Esc."
+        ]
+      },
+      "es": {
+        "new": [
+          "Divisor de modelos, integrado en la aplicación: área propia en la barra izquierda y «Abrir en el divisor» en el menú contextual de un modelo. Divide un modelo en piezas con planos rectos o inclinados, cierra las caras de corte y guarda las piezas como modelos nuevos del catálogo junto al original (el original nunca se modifica) o las exporta como 3MF o STL. Una tarjeta «¿Dónde dividir?» mide el modelo y sugiere planos de corte para la cama de tu impresora.",
+          "Divisor, conexiones: pivotes, espigas sueltas o una cresta con ranura, con ajuste holgado, normal o apretado; donde una pieza crece en diagonal, se pueden inclinar. «Ajustar a la impresora» puede colocar las conexiones automáticamente y muestra el plan antes de cortar nada.",
+          "Divisor, colores: separar un modelo por colores (las piezas conservan los filamentos del proyecto), sujetar las piezas de color en la pieza base con pivotes, un rebaje interior o nervios, y pintar un modelo en la vista 3D con pincel, relleno, relleno inteligente o rango de altura; el resultado es un nuevo 3MF pintado para Bambu Studio y OrcaSlicer.",
+          "Divisor, acceso de IA (MCP): opcional y desactivado de forma predeterminada. Un programa de IA que configuras tú mismo puede leer las medidas del modelo y proponer pasos; nada se ejecuta antes de que lo apruebes en el divisor, y la IA no ve rutas de archivos ni nombres de impresoras.",
+          "Gestor de impresoras: una impresora puede tener su propia foto, un material de boquilla (aparece un aviso cuando un filamento abrasivo se encuentra con una boquilla de latón), una lista con búsqueda de plantillas de impresoras verificadas al añadir una y la nueva plantilla Bambu AMS 3P (7 ranuras).",
+          "Paquetes de imágenes (mecanismo): en Ajustes → Servicios → Add-ons se pueden instalar paquetes opcionales y firmados con imágenes de fabricantes para las plantillas de impresoras. Por ahora no se ofrece ninguna imagen."
+        ],
+        "improved": [
+          "Divisor: términos más sencillos («holgura», «zonas de color») y los números siguen el idioma de la aplicación."
+        ],
+        "fixed": [
+          "Capas de color: las piezas de color pequeñas y sueltas que solo se apoyan en un punto o un borde se marcan para imprimirse con soportes, de modo que OrcaSlicer ya no rechaza el archivo con «primera capa vacía»; las piezas ya no quedan sobre el borde de la placa ni unas sobre otras.",
+          "«Restablecer catálogo» guarda siempre primero una copia de seguridad del catálogo y no vacía nada si esa copia falla.",
+          "Ventana de ajustes: Ctrl+W (Cmd+W en macOS) la cierra, igual que Esc."
+        ]
+      },
+      "fr": {
+        "new": [
+          "Découpeur de modèles, intégré à l’application : zone dédiée dans la barre de gauche et « Ouvrir dans le découpeur » dans le menu contextuel d’un modèle. Il découpe un modèle en pièces avec des plans droits ou inclinés, referme les faces de coupe et enregistre les pièces comme nouveaux modèles du catalogue à côté de l’original (l’original n’est jamais modifié) ou les exporte en 3MF ou STL. Une carte « Où découper ? » mesure le modèle et propose des plans de coupe pour le plateau de ton imprimante.",
+          "Découpeur, connexions : tenons, chevilles libres ou nervure avec rainure, avec un jeu lâche, normal ou serré ; là où une pièce pousse en biais, elles peuvent être inclinées. « Adapter à l’imprimante » peut placer les connexions automatiquement et montre le plan avant toute coupe.",
+          "Découpeur, couleurs : séparer un modèle par couleurs (les pièces gardent les filaments du projet), maintenir les pièces de couleur dans leur pièce de base avec des tenons, une feuillure intérieure ou des nervures, et peindre un modèle dans la vue 3D avec pinceau, remplissage, remplissage intelligent ou plage de hauteur ; le résultat est un nouveau 3MF peint pour Bambu Studio et OrcaSlicer.",
+          "Découpeur, accès IA (MCP) : facultatif et désactivé par défaut. Un programme d’IA que tu configures toi-même peut lire les dimensions du modèle et proposer des étapes ; rien ne s’exécute avant que tu l’approuves dans le découpeur, et l’IA ne voit ni chemins de fichiers ni noms d’imprimantes.",
+          "Gestionnaire d’imprimantes : une imprimante peut recevoir sa propre photo, un matériau de buse (une note apparaît quand un filament abrasif rencontre une buse en laiton), une liste avec recherche de modèles d’imprimantes vérifiés à l’ajout et le nouveau modèle Bambu AMS 3P (7 emplacements).",
+          "Paquets d’images (mécanisme) : des paquets facultatifs et signés avec des images de fabricants pour les modèles d’imprimantes s’installent dans Réglages → Services → Add-ons. Aucune image n’est proposée pour l’instant."
+        ],
+        "improved": [
+          "Découpeur : termes plus simples (« jeu », « zones de couleur ») et les nombres suivent la langue de l’application."
+        ],
+        "fixed": [
+          "Couches de couleur : les petites pièces de couleur libres qui ne reposent que sur un point ou une arête sont marquées pour être imprimées avec des supports, si bien qu’OrcaSlicer ne rejette plus le fichier avec « première couche vide » ; les pièces ne dépassent plus le bord du plateau et ne se chevauchent plus.",
+          "« Réinitialiser le catalogue » enregistre toujours d’abord une sauvegarde du catalogue et ne vide rien si cette sauvegarde échoue.",
+          "Fenêtre des réglages : Ctrl+W (Cmd+W sous macOS) la ferme, comme Échap."
+        ]
+      }
+    }
+  },
   "0.20.0": {
     "date": "2026-12-04",
     "notes": {
