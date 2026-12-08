@@ -10,6 +10,7 @@ import { centerOf, sizeOf, type Box, type Vec3 } from '../../lib/splitPlanes';
 import { modelToWorld, viewDirection, type PreviewView } from '../../lib/planeDrag';
 import { Icon } from '../Icon';
 import { usePaintStore, type PaintStore } from './paintStore';
+import { useNumberFormat } from './useFormat';
 
 /** Linear 8-bit colour of a `#RRGGBB` (the vertex colours are linear like the lights). */
 function linearBytes(hex: string): [number, number, number] {
@@ -26,6 +27,7 @@ interface Hit { triangle: number; point: Vec3; normal: Vec3 }
  */
 export function PaintPreview({ store, viewBox, active }: { store: PaintStore; viewBox: Box; active: boolean }) {
   const t = useT();
+  const num = useNumberFormat();
   usePaintStore(store);
   const containerRef = useRef<HTMLDivElement>(null);
   const [noWebGL, setNoWebGL] = useState(false);
@@ -310,9 +312,9 @@ export function PaintPreview({ store, viewBox, active }: { store: PaintStore; vi
   const { mode, brushMm, angleDeg, bandMm, bandZ, filament } = store.settings;
   useEffect(() => { overlay.current?.update(); }, [mode, brushMm, angleDeg, bandMm, bandZ, filament, active]);
 
-  const sizeText = mode === 'brush' ? `${t('splitPaintBrushSize')}: ${brushMm.toFixed(1)} mm`
-    : mode === 'smart' ? `${t('splitPaintEdgeAngle')}: ${angleDeg.toFixed(1)}°`
-      : mode === 'height_range' ? `${t('splitPaintBandThickness')}: ${bandMm.toFixed(1)} mm` : null;
+  const sizeText = mode === 'brush' ? `${t('splitPaintBrushSize')}: ${num(brushMm, 1, true)} mm`
+    : mode === 'smart' ? `${t('splitPaintEdgeAngle')}: ${num(angleDeg, 1, true)}°`
+      : mode === 'height_range' ? `${t('splitPaintBandThickness')}: ${num(bandMm, 1, true)} mm` : null;
   return (
     <div className="absolute inset-0">
       <div ref={containerRef} tabIndex={-1} className="absolute inset-0 outline-none" aria-label={t('splitPaintViewLabel')} role="img" />

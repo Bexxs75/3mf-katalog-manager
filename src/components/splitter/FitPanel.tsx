@@ -23,6 +23,7 @@ export interface FitPreview { result: FitResult; markers: ConnectorMarker[] | nu
 export function FitPanel({ fileId, onResult, onBusy, onPreview, onPrinter }: ToolProps & { onPreview?: (preview: FitPreview | null) => void; onPrinter?: (printerId: string) => void }) {
   const t = useT();
   const num = useNumberFormat();
+  const mm = (value: number | null) => (value === null ? '–' : num(value, 1));
   const id = useId();
   const operation = useSplitOperation(fileId, onBusy);
   const [printers, setPrinters] = useState<Printer[] | null>(null);
@@ -130,7 +131,7 @@ export function FitPanel({ fileId, onResult, onBusy, onPreview, onPrinter }: Too
         {printers?.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}
       </select>
       {printer && !dimensions && <p role="note">{t('splitPrinterDimensionsMissing')}</p>}
-      {printer && dimensions && <p className="tabular-nums">{printer.bedShape === 'circle' ? t('splitRoundBed').replace('{0}', String(printer.bedXMm)) : `${printer.bedXMm} × ${printer.bedYMm} mm`} · {printer.bedZMm} mm<br />{t('splitKeepOuts').replace('{0}', String(printer.keepOuts?.length ?? 0))}</p>}
+      {printer && dimensions && <p className="tabular-nums">{printer.bedShape === 'circle' ? t('splitRoundBed').replace('{0}', mm(printer.bedXMm)) : `${mm(printer.bedXMm)} × ${mm(printer.bedYMm)} mm`} · {mm(printer.bedZMm)} mm<br />{t('splitKeepOuts').replace('{0}', String(printer.keepOuts?.length ?? 0))}</p>}
       <NumberField label={t('splitFitMargin')} value={margin} onChange={change(setMargin)} min={0} max={20} unit="mm" />
       <NumberField label={t('splitFitPartGap')} value={partGap} onChange={change(setPartGap)} min={0} max={50} unit="mm" describedBy={`${id}-gap-hint`} />
       <p id={`${id}-gap-hint`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitFitPartGapHint').replace('{0}', num(Math.max(MIN_PART_GAP_MM, Number.isFinite(partGap) ? partGap : 0), 1))}</p>

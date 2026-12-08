@@ -7,6 +7,7 @@ import { Icon, type IconName } from '../Icon';
 import { fieldClass, NumberField } from './ToolFields';
 import { useToolAction } from './ToolAction';
 import { FigureScopeContext } from './FigureScope';
+import { useNumberFormat } from './useFormat';
 import { fileResult, OperationStatus, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
 import { ANGLE_RANGE, BRUSH_RANGE, MAX_PAINT_SLOTS, paintingDifferences, usePaintStore, type PaintStore } from './paintStore';
 
@@ -100,7 +101,7 @@ function PaintPanelBody({ fileId, onResult, onBusy, store, active, simplified, s
   const slotIndex = Math.max(0, slots.findIndex(s => s.filament === settings.filament));
   const modeIndex = Math.max(0, MODES.findIndex(m => m.id === settings.mode));
   const height: [number, number] = [store.box.min[2], store.box.max[2]];
-  const num = (v: number, digits = 1) => v.toLocaleString(undefined, { maximumFractionDigits: digits });
+  const num = useNumberFormat();
 
   async function apply() {
     const strokes = store.strokes;

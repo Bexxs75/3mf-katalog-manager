@@ -90,7 +90,7 @@ it('names each divergent paint colour and its area with a colour chip', () => {
 it('shows placed pegs and islands without pegs, including zero counts', () => {
   show(<SplitResultPanel headingRef={createRef()} result={{ sessionId: 's', files: ['part.3mf'], connectorParts: [], pegs: { placed: 0, islandsWithout: 2 } }}
     chosen={new Set([0])} onChosen={vi.fn()} saving={null} saved={null} error={null} />);
-  expect(screen.getByRole('note')).toHaveTextContent('0 Zapfen · 2 Farbinseln ohne Zapfen');
+  expect(screen.getByRole('note')).toHaveTextContent('0 Zapfen · 2 Farbflächen ohne Zapfen');
   for (const language of [de, en, fr, es]) {
     expect(language.splitPegsResult).toContain('{placed}');
     expect(language.splitPegsResult).toContain('{without}');

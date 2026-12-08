@@ -40,6 +40,10 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Model splitter, saving: before every save to the catalog or export a dialog asks for the file name (preset from the original), the target folder (default: the folder of the original) and lists the new files. The original file is never overwritten or changed; existing names are reported in advance and a free name is suggested.
 - Model splitter, choose figures: for a file with several figures (build objects) the sidebar lists them with tick boxes; in the 3D view hovering highlights a figure, a click selects it (Ctrl/Shift adds). Cut, fit, connectors, colour and check work on the chosen figures only, and the result contains only their parts.
 
+### Changed
+
+- **Model splitter, wording:** plainer terms ("gap" instead of "fit tolerance", "colour areas" instead of "islands"), a clearer help text for the colour split options, and 20 unused texts removed. Numbers in the splitter (bed sizes, paint tool sizes, AI proposal details) now follow the app language instead of the system format.
+
 ### Fixed
 
 - Model splitter, colour layers: parts no longer lie over the plate border or on top of each other. They stay where the original stood when they fit, otherwise they move to free room on their plate, another plate or a new one; empty plates are left out.

@@ -167,3 +167,10 @@ it('scrolls a new plan into view, since it is written below the settings', async
     Element.prototype.scrollIntoView = original;
   }
 });
+
+it('shows bed sizes with the decimal separator of the app language', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce([{ ...printer, bedShape: 'rect', bedXMm: 220.5, bedYMm: 200, bedZMm: 250.5 }]);
+  open();
+  await screen.findByText('Round', { selector: 'option' });
+  expect(screen.getByText(/220,5 × 200 mm/)).toHaveTextContent('250,5 mm');
+});

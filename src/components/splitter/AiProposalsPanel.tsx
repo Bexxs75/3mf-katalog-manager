@@ -9,6 +9,7 @@ import {
 import { catalogActionButton } from '../CatalogActionDialog';
 import { colorSplitResult } from './ColorSplitPanel';
 import { fileResult, OperationStatus, type TextKey } from './useSplitOperation';
+import { useNumberFormat } from './useFormat';
 
 const kindTexts: Record<AiProposalKind, TextKey> = {
   cut: 'aiProposalKindCut', fit: 'aiProposalKindFit', connectors: 'aiProposalKindConnectors',
@@ -23,8 +24,6 @@ function toOutput(kind: AiProposalKind, run: AiRunResult): SplitOutput | null {
     : fileResult(response as SplitOpResponse<unknown>);
 }
 
-const mm = (value: number) => String(Math.round(value * 10) / 10);
-
 /** A step's values as rows (`planes › 1 › offsetMm: 5`); only numbers and fixed names come from the app. */
 function stepRows(value: unknown, path: string[] = []): [string, string][] {
   if (Array.isArray(value)) return value.flatMap((v, i) => stepRows(v, [...path, String(i + 1)]));
@@ -38,6 +37,8 @@ function stepRows(value: unknown, path: string[] = []): [string, string][] {
  */
 function ProposalReview({ review }: { review: AiProposalReview }) {
   const t = useT();
+  const num = useNumberFormat();
+  const mm = (value: number) => num(value, 1);
   const printer = review.printer;
   return <div className="space-y-1 rounded-[3px] border border-[var(--line)] p-2 text-small" data-testid="ai-proposal-review">
     <p className="m-0 text-caption font-semibold">{t('aiProposalAppChecked')}</p>
