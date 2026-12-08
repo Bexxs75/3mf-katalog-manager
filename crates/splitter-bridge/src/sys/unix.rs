@@ -211,7 +211,13 @@ pub fn read_private_file(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
-        .open(path)?;
+        .open(path)
+        .map_err(|e| match e.raw_os_error() {
+            // O_NOFOLLOW on a link ends in ELOOP, which std leaves uncategorised: say what it
+            // means, so the caller does not mistake a planted link for a missing file.
+            Some(libc::ELOOP) => denied("token file is a link"),
+            _ => e,
+        })?;
     let meta = file.metadata()?;
     if !meta.file_type().is_file() || meta.uid() != current_uid() || meta.mode() & 0o077 != 0 {
         return Err(denied("token file is not private"));

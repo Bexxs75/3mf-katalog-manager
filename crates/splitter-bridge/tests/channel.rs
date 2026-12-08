@@ -196,7 +196,16 @@ fn the_client_refuses_a_folder_or_token_file_open_to_others() {
     let elsewhere = tmp.0.join("elsewhere");
     std::fs::rename(dir.join("token"), &elsewhere).unwrap();
     std::os::unix::fs::symlink(&elsewhere, dir.join("token")).unwrap();
-    assert!(BridgeClient::connect(&dir).is_err());
+    assert_eq!(
+        BridgeClient::connect(&dir).unwrap_err(),
+        ConnectError::Untrusted
+    );
+    // A missing token file still means the app is not running.
+    std::fs::remove_file(dir.join("token")).unwrap();
+    assert_eq!(
+        BridgeClient::connect(&dir).unwrap_err(),
+        ConnectError::NotRunning
+    );
 }
 
 #[test]
