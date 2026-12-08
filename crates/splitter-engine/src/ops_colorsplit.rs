@@ -61,6 +61,11 @@ pub(crate) fn mesh(
     // no position, so the parts still add up to the input exactly.
     cs::resolve_unpainted(&mut mesh, object.extruder.unwrap_or(1));
     splitter_repair::separate_shells(&mut mesh);
+    // Sheets that meet along one edge and run into each other around both of its ends are
+    // closed but not 2-manifold by index (four faces on that edge), so the split would pass
+    // the whole piece through uncut. Only this path needs it: painting, smoothing and layers
+    // depend on the triangle order of the file and use `common::mesh`.
+    splitter_repair::split_double_edges(&mut mesh);
     if mesh.triangles.is_empty()
         || !mesh.is_valid_indexing()
         || mesh.positions.iter().flatten().any(|v| !v.is_finite())

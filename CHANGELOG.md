@@ -50,6 +50,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Model splitter, paint: adding a filament now grows every per-filament list of a Bambu project. Bambu Studio's command line crashed on such files.
 - Model splitter, colour layers: the thin-wall hint names the bodies and says whether the model itself is that thin or the colour border causes it.
 - Model splitter, separate by colour: sculpted figures whose shells touch along an edge, or that contain inner walls without volume, no longer stop with "The model could not be processed". The shells are separated where they touch (nothing moves) and walls without volume are dropped. Pieces that still cannot be cut stay as they were and print in their main colour, flat colour areas without thickness are left out, and the result says so. A painted model with holes right at the colour borders now gets its own message with the remedy ("Check & repair" first). Every part file now holds only its own part instead of the meshes of all parts.
+- Model splitter, separate by colour: parts whose surfaces lie on top of each other, so that four faces meet on one edge (for example two arms of a figure touching), are now separated by colour. Before, such a piece was passed on uncut in its main colour and reported as mixed or not watertight. Nothing moves and the volume stays the same.
 
 ### Fixed
 
@@ -1095,6 +1096,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Modell-Splitter, Bemalen: Ein neues Filament verlängert jetzt alle Filament-Listen eines Bambu-Projekts. Die Kommandozeile von Bambu Studio stürzte bei solchen Dateien ab.
 - Modell-Splitter, Farbschichten: Der Hinweis zu dünnen Wänden nennt die Körper und sagt, ob das Modell selbst so dünn ist oder die Farbgrenze die Ursache ist.
 - Modell-Splitter, nach Farbe trennen: Modellierte Figuren, deren Hüllen sich an einer Kante berühren oder die Innenwände ohne Volumen enthalten, brechen nicht mehr mit „Das Modell konnte nicht verarbeitet werden“ ab. Die Hüllen werden an der Berührung getrennt (nichts verschiebt sich), Wände ohne Volumen entfallen. Was sich trotzdem nicht schneiden lässt, bleibt unverändert und wird in seiner Hauptfarbe gedruckt, flache Farbflächen ohne Dicke werden weggelassen, und das Ergebnis sagt das. Ein bemaltes Modell mit Löchern genau an den Farbgrenzen bekommt jetzt eine eigene Meldung mit Abhilfe (zuerst „Prüfen & reparieren“). Jede Teildatei enthält jetzt nur noch ihr eigenes Teil statt der Netze aller Teile.
+- Modell-Splitter, nach Farbe trennen: Teile, deren Flächen aufeinanderliegen, sodass an einer Kante vier Flächen zusammentreffen (zum Beispiel zwei Arme einer Figur, die sich berühren), werden jetzt nach Farben getrennt. Vorher wurde so ein Stück ungeschnitten in der Hauptfarbe ausgegeben und als gemischt oder nicht wasserdicht gemeldet. Nichts wird verschoben, das Volumen bleibt gleich.
 
 ### Behoben
 

@@ -648,3 +648,45 @@ fn separate_shells_splits_touching_bodies_without_moving_them() {
     assert!((0..topo.edge_count() as u32)
         .all(|e| topo.edge_valence(e) == 2 && !topo.is_inconsistent(e)));
 }
+
+#[test]
+fn split_double_edges_makes_a_shared_edge_two_manifold_without_moving_anything() {
+    // Two tetrahedra on either side of the edge 0-1; no vertex copies, so only the edge
+    // split can make the indexing 2-manifold.
+    let mut m = Mesh {
+        positions: vec![
+            [0.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0],
+            [10.0, 0.0, 5.0],
+            [8.0, 6.0, 5.0],
+            [-10.0, 0.0, 5.0],
+            [-8.0, -6.0, 5.0],
+        ],
+        triangles: vec![
+            [0, 2, 1],
+            [0, 1, 3],
+            [0, 3, 2],
+            [1, 2, 3],
+            [0, 4, 1],
+            [0, 1, 5],
+            [0, 5, 4],
+            [1, 4, 5],
+        ],
+        tri_attr: vec![1, 1, 1, 1, 2, 2, 2, 2],
+    };
+    let volume = m.signed_volume();
+    assert!(volume.abs() > 1.0);
+    let positions = m.positions.clone();
+    assert_eq!(split_double_edges(&mut m), 1);
+    assert_eq!(m.triangles.len(), 10);
+    assert_eq!(m.tri_attr.len(), 10);
+    assert_eq!(&m.positions[..6], &positions[..]);
+    assert_eq!(m.positions[6], [0.0, 0.0, 5.0]);
+    assert!((m.signed_volume() - volume).abs() < 1e-9);
+    let topo = splitter_mesh::Topology::build(&m);
+    assert!((0..topo.edge_count() as u32)
+        .all(|e| topo.edge_valence(e) == 2 && !topo.is_inconsistent(e)));
+    // Each tetrahedron keeps its colour, also on the triangles that were cut.
+    assert_eq!(m.tri_attr.iter().filter(|&&a| a == 1).count() % 2, 0);
+    assert_eq!(split_double_edges(&mut m), 0);
+}

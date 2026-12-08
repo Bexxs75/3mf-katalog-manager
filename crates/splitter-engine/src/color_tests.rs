@@ -1478,3 +1478,146 @@ fn ribs_limits_and_capability_are_checked_before_io() {
         cfg!(feature = "manifold")
     );
 }
+
+/// Appends the faces of the box `lo..hi` (grid cells of `step` mm, so neighbouring boxes meet
+/// on identical vertices) to `mesh`. `skip` leaves faces out as `(axis, upper side)`. Every face
+/// is cut along the same diagonal of its grid, so two opposite faces get different diagonals.
+fn push_box(
+    mesh: &mut splitter_mesh::Mesh,
+    (lo, hi): ([f64; 3], [f64; 3]),
+    colour: u32,
+    skip: &[(usize, bool)],
+) {
+    let step = 5.0;
+    for axis in 0..3 {
+        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+        let cells = |a: usize| ((hi[a] - lo[a]) / step).round() as usize;
+        for side in [false, true] {
+            if skip.contains(&(axis, side)) {
+                continue;
+            }
+            let point = |i: usize, j: usize| {
+                let mut p = [0.0; 3];
+                p[axis] = if side { hi[axis] } else { lo[axis] };
+                p[u] = lo[u] + (hi[u] - lo[u]) * i as f64 / cells(u) as f64;
+                p[v] = lo[v] + (hi[v] - lo[v]) * j as f64 / cells(v) as f64;
+                p
+            };
+            for i in 0..cells(u) {
+                for j in 0..cells(v) {
+                    let mut q = [
+                        point(i, j),
+                        point(i + 1, j),
+                        point(i + 1, j + 1),
+                        point(i, j + 1),
+                    ];
+                    if !side {
+                        q.reverse();
+                    }
+                    let base = mesh.positions.len() as u32;
+                    mesh.positions.extend(q);
+                    for t in [[0, 1, 2], [0, 2, 3]] {
+                        mesh.triangles.push(t.map(|k| base + k));
+                        mesh.tri_attr.push(colour);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A U-shaped solid whose two arms touch along a zero-width slit: the arm walls lie on top of
+/// each other on shared grid vertices and are triangulated along different diagonals, so they
+/// do not cancel and every grid edge inside the wall has four faces. The whole is closed and
+/// consistently oriented. The left half is colour 1, the right half colour 2.
+fn slit_u(right_first: bool) -> splitter_mesh::Mesh {
+    let mut mesh = splitter_mesh::Mesh {
+        positions: Vec::new(),
+        triangles: Vec::new(),
+        tri_attr: Vec::new(),
+    };
+    let left = |mesh: &mut splitter_mesh::Mesh| {
+        // Foot (fused with its arm and with the right foot) and arm.
+        push_box(
+            mesh,
+            ([0., 0., 0.], [10., 10., 10.]),
+            1,
+            &[(1, true), (0, true)],
+        );
+        push_box(mesh, ([0., 10., 0.], [10., 30., 10.]), 1, &[(1, false)]);
+    };
+    let right = |mesh: &mut splitter_mesh::Mesh| {
+        push_box(
+            mesh,
+            ([10., 0., 0.], [20., 10., 10.]),
+            2,
+            &[(1, true), (0, false)],
+        );
+        push_box(mesh, ([10., 10., 0.], [20., 30., 10.]), 2, &[(1, false)]);
+    };
+    if right_first {
+        right(&mut mesh);
+        left(&mut mesh);
+    } else {
+        left(&mut mesh);
+        right(&mut mesh);
+    }
+    splitter_mesh::weld_vertices(&mesh, 0.0)
+}
+
+/// Turns the mesh about two axes, which puts rounding noise on faces that lie on top of each other.
+fn turned(mut mesh: splitter_mesh::Mesh, a: f64, b: f64) -> splitter_mesh::Mesh {
+    for p in &mut mesh.positions {
+        let (x, y) = (
+            p[0] * a.cos() - p[1] * a.sin(),
+            p[0] * a.sin() + p[1] * a.cos(),
+        );
+        let (y, z) = (y * b.cos() - p[2] * b.sin(), y * b.sin() + p[2] * b.cos());
+        *p = [x, y, z];
+    }
+    mesh
+}
+
+/// Number of edges with more than two faces left after the shells were separated.
+fn four_face_edges(mut mesh: splitter_mesh::Mesh) -> usize {
+    splitter_repair::separate_shells(&mut mesh);
+    splitter_mesh::Topology::build(&mesh)
+        .non_manifold_edges()
+        .len()
+}
+
+#[test]
+fn arms_touching_along_a_wall_split_by_colour() {
+    // Two arms of one solid lie on top of each other. Which of the four faces on an edge of
+    // that wall belong together is a tie, decided by rounding noise, so the turns below
+    // cover both outcomes: sometimes the sheets stay joined with four faces on each edge.
+    let mut stuck = 0;
+    for right_first in [false, true] {
+        for k in 0..12 {
+            let mesh = turned(
+                slit_u(right_first),
+                0.3 + 0.37 * k as f64,
+                0.2 + 0.61 * k as f64,
+            );
+            stuck += usize::from(four_face_edges(mesh.clone()) > 0);
+            let dir = TestDir::new(&format!("color-arms-{right_first}-{k}"));
+            fixture(&dir, &mesh, false);
+            let r = split_value(&dir, json!({})).unwrap();
+            assert_eq!(r.parts.len(), 2, "turn {k}: {:?}", r.warnings);
+            assert!(r.parts.iter().all(|p| p.watertight && !p.mixed), "turn {k}");
+            assert!((total_volume(&r) - 6000.0).abs() < 1e-6, "turn {k}");
+            for part in &r.parts {
+                assert!((part.volume_mm3 - 3000.0).abs() < 1e-6, "turn {k}");
+            }
+            assert!(
+                !r.warnings
+                    .iter()
+                    .any(|w| w == "unsplit_component" || w == "mixed_parts"),
+                "turn {k}: {:?}",
+                r.warnings
+            );
+        }
+    }
+    // Without such turns the test would pass without the fix as well.
+    assert!(stuck > 0, "no turn left an edge with four faces");
+}
