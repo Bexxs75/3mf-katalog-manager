@@ -46,6 +46,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- Model splitter, colour layers: loose small colour pieces that stand only on a point or an edge are now marked for printing with supports, so OrcaSlicer no longer rejects the file with "empty first layer" (Bambu Studio showed only a warning). A support setting you made on the original object stays as it is.
 - Model splitter, colour layers: parts no longer lie over the plate border or on top of each other. They stay where the original stood when they fit, otherwise they move to free room on their plate, another plate or a new one; empty plates are left out.
 - Model splitter, paint: adding a filament now grows every per-filament list of a Bambu project. Bambu Studio's command line crashed on such files.
 - Model splitter, colour layers: the thin-wall hint names the bodies and says whether the model itself is that thin or the colour border causes it.
@@ -1092,6 +1093,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- Modell-Splitter, Farbschichten: Lose kleine Farbteile, die nur auf einer Spitze oder Kante stehen, werden jetzt für den Druck mit Stützen markiert, sodass OrcaSlicer die Datei nicht mehr mit „empty first layer“ ablehnt (Bambu Studio zeigte nur eine Warnung). Eine Stützen-Einstellung, die du am Originalobjekt gesetzt hast, bleibt unverändert.
 - Modell-Splitter, Farbschichten: Teile liegen nicht mehr über dem Plattenrand oder ineinander. Sie bleiben, wo das Original stand, wenn sie dort passen, sonst rücken sie auf freien Platz ihrer Platte, einer anderen oder einer neuen; leere Platten entfallen.
 - Modell-Splitter, Bemalen: Ein neues Filament verlängert jetzt alle Filament-Listen eines Bambu-Projekts. Die Kommandozeile von Bambu Studio stürzte bei solchen Dateien ab.
 - Modell-Splitter, Farbschichten: Der Hinweis zu dünnen Wänden nennt die Körper und sagt, ob das Modell selbst so dünn ist oder die Farbgrenze die Ursache ist.

@@ -199,6 +199,29 @@ fn bbox_under(mesh: &Mesh, t: &Transform) -> ([f64; 3], [f64; 3]) {
     (lo, hi)
 }
 
+/// Height above the lowest point that still counts as "the foot" of a part, mm. About one
+/// first layer.
+const FOOT_HEIGHT: f64 = 0.2;
+/// A foot whose bounding box is smaller than this (mm²) is a point or an edge, not a surface.
+const MIN_FOOT_AREA: f64 = 10.0;
+
+/// True when the part, placed with `t`, touches the bed only with a point or an edge: the
+/// vertices within [`FOOT_HEIGHT`] of its lowest point span less than [`MIN_FOOT_AREA`].
+fn rests_on_point_or_edge(mesh: &Mesh, t: &Transform) -> bool {
+    let pts: Vec<[f64; 3]> = mesh.positions.iter().map(|p| t.apply(*p)).collect();
+    let Some(low) = pts.iter().map(|p| p[2]).reduce(f64::min) else {
+        return false;
+    };
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in pts.iter().filter(|p| p[2] <= low + FOOT_HEIGHT) {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    (hi[0] - lo[0]) * (hi[1] - lo[1]) < MIN_FOOT_AREA
+}
+
 fn uuid(kind: u32, n: u32) -> String {
     format!("{n:08x}-5b1e-4c{kind:02x}-9d28-80fed5dfa1dc")
 }
@@ -947,6 +970,21 @@ fn rewrite_bambu(
                     }
                 }
             }
+        }
+        if rests_on_point_or_edge(&parts[w.part].mesh, &w.transform)
+            && !obj
+                .elements_named("metadata")
+                .any(|m| m.attr("key") == Some("enable_support"))
+        {
+            // A loose piece (paint island) that touches the bed only with a point or an edge has
+            // an empty first layer. Bambu Studio slices it with a warning, OrcaSlicer refuses
+            // ("One object has an empty first layer ... enable supports") when supports are off.
+            // A setting the source object names explicitly is the user's choice and stays.
+            obj.push(
+                XmlElement::new("metadata")
+                    .with("key", "enable_support")
+                    .with("value", "1"),
+            );
         }
         obj.push(
             XmlElement::new("metadata")

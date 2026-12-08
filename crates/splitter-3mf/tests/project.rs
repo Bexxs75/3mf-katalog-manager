@@ -1138,3 +1138,62 @@ fn retain_objects_keeps_one_figure_of_a_bambu_project() {
     );
     assert_eq!(check_consistency(&again), Vec::<String>::new());
 }
+
+/// A tetrahedron that stands on its tip: the only point near the bed is a single vertex.
+fn tip_down_part(source: u32) -> SplitPart {
+    let mesh = splitter_mesh::Mesh::new(
+        vec![[0., 0., -5.], [-5., -5., 5.], [5., -5., 5.], [0., 5., 5.]],
+        vec![[0, 2, 1], [0, 3, 2], [0, 1, 3], [1, 2, 3]],
+    );
+    SplitPart::new(source, mesh)
+}
+
+/// The `enable_support` values of every written object, in file order.
+fn written_support_flags(d: &Document, parts: &[SplitPart]) -> Vec<Vec<String>> {
+    let (r, report) = apply_split(d.clone(), parts, &SplitOptions::default()).unwrap();
+    let r = doc(&r.write().unwrap());
+    let s = r.model_settings().unwrap().unwrap();
+    report
+        .parts
+        .iter()
+        .map(|w| {
+            let o = s.objects.iter().find(|o| o.id == w.object_id).unwrap();
+            o.metadata
+                .iter()
+                .filter(|(k, _)| k == "enable_support")
+                .map(|(_, v)| v.clone())
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn part_standing_on_a_point_gets_supports_switched_on() {
+    let d = doc(&bambu_project());
+    let flags = written_support_flags(&d, &[tip_down_part(2)]);
+    assert_eq!(flags, vec![vec!["1".to_string()]]);
+}
+
+#[test]
+fn part_with_a_broad_foot_keeps_the_supports_setting_untouched() {
+    let d = doc(&bambu_project());
+    let flags = written_support_flags(&d, &cube_parts(&d));
+    assert!(flags.iter().all(Vec::is_empty), "{flags:?}");
+}
+
+#[test]
+fn explicit_supports_setting_of_the_source_object_wins() {
+    let mut pkg = splitter_3mf::Package::read(&bambu_project(), &Limits::small()).unwrap();
+    let cfg = String::from_utf8(pkg.get("Metadata/model_settings.config").unwrap().to_vec())
+        .unwrap()
+        .replacen(
+            r#"<metadata key="layer_height" value="0.12"/>"#,
+            r#"<metadata key="layer_height" value="0.12"/><metadata key="enable_support" value="0"/>"#,
+            1,
+        );
+    assert!(cfg.contains(r#"key="enable_support" value="0""#));
+    pkg.set("Metadata/model_settings.config", cfg.into_bytes());
+    let d = doc(&pkg.write().unwrap());
+    let flags = written_support_flags(&d, &[tip_down_part(2)]);
+    assert_eq!(flags, vec![vec!["0".to_string()]]);
+}
