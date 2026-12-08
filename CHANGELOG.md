@@ -9,7 +9,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
-## [0.20.0] - 2026-12-04
+## [0.20.0] - 2026-12-08
 
 ### Added
 - Folders: a chosen folder shows the models of its subfolders as before; the new switch "Include subfolders" in the header (next to the view and sort controls) turns that off, so only the models directly in the folder are shown (issue #105). The header then says "8 models · subfolders hidden", and with the switch on "17 models · 8 direct, 9 from subfolders". The choice is kept for all folders and in both windows of the desktop app, and can also be changed in Settings > General > Controls ("Include subfolders in a folder", with reset). "All models", collections and the tool views are not affected; the counts in the folder tree and "Select all" stay as they were.
@@ -1038,7 +1038,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ## [Unreleased]
 
-## [0.20.0] - 2026-12-04
+## [0.20.0] - 2026-12-08
 
 ### Hinzugefügt
 - Ordner: Ein gewählter Ordner zeigt wie bisher auch die Modelle seiner Unterordner; der neue Schalter „Unterordner einbeziehen“ in der Kopfzeile (neben Ansicht und Sortierung) schaltet das ab, dann sieht man nur die Modelle, die direkt im Ordner liegen (Issue #105). Die Kopfzeile nennt dann „8 Modelle · Unterordner ausgeblendet“, bei eingeschaltetem Schalter „17 Modelle · 8 direkt, 9 aus Unterordnern“. Die Wahl gilt für alle Ordner, bleibt erhalten und gilt in beiden Fenstern der Desktop-App; sie lässt sich auch unter Einstellungen > Allgemein > Bedienung ändern („Unterordner im Ordner einbeziehen“, mit Zurücksetzen). „Alle Modelle“, Sammlungen und die Werkzeugansichten bleiben unberührt; die Zähler im Ordnerbaum und „Alle auswählen“ bleiben wie bisher.
