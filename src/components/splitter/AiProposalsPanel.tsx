@@ -6,6 +6,7 @@ import {
   type AiProposal, type AiProposalKind, type AiProposalReview, type AiRunResult, type SplitOpResponse, type SplitOpResults, type SplitOutput,
   type SplitProgress,
 } from '../../lib/api/splitter';
+import type { CutPlane, Vec3 } from '../../lib/splitPlanes';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { colorSplitResult } from './ColorSplitPanel';
 import { fileResult, OperationStatus, type TextKey } from './useSplitOperation';
@@ -22,6 +23,36 @@ function toOutput(kind: AiProposalKind, run: AiRunResult): SplitOutput | null {
   return kind === 'color_split'
     ? colorSplitResult(response as SplitOpResponse<SplitOpResults['color_split']>)
     : fileResult(response as SplitOpResponse<unknown>);
+}
+
+const AXES = { x: 0, y: 1, z: 2 } as const;
+const isVec3 = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every(n => typeof n === 'number' && Number.isFinite(n));
+
+/**
+ * The planes of the still open cut proposals in world coordinates, so the preview can draw them like the planes the
+ * user sets. Read from what the app resolved (the review), never from the AI's text; anything unusable is left out.
+ */
+export function proposedPlanes(proposals: AiProposal[]): CutPlane[] {
+  const planes: CutPlane[] = [];
+  for (const p of proposals) {
+    if (p.state !== 'pending' || p.kind !== 'cut') continue;
+    for (const step of p.review.steps) {
+      if (step.op !== 'cut' || !Array.isArray(step.planes)) continue;
+      for (const plane of step.planes as Record<string, unknown>[]) {
+        if (plane.kind === 'axis' && typeof plane.axis === 'string' && plane.axis in AXES && typeof plane.offsetMm === 'number' && Number.isFinite(plane.offsetMm)) {
+          const k = AXES[plane.axis as keyof typeof AXES];
+          const origin: Vec3 = [0, 0, 0];
+          const normal: Vec3 = [0, 0, 0];
+          origin[k] = plane.offsetMm;
+          normal[k] = 1;
+          planes.push({ origin, normal });
+        } else if (plane.kind === 'free' && isVec3(plane.origin) && isVec3(plane.normal)) {
+          planes.push({ origin: plane.origin, normal: plane.normal });
+        }
+      }
+    }
+  }
+  return planes;
 }
 
 /** A step's values as rows (`planes › 1 › offsetMm: 5`); only numbers and fixed names come from the app. */
@@ -74,13 +105,15 @@ function ProposalReview({ review }: { review: AiProposalReview }) {
  * What a connected AI program proposes for the open model. Nothing runs before the user approves it
  * here; the AI's own words are shown as plain text and marked as such.
  */
-export function AiProposalsPanel({ fileId, disabled, onBusy, onRun, onResult }: {
+export function AiProposalsPanel({ fileId, disabled, onBusy, onRun, onResult, onPlanes }: {
   fileId: string;
   disabled?: boolean;
   onBusy: (busy: boolean) => void;
   /** The proposal whose approved run is going on now (null when none), so the window's cancel reaches it. */
   onRun?: (proposalId: string | null) => void;
   onResult: (result: SplitOutput) => void;
+  /** The planes of this model's open cut proposals (empty when none), for the preview. */
+  onPlanes?: (planes: CutPlane[]) => void;
 }) {
   const t = useT();
   const [enabled, setEnabled] = useState(false);
@@ -114,6 +147,12 @@ export function AiProposalsPanel({ fileId, disabled, onBusy, onRun, onResult }: 
   }, [reload]);
 
   const mine = proposals.filter(p => p.fileId === fileId);
+  const planesKey = JSON.stringify(proposedPlanes(mine));
+  const onPlanesRef = useRef(onPlanes);
+  onPlanesRef.current = onPlanes;
+  // The preview shows a plane only while its proposal is open: rejecting, withdrawing and approving all empty the list.
+  useEffect(() => { onPlanesRef.current?.(JSON.parse(planesKey) as CutPlane[]); }, [planesKey]);
+  useEffect(() => () => onPlanesRef.current?.([]), []);
   if (!enabled && mine.length === 0) return null;
 
   const act = async (id: string, action: () => Promise<unknown>, tracked = false) => {

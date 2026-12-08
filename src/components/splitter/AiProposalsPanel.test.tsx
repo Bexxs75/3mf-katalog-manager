@@ -5,7 +5,7 @@ import { de } from '../../i18n/de';
 import { en } from '../../i18n/en';
 import { es } from '../../i18n/es';
 import { fr } from '../../i18n/fr';
-import { AiProposalsPanel } from './AiProposalsPanel';
+import { AiProposalsPanel, proposedPlanes } from './AiProposalsPanel';
 import { show } from './testSupport';
 import type { AiProposal, AiProposalReview } from '../../lib/api/splitter';
 
@@ -167,6 +167,30 @@ describe('AiProposalsPanel', () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('splitter_ai_proposals'));
     expect(screen.queryByRole('region')).toBeNull();
     expect(screen.queryByText(de.aiProposalPending)).toBeNull();
+  });
+
+  it('reports the planes of an open cut proposal for the preview and takes them back when it is settled', async () => {
+    let list = [proposal({ review: review({ steps: [{ op: 'cut', planes: [
+      { kind: 'axis', axis: 'y', offsetMm: 90 }, { kind: 'free', origin: [1, 2, 3], normal: [0, 1, 1] }] }] }) })];
+    vi.mocked(invoke).mockImplementation(async (command: string) => {
+      if (command === 'splitter_ai_status') return { enabled: true, connections: 1, bridgeDir: '/x', mcpProgram: null, modelOffered: true };
+      if (command === 'splitter_ai_proposals') return list;
+      if (command === 'splitter_ai_reject') { list = [proposal({ state: 'rejected' })]; }
+      return undefined;
+    });
+    const onPlanes = vi.fn();
+    show(<AiProposalsPanel fileId="7" disabled={false} onBusy={vi.fn()} onResult={vi.fn()} onPlanes={onPlanes} />);
+    await waitFor(() => expect(onPlanes).toHaveBeenLastCalledWith([
+      { origin: [0, 90, 0], normal: [0, 1, 0] }, { origin: [1, 2, 3], normal: [0, 1, 1] }]));
+    fireEvent.click(await screen.findByRole('button', { name: de.aiProposalReject }));
+    await waitFor(() => expect(onPlanes).toHaveBeenLastCalledWith([]));
+  });
+
+  it('draws only the planes of pending cut proposals', () => {
+    const fit = proposal({ kind: 'fit', review: review({ steps: [{ op: 'fit' }] }) });
+    expect(proposedPlanes([proposal({ state: 'approved' }), fit])).toEqual([]);
+    expect(proposedPlanes([proposal()])).toEqual([{ origin: [0, 0, 5], normal: [0, 0, 1] }]);
+    expect(proposedPlanes([proposal({ review: review({ steps: [{ op: 'cut', planes: [{ kind: 'axis', axis: 'w', offsetMm: 1 }, { kind: 'free', origin: [1, 2], normal: [0, 0, 1] }] }] }) })])).toEqual([]);
   });
 
   it('has its texts in every language', () => {

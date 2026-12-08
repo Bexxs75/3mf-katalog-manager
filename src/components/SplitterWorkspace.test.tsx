@@ -225,6 +225,8 @@ describe('SplitterWorkspace', () => {
     await act(async () => finish(result));
     expect(screen.getByRole('heading', { name: de.splitToolPlane, hidden: true })).not.toBeVisible();
     expect(screen.getByRole('heading', { name: formatCount(de.splitResultTitle, 2) })).toBeInTheDocument();
+    // A result belongs to no tool: no tile stays marked (a tile that merely lies under the pointer is only hovered).
+    for (const b of within(screen.getByRole('list', { name: de.splitToolsLabel })).getAllByRole('button')) expect(b).toHaveAttribute('aria-pressed', 'false');
     const boxes = screen.getAllByRole('checkbox', { name: /Teil/ });
     expect(boxes.map(b => (b as HTMLInputElement).checked)).toEqual([true, true]);
     fireEvent.click(boxes[1]);

@@ -139,6 +139,8 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const [printers, setPrinters] = useState<Printer[] | null>(null);
   const [fitPrinterId, setFitPrinterId] = useState<string | null>(null);
   const [wherePreview, setWherePreview] = useState<PlaneSpec[] | null>(null);
+  // The planes of the AI's open cut proposals: drawn like the user's own until the proposal is settled.
+  const [aiPlanes, setAiPlanes] = useState<CutPlane[]>([]);
   const [resultSpread, setResultSpread] = useState(0);
   const [only, setOnly] = useState<Side>(null);
   const sourceChosen = useRef<Set<number>>(new Set());
@@ -558,7 +560,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
       // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
       : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} />
         : geometry.status === 'ready' && settings && box
-          ? <SplitPreview meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={tool === 'plane' ? (wherePlanes ?? cutPlanes) : []} selected={wherePlanes ? -1 : selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
+          ? <SplitPreview meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={aiPlanes.length ? aiPlanes : tool === 'plane' ? (wherePlanes ?? cutPlanes) : []} selected={aiPlanes.length || wherePlanes ? -1 : selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
             only={sidesShown ? only : null} onOnly={onOnly}
             paint={tool === 'color' ? { palette: geometry.palette, selected: colorSelection === 'all' ? null : Number(colorSelection), hovered: colorHover,
               onPick: filament => setColorSelection(current => current === String(filament) ? 'all' : String(filament)) } : undefined} />
@@ -632,7 +634,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             onPreview={setWherePreview} onApply={takeOverPlanes} />}
 
           <div hidden={phase.kind === 'result'}>
-            <AiProposalsPanel fileId={fileId} disabled={running || !!saving} onBusy={setOperationBusy} onRun={onAiRun} onResult={acceptResult} />
+            <AiProposalsPanel fileId={fileId} disabled={running || !!saving} onBusy={setOperationBusy} onRun={onAiRun} onResult={acceptResult} onPlanes={setAiPlanes} />
           </div>
 
           <SplitToolTiles selected={activeTool} onPick={selectTool} locked={locked} busy={running} />
