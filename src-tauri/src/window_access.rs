@@ -4,12 +4,15 @@
 //! plugin and core calls, not the app's own commands. So the app commands are restricted here, in one place:
 //! every call passes `allows` before it reaches its command (see the wrapper around `generate_handler!` in `lib.rs`).
 //! The settings window gets an explicit list of what the settings panel needs; the main window keeps everything.
+//! A window with any other label gets nothing, and every registered command must be sorted into exactly one of the
+//! two lists below (a test enforces it), so a new command is a deliberate decision, never an accident.
 
-use crate::settings_window::SETTINGS_LABEL;
+use crate::settings_window::{MAIN_LABEL, SETTINGS_LABEL};
 
 /// The app commands the settings window may call: its own window calls, and the settings panel's reads and writes.
 /// Not in here on purpose: everything that changes files or the catalog's contents (delete, trash, import, rename,
-/// move, bundles, collections, printers, spools), starting a slicer, and `open_settings_window` (main window only).
+/// move, bundles, collections, printers, spools), starting a slicer, `open_settings_window` (main window only), and
+/// `register_existing_catalog_base_dir` (only the main window's startup calls it).
 /// `reset_catalog`, `import_catalog` and `export_catalog` are in: the panel runs them itself, each behind its own dialog.
 pub(crate) const SETTINGS_WINDOW_COMMANDS: &[&str] = &[
     // The window itself.
@@ -21,7 +24,7 @@ pub(crate) const SETTINGS_WINDOW_COMMANDS: &[&str] = &[
     "get_app_version", "is_preview_build", "open_release_url", "open_discord_invite", "check_app_update", "download_app_update",
     "discard_app_update", "install_app_update", "get_update_channel", "set_update_channel",
     // Slicers, catalog folder, backup and reset.
-    "list_registered_slicers", "pick_and_register_slicer", "scan_installed_slicers", "register_existing_catalog_base_dir",
+    "list_registered_slicers", "pick_and_register_slicer", "scan_installed_slicers",
     "open_in_file_manager", "export_catalog", "import_catalog", "reset_catalog", "pick_folder_path",
     // Source folders, start sync, auto tags.
     "list_source_folders", "add_source_folder", "remove_source_folder", "get_source_check_on_start", "set_source_check_on_start",
@@ -44,10 +47,62 @@ pub(crate) const SETTINGS_WINDOW_COMMANDS: &[&str] = &[
     "get_bug_report_info", "get_bug_report_url", "preview_log_export", "save_log_export", "open_bug_report_form",
 ];
 
-/// True when the window with this label may call the command. Only the settings window is restricted:
-/// the main window is unchanged, and there is no third window.
+/// Every registered app command the settings window may not call: the main window's own work. Together with
+/// `SETTINGS_WINDOW_COMMANDS` this is the complete handler list of `lib.rs`. `allows` does not read it (the main
+/// window may call everything); it exists so that the test below makes every new command get a deliberate home.
+#[cfg(test)]
+pub(crate) const MAIN_ONLY_COMMANDS: &[&str] = &[
+    "frontend_ready", "open_settings_window", "discard_archive_imports", "start_import", "start_dropped_import",
+    "start_adopt_import", "start_archive_import", "cancel_import", "get_import_result", "get_import_state",
+    "list_file_summaries", "scan_source_folders", "import_source_files", "reject_source_files", "list_companions",
+    "pick_companion_files", "add_companion", "remove_companion", "restore_companion", "companion_open_info",
+    "open_companion", "reveal_companion", "companion_image_data", "list_file_images", "list_all_file_tags",
+    "list_files_by_ids", "list_folders", "create_folder", "move_file_to_folder", "move_files_to_folder",
+    "rename_file", "preview_date_rename", "apply_date_rename", "rename_folder", "move_folder",
+    "register_catalog_base_dir", "register_existing_catalog_base_dir", "default_catalog_parent",
+    "preview_catalog_dir", "create_catalog_dir", "reveal_in_file_manager", "list_tag_counts", "list_filament_spools",
+    "check_filament", "add_filament_spool", "update_filament_spool", "set_spool_print_temperatures",
+    "delete_filament_spool", "restock_filament_spool", "consume_resin", "list_printers", "get_last_printer_for_file",
+    "add_printer", "rename_printer", "update_printer_details", "set_printer_image", "reorder_printers",
+    "list_printer_history", "get_print_statistics", "delete_printer", "add_unit", "update_unit", "delete_unit",
+    "reorder_units", "load_spool", "unload_spool", "get_printer_link_enabled", "set_printer_link_enabled",
+    "list_printer_connections", "test_printer_connection", "clear_printer_api_key", "remove_printer_connection",
+    "include_older_printer_history", "sync_printers_now", "list_open_printer_jobs", "preview_printer_job",
+    "get_printer_job_thumbnail", "ignore_printer_job", "set_printer_job_failure", "confirm_printer_jobs",
+    "pick_and_read_image", "read_dropped_image", "add_tag", "remove_tag", "rename_tag", "merge_tags",
+    "list_suggested_auto_tags", "block_auto_tag", "delete_file", "set_print_status", "set_favorite",
+    "mark_file_viewed", "add_to_queue", "remove_from_queue", "reorder_queue", "upload_custom_image",
+    "set_render_snapshot", "set_source_url", "set_license", "set_creator", "rescan_file_metadata",
+    "list_print_log_entries", "add_print_log_entry", "delete_print_log_entry", "import_files", "import_folder",
+    "import_dropped", "inspect_archives", "archive_target_conflicts", "extract_archives", "get_model_geometry",
+    "export_model_as_stl", "start_file_drag", "thingiverse_search", "thingiverse_thing", "thingiverse_image",
+    "open_thingiverse_thing", "read_plate_overview", "open_in_slicer", "scan_catalog_issues", "scan_catalog_disk",
+    "apply_catalog_disk_sync", "run_start_sync", "delete_files", "remove_files_from_catalog",
+    "folder_removal_summary", "remove_folder_from_catalog", "folder_trash_summary", "trash_folder", "list_trash",
+    "restore_file", "restore_files", "delete_file_permanently", "empty_trash", "list_collections",
+    "create_collection", "rename_collection", "delete_collection", "add_files_to_collection",
+    "remove_file_from_collection", "reorder_collection", "list_collection_files", "list_file_collections",
+    "list_bundles", "create_bundle", "update_bundle", "add_files_to_bundle", "remove_files_from_bundle",
+    "dissolve_bundle", "update_bundle_member", "take_open_requests", "get_external_geometry",
+    "release_external_source", "add_external_to_catalog", "has_step_preview", "get_addon_status",
+    "install_image_pack_file", "splitter_engine_info", "splitter_cut_plane", "splitter_run", "splitter_list_objects",
+    "splitter_describe_model", "splitter_cancel", "splitter_memory_available", "splitter_discard",
+    "splitter_keep_sessions", "splitter_session_geometry", "splitter_model_geometry", "splitter_save_to_catalog",
+    "splitter_export_parts", "splitter_plan_save", "splitter_ai_offer_model", "splitter_ai_proposals",
+    "splitter_ai_approve", "splitter_ai_reject", "splitter_ai_dismiss", "splitter_ai_open_result",
+    "splitter_ai_cancel", "get_upgrade_notice", "dismiss_upgrade_notice", "open_update_backup_folder",
+];
+
+/// True when the window with this label may call the command. The main window may call everything, the settings
+/// window only its list, and any other label nothing: the app has no third window, so one that shows up is unexpected.
 pub(crate) fn allows(window_label: &str, command: &str) -> bool {
-    window_label != SETTINGS_LABEL || SETTINGS_WINDOW_COMMANDS.contains(&command)
+    if window_label == MAIN_LABEL {
+        true
+    } else if window_label == SETTINGS_LABEL {
+        SETTINGS_WINDOW_COMMANDS.contains(&command)
+    } else {
+        false
+    }
 }
 
 #[cfg(test)]
@@ -74,8 +129,53 @@ mod tests {
     #[test]
     fn the_main_window_keeps_every_command() {
         for command in ["delete_files", "reset_catalog", "open_settings_window", "get_ui_settings", "anything_else"] {
-            assert!(allows("main", command), "{command}");
+            assert!(allows(MAIN_LABEL, command), "{command}");
         }
+    }
+
+    #[test]
+    fn any_other_window_gets_nothing() {
+        for label in ["Settings", "settings2", "Main", "main ", "", "preview"] {
+            for command in ["get_ui_settings", "close_settings_window", "delete_files", "reset_catalog", ""] {
+                assert!(!allows(label, command), "{label:?} may not call {command:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_settings_window_does_not_register_the_catalog_folder() {
+        assert!(!allows(SETTINGS_LABEL, "register_existing_catalog_base_dir"));
+        assert!(allows(MAIN_LABEL, "register_existing_catalog_base_dir"));
+    }
+
+    /// The command names of `generate_handler![...]` in `lib.rs`: one `path::name,` entry per line.
+    fn registered_commands() -> Vec<&'static str> {
+        let lib = include_str!("lib.rs");
+        let start = lib.find("tauri::generate_handler![").expect("handler list not found") + "tauri::generate_handler![".len();
+        let end = start + lib[start..].find("]))").expect("handler list has no end");
+        lib[start..end]
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with("//") && !line.starts_with("#["))
+            .map(|line| line.trim_end_matches(',').rsplit("::").next().expect("entry"))
+            .collect()
+    }
+
+    #[test]
+    fn every_registered_command_is_sorted_into_exactly_one_list() {
+        let registered = registered_commands();
+        assert!(registered.len() > 100, "the handler list was not read ({} entries)", registered.len());
+        let mut sorted_in: Vec<&str> = SETTINGS_WINDOW_COMMANDS.iter().chain(MAIN_ONLY_COMMANDS).copied().collect();
+        let (mut registered_sorted, total) = (registered.clone(), sorted_in.len());
+        sorted_in.sort_unstable();
+        registered_sorted.sort_unstable();
+        let mut unique = sorted_in.clone();
+        unique.dedup();
+        assert_eq!(total, unique.len(), "a command is in both lists or twice in one: {:?}", sorted_in.windows(2).filter(|p| p[0] == p[1]).collect::<Vec<_>>());
+        let unsorted: Vec<_> = registered_sorted.iter().filter(|c| !unique.contains(c)).collect();
+        let unknown: Vec<_> = unique.iter().filter(|c| !registered_sorted.contains(c)).collect();
+        assert!(unsorted.is_empty(), "registered but in neither list (decide who may call them): {unsorted:?}");
+        assert!(unknown.is_empty(), "in a list but not registered: {unknown:?}");
     }
 
     #[test]

@@ -233,6 +233,20 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
     return () => { alive = false; stop?.(); };
   }, [closeWindow]);
 
+  // Ctrl+W (Cmd+W on macOS) closes a window in most apps. The window has no menu bar that would carry the shortcut,
+  // so it is handled here, through the same closing path as Escape and the Done button. An open dialog keeps the key
+  // out, as it does for Escape. The main window has no such shortcut and is not touched.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'w') return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      event.preventDefault();
+      void closeWindow();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closeWindow]);
   // The window was created hidden: show it once the first frame is painted.
   useEffect(() => showAfterPaint('settings_window_ready', markShown), [markShown]);
   // The title bar is the window's own, set when it was created: it follows a language change made in this window.

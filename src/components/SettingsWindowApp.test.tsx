@@ -416,6 +416,22 @@ describe('closing: the question about the window size', () => {
     expect(await dialog()).toBeVisible();
   });
 
+  it('Ctrl+W closes the window like Escape, other W combinations do not', async () => {
+    await setup();
+    fireEvent.keyDown(navItem('appearance'), { key: 'w' });
+    fireEvent.keyDown(navItem('appearance'), { key: 'w', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(navItem('appearance'), { key: 'w', ctrlKey: true, altKey: true });
+    expect(calls('close_settings_window')).toHaveLength(0);
+    fireEvent.keyDown(navItem('appearance'), { key: 'w', ctrlKey: true });
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
+  });
+
+  it('Cmd+W closes the window too', async () => {
+    await setup();
+    fireEvent.keyDown(navItem('appearance'), { key: 'w', metaKey: true });
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
+  });
+
   it('stores a changed size without asking in the always mode, and never in the never mode', async () => {
     prefs.mode = 'always';
     const first = await setup();

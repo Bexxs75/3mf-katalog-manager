@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Listener, Manager, State, WebviewUrl, WebviewWin
 use crate::commands::{lock_db, AppState, CmdResult};
 
 pub const SETTINGS_LABEL: &str = "settings";
-const MAIN_LABEL: &str = "main";
+pub(crate) const MAIN_LABEL: &str = "main";
 
 /// Event names; `src/lib/settingsEvents.ts` carries the same strings and a test keeps both in step.
 pub const EVENT_GOTO: &str = "settings-goto";
