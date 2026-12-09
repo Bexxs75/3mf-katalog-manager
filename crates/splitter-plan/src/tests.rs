@@ -648,7 +648,9 @@ fn check(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
                 return fail("length");
             }
             if let Some(pattern) = schema.get("pattern").and_then(Value::as_str) {
-                let ok = if pattern == "^#[0-9A-Fa-f]{6}$" {
+                let ok = if pattern == "^[a-z0-9_]+$" {
+                    StepId::new(text).is_ok()
+                } else if pattern == "^#[0-9A-Fa-f]{6}$" {
                     text.len() == 7
                         && text.starts_with('#')
                         && text[1..].chars().all(|c| c.is_ascii_hexdigit())
@@ -1245,4 +1247,278 @@ fn simplify_accepts_valid_and_maps_to_simplify_mesh() {
     let args = ops[1].op.args();
     assert_eq!(args["outputDir"], "/work/out/1");
     assert!(args["objectId"].is_null() && args["maxError"].is_null());
+}
+
+// ---- chains --------------------------------------------------------------------------------
+
+fn cut_step(id: &str) -> Value {
+    json!({"op": "cut", "id": id, "planes": [{"kind": "axis", "axis": "x", "offsetMm": 200}],
+        "cap": true, "separatePieces": false})
+}
+
+fn connectors_after(id: &str, after: &str) -> Value {
+    json!({"op": "connectors", "id": id, "after": after, "connectors": {
+        "shape": "cuboid", "peg": "body", "sizeMm": 6, "lengthMm": 12, "clearanceMm": 0.2,
+        "count": {"kind": "fixed", "count": 3}}})
+}
+
+fn chain_issues(value: Value) -> Vec<(Option<usize>, &'static str, PlanIssueKind)> {
+    validate_chain(parse(value).unwrap(), &context())
+        .unwrap_err()
+        .into_iter()
+        .map(|i| (i.step, i.field, i.kind))
+        .collect()
+}
+
+#[test]
+fn chain_accepts_cut_then_connectors() {
+    let plan = base(json!([cut_step("cut1"), connectors_after("pegs", "cut1")]));
+    let chain = validate_chain(parse(plan).unwrap(), &context()).unwrap();
+    assert_eq!(chain.steps.len(), 2);
+    assert_eq!(chain.steps[0].id.as_str(), "cut1");
+    assert_eq!(chain.steps[0].after, None);
+    assert_eq!(chain.steps[1].id.as_str(), "pegs");
+    assert_eq!(
+        chain.steps[1].after.as_ref().map(StepId::as_str),
+        Some("cut1")
+    );
+    assert!(matches!(
+        chain.steps[1].step,
+        PlanStep::Connectors { run: None, .. }
+    ));
+    // Four steps, each waiting for the one before, are the longest chain.
+    let four = base(json!([
+        cut_step("a"),
+        connectors_after("b", "a"),
+        json!({"op": "repair", "id": "c", "after": "b", "holeFill": "small", "intersections": "keep"}),
+        json!({"op": "simplify", "id": "d", "after": "c", "keepPercent": 50}),
+    ]));
+    assert_eq!(
+        validate_chain(parse(four).unwrap(), &context())
+            .unwrap()
+            .steps
+            .len(),
+        4
+    );
+    // A chain survives writing and reading again.
+    let plan = parse(base(json!([cut_step("a"), connectors_after("b", "a")]))).unwrap();
+    assert_eq!(parse(serde_json::to_value(&plan).unwrap()).unwrap(), plan);
+}
+
+#[test]
+fn chain_rejects_cycle() {
+    use PlanIssueKind::ChainCycle;
+    // A step after itself.
+    let mut own = cut_step("a");
+    own["after"] = json!("a");
+    assert_eq!(
+        chain_issues(base(json!([own]))),
+        [(Some(0), "after", ChainCycle)]
+    );
+    // Two steps after each other.
+    let mut a = cut_step("a");
+    a["after"] = json!("b");
+    let mut b = cut_step("b");
+    b["after"] = json!("a");
+    assert_eq!(
+        chain_issues(base(json!([a.clone(), b]))),
+        [(Some(0), "after", ChainCycle)]
+    );
+    // After a step that comes later is not a predecessor either.
+    assert_eq!(
+        chain_issues(base(json!([a, cut_step("b")]))),
+        [(Some(0), "after", ChainCycle)]
+    );
+}
+
+#[test]
+fn chain_rejects_unknown_after() {
+    use PlanIssueKind::UnknownAfter;
+    assert_eq!(
+        chain_issues(base(json!([cut_step("a"), connectors_after("b", "nope")]))),
+        [(Some(1), "after", UnknownAfter)]
+    );
+    // A plain plan has no chain: `after` in it names nothing.
+    let plan = parse(base(json!([cut_step("a"), connectors_after("b", "a")]))).unwrap();
+    let found: Vec<_> = validate(plan, &context())
+        .unwrap_err()
+        .into_iter()
+        .map(|i| (i.step, i.field, i.kind))
+        .collect();
+    assert_eq!(found, [(Some(1), "after", UnknownAfter)]);
+}
+
+#[test]
+fn chain_rejects_five_steps() {
+    use PlanIssueKind::ChainTooLong;
+    let five: Vec<Value> = (0..5)
+        .map(|n| {
+            let mut step = cut_step(&format!("s{n}"));
+            if n > 0 {
+                step["after"] = json!(format!("s{}", n - 1));
+            }
+            step
+        })
+        .collect();
+    assert_eq!(
+        chain_issues(base(json!(five))),
+        [(None, "steps", ChainTooLong)]
+    );
+    assert_eq!(
+        chain_issues(base(json!([]))),
+        [(None, "steps", PlanIssueKind::StepCount)]
+    );
+}
+
+#[test]
+fn chain_rejects_duplicate_ids() {
+    use PlanIssueKind::*;
+    assert_eq!(
+        chain_issues(base(json!([cut_step("a"), cut_step("a")]))),
+        [(Some(1), "id", DuplicateId)]
+    );
+    // Every step of a chain is named, or nothing could wait for it.
+    let mut nameless = cut_step("a");
+    nameless.as_object_mut().unwrap().remove("id");
+    assert_eq!(
+        chain_issues(base(json!([nameless]))),
+        [(Some(0), "id", MissingId)]
+    );
+    // Names are small plain words: no capitals, no path characters, not empty, not too long.
+    for bad in ["", "A", "a-b", "a b", "../x", "x".repeat(33).as_str(), "ä"] {
+        let mut step = cut_step("a");
+        step["id"] = json!(bad);
+        assert!(parse(base(json!([step]))).is_err(), "{bad:?}");
+    }
+    let mut step = cut_step("a");
+    step["id"] = json!("x".repeat(32));
+    assert!(parse(base(json!([step]))).is_ok());
+}
+
+#[test]
+fn connectors_without_run_requires_after() {
+    use PlanIssueKind::*;
+    let pegs = |extra: Value| {
+        let mut step = connectors_after("b", "a");
+        step.as_object_mut().unwrap().remove("after");
+        step.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        step
+    };
+    // Neither a run nor a predecessor: nothing to put connectors on.
+    assert_eq!(
+        chain_issues(base(json!([cut_step("a"), pegs(json!({}))]))),
+        [(Some(1), "run", UnknownHandle)]
+    );
+    assert_eq!(
+        issues(base(json!([{"op": "connectors", "connectors": {
+            "shape": "cuboid", "peg": "body", "sizeMm": 6, "lengthMm": 12, "clearanceMm": 0.2,
+            "count": {"kind": "fixed", "count": 3}}}]))),
+        [(Some(0), "run", UnknownHandle)]
+    );
+    // Both a run and a predecessor: exactly one is wanted.
+    assert_eq!(
+        chain_issues(base(json!([
+            cut_step("a"),
+            pegs(json!({"run": "run-1", "after": "a"}))
+        ]))),
+        [(Some(1), "run", ConflictingValues)]
+    );
+    // A run alone still works in a chain (an earlier cut of the session).
+    assert!(validate_chain(
+        parse(base(json!([cut_step("a"), pegs(json!({"run": "run-1"}))]))).unwrap(),
+        &context()
+    )
+    .is_ok());
+    // An unknown run is refused as before.
+    assert_eq!(
+        chain_issues(base(json!([pegs(json!({"run": "other"}))]))),
+        [(Some(0), "run", UnknownHandle)]
+    );
+}
+
+#[test]
+fn chain_step_values_are_checked_by_range_but_not_against_geometry_yet() {
+    use PlanIssueKind::*;
+    // The plane at x=9000 misses the model. First in the chain it is refused now ...
+    let mut far = cut_step("a");
+    far["planes"] = json!([{"kind": "axis", "axis": "x", "offsetMm": 9000}]);
+    assert_eq!(
+        chain_issues(base(json!([far.clone()]))),
+        [(Some(0), "planes", PlaneOutsideModel)]
+    );
+    // ... after another step it is judged when that step is done (the model has changed by then).
+    far["id"] = json!("b");
+    far["after"] = json!("a");
+    assert!(validate_chain(
+        parse(base(json!([cut_step("a"), far]))).unwrap(),
+        &context()
+    )
+    .is_ok());
+    // A value outside its range is refused at once, geometry or not, and never clamped.
+    let mut big = connectors_after("b", "a");
+    big["connectors"]["sizeMm"] = json!(500);
+    assert_eq!(
+        chain_issues(base(json!([cut_step("a"), big]))),
+        [(Some(1), "sizeMm", OutOfRange)]
+    );
+    let mut simplify = json!({"op": "simplify", "id": "b", "after": "a", "keepPercent": 100});
+    assert_eq!(
+        chain_issues(base(json!([cut_step("a"), simplify.take()]))),
+        [(Some(1), "keepPercent", OutOfRange)]
+    );
+    // A unknown object id of a later step is judged later too.
+    let repair = json!({"op": "repair", "id": "b", "after": "a", "objectId": 99,
+        "holeFill": "all", "intersections": "keep"});
+    assert!(validate_chain(
+        parse(base(json!([cut_step("a"), repair]))).unwrap(),
+        &context()
+    )
+    .is_ok());
+    // Handles stay checked.
+    let mut plan = base(json!([cut_step("a")]));
+    plan["model"] = json!("model-9");
+    assert_eq!(chain_issues(plan), [(None, "model", UnknownHandle)]);
+    // Refusals name field and kind only.
+    let found = format!(
+        "{:?}",
+        chain_issues(base(json!([
+            cut_step("a"),
+            connectors_after("b", "secret_text")
+        ])))
+    );
+    assert!(!found.contains("secret"));
+}
+
+#[test]
+fn chain_schema_holds_the_chain_rules() {
+    let schema = chain_schema();
+    assert_eq!(
+        schema["properties"]["steps"]["maxItems"],
+        json!(limits::MAX_CHAIN_STEPS)
+    );
+    let ok = base(json!([cut_step("cut1"), connectors_after("pegs", "cut1")]));
+    check(&schema, &ok, "").unwrap();
+    // Five steps, a missing id, an id with capitals, an unknown field: all refused.
+    let five = base(json!((0..5)
+        .map(|n| cut_step(&format!("s{n}")))
+        .collect::<Vec<_>>()));
+    assert!(check(&schema, &five, "").is_err());
+    let mut nameless = cut_step("a");
+    nameless.as_object_mut().unwrap().remove("id");
+    assert!(check(&schema, &base(json!([nameless])), "").is_err());
+    let mut capital = cut_step("a");
+    capital["id"] = json!("Cut");
+    assert!(check(&schema, &base(json!([capital])), "").is_err());
+    let mut extra = cut_step("a");
+    extra["surprise"] = json!(1);
+    assert!(check(&schema, &base(json!([extra])), "").is_err());
+    // Connectors need no run in a chain; the single-plan schema still wants it and has no chain keys.
+    let no_run = base(json!([connectors_after("b", "a")]));
+    check(&schema, &no_run, "").unwrap();
+    assert!(check(&schema::plan_schema(), &no_run, "").is_err());
+    assert!(check(&schema::plan_schema(), &base(json!([cut_step("a")])), "").is_err());
+    // What the schema takes, the types read and the check accepts.
+    assert!(validate_chain(parse(ok).unwrap(), &context()).is_ok());
 }

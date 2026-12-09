@@ -269,6 +269,11 @@ pub fn plan_issues(issues: &[splitter_plan::PlanIssue]) -> Vec<PlanIssueDto> {
                 K::TextHasControlCharacters => "text_has_control_characters",
                 K::ConflictingValues => "conflicting_values",
                 K::StrokeOutsideModel => "stroke_outside_model",
+                K::ChainTooLong => "chain_too_long",
+                K::ChainCycle => "chain_cycle",
+                K::UnknownAfter => "unknown_after",
+                K::DuplicateId => "duplicate_id",
+                K::MissingId => "missing_id",
             }
             .to_string(),
         })

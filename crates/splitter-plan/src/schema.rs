@@ -196,6 +196,35 @@ fn step_variants() -> Vec<Value> {
     ]
 }
 
+fn step_id() -> Value {
+    json!({
+        "type": "string",
+        "minLength": 1,
+        "maxLength": lim::MAX_STEP_ID_CHARS,
+        "pattern": "^[a-z0-9_]+$"
+    })
+}
+
+/// A step variant as a step of a chain takes it: it is named (`id`), may come `after` another
+/// step, and a `connectors` step may leave out its `run` (it works on that predecessor).
+fn chained(variant: Value) -> Value {
+    let Value::Object(mut variant) = variant else {
+        return variant;
+    };
+    let is_connectors = variant["properties"]["op"]["const"] == json!("connectors");
+    if let Some(Value::Object(properties)) = variant.get_mut("properties") {
+        properties.insert("id".into(), step_id());
+        properties.insert("after".into(), step_id());
+    }
+    if let Some(Value::Array(required)) = variant.get_mut("required") {
+        required.push(json!("id"));
+        if is_connectors {
+            required.retain(|name| name != "run");
+        }
+    }
+    Value::Object(variant)
+}
+
 fn steps() -> Value {
     json!({"type": "array", "minItems": 1, "maxItems": lim::MAX_STEPS,
         "items": {"oneOf": step_variants()}})
@@ -215,6 +244,17 @@ pub fn single_step_schema(op: &str) -> Option<Value> {
     Some(plan_schema_with(
         json!({"type": "array", "minItems": 1, "maxItems": 1, "items": variant}),
     ))
+}
+
+/// The schema of a chain: 1 to [`lim::MAX_CHAIN_STEPS`] steps of any kind, each named and
+/// optionally `after` an earlier one. That `after` names an earlier step and that no name is used
+/// twice cannot be written in a schema; [`crate::validate_chain`] checks it.
+pub fn chain_schema() -> Value {
+    let variants: Vec<Value> = step_variants().into_iter().map(chained).collect();
+    let mut schema = plan_schema_with(json!({"type": "array", "minItems": 1,
+        "maxItems": lim::MAX_CHAIN_STEPS, "items": {"oneOf": variants}}));
+    schema["title"] = json!("Splitter AI chain");
+    schema
 }
 
 fn plan_schema_with(steps: Value) -> Value {

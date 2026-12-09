@@ -312,7 +312,7 @@ impl AiCore {
             }
         }
         for step in &plan.steps {
-            if let PlanStep::Connectors { run, .. } = step {
+            if let PlanStep::Connectors { run: Some(run), .. } = step {
                 if let Ok(HandleTarget::Session(id)) =
                     self.own(owner, HandleKind::Run, run.as_str())
                 {
@@ -688,7 +688,7 @@ impl AppBackend {
         }
         // A connectors proposal keeps the cut it names until the user decides.
         let _input_pin = match single_step(&args.plan) {
-            Some(PlanStep::Connectors { run, .. }) => {
+            Some(PlanStep::Connectors { run: Some(run), .. }) => {
                 match self.core.own(owner, HandleKind::Run, run.as_str())? {
                     HandleTarget::Session(id) => Some(Arc::new(
                         splitter
@@ -991,7 +991,7 @@ fn review_of(
     objects.sort_unstable();
     objects.dedup();
     let run_parts = proposal.plan.steps.iter().find_map(|s| match s {
-        PlanStep::Connectors { run, .. } => {
+        PlanStep::Connectors { run: Some(run), .. } => {
             match core.own(proposal.owner, HandleKind::Run, run.as_str()) {
                 Ok(HandleTarget::Session(session)) => splitter
                     .pin(&session, PinKind::Read)
@@ -1254,7 +1254,7 @@ pub async fn splitter_ai_approve(
     }
     // Connectors read the part files of the named cut, everything else the model itself.
     let mut connector_source: Option<ConnectorSource> = None;
-    let inputs: Vec<PathBuf> = if let PlanStep::Connectors { run, .. } = &step {
+    let inputs: Vec<PathBuf> = if let PlanStep::Connectors { run: Some(run), .. } = &step {
         let Ok(HandleTarget::Session(id)) = core.own(owner, HandleKind::Run, run.as_str()) else {
             return Err(fail(changed_input(), "plan_stale"));
         };

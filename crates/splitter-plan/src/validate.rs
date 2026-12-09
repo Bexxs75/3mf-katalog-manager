@@ -52,6 +52,16 @@ pub enum PlanIssueKind {
     ConflictingValues,
     /// A paint stroke lies outside the model's bounding box and cannot touch it.
     StrokeOutsideModel,
+    /// A chain is longer than [`limits::MAX_CHAIN_STEPS`].
+    ChainTooLong,
+    /// A step of a chain comes `after` itself or after a step that follows it.
+    ChainCycle,
+    /// `after` names a step the plan does not have (or the plan is not a chain).
+    UnknownAfter,
+    /// Two steps of a chain have the same `id`.
+    DuplicateId,
+    /// A step of a chain has no `id`.
+    MissingId,
 }
 
 /// One refusal: which step (none for the plan itself), which field and why. It holds no value
@@ -272,14 +282,19 @@ fn crosses(origin: [f64; 3], normal: [f64; 3], min: [f64; 3], max: [f64; 3]) -> 
     lo < -lim::MIN_CROSSING_MM && hi > lim::MIN_CROSSING_MM
 }
 
-/// Checks `plan` against what the catalog knows. Returns the plan as [`ValidPlan`], or every
-/// issue found (at most 32).
-pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<PlanIssue>> {
+/// The checks both entry points share. In a `chain` the steps are judged as a chain
+/// ([`chain_structure`]), and a step that comes `after` another is only checked for types and
+/// ranges: the model it will work on does not exist yet.
+fn check_plan(plan: &AiPlan, context: &PlanContext, chain: bool) -> Issues {
     let mut i = Issues(Vec::new());
     if plan.schema_version != PLAN_SCHEMA_VERSION {
         i.add(None, "schemaVersion", PlanIssueKind::SchemaVersion);
     }
-    if plan.steps.is_empty() || plan.steps.len() > lim::MAX_STEPS {
+    if plan.steps.is_empty() {
+        i.add(None, "steps", PlanIssueKind::StepCount);
+    } else if chain && plan.steps.len() > lim::MAX_CHAIN_STEPS {
+        i.add(None, "steps", PlanIssueKind::ChainTooLong);
+    } else if !chain && plan.steps.len() > lim::MAX_STEPS {
         i.add(None, "steps", PlanIssueKind::StepCount);
     }
     i.text("title", &plan.title, lim::MAX_TITLE_CHARS);
@@ -289,9 +304,18 @@ pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<Pl
     if let Some(printer) = &plan.printer {
         i.handle(None, "printer", context.printers.contains(printer));
     }
+    if chain {
+        chain_structure(&mut i, &plan.steps);
+    }
     let mut planes_total = 0;
     for (n, step) in plan.steps.iter().enumerate() {
         let s = Some(n);
+        if !chain && step.after().is_some() {
+            // A plain plan has no chain, so there is nothing `after` could name.
+            i.add(s, "after", PlanIssueKind::UnknownAfter);
+        }
+        // What a later step of a chain works on is not known yet: no check against the model.
+        let model = if step.after().is_some() { None } else { model };
         match step {
             PlanStep::Cut { planes, .. } => {
                 planes_total += planes.len();
@@ -359,8 +383,19 @@ pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<Pl
                     connector(&mut i, n, c);
                 }
             }
-            PlanStep::Connectors { run, connectors } => {
-                i.handle(s, "run", context.runs.contains(run));
+            PlanStep::Connectors {
+                run,
+                connectors,
+                after,
+                ..
+            } => {
+                match (run, after) {
+                    (Some(run), None) => i.handle(s, "run", context.runs.contains(run)),
+                    // Works on the result of the step it comes after.
+                    (None, Some(_)) => {}
+                    (Some(_), Some(_)) => i.add(s, "run", PlanIssueKind::ConflictingValues),
+                    (None, None) => i.handle(s, "run", false),
+                }
                 connector(&mut i, n, connectors);
             }
             PlanStep::Repair {
@@ -380,7 +415,9 @@ pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<Pl
                     lim::REPAIR_MIN_PART_VOLUME_MM3,
                 );
             }
-            PlanStep::Paint { strokes, filaments } => {
+            PlanStep::Paint {
+                strokes, filaments, ..
+            } => {
                 if strokes.is_empty() || strokes.len() > lim::MAX_PAINT_STROKES {
                     i.add(s, "strokes", PlanIssueKind::OutOfRange);
                 }
@@ -393,6 +430,7 @@ pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<Pl
                 object_id,
                 keep_percent,
                 max_error,
+                ..
             } => {
                 if let (Some(id), Some(m)) = (object_id, model) {
                     if !m.object_ids.contains(id) {
@@ -444,9 +482,82 @@ pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<Pl
     if planes_total > lim::MAX_PLANES_TOTAL {
         i.add(None, "steps", PlanIssueKind::PlaneCount);
     }
+    i
+}
+
+/// Checks `plan` against what the catalog knows. Returns the plan as [`ValidPlan`], or every
+/// issue found (at most 32).
+pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<PlanIssue>> {
+    let i = check_plan(&plan, context, false);
     if i.0.is_empty() {
         Ok(ValidPlan(plan))
     } else {
         Err(i.0)
     }
+}
+
+/// One step of a checked chain.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChainStep {
+    pub id: StepId,
+    /// The earlier step this one waits for; none for a step that works on the model as it is.
+    pub after: Option<StepId>,
+    pub step: PlanStep,
+}
+
+/// A chain that passed [`validate_chain`]: 1 to [`lim::MAX_CHAIN_STEPS`] named steps in order,
+/// each `after` only an earlier one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidChain {
+    pub steps: Vec<ChainStep>,
+}
+
+/// The shape of a chain: every step named once, every `after` naming an earlier step.
+fn chain_structure(i: &mut Issues, steps: &[PlanStep]) {
+    let mut position: BTreeMap<&StepId, usize> = BTreeMap::new();
+    for (n, step) in steps.iter().enumerate() {
+        match step.id() {
+            None => i.add(Some(n), "id", PlanIssueKind::MissingId),
+            Some(id) => {
+                if position.contains_key(id) {
+                    i.add(Some(n), "id", PlanIssueKind::DuplicateId);
+                } else {
+                    position.insert(id, n);
+                }
+            }
+        }
+    }
+    for (n, step) in steps.iter().enumerate() {
+        let Some(after) = step.after() else { continue };
+        match position.get(after) {
+            None => i.add(Some(n), "after", PlanIssueKind::UnknownAfter),
+            // Itself or a later step: the only way a loop can form, since an earlier step is the
+            // only thing allowed.
+            Some(&at) if at >= n => i.add(Some(n), "after", PlanIssueKind::ChainCycle),
+            Some(_) => {}
+        }
+    }
+}
+
+/// Checks a chain of steps. The structure is judged now (names, order, length); what a step
+/// that comes `after` another works on does not exist yet, so its numbers are checked for types
+/// and ranges only and the rest is left to the moment its predecessor is done.
+pub fn validate_chain(plan: AiPlan, context: &PlanContext) -> Result<ValidChain, Vec<PlanIssue>> {
+    let i = check_plan(&plan, context, true);
+    if !i.0.is_empty() {
+        return Err(i.0);
+    }
+    let steps = plan
+        .steps
+        .into_iter()
+        .filter_map(|step| {
+            // `chain_structure` found a name on every step.
+            Some(ChainStep {
+                id: step.id()?.clone(),
+                after: step.after().cloned(),
+                step,
+            })
+        })
+        .collect();
+    Ok(ValidChain { steps })
 }

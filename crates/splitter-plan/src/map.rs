@@ -178,6 +178,7 @@ pub fn map_plan(
                 planes,
                 cap,
                 separate_pieces,
+                ..
             } => EngineOp::CutPlane(CutPlaneArgs {
                 output_format: None,
                 input: input.clone(),
@@ -195,6 +196,7 @@ pub fn map_plan(
                 max_parts,
                 part_gap_mm,
                 connectors,
+                ..
             } => {
                 let mut options = Map::new();
                 set(
@@ -259,9 +261,14 @@ pub fn map_plan(
                     connectors,
                 })
             }
-            PlanStep::Connectors { run, connectors } => {
-                let run = resolver
-                    .connector_run(run)
+            PlanStep::Connectors {
+                run, connectors, ..
+            } => {
+                // A step without a run waits for a chain predecessor; the catalog gives it a run
+                // once that is done, so here it is not resolvable yet.
+                let run = run
+                    .as_ref()
+                    .and_then(|run| resolver.connector_run(run))
                     .ok_or(MapError::UnresolvedHandle { step: Some(n) })?;
                 let (spec, count) = connector_json(connectors);
                 let mut args = Map::new();
@@ -288,6 +295,7 @@ pub fn map_plan(
                 hole_fill,
                 intersections,
                 min_part_volume_mm3,
+                ..
             } => EngineOp::RepairMesh(RepairMeshArgs {
                 input: input.clone(),
                 output_dir,
@@ -315,6 +323,7 @@ pub fn map_plan(
                 min_wall_mm,
                 merge_below_mm2,
                 connection,
+                ..
             } => {
                 let mut args = Map::new();
                 args.insert("input".into(), json!(input));
@@ -365,7 +374,9 @@ pub fn map_plan(
                 );
                 EngineOp::ColorSplit(typed(Value::Object(args), n)?)
             }
-            PlanStep::Paint { strokes, filaments } => EngineOp::PaintApply(PaintApplyArgs {
+            PlanStep::Paint {
+                strokes, filaments, ..
+            } => EngineOp::PaintApply(PaintApplyArgs {
                 input: input.clone(),
                 output: std::path::Path::new(&output_dir)
                     .join(PAINT_OUTPUT_FILE)
@@ -417,6 +428,7 @@ pub fn map_plan(
                 object_id,
                 keep_percent,
                 max_error,
+                ..
             } => EngineOp::SimplifyMesh(SimplifyMeshArgs {
                 input: input.clone(),
                 output_dir,

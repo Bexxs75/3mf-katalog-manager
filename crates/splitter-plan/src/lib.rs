@@ -22,8 +22,11 @@ pub mod schema;
 pub mod validate;
 
 pub use map::{map_plan, ConnectorRun, EngineOp, HandleResolver, MapError, PlannedOp};
-pub use schema::{plan_schema, single_step_schema};
-pub use validate::{validate, ModelLimits, PlanContext, PlanIssue, PlanIssueKind, ValidPlan};
+pub use schema::{chain_schema, plan_schema, single_step_schema};
+pub use validate::{
+    validate, validate_chain, ChainStep, ModelLimits, PlanContext, PlanIssue, PlanIssueKind,
+    ValidChain, ValidPlan,
+};
 
 /// Version of the plan format; a plan with another version is refused.
 pub const PLAN_SCHEMA_VERSION: u32 = 1;
@@ -78,6 +81,9 @@ pub mod limits {
     pub const KEEP_PERCENT: (f64, f64) = (1.0, 99.0);
     /// Largest surface error `simplify` may accept, mm.
     pub const SIMPLIFY_MAX_ERROR_MM: (f64, f64) = (0.0, 10.0);
+    /// Steps in one chain (see [`crate::validate_chain`]).
+    pub const MAX_CHAIN_STEPS: usize = 4;
+    pub const MAX_STEP_ID_CHARS: usize = 32;
 }
 
 /// An opaque name the catalog gave out for a model, printer or earlier run. It is `[A-Za-z0-9_-]`
@@ -114,6 +120,42 @@ impl TryFrom<String> for Handle {
 impl From<Handle> for String {
     fn from(handle: Handle) -> String {
         handle.0
+    }
+}
+
+/// The name of a step inside a chain, so a later step can say `after` it. `[a-z0-9_]`, 1 to
+/// [`limits::MAX_STEP_ID_CHARS`] characters; like a [`Handle`] it cannot carry a path or a sentence.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct StepId(String);
+
+impl StepId {
+    pub fn new(text: impl Into<String>) -> Result<Self, String> {
+        let text = text.into();
+        let ok = !text.is_empty()
+            && text.chars().count() <= limits::MAX_STEP_ID_CHARS
+            && text
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if ok {
+            Ok(Self(text))
+        } else {
+            Err("invalid step id".into())
+        }
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+impl TryFrom<String> for StepId {
+    type Error = String;
+    fn try_from(text: String) -> Result<Self, String> {
+        Self::new(text)
+    }
+}
+impl From<StepId> for String {
+    fn from(id: StepId) -> String {
+        id.0
     }
 }
 
@@ -284,6 +326,12 @@ pub enum PlanStep {
     /// Cut along planes (`cut_plane`).
     #[serde(rename_all = "camelCase")]
     Cut {
+        /// Name of this step in a chain (see [`validate_chain`]); a single plan has no use for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<StepId>,
+        /// The earlier step of the chain this one waits for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<StepId>,
         /// 1 to [`limits::MAX_PLANES_PER_CUT`] planes.
         planes: Vec<PlanePlacement>,
         /// Close every cut opening with a cap.
@@ -294,6 +342,12 @@ pub enum PlanStep {
     /// Cut so every part fits the plan's printer (`fit_to_printer`).
     #[serde(rename_all = "camelCase")]
     Fit {
+        /// Name of this step in a chain (see [`validate_chain`]); a single plan has no use for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<StepId>,
+        /// The earlier step of the chain this one waits for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<StepId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         orientation: Option<Orientation>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -314,13 +368,27 @@ pub enum PlanStep {
     },
     /// Add connectors to the cut faces of an earlier run (`add_connectors`).
     Connectors {
-        /// The earlier run whose parts get connectors.
-        run: Handle,
+        /// The earlier run whose parts get connectors. Left out only in a chain, where the step
+        /// works on the result of the step it comes `after`; exactly one of the two is given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<Handle>,
         connectors: ConnectorChoice,
+        /// Name of this step in a chain (see [`validate_chain`]); a single plan has no use for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<StepId>,
+        /// The earlier step of the chain this one waits for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<StepId>,
     },
     /// Repair the mesh (`repair_mesh`).
     #[serde(rename_all = "camelCase")]
     Repair {
+        /// Name of this step in a chain (see [`validate_chain`]); a single plan has no use for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<StepId>,
+        /// The earlier step of the chain this one waits for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<StepId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         object_id: Option<u32>,
         hole_fill: HoleFill,
@@ -331,6 +399,12 @@ pub enum PlanStep {
     /// Split the model by paint colour (`color_split`).
     #[serde(rename_all = "camelCase")]
     ColorSplit {
+        /// Name of this step in a chain (see [`validate_chain`]); a single plan has no use for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<StepId>,
+        /// The earlier step of the chain this one waits for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<StepId>,
         method: ColorMethod,
         selection: ColorSelection,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,6 +425,12 @@ pub enum PlanStep {
     /// Paint the model (`paint_apply`): a replay of strokes. Only the modes that need no brush
     /// path are offered; an AI finds seeds with the surface probe.
     Paint {
+        /// Name of this step in a chain (see [`validate_chain`]); a single plan has no use for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<StepId>,
+        /// The earlier step of the chain this one waits for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<StepId>,
         /// 1 to [`limits::MAX_PAINT_STROKES`] strokes, replayed in order.
         strokes: Vec<PaintStrokePlan>,
         /// Colours of the filament slots the strokes use; slots not named keep the model's.
@@ -360,6 +440,12 @@ pub enum PlanStep {
     /// Reduce the triangle count (`simplify_mesh`).
     #[serde(rename_all = "camelCase")]
     Simplify {
+        /// Name of this step in a chain (see [`validate_chain`]); a single plan has no use for it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<StepId>,
+        /// The earlier step of the chain this one waits for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<StepId>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         object_id: Option<u32>,
         /// Share of the triangles kept, [`limits::KEEP_PERCENT`].
@@ -419,6 +505,30 @@ impl PlanStep {
             Self::ColorSplit { .. } => "color_split",
             Self::Paint { .. } => "paint",
             Self::Simplify { .. } => "simplify",
+        }
+    }
+    /// The name of this step in a chain, if it has one.
+    pub fn id(&self) -> Option<&StepId> {
+        match self {
+            Self::Cut { id, .. }
+            | Self::Fit { id, .. }
+            | Self::Connectors { id, .. }
+            | Self::Repair { id, .. }
+            | Self::ColorSplit { id, .. }
+            | Self::Paint { id, .. }
+            | Self::Simplify { id, .. } => id.as_ref(),
+        }
+    }
+    /// The step of the chain this one waits for, if any.
+    pub fn after(&self) -> Option<&StepId> {
+        match self {
+            Self::Cut { after, .. }
+            | Self::Fit { after, .. }
+            | Self::Connectors { after, .. }
+            | Self::Repair { after, .. }
+            | Self::ColorSplit { after, .. }
+            | Self::Paint { after, .. }
+            | Self::Simplify { after, .. } => after.as_ref(),
         }
     }
 }
