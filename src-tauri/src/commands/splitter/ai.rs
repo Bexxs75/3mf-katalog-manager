@@ -1640,7 +1640,7 @@ fn review_of(
         .steps
         .iter()
         .filter_map(|s| match s {
-            PlanStep::Repair { object_id, .. } => *object_id,
+            PlanStep::Repair { object_id, .. } | PlanStep::Simplify { object_id, .. } => *object_id,
             _ => None,
         })
         .collect();
@@ -2727,6 +2727,14 @@ mod tests {
         let step = review.steps[0].as_object().unwrap();
         assert!(!step.contains_key("id") && !step.contains_key("after"), "{step:?}");
         assert_eq!(step["keepPercent"], 50.0);
+    }
+
+    #[test]
+    fn simplify_review_names_its_object() {
+        let one = review_of_steps(json!([{"op": "simplify", "objectId": 3, "keepPercent": 5}]));
+        assert_eq!(one.objects, vec![3]);
+        let whole = review_of_steps(json!([{"op": "simplify", "keepPercent": 5}]));
+        assert!(whole.objects.is_empty());
     }
 
     #[test]
