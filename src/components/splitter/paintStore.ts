@@ -6,9 +6,14 @@ import {
   type PaintChange, type PaintMesh, type PaintMode, type PaintStroke,
 } from '../../lib/paintMesh';
 import type { Vec3 } from '../../lib/splitPlanes';
+import type { PrinterSlot } from './printerPalette';
 
-/** A filament slot of the palette; `added`/`edited` slots go to the engine with their colour. */
-export interface PaintSlot { filament: number; color: string; name?: string; added?: boolean; edited?: boolean }
+/**
+ * A filament slot of the palette; `added`/`edited` slots go to the engine with their colour.
+ * `printer` marks a colour taken from a spool loaded in the chosen printer; `fileColor` is then
+ * the colour the file has for that slot, when it is another one (kept visible, never lost).
+ */
+export interface PaintSlot { filament: number; color: string; name?: string; added?: boolean; edited?: boolean; printer?: boolean; fileColor?: string; auto?: boolean }
 export interface PaintSettings {
   mode: PaintMode;
   filament: number;
@@ -31,22 +36,34 @@ const DEFAULT_BASE = '#d9d9d9';
 
 const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, v));
 
+/** The slots the file itself has (its filament list, then the colours the model shows), without gaps or defaults. */
+function fileSlots(palette: GeometryColor[], project: GeometryColor[]): Map<number, PaintSlot> {
+  const seen = new Map<number, PaintSlot>();
+  for (const entry of [...project, ...palette]) {
+    if (!entry.filament || seen.has(entry.filament) || entry.filament > MAX_PAINT_SLOTS) continue;
+    seen.set(entry.filament, { filament: entry.filament, color: /^#[0-9a-f]{6}/i.test(entry.color) ? entry.color.slice(0, 7) : DEFAULT_BASE, name: entry.name || undefined });
+  }
+  return seen;
+}
+
 /**
  * The palette at the start: the project's filament slots, at least slot 1. `project` lists every
  * slot of the slicer project (also unused ones) and wins over the colours the model shows, so the
  * palette shows the colours the file has.
  */
 export function initialSlots(palette: GeometryColor[], project: GeometryColor[] = []): PaintSlot[] {
-  const seen = new Map<number, PaintSlot>();
-  for (const entry of [...project, ...palette]) {
-    if (!entry.filament || seen.has(entry.filament) || entry.filament > MAX_PAINT_SLOTS) continue;
-    seen.set(entry.filament, { filament: entry.filament, color: /^#[0-9a-f]{6}/i.test(entry.color) ? entry.color.slice(0, 7) : DEFAULT_BASE, name: entry.name || undefined });
-  }
+  const seen = fileSlots(palette, project);
   if (!seen.size) seen.set(1, { filament: 1, color: /^#[0-9a-f]{6}/i.test(palette[0]?.color ?? '') ? palette[0].color.slice(0, 7) : DEFAULT_BASE });
   // Gaps (slot 1 and 3 used, 2 not) get a colour of their own so the numbers stay the slicer's.
   const max = Math.max(...seen.keys());
   for (let n = 1; n <= max; n++) if (!seen.has(n)) seen.set(n, { filament: n, color: FILAMENT_PALETTE[(n - 1) % FILAMENT_PALETTE.length] });
   return [...seen.values()].sort((a, b) => a.filament - b.filament);
+}
+
+/** A model with one colour gets a second one to paint with (sent only once it is used). */
+function withSecondColour(slots: PaintSlot[]): PaintSlot[] {
+  if (slots.length !== 1 || slots[0].filament >= MAX_PAINT_SLOTS) return slots;
+  return [...slots, { filament: slots[0].filament + 1, color: slots[0].color.toLowerCase() === '#2e86de' ? '#e67e22' : '#2e86de', added: true, auto: true }];
 }
 
 /**
@@ -66,14 +83,18 @@ export class PaintStore {
   private listeners = new Set<() => void>();
   private redraws = new Set<(redraw: PaintRedraw) => void>();
 
+  /** The slot the unpainted model has; it stays in the palette whatever printer is chosen. */
+  private readonly baseFilament: number;
+  /** The colours of the chosen printer's loaded spools, or null when the model's own palette is used. */
+  printerSlots: PrinterSlot[] | null = null;
+
   /** Whether the file has a filament list of a slicer project; without one the engine writes the whole palette. */
   readonly hasFilamentList: boolean;
 
-  constructor(private readonly meshes: ParsedMesh[], private readonly palette: GeometryColor[], readonly box: { min: Vec3; max: Vec3 }, project: GeometryColor[] = []) {
+  constructor(private readonly meshes: ParsedMesh[], private readonly palette: GeometryColor[], readonly box: { min: Vec3; max: Vec3 }, private readonly project: GeometryColor[] = []) {
     this.hasFilamentList = project.length > 0;
-    this.slots = initialSlots(palette, project);
-    // A single-colour model starts with a second colour to paint with (sent only once it is used).
-    if (this.slots.length === 1) this.slots.push({ filament: this.slots[0].filament + 1, color: this.slots[0].color.toLowerCase() === '#2e86de' ? '#e67e22' : '#2e86de', added: true });
+    this.slots = withSecondColour(initialSlots(palette, project));
+    this.baseFilament = initialSlots(palette, project)[0].filament;
     const height = box.max[2] - box.min[2];
     this.settings = {
       mode: 'brush', filament: this.slots[1]?.filament ?? this.slots[0].filament, brushMm: 3, angleDeg: 10,
@@ -89,7 +110,7 @@ export class PaintStore {
     setTimeout(() => {
       const slotsBefore = this.slots.length;
       // Colours from the model's colour ranges, by filament number of the palette entries.
-      this.mesh = buildPaintMesh(this.meshes, this.palette, { defaultFilament: this.slots[0].filament });
+      this.mesh = buildPaintMesh(this.meshes, this.palette, { defaultFilament: this.baseFilament });
       for (let t = 0; t < this.mesh.count; t++) {
         const f = this.mesh.colors[t];
         if (f && f <= MAX_PAINT_SLOTS && !this.slots.some(s => s.filament === f)) this.slots = [...this.slots, { filament: f, color: FILAMENT_PALETTE[(f - 1) % FILAMENT_PALETTE.length] }].sort((a, b) => a.filament - b.filament);
@@ -123,7 +144,7 @@ export class PaintStore {
       const last = Math.max(0, ...this.slots.filter(s => !s.added || used.has(s.filament)).map(s => s.filament));
       return this.slots.filter(s => s.filament <= last).map(pick);
     }
-    return this.slots.filter(s => (s.added && used.has(s.filament)) || (!s.added && s.edited)).map(pick);
+    return this.slots.filter(s => (s.added && used.has(s.filament)) || (!s.added && s.edited) || (!s.added && !!s.fileColor && used.has(s.filament))).map(pick);
   }
   get dirty() { return this.past.length > 0 || this.slots.some(s => !s.added && s.edited); }
   colorOf(filament: number) { return this.slots.find(s => s.filament === filament)?.color ?? DEFAULT_BASE; }
@@ -143,6 +164,55 @@ export class PaintStore {
   pickSlot(position: number) {
     const slot = this.slots[position - 1];
     if (slot) this.set({ filament: slot.filament });
+  }
+
+  /** The slots of the strokes and of the model's own colours: they must stay in the palette. */
+  private usedNumbers(): Set<number> {
+    const used = new Set<number>([this.baseFilament, ...this.past.map(e => e.stroke.color)]);
+    if (this.mesh) for (let t = 0; t < this.mesh.count; t++) used.add(this.mesh.colors[t]);
+    used.delete(0);
+    return used;
+  }
+
+  /**
+   * Takes the colours of the spools loaded in a printer (`null` or none: the model's own palette
+   * again). The printer's colour wins over the file's for the same number; where it differs, the
+   * file's colour stays visible on the slot. Numbers the file or a stroke uses and the printer has
+   * no spool for stay with their colour, so no stroke ever loses its slot and nothing is renumbered.
+   */
+  setPrinterSlots(printer: PrinterSlot[] | null) {
+    const chosen = printer?.length ? printer : null;
+    this.printerSlots = chosen;
+    const old = this.slots;
+    const out = new Map<number, PaintSlot>();
+    if (!chosen) {
+      for (const slot of withSecondColour(initialSlots(this.palette, this.project))) out.set(slot.filament, slot);
+    } else {
+      for (const slot of fileSlots(this.palette, this.project).values()) out.set(slot.filament, slot);
+      for (const spool of chosen) {
+        const file = out.get(spool.filament);
+        if (!file) out.set(spool.filament, { filament: spool.filament, color: spool.color, name: spool.name, added: true, printer: true });
+        else out.set(spool.filament, { ...file, color: spool.color, name: spool.name, printer: true, fileColor: file.color.toLowerCase() === spool.color.toLowerCase() ? undefined : file.color });
+      }
+    }
+    const covered = new Set(chosen?.map(s => s.filament));
+    // What the user did by hand stays, unless the printer now has that number.
+    for (const slot of old) {
+      if (slot.printer || covered.has(slot.filament)) continue;
+      const here = out.get(slot.filament);
+      if (here && slot.edited) out.set(slot.filament, { ...here, color: slot.color, edited: true, name: undefined });
+      else if (!here && slot.added && !slot.auto) out.set(slot.filament, slot);
+    }
+    for (const n of this.usedNumbers()) {
+      if (out.has(n) || n > MAX_PAINT_SLOTS) continue;
+      const before = old.find(s => s.filament === n);
+      out.set(n, before ? { ...before } : { filament: n, color: FILAMENT_PALETTE[(n - 1) % FILAMENT_PALETTE.length] });
+    }
+    const slots = withSecondColour([...out.values()].sort((a, b) => a.filament - b.filament));
+    this.slots = slots;
+    if (!slots.some(s => s.filament === this.settings.filament)) this.settings = { ...this.settings, filament: slots[1]?.filament ?? slots[0].filament };
+    this.emit({ all: true });
+    this.changed();
   }
 
   addSlot(color: string): number | null {

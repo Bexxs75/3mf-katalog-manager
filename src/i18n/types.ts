@@ -3168,6 +3168,9 @@ export interface Translations {
   splitPaintIntro: string;
   splitPaintColor: string;
   splitPaintSlot: string;
+  splitPaintPrinter: string;
+  splitPaintNoSpools: string;
+  splitPaintFileColor: string;
   splitPaintAddColor: string;
   splitPaintEditColor: string;
   splitPaintStandardColors: string;

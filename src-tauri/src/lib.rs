@@ -656,6 +656,7 @@ pub fn run() {
             commands::splitter_ai_set_enabled,
             commands::splitter_ai_set_preview,
             commands::splitter_ai_preview_reply,
+            commands::splitter_ai_set_palette,
             commands::splitter_ai_offer_model,
             commands::splitter_ai_proposals,
             commands::splitter_ai_approve,

@@ -1,8 +1,12 @@
 import { invoke } from '../transport';
-import type { MaterialUnit, PrintStatistics, PrinterDetails, PrinterHistoryJob, Printer, PrinterKind, UnitKind } from '../../types';
+import type { FilamentSpool, MaterialUnit, PrintStatistics, PrinterDetails, PrinterHistoryJob, Printer, PrinterKind, UnitKind } from '../../types';
 
 export function listPrinters() {
   return invoke<Printer[]>('list_printers');
+}
+/** The spool list of the filament manager (loaded spools carry `unitId` and `slotIndex`). */
+export function listFilamentSpools() {
+  return invoke<FilamentSpool[]>('list_filament_spools');
 }
 /**
  * Creates the printer with its first unit: filament printers get a

@@ -89,7 +89,7 @@ pub(crate) const MAIN_ONLY_COMMANDS: &[&str] = &[
     "splitter_describe_model", "splitter_cancel", "splitter_memory_available", "splitter_discard",
     "splitter_keep_sessions", "splitter_session_geometry", "splitter_model_geometry", "splitter_save_to_catalog",
     "splitter_export_parts", "splitter_plan_save", "splitter_ai_offer_model", "splitter_ai_proposals",
-    "splitter_ai_preview_reply", "splitter_ai_approve", "splitter_ai_reject", "splitter_ai_dismiss", "splitter_ai_open_result",
+    "splitter_ai_preview_reply", "splitter_ai_set_palette", "splitter_ai_approve", "splitter_ai_reject", "splitter_ai_dismiss", "splitter_ai_open_result",
     "splitter_ai_cancel", "get_upgrade_notice", "dismiss_upgrade_notice", "open_update_backup_folder",
 ];
 

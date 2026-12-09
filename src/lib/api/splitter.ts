@@ -461,3 +461,13 @@ export const onAiPreviewRequest = (onRequest: (request: AiPreviewRequest) => voi
 /** The window's answer to a request: the PNG as base64 (no `data:` prefix), or `null` when it has none to give. */
 export const replyAiPreview = (requestId: string, pngBase64: string | null): Promise<void> =>
   isWeb() ? Promise.resolve() : invoke<void>('splitter_ai_preview_reply', { requestId, pngBase64 });
+
+/** One colour of the palette the splitter paints with (the filament number as the slicer counts it). */
+export interface AiPaletteSlot { filament: number; color: string; name?: string }
+
+/**
+ * Tells the app which colours the window paints with: the chosen printer's loaded spools, or none.
+ * A connected AI sees the same numbers and colours; its open paint proposals made with another palette become void.
+ */
+export const setAiPalette = (printerId: string | null, slots: AiPaletteSlot[]): Promise<void> =>
+  isWeb() ? Promise.resolve() : invoke<void>('splitter_ai_set_palette', { printerId, slots });

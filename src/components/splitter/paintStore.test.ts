@@ -122,3 +122,66 @@ it('offers the engine\'s full 90 degree range for right-angled small steps witho
   expect(store.areas().get(2)).toBeCloseTo(160);
   expect(store.strokes[0]).toMatchObject({ maxEdgeAngleDeg: 90 });
 });
+
+describe('printer palette', () => {
+  const slot = (filament: number, color: string, name = 'Spool') => ({ filament, color, name, material: 'PLA', unitName: 'AMS', slotIndex: filament - 1 });
+  const project = [{ name: 'PLA', color: '#00b1b7', filament: 1 }, { name: 'PLA', color: '#6f5034', filament: 2 }];
+
+  it('printer_colours_win_over_the_files_but_the_files_colour_stays_visible', async () => {
+    const store = new PaintStore([quad], project, box, project);
+    store.setPrinterSlots([slot(1, '#ff0000', 'Red'), slot(2, '#6f5034'), slot(4, '#00ff00', 'Green')]);
+    expect(store.slots.map(s => [s.filament, s.color])).toEqual([[1, '#ff0000'], [2, '#6f5034'], [4, '#00ff00']]);
+    // Slot 1 differs from the file and says so; slot 2 is the same colour, slot 4 is new to the file.
+    expect(store.slots.map(s => s.fileColor)).toEqual(['#00b1b7', undefined, undefined]);
+    expect(store.slots.map(s => s.name)).toEqual(['Red', 'Spool', 'Green']);
+    // Choosing a printer alone changes nothing to apply; once a slot is painted with, the engine gets its colour.
+    expect(store.filamentColors).toEqual([]);
+    expect(store.dirty).toBe(false);
+    await ready(store);
+    store.set({ filament: 4 });
+    store.band(5);
+    expect(store.filamentColors).toEqual([{ filament: 4, color: '#00FF00' }]);
+    store.set({ filament: 1 });
+    store.band(5);
+    expect(store.filamentColors).toEqual([{ filament: 1, color: '#FF0000' }, { filament: 4, color: '#00FF00' }]);
+  });
+
+  it('changing_printer_changes_palette_and_keeps_unused_strokes_valid', async () => {
+    const store = new PaintStore([quad], project, box, project);
+    store.setPrinterSlots([slot(1, '#ff0000'), slot(2, '#00ff00'), slot(3, '#0000ff'), slot(4, '#ffff00')]);
+    await ready(store);
+    store.set({ filament: 3 });
+    store.band(5);
+    expect(store.strokes.map(s => s.color)).toEqual([3]);
+    // The other printer has no spool for slot 3: the stroke keeps its slot, nothing is renumbered.
+    store.setPrinterSlots([slot(1, '#111111'), slot(2, '#222222')]);
+    expect(store.slots.map(s => [s.filament, s.color])).toEqual([[1, '#111111'], [2, '#222222'], [3, '#0000ff']]);
+    expect(store.strokes.map(s => s.color)).toEqual([3]);
+    // Slot 4 was nobody's: gone with the old printer. The file's own slot 2 is back with the file's colour.
+    expect(store.slots.map(s => s.filament)).toEqual([1, 2, 3]);
+    store.setPrinterSlots([slot(1, '#333333')]);
+    expect(store.slots.map(s => [s.filament, s.color])).toEqual([[1, '#333333'], [2, '#6f5034'], [3, '#0000ff']]);
+    expect(store.settings.filament).toBe(3);
+  });
+
+  it('no_loaded_spool_falls_back_to_the_models_palette', () => {
+    const store = new PaintStore([quad], project, box, project);
+    const before = store.slots.map(s => ({ ...s }));
+    store.setPrinterSlots([slot(1, '#ff0000')]);
+    expect(store.slots[0].color).toBe('#ff0000');
+    store.setPrinterSlots(null);
+    expect(store.slots).toEqual(before);
+    store.setPrinterSlots([]);
+    expect(store.slots).toEqual(before);
+    expect(store.printerSlots).toBeNull();
+  });
+
+  it('a colour the user chose for a slot survives another printer unless that printer has the slot', () => {
+    const store = new PaintStore([quad], project, box, project);
+    store.setPrinterSlots([slot(1, '#ff0000')]);
+    store.editSlot(2, '#abcdef');
+    store.setPrinterSlots([slot(1, '#00ff00')]);
+    expect(store.slots.find(s => s.filament === 2)?.color).toBe('#abcdef');
+    expect(store.slots.find(s => s.filament === 1)?.color).toBe('#00ff00');
+  });
+});

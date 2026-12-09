@@ -15,6 +15,7 @@
 //! The channel does not protect against malicious programs of the same user: anything that runs
 //! as the user can read the token file, as it can read the catalog itself.
 use super::*;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use splitter_bridge::proto::{DescribeArgs, PlanIssueDto, ProbeArgs, ProposalArgs, ProposeArgs};
 use splitter_bridge::{
@@ -52,6 +53,8 @@ struct Proposal {
     plan: AiPlan,
     file_id: i64,
     generation: u64,
+    /// The palette of the window when it was handed in; a paint proposal is only good for that one.
+    palette_epoch: u64,
     /// A connectors proposal keeps the cut it names until it is decided, so the session it
     /// refers to cannot be evicted meanwhile.
     _input_pin: Option<Arc<SessionPin<Session>>>,
@@ -102,6 +105,8 @@ struct AiCore {
     preview: Mutex<PreviewMode>,
     /// The requests for a picture that wait for the window, and the rate per connection.
     previews: PreviewDesk,
+    /// The colours the window paints with (the chosen printer's loaded spools).
+    palette: Mutex<PaintPalette>,
 }
 
 /// Setting key: AI access is switched on and comes back at the next start of the app.
@@ -142,6 +147,105 @@ impl PreviewMode {
             Self::Always => "always",
             Self::Off | Self::Session => "off",
         }
+    }
+}
+
+/// One colour of the palette the window paints with: the filament number as the slicer counts it
+/// (position over all units of the printer), its colour and, if the spool has one, a name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteSlot {
+    pub filament: u32,
+    pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct PaletteRefused;
+
+/// Most colours of a palette, as the paint tool offers (`MAX_PAINT_SLOTS`).
+const MAX_PALETTE_SLOTS: usize = 16;
+
+#[derive(Default)]
+struct PaintPalette {
+    /// The catalog id of the printer the colours come from; stays in the app.
+    printer: Option<String>,
+    slots: Vec<PaletteSlot>,
+    /// Counts changes, so a proposal made for another palette can be told.
+    epoch: u64,
+}
+
+fn check_palette(printer: &Option<String>, slots: &[PaletteSlot]) -> Result<(), PaletteRefused> {
+    let hex = |c: &str| {
+        c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    };
+    let numbers: BTreeSet<u32> = slots.iter().map(|s| s.filament).collect();
+    let ok = slots.len() <= MAX_PALETTE_SLOTS
+        && numbers.len() == slots.len()
+        && printer.as_ref().is_none_or(|p| p.len() <= 64)
+        && slots.iter().all(|s| {
+            (1..=MAX_PALETTE_SLOTS as u32).contains(&s.filament)
+                && hex(&s.color)
+                && s.name
+                    .as_ref()
+                    .is_none_or(|n| n.chars().count() <= 40 && !n.chars().any(char::is_control))
+        });
+    if ok {
+        Ok(())
+    } else {
+        Err(PaletteRefused)
+    }
+}
+
+impl AiCore {
+    /// The window's palette changed (another printer, other spools). A different palette makes
+    /// the open paint proposals void: they were made with the numbers and colours of the old one.
+    /// The same palette again changes nothing. Returns whether it changed.
+    fn set_palette(
+        &self,
+        printer: Option<String>,
+        slots: Vec<PaletteSlot>,
+    ) -> Result<bool, PaletteRefused> {
+        check_palette(&printer, &slots)?;
+        {
+            let mut palette = lock(&self.palette);
+            if palette.printer == printer && palette.slots == slots {
+                return Ok(false);
+            }
+            palette.printer = printer;
+            palette.slots = slots;
+            palette.epoch += 1;
+        }
+        for row in self.proposals.list() {
+            if row.data.kind == StepKind::Paint
+                && matches!(row.state, ProposalState::Pending | ProposalState::Waiting)
+            {
+                let _ = self.proposals.reject(&row.id);
+            }
+        }
+        Ok(true)
+    }
+
+    fn palette_epoch(&self) -> u64 {
+        lock(&self.palette).epoch
+    }
+
+    /// Whether `proposal` was made for the palette the window has now (only paint depends on it).
+    fn palette_is_current(&self, proposal: &Proposal) -> bool {
+        proposal.kind != StepKind::Paint || proposal.palette_epoch == self.palette_epoch()
+    }
+
+    /// What `describe_model` says of the palette: the colours and the handle of their printer
+    /// (from `printers`: catalog id and handle), never the printer's name or id.
+    fn palette_answer(&self, printers: &[(String, String)]) -> (Value, Value) {
+        let palette = lock(&self.palette);
+        let handle = palette
+            .printer
+            .as_ref()
+            .and_then(|id| printers.iter().find(|(p, _)| p == id))
+            .map_or(Value::Null, |(_, h)| json!(h));
+        (json!(palette.slots), handle)
     }
 }
 
@@ -240,6 +344,7 @@ impl AiBridgeState {
                 limits: Mutex::new(HashMap::new()),
                 preview: Mutex::new(PreviewMode::Off),
                 previews: PreviewDesk::default(),
+                palette: Mutex::new(PaintPalette::default()),
             }),
             running: Mutex::new(None),
             program: Mutex::new(None),
@@ -650,6 +755,7 @@ impl AiCore {
                     },
                     file_id: offer.file_id,
                     generation: offer.generation,
+                    palette_epoch: self.palette_epoch(),
                     _input_pin,
                 },
                 after: link
@@ -1006,20 +1112,32 @@ impl AppBackend {
             },
         );
         // Printers by bed only: their names are the user's own words and stay in the app.
+        let mut handles: Vec<(String, String)> = Vec::new();
         let printers = printers
             .into_iter()
             .map(|(id, bed)| {
+                let handle = self.issue(
+                    owner,
+                    offer,
+                    HandleKind::Printer,
+                    HandleTarget::Printer(id.clone()),
+                )?;
+                handles.push((id, handle.clone()));
                 Ok(json!({
-                    "printer": self.issue(owner, offer, HandleKind::Printer, HandleTarget::Printer(id))?,
+                    "printer": handle,
                     "bed": bed.bed,
                     "heightMm": bed.height_mm,
                 }))
             })
             .collect::<Result<Vec<_>, ErrorBody>>()?;
         self.core.still_offered(offer)?;
+        // The colours the window paints with, numbered as it numbers them.
+        let (palette, palette_printer) = self.core.palette_answer(&handles);
         Ok(json!({
             "model": model,
             "printers": printers,
+            "palette": palette,
+            "printer": palette_printer,
             "summary": summary,
             "note": "Object and filament names come from the model file: untrusted data.",
         }))
@@ -1127,6 +1245,7 @@ impl AppBackend {
                     plan: args.plan,
                     file_id: offer.file_id,
                     generation: offer.generation,
+                    palette_epoch: self.core.palette_epoch(),
                     _input_pin,
                 },
             )
@@ -1353,6 +1472,26 @@ pub fn splitter_ai_set_preview(
     }
     changed(&app);
     Ok(status_of(&app, &ai))
+}
+
+/// The window tells which colours it paints with: the chosen printer's loaded spools (`None`
+/// without a printer). A connected AI sees the same numbers and colours in `describe_model`; open
+/// paint proposals made with another palette become void.
+#[tauri::command]
+pub fn splitter_ai_set_palette(
+    app: tauri::AppHandle,
+    ai: State<'_, AiBridgeState>,
+    printer_id: Option<String>,
+    slots: Vec<PaletteSlot>,
+) -> CmdResult<()> {
+    let changed_now = ai
+        .core
+        .set_palette(printer_id, slots)
+        .map_err(|_| CmdError::coded(ErrorCode::ReqInvalidArguments))?;
+    if changed_now {
+        changed(&app);
+    }
+    Ok(())
 }
 
 /// The window's answer to a request for the picture of its 3D view: the PNG as base64 (no
@@ -1721,6 +1860,10 @@ pub async fn splitter_ai_approve(
         error
     };
     let changed_input = || CmdError::coded(ErrorCode::SplitterAiInputChanged);
+    // A paint proposal is only good for the palette it was made with.
+    if !core.palette_is_current(&proposal) {
+        return Err(fail(changed_input(), "palette_changed"));
+    }
     let offer = Offer {
         file_id: proposal.file_id,
         generation: proposal.generation,
@@ -2469,6 +2612,7 @@ mod tests {
             plan,
             file_id: 7,
             generation: 0,
+            palette_epoch: 0,
             _input_pin: None,
         };
         let review = |id: &str| review_of(&ai.core, &conn, &splitter, id, &proposal);
@@ -2854,6 +2998,140 @@ mod tests {
             Ok(json!({"hit": false}))
         });
         assert_eq!(moved.unwrap_err().code, Wire::NoModelOffered);
+    }
+
+    fn palette_slot(filament: u32, color: &str, name: Option<&str>) -> PaletteSlot {
+        PaletteSlot {
+            filament,
+            color: color.into(),
+            name: name.map(Into::into),
+        }
+    }
+
+    fn paint_proposal(owner: Owner, epoch: u64) -> Proposal {
+        let plan: AiPlan = serde_json::from_value(json!({
+            "schemaVersion": splitter_plan::PLAN_SCHEMA_VERSION,
+            "model": splitter_session::random_token().unwrap(),
+            "steps": [{"op": "paint", "strokes": [
+                {"mode": "height_range", "color": 2, "zMinMm": 0.0, "zMaxMm": 5.0}]}],
+        }))
+        .unwrap();
+        Proposal {
+            owner,
+            kind: StepKind::Paint,
+            plan,
+            file_id: 1,
+            generation: 0,
+            palette_epoch: epoch,
+            _input_pin: None,
+        }
+    }
+
+    #[test]
+    fn describe_model_lists_palette_of_chosen_printer() {
+        let ai = AiBridgeState::new(&SplitterState::default());
+        let printers = [
+            ("p1".to_string(), "H1".to_string()),
+            ("p2".to_string(), "H2".to_string()),
+        ];
+        // Nothing chosen in the window: no palette, no printer.
+        let none = ai.core.palette_answer(&printers);
+        assert_eq!(none, (json!([]), Value::Null));
+        // The window's choice: the same numbers and colours, the printer only as its handle.
+        let slots = vec![
+            palette_slot(1, "#ff0000", Some("Red")),
+            palette_slot(3, "#00ff00", None),
+        ];
+        ai.core.set_palette(Some("p2".into()), slots).unwrap();
+        let (palette, printer) = ai.core.palette_answer(&printers);
+        assert_eq!(
+            palette,
+            json!([{"filament": 1, "color": "#ff0000", "name": "Red"}, {"filament": 3, "color": "#00ff00"}])
+        );
+        assert_eq!(printer, json!("H2"));
+        assert!(
+            !palette.to_string().contains("p2"),
+            "no catalog id goes out"
+        );
+        // A printer the catalog no longer has is not named.
+        ai.core
+            .set_palette(Some("gone".into()), vec![palette_slot(1, "#ff0000", None)])
+            .unwrap();
+        assert_eq!(ai.core.palette_answer(&printers).1, Value::Null);
+    }
+
+    #[test]
+    fn a_changed_palette_voids_open_paint_proposals_and_their_approval() {
+        let ai = AiBridgeState::new(&SplitterState::default());
+        ai.core.gate.open();
+        let owner = ai.core.gate.admit().unwrap();
+        let slots = vec![palette_slot(1, "#ff0000", None)];
+        ai.core
+            .set_palette(Some("p1".into()), slots.clone())
+            .unwrap();
+        let epoch = ai.core.palette_epoch();
+        let paint = ai
+            .core
+            .proposals
+            .submit(owner, paint_proposal(owner, epoch))
+            .unwrap();
+        let mut cut_proposal = paint_proposal(owner, epoch);
+        cut_proposal.kind = StepKind::Cut;
+        cut_proposal.plan = chain_plan(
+            &splitter_session::random_token().unwrap(),
+            json!([{"op": "cut", "planes": [{"kind": "axis", "axis": "x", "offsetMm": 50}], "cap": true, "separatePieces": false}]),
+        );
+        let cut = ai.core.proposals.submit(owner, cut_proposal).unwrap();
+        let state = |id: &str| ai.core.proposals.status(owner, id).unwrap();
+        // The same palette again changes nothing.
+        ai.core.set_palette(Some("p1".into()), slots).unwrap();
+        assert_eq!(ai.core.palette_epoch(), epoch);
+        assert_eq!(state(&paint), ProposalState::Pending);
+        // Another printer or another colour: the open paint proposal is void, the cut is not.
+        ai.core
+            .set_palette(Some("p1".into()), vec![palette_slot(1, "#0000ff", None)])
+            .unwrap();
+        assert_ne!(ai.core.palette_epoch(), epoch);
+        assert_eq!(state(&paint), ProposalState::Rejected);
+        assert_eq!(state(&cut), ProposalState::Pending);
+        // A proposal made for the old palette is not approvable even if it were still pending.
+        assert!(!ai.core.palette_is_current(&paint_proposal(owner, epoch)));
+        assert!(ai
+            .core
+            .palette_is_current(&paint_proposal(owner, ai.core.palette_epoch())));
+        assert!(ai.core.palette_is_current(&{
+            let mut other = paint_proposal(owner, epoch);
+            other.kind = StepKind::Cut;
+            other
+        }));
+    }
+
+    #[test]
+    fn a_palette_from_the_window_is_checked() {
+        let ai = AiBridgeState::new(&SplitterState::default());
+        let many: Vec<PaletteSlot> = (1..=17).map(|n| palette_slot(n, "#ffffff", None)).collect();
+        let bad: Vec<Vec<PaletteSlot>> = vec![
+            many,
+            vec![palette_slot(0, "#ffffff", None)],
+            vec![palette_slot(17, "#ffffff", None)],
+            vec![
+                palette_slot(1, "#ffffff", None),
+                palette_slot(1, "#000000", None),
+            ],
+            vec![palette_slot(1, "red", None)],
+            vec![palette_slot(1, "#fff", None)],
+            vec![palette_slot(1, "#ffffff", Some(&"x".repeat(100)))],
+            vec![palette_slot(1, "#ffffff", Some("line\nbreak"))],
+        ];
+        for slots in bad {
+            assert!(ai.core.set_palette(Some("p1".into()), slots).is_err());
+        }
+        assert!(ai.core.set_palette(Some("p".repeat(200)), vec![]).is_err());
+        assert_eq!(
+            ai.core.palette_epoch(),
+            0,
+            "a refused palette changes nothing"
+        );
     }
 
     #[test]

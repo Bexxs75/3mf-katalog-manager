@@ -1,7 +1,10 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from '../../i18n/LanguageContext';
 import { FILAMENT_PALETTE, isValidColorHex } from '../../lib/filamentColors';
 import { hexToRgb, type PaintMode } from '../../lib/paintMesh';
+import { listFilamentSpools, listPrinters } from '../../lib/api/printers';
+import { setAiPalette } from '../../lib/api/splitter';
+import type { FilamentSpool, Printer } from '../../types';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { Icon, type IconName } from '../Icon';
 import { fieldClass, NumberField } from './ToolFields';
@@ -9,6 +12,7 @@ import { useToolAction } from './ToolAction';
 import { FigureScopeContext } from './FigureScope';
 import { useNumberFormat } from './useFormat';
 import { fileResult, OperationStatus, useSplitOperation, type TextKey, type ToolProps } from './useSplitOperation';
+import { filamentPrinters, printerPalette } from './printerPalette';
 import { ANGLE_RANGE, BRUSH_RANGE, MAX_PAINT_SLOTS, paintingDifferences, usePaintStore, type PaintStore } from './paintStore';
 
 const MODES: { id: PaintMode; label: TextKey; hint: TextKey; icon: IconName; key: string }[] = [
@@ -25,6 +29,9 @@ function colorDistance(a: string, b: string) {
   const [x, y] = [hexToRgb(a), hexToRgb(b)];
   return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
 }
+
+/** The printer chosen last, for the next time the tool opens in this session. */
+let lastPrinterId: string | null = null;
 
 const swatchButton = 'relative w-11 h-11 shrink-0 rounded-[4px] border bg-[var(--panel)] cursor-pointer flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]';
 
@@ -97,6 +104,31 @@ function PaintPanelBody({ fileId, onResult, onBusy, store, active, simplified, s
   usePaintStore(store);
   const operation = useSplitOperation(fileId, onBusy);
   const [form, setForm] = useState<null | 'add' | 'edit'>(null);
+  // The colours of the loaded spools of the printer (Printer and filament manager); several printers: the user picks.
+  const [printers, setPrinters] = useState<Printer[] | null>(null);
+  const [spools, setSpools] = useState<FilamentSpool[]>([]);
+  const [printerId, setPrinterId] = useState('');
+  useEffect(() => {
+    let current = true;
+    Promise.all([listPrinters(), listFilamentSpools()]).then(([rows, list]) => {
+      if (!current) return;
+      const usable = Array.isArray(rows) ? filamentPrinters(rows) : [];
+      setPrinters(usable);
+      setSpools(Array.isArray(list) ? list : []);
+      setPrinterId(usable.find(p => p.id === lastPrinterId)?.id ?? usable[0]?.id ?? '');
+    }, () => { if (current) setPrinters([]); });
+    return () => { current = false; };
+  }, []);
+  const printer = printers?.find(p => p.id === printerId);
+  const palette = useMemo(() => (printer ? printerPalette(printer, spools) : []), [printer, spools]);
+  useEffect(() => {
+    if (!printers) return;
+    // The same palette again changes nothing (the user's own edits of its colours stay).
+    if (JSON.stringify(store.printerSlots) !== JSON.stringify(palette.length ? palette : null)) store.setPrinterSlots(palette.length ? palette : null);
+    void (async () => {
+      try { await setAiPalette(palette.length && printer ? printer.id : null, palette.map(s => ({ filament: s.filament, color: s.color, name: s.name }))); } catch { /* AI access is optional. */ }
+    })();
+  }, [store, printers, printer, palette]);
   const { settings, slots, mesh } = store;
   const slotIndex = Math.max(0, slots.findIndex(s => s.filament === settings.filament));
   const modeIndex = Math.max(0, MODES.findIndex(m => m.id === settings.mode));
@@ -162,6 +194,14 @@ function PaintPanelBody({ fileId, onResult, onBusy, store, active, simplified, s
         <button type="button" className="inline-flex items-center justify-center w-8 h-8 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] cursor-pointer hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-40 disabled:cursor-default"
           aria-label={t('splitPaintEditColor')} title={t('splitPaintEditColor')} aria-expanded={form === 'edit'} onClick={() => setForm(form === 'edit' ? null : 'edit')}><Icon name="edit" size={16} /></button>
       </div>
+      {printers && printers.length > 1 && <div className="space-y-1">
+        <label htmlFor={`${id}-printer`} className="block text-small font-semibold">{t('splitPaintPrinter')}</label>
+        <select id={`${id}-printer`} className={`${fieldClass} w-full`} value={printerId} onChange={e => { lastPrinterId = e.target.value; setPrinterId(e.target.value); }}>
+          {printers.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}
+        </select>
+      </div>}
+      {printers?.length === 1 && <p className="m-0 text-small text-[var(--ink-2)]">{t('splitPaintPrinter')}: {printers[0].name}</p>}
+      {printers && !palette.length && <p role="note" className="m-0 text-caption text-[var(--ink-2)]">{t('splitPaintNoSpools')}</p>}
       <div className="flex flex-wrap gap-2">
         <div role="radiogroup" aria-labelledby={`${id}-colours`} className="contents" onKeyDown={e => arrowChoice(e, slots, slotIndex, slot => store.set({ filament: slot.filament }))}>
           {slots.map((slot, index) => {
@@ -173,6 +213,7 @@ function PaintPanelBody({ fileId, onResult, onBusy, store, active, simplified, s
               className={`${swatchButton} ${on ? 'border-[var(--accent)] shadow-[inset_0_0_0_1px_var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--line-strong)] hover:border-[var(--accent)]'}`}>
               <span aria-hidden="true" className="absolute left-1 top-0.5 text-caption font-semibold leading-none text-[var(--ink-2)] tabular-nums">{slot.filament}</span>
               <span aria-hidden="true" className="w-6 h-6 rounded-full border border-[var(--line-strong)]" style={{ backgroundColor: slot.color }} />
+              {slot.fileColor && <span title={t('splitPaintFileColor').replace('{0}', slot.fileColor.toUpperCase())} className="absolute right-1 bottom-1 w-2.5 h-2.5 rounded-full border border-[var(--line-strong)]" style={{ backgroundColor: slot.fileColor }} />}
             </button>;
           })}
         </div>
