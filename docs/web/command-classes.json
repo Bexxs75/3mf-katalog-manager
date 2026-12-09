@@ -176,6 +176,7 @@
     "open_discord_invite": "C",
     "open_in_file_manager": "C",
     "open_in_slicer": "C",
+    "open_in_slicer_many": "C",
     "open_log_folder": "C",
     "open_release_url": "C",
     "open_thingiverse_thing": "C",

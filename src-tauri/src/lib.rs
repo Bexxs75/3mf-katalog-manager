@@ -569,6 +569,7 @@ pub fn run() {
             commands::pick_and_register_slicer,
             commands::list_registered_slicers,
             commands::open_in_slicer,
+            commands::open_in_slicer_many,
             commands::get_runtime_environment,
             commands::get_catalog_web_link,
             commands::has_network_filesystem_warning,

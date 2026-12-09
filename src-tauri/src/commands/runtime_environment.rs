@@ -305,6 +305,11 @@ mod command_tests {
             "containerSlicerUnavailable",
         );
         expected(
+            open_in_slicer_many(app.state(), vec!["1".into()], "1".into(), None, app.state())
+                .unwrap_err(),
+            "containerSlicerUnavailable",
+        );
+        expected(
             open_in_file_manager("/does/not/exist".into(), app.state()).unwrap_err(),
             "containerFileManagerUnavailable",
         );

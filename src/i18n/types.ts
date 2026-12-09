@@ -1091,6 +1091,10 @@ export interface Translations {
   cancel: string;
   delete: string;
   openInSlicer: string;
+  openSelectionInSlicer: string;
+  slicerEachTitle: string;
+  slicerEachBody: string;
+  slicerEachConfirm: string;
   webSlicerBambuHint: string;
   webSlicerHint: string;
   webSlicerError: string;
@@ -2701,6 +2705,9 @@ export interface Translations {
   errSlicerPathNotExecutable: string;
   errSlicerPathNotExe: string;
   errModelFileNotFound: string;
+  errSlicerOpenEmpty: string;
+  errSlicerOpenDuplicate: string;
+  errSlicerOpenTooMany: string;
   errBackupEntryNameInvalid: string;
   errBackupEntryNameUnsafeOnWindows: string;
   errUpdateNoLongerAvailable: string;
@@ -3055,6 +3062,13 @@ export interface Translations {
   splitTaskConnectorsAfterFit: string;
   splitCancel: string;
   splitShowInCatalog: string;
+  splitOpenAllInSlicer: string;
+  splitOpenNeedsSave: string;
+  splitSavedPartsTitle: string;
+  splitSavedPartsHint: string;
+  splitSavedPartsCount: string;
+  splitPartSelectedState: string;
+  splitSavedPartsMenu: string;
   splitCheckGreen: string;
   splitCheckYellow: string;
   splitCheckRed: string;

@@ -343,6 +343,12 @@ error_codes! {
     SlicerPathNotExecutable => "slicerPathNotExecutable",
     SlicerPathNotExe => "slicerPathNotExe",
     ModelFileNotFound => "modelFileNotFound",
+    /// Opening several files in the slicer: the list is empty.
+    SlicerOpenEmpty => "slicerOpenEmpty",
+    /// Opening several files in the slicer: a file is listed twice.
+    SlicerOpenDuplicate => "slicerOpenDuplicate",
+    /// Opening several files in the slicer: too many files. params: the highest number.
+    SlicerOpenTooMany => "slicerOpenTooMany",
     BackupEntryNameInvalid => "backupEntryNameInvalid",
     BackupEntryNameUnsafeOnWindows => "backupEntryNameUnsafeOnWindows",
     UpdateNoLongerAvailable => "updateNoLongerAvailable",
