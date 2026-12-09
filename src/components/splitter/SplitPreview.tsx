@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FILAMENT_PALETTE } from '../../lib/filamentColors';
@@ -14,6 +14,7 @@ import {
 } from '../../lib/planeDrag';
 import { getPlaneEditor, moveSelectedPlane, usePlaneEditor } from './planeEditorBridge';
 import { useDefaultBed } from './useDefaultBed';
+import { capturePng, type PreviewCapture } from './previewCapture';
 import type { ConnectorMarker } from '../../lib/connectorPlan';
 import type { FitPlanPart } from '../../lib/fitPlanView';
 import { Icon, type IconName } from '../Icon';
@@ -50,6 +51,8 @@ export interface FigureView {
 const HOVER_PICK_TRIANGLES = 300_000;
 
 interface Props {
+  /** Filled with a function that returns the picture of the 3D view (base64 PNG, at most 512 px) while WebGL runs; `null` otherwise. */
+  captureRef?: MutableRefObject<PreviewCapture | null>;
   paint?: PaintView;
   figures?: FigureView;
   /** What the camera frames and the floor covers, when it is more than `box` (the chosen figures). */
@@ -196,7 +199,7 @@ function vec(v: THREE.Vector3): Vec3 { return [v.x, v.y, v.z]; }
  * cap. While the plane form is open the selected plane carries an arrow that can
  * be dragged along its axis, and the preview itself takes the arrow keys.
  */
-export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, showCaps, resultParts, highlighted, paint, figures, markers, fitParts, fitBed, only = null, onOnly }: Props) {
+export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, showCaps, resultParts, highlighted, paint, figures, markers, fitParts, fitBed, only = null, onOnly, captureRef }: Props) {
   const t = useT();
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -240,6 +243,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
     } catch {
       markWebGLUnavailable();
       setNoWebGL(true);
+      if (captureRef) captureRef.current = null;
       return;
     }
     renderer.localClippingEnabled = true;
@@ -326,6 +330,13 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
     resize();
     const ctx: Scene = { renderer, scene, camera, controls, root, geometries, dynamic, floor, handle: null, labels, invalidate, frameScale: 1 };
     sceneRef.current = ctx;
+    // Only the 3D surface, no labels or buttons; nothing while the view is hidden or has no size.
+    const capture: PreviewCapture = async () => {
+      if (document.visibilityState === 'hidden' || !container.clientWidth || !container.clientHeight) return null;
+      renderer.render(scene, camera);
+      return capturePng(renderer.domElement, colour(container, '--plate', '#cccccc').getStyle());
+    };
+    if (captureRef) captureRef.current = capture;
 
     // Dragging the arrow: listened to in the capture phase on the container, so
     // the orbit controls on the canvas never see a press that grabbed the arrow.
@@ -483,6 +494,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       renderer.forceContextLoss();
       renderer.dispose();
       container.removeChild(renderer.domElement);
+      if (captureRef?.current === capture) captureRef.current = null;
       sceneRef.current = null;
     };
   }, [meshes, viewFrame]);

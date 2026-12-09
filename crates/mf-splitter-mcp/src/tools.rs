@@ -12,8 +12,9 @@ pub const PROBE_SURFACE: &str = "probe_surface";
 pub const PROPOSE_PLAN: &str = "propose_plan";
 pub const GET_PREVIEW: &str = "get_preview";
 
-/// Largest preview picture accepted from the app, as base64 text (a 512 px PNG is far below).
-pub const MAX_PREVIEW_BASE64: usize = 1024 * 1024;
+/// Largest preview picture accepted from the app, as base64 text: a PNG of 1 MiB, the app's own
+/// limit (a 512 px picture is far below).
+pub const MAX_PREVIEW_BASE64: usize = 1024 * 1024 / 3 * 4 + 8;
 
 /// The proposal tool of each step kind.
 pub fn propose_tool(kind: StepKind) -> &'static str {

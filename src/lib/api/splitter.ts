@@ -450,3 +450,14 @@ export const cancelAiRun = (proposalId: string): Promise<void> =>
 /** Calls `onChange` whenever the AI list or the connection count changed; resolves to the function that stops listening. */
 export const onAiChanged = (onChange: () => void): Promise<() => void> =>
   isWeb() ? Promise.resolve(() => {}) : listen('splitter-ai-changed', onChange);
+
+/** The app asks for a picture of the 3D view (an AI called `get_preview`); answer with {@link replyAiPreview}. */
+export interface AiPreviewRequest { requestId: string; fileId: string }
+
+/** Calls `onRequest` for every request for a picture; resolves to the function that stops listening. */
+export const onAiPreviewRequest = (onRequest: (request: AiPreviewRequest) => void): Promise<() => void> =>
+  isWeb() ? Promise.resolve(() => {}) : listen<AiPreviewRequest>('splitter-ai-preview-request', event => onRequest(event.payload));
+
+/** The window's answer to a request: the PNG as base64 (no `data:` prefix), or `null` when it has none to give. */
+export const replyAiPreview = (requestId: string, pngBase64: string | null): Promise<void> =>
+  isWeb() ? Promise.resolve() : invoke<void>('splitter_ai_preview_reply', { requestId, pngBase64 });

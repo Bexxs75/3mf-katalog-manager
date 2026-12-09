@@ -30,10 +30,16 @@ use splitter_session::{
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::Emitter;
+
+use super::ai_preview::{PreviewDesk, REPLY_WAIT};
 
 /// The window refreshes its AI list and connection display on this event (no payload).
 pub const AI_CHANGED_EVENT: &str = "splitter-ai-changed";
+/// The window is asked for a picture of its 3D view (`{ requestId, fileId }`) and answers with
+/// [`splitter_ai_preview_reply`].
+pub const AI_PREVIEW_REQUEST_EVENT: &str = "splitter-ai-preview-request";
 /// How long an approval stays valid between the click and the start of the run.
 const APPROVAL_VALID_MS: u64 = 10 * 60 * 1000;
 
@@ -94,6 +100,8 @@ struct AiCore {
     limits: Mutex<HashMap<String, Measured>>,
     /// What the user allowed for the picture of the 3D view (see [`PreviewMode`]).
     preview: Mutex<PreviewMode>,
+    /// The requests for a picture that wait for the window, and the rate per connection.
+    previews: PreviewDesk,
 }
 
 /// Setting key: AI access is switched on and comes back at the next start of the app.
@@ -147,13 +155,51 @@ pub(crate) fn ai_enabled(conn: &Connection) -> bool {
 }
 
 impl AiCore {
-    /// What `get_preview` answers until the picture itself exists: not allowed (off) or not
-    /// available (allowed, but nothing to show yet).
-    fn preview_refusal(&self) -> ErrorBody {
-        match *lock(&self.preview) {
-            PreviewMode::Off => Wire::PreviewDisabled.into(),
-            PreviewMode::Session | PreviewMode::Always => Wire::PreviewUnavailable.into(),
+    /// The picture of the 3D view for `owner`'s `get_preview`.
+    ///
+    /// Order: the user's mode (off: refused, the window is not asked), the model the window
+    /// offered (none: the splitter shows nothing of the AI's), the rate per connection, the
+    /// window being there (`window_ready`; `ask` sends the request with its id and the offered
+    /// file's id and says whether it went out), then at most `wait` for the answer. Whatever
+    /// goes wrong (no answer, "cannot", a picture that fails the checks, another model offered
+    /// meanwhile) is `PreviewUnavailable`: never an empty or an old picture. The answer is the
+    /// checked PNG (base64) and its size; access that ended meanwhile is `Revoked`.
+    fn preview_with(
+        &self,
+        owner: Owner,
+        window_ready: impl FnOnce() -> bool,
+        ask: impl FnOnce(&str, i64) -> bool,
+        wait: Duration,
+    ) -> Result<Value, ErrorBody> {
+        if *lock(&self.preview) == PreviewMode::Off {
+            return Err(Wire::PreviewDisabled.into());
         }
+        let unavailable = || ErrorBody::from(Wire::PreviewUnavailable);
+        let offer = self.offered().map_err(|_| unavailable())?;
+        if !self.previews.allow(owner, self.clock.now_ms()) {
+            return Err(Wire::RateLimited.into());
+        }
+        if !window_ready() {
+            return Err(unavailable());
+        }
+        let (id, replies) = self.previews.open().ok_or_else(unavailable)?;
+        if !ask(&id, offer.file_id) {
+            self.previews.close(&id);
+            return Err(unavailable());
+        }
+        let reply = replies.recv_timeout(wait);
+        self.previews.close(&id);
+        self.gate
+            .check(owner)
+            .map_err(|_| ErrorBody::from(Wire::Revoked))?;
+        let picture = reply.ok().flatten().ok_or_else(unavailable)?;
+        // The picture shows the model that was offered when it was asked for.
+        self.still_offered(offer).map_err(|_| unavailable())?;
+        Ok(json!({
+            "png": picture.png_base64,
+            "width": picture.width,
+            "height": picture.height,
+        }))
     }
 }
 
@@ -193,6 +239,7 @@ impl AiBridgeState {
                 offered: Mutex::new(None),
                 limits: Mutex::new(HashMap::new()),
                 preview: Mutex::new(PreviewMode::Off),
+                previews: PreviewDesk::default(),
             }),
             running: Mutex::new(None),
             program: Mutex::new(None),
@@ -328,6 +375,7 @@ impl AiBridgeState {
             log::info!(target: "splitter", "KI-Zugang (MCP) ausgeschaltet");
         }
         lock(&self.core.limits).clear();
+        self.core.previews.clear();
         *lock(&self.program) = None;
     }
 }
@@ -360,6 +408,12 @@ fn provide_program<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<Strin
 fn bridge_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> CmdResult<PathBuf> {
     splitter_bridge::default_bridge_dir(&app.config().identifier)
         .ok_or_else(|| CmdError::coded(ErrorCode::SplitterAiStartFailed))
+}
+
+/// The main window (which holds the splitter) is on screen: visible and not minimised.
+fn main_window_shown<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    app.get_webview_window(crate::settings_window::MAIN_LABEL)
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true))
 }
 
 fn changed<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -1017,6 +1071,23 @@ impl AppBackend {
         })
     }
 
+    /// A picture of the splitter's 3D view, asked of the window (see [`AiCore::preview_with`]).
+    fn preview(&self, owner: Owner) -> Result<Value, ErrorBody> {
+        self.core.preview_with(
+            owner,
+            || main_window_shown(&self.app),
+            |request_id, file_id| {
+                self.app
+                    .emit(
+                        AI_PREVIEW_REQUEST_EVENT,
+                        json!({"requestId": request_id, "fileId": file_id.to_string()}),
+                    )
+                    .is_ok()
+            },
+            REPLY_WAIT,
+        )
+    }
+
     fn propose(&self, owner: Owner, args: ProposeArgs) -> Result<Value, ErrorBody> {
         let offer = self.core.offered()?;
         // One step per proposal, of the tool's kind: what the user approves is one operation.
@@ -1134,9 +1205,7 @@ impl Backend for AppBackend {
             Call::Propose(args) => self.propose(owner, args),
             Call::ProposePlan(args) => self.propose_chain(owner, args.plan),
             Call::ProbeSurface(ray) => self.probe(owner, ray),
-            // The picture is built later; until then it answers as the user's mode says (off: not
-            // allowed; session/always: not available yet).
-            Call::GetPreview {} => Err(self.core.preview_refusal()),
+            Call::GetPreview {} => self.preview(owner),
             Call::ProposalStatus(args) => self.status(owner, args),
             Call::CancelProposal(args) => self.cancel(owner, args),
         }
@@ -1284,6 +1353,17 @@ pub fn splitter_ai_set_preview(
     }
     changed(&app);
     Ok(status_of(&app, &ai))
+}
+
+/// The window's answer to a request for the picture of its 3D view: the PNG as base64 (no
+/// `data:` prefix), or `None` when it cannot show one. The app checks it before anything goes on.
+#[tauri::command]
+pub fn splitter_ai_preview_reply(
+    ai: State<'_, AiBridgeState>,
+    request_id: String,
+    png_base64: Option<String>,
+) {
+    ai.core.previews.reply(&request_id, png_base64.as_deref());
 }
 
 /// The splitter window offers its open model to the AI (`None`: it closed or shows none).
@@ -2834,17 +2914,192 @@ mod tests {
         assert_eq!(status.preview_mode, "off");
     }
 
-    #[test]
-    fn the_preview_answer_follows_the_mode_until_the_picture_exists() {
-        let conn = settings_conn();
+    use super::super::ai_preview::tests::{b64, png};
+
+    /// What the window answers to a request: nothing, "cannot", or this base64 text.
+    enum Window {
+        Silent,
+        Cannot,
+        Sends(String),
+    }
+
+    /// One `get_preview` of `owner`, with the window as given (the wait is short in tests).
+    fn ask_preview(ai: &AiBridgeState, owner: Owner, window: Window) -> Result<Value, ErrorBody> {
+        ai.core.preview_with(
+            owner,
+            || true,
+            |id, _file| {
+                match &window {
+                    Window::Silent => {}
+                    Window::Cannot => ai.core.previews.reply(id, None),
+                    Window::Sends(text) => ai.core.previews.reply(id, Some(text)),
+                }
+                true
+            },
+            Duration::from_millis(40),
+        )
+    }
+
+    fn preview_ready(mode: &str) -> (AiBridgeState, Owner) {
         let ai = AiBridgeState::new(&SplitterState::default());
-        assert_eq!(ai.core.preview_refusal().code, Wire::PreviewDisabled);
-        ai.set_preview_with(&conn, "session").unwrap();
-        assert_eq!(ai.core.preview_refusal().code, Wire::PreviewUnavailable);
-        ai.set_preview_with(&conn, "always").unwrap();
-        assert_eq!(ai.core.preview_refusal().code, Wire::PreviewUnavailable);
-        ai.set_preview_with(&conn, "off").unwrap();
-        assert_eq!(ai.core.preview_refusal().code, Wire::PreviewDisabled);
+        let conn = settings_conn();
+        ai.set_preview_with(&conn, mode).unwrap();
+        offer_model(&ai);
+        ai.core.gate.open();
+        let owner = ai.core.gate.admit().unwrap();
+        (ai, owner)
+    }
+
+    #[test]
+    fn preview_is_refused_when_mode_is_off() {
+        let (ai, owner) = preview_ready("off");
+        let mut asked = false;
+        let refused = ai.core.preview_with(
+            owner,
+            || true,
+            |_, _| {
+                asked = true;
+                true
+            },
+            Duration::from_millis(40),
+        );
+        assert_eq!(refused.unwrap_err().code, Wire::PreviewDisabled);
+        assert!(!asked, "the window is not even asked while it is off");
+    }
+
+    #[test]
+    fn preview_times_out_when_no_window_answers() {
+        // Review focus 2: the splitter is not open (nobody listens): a clear error, no picture.
+        for mode in ["session", "always"] {
+            let (ai, owner) = preview_ready(mode);
+            let started = std::time::Instant::now();
+            let refused = ask_preview(&ai, owner, Window::Silent);
+            assert_eq!(
+                refused.unwrap_err().code,
+                Wire::PreviewUnavailable,
+                "{mode}"
+            );
+            assert!(started.elapsed() >= Duration::from_millis(40));
+            assert_eq!(ai.core.previews.waiting(), 0, "the request is over");
+        }
+        // The window cannot show one (no WebGL, other model): the same error at once.
+        let (ai, owner) = preview_ready("always");
+        let refused = ask_preview(&ai, owner, Window::Cannot);
+        assert_eq!(refused.unwrap_err().code, Wire::PreviewUnavailable);
+    }
+
+    #[test]
+    fn preview_is_unavailable_without_a_window_to_ask_or_a_model() {
+        // The window is minimised or hidden: it is not asked.
+        let (ai, owner) = preview_ready("always");
+        let hidden = ai.core.preview_with(
+            owner,
+            || false,
+            |_, _| panic!("a minimised window is not asked"),
+            Duration::from_millis(40),
+        );
+        assert_eq!(hidden.unwrap_err().code, Wire::PreviewUnavailable);
+        // The event could not be sent.
+        let (ai, owner) = preview_ready("always");
+        let failed = ai
+            .core
+            .preview_with(owner, || true, |_, _| false, Duration::from_millis(40));
+        assert_eq!(failed.unwrap_err().code, Wire::PreviewUnavailable);
+        assert_eq!(ai.core.previews.waiting(), 0);
+        // No model offered means the splitter shows nothing of the AI's.
+        let ai = AiBridgeState::new(&SplitterState::default());
+        ai.set_preview_with(&settings_conn(), "always").unwrap();
+        ai.core.gate.open();
+        let owner = ai.core.gate.admit().unwrap();
+        let none = ai.core.preview_with(
+            owner,
+            || true,
+            |_, _| panic!("nothing offered, nothing asked"),
+            Duration::from_millis(40),
+        );
+        assert_eq!(none.unwrap_err().code, Wire::PreviewUnavailable);
+    }
+
+    #[test]
+    fn preview_rejects_non_png_and_oversized_replies() {
+        let wrong = [
+            "garbage".to_string(),
+            b64(b"GIF89a not a png"),
+            b64(&png(513, 100, &[], &[1])),
+            b64(&png(100, 100, &[], &vec![7u8; 1024 * 1024])),
+            "A".repeat(3 * 1024 * 1024),
+        ];
+        for text in wrong {
+            let (ai, owner) = preview_ready("always");
+            let refused = ask_preview(&ai, owner, Window::Sends(text));
+            assert_eq!(refused.unwrap_err().code, Wire::PreviewUnavailable);
+        }
+    }
+
+    #[test]
+    fn a_good_preview_goes_on_without_metadata_and_with_its_size() {
+        let (ai, owner) = preview_ready("always");
+        let text = chunk_text();
+        let sent = png(320, 200, &[text], &[5, 6, 7]);
+        let answer = ask_preview(&ai, owner, Window::Sends(b64(&sent))).unwrap();
+        assert_eq!(answer["width"], 320);
+        assert_eq!(answer["height"], 200);
+        let png_text = answer["png"].as_str().unwrap();
+        let decoded =
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, png_text).unwrap();
+        assert!(!decoded.windows(4).any(|w| w == b"tEXt"));
+        assert_eq!(answer.as_object().unwrap().len(), 3, "{answer}");
+    }
+
+    /// A text chunk with a valid checksum, as a window's engine might add.
+    fn chunk_text() -> Vec<u8> {
+        let body = b"Comment\0from /home/someone";
+        let mut out = (body.len() as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(b"tEXt");
+        out.extend_from_slice(body);
+        // The checksum is checked, so it must be right: computed as the PNG one.
+        let mut crc = 0xFFFF_FFFFu32;
+        for byte in b"tEXt".iter().chain(body.iter()) {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        out.extend_from_slice(&(!crc).to_be_bytes());
+        out
+    }
+
+    #[test]
+    fn preview_is_rate_limited() {
+        let (ai, owner) = preview_ready("always");
+        let good = b64(&png(16, 16, &[], &[1]));
+        assert!(ask_preview(&ai, owner, Window::Sends(good.clone())).is_ok());
+        let second = ask_preview(&ai, owner, Window::Sends(good.clone()));
+        assert_eq!(second.unwrap_err().code, Wire::RateLimited);
+        // Another connection has its own allowance.
+        let other = ai.core.gate.admit().unwrap();
+        assert!(ask_preview(&ai, other, Window::Sends(good)).is_ok());
+    }
+
+    #[test]
+    fn a_preview_for_a_revoked_connection_is_not_handed_out() {
+        let (ai, owner) = preview_ready("always");
+        let good = b64(&png(16, 16, &[], &[1]));
+        let revoked = ai.core.preview_with(
+            owner,
+            || true,
+            |id, _| {
+                ai.core.gate.close();
+                ai.core.previews.reply(id, Some(&good));
+                true
+            },
+            Duration::from_millis(40),
+        );
+        assert_eq!(revoked.unwrap_err().code, Wire::Revoked);
     }
 
     #[test]

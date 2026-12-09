@@ -21,16 +21,21 @@ vi.mock('../lib/parseModelGeometry', () => ({
     palette: [], plates: [], colorsUnresolved: false, paintSimplified: false, simplified: false, ...decoded.extra,
   }),
 }));
+// What the 3D view would capture of itself; a test sets it, `null` is a view without WebGL.
+const capture = vi.hoisted(() => ({ current: null as null | (() => Promise<string | null>) }));
 // The 3D view is tested through its math; here it only has to receive the planes.
 vi.mock('./splitter/SplitPreview', () => ({
-  SplitPreview: ({ planes, selected, markers, fitParts, only, onOnly, figures }: { planes: { origin: number[]; normal: number[] }[]; selected: number; markers?: unknown[]; fitParts?: unknown[]; only?: string | null; onOnly?: (v: 'a' | 'b' | null) => void;
-    figures?: { ofMesh: (number | null)[]; chosen: Set<number> | null; hovered: number | null; onPick?: (id: number, add: boolean) => void } }) => (
+  SplitPreview: ({ planes, selected, markers, fitParts, only, onOnly, figures, captureRef }: { captureRef?: { current: (() => Promise<string | null>) | null }; planes: { origin: number[]; normal: number[] }[]; selected: number; markers?: unknown[]; fitParts?: unknown[]; only?: string | null; onOnly?: (v: 'a' | 'b' | null) => void;
+    figures?: { ofMesh: (number | null)[]; chosen: Set<number> | null; hovered: number | null; onPick?: (id: number, add: boolean) => void } }) => {
+    if (captureRef) captureRef.current = capture.current ? () => capture.current!() : null;
+    return (
     <div data-testid="preview" data-planes={JSON.stringify(planes)} data-selected={selected} data-markers={JSON.stringify(markers ?? null)} data-fit-parts={fitParts?.length ?? 0} data-only={String(only ?? null)}
       data-figures={figures ? JSON.stringify({ ofMesh: figures.ofMesh, chosen: figures.chosen && [...figures.chosen], hovered: figures.hovered }) : 'none'}>
       {onOnly && <button type="button" onClick={() => onOnly('b')}>only-b</button>}
       {figures?.onPick && <button type="button" onClick={() => figures.onPick!(4, false)}>pick-4</button>}
     </div>
-  ),
+    );
+  },
 }));
 
 const info: addons.EngineInfo = { engine: 'mf-splitter-engine', version: '0.19.0', protocol: 1, commands: ['ping', 'cut_plane'], geometry: 'splitter-kernel 0.19.0', pingMs: 3 };
@@ -65,8 +70,15 @@ async function confirmSave(label: string) {
 }
 const planesOf = () => JSON.parse(screen.getByTestId('preview').dataset.planes!);
 
+/** The handler the workspace registered for the app's request for a picture of the 3D view. */
+let askForPicture: ((request: { requestId: string; fileId: string }) => void) | null = null;
+
 beforeEach(() => {
   localStorage.setItem('3mf-katalog-language', 'de');
+  capture.current = null;
+  askForPicture = null;
+  vi.mocked(splitter.onAiPreviewRequest).mockReset().mockImplementation(async handler => { askForPicture = handler; return () => { askForPicture = null; }; });
+  vi.mocked(splitter.replyAiPreview).mockReset().mockResolvedValue();
   vi.mocked(addons.getSplitterEngineInfo).mockReset().mockResolvedValue(info);
   vi.mocked(invoke).mockReset().mockResolvedValue(new ArrayBuffer(8));
   decoded.extra = {};
@@ -84,6 +96,40 @@ beforeEach(() => {
 });
 
 describe('SplitterWorkspace', () => {
+  it('workspace_answers_preview_request_with_null_when_webgl_unavailable', async () => {
+    open();
+    await screen.findByTestId('preview');
+    await waitFor(() => expect(askForPicture).not.toBeNull());
+    askForPicture!({ requestId: 'r1', fileId: '7' });
+    await waitFor(() => expect(splitter.replyAiPreview).toHaveBeenCalledWith('r1', null));
+    expect(splitter.replyAiPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a request for the picture with the 3D view\'s capture, once and only for the model it shows', async () => {
+    capture.current = vi.fn(async () => 'QUJD');
+    open();
+    await screen.findByTestId('preview');
+    await waitFor(() => expect(askForPicture).not.toBeNull());
+    askForPicture!({ requestId: 'r1', fileId: '7' });
+    await waitFor(() => expect(splitter.replyAiPreview).toHaveBeenCalledWith('r1', 'QUJD'));
+    // Another model than the one shown: no picture, whatever the view could capture.
+    askForPicture!({ requestId: 'r2', fileId: '8' });
+    await waitFor(() => expect(splitter.replyAiPreview).toHaveBeenCalledWith('r2', null));
+    expect(capture.current).toHaveBeenCalledTimes(1);
+    // A capture that fails is the same as none.
+    capture.current = vi.fn(async () => { throw new Error('lost context'); });
+    askForPicture!({ requestId: 'r3', fileId: '7' });
+    await waitFor(() => expect(splitter.replyAiPreview).toHaveBeenCalledWith('r3', null));
+  });
+
+  it('stops listening for picture requests when the window closes', async () => {
+    const view = render(<LanguageProvider><SplitterWorkspace fileId="7" modelName="Turm.3mf" onChangeModel={vi.fn()} onSaved={vi.fn()} onShowInCatalog={vi.fn()} /></LanguageProvider>);
+    await screen.findByTestId('preview');
+    await waitFor(() => expect(askForPicture).not.toBeNull());
+    view.unmount();
+    await waitFor(() => expect(askForPicture).toBeNull());
+  });
+
   it('opens with the straight cut ready, every tool as a tile and connectors locked with the reason', async () => {
     const props = open();
     await screen.findByTestId('preview');

@@ -6,7 +6,7 @@ import { toAppError, type AppError } from '../lib/errors';
 import { decodeModelGeometry, type GeometryColor, type ParsedMesh } from '../lib/parseModelGeometry';
 import { getSplitterEngineInfo, type EngineInfo } from '../lib/api/addons';
 import {
-  cancelAiRun, cancelSplit, cutPlane, discardSplit, exportSplitParts, keepSplitSessions, getSplitterModelGeometry, listSplitFigures, offerAiModel, saveSplitToCatalog,
+  cancelAiRun, cancelSplit, cutPlane, discardSplit, exportSplitParts, keepSplitSessions, getSplitterModelGeometry, listSplitFigures, offerAiModel, onAiPreviewRequest, replyAiPreview, saveSplitToCatalog,
   type PartFormat, type SavedParts, type SplitFigure, type SplitProgress, type SplitOutput,
 } from '../lib/api/splitter';
 import { FIGURE_COMMANDS, chosenBox, figureOfMesh, figureRows, pickFigure, scopeIds } from '../lib/splitFigures';
@@ -16,6 +16,7 @@ import { ErrorText } from '../diagnostics/ErrorText';
 import { catalogActionBase, catalogActionButton } from './CatalogActionDialog';
 import { SplitResultPreview } from './splitter/SplitResultPreview';
 import { SplitPreview } from './splitter/SplitPreview';
+import type { PreviewCapture } from './splitter/previewCapture';
 import { PlaneCutPanel, type PlaneCutSettings } from './splitter/PlaneCutPanel';
 import { ColorSplitPanel, type PrintProfile } from './splitter/ColorSplitPanel';
 import { PaintPanel } from './splitter/PaintPanel';
@@ -246,6 +247,24 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     const offer = async (id: string | null) => { try { await offerAiModel(id); } catch { /* AI access is optional. */ } };
     void offer(fileId);
     return () => { void offer(null); };
+  }, [fileId]);
+
+  // The 3D view hands over its picture when a connected AI asks for one and the user allowed it (the app checks that).
+  // No view with WebGL, another model than the one asked for, or a failing capture: the answer is `null`, never a stale picture.
+  const previewCapture = useRef<PreviewCapture | null>(null);
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let closed = false;
+    const answer = async (requestId: string, requestedFile: string) => {
+      let picture: string | null = null;
+      try { picture = requestedFile === fileId ? await (previewCapture.current?.() ?? null) : null; } catch { picture = null; }
+      try { await replyAiPreview(requestId, picture); } catch { /* The app gives up after its own timeout. */ }
+    };
+    onAiPreviewRequest(request => { void answer(request.requestId, request.fileId); }).then(
+      un => { if (closed) un(); else stop = un; },
+      () => { /* AI access is optional. */ },
+    );
+    return () => { closed = true; stop?.(); };
   }, [fileId]);
 
   // A session nobody saved is deleted when the splitter closes.
@@ -550,17 +569,17 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     onPick: running ? undefined : (objectId: number, add: boolean) => chooseFigures(pickFigure(figureRowsList, figureChoice, objectId, add)),
   } : undefined;
   const preview = phase.kind === 'result'
-    ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} only={sidesShown ? only : null} onOnly={onOnly} painted={tool === 'paint'} />
+    ? <SplitResultPreview result={phase.result} planes={sourcePlanes.current} spread={resultSpread} highlighted={highlighted} only={sidesShown ? only : null} onOnly={onOnly} painted={tool === 'paint'} captureRef={previewCapture} />
     : tool === 'paint' && paintStore && geometry.status === 'ready'
-      ? <PaintPreview store={paintStore} viewBox={geometry.box} active={!running && !saving} />
+      ? <PaintPreview store={paintStore} viewBox={geometry.box} active={!running && !saving} captureRef={previewCapture} />
     : plannedView && geometry.status === 'ready'
-      ? <SplitPreview meshes={geometry.meshes} box={onBed && plannedView.bedBox ? plannedView.bedBox : box ?? geometry.box} viewBox={onBed && plannedView.bedBox ? undefined : geometry.box} figures={figureView}
+      ? <SplitPreview captureRef={previewCapture} meshes={geometry.meshes} box={onBed && plannedView.bedBox ? plannedView.bedBox : box ?? geometry.box} viewBox={onBed && plannedView.bedBox ? undefined : geometry.box} figures={figureView}
           planes={onBed && plannedView.bedBox ? [] : plannedView.planes} selected={-1} spread={0} showCaps fitParts={plannedView.parts} markers={plannedMarkers ?? undefined}
           fitBed={plannedView.bedBox ? { on: onBed, onChange: setFitOnBed, plates: plannedView.plates, plateStride: plannedView.plateStride, outline: tool === 'fit' ? fitPreview?.bed : undefined } : undefined} />
       // Connectors go onto the parts of the last result, so the preview shows those parts with the planned positions.
-      : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} />
+      : tool === 'connectors' && lastResult && !connectorsLocked ? <SplitResultPreview result={lastResult} planes={sourcePlanes.current} spread={0} highlighted={null} markers={connectorMarkers ?? undefined} captureRef={previewCapture} />
         : geometry.status === 'ready' && settings && box
-          ? <SplitPreview meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={aiPlanes.length ? aiPlanes : tool === 'plane' ? (wherePlanes ?? cutPlanes) : []} selected={aiPlanes.length || wherePlanes ? -1 : selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
+          ? <SplitPreview captureRef={previewCapture} meshes={geometry.meshes} box={box} viewBox={geometry.box} figures={figureView} planes={aiPlanes.length ? aiPlanes : tool === 'plane' ? (wherePlanes ?? cutPlanes) : []} selected={aiPlanes.length || wherePlanes ? -1 : selectedIndex} spread={tool === 'plane' ? settings.spread : 0} showCaps={settings.cap}
             only={sidesShown ? only : null} onOnly={onOnly}
             paint={tool === 'color' ? { palette: geometry.palette, selected: colorSelection === 'all' ? null : Number(colorSelection), hovered: colorHover,
               onPick: filament => setColorSelection(current => current === String(filament) ? 'all' : String(filament)) } : undefined} />

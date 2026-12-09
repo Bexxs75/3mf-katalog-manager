@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type MutableRefObject } from 'react';
 import { useT } from '../../i18n/LanguageContext';
 import { getSplitGeometry, SPLIT_VIEW_TRIANGLES, type SplitOutput } from '../../lib/api/splitter';
 import { decodeModelGeometry, type GeometryColor, type ParsedMesh } from '../../lib/parseModelGeometry';
@@ -7,14 +7,16 @@ import { boundsOf, centerOf, normalize, type CutPlane, type Vec3 } from '../../l
 import { catalogActionButton } from '../CatalogActionDialog';
 import { SplitErrorText } from './useSplitOperation';
 import { SplitPreview } from './SplitPreview';
+import type { PreviewCapture } from './previewCapture';
 import { besidePlates } from '../../lib/fitPlanView';
 import type { ConnectorMarker } from '../../lib/connectorPlan';
 
-export function SplitResultPreview({ result, planes, spread, highlighted, markers, only, onOnly, painted = false }: {
+export function SplitResultPreview({ result, planes, spread, highlighted, markers, only, onOnly, painted = false, captureRef }: {
   result: SplitOutput; planes: CutPlane[]; spread: number; highlighted: number | null; markers?: ConnectorMarker[];
   only?: 'a' | 'b' | null; onOnly?: (only: 'a' | 'b' | null) => void;
   /** A painted model (one file): shown with its paint colours instead of one colour per part. */
   painted?: boolean;
+  captureRef?: MutableRefObject<PreviewCapture | null>;
 }) {
   const t = useT();
   const [attempt, setAttempt] = useState(0);
@@ -75,8 +77,8 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
   if (!geometry) return <div role="status" className="p-4 text-small"><p>{t('splitLoadingParts')} · {done}/{count}</p><progress aria-label={t('splitLoadingParts')} className="w-full" max={count || 1} value={done} /></div>;
   const showPaint = painted && count === 1 && !!state?.palette.length;
   const view = showPaint
-    ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={0} showCaps={false} paint={{ palette: state!.palette, selected: null, hovered: null }} />
-    : <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={spread} showCaps={false} resultParts={geometry.parts} highlighted={highlighted} markers={markers} only={only} onOnly={onOnly} />;
+    ? <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={0} showCaps={false} paint={{ palette: state!.palette, selected: null, hovered: null }} captureRef={captureRef} />
+    : <SplitPreview meshes={geometry.meshes} box={geometry.box} planes={[]} selected={0} spread={spread} showCaps={false} resultParts={geometry.parts} highlighted={highlighted} markers={markers} only={only} onOnly={onOnly} captureRef={captureRef} />;
   if (!state?.simplified) return view;
   return <div className="relative w-full h-full">
     {view}

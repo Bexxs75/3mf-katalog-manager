@@ -128,6 +128,8 @@
     "splitter_plan_save": "C",
     "splitter_ai_status": "C",
     "splitter_ai_set_enabled": "C",
+    "splitter_ai_set_preview": "C",
+    "splitter_ai_preview_reply": "C",
     "splitter_ai_offer_model": "C",
     "splitter_ai_proposals": "C",
     "splitter_ai_approve": "C",

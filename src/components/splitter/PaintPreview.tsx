@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { useT } from '../../i18n/LanguageContext';
@@ -11,6 +11,7 @@ import { modelToWorld, viewDirection, type PreviewView } from '../../lib/planeDr
 import { Icon } from '../Icon';
 import { usePaintStore, type PaintStore } from './paintStore';
 import { useNumberFormat } from './useFormat';
+import { capturePng, type PreviewCapture } from './previewCapture';
 
 /** Linear 8-bit colour of a `#RRGGBB` (the vertex colours are linear like the lights). */
 function linearBytes(hex: string): [number, number, number] {
@@ -25,7 +26,7 @@ interface Hit { triangle: number; point: Vec3; normal: Vec3 }
  * click), next to it the left button turns the view, the right button pans. The wheel over the model
  * changes the size of the active tool (Shift: finer), next to it it zooms.
  */
-export function PaintPreview({ store, viewBox, active }: { store: PaintStore; viewBox: Box; active: boolean }) {
+export function PaintPreview({ store, viewBox, active, captureRef }: { store: PaintStore; viewBox: Box; active: boolean; captureRef?: MutableRefObject<PreviewCapture | null> }) {
   const t = useT();
   const num = useNumberFormat();
   usePaintStore(store);
@@ -50,6 +51,7 @@ export function PaintPreview({ store, viewBox, active }: { store: PaintStore; vi
     } catch {
       markWebGLUnavailable();
       setNoWebGL(true);
+      if (captureRef) captureRef.current = null;
       return;
     }
     renderer.setPixelRatio(window.devicePixelRatio);
@@ -278,6 +280,13 @@ export function PaintPreview({ store, viewBox, active }: { store: PaintStore; vi
     container.addEventListener('pointerleave', onLeave);
     container.addEventListener('wheel', onWheel, { capture: true, passive: false });
     placeOverlay();
+    // Only the 3D surface (the cursor ring is part of the scene and stays); nothing while hidden or without size.
+    const capture: PreviewCapture = async () => {
+      if (document.visibilityState === 'hidden' || !container.clientWidth || !container.clientHeight) return null;
+      renderer.render(scene, camera);
+      return capturePng(renderer.domElement, getComputedStyle(container).getPropertyValue('--plate').trim() || '#cccccc');
+    };
+    if (captureRef) captureRef.current = capture;
 
     return () => {
       container.removeEventListener('pointerdown', onPointerDown, true);
@@ -305,6 +314,7 @@ export function PaintPreview({ store, viewBox, active }: { store: PaintStore; vi
       renderer.forceContextLoss();
       renderer.dispose();
       container.removeChild(renderer.domElement);
+      if (captureRef?.current === capture) captureRef.current = null;
     };
   }, [mesh, store, viewBox]);
 
