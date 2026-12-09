@@ -1106,6 +1106,14 @@ Under the result you decide what happens with the parts. In the list of parts yo
   - If you have made a straight cut without connectors, the splitter asks first: "No connectors yet – add connectors now?". Without pegs or a ridge the printed parts only rest on each other and have to be glued. Choose **Add connectors** or **Save anyway**.
 - **Export …** opens **Export as a new file**. You choose the file format: **3MF** (one 3MF per part, opens in every slicer) or **STL** (one file per part, without colours). Nothing is added to the catalog.
 
+**Open the saved parts together in the slicer.** Once the parts are saved to the catalog, the list **Saved parts** appears under the result:
+
+- A click chooses one part, **Ctrl+click** (Mac: **Cmd+click**) adds or removes one, **Shift+click** chooses a range from the last part you clicked, **Ctrl+A** (Mac: **Cmd+A**) chooses all, **Esc** clears the choice. With the keyboard, the arrow keys, **Home** and **End** move, **Space** adds or removes the part in focus, and **Shift+arrow** extends the range. A chosen part is marked with a tick and the word "chosen", not by colour alone; the heading counts "2 of 5 chosen".
+- **Open selection in slicer** sends the chosen parts to your default slicer; with nothing chosen the button reads **Open all parts in slicer** and sends all of them. The right-click menu (or the menu key) has the same entry; a right click on a part outside the choice chooses just that part first.
+- How the slicer takes several files, and the question above five files, are described in [Opening models directly in your slicer](#opening-models-directly-in-your-slicer).
+- **Parts that are not saved to the catalog yet cannot be opened.** Until you save them (or if you only exported them to a folder), the button stays disabled and says so. Saving stays your decision: nothing is saved for you.
+
+
 If you leave the splitter with a result that is not saved, a dialog asks whether to **Save**, **Discard** or **Stay**; if a calculation is still running, you can **Cancel it and leave**.
 
 <!-- Screenshot needed: bilder/en/52-splitter-save.png (the save dialog with file name, folder and bundle; evidence: vmtest-0210-ki/belege-kubuntu-kde/44-speichern-dialog-2.png, belege-ubuntu-gnome/g26-speichern-dialog.png) and bilder/en/53-splitter-bundle.png (the bundle card in the catalog; evidence: vmtest-splitter-0210/belege/kubuntu-kde-7-katalog-buendel.png) -->
@@ -1214,6 +1222,22 @@ which of them is your **default slicer**, is configured in Settings (see below).
 > On macOS, this works reliably for automatically detected slicers. If you add a slicer
 > manually instead, you need to select the program file **inside** the `.app` bundle in the
 > picker (not the bundle itself) — see [Known limitations](#known-limitations).
+
+### Opening several files together
+
+With several models selected in the catalog, the right-click entry **Open in slicer** (it shows the
+number of models) opens **all of them in one go** in your default slicer. The same action is in the splitter's
+result view for the saved parts (see [The model splitter](#the-model-splitter)).
+
+- **Bambu Studio, OrcaSlicer, PrusaSlicer, SuperSlicer and UltiMaker Cura** document that they take several
+  files on the command line, so the app starts them **once** with all files. How they place the files
+  (on one plate, or after a question of their own) is up to the slicer.
+- **Any other slicer**, for example Creality Print or one you registered yourself, is not known to take several
+  files, so the app starts it **once per file**. Above **five** files the app asks first ("Open 8 files in the
+  slicer?"), because that many windows open. Cancel starts nothing.
+- At most **50 files** at once. If the selection lists the same file twice, a file is missing (deleted or moved
+  outside the app), or the slicer is no longer registered, the app tells you why and **starts nothing**.
+- Desktop version only. The AI access (MCP) cannot open files in a slicer.
 
 ## Opening model files with the app (file association)
 
@@ -3108,6 +3132,14 @@ Unter dem Ergebnis entscheidest du, was mit den Teilen geschieht. In der Teileli
   - Hast du einen geraden Schnitt ohne Verbinder gemacht, fragt der Splitter vorher: „Keine Verbinder gesetzt – jetzt Verbinder setzen?“ Ohne Stifte oder Leiste liegen die gedruckten Teile nur lose aufeinander und müssen geklebt werden. Wähle **Verbinder setzen** oder **Trotzdem speichern**.
 - **Exportieren …** öffnet **Als neue Datei exportieren**. Du wählst das Dateiformat: **3MF** (ein 3MF je Teil, öffnet in jedem Slicer) oder **STL** (je Teil eine STL-Datei, ohne Farben). In den Katalog kommt nichts.
 
+**Gespeicherte Teile zusammen im Slicer öffnen.** Sobald die Teile im Katalog gespeichert sind, erscheint unter dem Ergebnis die Liste **Gespeicherte Teile**:
+
+- Ein Klick wählt ein Teil, **Strg+Klick** (Mac: **Cmd+Klick**) fügt eines hinzu oder nimmt es weg, **Umschalt+Klick** wählt einen Bereich ab dem zuletzt angeklickten Teil, **Strg+A** (Mac: **Cmd+A**) wählt alle, **Esc** hebt die Auswahl auf. Per Tastatur bewegen die Pfeiltasten, **Pos1** und **Ende**, **Leertaste** fügt das Teil im Fokus hinzu oder nimmt es weg, **Umschalt+Pfeil** erweitert den Bereich. Ein gewähltes Teil trägt einen Haken und das Wort „gewählt“, nicht nur eine Farbe; die Überschrift zählt „2 von 5 gewählt“.
+- **Auswahl im Slicer öffnen** schickt die gewählten Teile an deinen Standard-Slicer; ist nichts gewählt, heißt die Schaltfläche **Alle Teile im Slicer öffnen** und schickt alle. Das Rechtsklick-Menü (oder die Menütaste) hat denselben Eintrag; ein Rechtsklick auf ein Teil außerhalb der Auswahl wählt zuerst nur dieses Teil.
+- Wie der Slicer mehrere Dateien annimmt und die Rückfrage ab fünf Dateien, steht unter [Modelle direkt im Slicer öffnen](#modelle-direkt-im-slicer-öffnen).
+- **Teile, die noch nicht im Katalog gespeichert sind, lassen sich nicht öffnen.** Bis du sie speicherst (oder wenn du sie nur in einen Ordner exportiert hast), bleibt die Schaltfläche deaktiviert und sagt warum. Das Speichern bleibt deine Entscheidung: Es wird nichts für dich gespeichert.
+
+
 Verlässt du den Splitter mit einem nicht gespeicherten Ergebnis, fragt ein Dialog, ob du **Speichern**, **Verwerfen** oder **Bleiben** willst; läuft noch eine Berechnung, kannst du **Abbrechen und gehen**.
 
 ![Dialog „Als neue Datei im Katalog speichern“ mit Dateiname, Zielordner und Bündel-Option](bilder/52-splitter-speichern.png)
@@ -3219,6 +3251,23 @@ welcher davon dein **Standard-Slicer** ist, richtest du in den Einstellungen ein
 > stattdessen einen Slicer manuell hinzu, musst du im Auswahldialog gezielt die Programmdatei
 > **innerhalb** des `.app`-Bundles auswählen (nicht das Bundle selbst) — siehe
 > [Bekannte Einschränkungen](#bekannte-einschränkungen).
+
+### Mehrere Dateien zusammen öffnen
+
+Sind im Katalog mehrere Modelle gewählt, öffnet der Rechtsklick-Eintrag **Im Slicer öffnen** (er nennt die
+Zahl der Modelle) **alle auf einmal** in deinem Standard-Slicer. Dieselbe Aktion gibt es in der Ergebnisansicht
+des Splitters für die gespeicherten Teile (siehe [Der Modell-Splitter](#der-modell-splitter)).
+
+- **Bambu Studio, OrcaSlicer, PrusaSlicer, SuperSlicer und UltiMaker Cura** dokumentieren, dass sie mehrere
+  Dateien auf der Kommandozeile annehmen; die App startet sie deshalb **einmal** mit allen Dateien. Wie sie
+  die Dateien ablegen (auf eine Platte oder nach einer eigenen Rückfrage), entscheidet der Slicer.
+- **Jeder andere Slicer**, zum Beispiel Creality Print oder ein selbst eingetragener, ist nicht als
+  mehrdateifähig bekannt; die App startet ihn **einmal je Datei**. Ab mehr als **fünf** Dateien fragt die App
+  vorher („8 Dateien im Slicer öffnen?“), weil sich so viele Fenster öffnen. „Abbrechen“ startet nichts.
+- Höchstens **50 Dateien** auf einmal. Steht dieselbe Datei doppelt in der Auswahl, fehlt eine Datei (außerhalb
+  der App gelöscht oder verschoben) oder ist der Slicer nicht mehr eingetragen, sagt die App warum und
+  **startet nichts**.
+- Nur in der Desktop-Version. Der KI-Zugang (MCP) kann keine Dateien in einem Slicer öffnen.
 
 ## Modelldateien mit dem Programm öffnen (Dateizuordnung)
 
