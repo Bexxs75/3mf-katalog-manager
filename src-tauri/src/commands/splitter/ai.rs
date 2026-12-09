@@ -20,13 +20,13 @@ use splitter_bridge::proto::{DescribeArgs, PlanIssueDto, ProposalArgs, ProposeAr
 use splitter_bridge::{
     Backend, Call, ErrorBody, ErrorCode as Wire, Limits, RunningBridge, StepKind,
 };
-use splitter_plan::{AiPlan, ConnectorRun, ModelLimits, PlanContext, PlanStep};
+use splitter_plan::{AiPlan, ConnectorRun, Handle, ModelLimits, PlanContext, PlanStep, StepId};
 use splitter_protocol::add_connectors::{ConnectorInput, ConnectorPair};
 use splitter_session::{
-    AccessGate, ApprovalBinding, ApprovalContext, ApprovalError, ApprovedResolver, Clock,
-    CopyLimits, HandleConfig, HandleError, HandleKind, HandleRegistry, HandleTarget, InputSnapshot,
-    IssueError, JobDir, JobGuard, JobRefused, OutputTarget, ProposalBook, ProposalError,
-    ProposalLimits, ProposalState, RunRequest, SystemClock,
+    AccessGate, ActivationError, ApprovalBinding, ApprovalContext, ApprovalError, ApprovedResolver,
+    ChainEntry, Clock, CopyLimits, HandleConfig, HandleError, HandleKind, HandleRegistry,
+    HandleTarget, InputSnapshot, IssueError, JobDir, JobGuard, JobRefused, OutputTarget,
+    ProposalBook, ProposalError, ProposalLimits, ProposalState, RunRequest, SystemClock,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -328,6 +328,123 @@ impl AiCore {
             }
         }
         context
+    }
+
+    /// The cut of the run handle `run`, kept for a proposal until the user decides: `owner` must
+    /// have been given the handle.
+    fn pin_run(
+        &self,
+        owner: Owner,
+        run: &Handle,
+        splitter: &SplitterState,
+    ) -> Result<Arc<SessionPin<Session>>, ErrorBody> {
+        match self.own(owner, HandleKind::Run, run.as_str())? {
+            HandleTarget::Session(id) => splitter
+                .pin(&id, PinKind::Proposal)
+                .map(Arc::new)
+                .map_err(|_| ErrorBody::from(Wire::UnknownHandle)),
+            _ => Err(Wire::UnknownHandle.into()),
+        }
+    }
+
+    /// A chain of steps handed in by `owner`, checked as a chain (structure now, the numbers of
+    /// a step that waits for another only when it is its turn) and queued: one proposal per
+    /// step, each holding exactly its own step; a step that comes `after` another waits. Returns
+    /// the proposal id of every step, by the step's name. All or none.
+    fn submit_chain(
+        &self,
+        owner: Owner,
+        offer: Offer,
+        plan: AiPlan,
+        splitter: &SplitterState,
+    ) -> Result<Vec<(StepId, String)>, ErrorBody> {
+        let context = self.plan_context(owner, &plan, offer, splitter);
+        let chain =
+            splitter_plan::validate_chain(plan.clone(), &context).map_err(|issues| ErrorBody {
+                code: Wire::InvalidPlan,
+                issues: splitter_bridge::proto::plan_issues(&issues),
+            })?;
+        let mut entries = Vec::with_capacity(chain.steps.len());
+        for link in &chain.steps {
+            let kind =
+                StepKind::of_op(link.step.name()).ok_or_else(|| ErrorBody::from(Wire::Internal))?;
+            // A step that names a cut itself keeps it until the user decides.
+            let _input_pin = match &link.step {
+                PlanStep::Connectors { run: Some(run), .. } => {
+                    Some(self.pin_run(owner, run, splitter)?)
+                }
+                _ => None,
+            };
+            entries.push(ChainEntry {
+                data: Proposal {
+                    owner,
+                    kind,
+                    plan: AiPlan {
+                        steps: vec![link.step.clone()],
+                        ..plan.clone()
+                    },
+                    file_id: offer.file_id,
+                    generation: offer.generation,
+                    _input_pin,
+                },
+                after: link
+                    .after
+                    .as_ref()
+                    .and_then(|a| chain.steps.iter().position(|s| &s.id == a)),
+            });
+        }
+        let ids = self
+            .proposals
+            .submit_chain(owner, entries)
+            .map_err(wire_proposal)?;
+        Ok(chain.steps.into_iter().map(|s| s.id).zip(ids).collect())
+    }
+
+    /// The step `step` of a chain has its turn: its predecessor `done` left this result. The
+    /// step gets what the result left open (the cut a connectors step works on), is taken out of
+    /// the chain and is checked now against what is real: the model and catalog it was made for,
+    /// the handles it uses. Refused, it is rejected with the reason and its successors with it.
+    fn activate_step(
+        &self,
+        owner: Owner,
+        step: &mut Proposal,
+        done: &AiResult,
+        splitter: &SplitterState,
+    ) -> Result<(), ActivationError> {
+        let offer = Offer {
+            file_id: step.file_id,
+            generation: step.generation,
+        };
+        if self.offered().ok() != Some(offer)
+            || splitter.check_generation(offer.generation).is_err()
+        {
+            return Err(ActivationError("model_changed"));
+        }
+        let [link] = step.plan.steps.as_mut_slice() else {
+            return Err(ActivationError("plan_stale"));
+        };
+        let mut pin = None;
+        if let PlanStep::Connectors { run, .. } = &mut *link {
+            if run.is_none() {
+                let handle = done
+                    .run_handle
+                    .as_deref()
+                    .ok_or(ActivationError("no_run"))?;
+                *run = Some(Handle::new(handle).map_err(|_| ActivationError("no_run"))?);
+            }
+            if let Some(run) = run.as_ref() {
+                pin = Some(
+                    self.pin_run(owner, run, splitter)
+                        .map_err(|_| ActivationError("plan_stale"))?,
+                );
+            }
+        }
+        link.clear_after();
+        let context = self.plan_context(owner, &step.plan, offer, splitter);
+        splitter_plan::validate(step.plan.clone(), &context)
+            .map_err(|_| ActivationError("plan_stale"))?;
+        step._input_pin = pin;
+        Ok(())
     }
 }
 
@@ -689,14 +806,7 @@ impl AppBackend {
         // A connectors proposal keeps the cut it names until the user decides.
         let _input_pin = match single_step(&args.plan) {
             Some(PlanStep::Connectors { run: Some(run), .. }) => {
-                match self.core.own(owner, HandleKind::Run, run.as_str())? {
-                    HandleTarget::Session(id) => Some(Arc::new(
-                        splitter
-                            .pin(&id, PinKind::Proposal)
-                            .map_err(|_| ErrorBody::from(Wire::UnknownHandle))?,
-                    )),
-                    _ => return Err(Wire::UnknownHandle.into()),
-                }
+                Some(self.core.pin_run(owner, run, &splitter)?)
             }
             _ => None,
         };
@@ -719,6 +829,28 @@ impl AppBackend {
         Ok(json!({"proposal": id, "state": ProposalState::Pending.as_str()}))
     }
 
+    /// A chain of steps: each becomes a proposal the user approves on its own; a step that comes
+    /// `after` another is offered only once that one is done.
+    #[allow(dead_code)] // reached from the bridge by the next change
+    fn propose_chain(&self, owner: Owner, plan: AiPlan) -> Result<Value, ErrorBody> {
+        let offer = self.core.offered()?;
+        let splitter = self.app.state::<SplitterState>();
+        let steps = self.core.submit_chain(owner, offer, plan, &splitter)?;
+        changed(&self.app);
+        let rows = self.core.proposals.list();
+        let state_of = |id: &str| {
+            rows.iter()
+                .find(|p| p.id == id)
+                .map_or(ProposalState::Pending, |p| p.state)
+                .as_str()
+        };
+        Ok(json!({
+            "steps": steps.iter().map(|(step, id)| json!({
+                "step": step.as_str(), "proposal": id, "state": state_of(id),
+            })).collect::<Vec<_>>(),
+        }))
+    }
+
     fn status(&self, owner: Owner, args: ProposalArgs) -> Result<Value, ErrorBody> {
         let id = args.proposal.as_str();
         let state = self
@@ -738,14 +870,12 @@ impl AppBackend {
                 })
             })
             .map_err(wire_proposal)?;
-        let failure = self
-            .core
-            .proposals
-            .list()
-            .into_iter()
-            .find(|p| p.id == id)
-            .and_then(|p| p.failure);
-        Ok(json!({"state": state.as_str(), "result": result, "failure": failure}))
+        let row = self.core.proposals.list().into_iter().find(|p| p.id == id);
+        let failure = row.as_ref().and_then(|p| p.failure);
+        let after = row.and_then(|p| p.after);
+        Ok(json!({
+            "state": state.as_str(), "result": result, "failure": failure, "after": after,
+        }))
     }
 
     fn cancel(&self, owner: Owner, args: ProposalArgs) -> Result<Value, ErrorBody> {
@@ -1040,9 +1170,9 @@ fn review_of(
 #[serde(rename_all = "camelCase")]
 pub struct AiProposalDto {
     pub id: String,
-    /// pending, approved, running, done, failed, rejected
+    /// waiting, pending, approved, running, done, failed, rejected
     pub state: &'static str,
-    /// cut, fit, connectors, repair, color_split
+    /// cut, fit, connectors, repair, color_split, paint, simplify
     pub kind: &'static str,
     pub file_id: String,
     /// What the run will do, resolved by the app (trusted, shown apart from the AI's text).
@@ -1051,6 +1181,8 @@ pub struct AiProposalDto {
     pub title: Option<String>,
     pub rationale: Option<String>,
     pub failure: Option<&'static str>,
+    /// The proposal this one waits for (or waited for), in a chain.
+    pub after: Option<String>,
     pub connected: bool,
     pub session_id: Option<String>,
 }
@@ -1085,6 +1217,7 @@ pub fn splitter_ai_proposals(
                 .as_ref()
                 .map(|t| t.as_untrusted_str().to_string()),
             failure: p.failure,
+            after: p.after,
             connected: p.connected,
             id: p.id,
         })
@@ -1482,7 +1615,8 @@ pub async fn splitter_ai_approve(
     let pin = splitter
         .commit_for_proposal(reservation, session)
         .map_err(|e| fail(e, "model_changed"))?;
-    let published = core.proposals.finish(
+    // The steps of a chain that wait for this one are checked against the result and offered.
+    let published = core.proposals.finish_with(
         &proposal_id,
         Ok(AiResult {
             session_id: session_id.clone(),
@@ -1492,6 +1626,7 @@ pub async fn splitter_ai_approve(
             run_handle,
             _pin: pin,
         }),
+        |next, done| core.activate_step(owner, next, done, &splitter),
     );
     changed(&app);
     if let Err(refused) = published {
@@ -1656,7 +1791,11 @@ mod tests {
         }
     }
 
-    fn measured(complete: bool, skipped: u64, count: u64) -> splitter_protocol::DescribeModelResult {
+    fn measured(
+        complete: bool,
+        skipped: u64,
+        count: u64,
+    ) -> splitter_protocol::DescribeModelResult {
         let object = |id: u32, x: f64| {
             serde_json::from_value(json!({
                 "objectId": id, "triangles": 1, "bboxMin": [x, 0.0, 0.0], "bboxMax": [x + 10.0, 5.0, 5.0],
@@ -1680,7 +1819,10 @@ mod tests {
     fn object_boxes_are_kept_only_for_a_complete_list() {
         assert_eq!(
             object_boxes(&measured(true, 0, 2)),
-            [([0.0, 0.0, 0.0], [10.0, 5.0, 5.0]), ([100.0, 0.0, 0.0], [110.0, 5.0, 5.0])]
+            [
+                ([0.0, 0.0, 0.0], [10.0, 5.0, 5.0]),
+                ([100.0, 0.0, 0.0], [110.0, 5.0, 5.0])
+            ]
         );
         assert!(object_boxes(&measured(false, 1, 3)).is_empty());
         assert!(object_boxes(&measured(true, 0, 3)).is_empty());
@@ -2024,5 +2166,394 @@ mod tests {
         let splitter = SplitterState::default();
         let ai = AiBridgeState::new(&splitter);
         assert_eq!(ai.core.offered().unwrap_err().code, Wire::NoModelOffered);
+    }
+
+    /// An open gate, one connection, the offered model 1 and a measured handle for it.
+    fn chain_setup(
+        splitter: &SplitterState,
+        ai: &AiBridgeState,
+        dir: &Scratch,
+    ) -> (Owner, Offer, String) {
+        let file = dir.0.join("m.3mf");
+        std::fs::write(&file, vec![1u8; 512]).unwrap();
+        ai.core.gate.open();
+        let owner = ai.core.gate.admit().unwrap();
+        let offer = Offer {
+            file_id: 1,
+            generation: splitter.generation(),
+        };
+        *lock(&ai.core.offered) = Some(offer);
+        let model = ai
+            .core
+            .handles
+            .issue(HandleKind::Model, HandleTarget::Model(1), owner)
+            .unwrap();
+        ai.core.remember(
+            model.clone(),
+            Measured {
+                file_id: 1,
+                generation: offer.generation,
+                limits: limits(),
+                input: InputSnapshot::capture(std::slice::from_ref(&file), &CopyLimits::default())
+                    .unwrap(),
+            },
+        );
+        (owner, offer, model)
+    }
+
+    fn chain_plan(model: &str, steps: Value) -> AiPlan {
+        serde_json::from_value(json!({"schemaVersion": 1, "model": model, "steps": steps})).unwrap()
+    }
+
+    fn cut_step(id: &str) -> Value {
+        json!({"op": "cut", "id": id, "planes": [{"kind": "axis", "axis": "x", "offsetMm": 50}],
+            "cap": true, "separatePieces": false})
+    }
+
+    fn pegs_after(id: &str, after: &str) -> Value {
+        json!({"op": "connectors", "id": id, "after": after, "connectors": {
+            "shape": "cuboid", "peg": "body", "sizeMm": 6, "lengthMm": 12, "clearanceMm": 0.2,
+            "count": {"kind": "fixed", "count": 3}}})
+    }
+
+    fn repair_after(id: &str, after: &str) -> Value {
+        json!({"op": "repair", "id": id, "after": after, "holeFill": "small", "intersections": "keep"})
+    }
+
+    /// A finished cut of model 1 with one pair of cut faces, and the run handle for it.
+    fn cut_result(
+        splitter: &SplitterState,
+        ai: &AiBridgeState,
+        owner: Owner,
+        dir: &Path,
+    ) -> AiResult {
+        let reservation = splitter.reserve().unwrap();
+        let session_id = reservation.id().to_string();
+        std::fs::create_dir_all(dir).unwrap();
+        let pin = splitter
+            .commit_for_proposal(
+                reservation,
+                Session {
+                    dir: dir.to_path_buf(),
+                    file_id: 1,
+                    parts: vec![
+                        part("a", "a.3mf", "c1", Some(("b", "c2"))),
+                        part("b", "b.3mf", "c2", Some(("a", "c1"))),
+                    ],
+                    generation: splitter.generation(),
+                },
+            )
+            .unwrap();
+        let run_handle = ai
+            .core
+            .handles
+            .issue(
+                HandleKind::Run,
+                HandleTarget::Session(session_id.clone()),
+                owner,
+            )
+            .ok();
+        AiResult {
+            session_id,
+            answer: json!({"ok": true}),
+            files: vec!["a.3mf".into(), "b.3mf".into()],
+            file_info: Vec::new(),
+            run_handle,
+            _pin: pin,
+        }
+    }
+
+    /// The user approves the proposal and its run starts (the part of the command that matters
+    /// for the book).
+    fn start_run(splitter: &SplitterState, ai: &AiBridgeState, id: &str) -> JobGuard {
+        let (owner, _) = ai.core.proposals.approve(id).unwrap();
+        let job = splitter.jobs.begin(owner).unwrap();
+        ai.core.proposals.start(id, job.id()).unwrap();
+        job
+    }
+
+    fn states(ai: &AiBridgeState) -> Vec<(&'static str, Option<&'static str>)> {
+        ai.core
+            .proposals
+            .list()
+            .iter()
+            .map(|p| (p.state.as_str(), p.failure))
+            .collect()
+    }
+
+    #[test]
+    fn propose_chain_creates_one_waiting_proposal_per_dependent_step() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let dir = Scratch::new("chain");
+        let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
+        let plan = chain_plan(
+            &model,
+            json!([cut_step("cut1"), pegs_after("pegs", "cut1")]),
+        );
+        let ids = ai.core.submit_chain(owner, offer, plan, &splitter).unwrap();
+        assert_eq!(
+            ids.iter()
+                .map(|(step, _)| step.as_str())
+                .collect::<Vec<_>>(),
+            ["cut1", "pegs"]
+        );
+        let rows = ai.core.proposals.list();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (rows[0].state, rows[1].state),
+            (ProposalState::Pending, ProposalState::Waiting)
+        );
+        assert_eq!(rows[0].after, None);
+        assert_eq!(rows[1].after.as_deref(), Some(ids[0].1.as_str()));
+        assert_eq!(
+            (rows[0].data.kind, rows[1].data.kind),
+            (StepKind::Cut, StepKind::Connectors)
+        );
+        // Each proposal holds exactly its own step; the dependent one has no run yet.
+        assert!(matches!(
+            single_step(&rows[1].data.plan),
+            Some(PlanStep::Connectors { run: None, .. })
+        ));
+        // A waiting step cannot be approved from the window.
+        assert!(ai.core.proposals.approve(&ids[1].1).is_err());
+    }
+
+    #[test]
+    fn a_chain_with_a_bad_value_is_refused_whole_and_echoes_nothing() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let dir = Scratch::new("chain-bad");
+        let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
+        let bad = json!({"op": "simplify", "id": "s", "after": "cut1", "keepPercent": 0.123456});
+        let plan = chain_plan(&model, json!([cut_step("cut1"), bad]));
+        let error = ai
+            .core
+            .submit_chain(owner, offer, plan, &splitter)
+            .unwrap_err();
+        assert_eq!(error.code, Wire::InvalidPlan);
+        assert!(!error.issues.is_empty());
+        let wire = serde_json::to_string(&error).unwrap();
+        assert!(!wire.contains("0.123456"), "a value is never given back");
+        assert!(
+            ai.core.proposals.is_empty(),
+            "nothing of a refused chain is queued"
+        );
+        // An unknown `after` and a cycle are refused the same way.
+        let unknown = chain_plan(&model, json!([cut_step("a"), pegs_after("b", "zzz")]));
+        assert_eq!(
+            ai.core
+                .submit_chain(owner, offer, unknown, &splitter)
+                .unwrap_err()
+                .code,
+            Wire::InvalidPlan
+        );
+        assert!(ai.core.proposals.is_empty());
+    }
+
+    #[test]
+    fn a_chain_refuses_more_open_proposals_than_the_connection_may_hold() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let dir = Scratch::new("chain-full");
+        let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
+        for _ in 0..2 {
+            let plan = chain_plan(
+                &model,
+                json!([
+                    cut_step("a"),
+                    repair_after("b", "a"),
+                    repair_after("c", "b"),
+                    repair_after("d", "c")
+                ]),
+            );
+            ai.core.submit_chain(owner, offer, plan, &splitter).unwrap();
+        }
+        let plan = chain_plan(&model, json!([cut_step("a")]));
+        assert_eq!(
+            ai.core
+                .submit_chain(owner, offer, plan, &splitter)
+                .unwrap_err()
+                .code,
+            Wire::Full
+        );
+        assert_eq!(ai.core.proposals.len(), 8);
+    }
+
+    #[test]
+    fn activating_a_connectors_step_takes_the_run_handle_of_its_cut() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let dir = Scratch::new("chain-run");
+        let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
+        let plan = chain_plan(
+            &model,
+            json!([cut_step("cut1"), pegs_after("pegs", "cut1")]),
+        );
+        let ids = ai.core.submit_chain(owner, offer, plan, &splitter).unwrap();
+        let _job = start_run(&splitter, &ai, &ids[0].1);
+        let result = cut_result(&splitter, &ai, owner, &dir.0.join("cut"));
+        let run = result.run_handle.clone().unwrap();
+        let session = result.session_id.clone();
+        ai.core
+            .proposals
+            .finish_with(&ids[0].1, Ok(result), |step, result| {
+                ai.core.activate_step(owner, step, result, &splitter)
+            })
+            .unwrap();
+        let rows = ai.core.proposals.list();
+        assert_eq!(rows[1].state, ProposalState::Pending);
+        match single_step(&rows[1].data.plan) {
+            Some(PlanStep::Connectors {
+                run: Some(handle),
+                after: None,
+                ..
+            }) => assert_eq!(handle.as_str(), run),
+            other => panic!("not completed: {other:?}"),
+        }
+        assert!(rows[1].data._input_pin.is_some(), "the cut stays pinned");
+        assert_eq!(splitter.sessions.pins(&session, PinKind::Proposal), Some(2));
+    }
+
+    #[test]
+    fn a_dependent_step_after_a_result_without_cut_faces_is_rejected_with_its_reason() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let dir = Scratch::new("chain-norun");
+        let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
+        let plan = chain_plan(
+            &model,
+            json!([
+                cut_step("cut1"),
+                pegs_after("pegs", "cut1"),
+                repair_after("fix", "pegs")
+            ]),
+        );
+        let ids = ai.core.submit_chain(owner, offer, plan, &splitter).unwrap();
+        let _job = start_run(&splitter, &ai, &ids[0].1);
+        let mut result = ai_result(&splitter, &dir.0.join("plain"));
+        result.run_handle = None;
+        ai.core
+            .proposals
+            .finish_with(&ids[0].1, Ok(result), |step, result| {
+                ai.core.activate_step(owner, step, result, &splitter)
+            })
+            .unwrap();
+        assert_eq!(
+            states(&ai),
+            [
+                ("done", None),
+                ("rejected", Some("no_run")),
+                ("rejected", Some("predecessor_rejected"))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_run_handle_of_another_connection_is_never_used_for_a_step() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let dir = Scratch::new("chain-foreign");
+        let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
+        let other = ai.core.gate.admit().unwrap();
+        let plan = chain_plan(
+            &model,
+            json!([cut_step("cut1"), pegs_after("pegs", "cut1")]),
+        );
+        let ids = ai.core.submit_chain(owner, offer, plan, &splitter).unwrap();
+        let _job = start_run(&splitter, &ai, &ids[0].1);
+        // The result carries a run handle that belongs to the other connection.
+        let result = cut_result(&splitter, &ai, other, &dir.0.join("cut"));
+        ai.core
+            .proposals
+            .finish_with(&ids[0].1, Ok(result), |step, result| {
+                ai.core.activate_step(owner, step, result, &splitter)
+            })
+            .unwrap();
+        assert_eq!(states(&ai)[1], ("rejected", Some("plan_stale")));
+    }
+
+    #[test]
+    fn stale_model_generation_invalidates_whole_chain() {
+        for how in ["catalog_reset", "another_model_offered"] {
+            let splitter = SplitterState::default();
+            let ai = AiBridgeState::new(&splitter);
+            let dir = Scratch::new("chain-stale");
+            let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
+            let plan = chain_plan(
+                &model,
+                json!([
+                    cut_step("cut1"),
+                    pegs_after("pegs", "cut1"),
+                    repair_after("fix", "pegs")
+                ]),
+            );
+            let ids = ai.core.submit_chain(owner, offer, plan, &splitter).unwrap();
+            let _job = start_run(&splitter, &ai, &ids[0].1);
+            if how == "catalog_reset" {
+                splitter.catalog_changed();
+            } else {
+                *lock(&ai.core.offered) = Some(Offer {
+                    file_id: 2,
+                    ..offer
+                });
+            }
+            let result = cut_result(&splitter, &ai, owner, &dir.0.join("cut"));
+            let _ = ai
+                .core
+                .proposals
+                .finish_with(&ids[0].1, Ok(result), |step, result| {
+                    ai.core.activate_step(owner, step, result, &splitter)
+                });
+            let rows = states(&ai);
+            assert_eq!(rows[1], ("rejected", Some("model_changed")), "{how}");
+            assert_eq!(rows[2], ("rejected", Some("predecessor_rejected")), "{how}");
+            // Nothing of the old chain is offered for approval on the new model.
+            assert!(
+                ai.core
+                    .proposals
+                    .list()
+                    .iter()
+                    .all(|p| p.state != ProposalState::Pending),
+                "{how}"
+            );
+        }
+    }
+
+    #[test]
+    fn revoking_access_mid_chain_removes_every_step_and_nothing_activates_later() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let dir = Scratch::new("chain-revoke");
+        let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
+        let plan = chain_plan(
+            &model,
+            json!([cut_step("cut1"), pegs_after("pegs", "cut1")]),
+        );
+        let ids = ai.core.submit_chain(owner, offer, plan, &splitter).unwrap();
+        let job = start_run(&splitter, &ai, &ids[0].1);
+        splitter_session::revoke_bridge(
+            &ai.core.gate,
+            &ai.core.handles,
+            &splitter.jobs,
+            &ai.core.proposals,
+        );
+        assert!(job.token().is_cancelled());
+        assert!(
+            ai.core.proposals.is_empty(),
+            "running, pending and waiting steps are gone"
+        );
+        let result = cut_result(&splitter, &ai, owner, &dir.0.join("cut"));
+        let mut activated = false;
+        let refused = ai
+            .core
+            .proposals
+            .finish_with(&ids[0].1, Ok(result), |step, result| {
+                activated = true;
+                ai.core.activate_step(owner, step, result, &splitter)
+            });
+        assert!(refused.is_err());
+        assert!(!activated, "nothing runs or activates after the revoke");
+        assert!(ai.core.proposals.is_empty());
     }
 }

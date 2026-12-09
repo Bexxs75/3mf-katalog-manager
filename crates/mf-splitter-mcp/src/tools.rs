@@ -17,6 +17,8 @@ pub fn propose_tool(kind: StepKind) -> &'static str {
         StepKind::Connectors => "propose_connectors",
         StepKind::Repair => "propose_repair",
         StepKind::ColorSplit => "propose_color_split",
+        StepKind::Paint => "propose_paint",
+        StepKind::Simplify => "propose_simplify",
     }
 }
 
@@ -94,6 +96,17 @@ proposal handle."
 parts. Exactly one step with op \"color_split\". Checked strictly (for example the key play must \
 be smaller than the key depth), then it waits for the user's approval in the app. Returns a \
 proposal handle."
+        }
+        StepKind::Paint => {
+            "Propose painting the model by replaying strokes: a height range, a bucket fill \
+or a smart fill from a seed point and its surface normal (no brush paths). Exactly one step with \
+op \"paint\". Checked strictly, then it waits for the user's approval in the app. Returns a \
+proposal handle."
+        }
+        StepKind::Simplify => {
+            "Propose reducing the triangle count of the model (share of triangles kept, \
+optional surface error limit). Exactly one step with op \"simplify\". Checked strictly, then it \
+waits for the user's approval in the app. Returns a proposal handle."
         }
     }
 }
@@ -204,6 +217,8 @@ mod tests {
                 "propose_connectors",
                 "propose_repair",
                 "propose_color_split",
+                "propose_paint",
+                "propose_simplify",
                 "get_proposal_status",
                 "cancel_proposal"
             ]

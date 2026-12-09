@@ -230,7 +230,7 @@ fn without_the_app_tools_say_so_and_the_list_still_works() {
         &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
     )
     .unwrap();
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 11);
     let a = handle_message(
         &mut upstream,
         &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",

@@ -519,6 +519,19 @@ impl PlanStep {
             | Self::Simplify { id, .. } => id.as_ref(),
         }
     }
+    /// Takes this step out of its chain: it no longer waits for another (the catalog does that
+    /// once the step it waited for is done, and completes what that step left open).
+    pub fn clear_after(&mut self) {
+        match self {
+            Self::Cut { after, .. }
+            | Self::Fit { after, .. }
+            | Self::Connectors { after, .. }
+            | Self::Repair { after, .. }
+            | Self::ColorSplit { after, .. }
+            | Self::Paint { after, .. }
+            | Self::Simplify { after, .. } => *after = None,
+        }
+    }
     /// The step of the chain this one waits for, if any.
     pub fn after(&self) -> Option<&StepId> {
         match self {

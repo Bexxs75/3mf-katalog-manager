@@ -10,6 +10,12 @@
 //!   proposal of the connection that is not finished: pending and approved ones go away, the jobs
 //!   of running ones are returned to be cancelled. A finished result stays for the user (it was
 //!   approved in the app and only the app can save or discard it), but no AI can reach it any more.
+//! * A chain ([`ProposalBook::submit_chain`]) is a row of proposals in which a later one waits for
+//!   an earlier one ([`ProposalState::Waiting`]): the user approves every step on its own, and a
+//!   waiting step is offered to the user only when its predecessor is done and
+//!   [`ProposalBook::finish_with`] checked it against the result ([`ActivationError`] otherwise).
+//!   A rejected, failed or withdrawn step discards all steps that depend on it, so nothing waits
+//!   for ever; steps already done stay.
 //! * [`ProposalBook::start`] and [`ProposalBook::finish`] check the gate again: an approved
 //!   proposal does not start, and a result is not published, once the connection's access ended.
 //!
@@ -24,6 +30,8 @@ use std::sync::Mutex;
 /// Where a proposal stands. The status an AI may read; it names no value of the proposal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProposalState {
+    /// A step of a chain that waits for its predecessor to be done; not shown for approval yet.
+    Waiting,
     /// Waiting for the user in the app.
     Pending,
     /// The user approved it; the run is about to start.
@@ -33,13 +41,14 @@ pub enum ProposalState {
     Done,
     /// The run failed or was refused right before it started (approval no longer valid).
     Failed,
-    /// The user rejected it in the app.
+    /// The user rejected it in the app, or the step it depended on did not come about.
     Rejected,
 }
 
 impl ProposalState {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Waiting => "waiting",
             Self::Pending => "pending",
             Self::Approved => "approved",
             Self::Running => "running",
@@ -86,9 +95,23 @@ impl Default for ProposalLimits {
     }
 }
 
+/// One step of a chain handed to [`ProposalBook::submit_chain`].
+pub struct ChainEntry<P> {
+    pub data: P,
+    /// Index (in the same chain) of the earlier entry this one waits for.
+    pub after: Option<usize>,
+}
+
+/// A waiting step that cannot be offered once its predecessor is done; the reason is a machine
+/// name, never a value of the proposal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActivationError(pub &'static str);
+
 struct Entry<P, R> {
     owner: Owner,
     state: ProposalState,
+    /// The step of the same chain this one waits for (or waited for).
+    after: Option<String>,
     /// Order of submission, for the list in the app.
     serial: u64,
     data: P,
@@ -118,6 +141,8 @@ pub struct ProposalView<P> {
     pub state: ProposalState,
     pub data: P,
     pub failure: Option<&'static str>,
+    /// The id of the step this one comes after, in a chain.
+    pub after: Option<String>,
     /// The connection that sent it is still live.
     pub connected: bool,
 }
@@ -125,7 +150,10 @@ pub struct ProposalView<P> {
 fn is_open(state: ProposalState) -> bool {
     matches!(
         state,
-        ProposalState::Pending | ProposalState::Approved | ProposalState::Running
+        ProposalState::Waiting
+            | ProposalState::Pending
+            | ProposalState::Approved
+            | ProposalState::Running
     )
 }
 
@@ -143,7 +171,30 @@ impl<P: Clone, R> ProposalBook<P, R> {
 
     /// A new pending proposal of `owner`; returns its id (an opaque token).
     pub fn submit(&self, owner: Owner, data: P) -> Result<String, ProposalError> {
-        let id = random_token().map_err(|_| ProposalError::NoRandomness)?;
+        let mut ids = self.submit_chain(owner, vec![ChainEntry { data, after: None }])?;
+        ids.pop().ok_or(ProposalError::Unknown)
+    }
+
+    /// A chain of proposals of `owner`, all or none; returns their ids in order. An entry without
+    /// `after` is pending; one with `after` waits for that earlier entry. Every waiting step
+    /// counts as open, like a pending one.
+    pub fn submit_chain(
+        &self,
+        owner: Owner,
+        entries: Vec<ChainEntry<P>>,
+    ) -> Result<Vec<String>, ProposalError> {
+        let valid = !entries.is_empty()
+            && entries
+                .iter()
+                .enumerate()
+                .all(|(n, e)| e.after.is_none_or(|a| a < n));
+        if !valid {
+            return Err(ProposalError::Unknown);
+        }
+        let ids = entries
+            .iter()
+            .map(|_| random_token().map_err(|_| ProposalError::NoRandomness))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut book = lock(&self.inner);
         // Asked under the book's lock: a revoke closes the gate before it clears the book.
         self.gate.check(owner)?;
@@ -152,33 +203,41 @@ impl<P: Clone, R> ProposalBook<P, R> {
             .values()
             .filter(|e| e.owner == owner && is_open(e.state))
             .count();
-        if open >= self.limits.per_owner {
+        if open + entries.len() > self.limits.per_owner {
             return Err(ProposalError::Full);
         }
-        if book.entries.len() >= self.limits.total {
+        if book.entries.len() + entries.len() > self.limits.total {
             // Make room from rejected and failed entries only; results wait for the user.
             book.entries
                 .retain(|_, e| !matches!(e.state, ProposalState::Rejected | ProposalState::Failed));
-            if book.entries.len() >= self.limits.total {
+            if book.entries.len() + entries.len() > self.limits.total {
                 return Err(ProposalError::Full);
             }
         }
-        book.next += 1;
-        let serial = book.next;
-        book.entries.insert(
-            id.clone(),
-            Entry {
-                owner,
-                state: ProposalState::Pending,
-                serial,
-                data,
-                job: None,
-                result: None,
-                failure: None,
-                cancelled: false,
-            },
-        );
-        Ok(id)
+        for (n, entry) in entries.into_iter().enumerate() {
+            book.next += 1;
+            let serial = book.next;
+            let after = entry.after.map(|a| ids[a].clone());
+            book.entries.insert(
+                ids[n].clone(),
+                Entry {
+                    owner,
+                    state: if after.is_some() {
+                        ProposalState::Waiting
+                    } else {
+                        ProposalState::Pending
+                    },
+                    after,
+                    serial,
+                    data: entry.data,
+                    job: None,
+                    result: None,
+                    failure: None,
+                    cancelled: false,
+                },
+            );
+        }
+        Ok(ids)
     }
 
     /// The state of `owner`'s own proposal `id`, while the owner's access lasts.
@@ -220,8 +279,9 @@ impl<P: Clone, R> ProposalBook<P, R> {
             .filter(|e| e.owner == owner)
             .ok_or(ProposalError::Unknown)?;
         match entry.state {
-            ProposalState::Pending | ProposalState::Approved => {
+            ProposalState::Waiting | ProposalState::Pending | ProposalState::Approved => {
                 book.entries.remove(id);
+                remove_waiting_successors(&mut book, id);
                 Ok(None)
             }
             ProposalState::Running => Ok(entry.job),
@@ -242,14 +302,16 @@ impl<P: Clone, R> ProposalBook<P, R> {
         Ok((entry.owner, entry.data.clone()))
     }
 
-    /// The user rejected `id` in the app (pending only).
+    /// The user rejected `id` in the app (a pending or waiting step). Every step that depends on
+    /// it is rejected with it.
     pub fn reject(&self, id: &str) -> Result<(), ProposalError> {
         let mut book = lock(&self.inner);
         let entry = book.entries.get_mut(id).ok_or(ProposalError::Unknown)?;
-        if entry.state != ProposalState::Pending {
+        if !matches!(entry.state, ProposalState::Pending | ProposalState::Waiting) {
             return Err(ProposalError::WrongState);
         }
         entry.state = ProposalState::Rejected;
+        reject_successors(&mut book, id, "predecessor_rejected");
         Ok(())
     }
 
@@ -289,10 +351,25 @@ impl<P: Clone, R> ProposalBook<P, R> {
 
     /// The run of `id` ended. A result is published only while the owner's access lasts;
     /// otherwise it is handed back (for the caller to throw away) and the proposal is dropped.
+    /// Steps that wait for `id` are handled as in [`Self::finish_with`], with nothing to check.
     pub fn finish(
         &self,
         id: &str,
         outcome: Result<R, &'static str>,
+    ) -> Result<(), FinishRefused<R>> {
+        self.finish_with(id, outcome, |_, _| Ok(()))
+    }
+
+    /// Like [`Self::finish`], and the steps that waited for `id` are offered next: for a result,
+    /// `activate` checks each direct successor against it (and may complete its data, for example
+    /// with what the result left behind); when it refuses, that step is rejected with its reason.
+    /// For a failed run, or a refused one, the successors are rejected or dropped. `activate` runs
+    /// under the book's lock, so it must be quick and must not call back into the book.
+    pub fn finish_with(
+        &self,
+        id: &str,
+        outcome: Result<R, &'static str>,
+        mut activate: impl FnMut(&mut P, &R) -> Result<(), ActivationError>,
     ) -> Result<(), FinishRefused<R>> {
         let mut book = lock(&self.inner);
         let Some(entry) = book.entries.get_mut(id) else {
@@ -306,6 +383,7 @@ impl<P: Clone, R> ProposalBook<P, R> {
         }
         if !self.gate.allows(entry.owner) {
             book.entries.remove(id);
+            remove_waiting_successors(&mut book, id);
             return Err(FinishRefused(outcome.ok()));
         }
         entry.job = None;
@@ -313,10 +391,33 @@ impl<P: Clone, R> ProposalBook<P, R> {
             Ok(result) => {
                 entry.state = ProposalState::Done;
                 entry.result = Some(result);
+                let next: Vec<String> = successors(&book, id);
+                for next_id in next {
+                    let Some(mut step) = book.entries.remove(&next_id) else {
+                        continue;
+                    };
+                    let verdict = match book.entries.get(id).and_then(|e| e.result.as_ref()) {
+                        Some(result) => activate(&mut step.data, result),
+                        None => Err(ActivationError("predecessor_gone")),
+                    };
+                    match verdict {
+                        Ok(()) => step.state = ProposalState::Pending,
+                        Err(ActivationError(reason)) => {
+                            step.state = ProposalState::Rejected;
+                            step.failure = Some(reason);
+                        }
+                    }
+                    let rejected = step.state == ProposalState::Rejected;
+                    book.entries.insert(next_id.clone(), step);
+                    if rejected {
+                        reject_successors(&mut book, &next_id, "predecessor_rejected");
+                    }
+                }
             }
             Err(reason) => {
                 entry.state = ProposalState::Failed;
                 entry.failure = Some(reason);
+                reject_successors(&mut book, id, "predecessor_failed");
             }
         }
         Ok(())
@@ -356,6 +457,7 @@ impl<P: Clone, R> ProposalBook<P, R> {
                         state: e.state,
                         data: e.data.clone(),
                         failure: e.failure,
+                        after: e.after.clone(),
                         connected: self.gate.allows(e.owner),
                     },
                 )
@@ -406,6 +508,40 @@ impl<P: Clone, R> ProposalBook<P, R> {
             .values()
             .filter(|e| is_open(e.state))
             .count()
+    }
+}
+
+/// The waiting steps that come directly after `id`.
+fn successors<P, R>(book: &Book<P, R>, id: &str) -> Vec<String> {
+    book.entries
+        .iter()
+        .filter(|(_, e)| e.state == ProposalState::Waiting && e.after.as_deref() == Some(id))
+        .map(|(next, _)| next.clone())
+        .collect()
+}
+
+/// Rejects every waiting step that depends, directly or not, on `id`.
+fn reject_successors<P, R>(book: &mut Book<P, R>, id: &str, reason: &'static str) {
+    let mut open = vec![id.to_string()];
+    while let Some(current) = open.pop() {
+        for next in successors(book, &current) {
+            if let Some(entry) = book.entries.get_mut(&next) {
+                entry.state = ProposalState::Rejected;
+                entry.failure = Some(reason);
+            }
+            open.push(next);
+        }
+    }
+}
+
+/// Drops every waiting step that depends, directly or not, on `id` (which is gone itself).
+fn remove_waiting_successors<P, R>(book: &mut Book<P, R>, id: &str) {
+    let mut open = vec![id.to_string()];
+    while let Some(current) = open.pop() {
+        for next in successors(book, &current) {
+            book.entries.remove(&next);
+            open.push(next);
+        }
     }
 }
 
@@ -580,5 +716,212 @@ mod tests {
         book.reject(&second).unwrap();
         assert_eq!(book.open_count(), 2);
         book.submit(b, 6).unwrap();
+    }
+
+    /// A chain of `n` steps, each after the one before; the ids in order.
+    fn chain(book: &ProposalBook<u32, String>, owner: Owner, n: u32) -> Vec<String> {
+        let entries = (0..n)
+            .map(|i| ChainEntry {
+                data: i,
+                after: i.checked_sub(1).map(|p| p as usize),
+            })
+            .collect();
+        book.submit_chain(owner, entries).unwrap()
+    }
+
+    fn run(book: &ProposalBook<u32, String>, gate: &AccessGate, owner: Owner, id: &str) {
+        let jobs = JobRegistry::new(gate.clone());
+        book.approve(id).unwrap();
+        let job = jobs.begin(owner).unwrap();
+        book.start(id, job.id()).unwrap();
+    }
+
+    #[test]
+    fn approving_a_step_activates_only_its_direct_successor_after_done() {
+        let (book, gate, a, _) = book();
+        let ids = chain(&book, a, 3);
+        assert_eq!(book.status(a, &ids[0]), Ok(ProposalState::Pending));
+        assert_eq!(book.status(a, &ids[1]), Ok(ProposalState::Waiting));
+        assert_eq!(book.status(a, &ids[2]), Ok(ProposalState::Waiting));
+        // A waiting step cannot be approved, whatever the user clicks.
+        assert_eq!(book.approve(&ids[1]), Err(ProposalError::WrongState));
+        run(&book, &gate, a, &ids[0]);
+        // Approved and running is not done: the successor still waits.
+        assert_eq!(book.status(a, &ids[1]), Ok(ProposalState::Waiting));
+        let mut seen = Vec::new();
+        book.finish_with(&ids[0], Ok("r0".to_string()), |data, result| {
+            seen.push((*data, result.clone()));
+            *data += 100;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            seen,
+            vec![(1, "r0".to_string())],
+            "only the direct successor"
+        );
+        assert_eq!(book.status(a, &ids[1]), Ok(ProposalState::Pending));
+        assert_eq!(book.status(a, &ids[2]), Ok(ProposalState::Waiting));
+        assert_eq!(
+            book.approve(&ids[1]),
+            Ok((a, 101)),
+            "the activation changed its data"
+        );
+        run_started(&book, &gate, a, &ids[1]);
+        book.finish_with(&ids[1], Ok("r1".into()), |_, result| {
+            assert_eq!(result, "r1");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(book.status(a, &ids[2]), Ok(ProposalState::Pending));
+    }
+
+    /// `approve` was already called by the test: only the start remains.
+    fn run_started(book: &ProposalBook<u32, String>, gate: &AccessGate, owner: Owner, id: &str) {
+        let jobs = JobRegistry::new(gate.clone());
+        let job = jobs.begin(owner).unwrap();
+        book.start(id, job.id()).unwrap();
+    }
+
+    #[test]
+    fn rejecting_middle_step_discards_successors_but_keeps_done_predecessors() {
+        let (book, gate, a, _) = book();
+        let ids = chain(&book, a, 4);
+        run(&book, &gate, a, &ids[0]);
+        book.finish(&ids[0], Ok("first".into())).unwrap();
+        assert_eq!(book.status(a, &ids[1]), Ok(ProposalState::Pending));
+        book.reject(&ids[1]).unwrap();
+        assert_eq!(book.status(a, &ids[0]), Ok(ProposalState::Done));
+        assert_eq!(book.status(a, &ids[1]), Ok(ProposalState::Rejected));
+        for later in &ids[2..] {
+            assert_eq!(book.status(a, later), Ok(ProposalState::Rejected));
+        }
+        let rows = book.list();
+        assert!(rows[2..]
+            .iter()
+            .all(|r| r.failure == Some("predecessor_rejected")));
+        assert!(
+            rows.iter().all(|r| r.state != ProposalState::Waiting),
+            "no step is left waiting for ever"
+        );
+        assert_eq!(
+            book.with_result(a, &ids[0], |r| r.clone()),
+            Ok(Some("first".to_string())),
+            "the finished predecessor keeps its result"
+        );
+        // Nothing of the discarded steps can still be approved.
+        assert_eq!(book.approve(&ids[2]), Err(ProposalError::WrongState));
+    }
+
+    #[test]
+    fn a_failed_middle_step_discards_its_successors() {
+        let (book, gate, a, _) = book();
+        let ids = chain(&book, a, 3);
+        run(&book, &gate, a, &ids[0]);
+        book.finish(&ids[0], Ok("first".into())).unwrap();
+        run(&book, &gate, a, &ids[1]);
+        book.finish(&ids[1], Err("run_failed")).unwrap();
+        assert_eq!(book.status(a, &ids[0]), Ok(ProposalState::Done));
+        assert_eq!(book.status(a, &ids[1]), Ok(ProposalState::Failed));
+        assert_eq!(book.status(a, &ids[2]), Ok(ProposalState::Rejected));
+        assert_eq!(book.list()[2].failure, Some("predecessor_failed"));
+    }
+
+    #[test]
+    fn a_withdrawn_or_cancelled_predecessor_takes_its_waiting_successors_along() {
+        let (book, gate, a, _) = book();
+        let ids = chain(&book, a, 3);
+        assert_eq!(book.withdraw(a, &ids[0]), Ok(None));
+        assert!(book.is_empty(), "no orphan keeps waiting");
+        // The window cancels an approved step before it starts: the run ends as failed.
+        let ids = chain(&book, a, 2);
+        book.approve(&ids[0]).unwrap();
+        assert_eq!(book.cancel_for_app(&ids[0]), Ok(None));
+        let _ = &gate;
+        book.finish(&ids[0], Err("cancelled")).unwrap();
+        assert_eq!(book.status(a, &ids[1]), Ok(ProposalState::Rejected));
+    }
+
+    #[test]
+    fn revoke_owner_removes_waiting_and_pending_steps() {
+        let (book, gate, a, b) = book();
+        let mine = chain(&book, a, 3);
+        let other = chain(&book, b, 2);
+        run(&book, &gate, a, &mine[0]);
+        let jobs = book.revoke_owner(a);
+        assert_eq!(jobs.len(), 1, "the running predecessor's job is returned");
+        gate.end(a);
+        // Nothing of the connection is left, and nothing runs or activates afterwards.
+        assert_eq!(book.len(), 2);
+        assert_eq!(book.status(b, &other[1]), Ok(ProposalState::Waiting));
+        let mut activated = false;
+        let refused = book.finish_with(&mine[0], Ok("late".into()), |_, _| {
+            activated = true;
+            Ok(())
+        });
+        assert_eq!(refused.unwrap_err().0.as_deref(), Some("late"));
+        assert!(!activated);
+        assert_eq!(book.approve(&mine[1]), Err(ProposalError::Unknown));
+    }
+
+    #[test]
+    fn a_revoke_between_run_and_finish_leaves_no_waiting_successor() {
+        let (book, gate, a, _) = book();
+        let ids = chain(&book, a, 3);
+        run(&book, &gate, a, &ids[0]);
+        // The gate closes (access switched off) before the book is cleared.
+        gate.close();
+        assert!(book.finish(&ids[0], Ok("late".into())).is_err());
+        assert!(book.is_empty(), "the result is dropped with its successors");
+    }
+
+    #[test]
+    fn failed_activation_rejects_successor_with_reason() {
+        let (book, gate, a, _) = book();
+        let ids = chain(&book, a, 3);
+        run(&book, &gate, a, &ids[0]);
+        book.finish_with(&ids[0], Ok("first".into()), |_, _| {
+            Err(ActivationError("plan_stale"))
+        })
+        .unwrap();
+        assert_eq!(book.status(a, &ids[0]), Ok(ProposalState::Done));
+        assert_eq!(book.status(a, &ids[1]), Ok(ProposalState::Rejected));
+        assert_eq!(book.status(a, &ids[2]), Ok(ProposalState::Rejected));
+        let rows = book.list();
+        assert_eq!(rows[1].failure, Some("plan_stale"));
+        assert_eq!(rows[2].failure, Some("predecessor_rejected"));
+    }
+
+    #[test]
+    fn a_chain_is_submitted_whole_or_not_at_all() {
+        let (book, _gate, a, _) = book();
+        let bad = vec![
+            ChainEntry {
+                data: 0,
+                after: None,
+            },
+            ChainEntry {
+                data: 1,
+                after: Some(1),
+            },
+        ];
+        assert!(
+            book.submit_chain(a, bad).is_err(),
+            "after must name an earlier entry"
+        );
+        assert!(book.is_empty());
+        assert!(book.submit_chain(a, Vec::new()).is_err());
+        for _ in 0..2 {
+            chain(&book, a, 4);
+        }
+        // Eight open steps (waiting ones count): a ninth does not fit, a chain does not squeeze in.
+        assert_eq!(book.open_count(), 8);
+        assert_eq!(book.submit(a, 9), Err(ProposalError::Full));
+        let entries = vec![ChainEntry {
+            data: 1,
+            after: None,
+        }];
+        assert_eq!(book.submit_chain(a, entries), Err(ProposalError::Full));
+        assert_eq!(book.len(), 8);
     }
 }

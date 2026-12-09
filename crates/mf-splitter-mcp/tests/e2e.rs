@@ -178,7 +178,7 @@ fn an_mcp_session_reaches_the_app_side_over_the_real_channel() {
         answers[0]["result"]["serverInfo"]["name"],
         json!("mf-splitter-mcp")
     );
-    assert_eq!(answers[1]["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(answers[1]["result"]["tools"].as_array().unwrap().len(), 11);
     let call = &answers[2]["result"];
     assert_eq!(call["isError"], json!(false), "{call}");
     let body: Value = serde_json::from_str(call["content"][0]["text"].as_str().unwrap()).unwrap();
@@ -201,7 +201,7 @@ fn an_mcp_session_reaches_the_app_side_over_the_real_channel() {
     bridge.stop();
     // App gone: the list still works, a call says the app is not running.
     let after = exchange(&bridge_dir, &session());
-    assert_eq!(after[1]["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(after[1]["result"]["tools"].as_array().unwrap().len(), 11);
     assert_eq!(after[2]["result"]["isError"], json!(true));
     assert!(after[2]["result"]["content"][0]["text"]
         .as_str()

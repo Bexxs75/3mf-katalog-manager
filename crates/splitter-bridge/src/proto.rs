@@ -52,16 +52,25 @@ pub enum StepKind {
     Connectors,
     Repair,
     ColorSplit,
+    Paint,
+    Simplify,
 }
 
 impl StepKind {
-    pub const ALL: [StepKind; 5] = [
+    pub const ALL: [StepKind; 7] = [
         Self::Cut,
         Self::Fit,
         Self::Connectors,
         Self::Repair,
         Self::ColorSplit,
+        Self::Paint,
+        Self::Simplify,
     ];
+
+    /// The kind of the plan step with this `op` tag.
+    pub fn of_op(op: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.op() == op)
+    }
 
     /// The `op` tag of the plan step (`splitter-plan`).
     pub fn op(self) -> &'static str {
@@ -71,6 +80,8 @@ impl StepKind {
             Self::Connectors => "connectors",
             Self::Repair => "repair",
             Self::ColorSplit => "color_split",
+            Self::Paint => "paint",
+            Self::Simplify => "simplify",
         }
     }
 }

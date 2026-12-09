@@ -1522,3 +1522,14 @@ fn chain_schema_holds_the_chain_rules() {
     // What the schema takes, the types read and the check accepts.
     assert!(validate_chain(parse(ok).unwrap(), &context()).is_ok());
 }
+
+#[test]
+fn clear_after_takes_a_step_out_of_its_chain() {
+    let plan = base(json!([cut_step("cut1"), connectors_after("pegs", "cut1")]));
+    let chain = validate_chain(parse(plan).unwrap(), &context()).unwrap();
+    let mut step = chain.steps[1].step.clone();
+    assert!(step.after().is_some());
+    step.clear_after();
+    assert!(step.after().is_none());
+    assert_eq!(step.id().map(StepId::as_str), Some("pegs"));
+}

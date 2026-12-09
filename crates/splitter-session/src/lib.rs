@@ -51,7 +51,8 @@ pub use handles::{
 };
 pub use jobs::{CancelToken, JobDir, JobGuard, JobId, JobRefused, JobRegistry, Owner};
 pub use proposals::{
-    FinishRefused, ProposalBook, ProposalError, ProposalLimits, ProposalState, ProposalView,
+    ActivationError, ChainEntry, FinishRefused, ProposalBook, ProposalError, ProposalLimits,
+    ProposalState, ProposalView,
 };
 pub use resolver::{ApprovedResolver, HandleTarget, ResolveError};
 pub use store::{Discard, PinKind, Reservation, SessionPin, SessionStore, StoreError, StoreLimits};
