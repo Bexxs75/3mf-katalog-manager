@@ -9,6 +9,7 @@ import { useNumberFormat } from './useFormat';
 import type { TextKey } from './useSplitOperation';
 import { PART_DENSITY } from './ColorSplitPanel';
 import type { KeepParts } from './PlaneCutPanel';
+import { SavedPartsList } from './SavedPartsList';
 
 /** Parts ticked after a cut: all, or only the ones on side A / B of the first plane. */
 export function initialSelection(parts: SplitPart[], keep: KeepParts): Set<number> {
@@ -29,10 +30,12 @@ interface Props {
   error: ReactNode;
   /** After saving to the catalog: show the new models there. */
   onShowInCatalog?: (fileIds: string[]) => void;
+  /** Open catalog files together in the slicer; without it (web) the slicer section is left out. */
+  onOpenInSlicer?: (fileIds: string[]) => void;
 }
 
 /** The result of a cut; it takes the place of the tool tabs until the user goes back. */
-export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onChosen, saving, saved, error, onShowInCatalog }: Props) {
+export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onChosen, saving, saved, error, onShowInCatalog, onOpenInSlicer }: Props) {
   const t = useT();
   const count = useFormatCount();
   const num = useNumberFormat();
@@ -153,6 +156,14 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
         {saved && !saving && saved.fileIds.length > 0 && onShowInCatalog && <button type="button" className={`mt-2 ${catalogActionButton}`} onClick={() => onShowInCatalog(saved.fileIds)}>{t('splitShowInCatalog')}</button>}
         {error && !saving && <p role="alert" className="m-0 text-[var(--crit)]">{error}</p>}
       </div>
+      {onOpenInSlicer && (saved?.fileIds.length
+        ? <SavedPartsList parts={saved.fileIds.map((fileId, index) => ({ id: fileId, label: saved.fileNames.length === saved.fileIds.length ? saved.fileNames[index] : t('splitSimplePart').replace('{0}', String(index + 1)) }))}
+          onOpen={onOpenInSlicer} />
+        // Not in the catalog yet (or only exported to a folder): nothing to open. Saving stays the user's own step.
+        : <div className="space-y-1">
+          <button type="button" disabled aria-describedby={`${id}-needs-save`} className={catalogActionButton}>{t('splitOpenAllInSlicer')}</button>
+          <p id={`${id}-needs-save`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitOpenNeedsSave')}</p>
+        </div>)}
     </section>
   );
 }

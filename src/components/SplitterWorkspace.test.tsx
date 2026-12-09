@@ -47,8 +47,8 @@ const result: splitter.SplitResult = {
   ],
 };
 
-function open() {
-  const props = { onChangeModel: vi.fn(), onSaved: vi.fn(), onShowInCatalog: vi.fn() };
+function open(extra: { onOpenInSlicer?: (fileIds: string[]) => void } = {}) {
+  const props = { onChangeModel: vi.fn(), onSaved: vi.fn(), onShowInCatalog: vi.fn(), ...extra };
   render(<LanguageProvider><SplitterWorkspace fileId="7" modelName="Turm.3mf" {...props} /></LanguageProvider>);
   return props;
 }
@@ -313,6 +313,26 @@ describe('SplitterWorkspace', () => {
     expect(splitter.saveSplitToCatalog).toHaveBeenCalledWith('s1', [0, 1], '3mf', expect.anything());
     expect(vi.mocked(splitter.planSplitSave).mock.calls.every(call => call[2] === '3mf')).toBe(true);
     expect(screen.getByRole('radio', { name: 'STL' })).toBeChecked();
+  });
+
+  it('opens the saved parts together in the slicer, only after they are in the catalog', async () => {
+    vi.mocked(splitter.cutPlane).mockResolvedValue(result);
+    vi.mocked(splitter.saveSplitToCatalog).mockResolvedValue({ folder: '/k', fileNames: ['Turm_Teil01.3mf', 'Turm_Teil02.3mf'], fileIds: ['9', '10'], bundleId: null, imported: null });
+    const onOpenInSlicer = vi.fn();
+    open({ onOpenInSlicer });
+    await screen.findByTestId('preview');
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    await screen.findByRole('heading', { name: formatCount(de.splitResultTitle, 2) });
+    // Not saved yet: nothing to open, and the panel says why. Saving stays the user's step.
+    expect(screen.getByRole('button', { name: de.splitOpenAllInSlicer })).toBeDisabled();
+    expect(screen.getByText(de.splitOpenNeedsSave)).toBeInTheDocument();
+    expect(onOpenInSlicer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
+    await confirmSave(de.splitSaveConfirmCatalog);
+    fireEvent.click(await screen.findByRole('option', { name: /Turm_Teil01/ }));
+    fireEvent.click(screen.getByRole('option', { name: /Turm_Teil02/ }), { ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: de.openSelectionInSlicer }));
+    expect(onOpenInSlicer).toHaveBeenCalledWith(['9', '10']);
   });
 
   it('names the engine reason of a failed cut and offers to try again', async () => {

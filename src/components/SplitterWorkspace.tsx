@@ -90,6 +90,8 @@ interface Props {
   onGuardChange?: (state: SplitterGuardState) => void;
   /** After saving to the catalog: show the new models there. */
   onShowInCatalog?: (fileIds: string[]) => void;
+  /** Opens saved parts together in the slicer. */
+  onOpenInSlicer?: (fileIds: string[]) => void;
   /** Nozzle and layer height of the model's project, for the starting values of the colour layer. */
   printProfile?: PrintProfile;
 }
@@ -111,7 +113,7 @@ function saveLabels(result: SplitOutput, indices: number[]): string[] | undefine
   return labels.every(Boolean) ? labels : undefined;
 }
 
-export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel, onSaved, controlRef, onGuardChange, onShowInCatalog, printProfile }: Props) {
+export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel, onSaved, controlRef, onGuardChange, onShowInCatalog, onOpenInSlicer, printProfile }: Props) {
   const t = useT();
   const num = useNumberFormat();
   const id = useId();
@@ -683,7 +685,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
           {phase.kind === 'result' && <div className="space-y-4 pt-3 border-t border-[var(--line)]">
             <SplitResultPanel onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
-              saving={saving} saved={saved} error={saveError && !saveDialog ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} />
+              saving={saving} saved={saved} error={saveError && !saveDialog ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} onOpenInSlicer={onOpenInSlicer} />
             <label className="block text-small">{t('splitSpread')} · <span className="tabular-nums">{resultSpread} mm</span>
               <input type="range" min={0} max={box ? Math.max(...sizeOf(box)) : 100} step={0.1} value={resultSpread} onChange={e => setResultSpread(Number(e.target.value))} className="block w-full accent-[var(--accent)]" />
             </label>

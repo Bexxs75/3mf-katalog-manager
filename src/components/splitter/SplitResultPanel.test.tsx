@@ -8,6 +8,7 @@ import { en } from '../../i18n/en';
 import { fr } from '../../i18n/fr';
 import { es } from '../../i18n/es';
 import { colorSplitResult } from './ColorSplitPanel';
+import type { SavedParts } from '../../lib/api/splitter';
 
 it('shows the no-clearance fallback warning from the engine and keeps its output selectable', () => {
   const result = colorSplitResult({ sessionId: 's', files: ['part-01.3mf'], result: {
@@ -158,4 +159,47 @@ it('shows physical rib count and per-island rejection reasons', () => {
     expect(language.splitRibsResult).toContain('{placed}');
     expect(language.splitRibConflict.length).toBeGreaterThan(20);
   }
+});
+
+const saved = (patch: Partial<SavedParts> = {}): SavedParts => ({ folder: '/k', fileNames: ['Haus_Teil01.3mf', 'Haus_Teil02.3mf'], fileIds: ['11', '12'], bundleId: null, imported: null, ...patch });
+const slicerPanel = (props: { saved: SavedParts | null; onOpenInSlicer?: (ids: string[]) => void }) => show(
+  <SplitResultPanel headingRef={createRef()} result={{ sessionId: 's', files: ['a.3mf', 'b.3mf'], connectorParts: [] }} chosen={new Set([0, 1])}
+    onChosen={vi.fn()} saving={null} error={null} {...props} />);
+
+it('lists the saved parts for the slicer once they are in the catalog, and opens them by catalog id', () => {
+  const onOpenInSlicer = vi.fn();
+  slicerPanel({ saved: saved(), onOpenInSlicer });
+  expect(screen.getByRole('listbox')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('option', { name: /Haus_Teil02\.3mf/ }));
+  fireEvent.click(screen.getByRole('button', { name: de.openSelectionInSlicer }));
+  expect(onOpenInSlicer).toHaveBeenCalledWith(['12']);
+  expect(screen.queryByText(de.splitOpenNeedsSave)).toBeNull();
+});
+
+it('falls back to numbered names when the saved names do not line up with the saved ids', () => {
+  slicerPanel({ saved: saved({ fileNames: ['x.3mf'] }), onOpenInSlicer: vi.fn() });
+  expect(screen.getByRole('option', { name: /Teil 1/ })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /Teil 2/ })).toBeInTheDocument();
+});
+
+it('keeps the slicer button disabled and says why while the parts are not saved to the catalog', () => {
+  const onOpenInSlicer = vi.fn();
+  slicerPanel({ saved: null, onOpenInSlicer });
+  const button = screen.getByRole('button', { name: de.splitOpenAllInSlicer });
+  expect(button).toBeDisabled();
+  expect(button).toHaveAccessibleDescription(de.splitOpenNeedsSave);
+  fireEvent.click(button);
+  expect(onOpenInSlicer).not.toHaveBeenCalled();
+});
+
+it('treats parts exported to a folder like unsaved ones: they are not in the catalog', () => {
+  slicerPanel({ saved: saved({ fileIds: [] }), onOpenInSlicer: vi.fn() });
+  expect(screen.getByRole('button', { name: de.splitOpenAllInSlicer })).toBeDisabled();
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('leaves the slicer section out when the caller cannot open slicers', () => {
+  slicerPanel({ saved: saved() });
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(screen.queryByText(de.splitOpenNeedsSave)).toBeNull();
 });
