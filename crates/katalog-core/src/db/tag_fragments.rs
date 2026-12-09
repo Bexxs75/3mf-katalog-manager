@@ -155,33 +155,42 @@ mod tests {
     }
 
     #[test]
-    fn repairs_5000_files_in_under_two_seconds() {
-        // Wall-clock limit: the best of three runs counts, so a busy machine (a shared CI runner)
-        // does not fail the test while a real slowdown still does.
-        let mut best = std::time::Duration::MAX;
-        for _ in 0..3 {
-            let mut conn = connect_in_memory().unwrap();
-            let tx = conn.transaction().unwrap();
-            for i in 0..5000 {
-                let id = test_insert_minimal_file(&tx, &format!("/tmp/{i}-Handyständer.3mf"), None)
-                    .unwrap();
-                for tag in ["handysta", "nder"] {
-                    add_tag_to_file(&tx, id, tag).unwrap();
-                }
-            }
-            tx.commit().unwrap();
-            let start = std::time::Instant::now();
-            assert_eq!(
-                cleanup_tag_fragments(&mut conn).unwrap(),
-                Some((5000, 10000, 5000))
-            );
-            best = best.min(start.elapsed());
-            if best < std::time::Duration::from_secs(2) {
-                break;
+    fn repairs_5000_files_with_linear_database_work() {
+        // Counted work instead of a wall clock (which fails on a busy machine): SQLite calls the
+        // progress handler once per 1000 virtual-machine steps, so the count is the same on every
+        // machine and grows with the work done. A repair that scans a table per file (quadratic)
+        // would need many times the bound below.
+        const FILES: i64 = 5000;
+        const STEPS_PER_CALL: i32 = 1000;
+        // Measured: 534 calls for 5000 files; the limit leaves room for
+        // small changes in the repair, not for a second pass over every file.
+        const LIMIT_CALLS: u64 = 1100;
+        let mut conn = connect_in_memory().unwrap();
+        let tx = conn.transaction().unwrap();
+        for i in 0..FILES {
+            let id =
+                test_insert_minimal_file(&tx, &format!("/tmp/{i}-Handyständer.3mf"), None).unwrap();
+            for tag in ["handysta", "nder"] {
+                add_tag_to_file(&tx, id, tag).unwrap();
             }
         }
-        eprintln!("5000-file cleanup (best run): {best:?}");
-        // Debug build on a shared CI runner next to other tests measures ~1 s; 2 s leaves room for that noise.
-        assert!(best < std::time::Duration::from_secs(2), "{best:?}");
+        tx.commit().unwrap();
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let counter = calls.clone();
+        conn.progress_handler(
+            STEPS_PER_CALL,
+            Some(move || {
+                counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                false
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            cleanup_tag_fragments(&mut conn).unwrap(),
+            Some((5000, 10000, 5000))
+        );
+        let calls = calls.load(std::sync::atomic::Ordering::Relaxed);
+        eprintln!("5000-file cleanup: {calls} progress calls of {STEPS_PER_CALL} steps");
+        assert!(calls <= LIMIT_CALLS, "{calls} progress calls, limit {LIMIT_CALLS}");
     }
 }
