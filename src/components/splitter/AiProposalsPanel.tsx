@@ -67,6 +67,13 @@ function stepRows(value: unknown, path: string[] = []): [string, string][] {
   return [[path.join(' › '), String(value)]];
 }
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+/** The filament colours a paint step sets (slot number and `#RRGGBB`), as far as they are well-formed. */
+const paintFilaments = (filaments: unknown): { filament: number; color: string }[] => (Array.isArray(filaments) ? filaments : [])
+  .filter((f): f is { filament: number; color: string } => !!f && typeof f === 'object' && Number.isInteger((f as { filament?: unknown }).filament)
+    && typeof (f as { color?: unknown }).color === 'string' && HEX_COLOR.test((f as { color: string }).color));
+
 /** The distinct modes of a paint step's strokes, in the order they first appear. */
 const paintModes = (strokes: unknown[]): string[] => [...new Set(strokes.map(stroke => (stroke && typeof stroke === 'object' ? String((stroke as { mode?: unknown }).mode) : '?')))];
 
@@ -101,6 +108,13 @@ function ProposalReview({ review, waiting = false }: { review: AiProposalReview;
     {review.steps.map((step, i) => step.op === 'paint' && Array.isArray(step.strokes) ? <p key={`paint-${i}`} className="m-0">{
       t('aiProposalPaintSummary').replace('{n}', String(step.strokes.length)).replace('{modes}', paintModes(step.strokes).map(m => paintModeTexts[m] ? t(paintModeTexts[m]) : m).join(', '))
     }</p> : null)}
+    {review.steps.map((step, i) => {
+      const colours = step.op === 'paint' ? paintFilaments(step.filaments) : [];
+      return colours.length ? <p key={`filaments-${i}`} className="m-0" data-testid="ai-paint-filaments">
+        {t('aiProposalPaintFilaments').replace('{list}', colours.map(c => `${c.filament}: ${c.color}`).join(', '))}
+        {colours.map(c => <span key={c.filament} aria-hidden className="ml-1 inline-block h-3 w-3 rounded-[2px] border border-[var(--line)] align-middle" style={{ backgroundColor: c.color }} />)}
+      </p> : null;
+    })}
     {/* A waiting connectors step has no result to lay out yet: its parts are not known before the cut ran. */}
     {!waiting && review.steps.some(s => s.op === 'connectors') && <p className="m-0">{review.runParts === null
       ? t('aiProposalRunGone') : t('aiProposalRunParts').replace('{n}', String(review.runParts))}</p>}

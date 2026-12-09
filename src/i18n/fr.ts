@@ -2911,6 +2911,7 @@ export const fr: Translations = {
   aiProposalWaitingFor: "Attend l’étape {n}. Tu pourras l’approuver quand cette étape sera terminée.",
   aiProposalStepNumber: "Étape {n}",
   aiProposalPaintSummary: "{n} traits, modes : {modes}",
+  aiProposalPaintFilaments: "Définit les couleurs des filaments : {list}",
   aiPaintModeHeightRange: "Plage de hauteur",
   aiPaintModeBucket: "Seau",
   aiPaintModeSmart: "Intelligent",

@@ -2953,6 +2953,7 @@ export interface Translations {
   aiProposalWaitingFor: string;
   aiProposalStepNumber: string;
   aiProposalPaintSummary: string;
+  aiProposalPaintFilaments: string;
   aiPaintModeHeightRange: string;
   aiPaintModeBucket: string;
   aiPaintModeSmart: string;

@@ -267,6 +267,16 @@ describe('AiProposalsPanel', () => {
     expect(boxes[1]).toHaveTextContent('keepPercent');
   });
 
+  it('paint_review_lists_overridden_filament_colours', async () => {
+    backend([proposal({ kind: 'paint', review: review({ steps: [{ op: 'paint', strokes: [{ mode: 'height_range', color: 1, zMinMm: 0, zMaxMm: 5 }],
+      filaments: [{ filament: 2, color: '#ff0000' }, { filament: 5, color: '#00ff00' }] }] }) }), proposal({ id: 'p2', kind: 'paint', review: review({ steps: [{ op: 'paint', strokes: [{ mode: 'height_range', color: 1, zMinMm: 0, zMaxMm: 5 }], filaments: [] }] }) })]);
+    open();
+    const lines = await screen.findAllByTestId('ai-paint-filaments');
+    // Only the proposal that sets colours has the line, and it is outside the scroll box of raw values.
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toHaveTextContent(de.aiProposalPaintFilaments.replace('{list}', '2: #ff0000, 5: #00ff00'));
+  });
+
   it('review_box_shows_no_ai_chosen_step_id', async () => {
     // Names the AI gave its chain steps are not values the app determined.
     backend([proposal({ review: review({ steps: [{ op: 'cut', id: 'geprueft_harmlos', after: 'vorher', cap: true }] }) })]);
@@ -282,7 +292,7 @@ describe('AiProposalsPanel', () => {
       for (const key of ['settingsSecAi', 'aiAccessConsent', 'aiAccessConnections', 'aiProposalPending', 'aiProposalApprove', 'aiProposalAiText', 'aiProposalKindColorSplit',
         'aiProposalAppChecked', 'aiProposalModel', 'aiProposalPrinter', 'aiProposalPrinterNone', 'aiProposalPrinterMissing', 'aiProposalObjects',
         'aiProposalObjectsAll', 'aiProposalRunGone', 'errSplitterAiReviewChanged', 'aiProposalKindPaint', 'aiProposalKindSimplify', 'aiProposalWaitingFor',
-        'aiProposalStepNumber', 'aiProposalPaintSummary', 'aiPaintModeHeightRange', 'aiPaintModeBucket', 'aiPaintModeSmart'] as const) expect(dict[key], key).toBeTruthy();
+        'aiProposalStepNumber', 'aiProposalPaintSummary', 'aiProposalPaintFilaments', 'aiPaintModeHeightRange', 'aiPaintModeBucket', 'aiPaintModeSmart'] as const) expect(dict[key], key).toBeTruthy();
       expect(dict.aiAccessConnections).toContain('{0}');
       expect(dict.aiProposalBedRect).toMatch(/\{w\}.*\{d\}/);
       expect(dict.aiProposalBedCircle).toContain('{d}');
@@ -291,6 +301,7 @@ describe('AiProposalsPanel', () => {
       expect(dict.aiProposalWaitingFor).toContain('{n}');
       expect(dict.aiProposalStepNumber).toContain('{n}');
       expect(dict.aiProposalPaintSummary).toMatch(/\{n\}.*\{modes\}/);
+      expect(dict.aiProposalPaintFilaments).toContain('{list}');
     }
   });
 });

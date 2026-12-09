@@ -2911,6 +2911,7 @@ export const de: Translations = {
   aiProposalWaitingFor: "Wartet auf Schritt {n}. Du kannst ihn freigeben, sobald dieser Schritt erledigt ist.",
   aiProposalStepNumber: "Schritt {n}",
   aiProposalPaintSummary: "{n} Striche, Modi: {modes}",
+  aiProposalPaintFilaments: "Farben der Filamente werden gesetzt: {list}",
   aiPaintModeHeightRange: "Höhenbereich",
   aiPaintModeBucket: "Eimer",
   aiPaintModeSmart: "Smart",

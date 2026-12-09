@@ -2911,6 +2911,7 @@ export const es: Translations = {
   aiProposalWaitingFor: "Espera al paso {n}. Podrás aprobarlo cuando ese paso esté terminado.",
   aiProposalStepNumber: "Paso {n}",
   aiProposalPaintSummary: "{n} trazos, modos: {modes}",
+  aiProposalPaintFilaments: "Establece los colores de los filamentos: {list}",
   aiPaintModeHeightRange: "Rango de altura",
   aiPaintModeBucket: "Cubo",
   aiPaintModeSmart: "Inteligente",
