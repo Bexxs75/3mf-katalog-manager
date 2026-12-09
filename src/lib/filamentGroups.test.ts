@@ -13,7 +13,7 @@ function spool(over: Partial<FilamentSpool> = {}): FilamentSpool {
 }
 
 describe('groupFilaments: what counts as equal', () => {
-  it('groups spools with the same material, manufacturer, location, diameter and color', () => {
+  it('groups spools with the same material, manufacturer, diameter and color', () => {
     const groups = groupFilaments([spool(), spool(), spool()]);
     expect(groups).toHaveLength(1);
     expect(groups[0].spools).toHaveLength(3);
@@ -23,11 +23,41 @@ describe('groupFilaments: what counts as equal', () => {
     ['material text', { material: 'PLA+' }],
     ['material case', { material: 'pla' }],
     ['manufacturer', { manufacturer: 'Sunlu' }],
-    ['location', { location: 'Shelf B' }],
     ['diameter', { diameterMm: 2.85 }],
     ['color value', { colorHex: '#ff0000' }],
   ])('keeps spools apart that differ in %s', (_label, over) => {
     expect(groupFilaments([spool(), spool(over)])).toHaveLength(2);
+  });
+
+  // The place no longer splits shelf spools: moving a spool to another shelf must not take it
+  // (or its twin) out of the group (Forgejo #171). Loaded spools still group per unit.
+  it('keeps shelf spools at different locations in one group and lists each location once', () => {
+    const groups = groupFilaments([
+      spool({ location: 'Shelf B' }),
+      spool({ location: 'Shelf A' }),
+      spool({ location: 'Shelf B' }),
+      spool({ location: null }),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].spools).toHaveLength(4);
+    expect(groups[0].place).toEqual({ kind: 'storage', locations: ['Shelf A', 'Shelf B'] });
+  });
+
+  it('gives a group without any location an empty list', () => {
+    const [group] = groupFilaments([spool({ location: null }), spool({ location: '  ' })]);
+    expect(group.place).toEqual({ kind: 'storage', locations: [] });
+  });
+
+  it('does not change the group when a location changes, for either spool', () => {
+    const first = spool();
+    const second = spool();
+    const before = groupFilaments([first, second]);
+    for (const moved of [[{ ...first, location: 'Shelf C' }, second], [first, { ...second, location: 'Shelf C' }]]) {
+      const after = groupFilaments(moved);
+      expect(after).toHaveLength(1);
+      expect(after[0].key).toBe(before[0].key);
+      expect(after[0].spools.map((s) => s.id)).toEqual(before[0].spools.map((s) => s.id));
+    }
   });
 
   it('treats a missing manufacturer and an empty one alike', () => {
@@ -124,6 +154,11 @@ describe('loaded spools', () => {
     expect(ams1?.spools).toHaveLength(2);
     expect(ams1?.place).toEqual({ kind: 'unit', unitId: 'u1', label: 'X1C · AMS 1', slots: [1, 3] });
     expect(groups.filter((g) => g.place.kind === 'storage')).toHaveLength(1);
+  });
+
+  it('does not mix a loaded spool with a shelf spool of the same home location', () => {
+    const groups = groupFilaments([spool({ location: null, unitId: 'u1', slotIndex: 0, homeLocation: 'Shelf A' }), spool({ location: 'Shelf A' })], label);
+    expect(groups).toHaveLength(2);
   });
 
   it('ignores the home location of loaded spools', () => {

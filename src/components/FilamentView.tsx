@@ -181,8 +181,8 @@ export function FilamentView({ printerLink, printers, onCatalogChanged, printerC
       return allGroups.filter((g) => {
         if (statusFilter && g.status !== statusFilter) return false;
         if (!needle) return true;
-        const place = g.place.kind === 'unit' ? g.place.label : g.place.location;
-        return [g.first.material, g.first.manufacturer, g.first.color, place].some((v) => v?.toLowerCase().includes(needle));
+        const places = g.place.kind === 'unit' ? [g.place.label] : g.place.locations;
+        return [g.first.material, g.first.manufacturer, g.first.color, ...places].some((v) => v?.toLowerCase().includes(needle));
       });
     }
     const singles = storageSpools.filter((s) => {

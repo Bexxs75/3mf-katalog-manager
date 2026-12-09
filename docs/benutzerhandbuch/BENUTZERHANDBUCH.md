@@ -1253,7 +1253,10 @@ choice is remembered) applies to the dashboard and the list. Grouped, equal spoo
 with the number of spools, the total remaining amount and the total target amount; a click on
 "Show spools" shows the single spools, each with its own bar. Spools in a printer form a group per
 unit (for example "X1C · AMS 1"). Cards are sorted by remaining share, lowest first. "Single"
-shows every spool on its own card.
+shows every spool on its own card. Spools on the shelf stay in one group even when they lie at
+different storage locations: the card names the locations ("Shelf 1, Shelf 3"), and each spool
+below it shows its own location, so changing the location of one spool never takes it or its twin
+out of the group. Spools in a printer unit still never mix with shelf spools.
 
 As an alternative to the tile view, there's a sortable list view ("List" next to "Dashboard"):
 
@@ -3259,7 +3262,11 @@ gruppiert, deine Wahl wird gemerkt) gilt für Dashboard und Liste. Gruppiert bil
 eine Karte mit der Spulenzahl, der gesamten Restmenge und der gesamten Sollmenge; ein Klick auf
 „Spulen anzeigen“ zeigt die einzelnen Spulen, jede mit eigenem Balken. Spulen in einem Drucker
 bilden je Einheit eine Gruppe (z. B. „X1C · AMS 1“). Die Karten sind nach Restanteil sortiert, der
-niedrigste zuerst. „Einzeln“ zeigt jede Spule auf einer eigenen Karte.
+niedrigste zuerst. „Einzeln“ zeigt jede Spule auf einer eigenen Karte. Spulen im Regal bleiben auch
+bei verschiedenen Lagerorten in einer Gruppe: Die Karte nennt die Lagerorte („Regal 1, Regal 3“),
+und jede Spule darunter zeigt ihren eigenen Lagerort. Eine Lagerortänderung nimmt eine Spule oder
+ihre Zwillingsspule deshalb nie aus der Gruppe. Spulen in einer Drucker-Einheit mischen sich
+weiterhin nie mit Regalspulen.
 
 Alternativ zur Kachel-Ansicht gibt es eine sortierbare Listenansicht ("Liste" neben "Dashboard"):
 

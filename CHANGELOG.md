@@ -53,6 +53,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Filament Manager, grouped view:** spools on the shelf now stay in one group even when they lie at different storage locations. Before, changing the location of one spool took it out of its group. The group names its locations ("Shelf 1, Shelf 3") and each spool in it shows its own. Spools in a printer unit still form their own group per unit.
 - Model splitter, AI access (MCP): a cut plane that runs through the gap between two objects is now refused when the AI proposes it, not only after you approved it and the cut failed with "No plane cuts the model". A plane with no direction (a zero normal) gets its own reason instead of "outside the model". The plane an AI proposes is now drawn in the 3D preview like one you set yourself, as long as the proposal is open.
 - Settings window: Ctrl+W (Cmd+W on macOS) now closes it, like Esc. Which commands a window may call is now decided by an explicit list for every command of the app, and a window without a list may call none, so a command added later cannot become reachable from the settings window by accident.
 - "Reset catalog" now always saves a backup of the catalog first, whatever the front end did before, and empties nothing if that backup fails. The dialog says so and where to restore it.
@@ -1134,6 +1135,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- **Filament-Manager, gruppierte Ansicht:** In der gruppierten Ansicht bleiben Spulen im Regal auch bei verschiedenen Lagerorten in einer Gruppe; die Lagerorte werden in der Gruppe angezeigt („Regal 1, Regal 3“), jede Spule darunter zeigt ihren eigenen. Vorher nahm eine Lagerortänderung die Spule aus ihrer Gruppe. Spulen in einer Drucker-Einheit bilden weiterhin je Einheit eine eigene Gruppe.
 - Modell-Splitter, KI-Zugang (MCP): Eine Schnittebene, die durch die Lücke zwischen zwei Objekten läuft, wird jetzt schon beim Vorschlag der KI abgewiesen und nicht erst nach deiner Freigabe, wenn der Schnitt mit „Keine Ebene schneidet das Modell“ scheitert. Eine Ebene ohne Richtung (Normale null) bekommt einen eigenen Grund statt „außerhalb des Modells“. Die von der KI vorgeschlagene Ebene wird jetzt in der 3D-Vorschau wie eine selbst gesetzte gezeichnet, solange der Vorschlag offen ist.
 - Einstellungsfenster: Strg+W (Cmd+W auf macOS) schließt es jetzt, wie Esc. Welche Befehle ein Fenster aufrufen darf, steht jetzt für jeden Befehl der App in einer ausdrücklichen Liste, und ein Fenster ohne Liste darf keinen aufrufen, sodass ein später hinzugefügter Befehl nicht versehentlich aus dem Einstellungsfenster erreichbar wird.
 - „Katalog zurücksetzen“ legt jetzt immer zuerst eine Sicherung des Katalogs an, unabhängig davon, was die Oberfläche vorher getan hat, und leert nichts, wenn diese Sicherung scheitert. Der Dialog sagt das und nennt, wo man sie einspielt.

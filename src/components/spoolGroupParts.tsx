@@ -7,7 +7,7 @@ import type { SpoolKind } from '../types';
 export function useGroupPlaceText(group: SpoolGroup): { label: string; note: string | null } {
   const t = useT();
   const { place } = group;
-  if (place.kind === 'storage') return { label: place.location || t('noValue'), note: null };
+  if (place.kind === 'storage') return { label: place.locations.join(', ') || t('noValue'), note: null };
   const slots = place.slots.map((n) => t('filamentGroupSlot').replace('{n}', String(n))).join(', ');
   return { label: place.label, note: [slots, t('filamentGroupBooksHere')].filter(Boolean).join(' · ') };
 }

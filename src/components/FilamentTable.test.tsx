@@ -89,6 +89,15 @@ describe('FilamentTable spool icon', () => {
   });
 });
 
+function renderTableWithUnmount(props: Partial<Parameters<typeof FilamentTable>[0]>) {
+  localStorage.setItem('3mf-katalog-language', 'de');
+  return render(
+    <LanguageProvider>
+      <FilamentTable spools={[S]} confirmDeleteId={null} onEdit={vi.fn()} onRequestDelete={vi.fn()} onCancelDelete={vi.fn()} onConfirmDelete={vi.fn()} onRestock={vi.fn()} {...props} />
+    </LanguageProvider>,
+  );
+}
+
 function mk(id: string, over: Partial<FilamentSpool> = {}): FilamentSpool {
   return {
     ...S, id, material: 'PLA', manufacturer: 'Polymaker', color: 'Schwarz', colorHex: '#1a1a1a', location: 'Regal A',
@@ -159,6 +168,27 @@ describe('FilamentTable grouped rows', () => {
     expect(row).toHaveTextContent('Eingelegt');
     fireEvent.mouseDown(row);
     expect(onSpoolMouseDown).not.toHaveBeenCalled();
+  });
+
+  it('keeps spools at different locations in one group, names the locations in the head and per spool in the rows', () => {
+    const spools = [mk('m1', { location: 'Regal 1' }), mk('m2', { location: 'Regal 3' })];
+    renderTable({ spools, groups: groupFilaments(spools), showCount: true });
+    expect(screen.queryByTestId('group-row-m2')).toBeNull();
+    expect(screen.getByTestId('group-row-m1')).toHaveTextContent('Regal 1, Regal 3');
+    fireEvent.click(screen.getByRole('button', { name: 'PLA Schwarz: Spulen anzeigen' }));
+    expect(screen.getByTestId('spool-row-m1')).toHaveTextContent('Regal 1');
+    expect(screen.getByTestId('spool-row-m1')).not.toHaveTextContent('Regal 3');
+    expect(screen.getByTestId('spool-row-m2')).toHaveTextContent('Regal 3');
+  });
+
+  it('shows a single location alone and a dash when no spool has one', () => {
+    const same = [mk('s1'), mk('s2')];
+    const { unmount } = renderTableWithUnmount({ spools: same, groups: groupFilaments(same), showCount: true });
+    expect(within(screen.getByTestId('group-row-s1')).getAllByRole('cell')[3]).toHaveTextContent(/^Regal A$/);
+    unmount();
+    const none = [mk('n1', { location: null }), mk('n2', { location: null })];
+    renderTable({ spools: none, groups: groupFilaments(none), showCount: true });
+    expect(within(screen.getByTestId('group-row-n1')).getAllByRole('cell')[3]).toHaveTextContent('–');
   });
 
   it('sorts groups by their totals', () => {

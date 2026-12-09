@@ -73,8 +73,8 @@ export function FilamentTable({ spools, groups, kind = 'filament', showCount = f
         bv = b.color ?? '';
         break;
       case 'location':
-        av = a.location ?? '';
-        bv = b.location ?? '';
+        av = ga.place.kind === 'unit' ? ga.place.label : ga.place.locations.join(', ');
+        bv = gb.place.kind === 'unit' ? gb.place.label : gb.place.locations.join(', ');
         break;
       default:
         av = a.material;

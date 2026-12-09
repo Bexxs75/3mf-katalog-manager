@@ -293,7 +293,7 @@ function GroupCard({ group, ...a }: { group: SpoolGroup } & CardActions) {
 
       <div className="px-3 pb-3 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 tabular-nums text-caption font-semibold px-2 py-1 rounded-md bg-[var(--panel-2)] border border-[var(--line)] text-[var(--ink-2)] truncate">
+          <span className="inline-flex items-center gap-1.5 tabular-nums text-caption font-semibold px-2 py-1 rounded-md bg-[var(--panel-2)] border border-[var(--line)] text-[var(--ink-2)] truncate" title={place.label}>
             📍 {place.label}
           </span>
           <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-compact-meta font-semibold uppercase flex-none ${STOCK_BADGE_CLASS[group.status]}`}>

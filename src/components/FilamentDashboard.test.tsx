@@ -147,6 +147,17 @@ describe('FilamentDashboard grouped cards', () => {
     expect(card).not.toHaveTextContent('Spulen');
   });
 
+  it('keeps spools at different locations in one card, names them on the card and per spool in the rows', () => {
+    const spools = [mk('m1', { location: 'Regal 1' }), mk('m2', { location: 'Regal 3' })];
+    renderDashboard({ spools, groups: groupFilaments(spools) });
+    expect(screen.queryByTestId('group-card-m2')).toBeNull();
+    expect(screen.getByTestId('group-card-m1')).toHaveTextContent('Regal 1, Regal 3');
+    fireEvent.click(screen.getByRole('button', { name: 'PLA Schwarz: Spulen anzeigen' }));
+    expect(screen.getByTestId('spool-row-m1')).toHaveTextContent('Regal 1');
+    expect(screen.getByTestId('spool-row-m1')).not.toHaveTextContent('Regal 3');
+    expect(screen.getByTestId('spool-row-m2')).toHaveTextContent('Regal 3');
+  });
+
   it('judges the group status by its total', () => {
     const low = [mk('l1', { remainingWeightG: 150 }), mk('l2', { remainingWeightG: 150 })];
     renderDashboard({ spools: low, groups: groupFilaments(low) });

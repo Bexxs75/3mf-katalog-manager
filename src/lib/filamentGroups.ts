@@ -3,7 +3,8 @@ import { filamentStockStatus, type FilamentStockStatus } from './filamentStatus'
 
 /** Where the spools of a group are: on a shelf or loaded into one printer unit. */
 export type SpoolGroupPlace =
-  | { kind: 'storage'; location: string | null }
+  /** Shelf spools: the different locations of the members, sorted, without empty ones. */
+  | { kind: 'storage'; locations: string[] }
   | { kind: 'unit'; unitId: string; label: string; /** 1-based, ascending. */ slots: number[] };
 
 export interface SpoolGroup {
@@ -48,9 +49,13 @@ export function sameSpoolColor(a: FilamentSpool, b: FilamentSpool): boolean {
   return nameKey(a.color) === nameKey(b.color);
 }
 
-/** Everything but the color: equal text, equal place, equal diameter. */
+/**
+ * Everything but the color: equal text and diameter. Shelf spools do not carry their location
+ * here, so moving a spool to another shelf never changes its group; loaded spools group per
+ * printer unit and never mix with the shelf.
+ */
 export function placeKey(spool: FilamentSpool): string {
-  const where = spool.unitId !== null ? `unit:${spool.unitId}` : `shelf:${spool.location ?? ''}`;
+  const where = spool.unitId !== null ? `unit:${spool.unitId}` : 'shelf';
   // JSON keeps the parts apart even when a text contains the separator.
   return JSON.stringify([spool.kind, spool.material, spool.manufacturer ?? '', where, spool.diameterMm]);
 }
@@ -67,7 +72,10 @@ function describe(members: FilamentSpool[], unitLabel: (unitId: string) => strin
           label: unitLabel(first.unitId),
           slots: members.flatMap((s) => (s.slotIndex === null ? [] : [s.slotIndex + 1])).sort((x, y) => x - y),
         }
-      : { kind: 'storage', location: first.location };
+      : {
+          kind: 'storage',
+          locations: [...new Set(members.map((s) => s.location?.trim()).filter((l): l is string => !!l))].sort((x, y) => x.localeCompare(y)),
+        };
   return {
     key,
     spools: members,
@@ -83,8 +91,8 @@ function describe(members: FilamentSpool[], unitLabel: (unitId: string) => strin
 
 /**
  * Groups equal spools: same material text, manufacturer, diameter, color (see
- * `sameSpoolColor`) and place (shelf location, or the printer unit for loaded spools,
- * which never mix with shelf spools). Colors are not transitive (a spool without a color
+ * `sameSpoolColor`) and, for loaded spools, the printer unit (they never mix with shelf
+ * spools). Shelf spools group regardless of their storage location. Colors are not transitive (a spool without a color
  * value matches by name only), so a spool joins a group only when it matches every member.
  * The result is sorted by the group's remaining share, lowest first, so empty and low
  * groups come first; equal shares keep the input order.

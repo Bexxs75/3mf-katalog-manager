@@ -744,6 +744,15 @@ describe('group print temperatures', () => {
     const commands = vi.mocked(invoke).mock.calls.map(([command]) => command);
     expect(commands.indexOf('update_filament_spool')).toBeLessThan(commands.indexOf('set_spool_print_temperatures'));
   });
+  it('keeps the group siblings when only the location of a shelf spool changes (Forgejo #171)', async () => {
+    const shelf = { ...spool, unitId: null, slotIndex: null, homeLocation: null, location: 'Regal 1' };
+    const { onSaved } = groupForm([shelf, { ...shelf, id: '2', location: 'Regal 3' }], shelf);
+    fireEvent.change(screen.getByPlaceholderText('Lagerort'), { target: { value: 'Regal 9' } });
+    expect(screen.getByRole('checkbox', { name: /alle 2 Spulen/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith('set_spool_print_temperatures', expect.objectContaining({ ids: [2] }));
+  });
   it('does not update siblings when unchecked', async () => {
     const { onSaved } = groupForm();
     fireEvent.click(screen.getByRole('checkbox', { name: /alle 3 Spulen/ }));
