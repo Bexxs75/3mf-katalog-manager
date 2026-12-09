@@ -1139,7 +1139,71 @@ Honestly, what the splitter does not do or has not been checked yet:
 
 ### Model splitter: AI access (MCP)
 
-Optional and off by default. Under **Settings → AI access (MCP)** you can let an AI program that you set up yourself as an MCP client (for example Claude Desktop or Claude Code) work with the model that is open in the splitter. The settings show the line to add to the client's configuration; it starts the helper program `mf-splitter-mcp`. The AI can read the model's measurements, figures, filaments and mesh health and propose one step at a time. A proposal appears in the splitter as **Suggestion from AI is waiting**: you see the step with its values and the AI's own words (marked as such), and choose **Approve and run** or **Reject**. The result is shown and saved like any other splitter result. The AI never sees file paths or printer names, but what it reads goes to the provider of your AI program. Switching off or closing the app ends the connection and drops every open proposal. The connection is local and keyed anew each time, but it does not protect against harmful programs running under your own user account.
+Optional and off by default. Under **Settings → AI access (MCP)** you can let an AI program that you set up yourself as an MCP client (for example Claude Desktop or Claude Code) work with the model that is open in the splitter. The settings show the line to add to the client's configuration; it starts the helper program `mf-splitter-mcp`. The AI can read the model's measurements, figures, filaments and mesh health and propose steps. A proposal appears in the splitter as **Suggestion from AI is waiting**: you see the step with its values and the AI's own words (marked as such), and choose **Approve and run** or **Reject**. The result is shown and saved like any other splitter result. The AI never sees file paths or printer names, but what it reads goes to the provider of your AI program. Switching off or closing the app ends the connection and drops every open proposal.
+
+#### Switching on, staying on, switching off
+
+- **First time:** when you switch the access on for the first time, the settings show a text about what the AI can read and what it cannot do, and you confirm with **Agree and switch on**.
+- **The access is remembered.** Once switched on, it comes back at every start of the app, with a new key each time, until you switch it off. A notice in the settings says so.
+- **Badge:** while the access runs, a badge **AI access active · n connected** sits in the top bar (text and symbol, not only colour; desktop only). n is the number of connected AI programs (at most two). A click opens the settings. If the preview image is allowed, the badge adds "sees preview image".
+- **Not reachable:** if the access is on but could not be opened at the start (for example because the private socket is taken), the app starts anyway and the access stays remembered. The settings then show **AI access is switched on but cannot be reached right now**, with the error, and the switch stands at off, and the badge is not shown. Turn the switch on to try again.
+- **Switching off:** use the same switch in the settings. The connection ends, all open proposals are dropped, and the access is no longer remembered.
+
+#### Preview image
+
+Under **Preview image for the AI** you choose whether the AI may see a small picture of the splitter:
+
+- **Off** (default): the AI gets no picture.
+- **Only this session:** allowed until you switch the access off or quit the app. The setting is back to Off at every start of the app.
+- **Always:** allowed, and remembered across restarts.
+
+The picture shows only the 3D area of the splitter, at most 512 px on a side, without the interface, names or paths. It can be taken only while the splitter is open; otherwise the AI is told that the preview is not available. Allowed pictures are shown in the badge.
+
+#### What the AI can do
+
+| Tool | What it does |
+| --- | --- |
+| `describe_model` | Reads the model's size, objects, filaments, mesh health, the suggested cut planes and the colours for painting; with a printer it says whether the model fits. |
+| `check_mesh` | Reads the mesh health (open edges, holes, flipped faces). |
+| `probe_surface` | Shoots a ray at the model and reports the hit point, the surface direction and the connected surface group; helps to find places for painting. |
+| `propose_cut` | Proposes a straight cut along one or more planes. |
+| `propose_fit` | Proposes to fit the model to a printer's print bed. |
+| `propose_connectors` | Proposes connectors (pegs, dowels, ridge with groove) on cut faces. |
+| `propose_repair` | Proposes check and repair of the mesh. |
+| `propose_color_split` | Proposes to split the model by colour. |
+| `propose_paint` | Proposes painting with the modes height range, bucket (fill an area) or smart fill; there is no brush. |
+| `propose_simplify` | Proposes to reduce the number of triangles. |
+| `propose_plan` | Proposes a chain of steps (see below). |
+| `get_preview` | Fetches the preview image, if you allowed it. |
+
+The AI can also ask for the state of its proposals and withdraw one that you have not approved yet. It can never approve, run, save or export anything.
+
+#### Chains and approval
+
+- A **chain** is a cut followed by connectors on its parts, at most **4 steps** in all. Every other step (fit, repair, colour split, paint, simplify) the AI sends as a proposal of its own after you have approved the step before it.
+- **You approve every step on its own.** There is no "Approve all". A later step of a chain waits ("Waits for step 1") until the step before it is done. If you reject a step or it fails, the steps after it are dropped; steps you approved earlier stay.
+- All numbers are checked strictly: a value outside the allowed range is refused with the reason, not adjusted.
+- The AI never saves or exports. Saving stays with you, in the usual dialog.
+
+#### Painting with the printer's colours
+
+When you paint (by hand or through the AI), the paint tool takes the colours of the spools loaded in your printer, as stored in the Printer Manager and Filament Manager. The colours are numbered like the slicer numbers its filaments: by position over all units (AMS) of the printer; an empty slot keeps its number but offers no colour. If you have several filament printers, a selection **Colours from the printer** appears; with one printer its name is shown. Where the file has another colour for the same number, the printer's colour is used and a small dot shows the colour in the file. If no loaded spool is found, the colours of the model are used. The AI learns the same colours and numbers from `describe_model` (without the printer's name); a paint proposal is only valid for the colours that were current when it was made.
+
+#### Edit with AI in the splitter (catalog)
+
+While the AI access runs, a button **Edit with AI in the splitter** appears next to the splitter button in the detail panel and on the detail page, and an entry of the same name in the right-click menu. It works for one model at a time and only in the desktop app; with the access off, or in the web version, it is not shown. It opens the splitter with the model and offers exactly this model to the AI; a new offer replaces the earlier one. It does not switch the access on. If no AI program is connected yet, the splitter says so and points to the guide in the settings.
+
+#### Connecting an AI program
+
+The guide is in **Settings → AI access (MCP)**, with the snippet ready to copy. It names the real path of the helper program and contains no key.
+
+- **Claude Desktop:** open **Settings › Developer › Edit Config**; this opens the file `claude_desktop_config.json` (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/`). Add the entry from the settings under `mcpServers`; existing entries stay. Then **quit Claude Desktop completely and start it again**.
+- **ChatGPT Desktop:** described after OpenAI's documentation and **not tested on a real ChatGPT Desktop installation**; menu names may differ. According to it, you add a server of the type STDIO under Settings › MCP servers with the command and arguments from the snippet, or you add the snippet to the file `~/.codex/config.toml`, which the ChatGPT desktop app shares with Codex. Restart the app afterwards.
+- **Other clients** (for example Codex or Claude Code): any MCP client that can start local programs over stdio needs the same command and arguments as in the snippet.
+
+#### Known limit
+
+The connection is local only (a private socket, on Windows a named pipe for your user) and protected by a key that is new each time the access is switched on, and the helper program reads it itself. This does not protect against a harmful program running under your own user account: such a program can do what you can do, including using the access. Switch the access off when you do not need it, and keep in mind that it stays on after a restart.
 
 ## Opening models directly in your slicer
 
@@ -3070,7 +3134,71 @@ Ehrlich gesagt, was der Splitter nicht kann oder noch nicht geprüft ist:
 
 ### Modell-Splitter: KI-Zugang (MCP)
 
-Freiwillig und ab Werk aus. Unter **Einstellungen → KI-Zugang (MCP)** kannst du ein KI-Programm, das du selbst als MCP-Client eingerichtet hast (zum Beispiel Claude Desktop oder Claude Code), mit dem im Splitter geöffneten Modell arbeiten lassen. Die Einstellungen zeigen die Zeile für die Konfiguration des Clients; sie startet das Hilfsprogramm `mf-splitter-mcp`, das mit der App mitgeliefert wird. Beim Einschalten legt die App es an einen festen Ort in ihrem Datenordner (nur für dich lesbar) und die Zeile nennt genau diesen Pfad; du musst nichts in den PATH legen, auch nicht bei einem AppImage. Klappt das Bereitstellen nicht, nennt die Zeile nur den Programmnamen und die Einstellungen weisen darauf hin: Dann legst du `mf-splitter-mcp` selbst in den PATH. Die KI kann Maße, Figuren, Filamente und den Netzzustand des Modells lesen und je einen Schritt vorschlagen. Ein Vorschlag erscheint im Splitter als **Vorschlag von KI wartet**: Du siehst den Schritt mit seinen Werten und den eigenen Text der KI (als solcher gekennzeichnet) und wählst **Freigeben und ausführen** oder **Ablehnen**. Das Ergebnis wird wie jedes andere Splitter-Ergebnis angezeigt und gespeichert. Dateipfade und Druckernamen sieht die KI nie, aber was sie liest, geht an den Anbieter deines KI-Programms. Ausschalten oder Beenden der App trennt die Verbindung und verwirft alle offenen Vorschläge. Die Verbindung ist lokal und bekommt bei jedem Einschalten einen neuen Schlüssel, schützt aber nicht vor schädlichen Programmen unter deinem eigenen Benutzerkonto.
+Freiwillig und ab Werk aus. Unter **Einstellungen → KI-Zugang (MCP)** kannst du ein KI-Programm, das du selbst als MCP-Client eingerichtet hast (zum Beispiel Claude Desktop oder Claude Code), mit dem im Splitter geöffneten Modell arbeiten lassen. Die Einstellungen zeigen die Zeile für die Konfiguration des Clients; sie startet das Hilfsprogramm `mf-splitter-mcp`, das mit der App mitgeliefert wird. Beim Einschalten legt die App es an einen festen Ort in ihrem Datenordner (nur für dich lesbar) und die Zeile nennt genau diesen Pfad; du musst nichts in den PATH legen, auch nicht bei einem AppImage. Klappt das Bereitstellen nicht, nennt die Zeile nur den Programmnamen und die Einstellungen weisen darauf hin: Dann legst du `mf-splitter-mcp` selbst in den PATH. Die KI kann Maße, Figuren, Filamente und den Netzzustand des Modells lesen und Schritte vorschlagen. Ein Vorschlag erscheint im Splitter als **Vorschlag von KI wartet**: Du siehst den Schritt mit seinen Werten und den eigenen Text der KI (als solcher gekennzeichnet) und wählst **Freigeben und ausführen** oder **Ablehnen**. Das Ergebnis wird wie jedes andere Splitter-Ergebnis angezeigt und gespeichert. Dateipfade und Druckernamen sieht die KI nie, aber was sie liest, geht an den Anbieter deines KI-Programms. Ausschalten oder Beenden der App trennt die Verbindung und verwirft alle offenen Vorschläge.
+
+#### Einschalten, anbleiben, ausschalten
+
+- **Erstes Mal:** Schaltest du den Zugang zum ersten Mal ein, zeigen die Einstellungen einen Text dazu, was die KI lesen kann und was nicht, und du bestätigst mit **Zustimmen und einschalten**.
+- **Der Zugang wird gemerkt.** Einmal eingeschaltet, kommt er bei jedem Start der App wieder, jedes Mal mit einem neuen Schlüssel, bis du ihn ausschaltest. Ein Hinweis in den Einstellungen sagt das.
+- **Kennzeichen:** Solange der Zugang läuft, steht in der oberen Leiste das Kennzeichen **KI-Zugang aktiv · n verbunden** (mit Text und Symbol, nicht nur mit Farbe; nur Desktop). n ist die Zahl der verbundenen KI-Programme (höchstens zwei). Ein Klick öffnet die Einstellungen. Ist das Vorschaubild erlaubt, steht zusätzlich „sieht Vorschaubild“ darin.
+- **Nicht erreichbar:** Ist der Zugang an, ließ sich aber beim Start nicht öffnen (zum Beispiel weil der private Socket belegt ist), startet die App trotzdem und der Zugang bleibt gemerkt. Die Einstellungen zeigen dann **Der KI-Zugang ist eingeschaltet, aber gerade nicht erreichbar** mit der Fehlermeldung, der Schalter steht auf Aus, und das Kennzeichen erscheint nicht. Schalte den Schalter ein, um es erneut zu versuchen.
+- **Ausschalten:** mit demselben Schalter in den Einstellungen. Die Verbindung endet, alle offenen Vorschläge werden verworfen, und der Zugang wird nicht mehr gemerkt.
+
+#### Vorschaubild
+
+Unter **Vorschaubild für die KI** legst du fest, ob die KI ein kleines Bild des Splitters sehen darf:
+
+- **Aus** (Vorgabe): Die KI bekommt kein Bild.
+- **Nur diese Sitzung:** erlaubt, bis du den Zugang ausschaltest oder die App beendest. Bei jedem Start der App steht die Einstellung wieder auf Aus.
+- **Immer:** erlaubt und über Neustarts hinweg gemerkt.
+
+Das Bild zeigt nur die 3D-Fläche des Splitters, höchstens 512 px an der längsten Kante, ohne Oberfläche, Namen und Pfade. Es lässt sich nur aufnehmen, solange der Splitter geöffnet ist; sonst bekommt die KI gesagt, dass die Vorschau gerade nicht verfügbar ist. Ist ein Bild erlaubt, steht das im Kennzeichen.
+
+#### Was die KI kann
+
+| Werkzeug | Was es tut |
+| --- | --- |
+| `describe_model` | Liest Größe, Objekte, Filamente und Netzzustand des Modells, die vorgeschlagenen Schnittebenen und die Farben zum Bemalen; mit einem Drucker sagt es, ob das Modell passt. |
+| `check_mesh` | Liest den Netzzustand (offene Kanten, Löcher, umgedrehte Flächen). |
+| `probe_surface` | Schießt einen Strahl auf das Modell und meldet Treffpunkt, Flächenrichtung und die zusammenhängende Flächengruppe; hilft, Stellen zum Bemalen zu finden. |
+| `propose_cut` | Schlägt einen geraden Schnitt entlang einer oder mehrerer Ebenen vor. |
+| `propose_fit` | Schlägt vor, das Modell an das Druckbett eines Druckers anzupassen. |
+| `propose_connectors` | Schlägt Verbinder (Zapfen, Dübel, Leiste mit Nut) auf den Schnittflächen vor. |
+| `propose_repair` | Schlägt Prüfen und Reparieren des Netzes vor. |
+| `propose_color_split` | Schlägt vor, das Modell nach Farbe zu trennen. |
+| `propose_paint` | Schlägt Bemalen vor, mit den Modi Höhenbereich, Eimer (Fläche füllen) oder Smart-Füllung; einen Pinsel gibt es nicht. |
+| `propose_simplify` | Schlägt vor, die Zahl der Dreiecke zu verringern. |
+| `propose_plan` | Schlägt eine Kette von Schritten vor (siehe unten). |
+| `get_preview` | Holt das Vorschaubild, wenn du es erlaubt hast. |
+
+Außerdem kann die KI den Stand ihrer Vorschläge abfragen und einen zurückziehen, den du noch nicht freigegeben hast. Freigeben, ausführen, speichern oder exportieren kann sie nie.
+
+#### Ketten und Freigabe
+
+- Eine **Kette** ist ein Schnitt, auf den Verbinder an seinen Teilen folgen, insgesamt höchstens **4 Schritte**. Jeden anderen Schritt (anpassen, reparieren, nach Farbe trennen, bemalen, vereinfachen) sendet die KI als eigenen Vorschlag, nachdem du den Schritt davor freigegeben hast.
+- **Du gibst jeden Schritt einzeln frei.** Ein „Alle freigeben“ gibt es nicht. Ein späterer Schritt einer Kette wartet („Wartet auf Schritt 1“), bis der Schritt davor erledigt ist. Lehnst du einen Schritt ab oder schlägt er fehl, werden die Schritte danach verworfen; Schritte, die du vorher freigegeben hast, bleiben.
+- Alle Zahlen werden streng geprüft: Ein Wert außerhalb des erlaubten Bereichs wird mit Grund abgelehnt, nicht angepasst.
+- Die KI speichert oder exportiert nie. Das Speichern bleibt bei dir, im gewohnten Dialog.
+
+#### Bemalen mit den Farben des Druckers
+
+Beim Bemalen (von Hand oder durch die KI) übernimmt das Mal-Werkzeug die Farben der Spulen, die in deinem Drucker geladen sind, wie sie im Printer Manager und im Filament-Manager hinterlegt sind. Die Farben sind so nummeriert, wie der Slicer seine Filamente zählt: nach Position über alle Einheiten (AMS) des Druckers; ein leerer Platz behält seine Nummer, bietet aber keine Farbe an. Hast du mehrere Filament-Drucker, erscheint die Auswahl **Farben vom Drucker**; bei einem Drucker steht sein Name da. Hat die Datei für dieselbe Nummer eine andere Farbe, gilt die Farbe des Druckers, und ein kleiner Punkt zeigt die Farbe in der Datei. Findet sich keine geladene Spule, gelten die Farben des Modells. Die KI erfährt dieselben Farben und Nummern über `describe_model` (ohne den Namen des Druckers); ein Mal-Vorschlag gilt nur für die Farben, die galten, als er gemacht wurde.
+
+#### Mit KI im Splitter bearbeiten (Katalog)
+
+Solange der KI-Zugang läuft, erscheint neben dem Splitter-Knopf im Detailbereich und auf der Detailseite ein Knopf **Mit KI im Splitter bearbeiten**, außerdem ein Eintrag gleichen Namens im Rechtsklick-Menü. Er gilt für genau ein Modell und nur in der Desktop-App; bei ausgeschaltetem Zugang und in der Web-Version wird er nicht angezeigt. Er öffnet den Splitter mit dem Modell und bietet genau dieses Modell der KI an; ein neues Angebot ersetzt das vorige. Den Zugang schaltet er nicht ein. Ist noch kein KI-Programm verbunden, sagt der Splitter das und verweist auf die Anleitung in den Einstellungen.
+
+#### KI-Programm verbinden
+
+Die Anleitung steht in **Einstellungen → KI-Zugang (MCP)**, mit dem Ausschnitt zum Kopieren. Er nennt den echten Pfad des Hilfsprogramms und enthält keinen Schlüssel.
+
+- **Claude Desktop:** Öffne **Einstellungen › Entwickler › Konfiguration bearbeiten**; das öffnet die Datei `claude_desktop_config.json` (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/`). Füge den Eintrag aus den Einstellungen unter `mcpServers` ein; bestehende Einträge bleiben. Danach **Claude Desktop vollständig beenden und neu starten**.
+- **ChatGPT Desktop:** nach der Dokumentation von OpenAI beschrieben und **an keiner echten ChatGPT-Desktop-Installation geprüft**; Menünamen können abweichen. Danach trägst du unter Einstellungen › MCP-Server einen Server vom Typ STDIO mit Befehl und Argumenten aus dem Ausschnitt ein, oder du fügst den Ausschnitt in die Datei `~/.codex/config.toml` ein, die die ChatGPT-Desktop-App mit Codex teilt. Starte die App danach neu.
+- **Andere Clients** (zum Beispiel Codex oder Claude Code): Jeder MCP-Client, der lokale Programme über stdio starten kann, braucht denselben Befehl und dieselben Argumente wie im Ausschnitt.
+
+#### Bekannte Grenze
+
+Die Verbindung ist rein lokal (ein privater Socket, unter Windows eine benannte Pipe nur für deinen Benutzer) und durch einen Schlüssel geschützt, der bei jedem Einschalten neu ist und den das Hilfsprogramm selbst liest. Vor einem schädlichen Programm unter deinem eigenen Benutzerkonto schützt das nicht: Ein solches Programm kann tun, was du tun kannst, auch den Zugang nutzen. Schalte den Zugang aus, wenn du ihn nicht brauchst, und denke daran, dass er nach einem Neustart an bleibt.
 
 ## Modelle direkt im Slicer öffnen
 
