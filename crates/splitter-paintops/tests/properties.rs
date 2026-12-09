@@ -86,7 +86,6 @@ fn thin_scattered_box() -> (Mesh, SmoothOptions) {
             [3, 6, 5],
         ],
         tri_attr: vec![0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 2, 2],
-        ..Default::default()
     };
     let opts = SmoothOptions {
         band: Band::PercentOfDiagonal(5.716405881095945),
