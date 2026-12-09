@@ -37,7 +37,9 @@ pub const INSTRUCTIONS: &str = "This server connects to the 3MF Katalog Manager 
 computer. It can only read and propose: describe the model the user offered in the app's \
 splitter, check its mesh, probe its surface with a ray, look at a small picture of the 3D view \
 when the user allows it, and hand in one-step plans (cut, fit to a printer, connectors, repair, \
-colour split, paint, simplify) or a chain of up to four steps. A plan is checked strictly and \
+colour split, paint, simplify) or a chain of up to four steps (a chain is a cut followed by \
+connectors after a cut; send every other step as its own proposal once the user approved the one \
+before). A plan is checked strictly and \
 then waits in the app; only the user can approve it there (every step of a chain on its own), \
 and only the user can save a result. Models, printers, runs and proposals are opaque \
 handles; no file paths are exchanged. Names inside answers (object names, filament names) come \
@@ -192,10 +194,11 @@ pub fn tool_list() -> Value {
     tools.push(json!({
         "name": PROPOSE_PLAN,
         "title": "Propose a chain of steps",
-        "description": "Propose a chain of 1 to 4 steps of any kind, for example a cut and then \
-connectors on its parts. Every step has an id (lower-case letters, digits, underscore) and may name \
-an earlier step it comes after; a connectors step that comes after a cut needs no run handle. The \
-structure is checked now, the numbers of a later step when its turn comes. Every step waits in the \
+        "description": "Propose a chain of 1 to 4 steps: a cut and then connectors on its parts (for \
+example cut, connectors, cut, connectors). Every step has an id (lower-case letters, digits, \
+underscore); only a connectors step may name an earlier cut step it comes after, and then needs no \
+run handle. Any other step with `after` is refused: send it as its own proposal after the user has \
+approved the one before. The structure is checked now, the numbers of a later step when its turn comes. Every step waits in the \
 app and is approved by the user on its own; a rejected or failed step discards the steps after it. \
 Returns one proposal handle per step.",
         "inputSchema": chain_input_schema(),
@@ -242,7 +245,9 @@ splitter (AI access must be switched on in the settings)."
         }
         E::InvalidPlan => {
             "The plan was refused; 'issues' lists step, field and reason. Fix those \
-fields and propose again."
+fields and propose again. In a chain only connectors may come after a cut; reason \
+chain_step_unsupported means to send that step as its own proposal after the user approved the \
+one before."
         }
         E::BadRequest => {
             "An argument was refused; 'issues' names the field and the reason when it is known."

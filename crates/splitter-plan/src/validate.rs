@@ -62,6 +62,23 @@ pub enum PlanIssueKind {
     DuplicateId,
     /// A step of a chain has no `id`.
     MissingId,
+    /// `after` is only allowed on a `connectors` step whose predecessor is a `cut` step; any
+    /// other step is to be sent as its own proposal once the user has approved the one before.
+    ChainStepUnsupported,
+}
+
+impl PlanIssueKind {
+    /// A fixed sentence for the one refusal that tells the sender what to do instead; none of
+    /// it comes from the plan.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::ChainStepUnsupported => {
+                "In a chain only a connectors step may come after a cut step; send any other \
+step as its own proposal after the user has approved the one before."
+            }
+            _ => "",
+        }
+    }
 }
 
 /// One refusal: which step (none for the plan itself), which field and why. It holds no value
@@ -534,7 +551,15 @@ fn chain_structure(i: &mut Issues, steps: &[PlanStep]) {
             // Itself or a later step: the only way a loop can form, since an earlier step is the
             // only thing allowed.
             Some(&at) if at >= n => i.add(Some(n), "after", PlanIssueKind::ChainCycle),
-            Some(_) => {}
+            // Only connectors work on the result of a cut (through its run); every other kind
+            // would run on the model as it was offered, not on what the step before made of it.
+            Some(&at) => {
+                let ok = matches!(step, PlanStep::Connectors { .. })
+                    && matches!(steps[at], PlanStep::Cut { .. });
+                if !ok {
+                    i.add(Some(n), "after", PlanIssueKind::ChainStepUnsupported);
+                }
+            }
         }
     }
 }

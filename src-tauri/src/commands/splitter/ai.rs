@@ -2220,10 +2220,6 @@ mod tests {
             "count": {"kind": "fixed", "count": 3}}})
     }
 
-    fn repair_after(id: &str, after: &str) -> Value {
-        json!({"op": "repair", "id": id, "after": after, "holeFill": "small", "intersections": "keep"})
-    }
-
     /// A finished cut of model 1 with one pair of cut faces, and the run handle for it.
     fn cut_result(
         splitter: &SplitterState,
@@ -2329,7 +2325,8 @@ mod tests {
         let ai = AiBridgeState::new(&splitter);
         let dir = Scratch::new("chain-bad");
         let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
-        let bad = json!({"op": "simplify", "id": "s", "after": "cut1", "keepPercent": 0.123456});
+        let mut bad = pegs_after("s", "cut1");
+        bad["connectors"]["sizeMm"] = json!(500.123456);
         let plan = chain_plan(&model, json!([cut_step("cut1"), bad]));
         let error = ai
             .core
@@ -2338,7 +2335,7 @@ mod tests {
         assert_eq!(error.code, Wire::InvalidPlan);
         assert!(!error.issues.is_empty());
         let wire = serde_json::to_string(&error).unwrap();
-        assert!(!wire.contains("0.123456"), "a value is never given back");
+        assert!(!wire.contains("500.123456"), "a value is never given back");
         assert!(
             ai.core.proposals.is_empty(),
             "nothing of a refused chain is queued"
@@ -2366,9 +2363,9 @@ mod tests {
                 &model,
                 json!([
                     cut_step("a"),
-                    repair_after("b", "a"),
-                    repair_after("c", "b"),
-                    repair_after("d", "c")
+                    pegs_after("b", "a"),
+                    cut_step("c"),
+                    pegs_after("d", "c")
                 ]),
             );
             ai.core.submit_chain(owner, offer, plan, &splitter).unwrap();
@@ -2427,11 +2424,7 @@ mod tests {
         let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
         let plan = chain_plan(
             &model,
-            json!([
-                cut_step("cut1"),
-                pegs_after("pegs", "cut1"),
-                repair_after("fix", "pegs")
-            ]),
+            json!([cut_step("cut1"), pegs_after("pegs", "cut1")]),
         );
         let ids = ai.core.submit_chain(owner, offer, plan, &splitter).unwrap();
         let _job = start_run(&splitter, &ai, &ids[0].1);
@@ -2447,8 +2440,7 @@ mod tests {
             states(&ai),
             [
                 ("done", None),
-                ("rejected", Some("no_run")),
-                ("rejected", Some("predecessor_rejected"))
+                ("rejected", Some("no_run"))
             ]
         );
     }
@@ -2486,11 +2478,7 @@ mod tests {
             let (owner, offer, model) = chain_setup(&splitter, &ai, &dir);
             let plan = chain_plan(
                 &model,
-                json!([
-                    cut_step("cut1"),
-                    pegs_after("pegs", "cut1"),
-                    repair_after("fix", "pegs")
-                ]),
+                json!([cut_step("cut1"), pegs_after("pegs", "cut1")]),
             );
             let ids = ai.core.submit_chain(owner, offer, plan, &splitter).unwrap();
             let _job = start_run(&splitter, &ai, &ids[0].1);
@@ -2511,7 +2499,6 @@ mod tests {
                 });
             let rows = states(&ai);
             assert_eq!(rows[1], ("rejected", Some("model_changed")), "{how}");
-            assert_eq!(rows[2], ("rejected", Some("predecessor_rejected")), "{how}");
             // Nothing of the old chain is offered for approval on the new model.
             assert!(
                 ai.core

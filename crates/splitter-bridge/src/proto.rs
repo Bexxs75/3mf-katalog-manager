@@ -349,6 +349,7 @@ pub fn plan_issues(issues: &[splitter_plan::PlanIssue]) -> Vec<PlanIssueDto> {
                 K::UnknownAfter => "unknown_after",
                 K::DuplicateId => "duplicate_id",
                 K::MissingId => "missing_id",
+                K::ChainStepUnsupported => "chain_step_unsupported",
             }
             .to_string(),
         })
@@ -428,6 +429,19 @@ mod tests {
             "steps": [{"op": "simplify", "id": "s", "keepPercent": 50}]}}}))
         .unwrap();
         assert_eq!(plan.call.name(), "propose_plan");
+    }
+
+    #[test]
+    fn unsupported_chain_step_has_its_own_wire_reason() {
+        let issues = plan_issues(&[splitter_plan::PlanIssue {
+            step: Some(1),
+            field: "after",
+            kind: splitter_plan::PlanIssueKind::ChainStepUnsupported,
+        }]);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].step, Some(1));
+        assert_eq!(issues[0].field, "after");
+        assert_eq!(issues[0].reason, "chain_step_unsupported");
     }
 
     #[test]

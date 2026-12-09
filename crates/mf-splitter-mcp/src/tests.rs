@@ -427,3 +427,26 @@ fn paint_and_simplify_tools_hand_plans_of_their_kind_and_refuse_a_brush() {
     assert!(!text_of(&a).contains("IGNORE"));
     assert_eq!(fake.calls.len(), 2);
 }
+
+#[test]
+fn the_plan_refusal_hint_and_the_instructions_say_chains_are_cut_then_connectors_only() {
+    let hint = crate::tools::error_hint(ErrorCode::InvalidPlan);
+    assert!(hint.contains("own proposal"), "{hint}");
+    assert!(hint.contains("connectors"), "{hint}");
+    assert!(
+        crate::tools::INSTRUCTIONS.contains("connectors after a cut"),
+        "instructions"
+    );
+    let tools = crate::tools::tool_list();
+    let plan = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "propose_plan")
+        .expect("propose_plan");
+    let d = plan["description"].as_str().unwrap();
+    assert!(
+        d.contains("connectors") && d.contains("cut") && d.contains("own proposal"),
+        "{d}"
+    );
+}

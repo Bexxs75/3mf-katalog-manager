@@ -1290,8 +1290,8 @@ fn chain_accepts_cut_then_connectors() {
     let four = base(json!([
         cut_step("a"),
         connectors_after("b", "a"),
-        json!({"op": "repair", "id": "c", "after": "b", "holeFill": "small", "intersections": "keep"}),
-        json!({"op": "simplify", "id": "d", "after": "c", "keepPercent": 50}),
+        cut_step("c"),
+        connectors_after("d", "c"),
     ]));
     assert_eq!(
         validate_chain(parse(four).unwrap(), &context())
@@ -1318,8 +1318,7 @@ fn chain_rejects_cycle() {
     // Two steps after each other.
     let mut a = cut_step("a");
     a["after"] = json!("b");
-    let mut b = cut_step("b");
-    b["after"] = json!("a");
+    let b = connectors_after("b", "a");
     assert_eq!(
         chain_issues(base(json!([a.clone(), b]))),
         [(Some(0), "after", ChainCycle)]
@@ -1353,11 +1352,12 @@ fn chain_rejects_five_steps() {
     use PlanIssueKind::ChainTooLong;
     let five: Vec<Value> = (0..5)
         .map(|n| {
-            let mut step = cut_step(&format!("s{n}"));
-            if n > 0 {
-                step["after"] = json!(format!("s{}", n - 1));
+            let id = format!("s{n}");
+            if n % 2 == 1 {
+                connectors_after(&id, &format!("s{}", n - 1))
+            } else {
+                cut_step(&id)
             }
-            step
         })
         .collect();
     assert_eq!(
@@ -1448,14 +1448,6 @@ fn chain_step_values_are_checked_by_range_but_not_against_geometry_yet() {
         chain_issues(base(json!([far.clone()]))),
         [(Some(0), "planes", PlaneOutsideModel)]
     );
-    // ... after another step it is judged when that step is done (the model has changed by then).
-    far["id"] = json!("b");
-    far["after"] = json!("a");
-    assert!(validate_chain(
-        parse(base(json!([cut_step("a"), far]))).unwrap(),
-        &context()
-    )
-    .is_ok());
     // A value outside its range is refused at once, geometry or not, and never clamped.
     let mut big = connectors_after("b", "a");
     big["connectors"]["sizeMm"] = json!(500);
@@ -1463,19 +1455,15 @@ fn chain_step_values_are_checked_by_range_but_not_against_geometry_yet() {
         chain_issues(base(json!([cut_step("a"), big]))),
         [(Some(1), "sizeMm", OutOfRange)]
     );
-    let mut simplify = json!({"op": "simplify", "id": "b", "after": "a", "keepPercent": 100});
-    assert_eq!(
-        chain_issues(base(json!([cut_step("a"), simplify.take()]))),
-        [(Some(1), "keepPercent", OutOfRange)]
-    );
-    // A unknown object id of a later step is judged later too.
-    let repair = json!({"op": "repair", "id": "b", "after": "a", "objectId": 99,
-        "holeFill": "all", "intersections": "keep"});
-    assert!(validate_chain(
-        parse(base(json!([cut_step("a"), repair]))).unwrap(),
-        &context()
-    )
-    .is_ok());
+    // The same for a first step that is not a cut (keep_percent 0 and 100 are both refused).
+    for keep in [0, 100, 101] {
+        let simplify = json!({"op": "simplify", "id": "s", "keepPercent": keep});
+        assert_eq!(
+            chain_issues(base(json!([simplify]))),
+            [(Some(0), "keepPercent", OutOfRange)],
+            "{keep}"
+        );
+    }
     // Handles stay checked.
     let mut plan = base(json!([cut_step("a")]));
     plan["model"] = json!("model-9");
@@ -1489,6 +1477,100 @@ fn chain_step_values_are_checked_by_range_but_not_against_geometry_yet() {
         ])))
     );
     assert!(!found.contains("secret"));
+}
+
+fn step_after(op: &str) -> Value {
+    match op {
+        "cut" => {
+            let mut s = cut_step("b");
+            s["after"] = json!("a");
+            s
+        }
+        "connectors" => connectors_after("b", "a"),
+        "repair" => json!({"op": "repair", "id": "b", "after": "a", "holeFill": "small",
+            "intersections": "keep"}),
+        "simplify" => json!({"op": "simplify", "id": "b", "after": "a", "keepPercent": 50}),
+        "fit" => json!({"op": "fit", "id": "b", "after": "a"}),
+        "color_split" => json!({"op": "color_split", "id": "b", "after": "a", "method": "layer",
+            "selection": {"kind": "color", "filament": 2}}),
+        "paint" => json!({"op": "paint", "id": "b", "after": "a",
+            "strokes": [{"mode": "height_range", "color": 2, "zMinMm": 1, "zMaxMm": 5}]}),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn chain_allows_connectors_after_cut_only() {
+    // Connectors after a cut: fine, also as the second pair of a longer chain.
+    let ok = base(json!([
+        cut_step("a"),
+        connectors_after("b", "a"),
+        cut_step("c"),
+        connectors_after("d", "c")
+    ]));
+    assert!(validate_chain(parse(ok).unwrap(), &context()).is_ok());
+    // Connectors after something that is not a cut: refused.
+    for first in ["connectors", "repair", "simplify"] {
+        let mut a = step_after(first);
+        a["id"] = json!("a");
+        a.as_object_mut().unwrap().remove("after");
+        if first == "connectors" {
+            a["run"] = json!("run-1");
+        }
+        let issues = chain_issues(base(json!([a, connectors_after("b", "a")])));
+        assert_eq!(
+            issues,
+            [(Some(1), "after", PlanIssueKind::ChainStepUnsupported)],
+            "{first}"
+        );
+    }
+}
+
+#[test]
+fn chain_rejects_paint_simplify_repair_fit_cut_after_another_step() {
+    for op in [
+        "paint",
+        "simplify",
+        "repair",
+        "fit",
+        "cut",
+        "color_split",
+        "connectors",
+    ] {
+        let plan = base(json!([cut_step("a"), step_after(op)]));
+        let parsed = parse(plan).unwrap_or_else(|e| panic!("{op}: {e:?}"));
+        let found: Vec<_> = validate_chain(parsed, &context())
+            .map(|_| Vec::new())
+            .unwrap_or_else(|e| e.into_iter().map(|i| (i.step, i.field, i.kind)).collect());
+        if op == "connectors" {
+            assert!(found.is_empty(), "connectors after a cut stays valid");
+        } else {
+            assert_eq!(
+                found,
+                [(Some(1), "after", PlanIssueKind::ChainStepUnsupported)],
+                "{op}"
+            );
+        }
+    }
+}
+
+#[test]
+fn chain_unsupported_step_issue_names_field_after_and_hint() {
+    let plan = base(json!([cut_step("a"), step_after("simplify")]));
+    let found = validate_chain(parse(plan).unwrap(), &context()).unwrap_err();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].step, Some(1));
+    assert_eq!(found[0].field, "after");
+    // The text of the kind says what to do instead and repeats no value of the plan.
+    let text = PlanIssueKind::ChainStepUnsupported.hint();
+    assert!(text.contains("own proposal"), "{text}");
+    // A step after an unknown or later step keeps its own, older reasons.
+    let mut cycle = step_after("simplify");
+    cycle["after"] = json!("zzz");
+    assert_eq!(
+        chain_issues(base(json!([cut_step("a"), cycle]))),
+        [(Some(1), "after", PlanIssueKind::UnknownAfter)]
+    );
 }
 
 #[test]

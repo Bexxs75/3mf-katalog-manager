@@ -246,14 +246,20 @@ pub fn single_step_schema(op: &str) -> Option<Value> {
     ))
 }
 
-/// The schema of a chain: 1 to [`lim::MAX_CHAIN_STEPS`] steps of any kind, each named and
-/// optionally `after` an earlier one. That `after` names an earlier step and that no name is used
-/// twice cannot be written in a schema; [`crate::validate_chain`] checks it.
+/// The schema of a chain: 1 to [`lim::MAX_CHAIN_STEPS`] steps of any kind, each named. `after`
+/// may only sit on a `connectors` step that follows a `cut` step; that, that `after` names an
+/// earlier step and that no name is used twice cannot be written in a schema, so
+/// [`crate::validate_chain`] checks it.
 pub fn chain_schema() -> Value {
     let variants: Vec<Value> = step_variants().into_iter().map(chained).collect();
     let mut schema = plan_schema_with(json!({"type": "array", "minItems": 1,
         "maxItems": lim::MAX_CHAIN_STEPS, "items": {"oneOf": variants}}));
     schema["title"] = json!("Splitter AI chain");
+    schema["description"] = json!(
+        "A chain of up to four steps. `after` is allowed only on a `connectors` step whose \
+earlier step is a `cut` step; send every other step as its own proposal after the user has \
+approved the one before."
+    );
     schema
 }
 
