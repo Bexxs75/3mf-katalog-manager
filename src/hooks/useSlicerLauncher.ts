@@ -12,6 +12,10 @@ export function useSlicerLauncher(
 ) {
   const { container } = useRuntimeEnvironment();
   const [slicerError, setSlicerError] = useState<AppError | null>(null);
+  // A failed start of several files is shown as a notice of its own: the file(s) may not be open anywhere else.
+  const [manyError, setManyError] = useState<AppError | null>(null);
+  // Several files for a slicer that takes one at a time: the question is open, nothing has started yet.
+  const [pending, setPending] = useState<{ ids: string[]; slicerId: string; count: number; slicerName: string } | null>(null);
 
   const openInSlicer = useCallback(
     (modelId: string) => {
@@ -34,5 +38,42 @@ export function useSlicerLauncher(
     [slicers, primaryId, onNeedsSetup, container],
   );
 
-  return { slicerError, openInSlicer };
+  const startMany = useCallback((ids: string[], slicerId: string, slicerName: string, confirmed: boolean) => {
+    setManyError(null);
+    slicerApi.openManyInSlicer(ids, slicerId, confirmed).then((outcome) => {
+      if (outcome.needsConfirmation) setPending({ ids, slicerId, count: ids.length, slicerName });
+    }, (e) => {
+      console.error('[slicer] launch failed:', e);
+      setManyError(toAppError(e));
+    });
+  }, []);
+
+  // One start with all files where the slicer takes them; otherwise the backend asks for a confirmation first.
+  const openManyInSlicer = useCallback(
+    (modelIds: string[]) => {
+      if (container || modelIds.length === 0) return;
+      if (modelIds.length === 1) {
+        openInSlicer(modelIds[0]);
+        return;
+      }
+      const target = slicers.find((s) => s.id === primaryId) ?? slicers[0];
+      if (!target) {
+        onNeedsSetup();
+        return;
+      }
+      startMany(modelIds, target.id, target.name, false);
+    },
+    [slicers, primaryId, onNeedsSetup, container, openInSlicer, startMany],
+  );
+
+  const confirmMany = useCallback(() => {
+    if (!pending) return;
+    setPending(null);
+    startMany(pending.ids, pending.slicerId, pending.slicerName, true);
+  }, [pending, startMany]);
+  const cancelMany = useCallback(() => setPending(null), []);
+  const dismissManyError = useCallback(() => setManyError(null), []);
+  const slicerConfirm = pending ? { count: pending.count, slicerName: pending.slicerName } : null;
+
+  return { slicerError, openInSlicer, openManyInSlicer, slicerConfirm, confirmMany, cancelMany, manyError, dismissManyError };
 }

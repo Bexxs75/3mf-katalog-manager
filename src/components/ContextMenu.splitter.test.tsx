@@ -19,10 +19,10 @@ const status = (patch: Partial<AddonStatus> = {}): AddonStatus => ({
   available: true, state: 'installed', installedVersion: '0.20.0', appVersion: '0.20.0', sizeBytes: 1, installing: false, ...patch,
 });
 
-function renderMenu(props: { fileIds?: string[]; withSplitter?: boolean } = {}) {
+function renderMenu(props: { fileIds?: string[]; withSplitter?: boolean; onOpenInSlicer?: () => void } = {}) {
   return render(
     <LanguageProvider>
-      <ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}} onDelete={() => {}}
+      <ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={props.onOpenInSlicer ?? (() => {})} onDelete={() => {}}
         inQueue={false} onToggleQueue={() => {}} printed={false} onTogglePrintStatus={() => {}}
         fileId="1" fileIds={props.fileIds} currentName="Cube.3mf" onRename={async () => {}}
         onOpenSplitter={props.withSplitter === false ? undefined : () => {}} />
@@ -52,6 +52,13 @@ describe('ContextMenu "Teilen …"', () => {
     renderMenu({ fileIds: ['1', '2'] });
     await screen.findByRole('button', { name: new RegExp(de.openInSlicer) });
     expect(screen.queryByText(de.splitterMenuSplit)).toBeNull();
+  });
+
+  it('opens a whole selection with one slicer action, named with the count', async () => {
+    const onOpenInSlicer = vi.fn();
+    renderMenu({ fileIds: ['1', '2', '3'], onOpenInSlicer });
+    fireEvent.click(await screen.findByRole('button', { name: `${de.openInSlicer} (3 Modelle)` }));
+    expect(onOpenInSlicer).toHaveBeenCalledTimes(1);
   });
 
   it('has no entry when the caller gives no opener', async () => {

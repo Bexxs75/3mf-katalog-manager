@@ -12,6 +12,15 @@ describe('slicer api', () => {
     expect(invoke).toHaveBeenCalledWith('open_in_slicer', { fileId: 'm1', slicerId: 's1' });
   });
 
+  it('openManyInSlicer sends only ids and the registered slicer id, with the confirmation flag', async () => {
+    vi.mocked(invoke).mockResolvedValue({ started: 1, needsConfirmation: false, oneStart: true });
+    const result = await slicerApi.openManyInSlicer(['m1', 'm2'], 's1');
+    expect(invoke).toHaveBeenCalledWith('open_in_slicer_many', { fileIds: ['m1', 'm2'], slicerId: 's1', confirmed: false });
+    expect(result).toEqual({ started: 1, needsConfirmation: false, oneStart: true });
+    await slicerApi.openManyInSlicer(['m1', 'm2'], 's1', true);
+    expect(invoke).toHaveBeenLastCalledWith('open_in_slicer_many', { fileIds: ['m1', 'm2'], slicerId: 's1', confirmed: true });
+  });
+
   it('pickAndRegisterSlicer opens the backend-side native dialog with no path argument', async () => {
     vi.mocked(invoke).mockResolvedValue({ id: '1', name: 'Orca', executablePath: '/usr/bin/orca' });
     const result = await slicerApi.pickAndRegisterSlicer();

@@ -102,6 +102,8 @@ import { useBundleSuggestions } from './hooks/useBundleSuggestions';
 import { BundleSuggestionsDialog } from './components/BundleSuggestionsDialog';
 import { BundleSuggestionHint } from './components/BundleSuggestionHint';
 import { BundleDeleteChoiceDialog } from './components/BundleDeleteChoiceDialog';
+import { SlicerEachConfirmDialog } from './components/SlicerEachConfirmDialog';
+import { SlicerManyErrorNotice } from './components/SlicerManyErrorNotice';
 import { BundleContextMenu } from './components/BundleContextMenu';
 import { BundleToast } from './components/BundleToast';
 import type { BulkBundleActions } from './components/BulkActionToolbar';
@@ -1184,7 +1186,7 @@ export default function App() {
               fileIds={contextFileIds}
               favorite={selectionState(contextModels.map(model => model.favorite))}
               onToggleFavorite={() => runModelSelection(contextModels.filter(model => model.favorite === contextModels.every(model => model.favorite)), model => store.toggleFavorite(model.id))}
-              onOpenInSlicer={() => runModelSelection(contextModels.filter(model => !isSlicedOutput(model)), model => slicerLauncher.openInSlicer(model.id))}
+              onOpenInSlicer={() => slicerLauncher.openManyInSlicer(contextModels.filter(model => !isSlicedOutput(model)).map(model => model.id))}
               onOpenPlateOverview={contextPlateModels.length ? () => {
                 setPendingPlateIds(contextPlateModels.slice(1).map(model => model.id)); openPlateOverview(contextPlateModels[0].id);
               } : undefined}
@@ -1294,6 +1296,7 @@ export default function App() {
               onView={() => suggestions.openDialog(document.querySelector<HTMLElement>('[data-catalog-main]'))}
               onClose={() => { suggestions.dismissNotice(); setTimeout(() => document.querySelector<HTMLElement>('[data-catalog-main]')?.focus(), 0); }} />
             <BulkDeleteFailureBanner names={bulk.deleteFailures} onClose={bulk.dismissDeleteFailures} />
+            <SlicerManyErrorNotice error={slicerLauncher.manyError} onClose={slicerLauncher.dismissManyError} />
             <StartSyncBanner notice={startSync.notice} onView={() => { startSync.dismiss(); requestDiskSync(); }} onClose={() => { startSync.dismiss(); setTimeout(() => document.querySelector<HTMLElement>('[data-catalog-main]')?.focus(), 0); }} />
             <DateRenameBanner outcome={dateRenameOutcome} onClose={dismissDateRenameNotice} />
             <RemovalBackupNotice />
@@ -1361,6 +1364,10 @@ export default function App() {
               onDissolve={bundleActions.dissolveCovered}
               // The web version keeps its own confirmation (with the password prompt) for the trash.
               onTrash={async () => { if (web) bulk.setConfirmBulkDelete(true); else await bulk.bulkDelete(); }} />
+          )}
+          {slicerLauncher.slicerConfirm && (
+            <SlicerEachConfirmDialog count={slicerLauncher.slicerConfirm.count} slicerName={slicerLauncher.slicerConfirm.slicerName}
+              onConfirm={slicerLauncher.confirmMany} onCancel={slicerLauncher.cancelMany} />
           )}
         </div>
       </div>

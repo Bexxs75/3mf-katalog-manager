@@ -20,6 +20,19 @@ export function openInSlicer(modelId: string, slicerId: string) {
   return invoke('open_in_slicer', { fileId: modelId, slicerId });
 }
 
+export interface OpenManyResult {
+  started: number;
+  /** Nothing was started: the slicer takes one file at a time and this many windows would open. */
+  needsConfirmation: boolean;
+  /** The files went to the slicer in a single start. */
+  oneStart: boolean;
+}
+
+// Only ids of catalog files and the id of a registered slicer; the backend resolves and checks every path.
+export function openManyInSlicer(modelIds: string[], slicerId: string, confirmed = false) {
+  return invoke<OpenManyResult>('open_in_slicer_many', { fileIds: modelIds, slicerId, confirmed });
+}
+
 export interface SlicerLinkDto {
   /** Relative URL of the signed download route. */
   path: string;
