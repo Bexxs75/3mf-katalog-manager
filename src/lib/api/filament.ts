@@ -28,3 +28,10 @@ export function formatTemperatureRange(min: number | null, max: number | null): 
   if (min == null || max == null || min === max) return `${min ?? max} °C`;
   return `${min}–${max} °C`;
 }
+
+/** Compact mm/s range; a lone endpoint denotes one fixed speed. */
+export function formatSpeedRange(min: number | null, max: number | null): string {
+  if (min == null && max == null) return '';
+  if (min == null || max == null || min === max) return `${min ?? max} mm/s`;
+  return `${min}–${max} mm/s`;
+}

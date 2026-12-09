@@ -150,6 +150,7 @@
     "consumeNotPositive",
     "spoolGroupTemperaturesFailed",
     "invalidPrintTemperature",
+    "invalidPrintSpeed",
     "invalidPrice",
     "spoolColorsTooMany",
     "invalidColor",

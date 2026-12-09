@@ -3316,6 +3316,39 @@ async fn manager_http_spool_print_temperatures_pass_the_field_list_and_are_check
 }
 
 #[tokio::test]
+async fn manager_http_spool_print_speed_passes_the_field_list_and_is_checked() {
+    let f = Fixture::new(true);
+    let mut s = manager_spool();
+    s["printSpeedMin"] = json!(60);
+    s["printSpeedMax"] = json!(300);
+    let created = value(f.send("add_filament_spool", json!({"spool":s})).await).await;
+    assert_eq!(
+        (&created["printSpeedMin"], &created["printSpeedMax"]),
+        (&json!(60), &json!(300))
+    );
+    let mut changed = created.clone();
+    changed["printSpeedMin"] = Value::Null;
+    let updated = value(
+        f.send("update_filament_spool", json!({"spool":changed}))
+            .await,
+    )
+    .await;
+    assert_eq!(
+        (&updated["printSpeedMin"], &updated["printSpeedMax"]),
+        (&Value::Null, &json!(300))
+    );
+    for cmd in ["add_filament_spool", "update_filament_spool"] {
+        let mut bad = updated.clone();
+        bad["printSpeedMax"] = json!(1001);
+        let r = f.send(cmd, json!({"spool":bad})).await;
+        let status = r.status();
+        let body = value(r).await;
+        assert!(status.is_client_error(), "{cmd}: {status}");
+        assert_eq!(body["message"], "invalidPrintSpeed", "{cmd}: {body}");
+    }
+}
+
+#[tokio::test]
 async fn group_temperatures_http_validation_permissions_and_update() {
     let f = Fixture::new(true);
     let created = value(

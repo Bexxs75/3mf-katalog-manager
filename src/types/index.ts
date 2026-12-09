@@ -342,6 +342,9 @@ export interface FilamentSpool {
   nozzleTempMax: number | null;
   bedTempMin: number | null;
   bedTempMax: number | null;
+  /** Recommended print speed in mm/s; null when not set. */
+  printSpeedMin: number | null;
+  printSpeedMax: number | null;
 
   id: string;
   material: string;

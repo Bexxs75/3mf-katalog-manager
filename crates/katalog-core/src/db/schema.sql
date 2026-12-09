@@ -107,7 +107,9 @@ CREATE TABLE IF NOT EXISTS filament_spools (
     nozzle_temp_max INTEGER,
     bed_temp_min INTEGER,
     bed_temp_max INTEGER,
-    kind TEXT NOT NULL DEFAULT 'filament' CHECK (kind IN ('filament', 'resin'))
+    kind TEXT NOT NULL DEFAULT 'filament' CHECK (kind IN ('filament', 'resin')),
+    print_speed_min INTEGER,
+    print_speed_max INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS printer_keep_outs (

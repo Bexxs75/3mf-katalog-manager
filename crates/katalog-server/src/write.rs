@@ -614,6 +614,8 @@ fn spool(a: &Value) -> Result<katalog_core::read::manager::FilamentSpoolDto, Box
         "nozzleTempMax",
         "bedTempMin",
         "bedTempMax",
+        "printSpeedMin",
+        "printSpeedMax",
         "homeLocation",
         "unitId",
         "slotIndex",

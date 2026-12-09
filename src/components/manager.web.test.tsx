@@ -8,7 +8,7 @@ import { usePrinters } from '../hooks/usePrinters';
 import type { FilamentSpool } from '../types';
 
 const spool: FilamentSpool = {
-    nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null, id: '1', kind: 'filament', material: 'PLA', manufacturer: null, color: null, colorHex: null, location: 'Shelf', homeLocation: null, unitId: null, slotIndex: null, diameterMm: 1.75, originalWeightG: 1000, remainingWeightG: 500, price: null, imagePng: null, colorHexes: [] };
+    nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null, printSpeedMin: null, printSpeedMax: null, id: '1', kind: 'filament', material: 'PLA', manufacturer: null, color: null, colorHex: null, location: 'Shelf', homeLocation: null, unitId: null, slotIndex: null, diameterMm: 1.75, originalWeightG: 1000, remainingWeightG: 500, price: null, imagePng: null, colorHexes: [] };
 let calls: {command: string; args: any}[] = [];
 let writable = true;
 beforeEach(async () => {

@@ -21,7 +21,7 @@ vi.mock('@tauri-apps/api/webview', () => ({
 beforeEach(() => { vi.mocked(invoke).mockReset(); vi.mocked(invoke).mockResolvedValue(undefined); });
 
 const LOADED: FilamentSpool = {
-    nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null,
+    nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null, printSpeedMin: null, printSpeedMax: null,
   id: 's1', material: 'PLA', manufacturer: 'Bambu Lab', color: 'Galaxy Black', location: null,
   diameterMm: 1.75, originalWeightG: 1000, remainingWeightG: 600, price: null, imagePng: null,
   colorHex: '#1a1a1a', colorHexes: [], homeLocation: 'Regal 2', unitId: 'u1', slotIndex: 0, kind: 'filament',
@@ -632,6 +632,50 @@ describe('spool print settings', () => {
   });
 });
 
+
+describe('spool print speed', () => {
+  it('sends the speed range and shows the unit', async () => {
+    const saved = renderForm(LOADED);
+    for (const [name, value] of [['Geschwindigkeit (mm/s) von', '60'], ['Geschwindigkeit (mm/s) bis', '300']]) {
+      const input = screen.getByRole('spinbutton', { name });
+      expect(input).toHaveAttribute('step', '1');
+      expect(input).toHaveAttribute('min', '1');
+      expect(input).toHaveAttribute('max', '1000');
+      fireEvent.change(input, { target: { value } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith('update_filament_spool', { spool: expect.objectContaining({ printSpeedMin: 60, printSpeedMax: 300 }) });
+  });
+
+  it('shows a saved speed and sends null when it is emptied', async () => {
+    const saved = renderForm({ ...LOADED, printSpeedMin: 80, printSpeedMax: 120 });
+    expect(screen.getByRole('spinbutton', { name: 'Geschwindigkeit (mm/s) von' })).toHaveValue(80);
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Geschwindigkeit (mm/s) von' }), { target: { value: '' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Geschwindigkeit (mm/s) bis' }), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith('update_filament_spool', { spool: expect.objectContaining({ printSpeedMin: null, printSpeedMax: null }) });
+  });
+
+  it('keeps the stored speed of a resin entry', async () => {
+    const saved = renderForm({ ...LOADED, kind: 'resin', printSpeedMax: 90 });
+    expect(screen.queryByRole('spinbutton', { name: 'Geschwindigkeit (mm/s) von' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    expect(invoke).toHaveBeenCalledWith('update_filament_spool', { spool: expect.objectContaining({ printSpeedMin: null, printSpeedMax: 90 }) });
+  });
+
+  it.each([['300', '60'], ['0', ''], ['1001', ''], ['-5', ''], ['60.5', '']])('rejects invalid speeds %s / %s', (min, max) => {
+    const saved = renderForm(LOADED);
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Geschwindigkeit (mm/s) von' }), { target: { value: min } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Geschwindigkeit (mm/s) bis' }), { target: { value: max } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(screen.getAllByText(/Geschwindigkeiten müssen ganze Zahlen/).length).toBeGreaterThan(0);
+    expect(saved).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});
 
 describe('print temperature input errors', () => {
   it.each(['Düse (°C) von', 'Düse (°C) bis', 'Druckbett (°C) von', 'Druckbett (°C) bis'])('rejects badInput instead of saving null for %s', name => {

@@ -293,6 +293,13 @@ CREATE INDEX IF NOT EXISTS idx_printer_keep_outs_printer_id ON printer_keep_outs
              CHECK (nozzle_material IN ('unknown','brass','hardened_steel','tungsten_carbide','ruby'))",
         )
     }),
+    // Recommended print speed of a spool in mm/s, a range like the temperatures. New nullable
+    // columns only; existing spools stay without a speed.
+    MigrationStep::Simple(|c| {
+        exec(c, "ALTER TABLE filament_spools ADD COLUMN print_speed_min INTEGER")?;
+        exec(c, "ALTER TABLE filament_spools ADD COLUMN print_speed_max INTEGER")?;
+        Ok(())
+    }),
 ];
 
 /// Derived from [`MIGRATIONS`] so the two can never drift apart.
@@ -606,6 +613,10 @@ pub(crate) const PRINTER_IMAGE_MIGRATION_VERSION: i64 = 69;
 /// Schema version after the printer nozzle material column.
 #[cfg(test)]
 pub(crate) const NOZZLE_MATERIAL_MIGRATION_VERSION: i64 = 70;
+
+/// Schema version after the spool print speed columns.
+#[cfg(test)]
+pub(crate) const PRINT_SPEED_MIGRATION_VERSION: i64 = 71;
 
 /// Widens the unit CHECK without detaching loaded spools; keep it in step with `schema.sql`.
 fn add_ams_3p_unit_kind(conn: &mut Connection, step_version: i64) -> Result<(), DbError> {
@@ -4793,7 +4804,7 @@ mod older_catalog_tests {
                 BEFORE_PRINTER_STEPS + 4
             ]
         );
-        assert_eq!(CURRENT_SCHEMA_VERSION, NOZZLE_MATERIAL_MIGRATION_VERSION);
+        assert_eq!(NOZZLE_MATERIAL_MIGRATION_VERSION + 1, PRINT_SPEED_MIGRATION_VERSION);
     }
 
     #[test]
@@ -4890,5 +4901,38 @@ mod older_catalog_tests {
         assert_eq!(units, 1);
         // The new unit kind of the printer steps is accepted afterwards.
         crate::db::printers::insert_unit(&conn, printer, "bambu_ams_3p", "AMS 3P", None).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod print_speed_tests {
+    use super::*;
+
+    #[test]
+    fn the_print_speed_step_adds_empty_columns_and_keeps_the_spools() {
+        let mut conn = crate::db::connect_in_memory().unwrap();
+        conn.execute_batch(
+            "ALTER TABLE filament_spools DROP COLUMN print_speed_min;
+             ALTER TABLE filament_spools DROP COLUMN print_speed_max;
+             INSERT INTO filament_spools (material, diameter_mm, original_weight_g, remaining_weight_g, created_at)
+             VALUES ('PLA', 1.75, 1000, 800, '2026-01-01');",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", PRINT_SPEED_MIGRATION_VERSION - 1)
+            .unwrap();
+        run_migrations(&mut conn).unwrap();
+        let spools = crate::db::list_filament_spools(&conn).unwrap();
+        assert_eq!(spools.len(), 1);
+        assert_eq!((spools[0].print_speed_min, spools[0].print_speed_max), (None, None));
+        assert_eq!(spools[0].remaining_weight_g, 800.0);
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, CURRENT_SCHEMA_VERSION);
+        assert_eq!(CURRENT_SCHEMA_VERSION, PRINT_SPEED_MIGRATION_VERSION);
+        // Running it again changes nothing.
+        conn.pragma_update(None, "user_version", PRINT_SPEED_MIGRATION_VERSION - 1)
+            .unwrap();
+        run_migrations(&mut conn).unwrap();
     }
 }

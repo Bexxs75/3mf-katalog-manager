@@ -34,7 +34,7 @@ const printer = (id: string, name: string, units = [unit(`u-${id}`, id)], kind: 
 });
 const spool = (unitId: string, slotIndex: number, colorHex: string, color: string) => ({
   id: `s-${unitId}-${slotIndex}`, material: 'PLA', manufacturer: null, color, location: null, diameterMm: 1.75, originalWeightG: 1000, remainingWeightG: 900, price: null, imagePng: null,
-  colorHex, colorHexes: [colorHex], homeLocation: null, unitId, slotIndex, kind: 'filament' as const, nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null,
+  colorHex, colorHexes: [colorHex], homeLocation: null, unitId, slotIndex, kind: 'filament' as const, nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null, printSpeedMin: null, printSpeedMax: null,
 });
 function manager(printers: unknown[], spools: unknown[]) {
   vi.mocked(invoke).mockImplementation(async (command: string) => (command === 'list_printers' ? printers : command === 'list_filament_spools' ? spools : undefined));

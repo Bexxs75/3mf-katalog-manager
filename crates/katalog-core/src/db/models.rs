@@ -425,6 +425,9 @@ pub struct FilamentSpoolRecord {
     pub nozzle_temp_max: Option<i64>,
     pub bed_temp_min: Option<i64>,
     pub bed_temp_max: Option<i64>,
+    /// Recommended print speed in mm/s.
+    pub print_speed_min: Option<i64>,
+    pub print_speed_max: Option<i64>,
     pub id: i64,
     pub material: String,
     pub manufacturer: Option<String>,
@@ -452,6 +455,9 @@ pub struct NewFilamentSpool {
     pub nozzle_temp_max: Option<i64>,
     pub bed_temp_min: Option<i64>,
     pub bed_temp_max: Option<i64>,
+    /// Recommended print speed in mm/s.
+    pub print_speed_min: Option<i64>,
+    pub print_speed_max: Option<i64>,
     pub material: String,
     pub manufacturer: Option<String>,
     pub color: Option<String>,

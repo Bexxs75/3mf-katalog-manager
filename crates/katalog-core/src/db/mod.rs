@@ -564,6 +564,8 @@ mod tests {
             nozzle_temp_max: None,
             bed_temp_min: None,
             bed_temp_max: None,
+            print_speed_min: None,
+            print_speed_max: None,
             material: "PLA".to_string(),
             manufacturer: Some("Bambu Lab".to_string()),
             color: Some("Schwarz".to_string()),

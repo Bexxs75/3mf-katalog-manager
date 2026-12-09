@@ -37,6 +37,7 @@ pub fn filament_dto_to_record(
     spool: &FilamentSpoolDto,
 ) -> WriteResult<db::models::NewFilamentSpool> {
     validate_print_temperatures(spool)?;
+    validate_print_speed(spool)?;
     use base64::Engine;
     let image_png = spool
         .image_png
@@ -64,6 +65,8 @@ pub fn filament_dto_to_record(
         nozzle_temp_max: spool.nozzle_temp_max,
         bed_temp_min: spool.bed_temp_min,
         bed_temp_max: spool.bed_temp_max,
+        print_speed_min: spool.print_speed_min,
+        print_speed_max: spool.print_speed_max,
         material: spool.material.clone(),
         manufacturer: spool.manufacturer.clone(),
         color: spool.color.clone(),
@@ -158,6 +161,8 @@ pub fn restock_in(
         nozzle_temp_max: template.nozzle_temp_max,
         bed_temp_min: template.bed_temp_min,
         bed_temp_max: template.bed_temp_max,
+        print_speed_min: template.print_speed_min,
+        print_speed_max: template.print_speed_max,
         material: template.material,
         manufacturer: template.manufacturer,
         color: template.color,
@@ -260,6 +265,20 @@ pub fn validate_print_temperatures(spool: &FilamentSpoolDto) -> WriteResult<()> 
         spool.bed_temp_min,
         spool.bed_temp_max,
     )
+}
+
+/// Recommended print speed in mm/s: whole numbers from 1 to 1000, "from" not above "to".
+pub const PRINT_SPEED_LIMIT: i64 = 1000;
+
+pub fn validate_print_speed(spool: &FilamentSpoolDto) -> WriteResult<()> {
+    let (min, max) = (spool.print_speed_min, spool.print_speed_max);
+    if min.is_some_and(|v| !(1..=PRINT_SPEED_LIMIT).contains(&v))
+        || max.is_some_and(|v| !(1..=PRINT_SPEED_LIMIT).contains(&v))
+        || matches!((min, max), (Some(a), Some(b)) if a > b)
+    {
+        return Err(WriteError::coded(ErrorCode::InvalidPrintSpeed));
+    }
+    Ok(())
 }
 
 fn validate_temperature_ranges(
@@ -479,5 +498,75 @@ mod print_temperature_tests {
                 .nozzle_temp_min,
             Some(200)
         );
+    }
+}
+
+#[cfg(test)]
+mod print_speed_tests {
+    use super::*;
+
+    fn spool(min: Option<i64>, max: Option<i64>) -> FilamentSpoolDto {
+        serde_json::from_value(serde_json::json!({
+            "id": "", "material": "PLA", "diameterMm": 1.75,
+            "originalWeightG": 1000.0, "remainingWeightG": 800.0,
+            "printSpeedMin": min, "printSpeedMax": max
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn print_speed_is_saved_read_back_and_copied_by_restock() {
+        let mut conn = db::connect_in_memory().unwrap();
+        let added = add_filament_spool(&conn, spool(Some(60), Some(300))).unwrap();
+        let stored = db::get_filament_spool(&conn, added.id.parse().unwrap()).unwrap();
+        assert_eq!((stored.print_speed_min, stored.print_speed_max), (Some(60), Some(300)));
+        // A spool sent without the fields (older caller) has no speed.
+        let bare: FilamentSpoolDto = serde_json::from_value(serde_json::json!({
+            "id": "", "material": "PETG", "diameterMm": 1.75,
+            "originalWeightG": 1000.0, "remainingWeightG": 800.0
+        }))
+        .unwrap();
+        let bare = add_filament_spool(&conn, bare).unwrap();
+        assert_eq!((bare.print_speed_min, bare.print_speed_max), (None, None));
+        let mut changed = spool(None, Some(250));
+        changed.id = added.id.clone();
+        let updated = update_filament_spool(&conn, changed).unwrap();
+        assert_eq!((updated.print_speed_min, updated.print_speed_max), (None, Some(250)));
+        let copies = restock_filament_spool(&mut conn, &added.id, 1, 1000.0, None, None).unwrap();
+        assert_eq!((copies[0].print_speed_min, copies[0].print_speed_max), (None, Some(250)));
+    }
+
+    #[test]
+    fn print_speed_rejects_invalid_values_before_writing() {
+        let conn = db::connect_in_memory().unwrap();
+        let added = add_filament_spool(&conn, spool(Some(60), Some(300))).unwrap();
+        for (min, max) in [
+            (Some(0), None),
+            (Some(-5), None),
+            (None, Some(1001)),
+            (Some(300), Some(60)),
+        ] {
+            for update in [false, true] {
+                let mut input = spool(min, max);
+                input.id = added.id.clone();
+                let result = if update {
+                    update_filament_spool(&conn, input)
+                } else {
+                    add_filament_spool(&conn, input)
+                };
+                assert!(
+                    matches!(
+                        result,
+                        Err(WriteError::Coded { code: ErrorCode::InvalidPrintSpeed, .. })
+                    ),
+                    "{min:?}-{max:?} update={update}"
+                );
+            }
+        }
+        assert_eq!(db::list_filament_spools(&conn).unwrap().len(), 1);
+        // The limits themselves are valid, and so is a single end or equal ends.
+        for (min, max) in [(Some(1), Some(1000)), (Some(100), None), (Some(80), Some(80))] {
+            add_filament_spool(&conn, spool(min, max)).unwrap();
+        }
     }
 }

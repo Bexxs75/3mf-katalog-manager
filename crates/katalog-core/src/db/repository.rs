@@ -1755,8 +1755,8 @@ pub fn mark_file_viewed(conn: &Connection, file_id: i64) -> Result<(), DbError> 
 pub fn insert_filament_spool(conn: &Connection, spool: &NewFilamentSpool) -> Result<i64, DbError> {
     conn.execute(
         "INSERT INTO filament_spools
-            (material, manufacturer, color, location, diameter_mm, original_weight_g, remaining_weight_g, price, image_png, created_at, color_hex, kind, color_hexes, nozzle_temp_min, nozzle_temp_max, bed_temp_min, bed_temp_max)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            (material, manufacturer, color, location, diameter_mm, original_weight_g, remaining_weight_g, price, image_png, created_at, color_hex, kind, color_hexes, nozzle_temp_min, nozzle_temp_max, bed_temp_min, bed_temp_max, print_speed_min, print_speed_max)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
         params![
             spool.material,
             spool.manufacturer,
@@ -1775,6 +1775,8 @@ pub fn insert_filament_spool(conn: &Connection, spool: &NewFilamentSpool) -> Res
             spool.nozzle_temp_max,
             spool.bed_temp_min,
             spool.bed_temp_max,
+            spool.print_speed_min,
+            spool.print_speed_max,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -1800,7 +1802,7 @@ pub fn list_filament_spools_with_image_flags(
 ) -> Result<Vec<(FilamentSpoolRecord, bool)>, DbError> {
     let mut stmt = conn.prepare(
         "SELECT id, material, manufacturer, color, location, diameter_mm, original_weight_g, remaining_weight_g, price, CASE WHEN ?1 THEN image_png ELSE NULL END,
-                color_hex, home_location, unit_id, slot_index, kind, image_png IS NOT NULL AS has_image, color_hexes, nozzle_temp_min, nozzle_temp_max, bed_temp_min, bed_temp_max
+                color_hex, home_location, unit_id, slot_index, kind, image_png IS NOT NULL AS has_image, color_hexes, nozzle_temp_min, nozzle_temp_max, bed_temp_min, bed_temp_max, print_speed_min, print_speed_max
          FROM filament_spools ORDER BY material, manufacturer",
     )?;
     let rows = stmt
@@ -1811,6 +1813,8 @@ pub fn list_filament_spools_with_image_flags(
                     nozzle_temp_max: row.get(18)?,
                     bed_temp_min: row.get(19)?,
                     bed_temp_max: row.get(20)?,
+                    print_speed_min: row.get(21)?,
+                    print_speed_max: row.get(22)?,
                     id: row.get(0)?,
                     material: row.get(1)?,
                     manufacturer: row.get(2)?,
@@ -1841,7 +1845,7 @@ pub fn list_filament_spools_with_image_flags(
 pub fn get_filament_spool(conn: &Connection, id: i64) -> Result<FilamentSpoolRecord, DbError> {
     conn.query_row(
         "SELECT id, material, manufacturer, color, location, diameter_mm, original_weight_g, remaining_weight_g, price, image_png,
-                color_hex, home_location, unit_id, slot_index, kind, color_hexes, nozzle_temp_min, nozzle_temp_max, bed_temp_min, bed_temp_max
+                color_hex, home_location, unit_id, slot_index, kind, color_hexes, nozzle_temp_min, nozzle_temp_max, bed_temp_min, bed_temp_max, print_speed_min, print_speed_max
          FROM filament_spools WHERE id = ?1",
         params![id],
         |row| {
@@ -1850,6 +1854,8 @@ pub fn get_filament_spool(conn: &Connection, id: i64) -> Result<FilamentSpoolRec
                 nozzle_temp_max: row.get(17)?,
                 bed_temp_min: row.get(18)?,
                 bed_temp_max: row.get(19)?,
+                print_speed_min: row.get(20)?,
+                print_speed_max: row.get(21)?,
                 id: row.get(0)?,
                 material: row.get(1)?,
                 manufacturer: row.get(2)?,
@@ -1906,7 +1912,7 @@ pub fn update_filament_spool_image_policy(
         ));
     }
     let image_assignment = if replace_image {
-        ", image_png = ?17"
+        ", image_png = ?19"
     } else {
         ""
     };
@@ -1915,7 +1921,7 @@ pub fn update_filament_spool_image_policy(
              location = CASE WHEN unit_id IS NULL THEN ?4 ELSE location END,
              home_location = CASE WHEN unit_id IS NULL THEN home_location ELSE ?4 END,
              diameter_mm = ?5, original_weight_g = ?6, remaining_weight_g = ?7, price = ?8,
-             color_hex = ?10, kind = ?11, color_hexes = ?12, nozzle_temp_min = ?13, nozzle_temp_max = ?14, bed_temp_min = ?15, bed_temp_max = ?16{image_assignment}
+             color_hex = ?10, kind = ?11, color_hexes = ?12, nozzle_temp_min = ?13, nozzle_temp_max = ?14, bed_temp_min = ?15, bed_temp_max = ?16, print_speed_min = ?17, print_speed_max = ?18{image_assignment}
          WHERE id = ?9");
     let original_weight = crate::db::printers::round_tenth(spool.original_weight_g);
     let remaining_weight = crate::db::printers::round_tenth(spool.remaining_weight_g);
@@ -1939,6 +1945,8 @@ pub fn update_filament_spool_image_policy(
         &spool.nozzle_temp_max,
         &spool.bed_temp_min,
         &spool.bed_temp_max,
+        &spool.print_speed_min,
+        &spool.print_speed_max,
     ];
     if replace_image {
         values.push(&spool.image_png);

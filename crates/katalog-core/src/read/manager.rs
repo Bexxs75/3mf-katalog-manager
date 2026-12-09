@@ -13,6 +13,9 @@ pub struct FilamentSpoolDto {
     pub nozzle_temp_max: Option<i64>,
     pub bed_temp_min: Option<i64>,
     pub bed_temp_max: Option<i64>,
+    /// Recommended print speed in mm/s.
+    pub print_speed_min: Option<i64>,
+    pub print_speed_max: Option<i64>,
     pub id: String,
     pub material: String,
     pub manufacturer: Option<String>,
@@ -105,6 +108,8 @@ pub fn spool_record_to_dto(s: db::models::FilamentSpoolRecord) -> FilamentSpoolD
         nozzle_temp_max: s.nozzle_temp_max,
         bed_temp_min: s.bed_temp_min,
         bed_temp_max: s.bed_temp_max,
+        print_speed_min: s.print_speed_min,
+        print_speed_max: s.print_speed_max,
         id: s.id.to_string(),
         material: s.material,
         manufacturer: s.manufacturer,

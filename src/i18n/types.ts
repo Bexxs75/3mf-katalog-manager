@@ -2553,11 +2553,13 @@ export interface Translations {
   filamentSectionPrintSettings: string;
   filamentNozzleTemperature: string;
   filamentBedTemperature: string;
+  filamentPrintSpeed: string;
   filamentTemperatureFrom: string;
   filamentTemperatureTo: string;
   filamentApplyGroupTemperatures: string;
   errSpoolGroupTemperaturesFailed: string;
   errInvalidPrintTemperature: string;
+  errInvalidPrintSpeed: string;
   errInvalidPrice: string;
   errSpoolColorsTooMany: string;
   errInvalidColor: string;

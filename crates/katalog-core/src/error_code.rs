@@ -242,6 +242,7 @@ error_codes! {
     ConsumeNotPositive => "consumeNotPositive",
     SpoolGroupTemperaturesFailed => "spoolGroupTemperaturesFailed",
     InvalidPrintTemperature => "invalidPrintTemperature",
+    InvalidPrintSpeed => "invalidPrintSpeed",
     InvalidPrice => "invalidPrice",
     /// params: the highest number of colors.
     SpoolColorsTooMany => "spoolColorsTooMany",

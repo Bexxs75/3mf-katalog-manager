@@ -725,6 +725,8 @@ mod tests {
             nozzle_temp_max: None,
             bed_temp_min: None,
             bed_temp_max: None,
+            print_speed_min: None,
+            print_speed_max: None,
             material: "PLA".into(),
             manufacturer: None,
             color: None,
@@ -803,6 +805,10 @@ mod tests {
                 .unwrap();
             conn.execute_batch("ALTER TABLE filament_spools DROP COLUMN bed_temp_max")
                 .unwrap();
+            conn.execute_batch("ALTER TABLE filament_spools DROP COLUMN print_speed_min")
+                .unwrap();
+            conn.execute_batch("ALTER TABLE filament_spools DROP COLUMN print_speed_max")
+                .unwrap();
 
             conn.pragma_update(
                 None,
@@ -844,6 +850,39 @@ mod tests {
                 spools[0].bed_temp_max
             ),
             (None, None, None, None)
+        );
+        assert_eq!(
+            (spools[0].print_speed_min, spools[0].print_speed_max),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn spool_print_speeds_survive_a_backup_and_restore() {
+        let (source, dir) = state_with_catalog("backup_print_speeds_a");
+        {
+            let conn = source.db.lock().unwrap();
+            db::insert_filament_spool(&conn, &colour_spool(&[])).unwrap();
+            conn.execute(
+                "UPDATE filament_spools SET print_speed_min = 60, print_speed_max = 300",
+                [],
+            )
+            .unwrap();
+        }
+        let zip_path = dir.join("backup.zip");
+        write_catalog_backup(&source.db, &zip_path, "{}").unwrap();
+        let (bytes, _) = read_catalog_archive(std::fs::File::open(&zip_path).unwrap()).unwrap();
+        validate_catalog_db_bytes(&bytes, &[], &dir, &[]).unwrap();
+        let incoming = dir.join("incoming.db");
+        std::fs::write(&incoming, &bytes).unwrap();
+        let (target, _target_dir) = state_with_catalog("backup_print_speeds_b");
+        replace_catalog_db(&target, &incoming).unwrap();
+        let conn = target.db.lock().unwrap();
+        let spools = db::list_filament_spools(&conn).unwrap();
+        assert_eq!(spools.len(), 1);
+        assert_eq!(
+            (spools[0].print_speed_min, spools[0].print_speed_max),
+            (Some(60), Some(300))
         );
     }
 
@@ -1872,6 +1911,8 @@ mod tests {
                     nozzle_temp_max: None,
                     bed_temp_min: None,
                     bed_temp_max: None,
+                    print_speed_min: None,
+                    print_speed_max: None,
                     material: "PLA".to_string(),
                     manufacturer: None,
                     color: None,
@@ -2082,6 +2123,8 @@ mod tests {
                     nozzle_temp_max: None,
                     bed_temp_min: None,
                     bed_temp_max: None,
+                    print_speed_min: None,
+                    print_speed_max: None,
                     material: "PLA".to_string(),
                     manufacturer: Some("Bambu".to_string()),
                     color: Some("Schwarz".to_string()),
@@ -3523,6 +3566,8 @@ mod tests {
                 nozzle_temp_max: None,
                 bed_temp_min: None,
                 bed_temp_max: None,
+                print_speed_min: None,
+                print_speed_max: None,
                 material: "Standard".to_string(),
                 manufacturer: None,
                 color: Some("Grau".to_string()),
@@ -3689,6 +3734,8 @@ mod tests {
             nozzle_temp_max: None,
             bed_temp_min: None,
             bed_temp_max: None,
+            print_speed_min: None,
+            print_speed_max: None,
             material: "Standard".to_string(),
             manufacturer: None,
             color: None,

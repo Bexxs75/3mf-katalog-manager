@@ -178,6 +178,30 @@ fn imported_spool_print_temperatures_are_checked() {
 }
 
 #[test]
+fn imported_spool_print_speeds_are_checked() {
+    for (min, max, valid) in [
+        (Some(60), Some(300), true),
+        (None, None, true),
+        (Some(1), Some(1000), true),
+        (Some(0), None, false),
+        (Some(-1), None, false),
+        (None, Some(1001), false),
+        (Some(300), Some(60), false),
+    ] {
+        let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
+            db::insert_filament_spool(conn, &colour_spool(&[])).unwrap();
+            conn.execute(
+                "UPDATE filament_spools SET print_speed_min = ?1, print_speed_max = ?2",
+                rusqlite::params![min, max],
+            )
+            .unwrap();
+        });
+        let result = validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]);
+        assert_eq!(result.is_ok(), valid, "{min:?}-{max:?}: {result:?}");
+    }
+}
+
+#[test]
 fn imported_spool_color_lists_are_checked() {
     for (value, valid) in [
         (r##"["#ff0000","#00ff00","#0000ff","#ffffff"]"##, true),
@@ -1055,6 +1079,8 @@ fn validate_catalog_db_bytes_accepts_a_valid_backup_with_loaded_spools() {
                 nozzle_temp_max: None,
                 bed_temp_min: None,
                 bed_temp_max: None,
+                print_speed_min: None,
+                print_speed_max: None,
                 material: "PLA".to_string(),
                 manufacturer: None,
                 color: None,
@@ -1298,6 +1324,8 @@ fn validate_catalog_db_bytes_accepts_a_full_catalog_with_data_in_every_table() {
                 nozzle_temp_max: None,
                 bed_temp_min: None,
                 bed_temp_max: None,
+                print_speed_min: None,
+                print_speed_max: None,
                 material: "PLA".to_string(),
                 manufacturer: Some("Bambu".to_string()),
                 color: Some("Schwarz".to_string()),
@@ -2014,6 +2042,8 @@ fn colour_spool(colors: &[&str]) -> db::models::NewFilamentSpool {
         nozzle_temp_max: None,
         bed_temp_min: None,
         bed_temp_max: None,
+        print_speed_min: None,
+        print_speed_max: None,
         material: "PLA".into(),
         manufacturer: None,
         color: None,
@@ -2170,6 +2200,8 @@ fn resin_bottle(conn: &Connection) -> i64 {
             nozzle_temp_max: None,
             bed_temp_min: None,
             bed_temp_max: None,
+            print_speed_min: None,
+            print_speed_max: None,
             material: "Standard".to_string(),
             manufacturer: None,
             color: Some("Grau".to_string()),
@@ -2199,6 +2231,8 @@ fn resin_new() -> crate::db::models::NewFilamentSpool {
         nozzle_temp_max: None,
         bed_temp_min: None,
         bed_temp_max: None,
+        print_speed_min: None,
+        print_speed_max: None,
         material: "Standard".to_string(),
         manufacturer: None,
         color: None,

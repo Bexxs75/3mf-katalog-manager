@@ -53,6 +53,8 @@ interface FormState {
   nozzleTempMax: string;
   bedTempMin: string;
   bedTempMax: string;
+  printSpeedMin: string;
+  printSpeedMax: string;
   quantity: string;
 }
 
@@ -73,6 +75,8 @@ const EMPTY_FORM: FormState = {
   nozzleTempMax: '',
   bedTempMin: '',
   bedTempMax: '',
+  printSpeedMin: '',
+  printSpeedMax: '',
   quantity: '1',
 };
 
@@ -89,7 +93,14 @@ function normalizeHex(text: string): string {
 type TemperatureField = 'nozzleTempMin' | 'nozzleTempMax' | 'bedTempMin' | 'bedTempMax';
 const temperatureFields: TemperatureField[] = ['nozzleTempMin', 'nozzleTempMax', 'bedTempMin', 'bedTempMax'];
 
-type NumericField = TemperatureField | 'diameterMm' | 'price' | 'originalWeightG' | 'remainingWeightG';
+type SpeedField = 'printSpeedMin' | 'printSpeedMax';
+const speedFields: SpeedField[] = ['printSpeedMin', 'printSpeedMax'];
+/** Fields that hold a whole-number range: from/to pairs of temperatures and the print speed. */
+type RangeField = TemperatureField | SpeedField;
+/** Allowed whole numbers per range field (the backend checks the same). */
+const RANGE_LIMITS = { temperature: { lowest: 0, highest: 500 }, speed: { lowest: 1, highest: 1000 } } as const;
+
+type NumericField = RangeField | 'diameterMm' | 'price' | 'originalWeightG' | 'remainingWeightG';
 
 const fieldClass =
   'w-full h-9 px-2.5 rounded-md border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] outline-none text-body focus:border-[var(--accent)]';
@@ -100,6 +111,8 @@ function toForm(spool: FilamentSpool): FormState {
     nozzleTempMax: spool.nozzleTempMax == null ? '' : String(spool.nozzleTempMax),
     bedTempMin: spool.bedTempMin == null ? '' : String(spool.bedTempMin),
     bedTempMax: spool.bedTempMax == null ? '' : String(spool.bedTempMax),
+    printSpeedMin: spool.printSpeedMin == null ? '' : String(spool.printSpeedMin),
+    printSpeedMax: spool.printSpeedMax == null ? '' : String(spool.printSpeedMax),
     kind: spool.kind,
     material: spool.material,
     manufacturer: spool.manufacturer ?? '',
@@ -139,7 +152,7 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
   const fieldId = useId();
   const numericRefs = useRef<Partial<Record<NumericField, HTMLInputElement | null>>>({});
   const [attempted, setAttempted] = useState(false);
-  const [temperatureBadInput, setTemperatureBadInput] = useState<Partial<Record<TemperatureField, boolean>>>({});
+  const [temperatureBadInput, setTemperatureBadInput] = useState<Partial<Record<RangeField, boolean>>>({});
   // A weight the user typed is never replaced by the suggestion for the maker and material.
   const [weightTouched, setWeightTouched] = useState({ original: false, remaining: false });
   const [pendingFocus, setPendingFocus] = useState<string | null>(null);
@@ -150,21 +163,27 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
   // Validate the stored precision too, so a positive entry cannot become a zero amount.
   const roundedOriginal = Math.round(original * 10) / 10;
   const temperatures = Object.fromEntries(temperatureFields.map(key => [key, form[key].trim() === '' ? null : Number(form[key])])) as Record<TemperatureField, number | null>;
-  const temperatureValueInvalid = (key: TemperatureField) => {
-    const value = temperatures[key];
-    return temperatureBadInput[key] || (value !== null && (!Number.isInteger(value) || value < 0 || value > 500));
+  const speeds = Object.fromEntries(speedFields.map(key => [key, form[key].trim() === '' ? null : Number(form[key])])) as Record<SpeedField, number | null>;
+  const rangeValues: Record<RangeField, number | null> = { ...temperatures, ...speeds };
+  const invalidRange = (key: RangeField, partner: RangeField, { lowest, highest }: { lowest: number; highest: number }) => {
+    const value = rangeValues[key];
+    const other = rangeValues[partner];
+    const valueInvalid = (field: RangeField) => {
+      const v = rangeValues[field];
+      return temperatureBadInput[field] || (v !== null && (!Number.isInteger(v) || v < lowest || v > highest));
+    };
+    return form.kind === 'filament' && Boolean(valueInvalid(key)
+      || (key.endsWith('Max') && !valueInvalid(partner) && value !== null && other !== null && value < other));
   };
-  const invalidTemperature = (key: TemperatureField, partner: TemperatureField) => {
-    const value = temperatures[key];
-    const other = temperatures[partner];
-    return form.kind === 'filament' && Boolean(temperatureValueInvalid(key)
-      || (key.endsWith('Max') && !temperatureValueInvalid(partner) && value !== null && other !== null && value < other));
-  };
+  const invalidTemperature = (key: TemperatureField, partner: TemperatureField) => invalidRange(key, partner, RANGE_LIMITS.temperature);
+  const invalidSpeed = (key: SpeedField, partner: SpeedField) => invalidRange(key, partner, RANGE_LIMITS.speed);
   const invalid: Record<NumericField, boolean> = {
     nozzleTempMin: invalidTemperature('nozzleTempMin', 'nozzleTempMax'),
     nozzleTempMax: invalidTemperature('nozzleTempMax', 'nozzleTempMin'),
     bedTempMin: invalidTemperature('bedTempMin', 'bedTempMax'),
     bedTempMax: invalidTemperature('bedTempMax', 'bedTempMin'),
+    printSpeedMin: invalidSpeed('printSpeedMin', 'printSpeedMax'),
+    printSpeedMax: invalidSpeed('printSpeedMax', 'printSpeedMin'),
     diameterMm: form.kind !== 'resin' && (!Number.isFinite(diameter) || diameter <= 0 || diameter > 5),
     price: price !== null && (!Number.isFinite(price) || price < 0),
     originalWeightG: !Number.isFinite(original) || original <= 0 || !Number.isFinite(roundedOriginal) || roundedOriginal <= 0,
@@ -176,6 +195,8 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
     nozzleTempMax: t('errInvalidPrintTemperature'),
     bedTempMin: t('errInvalidPrintTemperature'),
     bedTempMax: t('errInvalidPrintTemperature'),
+    printSpeedMin: t('errInvalidPrintSpeed'),
+    printSpeedMax: t('errInvalidPrintSpeed'),
     diameterMm: t('filamentInvalidDiameter'), price: t('filamentInvalidPrice'),
     originalWeightG: t('filamentInvalidOriginal'), remainingWeightG: t('filamentInvalidRemaining'),
   };
@@ -321,6 +342,8 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
       nozzleTempMax: form.kind === 'resin' ? editing?.nozzleTempMax ?? null : temperatures.nozzleTempMax,
       bedTempMin: form.kind === 'resin' ? editing?.bedTempMin ?? null : temperatures.bedTempMin,
       bedTempMax: form.kind === 'resin' ? editing?.bedTempMax ?? null : temperatures.bedTempMax,
+      printSpeedMin: form.kind === 'resin' ? editing?.printSpeedMin ?? null : speeds.printSpeedMin,
+      printSpeedMax: form.kind === 'resin' ? editing?.printSpeedMax ?? null : speeds.printSpeedMax,
       id: editing?.id ?? '',
       material: form.material.trim(),
       manufacturer: form.manufacturer.trim() || null,
@@ -643,6 +666,7 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
                 {([
                   ['filamentNozzleTemperature', 'nozzleTempMin', 'nozzleTempMax'],
                   ['filamentBedTemperature', 'bedTempMin', 'bedTempMax'],
+                  ['filamentPrintSpeed', 'printSpeedMin', 'printSpeedMax'],
                 ] as const).map(([label, min, max]) => (
                   <div key={label} role="group" aria-label={t(label)}>
                     <p className="block text-caption font-semibold text-[var(--ink-2)] mb-1">{t(label)}</p>
@@ -650,7 +674,7 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
                       {([min, max] as const).map((key, index) => (
                         <div key={key}>
                           <label htmlFor={`${fieldId}-${key}`} className="block text-caption text-[var(--ink-2)] mb-1">{t(index === 0 ? 'filamentTemperatureFrom' : 'filamentTemperatureTo')}</label>
-                          <input type="number" min={0} max={500} step={1} inputMode="numeric"
+                          <input type="number" {...(key.startsWith('printSpeed') ? { min: RANGE_LIMITS.speed.lowest, max: RANGE_LIMITS.speed.highest } : { min: RANGE_LIMITS.temperature.lowest, max: RANGE_LIMITS.temperature.highest })} step={1} inputMode="numeric"
                             aria-label={`${t(label)} ${t(index === 0 ? 'filamentTemperatureFrom' : 'filamentTemperatureTo')}`}
                             value={form[key]} onChange={e => {
                               const { value, validity: { badInput } } = e.currentTarget;

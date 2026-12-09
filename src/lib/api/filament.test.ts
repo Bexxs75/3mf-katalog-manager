@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
-import { consumeResin, readDroppedImage, restockFilamentSpool, formatTemperatureRange } from './filament';
+import { consumeResin, readDroppedImage, restockFilamentSpool, formatTemperatureRange, formatSpeedRange } from './filament';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
@@ -40,5 +40,17 @@ describe('formatTemperatureRange', () => {
     [null, null, ''],
   ])('formats %s / %s', (min, max, expected) => {
     expect(formatTemperatureRange(min, max)).toBe(expected);
+  });
+});
+
+describe('formatSpeedRange', () => {
+  it.each([
+    [60, 300, '60–300 mm/s'],
+    [150, null, '150 mm/s'],
+    [null, 150, '150 mm/s'],
+    [150, 150, '150 mm/s'],
+    [null, null, ''],
+  ])('formats %s / %s', (min, max, expected) => {
+    expect(formatSpeedRange(min, max)).toBe(expected);
   });
 });

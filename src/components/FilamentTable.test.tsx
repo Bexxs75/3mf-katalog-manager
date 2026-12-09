@@ -6,7 +6,7 @@ import type { FilamentSpool } from '../types';
 import { groupFilaments } from '../lib/filamentGroups';
 
 const S: FilamentSpool = {
-    nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null,
+    nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null, printSpeedMin: null, printSpeedMax: null,
   id: 'a', material: 'PETG', manufacturer: null, color: 'Rot', location: 'Regal 1',
   diameterMm: 1.75, originalWeightG: 1000, remainingWeightG: 800, price: null, imagePng: null,
   colorHex: null, colorHexes: [], homeLocation: null, unitId: null, slotIndex: null, kind: 'filament',
@@ -176,5 +176,17 @@ describe('FilamentTable grouped rows', () => {
     expect(screen.queryByRole('columnheader', { name: 'Stück' })).toBeNull();
     expect(screen.getByTestId('spool-row-a1')).toBeInTheDocument();
     expect(screen.getByTestId('spool-row-a2')).toBeInTheDocument();
+  });
+});
+
+describe('FilamentTable print speed', () => {
+  it('shows the speed range next to the material and nothing without a speed', () => {
+    renderTable({ spools: [{ ...S, printSpeedMin: 60, printSpeedMax: 300 }] });
+    expect(screen.getByText('60–300 mm/s')).toBeInTheDocument();
+  });
+
+  it('shows no speed text for a spool without a speed or for resin', () => {
+    renderTable({ spools: [S, { ...S, id: 'r', kind: 'resin', printSpeedMax: 90 }] });
+    expect(screen.queryByText(/mm\/s/)).toBeNull();
   });
 });

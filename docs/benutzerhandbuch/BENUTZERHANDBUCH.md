@@ -1279,6 +1279,12 @@ without it.
 "Remove color N"); they are shown as a split color dot, and such a spool is labeled "multicolor".
 The first color is used to match the slicer colors.
 
+**Print speed:** under "Print settings", next to the nozzle and bed temperature, a filament spool
+can carry a recommended **speed (mm/s)** as a range ("from" / "to"; whole numbers from 1 to 1000,
+"from" not above "to"; either end may stay empty). The list shows it next to the material. It is
+only recorded and shown: it changes no time estimate and no printer choice. It is part of backups,
+restock copies it, and it works in the web version too.
+
 **Edit with a double-click:** Double-clicking a card or a row in the list opens the same form as
 the pencil ✎.
 
@@ -3278,6 +3284,13 @@ schließ den Hinweis mit ✕, um ohne dieses Bild zu speichern.
 **Mehrfarbige Spulen:** Unter „Farben (max. 4)“ kann eine Spule bis zu vier Farben haben
 („+ Farbe“, „Farbe N entfernen“); sie erscheinen als geteilter Farbpunkt, und eine solche Spule ist
 mit „mehrfarbig“ beschriftet. Die erste Farbe gilt für den Abgleich mit den Slicer-Farben.
+
+**Druckgeschwindigkeit:** Unter „Druckwerte“ kann eine Filament-Spule neben Düsen- und
+Betttemperatur eine empfohlene **Geschwindigkeit (mm/s)** als Bereich tragen („von“ / „bis“; ganze
+Zahlen von 1 bis 1000, „von“ nicht größer als „bis“; ein Ende darf leer bleiben). Die Liste zeigt
+sie neben dem Material. Sie wird nur erfasst und angezeigt: Sie ändert keine Zeitschätzung und
+keine Druckerwahl. Sie ist Teil der Sicherung, „Nachkaufen“ übernimmt sie, und sie funktioniert
+auch in der Web-Version.
 
 **Bearbeiten per Doppelklick:** Ein Doppelklick auf eine Karte oder eine Zeile der Liste öffnet
 dasselbe Formular wie der Stift ✎.

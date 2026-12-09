@@ -9,7 +9,7 @@ const printer = (units: MaterialUnit[], kind: Printer['kind'] = 'filament'): Pri
 const spool = (unitId: string | null, slotIndex: number | null, colorHex: string | null, extra: Partial<FilamentSpool> = {}): FilamentSpool => ({
   id: `s-${unitId}-${slotIndex}`, material: 'PLA', manufacturer: null, color: null, location: null, diameterMm: 1.75, originalWeightG: 1000, remainingWeightG: 800, price: null, imagePng: null,
   colorHex, colorHexes: colorHex ? [colorHex] : [], homeLocation: null, unitId, slotIndex, kind: 'filament',
-  nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null, ...extra,
+  nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null, printSpeedMin: null, printSpeedMax: null, ...extra,
 });
 
 describe('printerPalette', () => {

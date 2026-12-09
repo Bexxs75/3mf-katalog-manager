@@ -411,6 +411,8 @@ mod tests {
             nozzle_temp_max: None,
             bed_temp_min: None,
             bed_temp_max: None,
+            print_speed_min: None,
+            print_speed_max: None,
             color_hexes: Vec::new(),
             id: 1,
             material: material.to_string(),

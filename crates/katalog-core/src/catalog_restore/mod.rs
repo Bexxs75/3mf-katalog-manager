@@ -485,6 +485,9 @@ const COLUMN_TYPES: &[(&str, &str, ColType, bool)] = &[
     ("filament_spools", "nozzle_temp_max", ColType::Integer, true),
     ("filament_spools", "bed_temp_min", ColType::Integer, true),
     ("filament_spools", "bed_temp_max", ColType::Integer, true),
+    // Not in REQUIRED_COLUMNS on purpose: an older backup gets the columns from the migration that runs first.
+    ("filament_spools", "print_speed_min", ColType::Integer, true),
+    ("filament_spools", "print_speed_max", ColType::Integer, true),
     // printers - see list_printers (printers.rs).
     ("printers", "id", ColType::Integer, false),
     ("printers", "name", ColType::Text, false),
@@ -831,6 +834,20 @@ fn validate_printer_invariants(conn: &Connection) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if bad_temperatures > 0 {
         return Err("Katalog-Datenbank enthaelt ungueltige Drucktemperaturen".to_string());
+    }
+
+    let bad_speeds: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM filament_spools
+             WHERE print_speed_min NOT BETWEEN 1 AND 1000
+                OR print_speed_max NOT BETWEEN 1 AND 1000
+                OR print_speed_min > print_speed_max",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if bad_speeds > 0 {
+        return Err("Katalog-Datenbank enthaelt ungueltige Druckgeschwindigkeiten".to_string());
     }
 
     let bad_colors: i64 = conn
