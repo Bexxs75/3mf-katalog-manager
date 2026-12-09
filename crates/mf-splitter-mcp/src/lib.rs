@@ -11,7 +11,7 @@
 pub mod tools;
 
 use serde_json::{json, Value};
-use splitter_bridge::proto::{DescribeArgs, ProposalArgs, ProposeArgs};
+use splitter_bridge::proto::{DescribeArgs, PlanArgs, ProbeArgs, ProposalArgs, ProposeArgs};
 use splitter_bridge::{BridgeClient, Call, CallError, ConnectError, ErrorBody, ErrorCode};
 use std::path::PathBuf;
 
@@ -109,6 +109,17 @@ pub fn bridge_call(name: &str, arguments: Value) -> Result<Call, ToolFailure> {
             Some(map) if map.is_empty() => Ok(Call::CheckMesh {}),
             _ => Err(ToolFailure::BadArguments),
         },
+        tools::GET_PREVIEW => match arguments.as_object() {
+            Some(map) if map.is_empty() => Ok(Call::GetPreview {}),
+            _ => Err(ToolFailure::BadArguments),
+        },
+        tools::PROBE_SURFACE => Ok(Call::ProbeSurface(
+            serde_json::from_value::<ProbeArgs>(arguments)
+                .map_err(|_| ToolFailure::BadArguments)?,
+        )),
+        tools::PROPOSE_PLAN => Ok(Call::ProposePlan(PlanArgs {
+            plan: serde_json::from_value(arguments).map_err(|_| ToolFailure::BadArguments)?,
+        })),
         tools::GET_PROPOSAL_STATUS => Ok(Call::ProposalStatus(
             serde_json::from_value::<ProposalArgs>(arguments)
                 .map_err(|_| ToolFailure::BadArguments)?,
@@ -125,9 +136,46 @@ pub fn bridge_call(name: &str, arguments: Value) -> Result<Call, ToolFailure> {
     }
 }
 
+/// The answer of `get_preview`: the picture as an image block and its figures as text. Anything
+/// that is not a bounded base64 picture is not passed on.
+fn preview_result(value: Value) -> Result<Value, ToolFailure> {
+    let Value::Object(mut figures) = value else {
+        return Err(ToolFailure::Protocol);
+    };
+    let png = match figures.remove("png") {
+        Some(Value::String(png)) => png,
+        _ => return Err(ToolFailure::Protocol),
+    };
+    let base64 = !png.is_empty()
+        && png.len() <= tools::MAX_PREVIEW_BASE64
+        && png.len() % 4 == 0
+        && png
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
+    if !base64 {
+        return Err(ToolFailure::Protocol);
+    }
+    let text =
+        serde_json::to_string_pretty(&Value::Object(figures)).unwrap_or_else(|_| "{}".into());
+    Ok(json!({
+        "content": [
+            {"type": "image", "data": png, "mimeType": "image/png"},
+            {"type": "text", "text": text}
+        ],
+        "isError": false
+    }))
+}
+
 /// A tool result: the answer as JSON text, or an error the AI can act on (code, refused fields,
 /// a fixed hint).
-fn tool_result(outcome: Result<Value, ToolFailure>) -> Value {
+fn tool_result(name: &str, outcome: Result<Value, ToolFailure>) -> Value {
+    let outcome = match outcome {
+        Ok(value) if name == tools::GET_PREVIEW => match preview_result(value) {
+            Ok(answer) => return answer,
+            Err(failure) => Err(failure),
+        },
+        other => other,
+    };
     let (body, is_error) = match outcome {
         Ok(value) => (value, false),
         Err(failure) => {
@@ -230,6 +278,9 @@ pub fn handle_message(upstream: &mut dyn Upstream, line: &str) -> Option<Value> 
                 tools::CHECK_MESH,
                 tools::GET_PROPOSAL_STATUS,
                 tools::CANCEL_PROPOSAL,
+                tools::PROBE_SURFACE,
+                tools::PROPOSE_PLAN,
+                tools::GET_PREVIEW,
             ]
             .contains(&name)
                 || tools::kind_of_tool(name).is_some();
@@ -238,7 +289,7 @@ pub fn handle_message(upstream: &mut dyn Upstream, line: &str) -> Option<Value> 
             }
             let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
             let outcome = bridge_call(name, arguments).and_then(|call| upstream.call(call));
-            rpc_result(id, tool_result(outcome))
+            rpc_result(id, tool_result(name, outcome))
         }
         _ => rpc_error(id, -32601, "Method not found"),
     })

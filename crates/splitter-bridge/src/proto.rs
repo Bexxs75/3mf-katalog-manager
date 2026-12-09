@@ -110,6 +110,54 @@ pub struct ProposalArgs {
     pub proposal: Handle,
 }
 
+/// A chain of steps (`propose_plan`): the plan's steps are named and may come `after` another.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlanArgs {
+    pub plan: AiPlan,
+}
+
+/// Largest coordinate of a probe ray's origin or direction, mm (far outside any print bed).
+pub const PROBE_LIMIT_MM: f64 = 1.0e6;
+
+/// A ray for `probe_surface`: where it starts and which way it goes, in the model's world
+/// coordinates (mm). Refused, never adjusted, when a number is not finite or too large, or when
+/// the direction is the zero vector; that holds for a request read off the wire as well.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", try_from = "RawProbe")]
+pub struct ProbeArgs {
+    origin: [f64; 3],
+    direction: [f64; 3],
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RawProbe {
+    origin: [f64; 3],
+    direction: [f64; 3],
+}
+
+impl TryFrom<RawProbe> for ProbeArgs {
+    type Error = &'static str;
+    fn try_from(raw: RawProbe) -> Result<Self, Self::Error> {
+        Self::new(raw.origin, raw.direction).ok_or("invalid probe ray")
+    }
+}
+
+impl ProbeArgs {
+    pub fn new(origin: [f64; 3], direction: [f64; 3]) -> Option<Self> {
+        let sane = |v: &[f64; 3]| v.iter().all(|c| c.is_finite() && c.abs() <= PROBE_LIMIT_MM);
+        let moves = direction.iter().any(|c| c.abs() > 1e-9);
+        (sane(&origin) && sane(&direction) && moves).then_some(Self { origin, direction })
+    }
+    pub fn origin(&self) -> [f64; 3] {
+        self.origin
+    }
+    pub fn direction(&self) -> [f64; 3] {
+        self.direction
+    }
+}
+
 /// Everything a bridge client can ask. Reading and proposing only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -125,6 +173,13 @@ pub enum Call {
     CheckMesh {},
     /// Hand in a one-step plan; it is checked and then waits for the user in the app.
     Propose(ProposeArgs),
+    /// Hand in a chain of up to four named steps; each becomes a proposal the user approves on
+    /// its own, and a step that comes `after` another waits for it.
+    ProposePlan(PlanArgs),
+    /// Where a ray from outside hits the offered model: point, normal and surface group.
+    ProbeSurface(ProbeArgs),
+    /// A small picture of the splitter's 3D view, when the user allows it.
+    GetPreview {},
     /// State and result figures of one of the client's own proposals.
     ProposalStatus(ProposalArgs),
     /// Withdraw one of the client's own proposals (or cancel its running job).
@@ -137,6 +192,9 @@ impl Call {
             Self::DescribeModel(_) => "describe_model",
             Self::CheckMesh {} => "check_mesh",
             Self::Propose(_) => "propose",
+            Self::ProposePlan(_) => "propose_plan",
+            Self::ProbeSurface(_) => "probe_surface",
+            Self::GetPreview {} => "get_preview",
             Self::ProposalStatus(_) => "proposal_status",
             Self::CancelProposal(_) => "cancel_proposal",
         }
@@ -194,6 +252,10 @@ pub enum ErrorCode {
     Full,
     /// The proposal is not in a state that allows this.
     WrongState,
+    /// The splitter shows no 3D view right now (not open, minimised, no model).
+    PreviewUnavailable,
+    /// The user has not allowed the AI to see the preview picture.
+    PreviewDisabled,
     Internal,
 }
 
@@ -218,6 +280,8 @@ impl ErrorCode {
             Self::Busy => "busy",
             Self::Full => "full",
             Self::WrongState => "wrong_state",
+            Self::PreviewUnavailable => "preview_unavailable",
+            Self::PreviewDisabled => "preview_disabled",
             Self::Internal => "internal",
         }
     }
@@ -321,8 +385,57 @@ mod tests {
             ErrorCode::Unauthorized,
             ErrorCode::InvalidPlan,
             ErrorCode::NoModelOffered,
+            ErrorCode::PreviewUnavailable,
+            ErrorCode::PreviewDisabled,
         ] {
             assert_eq!(json!(code), json!(code.as_str()));
         }
+        assert_eq!(
+            ErrorCode::PreviewUnavailable.as_str(),
+            "preview_unavailable"
+        );
+        assert_eq!(ErrorCode::PreviewDisabled.as_str(), "preview_disabled");
+    }
+
+    #[test]
+    fn the_new_calls_are_strict_too() {
+        let ok = |call: serde_json::Value| {
+            serde_json::from_value::<Request>(json!({"id": 1, "call": call}))
+        };
+        let probe = ok(json!({"tool": "probe_surface",
+            "args": {"origin": [0, 0, 9], "direction": [0, 0, -1]}}))
+        .unwrap();
+        assert_eq!(probe.call.name(), "probe_surface");
+        assert_eq!(
+            ok(json!({"tool": "get_preview", "args": {}}))
+                .unwrap()
+                .call
+                .name(),
+            "get_preview"
+        );
+        for bad in [
+            json!({"tool": "probe_surface", "args": {"origin": [0, 0, 9], "direction": [0, 0, 0]}}),
+            json!({"tool": "probe_surface", "args": {"origin": [0, 0, 9], "direction": [0, 0, -1], "path": "/x"}}),
+            json!({"tool": "probe_surface", "args": {"origin": [1e30, 0, 9], "direction": [0, 0, -1]}}),
+            json!({"tool": "get_preview", "args": {"size": 9000}}),
+            json!({"tool": "propose_plan", "args": {"plan": {"schemaVersion": 1, "model": "m", "steps": [], "x": 1}}}),
+            json!({"tool": "propose_plan", "args": {}}),
+        ] {
+            assert!(ok(bad).is_err());
+        }
+        let plan = ok(json!({"tool": "propose_plan", "args": {"plan": {
+            "schemaVersion": 1, "model": "m",
+            "steps": [{"op": "simplify", "id": "s", "keepPercent": 50}]}}}))
+        .unwrap();
+        assert_eq!(plan.call.name(), "propose_plan");
+    }
+
+    #[test]
+    fn probe_rays_are_checked_not_adjusted() {
+        assert!(ProbeArgs::new([0.0, 0.0, 10.0], [0.0, 0.0, -1.0]).is_some());
+        assert!(ProbeArgs::new([0.0; 3], [0.0; 3]).is_none());
+        assert!(ProbeArgs::new([f64::NAN, 0.0, 0.0], [0.0, 0.0, 1.0]).is_none());
+        assert!(ProbeArgs::new([0.0; 3], [f64::INFINITY, 0.0, 0.0]).is_none());
+        assert!(ProbeArgs::new([2.0e6, 0.0, 0.0], [0.0, 0.0, 1.0]).is_none());
     }
 }

@@ -831,7 +831,6 @@ impl AppBackend {
 
     /// A chain of steps: each becomes a proposal the user approves on its own; a step that comes
     /// `after` another is offered only once that one is done.
-    #[allow(dead_code)] // reached from the bridge by the next change
     fn propose_chain(&self, owner: Owner, plan: AiPlan) -> Result<Value, ErrorBody> {
         let offer = self.core.offered()?;
         let splitter = self.app.state::<SplitterState>();
@@ -898,6 +897,11 @@ impl Backend for AppBackend {
             Call::DescribeModel(args) => self.describe(owner, args),
             Call::CheckMesh {} => self.check_mesh(owner),
             Call::Propose(args) => self.propose(owner, args),
+            Call::ProposePlan(args) => self.propose_chain(owner, args.plan),
+            // The surface probe and the preview picture are built later; until then they answer
+            // as if there were nothing to look at / the user had not allowed it.
+            Call::ProbeSurface(_) => Err(Wire::NoModelOffered.into()),
+            Call::GetPreview {} => Err(Wire::PreviewDisabled.into()),
             Call::ProposalStatus(args) => self.status(owner, args),
             Call::CancelProposal(args) => self.cancel(owner, args),
         }
