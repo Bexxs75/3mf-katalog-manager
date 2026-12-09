@@ -392,8 +392,9 @@ export interface AiStatus {
   enabled: boolean; connections: number; bridgeDir: string | null; mcpProgram: string | null; modelOffered: boolean;
   remembered: boolean; previewMode: AiPreviewMode; startError: string | null;
 }
-export type AiProposalState = 'pending' | 'approved' | 'running' | 'done' | 'failed' | 'rejected';
-export type AiProposalKind = 'cut' | 'fit' | 'connectors' | 'repair' | 'color_split';
+/** `waiting` is a chain step whose predecessor is not done yet: it cannot be approved. */
+export type AiProposalState = 'waiting' | 'pending' | 'approved' | 'running' | 'done' | 'failed' | 'rejected';
+export type AiProposalKind = 'cut' | 'fit' | 'connectors' | 'repair' | 'color_split' | 'paint' | 'simplify';
 /** The printer of a proposal as the app resolves it from the catalog. */
 export interface AiPrinterReview {
   name: string; bedShape: 'rect' | 'circle';
@@ -412,6 +413,8 @@ export interface AiProposalReview {
 export interface AiProposal {
   id: string; state: AiProposalState; kind: AiProposalKind; fileId: string;
   review: AiProposalReview; title: string | null; rationale: string | null; failure: string | null;
+  /** The proposal this step waits for (or waited for) in a chain. */
+  after: string | null;
   connected: boolean; sessionId: string | null;
 }
 /** What an approved proposal produced; the same shape the window gets from a tool run. */

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '../../lib/transport';
 import { de } from '../../i18n/de';
@@ -19,7 +19,7 @@ const review = (over: Partial<AiProposalReview> = {}): AiProposalReview => ({
 });
 const proposal = (over: Partial<AiProposal> = {}): AiProposal => ({
   id: 'p1', state: 'pending', kind: 'cut', fileId: '7', review: review(),
-  title: 'Cut it in two', rationale: 'Fits the bed then', failure: null, connected: true, sessionId: null, ...over,
+  title: 'Cut it in two', rationale: 'Fits the bed then', failure: null, after: null, connected: true, sessionId: null, ...over,
 });
 const printer = { name: 'Bambu X1C', bedShape: 'rect' as const, bedWidthMm: 256, bedDepthMm: 256, bedDiameterMm: null, heightMm: 250, marginMm: 2, keepOuts: 1 };
 const backend = (list: AiProposal[], enabled = true, extra: Record<string, () => unknown> = {}) => vi.mocked(invoke).mockImplementation(async (command: string) => {
@@ -193,16 +193,94 @@ describe('AiProposalsPanel', () => {
     expect(proposedPlanes([proposal({ review: review({ steps: [{ op: 'cut', planes: [{ kind: 'axis', axis: 'w', offsetMm: 1 }, { kind: 'free', origin: [1, 2], normal: [0, 0, 1] }] }] }) })])).toEqual([]);
   });
 
+  describe('chains', () => {
+    const chain = (first: Partial<AiProposal> = {}, second: Partial<AiProposal> = {}): AiProposal[] => [
+      proposal({ id: 'p1', title: 'First step', ...first }),
+      proposal({ id: 'p2', kind: 'connectors', state: 'waiting', after: 'p1', title: 'Second step', review: review({ steps: [{ op: 'connectors' }] }), ...second }),
+    ];
+
+    it('waiting_step_has_no_approve_button_and_names_its_predecessor', async () => {
+      backend(chain());
+      open();
+      const articles = await screen.findAllByRole('article');
+      expect(articles).toHaveLength(2);
+      const second = articles[1];
+      expect(second).toHaveTextContent(de.aiProposalWaitingFor.replace('{n}', '1'));
+      expect(second.querySelector('button')).toBeNull();
+      expect(second).not.toHaveTextContent(de.aiProposalRunGone);
+      expect(articles[0].querySelectorAll('button')).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: de.aiProposalApprove })).toHaveLength(1);
+    });
+
+    it('approving_step_one_makes_step_two_approvable', async () => {
+      let list = chain();
+      vi.mocked(invoke).mockImplementation(async (command: string) => {
+        if (command === 'splitter_ai_status') return { enabled: true, connections: 1, bridgeDir: '/x', mcpProgram: null, modelOffered: true };
+        if (command === 'splitter_ai_proposals') return list;
+        if (command === 'splitter_ai_approve') { list = chain({ state: 'done' }, { state: 'pending' }); return { sessionId: 's', result: {}, files: [] }; }
+        return undefined;
+      });
+      open();
+      fireEvent.click(await screen.findByRole('button', { name: de.aiProposalApprove }));
+      await waitFor(() => expect(screen.getAllByRole('article')[1].querySelector('button')).not.toBeNull());
+      const second = screen.getAllByRole('article')[1];
+      expect(second).not.toHaveTextContent(de.aiProposalWaitingFor.replace('{n}', '1'));
+      expect(within(second).getByRole('button', { name: de.aiProposalApprove })).toBeEnabled();
+    });
+
+    it('rejecting_step_one_strikes_out_successors', async () => {
+      let list = chain();
+      vi.mocked(invoke).mockImplementation(async (command: string) => {
+        if (command === 'splitter_ai_status') return { enabled: true, connections: 1, bridgeDir: '/x', mcpProgram: null, modelOffered: true };
+        if (command === 'splitter_ai_proposals') return list;
+        if (command === 'splitter_ai_reject') { list = chain({ state: 'rejected' }, { state: 'rejected', failure: 'splitterAiPredecessorRejected' }); return undefined; }
+        return undefined;
+      });
+      open();
+      fireEvent.click(await screen.findByRole('button', { name: de.aiProposalReject }));
+      await waitFor(() => expect(screen.getAllByRole('article')[1]).toHaveAttribute('data-struck', 'true'));
+      expect(screen.getAllByRole('article')[0]).not.toHaveAttribute('data-struck');
+      expect(invoke).toHaveBeenCalledWith('splitter_ai_reject', { proposalId: 'p1' });
+    });
+
+    it('no_approve_all_control_exists', async () => {
+      backend([...chain(), proposal({ id: 'p3', title: 'Third' })]);
+      open();
+      await screen.findAllByRole('article');
+      expect(screen.queryByRole('button', { name: /alle|all|todos|tous/i })).toBeNull();
+      // One approve button per step that is pending, never a collective one.
+      expect(screen.getAllByRole('button', { name: de.aiProposalApprove })).toHaveLength(2);
+    });
+  });
+
+  it('paint_review_lists_mode_and_stroke_count', async () => {
+    backend([proposal({ kind: 'paint', review: review({ steps: [{ op: 'paint', strokes: [
+      { mode: 'height_range', color: 1, zMinMm: 0, zMaxMm: 5 },
+      { mode: 'height_range', color: 2, zMinMm: 5, zMaxMm: 9 },
+      { mode: 'bucket', color: 3, seed: [0, 0, 1], normal: [0, 0, 1] },
+    ], filaments: [] }] }) }), proposal({ id: 'p2', kind: 'simplify', review: review({ steps: [{ op: 'simplify', keepPercent: 50 }] }) })]);
+    open();
+    const boxes = await screen.findAllByTestId('ai-proposal-review');
+    expect(boxes[0]).toHaveTextContent(de.aiProposalPaintSummary.replace('{n}', '3').replace('{modes}', `${de.aiPaintModeHeightRange}, ${de.aiPaintModeBucket}`));
+    expect(screen.getByText(de.aiProposalKindPaint)).toBeInTheDocument();
+    expect(screen.getByText(de.aiProposalKindSimplify)).toBeInTheDocument();
+    expect(boxes[1]).toHaveTextContent('keepPercent');
+  });
+
   it('has its texts in every language', () => {
     for (const dict of [de, en, es, fr]) {
       for (const key of ['settingsSecAi', 'aiAccessConsent', 'aiAccessConnections', 'aiProposalPending', 'aiProposalApprove', 'aiProposalAiText', 'aiProposalKindColorSplit',
         'aiProposalAppChecked', 'aiProposalModel', 'aiProposalPrinter', 'aiProposalPrinterNone', 'aiProposalPrinterMissing', 'aiProposalObjects',
-        'aiProposalObjectsAll', 'aiProposalRunGone', 'errSplitterAiReviewChanged'] as const) expect(dict[key], key).toBeTruthy();
+        'aiProposalObjectsAll', 'aiProposalRunGone', 'errSplitterAiReviewChanged', 'aiProposalKindPaint', 'aiProposalKindSimplify', 'aiProposalWaitingFor',
+        'aiProposalStepNumber', 'aiProposalPaintSummary', 'aiPaintModeHeightRange', 'aiPaintModeBucket', 'aiPaintModeSmart'] as const) expect(dict[key], key).toBeTruthy();
       expect(dict.aiAccessConnections).toContain('{0}');
       expect(dict.aiProposalBedRect).toMatch(/\{w\}.*\{d\}/);
       expect(dict.aiProposalBedCircle).toContain('{d}');
       for (const p of ['{h}', '{m}', '{k}']) expect(dict.aiProposalPrinterLimits).toContain(p);
       expect(dict.aiProposalRunParts).toContain('{n}');
+      expect(dict.aiProposalWaitingFor).toContain('{n}');
+      expect(dict.aiProposalStepNumber).toContain('{n}');
+      expect(dict.aiProposalPaintSummary).toMatch(/\{n\}.*\{modes\}/);
     }
   });
 });

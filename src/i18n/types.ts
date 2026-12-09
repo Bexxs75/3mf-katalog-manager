@@ -2948,6 +2948,14 @@ export interface Translations {
   aiProposalKindConnectors: string;
   aiProposalKindRepair: string;
   aiProposalKindColorSplit: string;
+  aiProposalKindPaint: string;
+  aiProposalKindSimplify: string;
+  aiProposalWaitingFor: string;
+  aiProposalStepNumber: string;
+  aiProposalPaintSummary: string;
+  aiPaintModeHeightRange: string;
+  aiPaintModeBucket: string;
+  aiPaintModeSmart: string;
   aiProposalAiText: string;
   aiProposalStep: string;
   aiProposalApprove: string;

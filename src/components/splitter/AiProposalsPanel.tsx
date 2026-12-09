@@ -14,8 +14,10 @@ import { useNumberFormat } from './useFormat';
 
 const kindTexts: Record<AiProposalKind, TextKey> = {
   cut: 'aiProposalKindCut', fit: 'aiProposalKindFit', connectors: 'aiProposalKindConnectors',
-  repair: 'aiProposalKindRepair', color_split: 'aiProposalKindColorSplit',
+  repair: 'aiProposalKindRepair', color_split: 'aiProposalKindColorSplit', paint: 'aiProposalKindPaint', simplify: 'aiProposalKindSimplify',
 };
+
+const paintModeTexts: Record<string, TextKey> = { height_range: 'aiPaintModeHeightRange', bucket: 'aiPaintModeBucket', smart: 'aiPaintModeSmart' };
 
 /** The result of an approved proposal as the window shows a tool result; null when it produced no files. */
 function toOutput(kind: AiProposalKind, run: AiRunResult): SplitOutput | null {
@@ -62,11 +64,14 @@ function stepRows(value: unknown, path: string[] = []): [string, string][] {
   return [[path.join(' › '), String(value)]];
 }
 
+/** The distinct modes of a paint step's strokes, in the order they first appear. */
+const paintModes = (strokes: unknown[]): string[] => [...new Set(strokes.map(stroke => (stroke && typeof stroke === 'object' ? String((stroke as { mode?: unknown }).mode) : '?')))];
+
 /**
  * What the run will do, as the app resolved it (printer from the catalog, every step, the objects): shown apart from
  * the AI's words, and approving binds to exactly this state.
  */
-function ProposalReview({ review }: { review: AiProposalReview }) {
+function ProposalReview({ review, waiting = false }: { review: AiProposalReview; waiting?: boolean }) {
   const t = useT();
   const num = useNumberFormat();
   const mm = (value: number) => num(value, 1);
@@ -90,7 +95,11 @@ function ProposalReview({ review }: { review: AiProposalReview }) {
       <dt className="text-[var(--ink-2)]">{t('aiProposalObjects')}</dt>
       <dd className="m-0">{review.objects.length ? review.objects.join(', ') : t('aiProposalObjectsAll')}</dd>
     </dl>
-    {review.steps.some(s => s.op === 'connectors') && <p className="m-0">{review.runParts === null
+    {review.steps.map((step, i) => step.op === 'paint' && Array.isArray(step.strokes) ? <p key={`paint-${i}`} className="m-0">{
+      t('aiProposalPaintSummary').replace('{n}', String(step.strokes.length)).replace('{modes}', paintModes(step.strokes).map(m => paintModeTexts[m] ? t(paintModeTexts[m]) : m).join(', '))
+    }</p> : null)}
+    {/* A waiting connectors step has no result to lay out yet: its parts are not known before the cut ran. */}
+    {!waiting && review.steps.some(s => s.op === 'connectors') && <p className="m-0">{review.runParts === null
       ? t('aiProposalRunGone') : t('aiProposalRunParts').replace('{n}', String(review.runParts))}</p>}
     <p className="m-0 text-caption text-[var(--ink-2)]">{t('aiProposalStep')}</p>
     {review.steps.map((step, i) => <dl key={i} className="m-0 grid max-h-40 grid-cols-[auto_1fr] gap-x-3 overflow-auto text-caption">
@@ -182,19 +191,26 @@ export function AiProposalsPanel({ fileId, disabled, onBusy, onRun, onResult, on
     await dismissAiProposal(p.id);
   });
   const locked = !!disabled || working !== null;
-  const waiting = mine.some(p => p.state === 'pending');
+  const anyPending = mine.some(p => p.state === 'pending');
+  // Chain steps are numbered by their place in this list; a step in a chain says which one it waits for.
+  const inChain = new Set(mine.flatMap(p => p.after ? [p.id, p.after] : []));
+  const numberOf = (id: string | null) => { const at = id ? mine.findIndex(p => p.id === id) : -1; return at < 0 ? null : at + 1; };
 
   return <section aria-label={t('aiProposalsTitle')} className="space-y-2 rounded-[4px] border border-[var(--line)] p-3">
-    <h3 className="m-0 text-body font-semibold">{waiting ? t('aiProposalPending') : t('aiProposalsTitle')}</h3>
+    <h3 className="m-0 text-body font-semibold">{anyPending ? t('aiProposalPending') : t('aiProposalsTitle')}</h3>
     {mine.length === 0 && <p className="m-0 text-small text-[var(--ink-2)]">{t('aiProposalsEmpty')}</p>}
-    {mine.map(p => <article key={p.id} className="space-y-2 border-t border-[var(--line)] pt-2 first:border-t-0 first:pt-0">
-      <p className="m-0 text-small font-semibold">{t(kindTexts[p.kind])}</p>
+    {mine.map((p, index) => {
+      // A rejected step that waited for another one was discarded with it: shown struck through.
+      const struck = p.state === 'rejected' && p.after !== null;
+      return <article key={p.id} data-struck={struck ? 'true' : undefined} className={`space-y-2 border-t border-[var(--line)] pt-2 first:border-t-0 first:pt-0 ${struck ? 'line-through opacity-70' : ''}`}>
+      <p className="m-0 text-small font-semibold">{inChain.has(p.id) && <span className="font-normal text-[var(--ink-2)]">{t('aiProposalStepNumber').replace('{n}', String(index + 1))}: </span>}{t(kindTexts[p.kind])}</p>
       {(p.title || p.rationale) && <div className="space-y-1 text-small">
         <p className="m-0 text-caption text-[var(--ink-2)]">{t('aiProposalAiText')}</p>
         {p.title && <p className="m-0 break-words whitespace-pre-wrap">{p.title}</p>}
         {p.rationale && <p className="m-0 break-words whitespace-pre-wrap text-[var(--ink-2)]">{p.rationale}</p>}
       </div>}
-      <ProposalReview review={p.review} />
+      <ProposalReview review={p.review} waiting={p.state === 'waiting'} />
+      {p.state === 'waiting' && <p role="status" className="m-0 text-small text-[var(--ink-2)]">{t('aiProposalWaitingFor').replace('{n}', String(numberOf(p.after) ?? '?'))}</p>}
       {p.state === 'pending' && <>
         {!p.connected && <p className="m-0 text-small text-[var(--ink-2)]">{t('aiProposalDisconnected')}</p>}
         <div className="flex flex-wrap gap-2">
@@ -214,7 +230,8 @@ export function AiProposalsPanel({ fileId, disabled, onBusy, onRun, onResult, on
         <p className="m-0 text-small">{t(p.state === 'failed' ? 'aiProposalFailed' : 'aiProposalRejected')}</p>
         <button type="button" className={catalogActionButton} disabled={locked} onClick={() => act(p.id, () => dismissAiProposal(p.id))}>{t('aiProposalDismiss')}</button>
       </>}
-    </article>)}
+    </article>;
+    })}
     {error && <OperationStatus busy={false} progress={null} error={error} />}
   </section>;
 }
