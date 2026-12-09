@@ -296,6 +296,10 @@ impl AiCore {
         self.gate
             .check(owner)
             .map_err(|_| ErrorBody::from(Wire::Revoked))?;
+        // The user may have switched the picture off while the window drew it.
+        if *lock(&self.preview) == PreviewMode::Off {
+            return Err(Wire::PreviewDisabled.into());
+        }
         let picture = reply.ok().flatten().ok_or_else(unavailable)?;
         // The picture shows the model that was offered when it was asked for.
         self.still_offered(offer).map_err(|_| unavailable())?;
@@ -3430,6 +3434,24 @@ mod tests {
             let refused = ask_preview(&ai, owner, Window::Sends(text));
             assert_eq!(refused.unwrap_err().code, Wire::PreviewUnavailable);
         }
+    }
+
+    #[test]
+    fn preview_switched_off_while_waiting_is_not_handed_out() {
+        let (ai, owner) = preview_ready("always");
+        let sent = b64(&png(64, 64, &[], &[1, 2, 3]));
+        let refused = ai.core.preview_with(
+            owner,
+            || true,
+            |id, _file| {
+                // The user switches the picture off after the request went out.
+                *lock(&ai.core.preview) = PreviewMode::Off;
+                ai.core.previews.reply(id, Some(&sent));
+                true
+            },
+            Duration::from_millis(40),
+        );
+        assert_eq!(refused.unwrap_err().code, Wire::PreviewDisabled);
     }
 
     #[test]
