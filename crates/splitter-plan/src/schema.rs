@@ -42,6 +42,9 @@ fn handle() -> Value {
 fn text(max: usize) -> Value {
     json!({"type": "string", "maxLength": max})
 }
+fn color_text() -> Value {
+    json!({"type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$"})
+}
 fn vec3() -> Value {
     json!({"type": "array", "items": num(lim::COORD_MM), "minItems": 3, "maxItems": 3})
 }
@@ -65,6 +68,28 @@ fn connector_choice() -> Value {
             "minSpacingMm": num(lim::CONNECTOR_MIN_SPACING_MM),
         }),
     )
+}
+
+fn paint_stroke() -> Value {
+    let color = || int(lim::FILAMENT);
+    json!({"oneOf": [
+        tagged("mode", "height_range", &["color", "zMinMm", "zMaxMm"], json!({
+            "color": color(),
+            "zMinMm": num(lim::COORD_MM),
+            "zMaxMm": num(lim::COORD_MM),
+        })),
+        tagged("mode", "bucket", &["color", "seed", "normal"], json!({
+            "color": color(),
+            "seed": vec3(),
+            "normal": vec3(),
+        })),
+        tagged("mode", "smart", &["color", "seed", "normal", "maxEdgeAngleDeg"], json!({
+            "color": color(),
+            "seed": vec3(),
+            "normal": vec3(),
+            "maxEdgeAngleDeg": num(lim::PAINT_EDGE_ANGLE_DEG),
+        })),
+    ]})
 }
 
 fn plane() -> Value {
@@ -144,6 +169,30 @@ fn step_variants() -> Vec<Value> {
                 "connection": choice(&["auto", "pegs", "rebate", "ribs", "none"]),
             }),
         ),
+        tagged(
+            "op",
+            "paint",
+            &["strokes"],
+            json!({
+                "strokes": {"type": "array", "items": paint_stroke(), "minItems": 1,
+                    "maxItems": lim::MAX_PAINT_STROKES},
+                "filaments": {"type": "array", "maxItems": lim::MAX_PAINT_FILAMENTS,
+                    "items": object(&["filament", "color"], json!({
+                        "filament": int(lim::FILAMENT),
+                        "color": color_text(),
+                    }))},
+            }),
+        ),
+        tagged(
+            "op",
+            "simplify",
+            &["keepPercent"],
+            json!({
+                "objectId": {"type": "integer", "minimum": 0},
+                "keepPercent": num(lim::KEEP_PERCENT),
+                "maxError": num(lim::SIMPLIFY_MAX_ERROR_MM),
+            }),
+        ),
     ]
 }
 
@@ -158,7 +207,7 @@ pub fn plan_schema() -> Value {
 }
 
 /// The schema of a plan with exactly one step of kind `op` (`cut`, `fit`, `connectors`, `repair`,
-/// `color_split`): what one proposal tool of the bridge takes. None for another `op`.
+/// `color_split`, `paint`, `simplify`): what one proposal tool of the bridge takes. None for another `op`.
 pub fn single_step_schema(op: &str) -> Option<Value> {
     let variant = step_variants()
         .into_iter()
@@ -198,7 +247,15 @@ mod single_step_tests {
 
     #[test]
     fn single_step_schemas_hold_one_variant_and_one_step() {
-        for op in ["cut", "fit", "connectors", "repair", "color_split"] {
+        for op in [
+            "cut",
+            "fit",
+            "connectors",
+            "repair",
+            "color_split",
+            "paint",
+            "simplify",
+        ] {
             let schema = single_step_schema(op).unwrap();
             let steps = &schema["properties"]["steps"];
             assert_eq!(steps["maxItems"], json!(1));

@@ -65,6 +65,19 @@ pub mod limits {
     pub const LAYER_DEPTH_MM: (f64, f64) = (0.2, 10.0);
     pub const LAYER_MIN_WALL_MM: (f64, f64) = (0.2, 10.0);
     pub const MERGE_BELOW_MM2: (f64, f64) = (0.0, 10_000.0);
+    /// Strokes in one `paint` step.
+    pub const MAX_PAINT_STROKES: usize = 32;
+    /// Filament colours named in one `paint` step.
+    pub const MAX_PAINT_FILAMENTS: usize = 16;
+    /// Smart fill: largest angle between neighbouring faces that still joins them, degrees.
+    pub const PAINT_EDGE_ANGLE_DEG: (f64, f64) = (0.1, 90.0);
+    /// A bucket or smart seed may lie this far outside the model's bounding box, mm (float
+    /// noise of a point read from the surface); beyond it the seed cannot hit the model.
+    pub const SEED_TOLERANCE_MM: f64 = 0.5;
+    /// Share of the triangles `simplify` keeps; 0 and 100 are not simplifying and are refused.
+    pub const KEEP_PERCENT: (f64, f64) = (1.0, 99.0);
+    /// Largest surface error `simplify` may accept, mm.
+    pub const SIMPLIFY_MAX_ERROR_MM: (f64, f64) = (0.0, 10.0);
 }
 
 /// An opaque name the catalog gave out for a model, printer or earlier run. It is `[A-Za-z0-9_-]`
@@ -335,6 +348,65 @@ pub enum PlanStep {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         connection: Option<LayerConnection>,
     },
+    /// Paint the model (`paint_apply`): a replay of strokes. Only the modes that need no brush
+    /// path are offered; an AI finds seeds with the surface probe.
+    Paint {
+        /// 1 to [`limits::MAX_PAINT_STROKES`] strokes, replayed in order.
+        strokes: Vec<PaintStrokePlan>,
+        /// Colours of the filament slots the strokes use; slots not named keep the model's.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        filaments: Vec<PaintFilamentPlan>,
+    },
+    /// Reduce the triangle count (`simplify_mesh`).
+    #[serde(rename_all = "camelCase")]
+    Simplify {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        object_id: Option<u32>,
+        /// Share of the triangles kept, [`limits::KEEP_PERCENT`].
+        keep_percent: f64,
+        /// Largest surface error accepted, mm; the engine decides alone when omitted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_error: Option<f64>,
+    },
+}
+
+/// One paint stroke. This mirrors `splitter_protocol::PaintStroke` without its `Brush` mode: a
+/// stroke path is free-form input an AI has no use for, and the three modes below are bounded.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "mode",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum PaintStrokePlan {
+    /// Every face whose height lies in the range.
+    HeightRange {
+        color: u32,
+        z_min_mm: f64,
+        z_max_mm: f64,
+    },
+    /// The connected surface of equal orientation around the seed.
+    Bucket {
+        color: u32,
+        seed: [f64; 3],
+        normal: [f64; 3],
+    },
+    /// The connected surface around the seed up to an angle between neighbouring faces.
+    Smart {
+        color: u32,
+        seed: [f64; 3],
+        normal: [f64; 3],
+        max_edge_angle_deg: f64,
+    },
+}
+
+/// The colour of one filament slot (1-based), `#RRGGBB`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaintFilamentPlan {
+    pub filament: u32,
+    pub color: String,
 }
 
 impl PlanStep {
@@ -345,6 +417,8 @@ impl PlanStep {
             Self::Connectors { .. } => "connectors",
             Self::Repair { .. } => "repair",
             Self::ColorSplit { .. } => "color_split",
+            Self::Paint { .. } => "paint",
+            Self::Simplify { .. } => "simplify",
         }
     }
 }

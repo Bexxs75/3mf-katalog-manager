@@ -5,14 +5,14 @@
 use crate::{
     AiPlan, Axis, BedRotation, ColorMethod, ColorSelection, ConnectorChoice, ConnectorCount,
     ConnectorShape, CutDirections, Handle, HoleFill, Intersections, LayerConnection, Orientation,
-    PegKind, PlanStep, PlanePlacement, ValidPlan,
+    PaintStrokePlan, PegKind, PlanStep, PlanePlacement, ValidPlan,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 use splitter_protocol as wire;
 use splitter_protocol::{
     cmd, AddConnectorsArgs, ColorSplitArgs, ConnectorInput, ConnectorPair, CutPlane, CutPlaneArgs,
-    FitToPrinterArgs, RepairMeshArgs,
+    FitToPrinterArgs, PaintApplyArgs, PaintFilament, PaintStroke, RepairMeshArgs, SimplifyMeshArgs,
 };
 
 /// The parts and cut-face pairs of an earlier run, as `add_connectors` takes them.
@@ -42,6 +42,8 @@ pub enum EngineOp {
     AddConnectors(AddConnectorsArgs),
     RepairMesh(RepairMeshArgs),
     ColorSplit(ColorSplitArgs),
+    PaintApply(PaintApplyArgs),
+    SimplifyMesh(SimplifyMeshArgs),
 }
 
 impl EngineOp {
@@ -52,6 +54,8 @@ impl EngineOp {
             Self::AddConnectors(_) => cmd::ADD_CONNECTORS,
             Self::RepairMesh(_) => cmd::REPAIR_MESH,
             Self::ColorSplit(_) => cmd::COLOR_SPLIT,
+            Self::PaintApply(_) => cmd::PAINT_APPLY,
+            Self::SimplifyMesh(_) => cmd::SIMPLIFY_MESH,
         }
     }
     pub fn args(&self) -> Value {
@@ -61,9 +65,15 @@ impl EngineOp {
             Self::AddConnectors(a) => json!(a),
             Self::RepairMesh(a) => json!(a),
             Self::ColorSplit(a) => json!(a),
+            Self::PaintApply(a) => json!(a),
+            Self::SimplifyMesh(a) => json!(a),
         }
     }
 }
+
+/// Name of the file a `paint` step writes into its output folder (the engine wants a file path,
+/// the resolver gives a folder).
+pub const PAINT_OUTPUT_FILE: &str = "painted.3mf";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlannedOp {
@@ -355,6 +365,65 @@ pub fn map_plan(
                 );
                 EngineOp::ColorSplit(typed(Value::Object(args), n)?)
             }
+            PlanStep::Paint { strokes, filaments } => EngineOp::PaintApply(PaintApplyArgs {
+                input: input.clone(),
+                output: std::path::Path::new(&output_dir)
+                    .join(PAINT_OUTPUT_FILE)
+                    .to_string_lossy()
+                    .into_owned(),
+                strokes: strokes
+                    .iter()
+                    .map(|s| match *s {
+                        PaintStrokePlan::HeightRange {
+                            color,
+                            z_min_mm,
+                            z_max_mm,
+                        } => PaintStroke::HeightRange {
+                            color,
+                            z_min_mm,
+                            z_max_mm,
+                        },
+                        PaintStrokePlan::Bucket {
+                            color,
+                            seed,
+                            normal,
+                        } => PaintStroke::Bucket {
+                            color,
+                            seed,
+                            normal: Some(normal),
+                        },
+                        PaintStrokePlan::Smart {
+                            color,
+                            seed,
+                            normal,
+                            max_edge_angle_deg,
+                        } => PaintStroke::Smart {
+                            color,
+                            seed,
+                            normal: Some(normal),
+                            max_edge_angle_deg,
+                        },
+                    })
+                    .collect(),
+                filaments: filaments
+                    .iter()
+                    .map(|f| PaintFilament {
+                        filament: f.filament,
+                        color: f.color.clone(),
+                    })
+                    .collect(),
+            }),
+            PlanStep::Simplify {
+                object_id,
+                keep_percent,
+                max_error,
+            } => EngineOp::SimplifyMesh(SimplifyMeshArgs {
+                input: input.clone(),
+                output_dir,
+                object_id: *object_id,
+                keep_percent: *keep_percent,
+                max_error: *max_error,
+            }),
         };
         ops.push(PlannedOp { step: n, op });
     }

@@ -62,6 +62,13 @@ fn full_plan() -> Value {
             {"op": "color_split", "method": "layer", "selection": {"kind": "color", "filament": 2},
              "inlayDepthMm": 0.8, "keyDepthMm": 2, "keyClearanceMm": 0.15, "layerDepthMm": 1.2,
              "minWallMm": 0.8, "mergeBelowMm2": 1, "connection": "ribs"},
+            {"op": "paint", "strokes": [
+                {"mode": "height_range", "color": 2, "zMinMm": 2, "zMaxMm": 10},
+                {"mode": "bucket", "color": 3, "seed": [10, 10, 20], "normal": [0, 0, 1]},
+                {"mode": "smart", "color": 3, "seed": [10, 10, 20], "normal": [0, 0, 1],
+                 "maxEdgeAngleDeg": 15}],
+             "filaments": [{"filament": 3, "color": "#1E88E5"}]},
+            {"op": "simplify", "objectId": 1, "keepPercent": 50, "maxError": 0.1},
         ]
     })
 }
@@ -425,7 +432,9 @@ fn fit_maps_options_the_engine_planner_reads() {
             (1, "fit_to_printer"),
             (2, "add_connectors"),
             (3, "repair_mesh"),
-            (4, "color_split")
+            (4, "color_split"),
+            (5, "paint_apply"),
+            (6, "simplify_mesh")
         ]
     );
     let EngineOp::FitToPrinter(fit) = &ops[1].op else {
@@ -638,8 +647,17 @@ fn check(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
             {
                 return fail("length");
             }
-            if schema.get("pattern").is_some() && Handle::new(text).is_err() {
-                return fail("pattern");
+            if let Some(pattern) = schema.get("pattern").and_then(Value::as_str) {
+                let ok = if pattern == "^#[0-9A-Fa-f]{6}$" {
+                    text.len() == 7
+                        && text.starts_with('#')
+                        && text[1..].chars().all(|c| c.is_ascii_hexdigit())
+                } else {
+                    Handle::new(text).is_ok()
+                };
+                if !ok {
+                    return fail("pattern");
+                }
             }
         }
         Some(kind @ ("number" | "integer")) => {
@@ -683,7 +701,7 @@ fn schema_accepts_the_full_plan_and_matches_every_field() {
     let variants = schema["properties"]["steps"]["items"]["oneOf"]
         .as_array()
         .unwrap();
-    assert_eq!(variants.len(), 5);
+    assert_eq!(variants.len(), 7);
     for (step, variant) in plan["steps"].as_array().unwrap().iter().zip(variants) {
         assert_eq!(variant["additionalProperties"], false);
         assert_eq!(keys(&variant["properties"]), keys(step), "{step}");
@@ -893,7 +911,8 @@ fn schema_refuses_what_the_types_refuse() {
 fn key_play_must_stay_below_key_depth_with_the_engine_defaults() {
     use PlanIssueKind::*;
     let split = |extra: Value| {
-        let mut step = json!({"op": "color_split", "method": "interlock", "selection": {"kind": "all"}});
+        let mut step =
+            json!({"op": "color_split", "method": "interlock", "selection": {"kind": "all"}});
         for (k, v) in extra.as_object().unwrap() {
             step[k] = v.clone();
         }
@@ -987,8 +1006,7 @@ fn a_plane_in_the_gap_between_objects_is_refused() {
         .unwrap()
     };
     let kinds = |x: f64, context: &PlanContext| {
-        validate(plan(x), context)
-            .map_err(|v| v.into_iter().map(|i| i.kind).collect::<Vec<_>>())
+        validate(plan(x), context).map_err(|v| v.into_iter().map(|i| i.kind).collect::<Vec<_>>())
     };
     assert!(kinds(100.0, &gapped).is_ok());
     assert!(kinds(500.0, &gapped).is_ok());
@@ -998,4 +1016,233 @@ fn a_plane_in_the_gap_between_objects_is_refused() {
     );
     assert_eq!(kinds(700.0, &gapped).unwrap_err(), [Outside]);
     assert!(kinds(300.0, &context()).is_ok());
+}
+
+// ---- paint and simplify --------------------------------------------------------------------
+
+fn paint(strokes: Value) -> Value {
+    base(json!([{"op": "paint", "strokes": strokes}]))
+}
+
+fn height_range(n: usize) -> Value {
+    json!((0..n)
+        .map(|_| json!({"mode": "height_range", "color": 2, "zMinMm": 1, "zMaxMm": 5}))
+        .collect::<Vec<_>>())
+}
+
+#[test]
+fn paint_rejects_brush_mode() {
+    // No brush path is offered to an AI: the mode does not exist, whatever else is sent.
+    let brush = paint(json!([{"mode": "brush", "color": 2, "radiusMm": 1.5,
+        "path": [[1, 1, 1]], "normal": [0, 0, 1]}]));
+    assert!(parse(brush).is_err());
+    // Extra fields on an allowed mode are refused too.
+    let extra = paint(json!([{"mode": "bucket", "color": 2, "seed": [1, 1, 1],
+        "normal": [0, 0, 1], "radiusMm": 3}]));
+    assert!(parse(extra).is_err());
+}
+
+#[test]
+fn paint_rejects_more_than_max_strokes() {
+    use PlanIssueKind::*;
+    let max = limits::MAX_PAINT_STROKES;
+    assert!(validate(parse(paint(height_range(max))).unwrap(), &context()).is_ok());
+    assert_eq!(
+        issues(paint(height_range(max + 1))),
+        [(Some(0), "strokes", OutOfRange)]
+    );
+    assert_eq!(issues(paint(json!([]))), [(Some(0), "strokes", OutOfRange)]);
+}
+
+#[test]
+fn paint_rejects_height_range_outside_model_bbox() {
+    use PlanIssueKind::*;
+    // The model is 20 mm high (z 0 to 20).
+    for (lo, hi) in [(21, 30), (-10, -1), (20, 30), (-5, 0)] {
+        assert_eq!(
+            issues(paint(
+                json!([{"mode": "height_range", "color": 2, "zMinMm": lo, "zMaxMm": hi}])
+            )),
+            [(Some(0), "strokes", StrokeOutsideModel)],
+            "{lo} {hi}"
+        );
+    }
+    // Overlapping the model, even partly, is fine.
+    for (lo, hi) in [(-5, 3), (18, 40), (0, 20)] {
+        let plan = paint(json!([{"mode": "height_range", "color": 2, "zMinMm": lo, "zMaxMm": hi}]));
+        assert!(
+            validate(parse(plan).unwrap(), &context()).is_ok(),
+            "{lo} {hi}"
+        );
+    }
+    // An empty or inverted range is two values that refuse each other.
+    for (lo, hi) in [(5, 5), (9, 3)] {
+        assert_eq!(
+            issues(paint(
+                json!([{"mode": "height_range", "color": 2, "zMinMm": lo, "zMaxMm": hi}])
+            )),
+            [(Some(0), "strokes", ConflictingValues)],
+            "{lo} {hi}"
+        );
+    }
+}
+
+#[test]
+fn paint_edge_values_are_refused_never_clamped() {
+    use PlanIssueKind::*;
+    let bucket = |color: Value, seed: Value, normal: Value| {
+        paint(json!([{"mode": "bucket", "color": color, "seed": seed, "normal": normal}]))
+    };
+    let smart = |angle: Value| {
+        paint(
+            json!([{"mode": "smart", "color": 2, "seed": [1, 1, 1], "normal": [0, 0, 1],
+            "maxEdgeAngleDeg": angle}]),
+        )
+    };
+    // Filament slot 0 and 65.
+    for color in [0, 65] {
+        assert_eq!(
+            issues(bucket(json!(color), json!([1, 1, 1]), json!([0, 0, 1]))),
+            [(Some(0), "color", OutOfRange)],
+            "{color}"
+        );
+    }
+    // A seed far from the model cannot hit it; a zero normal gives no direction.
+    assert_eq!(
+        issues(bucket(json!(2), json!([900, 1, 1]), json!([0, 0, 1]))),
+        [(Some(0), "strokes", StrokeOutsideModel)]
+    );
+    assert_eq!(
+        issues(bucket(json!(2), json!([1, 1, 1]), json!([0, 0, 0]))),
+        [(Some(0), "strokes", DegenerateNormal)]
+    );
+    assert_eq!(
+        issues(bucket(json!(2), json!([1, 1, 1e9]), json!([0, 0, 1]))),
+        [(Some(0), "strokes", OutOfRange)]
+    );
+    for angle in [json!(0), json!(0.05), json!(90.5), json!(1e300)] {
+        assert_eq!(
+            issues(smart(angle.clone())),
+            [(Some(0), "maxEdgeAngleDeg", OutOfRange)],
+            "{angle}"
+        );
+    }
+    for angle in [json!(0.1), json!(90)] {
+        assert!(validate(parse(smart(angle)).unwrap(), &context()).is_ok());
+    }
+    // Filament colours: `#RRGGBB` only, slots in range, no slot twice, not too many.
+    let with = |filaments: Value| {
+        json!({"schemaVersion": 1, "model": "model-1", "steps": [{"op": "paint",
+            "strokes": height_range(1), "filaments": filaments}]})
+    };
+    for bad in ["red", "#12345", "#1234567", "#GGGGGG", "1E88E5", "#1E88E5 "] {
+        assert_eq!(
+            issues(with(json!([{"filament": 2, "color": bad}]))),
+            [(Some(0), "filaments", OutOfRange)],
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        issues(with(json!([{"filament": 0, "color": "#112233"}]))),
+        [(Some(0), "filaments", OutOfRange)]
+    );
+    assert_eq!(
+        issues(with(
+            json!([{"filament": 2, "color": "#112233"}, {"filament": 2, "color": "#445566"}])
+        )),
+        [(Some(0), "filaments", ConflictingValues)]
+    );
+    let many: Vec<Value> = (1..=17)
+        .map(|n| json!({"filament": n, "color": "#112233"}))
+        .collect();
+    assert_eq!(
+        issues(with(json!(many))),
+        [(Some(0), "filaments", OutOfRange)]
+    );
+    // Refusals never echo what was sent.
+    let issue = format!(
+        "{:?}",
+        issues(with(json!([{"filament": 2, "color": "SECRET-TEXT"}])))
+    );
+    assert!(!issue.contains("SECRET"));
+}
+
+#[test]
+fn paint_maps_to_paint_apply_args() {
+    let ops = mapped(base(json!([
+        {"op": "paint", "strokes": [
+            {"mode": "height_range", "color": 2, "zMinMm": 1, "zMaxMm": 5},
+            {"mode": "bucket", "color": 3, "seed": [1, 2, 3], "normal": [0, 0, 1]},
+            {"mode": "smart", "color": 4, "seed": [1, 2, 3], "normal": [0, 1, 0],
+             "maxEdgeAngleDeg": 12}],
+         "filaments": [{"filament": 3, "color": "#1E88E5"}]}
+    ])));
+    assert_eq!(ops[0].op.cmd(), "paint_apply");
+    let args = ops[0].op.args();
+    assert_eq!(args["input"], "/work/model.3mf");
+    assert_eq!(args["output"], "/work/out/0/painted.3mf");
+    assert_eq!(args["strokes"][0]["mode"], "height_range");
+    assert_eq!(args["strokes"][0]["zMaxMm"], 5.0);
+    assert_eq!(args["strokes"][1]["seed"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(args["strokes"][1]["normal"], json!([0.0, 0.0, 1.0]));
+    assert_eq!(args["strokes"][2]["maxEdgeAngleDeg"], 12.0);
+    assert_eq!(
+        args["filaments"],
+        json!([{"filament": 3, "color": "#1E88E5"}])
+    );
+}
+
+#[test]
+fn simplify_rejects_keep_percent_zero_and_100() {
+    use PlanIssueKind::*;
+    let simplify = |keep: Value| base(json!([{"op": "simplify", "keepPercent": keep}]));
+    for keep in [
+        json!(0),
+        json!(0.99),
+        json!(99.01),
+        json!(100),
+        json!(150),
+        json!(-5),
+        json!(1e300),
+    ] {
+        assert_eq!(
+            issues(simplify(keep.clone())),
+            [(Some(0), "keepPercent", OutOfRange)],
+            "{keep}"
+        );
+    }
+    for keep in [json!(1), json!(50), json!(99)] {
+        assert!(validate(parse(simplify(keep)).unwrap(), &context()).is_ok());
+    }
+    // Text spellings of NaN are not numbers.
+    assert!(parse(simplify(json!("NaN"))).is_err());
+    // The error bound and the object are checked like in the other steps.
+    for max_error in [json!(-0.1), json!(10.5)] {
+        let plan = base(json!([{"op": "simplify", "keepPercent": 50, "maxError": max_error}]));
+        assert_eq!(issues(plan), [(Some(0), "maxError", OutOfRange)]);
+    }
+    assert_eq!(
+        issues(base(
+            json!([{"op": "simplify", "keepPercent": 50, "objectId": 9}])
+        )),
+        [(Some(0), "objectId", UnknownObject)]
+    );
+}
+
+#[test]
+fn simplify_accepts_valid_and_maps_to_simplify_mesh() {
+    let ops = mapped(base(json!([
+        {"op": "simplify", "objectId": 2, "keepPercent": 40, "maxError": 0.05},
+        {"op": "simplify", "keepPercent": 90}
+    ])));
+    assert_eq!(ops[0].op.cmd(), "simplify_mesh");
+    let args = ops[0].op.args();
+    assert_eq!(args["input"], "/work/model.3mf");
+    assert_eq!(args["outputDir"], "/work/out/0");
+    assert_eq!(args["objectId"], 2);
+    assert_eq!(args["keepPercent"], 40.0);
+    assert_eq!(args["maxError"], 0.05);
+    let args = ops[1].op.args();
+    assert_eq!(args["outputDir"], "/work/out/1");
+    assert!(args["objectId"].is_null() && args["maxError"].is_null());
 }

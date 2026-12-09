@@ -50,6 +50,8 @@ pub enum PlanIssueKind {
     /// Each value is in its range, but together they are refused (for example a key play that is
     /// not smaller than the key depth, defaults counted in).
     ConflictingValues,
+    /// A paint stroke lies outside the model's bounding box and cannot touch it.
+    StrokeOutsideModel,
 }
 
 /// One refusal: which step (none for the plan itself), which field and why. It holds no value
@@ -145,6 +147,110 @@ fn connector(i: &mut Issues, step: usize, c: &ConnectorChoice) {
     );
 }
 
+/// `#RRGGBB`, nothing else (no names, no short form, no spaces).
+fn is_hex_color(text: &str) -> bool {
+    text.len() == 7 && text.starts_with('#') && text[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// One paint stroke: its colour slot, its numbers, and (when the model is known) that it lies on
+/// the model's bounding box. Nothing is clamped.
+fn paint_stroke(
+    i: &mut Issues,
+    step: usize,
+    stroke: &PaintStrokePlan,
+    model: Option<&ModelLimits>,
+) {
+    let s = Some(step);
+    let in_coords = |v: &[f64]| {
+        v.iter()
+            .all(|x| x.is_finite() && *x >= lim::COORD_MM.0 && *x <= lim::COORD_MM.1)
+    };
+    match *stroke {
+        PaintStrokePlan::HeightRange {
+            color,
+            z_min_mm,
+            z_max_mm,
+        } => {
+            i.int(s, "color", color, lim::FILAMENT);
+            if !in_coords(&[z_min_mm, z_max_mm]) {
+                i.add(s, "strokes", PlanIssueKind::OutOfRange);
+            } else if z_min_mm >= z_max_mm {
+                i.add(s, "strokes", PlanIssueKind::ConflictingValues);
+            } else if model.is_some_and(|m| z_max_mm <= m.bbox_min[2] || z_min_mm >= m.bbox_max[2])
+            {
+                i.add(s, "strokes", PlanIssueKind::StrokeOutsideModel);
+            }
+        }
+        PaintStrokePlan::Bucket {
+            color,
+            seed,
+            normal,
+        } => {
+            i.int(s, "color", color, lim::FILAMENT);
+            paint_seed(i, step, seed, normal, model);
+        }
+        PaintStrokePlan::Smart {
+            color,
+            seed,
+            normal,
+            max_edge_angle_deg,
+        } => {
+            i.int(s, "color", color, lim::FILAMENT);
+            i.range(
+                s,
+                "maxEdgeAngleDeg",
+                max_edge_angle_deg,
+                lim::PAINT_EDGE_ANGLE_DEG,
+            );
+            paint_seed(i, step, seed, normal, model);
+        }
+    }
+}
+
+fn paint_seed(
+    i: &mut Issues,
+    step: usize,
+    seed: [f64; 3],
+    normal: [f64; 3],
+    model: Option<&ModelLimits>,
+) {
+    let s = Some(step);
+    if !seed
+        .iter()
+        .chain(&normal)
+        .all(|v| v.is_finite() && *v >= lim::COORD_MM.0 && *v <= lim::COORD_MM.1)
+    {
+        i.add(s, "strokes", PlanIssueKind::OutOfRange);
+    } else if normal.iter().map(|v| v * v).sum::<f64>().sqrt() < lim::MIN_NORMAL_LENGTH {
+        i.add(s, "strokes", PlanIssueKind::DegenerateNormal);
+    } else if model.is_some_and(|m| {
+        (0..3).any(|k| {
+            seed[k] < m.bbox_min[k] - lim::SEED_TOLERANCE_MM
+                || seed[k] > m.bbox_max[k] + lim::SEED_TOLERANCE_MM
+        })
+    }) {
+        i.add(s, "strokes", PlanIssueKind::StrokeOutsideModel);
+    }
+}
+
+/// The plan's `paint` colours: slots in range, `#RRGGBB`, no slot twice.
+fn paint_filaments(i: &mut Issues, step: usize, filaments: &[PaintFilamentPlan]) {
+    let s = Some(step);
+    if filaments.len() > lim::MAX_PAINT_FILAMENTS {
+        i.add(s, "filaments", PlanIssueKind::OutOfRange);
+    }
+    let mut seen = BTreeSet::new();
+    for f in filaments.iter().take(lim::MAX_PAINT_FILAMENTS) {
+        i.int(s, "filaments", f.filament, lim::FILAMENT);
+        if !is_hex_color(&f.color) {
+            i.add(s, "filaments", PlanIssueKind::OutOfRange);
+        }
+        if !seen.insert(f.filament) {
+            i.add(s, "filaments", PlanIssueKind::ConflictingValues);
+        }
+    }
+}
+
 /// The plane crosses the box: its corners lie on both sides by more than the minimum crossing.
 fn crosses(origin: [f64; 3], normal: [f64; 3], min: [f64; 3], max: [f64; 3]) -> bool {
     let length = normal.iter().map(|v| v * v).sum::<f64>().sqrt();
@@ -214,7 +320,9 @@ pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<Pl
                             .any(|v| *v < lim::COORD_MM.0 || *v > lim::COORD_MM.1)
                     {
                         i.add(s, "planes", PlanIssueKind::OutOfRange);
-                    } else if normal.iter().map(|v| v * v).sum::<f64>().sqrt() < lim::MIN_NORMAL_LENGTH {
+                    } else if normal.iter().map(|v| v * v).sum::<f64>().sqrt()
+                        < lim::MIN_NORMAL_LENGTH
+                    {
                         i.add(s, "planes", PlanIssueKind::DegenerateNormal);
                     } else if let Some(m) = model {
                         if !crosses(origin, normal, m.bbox_min, m.bbox_max) {
@@ -271,6 +379,28 @@ pub fn validate(plan: AiPlan, context: &PlanContext) -> Result<ValidPlan, Vec<Pl
                     *min_part_volume_mm3,
                     lim::REPAIR_MIN_PART_VOLUME_MM3,
                 );
+            }
+            PlanStep::Paint { strokes, filaments } => {
+                if strokes.is_empty() || strokes.len() > lim::MAX_PAINT_STROKES {
+                    i.add(s, "strokes", PlanIssueKind::OutOfRange);
+                }
+                for stroke in strokes.iter().take(lim::MAX_PAINT_STROKES) {
+                    paint_stroke(&mut i, n, stroke, model);
+                }
+                paint_filaments(&mut i, n, filaments);
+            }
+            PlanStep::Simplify {
+                object_id,
+                keep_percent,
+                max_error,
+            } => {
+                if let (Some(id), Some(m)) = (object_id, model) {
+                    if !m.object_ids.contains(id) {
+                        i.add(s, "objectId", PlanIssueKind::UnknownObject);
+                    }
+                }
+                i.range(s, "keepPercent", *keep_percent, lim::KEEP_PERCENT);
+                i.opt_range(s, "maxError", *max_error, lim::SIMPLIFY_MAX_ERROR_MM);
             }
             PlanStep::ColorSplit {
                 selection,
