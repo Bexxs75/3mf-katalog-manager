@@ -264,7 +264,7 @@ pub(crate) fn cut_plane(
         let mesh = if let Some(mesh) = raw_mesh.take() {
             mesh
         } else {
-            project::painted_mesh(doc.as_ref().expect("project input"), object)?
+            project::painted_mesh_cancellable(doc.as_ref().expect("project input"), object, cancel)?
         };
         progress.set_stage("cut");
         let options = CutOptions {

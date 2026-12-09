@@ -1056,7 +1056,7 @@ fn add_gcode_and_resin_to_file_type_check(
     let new_sql = if already_migrated {
         None
     } else {
-        files_sql_with_check(&current_sql, NEW_VALUES)
+        files_sql_with_check(&current_sql, NEW_VALUES)?
     };
 
     // Remember the previous value: tests also call run_migrations without foreign_keys=ON.
@@ -1075,7 +1075,7 @@ fn add_gcode_and_resin_to_file_type_check(
             };
             let column_list = columns
                 .iter()
-                .map(|c| format!("\"{c}\""))
+                .map(|c| format!("\"{}\"", c.replace('"', "\"\"")))
                 .collect::<Vec<_>>()
                 .join(", ");
             // Indexes and triggers of `files` vanish with the table: keep their definitions.
@@ -1088,14 +1088,14 @@ fn add_gcode_and_resin_to_file_type_check(
                 let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
                 rows.collect::<Result<_, _>>()?
             };
-            tx.execute_batch(&create_sql)?;
+            tx.execute(&create_sql, [])?;
             tx.execute_batch(&format!(
                 "INSERT INTO files_new ({column_list}) SELECT {column_list} FROM files;
                  DROP TABLE files;
                  ALTER TABLE files_new RENAME TO files;"
             ))?;
             for sql in extras {
-                tx.execute_batch(&sql)?;
+                tx.execute(&sql, [])?;
             }
             let has_violation = tx
                 .query_row("PRAGMA foreign_key_check", [], |_| Ok(()))
@@ -1119,16 +1119,54 @@ fn add_gcode_and_resin_to_file_type_check(
 
 /// The `CREATE TABLE` text of `files` as stored by SQLite, renamed to `files_new` and with the
 /// value list of the `file_type` CHECK replaced.
-fn files_sql_with_check(current_sql: &str, values: &str) -> Option<String> {
-    let body = &current_sql[current_sql.find('(')?..];
-    let list_start = body.find("file_type IN (")? + "file_type IN (".len();
-    let list_len = body[list_start..].find(')')?;
-    Some(format!(
-        "CREATE TABLE files_new {}{}{}",
-        &body[..list_start],
-        values,
-        &body[list_start + list_len..]
-    ))
+fn files_sql_with_check(current_sql: &str, values: &str) -> Result<Option<String>, DbError> {
+    // Mask comments, string literals and quoted identifiers without changing byte offsets.
+    let bytes = current_sql.as_bytes();
+    let mut code = bytes.to_vec();
+    let mut i = 0;
+    while i < bytes.len() {
+        let start = i;
+        if bytes[i..].starts_with(b"--") {
+            while i < bytes.len() && bytes[i] != b'\n' { i += 1; }
+        } else if bytes[i..].starts_with(b"/*") {
+            i += 2;
+            while i < bytes.len() && !bytes[i..].starts_with(b"*/") { i += 1; }
+            i = (i + 2).min(bytes.len());
+        } else if matches!(bytes[i], b'\'' | b'"' | b'`' | b'[') {
+            let end = if bytes[i] == b'[' { b']' } else { bytes[i] };
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == end {
+                    i += 1;
+                    if end != b']' && bytes.get(i) == Some(&end) { i += 1; }
+                    else { break; }
+                } else { i += 1; }
+            }
+        } else { i += 1; continue; }
+        code[start..i].fill(b' ');
+    }
+    let code = String::from_utf8_lossy(&code);
+    let needle = "file_type IN (";
+    let matches: Vec<_> = code.match_indices(needle).collect();
+    if matches.is_empty() {
+        // A lookalike in a comment must not select the rewrite location.
+        if current_sql.contains(needle) {
+            return Err(DbError::Other("file_type-CHECK-Migration: mehrdeutige Definition".into()));
+        }
+        return Ok(None);
+    }
+    if matches.len() != 1 || current_sql.matches(needle).count() != 1 {
+        return Err(DbError::Other("file_type-CHECK-Migration: mehrdeutige Definition".into()));
+    }
+    let body = code.find('(').ok_or_else(|| DbError::Other("file_type-CHECK-Migration: ungueltige Definition".into()))?;
+    let start = matches[0].0 + needle.len();
+    let end = code[start..].find(')').map(|n| start + n)
+        .ok_or_else(|| DbError::Other("file_type-CHECK-Migration: ungueltige Definition".into()))?;
+    // The widened list must consist only of string values, commas and whitespace.
+    if !code[start..end].bytes().all(|b| b.is_ascii_whitespace() || b == b',') {
+        return Err(DbError::Other("file_type-CHECK-Migration: ungueltige Werteliste".into()));
+    }
+    Ok(Some(format!("CREATE TABLE files_new {}{}{}", &current_sql[body..start], values, &current_sql[end..])))
 }
 
 fn add_obj_to_file_type_check(conn: &mut Connection, step_version: i64) -> Result<(), DbError> {
@@ -3334,7 +3372,7 @@ mod tests {
             )
             .unwrap();
         let old_create = files_sql_with_check(&old_sql, "'3mf', 'stl', 'stp', 'obj'")
-            .expect("the CHECK is found");
+            .expect("valid CHECK").expect("the CHECK is found");
         conn.pragma_update(None, "foreign_keys", false).unwrap();
         conn.execute_batch(&format!(
             "{old_create};

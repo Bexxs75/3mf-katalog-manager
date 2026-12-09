@@ -37,7 +37,7 @@ pub(crate) fn smooth(
     progress.set_stage("smooth_paint");
     for (index, object) in objects.iter().enumerate() {
         jobs::check_cancel(cancel)?;
-        let mut mesh = common::mesh(&doc, object)?;
+        let mut mesh = common::mesh_cancellable(&doc, object, cancel)?;
         let before = paint::measure(&mesh);
         if !before.watertight {
             return Err(common::failed("not_watertight"));

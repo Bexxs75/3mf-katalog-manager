@@ -83,6 +83,12 @@ pub fn is_sliced_extension(path: &Path) -> bool {
 pub fn is_catalog_extension(path: &Path) -> bool {
     is_model_extension(path) || is_sliced_extension(path)
 }
+/// True when the file name carries a real extension that is not a catalog one (`notes.txt`).
+/// Names without extension (`README`, `model.`) are not decided here: older catalogs and
+/// backups contain them.
+pub fn has_foreign_extension(path: &Path) -> bool {
+    path.extension().is_some_and(|e| !e.is_empty()) && !is_catalog_extension(path)
+}
 pub fn compute_content_hash(path: &Path) -> CmdResult<String> {
     // Paths can come from an imported backup: `/dev/zero` would be read forever,
     // a FIFO would block the startup backfill.

@@ -49,7 +49,8 @@ pub(crate) fn list(
                 jobs::check_cancel(cancel)?;
                 // The figure as the operations read it; a figure that cannot be resolved is still
                 // listed, just without a count (the operation reports why).
-                let resolved = input.doc.resolve_object_in(&o.model_path, o.object_id).ok();
+                let resolved = input.doc.resolve_object_in_cancellable(&o.model_path, o.object_id, &|| cancel.load(std::sync::atomic::Ordering::Relaxed)).ok();
+                jobs::check_cancel(cancel)?;
                 let count = |negative: bool| {
                     let n = resolved.as_ref().map_or(0, |r| {
                         r.skipped

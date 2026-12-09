@@ -272,7 +272,7 @@ mod with_kernel {
         let mut prepared = Vec::with_capacity(objects.len());
         for object in &objects {
             jobs::check_cancel(cancel)?;
-            let mesh = common::mesh(&doc, object)?;
+            let mesh = common::mesh_cancellable(&doc, object, cancel)?;
             let islands = common::islands(&mesh, merge);
             let painted = islands.painted_mesh(&mesh);
             let colours: BTreeSet<u32> = painted.tri_attr.iter().copied().collect();

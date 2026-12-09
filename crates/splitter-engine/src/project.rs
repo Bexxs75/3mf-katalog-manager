@@ -10,7 +10,8 @@ use splitter_3mf::{Document, SplitPart};
 use splitter_protocol::{EngineError, ErrorKind};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) fn invalid(_: splitter_3mf::Error) -> EngineError {
+pub(crate) fn invalid(error: splitter_3mf::Error) -> EngineError {
+    if matches!(error, splitter_3mf::Error::Cancelled) { return EngineError::new(ErrorKind::Cancelled); }
     EngineError::new(ErrorKind::MeshUnreadable).detail("invalid_project")
 }
 
@@ -45,9 +46,14 @@ pub(crate) fn transform(mesh: &mut Mesh, transform: Transform) {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn painted_mesh(doc: &Document, object: &BuildObject) -> Result<Mesh, EngineError> {
+    painted_mesh_cancellable(doc, object, &std::sync::atomic::AtomicBool::new(false))
+}
+
+pub(crate) fn painted_mesh_cancellable(doc: &Document, object: &BuildObject, cancel: &std::sync::atomic::AtomicBool) -> Result<Mesh, EngineError> {
     let resolved = doc
-        .resolve_object_in(&object.model_path, object.object_id)
+        .resolve_object_in_cancellable(&object.model_path, object.object_id, &|| cancel.load(std::sync::atomic::Ordering::Relaxed))
         .map_err(invalid)?;
     let (mesh, source) = decode_paint(doc, &resolved, object.extruder)?;
     let mesh = subtract_negative_volumes(mesh, &source, &resolved)?;
@@ -169,7 +175,7 @@ fn decode_paint(
     resolved: &ResolvedObject,
     extruder: Option<u32>,
 ) -> Result<(splitter_mesh::Mesh, Vec<u32>), EngineError> {
-    use splitter_paint::{decode_with, subdivide};
+    use splitter_paint::decode_with;
     let column = resolved
         .columns
         .iter()
@@ -200,10 +206,9 @@ fn decode_paint(
         triangles: resolved.mesh.triangles.clone(),
     };
     mesh.weld();
-    let flat = subdivide(&mesh, &trees, true);
-    if flat.triangles.len() > crate::mesh_io::MAX_TRIANGLES as usize {
-        return Err(EngineError::new(ErrorKind::MeshUnreadable).detail("paint_triangle_limit"));
-    }
+    let flat = splitter_paint::subdivide::subdivide_limited(
+        &mesh, &trees, true, crate::mesh_io::MAX_TRIANGLES as usize,
+    ).ok_or_else(|| EngineError::new(ErrorKind::MeshUnreadable).detail("paint_triangle_limit"))?;
     let mut output = flat.to_mesh();
     for (i, state) in output.tri_attr.iter_mut().enumerate() {
         if *state == 0 {

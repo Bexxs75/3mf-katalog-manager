@@ -240,7 +240,7 @@ pub(crate) fn describe(
         if i > 0 && elapsed() >= deadline {
             break;
         }
-        let mesh = source.mesh(object)?;
+        let mesh = source.mesh_cancellable(object, cancel)?;
         let report = splitter_repair::check(&mesh, &Default::default());
         jobs::check_cancel(cancel)?;
         let (min, mx) = (report.bbox_min, report.bbox_max);

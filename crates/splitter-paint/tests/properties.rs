@@ -478,3 +478,22 @@ fn welding_joins_equal_positions() {
     assert_eq!(mesh.vertices.len(), 4);
     assert_eq!(mesh.triangles, vec![[0, 1, 2], [1, 3, 2], [1, 3, 2]]);
 }
+
+#[test]
+fn run4_nonmanifold_book_stops_at_output_budget() {
+    fn edge_tree(depth: usize, special: u8) -> Node {
+        if depth == 0 { return Node::Leaf(1); }
+        Node::Split { special, children: vec![edge_tree(depth - 1, 0), edge_tree(depth - 1, 2)] }
+    }
+    let mut mesh = Mesh { vertices: vec![[0., 0., 0.], [1., 0., 0.]], triangles: Vec::new() };
+    for i in 0..200 {
+        mesh.vertices.push([0., 1., i as f64]);
+        mesh.triangles.push([i + 2, 0, 1]);
+    }
+    let paint = vec![Some(edge_tree(8, 0))];
+    let full = subdivide(&mesh, &paint, true);
+    assert_eq!(full.triangles.len(), 51_200);
+    assert!(splitter_paint::subdivide::subdivide_limited(&mesh, &paint, true, 10_000).is_none());
+    assert!(splitter_paint::subdivide::subdivide_limited(&mesh, &paint, false, 454).is_none());
+    assert_eq!(splitter_paint::subdivide::subdivide_limited(&mesh, &paint, true, 51_200).unwrap(), full);
+}

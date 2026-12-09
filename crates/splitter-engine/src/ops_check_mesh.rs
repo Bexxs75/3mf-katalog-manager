@@ -19,7 +19,7 @@ pub(crate) fn run(
     progress.set_stage("check");
     for (i, object) in objects.iter().enumerate() {
         jobs::check_cancel(cancel)?;
-        let report = splitter_repair::check(&source.mesh(object)?, &Default::default());
+        let report = splitter_repair::check(&source.mesh_cancellable(object, cancel)?, &Default::default());
         jobs::check_cancel(cancel)?;
         reports.push(ObjectCheck {
             object_id: object.object_id,

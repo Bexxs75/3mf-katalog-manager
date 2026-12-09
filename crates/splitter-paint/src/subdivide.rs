@@ -153,23 +153,24 @@ impl Subdivider {
         self.midpoints.get(&edge_key(a, b)).copied()
     }
 
-    fn split(&mut self, t: [u32; 3], node: &Node, out: &mut Vec<([u32; 3], State)>) {
+    fn split(&mut self, t: [u32; 3], node: &Node, out: &mut Vec<([u32; 3], State)>, limit: usize) -> Option<()> {
+        if out.len() >= limit { return None; }
         let (special, children) = match node {
-            Node::Leaf(state) => return out.push((t, *state)),
+            Node::Leaf(state) => { out.push((t, *state)); return Some(()); },
             Node::Split { special, children } => (usize::from(*special), children),
         };
         let (a, b, c) = (t[special % 3], t[(special + 1) % 3], t[(special + 2) % 3]);
         match children.len() {
             2 => {
                 let m = self.midpoint(b, c);
-                self.split([a, b, m], &children[0], out);
-                self.split([m, c, a], &children[1], out);
+                self.split([a, b, m], &children[0], out, limit)?;
+                self.split([m, c, a], &children[1], out, limit)?;
             }
             3 => {
                 let (m1, m2) = (self.midpoint(a, b), self.midpoint(c, a));
-                self.split([a, m1, m2], &children[0], out);
-                self.split([m1, b, m2], &children[1], out);
-                self.split([b, c, m2], &children[2], out);
+                self.split([a, m1, m2], &children[0], out, limit)?;
+                self.split([m1, b, m2], &children[1], out, limit)?;
+                self.split([b, c, m2], &children[2], out, limit)?;
             }
             _ => {
                 let (m1, m2, m3) = (
@@ -177,17 +178,19 @@ impl Subdivider {
                     self.midpoint(b, c),
                     self.midpoint(c, a),
                 );
-                self.split([a, m1, m3], &children[0], out);
-                self.split([m1, b, m2], &children[1], out);
-                self.split([m2, c, m3], &children[2], out);
-                self.split([m1, m2, m3], &children[3], out);
+                self.split([a, m1, m3], &children[0], out, limit)?;
+                self.split([m1, b, m2], &children[1], out, limit)?;
+                self.split([m2, c, m3], &children[2], out, limit)?;
+                self.split([m1, m2, m3], &children[3], out, limit)?;
             }
         }
+        Some(())
     }
 
     /// Splits `t` along every midpoint that already lies on one of its
     /// sides. Returns whether anything was split.
-    fn close(&self, t: [u32; 3], out: &mut Vec<[u32; 3]>) -> bool {
+    fn close(&self, t: [u32; 3], out: &mut Vec<[u32; 3]>, limit: usize) -> Option<bool> {
+        if out.len() >= limit { return None; }
         let mids = [
             self.known_midpoint(t[0], t[1]),
             self.known_midpoint(t[1], t[2]),
@@ -198,12 +201,12 @@ impl Subdivider {
         match mids {
             [None, None, None] => {
                 out.push(t);
-                return false;
+                return Some(false);
             }
             [Some(m1), Some(m2), Some(m3)] => {
                 let (a, b, c) = rotated(0);
                 for child in [[a, m1, m3], [m1, b, m2], [m2, c, m3], [m1, m2, m3]] {
-                    self.close(child, out);
+                    self.close(child, out, limit)?;
                 }
             }
             _ => {
@@ -213,21 +216,21 @@ impl Subdivider {
                     let side = mids.iter().position(Option::is_some).unwrap_or(0);
                     let (a, b, c) = rotated((side + 2) % 3);
                     let m = mids[side].unwrap_or(a);
-                    self.close([a, b, m], out);
-                    self.close([m, c, a], out);
+                    self.close([a, b, m], out, limit)?;
+                    self.close([m, c, a], out, limit)?;
                 } else {
                     // The whole side is opposite corner `a`.
                     let side = mids.iter().position(Option::is_none).unwrap_or(0);
                     let first = (side + 2) % 3;
                     let (a, b, c) = rotated(first);
                     let (m1, m2) = (mids[first].unwrap_or(a), mids[(first + 2) % 3].unwrap_or(a));
-                    self.close([a, m1, m2], out);
-                    self.close([m1, b, m2], out);
-                    self.close([b, c, m2], out);
+                    self.close([a, m1, m2], out, limit)?;
+                    self.close([m1, b, m2], out, limit)?;
+                    self.close([b, c, m2], out, limit)?;
                 }
             }
         }
-        true
+        Some(true)
     }
 }
 
@@ -237,6 +240,12 @@ impl Subdivider {
 /// unpainted (state 0). With `close_t_junctions` the result meets edge to
 /// edge wherever the input did.
 pub fn subdivide(mesh: &Mesh, paint: &[Option<Node>], close_t_junctions: bool) -> FlatMesh {
+    subdivide_limited(mesh, paint, close_t_junctions, usize::MAX).expect("unlimited subdivision")
+}
+
+/// Stops before emitting more than `max_triangles`, including T-junction closure.
+pub fn subdivide_limited(mesh: &Mesh, paint: &[Option<Node>], close_t_junctions: bool, max_triangles: usize) -> Option<FlatMesh> {
+    if mesh.triangles.len() > max_triangles { return None; }
     let mut sub = Subdivider {
         vertices: mesh.vertices.clone(),
         midpoints: HashMap::new(),
@@ -244,8 +253,9 @@ pub fn subdivide(mesh: &Mesh, paint: &[Option<Node>], close_t_junctions: bool) -
     let mut leaves: Vec<([u32; 3], State)> = Vec::with_capacity(mesh.triangles.len());
     let mut source: Vec<u32> = Vec::with_capacity(mesh.triangles.len());
     for (i, t) in mesh.triangles.iter().enumerate() {
+        if leaves.len() >= max_triangles { return None; }
         match paint.get(i).and_then(Option::as_ref) {
-            Some(node) => sub.split(*t, node, &mut leaves),
+            Some(node) => sub.split(*t, node, &mut leaves, max_triangles)?,
             None => leaves.push((*t, 0)),
         }
         source.resize(leaves.len(), i as u32);
@@ -255,7 +265,7 @@ pub fn subdivide(mesh: &Mesh, paint: &[Option<Node>], close_t_junctions: bool) -
         let mut pieces = Vec::new();
         for ((t, state), src) in leaves.iter().zip(&source) {
             pieces.clear();
-            if sub.close(*t, &mut pieces) {
+            if sub.close(*t, &mut pieces, max_triangles - flat.triangles.len())? {
                 flat.t_junction_leaves += 1;
             }
             flat.triangles.extend_from_slice(&pieces);
@@ -268,5 +278,5 @@ pub fn subdivide(mesh: &Mesh, paint: &[Option<Node>], close_t_junctions: bool) -
         flat.source = source;
     }
     flat.vertices = sub.vertices;
-    flat
+    Some(flat)
 }

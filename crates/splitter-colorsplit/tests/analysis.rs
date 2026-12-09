@@ -334,3 +334,18 @@ fn inlay_gives_the_recess_a_body() {
     let recess = r.parts.iter().find(|p| p.color == 2).unwrap();
     assert!(recess.volume > 1.0 && !recess.inverted);
 }
+
+#[test]
+fn run4_savings_refuses_extreme_height_and_color_layer_product() {
+    let mut mesh = Mesh::new(vec![[0.,0.,0.], [1.,0.,0.], [0.,1.,0.], [0.,0.,1.]], vec![[0,2,1], [0,1,3], [1,2,3], [2,0,3]]);
+    let mut other = mesh.clone();
+    for p in &mut other.positions { p[2] += 2_000_000.; }
+    mesh.positions.extend(other.positions);
+    mesh.triangles.extend(other.triangles.iter().map(|t| t.map(|v| v + 4)));
+    let s = estimate_savings(&mesh, &[1,1,1,1,2,2,2,2], &[], &SavingsParams::default());
+    assert_eq!(s.layers, 0);
+    mesh.positions[7][2] = 20_000.;
+    for p in &mut mesh.positions[4..7] { p[2] = 0.; }
+    let colors: Vec<u32> = (0..201).collect();
+    assert!(color_layer_profile(&mesh, &colors, 0.2).layers.is_empty());
+}

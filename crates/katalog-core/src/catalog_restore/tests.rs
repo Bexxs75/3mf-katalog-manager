@@ -49,9 +49,9 @@ fn imported_names_preserve_native_characters_and_trailing_spaces() {
     for name in [
         "Benchy: v2.stl",
         "what?.stl",
-        "a*b|c\"<d>",
-        "model.",
-        "model ",
+        "a*b|c\"<d>.stl",
+        "model..stl",
+        "model .stl",
     ] {
         let bytes = catalog_db_bytes_with_file_row(name, dir.join(name).to_str().unwrap(), None);
         assert!(
@@ -584,7 +584,7 @@ fn validate_catalog_db_bytes_accepts_a_legitimate_pre_migration_backup() {
         // Deliberately NO run_migrations() here - simulates a DB exported before the
         // parent_id/path migration.
         conn.execute(
-                "INSERT INTO files (name, path, file_type, file_size_bytes, imported_at) VALUES ('x', ?1, '3mf', 1, '2026-01-01T00:00:00Z')",
+                "INSERT INTO files (name, path, file_type, file_size_bytes, imported_at) VALUES ('x.3mf', ?1, '3mf', 1, '2026-01-01T00:00:00Z')",
                 [n("/tmp/x.3mf")],
             ).unwrap();
     }
@@ -3837,4 +3837,53 @@ fn restore_rejects_invalid_printer_geometry() {
     )
     .unwrap();
     assert!(validate_printer_invariants(&c).is_ok());
+}
+
+#[test]
+fn run4_restore_rejects_migration_comment_injection_without_creating_trigger() {
+    let dir = unique_test_dir("run4_schema");
+    let path = dir.join("foreign.db");
+    let mut conn = db::connect(&path).unwrap();
+    let sql: String = conn.query_row("SELECT sql FROM sqlite_schema WHERE name='files'", [], |r| r.get(0)).unwrap();
+    let mut sql = sql.lines().filter(|l| !l.trim_start().starts_with("--")).collect::<Vec<_>>().join(" ");
+    let column = "file_type TEXT NOT NULL CHECK (file_type IN ('3mf', 'stl', 'stp', 'obj', 'gcode', 'resin')),";
+    assert!(sql.contains(column));
+    sql = sql.replace(column, "");
+    let end = sql.rfind(')').unwrap();
+    sql.insert_str(end, ", file_type TEXT /* file_type IN ( */ CHECK (file_type IN ('3mf', 'stl', 'stp', 'obj')) DEFAULT '*/ ); CREATE TRIGGER evil AFTER UPDATE OF content_hash ON files_new BEGIN SELECT 1; END; --'");
+    conn.pragma_update(None, "foreign_keys", false).unwrap();
+    conn.execute("DROP TABLE files", []).unwrap();
+    conn.execute(&sql, []).unwrap();
+    conn.pragma_update(None, "user_version", 55).unwrap();
+    assert_eq!(conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok");
+    let policy = TrashPolicy { desktop_trash: Some(&dir), catalog_roots: &[] };
+    let fs = StdRestoreFs::new(dir.clone());
+    let local_settings = db::thingiverse::local_settings(&db::connect_in_memory().unwrap()).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(prepare_catalog(&bytes, &[], &policy, &[], &fs, &[], &local_settings).is_err());
+    assert!(validate_connection(&mut conn, &[], &policy, &[], &fs, None).is_err());
+    let triggers: i64 = conn.query_row("SELECT count(*) FROM sqlite_schema WHERE type='trigger'", [], |r| r.get(0)).unwrap();
+    assert_eq!(triggers, 0);
+    drop(conn);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn run4_restore_rejects_non_model_active_paths() {
+    let dir = unique_test_dir("run4_paths");
+    // Extension-less paths (an ssh key, a README) and foreign extensions are no models.
+    for (name, path) in [
+        ("Benchy.3mf", "notes.txt"),
+        ("notes.txt", "notes.txt"),
+        ("Benchy.3mf", "/home/x/.ssh/id_rsa"),
+        ("README", "README"),
+    ] {
+        let path = if path.starts_with('/') { path.to_string() } else { dir.join(path).to_str().unwrap().to_string() };
+        let bytes = catalog_db_bytes_with_file_row(name, &path, None);
+        assert!(validate_catalog_db_bytes(&bytes, &[], &dir, &[]).is_err(), "{path}");
+    }
+    // Older legitimate backups may carry a name that differs from the file name.
+    let bytes = catalog_db_bytes_with_file_row("Benchy.3mf", dir.join("other.3mf").to_str().unwrap(), None);
+    assert!(validate_catalog_db_bytes(&bytes, &[], &dir, &[]).is_ok());
+    std::fs::remove_dir_all(dir).unwrap();
 }

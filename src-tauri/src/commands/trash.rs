@@ -11,19 +11,26 @@ use katalog_core::model_trash::{self as core, ModelTrashFs};
 /// restore never had an `Fs` argument and still go to `std::fs` directly.
 pub(super) struct ModelTrashFsAdapter<'a> {
     fs: &'a dyn Fs,
+    sensitive_dirs: &'a [PathBuf],
     companions: companions::CompanionFsAdapter<'a>,
 }
 
 impl<'a> ModelTrashFsAdapter<'a> {
     pub(super) fn new(fs: &'a dyn Fs) -> Self {
+        Self::with_sensitive_dirs(fs, &[])
+    }
+
+    pub(super) fn with_sensitive_dirs(fs: &'a dyn Fs, sensitive_dirs: &'a [PathBuf]) -> Self {
         Self {
             fs,
+            sensitive_dirs,
             companions: companions::CompanionFsAdapter(fs),
         }
     }
 }
 
 impl ModelTrashFs for ModelTrashFsAdapter<'_> {
+    fn sensitive_dirs(&self) -> &[PathBuf] { self.sensitive_dirs }
     fn metadata(&self, path: &Path) -> std::io::Result<std::fs::Metadata> {
         self.fs.metadata(path)
     }
@@ -79,13 +86,15 @@ pub fn delete_file(state: State<AppState>, file_id: String) -> CmdResult<()> {
     let file = db::get_file(&conn, id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "file not found".to_string())?;
-    delete_file_with_conn(&conn, &file, id, &state.trash_dir)
+    let fs = ModelTrashFsAdapter::with_sensitive_dirs(&RealFs, &state.sensitive_dirs);
+    core::delete_file(&fs, &conn, &file, id, &state.trash_dir).map_err(Into::into)
 }
 #[tauri::command]
 pub fn delete_files(state: State<AppState>, file_ids: Vec<String>) -> CmdResult<()> {
     let _catalog_share = state.import_jobs.gate.exclusive()?;
     let conn = lock_db(&state)?;
-    delete_files_with_conn(&conn, &state.trash_dir, file_ids)
+    let fs = ModelTrashFsAdapter::with_sensitive_dirs(&RealFs, &state.sensitive_dirs);
+    core::delete_files(&fs, &conn, &state.trash_dir, file_ids).map_err(Into::into)
 }
 /// Core logic of `delete_files`, without `State`, so it's testable.
 pub(super) fn delete_files_with_conn(

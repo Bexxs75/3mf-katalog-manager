@@ -5,6 +5,8 @@ use std::fmt;
 /// Everything that can go wrong while reading or writing a 3MF package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
+    /// The caller cancelled resolution.
+    Cancelled,
     /// The ZIP container is damaged or uses an unsupported feature.
     Zip(String),
     /// An archive entry is encrypted.
@@ -36,6 +38,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Error::Cancelled => write!(f, "cancelled"),
             Error::Zip(m) => write!(f, "ZIP error: {m}"),
             Error::Encrypted(n) => write!(f, "encrypted entry not supported: {n}"),
             Error::UnsafePath(n) => write!(f, "unsafe entry name: {n:?}"),

@@ -51,11 +51,12 @@ pub(crate) fn read(
     Ok((doc, objects))
 }
 
-pub(crate) fn mesh(
+pub(crate) fn mesh_cancellable(
     doc: &Document,
     object: &BuildObject,
+    cancel: &AtomicBool,
 ) -> Result<splitter_mesh::Mesh, EngineError> {
-    let mut mesh = project::to_shared(&project::painted_mesh(doc, object)?);
+    let mut mesh = project::to_shared(&project::painted_mesh_cancellable(doc, object, cancel)?);
     // Sculpted figures often consist of closed shells that touch along an edge or in a
     // point. The colour split needs a 2-manifold surface; separating the shells there changes
     // no position, so the parts still add up to the input exactly.
@@ -294,7 +295,7 @@ pub(crate) fn analyze(
     progress.set_stage("analyze_colors");
     for (index, object) in objects.iter().enumerate() {
         jobs::check_cancel(cancel)?;
-        let mesh = mesh(&doc, object)?;
+        let mesh = mesh_cancellable(&doc, object, cancel)?;
         let islands = islands(&mesh, merge);
         let suitability = cs::assess(&mesh, &islands, &Default::default());
         let split = cs::split_by_color(&mesh, &islands, &split_config())
@@ -310,6 +311,9 @@ pub(crate) fn analyze(
             .filter(|(s, _)| !s.parts.iter().any(|p| p.mixed || p.unsplit))
         {
             let s = cs::estimate_savings(&mesh, &islands.colors, &split.parts, &Default::default());
+            if s.layers == 0 {
+                None
+            } else {
             Some(ColorSavings {
                 before: estimate(&s.before),
                 after: estimate(&s.after),
@@ -318,10 +322,11 @@ pub(crate) fn analyze(
                 saved_filament_grams: s.saved_filament,
                 saved_cost: s.saved_cost,
             })
+            }
         } else {
-            warnings.push("savings_unavailable".into());
             None
         };
+        if savings.is_none() { warnings.push("savings_unavailable".into()); }
         result.push(ColorObjectAnalysis {
             object_id: object.object_id,
             island_count: islands.islands.len(),
@@ -610,7 +615,7 @@ pub(crate) fn split(
     progress.set_stage("color_split");
     for (index, object) in objects.iter().enumerate() {
         jobs::check_cancel(cancel)?;
-        let mesh = mesh(&doc, object)?;
+        let mesh = mesh_cancellable(&doc, object, cancel)?;
         let islands = islands(&mesh, merge);
         let selected = match &args.selection {
             ColorSelection::All => None,

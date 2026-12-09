@@ -487,6 +487,11 @@ impl Document {
 
     /// Like [`Self::resolve_object`] for an object of any model part.
     pub fn resolve_object_in(&self, model_path: &str, object_id: u32) -> Result<ResolvedObject> {
+        self.resolve_object_in_cancellable(model_path, object_id, &|| false)
+    }
+
+    /// Like `resolve_object_in`, checking cancellation on every component visit and part.
+    pub fn resolve_object_in_cancellable(&self, model_path: &str, object_id: u32, cancelled: &dyn Fn() -> bool) -> Result<ResolvedObject> {
         let settings = self.model_settings()?;
         let so = settings.as_ref().and_then(|s| s.object(object_id)).cloned();
         let prusa = self.prusa_objects()?;
@@ -517,6 +522,10 @@ impl Document {
             },
             cols: Vec::new(),
             stack: Vec::new(),
+            visits: 0,
+            triangles: 0,
+            part_count: 0,
+            cancelled,
         };
         r.collect(model_path, object_id, Transform::IDENTITY, 0)?;
         let object_extruder = so
@@ -695,10 +704,19 @@ struct Resolver<'d> {
     out: ResolvedObject,
     cols: Vec<(String, Vec<Option<&'d str>>)>,
     stack: Vec<(&'d str, u32)>,
+    visits: u64,
+    triangles: u64,
+    part_count: u64,
+    cancelled: &'d dyn Fn() -> bool,
 }
 
 impl<'d> Resolver<'d> {
     fn collect(&mut self, path: &str, id: u32, transform: Transform, depth: usize) -> Result<()> {
+        if (self.cancelled)() { return Err(Error::Cancelled); }
+        if self.visits >= self.doc.limits.max_component_instances {
+            return Err(Error::LimitExceeded { what: "component instances", limit: self.doc.limits.max_component_instances });
+        }
+        self.visits += 1;
         let doc = self.doc;
         if depth > doc.limits.max_component_depth {
             return Err(Error::LimitExceeded {
@@ -738,6 +756,20 @@ impl<'d> Resolver<'d> {
         Ok(())
     }
 
+    fn reserve_part(&mut self, triangles: usize) -> Result<()> {
+        if (self.cancelled)() { return Err(Error::Cancelled); }
+        let limits = &self.doc.limits;
+        if self.part_count >= limits.max_component_instances {
+            return Err(Error::LimitExceeded { what: "component instances", limit: limits.max_component_instances });
+        }
+        if triangles as u64 > limits.max_resolved_triangles.saturating_sub(self.triangles) {
+            return Err(Error::LimitExceeded { what: "triangles of a resolved object", limit: limits.max_resolved_triangles });
+        }
+        self.part_count += 1;
+        self.triangles += triangles as u64;
+        Ok(())
+    }
+
     fn add_mesh(
         &mut self,
         path: &'d str,
@@ -746,13 +778,6 @@ impl<'d> Resolver<'d> {
         mesh: &'d model::MeshData,
         transform: Transform,
     ) -> Result<()> {
-        let limit = self.doc.limits.max_resolved_triangles;
-        if (self.out.mesh.triangles.len() + mesh.triangles.len()) as u64 > limit {
-            return Err(Error::LimitExceeded {
-                what: "triangles of a resolved object",
-                limit,
-            });
-        }
         // Triangle ranges with their own name/filament; the whole mesh by default.
         let part_settings = self
             .settings
@@ -760,6 +785,7 @@ impl<'d> Resolver<'d> {
         let mut ranges: Vec<(usize, usize, Option<String>, Option<u32>)> = Vec::new();
         if let Some(ps) = part_settings {
             if ps.subtype != "normal_part" {
+                self.reserve_part(mesh.triangles.len())?;
                 self.out.skipped.push(SkippedPart {
                     model_path: path.to_owned(),
                     object_id: id,
@@ -769,6 +795,7 @@ impl<'d> Resolver<'d> {
                 });
                 return Ok(());
             }
+            self.reserve_part(mesh.triangles.len())?;
             ranges.push((0, mesh.triangles.len(), ps.name.clone(), ps.extruder));
         } else if let Some(po) = self
             .prusa
@@ -783,6 +810,7 @@ impl<'d> Resolver<'d> {
                     continue;
                 }
                 if v.volume_type != "ModelPart" {
+                    self.reserve_part(b - a)?;
                     self.out.skipped.push(SkippedPart {
                         model_path: path.to_owned(),
                         object_id: id,
@@ -792,9 +820,11 @@ impl<'d> Resolver<'d> {
                     });
                     continue;
                 }
+                self.reserve_part(b - a)?;
                 ranges.push((a, b, v.name.clone(), v.extruder));
             }
         } else {
+            self.reserve_part(mesh.triangles.len())?;
             ranges.push((0, mesh.triangles.len(), obj.name().map(str::to_owned), None));
         }
         let flip = transform.determinant() < 0.0;

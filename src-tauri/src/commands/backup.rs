@@ -451,8 +451,9 @@ mod tests {
             "model.",
             "model ",
         ] {
-            let bytes =
-                catalog_db_bytes_with_file_row(name, dir.join(name).to_str().unwrap(), None);
+            // The odd name stays in the `name` column; the path only gets a catalog extension.
+            let path = dir.join(format!("{name}.3mf"));
+            let bytes = catalog_db_bytes_with_file_row(name, path.to_str().unwrap(), None);
             assert!(
                 validate_catalog_db_bytes(&bytes, &[], &dir, &[]).is_ok(),
                 "{name}"

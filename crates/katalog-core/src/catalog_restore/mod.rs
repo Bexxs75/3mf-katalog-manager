@@ -1374,6 +1374,33 @@ fn reject_sensitive_bounded(
     }
 }
 
+fn reject_executable_schema(conn: &Connection) -> Result<(), String> {
+        let mut schema_stmt = conn
+            .prepare(
+                "SELECT type, name FROM sqlite_schema
+                     WHERE type IN ('trigger', 'view')
+                        OR (type = 'table' AND name IN (SELECT name FROM pragma_table_list WHERE type IN ('virtual', 'shadow')))",
+            )
+            .map_err(|e| e.to_string())?;
+        let unexpected_schema_objects: Vec<(String, String)> = schema_stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        if !unexpected_schema_objects.is_empty() {
+            let names: Vec<String> = unexpected_schema_objects
+                .iter()
+                .map(|(kind, name)| format!("{kind} '{name}'"))
+                .collect();
+            return Err(format!(
+                "Katalog-Datenbank enthaelt nicht erlaubte Schema-Objekte: {}",
+                names.join(", ")
+            ));
+        }
+        drop(schema_stmt);
+    Ok(())
+}
+
 fn validate_connection(
     conn: &mut Connection,
     sensitive_dirs: &[PathBuf],
@@ -1395,29 +1422,7 @@ fn validate_connection(
         // looking only at sqlite_schema, before any other statement touches the data.
         conn.pragma_update(None, "trusted_schema", false)
             .map_err(|e| e.to_string())?;
-        let mut schema_stmt = conn
-            .prepare(
-                "SELECT type, name FROM sqlite_schema
-                     WHERE type IN ('trigger', 'view')
-                        OR (type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%')",
-            )
-            .map_err(|e| e.to_string())?;
-        let unexpected_schema_objects: Vec<(String, String)> = schema_stmt
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .map_err(|e| e.to_string())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        if !unexpected_schema_objects.is_empty() {
-            let names: Vec<String> = unexpected_schema_objects
-                .iter()
-                .map(|(kind, name)| format!("{kind} '{name}'"))
-                .collect();
-            return Err(format!(
-                "Katalog-Datenbank enthaelt nicht erlaubte Schema-Objekte: {}",
-                names.join(", ")
-            ));
-        }
-        drop(schema_stmt);
+        reject_executable_schema(conn)?;
 
         conn.query_row("SELECT COUNT(*) FROM files", [], |row| row.get::<_, i64>(0))
             .map_err(|e| e.to_string())?;
@@ -1435,6 +1440,7 @@ fn validate_connection(
         // Migrate first, so older legitimate backups (e.g. without
         // folders.parent_id) don't fail the following checks.
         crate::db::run_migrations(conn).map_err(|e| e.to_string())?;
+        reject_executable_schema(conn)?;
 
         // quick_check says nothing about whether the tables and columns the app needs exist.
         validate_expected_schema(conn)?;
@@ -1559,7 +1565,7 @@ fn validate_connection(
         drop(folder_edges_stmt);
 
         let mut stmt = conn
-            .prepare("SELECT name, path, trash_path, id FROM files")
+            .prepare("SELECT name, path, trash_path, id, deleted_at FROM files")
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([], |row| {
@@ -1568,12 +1574,22 @@ fn validate_connection(
                     row.get::<_, String>(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, i64>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             })
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
-        for (name, path, trash_path, id) in rows {
+        for (name, path, trash_path, id, deleted_at) in rows {
+            // A backup made on Windows keeps backslashes, which are no separator here.
+            let last_segment = path.rsplit(['/', '\\']).next().unwrap_or("");
+            // Real catalog rows always carry a catalog extension (the import only takes such
+            // files); the name may differ in older backups, so it is not compared.
+            if deleted_at.is_none()
+                && !crate::import::files::is_catalog_extension(Path::new(last_segment))
+            {
+                return Err("Datei-Eintrag im Archiv abgelehnt: ungueltiger Modellpfad".into());
+            }
             validate_imported_path_length(&path, known_folders)?;
             if let Some(path) = trash_path.as_ref().filter(|p| !p.trim().is_empty()) {
                 validate_imported_path_length(path, known_folders)?;

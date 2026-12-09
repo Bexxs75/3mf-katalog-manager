@@ -28,6 +28,8 @@ pub struct Limits {
     pub max_xml_nodes: usize,
     /// Deepest nesting of component references.
     pub max_component_depth: usize,
+    /// Maximum expanded component visits and emitted parts per object.
+    pub max_component_instances: u64,
     /// Largest number of triangles one resolved object may expand to (components can multiply geometry).
     pub max_resolved_triangles: u64,
 }
@@ -47,6 +49,7 @@ impl Default for Limits {
             max_triangles: 80_000_000,
             max_xml_nodes: 5_000_000,
             max_component_depth: 16,
+            max_component_instances: 1_000_000,
             max_resolved_triangles: 80_000_000,
         }
     }
@@ -68,6 +71,7 @@ impl Limits {
             max_triangles: 200_000,
             max_xml_nodes: 100_000,
             max_component_depth: 8,
+            max_component_instances: 10_000,
             max_resolved_triangles: 400_000,
         }
     }

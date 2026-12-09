@@ -33,6 +33,9 @@ pub const TRASH_RETENTION_DAYS: i64 = 7;
 
 /// The disk operations the model trash uses.
 pub trait ModelTrashFs {
+    /// Host-protected application and system directories.
+    fn sensitive_dirs(&self) -> &[PathBuf] { &[] }
+
     /// Same as `std::fs::metadata`.
     fn metadata(&self, path: &Path) -> io::Result<Metadata>;
     /// Same as `Path::exists` (follows links, any error is `false`).
@@ -92,6 +95,13 @@ pub fn delete_file(
 ) -> CmdResult<()> {
     if file.deleted_at.is_some() {
         return Err(CmdError::coded(ErrorCode::FileInTrash));
+    }
+    if crate::folder_trash::provably_not_a_model(
+        &crate::folder_trash::StdFolderTrashFs,
+        Path::new(&file.path),
+        &expand_sensitive_dirs(fs.sensitive_dirs()),
+    ) {
+        return delete_missing_file(conn, id);
     }
     match fs.metadata(Path::new(&file.path)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -702,6 +712,27 @@ mod tests {
         }
         fn companions(&self) -> &dyn CompanionFs {
             self
+        }
+    }
+
+    #[test]
+    fn run4_single_and_batch_trash_leave_unproven_models_on_disk() {
+        for batch in [false, true] {
+            for (path, name) in [("notes.txt", "Benchy.3mf"), ("notes.txt", "notes.txt")] {
+                let f = Fx::new("run4_trash");
+                let (id, path) = f.model(path);
+                f.conn.execute("UPDATE files SET name=?1 WHERE id=?2", rusqlite::params![name, id]).unwrap();
+                let fs = FaultFs::default();
+                if batch {
+                    delete_files(&fs, &f.conn, &f.trash, vec![id.to_string()]).unwrap();
+                } else {
+                    delete_file(&fs, &f.conn, &f.file(id), id, &f.trash).unwrap();
+                }
+                assert_eq!(std::fs::read(&path).unwrap(), b"model");
+                assert_eq!(fs.count("move_file"), 0);
+                assert!(f.file(id).deleted_at.is_some());
+                assert!(f.file(id).trash_path.is_none());
+            }
         }
     }
 

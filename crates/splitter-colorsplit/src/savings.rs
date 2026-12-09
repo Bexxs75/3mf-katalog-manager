@@ -97,10 +97,17 @@ pub fn color_layer_profile(mesh: &Mesh, colors: &[u32], layer_height: f64) -> La
         };
     };
     let z0 = lo[2];
-    let n = ((((hi[2] - z0) / h) - 1e-9).ceil().max(1.0) as usize).min(10_000_000);
+    let span = (((hi[2] - z0) / h) - 1e-9).ceil().max(1.0);
     let mut ids: Vec<u32> = colors.to_vec();
     ids.sort_unstable();
     ids.dedup();
+    const MAX_LAYERS: usize = 100_000;
+    const MAX_CELLS: usize = 20_000_000;
+    if !span.is_finite() || span > MAX_LAYERS as f64
+        || ids.len().saturating_mul(span as usize + 1) > MAX_CELLS {
+        return LayerProfile { z_min: z0, layer_height: h, ..Default::default() };
+    }
+    let n = span as usize;
     // Difference array per colour.
     let mut diff: Vec<Vec<i32>> = vec![vec![0; n + 1]; ids.len()];
     for (t, tri) in mesh.triangles.iter().enumerate() {

@@ -44,7 +44,7 @@ pub struct FolderTrashResult {
 
 // Single-model moves stay shared with the desktop delete command (the core's
 // `model_trash::delete_file`), including companion handling and move-back compensation.
-struct DesktopModelTrash<'a>(&'a Path);
+struct DesktopModelTrash<'a>(&'a Path, &'a [PathBuf]);
 
 impl ModelTrash for DesktopModelTrash<'_> {
     fn trash_model(
@@ -53,7 +53,7 @@ impl ModelTrash for DesktopModelTrash<'_> {
         file: &db::models::FileRecord,
     ) -> katalog_core::write::WriteResult<()> {
         katalog_core::model_trash::delete_file(
-            &trash::ModelTrashFsAdapter::new(&RealFs),
+            &trash::ModelTrashFsAdapter::with_sensitive_dirs(&RealFs, self.1),
             conn,
             file,
             file.id,
@@ -89,7 +89,7 @@ fn trash_folder_with_conn(
 ) -> CmdResult<FolderTrashResult> {
     let result = core::trash_folder_with_conn(
         &StdFolderTrashFs,
-        &DesktopModelTrash(trash_dir),
+        &DesktopModelTrash(trash_dir, sensitive_dirs),
         conn,
         folder_id,
         sensitive_dirs,

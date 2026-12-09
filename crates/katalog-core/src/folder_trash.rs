@@ -274,6 +274,51 @@ fn count_other_files(fs: &dyn FolderTrashFs, root: &Path, known: &HashSet<PathBu
     (count, false)
 }
 
+/// The minimum proof for single and batch trash: a row that is provably not a model
+/// (a foreign extension, or a path inside/above a protected folder) never touches the
+/// disk. Everything else (directory, symlink, name mismatch) keeps the old behaviour.
+pub(crate) fn provably_not_a_model(
+    fs: &dyn FolderTrashFs,
+    path: &Path,
+    expanded_sensitive: &[PathBuf],
+) -> bool {
+    if crate::import::files::has_foreign_extension(path) {
+        return true;
+    }
+    if expanded_sensitive.is_empty() {
+        return false;
+    }
+    let Some(parent) = path.parent() else { return true };
+    check_managed_location(fs, parent, expanded_sensitive).is_err()
+}
+
+/// Shared model proof for folder trash. Missing files have no disk effect.
+pub(crate) fn model_refusal_reason(
+    fs: &dyn FolderTrashFs,
+    path: &Path,
+    name: &str,
+    expanded_sensitive: &[PathBuf],
+) -> Option<&'static str> {
+    if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Some("outside_folder");
+    }
+    if !crate::import::files::is_catalog_extension(path)
+        || path.file_name().and_then(|n| n.to_str()) != Some(name) {
+        return Some("not_a_model");
+    }
+    match fs.kind(path, false) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
+        Ok(SourceKind::File) => {},
+        Ok(SourceKind::Symlink) => return Some("symlink"),
+        _ => return Some("not_a_model"),
+    }
+    let Some(parent) = path.parent() else { return Some("outside_folder"); };
+    if check_managed_location(fs, parent, expanded_sensitive).is_err() {
+        return Some("outside_folder");
+    }
+    None
+}
+
 /// Why a catalog row must not be moved when its folder tree is deleted, or `None`.
 /// A row only has to agree with the folder by id, and a restored backup can set any
 /// path, so before anything is touched the file itself must prove that it is a model
@@ -419,7 +464,13 @@ pub fn trash_folder_with_conn(
             continue;
         }
         let outcome = match db::get_file(conn, file_id) {
-            Ok(Some(file)) => trash.trash_model(conn, &file),
+            Ok(Some(file)) => {
+                if model_refusal_reason(fs, Path::new(&file.path), &file.name, &expanded).is_some() {
+                    db::soft_delete_file(conn, file.id, None, &chrono::Utc::now().to_rfc3339()).map_err(CmdError::from)
+                } else {
+                    trash.trash_model(conn, &file)
+                }
+            },
             Ok(None) => continue,
             Err(e) => Err(CmdError::from(e.to_string())),
         };

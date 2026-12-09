@@ -112,7 +112,7 @@ pub(crate) fn apply(
     let mut sessions = Vec::new();
     for object in &objects {
         jobs::check_cancel(cancel)?;
-        sessions.push(Session::new(common::mesh(&doc, object)?));
+        sessions.push(Session::new(common::mesh_cancellable(&doc, object, cancel)?));
     }
     let mut locators: Vec<TriLocator> =
         sessions.iter().map(|s| TriLocator::new(s.mesh())).collect();

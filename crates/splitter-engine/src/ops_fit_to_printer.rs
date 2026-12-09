@@ -286,7 +286,7 @@ pub(crate) fn run(
         if object.transform.inverse().is_none() {
             return Err(project::unsupported("singular_transform"));
         }
-        let mesh = project::to_shared(&project::painted_mesh(&doc, object)?);
+        let mesh = project::to_shared(&project::painted_mesh_cancellable(&doc, object, cancel)?);
         progress.set_stage("plan");
         progress.report(plans.len() as u64, Some(objects.len() as u64));
         let mut plan = splitter_fit::plan_fit(&mesh, &printer, &options, &planner)

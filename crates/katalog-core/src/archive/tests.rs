@@ -1918,3 +1918,22 @@ fn tar_extension_data_per_entry_is_capped() {
     });
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn run4_fake_eocd_cannot_hide_entry_limit() {
+    let dir = unique_dir("run4_eocd");
+    let path = dir.join("many.zip");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    for i in 0..=MAX_ENTRIES {
+        zip.start_file(format!("{i}.stl"), zip::write::SimpleFileOptions::default()).unwrap();
+    }
+    // Invalid final candidate: zip skips it and uses the real EOCD before the comment.
+    let mut fake = vec![0u8; 22];
+    fake[..4].copy_from_slice(b"PK\x05\x06");
+    fake[8..12].copy_from_slice(&[1, 0, 1, 0]);
+    fake[16..20].copy_from_slice(&u32::MAX.to_le_bytes());
+    let _ = zip.set_raw_comment(fake.into_boxed_slice());
+    zip.finish().unwrap();
+    assert!(matches!(super::formats::list(&path, ArchiveFormat::Zip, None), Err(ArchiveError::TooManyEntries)));
+    fs::remove_dir_all(dir).unwrap();
+}

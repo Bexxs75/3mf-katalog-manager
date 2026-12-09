@@ -1197,3 +1197,35 @@ fn explicit_supports_setting_of_the_source_object_wins() {
     let flags = written_support_flags(&d, &[tip_down_part(2)]);
     assert_eq!(flags, vec![vec!["0".to_string()]]);
 }
+
+#[test]
+fn run4_empty_component_dag_is_bounded_and_cancellable() {
+    let mut pkg = splitter_3mf::Package::read(&bambu_project(), &Limits::small()).unwrap();
+    let mut xml = String::from(r#"<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices/><triangles/></mesh></object>"#);
+    for id in 2..=13 {
+        xml += &format!("<object id=\"{id}\" type=\"model\"><components>");
+        for _ in 0..4 { xml += &format!("<component objectid=\"{}\"/>", id - 1); }
+        xml += "</components></object>";
+    }
+    xml += "</resources><build><item objectid=\"13\"/></build></model>";
+    pkg.set("3D/3dmodel.model", xml.into_bytes());
+    pkg.remove("Metadata/model_settings.config");
+    let limits = Limits { max_component_depth: 16, max_component_instances: 100, ..Limits::small() };
+    let doc = Document::read_with(&pkg.write().unwrap(), &limits).unwrap();
+    let visits = std::cell::Cell::new(0);
+    let result = doc.resolve_object_in_cancellable("3D/3dmodel.model", 13, &|| {
+        visits.set(visits.get() + 1);
+        false
+    });
+    assert!(matches!(result, Err(splitter_3mf::Error::LimitExceeded { what: "component instances", limit: 100 })));
+    // One callback per visit and emitted part; never expand the entire DAG.
+    assert!(visits.get() <= 201);
+    assert!(matches!(doc.resolve_object_in_cancellable("3D/3dmodel.model", 13, &|| true), Err(splitter_3mf::Error::Cancelled)));
+}
+
+#[test]
+fn run4_skipped_parts_count_toward_resolved_triangle_budget() {
+    let limits = Limits { max_resolved_triangles: 12, ..Limits::small() };
+    let doc = Document::read_with(&prusa_project(), &limits).unwrap();
+    assert!(matches!(doc.resolve_object(1), Err(splitter_3mf::Error::LimitExceeded { what: "triangles of a resolved object", .. })));
+}

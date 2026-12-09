@@ -369,7 +369,7 @@ fn read_part(
         return Err(ops_mesh::bad("connector_object_ambiguous"));
     }
     let object = objects.remove(0);
-    let mut mesh = splitter_mesh::weld_vertices(&input.mesh(&object)?, 0.0);
+    let mut mesh = splitter_mesh::weld_vertices(&input.mesh_cancellable(&object, cancel)?, 0.0);
     // A part on the bed goes back to where its caps were measured.
     if let Some(t) = part.placement {
         let back = Transform(t)

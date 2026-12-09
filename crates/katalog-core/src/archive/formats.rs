@@ -110,39 +110,38 @@ fn check_zip_method<R: std::io::Read>(
 fn zip_declared_entries(file: &mut File) -> std::io::Result<Option<u64>> {
     const EOCD_LEN: u64 = 22;
     let len = file.seek(SeekFrom::End(0))?;
-    let tail_len = len.min(EOCD_LEN + u64::from(u16::MAX));
+    let tail_len = len.min(EOCD_LEN + 4 + (1 << 16));
     let tail_start = len - tail_len;
     file.seek(SeekFrom::Start(tail_start))?;
     let mut tail = vec![0u8; tail_len as usize];
     file.read_exact(&mut tail)?;
-    let Some(at) = tail
-        .windows(4)
-        .enumerate()
-        .rev()
-        .find(|(i, w)| *w == b"PK\x05\x06" && *i as u64 + EOCD_LEN <= tail_len)
-        .map(|(i, _)| i)
-    else {
-        return Ok(None);
-    };
-    let count = u64::from(u16::from_le_bytes([tail[at + 10], tail[at + 11]]));
-    if count != u64::from(u16::MAX) {
-        return Ok(Some(count));
+    let mut maximum = None;
+    for (at, _) in tail.windows(4).enumerate().filter(|(i, w)| {
+        *w == b"PK\x05\x06" && *i as u64 + EOCD_LEN <= tail_len
+    }) {
+        let mut count = u64::from(u16::from_le_bytes([tail[at + 10], tail[at + 11]]));
+        if count == u64::from(u16::MAX) {
+            // Fail closed when a ZIP64 candidate cannot be read.
+            count = u64::MAX;
+            let position = tail_start + at as u64;
+            if position >= 20 {
+                file.seek(SeekFrom::Start(position - 20))?;
+                let mut locator = [0; 20];
+                file.read_exact(&mut locator)?;
+                let offset = u64::from_le_bytes(locator[8..16].try_into().unwrap());
+                if &locator[..4] == b"PK\x06\x07" && offset <= len.saturating_sub(56) {
+                    file.seek(SeekFrom::Start(offset))?;
+                    let mut record = [0; 56];
+                    file.read_exact(&mut record)?;
+                    if &record[..4] == b"PK\x06\x06" {
+                        count = u64::from_le_bytes(record[32..40].try_into().unwrap());
+                    }
+                }
+            }
+        }
+        maximum = Some(maximum.map_or(count, |m: u64| m.max(count)));
     }
-    // zip64: the locator sits directly in front of the EOCD record.
-    if at < 20 || &tail[at - 20..at - 16] != b"PK\x06\x07" {
-        return Ok(Some(count));
-    }
-    let offset = u64::from_le_bytes(tail[at - 12..at - 4].try_into().unwrap());
-    if offset.saturating_add(56) > len {
-        return Ok(Some(count));
-    }
-    file.seek(SeekFrom::Start(offset))?;
-    let mut record = [0u8; 56];
-    file.read_exact(&mut record)?;
-    if &record[..4] != b"PK\x06\x06" {
-        return Ok(Some(count));
-    }
-    Ok(Some(u64::from_le_bytes(record[32..40].try_into().unwrap())))
+    Ok(maximum)
 }
 
 fn open_zip(path: &Path) -> Result<zip::ZipArchive<BufReader<File>>, ArchiveError> {

@@ -81,8 +81,12 @@ impl Input {
         }
         Ok(objects)
     }
+    #[cfg(test)]
     pub fn mesh(&self, object: &BuildObject) -> Result<Mesh, EngineError> {
-        let mesh = project::to_shared(&project::painted_mesh(&self.doc, object)?);
+        self.mesh_cancellable(object, &AtomicBool::new(false))
+    }
+    pub fn mesh_cancellable(&self, object: &BuildObject, cancel: &AtomicBool) -> Result<Mesh, EngineError> {
+        let mesh = project::to_shared(&project::painted_mesh_cancellable(&self.doc, object, cancel)?);
         if !mesh.is_valid_indexing() || mesh.positions.iter().flatten().any(|x| !x.is_finite()) {
             return Err(EngineError::new(ErrorKind::MeshUnreadable).detail("invalid_mesh"));
         }
@@ -177,7 +181,7 @@ pub(super) fn edit(
     let mut reports = Vec::new();
     for (i, object) in objects.iter().enumerate() {
         jobs::check_cancel(cancel)?;
-        let mesh = source.mesh(object)?;
+        let mesh = source.mesh_cancellable(object, cancel)?;
         progress.set_stage("process");
         progress.report(i as u64, Some(objects.len() as u64));
         let (mesh, assessment, report) = operation(&mesh)?;
