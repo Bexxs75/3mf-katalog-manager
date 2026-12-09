@@ -267,6 +267,16 @@ describe('AiProposalsPanel', () => {
     expect(boxes[1]).toHaveTextContent('keepPercent');
   });
 
+  it('review_box_shows_no_ai_chosen_step_id', async () => {
+    // Names the AI gave its chain steps are not values the app determined.
+    backend([proposal({ review: review({ steps: [{ op: 'cut', id: 'geprueft_harmlos', after: 'vorher', cap: true }] }) })]);
+    open();
+    const box = await screen.findByTestId('ai-proposal-review');
+    expect(box).toHaveTextContent('cap');
+    expect(box).not.toHaveTextContent('geprueft_harmlos');
+    expect(box).not.toHaveTextContent('vorher');
+  });
+
   it('has its texts in every language', () => {
     for (const dict of [de, en, es, fr]) {
       for (const key of ['settingsSecAi', 'aiAccessConsent', 'aiAccessConnections', 'aiProposalPending', 'aiProposalApprove', 'aiProposalAiText', 'aiProposalKindColorSplit',

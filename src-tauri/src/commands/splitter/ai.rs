@@ -1620,7 +1620,21 @@ fn review_of(
         }
     });
     let printer_missing = proposal.plan.printer.is_some() && printer.is_none();
-    let steps: Vec<Value> = proposal.plan.steps.iter().map(|s| json!(s)).collect();
+    // The names the AI gave its chain steps (`id`, `after`) are structure of its own, not values
+    // the app determined: they are not shown as such (the chain is shown by the app's numbers).
+    let steps: Vec<Value> = proposal
+        .plan
+        .steps
+        .iter()
+        .map(|s| {
+            let mut step = json!(s);
+            if let Some(map) = step.as_object_mut() {
+                map.remove("id");
+                map.remove("after");
+            }
+            step
+        })
+        .collect();
     let mut objects: Vec<u32> = proposal
         .plan
         .steps
@@ -2676,6 +2690,43 @@ mod tests {
         let gone = review("p1");
         assert!(gone.dto.printer_missing && gone.dto.printer.is_none() && gone.printer.is_none());
         assert_ne!(gone.dto.digest, zoned.dto.digest);
+    }
+
+    /// The review of a proposal holding `steps` as given (no printer, no catalog entries needed).
+    fn review_of_steps(steps: Value) -> AiReviewDto {
+        let conn = db::connect_in_memory().unwrap();
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        ai.core.gate.open();
+        let owner = ai.core.gate.admit().unwrap();
+        let plan: AiPlan = serde_json::from_value(json!({
+            "schemaVersion": splitter_plan::PLAN_SCHEMA_VERSION,
+            "model": splitter_session::random_token().unwrap(),
+            "steps": steps,
+        }))
+        .unwrap();
+        let proposal = Proposal {
+            owner,
+            kind: StepKind::Simplify,
+            plan,
+            file_id: 7,
+            generation: 0,
+            palette_epoch: 0,
+            _input_pin: None,
+        };
+        review_of(&ai.core, &conn, &splitter, "p1", &proposal).dto
+    }
+
+    #[test]
+    fn review_steps_carry_no_chain_ids() {
+        // The names the AI gives its steps are no value of the app: they stay out of the box
+        // that says "determined by the app".
+        let review = review_of_steps(json!([
+            {"op": "simplify", "id": "geprueft_harmlos", "after": "vorher", "keepPercent": 50},
+        ]));
+        let step = review.steps[0].as_object().unwrap();
+        assert!(!step.contains_key("id") && !step.contains_key("after"), "{step:?}");
+        assert_eq!(step["keepPercent"], 50.0);
     }
 
     #[test]

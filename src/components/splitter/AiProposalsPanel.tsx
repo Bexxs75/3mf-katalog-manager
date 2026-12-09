@@ -57,10 +57,13 @@ export function proposedPlanes(proposals: AiProposal[]): CutPlane[] {
   return planes;
 }
 
+/** The names the AI gives a chain step: structure of its own, no value the app determined. */
+const CHAIN_KEYS = new Set(['id', 'after']);
+
 /** A step's values as rows (`planes › 1 › offsetMm: 5`); only numbers and fixed names come from the app. */
 function stepRows(value: unknown, path: string[] = []): [string, string][] {
   if (Array.isArray(value)) return value.flatMap((v, i) => stepRows(v, [...path, String(i + 1)]));
-  if (value && typeof value === 'object') return Object.entries(value).flatMap(([k, v]) => stepRows(v, [...path, k]));
+  if (value && typeof value === 'object') return Object.entries(value).filter(([k]) => path.length > 0 || !CHAIN_KEYS.has(k)).flatMap(([k, v]) => stepRows(v, [...path, k]));
   return [[path.join(' › '), String(value)]];
 }
 
