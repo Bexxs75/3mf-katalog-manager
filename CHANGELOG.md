@@ -55,6 +55,10 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Model splitter, colour layers: the thin-wall hint names the bodies and says whether the model itself is that thin or the colour border causes it.
 - Model splitter, separate by colour: sculpted figures whose shells touch along an edge, or that contain inner walls without volume, no longer stop with "The model could not be processed". The shells are separated where they touch (nothing moves) and walls without volume are dropped. Pieces that still cannot be cut stay as they were and print in their main colour, flat colour areas without thickness are left out, and the result says so. A painted model with holes right at the colour borders now gets its own message with the remedy ("Check & repair" first). Every part file now holds only its own part instead of the meshes of all parts.
 - Model splitter, separate by colour: parts whose surfaces lie on top of each other, so that four faces meet on one edge (for example two arms of a figure touching), are now separated by colour. Before, such a piece was passed on uncut in its main colour and reported as mixed or not watertight. Nothing moves and the volume stays the same.
+- Security: restoring a catalog backup no longer runs schema statements taken from the backup file while an old backup is upgraded, checks the schema again afterwards, and refuses entries whose path has no model file extension. Thanks to a security review.
+- Security, web version: the limit on the number of entries in an uploaded archive can no longer be hidden by a forged end record in the ZIP comment.
+- Security: moving a model to the trash no longer moves a file that is provably not a model (foreign file extension or protected folder); such an entry is only removed from the catalog.
+- Model splitter: specially crafted 3MF files no longer keep the splitter busy or use gigabytes of memory when opened. Nested components, the colour analysis and the subdivision of painted triangles now have limits. For an extreme model the colour saving estimate shows as unavailable.
 
 ## [0.20.0] - 2026-12-04
 
