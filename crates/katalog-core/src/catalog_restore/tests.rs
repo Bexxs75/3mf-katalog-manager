@@ -3498,6 +3498,47 @@ fn desktop_and_web_archives_roundtrip_with_both_trash_formats() {
 }
 
 #[test]
+fn preparation_never_takes_the_ai_access_settings_from_a_foreign_catalog() {
+    // A catalog somebody handed over (import, restore, upload) must not switch AI access on for
+    // this computer: the choice is made here, in the app, with the consent text.
+    let dir = unique_test_dir("prepare-ai");
+    let path = dir.join("incoming.db");
+    let incoming = db::connect(&path).unwrap();
+    db::printer_link::set_setting(&incoming, "splitter_ai_enabled", "1").unwrap();
+    db::printer_link::set_setting(&incoming, "splitter_ai_preview", "always").unwrap();
+    db::printer_link::set_setting(&incoming, "other_setting", "kept").unwrap();
+    drop(incoming);
+    let bytes = std::fs::read(&path).unwrap();
+    let local = db::connect_in_memory().unwrap();
+    let settings = db::thingiverse::local_settings(&local).unwrap();
+    let policy = TrashPolicy {
+        desktop_trash: None,
+        catalog_roots: &[],
+    };
+    let mut ready = prepare_catalog(
+        &bytes,
+        &[],
+        &policy,
+        &[],
+        &StdRestoreFs::new(dir.clone()),
+        &[],
+        &settings,
+    )
+    .unwrap();
+    let conn = ready.connection();
+    for key in ["splitter_ai_enabled", "splitter_ai_preview"] {
+        assert_eq!(db::printer_link::get_setting(conn, key).unwrap(), None, "{key}");
+    }
+    assert_eq!(
+        db::printer_link::get_setting(conn, "other_setting").unwrap().as_deref(),
+        Some("kept"),
+        "other settings come along as before"
+    );
+    drop(ready);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn preparation_scrubs_foreign_secrets_and_preserves_local_state_and_source_bytes() {
     let dir = unique_test_dir("prepare");
     let path = dir.join("incoming.db");

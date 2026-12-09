@@ -1876,6 +1876,10 @@ pub fn prepare_catalog_within(
     )
 }
 
+/// `app_settings` keys of the splitter's AI access (switch and preview mode). They belong to the
+/// computer, never to a catalog file: preparing an incoming catalog removes them.
+pub const AI_ACCESS_SETTING_KEYS: [&str; 2] = ["splitter_ai_enabled", "splitter_ai_preview"];
+
 #[allow(clippy::too_many_arguments)]
 fn prepare_with_boundary(
     bytes: &[u8],
@@ -1914,6 +1918,13 @@ fn prepare_with_boundary(
         [crate::import::file_names::SETTING_CATALOG_BASE_DIR],
     )
     .map_err(|e| e.to_string())?;
+    // The AI access of the splitter is the choice of the person at this computer, made with the
+    // consent text; a catalog somebody handed over must not switch it (or the picture of the 3D
+    // view) on. Absent means off. The keys are the ones of `splitter_ai_*` in the app.
+    for key in AI_ACCESS_SETTING_KEYS {
+        tx.execute("DELETE FROM app_settings WHERE key = ?1", [key])
+            .map_err(|e| e.to_string())?;
+    }
     // DROP instead of DELETE: a malicious AFTER DELETE trigger would otherwise
     // re-insert the row; DROP TABLE removes the triggers too. Second barrier next
     // to the trigger rejection in validate_catalog_db_bytes. Schema as in

@@ -3359,6 +3359,16 @@ mod tests {
         assert!(shut);
     }
 
+    #[test]
+    fn the_ai_access_settings_are_the_ones_an_incoming_catalog_may_not_bring() {
+        for key in [SETTING_AI_ENABLED, SETTING_AI_PREVIEW] {
+            assert!(
+                katalog_core::catalog_restore::AI_ACCESS_SETTING_KEYS.contains(&key),
+                "{key}"
+            );
+        }
+    }
+
     use super::super::ai_preview::tests::{b64, png};
 
     /// What the window answers to a request: nothing, "cannot", or this base64 text.
