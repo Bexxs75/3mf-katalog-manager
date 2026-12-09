@@ -92,6 +92,69 @@ struct AiCore {
     /// What `describe_model` measured per live model handle, for checking plans. An entry goes
     /// with its handle (revoke, expiry, disconnect), so the map never outgrows the handles.
     limits: Mutex<HashMap<String, Measured>>,
+    /// What the user allowed for the picture of the 3D view (see [`PreviewMode`]).
+    preview: Mutex<PreviewMode>,
+}
+
+/// Setting key: AI access is switched on and comes back at the next start of the app.
+pub(crate) const SETTING_AI_ENABLED: &str = "splitter_ai_enabled";
+/// Setting key: `off` or `always`. `session` is never written.
+pub(crate) const SETTING_AI_PREVIEW: &str = "splitter_ai_preview";
+
+/// How far the AI may see the picture of the 3D view: not at all (the default), until the
+/// app ends (`Session`, never stored), or always (remembered).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PreviewMode {
+    Off,
+    Session,
+    Always,
+}
+
+impl PreviewMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Session => "session",
+            Self::Always => "always",
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        match text {
+            "off" => Some(Self::Off),
+            "session" => Some(Self::Session),
+            "always" => Some(Self::Always),
+            _ => None,
+        }
+    }
+
+    /// What is written down: a session mode is not kept, it replaces whatever was stored.
+    fn stored(self) -> &'static str {
+        match self {
+            Self::Always => "always",
+            Self::Off | Self::Session => "off",
+        }
+    }
+}
+
+/// Whether AI access was switched on and stays so across starts of the app.
+pub(crate) fn ai_enabled(conn: &Connection) -> bool {
+    db::printer_link::get_setting(conn, SETTING_AI_ENABLED)
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some("1")
+}
+
+impl AiCore {
+    /// What `get_preview` answers until the picture itself exists: not allowed (off) or not
+    /// available (allowed, but nothing to show yet).
+    fn preview_refusal(&self) -> ErrorBody {
+        match *lock(&self.preview) {
+            PreviewMode::Off => Wire::PreviewDisabled.into(),
+            PreviewMode::Session | PreviewMode::Always => Wire::PreviewUnavailable.into(),
+        }
+    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -106,6 +169,10 @@ pub struct AiBridgeState {
     /// Where the bridge program was provided for the client configuration (shown in the window
     /// only); `None` while off or when providing it failed.
     program: Mutex<Option<String>>,
+    /// The user's switch ("on" survives restarts); it stays on when the bridge cannot start.
+    remembered: Mutex<bool>,
+    /// Code of the reason the remembered start failed (shown in the status), if it did.
+    start_error: Mutex<Option<String>>,
 }
 
 impl AiBridgeState {
@@ -125,9 +192,131 @@ impl AiBridgeState {
                 clock,
                 offered: Mutex::new(None),
                 limits: Mutex::new(HashMap::new()),
+                preview: Mutex::new(PreviewMode::Off),
             }),
             running: Mutex::new(None),
             program: Mutex::new(None),
+            remembered: Mutex::new(false),
+            start_error: Mutex::new(None),
+        }
+    }
+
+    /// Reads what the user chose before: whether access is remembered and the stored preview
+    /// mode. Only `always` is kept; `session` and anything unknown read as `off`.
+    pub(crate) fn load_settings(&self, conn: &Connection) {
+        *lock(&self.remembered) = ai_enabled(conn);
+        let mode = match db::printer_link::get_setting(conn, SETTING_AI_PREVIEW)
+            .ok()
+            .flatten()
+            .as_deref()
+        {
+            Some("always") => PreviewMode::Always,
+            _ => PreviewMode::Off,
+        };
+        *lock(&self.core.preview) = mode;
+    }
+
+    /// Opens the channel in `dir` with a new token. The reason of a failure goes to the log
+    /// without a path; the caller only gets the code.
+    fn start_bridge_in(&self, dir: &Path, backend: Arc<dyn Backend>) -> CmdResult<RunningBridge> {
+        RunningBridge::start(
+            dir,
+            self.core.gate.clone(),
+            backend,
+            Limits::default(),
+            self.core.clock.clone(),
+        )
+        .map_err(|e| {
+            log::warn!(target: "splitter", "KI-Zugang (MCP) startet nicht: {:?}", e.kind());
+            CmdError::coded(ErrorCode::SplitterAiStartFailed)
+        })
+    }
+
+    /// Puts a started bridge in place; a second start while one runs changes nothing.
+    fn install(&self, bridge: RunningBridge) {
+        let mut running = lock(&self.running);
+        if running.is_none() {
+            log::info!(target: "splitter", "KI-Zugang (MCP) eingeschaltet");
+            *running = Some(bridge);
+            *lock(&self.start_error) = None;
+        }
+    }
+
+    /// The user switches access on: starts it, and only if that worked, remembers it. A session
+    /// preview mode of an earlier time of access does not come back.
+    pub(crate) fn enable_with(
+        &self,
+        conn: &Connection,
+        start: impl FnOnce() -> CmdResult<RunningBridge>,
+    ) -> CmdResult<()> {
+        if lock(&self.running).is_none() {
+            let bridge = start()?;
+            {
+                let mut mode = lock(&self.core.preview);
+                if *mode == PreviewMode::Session {
+                    *mode = PreviewMode::Off;
+                }
+            }
+            self.install(bridge);
+        }
+        db::printer_link::set_setting(conn, SETTING_AI_ENABLED, "1")
+            .map_err(|e| CmdError::from(e.to_string()))?;
+        *lock(&self.remembered) = true;
+        *lock(&self.start_error) = None;
+        Ok(())
+    }
+
+    /// The app starts with access remembered: tries to open it; a failure is kept as the error of
+    /// the status and never stops the app, nor does it switch the remembered state off.
+    pub(crate) fn autostart_with(&self, start: impl FnOnce() -> CmdResult<RunningBridge>) {
+        if !*lock(&self.remembered) || lock(&self.running).is_some() {
+            return;
+        }
+        match start() {
+            Ok(bridge) => self.install(bridge),
+            Err(error) => {
+                log::warn!(target: "splitter", "KI-Zugang (gemerkt) startet nicht: {}", error.message);
+                *lock(&self.start_error) = Some(ErrorCode::SplitterAiStartFailed.as_str().into());
+            }
+        }
+    }
+
+    /// The user switches access off: revoke, forget, and the session preview mode ends.
+    pub(crate) fn disable_with(&self, conn: &Connection) {
+        self.stop();
+        if let Err(e) = db::printer_link::set_setting(conn, SETTING_AI_ENABLED, "0") {
+            log::warn!(target: "splitter", "KI-Zugang: Merken nicht gelöscht: {e}");
+        }
+        *lock(&self.remembered) = false;
+        *lock(&self.start_error) = None;
+        let mut mode = lock(&self.core.preview);
+        if *mode == PreviewMode::Session {
+            *mode = PreviewMode::Off;
+        }
+    }
+
+    /// Sets the preview mode (`off`, `session`, `always`) and stores it, except `session`.
+    pub(crate) fn set_preview_with(&self, conn: &Connection, mode: &str) -> CmdResult<()> {
+        let mode = PreviewMode::parse(mode)
+            .ok_or_else(|| CmdError::coded(ErrorCode::ReqInvalidArguments))?;
+        db::printer_link::set_setting(conn, SETTING_AI_PREVIEW, mode.stored())
+            .map_err(|e| CmdError::from(e.to_string()))?;
+        *lock(&self.core.preview) = mode;
+        Ok(())
+    }
+
+    /// The status for the window; `bridge_dir` is only known with the app (the folder name).
+    pub(crate) fn status(&self, bridge_dir: Option<String>) -> AiStatusDto {
+        let running = lock(&self.running);
+        AiStatusDto {
+            enabled: running.is_some(),
+            connections: running.as_ref().map_or(0, RunningBridge::connections),
+            bridge_dir,
+            mcp_program: lock(&self.program).clone(),
+            model_offered: self.core.offered().is_ok(),
+            remembered: *lock(&self.remembered),
+            preview_mode: lock(&self.core.preview).as_str().to_string(),
+            start_error: lock(&self.start_error).clone(),
         }
     }
 
@@ -898,10 +1087,11 @@ impl Backend for AppBackend {
             Call::CheckMesh {} => self.check_mesh(owner),
             Call::Propose(args) => self.propose(owner, args),
             Call::ProposePlan(args) => self.propose_chain(owner, args.plan),
-            // The surface probe and the preview picture are built later; until then they answer
-            // as if there were nothing to look at / the user had not allowed it.
+            // The surface probe and the preview picture are built later; until then the probe
+            // answers as if there were nothing to look at and the picture as the user's mode says
+            // (off: not allowed; session/always: not available yet).
             Call::ProbeSurface(_) => Err(Wire::NoModelOffered.into()),
-            Call::GetPreview {} => Err(Wire::PreviewDisabled.into()),
+            Call::GetPreview {} => Err(self.core.preview_refusal()),
             Call::ProposalStatus(args) => self.status(owner, args),
             Call::CancelProposal(args) => self.cancel(owner, args),
         }
@@ -948,19 +1138,52 @@ pub struct AiStatusDto {
     /// not be provided (the configuration then names the bare program, which must be in the PATH).
     pub mcp_program: Option<String>,
     pub model_offered: bool,
+    /// The user's switch is on and stays on across starts of the app (`enabled` says whether the
+    /// channel is open right now).
+    pub remembered: bool,
+    /// `off`, `session` or `always`: how far the AI may see the picture of the 3D view.
+    pub preview_mode: String,
+    /// Error code of the last start of a remembered access that failed (`remembered` stays true,
+    /// `enabled` is false); none when there was no failure.
+    pub start_error: Option<String>,
 }
 
 fn status_of(app: &tauri::AppHandle, ai: &AiBridgeState) -> AiStatusDto {
-    let running = lock(&ai.running);
-    AiStatusDto {
-        enabled: running.is_some(),
-        connections: running.as_ref().map_or(0, RunningBridge::connections),
-        bridge_dir: bridge_dir(app)
+    ai.status(
+        bridge_dir(app)
             .ok()
             .map(|d| d.to_string_lossy().into_owned()),
-        mcp_program: lock(&ai.program).clone(),
-        model_offered: ai.core.offered().is_ok(),
+    )
+}
+
+/// Opens the channel for the app: sweeps what a crash left, takes the bridge folder and
+/// provides the program for the client configuration.
+fn start_bridge(app: &tauri::AppHandle, ai: &AiBridgeState) -> CmdResult<RunningBridge> {
+    // Job folders a crash left behind go before anything new is offered.
+    if let Ok(root) = sessions_root(app) {
+        sweep_jobs(&root);
     }
+    let dir = bridge_dir(app)?;
+    let backend = Arc::new(AppBackend {
+        core: ai.core.clone(),
+        app: app.clone(),
+    });
+    ai.start_bridge_in(&dir, backend)
+}
+
+/// Start of the app: brings remembered access back (new token) or shows why it could not.
+pub fn splitter_ai_autostart(app: &tauri::AppHandle) {
+    let ai = app.state::<AiBridgeState>();
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(conn) = state.db.lock() {
+            ai.load_settings(&conn);
+        }
+    }
+    ai.autostart_with(|| start_bridge(app, &ai));
+    if lock(&ai.running).is_some() {
+        *lock(&ai.program) = provide_program(app);
+    }
+    changed(app);
 }
 
 #[tauri::command]
@@ -968,39 +1191,51 @@ pub fn splitter_ai_status(app: tauri::AppHandle, ai: State<'_, AiBridgeState>) -
     status_of(&app, &ai)
 }
 
-/// Switches AI access on (new token, new channel) or off (full revoke).
+/// Switches AI access on (new token, new channel; remembered for the next start) or off (full
+/// revoke; the remembering is deleted).
 #[tauri::command]
 pub fn splitter_ai_set_enabled(
     app: tauri::AppHandle,
     ai: State<'_, AiBridgeState>,
+    state: State<'_, AppState>,
     enabled: bool,
 ) -> CmdResult<AiStatusDto> {
-    if !enabled {
-        ai.stop();
-    } else if lock(&ai.running).is_none() {
-        // Job folders a crash left behind go before anything new is offered.
-        if let Ok(root) = sessions_root(&app) {
-            sweep_jobs(&root);
-        }
-        let dir = bridge_dir(&app)?;
-        let backend = Arc::new(AppBackend {
-            core: ai.core.clone(),
-            app: app.clone(),
-        });
-        let bridge = RunningBridge::start(
-            &dir,
-            ai.core.gate.clone(),
-            backend,
-            Limits::default(),
-            ai.core.clock.clone(),
-        )
-        .map_err(|e| {
-            log::warn!(target: "splitter", "KI-Zugang (MCP) startet nicht: {:?}", e.kind());
-            CmdError::coded(ErrorCode::SplitterAiStartFailed)
+    if enabled {
+        // The database lock is not held while the channel opens.
+        let was_running = lock(&ai.running).is_some();
+        let bridge = if was_running {
+            None
+        } else {
+            Some(start_bridge(&app, &ai)?)
+        };
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        ai.enable_with(&conn, || {
+            bridge.ok_or_else(|| CmdError::coded(ErrorCode::SplitterAiStartFailed))
         })?;
-        log::info!(target: "splitter", "KI-Zugang (MCP) eingeschaltet");
-        *lock(&ai.running) = Some(bridge);
-        *lock(&ai.program) = provide_program(&app);
+        drop(conn);
+        if !was_running {
+            *lock(&ai.program) = provide_program(&app);
+        }
+    } else {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        ai.disable_with(&conn);
+    }
+    changed(&app);
+    Ok(status_of(&app, &ai))
+}
+
+/// How far the AI may see the picture of the 3D view: `off`, `session` (until the app ends) or
+/// `always` (remembered). The picture itself is built later; this only keeps the choice.
+#[tauri::command]
+pub fn splitter_ai_set_preview(
+    app: tauri::AppHandle,
+    ai: State<'_, AiBridgeState>,
+    state: State<'_, AppState>,
+    mode: String,
+) -> CmdResult<AiStatusDto> {
+    {
+        let conn = state.db.lock().map_err(|e| e.to_string())?;
+        ai.set_preview_with(&conn, &mode)?;
     }
     changed(&app);
     Ok(status_of(&app, &ai))
@@ -2319,6 +2554,181 @@ mod tests {
         assert!(ai.core.proposals.approve(&ids[1].1).is_err());
     }
 
+    // ---- remembered access, autostart, preview mode (Task 5) -------------------------------
+
+    /// Answers nothing: these tests are about the switch, not about what the AI may ask.
+    struct NoBackend;
+
+    impl Backend for NoBackend {
+        fn call(&self, _owner: Owner, _call: Call) -> Result<Value, ErrorBody> {
+            Err(Wire::NoModelOffered.into())
+        }
+        fn connection_ended(&self, _owner: Owner) {}
+        fn revoke_all(&self) {}
+    }
+
+    fn settings_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn stored(conn: &Connection, key: &str) -> Option<String> {
+        db::printer_link::get_setting(conn, key).unwrap()
+    }
+
+    fn start_in(ai: &AiBridgeState, dir: &Path) -> CmdResult<RunningBridge> {
+        ai.start_bridge_in(dir, Arc::new(NoBackend))
+    }
+
+    #[test]
+    fn enabling_is_remembered_in_settings() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let conn = settings_conn();
+        let dir = Scratch::new("remember");
+        // Off by default: nothing stored, nothing remembered.
+        assert!(!ai_enabled(&conn));
+        assert!(!ai.status(None).remembered);
+        ai.enable_with(&conn, || start_in(&ai, &dir.0)).unwrap();
+        assert_eq!(stored(&conn, SETTING_AI_ENABLED).as_deref(), Some("1"));
+        assert!(ai_enabled(&conn));
+        let status = ai.status(None);
+        assert!(status.enabled && status.remembered);
+        assert_eq!(status.start_error, None);
+        ai.stop();
+    }
+
+    #[test]
+    fn app_start_with_remembered_flag_starts_the_bridge() {
+        let conn = settings_conn();
+        db::printer_link::set_setting(&conn, SETTING_AI_ENABLED, "1").unwrap();
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let dir = Scratch::new("autostart");
+        // Before the start of the app the bridge is closed and the gate refuses everyone.
+        assert!(!ai.status(None).enabled);
+        ai.load_settings(&conn);
+        ai.autostart_with(|| start_in(&ai, &dir.0));
+        let status = ai.status(None);
+        assert!(status.enabled && status.remembered, "{status:?}");
+        assert_eq!(status.start_error, None);
+        assert!(ai.core.gate.admit().is_ok(), "the gate is open again");
+        ai.stop();
+        // Nothing remembered: the autostart does nothing and shows no error.
+        let off = AiBridgeState::new(&SplitterState::default());
+        off.load_settings(&settings_conn());
+        off.autostart_with(|| panic!("must not start"));
+        assert!(!off.status(None).enabled && !off.status(None).remembered);
+    }
+
+    /// Review focus 1: the remembered start fails (socket taken, no rights): the switch stays on,
+    /// the status says why, the app goes on.
+    #[test]
+    fn start_failure_keeps_flag_and_reports_error() {
+        let conn = settings_conn();
+        db::printer_link::set_setting(&conn, SETTING_AI_ENABLED, "1").unwrap();
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        ai.load_settings(&conn);
+        // A real failure: the bridge folder is a plain file.
+        let scratch = Scratch::new("autostart-fail");
+        let blocked = scratch.0.join("taken");
+        std::fs::write(&blocked, b"x").unwrap();
+        ai.autostart_with(|| start_in(&ai, &blocked));
+        let status = ai.status(None);
+        assert!(!status.enabled, "no bridge is running");
+        assert!(status.remembered, "the switch stays on");
+        assert_eq!(status.start_error.as_deref(), Some("splitterAiStartFailed"));
+        assert_eq!(stored(&conn, SETTING_AI_ENABLED).as_deref(), Some("1"));
+        assert!(
+            ai.core.gate.admit().is_err(),
+            "nobody is let in while it is not running"
+        );
+        // The error is not a path or a message of the system.
+        assert!(!format!("{status:?}").contains("taken"));
+        // A later start (the user switches it on again) works and clears the error.
+        let dir = Scratch::new("autostart-retry");
+        ai.enable_with(&conn, || start_in(&ai, &dir.0)).unwrap();
+        let status = ai.status(None);
+        assert!(status.enabled && status.remembered && status.start_error.is_none());
+        ai.stop();
+    }
+
+    #[test]
+    fn session_preview_mode_resets_to_off_on_start() {
+        let conn = settings_conn();
+        let ai = AiBridgeState::new(&SplitterState::default());
+        assert_eq!(ai.status(None).preview_mode, "off");
+        ai.set_preview_with(&conn, "session").unwrap();
+        assert_eq!(ai.status(None).preview_mode, "session");
+        // `session` is never written; an earlier `always` is replaced by `off`.
+        assert_eq!(stored(&conn, SETTING_AI_PREVIEW).as_deref(), Some("off"));
+        db::printer_link::set_setting(&conn, SETTING_AI_PREVIEW, "session").unwrap();
+        let restarted = AiBridgeState::new(&SplitterState::default());
+        restarted.load_settings(&conn);
+        assert_eq!(restarted.status(None).preview_mode, "off");
+        // Anything else in the store is read as off, too.
+        db::printer_link::set_setting(&conn, SETTING_AI_PREVIEW, "banana").unwrap();
+        let again = AiBridgeState::new(&SplitterState::default());
+        again.load_settings(&conn);
+        assert_eq!(again.status(None).preview_mode, "off");
+    }
+
+    #[test]
+    fn always_preview_mode_survives_restart() {
+        let conn = settings_conn();
+        let ai = AiBridgeState::new(&SplitterState::default());
+        ai.set_preview_with(&conn, "always").unwrap();
+        assert_eq!(stored(&conn, SETTING_AI_PREVIEW).as_deref(), Some("always"));
+        let restarted = AiBridgeState::new(&SplitterState::default());
+        restarted.load_settings(&conn);
+        assert_eq!(restarted.status(None).preview_mode, "always");
+        // Unknown modes are refused and change nothing.
+        for bad in ["", "ALWAYS", "on", "session ", "all"] {
+            assert!(restarted.set_preview_with(&conn, bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(restarted.status(None).preview_mode, "always");
+        assert_eq!(stored(&conn, SETTING_AI_PREVIEW).as_deref(), Some("always"));
+    }
+
+    #[test]
+    fn disabling_clears_remembered_flag_and_revokes_gate() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let conn = settings_conn();
+        let dir = Scratch::new("disable");
+        ai.enable_with(&conn, || start_in(&ai, &dir.0)).unwrap();
+        ai.set_preview_with(&conn, "session").unwrap();
+        let owner = ai.core.gate.admit().unwrap();
+        ai.disable_with(&conn);
+        assert_eq!(stored(&conn, SETTING_AI_ENABLED).as_deref(), Some("0"));
+        let status = ai.status(None);
+        assert!(!status.enabled && !status.remembered && status.start_error.is_none());
+        assert!(
+            ai.core.gate.admit().is_err() && !ai.core.gate.allows(owner),
+            "the gate is shut and the connection is gone"
+        );
+        // The session mode ends with the access.
+        assert_eq!(status.preview_mode, "off");
+    }
+
+    #[test]
+    fn the_preview_answer_follows_the_mode_until_the_picture_exists() {
+        let conn = settings_conn();
+        let ai = AiBridgeState::new(&SplitterState::default());
+        assert_eq!(ai.core.preview_refusal().code, Wire::PreviewDisabled);
+        ai.set_preview_with(&conn, "session").unwrap();
+        assert_eq!(ai.core.preview_refusal().code, Wire::PreviewUnavailable);
+        ai.set_preview_with(&conn, "always").unwrap();
+        assert_eq!(ai.core.preview_refusal().code, Wire::PreviewUnavailable);
+        ai.set_preview_with(&conn, "off").unwrap();
+        assert_eq!(ai.core.preview_refusal().code, Wire::PreviewDisabled);
+    }
+
     #[test]
     fn a_chain_with_a_bad_value_is_refused_whole_and_echoes_nothing() {
         let splitter = SplitterState::default();
@@ -2436,13 +2846,7 @@ mod tests {
                 ai.core.activate_step(owner, step, result, &splitter)
             })
             .unwrap();
-        assert_eq!(
-            states(&ai),
-            [
-                ("done", None),
-                ("rejected", Some("no_run"))
-            ]
-        );
+        assert_eq!(states(&ai), [("done", None), ("rejected", Some("no_run"))]);
     }
 
     #[test]

@@ -41,7 +41,7 @@ pub(crate) const SETTINGS_WINDOW_COMMANDS: &[&str] = &[
     // Optional picture packs (installed into the app's data folder, never into the catalog) and their credits.
     "list_image_packs", "list_available_image_packs", "install_image_pack", "remove_image_pack", "image_pack_image",
     // AI access switch of the splitter.
-    "splitter_ai_status", "splitter_ai_set_enabled",
+    "splitter_ai_status", "splitter_ai_set_enabled", "splitter_ai_set_preview",
     // Diagnostics and bug report.
     "get_verbose_logging", "set_verbose_logging", "get_data_paths", "open_data_folder", "open_log_folder",
     "get_bug_report_info", "get_bug_report_url", "preview_log_export", "save_log_export", "open_bug_report_form",

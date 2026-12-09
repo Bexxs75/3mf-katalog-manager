@@ -349,6 +349,9 @@ pub fn run() {
             let splitter = commands::SplitterState::default();
             app.manage(commands::AiBridgeState::new(&splitter));
             app.manage(splitter);
+            // Remembered AI access comes back with a new token; a failure shows in the status
+            // and never keeps the app from starting.
+            commands::splitter_ai_autostart(app.handle());
             app.manage(commands::ImagePacksState::default());
             commands::sync_linux_menu_path();
             // Reports that slicers left while the program was closed.
@@ -651,6 +654,7 @@ pub fn run() {
             commands::splitter_plan_save,
             commands::splitter_ai_status,
             commands::splitter_ai_set_enabled,
+            commands::splitter_ai_set_preview,
             commands::splitter_ai_offer_model,
             commands::splitter_ai_proposals,
             commands::splitter_ai_approve,
