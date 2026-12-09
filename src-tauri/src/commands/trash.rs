@@ -59,6 +59,7 @@ pub(super) fn delete_missing_file_with_conn(conn: &Connection, id: i64) -> CmdRe
 }
 
 /// Core logic of `delete_file` with an already loaded `FileRecord`, without `State`, so it's testable.
+#[cfg(test)]
 pub(super) fn delete_file_with_conn(
     conn: &Connection,
     file: &db::models::FileRecord,
@@ -69,6 +70,7 @@ pub(super) fn delete_file_with_conn(
 }
 
 /// `delete_file_with_conn` on an injected file system (tests).
+#[cfg(test)]
 pub(super) fn delete_file_with_conn_fs(
     fs: &dyn Fs,
     conn: &Connection,
@@ -97,6 +99,7 @@ pub fn delete_files(state: State<AppState>, file_ids: Vec<String>) -> CmdResult<
     core::delete_files(&fs, &conn, &state.trash_dir, file_ids).map_err(Into::into)
 }
 /// Core logic of `delete_files`, without `State`, so it's testable.
+#[cfg(test)]
 pub(super) fn delete_files_with_conn(
     conn: &Connection,
     trash_dir: &std::path::Path,
