@@ -42,6 +42,20 @@ describe('printerPalette', () => {
     expect(slot.material).toBe('PLA');
   });
 
+  it('palette_with_long_spool_name_still_reaches_the_app', () => {
+    // The app refuses a name over 40 characters or with control characters, and then the whole palette: the name is made fit here.
+    const p = printer([unit('a', 4, 0)]);
+    const long = spool('a', 0, '#aa0000', { color: `${'Wunderschönes Rot '.repeat(6)}` });
+    const odd = spool('a', 1, '#00aa00', { color: ' Gr\u0000ün\n ', material: 'PETG' });
+    const emoji = spool('a', 2, '#0000aa', { color: '\u{1F308}'.repeat(60) });
+    const [a, b, c] = printerPalette(p, [long, odd, emoji]);
+    expect(Array.from(a.name).length).toBeLessThanOrEqual(40);
+    expect(a.name.startsWith('Wunderschönes Rot')).toBe(true);
+    expect(b.name).toBe('Grün');
+    expect(Array.from(c.name)).toHaveLength(40);
+    for (const slot of [a, b, c]) expect(/\p{Cc}/u.test(slot.name)).toBe(false);
+  });
+
   it('keeps to the colours the paint tool can take and ignores resin', () => {
     const big = printer([unit('a', 4, 0), unit('b', 4, 1), unit('c', 4, 2), unit('d', 4, 3), unit('e', 4, 4)]);
     const spools = ['a', 'b', 'c', 'd', 'e'].flatMap(u => [0, 1, 2, 3].map(i => spool(u, i, '#abcdef')));

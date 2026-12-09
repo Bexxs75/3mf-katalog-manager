@@ -16,6 +16,12 @@ export interface PrinterSlot {
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
+/** The longest spool name the app takes with the palette; it refuses the whole palette for a longer one. */
+const MAX_NAME_CHARS = 40;
+
+/** A spool name the app accepts: no control characters, trimmed, at most {@link MAX_NAME_CHARS} characters (not UTF-16 units). */
+const fitName = (name: string): string => Array.from(name.replace(/\p{Cc}/gu, '').trim()).slice(0, MAX_NAME_CHARS).join('').trim();
+
 /** Printers that hold filament and have somewhere to put it (resin printers have no colours to paint with). */
 export const filamentPrinters = (printers: Printer[]): Printer[] => printers.filter(p => p.kind === 'filament' && p.units.length > 0);
 
@@ -44,7 +50,7 @@ export function printerPalette(printer: Printer, spools: FilamentSpool[]): Print
       const spool = spools.find(s => s.kind === 'filament' && s.unitId === unit.id && s.slotIndex === slotIndex);
       const color = spool?.colorHexes?.[0] ?? spool?.colorHex ?? null;
       if (!spool || !color || !HEX.test(color)) continue;
-      out.push({ filament: number, color: color.toLowerCase(), name: spool.color?.trim() || spool.material, material: spool.material, unitName: unit.name, slotIndex });
+      out.push({ filament: number, color: color.toLowerCase(), name: fitName(spool.color ?? '') || fitName(spool.material), material: spool.material, unitName: unit.name, slotIndex });
     }
   }
   return out;

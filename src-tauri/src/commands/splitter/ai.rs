@@ -201,13 +201,25 @@ fn check_palette(printer: &Option<String>, slots: &[PaletteSlot]) -> Result<(), 
 impl AiCore {
     /// The window's palette changed (another printer, other spools). A different palette makes
     /// the open paint proposals void: they were made with the numbers and colours of the old one.
-    /// The same palette again changes nothing. Returns whether it changed.
+    /// The same palette again changes nothing. Returns whether it changed. A palette that is
+    /// refused leaves no old one standing either: the window has moved on, so the AI sees none
+    /// and its open paint proposals are void, too.
     fn set_palette(
         &self,
         printer: Option<String>,
         slots: Vec<PaletteSlot>,
     ) -> Result<bool, PaletteRefused> {
-        check_palette(&printer, &slots)?;
+        if let Err(refused) = check_palette(&printer, &slots) {
+            let mut palette = lock(&self.palette);
+            if palette.printer.is_some() || !palette.slots.is_empty() {
+                palette.printer = None;
+                palette.slots.clear();
+                palette.epoch += 1;
+                drop(palette);
+                self.reject_open_paint();
+            }
+            return Err(refused);
+        }
         {
             let mut palette = lock(&self.palette);
             if palette.printer == printer && palette.slots == slots {
@@ -217,6 +229,12 @@ impl AiCore {
             palette.slots = slots;
             palette.epoch += 1;
         }
+        self.reject_open_paint();
+        Ok(true)
+    }
+
+    /// Rejects the paint proposals that are still open (they depend on the palette).
+    fn reject_open_paint(&self) {
         for row in self.proposals.list() {
             if row.data.kind == StepKind::Paint
                 && matches!(row.state, ProposalState::Pending | ProposalState::Waiting)
@@ -224,7 +242,6 @@ impl AiCore {
                 let _ = self.proposals.reject(&row.id);
             }
         }
-        Ok(true)
     }
 
     fn palette_epoch(&self) -> u64 {
@@ -3176,6 +3193,34 @@ mod tests {
             other.kind = StepKind::Cut;
             other
         }));
+    }
+
+    #[test]
+    fn a_refused_palette_leaves_no_old_palette_and_no_open_paint_proposal() {
+        let ai = AiBridgeState::new(&SplitterState::default());
+        ai.core.gate.open();
+        let owner = ai.core.gate.admit().unwrap();
+        ai.core
+            .set_palette(Some("p1".into()), vec![palette_slot(1, "#ff0000", None)])
+            .unwrap();
+        let epoch = ai.core.palette_epoch();
+        let paint = ai
+            .core
+            .proposals
+            .submit(owner, paint_proposal(owner, epoch))
+            .unwrap();
+        // The window moved on to a palette the app refuses (a name that is too long).
+        let refused = ai.core.set_palette(
+            Some("p2".into()),
+            vec![palette_slot(1, "#00ff00", Some(&"x".repeat(100)))],
+        );
+        assert!(refused.is_err());
+        assert_eq!(
+            ai.core.proposals.status(owner, &paint).unwrap(),
+            ProposalState::Rejected
+        );
+        assert_eq!(ai.core.palette_answer(&[]), (json!([]), Value::Null));
+        assert!(!ai.core.palette_is_current(&paint_proposal(owner, epoch)));
     }
 
     #[test]
