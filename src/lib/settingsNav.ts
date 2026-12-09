@@ -10,7 +10,7 @@ export type SettingsSectionId =
   | 'version' | 'preRelease' | 'help' | 'appData' | 'about';
 
 /** What the rest of the app can ask the settings to show. Each target is one section. */
-export type SettingsTarget = 'printMethod' | 'sourceFolders' | 'printData' | 'slicers' | 'dragOut' | 'thingiverse' | 'storage' | 'addons';
+export type SettingsTarget = 'printMethod' | 'sourceFolders' | 'printData' | 'slicers' | 'dragOut' | 'thingiverse' | 'storage' | 'addons' | 'aiAccess';
 
 export interface SettingsRequest {
   target: SettingsTarget;
@@ -27,6 +27,7 @@ export const SETTINGS_TARGETS: Record<SettingsTarget, { tab: SettingsTab; sectio
   dragOut: { tab: 'services', section: 'handover' },
   thingiverse: { tab: 'services', section: 'thingiverse' },
   addons: { tab: 'services', section: 'addons' },
+  aiAccess: { tab: 'services', section: 'aiAccess' },
 };
 
 export const settingsHeadingId = (section: SettingsSectionId) => `settings-sec-${section}`;

@@ -6,6 +6,7 @@ import { CatalogDiskReport } from './CatalogDiskReport';
 import { useMenuKeyboard } from '../hooks/useMenuKeyboard';
 import { useImportLock } from '../hooks/ImportLockContext';
 import { Icon } from './Icon';
+import { AiAccessBadge } from './AiAccessBadge';
 import { useEffect, useRef, useState } from 'react';
 import { useDismissableMenu } from '../hooks/useDismissableMenu';
 import type { MainView, ViewMode, SortKey, SortDirection } from '../types';
@@ -39,6 +40,8 @@ interface Props {
   detailOpen?: boolean;
   onOpenTips?: () => void;
   onOpenWhatsNew?: () => void;
+  /** Opens Settings › AI access (the badge "AI access active" leads there). */
+  onOpenAiSettings?: () => void;
   mainView: MainView;
   /** Set only while one folder is chosen (not in a collection or tool view): the switch for its subfolders and the split of the shown models. */
   folderScope?: { includeSubfolders: boolean; onChange: (include: boolean) => void; direct: number; nested: number } | null;
@@ -69,7 +72,7 @@ export function Header({
   onImportFolder,
   onImportFolderContents,
   onCheckSourceFolders,
-  mainView, onOpenTips, onOpenWhatsNew,
+  mainView, onOpenTips, onOpenWhatsNew, onOpenAiSettings,
   detailOpen = false,
   folderScope = null,
 }: Props) {
@@ -323,6 +326,7 @@ export function Header({
       {mainView === 'catalog' && onDetailPanelChange && <button type="button" aria-pressed={detailPanel === 'pinned'} aria-label={t('detailPanelPin')} title={t('detailPanelPin')}
         onClick={() => onDetailPanelChange(detailPanel === 'pinned' ? 'auto' : 'pinned')}
         className={`shrink-0 flex items-center gap-1.5 px-2 h-8 rounded border cursor-pointer ${detailPanel === 'pinned' ? 'bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--line)] text-[var(--ink-2)]'}`}><Icon name="panel" size={18} /><span className="hidden min-[1100px]:inline">{t('detailPanelTitle')}</span></button>}
+      <AiAccessBadge onOpen={() => onOpenAiSettings?.()} />
       <button type="button" onClick={onOpenWhatsNew} aria-label={t('whatsNew')} title={t('whatsNew')}
         className="shrink-0 whitespace-nowrap w-8 h-8 grid place-items-center rounded-[6px] text-[var(--ink-2)] hover:text-[var(--accent)] hover:bg-[var(--panel-2)] cursor-pointer"><Icon name="info" size={22} /></button>
       <button onClick={onOpenTips} aria-label={t('keyboardTipsTitle')} title={t('keyboardTipsTitle')}

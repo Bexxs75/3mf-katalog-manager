@@ -382,8 +382,16 @@ export const getSplitGeometry = (sessionId: string, file: string, budget?: numbe
 export const getSplitterModelGeometry = (fileId: string): Promise<ArrayBuffer> =>
   isWeb() ? unavailable() : invoke<ArrayBuffer>('splitter_model_geometry', { fileId });
 
-/** AI access (MCP) of the splitter: whether it is on, how many AI programs are connected, and where the bridge lives. */
-export interface AiStatus { enabled: boolean; connections: number; bridgeDir: string | null; mcpProgram: string | null; modelOffered: boolean }
+/** How far the AI may see the picture of the 3D view: not at all, until the app ends, or always (remembered). */
+export type AiPreviewMode = 'off' | 'session' | 'always';
+/**
+ * AI access (MCP) of the splitter. `enabled` means the channel runs right now; `remembered` is the user's switch, which
+ * stays on across starts: "on but not reachable" is `remembered && !enabled`, with `startError` (an error code) saying why.
+ */
+export interface AiStatus {
+  enabled: boolean; connections: number; bridgeDir: string | null; mcpProgram: string | null; modelOffered: boolean;
+  remembered: boolean; previewMode: AiPreviewMode; startError: string | null;
+}
 export type AiProposalState = 'pending' | 'approved' | 'running' | 'done' | 'failed' | 'rejected';
 export type AiProposalKind = 'cut' | 'fit' | 'connectors' | 'repair' | 'color_split';
 /** The printer of a proposal as the app resolves it from the catalog. */
@@ -409,13 +417,16 @@ export interface AiProposal {
 /** What an approved proposal produced; the same shape the window gets from a tool run. */
 export interface AiRunResult { sessionId: string | null; result: unknown; files: string[]; fileInfo?: SplitFileInfo[] }
 
-const noAiStatus: AiStatus = { enabled: false, connections: 0, bridgeDir: null, mcpProgram: null, modelOffered: false };
+const noAiStatus: AiStatus = { enabled: false, connections: 0, bridgeDir: null, mcpProgram: null, modelOffered: false, remembered: false, previewMode: 'off', startError: null };
 
 export const getAiStatus = (): Promise<AiStatus> =>
   isWeb() ? Promise.resolve(noAiStatus) : invoke<AiStatus>('splitter_ai_status');
 
 export const setAiEnabled = (enabled: boolean): Promise<AiStatus> =>
   isWeb() ? unavailable() : invoke<AiStatus>('splitter_ai_set_enabled', { enabled });
+
+export const setAiPreview = (mode: AiPreviewMode): Promise<AiStatus> =>
+  isWeb() ? unavailable() : invoke<AiStatus>('splitter_ai_set_preview', { mode });
 
 /** Tells the app which model the window shows, so a connected AI may read it; `null` withdraws it. */
 export const offerAiModel = (fileId: string | null): Promise<void> =>

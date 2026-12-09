@@ -24,6 +24,7 @@ import { PlateOverviewDialog } from './components/PlateOverviewDialog';
 import { SplitterView } from './components/SplitterView';
 import type { LeaveGuard } from './lib/splitterGuard';
 import { SplitterNavigationContext } from './hooks/SplitterNavigationContext';
+import { AiAccessProvider } from './hooks/AiAccessContext';
 import { StlExportDialog } from './components/StlExportDialog';
 import { modelFileType } from './lib/stlExport';
 import { PrintDataRereadProvider } from './hooks/usePrintDataReread';
@@ -862,6 +863,7 @@ export default function App() {
     <ImportLockContext.Provider value={fileImport.jobActive}>
     <ExternalDragContext.Provider value={externalDrop.state}>
     <PlateOverviewContext.Provider value={openPlateOverview}>
+    <AiAccessProvider>
     <SplitterNavigationContext.Provider value={import.meta.env.VITE_TARGET === 'web' ? undefined : openSplitterArea}>
     <PrintDataRereadProvider models={store.models} setModels={store.setModels}>
     <div
@@ -902,6 +904,7 @@ export default function App() {
         detailPanel={detailPanel} onDetailPanelChange={setDetailPanel}
         onOpenWhatsNew={whatsNew.reopen}
         onOpenTips={() => setTipsOpen(true)}
+        onOpenAiSettings={() => openSettings('aiAccess')}
         allFoldersCollapsed={allFoldersCollapsed}
         onToggleAllFolders={toggleAllFolders}
         detailOpen={detailModelId !== null}
@@ -1371,6 +1374,7 @@ export default function App() {
     </div>
     </PrintDataRereadProvider>
     </SplitterNavigationContext.Provider>
+    </AiAccessProvider>
     </PlateOverviewContext.Provider>
     </ExternalDragContext.Provider>
     </ImportLockContext.Provider>
