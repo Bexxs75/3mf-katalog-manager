@@ -3527,10 +3527,16 @@ fn preparation_never_takes_the_ai_access_settings_from_a_foreign_catalog() {
     .unwrap();
     let conn = ready.connection();
     for key in ["splitter_ai_enabled", "splitter_ai_preview"] {
-        assert_eq!(db::printer_link::get_setting(conn, key).unwrap(), None, "{key}");
+        assert_eq!(
+            db::printer_link::get_setting(conn, key).unwrap(),
+            None,
+            "{key}"
+        );
     }
     assert_eq!(
-        db::printer_link::get_setting(conn, "other_setting").unwrap().as_deref(),
+        db::printer_link::get_setting(conn, "other_setting")
+            .unwrap()
+            .as_deref(),
         Some("kept"),
         "other settings come along as before"
     );

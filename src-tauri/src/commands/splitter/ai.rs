@@ -2746,7 +2746,10 @@ mod tests {
             {"op": "simplify", "id": "geprueft_harmlos", "after": "vorher", "keepPercent": 50},
         ]));
         let step = review.steps[0].as_object().unwrap();
-        assert!(!step.contains_key("id") && !step.contains_key("after"), "{step:?}");
+        assert!(
+            !step.contains_key("id") && !step.contains_key("after"),
+            "{step:?}"
+        );
         assert_eq!(step["keepPercent"], 50.0);
     }
 
