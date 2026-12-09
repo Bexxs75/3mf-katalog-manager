@@ -2966,6 +2966,8 @@ export const es: Translations = {
   splitterAreaUnavailableTitle: "El divisor de modelos no está listo",
   splitterAreaUnavailableText: "No se pudo iniciar el divisor de modelos. Inténtalo de nuevo. Si sigue fallando, reinstala el catálogo o informa del problema.",
   splitterMenuSplit: "Abrir en el divisor",
+  splitterMenuSplitAi: "Editar con IA en el divisor",
+  splitterAiConnectHint: "Conecta ahora tu programa de IA: el modelo está ofrecido a la IA, pero todavía no hay ningún programa conectado. La guía está en Ajustes, en Acceso de IA.",
   splitterRetry: "Reintentar",
   splitterGoToAddons: "Ir a Complementos",
   splitterClose: "Cerrar",

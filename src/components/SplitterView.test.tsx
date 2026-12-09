@@ -7,6 +7,7 @@ import type { ModelFile } from '../types';
 import { SplitterView } from './SplitterView';
 import { SplitModelButton } from './SplitModelButton';
 import { SplitterNavigationContext } from '../hooks/SplitterNavigationContext';
+import { AiAccessContext } from '../hooks/AiAccessContext';
 
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn(() => Promise.resolve()), info: vi.fn(() => Promise.resolve()) }));
 // The content itself is covered by the workspace tests; here only what the area hands over matters.
@@ -220,5 +221,32 @@ describe('SplitModelButton', () => {
   it('is absent for gcode', () => {
     renderButton('gcode', vi.fn());
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  describe('connect hint after "Mit KI im Splitter bearbeiten"', () => {
+    const base = { enabled: true, connections: 0, bridgeDir: '/b', mcpProgram: '/p', modelOffered: true, remembered: true, previewMode: 'off' as const, startError: null };
+    const withAi = (connections: number, props: Partial<Parameters<typeof SplitterView>[0]>) => render(<LanguageProvider>
+      <AiAccessContext.Provider value={{ status: { ...base, connections }, active: true }}>
+        <SplitterView models={models} initialModel={{ id: '1', name: 'Turm.3mf' }} {...props} /></AiAccessContext.Provider></LanguageProvider>);
+
+    it('opening_with_ai_marker_shows_connect_hint_when_no_client', async () => {
+      withAi(0, { aiMarker: true });
+      expect(await screen.findByRole('status')).toHaveTextContent(de.splitterAiConnectHint);
+    });
+
+    it('shows no hint once a client is connected, without the marker, or while the access is off', async () => {
+      const first = withAi(1, { aiMarker: true });
+      await screen.findByTestId('workspace');
+      expect(screen.queryByText(de.splitterAiConnectHint)).toBeNull();
+      first.unmount();
+      const second = withAi(0, {});
+      await screen.findByTestId('workspace');
+      expect(screen.queryByText(de.splitterAiConnectHint)).toBeNull();
+      second.unmount();
+      render(<LanguageProvider><AiAccessContext.Provider value={{ status: { ...base, enabled: false }, active: false }}>
+        <SplitterView models={models} initialModel={{ id: '1', name: 'Turm.3mf' }} aiMarker /></AiAccessContext.Provider></LanguageProvider>);
+      await screen.findByTestId('workspace');
+      expect(screen.queryByText(de.splitterAiConnectHint)).toBeNull();
+    });
   });
 });

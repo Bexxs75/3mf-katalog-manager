@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
 import { ContextMenu } from './ContextMenu';
 import { resetAddonStatusForTests } from '../hooks/useAddonStatus';
 import { de } from '../i18n/de';
+import { AiAccessContext } from '../hooks/AiAccessContext';
 import * as api from '../lib/api/addons';
 import type { AddonStatus } from '../lib/api/addons';
 
@@ -57,5 +58,41 @@ describe('ContextMenu "Teilen …"', () => {
     renderMenu({ withSplitter: false });
     await screen.findByRole('button', { name: de.openInSlicer });
     expect(screen.queryByText(de.splitterMenuSplit)).toBeNull();
+  });
+});
+
+describe('ContextMenu "Mit KI im Splitter bearbeiten"', () => {
+  const aiStatus = { enabled: true, connections: 0, bridgeDir: null, mcpProgram: null, modelOffered: false, remembered: true, previewMode: 'off' as const, startError: null };
+  function renderAi(active: boolean, opener: (() => void) | undefined, fileIds?: string[]) {
+    return render(<LanguageProvider><AiAccessContext.Provider value={{ status: active ? aiStatus : { ...aiStatus, enabled: false }, active }}>
+      <ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}} onDelete={() => {}}
+        inQueue={false} onToggleQueue={() => {}} printed={false} onTogglePrintStatus={() => {}}
+        fileId="1" fileIds={fileIds} currentName="Cube.3mf" onRename={async () => {}}
+        onOpenSplitter={() => {}} onOpenSplitterAi={opener} /></AiAccessContext.Provider></LanguageProvider>);
+  }
+
+  it('split_ai_entry_hidden_when_ai_access_off', async () => {
+    renderAi(false, () => {});
+    await screen.findByRole('button', { name: de.splitterMenuSplit });
+    expect(screen.queryByText(de.splitterMenuSplitAi)).toBeNull();
+  });
+
+  it('is shown while the access runs and calls the opener', async () => {
+    const opener = vi.fn();
+    renderAi(true, opener);
+    fireEvent.click(await screen.findByRole('button', { name: de.splitterMenuSplitAi }));
+    expect(opener).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no entry for several files or without an opener', async () => {
+    renderAi(true, () => {}, ['1', '2']);
+    await screen.findByRole('button', { name: new RegExp(de.openInSlicer) });
+    expect(screen.queryByText(new RegExp(de.splitterMenuSplitAi))).toBeNull();
+  });
+
+  it('has no entry without an opener', async () => {
+    renderAi(true, undefined);
+    await screen.findByRole('button', { name: de.openInSlicer });
+    expect(screen.queryByText(de.splitterMenuSplitAi)).toBeNull();
   });
 });

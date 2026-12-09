@@ -2966,6 +2966,8 @@ export const de: Translations = {
   splitterAreaUnavailableTitle: "Der Modell-Splitter ist nicht bereit",
   splitterAreaUnavailableText: "Der Modell-Splitter konnte nicht gestartet werden. Versuche es erneut. Bleibt es dabei, installiere den Katalog neu oder melde den Fehler.",
   splitterMenuSplit: "Im Splitter öffnen",
+  splitterMenuSplitAi: "Mit KI im Splitter bearbeiten",
+  splitterAiConnectHint: "Verbinde jetzt dein KI-Programm: Das Modell ist für die KI angeboten, aber noch ist kein Programm verbunden. Die Anleitung steht in den Einstellungen unter KI-Zugang.",
   splitterRetry: "Erneut versuchen",
   splitterGoToAddons: "Zu den Zusatzpaketen",
   splitterClose: "Schließen",

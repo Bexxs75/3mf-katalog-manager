@@ -3008,6 +3008,8 @@ export interface Translations {
   splitterAreaUnavailableTitle: string;
   splitterAreaUnavailableText: string;
   splitterMenuSplit: string;
+  splitterMenuSplitAi: string;
+  splitterAiConnectHint: string;
   splitterRetry: string;
   splitterGoToAddons: string;
   splitterClose: string;

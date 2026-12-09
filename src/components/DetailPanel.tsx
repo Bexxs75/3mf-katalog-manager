@@ -12,6 +12,7 @@ import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
 import { RevealFileButton } from './RevealFileButton';
 import { SaveAsStlButton } from './SaveAsStlButton';
 import { SplitModelButton } from './SplitModelButton';
+import { SplitAiButton } from './SplitAiButton';
 import { WebSlicerMenu } from './WebSlicerMenu';
 import { useImageUpload } from '../hooks/useImageUpload';
 import { ImageUploadError } from './ImageUploadError';
@@ -453,6 +454,8 @@ export function DetailPanel({
         </div>
         {!confirmDelete && <SplitModelButton model={model}
           className="mt-2 w-full h-8 px-2 truncate rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" />}
+        {!confirmDelete && <SplitAiButton model={model}
+          className="mt-2 w-full h-8 px-2 truncate rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" />}
         {!confirmDelete && <SaveAsStlButton model={model}
           className="mt-2 w-full h-8 px-2 truncate rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" />}
       </div>
@@ -643,6 +646,8 @@ export function DetailPanel({
               {t('openInSlicer')}
             </button>}</>)}
             <SplitModelButton model={model}
+              className="h-11 px-4 flex items-center justify-center gap-2.5 rounded-lg bg-[var(--panel-2)] text-[length:var(--font-size-body)] font-semibold cursor-pointer hover:text-[var(--accent)] disabled:opacity-50" />
+            <SplitAiButton model={model}
               className="h-11 px-4 flex items-center justify-center gap-2.5 rounded-lg bg-[var(--panel-2)] text-[length:var(--font-size-body)] font-semibold cursor-pointer hover:text-[var(--accent)] disabled:opacity-50" />
             <SaveAsStlButton model={model}
               className="h-11 px-4 flex items-center justify-center gap-2.5 rounded-lg bg-[var(--panel-2)] text-[length:var(--font-size-body)] font-semibold cursor-pointer hover:text-[var(--accent)] disabled:opacity-50" />

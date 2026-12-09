@@ -17,6 +17,7 @@ import { splitFileName } from '../lib/fileName';
 import { toAppError, type AppError } from '../lib/errors';
 import { useFormatError } from '../diagnostics/useFormatError';
 import { isSlicedOutput } from '../lib/fileKind';
+import { useAiAccess } from '../hooks/AiAccessContext';
 import { ReportProblemLink } from '../diagnostics/ReportProblemLink';
 
 /** Bundle entries of the file menu; an action that does not apply to the selection is left out. */
@@ -67,6 +68,8 @@ interface Props {
   onOpenPlateOverview?: () => void;
   /** Opens the splitter area with this model; desktop only. */
   onOpenSplitter?: () => void;
+  /** Opens the splitter with this model and offers it to the AI; the caller sets it only while the AI access runs. */
+  onOpenSplitterAi?: () => void;
   /** Opens the "Save as STL" dialog (kept by the caller, because the menu closes with the click); omitted where it does not apply. */
   onSaveAsStl?: () => void;
   /** Type and name of the file, for deciding whether "Save as STL" is offered. */
@@ -94,11 +97,13 @@ function ModelContextMenu({
   onMove,
   onOpenPlateOverview,
   onOpenSplitter,
+  onOpenSplitterAi,
   onSaveAsStl,
   stlModel,
   bundleActions,
 }: Props) {
   const web = import.meta.env.VITE_TARGET === 'web';
+  const aiActive = useAiAccess().active;
   const canEdit = useCanEditMetadata();
   const ids = fileIds ?? [fileId];
   const count = ids.length;
@@ -184,12 +189,13 @@ function ModelContextMenu({
       stl: stlState !== 'hidden' ? onSaveAsStl : undefined,
       // Also without the add-on: the splitter area explains what is missing.
       split: onOpenSplitter,
+      splitAi: aiActive ? onOpenSplitterAi : undefined,
       rename: () => { const parts = splitFileName(currentName); setBaseNameDraft(parts.base); setExtension(parts.extension); setView('rename'); },
       move: onMove, trash: () => setView('confirmDelete'),
     } : {}),
     plates: onOpenPlateOverview,
   };
-  const entries = modelMenuActions({ web, count, favorite, queue: inQueue, printed });
+  const entries = modelMenuActions({ web, count, favorite, queue: inQueue, printed, splitAi: aiActive && !!onOpenSplitterAi });
   const localViews = new Set<ModelMenuActionId>(['rename', 'remove', 'trash', 'addTag', 'removeTag', 'collection', 'license', 'creator']);
   const importLockedIds = new Set<ModelMenuActionId>(['rename', 'move', 'remove', 'trash']);
   const renderAction = (entry: typeof entries[number]) => {

@@ -23,8 +23,10 @@ import { useDuplicateRemoval } from './hooks/useDuplicateRemoval';
 import { PlateOverviewDialog } from './components/PlateOverviewDialog';
 import { SplitterView } from './components/SplitterView';
 import type { LeaveGuard } from './lib/splitterGuard';
-import { SplitterNavigationContext } from './hooks/SplitterNavigationContext';
+import { SplitterNavigationContext, type OpenSplitterOptions } from './hooks/SplitterNavigationContext';
 import { AiAccessProvider } from './hooks/AiAccessContext';
+import { isSplittableType } from './components/SplitModelButton';
+import { offerAiModel } from './lib/api/splitter';
 import { StlExportDialog } from './components/StlExportDialog';
 import { modelFileType } from './lib/stlExport';
 import { PrintDataRereadProvider } from './hooks/usePrintDataReread';
@@ -552,6 +554,8 @@ export default function App() {
 
   const [printerContext, setPrinterContext] = useState<PrinterNavigation>({});
   const [splitterPreselect, setSplitterPreselect] = useState<{ id: string; name: string } | null>(null);
+  // The splitter was opened with "Edit with AI": it hints at connecting an AI program while none is.
+  const [splitterAi, setSplitterAi] = useState(false);
   /** The splitter area asks here before it is left with a running calculation or an unsaved result. */
   const splitterLeaveGuard = useRef<LeaveGuard | null>(null);
   const changeMainView = (v: MainView, context: PrinterNavigation = {}) => {
@@ -563,6 +567,7 @@ export default function App() {
     if (v === 'thingiverse' && !thingiverseAllowed) return;
     if (v === 'splitter' && import.meta.env.VITE_TARGET === 'web') return;
     setSplitterPreselect(null);
+    setSplitterAi(false);
     setPrinterContext(context);
     setMainView(v);
     store.setSelectedId(null);
@@ -570,7 +575,7 @@ export default function App() {
     if (v === 'trash') store.refreshTrash();
   };
 
-  const openSplitterArea = (model: { id: string; name: string }) => { changeMainView('splitter'); setSplitterPreselect(model); };
+  const openSplitterArea = (model: { id: string; name: string }, options?: OpenSplitterOptions) => { changeMainView('splitter'); setSplitterPreselect(model); setSplitterAi(!!options?.ai); };
 
   const dragPointer = useRef<{ x: number; y: number } | null>(null);
   const draggedModel = store.models.find((model) => model.id === dragDrop.draggedFileId);
@@ -1112,7 +1117,7 @@ export default function App() {
               onOpenBundleSuggestions={suggestions.openDialog}
             />
           ) : mainView === 'splitter' ? (
-            <SplitterView models={store.models} initialModel={splitterPreselect} leaveGuardRef={splitterLeaveGuard}
+            <SplitterView models={store.models} initialModel={splitterPreselect} aiMarker={splitterAi} leaveGuardRef={splitterLeaveGuard}
               onShowInCatalog={fileIds => { const id = fileIds[0] ?? null; changeMainView('catalog'); store.setSelectedId(id); setDetailModelId(previous => (previous && id ? id : null)); }}
               onSaved={saved => { if (saved.imported) store.mergeImported(saved.imported); refreshBundles().catch(error => console.error('[bundles] refresh failed:', error)); }} />
           ) : mainView === 'thingiverse' ? (
@@ -1184,6 +1189,11 @@ export default function App() {
                 setPendingPlateIds(contextPlateModels.slice(1).map(model => model.id)); openPlateOverview(contextPlateModels[0].id);
               } : undefined}
               onOpenSplitter={contextModels.length === 1 ? () => openSplitterArea({ id: contextModels[0].id, name: contextModels[0].name }) : undefined}
+              onOpenSplitterAi={contextModels.length === 1 && isSplittableType(modelFileType(contextModels[0])) ? () => {
+                const model = contextModels[0];
+                void offerAiModel(model.id).catch(() => { /* The splitter offers the open model itself as well. */ });
+                openSplitterArea({ id: model.id, name: model.name }, { ai: true });
+              } : undefined}
               onSaveAsStl={contextStlModels.length ? () => {
                 const models = contextStlModels.map(model => ({ id: model.id, name: model.name, fileType: modelFileType(model) }));
                 setPendingStlModels(models.slice(1)); setStlExportModel(models[0]);

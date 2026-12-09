@@ -4,6 +4,7 @@ import { displayName } from '../lib/displayName';
 import { modelFileType } from '../lib/stlExport';
 import { resolveDisplayImage } from '../lib/resolveDisplayImage';
 import { useModelImages } from '../hooks/useModelImages';
+import { useAiAccess } from '../hooks/AiAccessContext';
 import type { SavedParts } from '../lib/api/splitter';
 import { leaveKind, planLeave, type LeaveChoice, type LeaveGuard, type SplitterControl, type SplitterGuardState } from '../lib/splitterGuard';
 import type { ModelFile } from '../types';
@@ -22,6 +23,8 @@ interface Props {
   models: ModelFile[];
   /** Model chosen by "Open in splitter" in the catalog. */
   initialModel?: Chosen | null;
+  /** Opened with "Edit with AI in the splitter": hints at connecting an AI program while none is connected. */
+  aiMarker?: boolean;
   onSaved?: (saved: SavedParts) => void;
   /** After saving to the catalog: show the new models there. */
   onShowInCatalog?: (fileIds: string[]) => void;
@@ -35,8 +38,9 @@ interface Props {
  * button and the tools greyed out. Changing the model or leaving with a running calculation or an
  * unsaved result asks first.
  */
-export function SplitterView({ models, initialModel, onSaved, onShowInCatalog, leaveGuardRef }: Props) {
+export function SplitterView({ models, initialModel, aiMarker, onSaved, onShowInCatalog, leaveGuardRef }: Props) {
   const t = useT();
+  const ai = useAiAccess();
   const [selected, setSelected] = useState<Chosen | null>(initialModel ?? null);
   const [picking, setPicking] = useState(false);
   useEffect(() => { if (initialModel) setSelected(initialModel); }, [initialModel]);
@@ -94,6 +98,7 @@ export function SplitterView({ models, initialModel, onSaved, onShowInCatalog, l
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">
+      {aiMarker && ai.active && ai.status?.connections === 0 && <p role="status" className="m-0 flex-none border-b border-[var(--line)] bg-[var(--accent-soft)] px-4 py-2 text-small">{t('splitterAiConnectHint')}</p>}
       {!selected
         ? <div className="flex-1 min-h-0 flex flex-col overflow-y-auto min-[900px]:flex-row min-[900px]:overflow-hidden">
           <section aria-labelledby="splitter-empty" className="relative flex-none min-h-[360px] min-[900px]:flex-1 min-[900px]:min-h-0 p-4 flex bg-[var(--plate,var(--panel-2))]">

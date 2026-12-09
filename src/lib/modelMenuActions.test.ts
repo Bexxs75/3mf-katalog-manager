@@ -27,6 +27,18 @@ describe('model menu definitions', () => {
     expect(ids({ ...base, web: true, count: 1 })).not.toContain('split');
     expect(modelMenuActions({ ...base, web: false, count: 1 }).find(action => action.id === 'split')).toMatchObject({ group: 'files', label: 'splitterMenuSplit' });
   });
+  it('split_ai_entry_shown_only_for_exactly_one_model_on_desktop', () => {
+    const ids = (options: Parameters<typeof modelMenuActions>[0]) => modelMenuActions(options).map(action => action.id);
+    const base = { favorite: false, queue: false, printed: false, splitAi: true } as const;
+    expect(ids({ ...base, web: false, count: 1 })).toContain('splitAi');
+    expect(ids({ ...base, web: false, count: 2 })).not.toContain('splitAi');
+    expect(ids({ ...base, web: true, count: 1 })).not.toContain('splitAi');
+    expect(ids({ ...base, splitAi: false, web: false, count: 1 })).not.toContain('splitAi');
+    expect(ids({ favorite: false, queue: false, printed: false, web: false, count: 1 })).not.toContain('splitAi');
+    const entry = modelMenuActions({ ...base, web: false, count: 1 }).find(action => action.id === 'splitAi');
+    expect(entry).toMatchObject({ group: 'files', label: 'splitterMenuSplitAi' });
+    expect(de.splitterMenuSplitAi).toBeTruthy(); expect(en.splitterMenuSplitAi).toBeTruthy();
+  });
   it('uses all selected models only if the context model belongs to the selection', () => {
     const models = ['a', 'b', 'c'].map(id => makeModelFile({ id }));
     expect(contextSelection(models, 'b', new Set(['a', 'b'])).map(model => model.id)).toEqual(['a', 'b']);

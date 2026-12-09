@@ -2966,6 +2966,8 @@ export const fr: Translations = {
   splitterAreaUnavailableTitle: "Le diviseur de modèles n'est pas prêt",
   splitterAreaUnavailableText: "Le diviseur de modèles n'a pas pu démarrer. Réessayez. Si cela persiste, réinstallez le catalogue ou signalez le problème.",
   splitterMenuSplit: "Ouvrir dans le découpeur",
+  splitterMenuSplitAi: "Modifier avec l’IA dans le découpeur",
+  splitterAiConnectHint: "Connecte maintenant ton programme d’IA : le modèle est proposé à l’IA, mais aucun programme n’est encore connecté. Le guide se trouve dans les Réglages, sous Accès IA.",
   splitterRetry: "Réessayer",
   splitterGoToAddons: "Aller aux modules complémentaires",
   splitterClose: "Fermer",

@@ -2966,6 +2966,8 @@ export const en: Translations = {
   splitterAreaUnavailableTitle: "The model splitter is not ready",
   splitterAreaUnavailableText: "The model splitter could not be started. Try again. If it keeps failing, reinstall the catalog or report the problem.",
   splitterMenuSplit: "Open in splitter",
+  splitterMenuSplitAi: "Edit with AI in the splitter",
+  splitterAiConnectHint: "Connect your AI program now: the model is offered to the AI, but no program is connected yet. The guide is in Settings under AI access.",
   splitterRetry: "Try again",
   splitterGoToAddons: "Go to add-ons",
   splitterClose: "Close",

@@ -2,7 +2,7 @@ import type { Translations } from '../i18n/types';
 import type { ModelFile } from '../types';
 
 type LabelKey = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
-export type ModelMenuActionId = 'dateRename' | 'rereadPrintData' | 'editBundle' | 'dissolveBundle' | 'favorite' | 'queue' | 'printed' | 'slicer' | 'reveal' | 'download' | 'stl' | 'plates' | 'split' | 'addTag' | 'removeTag' | 'collection' | 'uncollect' | 'license' | 'creator' | 'bundle' | 'addBundle' | 'unbundle' | 'rename' | 'move' | 'remove' | 'trash';
+export type ModelMenuActionId = 'dateRename' | 'rereadPrintData' | 'editBundle' | 'dissolveBundle' | 'favorite' | 'queue' | 'printed' | 'slicer' | 'reveal' | 'download' | 'stl' | 'plates' | 'split' | 'splitAi' | 'addTag' | 'removeTag' | 'collection' | 'uncollect' | 'license' | 'creator' | 'bundle' | 'addBundle' | 'unbundle' | 'rename' | 'move' | 'remove' | 'trash';
 export interface ModelMenuAction {
   id: ModelMenuActionId;
   label: LabelKey;
@@ -25,7 +25,7 @@ export async function runModelSelection<T>(models: readonly T[], action: (model:
   }
   if (failures.length) throw failures[0];
 }
-export function modelMenuActions(options: { toolbar?: boolean; web: boolean; count: number; favorite: boolean | 'mixed'; queue: boolean | 'mixed'; printed: boolean | 'mixed' }): ModelMenuAction[] {
+export function modelMenuActions(options: { toolbar?: boolean; web: boolean; count: number; favorite: boolean | 'mixed'; queue: boolean | 'mixed'; printed: boolean | 'mixed'; /** The AI access runs and the caller can start it. */ splitAi?: boolean }): ModelMenuAction[] {
   const actions: ModelMenuAction[] = [
     { id: 'favorite', group: 'quick', label: options.favorite === true ? 'favoriteRemove' : 'favoriteAdd', checked: options.favorite },
     { id: 'queue', group: 'quick', label: options.queue === true ? 'removeFromQueue' : 'addToQueue', checked: options.queue },
@@ -36,6 +36,7 @@ export function modelMenuActions(options: { toolbar?: boolean; web: boolean; cou
       { id: 'stl', group: 'files', label: 'stSaveAsStl' } as const,
       // Only one file at a time: the splitter works on a single model.
       ...(options.count === 1 ? [{ id: 'split', group: 'files', label: 'splitterMenuSplit' } as const] : []),
+      ...(options.count === 1 && options.splitAi ? [{ id: 'splitAi', group: 'files', label: 'splitterMenuSplitAi' } as const] : []),
     ]),
     { id: 'plates', group: 'files', label: 'poOpen' },
     { id: 'addTag', group: 'organize', label: 'bulkAddTagLabel' },
