@@ -433,18 +433,26 @@ impl AiBridgeState {
         }
     }
 
-    /// The user switches access off: revoke, forget, and the session preview mode ends.
-    pub(crate) fn disable_with(&self, conn: &Connection) {
+    /// The user switches access off: revoke first (the gate shuts, connections end), forget in
+    /// memory, and only then write the choice down. The database is never needed to switch off:
+    /// a lock poisoned by an earlier panic is taken over for this one write, and when the write
+    /// fails the error is given back (the access is off anyway, but would come back at the next
+    /// start, which the user must be told).
+    pub(crate) fn disable_with(&self, db: &Mutex<Connection>) -> CmdResult<()> {
         self.stop();
-        if let Err(e) = db::printer_link::set_setting(conn, SETTING_AI_ENABLED, "0") {
-            log::warn!(target: "splitter", "KI-Zugang: Merken nicht gelöscht: {e}");
-        }
         *lock(&self.remembered) = false;
         *lock(&self.start_error) = None;
-        let mut mode = lock(&self.core.preview);
-        if *mode == PreviewMode::Session {
-            *mode = PreviewMode::Off;
+        {
+            let mut mode = lock(&self.core.preview);
+            if *mode == PreviewMode::Session {
+                *mode = PreviewMode::Off;
+            }
         }
+        let conn = lock(db);
+        db::printer_link::set_setting(&conn, SETTING_AI_ENABLED, "0").map_err(|e| {
+            log::warn!(target: "splitter", "KI-Zugang: Ausschalten nicht gemerkt: {e}");
+            CmdError::from(e.to_string())
+        })
     }
 
     /// Sets the preview mode (`off`, `session`, `always`) and stores it, except `session`.
@@ -1450,8 +1458,9 @@ pub fn splitter_ai_set_enabled(
             *lock(&ai.program) = provide_program(&app);
         }
     } else {
-        let conn = state.db.lock().map_err(|e| e.to_string())?;
-        ai.disable_with(&conn);
+        let result = ai.disable_with(&state.db);
+        changed(&app);
+        result?;
     }
     changed(&app);
     Ok(status_of(&app, &ai))
@@ -3180,7 +3189,9 @@ mod tests {
         ai.enable_with(&conn, || start_in(&ai, &dir.0)).unwrap();
         ai.set_preview_with(&conn, "session").unwrap();
         let owner = ai.core.gate.admit().unwrap();
-        ai.disable_with(&conn);
+        let db = Mutex::new(conn);
+        ai.disable_with(&db).unwrap();
+        let conn = db.into_inner().unwrap();
         assert_eq!(stored(&conn, SETTING_AI_ENABLED).as_deref(), Some("0"));
         let status = ai.status(None);
         assert!(!status.enabled && !status.remembered && status.start_error.is_none());
@@ -3190,6 +3201,54 @@ mod tests {
         );
         // The session mode ends with the access.
         assert_eq!(status.preview_mode, "off");
+    }
+
+    #[test]
+    fn disabling_stops_the_bridge_even_when_the_database_lock_is_poisoned() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let db = Arc::new(Mutex::new(settings_conn()));
+        let dir = Scratch::new("disable-poisoned");
+        ai.enable_with(&db.lock().unwrap(), || start_in(&ai, &dir.0))
+            .unwrap();
+        let owner = ai.core.gate.admit().unwrap();
+        let held = db.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = held.lock().unwrap();
+            panic!("poison the lock");
+        })
+        .join();
+        assert!(db.is_poisoned());
+        let result = ai.disable_with(&db);
+        // Looked at before anything else stops the bridge, so a failure does not hide behind a cleanup.
+        let status = ai.status(None);
+        let shut = ai.core.gate.admit().is_err() && !ai.core.gate.allows(owner);
+        ai.stop();
+        result.unwrap();
+        assert!(!status.enabled && !status.remembered);
+        assert!(shut, "the gate is shut and the connection is gone");
+        let conn = lock(&db);
+        assert_eq!(stored(&conn, SETTING_AI_ENABLED).as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn disabling_reports_when_off_could_not_be_remembered() {
+        let splitter = SplitterState::default();
+        let ai = AiBridgeState::new(&splitter);
+        let db = Mutex::new(settings_conn());
+        let dir = Scratch::new("disable-unsaved");
+        ai.enable_with(&lock(&db), || start_in(&ai, &dir.0))
+            .unwrap();
+        let owner = ai.core.gate.admit().unwrap();
+        // The write fails (read-only or full storage); here: the table is gone.
+        lock(&db).execute_batch("DROP TABLE app_settings").unwrap();
+        let result = ai.disable_with(&db);
+        let status = ai.status(None);
+        let shut = ai.core.gate.admit().is_err() && !ai.core.gate.allows(owner);
+        ai.stop();
+        assert!(result.is_err(), "the failure is not swallowed");
+        assert!(!status.enabled && !status.remembered, "off all the same");
+        assert!(shut);
     }
 
     use super::super::ai_preview::tests::{b64, png};
