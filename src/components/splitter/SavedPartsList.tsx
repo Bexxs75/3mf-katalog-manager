@@ -3,6 +3,7 @@ import { useT } from '../../i18n/LanguageContext';
 import { clickSelect, emptySelection, selectAll, selectedIndexes, type ListSelection } from '../../lib/listSelection';
 import { CatalogSurfaceMenu, isContextMenuKey } from '../CatalogSurfaceMenu';
 import { catalogActionButton } from '../CatalogActionDialog';
+import { Icon } from '../Icon';
 
 export interface SavedPart {
   /** Catalog id of the saved file. */
@@ -82,7 +83,7 @@ export function SavedPartsList({ parts, onOpen }: Props) {
             <li key={part.id} ref={node => { items.current[index] = node; }} role="option" aria-selected={on} tabIndex={active === index ? 0 : -1}
               onClick={event => click(index, event)} onContextMenu={event => contextMenu(index, event)} onFocus={() => setActive(index)}
               className={`flex items-center gap-2 px-2 py-1.5 min-h-9 text-small cursor-pointer select-none ${on ? 'bg-[var(--accent-soft)] font-semibold' : 'bg-[var(--panel)]'} focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]`}>
-              <span aria-hidden="true" className="w-4 shrink-0 text-center">{on ? '✓' : ''}</span>
+              <span aria-hidden="true" className="w-4 shrink-0 grid place-items-center">{on && <Icon name="check" size={14} />}</span>
               <span className="min-w-0 flex-1 break-words">{part.label}</span>
               {on && <span className="text-caption text-[var(--ink-2)]">{t('splitPartSelectedState')}</span>}
             </li>
