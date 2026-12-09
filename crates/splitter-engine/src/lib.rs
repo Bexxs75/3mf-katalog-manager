@@ -32,6 +32,7 @@ mod ops_fit_to_printer;
 mod ops_mesh;
 mod ops_objects;
 mod ops_paint_apply;
+mod ops_probe_surface;
 mod ops_repair_mesh;
 mod ops_simplify_mesh;
 mod ops_smooth_paint;
@@ -386,6 +387,17 @@ impl Session {
                     Err(e) => self.out.error(Some(id), e),
                 };
             }
+            cmd::PROBE_SURFACE => {
+                return match args::<splitter_protocol::ProbeSurfaceArgs>(raw) {
+                    Ok(args) => {
+                        let max = self.config.max_file_bytes;
+                        self.start_job(id, "read", move |cancel, progress| {
+                            ops_probe_surface::run(args, max, cancel, progress)
+                        })
+                    }
+                    Err(e) => self.out.error(Some(id), e),
+                };
+            }
             cmd::SELECT_OBJECTS => {
                 return match args::<splitter_protocol::SelectObjectsArgs>(raw) {
                     Ok(args) => {
@@ -508,6 +520,7 @@ impl Session {
             cmd::LIST_OBJECTS,
             cmd::SELECT_OBJECTS,
             cmd::DESCRIBE_MODEL,
+            cmd::PROBE_SURFACE,
         ]
         .iter()
         .map(|c| c.to_string())

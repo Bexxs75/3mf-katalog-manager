@@ -44,6 +44,8 @@ pub mod describe_model;
 pub use describe_model::*;
 pub mod objects;
 pub use objects::*;
+pub mod probe_surface;
+pub use probe_surface::*;
 
 /// Newest protocol version this crate speaks.
 pub const PROTOCOL_VERSION: u32 = 2;
@@ -116,6 +118,8 @@ pub mod cmd {
     /// operation can work on single figures. Together with [`LIST_OBJECTS`] it tells the catalog
     /// that it may offer the choice of figures.
     pub const SELECT_OBJECTS: &str = "select_objects";
+    /// Read-only: where a ray meets the surface of a model ([`super::ProbeSurfaceArgs`]).
+    pub const PROBE_SURFACE: &str = "probe_surface";
     /// Read-only summary of a model for deciding where to cut ([`super::DescribeModelArgs`]):
     /// sizes in world coordinates, bodies, filaments, health, fit to a target bed and
     /// deterministic cut plane suggestions. Writes nothing; has a size and time limit.

@@ -16,7 +16,7 @@
 //! as the user can read the token file, as it can read the catalog itself.
 use super::*;
 use serde_json::{json, Value};
-use splitter_bridge::proto::{DescribeArgs, PlanIssueDto, ProposalArgs, ProposeArgs};
+use splitter_bridge::proto::{DescribeArgs, PlanIssueDto, ProbeArgs, ProposalArgs, ProposeArgs};
 use splitter_bridge::{
     Backend, Call, ErrorBody, ErrorCode as Wire, Limits, RunningBridge, StepKind,
 };
@@ -452,6 +452,28 @@ impl AiCore {
         if self.handles.scope_of(HandleKind::Model, &handle).is_some() {
             limits.insert(handle, measured);
         }
+    }
+
+    /// The probe of a ray: refused without an offered model, the request handed to `engine` (which
+    /// fills in the copy to read), and only the engine's typed answer goes on. A ray that misses is
+    /// `{"hit": false}`, not an error. Nothing of the request and no path is part of the answer.
+    fn probe_with(
+        &self,
+        ray: &ProbeArgs,
+        engine: impl FnOnce(splitter_protocol::ProbeSurfaceArgs) -> Result<Value, ErrorBody>,
+    ) -> Result<Value, ErrorBody> {
+        let offer = self.offered()?;
+        let answer = engine(splitter_protocol::ProbeSurfaceArgs {
+            input: String::new(),
+            object_id: None,
+            origin: ray.origin(),
+            direction: ray.direction(),
+        })?;
+        let typed: splitter_protocol::ProbeSurfaceResult =
+            serde_json::from_value(answer).map_err(|_| ErrorBody::from(Wire::EngineFailed))?;
+        // The window may have offered another model while the engine read.
+        self.still_offered(offer)?;
+        Ok(json!(typed))
     }
 
     /// Drops what was measured for handles that ended (after a disconnect or a revoke).
@@ -971,6 +993,30 @@ impl AppBackend {
         Ok(json!(typed))
     }
 
+    /// Where a ray meets the offered model: the engine reads a copy of it (see [`Self::offered_copy`]).
+    fn probe(&self, owner: Owner, ray: ProbeArgs) -> Result<Value, ErrorBody> {
+        self.core.probe_with(&ray, |request| {
+            let OfferedCopy {
+                copy,
+                job,
+                _dir,
+                share,
+                ..
+            } = self.offered_copy(owner)?;
+            drop(share);
+            let request = splitter_protocol::ProbeSurfaceArgs {
+                input: copy.to_string_lossy().into_owned(),
+                ..request
+            };
+            self.read_request(
+                owner,
+                job,
+                splitter_protocol::cmd::PROBE_SURFACE,
+                json!(request),
+            )
+        })
+    }
+
     fn propose(&self, owner: Owner, args: ProposeArgs) -> Result<Value, ErrorBody> {
         let offer = self.core.offered()?;
         // One step per proposal, of the tool's kind: what the user approves is one operation.
@@ -1087,10 +1133,9 @@ impl Backend for AppBackend {
             Call::CheckMesh {} => self.check_mesh(owner),
             Call::Propose(args) => self.propose(owner, args),
             Call::ProposePlan(args) => self.propose_chain(owner, args.plan),
-            // The surface probe and the preview picture are built later; until then the probe
-            // answers as if there were nothing to look at and the picture as the user's mode says
-            // (off: not allowed; session/always: not available yet).
-            Call::ProbeSurface(_) => Err(Wire::NoModelOffered.into()),
+            Call::ProbeSurface(ray) => self.probe(owner, ray),
+            // The picture is built later; until then it answers as the user's mode says (off: not
+            // allowed; session/always: not available yet).
             Call::GetPreview {} => Err(self.core.preview_refusal()),
             Call::ProposalStatus(args) => self.status(owner, args),
             Call::CancelProposal(args) => self.cancel(owner, args),
@@ -2656,6 +2701,79 @@ mod tests {
         let status = ai.status(None);
         assert!(status.enabled && status.remembered && status.start_error.is_none());
         ai.stop();
+    }
+
+    fn offer_model(ai: &AiBridgeState) {
+        *lock(&ai.core.offered) = Some(Offer {
+            file_id: 1,
+            generation: ai.core.handles.generation().current(),
+        });
+    }
+
+    fn ray() -> ProbeArgs {
+        ProbeArgs::new([-5.0, 0.5, 0.5], [1.0, 0.0, 0.0]).unwrap()
+    }
+
+    #[test]
+    fn probe_without_offered_model_is_refused() {
+        let ai = AiBridgeState::new(&SplitterState::default());
+        let mut asked = false;
+        let refused = ai.core.probe_with(&ray(), |_| {
+            asked = true;
+            Ok(json!({"hit": false}))
+        });
+        assert_eq!(refused.unwrap_err().code, Wire::NoModelOffered);
+        assert!(!asked, "the engine is not asked without an offered model");
+        // An offer of an earlier catalog does not count either.
+        offer_model(&ai);
+        ai.core.handles.generation().bump();
+        assert_eq!(
+            ai.core
+                .probe_with(&ray(), |_| Ok(json!({"hit": false})))
+                .unwrap_err()
+                .code,
+            Wire::NoModelOffered
+        );
+    }
+
+    #[test]
+    fn a_probe_hands_the_engine_the_ray_and_passes_on_only_the_typed_answer() {
+        let ai = AiBridgeState::new(&SplitterState::default());
+        offer_model(&ai);
+        let answer = ai
+            .core
+            .probe_with(&ray(), |request| {
+                assert_eq!(request.origin, [-5.0, 0.5, 0.5]);
+                assert_eq!(request.direction, [1.0, 0.0, 0.0]);
+                // Whatever else the engine put in (a path, a stray field) goes no further.
+                Ok(json!({
+                    "hit": true, "point": [0.0, 0.5, 0.5], "normal": [-1.0, 0.0, 0.0],
+                    "faceGroup": 3, "path": "/home/someone/model.3mf"
+                }))
+            })
+            .unwrap();
+        assert_eq!(
+            answer,
+            json!({"hit": true, "point": [0.0, 0.5, 0.5], "normal": [-1.0, 0.0, 0.0], "faceGroup": 3})
+        );
+        // A miss is an answer, not an error.
+        let miss = ai
+            .core
+            .probe_with(&ray(), |_| Ok(json!({"hit": false})))
+            .unwrap();
+        assert_eq!(miss, json!({"hit": false}));
+        // An answer that is not the engine's result is a failure, with nothing of it passed on.
+        let broken = ai
+            .core
+            .probe_with(&ray(), |_| Ok(json!({"unexpected": "/home/x"})))
+            .unwrap_err();
+        assert_eq!(broken.code, Wire::EngineFailed);
+        // The model offered changes while the engine reads: the answer is dropped.
+        let moved = ai.core.probe_with(&ray(), |_| {
+            *lock(&ai.core.offered) = None;
+            Ok(json!({"hit": false}))
+        });
+        assert_eq!(moved.unwrap_err().code, Wire::NoModelOffered);
     }
 
     #[test]

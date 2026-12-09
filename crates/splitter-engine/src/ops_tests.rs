@@ -906,3 +906,86 @@ fn describe_model_stops_starting_objects_after_the_time_budget() {
     assert_eq!((result.object_count, result.objects_skipped), (2, 1));
     assert_eq!(result.objects.len(), 1);
 }
+
+fn probe(path: &std::path::Path, origin: [f64; 3], direction: [f64; 3]) -> Value {
+    call(
+        "probe_surface",
+        json!({"input": path, "origin": origin, "direction": direction}),
+    )
+    .unwrap()
+}
+
+#[test]
+fn ray_through_a_unit_cube_hits_the_near_face_with_its_normal() {
+    let dir = TestDir::new("probe-hit");
+    let path = save(&dir, &models::cube(1.0));
+    let before = std::fs::read(&path).unwrap();
+    let answer = probe(&path, [-5.0, 0.5, 0.5], [1.0, 0.0, 0.0]);
+    let result: splitter_protocol::ProbeSurfaceResult = serde_json::from_value(answer).unwrap();
+    assert!(result.hit);
+    let point = result.point.unwrap();
+    assert!(
+        point[0].abs() < 1e-9 && (point[1] - 0.5).abs() < 1e-9 && (point[2] - 0.5).abs() < 1e-9
+    );
+    // The normal of the face that was hit, turned to the side the ray came from.
+    assert_eq!(result.normal.unwrap(), [-1.0, 0.0, 0.0]);
+    // From the other side the far face is the near one.
+    let back: splitter_protocol::ProbeSurfaceResult =
+        serde_json::from_value(probe(&path, [5.0, 0.5, 0.5], [-2.0, 0.0, 0.0])).unwrap();
+    assert!((back.point.unwrap()[0] - 1.0).abs() < 1e-9);
+    assert_eq!(back.normal.unwrap(), [1.0, 0.0, 0.0]);
+    // Strictly read-only.
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn probe_groups_coplanar_triangles_of_a_face_and_separates_faces() {
+    let dir = TestDir::new("probe-group");
+    let path = save(&dir, &models::cuboid_grid([3.0, 3.0, 3.0], 3));
+    let group = |origin, direction| {
+        let r: splitter_protocol::ProbeSurfaceResult =
+            serde_json::from_value(probe(&path, origin, direction)).unwrap();
+        r.face_group.unwrap()
+    };
+    let left_a = group([-5.0, 0.4, 0.4], [1.0, 0.0, 0.0]);
+    let left_b = group([-5.0, 2.6, 2.6], [1.0, 0.0, 0.0]);
+    let top = group([1.5, 1.5, 9.0], [0.0, 0.0, -1.0]);
+    assert_eq!(left_a, left_b, "one flat face is one group");
+    assert_ne!(left_a, top, "another face is another group");
+    // The same ray gives the same number again.
+    assert_eq!(left_a, group([-5.0, 0.4, 0.4], [1.0, 0.0, 0.0]));
+}
+
+#[test]
+fn ray_that_misses_returns_hit_false() {
+    let dir = TestDir::new("probe-miss");
+    let path = save(&dir, &models::cube(1.0));
+    for (origin, direction) in [
+        ([-5.0, 3.0, 0.5], [1.0, 0.0, 0.0]),
+        // Pointing away from the model.
+        ([-5.0, 0.5, 0.5], [-1.0, 0.0, 0.0]),
+    ] {
+        let answer = probe(&path, origin, direction);
+        assert_eq!(answer, json!({"hit": false}), "{origin:?}");
+    }
+}
+
+#[test]
+fn probe_refuses_bad_rays_and_objects() {
+    let dir = TestDir::new("probe-bad");
+    let path = save(&dir, &models::cube(1.0));
+    let good = json!({"input": path, "origin": [-5.0, 0.5, 0.5], "direction": [1.0, 0.0, 0.0]});
+    for patch in [
+        json!({"direction": [0.0, 0.0, 0.0]}),
+        json!({"direction": [1e300, 0.0, 0.0]}),
+        json!({"origin": [2e6, 0.0, 0.0]}),
+        json!({"objectId": 99}),
+    ] {
+        let mut args = good.clone();
+        for (k, v) in patch.as_object().unwrap() {
+            args[k] = v.clone();
+        }
+        let error = call("probe_surface", args.clone()).unwrap_err();
+        assert_eq!(error.code, ErrorKind::BadRequest, "{args}");
+    }
+}
