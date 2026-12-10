@@ -180,7 +180,8 @@ pub fn map_plan(
                 separate_pieces,
                 ..
             } => EngineOp::CutPlane(CutPlaneArgs {
-                output_format: None,
+                // As the manual cut: 3MF parts even from an STL, connectors read the project form.
+                output_format: Some(wire::OutputFormat::ThreeMf),
                 input: input.clone(),
                 output_dir,
                 planes: planes.iter().map(plane).collect(),

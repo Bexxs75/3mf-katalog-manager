@@ -422,6 +422,23 @@ fn cut_maps_to_cut_plane_args() {
     assert_eq!(back.planes.len(), 2);
 }
 
+/// A cut of an STL model must leave 3MF parts, as the manual cut does: connectors read the project
+/// form only, so a chain "cut, then connectors" ended in `unsupported` on every STL model.
+#[test]
+fn cut_always_writes_3mf_parts_so_connectors_can_follow() {
+    let ops = mapped(base(json!([{"op": "cut", "planes": [
+        {"kind": "axis", "axis": "y", "offsetMm": 25}],
+        "cap": true, "separatePieces": false}])));
+    let EngineOp::CutPlane(args) = &ops[0].op else {
+        panic!()
+    };
+    assert_eq!(
+        args.output_format,
+        Some(splitter_protocol::OutputFormat::ThreeMf)
+    );
+    assert_eq!(ops[0].op.args()["outputFormat"], "3mf");
+}
+
 #[test]
 fn fit_maps_options_the_engine_planner_reads() {
     let ops = mapped(full_plan());
