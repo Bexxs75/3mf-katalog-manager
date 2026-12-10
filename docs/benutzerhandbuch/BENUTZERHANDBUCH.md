@@ -1191,6 +1191,7 @@ That makes 14 tools: three that read (`describe_model`, `check_mesh`, `probe_sur
 #### Chains and approval
 
 - A **chain** is a cut followed by connectors on its parts, at most **4 steps** in all. Every other step (fit, repair, colour split, paint, simplify) the AI sends as a proposal of its own after you have approved the step before it.
+- The AI's cut always writes 3MF parts, even when the model is an STL file, so that connectors can follow. If a cut leaves no cut faces that fit together (for example a cut that does not close the parts), the connectors step is dropped and the panel says: "This cut does not produce matching cut faces, so no connectors can be placed."
 - **You approve every step on its own.** There is no "Approve all". A later step of a chain waits ("Waits for step 1") until the step before it is done. If you reject a step or it fails, the steps after it are dropped; steps you approved earlier stay.
 - All numbers are checked strictly: a value outside the allowed range is refused with the reason, not adjusted.
 - The AI never saves or exports. Saving stays with you, in the usual dialog.
@@ -3221,6 +3222,7 @@ Das sind 14 Werkzeuge: drei zum Lesen (`describe_model`, `check_mesh`, `probe_su
 #### Ketten und Freigabe
 
 - Eine **Kette** ist ein Schnitt, auf den Verbinder an seinen Teilen folgen, insgesamt höchstens **4 Schritte**. Jeden anderen Schritt (anpassen, reparieren, nach Farbe trennen, bemalen, vereinfachen) sendet die KI als eigenen Vorschlag, nachdem du den Schritt davor freigegeben hast.
+- Der Schnitt der KI schreibt immer 3MF-Teile, auch wenn das Modell eine STL-Datei ist, damit Verbinder folgen können. Entstehen bei einem Schnitt keine zusammenpassenden Schnittflächen (zum Beispiel bei einem Schnitt, der die Teile nicht schließt), wird der Verbinder-Schritt verworfen, und die Vorschlagsfläche sagt: „Dieser Schnitt erzeugt keine zusammenpassenden Schnittflächen, daher können keine Verbinder gesetzt werden.“
 - **Du gibst jeden Schritt einzeln frei.** Ein „Alle freigeben“ gibt es nicht. Ein späterer Schritt einer Kette wartet („Wartet auf Schritt 1“), bis der Schritt davor erledigt ist. Lehnst du einen Schritt ab oder schlägt er fehl, werden die Schritte danach verworfen; Schritte, die du vorher freigegeben hast, bleiben.
 - Alle Zahlen werden streng geprüft: Ein Wert außerhalb des erlaubten Bereichs wird mit Grund abgelehnt, nicht angepasst.
 - Die KI speichert oder exportiert nie. Das Speichern bleibt bei dir, im gewohnten Dialog.
