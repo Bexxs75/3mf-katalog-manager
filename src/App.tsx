@@ -25,7 +25,7 @@ import { SplitterView } from './components/SplitterView';
 import type { LeaveGuard } from './lib/splitterGuard';
 import { SplitterNavigationContext, type OpenSplitterOptions } from './hooks/SplitterNavigationContext';
 import { AiAccessProvider } from './hooks/AiAccessContext';
-import { isSplittableType } from './components/SplitModelButton';
+import { canSplitWithAi } from './components/SplitModelButton';
 import { offerAiModel } from './lib/api/splitter';
 import { StlExportDialog } from './components/StlExportDialog';
 import { modelFileType } from './lib/stlExport';
@@ -1192,7 +1192,7 @@ export default function App() {
                 setPendingPlateIds(contextPlateModels.slice(1).map(model => model.id)); openPlateOverview(contextPlateModels[0].id);
               } : undefined}
               onOpenSplitter={contextModels.length === 1 ? () => openSplitterArea({ id: contextModels[0].id, name: contextModels[0].name }) : undefined}
-              onOpenSplitterAi={contextModels.length === 1 && isSplittableType(modelFileType(contextModels[0])) ? () => {
+              onOpenSplitterAi={contextModels[0] && canSplitWithAi(contextModels.length, modelFileType(contextModels[0])) ? () => {
                 const model = contextModels[0];
                 void offerAiModel(model.id).catch(() => { /* The splitter offers the open model itself as well. */ });
                 openSplitterArea({ id: model.id, name: model.name }, { ai: true });

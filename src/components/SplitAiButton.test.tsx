@@ -11,13 +11,13 @@ vi.mock('../lib/transport', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn(() => Promise.resolve()), info: vi.fn(() => Promise.resolve()) }));
 
 const status = { enabled: true, connections: 0, bridgeDir: '/b', mcpProgram: '/p', modelOffered: false, remembered: true, previewMode: 'off' as const, startError: null };
-function show(models: { id: string; name: string; fileType?: string }[], { active = true, noOpen = false }: { active?: boolean; noOpen?: boolean } = {}) {
+function show(models: { id: string; name: string; fileType?: string }[], { active = true, noOpen = false, selectedCount }: { active?: boolean; noOpen?: boolean; selectedCount?: number } = {}) {
   const open = vi.fn();
   localStorage.setItem('3mf-katalog-language', 'de');
   render(<LanguageProviderWithDiagnostics>
     <AiAccessContext.Provider value={{ status: active ? status : { ...status, enabled: false }, active }}>
       <SplitterNavigationContext.Provider value={noOpen ? undefined : open}>
-        {models.map(m => <SplitAiButton key={m.id} model={m} className="x" />)}
+        {models.map(m => <SplitAiButton key={m.id} model={m} className="x" selectedCount={selectedCount} />)}
       </SplitterNavigationContext.Provider>
     </AiAccessContext.Provider>
   </LanguageProviderWithDiagnostics>);
@@ -38,6 +38,16 @@ describe('SplitAiButton', () => {
   it('is hidden while the AI access is off', () => {
     show([{ id: '1', name: 'Turm.3mf', fileType: '3mf' }], { active: false });
     expect(screen.queryByRole('button', { name: de.splitterMenuSplitAi })).toBeNull();
+  });
+
+  it('is hidden while two or more models are marked, like the menu entry', () => {
+    show([{ id: '1', name: 'Turm.3mf', fileType: '3mf' }], { selectedCount: 2 });
+    expect(screen.queryByRole('button', { name: de.splitterMenuSplitAi })).toBeNull();
+  });
+
+  it('is shown for exactly one marked model', () => {
+    show([{ id: '1', name: 'Turm.3mf', fileType: '3mf' }], { selectedCount: 1 });
+    expect(screen.getByRole('button', { name: de.splitterMenuSplitAi })).toBeInTheDocument();
   });
 
   it('is hidden where there is no splitter area', () => {

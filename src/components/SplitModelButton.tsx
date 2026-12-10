@@ -5,6 +5,9 @@ import { useOpenSplitterArea } from '../hooks/SplitterNavigationContext';
 /** Models the splitter can read. */
 export const isSplittableType = (fileType?: string) => !fileType || fileType === '3mf' || fileType === 'stl';
 
+/** "Edit with AI in the splitter" (button and menu entry): exactly one model, one the splitter can read. */
+export const canSplitWithAi = (count: number, fileType?: string) => count === 1 && isSplittableType(fileType);
+
 /** "Split model": opens the splitter area with this model preselected. Renders nothing where there is no splitter area. */
 export function SplitModelButton({ model, className }: { model: { id: string; name: string; fileType?: string }; className: string }) {
   const t = useT();

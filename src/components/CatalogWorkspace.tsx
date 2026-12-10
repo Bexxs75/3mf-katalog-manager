@@ -1001,6 +1001,7 @@ export function CatalogWorkspace({
           allTags={tags.map(tag => tag.label)}
           tagHues={tagHues}
           model={selected}
+          selectedCount={Math.max(selectedForBulk.size, 1)}
           onAddTag={(t) => selected && addTag(selected.id, t)}
           onRemoveTag={(t) => selected && removeTag(selected.id, t)}
           onDelete={() => selected && deleteModel(selected.id)}

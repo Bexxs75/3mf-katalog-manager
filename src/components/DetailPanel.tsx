@@ -60,6 +60,8 @@ interface Props {
   /** Color hue per tag label, so tag chips show the same dot as in the sidebar. */
   tagHues?: Record<string, number>;
   model: ModelFile | null;
+  /** How many models are marked in the catalog (the panel shows one of them). */
+  selectedCount?: number;
   trashMode?: boolean;
   /** Trash only: the bundle the file belongs to and comes back to when restored. */
   trashBundle?: { name: string; kind: BundleKind; label: string | null } | null;
@@ -90,6 +92,7 @@ interface Props {
 export function DetailPanel({
   filament, lastPrinter,
   model,
+  selectedCount,
   allTags,
   tagHues,
   trashMode,
@@ -454,7 +457,7 @@ export function DetailPanel({
         </div>
         {!confirmDelete && <SplitModelButton model={model}
           className="mt-2 w-full h-8 px-2 truncate rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" />}
-        {!confirmDelete && <SplitAiButton model={model}
+        {!confirmDelete && <SplitAiButton model={model} selectedCount={selectedCount}
           className="mt-2 w-full h-8 px-2 truncate rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" />}
         {!confirmDelete && <SaveAsStlButton model={model}
           className="mt-2 w-full h-8 px-2 truncate rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" />}
@@ -647,7 +650,7 @@ export function DetailPanel({
             </button>}</>)}
             <SplitModelButton model={model}
               className="h-11 px-4 flex items-center justify-center gap-2.5 rounded-lg bg-[var(--panel-2)] text-[length:var(--font-size-body)] font-semibold cursor-pointer hover:text-[var(--accent)] disabled:opacity-50" />
-            <SplitAiButton model={model}
+            <SplitAiButton model={model} selectedCount={selectedCount}
               className="h-11 px-4 flex items-center justify-center gap-2.5 rounded-lg bg-[var(--panel-2)] text-[length:var(--font-size-body)] font-semibold cursor-pointer hover:text-[var(--accent)] disabled:opacity-50" />
             <SaveAsStlButton model={model}
               className="h-11 px-4 flex items-center justify-center gap-2.5 rounded-lg bg-[var(--panel-2)] text-[length:var(--font-size-body)] font-semibold cursor-pointer hover:text-[var(--accent)] disabled:opacity-50" />
