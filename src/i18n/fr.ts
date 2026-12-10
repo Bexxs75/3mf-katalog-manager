@@ -2935,6 +2935,7 @@ export const fr: Translations = {
   aiProposalFailed: "La proposition n’a pas pu être exécutée.",
   aiProposalRejected: "Vous avez refusé cette proposition.",
   aiProposalPredecessorGone: "Cette proposition a été écartée, car une étape précédente a été refusée ou a échoué.",
+  aiProposalNoCutFaces: "Cette coupe ne produit pas de faces de coupe qui s'accordent, donc aucun connecteur ne peut être placé.",
   aiProposalDisconnected: "La connexion de l’IA est terminée.",
   aiProposalAppChecked: "Vérifié par l’application – c’est exactement ce qui sera exécuté",
   aiProposalModel: "Modèle",

@@ -2935,6 +2935,7 @@ export const de: Translations = {
   aiProposalFailed: "Der Vorschlag konnte nicht ausgeführt werden.",
   aiProposalRejected: "Du hast diesen Vorschlag abgelehnt.",
   aiProposalPredecessorGone: "Dieser Vorschlag wurde verworfen, weil ein vorheriger Schritt abgelehnt wurde oder gescheitert ist.",
+  aiProposalNoCutFaces: "Dieser Schnitt erzeugt keine zusammenpassenden Schnittflächen, daher können keine Verbinder gesetzt werden.",
   aiProposalDisconnected: "Die Verbindung der KI ist beendet.",
   aiProposalAppChecked: "Von der App ermittelt – genau das wird ausgeführt",
   aiProposalModel: "Modell",

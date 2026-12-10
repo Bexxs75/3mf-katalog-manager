@@ -2977,6 +2977,7 @@ export interface Translations {
   aiProposalFailed: string;
   aiProposalRejected: string;
   aiProposalPredecessorGone: string;
+  aiProposalNoCutFaces: string;
   aiProposalDisconnected: string;
   aiProposalAppChecked: string;
   aiProposalModel: string;

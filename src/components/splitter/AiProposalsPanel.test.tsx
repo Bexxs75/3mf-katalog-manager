@@ -258,6 +258,18 @@ describe('AiProposalsPanel', () => {
       }
     });
 
+    it('a connectors step refused for lack of paired cut faces says so in plain words', async () => {
+      backend([
+        proposal({ id: 'p1', state: 'done' }),
+        proposal({ id: 'p2', state: 'rejected', failure: 'no_run', after: 'p1' }),
+      ]);
+      open();
+      const [, refused] = await screen.findAllByRole('article');
+      expect(refused).toHaveTextContent(de.aiProposalNoCutFaces);
+      expect(refused).not.toHaveTextContent(de.aiProposalFailed);
+      expect(refused).not.toHaveTextContent(de.aiProposalRejected);
+    });
+
     it('no_approve_all_control_exists', async () => {
       backend([...chain(), proposal({ id: 'p3', title: 'Third' })]);
       open();
