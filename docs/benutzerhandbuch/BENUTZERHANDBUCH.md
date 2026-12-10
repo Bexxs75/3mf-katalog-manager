@@ -1183,8 +1183,10 @@ The picture shows only the 3D area of the splitter, at most 512 px on a side, wi
 | `propose_simplify` | Proposes to reduce the number of triangles. |
 | `propose_plan` | Proposes a chain of steps (see below). |
 | `get_preview` | Fetches the preview image, if you allowed it. |
+| `get_proposal_status` | Asks for the state of one of its proposals (for example waiting for your approval, done, rejected, failed) and, for a finished cut, the handle that a connectors step needs. |
+| `cancel_proposal` | Withdraws a proposal that you have not approved yet. |
 
-The AI can also ask for the state of its proposals and withdraw one that you have not approved yet. It can never approve, run, save or export anything.
+That makes 14 tools: three that read (`describe_model`, `check_mesh`, `probe_surface`), eight that propose (`propose_cut`, `propose_fit`, `propose_connectors`, `propose_repair`, `propose_color_split`, `propose_paint`, `propose_simplify`, `propose_plan`), `get_preview`, and the two that ask for the state of a proposal or withdraw it. The AI can never approve, run, save or export anything.
 
 #### Chains and approval
 
@@ -3211,8 +3213,10 @@ Das Bild zeigt nur die 3D-Fläche des Splitters, höchstens 512 px an der längs
 | `propose_simplify` | Schlägt vor, die Zahl der Dreiecke zu verringern. |
 | `propose_plan` | Schlägt eine Kette von Schritten vor (siehe unten). |
 | `get_preview` | Holt das Vorschaubild, wenn du es erlaubt hast. |
+| `get_proposal_status` | Fragt den Stand eines ihrer Vorschläge ab (zum Beispiel wartet auf deine Freigabe, fertig, abgelehnt, gescheitert) und bei einem fertigen Schnitt das Handle, das ein Verbinder-Schritt braucht. |
+| `cancel_proposal` | Zieht einen Vorschlag zurück, den du noch nicht freigegeben hast. |
 
-Außerdem kann die KI den Stand ihrer Vorschläge abfragen und einen zurückziehen, den du noch nicht freigegeben hast. Freigeben, ausführen, speichern oder exportieren kann sie nie.
+Das sind 14 Werkzeuge: drei zum Lesen (`describe_model`, `check_mesh`, `probe_surface`), acht zum Vorschlagen (`propose_cut`, `propose_fit`, `propose_connectors`, `propose_repair`, `propose_color_split`, `propose_paint`, `propose_simplify`, `propose_plan`), `get_preview` und die zwei zum Abfragen und Zurückziehen eines Vorschlags. Freigeben, ausführen, speichern oder exportieren kann die KI nie.
 
 #### Ketten und Freigabe
 
