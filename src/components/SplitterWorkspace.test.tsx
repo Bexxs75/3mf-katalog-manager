@@ -122,6 +122,27 @@ describe('SplitterWorkspace', () => {
     await waitFor(() => expect(splitter.replyAiPreview).toHaveBeenCalledWith('r3', null));
   });
 
+  it('gives no picture while the window is hidden or minimised, whatever the view could capture', async () => {
+    capture.current = vi.fn(async () => 'QUJD');
+    open();
+    await screen.findByTestId('preview');
+    await waitFor(() => expect(askForPicture).not.toBeNull());
+    // Hidden: the page says so.
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    askForPicture!({ requestId: 'r1', fileId: '7' });
+    await waitFor(() => expect(splitter.replyAiPreview).toHaveBeenCalledWith('r1', null));
+    hidden.mockRestore();
+    // Minimised without the page knowing: no frame is drawn.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    askForPicture!({ requestId: 'r2', fileId: '7' });
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.useRealTimers();
+    await waitFor(() => expect(splitter.replyAiPreview).toHaveBeenCalledWith('r2', null));
+    frame.mockRestore();
+    expect(capture.current).not.toHaveBeenCalled();
+  });
+
   it('stops listening for picture requests when the window closes', async () => {
     const view = render(<LanguageProvider><SplitterWorkspace fileId="7" modelName="Turm.3mf" onChangeModel={vi.fn()} onSaved={vi.fn()} onShowInCatalog={vi.fn()} /></LanguageProvider>);
     await screen.findByTestId('preview');

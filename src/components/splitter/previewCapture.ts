@@ -31,3 +31,19 @@ export function capturePng(source: HTMLCanvasElement, background: string | null)
   if (!url.startsWith(PNG_PREFIX) || url.length === PNG_PREFIX.length) return null;
   return url.slice(PNG_PREFIX.length);
 }
+
+/** How long a drawn frame may take before the window counts as not drawing, ms. */
+const FRAME_WAIT_MS = 750;
+
+/**
+ * Whether the window is on screen: not hidden and drawing frames. A minimised window cannot be told
+ * by its state on every system (Wayland tells a program nothing), but it gets no frames: the picture
+ * of a view nobody sees is not given, instead of one drawn off screen.
+ */
+export function viewIsDrawing(waitMs = FRAME_WAIT_MS): Promise<boolean> {
+  if (document.visibilityState === 'hidden' || typeof requestAnimationFrame !== 'function') return Promise.resolve(false);
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(false), waitMs);
+    requestAnimationFrame(() => { clearTimeout(timer); resolve(true); });
+  });
+}

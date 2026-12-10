@@ -16,7 +16,7 @@ import { ErrorText } from '../diagnostics/ErrorText';
 import { catalogActionBase, catalogActionButton } from './CatalogActionDialog';
 import { SplitResultPreview } from './splitter/SplitResultPreview';
 import { SplitPreview } from './splitter/SplitPreview';
-import type { PreviewCapture } from './splitter/previewCapture';
+import { viewIsDrawing, type PreviewCapture } from './splitter/previewCapture';
 import { PlaneCutPanel, type PlaneCutSettings } from './splitter/PlaneCutPanel';
 import { ColorSplitPanel, type PrintProfile } from './splitter/ColorSplitPanel';
 import { PaintPanel } from './splitter/PaintPanel';
@@ -252,14 +252,14 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   }, [fileId]);
 
   // The 3D view hands over its picture when a connected AI asks for one and the user allowed it (the app checks that).
-  // No view with WebGL, another model than the one asked for, or a failing capture: the answer is `null`, never a stale picture.
+  // No view with WebGL, a window that is minimised or hidden, another model than the one asked for, or a failing capture: the answer is `null`, never a stale picture.
   const previewCapture = useRef<PreviewCapture | null>(null);
   useEffect(() => {
     let stop: (() => void) | null = null;
     let closed = false;
     const answer = async (requestId: string, requestedFile: string) => {
       let picture: string | null = null;
-      try { picture = requestedFile === fileId ? await (previewCapture.current?.() ?? null) : null; } catch { picture = null; }
+      try { picture = requestedFile === fileId && (await viewIsDrawing()) ? await (previewCapture.current?.() ?? null) : null; } catch { picture = null; }
       try { await replyAiPreview(requestId, picture); } catch { /* The app gives up after its own timeout. */ }
     };
     onAiPreviewRequest(request => { void answer(request.requestId, request.fileId); }).then(
