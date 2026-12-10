@@ -2934,6 +2934,7 @@ export const es: Translations = {
   aiProposalDone: "Listo. El resultado está a la espera de mostrarse.",
   aiProposalFailed: "No se pudo ejecutar la propuesta.",
   aiProposalRejected: "Rechazaste esta propuesta.",
+  aiProposalPredecessorGone: "Esta propuesta se descartó porque un paso anterior fue rechazado o falló.",
   aiProposalDisconnected: "La conexión de la IA ha terminado.",
   aiProposalAppChecked: "Comprobado por la app: se ejecutará exactamente esto",
   aiProposalModel: "Modelo",

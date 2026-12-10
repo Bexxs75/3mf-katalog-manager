@@ -244,7 +244,7 @@ export function AiProposalsPanel({ fileId, disabled, onBusy, onRun, onResult, on
         </div>
       </>}
       {(p.state === 'failed' || p.state === 'rejected') && <>
-        <p className="m-0 text-small">{t(p.state === 'failed' ? 'aiProposalFailed' : 'aiProposalRejected')}</p>
+        <p className="m-0 text-small">{t(p.state === 'failed' || (p.failure && !p.failure.startsWith('predecessor_')) ? 'aiProposalFailed' : p.failure ? 'aiProposalPredecessorGone' : 'aiProposalRejected')}</p>
         <button type="button" className={catalogActionButton} disabled={locked} onClick={() => act(p.id, () => dismissAiProposal(p.id))}>{t('aiProposalDismiss')}</button>
       </>}
     </article>;

@@ -243,6 +243,21 @@ describe('AiProposalsPanel', () => {
       expect(invoke).toHaveBeenCalledWith('splitter_ai_reject', { proposalId: 'p1' });
     });
 
+    it('a successor dropped with its predecessor does not say that the user rejected it', async () => {
+      backend([
+        proposal({ id: 'p1', state: 'rejected' }),
+        proposal({ id: 'p2', state: 'rejected', failure: 'predecessor_rejected', after: 'p1' }),
+        proposal({ id: 'p3', state: 'rejected', failure: 'predecessor_failed', after: 'p2' }),
+      ]);
+      open();
+      const [own, rejected, failed] = await screen.findAllByRole('article');
+      expect(own).toHaveTextContent(de.aiProposalRejected);
+      for (const article of [rejected, failed]) {
+        expect(article).toHaveTextContent(de.aiProposalPredecessorGone);
+        expect(article).not.toHaveTextContent(de.aiProposalRejected);
+      }
+    });
+
     it('no_approve_all_control_exists', async () => {
       backend([...chain(), proposal({ id: 'p3', title: 'Third' })]);
       open();
