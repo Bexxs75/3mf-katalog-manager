@@ -4,6 +4,7 @@ import { useModalDialog } from '../hooks/useModalDialog';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useLanguage, useT, useFormatCount } from '../i18n/LanguageContext';
 import { formatDateTime, formatDurationMinutes, formatLengthMm, formatStockG } from '../i18n/format';
+import { useCanEditMetadata } from '../lib/webSession';
 import { toAppError, type AppError } from '../lib/errors';
 import { getPrinterJobThumbnail, setPrinterJobFailure } from '../lib/api/printerLink';
 import type { PrinterLinkState } from '../hooks/usePrinterLink';
@@ -39,11 +40,13 @@ interface RowState {
 
 function Thumb({ job }: { job: PrinterJob }) {
   const [src, setSrc] = useState<string | null>(null);
+  // Fetching makes the server contact the printer, so read-only sessions skip it and show the placeholder.
+  const mayFetch = useCanEditMetadata();
   useEffect(() => {
     let alive = true;
-    if (job.hasThumbnail) getPrinterJobThumbnail(job.id).then((b) => alive && b && setSrc(`data:image/png;base64,${b}`)).catch(() => undefined);
+    if (job.hasThumbnail && mayFetch) getPrinterJobThumbnail(job.id).then((b) => alive && b && setSrc(`data:image/png;base64,${b}`)).catch(() => undefined);
     return () => { alive = false; };
-  }, [job.id, job.hasThumbnail]);
+  }, [job.id, job.hasThumbnail, mayFetch]);
   return src ? (
     <img src={src} alt="" className="w-14 h-14 rounded-md object-cover border border-[var(--line)]" />
   ) : (

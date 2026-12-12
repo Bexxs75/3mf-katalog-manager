@@ -1140,6 +1140,11 @@ async fn dispatch(State(app): State<Arc<App>>, req: Request) -> Response {
         }
         p if p.starts_with("/api/invoke/") => {
             if !is_write && printer_service::command(command) {
+                // Each call makes the server contact a stored printer, so only sessions that may
+                // change the catalog trigger it; everyone else gets no printer traffic at all.
+                if command == "get_printer_job_thumbnail" && !(app.config.write && current.is_some()) {
+                    return error_coded(403, ErrorCode::WebCommandUnavailable, &[]);
+                }
                 return printer_service::read(app, command.to_owned(), args).await;
             }
             if uploads::command(command){let command=command.to_owned();return tokio::spawn(async move{uploads::invoke(app,current.unwrap(),&command,args).await}).await.unwrap_or_else(|_|error(500,"import_internal"));}

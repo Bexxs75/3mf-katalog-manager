@@ -2669,6 +2669,26 @@ async fn printer_service_commands_use_core_and_hide_stored_keys() {
     assert_eq!(f.send("remove_printer_connection", json!({"printerId":"1"})).await.status(), 200);
 }
 
+/// A thumbnail request makes the server contact a stored printer, so only a session that may change
+/// the catalog reaches that code. The held network slot shows which side got there: the writer is
+/// turned away at the slot (503), the reader never gets that far (403).
+#[tokio::test]
+async fn printer_thumbnail_is_only_requested_by_sessions_that_may_write() {
+    let args = json!({"jobId":"1"});
+    for (write, expected) in [(false, 403), (true, 503)] {
+        let mut f = Fixture::new(write);
+        Arc::get_mut(&mut f.app).unwrap().config.printer_allow =
+            crate::config::PrinterAllow::parse("192.168.1.60").unwrap();
+        let _slot = f.app.printers.network.clone().try_acquire_owned().unwrap();
+        let response = f.send("get_printer_job_thumbnail", args.clone()).await;
+        assert_eq!(response.status(), expected, "write={write}");
+        if !write {
+            let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+            assert!(std::str::from_utf8(&body).unwrap().contains("webCommandUnavailable"));
+        }
+    }
+}
+
 /// Printer reads share the manager-read limit: callers over it are turned away with a
 /// repeatable answer instead of each starting database work of its own.
 #[tokio::test]
