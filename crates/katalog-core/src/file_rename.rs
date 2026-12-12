@@ -1113,6 +1113,9 @@ mod tests {
             let fx = Fx::new(&format!("fallback_intermediate_{take_old_name_too}"));
             let (_, old) = fx.model("foo.3mf");
             let new = fx.root.join("Foo.3mf");
+            // On a case-insensitive volume both spellings are one entry: the foreign file then
+            // also holds the old name, so the rollback cannot put the model back either.
+            let same_entry = new.exists();
             let old_name = old.clone();
             // Call 1 moves `foo.3mf` to the intermediate name, call 2 is the step onto `Foo.3mf`.
             with_fallback_race(2, move |path| {
@@ -1124,7 +1127,7 @@ mod tests {
                 assert!(rename_via_intermediate(&StdFileRenameFs, &old, &new, rename_no_replace_fallback).is_err());
             });
             assert_eq!(std::fs::read(&new).unwrap(), b"someone else", "the foreign new name stays");
-            if take_old_name_too {
+            if take_old_name_too || same_entry {
                 assert_eq!(std::fs::read(&old).unwrap(), b"someone else", "the foreign old name stays");
                 let kept: Vec<_> = fx.names().into_iter().filter(|n| n.contains(".3mf-rename-tmp-")).collect();
                 assert_eq!(kept.len(), 1, "{:?}", fx.names());
