@@ -65,6 +65,11 @@ fn open_storage_at(
     } else { db_path };
     let instance_lock = db::instance_lock::InstanceLock::from_env(&db_path, "desktop")
         .map_err(|e| StartupFailure::new(StartupStage::Catalog, &db_path, e))?;
+    match commands::backup_on_version_change(&db_path, env!("CARGO_PKG_VERSION")) {
+        commands::VersionBackup::Created(copy) => log::info!(target: "backup", "Sicherung vor dem Versionswechsel: {}", copy.display()),
+        commands::VersionBackup::Failed(error) => log::warn!(target: "backup", "Sicherung vor dem Versionswechsel fehlgeschlagen: {error}"),
+        commands::VersionBackup::NotNeeded => {}
+    }
     let (conn, migration_report) = db::connect_with_report(&db_path)
         .map_err(|e| StartupFailure::new(StartupStage::Catalog, &db_path, e))?;
     harden_permissions(&db_path);

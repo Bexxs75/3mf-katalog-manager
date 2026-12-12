@@ -45,6 +45,57 @@ pub fn remember_app_version(conn: &Connection, version: &str) -> CmdResult<Previ
     Ok(PreviousAppVersion(previous))
 }
 
+/// Result of the copy taken when a newer app version starts for the first time.
+#[derive(Debug, PartialEq)]
+pub enum VersionBackup {
+    NotNeeded,
+    Created(PathBuf),
+    Failed(String),
+}
+
+/// Whoever replaces the program by hand (installer, AppImage, DMG) bypasses the updater and
+/// its copy, so the first start of a newer version makes the same copy. It must run before the
+/// catalog is opened for migration: afterwards the copy would already hold the new schema.
+/// A fresh install, the same version and a downgrade get none, and neither does a version pair the
+/// updater already copied. A failure is only reported and never blocks the start.
+pub fn backup_on_version_change(db_path: &Path, current: &str) -> VersionBackup {
+    let Some(dir) = db_path.parent().map(|p| p.join(katalog_core::db::BACKUP_DIR_NAME)) else {
+        return VersionBackup::NotNeeded;
+    };
+    if !db_path.is_file() {
+        return VersionBackup::NotNeeded;
+    }
+    let conn = match rusqlite::Connection::open(db_path) {
+        Ok(conn) => conn,
+        Err(e) => return VersionBackup::Failed(e.to_string()),
+    };
+    // A catalog too old to have these settings has nothing to compare with: no copy.
+    let Some(stored) = get_setting(&conn, RUN_VERSION_KEY).ok().flatten()
+        .and_then(|raw| serde_json::from_str::<RunVersions>(&raw).ok()).map(|s| s.version)
+    else {
+        return VersionBackup::NotNeeded;
+    };
+    let newer = match (semver::Version::parse(&stored), semver::Version::parse(current)) {
+        (Ok(old), Ok(new)) => new > old,
+        _ => false,
+    };
+    if !newer {
+        return VersionBackup::NotNeeded;
+    }
+    let updater_copy = get_setting(&conn, updater::LAST_UPDATE_KEY).ok().flatten()
+        .and_then(|raw| serde_json::from_str::<LastUpdateInfo>(&raw).ok())
+        .filter(|info| info.version == current && dir.join(&info.backup_file).is_file())
+        .and_then(|info| parse_backup_name(&info.backup_file))
+        .is_some_and(|label| label.from_version.as_deref() == Some(stored.as_str()));
+    if updater_copy {
+        return VersionBackup::NotNeeded;
+    }
+    match updater::backup::create(&conn, &dir, &stored, current) {
+        Ok(path) => VersionBackup::Created(path),
+        Err(e) => VersionBackup::Failed(e),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 struct SeenNotice {
     version: String,
@@ -267,6 +318,7 @@ mod tests {
     }
 
     const SCHEMA_COPY: &str = "Katalog-Sicherung_2026-11-03_1432_vor-Schema-Migration_52_auf_54.db";
+    const UPDATER_PAIR_COPY: &str = "Katalog-Sicherung_2026-12-12_0900_vor-Update_0.20.0_auf_0.20.1.db";
     const UPDATE_COPY: &str = "Katalog-Sicherung_2026-11-03_1430_vor-Update_0.17.1_auf_0.18.0.db";
 
     fn inputs<'a>(dir: &'a Path, report: Option<&'a MigrationReport>) -> NoticeInputs<'a> {
@@ -460,6 +512,78 @@ mod tests {
         std::fs::remove_dir_all(dir.join(BACKUP_DIR_NAME)).unwrap();
         let error = open_backup_folder(&path, RuntimeEnvironment { container: false }, |_| panic!("must not open")).unwrap_err();
         assert_eq!(error.message, ErrorCode::UpdateBackupFolderMissing.as_str());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A catalog file that remembers `stored` as the last started version.
+    fn catalog_started_with(dir: &Path, stored: Option<&str>) -> PathBuf {
+        let path = db(dir);
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);").unwrap();
+        if let Some(version) = stored {
+            remember_app_version(&conn, version).unwrap();
+        }
+        path
+    }
+
+    fn copies(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.join(BACKUP_DIR_NAME)).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn the_first_start_of_a_newer_version_makes_one_named_copy() {
+        let dir = temp("version-change");
+        let path = catalog_started_with(&dir, Some("0.20.0"));
+        let VersionBackup::Created(copy) = backup_on_version_change(&path, "0.20.1") else { panic!("expected a copy") };
+        let name = copy.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.starts_with("Katalog-Sicherung_") && name.ends_with("_vor-Update_0.20.0_auf_0.20.1.db"), "{name}");
+        assert_eq!(copies(&dir), vec![name]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn same_version_downgrade_and_fresh_install_make_no_copy() {
+        let dir = temp("no-copy");
+        let path = catalog_started_with(&dir, Some("0.20.1"));
+        assert_eq!(backup_on_version_change(&path, "0.20.1"), VersionBackup::NotNeeded);
+        assert_eq!(backup_on_version_change(&path, "0.20.0"), VersionBackup::NotNeeded);
+        let fresh = temp("fresh");
+        let path = catalog_started_with(&fresh, None);
+        assert_eq!(backup_on_version_change(&path, "0.20.1"), VersionBackup::NotNeeded);
+        assert_eq!(backup_on_version_change(&fresh.join("missing.db"), "0.20.1"), VersionBackup::NotNeeded);
+        assert!(copies(&dir).is_empty() && copies(&fresh).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(fresh);
+    }
+
+    #[test]
+    fn a_copy_the_updater_made_for_the_same_pair_is_not_repeated() {
+        let dir = temp("updater-did");
+        let path = catalog_started_with(&dir, Some("0.20.0"));
+        put(&dir, UPDATER_PAIR_COPY);
+        let info = LastUpdateInfo { version: "0.20.1".into(), date: "2026-12-12".into(), backup_file: UPDATER_PAIR_COPY.into() };
+        set_setting(&Connection::open(&path).unwrap(), updater::LAST_UPDATE_KEY, &serde_json::to_string(&info).unwrap()).unwrap();
+        assert_eq!(backup_on_version_change(&path, "0.20.1"), VersionBackup::NotNeeded);
+        assert_eq!(copies(&dir), vec![UPDATER_PAIR_COPY.to_string()]);
+        // The updater's copy of another pair does not count.
+        assert!(matches!(backup_on_version_change(&path, "0.20.2"), VersionBackup::Created(_)));
+        // Nor does one whose file is gone.
+        std::fs::remove_file(dir.join(BACKUP_DIR_NAME).join(UPDATER_PAIR_COPY)).unwrap();
+        assert!(matches!(backup_on_version_change(&path, "0.20.1"), VersionBackup::Created(_)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_failing_copy_is_reported_and_never_panics() {
+        let dir = temp("failing");
+        let path = catalog_started_with(&dir, Some("0.20.0"));
+        // A file where the backup folder must be makes creating the copy impossible.
+        std::fs::remove_dir_all(dir.join(BACKUP_DIR_NAME)).unwrap();
+        std::fs::write(dir.join(BACKUP_DIR_NAME), b"in the way").unwrap();
+        assert!(matches!(backup_on_version_change(&path, "0.20.1"), VersionBackup::Failed(_)));
         let _ = std::fs::remove_dir_all(dir);
     }
 }
