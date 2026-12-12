@@ -2356,6 +2356,7 @@ export const es: Translations = {
   errTrashFileMissing: "El archivo falta en la papelera. Elige «Eliminar definitivamente» para quitar la entrada.",
   errMoveTooManyFiles: "Demasiados archivos a la vez ({0}, máximo {1}).",
   errFileTargetExists: "El archivo de destino ya existe: {0}",
+  errMoveIncomplete: "El archivo se copió, pero no se pudo eliminar el antiguo. Ambos archivos siguen existiendo: {0} y {1}",
   errModelPathInvalid: "La ruta del modelo no es válida.",
   errCompanionFolderUnverifiable: "No se puede comprobar la carpeta de archivos complementarios.",
   errCompanionFolderNotReal: "La carpeta de archivos complementarios no es una carpeta real (es un enlace o un archivo) y no se usa.",

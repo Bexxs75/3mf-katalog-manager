@@ -2356,6 +2356,7 @@ export const de: Translations = {
   errTrashFileMissing: "Die Datei fehlt im Papierkorb. Wähle „Endgültig löschen“, um den Eintrag zu entfernen.",
   errMoveTooManyFiles: "Zu viele Dateien auf einmal ({0}, höchstens {1}).",
   errFileTargetExists: "Die Zieldatei existiert bereits: {0}",
+  errMoveIncomplete: "Die Datei wurde kopiert, die alte konnte aber nicht entfernt werden. Beide Dateien sind noch vorhanden: {0} und {1}",
   errModelPathInvalid: "Der Pfad des Modells ist nicht gültig.",
   errCompanionFolderUnverifiable: "Der Begleitdateien-Ordner kann nicht geprüft werden.",
   errCompanionFolderNotReal: "Der Begleitdateien-Ordner ist kein echter Ordner (Verknüpfung oder Datei) und wird nicht verwendet.",

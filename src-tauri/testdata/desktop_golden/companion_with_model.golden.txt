@@ -53,8 +53,7 @@
         "SymlinkMetadata <ROOT>/cat/m4_extras/a.png",
         "SymlinkMetadata <ROOT>/cat/m4_extras/a.png",
         "HardLink <ROOT>/cat/m4_extras/a.png -> <ROOT>/trash/companion-5-a.png",
-        "RemoveFile <ROOT>/cat/m4_extras/a.png",
-        "RemoveFile <ROOT>/trash/companion-5-a.png"
+        "RemoveFile <ROOT>/cat/m4_extras/a.png"
       ]
     },
     "step": "trash with model m4, removing the original refused"
@@ -156,5 +155,6 @@ outside/a.png (16 bytes)
 outside/b.png (16 bytes)
 trash/
 trash/companion-3-a.png (16 bytes)
+trash/companion-5-a.png (16 bytes)
 trash/companion-8-a.png (16 bytes)
 trash/companion-9-a.png (16 bytes)

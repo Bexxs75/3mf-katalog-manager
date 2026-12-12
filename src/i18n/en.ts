@@ -2356,6 +2356,7 @@ export const en: Translations = {
   errTrashFileMissing: "The file is missing from the trash. Choose “Delete permanently” to remove the entry.",
   errMoveTooManyFiles: "Too many files at once ({0}, at most {1}).",
   errFileTargetExists: "The target file already exists: {0}",
+  errMoveIncomplete: "The file was copied, but the old one could not be removed. Both files still exist: {0} and {1}",
   errModelPathInvalid: "The model’s path is not valid.",
   errCompanionFolderUnverifiable: "The companion files folder cannot be checked.",
   errCompanionFolderNotReal: "The companion files folder is not a real folder (a link or a file) and is not used.",

@@ -103,6 +103,9 @@ error_codes! {
     MoveTooManyFiles => "moveTooManyFiles",
     /// params: path of the existing target.
     FileTargetExists => "fileTargetExists",
+    /// The file was copied to its new place but the old one could not be removed, so both exist.
+    /// params: path of the old file, path of the new file.
+    MoveIncomplete => "moveIncomplete",
     // Companion files that travel with a model.
     ModelPathInvalid => "modelPathInvalid",
     CompanionFolderUnverifiable => "companionFolderUnverifiable",

@@ -255,7 +255,7 @@ fn golden_companion_with_model() {
         let fs = FaultFs::new().fail_on(Op::HardLink, Some("m3_extras"), 1, PermissionDenied).fail_on(Op::CopyNew, Some("m3_extras"), 1, PermissionDenied);
         companions::trash_with_model_fs(&fs, &w.conn, m3, &trash, STAMP);
         w.step("trash with model m3, file locked", ok(calls(&fs)));
-        // 4: removing the source after the move fails: the target is removed again.
+        // 4: removing the source after the move fails: the target stays.
         let (m4, _) = model(w, "cat/m4.3mf", Some(folder));
         add(w, m4, "a.png", PNG);
         let fs = FaultFs::new().fail_on(Op::RemoveFile, Some("m4_extras"), 1, PermissionDenied);

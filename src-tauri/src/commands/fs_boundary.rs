@@ -119,8 +119,7 @@ pub(crate) fn move_file_with(fs: &dyn Fs, from: &Path, to: &Path) -> io::Result<
         match fs.hard_link(from, to) {
             Ok(()) => {
                 if let Err(remove_err) = fs.remove_file(from) {
-                    let _ = fs.remove_file(to);
-                    return Err(remove_err);
+                    return Err(katalog_core::import::placement::move_incomplete(from, to, remove_err));
                 }
                 return Ok(());
             }
@@ -130,8 +129,7 @@ pub(crate) fn move_file_with(fs: &dyn Fs, from: &Path, to: &Path) -> io::Result<
     }
     fs.copy_new(from, to)?;
     if let Err(remove_err) = fs.remove_file(from) {
-        let _ = fs.remove_file(to);
-        return Err(remove_err);
+        return Err(katalog_core::import::placement::move_incomplete(from, to, remove_err));
     }
     Ok(())
 }

@@ -70,8 +70,9 @@ impl FileRenameFs for StdFileRenameFs {
 /// `std::fs::rename` that never replaces an existing target: a name that is taken (also one that
 /// appeared after the caller's own check) fails with `AlreadyExists` and changes nothing.
 /// Linux: `renameat2(RENAME_NOREPLACE)`; macOS: `renamex_np(RENAME_EXCL)`; Windows:
-/// `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING`; all atomic. A file system without the flag
-/// (EINVAL/ENOTSUP/ENOSYS), a Windows path the call cannot take and every other platform use
+/// `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` (long paths get the extended-length prefix);
+/// all atomic. A file system without the flag (EINVAL/ENOTSUP/ENOSYS), a Windows path the call
+/// still cannot take and every other platform use
 /// [`rename_no_replace_fallback`].
 ///
 /// A case-only change (`foo` -> `Foo`) always takes two exclusive steps over a free intermediate
@@ -88,14 +89,19 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         match rename_excl_syscall(from, to) {
-            Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOTSUP | libc::ENOSYS)) => {}
+            // EINVAL is also what the kernel says for a folder moved into itself: when the
+            // fallback has no exclusive way either, that original error is the better answer.
+            Err(e) if e.raw_os_error() == Some(libc::EINVAL) => {
+                return rename_no_replace_fallback(from, to).map_err(|fallback| if fallback.kind() == io::ErrorKind::Unsupported { e } else { fallback });
+            }
+            Err(e) if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::ENOSYS)) => {}
             result => return result,
         }
     }
     #[cfg(windows)]
     {
-        // ERROR_PATH_NOT_FOUND / ERROR_FILENAME_EXCED_RANGE: a path beyond MAX_PATH, which the
-        // plain call cannot take (std adds the long-path prefix itself).
+        // ERROR_PATH_NOT_FOUND / ERROR_FILENAME_EXCED_RANGE: a path the call cannot take even
+        // with the extended-length prefix.
         match windows_move_no_replace(from, to) {
             Err(e) if matches!(e.raw_os_error(), Some(3 | 206)) => {}
             result => return result,
@@ -104,22 +110,42 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     rename_no_replace_fallback(from, to)
 }
 
+/// The NUL-terminated UTF-16 form of `path` for the wide Windows calls. A long absolute path gets
+/// the `\\?\` prefix (`\\?\UNC\` for a network path) so that it works beyond MAX_PATH; the path
+/// is made absolute first because the prefix switches off the OS's own normalisation (relative
+/// parts, forward slashes). Short paths stay as they are.
+#[cfg(windows)]
+fn extended_length_path(path: &Path) -> io::Result<Vec<u16>> {
+    use std::os::windows::ffi::OsStrExt;
+    // Below MAX_PATH (260) minus room for the 8.3 name a folder needs.
+    const LONG: usize = 240;
+    let starts = |wide: &[u16], prefix: &str| wide.iter().copied().take(prefix.len()).eq(prefix.encode_utf16());
+    let mut wide: Vec<u16> = std::path::absolute(path)?.as_os_str().encode_wide().collect();
+    if wide.contains(&0) {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
+    if wide.len() >= LONG && !starts(&wide, r"\\?\") && !starts(&wide, r"\\.\") {
+        let mut prefixed: Vec<u16> = Vec::with_capacity(wide.len() + 8);
+        if starts(&wide, r"\\") {
+            prefixed.extend(r"\\?\UNC\".encode_utf16());
+            prefixed.extend_from_slice(&wide[2..]);
+        } else {
+            prefixed.extend(r"\\?\".encode_utf16());
+            prefixed.extend_from_slice(&wide);
+        }
+        wide = prefixed;
+    }
+    wide.push(0);
+    Ok(wide)
+}
+
 #[cfg(windows)]
 fn windows_move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
-    use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     extern "system" {
         fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
     }
-    let wide = |p: &Path| -> io::Result<Vec<u16>> {
-        let mut w: Vec<u16> = p.as_os_str().encode_wide().collect();
-        if w.contains(&0) {
-            return Err(io::Error::from(io::ErrorKind::InvalidInput));
-        }
-        w.push(0);
-        Ok(w)
-    };
-    let (from, to) = (wide(from)?, wide(to)?);
+    let (from, to) = (extended_length_path(from)?, extended_length_path(to)?);
     // Flags 0: no MOVEFILE_REPLACE_EXISTING (a taken name fails with ERROR_ALREADY_EXISTS /
     // ERROR_FILE_EXISTS = `AlreadyExists`) and no MOVEFILE_COPY_ALLOWED (same volume only).
     // SAFETY: both pointers are valid NUL-terminated UTF-16 strings for the duration of the call.
@@ -144,31 +170,45 @@ fn rename_excl_syscall(from: &Path, to: &Path) -> io::Result<()> {
     if result == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
-/// The way without an atomic flag. A regular file is hard-linked to the new name (fails with
-/// `AlreadyExists` if the name is taken) and the old name removed afterwards; a failing removal
-/// takes the new name away again. Directories, symlinks and links the file system refuses
-/// (shortcut: no atomic primitive there) get a check followed by `std::fs::rename`; a name that
-/// appears in between is replaced on Linux/macOS (a file) or refused by the OS (a folder). Only
-/// file systems without the exclusive flag and Windows paths beyond MAX_PATH get here.
+/// The way without an atomic flag. It never calls the replacing `std::fs::rename`: a check
+/// followed by a rename leaves a window in which another program can create the target.
+/// - A regular file is hard-linked to the new name (fails with `AlreadyExists` if the name is
+///   taken) and the old name removed afterwards; if the file system has no hard links, the file
+///   is copied with `create_new` instead. A failing removal of the old name keeps the new one and
+///   reports an incomplete move ([`as_move_incomplete`]).
+/// - A symlink is linked the same way on Linux (`link` does not follow it there); elsewhere the
+///   behaviour of `link` on a symlink differs, so it is refused.
+/// - A folder has no exclusive primitive at all and is refused with `Unsupported`.
+///
+/// Only file systems without the exclusive flag, Windows paths the call cannot take and other
+/// platforms get here.
 pub fn rename_no_replace_fallback(from: &Path, to: &Path) -> io::Result<()> {
-    if std::fs::symlink_metadata(from).is_ok_and(|m| m.file_type().is_file()) {
-        match std::fs::hard_link(from, to) {
-            Ok(()) => {
-                if let Err(e) = std::fs::remove_file(from) {
-                    let _ = std::fs::remove_file(to);
-                    return Err(e);
-                }
-                return Ok(());
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(e),
-            Err(_) => {}
-        }
+    let file_type = std::fs::symlink_metadata(from)?.file_type();
+    crate::import::rename::race_point("before-fallback-step", to);
+    if file_type.is_file() {
+        return match std::fs::hard_link(from, to) {
+            Ok(()) => remove_source_after_link(from, to),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
+            Err(_) => crate::import::placement::move_file_by_copy(from, to),
+        };
     }
-    match std::fs::symlink_metadata(to) {
-        Ok(_) => Err(io::Error::new(io::ErrorKind::AlreadyExists, "rename target exists")),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => std::fs::rename(from, to),
-        Err(e) => Err(e),
+    if file_type.is_symlink() && cfg!(target_os = "linux") {
+        return match std::fs::hard_link(from, to) {
+            Ok(()) => remove_source_after_link(from, to),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
+            Err(e) => Err(io::Error::new(io::ErrorKind::Unsupported, format!("cannot rename a symbolic link without replacing: {e}"))),
+        };
     }
+    // Without an exclusive primitive a taken name would be replaced or refused by chance.
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "this file system cannot rename this entry without the risk of replacing another one",
+    ))
+}
+
+fn remove_source_after_link(from: &Path, to: &Path) -> io::Result<()> {
+    // The new name stays: removing it by name could delete an entry that took its place.
+    std::fs::remove_file(from).map_err(|e| crate::import::placement::move_incomplete(from, to, e))
 }
 
 pub fn normalized_lowercase(name: &str) -> String {
@@ -442,7 +482,10 @@ pub fn rename_file(
     rename_reversible(conn, fs, companion_fs, id, &old_path, &new_path, case_insensitive, &mut commit).map_err(|error| match error {
         // Created by someone else after the check above; reported like the early collision.
         RenameFlowError::Disk(e) if e.kind() == io::ErrorKind::AlreadyExists => ImportError::coded_with(ErrorCode::FileTargetExists, [new_path.display()]).into(),
-        RenameFlowError::Disk(e) => ImportError::from(e.to_string()).into(),
+        RenameFlowError::Disk(e) => match crate::import::placement::as_move_incomplete(&e) {
+            Some(incomplete) => ImportError::coded_with(ErrorCode::MoveIncomplete, [incomplete.from.display(), incomplete.to.display()]).into(),
+            None => ImportError::from(e.to_string()).into(),
+        },
         RenameFlowError::Companion(error) => error.into(),
         RenameFlowError::CompanionAndRollback { companion, text } => RenameFileError { error: text.into(), first: Some(companion) },
         RenameFlowError::Combined(text) | RenameFlowError::Commit(text) => ImportError::from(text).into(),
@@ -982,5 +1025,137 @@ mod tests {
                 assert_eq!(std::fs::metadata(&new).unwrap().nlink(), 2, "the alias still links the original");
             }
         }
+    }
+
+    /// Runs `body` with a hook that runs `act` at the n-th step of the fallback (after its last
+    /// check): the foreign program that takes the target name.
+    fn with_fallback_race(nth: usize, act: impl Fn(&Path) + 'static, body: impl FnOnce()) {
+        let _clear = ClearHook;
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        crate::import::rename::set_race_hook(Some(Box::new(move |stage, path| {
+            if stage == "before-fallback-step" {
+                calls.set(calls.get() + 1);
+                if calls.get() == nth {
+                    act(path);
+                }
+            }
+        })));
+        body();
+    }
+
+    /// A target that appears right before the fallback acts is never replaced, whatever the
+    /// source is; the source stays where it was.
+    #[test]
+    fn the_fallback_never_replaces_a_target_that_appears_meanwhile() {
+        for kind in ["file", "folder", "symlink"] {
+            for foreign in ["file", "empty folder"] {
+                let fx = Fx::new(&format!("fallback_race_{kind}_{}", foreign.replace(' ', "_")));
+                let old = fx.root.join("old");
+                match kind {
+                    "file" => std::fs::write(&old, b"model").unwrap(),
+                    "folder" => {
+                        std::fs::create_dir(&old).unwrap();
+                        std::fs::write(old.join("inside"), b"model").unwrap();
+                    }
+                    #[cfg(unix)]
+                    _ => std::os::unix::fs::symlink("elsewhere", &old).unwrap(),
+                    #[cfg(not(unix))]
+                    _ => continue,
+                }
+                let new = fx.root.join("new");
+                let as_folder = foreign == "empty folder";
+                with_fallback_race(1, move |path| {
+                    if as_folder {
+                        std::fs::create_dir(path).unwrap();
+                    } else {
+                        std::fs::write(path, b"someone else").unwrap();
+                    }
+                }, || {
+                    assert!(rename_no_replace_fallback(&old, &new).is_err(), "{kind} over {foreign}");
+                });
+                if as_folder {
+                    assert!(new.is_dir() && std::fs::read_dir(&new).unwrap().next().is_none(), "{kind} over {foreign}: the folder is untouched");
+                } else {
+                    assert_eq!(std::fs::read(&new).unwrap(), b"someone else", "{kind} over {foreign}");
+                }
+                assert!(std::fs::symlink_metadata(&old).is_ok(), "{kind} over {foreign}: the source stays");
+            }
+        }
+    }
+
+    #[test]
+    fn the_fallback_refuses_a_folder_instead_of_risking_a_replacement() {
+        let fx = Fx::new("fallback_folder");
+        let old = fx.root.join("old");
+        std::fs::create_dir(&old).unwrap();
+        let e = rename_no_replace_fallback(&old, &fx.root.join("new")).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(fx.names(), ["old"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_fallback_moves_a_symlink_without_following_it() {
+        let fx = Fx::new("fallback_symlink");
+        let (old, new) = (fx.root.join("old"), fx.root.join("new"));
+        std::os::unix::fs::symlink("target-of-the-link", &old).unwrap();
+        rename_no_replace_fallback(&old, &new).unwrap();
+        assert!(std::fs::symlink_metadata(&old).is_err());
+        assert_eq!(std::fs::read_link(&new).unwrap(), Path::new("target-of-the-link"));
+    }
+
+    /// The fallback as the rename step of a case-only change: a foreign entry that takes the new
+    /// name before step 2, or also the old name so that the rollback cannot put the file back, is
+    /// never replaced and the data stays reachable.
+    #[test]
+    fn intermediate_and_rollback_targets_are_not_replaced_by_the_fallback() {
+        for take_old_name_too in [false, true] {
+            let fx = Fx::new(&format!("fallback_intermediate_{take_old_name_too}"));
+            let (_, old) = fx.model("foo.3mf");
+            let new = fx.root.join("Foo.3mf");
+            let old_name = old.clone();
+            // Call 1 moves `foo.3mf` to the intermediate name, call 2 is the step onto `Foo.3mf`.
+            with_fallback_race(2, move |path| {
+                std::fs::write(path, b"someone else").unwrap();
+                if take_old_name_too {
+                    std::fs::write(&old_name, b"someone else").unwrap();
+                }
+            }, || {
+                assert!(rename_via_intermediate(&StdFileRenameFs, &old, &new, rename_no_replace_fallback).is_err());
+            });
+            assert_eq!(std::fs::read(&new).unwrap(), b"someone else", "the foreign new name stays");
+            if take_old_name_too {
+                assert_eq!(std::fs::read(&old).unwrap(), b"someone else", "the foreign old name stays");
+                let kept: Vec<_> = fx.names().into_iter().filter(|n| n.contains(".3mf-rename-tmp-")).collect();
+                assert_eq!(kept.len(), 1, "{:?}", fx.names());
+                assert_eq!(std::fs::read(fx.root.join(&kept[0])).unwrap(), b"model");
+            } else {
+                assert_eq!(std::fs::read(&old).unwrap(), b"model", "the file is put back");
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_source_removal_keeps_the_new_name_and_reports_an_incomplete_move() {
+        use std::os::unix::fs::PermissionsExt;
+        if unsafe { libc::geteuid() } == 0 {
+            return; // root ignores directory permissions
+        }
+        let fx = Fx::new("fallback_incomplete");
+        let src_dir = fx.root.join("src");
+        std::fs::create_dir(&src_dir).unwrap();
+        let old = src_dir.join("old.3mf");
+        std::fs::write(&old, b"model").unwrap();
+        let new = fx.root.join("new.3mf");
+        // A read-only folder forbids unlinking the source but not linking it.
+        std::fs::set_permissions(&src_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let result = rename_no_replace_fallback(&old, &new);
+        std::fs::set_permissions(&src_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let error = result.unwrap_err();
+        let incomplete = crate::import::placement::as_move_incomplete(&error).expect("reported as incomplete");
+        assert_eq!((incomplete.from.as_path(), incomplete.to.as_path()), (old.as_path(), new.as_path()));
+        assert_eq!(std::fs::read(&new).unwrap(), b"model");
+        assert_eq!(std::fs::read(&old).unwrap(), b"model");
     }
 }

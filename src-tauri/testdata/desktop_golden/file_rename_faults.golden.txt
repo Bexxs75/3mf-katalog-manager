@@ -63,8 +63,12 @@
   {
     "result": {
       "err": {
-        "expected": false,
-        "message": "injected RemoveFile #1 on <ROOT>/cat/rm.3mf"
+        "expected": true,
+        "message": "moveIncomplete",
+        "params": [
+          "<ROOT>/cat/rm.3mf",
+          "<ROOT>/cat/rm2.3mf"
+        ]
       }
     },
     "step": "source cannot be removed after the link"
@@ -77,8 +81,7 @@
         "SymlinkMetadata <ROOT>/cat/rm.3mf",
         "SymlinkMetadata <ROOT>/cat/rm.3mf",
         "HardLink <ROOT>/cat/rm.3mf -> <ROOT>/cat/rm2.3mf",
-        "RemoveFile <ROOT>/cat/rm.3mf",
-        "RemoveFile <ROOT>/cat/rm2.3mf"
+        "RemoveFile <ROOT>/cat/rm.3mf"
       ]
     },
     "step": "calls"
@@ -192,6 +195,7 @@
         "ok2.3mf",
         "race.3mf",
         "rm.3mf",
+        "rm2.3mf",
         "vol2.3mf"
       ]
     },
@@ -236,4 +240,5 @@ cat/meta.3mf (5 bytes)
 cat/ok2.3mf (5 bytes)
 cat/race.3mf (5 bytes)
 cat/rm.3mf (5 bytes)
+cat/rm2.3mf (5 bytes)
 cat/vol2.3mf (5 bytes)

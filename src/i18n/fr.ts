@@ -2356,6 +2356,7 @@ export const fr: Translations = {
   errTrashFileMissing: "Le fichier est absent de la corbeille. Choisis « Supprimer définitivement » pour retirer l’entrée.",
   errMoveTooManyFiles: "Trop de fichiers à la fois ({0}, au maximum {1}).",
   errFileTargetExists: "Le fichier de destination existe déjà : {0}",
+  errMoveIncomplete: "Le fichier a été copié, mais l'ancien n'a pas pu être supprimé. Les deux fichiers existent toujours : {0} et {1}",
   errModelPathInvalid: "Le chemin du modèle n’est pas valide.",
   errCompanionFolderUnverifiable: "Le dossier des fichiers associés ne peut pas être vérifié.",
   errCompanionFolderNotReal: "Le dossier des fichiers associés n’est pas un vrai dossier (lien ou fichier) et n’est pas utilisé.",

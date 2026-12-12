@@ -279,9 +279,9 @@ fn golden_file_move_faults() {
         mv(w, "other drive: link refused, copy and remove", &unsupported(FaultFs::new(), 1), id, Some(dst), &[]);
         let id = new(w, "f03.3mf", false);
         let fs = unsupported(FaultFs::new(), 1).fail(Op::RemoveFile, 1, PermissionDenied);
-        mv(w, "copy done, removing the source fails (copy removed)", &fs, id, Some(dst), &[]);
+        mv(w, "copy done, removing the source fails (copy kept)", &fs, id, Some(dst), &[]);
         let id = new(w, "f04.3mf", false);
-        mv(w, "link done, removing the source fails (link removed)", &FaultFs::new().fail(Op::RemoveFile, 1, PermissionDenied), id, Some(dst), &[]);
+        mv(w, "link done, removing the source fails (link kept)", &FaultFs::new().fail(Op::RemoveFile, 1, PermissionDenied), id, Some(dst), &[]);
         let id = new(w, "f05.3mf", false);
         mv(w, "link says the name exists", &FaultFs::new().fail(Op::HardLink, 1, AlreadyExists), id, Some(dst), &[]);
         let id = new(w, "f06.3mf", false);

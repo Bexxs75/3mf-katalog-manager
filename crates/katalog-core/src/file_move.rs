@@ -173,6 +173,9 @@ pub fn move_file(
         ));
     }
     if let Err(e) = fs.move_file(&old_path, &new_path) {
+        if let Some(incomplete) = crate::import::placement::as_move_incomplete(&e) {
+            return Err(MoveRefusal::new("error", CmdError::coded_with(ErrorCode::MoveIncomplete, [incomplete.from.display(), incomplete.to.display()])));
+        }
         let code = if e.kind() == io::ErrorKind::AlreadyExists { "name_exists" } else { "error" };
         return Err(MoveRefusal::new(code, e.to_string()));
     }

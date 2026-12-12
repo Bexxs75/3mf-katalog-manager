@@ -1,4 +1,39 @@
 use super::*;
+
+/// The move created the target but could not remove the source, so both exist. The target is
+/// deliberately left alone: removing it by name could delete a different file that took the
+/// name in the meantime, and a copy of the model that is still there beats a lost one.
+#[derive(Debug)]
+pub struct MoveIncomplete {
+    pub from: std::path::PathBuf,
+    pub to: std::path::PathBuf,
+    pub remove_error: std::io::Error,
+}
+
+impl std::fmt::Display for MoveIncomplete {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "move incomplete: both {} and {} exist, removing the source failed: {}",
+            self.from.display(),
+            self.to.display(),
+            self.remove_error
+        )
+    }
+}
+
+impl std::error::Error for MoveIncomplete {}
+
+/// The error for a move whose source could not be removed after the target was created.
+pub fn move_incomplete(from: &std::path::Path, to: &std::path::Path, remove_error: std::io::Error) -> std::io::Error {
+    std::io::Error::other(MoveIncomplete { from: from.to_path_buf(), to: to.to_path_buf(), remove_error })
+}
+
+/// The details of an error built by [`move_incomplete`], if it is one.
+pub fn as_move_incomplete(error: &std::io::Error) -> Option<&MoveIncomplete> {
+    error.get_ref()?.downcast_ref::<MoveIncomplete>()
+}
+
 /// Moves a file without ever overwriting an existing target. The moved file
 /// keeps the permissions and modification time of the source.
 ///
@@ -13,7 +48,9 @@ use super::*;
 /// If linking fails for any other reason (other drive, file system without
 /// hard links such as FAT/exFAT or a network share, missing rights on
 /// Windows), it falls back to `move_file_by_copy`. Not atomic as a whole:
-/// after a crash, source and target can briefly both exist.
+/// after a crash, source and target can briefly both exist. When the source cannot be removed
+/// afterwards, the target is kept and the error says the move is incomplete
+/// ([`as_move_incomplete`]).
 pub fn move_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     // A link to a symlink would link the symlink itself (on Linux) instead of
     // the file it points to, which is not what a copy-based move did before.
@@ -22,8 +59,7 @@ pub fn move_file(from: &std::path::Path, to: &std::path::Path) -> std::io::Resul
         match std::fs::hard_link(from, to) {
             Ok(()) => {
                 if let Err(remove_err) = std::fs::remove_file(from) {
-                    let _ = std::fs::remove_file(to);
-                    return Err(remove_err);
+                    return Err(move_incomplete(from, to, remove_err));
                 }
                 return Ok(());
             }
@@ -86,8 +122,7 @@ fn has_extended_acl(path: &std::path::Path) -> bool {
 pub fn move_file_by_copy(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     copy_file_new(from, to)?;
     if let Err(remove_err) = std::fs::remove_file(from) {
-        let _ = std::fs::remove_file(to);
-        return Err(remove_err);
+        return Err(move_incomplete(from, to, remove_err));
     }
     Ok(())
 }
@@ -410,7 +445,7 @@ mod move_tests {
     }
     #[cfg(unix)]
     #[test]
-    fn failed_source_removal_after_linking_removes_the_target_again() {
+    fn failed_source_removal_after_linking_keeps_the_target_and_reports_it() {
         use std::os::unix::fs::PermissionsExt;
         if unsafe { libc::geteuid() } == 0 {
             return; // root ignores directory permissions, the removal would succeed
@@ -425,8 +460,10 @@ mod move_tests {
         std::fs::set_permissions(&src_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
         let result = move_file(&from, &to);
         std::fs::set_permissions(&src_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(result.is_err());
-        assert!(!to.exists(), "target must be removed when the source cannot be deleted");
+        let error = result.unwrap_err();
+        let incomplete = as_move_incomplete(&error).expect("an incomplete move is reported as such");
+        assert_eq!((incomplete.from.as_path(), incomplete.to.as_path()), (from.as_path(), to.as_path()));
+        assert_eq!(std::fs::read(&to).unwrap(), b"keep me", "the target is never removed by name");
         assert_eq!(std::fs::read(&from).unwrap(), b"keep me");
         std::fs::remove_dir_all(dir).unwrap();
     }
