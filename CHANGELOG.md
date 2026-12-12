@@ -9,6 +9,17 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ## [Unreleased]
 
+### Added
+- Catalog safety copy when you install a new version by hand: the first start of a newer version than the one started last (setup program, MSI, replaced AppImage, DMG) copies the catalog database to `update-backups` before the catalog is migrated, with the same name (`Katalog-Sicherung_<date>_vor-Update_<from>_auf_<to>.db`) and the same retention as the copy of the in-app update. No second copy is made when the in-app update already made one for that version pair; a fresh installation, the same version and an older version get none. A failed copy is only logged and never blocks the start.
+
+### Changed
+- Web: printer previews of open print jobs are only requested by sessions that may change the catalog; read-only sessions show the placeholder instead.
+- Web: Druckervorschaubilder offener Druckaufträge werden nur noch von Sitzungen angefordert, die den Katalog ändern dürfen; lesende Sitzungen zeigen den Platzhalter.
+
+### Fixed
+- Renaming and moving files and folders is more robust when another program changes the same folder at the same time: an entry that appears under the new name in that moment is never replaced or removed, and if the old file cannot be removed after the copy was made, both files are kept and the message says so.
+- Windows: renaming and moving also work atomically for very long paths.
+
 ## [0.20.0] - 2026-12-08
 
 ### Added
@@ -1037,6 +1048,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Ve
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
 
 ## [Unreleased]
+
+### Hinzugefügt
+- Sicherung des Katalogs beim Installieren einer neuen Version von Hand: Der erste Start einer neueren Version als der zuletzt gestarteten (Setup-Programm, MSI, ersetzte AppImage, DMG) kopiert die Katalog-Datenbank nach `update-backups`, bevor der Katalog migriert wird, mit demselben Namen (`Katalog-Sicherung_<Datum>_vor-Update_<von>_auf_<nach>.db`) und derselben Aufbewahrung wie die Kopie des Updates aus der App. Hat das Update aus der App für dieses Versionspaar schon eine Kopie angelegt, entsteht keine zweite; bei einer frischen Installation, derselben und einer älteren Version gibt es keine. Eine fehlgeschlagene Kopie wird nur protokolliert und verhindert den Start nicht.
+
+### Behoben
+- Das Umbenennen und Verschieben von Dateien und Ordnern ist robuster, wenn ein anderes Programm gleichzeitig denselben Ordner verändert: Ein Eintrag, der in diesem Moment unter dem neuen Namen entsteht, wird nie ersetzt oder entfernt, und lässt sich die alte Datei nach dem Kopieren nicht entfernen, bleiben beide Dateien erhalten und die Meldung sagt das.
+- Windows: Umbenennen und Verschieben funktionieren auch bei sehr langen Pfaden atomar.
 
 ## [0.20.0] - 2026-12-08
 
