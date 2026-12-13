@@ -88,14 +88,70 @@ async function settingsItemAppears(id: string, timeout = 10000) {
 // switch back to the main window when the settings are closed.
 let mainHandle: string | undefined;
 
+/** The driver reports a window that vanished (e.g. the settings window closing itself) as "no such window". */
+function isNoSuchWindow(error: unknown): boolean {
+  return /no such window/i.test(error instanceof Error ? `${error.name} ${error.message}` : String(error));
+}
+
+/** Handle list, or [] while the driver momentarily has no window to ask. */
+async function handlesOrEmpty(): Promise<string[]> {
+  try { return await browser.getWindowHandles(); } catch { return []; }
+}
+
 async function settingsWindowHandle(): Promise<string | undefined> {
-  const handles = await browser.getWindowHandles();
+  const handles = await handlesOrEmpty();
   return handles.find(handle => handle !== mainHandle);
+}
+
+/** Handle list, current handle and titles to the log, so the next CI run shows what the driver saw. */
+async function logWindowState(context: string, error?: unknown) {
+  const handles = await handlesOrEmpty();
+  let current = '(unreadable)';
+  try { current = await browser.getWindowHandle(); } catch { /* no current window */ }
+  const titles: string[] = [];
+  for (const handle of handles) {
+    try { await browser.switchToWindow(handle); titles.push(`${handle}="${await browser.getTitle()}"`); } catch { titles.push(`${handle}=(unreadable)`); }
+  }
+  try { if (current !== '(unreadable)' && handles.includes(current)) await browser.switchToWindow(current); } catch { /* ignore */ }
+  console.log(`[e2e settings] ${new Date().toISOString()} ${context}: handles=[${handles.join(', ')}] main=${mainHandle ?? '-'} current=${current} titles=[${titles.join('; ')}]${error ? ` error=${error instanceof Error ? error.message : String(error)}` : ''}`);
+}
+
+/**
+ * Brings the driver back to the main window, whatever state the settings window is in. The handle list may be empty
+ * or stale for a moment after a window closed, so wait (bounded) until the main window shows up in it.
+ * Without a known main window, the first window the driver can see becomes it.
+ */
+export async function ensureMainWindow() {
+  let lastError: unknown;
+  try {
+    await browser.waitUntil(async () => {
+      const handles = await handlesOrEmpty();
+      if (mainHandle === undefined) {
+        let current: string | undefined;
+        try { current = await browser.getWindowHandle(); } catch { current = handles[0]; }
+        if (current === undefined) return false;
+        mainHandle = current;
+      }
+      if (!handles.includes(mainHandle)) return false;
+      try { await browser.switchToWindow(mainHandle); return true; } catch (error) { lastError = error; return false; }
+    }, { timeout: 15000, interval: 250 });
+  } catch {
+    await logWindowState('ensureMainWindow failed', lastError);
+    throw new Error(`the main window ${mainHandle ?? '(unknown)'} is gone; no window to return to`);
+  }
 }
 
 /** True while the driver is in the settings window (not in the main window). */
 async function inSettingsWindow(): Promise<boolean> {
-  return mainHandle !== undefined && (await browser.getWindowHandle()) !== mainHandle;
+  if (mainHandle === undefined) return false;
+  try {
+    return (await browser.getWindowHandle()) !== mainHandle;
+  } catch (error) {
+    if (!isNoSuchWindow(error)) throw error;
+    // The window we were in is gone: that is the main window only if it is still listed; recover onto it.
+    await ensureMainWindow();
+    return false;
+  }
 }
 
 /**
@@ -111,13 +167,9 @@ async function waitUntilShown() {
   }, { timeout: 15000, interval: 200, timeoutMsg: 'the settings window was never shown' });
 }
 
-/**
- * Opens the settings and optionally selects a section: a group name (its first section) or `{ section }` for an exact
- * section id such as `help`. Afterwards the driver is in the window that shows them.
- */
-export async function openSettings(target?: keyof typeof SETTINGS_GROUP_FIRST | { section: string }) {
+async function openSettingsOnce(target?: keyof typeof SETTINGS_GROUP_FIRST | { section: string }) {
   // The handle of the main window is the one we are in when nothing of the settings is open yet.
-  if (mainHandle === undefined || !(await browser.getWindowHandles()).includes(mainHandle)) mainHandle = await browser.getWindowHandle();
+  if (mainHandle === undefined || !(await handlesOrEmpty()).includes(mainHandle)) mainHandle = await browser.getWindowHandle();
   const probe = typeof target === 'object' ? target.section : SETTINGS_GROUP_FIRST[target ?? 'Allgemein'];
   // A click right after startup is sometimes swallowed while the app still settles (slow CI runners):
   // open again when nothing appeared, never click while it is already open (that would close the overlay).
@@ -131,23 +183,59 @@ export async function openSettings(target?: keyof typeof SETTINGS_GROUP_FIRST | 
       if (handle) await browser.switchToWindow(handle);
       await settingsItemAppears(probe, 6000);
       break;
-    } catch { /* try the click again */ }
+    } catch (error) {
+      await logWindowState(`openSettings attempt ${attempt + 1} did not show "${probe}"`, error);
+      /* try the click again */
+    }
   }
   if (await inSettingsWindow()) await waitUntilShown();
   if (target) await click(await settingsItemAppears(probe));
 }
 
+/**
+ * Opens the settings and optionally selects a section: a group name (its first section) or `{ section }` for an exact
+ * section id such as `help`. Afterwards the driver is in the window that shows them. If the window vanishes
+ * underneath the driver ("no such window"), the driver returns to the main window and the opening is repeated once.
+ */
+export async function openSettings(target?: keyof typeof SETTINGS_GROUP_FIRST | { section: string }) {
+  try {
+    await openSettingsOnce(target);
+  } catch (error) {
+    if (!isNoSuchWindow(error)) { await logWindowState('openSettings failed', error); throw error; }
+    await logWindowState('openSettings lost its window, retrying once', error);
+    await ensureMainWindow();
+    try {
+      await openSettingsOnce(target);
+    } catch (retryError) {
+      await logWindowState('openSettings failed after retry', retryError);
+      throw retryError;
+    }
+  }
+}
+
 export async function closeSettings() {
   if (await inSettingsWindow()) {
-    // The native window ends with "Fertig"; after a changed size it first asks about it: Escape leaves everything as it is.
-    await click(await $('button=Fertig'));
-    await browser.waitUntil(async () => {
-      const handles = await browser.getWindowHandles();
-      if (handles.length < 2) return true;
-      try { if (await $('[role="alertdialog"]').isExisting()) await browser.keys(['Escape']); } catch { /* the window just went */ }
-      return false;
-    }, { timeout: 15000, interval: 300, timeoutMsg: 'the settings window did not close' });
-    await browser.switchToWindow(mainHandle!);
+    const settingsHandle = await browser.getWindowHandle().catch(() => undefined);
+    try {
+      // The native window ends with "Fertig"; after a changed size it first asks about it: Escape leaves everything as it is.
+      // The window closes on the press, so the driver may no longer find it when it releases the button ("no such window"
+      // on the actions call); that is the expected end here. Any other error stays an error.
+      try {
+        await click(await $('button=Fertig'));
+      } catch (error) {
+        if (!isNoSuchWindow(error)) throw error;
+      }
+      await browser.waitUntil(async () => {
+        const handles = await handlesOrEmpty();
+        if (settingsHandle ? !handles.includes(settingsHandle) : handles.length < 2) return true;
+        try { if (await $('[role="alertdialog"]').isExisting()) await browser.keys(['Escape']); } catch { /* the window just went */ }
+        return false;
+      }, { timeout: 15000, interval: 300, timeoutMsg: 'the settings window did not close' });
+    } catch (error) {
+      await logWindowState('closeSettings failed', error);
+      throw error;
+    }
+    await ensureMainWindow();
     return;
   }
   const close = await $('[aria-label="Einstellungen schließen"]');

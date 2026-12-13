@@ -1,4 +1,4 @@
-import { cardByName, closeSettings, openCatalog, openSettings, railTo, setViewport, T, waitForPlateViewer, railToAndWait } from '../lib/app.js';
+import { cardByName, closeSettings, ensureMainWindow, openCatalog, openSettings, railTo, setViewport, T, waitForPlateViewer, railToAndWait } from '../lib/app.js';
 import { expectNoProblems, runAudit } from '../lib/audit.js';
 import { byText, click, waitForText } from '../lib/ui.js';
 
@@ -37,6 +37,9 @@ const views: View[] = [
 
 describe('7 Layout-Audit', () => {
   before(async () => { await openCatalog(1280); });
+  // A settings window that vanished must not take every following case down with it.
+  beforeEach(async () => { await ensureMainWindow(); });
+  afterEach(async () => { await ensureMainWindow(); });
 
   // Proves the audit can fail: without this, "all green" could also mean "checks never match anything".
   it('self-check: reports a deliberately truncated label and a header overflow', async () => {
