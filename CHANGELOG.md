@@ -7,7 +7,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), versio
 
 Versioned retroactively on 2026-09-12: the project ran entirely under the scaffold version number `0.1.0` until then, without marked milestones. The following version boundaries were drawn afterward based on development days and natural feature completions (each at a documentation commit); none of them was actually tagged or released live at the time.
 
-## [Unreleased]
+## [0.20.1] - 2026-12-13
 
 ### Added
 - Catalog safety copy when you install a new version by hand: the first start of a newer version than the one started last (setup program, MSI, replaced AppImage, DMG) copies the catalog database to `update-backups` before the catalog is migrated, with the same name (`Katalog-Sicherung_<date>_vor-Update_<from>_auf_<to>.db`) and the same retention as the copy of the in-app update. No second copy is made when the in-app update already made one for that version pair; a fresh installation, the same version and an older version get none. A failed copy is only logged and never blocks the start.
@@ -1047,7 +1047,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Ve
 
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
 
-## [Unreleased]
+## [0.20.1] - 2026-12-13
 
 ### Hinzugefügt
 - Sicherung des Katalogs beim Installieren einer neuen Version von Hand: Der erste Start einer neueren Version als der zuletzt gestarteten (Setup-Programm, MSI, ersetzte AppImage, DMG) kopiert die Katalog-Datenbank nach `update-backups`, bevor der Katalog migriert wird, mit demselben Namen (`Katalog-Sicherung_<Datum>_vor-Update_<von>_auf_<nach>.db`) und derselben Aufbewahrung wie die Kopie des Updates aus der App. Hat das Update aus der App für dieses Versionspaar schon eine Kopie angelegt, entsteht keine zweite; bei einer frischen Installation, derselben und einer älteren Version gibt es keine. Eine fehlgeschlagene Kopie wird nur protokolliert und verhindert den Start nicht.

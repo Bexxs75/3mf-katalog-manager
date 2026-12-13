@@ -5,6 +5,59 @@ export const currentVersion = version;
 export interface ReleaseGroups { new: string[]; improved: string[]; fixed: string[] }
 export interface ReleaseNote { date: string; notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups } }
 export const releaseNotes: Record<string, ReleaseNote> = {
+  "0.20.1": {
+    "date": "2026-12-13",
+    "notes": {
+      "en": {
+        "new": [
+          "Safety copy of the catalog when you install a new version by hand: the first start of a newer version copies the catalog database to the update-backups folder before it is migrated, as the update from the app does."
+        ],
+        "improved": [
+          "Web: printer previews of open print jobs are only requested by sessions that may change the catalog; read-only sessions show the placeholder."
+        ],
+        "fixed": [
+          "Renaming and moving files and folders is safer when another program changes the same folder at the same time: an entry that appears under the new name in that moment is never replaced or removed, and if the old file cannot be removed after copying, both files stay and the message says so.",
+          "Windows: renaming and moving also work for very long paths."
+        ]
+      },
+      "de": {
+        "new": [
+          "Sicherung des Katalogs beim Installieren einer neuen Version von Hand: Der erste Start einer neueren Version kopiert die Katalog-Datenbank vor der Migration in den Ordner update-backups, wie das Update aus der App."
+        ],
+        "improved": [
+          "Web: Druckervorschaubilder offener Druckaufträge werden nur noch von Sitzungen angefordert, die den Katalog ändern dürfen; lesende Sitzungen zeigen den Platzhalter."
+        ],
+        "fixed": [
+          "Das Umbenennen und Verschieben von Dateien und Ordnern ist sicherer, wenn ein anderes Programm gleichzeitig denselben Ordner verändert: Ein Eintrag, der in diesem Moment unter dem neuen Namen entsteht, wird nie ersetzt oder entfernt, und lässt sich die alte Datei nach dem Kopieren nicht entfernen, bleiben beide Dateien erhalten und die Meldung sagt das.",
+          "Windows: Umbenennen und Verschieben funktionieren auch bei sehr langen Pfaden."
+        ]
+      },
+      "es": {
+        "new": [
+          "Copia de seguridad del catálogo al instalar una versión nueva a mano: el primer inicio de una versión más reciente copia la base de datos del catálogo a la carpeta update-backups antes de migrarla, como la actualización desde la aplicación."
+        ],
+        "improved": [
+          "Web: las vistas previas de la impresora de los trabajos de impresión abiertos solo las piden las sesiones que pueden cambiar el catálogo; las sesiones de solo lectura muestran el marcador."
+        ],
+        "fixed": [
+          "Cambiar el nombre y mover archivos y carpetas es más seguro cuando otro programa modifica la misma carpeta a la vez: una entrada que aparece con el nombre nuevo en ese instante nunca se reemplaza ni se elimina, y si el archivo antiguo no se puede eliminar tras copiarlo, se conservan ambos archivos y el mensaje lo indica.",
+          "Windows: cambiar el nombre y mover también funcionan con rutas muy largas."
+        ]
+      },
+      "fr": {
+        "new": [
+          "Copie de sécurité du catalogue lors de l'installation manuelle d'une nouvelle version : le premier démarrage d'une version plus récente copie la base de données du catalogue dans le dossier update-backups avant la migration, comme la mise à jour depuis l'application."
+        ],
+        "improved": [
+          "Web : les aperçus d'imprimante des travaux d'impression ouverts ne sont demandés que par les sessions autorisées à modifier le catalogue ; les sessions en lecture seule affichent l'espace réservé."
+        ],
+        "fixed": [
+          "Renommer et déplacer des fichiers et des dossiers est plus sûr lorsqu'un autre programme modifie le même dossier en même temps : une entrée qui apparaît sous le nouveau nom à ce moment n'est jamais remplacée ni supprimée, et si l'ancien fichier ne peut pas être supprimé après la copie, les deux fichiers sont conservés et le message l'indique.",
+          "Windows : renommer et déplacer fonctionnent aussi avec des chemins très longs."
+        ]
+      }
+    }
+  },
   "0.20.0": {
     "date": "2026-12-08",
     "notes": {

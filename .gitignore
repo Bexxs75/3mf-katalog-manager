@@ -48,3 +48,6 @@ graphify-out/
 e2e/out/
 
 dist-web/
+
+# Scratch directory some tests write into
+.target/
