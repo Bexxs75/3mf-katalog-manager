@@ -13,7 +13,8 @@
   "units": [
    "anycubic_ace"
   ],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Anycubic",
@@ -29,7 +30,8 @@
   "units": [
    "anycubic_ace"
   ],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Anycubic",
@@ -45,7 +47,8 @@
   "units": [
    "anycubic_ace"
   ],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Anycubic",
@@ -59,7 +62,8 @@
   "source": "https://store.anycubic.com/products/kobra-s1-max-combo",
   "note": "Fully-Enclosed CoreXY, 65 °C Kammerheizung; Düsen 0.4/0.6 Std., 0.25/0.8 optional",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Anycubic",
@@ -73,7 +77,8 @@
   "source": "https://store.anycubic.com/products/kobra-x-combo-3d-printer",
   "note": "NEU; Düse 0.4 gehärtet (0.25/0.6/0.8 optional)",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Anycubic",
@@ -87,7 +92,8 @@
   "source": "https://store.anycubic.com/products/photon-mono-4-ultra",
   "note": "bestätigt",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Anycubic",
@@ -101,7 +107,8 @@
   "source": "https://store.anycubic.com/products/photon-mono-m7",
   "note": "NEU",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Anycubic",
@@ -115,7 +122,8 @@
   "source": "https://store.anycubic.com/products/photon-mono-m7-max",
   "note": "bestätigt; Pixelwert 46x46 auf Seite, Zuordnung unsicher",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Anycubic",
@@ -129,7 +137,8 @@
   "source": "https://store.anycubic.com/products/anycubic-photon-mono-m7-pro",
   "note": "bestätigt",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Anycubic",
@@ -143,7 +152,8 @@
   "source": "https://store.anycubic.com/products/photon-p1-resin-3d-printer",
   "note": "NEU; 13312x5120",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Anycubic",
@@ -157,7 +167,8 @@
   "source": "https://store.anycubic.com/products/photon-p1-max-best-large-resin-3d-printer",
   "note": "NEU; 12K 14-Zoll",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Bambu Lab",
@@ -168,10 +179,11 @@
   "bedYMm": 256,
   "bedZMm": 256,
   "bedShape": "rect",
-  "source": "https://bambulab.com/en/a1/tech-specs",
+  "source": "https://eu.store.bambulab.com/products/a1",
   "note": null,
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -182,10 +194,11 @@
   "bedYMm": 180,
   "bedZMm": 180,
   "bedShape": "rect",
-  "source": "https://bambulab.com/en/a1-mini/tech-specs",
+  "source": "https://eu.store.bambulab.com/products/a1-mini",
   "note": null,
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -196,10 +209,11 @@
   "bedYMm": 320,
   "bedZMm": 325,
   "bedShape": "rect",
-  "source": "https://bambulab.com/en-us/a2l/specs",
+  "source": "https://eu.store.bambulab.com/products/a2l",
   "note": null,
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -208,12 +222,13 @@
   "category": "filament",
   "bedXMm": 330,
   "bedYMm": 320,
-  "bedZMm": 320,
+  "bedZMm": 325,
   "bedShape": "rect",
-  "source": "https://bambulab.com/en-us/h2c/specs",
-  "note": null,
+  "source": "https://eu.store.bambulab.com/products/h2c",
+  "note": "Gesamtvolumen beider Düsen; Einzeldüse links 325x320x320, rechts 305x320x325",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -222,26 +237,13 @@
   "category": "filament",
   "bedXMm": 350,
   "bedYMm": 320,
-  "bedZMm": 320,
-  "bedShape": "rect",
-  "source": "https://bambulab.com/en/h2d/tech-specs",
-  "note": null,
-  "units": [],
-  "imageId": null
- },
- {
-  "manufacturer": "Bambu Lab",
-  "model": "H2D Pro",
-  "kind": "filament",
-  "category": "filament",
-  "bedXMm": 350,
-  "bedYMm": 320,
   "bedZMm": 325,
   "bedShape": "rect",
-  "source": "https://en.wikipedia.org/wiki/Bambu_Lab",
-  "note": null,
+  "source": "https://eu.store.bambulab.com/products/h2d",
+  "note": "Gesamtvolumen beider Düsen; Einzeldüse 325x320x325",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -252,10 +254,11 @@
   "bedYMm": 320,
   "bedZMm": 340,
   "bedShape": "rect",
-  "source": "https://bambulab.com/en/h2s/tech-specs",
+  "source": "https://eu.store.bambulab.com/products/h2s",
   "note": null,
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -266,12 +269,13 @@
   "bedYMm": 320,
   "bedZMm": 325,
   "bedShape": "rect",
-  "source": "https://bambulab.com/en-us/h3c/specs",
+  "source": "https://eu.store.bambulab.com/products/h3c",
   "note": null,
   "units": [
    "bambu_ams_3h"
   ],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -282,10 +286,11 @@
   "bedYMm": 256,
   "bedZMm": 256,
   "bedShape": "rect",
-  "source": "https://www.matterhackers.com/about/the-ultimate-bambu-lab-ams-guide",
-  "note": null,
+  "source": "https://eu.store.bambulab.com/products/p1s",
+  "note": "Bauraum laut Parametervergleich P1P/P1S auf der P1S-Seite",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -296,10 +301,11 @@
   "bedYMm": 256,
   "bedZMm": 256,
   "bedShape": "rect",
-  "source": "https://bambulab.com/en/p1",
+  "source": "https://eu.store.bambulab.com/products/p1s",
   "note": null,
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -310,10 +316,11 @@
   "bedYMm": 256,
   "bedZMm": 256,
   "bedShape": "rect",
-  "source": "https://bambulab.com/en-us/p2s/specs",
+  "source": "https://eu.store.bambulab.com/products/p2s",
   "note": null,
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -324,12 +331,28 @@
   "bedYMm": 256,
   "bedZMm": 260,
   "bedShape": "rect",
-  "source": "https://bambulab.com/en-us/p3c/specs",
+  "source": "https://eu.store.bambulab.com/products/p3c",
   "note": null,
   "units": [
    "bambu_ams_3p"
   ],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
+ },
+ {
+  "manufacturer": "Bambu Lab",
+  "model": "X2D",
+  "kind": "filament",
+  "category": "filament",
+  "bedXMm": 256,
+  "bedYMm": 256,
+  "bedZMm": 260,
+  "bedShape": "rect",
+  "source": "https://eu.store.bambulab.com/products/x2d",
+  "note": "Gesamtvolumen beider Düsen; Dualdüsen-Druck 235,5x256x256",
+  "units": [],
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Bambu Lab",
@@ -343,7 +366,8 @@
   "source": "https://bambulab.com/en/x1",
   "note": null,
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Bambu Lab",
@@ -357,7 +381,8 @@
   "source": "https://bambulab.com/en/x1",
   "note": null,
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Bambu Lab",
@@ -371,21 +396,8 @@
   "source": "https://wiki.polymaker.com/the-basics/3d-printers/popular-printers/bambu-lab",
   "note": null,
   "units": [],
-  "imageId": null
- },
- {
-  "manufacturer": "Bambu Lab",
-  "model": "X2D",
-  "kind": "filament",
-  "category": "filament",
-  "bedXMm": 256,
-  "bedYMm": 256,
-  "bedZMm": 260,
-  "bedShape": "rect",
-  "source": "https://bambulab.com/en-us/x2d/specs",
-  "note": null,
-  "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -399,7 +411,8 @@
   "source": "https://www.creality.com/products/creality-ender-5-max",
   "note": "Seite: \"400 mm cubed\"",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -413,7 +426,8 @@
   "source": "https://www.creality.com/products/halot-mage-3d-printer",
   "note": "8K, 10.3\" LCD",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -427,7 +441,8 @@
   "source": "https://www.creality.com/products/halot-mage-pro-3d-printer",
   "note": "8K 7680x4320",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -441,7 +456,8 @@
   "source": "https://www.creality.com/products/creality-halot-mage-s",
   "note": "13320x5120 px; 10.1\" LCD",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -455,7 +471,8 @@
   "source": "https://www.creality.com/products/halot-x1",
   "note": "16K 15120x6230",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -469,7 +486,8 @@
   "source": "https://www.creality.com/products/halot-x1-max",
   "note": "Pixelgröße aus Vergleichstabelle, Spaltenzuordnung abgeleitet",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -483,7 +501,8 @@
   "source": "https://www.creality.com/products/halot-x1-neo",
   "note": "9K 8520x4320",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -499,7 +518,8 @@
   "units": [
    "creality_cfs"
   ],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -515,7 +535,8 @@
   "units": [
    "creality_cfs"
   ],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -531,7 +552,8 @@
   "units": [
    "creality_cfs"
   ],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -545,7 +567,8 @@
   "source": "https://www.creality.com/products/k2-se",
   "note": "Seitentitel: \"Open-frame Multicolor\"",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -559,7 +582,8 @@
   "source": "https://www.creality.com/products/k3",
   "note": "Seite ohne lesbare Spezifikation",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -575,7 +599,8 @@
   "units": [
    "creality_cfs"
   ],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Creality",
@@ -589,7 +614,8 @@
   "source": "https://www.creality.com/products/sparkx-i8",
   "note": "Wert aus erstem Treffer \"Build Volume\" der i8-Seite",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -603,7 +629,8 @@
   "source": "https://us.elegoo.com/products/centauri-2",
   "note": "NEU: fehlte in Datei; 350 °C, Düse 0.4, 1.75 mm; Gehäuse-Aussage auf Seite nicht eindeutig gelesen",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -617,7 +644,8 @@
   "source": "https://us.elegoo.com/products/centauri-carbon-2",
   "note": "Seite: Enclosed Chamber, 0.4 mm, 1.75 mm; Combo mit CANVAS; Pre-Order-Hinweis Versand 20.12.2026",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -631,7 +659,8 @@
   "source": "https://us.elegoo.com/products/elegoo-jupiter-2",
   "note": "NEU (Auto Resin System); Seite zeigt zweite Variante 278x156x300",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -645,7 +674,8 @@
   "source": "https://us.elegoo.com/products/jupiter-se",
   "note": "NEU/Abweichung: Jupiter (302x162x300) und SE getrennt",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -659,7 +689,8 @@
   "source": "https://us.elegoo.com/products/elegoo-mars-4-ultra-msla-resin-3d-printer-with-9k-mono-lcd",
   "note": "NEU; 8520x4320",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -673,7 +704,8 @@
   "source": "https://us.elegoo.com/products/mars-5-4k-6-6inch-monochrome-lcd-resin-3d-printer",
   "note": "XY 35 um (4098x2560), COB 405 nm",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -687,7 +719,8 @@
   "source": "https://us.elegoo.com/products/mars-5-ultra-9k-7inch-monochrome-lcd-resin-3d-printer",
   "note": "Bauraum bestätigt; Auflösung auf Seite nicht gefunden (vorher 18)",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -701,7 +734,8 @@
   "source": "https://us.elegoo.com/products/elegoo-neptune-3-pro-fdm-3d-printer-225x225x280mm",
   "note": "Baujahr nicht auf Seite; Bauraum bestätigt",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -715,7 +749,8 @@
   "source": "https://us.elegoo.com/products/neptune-4-max-fdm-3d-printer",
   "note": "Bauraum bestätigt",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -729,7 +764,8 @@
   "source": "https://us.elegoo.com/products/neptune-4-plus-fdm-3d-printer",
   "note": "Bauraum bestätigt; Düse 0.4 gelesen",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -743,7 +779,8 @@
   "source": "https://us.elegoo.com/products/elegoo-neptune-4-pro-fdm-3d-printer",
   "note": "Bauraum bestätigt",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -757,7 +794,8 @@
   "source": "https://us.elegoo.com/products/orangestorm-giga",
   "note": "NEU: Standarddüse 0.6 (optional 0.4/0.8/1.0); Quad-Printhead-Upgrade optional; Gehäuse nicht gelesen",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -771,7 +809,8 @@
   "source": "https://us.elegoo.com/products/saturn-4-12k-10inch-monochrome-lcd-resin-3d-printer",
   "note": "ABWEICHUNG: Bauraum 196x122x210 -> 218.88x122.88x220; 11520x5120",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -785,7 +824,8 @@
   "source": "https://us.elegoo.com/products/saturn-4-ultra-12k-10inch-monochrome-lcd-resin-3d-printer",
   "note": "bestätigt",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Elegoo",
@@ -799,7 +839,8 @@
   "source": "https://us.elegoo.com/products/saturn-4-ultra-16k-10inch-monochrome-lcd-resin-3d-printer",
   "note": "Bauraum bestätigt, Auflösung NEU 14x19 (15120x6230)",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Prusa Research",
@@ -813,21 +854,8 @@
   "source": "https://www.prusa3d.com/product/prusa-core-one-l/",
   "note": "Seite zeigt zwei Spalten: 300x300x330 (L+) und 250x220x270 (CORE One+)",
   "units": [],
-  "imageId": null
- },
- {
-  "manufacturer": "Prusa Research",
-  "model": "CORE One XL+",
-  "kind": "filament",
-  "category": "filament",
-  "bedXMm": null,
-  "bedYMm": null,
-  "bedZMm": null,
-  "bedShape": "rect",
-  "source": "https://www.prusa3d.com/",
-  "note": "Auf prusa3d.com kein Produkt \"CORE One XL+\" gefunden",
-  "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Prusa Research",
@@ -839,9 +867,10 @@
   "bedZMm": 270,
   "bedShape": null,
   "source": "https://www.prusa3d.com/product/prusa-core-one/",
-  "note": "Düse Prusa Nozzle brass CHT 0.4; max. Kammer 55 C; max. Düse 290 C",
+  "note": "Kammer bis 55 C; MMU3 oder INDX als Mehrfarb-Option",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Prusa Research",
@@ -853,9 +882,10 @@
   "bedZMm": 270,
   "bedShape": null,
   "source": "https://www.prusa3d.com/product/prusa-core-one-gen-2-indx-8-tool/",
-  "note": "Bis zu 8 Werkzeuge, Upgrade von 4 auf 8 moeglich; Kammer 55 C",
+  "note": "Bis zu 8 Werkzeuge; Kammer bis 55 C",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Prusa Research",
@@ -867,9 +897,10 @@
   "bedZMm": 180,
   "bedShape": "rect",
   "source": "https://www.prusa3d.com/product/original-prusa-mini-semi-assembled-3d-printer-9/",
-  "note": "Düse \"0.4 mm default\"; Seite zeigt Enclosure-Bundle, geschlossen nicht eindeutig",
+  "note": "Düse 0.4 mm Standard",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Prusa Research",
@@ -881,11 +912,12 @@
   "bedZMm": 220,
   "bedShape": "rect",
   "source": "https://www.prusa3d.com/product/original-prusa-mk4s-3d-printer-kit/",
-  "note": "Nur Bauraum gelesen; Düse/Einheiten nicht auf Seite gelesen (Altwert baujahr 2024, MMU3 ungeprüft)",
+  "note": "Düse High-flow 0.4 mm; MMU3 optional (bis 5 Materialien)",
   "units": [
    "prusa_mmu3"
   ],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Prusa Research",
@@ -897,13 +929,14 @@
   "bedZMm": 150,
   "bedShape": null,
   "source": "https://www.prusa3d.com/product/original-prusa-sl1s-speed-3d-printer/",
-  "note": "Mono-LCD 5,96\" 2560x1620; Schichthöhe 0,025-0,1 mm; XY-µm nicht auf Seite",
+  "note": "Mono-LCD 5,96\" 2560x1620",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Prusa Research",
-  "model": "XL+ (Single-Tool, bis 5 Werkzeugköpfe)",
+  "model": "XL+",
   "kind": "filament",
   "category": "filament",
   "bedXMm": 360,
@@ -911,9 +944,10 @@
   "bedZMm": 360,
   "bedShape": null,
   "source": "https://www.prusa3d.com/product/original-prusa-xl/",
-  "note": "Einzeldüsen-Bauraum nicht gelesen; Max. Düse 290 C",
+  "note": "Bis zu 5 Werkzeugköpfe; Max. 360x360x360",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": "2026-12-13"
  },
  {
   "manufacturer": "Qidi",
@@ -927,7 +961,8 @@
   "source": "https://qidi3d.com/products/max4",
   "note": "Düse 0.4 (0.2/0.6/0.8 optional)",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Qidi",
@@ -941,7 +976,8 @@
   "source": "https://qidi3d.com/products/qidi-box",
   "note": "Produktseite plus4 liefert 404; nur Nennung in der Box-Kompatibilitätsliste. Alt 305x305x280 ungeprüft",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Qidi",
@@ -955,7 +991,8 @@
   "source": "https://qidi3d.com/products/plus5",
   "note": "370 C, 65 C aktive Kammerheizung",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Qidi",
@@ -969,7 +1006,8 @@
   "source": "https://qidi3d.com/products/q1-pro",
   "note": "Bauraum nur indirekt: Seite sagt \"von 245x245x240 auf 270x270x256\" (bezieht sich auf Q2)",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Qidi",
@@ -983,7 +1021,8 @@
   "source": "https://qidi3d.com/products/qidi-q2",
   "note": "Düse 0.4 (0.2/0.6/0.8 optional); max. 370 C; Kammer 65 C",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Qidi",
@@ -997,7 +1036,8 @@
   "source": "https://qidi3d.com/products/q2c",
   "note": null,
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Qidi",
@@ -1011,7 +1051,8 @@
   "source": "https://qidi3d.com/products/q3d",
   "note": "Dual-Head; Einzeldüsen-Bauraum nicht gelesen",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Qidi",
@@ -1025,7 +1066,8 @@
   "source": "https://qidi3d.com/products/smart5",
   "note": null,
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Snapmaker",
@@ -1039,7 +1081,8 @@
   "source": "https://www.snapmaker.com/snapmaker-artisan/specs",
   "note": "Seite nennt Dual-Nozzle (IDEX); Düse 0.4 Messing, optional 0.2/0.6/0.8; 3-in-1; Gehäuse auf Seite nicht gelesen",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  },
  {
   "manufacturer": "Snapmaker",
@@ -1053,6 +1096,7 @@
   "source": "https://www.snapmaker.com/snapmaker-u1/specs",
   "note": "0.4 mm Edelstahldüse, 1.75 mm, 500 mm/s; Seite Kickstarter-Titel; 270 mm Würfel",
   "units": [],
-  "imageId": null
+  "imageId": null,
+  "checkedAt": null
  }
 ]

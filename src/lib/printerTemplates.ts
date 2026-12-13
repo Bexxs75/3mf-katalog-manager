@@ -17,6 +17,8 @@ export interface PrinterTemplate {
   units: UnitKind[];
   /** Id of a picture in an optional picture pack (see crates/image-pack/README.md); null for every template without a permitted picture. */
   imageId: string | null;
+  /** Date (YYYY-MM-DD) on which the values were read from the manufacturer's own page named in `source`; null = not re-checked against the official page. */
+  checkedAt?: string | null;
 }
 
 export const PRINTER_TEMPLATES = data as PrinterTemplate[];

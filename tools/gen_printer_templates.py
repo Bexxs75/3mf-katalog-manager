@@ -7,6 +7,10 @@ Only entries with `geprueft == true` are taken over. Values that are missing in
 the source stay null; nothing is guessed. `units` (suggested default units) is
 set only when the source names exactly one compatible unit that maps to an
 existing unit kind of the app.
+
+Note: the Bambu Lab and Prusa Research entries were re-read from the official
+manufacturer pages on 2026-12-13 and are maintained directly in the JSON
+(`checkedAt` set); regenerating from the v2 research file would overwrite them.
 """
 import json
 import sys
@@ -44,6 +48,7 @@ def entry(e, kind):
         'source': e.get('quelle') or None, 'note': e.get('hinweis') or None, 'units': units,
         # Id of a picture in an optional picture pack (see crates/image-pack/README.md); only set with written permission.
         'imageId': e.get('bild_id') or None,
+        'checkedAt': e.get('abrufdatum') or None,
     }
 
 
