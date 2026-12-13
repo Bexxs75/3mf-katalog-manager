@@ -49,3 +49,6 @@ e2e/out/
 
 dist-web/
 src-tauri/binaries/
+
+# Scratch directory some tests write into
+.target/

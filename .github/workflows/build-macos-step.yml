@@ -35,12 +35,14 @@ jobs:
           - target: x86_64-apple-darwin
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
-    # Normal runs take 9 to 18 minutes; a hung runner (seen once at 51 minutes) fails early.
-    timeout-minutes: 35
+    # Homebrew has no bottles for the Intel runner any more and builds OCCT from source (about 40 minutes),
+    # so the limit must leave room for that; a hung runner still fails after 90 minutes.
+    timeout-minutes: 90
     env:
       APP_NAME: ${{ inputs.preview && '3MF Katalog Manager Preview' || '3MF Katalog Manager' }}
       PREVIEW_CONFIG: ${{ inputs.preview && '--config src-tauri/tauri.preview.conf.json' || '' }}
       PREVIEW_FEATURES: ${{ inputs.preview && '--features preview' || '' }}
+      OCCT_VERSION: "7.9.3"
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -70,7 +72,35 @@ jobs:
       # x86_64 under /usr/local) automatically provides the OCCT build for its host
       # architecture - no cross-install trick needed.
       - name: Install OCCT + dylibbundler via Homebrew
+        if: ${{ matrix.target == 'aarch64-apple-darwin' }}
         run: brew install opencascade dylibbundler
+
+      # Homebrew has no bottles for Intel macOS any more and its source build fails,
+      # so the Intel runner builds OCCT itself (same version as the Homebrew one on
+      # Apple Silicon) and keeps the result in the cache. The cache is saved right
+      # after the build, so a later failing step does not throw the build away.
+      - name: Restore OCCT (Intel)
+        if: ${{ matrix.target == 'x86_64-apple-darwin' }}
+        id: occt-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/occt
+          key: occt-${{ env.OCCT_VERSION }}-${{ matrix.runner }}-${{ hashFiles('src-tauri/scripts/build-occt-macos-intel.sh') }}
+
+      - name: Build OCCT from source (Intel)
+        if: ${{ matrix.target == 'x86_64-apple-darwin' && steps.occt-cache.outputs.cache-hit != 'true' }}
+        run: ./src-tauri/scripts/build-occt-macos-intel.sh "$OCCT_VERSION" "$RUNNER_TEMP/occt"
+
+      - name: Save OCCT (Intel)
+        if: ${{ matrix.target == 'x86_64-apple-darwin' && steps.occt-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/occt
+          key: ${{ steps.occt-cache.outputs.cache-primary-key }}
+
+      - name: Install dylibbundler (Intel)
+        if: ${{ matrix.target == 'x86_64-apple-darwin' }}
+        run: brew install dylibbundler
 
       # Test versions are numbered at build time instead of being committed.
       - name: Set the build version
@@ -87,10 +117,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          export CMAKE_PREFIX_PATH="$(brew --prefix opencascade)"
+          if [ "${{ matrix.target }}" = "x86_64-apple-darwin" ]; then
+            export CMAKE_PREFIX_PATH="$RUNNER_TEMP/occt"
+          else
+            export CMAKE_PREFIX_PATH="$(brew --prefix opencascade)"
+          fi
           npm run tauri build -- --target ${{ matrix.target }} --bundles app $PREVIEW_CONFIG -- $PREVIEW_FEATURES
 
       - name: Bundle OCCT dylibs into the .app
+        env:
+          OCCT_LIB_DIR: ${{ matrix.target == 'x86_64-apple-darwin' && format('{0}/occt/lib', runner.temp) || '' }}
         run: |
           ./src-tauri/scripts/bundle-occt-dylibs-macos.sh "src-tauri/target/${{ matrix.target }}/release/bundle/macos/$APP_NAME.app"
 

@@ -44,7 +44,7 @@
     "result": {
       "err": {
         "expected": false,
-        "message": "injected RemoveFile #1 on <ROOT>/cat/m3.3mf"
+        "message": "move incomplete: both <ROOT>/cat/m3.3mf and <ROOT>/trash/3-m3.3mf exist, removing the source failed: injected RemoveFile #1 on <ROOT>/cat/m3.3mf"
       }
     },
     "step": "another drive and removing the original fails"
@@ -56,8 +56,7 @@
         "SymlinkMetadata <ROOT>/cat/m3.3mf",
         "HardLink <ROOT>/cat/m3.3mf -> <ROOT>/trash/3-m3.3mf",
         "CopyNew <ROOT>/cat/m3.3mf -> <ROOT>/trash/3-m3.3mf",
-        "RemoveFile <ROOT>/cat/m3.3mf",
-        "RemoveFile <ROOT>/trash/3-m3.3mf"
+        "RemoveFile <ROOT>/cat/m3.3mf"
       ]
     },
     "step": "calls"
@@ -66,7 +65,7 @@
     "result": {
       "err": {
         "expected": false,
-        "message": "injected RemoveFile #1 on <ROOT>/cat/m4.3mf"
+        "message": "move incomplete: both <ROOT>/cat/m4.3mf and <ROOT>/trash/4-m4.3mf exist, removing the source failed: injected RemoveFile #1 on <ROOT>/cat/m4.3mf"
       }
     },
     "step": "hard link ok but removing the original fails"
@@ -77,8 +76,7 @@
         "Metadata <ROOT>/cat/m4.3mf",
         "SymlinkMetadata <ROOT>/cat/m4.3mf",
         "HardLink <ROOT>/cat/m4.3mf -> <ROOT>/trash/4-m4.3mf",
-        "RemoveFile <ROOT>/cat/m4.3mf",
-        "RemoveFile <ROOT>/trash/4-m4.3mf"
+        "RemoveFile <ROOT>/cat/m4.3mf"
       ]
     },
     "step": "calls"
@@ -140,8 +138,7 @@
         "SymlinkMetadata <ROOT>/cat/m7_extras/7.png",
         "SymlinkMetadata <ROOT>/cat/m7_extras/7.png",
         "HardLink <ROOT>/cat/m7_extras/7.png -> <ROOT>/trash/companion-3-7.png",
-        "RemoveFile <ROOT>/cat/m7_extras/7.png",
-        "RemoveFile <ROOT>/trash/companion-3-7.png"
+        "RemoveFile <ROOT>/cat/m7_extras/7.png"
       ]
     },
     "step": "calls"
@@ -241,8 +238,11 @@ outside/6.png (16 bytes)
 outside/7.png (16 bytes)
 trash/
 trash/2-m2.3mf (10 bytes)
+trash/3-m3.3mf (10 bytes)
+trash/4-m4.3mf (10 bytes)
 trash/6-m6.3mf (10 bytes)
 trash/7-m7.3mf (10 bytes)
 trash/8-m8.3mf (10 bytes)
 trash/9-case.3mf (5 bytes)
 trash/companion-1-2.png (16 bytes)
+trash/companion-3-7.png (16 bytes)

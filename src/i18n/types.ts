@@ -2458,6 +2458,7 @@ export interface Translations {
   errTrashFileMissing: string;
   errMoveTooManyFiles: string;
   errFileTargetExists: string;
+  errMoveIncomplete: string;
   errModelPathInvalid: string;
   errCompanionFolderUnverifiable: string;
   errCompanionFolderNotReal: string;

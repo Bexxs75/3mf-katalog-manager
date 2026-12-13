@@ -484,7 +484,7 @@ fn golden_file_move_faults() {
         let fs = unsupported(FaultFs::new(), 1).fail(Op::RemoveFile, 1, PermissionDenied);
         mv(
             w,
-            "copy done, removing the source fails (copy removed)",
+            "copy done, removing the source fails (copy kept)",
             &fs,
             id,
             Some(dst),
@@ -493,7 +493,7 @@ fn golden_file_move_faults() {
         let id = new(w, "f04.3mf", false);
         mv(
             w,
-            "link done, removing the source fails (link removed)",
+            "link done, removing the source fails (link kept)",
             &FaultFs::new().fail(Op::RemoveFile, 1, PermissionDenied),
             id,
             Some(dst),

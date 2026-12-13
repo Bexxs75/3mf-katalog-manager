@@ -46,10 +46,22 @@ fi
 FRAMEWORKS_DIR="$APP_PATH/Contents/Frameworks"
 mkdir -p "$FRAMEWORKS_DIR"
 
+# A self-built OCCT is linked via @rpath, which dylibbundler cannot resolve
+# on its own; OCCT_LIB_DIR points it at that prefix. stdin comes from
+# /dev/null because dylibbundler otherwise prompts for a missing library
+# in an endless loop and hangs the job instead of failing.
+# bash 3.2 (macOS) treats an empty array as unset under set -u, hence the
+# ${arr[@]+...} expansion below.
+SEARCH_ARGS=()
+if [ -n "${OCCT_LIB_DIR:-}" ]; then
+    SEARCH_ARGS=(-s "$OCCT_LIB_DIR")
+fi
+
 dylibbundler -od -b \
     -x "$BINARY" \
     -d "$FRAMEWORKS_DIR/" \
-    -p "@executable_path/../Frameworks/"
+    -p "@executable_path/../Frameworks/" \
+    ${SEARCH_ARGS[@]+"${SEARCH_ARGS[@]}"} </dev/null
 
 # dylibbundler writes the -p rpath twice into some libraries (libtbb);
 # macOS refuses to load a library with a duplicate LC_RPATH.

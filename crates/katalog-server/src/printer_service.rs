@@ -61,7 +61,7 @@ fn public_error(code: &str) -> &'static str {
 }
 
 pub(super) struct Runtime {
-    network: Arc<Semaphore>,
+    pub(super) network: Arc<Semaphore>,
     allowlist: AllowCache,
 }
 impl Default for Runtime {

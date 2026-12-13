@@ -88,13 +88,17 @@
         "refused": {
           "code": "error",
           "error": {
-            "expected": false,
-            "message": "injected RemoveFile #1 on <ROOT>/src/f03.3mf"
+            "expected": true,
+            "message": "moveIncomplete",
+            "params": [
+              "<ROOT>/src/f03.3mf",
+              "<ROOT>/dst/f03.3mf"
+            ]
           }
         }
       }
     },
-    "step": "copy done, removing the source fails (copy removed)"
+    "step": "copy done, removing the source fails (copy kept)"
   },
   {
     "result": {
@@ -104,11 +108,10 @@
         "SymlinkMetadata <ROOT>/src/f03.3mf",
         "HardLink <ROOT>/src/f03.3mf -> <ROOT>/dst/f03.3mf",
         "CopyNew <ROOT>/src/f03.3mf -> <ROOT>/dst/f03.3mf",
-        "RemoveFile <ROOT>/src/f03.3mf",
-        "RemoveFile <ROOT>/dst/f03.3mf"
+        "RemoveFile <ROOT>/src/f03.3mf"
       ]
     },
-    "step": "copy done, removing the source fails (copy removed): disk calls"
+    "step": "copy done, removing the source fails (copy kept): disk calls"
   },
   {
     "result": {
@@ -122,12 +125,13 @@
           "dst/",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
           "src/",
           "src/f03.3mf"
         ]
       }
     },
-    "step": "copy done, removing the source fails (copy removed): state"
+    "step": "copy done, removing the source fails (copy kept): state"
   },
   {
     "result": {
@@ -135,13 +139,17 @@
         "refused": {
           "code": "error",
           "error": {
-            "expected": false,
-            "message": "injected RemoveFile #1 on <ROOT>/src/f04.3mf"
+            "expected": true,
+            "message": "moveIncomplete",
+            "params": [
+              "<ROOT>/src/f04.3mf",
+              "<ROOT>/dst/f04.3mf"
+            ]
           }
         }
       }
     },
-    "step": "link done, removing the source fails (link removed)"
+    "step": "link done, removing the source fails (link kept)"
   },
   {
     "result": {
@@ -150,11 +158,10 @@
         "Metadata <ROOT>/src/f04.3mf",
         "SymlinkMetadata <ROOT>/src/f04.3mf",
         "HardLink <ROOT>/src/f04.3mf -> <ROOT>/dst/f04.3mf",
-        "RemoveFile <ROOT>/src/f04.3mf",
-        "RemoveFile <ROOT>/dst/f04.3mf"
+        "RemoveFile <ROOT>/src/f04.3mf"
       ]
     },
-    "step": "link done, removing the source fails (link removed): disk calls"
+    "step": "link done, removing the source fails (link kept): disk calls"
   },
   {
     "result": {
@@ -168,13 +175,15 @@
           "dst/",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "src/",
           "src/f03.3mf",
           "src/f04.3mf"
         ]
       }
     },
-    "step": "link done, removing the source fails (link removed): state"
+    "step": "link done, removing the source fails (link kept): state"
   },
   {
     "result": {
@@ -213,6 +222,8 @@
           "dst/",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "src/",
           "src/f03.3mf",
           "src/f04.3mf",
@@ -260,6 +271,8 @@
           "dst/",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "src/",
           "src/f03.3mf",
           "src/f04.3mf",
@@ -326,6 +339,8 @@
           "dst/",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "outside/",
           "outside/f07.3mf.png",
           "src/",
@@ -397,6 +412,8 @@
           "dst/",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "outside/",
           "outside/f07.3mf.png",
@@ -476,6 +493,8 @@
           "dst/",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "outside/",
           "outside/f07.3mf.png",
@@ -555,6 +574,8 @@
           "dst/",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "outside/",
           "outside/f07.3mf.png",
@@ -625,6 +646,8 @@
           "dst/",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "outside/",
           "outside/f07.3mf.png",
@@ -694,6 +717,8 @@
           "dst/",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "outside/",
           "outside/f07.3mf.png",
@@ -761,6 +786,8 @@
           "dst/F13.3MF",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "outside/",
           "outside/f07.3mf.png",
@@ -850,6 +877,8 @@
           "dst/F13.3MF",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "outside/",
           "outside/f07.3mf.png",
@@ -937,6 +966,8 @@
           "dst/F13.3MF",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "dst/f15.3mf",
           "dst/f15_extras/",
@@ -1013,6 +1044,8 @@
           "dst/F13.3MF",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "dst/f15.3mf",
           "dst/f15_extras/",
@@ -1091,6 +1124,8 @@
           "dst/F13.3MF",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "dst/f15.3mf",
           "dst/f15_extras/",
@@ -1181,6 +1216,8 @@
           "dst/F13.3MF",
           "dst/f01.3mf",
           "dst/f02.3mf",
+          "dst/f03.3mf",
+          "dst/f04.3mf",
           "dst/f08.3mf",
           "dst/f15.3mf",
           "dst/f15_extras/",
@@ -1280,6 +1317,8 @@ dst/
 dst/F13.3MF (5 bytes)
 dst/f01.3mf (5 bytes)
 dst/f02.3mf (5 bytes)
+dst/f03.3mf (5 bytes)
+dst/f04.3mf (5 bytes)
 dst/f08.3mf (5 bytes)
 dst/f15.3mf (5 bytes)
 dst/f15_extras/

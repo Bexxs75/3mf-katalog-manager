@@ -71,7 +71,19 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Model splitter, smoothing with area preservation: in rare cases (single scattered triangles on very thin bodies) a colour area can still deviate by up to about 0.5 % of the surface after smoothing. Shape, watertightness and volume are kept. A more exact balance is planned for later.
 - Printer link (Moonraker): on the Elegoo Centauri Carbon (OpenCentauri firmware) the material of a print was taken over as text with brackets (`["PETG", "PLA"]`), so the spool of the heaviest slot was never found. The slot list is now read, and the material of the slot that used the most is suggested.
 
-## [0.20.0] - 2026-12-04
+## [0.20.1] - 2026-12-13
+
+### Added
+- Catalog safety copy when you install a new version by hand: the first start of a newer version than the one started last (setup program, MSI, replaced AppImage, DMG) copies the catalog database to `update-backups` before the catalog is migrated, with the same name (`Katalog-Sicherung_<date>_vor-Update_<from>_auf_<to>.db`) and the same retention as the copy of the in-app update. No second copy is made when the in-app update already made one for that version pair; a fresh installation, the same version and an older version get none. A failed copy is only logged and never blocks the start.
+
+### Changed
+- Web: printer previews of open print jobs are only requested by sessions that may change the catalog; read-only sessions show the placeholder instead.
+
+### Fixed
+- Renaming and moving files and folders is more robust when another program changes the same folder at the same time: an entry that appears under the new name in that moment is never replaced or removed, and if the old file cannot be removed after the copy was made, both files are kept and the message says so.
+- Windows: renaming and moving also work atomically for very long paths.
+
+## [0.20.0] - 2026-12-08
 
 ### Added
 - Folders: a chosen folder shows the models of its subfolders as before; the new switch "Include subfolders" in the header (next to the view and sort controls) turns that off, so only the models directly in the folder are shown (issue #105). The header then says "8 models · subfolders hidden", and with the switch on "17 models · 8 direct, 9 from subfolders". The choice is kept for all folders and in both windows of the desktop app, and can also be changed in Settings > General > Controls ("Include subfolders in a folder", with reset). "All models", collections and the tool views are not affected; the counts in the folder tree and "Select all" stay as they were.
@@ -1152,7 +1164,20 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Modell-Splitter, Glätten mit Flächenerhalt: In seltenen Fällen (einzelne verstreute Dreiecke auf sehr dünnen Körpern) kann eine Farbfläche nach dem Glätten noch um bis zu etwa 0,5 % der Oberfläche abweichen. Form, Wasserdichtigkeit und Volumen bleiben erhalten. Eine genauere Balance ist für später vorgesehen.
 - Druckeranbindung (Moonraker): Beim Elegoo Centauri Carbon (OpenCentauri-Firmware) wurde das Material der Drucke als Text mit Klammern (`["PETG", "PLA"]`) übernommen und die Spule nach dem schwersten Slot nie gefunden. Die Slot-Liste wird jetzt gelesen, vorgeschlagen wird das Material des Slots mit dem größten Verbrauch.
 
-## [0.20.0] - 2026-12-04
+## [0.20.1] - 2026-12-13
+
+### Hinzugefügt
+- Sicherung des Katalogs beim Installieren einer neuen Version von Hand: Der erste Start einer neueren Version als der zuletzt gestarteten (Setup-Programm, MSI, ersetzte AppImage, DMG) kopiert die Katalog-Datenbank nach `update-backups`, bevor der Katalog migriert wird, mit demselben Namen (`Katalog-Sicherung_<Datum>_vor-Update_<von>_auf_<nach>.db`) und derselben Aufbewahrung wie die Kopie des Updates aus der App. Hat das Update aus der App für dieses Versionspaar schon eine Kopie angelegt, entsteht keine zweite; bei einer frischen Installation, derselben und einer älteren Version gibt es keine. Eine fehlgeschlagene Kopie wird nur protokolliert und verhindert den Start nicht.
+
+### Geändert
+
+- Web: Druckervorschaubilder offener Druckaufträge werden nur noch von Sitzungen angefordert, die den Katalog ändern dürfen; lesende Sitzungen zeigen den Platzhalter.
+
+### Behoben
+- Das Umbenennen und Verschieben von Dateien und Ordnern ist robuster, wenn ein anderes Programm gleichzeitig denselben Ordner verändert: Ein Eintrag, der in diesem Moment unter dem neuen Namen entsteht, wird nie ersetzt oder entfernt, und lässt sich die alte Datei nach dem Kopieren nicht entfernen, bleiben beide Dateien erhalten und die Meldung sagt das.
+- Windows: Umbenennen und Verschieben funktionieren auch bei sehr langen Pfaden atomar.
+
+## [0.20.0] - 2026-12-08
 
 ### Hinzugefügt
 - Ordner: Ein gewählter Ordner zeigt wie bisher auch die Modelle seiner Unterordner; der neue Schalter „Unterordner einbeziehen“ in der Kopfzeile (neben Ansicht und Sortierung) schaltet das ab, dann sieht man nur die Modelle, die direkt im Ordner liegen (Issue #105). Die Kopfzeile nennt dann „8 Modelle · Unterordner ausgeblendet“, bei eingeschaltetem Schalter „17 Modelle · 8 direkt, 9 aus Unterordnern“. Die Wahl gilt für alle Ordner, bleibt erhalten und gilt in beiden Fenstern der Desktop-App; sie lässt sich auch unter Einstellungen > Allgemein > Bedienung ändern („Unterordner im Ordner einbeziehen“, mit Zurücksetzen). „Alle Modelle“, Sammlungen und die Werkzeugansichten bleiben unberührt; die Zähler im Ordnerbaum und „Alle auswählen“ bleiben wie bisher.

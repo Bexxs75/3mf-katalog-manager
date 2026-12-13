@@ -98,15 +98,12 @@ fn move_copy_ok_but_removing_the_original_fails() {
             .fail(Op::HardLink, 1, Unsupported)
             .fail(Op::RemoveFile, 1, PermissionDenied);
     let err = move_file_to_folder_with_conn_fs(&fs, &f.conn, id, Some(f.dst_id), &[]).unwrap_err();
-    assert!(
-        err.message.contains("injected RemoveFile"),
-        "{}",
-        err.message
-    );
+    assert_eq!(err.message, "moveIncomplete");
     assert_eq!(fs.count(Op::CopyNew), 1);
-    // The copy is removed again, the original stays, the DB was never touched.
+    // The copy stays (removing it by name could hit a foreign file), the original stays too,
+    // the DB was never touched.
     assert!(old.exists());
-    assert!(Fx::names(&f.dst).is_empty());
+    assert_eq!(Fx::names(&f.dst), vec!["a.3mf".to_string()]);
     assert_eq!(f.path_of(id), old.to_string_lossy());
 }
 
@@ -115,11 +112,13 @@ fn move_link_ok_but_removing_the_original_fails() {
     let f = Fx::new("linkrm");
     let (id, old) = f.model("a.3mf");
     let fs = FaultFs::new().fail(Op::RemoveFile, 1, PermissionDenied);
-    assert!(move_file_to_folder_with_conn_fs(&fs, &f.conn, id, Some(f.dst_id), &[]).is_err());
+    let err = move_file_to_folder_with_conn_fs(&fs, &f.conn, id, Some(f.dst_id), &[]).unwrap_err();
+    assert_eq!(err.message, "moveIncomplete");
     assert!(old.exists());
-    assert!(
-        Fx::names(&f.dst).is_empty(),
-        "the new link is removed again"
+    assert_eq!(
+        Fx::names(&f.dst),
+        vec!["a.3mf".to_string()],
+        "the new link is never removed by name"
     );
     assert_eq!(f.path_of(id), old.to_string_lossy());
 }
@@ -284,9 +283,10 @@ fn trash_copy_ok_but_removing_the_original_fails() {
             .fail(Op::RemoveFile, 1, PermissionDenied);
     assert!(trash::delete_file_with_conn_fs(&fs, &f.conn, &file, id, &trash).is_err());
     assert!(old.exists());
-    assert!(
-        Fx::names(&trash).is_empty(),
-        "the copy in the trash is removed again"
+    assert_eq!(
+        Fx::names(&trash),
+        vec![format!("{id}-a.3mf")],
+        "the copy in the trash is never removed by name"
     );
     assert!(db::get_file(&f.conn, id)
         .unwrap()
@@ -341,7 +341,7 @@ fn trash_companion_original_removal_fails_row_and_file_stay_consistent() {
         .is_none());
     assert_eq!(
         Fx::names(&trash).len(),
-        1,
-        "no half-copied companion in the trash"
+        2,
+        "the companion's copy is kept next to the model, never removed by name"
     );
 }

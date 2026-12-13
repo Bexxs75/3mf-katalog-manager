@@ -41,6 +41,7 @@
     "trashFileMissing",
     "moveTooManyFiles",
     "fileTargetExists",
+    "moveIncomplete",
     "modelPathInvalid",
     "companionFolderUnverifiable",
     "companionFolderNotReal",

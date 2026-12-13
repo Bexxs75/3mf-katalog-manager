@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version without v, e.g. 0.15.0 or 0.15.0-1 (MSI needs a numeric pre-release; a pre-release also gets the NSIS installer)"
+        description: "Version without v, e.g. 0.15.0 or 0.15.0-1 (MSI needs a numeric pre-release)"
         required: true
         type: string
 
@@ -25,9 +25,9 @@ jobs:
       contents: read
       actions: read
     outputs:
-      # The NSIS installer is only built for pre-release versions (release
-      # candidates, e.g. 0.18.0-1) until it has proven itself; a stable version
-      # ships the MSI alone, exactly as before.
+      # The NSIS installer is built for every version: an installation made with it
+      # updates through its own updater key, so a stable release must not push an
+      # NSIS user onto the MSI (that leaves two installations side by side).
       nsis: ${{ steps.nsis.outputs.nsis }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -56,12 +56,9 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: python3 tools/release_assets.py check-release-texts "$VERSION"
-      - name: NSIS installer only for pre-release versions
+      - name: NSIS installer for every version
         id: nsis
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          case "$VERSION" in *-*) echo "nsis=true" >> "$GITHUB_OUTPUT";; *) echo "nsis=false" >> "$GITHUB_OUTPUT";; esac
+        run: echo "nsis=true" >> "$GITHUB_OUTPUT"
 
   windows-step:
     needs: verify
@@ -106,7 +103,7 @@ jobs:
       contents: write
     env:
       VERSION: ${{ inputs.version }}
-      # "--require-nsis" for a pre-release: the build must have produced the
+      # "--require-nsis" for every version: the build must have produced the
       # installer, otherwise the draft is not created.
       NSIS_FLAG: ${{ needs.verify.outputs.nsis == 'true' && '--require-nsis' || '' }}
     steps:
