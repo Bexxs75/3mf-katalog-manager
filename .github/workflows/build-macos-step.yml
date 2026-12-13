@@ -122,6 +122,8 @@ jobs:
           npm run tauri build -- --target ${{ matrix.target }} --bundles app $PREVIEW_CONFIG -- $PREVIEW_FEATURES
 
       - name: Bundle OCCT dylibs into the .app
+        env:
+          OCCT_LIB_DIR: ${{ matrix.target == 'x86_64-apple-darwin' && format('{0}/occt/lib', runner.temp) || '' }}
         run: |
           ./src-tauri/scripts/bundle-occt-dylibs-macos.sh "src-tauri/target/${{ matrix.target }}/release/bundle/macos/$APP_NAME.app"
 
