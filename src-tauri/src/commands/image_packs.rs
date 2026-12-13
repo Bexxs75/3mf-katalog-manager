@@ -1,6 +1,6 @@
 //! Tauri commands for optional manufacturer picture packs ("Bilder-Pakete"): list what is
 //! installed, look up what the project offers, install (from the project's release or from a
-//! local file with its `.sig`), remove, and read one picture by its id.
+//! local file the user picks, with its `.sig`), remove, and read one picture by its id.
 //!
 //! Only the commands that say so touch the network, and only when the user asks (the "Look for
 //! packs" and "Install" buttons). Nothing runs at start-up or in the background, no picture is
@@ -10,7 +10,7 @@
 use super::runtime_environment::RuntimeEnvironment;
 use super::*;
 use image_pack::{IndexEntry, InstalledPack, PackError};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
 
@@ -47,21 +47,14 @@ fn packs_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> CmdResult<PathBuf>
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join(image_pack::DIR_NAME))
 }
 
-/// The updater's own key, so picture packs are trusted exactly like updates.
-fn pubkey<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<String, PackError> {
+/// The packs' own public key (not the updater's); debug builds may override it for local tests.
+fn pubkey() -> String {
     if cfg!(debug_assertions) {
-        if let Some(key) = std::env::var(crate::updater::PUBKEY_ENV).ok().filter(|k| !k.trim().is_empty()) {
-            return Ok(key);
+        if let Some(key) = std::env::var(image_pack::PUBKEY_ENV).ok().filter(|k| !k.trim().is_empty()) {
+            return key;
         }
     }
-    app.config()
-        .plugins
-        .0
-        .get("updater")
-        .and_then(|updater| updater.get("pubkey"))
-        .and_then(|key| key.as_str())
-        .map(str::to_string)
-        .ok_or(PackError::SignatureInvalid)
+    image_pack::PACK_PUBKEY.to_string()
 }
 
 fn base_url() -> String {
@@ -124,7 +117,7 @@ pub async fn install_image_pack<R: tauri::Runtime>(
     available(&environment)?;
     let guard = begin(&state)?;
     let dir = packs_dir(&app)?;
-    let key = pubkey(&app)?;
+    let key = pubkey();
     log::info!(target: "image-pack", "Bilder-Paket {pack_id}: Installation gestartet");
     let result = tauri::async_runtime::spawn_blocking(move || {
         let source = image_pack::HttpSource::new(&base_url())?;
@@ -141,22 +134,36 @@ pub async fn install_image_pack<R: tauri::Runtime>(
     })
 }
 
-/// Installs a pack from a file on this computer; its signature is read from `<file>.sig` and
-/// checked like a download's (for tests and for offline use).
-#[tauri::command(async)]
-pub fn install_image_pack_file<R: tauri::Runtime>(
+/// Installs a pack from a file on this computer ("Aus Datei installieren", e.g. when offline). The
+/// file dialog opens here in the backend, so the path only ever comes from the user's pick; the
+/// signature is read from `<file>.sig` next to it and checked exactly like a download's. `None`
+/// when the dialog was closed without a choice. async, because a synchronous command runs on the
+/// thread GTK needs for the dialog (deadlock).
+#[tauri::command]
+pub async fn install_image_pack_file<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     state: State<'_, ImagePacksState>,
     environment: State<'_, RuntimeEnvironment>,
-    path: String,
-) -> CmdResult<Vec<InstalledPack>> {
+) -> CmdResult<Option<Vec<InstalledPack>>> {
     available(&environment)?;
-    let _guard = begin(&state)?;
+    let guard = begin(&state)?;
     let dir = packs_dir(&app)?;
-    let installed = image_pack::install_from_file(&dir, Path::new(&path), &pubkey(&app)?)
-        .inspect_err(|e| log::warn!(target: "image-pack", "Bilder-Paket aus Datei: Installation fehlgeschlagen: {e}"))?;
-    log::info!(target: "image-pack", "Bilder-Paket {} {} aus Datei installiert", installed.pack_id, installed.version);
-    Ok(image_pack::list_installed(&dir))
+    let picked = app.dialog().file().add_filter("Bilder-Paket", &["zip"]).blocking_pick_file();
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let installed = image_pack::install_from_file(&dir, &path, &pubkey())?;
+        log::info!(target: "image-pack", "Bilder-Paket {} {} aus Datei installiert", installed.pack_id, installed.version);
+        Ok::<_, PackError>(image_pack::list_installed(&dir))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    drop(guard);
+    result.map(Some).map_err(|error| {
+        log::warn!(target: "image-pack", "Bilder-Paket aus Datei: Installation fehlgeschlagen: {error}");
+        CmdError::from(error)
+    })
 }
 
 #[tauri::command(async)]

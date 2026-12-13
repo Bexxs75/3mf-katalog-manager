@@ -3425,7 +3425,10 @@ Einstellungen → Info → Über die App stehen der Marken-Hinweis und der Bildn
 eigenes Paket, das du selbst installierst: Einstellungen → Dienste → Zusatzpakete → „Verfügbare Pakete suchen“ → „Installieren“.
 Erst dieser Klick ruft die Paketliste und das Paket des Katalog-Projekts ab; die App lädt nie Bilder von Herstellerservern, und
 die Bilder bleiben lokal auf deinem Rechner. Das Paket ist signiert und wird vor der Installation streng geprüft; schlägt das fehl,
-bleibt nichts zurück. „Entfernen“ löscht das Paket wieder. Die Bilder erscheinen in Liste und Kopf des Druckers, wenn du ihn aus
+bleibt nichts zurück; geprüft wird mit einem eigenen Signierschlüssel für Bilder-Pakete (nicht dem der Updates). „Entfernen“ löscht das Paket wieder.
+Ohne Internet siehst du „Keine Verbindung – Paket später laden oder aus Datei installieren“; schon installierte Bilder und die Symbole
+bleiben nutzbar. Hast du ein Paket als Datei (`.zip` mit der gleichnamigen `.sig`-Datei daneben), nimmst du „Aus Datei installieren …“;
+fehlt die `.sig`-Datei, ist das Paket verändert oder nicht vom Katalog-Projekt signiert, sagt die App das in einem Satz und installiert nichts. Die Bilder erscheinen in Liste und Kopf des Druckers, wenn du ihn aus
 einer Vorlage angelegt hast (Reihenfolge: eigenes Foto, Paketbild, Symbol). Der Bildnachweis unter Einstellungen → Info → Über die
 App nennt zu jedem Bild Quelle, Freigabe des Herstellers und „verkleinert“. Die Web-Version kennt keine Bilder-Pakete.
 

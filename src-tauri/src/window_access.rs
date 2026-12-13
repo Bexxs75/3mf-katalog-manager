@@ -40,6 +40,7 @@ pub(crate) const SETTINGS_WINDOW_COMMANDS: &[&str] = &[
     "get_thingiverse_settings", "set_thingiverse_enabled", "test_thingiverse_token", "remove_thingiverse_token",
     // Optional picture packs (installed into the app's data folder, never into the catalog) and their credits.
     "list_image_packs", "list_available_image_packs", "install_image_pack", "remove_image_pack", "image_pack_image",
+    "install_image_pack_file",
     // AI access switch of the splitter.
     "splitter_ai_status", "splitter_ai_set_enabled", "splitter_ai_set_preview",
     // Diagnostics and bug report.
@@ -85,7 +86,7 @@ pub(crate) const MAIN_ONLY_COMMANDS: &[&str] = &[
     "list_bundles", "create_bundle", "update_bundle", "add_files_to_bundle", "remove_files_from_bundle",
     "dissolve_bundle", "update_bundle_member", "take_open_requests", "get_external_geometry",
     "release_external_source", "add_external_to_catalog", "has_step_preview", "get_addon_status",
-    "install_image_pack_file", "splitter_engine_info", "splitter_cut_plane", "splitter_run", "splitter_list_objects",
+    "splitter_engine_info", "splitter_cut_plane", "splitter_run", "splitter_list_objects",
     "splitter_describe_model", "splitter_cancel", "splitter_memory_available", "splitter_discard",
     "splitter_keep_sessions", "splitter_session_geometry", "splitter_model_geometry", "splitter_save_to_catalog",
     "splitter_export_parts", "splitter_plan_save", "splitter_ai_offer_model", "splitter_ai_proposals",

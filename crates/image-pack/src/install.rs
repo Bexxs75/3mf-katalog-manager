@@ -53,9 +53,8 @@ pub fn data_url(bytes: &[u8]) -> String {
     format!("data:image/webp;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
-/// The updater's check, applied to a pack: minisign over the exact bytes with the key the app
-/// ships for its own updates (`signature_b64` is the content of the `.sig` file, `pubkey_b64` the
-/// key as written in `tauri.conf.json`).
+/// Minisign over the exact bytes of a pack (`signature_b64` is the content of the `.sig` file written by
+/// `tauri signer sign`, `pubkey_b64` the base64 key text, normally [`crate::PACK_PUBKEY`]).
 pub fn verify_signature(data: &[u8], signature_b64: &str, pubkey_b64: &str) -> Result<(), PackError> {
     use base64::Engine;
     let decode = |text: &str| {

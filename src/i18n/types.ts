@@ -2065,6 +2065,11 @@ export interface Translations {
   imagePacksMeta: string;
   imagePacksInstalledLabel: string;
   imagePacksOfferedLabel: string;
+  imagePacksFromFileLabel: string;
+  imagePacksFromFileHint: string;
+  imagePacksFromFile: string;
+  imagePacksFromFileBusy: string;
+  imagePacksOffline: string;
   /** `{version}` */
   updateChannelLabel: string;
   updateChannelHelp: string;

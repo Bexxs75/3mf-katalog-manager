@@ -15,7 +15,7 @@ describe('picture packs in the web build', () => {
     const refused = { message: 'imagePackUnavailable', expected: true };
     await expect(listAvailableImagePacks()).rejects.toEqual(refused);
     await expect(installImagePack('x-pack')).rejects.toEqual(refused);
-    await expect(installImagePackFile('/tmp/x.zip')).rejects.toEqual(refused);
+    await expect(installImagePackFile()).rejects.toEqual(refused);
     await expect(removeImagePack('x-pack')).rejects.toEqual(refused);
     await expect(imagePackImage('x')).rejects.toEqual(refused);
     expect(invoke).not.toHaveBeenCalled();

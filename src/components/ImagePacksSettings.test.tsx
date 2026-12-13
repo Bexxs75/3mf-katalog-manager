@@ -4,7 +4,7 @@ import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/ren
 import { de } from '../i18n/de';
 
 vi.mock('../lib/api/imagePacks', () => ({
-  listImagePacks: vi.fn(), listAvailableImagePacks: vi.fn(), installImagePack: vi.fn(), removeImagePack: vi.fn(), imagePackImage: vi.fn(),
+  listImagePacks: vi.fn(), listAvailableImagePacks: vi.fn(), installImagePack: vi.fn(), installImagePackFile: vi.fn(), removeImagePack: vi.fn(), imagePackImage: vi.fn(),
 }));
 
 import * as api from '../lib/api/imagePacks';
@@ -25,6 +25,7 @@ beforeEach(() => {
   vi.mocked(api.listAvailableImagePacks).mockReset().mockResolvedValue([offer]);
   vi.mocked(api.installImagePack).mockReset().mockResolvedValue([pack]);
   vi.mocked(api.removeImagePack).mockReset().mockResolvedValue([]);
+  vi.mocked(api.installImagePackFile).mockReset().mockResolvedValue([pack]);
 });
 
 const view = () => render(<LanguageProvider><ImagePacksSettings /></LanguageProvider>);
@@ -70,4 +71,48 @@ it('says when the project offers no pack', async () => {
   view();
   fireEvent.click(await screen.findByRole('button', { name: de.imagePacksSearch }));
   expect(await screen.findByText(de.imagePacksNoneOffered)).toBeInTheDocument();
+});
+
+it('installs from a file on click; a closed dialog changes nothing', async () => {
+  view();
+  expect(await screen.findByText(de.imagePacksNone)).toBeInTheDocument();
+  vi.mocked(api.installImagePackFile).mockResolvedValueOnce(null);
+  fireEvent.click(screen.getByRole('button', { name: de.imagePacksFromFile }));
+  await waitFor(() => expect(api.installImagePackFile).toHaveBeenCalledTimes(1));
+  expect(screen.getByText(de.imagePacksNone)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: de.imagePacksFromFile }));
+  expect(await screen.findByText('Fantasy Test Maker · Version 1.0.0 · 2 KB · Bilder: 1')).toBeInTheDocument();
+  expect(api.listAvailableImagePacks).not.toHaveBeenCalled();
+});
+
+it('explains a bad or unsigned pack file in plain words and installs nothing', async () => {
+  vi.mocked(api.installImagePackFile).mockRejectedValueOnce({ message: 'imagePackSignatureInvalid', expected: true });
+  view();
+  fireEvent.click(await screen.findByRole('button', { name: de.imagePacksFromFile }));
+  expect(await screen.findByText(de.errImagePackSignatureInvalid)).toBeInTheDocument();
+  expect(de.errImagePackSignatureInvalid).toContain('.sig');
+  vi.mocked(api.installImagePackFile).mockRejectedValueOnce({ message: 'imagePackCorrupt', expected: true });
+  fireEvent.click(screen.getByRole('button', { name: de.imagePacksFromFile }));
+  expect(await screen.findByText(de.errImagePackCorrupt)).toBeInTheDocument();
+  expect(screen.getByText(de.imagePacksNone)).toBeInTheDocument();
+});
+
+it('shows the offline hint when the download had no connection, and keeps installed packs and the file button', async () => {
+  vi.mocked(api.listImagePacks).mockResolvedValue([pack]);
+  vi.mocked(api.listAvailableImagePacks).mockRejectedValue({ message: 'imagePackDownloadFailed', params: [''], expected: true });
+  view();
+  fireEvent.click(await screen.findByRole('button', { name: de.imagePacksSearch }));
+  expect(await screen.findByText(de.imagePacksOffline)).toBeInTheDocument();
+  expect(de.imagePacksOffline).toContain('Keine Verbindung');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('© Fantasy Test Maker')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: de.imagePacksFromFile })).toBeEnabled();
+});
+
+it('a server answer (HTTP status) is not mistaken for being offline', async () => {
+  vi.mocked(api.listAvailableImagePacks).mockRejectedValue({ message: 'imagePackDownloadFailed', params: ['503'], expected: true });
+  view();
+  fireEvent.click(await screen.findByRole('button', { name: de.imagePacksSearch }));
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(screen.queryByText(de.imagePacksOffline)).toBeNull();
 });

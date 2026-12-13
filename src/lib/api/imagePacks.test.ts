@@ -7,15 +7,15 @@ import { imagePackImage, installImagePack, installImagePackFile, listAvailableIm
 
 beforeEach(() => invoke.mockReset().mockResolvedValue([]));
 
-it('calls the commands by id and name, never with a path for pictures', async () => {
+it('calls the commands by id and name, never with a path (the file dialog belongs to the backend)', async () => {
   await listImagePacks();
   await listAvailableImagePacks();
   await installImagePack('dummy-pack');
-  await installImagePackFile('/tmp/dummy.zip');
+  await installImagePackFile();
   await removeImagePack('dummy-pack');
   await imagePackImage('fantasy-1');
   expect(invoke.mock.calls).toEqual([
     ['list_image_packs'], ['list_available_image_packs'], ['install_image_pack', { packId: 'dummy-pack' }],
-    ['install_image_pack_file', { path: '/tmp/dummy.zip' }], ['remove_image_pack', { packId: 'dummy-pack' }], ['image_pack_image', { imageId: 'fantasy-1' }],
+    ['install_image_pack_file'], ['remove_image_pack', { packId: 'dummy-pack' }], ['image_pack_image', { imageId: 'fantasy-1' }],
   ]);
 });

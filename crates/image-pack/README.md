@@ -33,17 +33,44 @@ A pack is a ZIP with **flat** entries only:
 `tools/gen_printer_templates.py`). Only pictures with the rights holder's written permission may go into a pack,
 only resized and converted to WebP, never retouched.
 
-## Release files and signing
+## Signing key
 
-One rolling release `image-packs` (independent of the app version) carries `image-packs.json`
-(`{"schema":1,"packs":[{packId,version,vendor,size,sha256,signature}]}`) and `<packId>-<version>.zip`.
-`signature` is the content of the `.zip.sig` written by `tauri signer sign` (same key as updates). The
-listing is not signed, the zip is; the signed manifest must name the same pack id and version as the listing.
-Nothing is uploaded by this repository's tests; where the files are hosted is decided at release time.
+Packs are signed with their **own** minisign key, not the updater's: the app ships only the public half as
+`PACK_PUBKEY` in `src/lib.rs` (same base64 form as `plugins.updater.pubkey`). The private key never goes into this
+repository, into logs or into CI output; it lives outside the repo with mode 0600 (and a backup the owner keeps).
+Create a key pair once with `npx tauri signer generate -w <path-to-private-key> --ci -p ""` (or with a password; the
+`.pub` file next to it is the public key to paste into `PACK_PUBKEY`). The tests never use the production key:
+they sign with a throwaway test key (`testdata/test-key.pub`, see `make_fixtures.py`).
+Debug builds can take another public key from `MFK_IMAGE_PACK_PUBKEY`.
+
+Sign a finished pack (writes `<pack>.zip.sig` next to it; the value of `signature` in the listing is that file's content):
+
+```
+npx tauri signer sign -f <path-to-private-key> -p "<password or empty>" <packId>-<version>.zip
+```
+
+## Release files and hosting
+
+`RELEASE_BASE_URL` (`src/lib.rs`) is `https://github.com/Bexxs75/3mf-katalog-manager/releases/download/image-packs`:
+the app asks for `<RELEASE_BASE_URL>/image-packs.json` and `<RELEASE_BASE_URL>/<packId>-<version>.zip`, which is exactly
+what a **public, published GitHub release with the tag `image-packs`** serves as assets of those names (the redirect
+to the asset host is followed). It is one rolling release, independent of the app version:
+
+1. create the release once (tag `image-packs`, not a draft, not marked as the latest release);
+2. build the pack (`manifest.json` + WebP files, flat ZIP), sign it as above, compute `size` and `sha256` of the ZIP;
+3. write `image-packs.json`, `{"schema":1,"packs":[{packId,version,vendor,size,sha256,signature}]}`, one entry per pack
+   (`signature` = content of the `.zip.sig`; the signed manifest must carry the same pack id and version);
+4. upload `<packId>-<version>.zip` and `image-packs.json` to that release (replace the listing on every change);
+5. check from a clean machine: `curl -L <RELEASE_BASE_URL>/image-packs.json` answers the listing, and the app's
+   "Look for available packs" shows the pack.
+
+The listing is not signed, the zip is. Without that release the app answers "not offered (yet)"; nothing here uploads
+anything, and the repository's tests never reach the network. A pack can also be installed offline: "Install from file"
+takes `<packId>-<version>.zip` with its `.zip.sig` beside it.
 
 ## Behaviour
 
 Installation validates everything in memory, writes into a staging folder inside
 `<app data>/image-packs/` and swaps it in with one rename (rollback on failure, leftovers cleaned on the next
 install). Pictures are read by `imageId` only, re-checked against the manifest hash on every read.
-Debug builds: `MFK_IMAGE_PACK_BASE_URL` and `MFK_UPDATE_PUBKEY` point the download at a local test server and key.
+Debug builds: `MFK_IMAGE_PACK_BASE_URL` and `MFK_IMAGE_PACK_PUBKEY` point the download at a local test server and key.

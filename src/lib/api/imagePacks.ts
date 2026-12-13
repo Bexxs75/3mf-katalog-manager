@@ -52,9 +52,12 @@ export const listAvailableImagePacks = (): Promise<AvailablePack[]> =>
 export const installImagePack = (packId: string): Promise<InstalledPack[]> =>
   isWeb() ? unavailable() : invoke<InstalledPack[]>('install_image_pack', { packId });
 
-/** Installs a pack from a file (its signature in `<file>.sig`); answers with the installed packs. */
-export const installImagePackFile = (path: string): Promise<InstalledPack[]> =>
-  isWeb() ? unavailable() : invoke<InstalledPack[]>('install_image_pack_file', { path });
+/**
+ * "Aus Datei installieren": the backend opens the file dialog (the path never comes from here) and installs the
+ * chosen pack with its signature from `<file>.sig`. Answers with the installed packs, or `null` when the dialog was closed.
+ */
+export const installImagePackFile = (): Promise<InstalledPack[] | null> =>
+  isWeb() ? unavailable() : invoke<InstalledPack[] | null>('install_image_pack_file');
 
 export const removeImagePack = (packId: string): Promise<InstalledPack[]> =>
   isWeb() ? unavailable() : invoke<InstalledPack[]>('remove_image_pack', { packId });

@@ -144,13 +144,27 @@ fn a_changed_pack_is_refused_by_the_signature() {
 fn a_wrong_key_or_broken_signature_text_is_refused() {
     let dir = TempDir::new("wrongkey");
     let zip = fixture("dummy-pack-1.0.0.zip");
-    // The updater key of the app is not the test key.
-    let app_key = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIwQzU2MDQwNjdFRjlGMDUKUldRRm4rOW5RR0RGSUhxaFc5TEwxK0ppZnJCUjY2eXdVWGhtK0k5cjdPcGdnbFkyOS8razNkT0QK";
+    // The production key of the packs is not the test key: a pack signed with the test key is refused.
+    let app_key = crate::PACK_PUBKEY;
     assert_eq!(install_signed(&dir.root(), &zip, &fixture_signature(), app_key), Err(PackError::SignatureInvalid));
     assert_eq!(install_signed(&dir.root(), &zip, "not base64 !!", &fixture_key()), Err(PackError::SignatureInvalid));
     assert_eq!(install_signed(&dir.root(), &zip, "", &fixture_key()), Err(PackError::SignatureInvalid));
     assert_eq!(install_signed(&dir.root(), &zip, &fixture_signature(), "garbage"), Err(PackError::SignatureInvalid));
     assert!(entries(&dir.root()).is_empty());
+}
+
+#[test]
+fn the_pack_key_is_a_valid_minisign_key_of_its_own_and_not_the_updater_key() {
+    use base64::Engine;
+    let text = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(crate::PACK_PUBKEY).unwrap()).unwrap();
+    assert!(minisign_verify::PublicKey::decode(&text).is_ok());
+    let config: Value = serde_json::from_str(include_str!("../../../src-tauri/tauri.conf.json")).unwrap();
+    let updater_key = config["plugins"]["updater"]["pubkey"].as_str().unwrap();
+    assert_ne!(crate::PACK_PUBKEY, updater_key);
+    assert_ne!(crate::PACK_PUBKEY, fixture_key());
+    // The updater's key does not verify a pack that was signed with another key either.
+    let dir = TempDir::new("updkey");
+    assert_eq!(install_signed(&dir.root(), &fixture("dummy-pack-1.0.0.zip"), &fixture_signature(), updater_key), Err(PackError::SignatureInvalid));
 }
 
 #[test]
