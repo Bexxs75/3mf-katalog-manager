@@ -14,7 +14,6 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Changed
 - Web: printer previews of open print jobs are only requested by sessions that may change the catalog; read-only sessions show the placeholder instead.
-- Web: Druckervorschaubilder offener Druckaufträge werden nur noch von Sitzungen angefordert, die den Katalog ändern dürfen; lesende Sitzungen zeigen den Platzhalter.
 
 ### Fixed
 - Renaming and moving files and folders is more robust when another program changes the same folder at the same time: an entry that appears under the new name in that moment is never replaced or removed, and if the old file cannot be removed after the copy was made, both files are kept and the message says so.
@@ -1051,6 +1050,10 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Hinzugefügt
 - Sicherung des Katalogs beim Installieren einer neuen Version von Hand: Der erste Start einer neueren Version als der zuletzt gestarteten (Setup-Programm, MSI, ersetzte AppImage, DMG) kopiert die Katalog-Datenbank nach `update-backups`, bevor der Katalog migriert wird, mit demselben Namen (`Katalog-Sicherung_<Datum>_vor-Update_<von>_auf_<nach>.db`) und derselben Aufbewahrung wie die Kopie des Updates aus der App. Hat das Update aus der App für dieses Versionspaar schon eine Kopie angelegt, entsteht keine zweite; bei einer frischen Installation, derselben und einer älteren Version gibt es keine. Eine fehlgeschlagene Kopie wird nur protokolliert und verhindert den Start nicht.
+
+### Geändert
+
+- Web: Druckervorschaubilder offener Druckaufträge werden nur noch von Sitzungen angefordert, die den Katalog ändern dürfen; lesende Sitzungen zeigen den Platzhalter.
 
 ### Behoben
 - Das Umbenennen und Verschieben von Dateien und Ordnern ist robuster, wenn ein anderes Programm gleichzeitig denselben Ordner verändert: Ein Eintrag, der in diesem Moment unter dem neuen Namen entsteht, wird nie ersetzt oder entfernt, und lässt sich die alte Datei nach dem Kopieren nicht entfernen, bleiben beide Dateien erhalten und die Meldung sagt das.
