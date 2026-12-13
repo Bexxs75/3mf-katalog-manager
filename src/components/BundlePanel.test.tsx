@@ -250,3 +250,33 @@ describe('BundlePanel queue', () => {
     expect(screen.getByRole('group', { name: de.bundleQueueWhich })).toBeInTheDocument();
   });
 });
+
+describe('BundlePanel member menu', () => {
+  it('offers "Open in slicer" for the right-clicked member and opens only that one', () => {
+    const onOpenInSlicer = vi.fn();
+    setup('variants', { actions: { onOpenInSlicer } });
+    const list = screen.getByRole('list', { name: de.bundleMembers });
+    fireEvent.contextMenu(within(list).getAllByRole('button')[1]);
+    const menu = screen.getByRole('menu', { name: de.bundleMemberMenu });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: de.viewerOpenSlicer }));
+    expect(onOpenInSlicer).toHaveBeenCalledTimes(1);
+    expect(onOpenInSlicer).toHaveBeenCalledWith(['b']);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('opens the menu with the menu key and closes it with Escape', () => {
+    setup('variants', { actions: { onOpenInSlicer: vi.fn() } });
+    const list = screen.getByRole('list', { name: de.bundleMembers });
+    fireEvent.keyDown(within(list).getAllByRole('button')[0], { key: 'ContextMenu' });
+    expect(screen.getByRole('menu', { name: de.bundleMemberMenu })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('shows no menu where the app cannot open a slicer', () => {
+    setup('variants');
+    const list = screen.getByRole('list', { name: de.bundleMembers });
+    fireEvent.contextMenu(within(list).getAllByRole('button')[0]);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});

@@ -1100,7 +1100,7 @@ A file can hold several figures (for example several objects on several plates).
 
 Under the result you decide what happens with the parts. In the list of parts you can untick parts: **unticked parts are neither saved nor exported**.
 
-- **Save parts to the catalog** opens the dialog **Save as a new file in the catalog**. The parts are written as new files and added to the catalog; the catalog always stores 3MF. The **File name** is suggested from the model and a suffix ("split", "adjusted" after a fit, "painted" after painting) and can be changed; with several parts **_Teil01**, **_Teil02**, … are appended. The **Target folder** is the folder of the original file or another one you choose.
+- **Save parts to the catalog** opens the dialog **Save as a new file in the catalog**. The parts are written as new files and added to the catalog; the catalog always stores 3MF. The **File name** is suggested from the model and a suffix ("split", "adjusted" after a fit, "painted" after painting) and can be changed; with several parts **_Teil01**, **_Teil02**, … are appended; the same name is the object name of the part in the slicer's object list (a file with several objects names each "file name – former name"). The **Target folder** is the folder of the original file or another one you choose.
   - The splitter checks the name first and shows the files that will be **created**. A file that exists already is **not overwritten**, and the original is **never overwritten**: choose another name or use the suggestion.
   - **Group the original and the parts as a bundle** (on by default): in the catalog the original and the parts then share one **bundle card** (see [Bundling models](#bundling-models)); you can set the **Bundle name**. If the original already belongs to a bundle, the parts are added to it. Without a bundle the new files appear as models of their own next to the original. "Show in catalog" opens the saved files.
   - If you have made a straight cut without connectors, the splitter asks first: "No connectors yet – add connectors now?". Without pegs or a ridge the printed parts only rest on each other and have to be glued. Choose **Add connectors** or **Save anyway**.
@@ -1110,7 +1110,7 @@ Under the result you decide what happens with the parts. In the list of parts yo
 
 - A click chooses one part, **Ctrl+click** (Mac: **Cmd+click**) adds or removes one, **Shift+click** chooses a range from the last part you clicked, **Ctrl+A** (Mac: **Cmd+A**) chooses all, **Esc** clears the choice. With the keyboard, the arrow keys, **Home** and **End** move, **Space** adds or removes the part in focus, and **Shift+arrow** extends the range. A chosen part is marked with a tick and the word "chosen", not by colour alone; the heading counts "2 of 5 chosen".
 - **Open selection in slicer** sends the chosen parts to your default slicer; with nothing chosen the button reads **Open all parts in slicer** and sends all of them. The right-click menu (or the menu key) has the same entry; a right click on a part outside the choice chooses just that part first.
-- How the slicer takes several files, and the question above five files, are described in [Opening models directly in your slicer](#opening-models-directly-in-your-slicer).
+- How the slicer takes several files, and the question for more than five files, are described in [Opening models directly in your slicer](#opening-models-directly-in-your-slicer).
 - **Parts that are not saved to the catalog yet cannot be opened.** Until you save them (or if you only exported them to a folder), the button stays disabled and says so. Saving stays your decision: nothing is saved for you.
 
 
@@ -1236,8 +1236,11 @@ result view for the saved parts (see [The model splitter](#the-model-splitter)).
   files on the command line, so the app starts them **once** with all files. How they place the files
   (on one plate, or after a question of their own) is up to the slicer.
 - **Any other slicer**, for example Creality Print or one you registered yourself, is not known to take several
-  files, so the app starts it **once per file**. Above **five** files the app asks first ("Open 8 files in the
-  slicer?"), because that many windows open. Cancel starts nothing.
+  files, so the app starts it **once per file**, which opens that many windows.
+- With **more than five files** (six or more), whichever slicer is used, the app asks first ("Open 8 files in
+  the slicer?" with **Open** and **Cancel**). Cancel starts nothing; up to five files open without a question.
+- A right click on a part in the part list of a bundle (side panel and detail page) offers **Open in slicer** for
+  that part.
 - At most **50 files** at once. If the selection lists the same file twice, a file is missing (deleted or moved
   outside the app), or the slicer is no longer registered, the app tells you why and **starts nothing**.
 - Desktop version only. The AI access (MCP) cannot open files in a slicer.
@@ -3129,7 +3132,7 @@ Eine Datei kann mehrere Figuren enthalten (zum Beispiel mehrere Objekte auf mehr
 
 Unter dem Ergebnis entscheidest du, was mit den Teilen geschieht. In der Teileliste kannst du Teile abwählen: **Abgewählte Teile werden weder gespeichert noch exportiert.**
 
-- **Teile im Katalog speichern** öffnet den Dialog **Als neue Datei im Katalog speichern**. Die Teile werden als neue Dateien angelegt und in den Katalog aufgenommen; der Katalog speichert immer 3MF. Der **Dateiname** wird aus dem Modell und einem Zusatz vorgeschlagen („geteilt“, nach dem Anpassen „angepasst“, nach dem Bemalen „bemalt“) und lässt sich ändern; bei mehreren Teilen wird **_Teil01**, **_Teil02**, … angehängt. Der **Zielordner** ist der Ordner der Originaldatei oder ein anderer, den du wählst.
+- **Teile im Katalog speichern** öffnet den Dialog **Als neue Datei im Katalog speichern**. Die Teile werden als neue Dateien angelegt und in den Katalog aufgenommen; der Katalog speichert immer 3MF. Der **Dateiname** wird aus dem Modell und einem Zusatz vorgeschlagen („geteilt“, nach dem Anpassen „angepasst“, nach dem Bemalen „bemalt“) und lässt sich ändern; bei mehreren Teilen wird **_Teil01**, **_Teil02**, … angehängt; derselbe Name ist der Objektname des Teils in der Objektliste des Slicers (eine Datei mit mehreren Objekten nennt jedes „Dateiname – früherer Name“). Der **Zielordner** ist der Ordner der Originaldatei oder ein anderer, den du wählst.
   - Der Splitter prüft den Namen vorab und zeigt die Dateien, die **neu angelegt** werden. Eine Datei, die es schon gibt, wird **nicht überschrieben**, und das Original wird **nie überschrieben**: Wähle einen anderen Namen oder nimm den Vorschlag.
   - **Original und Teile als Bündel zusammenfassen** (ab Werk an): Im Katalog stehen Original und Teile dann gemeinsam auf einer **Bündel-Karte** (siehe [Modelle bündeln](#modelle-bündeln)); den **Namen des Bündels** kannst du ändern. Gehört das Original schon zu einem Bündel, kommen die Teile dazu. Ohne Bündel erscheinen die neuen Dateien als eigene Modelle neben dem Original. „Im Katalog anzeigen“ öffnet die gespeicherten Dateien.
   - Hast du einen geraden Schnitt ohne Verbinder gemacht, fragt der Splitter vorher: „Keine Verbinder gesetzt – jetzt Verbinder setzen?“ Ohne Stifte oder Leiste liegen die gedruckten Teile nur lose aufeinander und müssen geklebt werden. Wähle **Verbinder setzen** oder **Trotzdem speichern**.
@@ -3139,7 +3142,7 @@ Unter dem Ergebnis entscheidest du, was mit den Teilen geschieht. In der Teileli
 
 - Ein Klick wählt ein Teil, **Strg+Klick** (Mac: **Cmd+Klick**) fügt eines hinzu oder nimmt es weg, **Umschalt+Klick** wählt einen Bereich ab dem zuletzt angeklickten Teil, **Strg+A** (Mac: **Cmd+A**) wählt alle, **Esc** hebt die Auswahl auf. Per Tastatur bewegen die Pfeiltasten, **Pos1** und **Ende**, **Leertaste** fügt das Teil im Fokus hinzu oder nimmt es weg, **Umschalt+Pfeil** erweitert den Bereich. Ein gewähltes Teil trägt einen Haken und das Wort „gewählt“, nicht nur eine Farbe; die Überschrift zählt „2 von 5 gewählt“.
 - **Auswahl im Slicer öffnen** schickt die gewählten Teile an deinen Standard-Slicer; ist nichts gewählt, heißt die Schaltfläche **Alle Teile im Slicer öffnen** und schickt alle. Das Rechtsklick-Menü (oder die Menütaste) hat denselben Eintrag; ein Rechtsklick auf ein Teil außerhalb der Auswahl wählt zuerst nur dieses Teil.
-- Wie der Slicer mehrere Dateien annimmt und die Rückfrage ab fünf Dateien, steht unter [Modelle direkt im Slicer öffnen](#modelle-direkt-im-slicer-öffnen).
+- Wie der Slicer mehrere Dateien annimmt und die Rückfrage bei mehr als fünf Dateien, steht unter [Modelle direkt im Slicer öffnen](#modelle-direkt-im-slicer-öffnen).
 - **Teile, die noch nicht im Katalog gespeichert sind, lassen sich nicht öffnen.** Bis du sie speicherst (oder wenn du sie nur in einen Ordner exportiert hast), bleibt die Schaltfläche deaktiviert und sagt warum. Das Speichern bleibt deine Entscheidung: Es wird nichts für dich gespeichert.
 
 
@@ -3268,8 +3271,11 @@ des Splitters für die gespeicherten Teile (siehe [Der Modell-Splitter](#der-mod
   Dateien auf der Kommandozeile annehmen; die App startet sie deshalb **einmal** mit allen Dateien. Wie sie
   die Dateien ablegen (auf eine Platte oder nach einer eigenen Rückfrage), entscheidet der Slicer.
 - **Jeder andere Slicer**, zum Beispiel Creality Print oder ein selbst eingetragener, ist nicht als
-  mehrdateifähig bekannt; die App startet ihn **einmal je Datei**. Ab mehr als **fünf** Dateien fragt die App
-  vorher („8 Dateien im Slicer öffnen?“), weil sich so viele Fenster öffnen. „Abbrechen“ startet nichts.
+  mehrdateifähig bekannt; die App startet ihn **einmal je Datei**, es öffnen sich also so viele Fenster.
+- Bei **mehr als fünf Dateien** (ab sechs) fragt die App bei jedem Slicer vorher („8 Dateien im Slicer
+  öffnen?“ mit **Öffnen** und **Abbrechen**). „Abbrechen“ startet nichts; bis fünf Dateien öffnen sich ohne Rückfrage.
+- Ein Rechtsklick auf ein Teil in der Teileliste eines Bündels (Seitenpanel und Detailseite) bietet
+  **Im Slicer öffnen** für dieses Teil an.
 - Höchstens **50 Dateien** auf einmal. Steht dieselbe Datei doppelt in der Auswahl, fehlt eine Datei (außerhalb
   der App gelöscht oder verschoben) oder ist der Slicer nicht mehr eingetragen, sagt die App warum und
   **startet nichts**.

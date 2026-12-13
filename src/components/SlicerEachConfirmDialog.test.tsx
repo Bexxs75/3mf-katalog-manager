@@ -8,7 +8,7 @@ beforeEach(() => localStorage.setItem('3mf-katalog-language', 'de'));
 
 function setup() {
   const props = { onConfirm: vi.fn(), onCancel: vi.fn() };
-  render(<LanguageProvider><SlicerEachConfirmDialog count={7} slicerName="Creality Print" {...props} /></LanguageProvider>);
+  render(<LanguageProvider><SlicerEachConfirmDialog count={7} slicerName="Creality Print" oneStart={false} {...props} /></LanguageProvider>);
   return props;
 }
 
@@ -18,6 +18,14 @@ describe('SlicerEachConfirmDialog', () => {
     const dialog = screen.getByRole('dialog', { name: '7 Dateien im Slicer öffnen?' });
     expect(dialog).toHaveTextContent('Creality Print nimmt nicht mehrere Dateien auf einmal an. Jede der 7 Dateien öffnet deshalb ein eigenes Slicer-Fenster.');
     expect(screen.getByRole('button', { name: de.cancel })).toHaveFocus();
+  });
+
+  it('says the files go in one start when the slicer takes them together', () => {
+    const props = { onConfirm: vi.fn(), onCancel: vi.fn() };
+    render(<LanguageProvider><SlicerEachConfirmDialog count={6} slicerName="OrcaSlicer" oneStart {...props} /></LanguageProvider>);
+    expect(screen.getByRole('dialog', { name: '6 Dateien im Slicer öffnen?' })).toHaveTextContent('OrcaSlicer nimmt alle 6 Dateien in einem Start an und lädt sie zusammen.');
+    expect(screen.getByRole('button', { name: 'Öffnen' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: de.cancel })).toBeInTheDocument();
   });
 
   it('confirms only on the explicit button', () => {

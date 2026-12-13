@@ -12,6 +12,7 @@ pub mod opc;
 pub mod origin;
 pub mod package;
 pub mod paint;
+pub mod rename;
 pub mod select;
 pub mod split;
 pub mod transform;

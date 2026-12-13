@@ -1095,6 +1095,7 @@ export interface Translations {
   slicerEachTitle: string;
   slicerEachBody: string;
   slicerEachConfirm: string;
+  slicerManyBody: string;
   webSlicerBambuHint: string;
   webSlicerHint: string;
   webSlicerError: string;
@@ -1293,6 +1294,7 @@ export interface Translations {
   bundleSectionHeading: string;
   bundleSectionPartOf: string;
   bundleSectionOpen: string;
+  bundleMemberMenu: string;
   bundleSectionThisFile: string;
   bundleSectionNotes: string;
   toolBundleSuggestions: string;

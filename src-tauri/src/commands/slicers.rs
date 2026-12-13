@@ -227,9 +227,10 @@ pub fn open_in_slicer(
 
 /// Most files one "open several in the slicer" call may carry (one command line, or one start each).
 pub(crate) const SLICER_OPEN_MAX_FILES: usize = 50;
-/// A slicer that cannot take several files on one command line is started once per file. Above this many
-/// files that needs the user's confirmation first, because it opens that many slicer windows.
-pub(crate) const SLICER_EACH_CONFIRM_ABOVE: usize = 5;
+/// Above this many files (so from six on) opening them in the slicer needs the user's confirmation first,
+/// whatever the slicer: one that takes every file in one start still loads them all at once, and one that
+/// does not is started once per file and opens that many windows. The manual and the test scenarios say the same.
+pub(crate) const SLICER_CONFIRM_ABOVE: usize = 5;
 
 /// How a slicer takes several files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -322,8 +323,8 @@ fn resolve_registered_slicer_and_models(
     })
 }
 
-/// What `open_in_slicer_many` reports. `needs_confirmation`: nothing was started; the slicer takes one file
-/// at a time and `count` windows would open, so the user has to confirm and the call repeats with `confirmed`.
+/// What `open_in_slicer_many` reports. `needs_confirmation`: nothing was started; more than
+/// `SLICER_CONFIRM_ABOVE` files were given, so the user has to confirm and the call repeats with `confirmed`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenManyOutcome {
@@ -351,7 +352,7 @@ fn open_many_with(
     let mode = many_mode_for(&resolved.executable_path);
     let count = resolved.model_paths.len();
     let one_start = mode == ManyMode::OneStart;
-    if mode == ManyMode::EachFile && count > SLICER_EACH_CONFIRM_ABOVE && !confirmed {
+    if count > SLICER_CONFIRM_ABOVE && !confirmed {
         return Ok(OpenManyOutcome {
             started: 0,
             needs_confirmation: true,
@@ -795,7 +796,7 @@ mod open_many_tests {
 
     #[test]
     fn the_fallback_asks_first_above_the_limit_and_starts_nothing() {
-        let paths: Vec<String> = (0..=SLICER_EACH_CONFIRM_ABOVE)
+        let paths: Vec<String> = (0..=SLICER_CONFIRM_ABOVE)
             .map(|i| format!("/a/{i}.3mf"))
             .collect();
         let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
@@ -820,25 +821,51 @@ mod open_many_tests {
 
     #[test]
     fn the_fallback_needs_no_confirmation_up_to_the_limit() {
-        let paths: Vec<String> = (0..SLICER_EACH_CONFIRM_ABOVE)
+        let paths: Vec<String> = (0..SLICER_CONFIRM_ABOVE)
             .map(|i| format!("/a/{i}.3mf"))
             .collect();
         let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
         let (outcome, starts) = run(&launch("/usr/bin/CrealityPrint", &refs), false);
         assert!(!outcome.unwrap().needs_confirmation);
-        assert_eq!(starts.len(), SLICER_EACH_CONFIRM_ABOVE);
+        assert_eq!(starts.len(), SLICER_CONFIRM_ABOVE);
     }
 
     #[test]
-    fn a_single_start_never_asks_however_many_files() {
-        let paths: Vec<String> = (0..SLICER_OPEN_MAX_FILES)
+    fn a_single_start_asks_above_the_limit_too_and_starts_nothing() {
+        let paths: Vec<String> = (0..=SLICER_CONFIRM_ABOVE)
+            .map(|i| format!("/a/{i}.3mf"))
+            .collect();
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let resolved = launch("/usr/bin/bambu-studio", &refs);
+        let (outcome, starts) = run(&resolved, false);
+        assert_eq!(
+            outcome.unwrap(),
+            OpenManyOutcome {
+                started: 0,
+                needs_confirmation: true,
+                one_start: true
+            }
+        );
+        assert!(
+            starts.is_empty(),
+            "nothing may start before the user confirms"
+        );
+        let (confirmed, starts) = run(&resolved, true);
+        assert_eq!(confirmed.unwrap().started, 1);
+        assert_eq!(starts.len(), 1);
+        assert_eq!(starts[0].1.len(), paths.len());
+    }
+
+    #[test]
+    fn a_single_start_needs_no_confirmation_up_to_the_limit() {
+        let paths: Vec<String> = (0..SLICER_CONFIRM_ABOVE)
             .map(|i| format!("/a/{i}.3mf"))
             .collect();
         let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
         let (outcome, starts) = run(&launch("/usr/bin/bambu-studio", &refs), false);
         assert!(!outcome.unwrap().needs_confirmation);
         assert_eq!(starts.len(), 1);
-        assert_eq!(starts[0].1.len(), SLICER_OPEN_MAX_FILES);
+        assert_eq!(starts[0].1.len(), SLICER_CONFIRM_ABOVE);
     }
 
     #[test]

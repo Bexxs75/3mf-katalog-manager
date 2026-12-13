@@ -159,7 +159,7 @@ export function BundleDetailSection({ bundle, members, currentId, onOpenMember, 
         {t('bundleSectionPartOf').replace('{name}', displayName(bundle.name)).replace('{kind}', t(bundle.kind === 'variants' ? 'bundleKindVariants' : 'bundleKindParts'))}
       </p>
       <BundleMembers bundle={bundle} members={members} displayPreference={displayPreference} onOpenMember={open}
-        currentId={currentId} labelledBy={headingId} wide />
+        currentId={currentId} labelledBy={headingId} wide onOpenInSlicer={actions.onOpenInSlicer} />
       {canEdit && (
         <div className="flex flex-wrap gap-1.5 mt-2.5">
           <button type="button" className={BUTTON} onClick={event => actions.onEdit(bundle.id, event.currentTarget)}>{t('bundleEdit')}</button>

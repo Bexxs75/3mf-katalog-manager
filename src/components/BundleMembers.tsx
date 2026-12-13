@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { DisplayPreference } from '../hooks/useDisplayPreference';
 import { useModelImages } from '../hooks/useModelImages';
 import { formatDimensions, formatWeightG } from '../i18n/format';
@@ -8,6 +8,8 @@ import { memberTitle } from '../lib/bundlePanel';
 import { describeMembers, memberImage, type MemberFacts } from '../lib/bundleMembers';
 import { displayName } from '../lib/displayName';
 import type { Bundle, ModelImages } from '../types';
+import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
+import { CatalogSurfaceMenu, isContextMenuKey } from './CatalogSurfaceMenu';
 import { Icon } from './Icon';
 
 const HEADING = 'm-0 text-caption font-semibold uppercase tracking-[0.07em] text-[var(--ink-3)]';
@@ -26,6 +28,8 @@ interface Props {
   labelledBy: string;
   /** Room of a page instead of a side panel: larger cards. */
   wide?: boolean;
+  /** Desktop: a right click on a member offers "Open in slicer" for that member. Left out: no menu. */
+  onOpenInSlicer?: (fileIds: string[]) => void;
 }
 
 /** Short name of a member: its label, else what the splitter named it ("Colour 3 (Red)", "Part 7"), else the file name. */
@@ -71,8 +75,11 @@ function Picture({ fact, displayPreference, images, className }: { fact: MemberF
  * The members of a bundle as small picture cards. A split model shows its original apart from
  * the parts, the parts in colour order with colour chip, weight and number of bodies.
  */
-export function BundleMembers({ bundle, members, displayPreference, onOpenMember, currentId, initialParts, labelledBy, wide = false }: Props) {
+export function BundleMembers({ bundle, members, displayPreference, onOpenMember, currentId, initialParts, labelledBy, wide = false, onOpenInSlicer }: Props) {
   const t = useT();
+  const { container } = useRuntimeEnvironment();
+  const [menu, setMenu] = useState<{ x: number; y: number; fileId: string } | null>(null);
+  const slicerMenu = !container && onOpenInSlicer !== undefined;
   const { language } = useLanguage();
   const formatCount = useFormatCount();
   const name = useMemberName();
@@ -108,6 +115,15 @@ export function BundleMembers({ bundle, members, displayPreference, onOpenMember
     title: displayName(fact.member.model.name),
     ...(current(fact) ? { 'aria-current': 'true' as const, disabled: true } : {}),
     onClick: () => { if (!current(fact)) onOpenMember(fact.member.model.id); },
+    ...(slicerMenu ? {
+      onContextMenu: (event: MouseEvent) => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, fileId: fact.member.model.id }); },
+      onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
+        if (!isContextMenuKey(event)) return;
+        event.preventDefault();
+        const box = event.currentTarget.getBoundingClientRect();
+        setMenu({ x: box.left, y: box.bottom, fileId: fact.member.model.id });
+      },
+    } : {}),
   });
   const printed = (fact: MemberFacts) => fact.member.model.printStatus === 'printed' &&
     <span className="inline-flex items-center gap-0.5 text-caption font-semibold text-[var(--good)]"><Icon name="check" size={11} />{t('printStatusPrinted')}</span>;
@@ -163,6 +179,8 @@ export function BundleMembers({ bundle, members, displayPreference, onOpenMember
           </button>
         ) : null}
       </section>
+      {menu && onOpenInSlicer && <CatalogSurfaceMenu x={menu.x} y={menu.y} label={t('bundleMemberMenu')} onClose={() => setMenu(null)}
+        entries={[{ label: t('viewerOpenSlicer'), action: () => onOpenInSlicer([menu.fileId]) }]} />}
     </div>
   );
 }

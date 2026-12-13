@@ -479,6 +479,7 @@ export default function App() {
     onRemoveMember: fileId => void bundleActions.remove([fileId]),
     queueAskBundleId,
     setQueueAskBundleId,
+    onOpenInSlicer: slicerLauncher.openManyInSlicer,
   };
   const [dateRenameOutcome, setDateRenameOutcome] = useState<{ renamed: number; failed: number } | null>(null);
   const dismissDateRenameNotice = useCallback(() => setDateRenameOutcome(null), []);
@@ -1368,6 +1369,7 @@ export default function App() {
           )}
           {slicerLauncher.slicerConfirm && (
             <SlicerEachConfirmDialog count={slicerLauncher.slicerConfirm.count} slicerName={slicerLauncher.slicerConfirm.slicerName}
+              oneStart={slicerLauncher.slicerConfirm.oneStart}
               onConfirm={slicerLauncher.confirmMany} onCancel={slicerLauncher.cancelMany} />
           )}
         </div>

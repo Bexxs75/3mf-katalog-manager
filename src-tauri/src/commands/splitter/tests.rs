@@ -1570,3 +1570,80 @@ fn labelled_parts_carry_their_label_in_the_file_name() {
     assert_eq!(labels_per_file(&parts, &three), ["A", "B"]);
     assert!(labels_per_file(&parts, &labels).is_empty());
 }
+
+/// The VM test of 0.21.0-1: every part carried the name of the original, so the parts could not be told
+/// apart in the slicer's object list. Each written 3MF now names its object like the file.
+#[test]
+fn written_3mf_parts_name_their_objects_like_their_files() {
+    let dir = TempDir::new("object-names");
+    let session = dir.0.join("session");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    let stl = dir.0.join("cube.stl");
+    cube_stl(&stl);
+    for file in ["part-01.3mf", "part-02.3mf"] {
+        threemf_out::write_part_3mf(&stl, &session.join("out").join(file), "05-grosser-quader")
+            .unwrap();
+    }
+    let with_object = |file: &str| CutPartInfo {
+        object_id: Some(1),
+        ..part(file)
+    };
+    let (first, second) = (with_object("part-01.3mf"), with_object("part-02.3mf"));
+    let folder = dir.0.join("saved");
+    std::fs::create_dir_all(&folder).unwrap();
+    let written = write_any(
+        &session,
+        &[&first, &second],
+        &folder,
+        "Quader",
+        PartFormat::ThreeMf,
+    )
+    .unwrap();
+    let names: Vec<(String, Option<String>)> = written
+        .iter()
+        .map(|path| {
+            let doc = splitter_3mf::Document::read(&std::fs::read(path).unwrap()).unwrap();
+            (
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+                doc.build_objects().unwrap()[0].name.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (
+                "Quader_Teil01.3mf".to_string(),
+                Some("Quader_Teil01".to_string())
+            ),
+            (
+                "Quader_Teil02.3mf".to_string(),
+                Some("Quader_Teil02".to_string())
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_part_without_an_object_id_is_copied_unchanged() {
+    let dir = TempDir::new("object-names-none");
+    let session = dir.0.join("session");
+    std::fs::create_dir_all(session.join("out")).unwrap();
+    let stl = dir.0.join("cube.stl");
+    cube_stl(&stl);
+    threemf_out::write_part_3mf(&stl, &session.join("out/part-01.3mf"), "Original").unwrap();
+    let folder = dir.0.join("saved");
+    std::fs::create_dir_all(&folder).unwrap();
+    let written = write_any(
+        &session,
+        &[&part("part-01.3mf")],
+        &folder,
+        "Quader",
+        PartFormat::ThreeMf,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(&written[0]).unwrap(),
+        std::fs::read(session.join("out/part-01.3mf")).unwrap()
+    );
+}

@@ -3,7 +3,7 @@
 //! settings of the original are not carried over yet.
 
 use katalog_core::geometry::RenderMesh;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::path::Path;
@@ -63,6 +63,71 @@ pub(crate) fn model_xml(meshes: &[RenderMesh], name: &str) -> String {
     )
 }
 
+/// The names for the objects `ids` of one written file `stem`: the part itself is named like its file
+/// (`<stem>_Teil01`); a file that holds several parts adds what each one was (`<stem> – <old name>`), and
+/// two parts with the same name get a number.
+fn part_object_names(
+    ids: &[u32],
+    stem: &str,
+    old: impl Fn(u32) -> Option<String>,
+) -> BTreeMap<u32, String> {
+    if let [only] = ids {
+        return BTreeMap::from([(*only, stem.to_owned())]);
+    }
+    let mut taken: Vec<String> = Vec::new();
+    let mut out = BTreeMap::new();
+    for &id in ids {
+        let base = match old(id).filter(|n| !n.trim().is_empty()) {
+            Some(name) => format!("{stem} – {name}"),
+            None => stem.to_owned(),
+        };
+        let mut name = base.clone();
+        let mut n = 1;
+        while taken.contains(&name) {
+            n += 1;
+            name = format!("{base} {n}");
+        }
+        taken.push(name.clone());
+        out.insert(id, name);
+    }
+    out
+}
+
+/// Copies the engine's 3MF `source` to the new file `target`, the parts `ids` named after the file
+/// (`stem`), so the parts can be told apart in the slicer's object list. Anything else in the project (the
+/// connectors the engine added, "Dowel n") keeps its name. A project that cannot be read back is copied as
+/// it is: the name is only a label, the parts are what matters.
+pub(crate) fn copy_3mf_named(
+    source: &Path,
+    target: &Path,
+    ids: &[u32],
+    stem: &str,
+) -> io::Result<()> {
+    let renamed = std::fs::read(source).ok().and_then(|bytes| {
+        if ids.is_empty() || stem.is_empty() {
+            return None;
+        }
+        let mut doc = splitter_3mf::Document::read(&bytes).ok()?;
+        let objects = doc.build_objects().ok()?;
+        let names = part_object_names(ids, stem, |id| {
+            objects
+                .iter()
+                .find(|o| o.object_id == id)
+                .and_then(|o| o.name.clone())
+        });
+        splitter_3mf::rename::rename_objects(&mut doc, &names).ok()?;
+        doc.write().ok()
+    });
+    let mut output = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)?;
+    match renamed {
+        Some(bytes) => output.write_all(&bytes),
+        None => io::copy(&mut std::fs::File::open(source)?, &mut output).map(|_| ()),
+    }
+}
+
 /// Reads the part STL `source` and writes it as a new 3MF `target` (never replaces a file).
 pub(crate) fn write_part_3mf(source: &Path, target: &Path, name: &str) -> io::Result<()> {
     let meshes = katalog_core::read::load_render_meshes(source)
@@ -84,4 +149,32 @@ pub(crate) fn write_part_3mf(source: &Path, target: &Path, name: &str) -> io::Re
         zip.write_all(content.as_bytes())?;
     }
     zip.finish().map_err(io::Error::other)?.flush()
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::part_object_names;
+
+    #[test]
+    fn one_part_is_named_like_its_file() {
+        let names = part_object_names(&[8], "Palast_Teil01", |_| Some("Palast".into()));
+        assert_eq!(
+            names.into_iter().collect::<Vec<_>>(),
+            [(8, "Palast_Teil01".to_string())]
+        );
+    }
+
+    #[test]
+    fn several_parts_keep_what_each_one_was_and_stay_different() {
+        let old = |id: u32| Some(if id == 3 { "Rosette" } else { "Palast" }.to_string());
+        let names = part_object_names(&[1, 2, 3], "Palast_Teil02", old);
+        assert_eq!(
+            names.into_values().collect::<Vec<_>>(),
+            [
+                "Palast_Teil02 – Palast",
+                "Palast_Teil02 – Palast 2",
+                "Palast_Teil02 – Rosette"
+            ]
+        );
+    }
 }

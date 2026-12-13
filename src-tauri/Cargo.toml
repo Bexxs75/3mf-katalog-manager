@@ -40,6 +40,8 @@ splitter-session = { path = "../crates/splitter-session" }
 # The AI access channel (MCP bridge) and the checked plan format the AI hands in.
 splitter-bridge = { path = "../crates/splitter-bridge" }
 splitter-plan = { path = "../crates/splitter-plan" }
+# Gives the objects of a written part their part name (the slicer lists objects, not file names).
+splitter-3mf = { path = "../crates/splitter-3mf" }
 splitter-fit = { path = "../crates/splitter-fit" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }

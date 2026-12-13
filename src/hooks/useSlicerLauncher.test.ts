@@ -72,7 +72,7 @@ describe('useSlicerLauncher', () => {
       vi.mocked(invoke).mockResolvedValueOnce({ started: 0, needsConfirmation: true, oneStart: false });
       const { result } = renderHook(() => useSlicerLauncher(slicers, 's1', vi.fn()));
       act(() => result.current.openManyInSlicer(['a', 'b', 'c', 'd', 'e', 'f']));
-      await waitFor(() => expect(result.current.slicerConfirm).toEqual({ count: 6, slicerName: 'Orca' }));
+      await waitFor(() => expect(result.current.slicerConfirm).toEqual({ count: 6, slicerName: 'Orca', oneStart: false }));
       expect(invoke).toHaveBeenCalledTimes(1);
       vi.mocked(invoke).mockResolvedValueOnce({ started: 6, needsConfirmation: false, oneStart: false });
       act(() => result.current.confirmMany());

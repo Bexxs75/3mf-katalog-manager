@@ -28,6 +28,8 @@ export interface BundleViewActions {
   /** The bundle whose "Which variant?" question is open, set by the card menu as well as by the panel. */
   queueAskBundleId: string | null;
   setQueueAskBundleId: (bundleId: string | null) => void;
+  /** Desktop: opens catalog files in the slicer (the right-click entry of a member). Left out on the web. */
+  onOpenInSlicer?: (fileIds: string[]) => void;
 }
 
 interface Props {
@@ -166,7 +168,7 @@ export function BundlePanel({ card, members, allTags, displayPreference, actions
         <h3 id={`${askId}-members`} className={HEADING}>{t('bundleMembers')}</h3>
         <div className="mt-2">
           <BundleMembers bundle={bundle} members={members} displayPreference={displayPreference} onOpenMember={onOpenMember}
-            initialParts={9} labelledBy={`${askId}-members`} />
+            initialParts={9} labelledBy={`${askId}-members`} onOpenInSlicer={actions.onOpenInSlicer} />
         </div>
       </section>
 

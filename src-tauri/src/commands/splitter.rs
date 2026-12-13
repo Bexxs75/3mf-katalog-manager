@@ -1334,15 +1334,29 @@ pub(crate) fn write_parts(
         let target = folder.join(name);
         let engine_is_3mf = has_extension(&source, "3mf");
         let result = match (format, engine_is_3mf) {
+            // The engine's 3MF gets the part name as object name, so the parts differ in the slicer.
+            (PartFormat::ThreeMf, true) => {
+                let ids: Vec<u32> = parts
+                    .iter()
+                    .filter(|p| p.file == file)
+                    .filter_map(|p| p.object_id)
+                    .collect();
+                let stem = target.file_stem().map(|s| s.to_string_lossy().into_owned());
+                threemf_out::copy_3mf_named(
+                    &source,
+                    &target,
+                    &ids,
+                    stem.as_deref().unwrap_or_default(),
+                )
+            }
             // The engine's file already has the wanted format: copy it as it is.
-            (PartFormat::Stl, false) | (PartFormat::ThreeMf, true) => std::fs::File::open(&source)
-                .and_then(|mut input| {
-                    let mut output = std::fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .open(&target)?;
-                    std::io::copy(&mut input, &mut output).map(|_| ())
-                }),
+            (PartFormat::Stl, false) => std::fs::File::open(&source).and_then(|mut input| {
+                let mut output = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&target)?;
+                std::io::copy(&mut input, &mut output).map(|_| ())
+            }),
             (PartFormat::ThreeMf, false) => threemf_out::write_part_3mf(&source, &target, stem),
             (PartFormat::Stl, true) => katalog_core::read::load_render_meshes(&source)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))
