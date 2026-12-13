@@ -50,6 +50,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Changed
 
+- **3D preview now shows models up to 6 million triangles** (was 3 million), for example large Bambu Studio projects such as "Pocket Knights" with 3.4 million triangles. Above that (STEP still 1.5 million) the "too large for the 3D view" notice appears as before; catalog, import and slicer are not affected. (Forgejo #133)
 - **Model splitter, wording:** plainer terms ("gap" instead of "fit tolerance", "colour areas" instead of "islands"), a clearer help text for the colour split options, and 20 unused texts removed. Numbers in the splitter (bed sizes, paint tool sizes, AI proposal details) now follow the app language instead of the system format.
 
 ### Fixed
@@ -1149,6 +1150,10 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Modell-Splitter, Verbindungen für Farbteile: Werden Farbteile aus einem Modell herausgeschnitten, kann jede Farbinsel im Grundteil gehalten werden durch Zapfen (Zapfen und Löcher auf geeigneten Taschenböden), durch einen Innenfalz (der Einsatz kommt von innen hinein, eine Lippe hält ihn) oder durch Stützstege; „Automatisch“ wählt je Insel, und das Ergebnis sagt, wie viele Inseln welche Verbindung bekamen und warum eine fehlt. Inseln ohne mechanischen Halt tragen einen Klebehinweis. Ein Passungsspiel lässt sich je Richtung einstellen (seitlich und in der Tiefe, 0-1 mm); es weitet die Taschen im Grundteil, die Farbteile behalten ihr Maß. Druckbarkeit und Halt von Zapfen, Falz und Stegen sind noch nicht in einem echten Druck erprobt.
 - Modell-Splitter, Speichern: Vor jedem Speichern im Katalog und jedem Export fragt ein Dialog nach dem Dateinamen (vorbelegt nach dem Original) und dem Zielordner (Vorgabe: Ordner des Originals) und listet die neuen Dateien auf. Die Originaldatei wird nie überschrieben oder verändert; vorhandene Namen werden vorab gemeldet und ein freier Name wird vorgeschlagen.
 - Modell-Splitter, Figuren wählen: Bei einer Datei mit mehreren Figuren (Build-Objekten) listet die Seitenleiste sie mit Haken; in der 3D-Ansicht hebt Überfahren eine Figur hervor, ein Klick wählt sie (Strg/Umschalt ergänzt). Schnitt, Anpassen, Verbinder, Farbe und Prüfen arbeiten nur auf den gewählten Figuren, und das Ergebnis enthält nur deren Teile.
+
+### Geändert
+
+- **3D-Vorschau zeigt jetzt Modelle bis 6 Mio. Dreiecke** (vorher 3 Mio.), zum Beispiel große Bambu-Studio-Projekte wie „Pocket Knights“ mit 3,4 Mio. Dreiecken. Darüber (bei STEP weiterhin 1,5 Mio.) erscheint wie bisher der Hinweis „zu groß für die 3D-Ansicht“; Katalog, Import und Slicer sind davon nicht betroffen. (Forgejo #133)
 
 ### Behoben
 

@@ -1138,6 +1138,40 @@ mod tests {
     }
 
     #[test]
+    fn the_preview_takes_exactly_its_ceiling_and_refuses_one_more() {
+        let mut package = container::read_package(std::io::Cursor::new(build_test_3mf())).unwrap();
+        let mesh = package
+            .root_model
+            .objects
+            .get_mut("1")
+            .unwrap()
+            .mesh
+            .as_mut()
+            .unwrap();
+        mesh.triangles = vec![[0, 1, 2]; model_xml::MAX_PREVIEW_TRIANGLES / 2];
+        package
+            .root_model
+            .build_items
+            .push(package.root_model.build_items[0].clone());
+        let meshes = extract_render_meshes(&package).expect("exactly the ceiling is shown");
+        let triangles: usize = meshes.iter().map(|m| m.indices.len()).sum();
+        assert_eq!(triangles, model_xml::MAX_PREVIEW_TRIANGLES);
+        let mesh = package
+            .root_model
+            .objects
+            .get_mut("1")
+            .unwrap()
+            .mesh
+            .as_mut()
+            .unwrap();
+        mesh.triangles.push([0, 1, 2]);
+        assert!(matches!(
+            extract_render_meshes_capped(&package, model_xml::MAX_PREVIEW_TRIANGLES),
+            Err(ThreeMfError::ResourceLimitExceeded(_))
+        ));
+    }
+
+    #[test]
     fn a_larger_triangle_ceiling_reads_what_the_preview_refuses() {
         let mut package = container::read_package(std::io::Cursor::new(build_test_3mf())).unwrap();
         let mesh = package

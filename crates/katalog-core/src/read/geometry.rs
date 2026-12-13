@@ -310,9 +310,9 @@ fn read_geometry_bytes(path: &Path, extension: &str, max_triangles: u64) -> Read
     Ok(bytes)
 }
 
-// Same ceiling as the 3MF preview: beyond it the webview freezes or dies while
+// Same ceiling as the 3MF preview (one definition): beyond it the webview freezes or dies while
 // the mesh is serialized and rendered, so the viewer shows its "too large" card.
-const MAX_PREVIEW_TRIANGLES: u64 = 3_000_000;
+const MAX_PREVIEW_TRIANGLES: u64 = threemf::model_xml::MAX_PREVIEW_TRIANGLES as u64;
 // Text meshes need a cheap byte-size precheck because the whole text is held
 // alongside the parsed mesh. OBJ additionally enforces the triangle budget
 // while parsing; file size alone cannot bound repeated faces.
@@ -858,6 +858,8 @@ endsolid x
         drop(file);
         let mut file = std::fs::File::open(&path).unwrap();
         assert!(check_preview_size(&mut file, "stl", MAX_PREVIEW_TRIANGLES, 1, 1).is_err());
+        // Exactly at the ceiling the header is still accepted.
+        assert!(check_preview_size(&mut file, "stl", MAX_PREVIEW_TRIANGLES + 1, 1, 1).is_ok());
         assert!(check_preview_size(&mut file, "stl", SPLITTER_SOURCE_TRIANGLES, 1, 1).is_ok());
         drop(file);
         std::fs::remove_file(&path).unwrap();

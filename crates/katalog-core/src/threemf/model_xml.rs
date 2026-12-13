@@ -12,8 +12,10 @@ use super::paint::Dialect;
 // Bound mesh allocations independently of XML size, including vertex-only objects.
 const MAX_VERTICES: usize = 40_000_000;
 const MAX_TRIANGLES: usize = 60_000_000;
-// Keep render buffers and browser normal generation within a practical budget.
-pub(super) const MAX_PREVIEW_TRIANGLES: usize = 3_000_000;
+/// The one ceiling for the 3D preview (3MF, STL, OBJ; STEP has its own, lower one). Measured in the
+/// real viewer (issue #133): at 6 million triangles the browser holds about 0.4 to 0.5 GB more
+/// (1.2 GB for an unwelded mesh) with a JS heap of 16 MB, and loading takes well under a second.
+pub const MAX_PREVIEW_TRIANGLES: usize = 6_000_000;
 
 // Element counts per model file. Real projects stay far below these; without them a
 // small compressed file can expand into tens of millions of heap-allocated structs.

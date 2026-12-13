@@ -583,8 +583,8 @@ empty (the stored image stays visible behind it when there is one):
 - **"The file cannot be read"** — it is damaged, locked or has no displayable geometry; check
   whether another program has it open. The card offers "Open in slicer".
 - **"The model is too large for the 3D view"** — it exceeds the app's limits (for example binary
-  STL files with more than 3 million triangles, ASCII STL files over 256 MiB, OBJ files over
-  128 MiB, or 3MF models over 3 million triangles). Use the preview image or open it in your
+  STL files with more than 6 million triangles, ASCII STL files over 256 MiB, OBJ files over
+  128 MiB, or 3MF models over 6 million triangles). Use the preview image or open it in your
   slicer.
 - **"The 3D view is not supported on this computer"** — WebGL is unavailable. Use the preview image
   or open the file in your slicer.
@@ -2582,8 +2582,8 @@ statt ihn leer zu lassen (das hinterlegte Bild bleibt dahinter sichtbar, falls e
   darstellbare Geometrie; prüfe, ob ein anderes Programm sie geöffnet hat. Die Karte bietet „Im
   Slicer öffnen“.
 - **„Das Modell ist für die 3D-Ansicht zu groß“** — es überschreitet die Grenzen der App (zum
-  Beispiel binäre STL-Dateien mit mehr als 3 Millionen Dreiecken, ASCII-STL über 256 MiB, OBJ
-  über 128 MiB oder 3MF-Modelle mit mehr als 3 Millionen Dreiecken). Nutze das Vorschaubild oder
+  Beispiel binäre STL-Dateien mit mehr als 6 Millionen Dreiecken, ASCII-STL über 256 MiB, OBJ
+  über 128 MiB oder 3MF-Modelle mit mehr als 6 Millionen Dreiecken). Nutze das Vorschaubild oder
   öffne es im Slicer.
 - **„Die 3D-Ansicht wird auf diesem Rechner nicht unterstützt“** — WebGL ist nicht verfügbar. Nutze
   das Vorschaubild oder öffne die Datei im Slicer.

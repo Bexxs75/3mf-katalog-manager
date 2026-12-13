@@ -2551,7 +2551,7 @@ export const es: Translations = {
   errInvalidPhoto: "Foto no válida",
   errNotAListMember: "El archivo no pertenece a esta lista",
   errFileTooLarge: "El archivo supera los {0} bytes",
-  errPreviewTooLarge: "El modelo tiene más triángulos de los que la vista previa 3D puede mostrar (límite: 3 millones, STEP 1,5 millones). Los datos del catálogo, la importación y la apertura en el slicer no se ven afectados.",
+  errPreviewTooLarge: "El modelo tiene más triángulos de los que la vista previa 3D puede mostrar (límite: 6 millones, STEP 1,5 millones). Los datos del catálogo, la importación y la apertura en el slicer no se ven afectados.",
   errGeometryEmpty: "El archivo no contiene geometría que se pueda mostrar",
   errFileFormatUnsupported: "Formato de archivo no admitido: {0}",
   errSpoolNotFound: "Entrada no encontrada",

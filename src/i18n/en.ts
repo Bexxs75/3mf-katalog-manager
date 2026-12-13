@@ -2551,7 +2551,7 @@ export const en: Translations = {
   errInvalidPhoto: "Invalid photo",
   errNotAListMember: "The file is not part of this list",
   errFileTooLarge: "The file is larger than {0} bytes",
-  errPreviewTooLarge: "The model has more triangles than the 3D preview can show (limit: 3 million, STEP 1.5 million). Catalog data, import and opening in the slicer are not affected.",
+  errPreviewTooLarge: "The model has more triangles than the 3D preview can show (limit: 6 million, STEP 1.5 million). Catalog data, import and opening in the slicer are not affected.",
   errGeometryEmpty: "The file contains no displayable geometry",
   errFileFormatUnsupported: "Unsupported file format: {0}",
   errSpoolNotFound: "Entry not found",

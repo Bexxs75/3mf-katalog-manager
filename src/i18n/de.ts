@@ -2551,7 +2551,7 @@ export const de: Translations = {
   errInvalidPhoto: "Ungültiges Foto",
   errNotAListMember: "Die Datei gehört nicht zu dieser Liste",
   errFileTooLarge: "Die Datei ist größer als {0} Bytes",
-  errPreviewTooLarge: "Das Modell hat mehr Dreiecke, als die 3D-Vorschau darstellen kann (Grenze: 3 Millionen, bei STEP 1,5 Millionen). Katalogdaten, Import und Öffnen im Slicer sind davon nicht betroffen.",
+  errPreviewTooLarge: "Das Modell hat mehr Dreiecke, als die 3D-Vorschau darstellen kann (Grenze: 6 Millionen, bei STEP 1,5 Millionen). Katalogdaten, Import und Öffnen im Slicer sind davon nicht betroffen.",
   errGeometryEmpty: "Die Datei enthält keine darstellbare Geometrie",
   errFileFormatUnsupported: "Nicht unterstütztes Dateiformat: {0}",
   errSpoolNotFound: "Eintrag nicht gefunden",
