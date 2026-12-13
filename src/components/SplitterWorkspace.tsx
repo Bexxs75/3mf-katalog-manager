@@ -10,7 +10,7 @@ import {
   type PartFormat, type SavedParts, type SplitFigure, type SplitProgress, type SplitOutput,
 } from '../lib/api/splitter';
 import { FIGURE_COMMANDS, chosenBox, figureOfMesh, figureRows, pickFigure, scopeIds } from '../lib/splitFigures';
-import type { SplitterControl, SplitterGuardState } from '../lib/splitterGuard';
+import type { LeaveGuard, SplitterControl, SplitterGuardState } from '../lib/splitterGuard';
 import { boundsOf, cutPlaneOf, defaultPlane, moveIntoBox, sizeOf, type CutPlane, type Box, type PlaneSpec } from '../lib/splitPlanes';
 import { ErrorText } from '../diagnostics/ErrorText';
 import { catalogActionBase, catalogActionButton } from './CatalogActionDialog';
@@ -88,6 +88,8 @@ interface Props {
   controlRef?: MutableRefObject<SplitterControl | null>;
   /** Tells the area what would be lost on leaving (running calculation, unsaved result). */
   onGuardChange?: (state: SplitterGuardState) => void;
+  /** Asked before an unsaved result is left for the settings (Esc, back button, tool tiles); without it the way back is silent. */
+  onLeaveRequest?: LeaveGuard;
   /** After saving to the catalog: show the new models there. */
   onShowInCatalog?: (fileIds: string[]) => void;
   /** Opens saved parts together in the slicer. */
@@ -113,7 +115,7 @@ function saveLabels(result: SplitOutput, indices: number[]): string[] | undefine
   return labels.every(Boolean) ? labels : undefined;
 }
 
-export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel, onSaved, controlRef, onGuardChange, onShowInCatalog, onOpenInSlicer, printProfile }: Props) {
+export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel, onSaved, controlRef, onGuardChange, onLeaveRequest, onShowInCatalog, onOpenInSlicer, printProfile }: Props) {
   const t = useT();
   const num = useNumberFormat();
   const id = useId();
@@ -490,6 +492,10 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   const progress = phase.kind === 'running' ? phase.progress : null;
   const percent = progress?.total ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null;
 
+  /** From a result back to the settings: an unsaved result asks first (Esc, button and tool tiles). */
+  const leaveResult = (go: () => void) => { if (unsaved && onLeaveRequest) onLeaveRequest(go); else go(); };
+  const backFromResult = () => leaveResult(backToSettings);
+  const pickTile = (next: Tool) => leaveResult(() => selectTool(next));
   const toPlane = () => { selectTool('plane'); requestAnimationFrame(() => setupFocusRef.current?.focus()); };
   const toConnectors = () => { backToSettings(); selectTool('connectors'); };
   const showCheck = () => { selectTool('check'); setCheckSignal(n => n + 1); };
@@ -508,7 +514,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     : tool === 'plane' ? { label: 'splitRun', disabled: running || !planeReady, run: startCut }
       : { label: tool === 'connectors' ? 'splitSetConnectors' : tool === 'check' ? 'splitCheckModel' : tool === 'paint' ? 'splitPaintApply' : 'splitRun', disabled: running || !!toolDisabled[tool] || toolsBlocked, run: () => toolActions.current[tool]?.() };
   const cancel: { label: Key; run: () => void } | null = running ? { label: 'splitCancelRun', run: cancelRunning }
-    : resultPhase ? { label: 'splitBackToSettings', run: backToSettings } : null;
+    : resultPhase ? { label: 'splitBackToSettings', run: backFromResult } : null;
   const keyRef = useRef({ primary, cancel, saving });
   keyRef.current = { primary, cancel, saving };
   useEffect(() => {
@@ -602,7 +608,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             <button type="button" className={iconButton} aria-label={t('splitUndo')} title={t('splitUndo')} disabled={running || !undoState.past.length} onClick={undo}><UndoIcon /></button>
             <button type="button" className={iconButton} aria-label={t('splitRedo')} title={t('splitRedo')} disabled={running || !undoState.future.length} onClick={redo}><UndoIcon flip /></button>
           </div>}
-          {resultPhase && <button type="button" className={`${overlayButton} pointer-events-auto inline-flex items-center gap-1.5`} disabled={!!saving} onClick={backToSettings}>
+          {resultPhase && <button type="button" className={`${overlayButton} pointer-events-auto inline-flex items-center gap-1.5`} disabled={!!saving} onClick={backFromResult}>
             <UndoIcon />{t('splitBackToSettings')}</button>}
           {!loadFailure && <p className="m-0 px-3 py-2 rounded-[4px] border border-[var(--line)] bg-[var(--panel)] text-small text-[var(--ink-2)] shadow-sm">{t(hint)}</p>}
           {geometry.status === 'ready' && geometry.simplified && phase.kind !== 'result' && <p role="note" className="m-0 px-3 py-2 rounded-[4px] border border-[var(--line)] bg-[var(--panel)] text-caption text-[var(--ink-2)] shadow-sm">
@@ -658,7 +664,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             <AiProposalsPanel fileId={fileId} disabled={running || !!saving} onBusy={setOperationBusy} onRun={onAiRun} onResult={acceptResult} onPlanes={setAiPlanes} />
           </div>
 
-          <SplitToolTiles selected={activeTool} onPick={selectTool} locked={locked} busy={running} />
+          <SplitToolTiles selected={activeTool} onPick={pickTile} locked={locked} busy={running} />
 
           {engine.status === 'loading' && <p role="status" className="m-0 text-small">{t('splitterStarting')}</p>}
           {toolsBlocked && <div role="alert" className="space-y-2 rounded-[4px] border border-[var(--crit)] p-3">

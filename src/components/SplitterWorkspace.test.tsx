@@ -678,6 +678,46 @@ it('shows only side A or B of the plane through the legend switch', async () => 
 });
 
 
+describe('way back from an unsaved result', () => {
+  async function cutWith(onLeaveRequest: (proceed: () => void) => boolean) {
+    vi.mocked(splitter.cutPlane).mockResolvedValue(result);
+    render(<LanguageProvider><SplitterWorkspace fileId="7" modelName="Turm.3mf" onLeaveRequest={onLeaveRequest} /></LanguageProvider>);
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    await screen.findByRole('heading', { name: formatCount(de.splitResultTitle, 2) });
+  }
+
+  it('asks for Esc, the back button and the tool tiles, and stays in the result until the answer', async () => {
+    const ask = vi.fn(() => true);
+    await cutWith(ask);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
+    goTo(de.splitToolCheck);
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('heading', { name: formatCount(de.splitResultTitle, 2) })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: de.splitRun })).toBeNull();
+  });
+
+  it('goes back to the settings once the question lets it proceed', async () => {
+    await cutWith(proceed => { proceed(); return false; });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled();
+  });
+
+  it('is silent after saving', async () => {
+    const ask = vi.fn(() => true);
+    vi.mocked(splitter.saveSplitToCatalog).mockResolvedValue({ folder: '/k', fileNames: ['a'], fileIds: ['9'], bundleId: null, imported: null });
+    await cutWith(ask);
+    fireEvent.click(screen.getByRole('button', { name: de.splitSaveToCatalog }));
+    await confirmSave(de.splitSaveConfirmCatalog);
+    await screen.findByText(de.splitSavedToCatalogButton);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled();
+    expect(ask).not.toHaveBeenCalled();
+  });
+});
+
 describe('guard and control for the surrounding area', () => {
   it('reports an unsaved result and a running calculation, and saves on request', async () => {
     let finish!: (r: splitter.SplitResult) => void;

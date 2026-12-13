@@ -13,12 +13,13 @@ vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn(() => Promise.resolve())
 // The content itself is covered by the workspace tests; here only what the area hands over matters.
 const control = { save: vi.fn(), cancelRun: vi.fn() };
 vi.mock('./SplitterWorkspace', () => ({
-  SplitterWorkspace: ({ fileId, modelName, controlRef, onGuardChange, onChangeModel }: { fileId: string; modelName: string; controlRef?: { current: unknown }; onGuardChange?: (s: { running: boolean; unsaved: boolean }) => void; onChangeModel?: () => void }) => {
+  SplitterWorkspace: ({ fileId, modelName, controlRef, onGuardChange, onChangeModel, onLeaveRequest }: { fileId: string; modelName: string; controlRef?: { current: unknown }; onGuardChange?: (s: { running: boolean; unsaved: boolean }) => void; onChangeModel?: () => void; onLeaveRequest?: (proceed: () => void) => boolean }) => {
     if (controlRef) controlRef.current = control;
     return <div data-testid="workspace" data-file={fileId}>
       <p>{modelName}</p>
       <button onClick={() => onGuardChange?.({ running: false, unsaved: true })}>make unsaved</button>
       <button onClick={() => onGuardChange?.({ running: true, unsaved: false })}>make running</button>
+      <button onClick={() => onLeaveRequest?.(() => { document.title = 'went back'; })}>request back</button>
       <button onClick={onChangeModel}>{de.splitModelChange}</button>
     </div>;
   },
@@ -133,6 +134,27 @@ describe('SplitterView leave question', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByTestId('workspace')).toHaveAttribute('data-file', '1');
     expect(control.save).not.toHaveBeenCalled();
+  });
+
+  it('hands the same question to the workspace for the way back to the settings', async () => {
+    document.title = '';
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'request back' }));
+    expect(document.title).toBe('went back');
+    document.title = '';
+    fireEvent.click(screen.getByRole('button', { name: 'make unsaved' }));
+    fireEvent.click(screen.getByRole('button', { name: 'request back' }));
+    expect(document.title).toBe('');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: de.splitLeaveTitleUnsaved })).getByRole('button', { name: de.splitLeaveStay }));
+    expect(document.title).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'request back' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: de.splitLeaveDiscard }));
+    await waitFor(() => expect(document.title).toBe('went back'));
+    document.title = '';
+    fireEvent.click(screen.getByRole('button', { name: 'request back' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: de.splitLeaveSave }));
+    await waitFor(() => expect(document.title).toBe('went back'));
+    expect(control.save).toHaveBeenCalledOnce();
   });
 
   it('discards the result and switches', async () => {
