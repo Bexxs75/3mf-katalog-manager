@@ -69,6 +69,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 - Security: moving a model to the trash no longer moves a file that is provably not a model (foreign file extension or protected folder); such an entry is only removed from the catalog.
 - Model splitter: specially crafted 3MF files no longer keep the splitter busy or use gigabytes of memory when opened. Nested components, the colour analysis and the subdivision of painted triangles now have limits. For an extreme model the colour saving estimate shows as unavailable.
 - Model splitter, smoothing with area preservation: in rare cases (single scattered triangles on very thin bodies) a colour area can still deviate by up to about 0.5 % of the surface after smoothing. Shape, watertightness and volume are kept. A more exact balance is planned for later.
+- Printer link (Moonraker): on the Elegoo Centauri Carbon (OpenCentauri firmware) the material of a print was taken over as text with brackets (`["PETG", "PLA"]`), so the spool of the heaviest slot was never found. The slot list is now read, and the material of the slot that used the most is suggested.
 
 ## [0.20.0] - 2026-12-04
 
@@ -1149,6 +1150,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - Modell-Splitter, nach Farbe trennen: Modellierte Figuren, deren Hüllen sich an einer Kante berühren oder die Innenwände ohne Volumen enthalten, brechen nicht mehr mit „Das Modell konnte nicht verarbeitet werden“ ab. Die Hüllen werden an der Berührung getrennt (nichts verschiebt sich), Wände ohne Volumen entfallen. Was sich trotzdem nicht schneiden lässt, bleibt unverändert und wird in seiner Hauptfarbe gedruckt, flache Farbflächen ohne Dicke werden weggelassen, und das Ergebnis sagt das. Ein bemaltes Modell mit Löchern genau an den Farbgrenzen bekommt jetzt eine eigene Meldung mit Abhilfe (zuerst „Prüfen & reparieren“). Jede Teildatei enthält jetzt nur noch ihr eigenes Teil statt der Netze aller Teile.
 - Modell-Splitter, nach Farbe trennen: Teile, deren Flächen aufeinanderliegen, sodass an einer Kante vier Flächen zusammentreffen (zum Beispiel zwei Arme einer Figur, die sich berühren), werden jetzt nach Farben getrennt. Vorher wurde so ein Stück ungeschnitten in der Hauptfarbe ausgegeben und als gemischt oder nicht wasserdicht gemeldet. Nichts wird verschoben, das Volumen bleibt gleich.
 - Modell-Splitter, Glätten mit Flächenerhalt: In seltenen Fällen (einzelne verstreute Dreiecke auf sehr dünnen Körpern) kann eine Farbfläche nach dem Glätten noch um bis zu etwa 0,5 % der Oberfläche abweichen. Form, Wasserdichtigkeit und Volumen bleiben erhalten. Eine genauere Balance ist für später vorgesehen.
+- Druckeranbindung (Moonraker): Beim Elegoo Centauri Carbon (OpenCentauri-Firmware) wurde das Material der Drucke als Text mit Klammern (`["PETG", "PLA"]`) übernommen und die Spule nach dem schwersten Slot nie gefunden. Die Slot-Liste wird jetzt gelesen, vorgeschlagen wird das Material des Slots mit dem größten Verbrauch.
 
 ## [0.20.0] - 2026-12-04
 

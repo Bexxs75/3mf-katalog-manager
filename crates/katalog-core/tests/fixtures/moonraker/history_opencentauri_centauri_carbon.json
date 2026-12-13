@@ -1,0 +1,454 @@
+{
+ "result": {
+  "count": 5,
+  "jobs": [
+   {
+    "job_id": "00006E",
+    "user": "_TRUSTED_USER_",
+    "filename": "Datei 1.gcode",
+    "status": "in_progress",
+    "start_time": 1797157479.0638964,
+    "end_time": null,
+    "print_duration": 0,
+    "total_duration": 0.08954599999992752,
+    "filament_used": 0,
+    "metadata": {
+     "size": 7994926,
+     "modified": 1797157419.0459328,
+     "uuid": "00000000-0000-0000-0000-000000000001",
+     "file_processors": [],
+     "slicer": "OrcaSlicer",
+     "slicer_version": "2.5.3",
+     "gcode_start_byte": 6883,
+     "gcode_end_byte": 7965783,
+     "layer_count": 100,
+     "object_height": 20,
+     "estimated_time": 4376,
+     "nozzle_diameter": 0.4,
+     "layer_height": 0.2,
+     "first_layer_height": 0.2,
+     "first_layer_extr_temp": 255,
+     "first_layer_bed_temp": 70,
+     "chamber_temp": 0,
+     "filament_name": "[\"Filament 1\", \"Filament 2\", \"Filament 3\", \"Filament 4\"]",
+     "filament_type": "[\"PETG\", \"PLA\", \"PETG\", \"PETG\"]",
+     "filament_colors": [
+      "#010462",
+      "#765540",
+      "#ffffff",
+      "#000000"
+     ],
+     "extruder_colors": [
+      "#010462",
+      "#765540",
+      "#ffffff",
+      "#000000"
+     ],
+     "filament_temps": [
+      245,
+      220,
+      245,
+      255
+     ],
+     "referenced_tools": [],
+     "mmu_print": 1,
+     "filament_total": 11350.27,
+     "filament_weight_total": 34.67,
+     "filament_weights": [
+      0,
+      0,
+      0,
+      34.67
+     ],
+     "printer_model": "Elegoo Centauri Carbon",
+     "printer_variant": "0.4",
+     "thumbnails": [
+      {
+       "width": 32,
+       "height": 32,
+       "size": 1405,
+       "relative_path": ".thumbs/Datei 1-32x32.png"
+      },
+      {
+       "width": 144,
+       "height": 144,
+       "size": 4141,
+       "relative_path": ".thumbs/Datei 1-144x144.png"
+      }
+     ]
+    },
+    "auxiliary_data": [
+     {
+      "provider": "spoolman",
+      "name": "spool_ids",
+      "value": [
+       24
+      ],
+      "description": "Spool IDs used",
+      "units": null
+     }
+    ],
+    "exists": true
+   },
+   {
+    "job_id": "00006D",
+    "user": "_TRUSTED_USER_",
+    "filename": "Datei 2.gcode",
+    "status": "completed",
+    "start_time": 1796889711.8194726,
+    "end_time": 1796891964.6095138,
+    "print_duration": 1975.5878699000004,
+    "total_duration": 2252.7546956570004,
+    "filament_used": 4105.540209999715,
+    "metadata": {
+     "size": 4124643,
+     "modified": 1796833521.8237064,
+     "uuid": "00000000-0000-0000-0000-000000000002",
+     "file_processors": [],
+     "slicer": "OrcaSlicer",
+     "slicer_version": "2.5.3",
+     "gcode_start_byte": 9112,
+     "gcode_end_byte": 4095512,
+     "layer_count": 118,
+     "object_height": 23.6,
+     "estimated_time": 1727,
+     "nozzle_diameter": 0.4,
+     "layer_height": 0.2,
+     "first_layer_height": 0.2,
+     "first_layer_extr_temp": 255,
+     "first_layer_bed_temp": 70,
+     "chamber_temp": 0,
+     "filament_name": "[\"Filament 4\", \"Filament 3\", \"Filament 5\", \"Filament 2\"]",
+     "filament_type": "[\"PETG\", \"PETG\", \"PETG\", \"PLA\"]",
+     "filament_colors": [
+      "#000000",
+      "#ffffff",
+      "#a1a1a1",
+      "#765540"
+     ],
+     "extruder_colors": [
+      "#000000",
+      "#ffffff",
+      "#a1a1a1",
+      "#765540"
+     ],
+     "filament_temps": [
+      255,
+      245,
+      245,
+      220
+     ],
+     "referenced_tools": [],
+     "mmu_print": 1,
+     "filament_total": 3889.49,
+     "filament_weight_total": 11.88,
+     "filament_weights": [
+      11.88,
+      0,
+      0,
+      0
+     ],
+     "printer_model": "Elegoo Centauri Carbon",
+     "printer_variant": "0.4",
+     "thumbnails": [
+      {
+       "width": 32,
+       "height": 32,
+       "size": 981,
+       "relative_path": ".thumbs/Datei 2-32x32.png"
+      },
+      {
+       "width": 144,
+       "height": 144,
+       "size": 2714,
+       "relative_path": ".thumbs/Datei 2-144x144.png"
+      }
+     ]
+    },
+    "auxiliary_data": [
+     {
+      "provider": "spoolman",
+      "name": "spool_ids",
+      "value": [
+       19,
+       null,
+       24
+      ],
+      "description": "Spool IDs used",
+      "units": null
+     }
+    ],
+    "exists": true
+   },
+   {
+    "job_id": "00006C",
+    "user": "_TRUSTED_USER_",
+    "filename": "Datei 3.gcode",
+    "status": "completed",
+    "start_time": 1796826480.9073558,
+    "end_time": 1796848574.289191,
+    "print_duration": 21307.827418743,
+    "total_duration": 22093.474831326,
+    "filament_used": 36384.648270036356,
+    "metadata": {
+     "size": 56091026,
+     "modified": 1796821909.7521849,
+     "uuid": "00000000-0000-0000-0000-000000000003",
+     "file_processors": [],
+     "slicer": "OrcaSlicer",
+     "slicer_version": "2.5.3",
+     "gcode_start_byte": 7268,
+     "gcode_end_byte": 56062211,
+     "layer_count": 300,
+     "object_height": 60,
+     "estimated_time": 17683,
+     "nozzle_diameter": 0.4,
+     "layer_height": 0.2,
+     "first_layer_height": 0.2,
+     "first_layer_extr_temp": 220,
+     "first_layer_bed_temp": 45,
+     "chamber_temp": 0,
+     "filament_name": "[\"Filament 1\", \"Filament 3\", \"Filament 5\", \"Filament 2\"]",
+     "filament_type": "[\"PETG\", \"PETG\", \"PETG\", \"PLA\"]",
+     "filament_colors": [
+      "#010462",
+      "#ffffff",
+      "#a1a1a1",
+      "#765540"
+     ],
+     "extruder_colors": [
+      "#010462",
+      "#ffffff",
+      "#a1a1a1",
+      "#765540"
+     ],
+     "filament_temps": [
+      245,
+      245,
+      245,
+      220
+     ],
+     "referenced_tools": [],
+     "mmu_print": 1,
+     "filament_total": 36168.6,
+     "filament_weight_total": 104.39,
+     "filament_weights": [
+      0,
+      0,
+      0,
+      104.39
+     ],
+     "printer_model": "Elegoo Centauri Carbon",
+     "printer_variant": "0.4",
+     "thumbnails": [
+      {
+       "width": 32,
+       "height": 32,
+       "size": 1215,
+       "relative_path": ".thumbs/Datei 3-32x32.png"
+      },
+      {
+       "width": 144,
+       "height": 144,
+       "size": 4303,
+       "relative_path": ".thumbs/Datei 3-144x144.png"
+      }
+     ]
+    },
+    "auxiliary_data": [
+     {
+      "provider": "spoolman",
+      "name": "spool_ids",
+      "value": [
+       24,
+       null,
+       19
+      ],
+      "description": "Spool IDs used",
+      "units": null
+     }
+    ],
+    "exists": true
+   },
+   {
+    "job_id": "00006B",
+    "user": "_TRUSTED_USER_",
+    "filename": "Datei 4.gcode",
+    "status": "completed",
+    "start_time": 1796812701.066232,
+    "end_time": 1796825705.0913472,
+    "print_duration": 12553.559820859999,
+    "total_duration": 13004.207598201,
+    "filament_used": 51329.38960002344,
+    "metadata": {
+     "size": 20947399,
+     "modified": 1796497481.8470678,
+     "uuid": "00000000-0000-0000-0000-000000000004",
+     "file_processors": [],
+     "slicer": "OrcaSlicer",
+     "slicer_version": "2.5.3",
+     "gcode_start_byte": 7653,
+     "gcode_end_byte": 20917575,
+     "layer_count": 750,
+     "object_height": 150,
+     "estimated_time": 12040,
+     "nozzle_diameter": 0.4,
+     "layer_height": 0.2,
+     "first_layer_height": 0.2,
+     "first_layer_extr_temp": 245,
+     "first_layer_bed_temp": 87,
+     "chamber_temp": 0,
+     "filament_name": "[\"Filament 4\", \"Filament 6\", \"Filament 7\", \"Filament 8\"]",
+     "filament_type": "[\"PETG\", \"PETG\", \"PETG\", \"PETG\"]",
+     "filament_colors": [
+      "#000000",
+      "#000000",
+      "#a1a1a1",
+      "#e2b930"
+     ],
+     "extruder_colors": [
+      "#000000",
+      "#000000",
+      "#a1a1a1",
+      "#e2b930"
+     ],
+     "filament_temps": [
+      245,
+      255,
+      245,
+      245
+     ],
+     "referenced_tools": [],
+     "mmu_print": 1,
+     "filament_total": 51113.34,
+     "filament_weight_total": 156.14,
+     "filament_weights": [
+      156.14,
+      0,
+      0,
+      0
+     ],
+     "printer_model": "Elegoo Centauri Carbon",
+     "printer_variant": "0.4",
+     "thumbnails": [
+      {
+       "width": 32,
+       "height": 32,
+       "size": 1019,
+       "relative_path": ".thumbs/Datei 4-32x32.png"
+      },
+      {
+       "width": 144,
+       "height": 144,
+       "size": 3567,
+       "relative_path": ".thumbs/Datei 4-144x144.png"
+      }
+     ]
+    },
+    "auxiliary_data": [
+     {
+      "provider": "spoolman",
+      "name": "spool_ids",
+      "value": [
+       21,
+       null,
+       5,
+       24
+      ],
+      "description": "Spool IDs used",
+      "units": null
+     }
+    ],
+    "exists": true
+   },
+   {
+    "job_id": "00006A",
+    "user": "_TRUSTED_USER_",
+    "filename": "Datei 4.gcode",
+    "status": "cancelled",
+    "start_time": 1796812527.7766278,
+    "end_time": 1796812647.8986773,
+    "print_duration": 0,
+    "total_duration": 120.00516772300034,
+    "filament_used": 0,
+    "metadata": {
+     "size": 20947399,
+     "modified": 1796497481.8470678,
+     "uuid": "00000000-0000-0000-0000-000000000005",
+     "file_processors": [],
+     "slicer": "OrcaSlicer",
+     "slicer_version": "2.5.3",
+     "gcode_start_byte": 7653,
+     "gcode_end_byte": 20917575,
+     "layer_count": 750,
+     "object_height": 150,
+     "estimated_time": 12040,
+     "nozzle_diameter": 0.4,
+     "layer_height": 0.2,
+     "first_layer_height": 0.2,
+     "first_layer_extr_temp": 245,
+     "first_layer_bed_temp": 87,
+     "chamber_temp": 0,
+     "filament_name": "[\"Filament 4\", \"Filament 6\", \"Filament 7\", \"Filament 8\"]",
+     "filament_type": "[\"PETG\", \"PETG\", \"PETG\", \"PETG\"]",
+     "filament_colors": [
+      "#000000",
+      "#000000",
+      "#a1a1a1",
+      "#e2b930"
+     ],
+     "extruder_colors": [
+      "#000000",
+      "#000000",
+      "#a1a1a1",
+      "#e2b930"
+     ],
+     "filament_temps": [
+      245,
+      255,
+      245,
+      245
+     ],
+     "referenced_tools": [],
+     "mmu_print": 1,
+     "filament_total": 51113.34,
+     "filament_weight_total": 156.14,
+     "filament_weights": [
+      156.14,
+      0,
+      0,
+      0
+     ],
+     "printer_model": "Elegoo Centauri Carbon",
+     "printer_variant": "0.4",
+     "thumbnails": [
+      {
+       "width": 32,
+       "height": 32,
+       "size": 1019,
+       "relative_path": ".thumbs/Datei 4-32x32.png"
+      },
+      {
+       "width": 144,
+       "height": 144,
+       "size": 3567,
+       "relative_path": ".thumbs/Datei 4-144x144.png"
+      }
+     ]
+    },
+    "auxiliary_data": [
+     {
+      "provider": "spoolman",
+      "name": "spool_ids",
+      "value": [
+       21
+      ],
+      "description": "Spool IDs used",
+      "units": null
+     }
+    ],
+    "exists": true
+   }
+  ]
+ }
+}

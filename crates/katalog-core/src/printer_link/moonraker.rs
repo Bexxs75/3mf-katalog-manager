@@ -118,16 +118,33 @@ fn positive(v: Option<&Value>) -> Option<f64> {
     v.and_then(Value::as_f64).filter(|x| *x > 0.0)
 }
 
+/// The loaded slots of a print. Most firmwares write them as "PLA;PETG"; the
+/// OpenCentauri firmware of the Elegoo Centauri Carbon writes a JSON list as text
+/// (`["PETG", "PLA"]`), and a plain JSON list is accepted too. Text that merely starts
+/// with `[` but is not a list of strings falls back to the ";" split.
+fn slot_types(raw: &Value) -> Option<Vec<String>> {
+    let trim_all = |items: Vec<String>| items.iter().map(|s| s.trim().to_string()).collect();
+    if let Some(items) = raw.as_array() {
+        return items
+            .iter()
+            .map(|x| x.as_str().map(str::to_string))
+            .collect::<Option<Vec<String>>>()
+            .map(trim_all);
+    }
+    let text = raw.as_str()?.trim();
+    if text.starts_with('[') {
+        if let Ok(items) = serde_json::from_str::<Vec<String>>(text) {
+            return Some(trim_all(items));
+        }
+    }
+    Some(text.split(';').map(|s| s.trim().to_string()).collect())
+}
+
 /// Material of a print. Multi-material units (AMS, ACE, MMU) list every loaded slot
 /// in `filament_type` ("PLA;PETG"); when `filament_weights` has one weight per slot,
 /// the slot that used the most filament wins, so the suggested spool fits.
 fn main_material(meta: &Value) -> Option<String> {
-    let types: Vec<&str> = meta
-        .get("filament_type")?
-        .as_str()?
-        .split(';')
-        .map(str::trim)
-        .collect();
+    let types = slot_types(meta.get("filament_type")?)?;
     let weights: Vec<f64> = meta
         .get("filament_weights")
         .and_then(Value::as_array)
@@ -1082,6 +1099,30 @@ mod parse_tests {
             job("PLA;PETG", serde_json::json!([2.0, 2.0])).as_deref(),
             Some("PLA")
         );
+        // A JSON list written as text (OpenCentauri) or sent as a real list works the same.
+        assert_eq!(
+            job(r#"["PETG", "PLA"]"#, serde_json::json!([0.0, 5.0])).as_deref(),
+            Some("PLA")
+        );
+        assert_eq!(
+            job(r#"["PETG", "PLA"]"#, serde_json::Value::Null).as_deref(),
+            Some("PETG")
+        );
+        // Bracket text that is no list of strings keeps the old ";" reading.
+        assert_eq!(
+            job("[PLA;PETG", serde_json::Value::Null).as_deref(),
+            Some("[PLA")
+        );
+    }
+
+    #[test]
+    fn slot_types_accepts_a_real_json_list_too() {
+        let list = serde_json::json!(["PLA", " PETG "]);
+        assert_eq!(
+            slot_types(&list),
+            Some(vec!["PLA".to_string(), "PETG".to_string()])
+        );
+        assert_eq!(slot_types(&serde_json::json!([1, 2])), None, "not strings");
     }
 
     #[test]
@@ -1191,6 +1232,47 @@ mod parse_tests {
             .unwrap();
         assert_eq!(cancelled.outcome, JobOutcome::Partial);
         assert!((cancelled.used_mm - 80.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn opencentauri_centauri_carbon_report_is_readable() {
+        // Real anonymous test report (Elegoo Centauri Carbon, OpenCentauri Cosmos, OrcaSlicer
+        // 2.5.3, four slots): `filament_type` is a JSON list written as text, not "A;B".
+        assert_eq!(
+            parse_server_info(&fixture("server_info_opencentauri_centauri_carbon.json")).unwrap(),
+            "?"
+        );
+        let page =
+            parse_history_page(&fixture("history_opencentauri_centauri_carbon.json")).unwrap();
+        let material = |id: &str| {
+            page.jobs
+                .iter()
+                .find(|j| j.remote_id.starts_with(id))
+                .unwrap()
+                .material
+                .clone()
+        };
+        // The heaviest slot decides; the slicer put all 104 g into slot four (PLA).
+        assert_eq!(material("00006C").as_deref(), Some("PLA"));
+        assert_eq!(material("00006D").as_deref(), Some("PETG"));
+        assert_eq!(material("00006B").as_deref(), Some("PETG"));
+        assert_eq!(material("00006A").as_deref(), Some("PETG"));
+        assert_eq!(page.raw_len, 5);
+        assert_eq!(page.jobs.len(), 4, "in_progress is skipped");
+        assert_eq!(
+            page.jobs
+                .iter()
+                .filter(|j| j.outcome == JobOutcome::Completed)
+                .count(),
+            3
+        );
+        assert_eq!(
+            page.jobs
+                .iter()
+                .filter(|j| j.outcome == JobOutcome::Partial)
+                .count(),
+            1
+        );
     }
 
     #[test]
