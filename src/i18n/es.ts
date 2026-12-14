@@ -3022,6 +3022,8 @@ export const es: Translations = {
   splitInlayDepth: "Profundidad de incrustación",
   splitMergeInverted: "Combinar piezas invertidas",
   splitColorOptionsHint: "La profundidad de incrustación indica cuánto penetran las piezas de color en el modelo. «Combinar piezas invertidas» une piezas con color y fondo intercambiados.",
+  splitIslandPartCount: "Esto crea hasta {0} piezas (una pieza por isla de color).",
+  splitIslandPartCountMany: "Son muchas piezas. «Separar una capa de color» (una pieza por color) o «Dar a las zonas de color pequeñas el color vecino» dan menos.",
   splitTaskPlaneHint: "Divide el modelo en piezas con uno o varios planos.",
   splitTaskColorHint: "Separa un modelo multicolor por sus límites de color en piezas de un solo color.",
   splitTaskFitHint: "Divide un modelo demasiado grande para que quepa en tu cama de impresión.",

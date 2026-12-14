@@ -3022,6 +3022,8 @@ export const de: Translations = {
   splitInlayDepth: "Einlegetiefe",
   splitMergeInverted: "Umgekehrte Teile zusammenfassen",
   splitColorOptionsHint: "Einlegetiefe: So tief (in mm) greifen die Farbteile in das Modell. Bei mehr Tiefe haben dünne Farbflächen mehr Material. „Umgekehrte Teile zusammenfassen“ macht aus Teilen, bei denen Farbe und Hintergrund vertauscht sind, ein einziges Teil.",
+  splitIslandPartCount: "Dabei entstehen bis zu {0} Teile (ein Teil je Farbinsel).",
+  splitIslandPartCountMany: "Das sind viele Teile. Mit „Farbschicht heraustrennen“ (ein Teil je Farbe) oder mit „Kleine Farbflächen der Nachbarfarbe zuschlagen“ werden es weniger.",
   splitTaskPlaneHint: "Teile das Modell mit einer oder mehreren Ebenen in Teile.",
   splitTaskColorHint: "Trenne ein mehrfarbiges Modell an den Farbgrenzen in einfarbige Teile.",
   splitTaskFitHint: "Teile ein zu großes Modell so, dass es auf dein Druckbett passt.",

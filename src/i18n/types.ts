@@ -3064,6 +3064,8 @@ export interface Translations {
   splitInlayDepth: string;
   splitMergeInverted: string;
   splitColorOptionsHint: string;
+  splitIslandPartCount: string;
+  splitIslandPartCountMany: string;
   splitTaskPlaneHint: string;
   splitTaskColorHint: string;
   splitTaskFitHint: string;

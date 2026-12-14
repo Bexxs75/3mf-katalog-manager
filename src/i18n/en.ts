@@ -3022,6 +3022,8 @@ export const en: Translations = {
   splitInlayDepth: "Inlay depth",
   splitMergeInverted: "Merge inverted parts",
   splitColorOptionsHint: "Inlay depth: how deep (in mm) the colour parts reach into the model. With more depth, thin colour areas get more material. “Merge inverted parts” turns parts where colour and background are swapped into a single part.",
+  splitIslandPartCount: "This creates up to {0} parts (one part per colour island).",
+  splitIslandPartCountMany: "That is a lot of parts. “Separate a colour layer” (one part per colour) or “Give small colour areas the neighbouring colour” will give fewer.",
   splitTaskPlaneHint: "Divide the model into parts with one or more planes.",
   splitTaskColorHint: "Separate a multicolour model at its colour borders into single-colour parts.",
   splitTaskFitHint: "Divide a model that is too large so that it fits your print bed.",

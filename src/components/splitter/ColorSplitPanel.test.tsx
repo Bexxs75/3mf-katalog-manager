@@ -374,3 +374,35 @@ it('offers ribs only with the capability and sends the explicit selection', asyn
     op: 'color_split', args: expect.objectContaining({ connection: 'ribs' }),
   })));
 });
+
+describe('expected part count for one part per colour island', () => {
+  const withIslands = (islandCount: number) => ({ objects: [{ ...analyzed.objects[0], islandCount }] });
+  const render = async (islandCount: number, canLayer: boolean) => {
+    vi.mocked(invoke).mockResolvedValue({ sessionId: null, files: [], result: withIslands(islandCount) });
+    show(<ColorSplitPanel {...props()} palette={[]} canLayer={canLayer} canInterlock canParts />);
+    await screen.findByText(de.splitRatingYellow);
+  };
+  const count = (n: number) => de.splitIslandPartCount.replace('{0}', String(n));
+
+  it('patch with 103 islands shows the number and the warning', async () => {
+    await render(103, false);
+    expect(screen.getByText(count(103))).toBeInTheDocument();
+    expect(screen.getByText(de.splitIslandPartCountMany)).toBeInTheDocument();
+  });
+  it('patch with 12 islands shows the number without the warning', async () => {
+    await render(12, false);
+    expect(screen.getByText(count(12))).toBeInTheDocument();
+    expect(screen.queryByText(de.splitIslandPartCountMany)).toBeNull();
+  });
+  it('layer (default with canLayer) shows no line', async () => {
+    await render(103, true);
+    expect(screen.queryByText(count(103))).toBeNull();
+    expect(screen.queryByText(de.splitIslandPartCountMany)).toBeNull();
+  });
+  it('interlock behaves like patch, and switching from layer shows the line', async () => {
+    await render(103, true);
+    fireEvent.click(screen.getByLabelText(de.splitColorMethodKeys));
+    expect(screen.getByText(count(103))).toBeInTheDocument();
+    expect(screen.getByText(de.splitIslandPartCountMany)).toBeInTheDocument();
+  });
+});

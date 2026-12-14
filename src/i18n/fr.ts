@@ -3022,6 +3022,8 @@ export const fr: Translations = {
   splitInlayDepth: "Profondeur d’incrustation",
   splitMergeInverted: "Regrouper les pièces inversées",
   splitColorOptionsHint: "La profondeur d’incrustation indique jusqu’où les pièces de couleur pénètrent dans le modèle. « Regrouper les pièces inversées » réunit les pièces dont couleur et fond sont échangés.",
+  splitIslandPartCount: "Cela crée jusqu’à {0} pièces (une pièce par îlot de couleur).",
+  splitIslandPartCountMany: "Cela fait beaucoup de pièces. « Détacher une couche de couleur » (une pièce par couleur) ou « Donner aux petits zones de couleur la couleur voisine » en donne moins.",
   splitTaskPlaneHint: "Divisez le modèle en pièces avec un ou plusieurs plans.",
   splitTaskColorHint: "Séparez un modèle multicolore à ses frontières de couleur en pièces unicolores.",
   splitTaskFitHint: "Divisez un modèle trop grand pour qu’il tienne sur votre plateau.",

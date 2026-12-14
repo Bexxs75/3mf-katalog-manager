@@ -92,6 +92,9 @@ export function layerDefaults(profile?: PrintProfile): { depth: number; wall: nu
   };
 }
 
+/** From this many parts the result list gets hard to survey (the comparison file with 103 islands gave 95 parts). */
+const MANY_PARTS = 30;
+
 export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: shared, onSelection, onHover, canInterlock = false, canParts = false, canLayer = false, canLayerClearance = false, canLayerPegs = false, canLayerRebate = false, canLayerRibs = false, input, onConnectors, printProfile }: ToolProps & {
   /** Nozzle and layer height of the project: the starting values of the colour layer follow them. */
   printProfile?: PrintProfile;
@@ -209,6 +212,8 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
     onResult(notes.length ? { ...result, notes } : result);
     if (pins && result.connectorParts.length) onConnectors?.();
   }
+  // "Fill smoothly" and "Interlock" make one part per colour island; the engine merges a few islands, so the count is an upper bound.
+  const partEstimate = analysis?.objects.reduce((sum, o) => sum + o.islandCount, 0) ?? 0;
   const embedded = useToolAction('color', operation.busy || !painted || !validClearance || !validPegs || !validRebate, () => void split());
   async function smooth() {
     const response = await operation.run('smooth_paint', { strength });
@@ -308,6 +313,10 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
         {!layer && <NumberField label={t('splitInlayDepth')} value={depth} onChange={setDepth} min={0.2} max={3} unit="mm" />}
         {!layer && <label className="flex gap-2 text-small"><input type="checkbox" checked={merge} onChange={e => setMerge(e.target.checked)} />{t('splitMergeInverted')}</label>}
         {!layer && <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitColorOptionsHint')}</p>}
+        {!layer && partEstimate > 0 && <div className="space-y-1">
+          <p className="m-0 text-caption tabular-nums">{t('splitIslandPartCount').replace('{0}', String(partEstimate))}</p>
+          {partEstimate > MANY_PARTS && <p role="note" className="m-0 text-caption text-[var(--ink-2)]">{t('splitIslandPartCountMany')}</p>}
+        </div>}
         {canParts && !layer && <div className="space-y-2">
           <label className="flex gap-2 text-small"><input type="checkbox" checked={mergeSmall} onChange={e => setMergeSmall(e.target.checked)} aria-describedby={`${id}-small`} />{t('splitMergeSmall')}</label>
           {mergeSmall && <div className="pl-6"><NumberField label={t('splitMergeBelow')} value={mergeBelow} onChange={setMergeBelow} min={0.1} max={10000} step={0.1} unit="mm²" describedBy={`${id}-small`} /></div>}
