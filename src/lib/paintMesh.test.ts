@@ -159,3 +159,45 @@ describe('smart fill as the engine does it', () => {
     expect(fillRegion(mesh, 0, { maxEdgeAngleDeg: 1 }).length).toBe(mesh.count);
   });
 });
+
+/** A closed house: a 10 mm cube as walls plus a gable roof (slopes at 45° to the walls, the ridge a 90° edge). */
+function house(): ParsedMesh {
+  const v: number[][] = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10], [5, 0, 15], [5, 10, 15]];
+  const faces: number[][] = [[0, 1, 2, 3], [0, 1, 5, 4], [2, 3, 7, 6], [0, 3, 7, 4], [1, 2, 6, 5], [4, 5, 8], [7, 6, 9], [4, 7, 9, 8], [5, 6, 9, 8]];
+  const centre = [5, 5, 6];
+  const index: number[] = [];
+  for (const f of faces) for (let k = 1; k < f.length - 1; k++) {
+    const [a, b, c] = [v[f[0]], v[f[k]], v[f[k + 1]]];
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    const out = n[0] * (a[0] - centre[0]) + n[1] * (a[1] - centre[1]) + n[2] * (a[2] - centre[2]) > 0;
+    index.push(f[0], out ? f[k] : f[k + 1], out ? f[k + 1] : f[k]);
+  }
+  return { position: new Float32Array(v.flat()), normal: null, index: new Uint32Array(index) };
+}
+
+describe('fill tools on a house', () => {
+  const roofSeed = (mesh: PaintMesh) => { for (let t = 0; t < mesh.count; t++) if (mesh.normals[t * 3] < -0.5 && mesh.normals[t * 3 + 2] > 0.5) return t; return -1; };
+
+  it('smart fill at the default 25 degrees paints only one roof side; the colour fill paints the whole unpainted house', () => {
+    const smart = buildPaintMesh([house()], [], { targetEdgeMm: 2 });
+    const seed = roofSeed(smart);
+    expect(seed).toBeGreaterThanOrEqual(0);
+    const total = areaOf(smart, smart.colors[0]);
+    const base = smart.colors[0];
+    paintFill(smart, seed, 7, { maxEdgeAngleDeg: 25 });
+    expect(areaOf(smart, 7)).toBeCloseTo(10 * Math.hypot(5, 5), 1);
+    expect(areaOf(smart, base)).toBeCloseTo(total - areaOf(smart, 7), 3);
+
+    const bucket = buildPaintMesh([house()], [], { targetEdgeMm: 2 });
+    const change = paintFill(bucket, roofSeed(bucket), 7, { sameColor: true });
+    expect(change.triangles.length).toBe(bucket.count);
+    expect(areaOf(bucket, 7)).toBeCloseTo(total, 3);
+  });
+
+  it('smart fill at 90 degrees leaks over the ridge into the rest of the house', () => {
+    const mesh = buildPaintMesh([house()], [], { targetEdgeMm: 2 });
+    const filled = fillRegion(mesh, roofSeed(mesh), { maxEdgeAngleDeg: 90 });
+    expect(filled.length).toBeGreaterThan(mesh.count * 0.5);
+  });
+});

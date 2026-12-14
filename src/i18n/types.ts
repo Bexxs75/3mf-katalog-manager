@@ -3250,6 +3250,9 @@ export interface Translations {
   splitPaintBrushHint: string;
   splitPaintBucketHint: string;
   splitPaintSmartHint: string;
+  splitPaintWholeObjectNote: string;
+  splitPaintWholeObjectSwitch: string;
+  splitPaintWholeObjectDismiss: string;
   splitPaintHeightHint: string;
   splitPaintBrushSize: string;
   splitPaintEdgeAngle: string;

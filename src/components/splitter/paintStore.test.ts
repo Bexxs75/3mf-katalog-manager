@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ParsedMesh } from '../../lib/parseModelGeometry';
 import { buildPaintMesh } from '../../lib/paintMesh';
-import { initialSlots, PaintStore } from './paintStore';
+import { DEFAULT_ANGLE_DEG, initialSlots, PaintStore } from './paintStore';
 
 const quad: ParsedMesh = { position: new Float32Array([0, 0, 0, 10, 0, 0, 10, 0, 10, 0, 0, 10]), normal: null, index: new Uint32Array([0, 1, 2, 0, 2, 3]) };
 const box = { min: [0, 0, 0] as [number, number, number], max: [10, 0, 10] as [number, number, number] };
@@ -93,7 +93,7 @@ it('smart fill crosses three bands over small ramps only at the chosen edge angl
   const meshes = [{ position: new Float32Array(positions), normal: null, index: new Uint32Array(triangles) }];
   const store = new PaintStore(meshes, [], { min: [0, 0, 0], max: [17, 10, 2 * rise] });
   store.mesh = buildPaintMesh(meshes, [], { targetEdgeMm: 100 });
-  store.set({ mode: 'smart' });
+  store.set({ mode: 'smart', angleDeg: 10 });
   store.fill([2, 2, 0], 0, [0, 0, 1]);
   expect(store.areas().get(2)).toBeCloseTo(50);
   store.undo();
@@ -104,7 +104,7 @@ it('smart fill crosses three bands over small ramps only at the chosen edge angl
   expect(store.strokes).toEqual([{ mode: 'smart', color: 2, seed: [2, 2, 0], normal: [0, 0, 1], maxEdgeAngleDeg: 25 }]);
 });
 
-it('offers the engine\'s full 90 degree range for right-angled small steps without changing the default', () => {
+it('offers the engine\'s full 90 degree range for right-angled small steps and starts the smart fill at 25 degrees', () => {
   const points = [[0, 0], [5, 0], [5, 0.5], [10, 0.5], [10, 1], [15, 1]];
   const meshes = [{
     position: new Float32Array(points.flatMap(([x, z]) => [x, 0, z, x, 10, z])), normal: null,
@@ -112,7 +112,8 @@ it('offers the engine\'s full 90 degree range for right-angled small steps witho
   }];
   const store = new PaintStore(meshes, [], { min: [0, 0, 0], max: [15, 10, 1] });
   store.mesh = buildPaintMesh(meshes, [], { targetEdgeMm: 100 });
-  expect(store.settings.angleDeg).toBe(10);
+  expect(store.settings.angleDeg).toBe(DEFAULT_ANGLE_DEG);
+  expect(DEFAULT_ANGLE_DEG).toBe(25);
   store.set({ mode: 'smart', angleDeg: 60 });
   store.fill([2, 2, 0], 0, [0, 0, 1]);
   expect(store.areas().get(2)).toBeCloseTo(50);
@@ -121,6 +122,35 @@ it('offers the engine\'s full 90 degree range for right-angled small steps witho
   store.fill([2, 2, 0], 0, [0, 0, 1]);
   expect(store.areas().get(2)).toBeCloseTo(160);
   expect(store.strokes[0]).toMatchObject({ maxEdgeAngleDeg: 90 });
+});
+
+describe('note when the colour fill paints the whole object', () => {
+  const quadStore = () => {
+    const store = new PaintStore([quad], [], box);
+    store.mesh = buildPaintMesh([quad], [], { targetEdgeMm: 100 });
+    return store;
+  };
+
+  it('shows once per model for the first whole-object fill and closes on switching to the smart fill', () => {
+    const store = quadStore();
+    store.set({ mode: 'bucket' });
+    store.fill([2, 0, 2], 0, [0, -1, 0]);
+    expect(store.wholeObjectNote).toBe(true);
+    store.set({ mode: 'smart' });
+    expect(store.wholeObjectNote).toBe(false);
+    store.undo();
+    store.set({ mode: 'bucket' });
+    store.fill([2, 0, 2], 0, [0, -1, 0]);
+    expect(store.wholeObjectNote).toBe(false);
+  });
+
+  it('stays quiet when the fill only covers part of the model', () => {
+    const store = quadStore();
+    store.mesh!.colors[1] = 3; // the second triangle already has another colour
+    store.set({ mode: 'bucket' });
+    store.fill([2, 0, 2], 0, [0, -1, 0]);
+    expect(store.wholeObjectNote).toBe(false);
+  });
 });
 
 describe('printer palette', () => {

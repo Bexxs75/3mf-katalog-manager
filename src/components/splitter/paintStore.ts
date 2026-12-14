@@ -32,6 +32,8 @@ export type PaintRedraw = { triangles: Uint32Array } | { all: true };
 export const MAX_PAINT_SLOTS = 16;
 export const BRUSH_RANGE: [number, number] = [0.2, 40];
 export const ANGLE_RANGE: [number, number] = [1, 90];
+/** Start value of the smart fill: 20–30° separates roofs, towers and walls; 10° only caught a strip of a roof. */
+export const DEFAULT_ANGLE_DEG = 25;
 const DEFAULT_BASE = '#d9d9d9';
 
 const clamp = (v: number, [lo, hi]: [number, number]) => Math.min(hi, Math.max(lo, v));
@@ -80,6 +82,9 @@ export class PaintStore {
   private future: Entry[] = [];
   private live: Entry | null = null;
   private version = 0;
+  /** Set once per model session when the colour fill painted the whole, still unpainted object; the panel shows a note. */
+  wholeObjectNote = false;
+  private wholeObjectNoted = false;
   private listeners = new Set<() => void>();
   private redraws = new Set<(redraw: PaintRedraw) => void>();
 
@@ -97,7 +102,7 @@ export class PaintStore {
     this.baseFilament = initialSlots(palette, project)[0].filament;
     const height = box.max[2] - box.min[2];
     this.settings = {
-      mode: 'brush', filament: this.slots[1]?.filament ?? this.slots[0].filament, brushMm: 3, angleDeg: 10,
+      mode: 'brush', filament: this.slots[1]?.filament ?? this.slots[0].filament, brushMm: 3, angleDeg: DEFAULT_ANGLE_DEG,
       bandZ: Math.round(((box.min[2] + box.max[2]) / 2) * 10) / 10, bandMm: Math.max(0.2, Math.round((height / 20) * 10) / 10),
     };
   }
@@ -157,6 +162,7 @@ export class PaintStore {
     next.bandMm = Math.round(clamp(next.bandMm, [0.1, height]) * 100) / 100;
     next.bandZ = Math.round(clamp(next.bandZ, [this.box.min[2], this.box.max[2]]) * 100) / 100;
     this.settings = next;
+    if (next.mode !== 'bucket') this.wholeObjectNote = false;
     this.changed();
   }
 
@@ -298,6 +304,18 @@ export class PaintStore {
     if (!this.fits(stroke)) return;
     const change = paintFill(this.mesh, triangle, color, mode === 'smart' ? { maxEdgeAngleDeg: angleDeg } : { sameColor: true });
     if (change.triangles.length) this.push({ stroke, change });
+    if (mode === 'bucket' && !this.wholeObjectNoted && change.triangles.length === this.mesh.count && this.past.length === 1) {
+      this.wholeObjectNoted = true;
+      this.wholeObjectNote = true;
+      this.changed();
+    }
+  }
+
+  /** Closes the note about the colour fill (also when the user switched to the smart fill). */
+  dismissWholeObjectNote() {
+    if (!this.wholeObjectNote) return;
+    this.wholeObjectNote = false;
+    this.changed();
   }
 
   /** Paints the band of the settings, or one centred on `z` (a click into the model). */

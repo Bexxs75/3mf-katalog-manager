@@ -1070,8 +1070,8 @@ Colour parts are named after their colour, for example "… – Colour 3 (red)",
 1. Choose **Paint**. Pick a **Colour** (the colours of the model's filaments come first; **Add colour** adds one from the **Standard colours** or as **Own colour (hex)**, written #RRGGBB; **Edit colour** changes it; at most 16 colours).
 2. Choose the **Paint mode**:
    - **Brush**: paints on the surface while the left mouse button is held. The mouse wheel over the model changes the **Brush size**, Shift makes finer steps.
-   - **Colour fill**: a click recolours the connected area of the colour you click.
-   - **Smart fill**: a click fills the surface up to sharp edges (**Edge angle**; 5–15° suits most models). For small steps raise the angle; higher values can also include neighbouring sides.
+   - **Colour fill**: a click recolours everything connected in the same colour; on an unpainted model that is the whole object (the panel then points to the smart fill).
+   - **Fill area (smart)**: a click fills the surface up to sharp edges (**Edge angle**, 25° at the start; 20–30° separates roofs, towers and walls, smaller values follow curvature more closely). For small steps raise the angle; very high values also include neighbouring sides.
    - **Height range**: paints a horizontal band all around. A click on the model sets the height, or you set **Height (centre)** and **Thickness** and choose **Paint band**.
 3. Outside the model the left button turns the view. **Paint steps** shows how many steps you made; **Undo**, **Redo** and **Undo everything** take them back. Keys: 1–9 colour, B brush, F fill, S smart, H height, Ctrl+Z undo, Ctrl+Shift+Z redo.
 4. Press **Apply painting**. With a very large model the preview paints more coarsely; applying paints exactly on all triangles. If the applied painting differs from the preview, the result says so and shows the difference per colour.
@@ -3102,8 +3102,8 @@ Farbteile heißen nach ihrer Farbe, zum Beispiel „… – Farbe 3 (Rot)“, da
 1. Wähle **Bemalen**. Wähle eine **Farbe** (zuerst stehen die Farben der Filamente des Modells; **Farbe hinzufügen** ergänzt eine aus den **Standardfarben** oder als **Eigene Farbe (Hex)** im Format #RRGGBB; **Farbe bearbeiten** ändert sie; höchstens 16 Farben).
 2. Wähle den **Malmodus**:
    - **Pinsel**: malt auf der Oberfläche, solange die linke Maustaste gedrückt ist. Das Mausrad über dem Modell ändert die **Pinselgröße**, Umschalt macht feinere Schritte.
-   - **Farbfüllung**: Ein Klick färbt die zusammenhängende Fläche der angeklickten Farbe um.
-   - **Smart-Füllung**: Ein Klick füllt die Fläche bis zu scharfen Kanten (**Kantenwinkel**; 5–15° passt für die meisten Modelle). Für kleine Stufen erhöhst du den Winkel; größere Werte können auch benachbarte Seiten erfassen.
+   - **Farbfüllung**: Ein Klick färbt alles Zusammenhängende in derselben Farbe um; bei einem unbemalten Modell ist das das ganze Objekt (das Bedienfeld weist dann auf die Smart-Füllung hin).
+   - **Fläche füllen (Smart)**: Ein Klick füllt die Fläche bis zu scharfen Kanten (**Kantenwinkel**, zu Beginn 25°; 20–30° trennt Dächer, Türme und Wände, kleinere Werte folgen der Krümmung genauer). Für kleine Stufen erhöhst du den Winkel; sehr große Werte können auch benachbarte Seiten erfassen.
    - **Höhenbereich**: malt ein waagrechtes Band rundum. Ein Klick ins Modell setzt die Höhe, oder du stellst **Höhe (Mitte)** und **Dicke** ein und wählst **Band malen**.
 3. Neben dem Modell dreht die linke Maustaste die Ansicht. **Malschritte** zeigt, wie viele Schritte du gemacht hast; **Rückgängig**, **Wiederholen** und **Alles zurücknehmen** nehmen sie zurück. Tasten: 1–9 Farbe, B Pinsel, F Füllung, S Smart, H Höhe, Strg+Z rückgängig, Strg+Umschalt+Z wiederholen.
 4. Drücke **Bemalung übernehmen**. Bei einem sehr großen Modell malt die Vorschau gröber; beim Übernehmen wird genau auf allen Dreiecken gemalt. Weicht die übernommene Bemalung von der Vorschau ab, sagt das Ergebnis es und zeigt die Abweichung je Farbe.

@@ -16,7 +16,7 @@ it('sends the chosen smart angle and retains colour and area details from the ap
   store.mesh = buildPaintMesh(meshes, [], { targetEdgeMm: 100 });
   const p = props();
   show(<PaintPanel {...p} store={store} active simplified={false} sourceTriangles={1} />);
-  fireEvent.click(screen.getByRole('radio', { name: new RegExp(de.splitPaintModeSmart) }));
+  fireEvent.click(screen.getByRole('radio', { name: de.splitPaintModeSmart }));
   fireEvent.change(screen.getByRole('spinbutton', { name: de.splitPaintEdgeAngle }), { target: { value: '90' } });
   expect(screen.getByRole('spinbutton', { name: de.splitPaintEdgeAngle })).toHaveAccessibleDescription(de.splitPaintStepsHint);
   act(() => store.fill([2, 2, 0], 0, [0, 0, 1]));
@@ -98,4 +98,18 @@ it('shows the files colour on a slot whose colour the printer changed', async ()
   show(<PaintPanel {...props()} store={store} active simplified={false} sourceTriangles={1} />);
   await waitFor(() => expect(store.slots[0].color).toBe('#ff0000'));
   expect(await screen.findByTitle(de.splitPaintFileColor.replace('{0}', '#00B1B7'))).toBeInTheDocument();
+});
+
+it('hints that the colour fill took the whole unpainted object and offers the smart fill', () => {
+  const meshes = [{ position: new Float32Array([0, 0, 0, 10, 0, 0, 0, 20, 0]), normal: null, index: new Uint32Array([0, 1, 2]) }];
+  const store = new PaintStore(meshes, [], { min: [0, 0, 0], max: [10, 20, 0] });
+  store.mesh = buildPaintMesh(meshes, [], { targetEdgeMm: 100 });
+  show(<PaintPanel {...props()} store={store} active simplified={false} sourceTriangles={1} />);
+  fireEvent.click(screen.getByRole('radio', { name: de.splitPaintModeBucket }));
+  expect(screen.queryByText(de.splitPaintWholeObjectNote)).toBeNull();
+  act(() => store.fill([2, 2, 0], 0, [0, 0, 1]));
+  expect(screen.getByText(de.splitPaintWholeObjectNote)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: de.splitPaintWholeObjectSwitch }));
+  expect(store.settings.mode).toBe('smart');
+  expect(screen.queryByText(de.splitPaintWholeObjectNote)).toBeNull();
 });

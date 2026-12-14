@@ -242,6 +242,11 @@ function PaintPanelBody({ fileId, onResult, onBusy, store, active, simplified, s
         })}
       </div>
       <p className="m-0 text-caption text-[var(--ink-2)]">{t(MODES[modeIndex].hint)}</p>
+      {store.wholeObjectNote && settings.mode === 'bucket' && <div role="status" className="flex items-start gap-2 p-2 rounded-[4px] border border-[var(--line-strong)] bg-[var(--accent-soft)] text-caption text-[var(--ink)]">
+        <p className="m-0 flex-1">{t('splitPaintWholeObjectNote')}</p>
+        <button type="button" className={`${catalogActionButton} shrink-0`} onClick={() => store.set({ mode: 'smart' })}>{t('splitPaintWholeObjectSwitch')}</button>
+        <button type="button" className="shrink-0 px-1 bg-transparent border-0 cursor-pointer text-[var(--ink-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]" aria-label={t('splitPaintWholeObjectDismiss')} title={t('splitPaintWholeObjectDismiss')} onClick={() => store.dismissWholeObjectNote()}>×</button>
+      </div>}
       {settings.mode === 'brush' && <div className="space-y-1">
         <NumberField label={t('splitPaintBrushSize')} value={settings.brushMm} min={BRUSH_RANGE[0]} max={BRUSH_RANGE[1]} step={0.1} unit="mm" onChange={v => Number.isFinite(v) && store.set({ brushMm: v })} />
         <input type="range" aria-label={t('splitPaintBrushSize')} className="w-full accent-[var(--accent)]" min={BRUSH_RANGE[0]} max={BRUSH_RANGE[1]} step={0.1} value={settings.brushMm} onChange={e => store.set({ brushMm: Number(e.target.value) })} />
