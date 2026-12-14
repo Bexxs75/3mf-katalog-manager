@@ -57,6 +57,16 @@ describe('bundle card context menu', () => {
     expect(screen.getByRole('button', { name: de.bundleEdit })).toHaveFocus();
   });
 
+  it('offers "Open in slicer" for all members, and only where a slicer can be opened', () => {
+    const onOpenInSlicer = vi.fn();
+    const { unmount } = menu();
+    expect(screen.queryByRole('button', { name: de.viewerOpenSlicer })).toBeNull();
+    unmount();
+    menu({ onOpenInSlicer } as Partial<typeof props>);
+    fireEvent.click(screen.getByRole('button', { name: de.viewerOpenSlicer }));
+    expect(onOpenInSlicer).toHaveBeenCalledOnce();
+  });
+
   it('turns the entries around when every member already has the state', () => {
     menu({ allPrinted: true, allFavorite: true });
     expect(screen.getByRole('button', { name: 'Alle 3 als nicht gedruckt markieren' })).toBeInTheDocument();

@@ -23,10 +23,10 @@ function bundleOf(kind: BundleKind): Bundle {
     { fileId: 'a', position: 0, label: 'Housing', inTrash: false }, { fileId: 'b', position: 1, label: null, inTrash: false }] };
 }
 
-function bar(kind: BundleKind, currentId = 'a') {
+function bar(kind: BundleKind, currentId = 'a', onOpenInSlicer?: (fileIds: string[]) => void) {
   const bundle = bundleOf(kind);
   const onOpenMember = vi.fn();
-  render(<LanguageProvider><BundleBar bundle={bundle} members={panelMembers(bundle, models)} currentId={currentId} onOpenMember={onOpenMember} /></LanguageProvider>);
+  render(<LanguageProvider><BundleBar bundle={bundle} members={panelMembers(bundle, models)} currentId={currentId} onOpenMember={onOpenMember} onOpenInSlicer={onOpenInSlicer} /></LanguageProvider>);
   return onOpenMember;
 }
 
@@ -43,6 +43,31 @@ describe('BundleBar for variants', () => {
     expect(onOpen).not.toHaveBeenCalled();
     fireEvent.click(wheel);
     expect(onOpen).toHaveBeenCalledWith('b');
+  });
+});
+
+describe('BundleBar for parts, slicer menu', () => {
+  it('opens the menu from any cell of a part row (not only the name) and opens just that part', () => {
+    const onOpenInSlicer = vi.fn();
+    bar('parts', 'a', onOpenInSlicer);
+    const rows = within(screen.getByRole('table', { name: de.bundlePartsCaption })).getAllByRole('row');
+    fireEvent.contextMenu(within(rows[2]).getByText('≈ 18 g'));
+    fireEvent.click(within(screen.getByRole('menu', { name: de.bundleMemberMenu })).getByRole('menuitem', { name: de.viewerOpenSlicer }));
+    expect(onOpenInSlicer).toHaveBeenCalledExactlyOnceWith(['b']);
+  });
+
+  it('opens the menu with the menu key on the part name', () => {
+    bar('parts', 'a', vi.fn());
+    const rows = within(screen.getByRole('table', { name: de.bundlePartsCaption })).getAllByRole('row');
+    fireEvent.keyDown(within(rows[2]).getByRole('button'), { key: 'ContextMenu' });
+    expect(screen.getByRole('menu', { name: de.bundleMemberMenu })).toBeInTheDocument();
+  });
+
+  it('shows no menu where the app cannot open a slicer', () => {
+    bar('parts');
+    const rows = within(screen.getByRole('table', { name: de.bundlePartsCaption })).getAllByRole('row');
+    fireEvent.contextMenu(within(rows[2]).getByText('≈ 18 g'));
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 });
 

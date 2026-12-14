@@ -1164,6 +1164,7 @@ export default function App() {
                 for (const model of contextBundleModels) if (model.favorite === favorite) void store.toggleFavorite(model.id);
               }}
               onDissolve={() => void bundleActions.dissolve([contextBundle.id])}
+              onOpenInSlicer={container ? undefined : () => slicerLauncher.openManyInSlicer(contextBundleModels.filter(model => !isSlicedOutput(model)).map(model => model.id))}
               onMove={web || !canManageFiles() ? undefined : () => openMoveDialog(bundleMenuIds, tileOf(contextModel.id))}
               autoMove={contextMenu.initialView === 'move'}
               moveFileIds={web && canManageFiles() ? bundleMenuIds : undefined}

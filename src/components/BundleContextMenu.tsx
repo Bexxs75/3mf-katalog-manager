@@ -26,6 +26,8 @@ interface Props {
   onQueueAll: () => void;
   onToggleFavorite: () => void;
   onDissolve: () => void;
+  /** Desktop: opens all living members together in the slicer. Omitted in the container and the web version. */
+  onOpenInSlicer?: () => void;
   onDelete: () => void;
   /** Desktop: opens the "Move to ..." dialog for the living members. Omitted when the caller cannot move files. */
   onMove?: () => void;
@@ -51,7 +53,7 @@ interface Props {
 const ITEM = 'w-full text-left px-3 py-2 text-[length:var(--font-size-title)] text-[var(--ink)] cursor-pointer hover:bg-[var(--panel-2)] disabled:opacity-50';
 
 /** Menu of a bundle card: every action works on all living members, and the text says how many. */
-export function BundleContextMenu({ x, y, count, allPrinted, allFavorite, queueChoice, canDelete, onClose, onEdit, onTogglePrinted, onQueueAll, onToggleFavorite, onDissolve, onDelete, onMove, moveFileIds, organize, selectionCount, name, autoMove }: Props) {
+export function BundleContextMenu({ x, y, count, allPrinted, allFavorite, queueChoice, canDelete, onClose, onEdit, onTogglePrinted, onQueueAll, onToggleFavorite, onDissolve, onOpenInSlicer, onDelete, onMove, moveFileIds, organize, selectionCount, name, autoMove }: Props) {
   const t = useT();
   const groupRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (autoMove) groupRef.current?.querySelector<HTMLButtonElement>('[aria-keyshortcuts="F6"]')?.click(); }, []);
@@ -95,6 +97,7 @@ export function BundleContextMenu({ x, y, count, allPrinted, allFavorite, queueC
         {entry(named(allPrinted ? 'bundleMarkAllNotPrinted' : 'bundleMarkAllPrinted'), onTogglePrinted)}
         {entry(queueChoice ? t('bundleQueueOpen') : named('bundleQueueAll'), onQueueAll)}
         {entry(named(allFavorite ? 'bundleUnfavoriteAll' : 'bundleFavoriteAll'), onToggleFavorite)}
+        {onOpenInSlicer && entry(t('viewerOpenSlicer'), onOpenInSlicer)}
         {moveFileIds ? <WebFileActions fileIds={moveFileIds} name={name} onDone={onClose} menuAction="move" menuLabel={t('moveContextLabel')} menuClassName={ITEM} menuShortcut="F6" />
           : onMove && entry(t('moveContextLabel'), onMove, { locked: true })}
         {organize && organize.collections.length > 0 && <button className={ITEM} onClick={() => setView('collection')}>{t('addToCollectionLabel')}</button>}

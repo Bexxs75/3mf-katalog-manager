@@ -321,7 +321,7 @@ export function ModelDetailPage({
         <NativeDragHandle model={model} />
       </header>
 
-      {bundleView && <BundleBar bundle={bundleView.bundle} members={bundleView.members} currentId={model.id} onOpenMember={bundleView.onOpenMember} />}
+      {bundleView && <BundleBar bundle={bundleView.bundle} members={bundleView.members} currentId={model.id} onOpenMember={bundleView.onOpenMember} onOpenInSlicer={bundleView.actions.onOpenInSlicer} />}
 
       <div className="flex gap-7 flex-wrap items-start">
         <div className="flex-1 min-w-[320px]">
