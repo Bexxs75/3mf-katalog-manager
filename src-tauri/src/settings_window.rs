@@ -5,7 +5,7 @@
 //! (`settings-changed`, `settings-action`, `settings-goto`, `settings-main-state`, `settings-ready`).
 //! What this module owns: creating or focusing the window, its size rules, and the remembered size.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
@@ -40,6 +40,16 @@ const SHOW_RESERVE_MS: u64 = 3000;
 const PLACE_AGAIN_DELAY_MS: u64 = 250;
 
 static OPEN_LOCK: Mutex<()> = Mutex::new(());
+
+/// Counts the settings windows opened and closed. The waiting thread of a window that never reports "ready" compares
+/// the value it saw at creation with the current one: any change means its window was closed or replaced meanwhile.
+static WINDOW_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the waiting thread of a window may still show it: it is still the same window (no close or newer window
+/// since), it still exists, and it is not visible yet.
+fn should_show_after_reserve(generation_at_open: u64, current_generation: u64, still_exists: bool, is_visible: bool) -> bool {
+    generation_at_open == current_generation && still_exists && !is_visible
+}
 
 fn only_label(actual: &str, expected: &str) -> CmdResult<()> {
     if actual == expected {
@@ -244,6 +254,8 @@ pub async fn open_settings_window(
     // Transient for the main window: it stays above it and follows it when minimized, without being modal.
     #[cfg(target_os = "linux")]
     let builder = builder.transient_for(&window).map_err(|e| format!("settings window: {e}"))?;
+    // A new window starts a new generation; the lock above keeps opens apart, `destroy` bumps it on every close.
+    let generation = WINDOW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     match builder.build() {
         Ok(created) => {
             place_on_monitor(&created, &window, true);
@@ -251,7 +263,10 @@ pub async fn open_settings_window(
             let reserve_app = app.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(SHOW_RESERVE_MS));
-                if !reserve.is_visible().unwrap_or(true) {
+                // Same label is not enough: a newer window has it too, so the generation decides.
+                let still_exists = reserve_app.get_webview_window(SETTINGS_LABEL).is_some_and(|w| w.label() == reserve.label());
+                let visible = reserve.is_visible().unwrap_or(true);
+                if should_show_after_reserve(generation, WINDOW_GENERATION.load(Ordering::SeqCst), still_exists, visible) {
                     log::warn!(target: "settings_window", "the page did not report ready; showing the window anyway");
                     let _ = reserve.show();
                     replace_after_show(&reserve_app);
@@ -343,6 +358,8 @@ pub(crate) fn destroy_after_flush(app: &AppHandle) {
 
 /// Destroys the settings window if it exists.
 pub(crate) fn destroy(app: &AppHandle) {
+    // Whatever waits to show the window must not touch it (or a successor) from now on.
+    WINDOW_GENERATION.fetch_add(1, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
         if let Err(error) = window.destroy() {
             log::warn!(target: "settings_window", "could not close the settings window: {error}");
@@ -411,6 +428,20 @@ pub fn set_settings_window_prefs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reserve_shows_only_the_same_hidden_existing_window() {
+        assert!(should_show_after_reserve(3, 3, true, false));
+        assert!(!should_show_after_reserve(3, 4, true, false), "a newer window or a close happened");
+        assert!(!should_show_after_reserve(3, 3, false, false), "the window is gone");
+        assert!(!should_show_after_reserve(3, 3, true, true), "already shown by the page");
+    }
+
+    #[test]
+    fn generation_only_grows() {
+        let before = WINDOW_GENERATION.fetch_add(1, Ordering::SeqCst);
+        assert!(WINDOW_GENERATION.load(Ordering::SeqCst) > before);
+    }
 
     #[test]
     fn plausible_outer_rejects_stale_sizes() {
