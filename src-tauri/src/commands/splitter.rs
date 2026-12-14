@@ -1336,11 +1336,13 @@ pub(crate) fn write_parts(
         let result = match (format, engine_is_3mf) {
             // The engine's 3MF gets the part name as object name, so the parts differ in the slicer.
             (PartFormat::ThreeMf, true) => {
-                let ids: Vec<u32> = parts
-                    .iter()
-                    .filter(|p| p.file == file)
-                    .filter_map(|p| p.object_id)
-                    .collect();
+                let in_file: Vec<_> = parts.iter().filter(|p| p.file == file).collect();
+                // Parts the engine gave no object id (fit to printer, colour split, ...): all objects.
+                let ids: Vec<u32> = if in_file.iter().any(|p| p.object_id.is_none()) {
+                    Vec::new()
+                } else {
+                    in_file.iter().filter_map(|p| p.object_id).collect()
+                };
                 let stem = target.file_stem().map(|s| s.to_string_lossy().into_owned());
                 threemf_out::copy_3mf_named(
                     &source,

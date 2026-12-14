@@ -1624,26 +1624,36 @@ fn written_3mf_parts_name_their_objects_like_their_files() {
     );
 }
 
+/// VM tests of 0.21.0-2 (Windows, macOS): after "fit to printer" the engine reports no object ids, and the
+/// objects kept the name of the original. Without ids every object of the file is named after the file.
 #[test]
-fn a_part_without_an_object_id_is_copied_unchanged() {
+fn parts_without_an_object_id_name_all_objects_of_their_file() {
     let dir = TempDir::new("object-names-none");
     let session = dir.0.join("session");
     std::fs::create_dir_all(session.join("out")).unwrap();
     let stl = dir.0.join("cube.stl");
     cube_stl(&stl);
     threemf_out::write_part_3mf(&stl, &session.join("out/part-01.3mf"), "Original").unwrap();
+    threemf_out::write_part_3mf(&stl, &session.join("out/part-02.3mf"), "Original").unwrap();
     let folder = dir.0.join("saved");
     std::fs::create_dir_all(&folder).unwrap();
     let written = write_any(
         &session,
-        &[&part("part-01.3mf")],
+        &[&part("part-01.3mf"), &part("part-02.3mf")],
         &folder,
         "Quader",
         PartFormat::ThreeMf,
     )
     .unwrap();
+    let names: Vec<Option<String>> = written
+        .iter()
+        .map(|path| {
+            let doc = splitter_3mf::Document::read(&std::fs::read(path).unwrap()).unwrap();
+            doc.build_objects().unwrap()[0].name.clone()
+        })
+        .collect();
     assert_eq!(
-        std::fs::read(&written[0]).unwrap(),
-        std::fs::read(session.join("out/part-01.3mf")).unwrap()
+        names,
+        [Some("Quader_Teil01".to_string()), Some("Quader_Teil02".to_string())]
     );
 }

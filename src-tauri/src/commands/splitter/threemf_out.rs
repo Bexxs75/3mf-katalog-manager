@@ -95,7 +95,8 @@ fn part_object_names(
 
 /// Copies the engine's 3MF `source` to the new file `target`, the parts `ids` named after the file
 /// (`stem`), so the parts can be told apart in the slicer's object list. Anything else in the project (the
-/// connectors the engine added, "Dowel n") keeps its name. A project that cannot be read back is copied as
+/// connectors the engine added, "Dowel n") keeps its name. No `ids` (the engine did not say which objects
+/// are the parts, as after "fit to printer" or a colour split): every object of the file is named. A project that cannot be read back is copied as
 /// it is: the name is only a label, the parts are what matters.
 pub(crate) fn copy_3mf_named(
     source: &Path,
@@ -104,11 +105,20 @@ pub(crate) fn copy_3mf_named(
     stem: &str,
 ) -> io::Result<()> {
     let renamed = std::fs::read(source).ok().and_then(|bytes| {
-        if ids.is_empty() || stem.is_empty() {
+        if stem.is_empty() {
             return None;
         }
         let mut doc = splitter_3mf::Document::read(&bytes).ok()?;
         let objects = doc.build_objects().ok()?;
+        let all: Vec<u32> = if ids.is_empty() {
+            let mut all: Vec<u32> = objects.iter().map(|o| o.object_id).collect();
+            let mut seen = std::collections::HashSet::new();
+            all.retain(|id| seen.insert(*id));
+            all
+        } else {
+            ids.to_vec()
+        };
+        let ids = all.as_slice();
         let names = part_object_names(ids, stem, |id| {
             objects
                 .iter()
