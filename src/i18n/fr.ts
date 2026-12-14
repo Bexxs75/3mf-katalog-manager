@@ -3158,6 +3158,8 @@ export const fr: Translations = {
   splitWhereRetry: "Réessayer",
   splitWhereFailedHint: "Vous pouvez quand même découper : vous placez alors les plans vous-même.",
   splitWhereFitsText: "Tient sur le plateau ({0}). Inutile de découper.",
+  splitWhereFitsTurned: "Au moins un objet ne tient sur le plateau que tourné (axe {0} vers le haut), pas dans sa position actuelle.",
+  splitWhereFitsEach: "Chaque objet est vérifié séparément. Le modèle entier assemblé peut être plus grand que le plateau.",
   splitWhereNoFitText: "Ne tient pas sur le plateau ({0}).",
   splitWhereMissingUpright: "Même dans la meilleure position (debout, comme dans le modèle), il manque {0} mm. Utilisable : {1} mm.",
   splitWhereMissingTurned: "Même dans la meilleure position (tourné, axe {2} vers le haut), il manque {0} mm. Utilisable : {1} mm.",

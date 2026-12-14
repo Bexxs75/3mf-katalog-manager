@@ -3158,6 +3158,8 @@ export const de: Translations = {
   splitWhereRetry: "Erneut versuchen",
   splitWhereFailedHint: "Du kannst trotzdem teilen: die Ebenen setzt du dann selbst.",
   splitWhereFitsText: "Passt aufs Druckbett ({0}). Du musst nicht teilen.",
+  splitWhereFitsTurned: "Mindestens ein Objekt passt nur gedreht aufs Druckbett ({0}-Achse nach oben), nicht in seiner jetzigen Lage.",
+  splitWhereFitsEach: "Jedes Objekt wird einzeln geprüft. Das ganze Modell im Verbund kann größer als das Druckbett sein.",
   splitWhereNoFitText: "Passt nicht aufs Druckbett ({0}).",
   splitWhereMissingUpright: "Auch in der besten Lage (aufrecht, wie im Modell) fehlen {0} mm. Nutzbar sind {1} mm.",
   splitWhereMissingTurned: "Auch in der besten Lage (gedreht, {2}-Achse nach oben) fehlen {0} mm. Nutzbar sind {1} mm.",

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useFormatCount, useT } from '../../i18n/LanguageContext';
-import { describeSplitModel, type DescribeAxis, type DescribeModelResult } from '../../lib/api/splitter';
+import { describeSplitModel, type DescribeAxis, type DescribeModelResult, type DescribeObject } from '../../lib/api/splitter';
 import { toAppError, type AppError } from '../../lib/errors';
 import type { PlaneSpec } from '../../lib/splitPlanes';
 import { MAX_SUGGESTED_PLANES, partCount, planeCount, planeSpecs, summarize, type AxisSuggestion, type WhereSummary } from '../../lib/whereToSplit';
@@ -148,7 +148,7 @@ export function WoTeilen({ fileId, printer, scope, disabled, onPreview, onApply 
           <div className="space-y-3">
             <Facts summary={summary} />
             {summary.incomplete && <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitWhereIncomplete')}</p>}
-            {summary.fit ? <FitText summary={summary} printer={printer} /> : <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitWhereNoPrinterText')}</p>}
+            {summary.fit ? <FitText summary={summary} printer={printer} notes={state.status === 'ready' ? fitNotes(state.result.objects, scope) : NO_NOTES} /> : <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitWhereNoPrinterText')}</p>}
             {!fits && summary.axes.length > 0 && (
               <Suggestions axes={summary.axes} unticked={unticked} onUnticked={setUnticked} specs={specs} figures={summary.figures}
                 applied={applied} tooMany={tooMany} disabled={!!disabled} onApply={() => { setAppliedKey(specKey); onApply(specs); }} />
@@ -185,12 +185,30 @@ function Facts({ summary }: { summary: WhereSummary }) {
   );
 }
 
-function FitText({ summary, printer }: { summary: WhereSummary; printer: WhereTarget | null }) {
+export interface FitNotes { turnedUp?: DescribeAxis; several: boolean }
+const NO_NOTES: FitNotes = { several: false };
+
+/** Hints for "fits as is": the check runs per object, so a lying object or several objects make the plain "fits" misleading. */
+export function fitNotes(objects: readonly DescribeObject[], scope: readonly number[] | undefined): FitNotes {
+  const mine = objects.filter(o => !scope || scope.includes(o.objectId));
+  const turned = mine.find(o => o.fit?.fits && o.fit.bestUp && o.fit.bestUp !== 'z');
+  return { turnedUp: turned?.fit?.bestUp, several: mine.length > 1 };
+}
+
+function FitText({ summary, printer, notes }: { summary: WhereSummary; printer: WhereTarget | null; notes: FitNotes }) {
   const t = useT();
   const num = useNumberFormat();
   const fit = summary.fit!;
   const name = printer?.name ?? '';
-  if (fit.fitsAsIs) return <Status ok>{t('splitWhereFitsText').replace('{0}', name)}</Status>;
+  if (fit.fitsAsIs) {
+    return (
+      <div className="space-y-1">
+        <Status ok>{t('splitWhereFitsText').replace('{0}', name)}</Status>
+        {notes.turnedUp && <p className="m-0 pl-6 text-caption text-[var(--ink-2)]">{t('splitWhereFitsTurned').replace('{0}', notes.turnedUp.toUpperCase())}</p>}
+        {notes.several && <p className="m-0 pl-6 text-caption text-[var(--ink-2)]">{t('splitWhereFitsEach')}</p>}
+      </div>
+    );
+  }
   const usable = fit.usableMm.map(v => num(v, 1)).join(' × ');
   const missing = num(fit.missingMm, 1);
   const text = fit.bestUp === 'z' ? t('splitWhereMissingUpright')

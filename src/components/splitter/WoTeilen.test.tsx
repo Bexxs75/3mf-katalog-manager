@@ -2,7 +2,7 @@ import { act, configure, fireEvent, render, screen, waitFor, within } from '@tes
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../../test/renderWithDiagnostics';
 import { describeSplitModel, type DescribeModelResult, type DescribeObject } from '../../lib/api/splitter';
-import { WoTeilen } from './WoTeilen';
+import { WoTeilen, fitNotes } from './WoTeilen';
 import { de } from '../../i18n/de';
 import { en } from '../../i18n/en';
 import { es } from '../../i18n/es';
@@ -75,6 +75,37 @@ describe('WoTeilen', () => {
     expect(panel).toHaveTextContent(de.splitWhereFitsText.replace('{0}', 'Kobra S1'));
     expect(within(panel).queryByRole('checkbox')).toBeNull();
     expect(within(panel).getByText('PLA rot')).toBeInTheDocument();
+  });
+
+  it('fits upright as a single object: the plain message, no hints', async () => {
+    describe_.mockResolvedValue(fitsAnswer);
+    show();
+    await waitFor(() => expect(header()).toHaveTextContent(de.splitWhereFits));
+    const panel = document.getElementById(header().getAttribute('aria-controls')!)!;
+    expect(panel).toHaveTextContent(de.splitWhereFitsText.replace('{0}', 'Kobra S1'));
+    expect(panel).not.toHaveTextContent(de.splitWhereFitsEach);
+    expect(panel.textContent).not.toContain(de.splitWhereFitsTurned.replace('{0}', 'Y'));
+    expect(fitNotes(fitsAnswer.objects, undefined)).toEqual({ turnedUp: undefined, several: false });
+  });
+
+  it('fits only lying down: says so', async () => {
+    describe_.mockResolvedValue({ ...fitsAnswer, objects: [object(1, [100, 50, 300], { fits: true, overshootMm: 0, bestUp: 'y' })] });
+    show();
+    await waitFor(() => expect(header()).toHaveTextContent(de.splitWhereFits));
+    const panel = document.getElementById(header().getAttribute('aria-controls')!)!;
+    expect(panel).toHaveTextContent(de.splitWhereFitsTurned.replace('{0}', 'Y'));
+    expect(panel).not.toHaveTextContent(de.splitWhereFitsEach);
+  });
+
+  it('fits with several objects: says that each one is checked on its own', async () => {
+    const two = [object(1, [100, 50, 20], { fits: true, overshootMm: 0, bestUp: 'z' }), object(2, [80, 50, 20], { fits: true, overshootMm: 0, bestUp: 'z' })];
+    describe_.mockResolvedValue({ ...fitsAnswer, objectCount: 2, objects: two });
+    show();
+    await waitFor(() => expect(header()).toHaveTextContent(de.splitWhereFits));
+    const panel = document.getElementById(header().getAttribute('aria-controls')!)!;
+    expect(panel).toHaveTextContent(de.splitWhereFitsEach);
+    expect(panel.textContent).not.toContain(de.splitWhereFitsTurned.replace('{0}', 'Y'));
+    expect(fitNotes(two, [2])).toEqual({ turnedUp: undefined, several: false });
   });
 
   it('does not fit: opens by itself, says how much is missing in the best position and offers every axis ticked', async () => {

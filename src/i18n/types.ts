@@ -3200,6 +3200,8 @@ export interface Translations {
   splitWhereRetry: string;
   splitWhereFailedHint: string;
   splitWhereFitsText: string;
+  splitWhereFitsTurned: string;
+  splitWhereFitsEach: string;
   splitWhereNoFitText: string;
   splitWhereMissingUpright: string;
   splitWhereMissingTurned: string;

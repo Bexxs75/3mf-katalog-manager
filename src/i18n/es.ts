@@ -3158,6 +3158,8 @@ export const es: Translations = {
   splitWhereRetry: "Reintentar",
   splitWhereFailedHint: "Aun así puedes dividir: entonces colocas los planos tú mismo.",
   splitWhereFitsText: "Cabe en la cama de impresión ({0}). No hace falta dividir.",
+  splitWhereFitsTurned: "Al menos un objeto solo cabe en la cama girado (eje {0} hacia arriba), no en su posición actual.",
+  splitWhereFitsEach: "Cada objeto se comprueba por separado. El modelo completo ensamblado puede ser mayor que la cama.",
   splitWhereNoFitText: "No cabe en la cama de impresión ({0}).",
   splitWhereMissingUpright: "Incluso en la mejor posición (vertical, como en el modelo) faltan {0} mm. Útiles: {1} mm.",
   splitWhereMissingTurned: "Incluso en la mejor posición (girado, eje {2} hacia arriba) faltan {0} mm. Útiles: {1} mm.",

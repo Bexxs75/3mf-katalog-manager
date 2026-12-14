@@ -3158,6 +3158,8 @@ export const en: Translations = {
   splitWhereRetry: "Try again",
   splitWhereFailedHint: "You can still split: you then set the planes yourself.",
   splitWhereFitsText: "Fits the print bed ({0}). You do not need to split.",
+  splitWhereFitsTurned: "At least one object only fits the print bed turned ({0} axis up), not in its current position.",
+  splitWhereFitsEach: "Each object is checked on its own. The whole model put together can be larger than the print bed.",
   splitWhereNoFitText: "Does not fit the print bed ({0}).",
   splitWhereMissingUpright: "Even in the best position (upright, as in the model) {0} mm are missing. Usable: {1} mm.",
   splitWhereMissingTurned: "Even in the best position (turned, {2} axis up) {0} mm are missing. Usable: {1} mm.",
