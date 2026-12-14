@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { SplitSaveDialog } from './SplitSaveDialog';
+import { SplitSaveDialog, shortenTaken } from './SplitSaveDialog';
 import { show } from './testSupport';
 import { de } from '../../i18n/de';
 import * as splitter from '../../lib/api/splitter';
@@ -110,4 +110,27 @@ it('asks for the names of colour parts with their labels and lists them', async 
   const dialog = screen.getByRole('dialog');
   expect(await within(dialog).findByText('Dorf-geteilt – Farbe 3 (Rot).3mf')).toBeInTheDocument();
   expect(splitter.planSplitSave).toHaveBeenCalledWith('s1', [0, 1], '3mf', 'Dorf-geteilt', null, labels);
+});
+
+it('shortens a long collision list and keeps the footer buttons outside the scrolling body', async () => {
+  const taken = Array.from({ length: 9 }, (_, i) => `Vase-geteilt_Teil0${i + 1}.3mf`);
+  vi.mocked(splitter.planSplitSave).mockResolvedValue(plan({ fileNames: taken, taken, suggestion: 'Vase-geteilt-2' }));
+  const { dialog, onCancel } = open();
+  const alert = await within(dialog).findByRole('alert');
+  expect(alert).toHaveTextContent(taken.slice(0, 4).join(', '));
+  expect(alert).toHaveTextContent(de.splitSaveMore.replace('{0}', '5'));
+  expect(alert).not.toHaveTextContent(taken[8]);
+  const cancel = within(dialog).getByRole('button', { name: de.splitCancel });
+  expect(dialog.querySelector('form')).not.toContainElement(cancel);
+  expect(dialog.className).toContain('max-h-[90vh]');
+  expect(confirmButton(dialog, de.splitSaveConfirmCatalog)).toBeDisabled();
+  fireEvent.click(cancel);
+  expect(onCancel).toHaveBeenCalled();
+});
+
+it('shortenTaken lists up to the limit and counts the rest', () => {
+  const more = (n: number) => `+${n}`;
+  expect(shortenTaken(['a', 'b'], 4, more)).toBe('a, b');
+  expect(shortenTaken(['a', 'b', 'c', 'd'], 4, more)).toBe('a, b, c, d');
+  expect(shortenTaken(['a', 'b', 'c', 'd', 'e', 'f'], 4, more)).toBe('a, b, c, d +2');
 });

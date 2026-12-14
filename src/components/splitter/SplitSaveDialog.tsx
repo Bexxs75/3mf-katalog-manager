@@ -14,6 +14,12 @@ const LISTED = 4;
 /** Typing pauses this long before the names are checked again. */
 export const PLAN_DELAY_MS = 200;
 
+/** Collision list for the message: at most `limit` names, then "and n more" (so nine names never make the dialog taller than the window). */
+export function shortenTaken(taken: string[], limit: number, more: (n: number) => string): string {
+  if (taken.length <= limit) return taken.join(', ');
+  return `${taken.slice(0, limit).join(', ')} ${more(taken.length - limit)}`;
+}
+
 export interface SaveChoice {
   name: string;
   folder: string;
@@ -92,9 +98,16 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
   };
   const original = plan?.originalFile ?? '…';
 
+  const footer = (
+  <div className="flex flex-wrap justify-end gap-2 pt-1">
+    <button type="button" className={catalogActionButton} disabled={busy} onClick={onCancel}>{t('splitCancel')}</button>
+    <button type="submit" form={`${id}-form`} className={`${primaryButton} inline-flex items-center gap-1.5`} disabled={!ready}>{catalog && <Icon name="save-parts" size={18} mono />}{t(onSetConnectors ? 'splitSaveAnyway' : catalog ? 'splitSaveConfirmCatalog' : 'splitSaveConfirmExport')}</button>
+  </div>
+  );
+
   return (
-    <CatalogActionDialog title={t(catalog ? 'splitSaveTitleCatalog' : 'splitSaveTitleExport')} busy={busy} onClose={onCancel}>
-      <form className="space-y-4" onSubmit={submit} aria-describedby={`${id}-explain`}>
+    <CatalogActionDialog title={t(catalog ? 'splitSaveTitleCatalog' : 'splitSaveTitleExport')} busy={busy} onClose={onCancel} footer={footer}>
+      <form id={`${id}-form`} className="space-y-4" onSubmit={submit} aria-describedby={`${id}-explain`}>
         {onSetConnectors && <div role="note" aria-labelledby={`${id}-conn`} className="space-y-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel-2)] px-3 py-2 text-small">
           <p id={`${id}-conn`} className="m-0 font-semibold">{t('splitSaveNoConnectors')}</p>
           <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitSaveNoConnectorsHint')}</p>
@@ -130,7 +143,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
             </ul>
           </div>}
           {!checking && plan && taken.length > 0 && <div role="alert" className="space-y-2 rounded-[3px] border border-[var(--crit)] px-3 py-2">
-            <p className="m-0">{plan.hitsOriginal ? t('splitSaveHitsOriginal') : t('splitSaveTaken').replace('{0}', taken.join(', '))}</p>
+            <p className="m-0">{plan.hitsOriginal ? t('splitSaveHitsOriginal') : t('splitSaveTaken').replace('{0}', shortenTaken(taken, LISTED, n => t('splitSaveMore').replace('{0}', String(n))))}</p>
             {plan.suggestion && <button type="button" className={catalogActionButton} onClick={() => setName(plan.suggestion!)}>
               {t('splitSaveUseSuggestion').replace('{0}', plan.suggestion)}</button>}
           </div>}
@@ -154,10 +167,6 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
         {error && !busy && <p role="alert" className="m-0 text-small text-[var(--crit)]">{error}</p>}
         {busy && <p role="status" className="m-0 text-small">{t(catalog ? 'splitSavingCatalog' : 'splitSavingExport')}</p>}
 
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className={catalogActionButton} disabled={busy} onClick={onCancel}>{t('splitCancel')}</button>
-          <button type="submit" className={`${primaryButton} inline-flex items-center gap-1.5`} disabled={!ready}>{catalog && <Icon name="save-parts" size={18} mono />}{t(onSetConnectors ? 'splitSaveAnyway' : catalog ? 'splitSaveConfirmCatalog' : 'splitSaveConfirmExport')}</button>
-        </div>
       </form>
     </CatalogActionDialog>
   );
