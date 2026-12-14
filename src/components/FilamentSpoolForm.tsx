@@ -564,6 +564,7 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
               <div>
                 <label className="block text-caption font-semibold text-[var(--ink-2)] mb-1">{t('filamentColorNameLabel')}</label>
                 <input
+                  spellCheck={false} autoCorrect="off" autoCapitalize="off"
                   value={form.color}
                   onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
                   placeholder={t('filamentColorNameLabel')}

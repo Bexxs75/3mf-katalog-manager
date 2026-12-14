@@ -185,7 +185,7 @@ function AddPrinter({ state, onClose, onAdded }: { state: PrintersState; onClose
       <span role="status" className="text-caption text-[var(--ink-3)]">{groups.length === 0 ? t('pmTemplateNoMatch') : t('pmTemplateHint')}</span>
       {template && <TemplateInfo template={template} />}
     </div>
-    <label>{t('pmName')}<input required maxLength={60} pattern=".*\S.*" className={pmField} value={name} onChange={e => setName(e.target.value)} /></label>
+    <label>{t('pmName')}<input spellCheck={false} autoCorrect="off" autoCapitalize="off" required maxLength={60} pattern=".*\S.*" className={pmField} value={name} onChange={e => setName(e.target.value)} /></label>
     {!locked && <SegmentedControl label={t('pmKind')} value={kind} onChange={k => { setKind(k); if (template && template.kind !== k) setTemplate(null); }} options={[
       { value: 'filament', label: t('spoolKindFilament') }, { value: 'resin', label: t('spoolKindResin') },
     ]} />}
@@ -302,7 +302,7 @@ function General({ printer, state, header, deleteAction }: { printer: Printer; s
   const [error, setError] = useState<AppError | null>(null);
   const reset = () => { setName(printer.name); setDraft(initial()); setValidation({}); setError(null); };
   const displayed = editing ? draft : initial();
-  const field = (key: keyof typeof draft, label: string) => <label className="min-w-0">{label}<input maxLength={120} className={pmField} value={displayed[key]} readOnly={!canEdit || !editing} onChange={e => setDraft({ ...draft, [key]: e.target.value })} /></label>;
+  const field = (key: keyof typeof draft, label: string) => <label className="min-w-0">{label}<input spellCheck={false} autoCorrect="off" autoCapitalize="off" maxLength={120} className={pmField} value={displayed[key]} readOnly={!canEdit || !editing} onChange={e => setDraft({ ...draft, [key]: e.target.value })} /></label>;
   return <>
     <header data-testid="printer-detail-header" className="flex flex-wrap items-center gap-4 min-[1320px]:col-span-2">
       {header}
@@ -336,7 +336,7 @@ function General({ printer, state, header, deleteAction }: { printer: Printer; s
     catch (e) { setError(toAppError(e)); } finally { setBusy(false); }
   }}>
     <fieldset disabled={busy || !canEdit} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <label>{t('pmName')}<input required maxLength={60} pattern=".*\S.*" className={pmField} value={editing ? name : printer.name} readOnly={!canEdit || !editing} onChange={e => setName(e.target.value)} /></label>
+      <label>{t('pmName')}<input spellCheck={false} autoCorrect="off" autoCapitalize="off" required maxLength={60} pattern=".*\S.*" className={pmField} value={editing ? name : printer.name} readOnly={!canEdit || !editing} onChange={e => setName(e.target.value)} /></label>
       <div>{t('pmKind')}<div className="mt-1 px-2 py-1.5 rounded border border-[var(--line)] bg-[var(--panel-2)] text-[var(--ink-2)]">{t(printer.kind === 'resin' ? 'spoolKindResin' : 'spoolKindFilament')} {t('pmFixed')}</div></div>
       {field('manufacturer', t('pmManufacturer'))}{field('model', t('pmModel'))}
       <div className="sm:col-span-2 flex flex-wrap items-end gap-5 max-[639px]:flex-col max-[639px]:items-stretch">

@@ -139,7 +139,7 @@ function UnitDialog({ printer, unit, actions, onClose, onChanged }: {
         {BAMBU_AMS_FAMILY.map(k => <option key={k} value={k}>{t(KIND_LABEL[k])}</option>)}
       </Select>
       <small className="block text-[var(--ink-3)]">{t('printersUnitTypeKeepHint')}</small></label>}
-    <label>{t('pmName')}<input required maxLength={60} className={pmField} value={name} onChange={e => setName(e.target.value)} /></label>
+    <label>{t('pmName')}<input spellCheck={false} autoCorrect="off" autoCapitalize="off" required maxLength={60} className={pmField} value={name} onChange={e => setName(e.target.value)} /></label>
     {kind === 'custom' && <label>{t('printersSlotsLabel')}<input type="number" required min={1} max={16} step={1}
       className={pmField} value={slots} onChange={e => setSlots(Number(e.target.value))} /></label>}
     {import.meta.env.VITE_TARGET === 'web' && unit && kind === 'custom' && slots < unit.slotCount && <p role="status">{t('webManagerShrinkUnit')}</p>}

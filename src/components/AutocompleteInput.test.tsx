@@ -2,6 +2,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { AutocompleteInput } from './AutocompleteInput';
+import { expectLiteralInput } from '../test/expectLiteralInput';
 
 // Simulates the situation in RestockPopover/SpoolPopoverShell: a
 // surrounding element handles Escape itself (there: closes the whole
@@ -16,6 +17,11 @@ function Wrapper({ onParentKeyDown }: { onParentKeyDown: (e: KeyboardEvent) => v
 }
 
 describe('AutocompleteInput', () => {
+  it('disables system spelling corrections and capitalization', () => {
+    render(<AutocompleteInput value="" onChange={vi.fn()} options={['Regal 1']} />);
+    expectLiteralInput(screen.getByRole('textbox'));
+  });
+
   it('closes only the open suggestion list on Escape and does not propagate', () => {
     const onParentKeyDown = vi.fn();
     render(<Wrapper onParentKeyDown={onParentKeyDown} />);

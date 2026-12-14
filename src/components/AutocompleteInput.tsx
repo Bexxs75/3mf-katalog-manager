@@ -120,6 +120,7 @@ export function AutocompleteInput({
   return (
     <div ref={containerRef} className="relative">
       <input
+        spellCheck={false} autoCorrect="off" autoCapitalize="off"
         ref={inputRef}
         maxLength={maxLength}
         role={onSubmit ? 'combobox' : undefined}

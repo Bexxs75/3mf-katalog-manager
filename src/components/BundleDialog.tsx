@@ -264,7 +264,7 @@ export function BundleDialog({ request, models, bundles, onClose, returnFocus, o
                       {duplicates.has(row.fileId) && <> · <span className="font-semibold">{t('bundleDlgDuplicate')}</span></>}
                     </span>
                   </span>
-                  <input value={row.label} maxLength={MAX_BUNDLE_LABEL_CHARS} disabled={busy}
+                  <input spellCheck={false} autoCorrect="off" autoCapitalize="off" value={row.label} maxLength={MAX_BUNDLE_LABEL_CHARS} disabled={busy}
                     placeholder={t('bundleDlgLabelPlaceholder')}
                     aria-label={t('bundleDlgLabelAria').replace('{name}', nameOf(row.fileId)).replace('{max}', String(MAX_BUNDLE_LABEL_CHARS))}
                     onChange={event => setLabel(index, event.target.value)} className={`${FIELD} w-52 max-w-full`} />

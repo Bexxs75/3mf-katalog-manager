@@ -43,7 +43,7 @@ export function CreatorEditor({ value, onSave, onDirtyChange, bulk = false }: {
   return <form aria-label={t('creatorSet')} className="py-3 space-y-2 min-w-0"
     onSubmit={event => { event.preventDefault(); void save(); }}>
     <label htmlFor={id} className="block text-small font-semibold text-[var(--ink-2)]">{t('metaCreator')}</label>
-    <input id={id} data-creator-draft aria-describedby={hintId} className={controlClass} value={draft} maxLength={MAX_CREATOR_LENGTH}
+    <input id={id} data-creator-draft spellCheck={false} autoCorrect="off" autoCapitalize="off" aria-describedby={hintId} className={controlClass} value={draft} maxLength={MAX_CREATOR_LENGTH}
       disabled={busy} {...lockProps} onChange={event => { setDraft(event.target.value); setError(null); }} />
     <p id={hintId} className="m-0 text-caption text-[var(--ink-3)]">{t('creatorHint')}</p>
     <button type="submit" className="rounded border border-[var(--line-strong)] px-3 py-1.5 text-small text-[var(--ink)] hover:bg-[var(--panel-2)] disabled:opacity-50"

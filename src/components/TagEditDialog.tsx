@@ -52,7 +52,7 @@ export function TagEditDialog({ source, mode, tags, onSubmit, onDone, onClose, r
     busy={busy} returnFocus={returnFocus} onClose={onClose}>
     <form className="space-y-4" onSubmit={event => { event.preventDefault(); void submit(); }}>
       {mode === 'rename' ? <label className="block">{t('tagRenameName')}
-        <input data-initial-focus maxLength={100} value={draft} disabled={busy || jobActive || !canEdit}
+        <input data-initial-focus spellCheck={false} autoCorrect="off" autoCapitalize="off" maxLength={100} value={draft} disabled={busy || jobActive || !canEdit}
           onChange={event => { setDraft(event.target.value); setTouched(true); setError(null); }}
           className="block w-full border border-[var(--line)] bg-[var(--panel)] p-2" />
       </label> : <>

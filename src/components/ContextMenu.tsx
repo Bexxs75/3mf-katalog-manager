@@ -349,7 +349,7 @@ function ModelContextMenu({
         <div className="px-3 py-2 max-w-[320px]">
           <button className={MENU_BUTTON} disabled={renaming} onClick={() => setView('menu')}>{t('cancel')}</button>
           {view === 'addTag' && <form onSubmit={event => { event.preventDefault(); if (tag.trim() && organize) void run(() => organize.onAddTag(tag.trim())); }}>
-            <label>{t('bulkAddTagLabel')}<input autoFocus maxLength={100} value={tag} onChange={event => setTag(event.target.value)} className="w-full border border-[var(--line)] bg-[var(--panel)]" /></label>
+            <label>{t('bulkAddTagLabel')}<input autoFocus spellCheck={false} autoCorrect="off" autoCapitalize="off" maxLength={100} value={tag} onChange={event => setTag(event.target.value)} className="w-full border border-[var(--line)] bg-[var(--panel)]" /></label>
             <button className={MENU_BUTTON} disabled={!tag.trim() || renaming}>{t('confirmSlicerName')}</button>
           </form>}
           {view === 'removeTag' && organize?.tags.map(tag => <button className={MENU_BUTTON} key={tag} disabled={renaming} onClick={() => void run(() => organize.onRemoveTag(tag))}>{tag}</button>)}
