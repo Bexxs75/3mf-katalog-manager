@@ -357,6 +357,7 @@ export function SettingsPanel({
   );
 
   const closeLabel = page ? t('settingsDone') : t('settingsClose');
+  const navPadding = twoColumns ? 'px-3' : 'settings-panel-pad-x';
   return (
     <SettingsToolsContext.Provider value={tools}>
     <ModalDialogOwner.Provider value={dialogRef}>
@@ -374,35 +375,42 @@ export function SettingsPanel({
         </div>
         <div className={`settings-panel-body flex-1 min-h-0 ${twoColumns ? 'grid grid-cols-[14.5rem_minmax(0,1fr)] border-t border-[var(--line)]' : 'flex flex-col'}`}>
           <nav hidden={!(twoColumns || !narrowOpen)} aria-label={t('settingsTabsLabel')} data-settings-nav
-            className={`min-h-0 overflow-y-auto scrollbar-stable settings-panel-pad-x py-3 ${twoColumns ? 'border-r border-[var(--line)] !px-3' : 'flex-1'}`}>
-            <label className="block sticky top-0 z-10 -mt-3 pt-3 pb-2 bg-[var(--panel)] text-small">
-              <span className="sr-only">{t('settingsSearch')}</span>
-              <input type="search" spellCheck={false} autoCorrect="off" autoCapitalize="off" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('settingsSearch')}
-                className="w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1 focus-visible:outline-2" />
-            </label>
-            {query.trim() && !visibleIds.length && <p role="status" className="mb-2 text-small">{t('settingsNoResults')}</p>}
-            {navGroups.map(group => (
-              <div key={group.tab} role="group" aria-labelledby={`settings-group-${group.tab}`} className="mt-4 pt-3 border-t border-[var(--line)] first-of-type:pt-0 first-of-type:border-t-0">
-                <div id={`settings-group-${group.tab}`} className="px-2 mb-1.5 text-caption font-bold uppercase tracking-wide text-[var(--ink)]">{tabLabels[group.tab]}</div>
-                <ul className="m-0 p-0 pl-2 list-none">
-                  {group.items.map(id => {
-                    const current = shownSection === id;
-                    const changed = changedIn(id);
-                    return (
-                      <li key={id}>
-                        <button type="button" ref={node => { itemRefs.current[id] = node; }} data-settings-nav-item={id}
-                          aria-current={current ? 'page' : undefined} tabIndex={current ? 0 : -1}
-                          onClick={() => openFromNav(id)} onKeyDown={event => onNavKeyDown(event, visibleIds.indexOf(id))}
-                          className={`w-full text-left flex items-center justify-between gap-2 rounded-[3px] px-2 py-1.5 [@media(pointer:coarse)]:min-h-[44px] text-[length:var(--font-size-control)] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${current ? 'bg-[var(--accent-soft)] font-semibold text-[var(--ink)]' : 'text-[var(--ink-2)] hover:bg-[var(--panel-2)] hover:text-[var(--ink)]'}`}>
-                          <span>{sections[id]?.title}</span>
-                          {changed > 0 && <span role="img" aria-label={`${sections[id]?.title}: ${t('settingsChanged')}`} className="inline-block w-1.5 h-1.5 flex-none rounded-full bg-[var(--accent)]" />}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
+            className={`min-h-0 ${twoColumns ? 'border-r border-[var(--line)]' : 'flex-1'}`}>
+            <div className="flex h-full flex-col">
+              {/* Keep the search padding outside the scrollport so entries cannot show through it. */}
+              <div className={`flex-none overflow-y-hidden scrollbar-stable bg-[var(--panel)] pt-3 pb-2 ${navPadding}`}>
+                <label className="block text-small">
+                  <span className="sr-only">{t('settingsSearch')}</span>
+                  <input type="search" spellCheck={false} autoCorrect="off" autoCapitalize="off" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('settingsSearch')}
+                    className="w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1 focus-visible:outline-2" />
+                </label>
               </div>
-            ))}
+              <div className={`min-h-0 flex-1 overflow-y-auto scrollbar-stable pb-3 ${navPadding}`}>
+                {query.trim() && !visibleIds.length && <p role="status" className="mb-2 text-small">{t('settingsNoResults')}</p>}
+                {navGroups.map(group => (
+                  <div key={group.tab} role="group" aria-labelledby={`settings-group-${group.tab}`} className="mt-4 pt-3 border-t border-[var(--line)] first-of-type:pt-0 first-of-type:border-t-0">
+                    <div id={`settings-group-${group.tab}`} className="px-2 mb-1.5 text-caption font-bold uppercase tracking-wide text-[var(--ink)]">{tabLabels[group.tab]}</div>
+                    <ul className="m-0 p-0 pl-2 list-none">
+                      {group.items.map(id => {
+                        const current = shownSection === id;
+                        const changed = changedIn(id);
+                        return (
+                          <li key={id}>
+                            <button type="button" ref={node => { itemRefs.current[id] = node; }} data-settings-nav-item={id}
+                              aria-current={current ? 'page' : undefined} tabIndex={current ? 0 : -1}
+                              onClick={() => openFromNav(id)} onKeyDown={event => onNavKeyDown(event, visibleIds.indexOf(id))}
+                              className={`w-full text-left flex items-center justify-between gap-2 rounded-[3px] px-2 py-1.5 [@media(pointer:coarse)]:min-h-[44px] text-[length:var(--font-size-control)] cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${current ? 'bg-[var(--accent-soft)] font-semibold text-[var(--ink)]' : 'text-[var(--ink-2)] hover:bg-[var(--panel-2)] hover:text-[var(--ink)]'}`}>
+                              <span>{sections[id]?.title}</span>
+                              {changed > 0 && <span role="img" aria-label={`${sections[id]?.title}: ${t('settingsChanged')}`} className="inline-block w-1.5 h-1.5 flex-none rounded-full bg-[var(--accent)]" />}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </div>
           </nav>
           <div hidden={!showContent} className={`min-h-0 min-w-0 ${showContent ? 'flex flex-col' : 'hidden'}`}>
             {narrow && narrowOpen && (

@@ -56,6 +56,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- Settings entries stay below the search field when scrolling the overview.
 - Model splitter: the fit panel shows the rotation note only when the model needs to be turned to fit.
 - On macOS, search and file, folder, collection and bundle name fields keep what you type without autocorrection or automatic capitalization.
 - Model splitter: the parts of a split now carry their part name (`…_Teil01`, `…_Teil02`) as object name in the 3MF, not the name of the original. Before, every part showed the original's name in the slicer's object list and the parts could not be told apart. A file that holds several objects names each "`<file name> – <former name>`"; connectors keep their names ("Dowel n").
@@ -1161,6 +1162,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- Beim Scrollen in der Einstellungsübersicht bleiben die Einträge unterhalb des Suchfelds.
 - Modell-Splitter: Der Hinweis zum Drehen erscheint nur, wenn das Modell gedreht werden muss, damit es passt.
 - Unter macOS bleiben deine Eingaben in Suchfeldern und bei Datei-, Ordner-, Sammlungs- und Bündelnamen ohne Autokorrektur und automatische Großschreibung erhalten.
 - Modell-Splitter: Die Teile einer Teilung tragen in der 3MF jetzt ihren Teilnamen (`…_Teil01`, `…_Teil02`) als Objektnamen statt des Namens des Originals. Vorher zeigten alle Teile in der Objektliste des Slicers den Namen des Originals und waren nicht zu unterscheiden. Eine Datei mit mehreren Objekten nennt jedes „`<Dateiname> – <früherer Name>`“; Verbinder behalten ihre Namen („Dowel n“).

@@ -306,7 +306,11 @@ describe('SettingsPanel layout', () => {
 
   it('keeps every section reachable: the overview scrolls on its own and its entries use the full width', () => {
     renderPanel();
-    expect(screen.getByRole('navigation', { name: 'Bereiche der Einstellungen' })).toHaveClass('overflow-y-auto', 'scrollbar-stable');
+    const nav = screen.getByRole('navigation', { name: 'Bereiche der Einstellungen' });
+    const list = nav.querySelector('.overflow-y-auto');
+    expect(list).toHaveClass('scrollbar-stable');
+    expect(list).toContainElement(navItem('appearance'));
+    expect(list).not.toContainElement(within(nav).getByRole('searchbox'));
     for (const node of allItems()) expect(node).toHaveClass('w-full', 'text-left');
   });
 
