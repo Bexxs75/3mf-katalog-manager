@@ -278,6 +278,7 @@ export function CatalogSetupDialog({ onClose, onLater, onImported, onBaseDirSet 
               </label>
               <input
                 id="catalog-setup-name"
+                spellCheck={false} autoCorrect="off" autoCapitalize="off"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={busy !== null}

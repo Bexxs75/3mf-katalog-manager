@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
@@ -62,6 +63,7 @@ describe('ThingiverseView search', () => {
     setup();
     expect(await screen.findByText(de.tvEmptyTitle)).toBeInTheDocument();
     expect(searchBox()).toHaveValue('');
+    expectLiteralInput(searchBox());
     fireEvent.change(searchBox(), { target: { value: 'kab' } });
     fireEvent.change(searchBox(), { target: { value: 'kabel' } });
     expect(api.thingiverseSearch).not.toHaveBeenCalled();

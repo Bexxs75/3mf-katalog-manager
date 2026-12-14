@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { chooseSelect } from '../test/select';
 import { captureSettingsBaseline, captureUiSettingsBaseline, resetSettingsBaseline } from '../lib/settingsSession';
 import { en } from '../i18n/en';
@@ -854,6 +855,7 @@ describe('settings search, session changes and defaults', () => {
   it('filters the overview by help, section and tab names, jumps to the next match and reports no results', async () => {
     renderPanel();
     const search = screen.getByRole('searchbox', { name: de.settingsSearch });
+    expectLiteralInput(search);
     fireEvent.change(search, { target: { value: 'neu importierter' } });
     expect(navItem('import')).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('heading', { name: de.settingsSecImport })).toBeVisible();

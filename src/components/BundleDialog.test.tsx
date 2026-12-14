@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { chooseSelect } from '../test/select';
 import { useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,6 +52,7 @@ describe('BundleDialog, create', () => {
     const dialog = screen.getByRole('dialog', { name: de.bundleDlgCreateTitle });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     const name = within(dialog).getByLabelText(de.bundleDlgName) as HTMLInputElement;
+    expectLiteralInput(name);
     expect(name.value).toBe('Halter gross');
     expect(name).toHaveFocus();
     expect(within(dialog).getByRole('radio', { name: new RegExp(de.bundleKindVariants) })).toBeChecked();

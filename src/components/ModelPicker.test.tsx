@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,6 +38,7 @@ describe('ModelPicker', () => {
   it('navigates with the keyboard from the search field and selects with Enter', () => {
     const { onChange } = renderPicker();
     const input = screen.getByPlaceholderText('Modell suchen …');
+    expectLiteralInput(input);
     fireEvent.keyDown(input, { key: 'ArrowDown' }); // from "Kein Modell" to "Rakete.3mf"
     fireEvent.keyDown(input, { key: 'ArrowDown' }); // to "Kabelclip.stl"
     fireEvent.keyDown(input, { key: 'Enter' });

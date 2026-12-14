@@ -271,6 +271,7 @@ export function Sidebar({
           <span className="font-medium tabular-nums text-small text-[var(--ink-3)]"><Icon name="search" size={14} /></span>
           <input
             id={SEARCH_INPUT_ID}
+            spellCheck={false} autoCorrect="off" autoCapitalize="off"
             onKeyDown={event => {
               if (event.key !== 'Escape') return;
               event.preventDefault(); event.stopPropagation();
@@ -324,6 +325,7 @@ export function Sidebar({
             <input
               aria-invalid={folderProblem ? true : undefined}
               aria-describedby={folderProblem ? folderProblemId : undefined}
+              spellCheck={false} autoCorrect="off" autoCapitalize="off"
               value={folderNameDraft}
               {...lockProps}
               onChange={(e) => setFolderNameDraft(e.target.value)}
@@ -412,6 +414,7 @@ export function Sidebar({
             <span className="font-medium tabular-nums text-caption text-[var(--ink-3)]">{c.modelCount}</span>
           </button>
           {renamingCollection?.id === c.id && <div className="absolute inset-0 flex items-center gap-2 px-1.5 bg-[var(--panel)]"><input ref={renameInput} aria-label={t('renameCollectionAria')}
+              spellCheck={false} autoCorrect="off" autoCapitalize="off"
               value={renameDraft} onChange={event => setRenameDraft(event.target.value)} disabled={collectionBusy || jobActive}
               onClick={event => event.stopPropagation()}
               onKeyDown={event => {
@@ -425,6 +428,7 @@ export function Sidebar({
         {creatingCollection ? (
           <div className="flex items-center gap-1.5 px-1.5 pt-1 pb-1">
             <input
+              spellCheck={false} autoCorrect="off" autoCapitalize="off"
               value={collectionNameDraft}
               onChange={(e) => setCollectionNameDraft(e.target.value)}
               onBlur={submitCreateCollection}
@@ -467,7 +471,7 @@ export function Sidebar({
         {!tagsCollapsed && (
           <div className="px-1.5 pb-1">
             <div className="flex items-center h-[26px] mb-2 rounded border border-[var(--line)] bg-[var(--panel-2)] focus-within:border-[var(--accent)]">
-              <input value={tagQuery} onChange={event => setTagQuery(event.target.value)}
+              <input spellCheck={false} autoCorrect="off" autoCapitalize="off" value={tagQuery} onChange={event => setTagQuery(event.target.value)}
                 placeholder={t('tagSearchPlaceholder')} aria-label={t('tagSearchPlaceholder')}
                 className="w-full min-w-0 bg-transparent px-2 text-small outline-none"
                 onKeyDown={event => {

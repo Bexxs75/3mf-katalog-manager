@@ -174,6 +174,7 @@ export function FolderTree({
             <div className="flex items-center gap-1.5 h-7">
               <span className="w-3.5 invisible"><Icon name="chevron" size={14} /></span>
               <input
+                spellCheck={false} autoCorrect="off" autoCapitalize="off"
                 value={renaming.draft}
                 // readOnly instead of disabled: a disabled input would drop the focus.
                 readOnly={renaming.busy}

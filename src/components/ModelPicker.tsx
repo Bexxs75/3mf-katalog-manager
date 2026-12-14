@@ -88,6 +88,7 @@ export function ModelPicker({ models, anchorRef, onChange, onClose }: Props) {
       }}
     >
       <input
+        spellCheck={false} autoCorrect="off" autoCapitalize="off"
         ref={inputRef}
         value={q}
         onChange={(e) => setQ(e.target.value)}

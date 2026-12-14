@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { chooseSelect } from '../test/select';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -36,6 +37,7 @@ it('hides all actions without capability and makes no requests', async () => {
 it('requires confirmation and sends only a base name, preserving compound extension', async () => {
   mount(); fireEvent.click(screen.getByRole('button', { name: 'Umbenennen' }));
   expect(calls).toEqual([]); expect(screen.getByRole('textbox')).toHaveValue('model');
+  expectLiteralInput(screen.getByRole('textbox'));
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'New' } }); await confirm('Umbenennen');
   expect(calls).toEqual([{ command: 'rename_file', args: { fileId: '7', name: 'New' } }]);
   expect(webFileNameParts('Test.GCODE.3MF')).toEqual({ base: 'Test', extension: '.GCODE.3MF' });

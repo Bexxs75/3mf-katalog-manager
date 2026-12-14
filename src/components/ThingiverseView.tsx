@@ -152,6 +152,7 @@ export function ThingiverseView({ onOpenSettings }: { onOpenSettings: () => void
             <form role="search" onSubmit={submit} className="flex gap-2 mb-3">
               <input
                 type="search"
+                spellCheck={false} autoCorrect="off" autoCapitalize="off"
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 aria-label={t('tvSearchLabel')}

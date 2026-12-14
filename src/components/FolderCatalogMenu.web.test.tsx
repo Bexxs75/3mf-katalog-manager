@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { chooseSelect } from '../test/select';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -41,6 +42,7 @@ it('has no action or requests without capability and removes an open dialog on r
 it.each([['Create subfolder', 'create_folder', { parentId: '2', name: 'new' }], ['Rename folder', 'rename_folder', { folderId: '2', name: 'new' }]] as const)('confirms %s before mutation', async (label, command, args) => {
   setup(); fireEvent.click(screen.getByRole('menuitem', { name: label }));
   fireEvent.change(screen.getByLabelText('Folder name'), { target: { value: 'new' } });
+  expectLiteralInput(screen.getByLabelText('Folder name'));
   expect(calls).toEqual([]); fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   await waitFor(() => expect(calls).toEqual([{ command, args }]));
 });

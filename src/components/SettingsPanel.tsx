@@ -377,7 +377,7 @@ export function SettingsPanel({
             className={`min-h-0 overflow-y-auto scrollbar-stable settings-panel-pad-x py-3 ${twoColumns ? 'border-r border-[var(--line)] !px-3' : 'flex-1'}`}>
             <label className="block sticky top-0 z-10 -mt-3 pt-3 pb-2 bg-[var(--panel)] text-small">
               <span className="sr-only">{t('settingsSearch')}</span>
-              <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('settingsSearch')}
+              <input type="search" spellCheck={false} autoCorrect="off" autoCapitalize="off" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('settingsSearch')}
                 className="w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1 focus-visible:outline-2" />
             </label>
             {query.trim() && !visibleIds.length && <p role="status" className="mb-2 text-small">{t('settingsNoResults')}</p>}

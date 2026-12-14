@@ -150,7 +150,7 @@ export function BundleSuggestionsDialog({ open, dismissed, models, folders, hint
             <div className="flex flex-wrap items-end gap-2">
               <div className="space-y-0.5 flex-[2_1_12rem]">
                 <label htmlFor={`${fieldId}-name`} className="block text-caption font-semibold">{t('bundleSuggestName')}</label>
-                <input id={`${fieldId}-name`} value={draft.name} maxLength={MAX_BUNDLE_NAME_CHARS} disabled={busy}
+                <input id={`${fieldId}-name`} spellCheck={false} autoCorrect="off" autoCapitalize="off" value={draft.name} maxLength={MAX_BUNDLE_NAME_CHARS} disabled={busy}
                   aria-invalid={draft.on && draft.name.trim() === ''}
                   onChange={event => change(suggestion, { name: event.target.value })} className={`${FIELD} w-full`} />
               </div>

@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { chooseSelect, selectOptions } from '../test/select';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -80,6 +81,7 @@ it('creates a printer from a template: fills name, details and default units', a
   fireEvent.click(await screen.findByRole('button', { name: '+ Ersten Drucker hinzufügen' }));
   const dialog = screen.getByRole('dialog');
   fireEvent.change(within(dialog).getByRole('searchbox'), { target: { value: 'k2 plus' } });
+  expectLiteralInput(within(dialog).getByRole('searchbox'));
   const listbox = within(dialog).getByRole('listbox', { name: 'Vorlage' });
   expect(within(listbox).getByRole('option', { name: 'Eigener Drucker (ohne Vorlage)' })).toBeInTheDocument();
   expect(within(listbox).getByRole('group', { name: 'Filament: Creality' })).toBeInTheDocument();

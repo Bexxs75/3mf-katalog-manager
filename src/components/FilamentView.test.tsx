@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -570,6 +571,7 @@ describe('FilamentView grouped inventory', () => {
     renderView();
     await screen.findByTestId('group-card-g1');
     fireEvent.change(screen.getByPlaceholderText(/durchsuchen/), { target: { value: 'anycubic' } });
+    expectLiteralInput(screen.getByPlaceholderText(/durchsuchen/));
     expect(screen.queryByTestId('group-card-g1')).toBeNull();
     expect(screen.getByTestId('spool-card-low')).toBeInTheDocument();
   });

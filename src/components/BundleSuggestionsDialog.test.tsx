@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { chooseSelect } from '../test/select';
 import { useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -69,6 +70,7 @@ describe('BundleSuggestionsDialog', () => {
   it('keeps the button off for an empty name', () => {
     show();
     fireEvent.change(screen.getAllByRole('textbox', { name: 'Name' })[0], { target: { value: '  ' } });
+    expectLiteralInput(screen.getAllByRole('textbox', { name: 'Name' })[0]);
     expect(submitButton()).toBeDisabled();
   });
 

@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { LanguageProvider } from '../i18n/LanguageContext';
@@ -105,6 +106,7 @@ describe('PrinterColumn', () => {
     renderColumn();
     fireEvent.click(screen.getByTestId('slot-u1-1'));
     fireEvent.change(screen.getByPlaceholderText('Spule suchen…'), { target: { value: 'abs' } });
+    expectLiteralInput(screen.getByPlaceholderText('Spule suchen…'));
     expect(screen.getByText('Keine passenden Spulen im Lager.')).toBeInTheDocument();
   });
 

@@ -188,7 +188,7 @@ export function BundleDialog({ request, models, bundles, onClose, returnFocus, o
       {request.mode !== 'add' && <>
         <div className="space-y-1">
           <label htmlFor={nameId} className="block font-semibold">{t('bundleDlgName')}</label>
-          <input id={nameId} data-initial-focus value={name} maxLength={MAX_BUNDLE_NAME_CHARS} disabled={busy}
+          <input id={nameId} data-initial-focus spellCheck={false} autoCorrect="off" autoCapitalize="off" value={name} maxLength={MAX_BUNDLE_NAME_CHARS} disabled={busy}
             aria-invalid={nameMissing} aria-describedby={`${counterId} ${errorId}`}
             onChange={event => setName(event.target.value)} className={`${FIELD} w-full`} />
           <div id={counterId} className="text-caption text-[var(--ink-3)] tabular-nums">

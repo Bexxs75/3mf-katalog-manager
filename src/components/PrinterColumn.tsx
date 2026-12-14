@@ -327,6 +327,7 @@ function SlotMenu({ spool, storage, vat, onClose, onLoad, onUnload, onEdit, onCo
       </div>
       <div className="px-2 pb-1.5">
         <input
+          spellCheck={false} autoCorrect="off" autoCapitalize="off"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={vat ? t('printersVatMenuSearch') : t('printersSlotMenuSearch')}

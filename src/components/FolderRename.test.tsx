@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
@@ -46,6 +47,7 @@ describe('folder rename', () => {
     fireEvent.click(items[0]);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(field().value).toBe('Parts');
+    expectLiteralInput(field());
     expect(document.activeElement).toBe(field());
   });
 

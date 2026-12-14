@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
@@ -124,6 +125,7 @@ describe('CatalogSetupDialog', () => {
       expect(invoke).not.toHaveBeenCalledWith('pick_folder_path');
       expect(await screen.findByText('/home/anna/Dokumente')).toBeInTheDocument();
       expect(screen.getByLabelText(de.catalogSetupNewNameLabel)).toHaveValue('3D-Katalog');
+      expectLiteralInput(screen.getByLabelText(de.catalogSetupNewNameLabel));
       expect(await screen.findByText('/home/anna/Dokumente/3D-Katalog')).toBeInTheDocument();
       expect(screen.getByText(/Wird angelegt:/)).toBeInTheDocument();
     });

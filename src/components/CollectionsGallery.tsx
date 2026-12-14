@@ -65,6 +65,7 @@ export function CollectionsGallery({ collections, onSelect, onCreate, onRename, 
             {renamingId === c.id ? (
               <input
                 autoFocus
+                spellCheck={false} autoCorrect="off" autoCapitalize="off"
                 value={renameDraft}
                 onClick={(e) => e.stopPropagation()}
                 onChange={(e) => setRenameDraft(e.target.value)}
@@ -112,6 +113,7 @@ export function CollectionsGallery({ collections, onSelect, onCreate, onRename, 
           <div className="rounded-[10px] border-2 border-dashed border-[var(--line-strong)] p-4 flex flex-col gap-2">
             <input
               autoFocus
+              spellCheck={false} autoCorrect="off" autoCapitalize="off"
               value={nameDraft}
               onChange={(e) => setNameDraft(e.target.value)}
               onBlur={submitCreate}

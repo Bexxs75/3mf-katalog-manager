@@ -381,6 +381,7 @@ export function FilamentView({ printerLink, printers, onCatalogChanged, printerC
             </svg>
             <input
               type="search"
+              spellCheck={false} autoCorrect="off" autoCapitalize="off"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('filamentSearchPlaceholder')}

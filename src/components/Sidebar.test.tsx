@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import * as tagApi from '../lib/api/files';
 import { ImportLockContext } from '../hooks/ImportLockContext';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -43,6 +44,7 @@ const baseProps = {
 it('shows search focus on the wrapper, including programmatic focus', () => {
   render(<LanguageProvider><Harness /></LanguageProvider>);
   const search = screen.getByRole('textbox');
+  expectLiteralInput(search);
   search.focus();
   expect(search).toHaveFocus();
   expect(search.parentElement).toHaveClass('focus-within:border-[var(--accent)]');
@@ -140,6 +142,7 @@ it('filters expanded tags, includes rare matches and handles Enter, clear and Es
   expect(screen.queryByPlaceholderText('Tags filtern …')).toBeNull();
   fireEvent.click(screen.getByText('Tags'));
   const input = screen.getByPlaceholderText('Tags filtern …');
+  expectLiteralInput(input);
   expect(screen.queryByText('#BÄREN')).toBeNull();
   fireEvent.change(input, {target: {value: 'bär'}});
   expect(screen.getByText('#BÄREN')).toBeVisible();
@@ -271,6 +274,7 @@ it('shows rename errors and retains the draft for correction', async () => {
   fireEvent.contextMenu(screen.getByRole('button', {name: 'Kitchen'}));
   fireEvent.click(screen.getByRole('menuitem', {name: 'Umbenennen'}));
   const input = screen.getByLabelText('Sammlung umbenennen');
+  expectLiteralInput(input);
   fireEvent.change(input, {target: {value: 'New'}});
   await act(async () => fireEvent.keyDown(input, {key: 'Enter'}));
   expect(screen.getByRole('alert')).toHaveTextContent('Invalid name');
@@ -350,6 +354,7 @@ it('trims a trailing space instead of treating it as an invalid folder name', ()
   fireEvent.click(screen.getByRole('button', { name: '+ Neuer Ordner' }));
   const input = screen.getByPlaceholderText('Ordnername');
   fireEvent.change(input, { target: { value: 'Neu ' } });
+  expectLiteralInput(input);
   expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(baseProps.onCreateFolder).toHaveBeenCalledExactlyOnceWith('a', 'Neu');
@@ -461,6 +466,7 @@ it.each([{ key: 'ContextMenu' }, { key: 'F10', shiftKey: true }])('uses native c
   fireEvent.keyDown(document.activeElement!, {key: 'Escape'});
   expect(collection).toHaveFocus();
   fireEvent.click(create); expect(screen.getByPlaceholderText('Name der Sammlung')).toHaveFocus();
+  expectLiteralInput(screen.getByPlaceholderText('Name der Sammlung'));
 });
 
 it.each(['rename', 'merge'] as const)('offers %s and moves the active tag filter after success', async mode => {

@@ -118,7 +118,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
 
         <div>
           <label htmlFor={`${id}-name`} className="block text-small font-semibold mb-1">{t('splitSaveFileName')}</label>
-          <input id={`${id}-name`} data-initial-focus type="text" value={name} maxLength={120} onChange={e => setName(e.target.value)}
+          <input id={`${id}-name`} data-initial-focus type="text" spellCheck={false} autoCorrect="off" autoCapitalize="off" value={name} maxLength={120} onChange={e => setName(e.target.value)}
             aria-describedby={`${id}-name-hint`} aria-invalid={taken.length > 0 || undefined} className={field} />
           <p id={`${id}-name-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t(labels?.length ? 'splitResultNamesColorHint' : 'splitSaveFileNameHint')}</p>
         </div>
@@ -160,7 +160,7 @@ export function SplitSaveDialog({ target, sessionId, indices, format, defaultNam
             ? <p className="m-0 ml-6 text-caption">{t('splitSaveBundleExisting').replace('{0}', plan.existingBundle)}</p>
             : <div className="ml-6">
               <label htmlFor={`${id}-bundle`} className="block text-small font-semibold mb-1">{t('splitSaveBundleName')}</label>
-              <input id={`${id}-bundle`} type="text" value={bundleName} maxLength={120} placeholder={defaultBundleName} onChange={e => setBundleName(e.target.value)} className={field} />
+              <input id={`${id}-bundle`} type="text" spellCheck={false} autoCorrect="off" autoCapitalize="off" value={bundleName} maxLength={120} placeholder={defaultBundleName} onChange={e => setBundleName(e.target.value)} className={field} />
             </div>)}
         </fieldset>}
 

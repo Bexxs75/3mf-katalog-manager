@@ -296,6 +296,7 @@ function ModelContextMenu({
         <div className="px-3 py-2.5 w-[260px] max-w-[calc(100vw-24px)] [overflow-wrap:anywhere]">
           <div className="flex items-center gap-1 mb-1.5">
             <input
+              spellCheck={false} autoCorrect="off" autoCapitalize="off"
               value={baseNameDraft}
               onChange={(e) => setBaseNameDraft(e.target.value)}
               onKeyDown={(e) => {

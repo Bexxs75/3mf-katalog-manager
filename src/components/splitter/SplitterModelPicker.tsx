@@ -54,7 +54,7 @@ export function SplitterModelPicker({ models, selectedId, onPick, onClose }: Pro
   return (
     <CatalogActionDialog title={t('splitterAreaPick')} onClose={onClose} closeLabel={t('splitterClose')}>
       <div className="space-y-2">
-        <input data-initial-focus type="search" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onKeyDown}
+        <input data-initial-focus type="search" spellCheck={false} autoCorrect="off" autoCapitalize="off" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={onKeyDown}
           role="combobox" aria-expanded aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={hits.length ? optionId(active) : undefined}
           aria-label={t('splitterAreaSearch')} placeholder={t('splitterAreaSearch')}
           className="w-full h-9 px-3 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-body text-[var(--ink)] outline-none focus:border-[var(--accent)]" />

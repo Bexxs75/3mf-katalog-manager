@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { LeaveGuard } from '../lib/splitterGuard';
@@ -64,6 +65,7 @@ describe('SplitterView', () => {
     const dialog = picker();
     expect(within(dialog).getAllByRole('option').map(o => o.textContent)).toEqual(['Anker.stlstl', 'Turm.3mf3mf']);
     const search = within(dialog).getByRole('combobox', { name: de.splitterAreaSearch });
+    expectLiteralInput(search);
     expect(search).toHaveFocus();
     fireEvent.keyDown(search, { key: 'ArrowDown' });
     expect(within(dialog).getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');

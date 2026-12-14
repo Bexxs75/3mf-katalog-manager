@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../test/expectLiteralInput';
 import { invoke } from '@tauri-apps/api/core';
 import { ImportLockContext } from '../hooks/ImportLockContext';
 import { describe, expect, it, vi } from 'vitest';
@@ -221,6 +222,7 @@ it.each(['.stl', '.st\u202el'])('preserves bidi controls in the rename input and
     onTogglePrintStatus={() => {}} fileId="42" currentName={name} onRename={onRename} /></LanguageProvider>);
   fireEvent.click(screen.getByText('Umbenennen'));
   const input = screen.getByRole('textbox');
+  expectLiteralInput(input);
   expect(input).toHaveValue('part\u202etxt');
   fireEvent.change(input, {target: {value: 'renamed\u202etxt'}});
   fireEvent.keyDown(input, {key: 'Enter'});

@@ -1,3 +1,4 @@
+import { expectLiteralInput } from '../../test/expectLiteralInput';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { SplitSaveDialog, shortenTaken } from './SplitSaveDialog';
@@ -31,6 +32,7 @@ it('pre-fills a new name, says the original stays and lists the new files', asyn
   const { dialog, onConfirm } = open();
   expect(within(dialog).getByRole('heading', { name: de.splitSaveTitleCatalog })).toBeInTheDocument();
   expect(within(dialog).getByLabelText(de.splitSaveFileName)).toHaveValue('Vase-geteilt');
+  expectLiteralInput(within(dialog).getByLabelText(de.splitSaveFileName));
   expect(await within(dialog).findByText(de.splitSaveExplainCatalog.replace('{0}', 'Vase.3mf'))).toBeInTheDocument();
   expect(within(dialog).getByText('Vase-geteilt_Teil01.3mf')).toBeInTheDocument();
   expect(within(dialog).getByText(de.splitSaveFolderOriginal)).toBeInTheDocument();
@@ -85,6 +87,7 @@ it('lets the bundle be switched off or renamed, and names the bundle the origina
   expect(box).toBeChecked();
   expect(within(dialog).getByText(de.splitSaveBundleHint)).toBeInTheDocument();
   fireEvent.change(within(dialog).getByLabelText(de.splitSaveBundleName), { target: { value: 'Vase komplett' } });
+  expectLiteralInput(within(dialog).getByLabelText(de.splitSaveBundleName));
   await waitFor(() => expect(confirmButton(dialog, de.splitSaveConfirmCatalog)).toBeEnabled());
   fireEvent.click(confirmButton(dialog, de.splitSaveConfirmCatalog));
   expect(onConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ linkOriginal: true, bundleName: 'Vase komplett' }));

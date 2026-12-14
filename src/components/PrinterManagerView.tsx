@@ -175,7 +175,7 @@ function AddPrinter({ state, onClose, onAdded }: { state: PrintersState; onClose
     }}>
     <div className="flex flex-col gap-1">
       <label htmlFor={searchId}>{t('pmTemplate')}</label>
-      <input id={searchId} type="search" className={pmField} value={query} placeholder={t('pmTemplateSearch')} onChange={e => setQuery(e.target.value)} />
+      <input id={searchId} type="search" spellCheck={false} autoCorrect="off" autoCapitalize="off" className={pmField} value={query} placeholder={t('pmTemplateSearch')} onChange={e => setQuery(e.target.value)} />
       <select size={7} aria-label={t('pmTemplate')} className={pmField} value={template ? templateId(template) : ''} onChange={e => pick(e.target.value)}>
         <option value="">{t('pmTemplateNone')}</option>
         {groups.map(g => <optgroup key={`${g.kind}|${g.manufacturer}`} label={`${kindLabel(g.kind)}: ${g.manufacturer}`}>

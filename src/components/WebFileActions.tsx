@@ -163,7 +163,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
           {ids.current.length > 5 && <p>{c.more.replace('{n}', String(ids.current.length - 5))}</p>}
         </div>}
         {action === 'trash' && <BulkDeleteTick count={ids.current.length} ticked={trashTick.ticked} onChange={trashTick.setTicked} disabled={busy} />}
-        {action === 'rename' && <label className="block">{c.rename}<input className="block w-full border p-2" value={base} disabled={busy} onChange={e => setBase(e.target.value)} /><span>{webFileNameParts(name ?? '').extension}</span></label>}
+        {action === 'rename' && <label className="block">{c.rename}<input className="block w-full border p-2" spellCheck={false} autoCorrect="off" autoCapitalize="off" value={base} disabled={busy} onChange={e => setBase(e.target.value)} /><span>{webFileNameParts(name ?? '').extension}</span></label>}
         {action === 'move' && <label className="block">{c.target}<Select className="block w-full border p-2" value={target} disabled={busy || loading} onValueChange={value => setTarget(value)}><option value="">—</option>{folders.map(folder => folder.moveTarget === false
           ? <option key={folder.id} value={folder.id} disabled>{folder.name} (#{folder.id}) — {c.moveBlocked}</option>
           : <option key={folder.id} value={folder.id}>{folder.name} (#{folder.id})</option>)}</Select></label>}

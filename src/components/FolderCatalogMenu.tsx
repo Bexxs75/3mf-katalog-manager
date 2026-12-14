@@ -149,7 +149,7 @@ function WebFolderCatalogMenu({ folderId, name, x, y, onClose, onRemoved, onTras
   };
   return <CatalogActionDialog title={titles[action]} returnFocus={returnFocus} onClose={() => { if (!busy) onClose(); }}>
     <p>{displayName(name)}</p>
-    {(action === 'create' || action === 'rename') && <label>{t('folderOpName')}<input data-initial-focus value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} className="block w-full border p-2 bg-[var(--panel)]" /></label>}
+    {(action === 'create' || action === 'rename') && <label>{t('folderOpName')}<input data-initial-focus spellCheck={false} autoCorrect="off" autoCapitalize="off" value={draft} disabled={busy} onChange={event => setDraft(event.target.value)} className="block w-full border p-2 bg-[var(--panel)]" /></label>}
     {action === 'move' && <label>{t('webFileTarget')}<Select data-initial-focus value={target} disabled={busy} onValueChange={value => setTarget(value)} className="block w-full border p-2 bg-[var(--panel)]"><option value="">—</option>{targets.map(folder => <option key={folder.id} value={folder.id}>{displayName(folder.name)}</option>)}</Select></label>}
     {(action === 'move' || action === 'rename') && <p>{t('folderOpContents')}</p>}
     {action === 'remove' && <>
