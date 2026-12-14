@@ -6,10 +6,12 @@ import { createConnection } from 'node:net';
 import { IS_WINDOWS } from './run-env.js';
 
 export const DRIVER_PORT = 4444;
+// tauri-driver starts the native driver (msedgedriver) on the next port unless told otherwise.
+export const NATIVE_DRIVER_PORT = DRIVER_PORT + 1;
 
 let driver: ChildProcess | null = null;
 
-async function portOpen(port: number): Promise<boolean> {
+export async function portOpen(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection({ port, host: '127.0.0.1' });
     socket.once('connect', () => { socket.destroy(); resolve(true); });
@@ -65,4 +67,21 @@ export async function waitForAppGone(appPath: string, ms = 20000): Promise<void>
   if (IS_WINDOWS) spawnSync('taskkill', ['/F', '/IM', appPath.split(/[\\/]/).pop()!]);
   else spawnSync('pkill', ['-9', '-x', 'mf-katalog-mana']);
   await sleep(500);
+}
+
+const WATCHED_PROCESSES = ['mf-katalog-manager.exe', 'msedgedriver.exe', 'msedgewebview2.exe', 'tauri-driver.exe'];
+
+/** Windows only: which processes and driver ports are alive, to tell "driver dead" from "app dead" in a failure log. Never throws. */
+export async function driverStateLine(): Promise<string> {
+  if (!IS_WINDOWS) return '';
+  try {
+    const out = spawnSync('tasklist', ['/FO', 'CSV', '/NH'], { encoding: 'utf8', timeout: 10000 }).stdout ?? '';
+    const names = out.split(/\r?\n/).map((line) => /^"([^"]+)"/.exec(line)?.[1]?.toLowerCase());
+    const counts = WATCHED_PROCESSES.map((name) => `${name}=${names.filter((n) => n === name).length}`).join(' ');
+    const ports = [DRIVER_PORT, NATIVE_DRIVER_PORT];
+    const open = await Promise.all(ports.map((port) => portOpen(port)));
+    return `processes: ${counts} ports: ${ports.map((port, i) => `${port}=${open[i] ? 'open' : 'closed'}`).join(' ')}`;
+  } catch (error) {
+    return `driver state unreadable: ${error instanceof Error ? error.message : String(error)}`;
+  }
 }

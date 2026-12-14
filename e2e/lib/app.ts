@@ -1,5 +1,7 @@
 // Navigation and lookup helpers shared by the specs.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { basename } from 'node:path';
+import { driverStateLine } from './driver.js';
 import { click, reveal, sleep, xpathLiteral } from './ui.js';
 
 export const T = {
@@ -105,6 +107,9 @@ async function settingsWindowHandle(): Promise<string | undefined> {
 
 /** Handle list, current handle and titles to the log, so the next CI run shows what the driver saw. */
 async function logWindowState(context: string, error?: unknown) {
+  // First and without any driver command, so it is logged even when the driver hangs in the calls below.
+  const state = await driverStateLine();
+  if (state) console.log(`[e2e settings] ${new Date().toISOString()} ${context}: ${state}`);
   const handles = await handlesOrEmpty();
   let current = '(unreadable)';
   try { current = await browser.getWindowHandle(); } catch { /* no current window */ }
@@ -168,12 +173,77 @@ async function waitUntilShown() {
 }
 
 /**
- * Windows only: the backend shows the still hidden settings window itself after SHOW_RESERVE_MS = 3000
- * (src-tauri/src/settings_window.rs, "the page did not report ready"). Switching into the window while that
- * replacement show() is due made the driver answer "no such window" or drop the connection (os error 10054), and
- * "Fertig" could be clicked before show() came. So wait until the reserve is surely over, counted from the click.
+ * Windows only: the backend shows the still hidden settings window itself after SHOW_RESERVE_MS = 3000, counted from the
+ * end of build() (src-tauri/src/settings_window.rs, "the page did not report ready"). Switching into the window while
+ * that replacement show() is due made the driver answer "no such window" or drop the connection (os error 10054), and
+ * "Fertig" could be clicked before show() came. So wait until the window is visible natively (no driver command);
+ * this time counted from the click is only the fallback when the native check does not work.
  */
 const SETTINGS_SHOW_SETTLE_MS = 3500;
+const SETTINGS_SHOWN_WAIT_MS = 8000;
+const SETTINGS_SHOWN_SETTLE_MS = 500;
+// The window title follows the app language (settingsTitle in src/i18n/*.ts); the main window title never equals one of these.
+const SETTINGS_TITLES = ['Einstellungen', 'Settings', 'Ajustes', 'Paramètres'];
+let nativeCheckFailureLogged = false;
+
+/**
+ * Windows only: polls (in one PowerShell process, every 200 ms) until the app process has a visible top-level window
+ * titled like the settings window. true = seen, false = not within the time, null = the check itself did not work.
+ */
+async function waitForSettingsWindowShown(): Promise<boolean | null> {
+  const processName = basename(process.env.MFK_E2E_APP ?? 'mf-katalog-manager.exe').replace(/\.exe$/i, '');
+  const script = `
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class MfkWindows {
+  delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  public static string[] VisibleTitles(uint[] pids) {
+    var found = new List<string>();
+    var wanted = new List<uint>(pids);
+    EnumWindows((hWnd, lParam) => {
+      uint pid;
+      GetWindowThreadProcessId(hWnd, out pid);
+      if (wanted.Contains(pid) && IsWindowVisible(hWnd)) {
+        var text = new StringBuilder(256);
+        GetWindowText(hWnd, text, text.Capacity);
+        found.Add(text.ToString());
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found.ToArray();
+  }
+}
+'@
+$titles = @(${SETTINGS_TITLES.map((title) => `'${title}'`).join(', ')})
+$deadline = (Get-Date).AddMilliseconds(${SETTINGS_SHOWN_WAIT_MS})
+while ((Get-Date) -lt $deadline) {
+  $ids = @(Get-Process -Name '${processName}' -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id })
+  if ($ids.Count -gt 0) {
+    foreach ($title in [MfkWindows]::VisibleTitles([uint32[]]$ids)) { if ($titles -contains $title) { exit 0 } }
+  }
+  Start-Sleep -Milliseconds 200
+}
+exit 3`;
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: boolean | null) => { if (!settled) { settled = true; resolve(value); } };
+    try {
+      const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { stdio: 'ignore', windowsHide: true });
+      const timer = setTimeout(() => { child.kill(); finish(null); }, SETTINGS_SHOWN_WAIT_MS + 15000);
+      child.once('error', () => { clearTimeout(timer); finish(null); });
+      child.once('exit', (code) => { clearTimeout(timer); finish(code === 0 ? true : code === 3 ? false : null); });
+    } catch { finish(null); }
+  });
+}
 
 async function openSettingsOnce(target?: keyof typeof SETTINGS_GROUP_FIRST | { section: string }) {
   // The handle of the main window is the one we are in when nothing of the settings is open yet.
@@ -186,11 +256,18 @@ async function openSettingsOnce(target?: keyof typeof SETTINGS_GROUP_FIRST | { s
     // The panel itself is also labelled "Einstellungen"; only the rail button toggles it.
     const clickedAt = Date.now();
     await click(await $('button[aria-label="Einstellungen"]'));
+    // Before any driver command: a command in flight while the backend calls show() can kill the driver connection.
+    const shown = process.platform === 'win32' ? await waitForSettingsWindowShown() : null;
+    if (process.platform === 'win32' && shown !== true && !nativeCheckFailureLogged) {
+      nativeCheckFailureLogged = true;
+      console.log(`[e2e settings] ${new Date().toISOString()} native settings window check ${shown === false ? 'saw no visible settings window' : 'did not work'}, falling back to timed waiting`);
+    }
     try {
       await browser.waitUntil(async () => !!(await settingsItem(probe)) || !!(await settingsWindowHandle()), { timeout: 6000, interval: 200 });
       const handle = await settingsWindowHandle();
       if (handle) {
-        if (process.platform === 'win32') await sleep(Math.max(0, clickedAt + SETTINGS_SHOW_SETTLE_MS - Date.now()));
+        if (shown === true) await sleep(SETTINGS_SHOWN_SETTLE_MS);
+        else if (process.platform === 'win32') await sleep(Math.max(0, clickedAt + SETTINGS_SHOW_SETTLE_MS - Date.now()));
         await browser.switchToWindow(handle);
       }
       await settingsItemAppears(probe, 6000);
