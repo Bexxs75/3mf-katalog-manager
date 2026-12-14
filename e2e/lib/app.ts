@@ -167,6 +167,14 @@ async function waitUntilShown() {
   }, { timeout: 15000, interval: 200, timeoutMsg: 'the settings window was never shown' });
 }
 
+/**
+ * Windows only: the backend shows the still hidden settings window itself after SHOW_RESERVE_MS = 3000
+ * (src-tauri/src/settings_window.rs, "the page did not report ready"). Switching into the window while that
+ * replacement show() is due made the driver answer "no such window" or drop the connection (os error 10054), and
+ * "Fertig" could be clicked before show() came. So wait until the reserve is surely over, counted from the click.
+ */
+const SETTINGS_SHOW_SETTLE_MS = 3500;
+
 async function openSettingsOnce(target?: keyof typeof SETTINGS_GROUP_FIRST | { section: string }) {
   // The handle of the main window is the one we are in when nothing of the settings is open yet.
   if (mainHandle === undefined || !(await handlesOrEmpty()).includes(mainHandle)) mainHandle = await browser.getWindowHandle();
@@ -176,11 +184,15 @@ async function openSettingsOnce(target?: keyof typeof SETTINGS_GROUP_FIRST | { s
   for (let attempt = 0; attempt < 3; attempt++) {
     if (await inSettingsWindow() || await settingsItem(probe)) break;
     // The panel itself is also labelled "Einstellungen"; only the rail button toggles it.
+    const clickedAt = Date.now();
     await click(await $('button[aria-label="Einstellungen"]'));
     try {
       await browser.waitUntil(async () => !!(await settingsItem(probe)) || !!(await settingsWindowHandle()), { timeout: 6000, interval: 200 });
       const handle = await settingsWindowHandle();
-      if (handle) await browser.switchToWindow(handle);
+      if (handle) {
+        if (process.platform === 'win32') await sleep(Math.max(0, clickedAt + SETTINGS_SHOW_SETTLE_MS - Date.now()));
+        await browser.switchToWindow(handle);
+      }
       await settingsItemAppears(probe, 6000);
       break;
     } catch (error) {

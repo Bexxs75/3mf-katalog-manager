@@ -1,10 +1,28 @@
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { DRIVER_PORT, startDriver, stopDriver, waitForAppGone } from './lib/driver.js';
 import { appUnderTest, isolatedEnv, OUT_DIR } from './lib/run-env.js';
 import { ensureTemplate, seedScratch, type Scratch } from './lib/seed.js';
 
 let current: Scratch | null = null;
+
+const labelOf = (specs: string[] | undefined) => (specs?.[0] ?? 'spec').split(/[\\/]/).pop()!.replace(/\.e2e\.ts$/, '');
+
+/**
+ * Copies the app's own log next to the screenshots, it explains most failures. Linux logs next to the data; on Windows
+ * the log plugin writes below %LOCALAPPDATA%. Never throws: a failed copy must not fail the session on top of the test.
+ */
+function saveAppLog(label: string, appDataDir: string) {
+  try {
+    const identifier = basename(appDataDir);
+    const candidates = [join(appDataDir, 'logs'), ...(process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, identifier, 'logs')] : [])];
+    const logs = candidates.find((dir) => existsSync(dir));
+    if (logs) cpSync(logs, join(OUT_DIR, 'app-logs', label), { recursive: true });
+    else writeFileSync(join(OUT_DIR, `${label}.nolog`), '');
+  } catch (error) {
+    console.log(`[e2e] could not save the app log of ${label}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 
 export const config: WebdriverIO.Config = {
   runner: 'local',
@@ -32,9 +50,11 @@ export const config: WebdriverIO.Config = {
   },
 
   async beforeSession(_config, _caps, specs) {
-    const label = (specs[0] ?? 'spec').split(/[\\/]/).pop()!.replace(/\.e2e\.ts$/, '');
+    const label = labelOf(specs);
     await waitForAppGone(appUnderTest());
     current = seedScratch(label);
+    // Marker for onComplete: afterSession is not reached when the session never started or deleteSession fails.
+    try { writeFileSync(join(OUT_DIR, `scratch-${label}.json`), JSON.stringify({ label, appDataDir: current.appDataDir })); } catch { /* best effort */ }
     process.env.MFK_E2E_HOME = current.home;
     process.env.MFK_E2E_CATALOG = current.catalogDir;
     process.env.MFK_E2E_EXTRAS = current.extrasDir;
@@ -48,18 +68,27 @@ export const config: WebdriverIO.Config = {
     try { await browser.saveScreenshot(join(OUT_DIR, 'screenshots', `${name}.png`)); } catch { /* window may be gone */ }
   },
 
+  // Runs before the session is deleted; a dead driver cannot take the log with it.
+  async after(_result, _caps, specs) {
+    if (current) saveAppLog(labelOf(specs), current.appDataDir);
+  },
+
   async afterSession(_config, _caps, specs) {
-    await stopDriver();
-    if (current) {
-      // Keep the app's own log next to the screenshots, it explains most failures.
-      // Linux logs next to the data; on Windows the log plugin writes below %LOCALAPPDATA%.
-      const identifier = basename(current.appDataDir);
-      const candidates = [join(current.appDataDir, 'logs'), ...(process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, identifier, 'logs')] : [])];
-      const logs = candidates.find((dir) => existsSync(dir));
-      const label = (specs[0] ?? 'spec').split(/[\\/]/).pop()!.replace(/\.e2e\.ts$/, '');
-      if (logs) cpSync(logs, join(OUT_DIR, 'app-logs', label), { recursive: true });
-      else writeFileSync(join(OUT_DIR, `${label}.nolog`), '');
+    try { await stopDriver(); } catch (error) { console.log(`[e2e] stopDriver failed: ${error instanceof Error ? error.message : String(error)}`); }
+    if (current) saveAppLog(labelOf(specs), current.appDataDir);
+    try { await waitForAppGone(appUnderTest()); } catch (error) { console.log(`[e2e] waitForAppGone failed: ${error instanceof Error ? error.message : String(error)}`); }
+  },
+
+  // Launcher process, runs once at the end: catches sessions where neither after nor afterSession ran
+  // ("Failed launching test session", or deleteSession throwing on a dead driver).
+  onComplete() {
+    try {
+      for (const file of readdirSync(OUT_DIR).filter((f) => /^scratch-.+\.json$/.test(f))) {
+        const { label, appDataDir } = JSON.parse(readFileSync(join(OUT_DIR, file), 'utf8')) as { label: string; appDataDir: string };
+        if (!existsSync(join(OUT_DIR, 'app-logs', label)) && !existsSync(join(OUT_DIR, `${label}.nolog`))) saveAppLog(label, appDataDir);
+      }
+    } catch (error) {
+      console.log(`[e2e] onComplete log rescue failed: ${error instanceof Error ? error.message : String(error)}`);
     }
-    await waitForAppGone(appUnderTest());
   },
 };
