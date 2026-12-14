@@ -1129,7 +1129,17 @@ pub(crate) fn geometry_bytes_for_path(path: &Path) -> CmdResult<Vec<u8>> {
         }
         Ok(katalog_core::read::encode_render_meshes(&meshes))
     } else {
-        katalog_core::read::get_model_geometry(path, None).map_err(Into::into)
+        use katalog_core::read::{
+            get_model_geometry_or_thinned, MAX_PREVIEW_TRIANGLES, PREVIEW_THINNED_TRIANGLES,
+            SPLITTER_SOURCE_TRIANGLES,
+        };
+        get_model_geometry_or_thinned(
+            path,
+            MAX_PREVIEW_TRIANGLES,
+            SPLITTER_SOURCE_TRIANGLES,
+            PREVIEW_THINNED_TRIANGLES,
+        )
+        .map_err(Into::into)
     }
 }
 /// The splitter's view of a model file: like [`geometry_bytes_for_path`], but large models come

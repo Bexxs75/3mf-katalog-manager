@@ -63,17 +63,42 @@ pub fn get_model_geometry_with_limits(
 }
 
 /// Triangles the splitter reads for its view before simplifying them; the engine itself cuts up to
-/// 50 million. Reading takes about 400 bytes per triangle (5.7 million: about 2.4 GiB), so beyond
-/// this the view would need more memory than an ordinary desktop has to spare.
+/// 50 million. Binary STL reading takes about 200 bytes per triangle (about 2.0 GiB peak at 10 million).
 pub const SPLITTER_SOURCE_TRIANGLES: u64 = 10_000_000;
 /// Triangles the splitter's view draws at most (it draws every part as a clipped copy of the model).
 pub const SPLITTER_PREVIEW_TRIANGLES: usize = 1_500_000;
+/// Draws fewer triangles in the desktop fallback to keep viewer memory use down.
+pub const PREVIEW_THINNED_TRIANGLES: usize = 3_000_000;
+
+pub fn get_model_geometry_or_thinned(
+    path: &Path,
+    normal_cap: u64,
+    source_cap: u64,
+    shown: usize,
+) -> ReadResult<Vec<u8>> {
+    let normal = load_desktop_preview_meshes(path, normal_cap)
+        .map(|meshes| encode_render_meshes(&meshes));
+    match normal {
+        Err(error) if error.message == ErrorCode::PreviewTooLarge.as_str() => {
+            get_splitter_geometry_with_limit(path, source_cap, shown)
+        }
+        result => result,
+    }
+}
 
 /// The geometry of a model for the splitter's view, in the format of [`get_model_geometry`]: models
 /// above `budget` triangles (at most [`SPLITTER_SOURCE_TRIANGLES`]) come simplified, and the header
 /// says so (`sourceTriangles`, `simplified`). The cut reads the original file, not this.
 pub fn get_splitter_geometry(path: &Path, budget: usize) -> ReadResult<Vec<u8>> {
-    let mut meshes = load_geometry_with_limit(path, SPLITTER_SOURCE_TRIANGLES, None)?;
+    get_splitter_geometry_with_limit(path, SPLITTER_SOURCE_TRIANGLES, budget)
+}
+
+fn get_splitter_geometry_with_limit(
+    path: &Path,
+    source_cap: u64,
+    budget: usize,
+) -> ReadResult<Vec<u8>> {
+    let mut meshes = load_desktop_preview_meshes(path, source_cap)?;
     let done = crate::preview_simplify::simplify_to_budget(&mut meshes, budget);
     let is_3mf = path
         .extension()
@@ -86,6 +111,16 @@ pub fn get_splitter_geometry(path: &Path, budget: usize) -> ReadResult<Vec<u8>> 
         Vec::new()
     };
     Ok(encode_meshes(&meshes, Some(done), &filaments))
+}
+
+fn load_desktop_preview_meshes(path: &Path, cap: u64) -> ReadResult<Vec<RenderMesh>> {
+    let meshes = load_geometry_with_limit(path, cap, None)?;
+    // The ASCII STL size precheck bounds bytes, so also check the parsed count.
+    let triangles: u64 = meshes.iter().map(|mesh| mesh.indices.len() as u64).sum();
+    if triangles > cap {
+        return Err(preview_too_large());
+    }
+    Ok(meshes)
 }
 
 /// Opens a model file for a reader in another process (the STEP worker gets the handle, never the
@@ -312,7 +347,7 @@ fn read_geometry_bytes(path: &Path, extension: &str, max_triangles: u64) -> Read
 
 // Same ceiling as the 3MF preview (one definition): beyond it the webview freezes or dies while
 // the mesh is serialized and rendered, so the viewer shows its "too large" card.
-const MAX_PREVIEW_TRIANGLES: u64 = threemf::model_xml::MAX_PREVIEW_TRIANGLES as u64;
+pub const MAX_PREVIEW_TRIANGLES: u64 = threemf::model_xml::MAX_PREVIEW_TRIANGLES as u64;
 // Text meshes need a cheap byte-size precheck because the whole text is held
 // alongside the parsed mesh. OBJ additionally enforces the triangle budget
 // while parsing; file size alone cannot bound repeated faces.
@@ -821,6 +856,47 @@ endsolid x
     fn header_of(bytes: &[u8]) -> serde_json::Value {
         let len = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
         serde_json::from_slice(&bytes[4..4 + len]).unwrap()
+    }
+
+    #[test]
+    fn desktop_preview_keeps_normal_geometry_byte_for_byte() {
+        let dir = crate::unique_test_dir("desktop_preview_normal");
+        let path = dir.join("sheet.stl");
+        sheet_stl(&path, 20);
+        let bytes = get_model_geometry_or_thinned(&path, 1_000, 5_000, 300).unwrap();
+        assert_eq!(bytes, get_model_geometry(&path, None).unwrap());
+        assert!(header_of(&bytes).get("simplified").is_none());
+    }
+
+    #[test]
+    fn desktop_preview_thins_geometry_above_normal_cap() {
+        let dir = crate::unique_test_dir("desktop_preview_thinned");
+        let path = dir.join("sheet.stl");
+        sheet_stl(&path, 40);
+        let bytes = get_model_geometry_or_thinned(&path, 1_000, 5_000, 300).unwrap();
+        let header = header_of(&bytes);
+        assert_eq!(header["simplified"], true);
+        assert_eq!(header["sourceTriangles"], 3_200);
+        let shown: usize = decode_for_test(&bytes).iter().map(|m| m.2.len() / 3).sum();
+        assert!(shown > 0 && shown <= 300, "{shown}");
+    }
+
+    #[test]
+    fn desktop_preview_rejects_geometry_above_source_cap() {
+        let dir = crate::unique_test_dir("desktop_preview_too_large");
+        let path = dir.join("sheet.stl");
+        sheet_stl(&path, 60);
+        let error = get_model_geometry_or_thinned(&path, 1_000, 5_000, 300).unwrap_err();
+        assert_eq!(error, preview_too_large());
+    }
+
+    #[test]
+    fn desktop_preview_preserves_other_errors() {
+        let dir = crate::unique_test_dir("desktop_preview_missing");
+        let path = dir.join("missing.stl");
+        let error = get_model_geometry_or_thinned(&path, 1_000, 5_000, 300).unwrap_err();
+        assert_eq!(error, get_model_geometry(&path, None).unwrap_err());
+        assert_eq!(error.message, ErrorCode::FileNotFound.as_str());
     }
 
     #[test]

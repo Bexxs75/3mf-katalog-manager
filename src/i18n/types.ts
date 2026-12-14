@@ -524,6 +524,7 @@ export interface Translations {
   viewerFilamentSlot: string;
   viewerColorsUnresolved: string;
   viewerPaintSimplified: string;
+  viewerSimplified: string;
   viewerFit: string;
   viewerReset: string;
   viewerNotFoundTitle: string;

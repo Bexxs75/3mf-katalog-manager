@@ -20,6 +20,7 @@ import { hasStepPreview } from '../lib/api/stepPreview';
 import { ViewerErrorCard, type ViewerActions } from './ViewerErrorCard';
 import { addViewerLights, createViewerFloor, placeViewerFloor, watchViewerFloorTheme } from '../lib/viewerFloor';
 import { useViewerColor, viewerSingleColor } from '../hooks/useViewerColor';
+import { useNumberFormat } from './splitter/useFormat';
 
 interface Props extends ViewerActions {
   surfaceClassName?: string;
@@ -152,6 +153,7 @@ function fitViewer(ctx: ViewerContext) {
 
 export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourceId, needsSnapshot, onSnapshotCaptured, onError, onContextLost, showRotationControls, model, onOpenInSlicer, onRemoveFromCatalog, inTrash }: Props) {
   const t = useT();
+  const num = useNumberFormat();
   const containerRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<ViewerContext | null>(null);
   const controlsBarRef = useRef<HTMLDivElement>(null);
@@ -168,6 +170,7 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
   const [palette, setPalette] = useState<GeometryColor[]>([]);
   const [colorsUnresolved, setColorsUnresolved] = useState(false);
   const [paintSimplified, setPaintSimplified] = useState(false);
+  const [simplification, setSimplification] = useState<{ triangles: number; sourceTriangles?: number } | null>(null);
   const [plates, setPlates] = useState<GeometryPlate[]>([]);
   const [selectedPlate, setSelectedPlate] = useState<number | null>(null);
   const [parts, setParts] = useState<StepPart[]>([]);
@@ -328,6 +331,7 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
     setPalette([]);
     setColorsUnresolved(false);
     setPaintSimplified(false);
+    setSimplification(null);
     setLegend([]);
     setPlates([]);
     setSelectedPlate(null);
@@ -360,12 +364,13 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
       : fetchGeometry())
       .then((buffer) => {
         if (cancelled || contextLost) { finishAttempt(); return; }
-        const { meshes, palette, plates, colorsUnresolved, paintSimplified } = decodeModelGeometry(buffer);
+        const { meshes, palette, plates, colorsUnresolved, paintSimplified, simplified, sourceTriangles } = decodeModelGeometry(buffer);
         setPlates(plates);
         // Only a cataloged STEP file with several bodies gets the parts list (stage A of the STEP parts).
         if (!externalSourceId && model && isStepFilePath(model.path) && meshes.length > 1) setParts(stepPartsOf(meshes));
         setColorsUnresolved(colorsUnresolved);
         setPaintSimplified(paintSimplified);
+        if (simplified) setSimplification({ triangles: meshes.reduce((n, mesh) => n + mesh.index.length / 3, 0), sourceTriangles });
         ctx.colorMaterials = palette.map(color => new THREE.MeshStandardMaterial({
           color: color.color, roughness: 0.55, metalness: 0.05, flatShading: true,
         }));
@@ -537,6 +542,10 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
   const colorName = (color: GeometryColor) => color.filament === undefined ? color.name
     : `${t('viewerFilamentSlot').replace('{n}', String(color.filament))}${color.name ? ` · ${color.name}` : ''}`;
   const legendVisible = palette.length > 0 && fileColors && (!compact || legendOpen);
+  const simplifiedNote = simplification?.sourceTriangles !== undefined && (
+    <p className="text-caption text-[var(--ink-3)]">{t('viewerSimplified')
+      .replace('{0}', num(simplification.triangles)).replace('{1}', num(simplification.sourceTriangles))}</p>
+  );
   // Spelled out as text: an uncolored model alone would not tell anyone that colors are missing.
   const unresolvedNote = <p role="note" className="flex items-start gap-1.5 text-caption text-[var(--ink-2)]">
     <Icon name="info" size={14} className="shrink-0 mt-px" />{t('viewerColorsUnresolved')}</p>;
@@ -597,10 +606,15 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
               <span>{colorName(palette[entry.colorIndex])}</span><small className="text-caption text-[var(--ink-3)]">{entry.objectName && displayName(entry.objectName)}</small>
             </div>)}
             {paintSimplified && <p className="text-caption text-[var(--ink-3)]">{t('viewerPaintSimplified')}</p>}
+            {simplifiedNote}
             {colorsUnresolved && unresolvedNote}
           </div>}
         </>}
-        {colorsUnresolved && settingColors && !legendVisible && <div className={`viewer-legend absolute left-3 ${compact ? 'bottom-20' : 'bottom-14'}`}>{unresolvedNote}</div>}
+        {!legendVisible && (simplifiedNote || (colorsUnresolved && settingColors)) &&
+          <div className={`viewer-legend absolute left-3 ${compact ? 'bottom-20' : 'bottom-14'}`}>
+            {simplifiedNote}
+            {colorsUnresolved && settingColors && unresolvedNote}
+          </div>}
       </>}
       {showRotationControls && status === 'ready' && parts.length > 1 && <StepPartsPanel parts={parts} hidden={hiddenParts} selected={selectedPart}
         onToggle={index => setHiddenParts(current => { const next = new Set(current); if (!next.delete(index)) next.add(index); return next; })}

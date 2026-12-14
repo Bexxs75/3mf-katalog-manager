@@ -114,6 +114,26 @@ describe('viewer colors and lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Einfarbig' }));
     expect(screen.queryByText(/Bemalung vereinfacht/)).not.toBeInTheDocument();
   });
+  it.each([
+    [true, 6_000_001, true, true],
+    [false, 6_000_001, true, false],
+    [true, undefined, true, false],
+    [true, 6_000_001, false, false],
+  ])('shows the simplified preview notice for the detail view (simplified=%s, source=%s, detail=%s)', async (simplified, sourceTriangles, detail, visible) => {
+    vi.mocked(invoke).mockResolvedValue(buffer(false, { simplified, sourceTriangles }));
+    render(page(detail));
+    if (detail) {
+      await screen.findByRole('button', { name: 'Einpassen' });
+    } else {
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+    }
+    const notice = screen.queryByText(/Vereinfachte Darstellung/);
+    if (visible) {
+      expect(notice).toHaveTextContent('Vereinfachte Darstellung: 1 von 6.000.001 Dreiecken.');
+    } else {
+      expect(notice).not.toBeInTheDocument();
+    }
+  });
   it.each([true, false])('explains unread file colors in text (palette=%s)', async (colors) => {
     vi.mocked(invoke).mockResolvedValue(buffer(colors, { colorsUnresolved: true }));
     render(page());

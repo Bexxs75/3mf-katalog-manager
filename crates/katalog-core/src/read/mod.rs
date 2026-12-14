@@ -7,9 +7,10 @@ pub use dto::*;
 pub use error::{GeometryErrorCode, ReadError};
 pub use geometry::{
     encode_render_meshes, encode_render_meshes_with, geometry_io_error, get_model_geometry,
-    get_model_geometry_with_limits, get_splitter_geometry, load_geometry_source,
-    load_render_meshes, load_render_meshes_with_limits, open_geometry_file, GeometrySource,
-    SPLITTER_PREVIEW_TRIANGLES, SPLITTER_SOURCE_TRIANGLES,
+    get_model_geometry_or_thinned, get_model_geometry_with_limits, get_splitter_geometry,
+    load_geometry_source, load_render_meshes, load_render_meshes_with_limits, open_geometry_file,
+    GeometrySource, MAX_PREVIEW_TRIANGLES, PREVIEW_THINNED_TRIANGLES, SPLITTER_PREVIEW_TRIANGLES,
+    SPLITTER_SOURCE_TRIANGLES,
 };
 pub use plate_overview::read_plate_overview;
 pub type ReadResult<T> = Result<T, ReadError>;
