@@ -191,7 +191,8 @@ const NO_NOTES: FitNotes = { several: false };
 /** Hints for "fits as is": the check runs per object, so a lying object or several objects make the plain "fits" misleading. */
 export function fitNotes(objects: readonly DescribeObject[], scope: readonly number[] | undefined): FitNotes {
   const mine = objects.filter(o => !scope || scope.includes(o.objectId));
-  const turned = mine.find(o => o.fit?.fits && o.fit.bestUp && o.fit.bestUp !== 'z');
+  // Older engines only report the best orientation, so keep using it as a fallback.
+  const turned = mine.find(o => o.fit?.fits && !o.fit.fitsUpright && o.fit.bestUp && o.fit.bestUp !== 'z');
   return { turnedUp: turned?.fit?.bestUp, several: mine.length > 1 };
 }
 

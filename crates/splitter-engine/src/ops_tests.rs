@@ -770,7 +770,7 @@ fn describe_model_reports_a_small_model_and_changes_nothing() {
     assert!(result.suggestions.is_empty());
     assert_eq!(result.omitted, [splitter_protocol::DescribeOmitted::ThinSpots]);
     assert!(result.objects[0].fit.as_ref().unwrap().fits);
-    // It fits as built, so the best orientation is the upright one.
+    // The cuboid is shortest along Z, so its best orientation is upright.
     assert_eq!(
         result.objects[0].fit.as_ref().unwrap().best_up,
         Some(splitter_protocol::SuggestionAxis::Z)
@@ -784,6 +784,25 @@ fn describe_model_reports_a_small_model_and_changes_nothing() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
     assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 2);
+}
+
+#[test]
+fn describe_model_reports_upright_fit_when_lying_is_best() {
+    let dir = TestDir::new("describe-upright-fit");
+    let path = save(&dir, &models::cuboid([100.0, 30.0, 80.0]));
+
+    for (height, fits_upright) in [(100.0, true), (50.0, false)] {
+        let wire = call(
+            "describe_model",
+            describe_args(&path, rect_target(256.0, 256.0, height)),
+        )
+        .unwrap();
+        let result: splitter_protocol::DescribeModelResult = serde_json::from_value(wire).unwrap();
+        let fit = result.objects[0].fit.as_ref().unwrap();
+        assert!(fit.fits);
+        assert_eq!(fit.best_up, Some(splitter_protocol::SuggestionAxis::Y));
+        assert_eq!(fit.fits_upright, Some(fits_upright));
+    }
 }
 
 #[test]
@@ -805,6 +824,7 @@ fn describe_model_suggests_even_planes_for_a_model_longer_than_the_bed() {
     // Best orientation: on its long side (Y up) with the bed turned about 24 degrees misses by
     // about 309 mm in total, less than standing on its end (X up: 344 mm) or upright (348 mm).
     let best = result.objects[0].fit.as_ref().unwrap();
+    assert_eq!(best.fits_upright, Some(false));
     assert_eq!(best.best_up, Some(splitter_protocol::SuggestionAxis::Y), "{best:?}");
     assert!(best.overshoot_mm > 300.0 && best.overshoot_mm < 344.0, "{best:?}");
     // 600 mm into pieces of at most 252 mm: three pieces, two planes, along X only.

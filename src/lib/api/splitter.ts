@@ -89,7 +89,7 @@ export const listSplitFigures = (fileId: string): Promise<SplitFigure[]> =>
 export interface DescribeFilament { filament: number; triangles: number; areaMm2: number; color?: string; name?: string }
 /** Which model axis points up in the best orientation: `z` as built (upright), `x`/`y` turned. Older engines leave it out. */
 export type DescribeAxis = 'x' | 'y' | 'z';
-export interface DescribeObjectFit { fits: boolean; overshootMm: number; bestUp?: DescribeAxis }
+export interface DescribeObjectFit { fits: boolean; overshootMm: number; bestUp?: DescribeAxis; fitsUpright?: boolean }
 export interface DescribeObject {
   objectId: number; name?: string; plate?: number; triangles: number;
   bboxMin: [number, number, number]; bboxMax: [number, number, number]; sizeMm: [number, number, number];

@@ -140,11 +140,13 @@ fn axis_of_up(up: [f64; 3]) -> Option<SuggestionAxis> {
 /// one `fit_points` picks; when it does not, the axis whose orientation overshoots least (the
 /// first of upright, X-up, Y-up on a tie), so "in the best orientation X mm are missing" holds.
 fn object_fit(points: &[[f64; 3]], spec: &PrinterSpec) -> ObjectFit {
+    let fits_upright = Some(fit_points(points, spec, &[UPS[0]], BedRotation::Free).is_ok());
     match fit_points(points, spec, &UPS, BedRotation::Free) {
         Ok(placement) => ObjectFit {
             fits: true,
             overshoot_mm: 0.0,
             best_up: axis_of_up(placement.up),
+            fits_upright,
         },
         Err(all) => {
             let mut best: Option<(f64, [f64; 3])> = None;
@@ -159,6 +161,7 @@ fn object_fit(points: &[[f64; 3]], spec: &PrinterSpec) -> ObjectFit {
                 fits: false,
                 overshoot_mm: round(best.map_or(all.overshoot, |(o, _)| o)),
                 best_up: best.and_then(|(_, up)| axis_of_up(up)),
+                fits_upright,
             }
         }
     }

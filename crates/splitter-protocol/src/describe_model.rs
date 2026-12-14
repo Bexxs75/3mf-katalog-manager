@@ -106,6 +106,10 @@ pub struct ObjectFit {
     /// Absent in answers of older engines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub best_up: Option<SuggestionAxis>,
+    /// Whether the object also fits with Z up as built, even if a lying orientation
+    /// gives a lower build height. Absent in answers of older engines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fits_upright: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -289,6 +293,7 @@ mod tests {
                     fits: false,
                     overshoot_mm: 4.5,
                     best_up: Some(SuggestionAxis::X),
+                    fits_upright: Some(false),
                 }),
             }],
         };
@@ -298,6 +303,7 @@ mod tests {
         assert_eq!(wire["omitted"][0], "thin_spots");
         assert!(wire.get("fit").is_none());
         assert_eq!(wire["objects"][0]["fit"]["bestUp"], "x");
+        assert_eq!(wire["objects"][0]["fit"]["fitsUpright"], false);
         assert_eq!(
             serde_json::from_value::<DescribeModelResult>(wire).unwrap(),
             result
@@ -310,5 +316,13 @@ mod tests {
         let old: ObjectFit = serde_json::from_value(json!({"fits": true, "overshootMm": 0.0})).unwrap();
         assert_eq!(old.best_up, None);
         assert!(serde_json::to_value(&old).unwrap().get("bestUp").is_none());
+    }
+
+    #[test]
+    fn object_fit_without_fits_upright_still_reads() {
+        let wire = json!({"fits": true, "overshootMm": 0.0, "bestUp": "y"});
+        let old: ObjectFit = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(old.fits_upright, None);
+        assert_eq!(serde_json::to_value(&old).unwrap(), wire);
     }
 }

@@ -88,8 +88,19 @@ describe('WoTeilen', () => {
     expect(fitNotes(fitsAnswer.objects, undefined)).toEqual({ turnedUp: undefined, several: false });
   });
 
-  it('fits only lying down: says so', async () => {
-    describe_.mockResolvedValue({ ...fitsAnswer, objects: [object(1, [100, 50, 300], { fits: true, overshootMm: 0, bestUp: 'y' })] });
+  it('omits the turned note when the object also fits upright', async () => {
+    describe_.mockResolvedValue({ ...fitsAnswer, objects: [object(1, [100, 50, 200], { fits: true, overshootMm: 0, bestUp: 'y', fitsUpright: true })] });
+    show();
+    await waitFor(() => expect(header()).toHaveTextContent(de.splitWhereFits));
+    const panel = document.getElementById(header().getAttribute('aria-controls')!)!;
+    expect(panel).not.toHaveTextContent(de.splitWhereFitsTurned.replace('{0}', 'Y'));
+  });
+
+  it.each([
+    { fitsUpright: false },
+    {},
+  ])('shows the turned note for fit details %j', async (uprightFit) => {
+    describe_.mockResolvedValue({ ...fitsAnswer, objects: [object(1, [100, 50, 300], { fits: true, overshootMm: 0, bestUp: 'y', ...uprightFit })] });
     show();
     await waitFor(() => expect(header()).toHaveTextContent(de.splitWhereFits));
     const panel = document.getElementById(header().getAttribute('aria-controls')!)!;
