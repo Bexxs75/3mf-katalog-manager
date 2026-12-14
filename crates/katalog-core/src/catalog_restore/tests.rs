@@ -2061,12 +2061,11 @@ fn colour_spool(colors: &[&str]) -> db::models::NewFilamentSpool {
 
 /// Freshly migrated catalog DB; `setup` can insert rows first.
 fn backup_test_db_with(setup: impl FnOnce(&Connection)) -> (Vec<u8>, Vec<PathBuf>, PathBuf) {
+    static NEXT_DB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = NEXT_DB.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp_path = test_temp_dir().join(format!(
-        "backup_test_db_with_{}.db",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
+        "backup_test_db_with_{}_{id}.db",
+        std::process::id()
     ));
     {
         let conn = crate::db::connect(&tmp_path).expect("connect creates a valid schema");

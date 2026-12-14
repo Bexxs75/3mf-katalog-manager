@@ -324,14 +324,10 @@ fn an_upload_makes_the_folder_and_the_file_and_one_row() {
         .mode()
         & 0o777;
     assert_eq!(mode, 0o644);
-    assert_eq!(
-        fs::metadata(f.p("Foo_extras"))
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777,
-        0o755
-    );
+    // The folder inherits the process umask.
+    let folder_mode = fs::metadata(f.p("Foo_extras")).unwrap().permissions().mode();
+    assert_eq!(folder_mode & 0o700, 0o700);
+    assert_eq!(folder_mode & 0o022, 0);
     let (name, path, deleted, trash) = crow(&f, added.id);
     assert_eq!(
         (name.as_str(), path.as_str(), deleted, trash),

@@ -159,8 +159,10 @@ describe('CompanionSection', () => {
       await screen.findByText('Keine Begleitdateien.');
       fireEvent.click(screen.getByRole('button', { name: 'Hinzufügen …' }));
       const alert = await screen.findByRole('alert');
-      expect(scrolled.mock.instances).toContain(alert);
-      expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
+      await waitFor(() => {
+        expect(scrolled.mock.instances).toContain(alert);
+        expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
+      });
     } finally {
       Element.prototype.scrollIntoView = original;
     }

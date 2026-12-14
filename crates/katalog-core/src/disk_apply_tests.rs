@@ -197,7 +197,10 @@ fn a_file_changed_replaced_or_removed_after_the_preview_is_not_imported() {
 
     put(&file, &three_mf(10));
     let row = plan_new(&a, &conn, "m.3mf");
-    put(&file, &three_mf(20)); // different length (same inode)
+    let changed = three_mf(1000);
+    // A different archive length makes the same-inode change independent of timestamp resolution.
+    assert_ne!(fs::metadata(&file).unwrap().len(), changed.len() as u64);
+    put(&file, &changed);
     assert_eq!(read(&row, &a).err(), Some(SkipReason::Changed), "length");
 
     put(&file, &three_mf(10));

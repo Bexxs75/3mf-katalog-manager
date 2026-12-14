@@ -64,10 +64,15 @@ describe('notice about the backup taken before a large removal', () => {
 describe('removing a folder from the catalog', () => {
   const openRemoval = async () => {
     fireEvent.contextMenu(screen.getByText('Parts'));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Aus Katalog entfernen' }));
+    // The loaded summary resets the confirmation tick in an effect.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Aus Katalog entfernen' }));
+    });
     // From 20 models the removal dialog asks for a tick box (#100); the count sits in its own element.
     fireEvent.click(await screen.findByRole('checkbox', { name: /aus dem Katalog entfernen/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Aus Katalog entfernen' }));
+    const button = screen.getByRole('button', { name: 'Aus Katalog entfernen' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
   };
 
   it('shows where the backup is once the folder is removed', async () => {
