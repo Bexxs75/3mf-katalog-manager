@@ -1,5 +1,6 @@
 import { Children, isValidElement, useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { popoverShift } from '../lib/popoverShift';
 import { useAnchoredPopup } from '../hooks/useAnchoredPopup';
 
 interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value' | 'onChange' | 'children'> {
@@ -9,6 +10,7 @@ interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value' | 
   children: ReactNode;
   /** Minimum popup width in pixels; opted-in popups are capped at 352px (about 22rem). */
   popupMinWidth?: number;
+  preferPopupStart?: boolean;
   renderOption?: (value: string, text: string) => ReactNode;
 }
 interface Option { value: string; text: string; disabled: boolean }
@@ -17,7 +19,7 @@ function textOf(node: ReactNode): string {
 }
 
 /** Text-only counterpart of SpoolPicker, sharing its portal and modal registration. */
-export function Select({ value, onValueChange, children, renderOption, popupMinWidth, disabled, className = '', onKeyDown, onClick, onBlur, ...props }: Props) {
+export function Select({ value, onValueChange, children, renderOption, popupMinWidth, preferPopupStart, disabled, className = '', onKeyDown, onClick, onBlur, ...props }: Props) {
   const options: Option[] = Children.toArray(children).flatMap(child => {
     if (!isValidElement<{ value: string | number; children: ReactNode; disabled?: boolean }>(child)) return [];
     return [{ value: String(child.props.value), text: textOf(child.props.children), disabled: !!child.props.disabled }];
@@ -54,6 +56,8 @@ export function Select({ value, onValueChange, children, renderOption, popupMinW
   // Clamp independently of list length: the shared hook flips short popups;
   // long lists scroll in the larger of the spaces above/below the trigger.
   const rect = button.current?.getBoundingClientRect();
+  const popupLeft = preferPopupStart && rect ? rect.left : style?.left ?? 0;
+  const left = style ? popupLeft + popoverShift(popupLeft, style.width, window.innerWidth, 8) : 0;
   const below = rect ? Math.max(0, window.innerHeight - 8 - rect.bottom - 4) : 0;
   const above = rect ? Math.max(0, rect.top - 12) : 0;
   const downward = below >= Math.min(256, options.length * 36 + 8) || below >= above;
@@ -107,7 +111,7 @@ export function Select({ value, onValueChange, children, renderOption, popupMinW
     </button>
     {open && style && createPortal(<ul ref={popupRef} id={`${uid}-list`} role="listbox"
       aria-label={props['aria-label']} aria-labelledby={props['aria-label'] ? undefined : triggerId}
-      style={{ ...style, left: Math.max(8, Math.min(style.left, window.innerWidth - 8 - style.width)), ...vertical, maxHeight, overflowY: 'auto' }}
+      style={{ ...style, left, ...vertical, maxHeight, overflowY: 'auto' }}
       className="z-[110] rounded-md border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] shadow-[var(--shadow)] py-1"
       onMouseDown={event => event.preventDefault()}>
       {options.map((option, index) => <li key={option.value} id={`${uid}-option-${index}`} role="option"

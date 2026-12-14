@@ -191,6 +191,22 @@ it.each(['licenseUsage', 'printStatusFilter'] as const)('opens the %s list wide 
   expect(Number.parseFloat(screen.getByRole('listbox').style.width)).toBeGreaterThanOrEqual(224);
 });
 
+it('shifts the print status list only far enough to fit a narrow viewport', () => {
+  vi.stubGlobal('innerWidth', 900);
+  try {
+    filterWorkspace({ setPrintStatus: vi.fn() });
+    const trigger = screen.getByRole('combobox', { name: de.printStatusFilter });
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+      left: 720, right: 820, top: 100, bottom: 130,
+      width: 100, height: 30, x: 720, y: 100, toJSON() {},
+    });
+    fireEvent.click(trigger);
+    expect(screen.getByRole('listbox')).toHaveStyle({ left: '668px', width: '224px' });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('keeps long creator names on one line with a tooltip and a separate count', () => {
   const creator = 'Studio Nord mit einem sehr langen Erstellernamen';
   const models = [makeModelFile({ id: 'a', creator })];

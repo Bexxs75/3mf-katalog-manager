@@ -307,9 +307,9 @@ export function Header({
 
       {(view === 'groupedGrid' || view === 'groupedList') && (
         <button type="button" aria-label={t(allFoldersCollapsed ? 'expandAllFolders' : 'collapseAllFolders')} title={t(allFoldersCollapsed ? 'expandAllFolders' : 'collapseAllFolders')} onClick={onToggleAllFolders}
-          className="h-[30px] max-w-full px-2 rounded-[3px] border border-[var(--line)] bg-[var(--panel-2)] text-[var(--ink)] text-[length:var(--font-size-body)] cursor-pointer flex items-center gap-1.5">
-          <Icon name={allFoldersCollapsed ? 'expand-all' : 'collapse-all'} size={16} />
-          <span className="hidden min-[1100px]:inline">{t(allFoldersCollapsed ? 'expandAllFolders' : 'collapseAllFolders')}</span>
+          className="h-[30px] min-w-0 max-w-full px-2 rounded-[3px] border border-[var(--line)] bg-[var(--panel-2)] text-[var(--ink)] text-[length:var(--font-size-body)] cursor-pointer flex items-center gap-1.5">
+          <Icon name={allFoldersCollapsed ? 'expand-all' : 'collapse-all'} size={16} className="shrink-0" />
+          <span className="hidden min-[1100px]:block min-w-0 truncate">{t(allFoldersCollapsed ? 'expandAllFolders' : 'collapseAllFolders')}</span>
         </button>
       )}
       </>

@@ -56,6 +56,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- The print status filter stays closer to its button in narrow catalog windows, and the folder toggle label truncates when toolbar space runs out.
 - Settings entries stay below the search field when scrolling the overview.
 - Model splitter: the fit panel shows the rotation note only when the model needs to be turned to fit.
 - On macOS, search and file, folder, collection and bundle name fields keep what you type without autocorrection or automatic capitalization. Printer names and hardware names, filament names and storage locations, creator names, tags and bundle part labels now do the same.
@@ -1162,6 +1163,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- Der Druckstatusfilter bleibt in schmalen Katalogfenstern näher an seiner Schaltfläche. Bei Platzmangel wird die Beschriftung der Schaltfläche zum Auf- und Zuklappen aller Ordner mit Auslassungspunkten gekürzt.
 - Beim Scrollen in der Einstellungsübersicht bleiben die Einträge unterhalb des Suchfelds.
 - Modell-Splitter: Der Hinweis zum Drehen erscheint nur, wenn das Modell gedreht werden muss, damit es passt.
 - Unter macOS bleiben deine Eingaben in Suchfeldern und bei Datei-, Ordner-, Sammlungs- und Bündelnamen ohne Autokorrektur und automatische Großschreibung erhalten. Das gilt jetzt auch für Drucker- und Hardware-Namen, Filamentnamen und Lagerorte, Namen von Urhebern, Tags und Beschriftungen von Bündelteilen.

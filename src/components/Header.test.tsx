@@ -45,7 +45,10 @@ it.each(['grid', 'groupedGrid', 'groupedList'] as const)('shows the global toggl
   if (view === 'grid') {
     expect(screen.queryByRole('button', { name: 'Alle Ordner zuklappen' })).toBeNull();
   } else {
-    fireEvent.click(screen.getByRole('button', { name: 'Alle Ordner zuklappen' }));
+    const toggle = screen.getByRole('button', { name: 'Alle Ordner zuklappen' });
+    expect(toggle).toHaveAttribute('title', 'Alle Ordner zuklappen');
+    expect(screen.getByText('Alle Ordner zuklappen')).toHaveClass('min-w-0', 'truncate');
+    fireEvent.click(toggle);
     expect(onToggle).toHaveBeenCalledOnce();
     rerender(<LanguageProvider><Header {...props} allFoldersCollapsed /></LanguageProvider>);
     expect(screen.getByRole('button', { name: 'Alle Ordner aufklappen' })).toBeVisible();

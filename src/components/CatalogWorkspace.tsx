@@ -697,7 +697,7 @@ export function CatalogWorkspace({
             </label>}
             {setPrintStatus && <label className="flex items-center gap-2 text-small text-[var(--ink-2)]">
               {t('printStatusFilter')}
-              <Select popupMinWidth={224} aria-label={t('printStatusFilter')} value={printStatus ?? ''} onValueChange={value => setPrintStatus((value || null) as ModelFile['printStatus'] | null)}
+              <Select popupMinWidth={224} preferPopupStart aria-label={t('printStatusFilter')} value={printStatus ?? ''} onValueChange={value => setPrintStatus((value || null) as ModelFile['printStatus'] | null)}
                 className="max-w-full rounded border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] px-2 py-1">
                 <option value="">{t('printStatusAll')}</option>
                 <option value="printed">{t('printStatusPrinted')}</option>
