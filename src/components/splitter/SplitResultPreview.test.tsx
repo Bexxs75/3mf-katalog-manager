@@ -92,6 +92,7 @@ it('separates colour files with coincident geometry even when their plate number
       'a.3mf': { color: '#ff0000', filament: 1 },
       'b.3mf': { color: '#0000ff', filament: 2 },
     },
+    partDetails: { 'a.3mf': { role: 'base', volumeMm3: 1, solids: 1 }, 'b.3mf': { role: 'color', volumeMm3: 1, solids: 1 } },
   }} planes={[]} spread={0} highlighted={1} />);
   const geometry = JSON.parse((await screen.findByTestId('geometry')).textContent!);
   expect(geometry.meshes[0].position['0']).toBe(100);
@@ -100,4 +101,29 @@ it('separates colour files with coincident geometry even when their plate number
   expect(geometry.resultParts.map((p: { firstMesh: number }) => p.firstMesh)).toEqual([0, 1]);
   expect(geometry.spread).toBe(0);
   expect(geometry.highlighted).toBe(1);
+});
+
+// #63: patch and interlock set partColors (and connectorParts) too, but have many parts and no partDetails.
+it.each(['patch', 'interlock'])('keeps the many parts of a %s result in place instead of a plate width apart', async method => {
+  const files = Array.from({ length: 95 }, (_, i) => `p${i}.3mf`);
+  vi.mocked(invoke).mockResolvedValue(buffer(100));
+  show(<SplitResultPreview result={{
+    sessionId: 's', files, plates: Object.fromEntries(files.map(file => [file, 0])),
+    connectorParts: method === 'interlock' ? files.map(file => ({ file, partId: 'x', objectId: null, caps: [] })) : [],
+    partColors: Object.fromEntries(files.map((file, i) => [file, { color: '#ff0000', filament: i % 4 + 1 }])),
+  }} planes={[]} spread={0} highlighted={null} />);
+  const geometry = JSON.parse((await screen.findByTestId('geometry')).textContent!);
+  expect(geometry.meshes).toHaveLength(95);
+  expect(geometry.meshes.every((mesh: { position: Record<string, number> }) => mesh.position['0'] === 100)).toBe(true);
+});
+it('still lays three colour layers side by side', async () => {
+  const files = ['l0.3mf', 'l1.3mf', 'l2.3mf'];
+  vi.mocked(invoke).mockResolvedValue(buffer(100));
+  show(<SplitResultPreview result={{
+    sessionId: 's', files, connectorParts: [],
+    partColors: Object.fromEntries(files.map((file, i) => [file, { color: '#00ff00', filament: i + 1 }])),
+    partDetails: Object.fromEntries(files.map((file, i) => [file, { role: i ? 'color' : 'base', volumeMm3: 1, solids: 1 }])),
+  }} planes={[]} spread={0} highlighted={null} />);
+  const geometry = JSON.parse((await screen.findByTestId('geometry')).textContent!);
+  expect(geometry.meshes.map((mesh: { position: Record<string, number> }) => mesh.position['0'])).toEqual([100, 121, 142]);
 });

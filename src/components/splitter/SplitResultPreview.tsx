@@ -44,8 +44,10 @@ export function SplitResultPreview({ result, planes, spread, highlighted, marker
     // Parts on several build plates: each plate beside the last, as they will be printed.
     const plateMap = 'files' in result ? result.plates : undefined;
     const fileNames = 'files' in result ? result.files : [];
-    // Colour files have independent plate layouts, even when their plate numbers match.
-    const colourFiles = 'files' in result && !!result.partColors;
+    // Colour layers (partDetails, only the layer method sets them) are few files with independent plate
+    // layouts, even when their plate numbers match. Patch/interlock parts also carry partColors but
+    // are many (e.g. 95) and sit in place; moving each a plate width right would make them tiny (#63).
+    const colourFiles = 'files' in result && !!result.partColors && !!result.partDetails;
     const laid = colourFiles
       ? besidePlates(state.parts, fileNames.map((_, index) => index))
       : plateMap ? besidePlates(state.parts, fileNames.map(file => plateMap[file] ?? 0)) : state.parts;
