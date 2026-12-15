@@ -1621,6 +1621,7 @@ export const fr: Translations = {
   bundleSectionHeading: "Lot",
   bundleSectionPartOf: "Fait partie de « {name} » · {kind}",
   bundleSectionOpen: "Ouvrir {name}",
+  bundleOpenSelection: "Ouvrir la sélection dans le trancheur ({count})",
   bundleMemberMenu: "Actions pour la pièce",
   bundleSectionThisFile: "(ce fichier)",
   bundleSectionNotes: "Les notes et le journal d’impression appartiennent à ce fichier, pas au lot.",

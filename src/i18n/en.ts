@@ -1621,6 +1621,7 @@ export const en: Translations = {
   bundleSectionHeading: "Bundle",
   bundleSectionPartOf: "Part of “{name}” · {kind}",
   bundleSectionOpen: "Open {name}",
+  bundleOpenSelection: "Open selection in slicer ({count})",
   bundleMemberMenu: "Actions for the part",
   bundleSectionThisFile: "(this file)",
   bundleSectionNotes: "Notes and print log belong to this file, not to the bundle.",

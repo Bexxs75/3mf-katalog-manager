@@ -1295,6 +1295,7 @@ export interface Translations {
   bundleSectionHeading: string;
   bundleSectionPartOf: string;
   bundleSectionOpen: string;
+  bundleOpenSelection: string;
   bundleMemberMenu: string;
   bundleSectionThisFile: string;
   bundleSectionNotes: string;

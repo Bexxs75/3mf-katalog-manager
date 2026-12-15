@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { DisplayPreference } from '../hooks/useDisplayPreference';
 import { useModelImages } from '../hooks/useModelImages';
 import { formatDimensions, formatWeightG } from '../i18n/format';
@@ -8,8 +8,7 @@ import { memberTitle } from '../lib/bundlePanel';
 import { describeMembers, memberImage, type MemberFacts } from '../lib/bundleMembers';
 import { displayName } from '../lib/displayName';
 import type { Bundle, ModelImages } from '../types';
-import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
-import { CatalogSurfaceMenu, isContextMenuKey } from './CatalogSurfaceMenu';
+import { useBundleSelection } from './BundleSelection';
 import { Icon } from './Icon';
 
 const HEADING = 'm-0 text-caption font-semibold uppercase tracking-[0.07em] text-[var(--ink-3)]';
@@ -77,10 +76,8 @@ function Picture({ fact, displayPreference, images, className }: { fact: MemberF
  */
 export function BundleMembers({ bundle, members, displayPreference, onOpenMember, currentId, initialParts, labelledBy, wide = false, onOpenInSlicer }: Props) {
   const t = useT();
-  const { container } = useRuntimeEnvironment();
-  const [menu, setMenu] = useState<{ x: number; y: number; fileId: string } | null>(null);
-  const slicerMenu = !container && onOpenInSlicer !== undefined;
   const { language } = useLanguage();
+  const selection = useBundleSelection(bundle.id, members, currentId, onOpenMember, onOpenInSlicer);
   const formatCount = useFormatCount();
   const name = useMemberName();
   const id = useId();
@@ -113,23 +110,16 @@ export function BundleMembers({ bundle, members, displayPreference, onOpenMember
     'data-open-member': fact.member.model.id,
     'aria-label': current(fact) ? label(fact) : t('bundleSectionOpen').replace('{name}', label(fact)),
     title: displayName(fact.member.model.name),
-    ...(current(fact) ? { 'aria-current': 'true' as const, disabled: true } : {}),
-    onClick: () => { if (!current(fact)) onOpenMember(fact.member.model.id); },
-    ...(slicerMenu ? {
-      onContextMenu: (event: MouseEvent) => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, fileId: fact.member.model.id }); },
-      onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-        if (!isContextMenuKey(event)) return;
-        event.preventDefault();
-        const box = event.currentTarget.getBoundingClientRect();
-        setMenu({ x: box.left, y: box.bottom, fileId: fact.member.model.id });
-      },
-    } : {}),
+    ...(current(fact) ? { 'aria-current': 'true' as const, disabled: !selection.slicerMenu } : {}),
+    ...selection.pointer(fact.member.model.id),
+    ...selection.keyboard(fact.member.model.id),
   });
   const printed = (fact: MemberFacts) => fact.member.model.printStatus === 'printed' &&
     <span className="inline-flex items-center gap-0.5 text-caption font-semibold text-[var(--good)]"><Icon name="check" size={11} />{t('printStatusPrinted')}</span>;
 
   return (
     <div className="flex flex-col gap-3" data-bundle-members>
+      {selection.action}
       {originals.length > 0 && (
         <section aria-labelledby={`${id}-original`}>
           <h4 id={`${id}-original`} className={HEADING}>{t('bundleGroupOriginal')}</h4>
@@ -137,7 +127,8 @@ export function BundleMembers({ bundle, members, displayPreference, onOpenMember
             {originals.map(fact => (
               <li key={fact.member.model.id}>
                 <button {...buttonProps(fact)}
-                  className={`w-full flex items-center gap-3 p-1.5 rounded-[8px] border text-left bg-[var(--panel)] enabled:cursor-pointer enabled:hover:border-[var(--accent)] ${current(fact) ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--line)]'} ${FOCUS}`}>
+                  className={`relative w-full flex items-center gap-3 p-1.5 rounded-[8px] border text-left bg-[var(--panel)] enabled:cursor-pointer enabled:hover:border-[var(--accent)] ${current(fact) ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--line)]'} ${FOCUS}`}>
+                  <span className="absolute top-1 right-1 z-10">{selection.mark(fact.member.model.id)}</span>
                   <Picture fact={fact} displayPreference={displayPreference} images={images.get(fact.member.model.id)} className="w-16 h-16" />
                   <span className="flex-1 min-w-0">
                     <span className="block text-small font-semibold break-words">{name(fact)}</span>
@@ -159,7 +150,8 @@ export function BundleMembers({ bundle, members, displayPreference, onOpenMember
           {shown.map(fact => (
             <li key={fact.member.model.id} className="min-w-0">
               <button {...buttonProps(fact)}
-                className={`w-full h-full flex flex-col gap-1 p-1 rounded-[8px] border text-left bg-[var(--panel)] enabled:cursor-pointer enabled:hover:border-[var(--accent)] ${current(fact) ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--line)]'} ${FOCUS}`}>
+                className={`relative w-full h-full flex flex-col gap-1 p-1 rounded-[8px] border text-left bg-[var(--panel)] enabled:cursor-pointer enabled:hover:border-[var(--accent)] ${current(fact) ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--line)]'} ${FOCUS}`}>
+                <span className="absolute top-1 right-1 z-10">{selection.mark(fact.member.model.id)}</span>
                 <Picture fact={fact} displayPreference={displayPreference} images={images.get(fact.member.model.id)} className="w-full aspect-square" />
                 <span className="flex items-start gap-1 px-0.5 min-w-0">
                   <ColorChips colors={fact.colors} />
@@ -179,8 +171,7 @@ export function BundleMembers({ bundle, members, displayPreference, onOpenMember
           </button>
         ) : null}
       </section>
-      {menu && onOpenInSlicer && <CatalogSurfaceMenu x={menu.x} y={menu.y} label={t('bundleMemberMenu')} onClose={() => setMenu(null)}
-        entries={[{ label: t('viewerOpenSlicer'), action: () => onOpenInSlicer([menu.fileId]) }]} />}
+      {selection.menu}
     </div>
   );
 }

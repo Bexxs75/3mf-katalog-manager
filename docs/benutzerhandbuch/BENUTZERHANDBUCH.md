@@ -894,6 +894,11 @@ be expanded to show its members. The switch **Show bundles as one card** (on by 
 off, so every model appears on its own with a "Part of …" note. Actions on a bundle (mark all as
 printed, add all to the queue, favorite all) apply to all its members.
 
+On the desktop, **Ctrl+click** (**Cmd+click** on macOS) adds or removes a part in the side panel
+or on the detail page. **Space** toggles the focused part. Choose **Open selection in slicer (n)**
+to open the marked files together. A plain click or **Enter** clears the selection and opens the
+part in the catalog. Closing the panel or switching bundles also clears the selection.
+
 - **Edit** changes name, kind, order and labels; **Add to bundle …** appends models; **Remove from
   bundle** takes one model out (the file stays).
 - **Dissolve bundle** keeps all files in the catalog; the bundle's name, kind, order and labels are lost,
@@ -1239,8 +1244,8 @@ result view for the saved parts (see [The model splitter](#the-model-splitter)).
   files, so the app starts it **once per file**, which opens that many windows.
 - With **more than five files** (six or more), whichever slicer is used, the app asks first ("Open 8 files in
   the slicer?" with **Open** and **Cancel**). Cancel starts nothing; up to five files open without a question.
-- A right click on a part in the part list of a bundle (side panel and detail page) offers **Open in slicer** for
-  that part.
+- In a bundle, right-click a marked part or press the menu key and choose **Open selection in slicer (n)**
+  to open several marked parts together. On an unmarked part, **Open in slicer** opens only that file.
 - At most **50 files** at once. If the selection lists the same file twice, a file is missing (deleted or moved
   outside the app), or the slicer is no longer registered, the app tells you why and **starts nothing**.
 - Desktop version only. The AI access (MCP) cannot open files in a slicer.
@@ -2924,6 +2929,12 @@ und lässt sich aufklappen. Der Schalter **Bündel als eine Karte zeigen** (stan
 Dann steht jedes Modell einzeln da, mit dem Hinweis „Teil von …“. Aktionen auf einem Bündel (alle als
 gedruckt markieren, alle zur Warteschlange, alle als Favoriten) gelten für alle Mitglieder.
 
+Auf dem Desktop markierst du im Seitenpanel oder auf der Detailseite einzelne Teile mit
+**Strg+Klick** (macOS **Cmd+Klick**). Ein erneuter Klick mit derselben Taste hebt die Markierung auf.
+Mit der **Leertaste** schaltest du die Markierung des fokussierten Teils um. **Auswahl im Slicer öffnen (n)**
+öffnet alle markierten Dateien zusammen. Ein einfacher Klick oder **Enter** leert die Auswahl und öffnet
+das Teil im Katalog. Auch beim Schließen des Panels oder beim Bündelwechsel wird die Auswahl geleert.
+
 - **Bearbeiten** ändert Name, Art, Reihenfolge und Beschriftungen; **Zu Bündel hinzufügen …** hängt Modelle
   an; **Aus Bündel entfernen** nimmt ein Modell heraus (die Datei bleibt).
 - **Bündel auflösen** lässt alle Dateien im Katalog; Name, Art, Reihenfolge und Beschriftungen gehen
@@ -3276,8 +3287,9 @@ des Splitters für die gespeicherten Teile (siehe [Der Modell-Splitter](#der-mod
   mehrdateifähig bekannt; die App startet ihn **einmal je Datei**, es öffnen sich also so viele Fenster.
 - Bei **mehr als fünf Dateien** (ab sechs) fragt die App bei jedem Slicer vorher („8 Dateien im Slicer
   öffnen?“ mit **Öffnen** und **Abbrechen**). „Abbrechen“ startet nichts; bis fünf Dateien öffnen sich ohne Rückfrage.
-- Ein Rechtsklick auf ein Teil in der Teileliste eines Bündels (Seitenpanel und Detailseite) bietet
-  **Im Slicer öffnen** für dieses Teil an.
+- Sind mehrere Teile eines Bündels markiert, wähle nach einem Rechtsklick auf ein markiertes Teil
+  oder mit der Menütaste **Auswahl im Slicer öffnen (n)**. Bei einem unmarkierten Teil öffnet
+  **Im Slicer öffnen** nur diese Datei.
 - Höchstens **50 Dateien** auf einmal. Steht dieselbe Datei doppelt in der Auswahl, fehlt eine Datei (außerhalb
   der App gelöscht oder verschoben) oder ist der Slicer nicht mehr eingetragen, sagt die App warum und
   **startet nichts**.

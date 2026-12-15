@@ -62,6 +62,7 @@ import { FilamentUsageMissing } from './FilamentUsageMissing';
 import { isFilamentUsageMissing } from '../lib/filamentUsageHelp';
 import { isWeightUnknown, showsPrintData } from '../lib/printData';
 import { PrintDataCard } from './PrintDataCard';
+import { BundleSelectionProvider } from './BundleSelection';
 import { BundleBar, BundleDetailSection } from './BundleDetail';
 import type { BundleViewActions } from './BundlePanel';
 import type { PanelMember } from '../lib/bundlePanel';
@@ -321,6 +322,7 @@ export function ModelDetailPage({
         <NativeDragHandle model={model} />
       </header>
 
+      <BundleSelectionProvider bundleId={bundleView?.bundle.id}>
       {bundleView && <BundleBar bundle={bundleView.bundle} members={bundleView.members} currentId={model.id} onOpenMember={bundleView.onOpenMember} onOpenInSlicer={bundleView.actions.onOpenInSlicer} />}
 
       <div className="flex gap-7 flex-wrap items-start">
@@ -472,6 +474,7 @@ export function ModelDetailPage({
           </div>
         </div>
       </div>
+      </BundleSelectionProvider>
 
       {!sliced && <BuildPlateFit model={model} printers={printers} variant="page" />}
 

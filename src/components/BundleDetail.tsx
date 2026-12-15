@@ -1,6 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { useRuntimeEnvironment } from '../hooks/useRuntimeEnvironment';
-import { CatalogSurfaceMenu, isContextMenuKey } from './CatalogSurfaceMenu';
+import { useEffect, useId, useMemo, useRef } from 'react';
+import { useBundleSelection } from './BundleSelection';
 import { useCanEditMetadata } from '../lib/webSession';
 import { displayName } from '../lib/displayName';
 import { formatPrintDuration, formatWeightG } from '../i18n/format';
@@ -41,13 +40,11 @@ function useOpen(onOpenMember: (fileId: string) => void) {
 /** Variants: a switch between the files; parts: the list of parts with the totals. */
 export function BundleBar({ bundle, members, currentId, onOpenMember, onOpenInSlicer }: Props) {
   const t = useT();
-  const { container } = useRuntimeEnvironment();
-  const [menu, setMenu] = useState<{ x: number; y: number; fileId: string } | null>(null);
-  const slicerMenu = !container && onOpenInSlicer !== undefined;
   const { language } = useLanguage();
   const headingId = useId();
   const root = useRef<HTMLElement>(null);
   const open = useOpen(onOpenMember);
+  const selection = useBundleSelection(bundle.id, members, currentId, open, onOpenInSlicer);
   const summary = useMemo(() => panelSummary(bundle, members.map(member => member.model)), [bundle, members]);
   const described = useMemo(() => describeMembers(bundle, members), [bundle, members]);
   const name = useMemberName();
@@ -88,6 +85,7 @@ export function BundleBar({ bundle, members, currentId, onOpenMember, onOpenInSl
   return (
     <section ref={root} aria-labelledby={headingId} className="rounded-[10px] border border-[var(--line)] bg-[var(--panel)] px-5 py-3.5">
       <h2 id={headingId} className={HEADING}>{t('bundlePartsHeading')}</h2>
+      {selection.action}
       <div className="overflow-x-auto mt-1.5">
         <table className="w-full border-collapse text-body">
           <caption className="sr-only">{t('bundlePartsCaption')}</caption>
@@ -115,19 +113,14 @@ export function BundleBar({ bundle, members, currentId, onOpenMember, onOpenInSl
               );
               return [group,
                 <tr key={member.model.id} className={current ? 'bg-[var(--accent-soft)]' : undefined}
-                  {...(slicerMenu ? { onContextMenu: (event: MouseEvent) => { event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, fileId: member.model.id }); } } : {})}>
+                  {...selection.pointer(member.model.id)}>
                   <td className={cell}>
                     <span className="inline-flex items-center gap-1.5">
+                      {selection.mark(member.model.id)}
                       <ColorChips colors={fact.colors} />
                       <button type="button" {...(current ? { 'aria-current': 'true' as const, 'data-bundle-current': '' } : {})}
                         title={displayName(member.model.name)}
-                        onClick={() => { if (!current) open(member.model.id); }}
-                        {...(slicerMenu ? { onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-                          if (!isContextMenuKey(event)) return;
-                          event.preventDefault();
-                          const box = event.currentTarget.getBoundingClientRect();
-                          setMenu({ x: box.left, y: box.bottom, fileId: member.model.id });
-                        } } : {})}
+                        {...selection.keyboard(member.model.id)}
                         className="border-0 bg-transparent p-0 text-left text-[var(--accent)] font-semibold cursor-pointer hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
                         {described.grouped ? name(fact) : `${index + 1}. ${name(fact)}`}
                       </button>
@@ -151,8 +144,7 @@ export function BundleBar({ bundle, members, currentId, onOpenMember, onOpenInSl
           </tfoot>
         </table>
       </div>
-      {menu && onOpenInSlicer && <CatalogSurfaceMenu x={menu.x} y={menu.y} label={t('bundleMemberMenu')} onClose={() => setMenu(null)}
-        entries={[{ label: t('viewerOpenSlicer'), action: () => onOpenInSlicer([menu.fileId]) }]} />}
+      {selection.menu}
     </section>
   );
 }
