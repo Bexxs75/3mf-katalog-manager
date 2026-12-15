@@ -11,7 +11,7 @@ import { suggestSpool } from '../lib/spoolSuggestion';
 import { isFromInteractiveElement, startsOnButton } from '../lib/spoolCardEvents';
 import { ResinBottleIcon } from './ResinBottleIcon';
 import { SpoolColorDot } from './SpoolColorDot';
-import { useGroupKindTexts, useGroupPlaceText, useGroupStatusLabel } from './spoolGroupParts';
+import { useGroupKindTexts, useGroupPlaceText, useGroupStatusLabel, useSpoolPlaceText } from './spoolGroupParts';
 
 /** Shared by the dashboard cards and the inventory table. */
 export interface SpoolListProps {
@@ -170,7 +170,7 @@ function SpoolCard({ spool, group, ...a }: { spool: FilamentSpool; group?: Spool
 
       <div className="px-3 pb-3 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <PlaceChip group={group} location={spool.location} loadedSlot={loaded ? spool.slotIndex : null} />
+          <PlaceChip group={group} spool={spool} />
           <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-compact-meta font-semibold uppercase flex-none ${STOCK_BADGE_CLASS[status]}`}>
             {statusLabel(status, loaded)}
           </span>
@@ -240,21 +240,13 @@ function SpoolCard({ spool, group, ...a }: { spool: FilamentSpool; group?: Spool
   );
 }
 
-/** Place chip of a card: shelf location, or "printer · unit" (and slot) for loaded spools. */
-function PlaceChip({ group, location, loadedSlot }: { group?: SpoolGroup; location: string | null; loadedSlot: number | null }) {
-  const t = useT();
-  const fallback = location || t('noValue');
+function PlaceChip({ group, spool }: { group?: SpoolGroup; spool: FilamentSpool }) {
+  const place = useSpoolPlaceText(spool, group);
   return (
-    <span className="inline-flex items-center gap-1.5 tabular-nums text-caption font-semibold px-2 py-1 rounded-md bg-[var(--panel-2)] border border-[var(--line)] text-[var(--ink-2)] truncate">
-      📍 {group && group.place.kind === 'unit' ? <UnitPlaceText group={group} slot={loadedSlot} /> : fallback}
+    <span className="inline-flex items-center gap-1.5 tabular-nums text-caption font-semibold px-2 py-1 rounded-md bg-[var(--panel-2)] border border-[var(--line)] text-[var(--ink-2)] min-w-0 break-words">
+      📍 {place}
     </span>
   );
-}
-
-function UnitPlaceText({ group, slot }: { group: SpoolGroup; slot: number | null }) {
-  const t = useT();
-  const { label } = useGroupPlaceText(group);
-  return <>{slot === null ? label : `${label} · ${t('filamentGroupSlot').replace('{n}', String(slot + 1))}`}</>;
 }
 
 function GroupCard({ group, ...a }: { group: SpoolGroup } & CardActions) {
@@ -293,7 +285,7 @@ function GroupCard({ group, ...a }: { group: SpoolGroup } & CardActions) {
 
       <div className="px-3 pb-3 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 tabular-nums text-caption font-semibold px-2 py-1 rounded-md bg-[var(--panel-2)] border border-[var(--line)] text-[var(--ink-2)] truncate" title={place.label}>
+          <span className="inline-flex items-center gap-1.5 tabular-nums text-caption font-semibold px-2 py-1 rounded-md bg-[var(--panel-2)] border border-[var(--line)] text-[var(--ink-2)] min-w-0 break-words" title={place.label}>
             📍 {place.label}
           </span>
           <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-compact-meta font-semibold uppercase flex-none ${STOCK_BADGE_CLASS[group.status]}`}>
@@ -387,7 +379,7 @@ function GroupSpoolRow({ spool, loaded, ...a }: { spool: FilamentSpool; loaded: 
   const status = filamentStockStatus(spool);
   const pct = filamentStockPercent(spool);
   const amount = formatSpoolAmount(spool.remainingWeightG, spool.kind, language);
-  const where = loaded && spool.slotIndex !== null ? t('filamentGroupSlot').replace('{n}', String(spool.slotIndex + 1)) : spool.location || t('noValue');
+  const where = useSpoolPlaceText(spool);
   const draggable = !!a.onSpoolMouseDown && !loaded;
   return (
     <li
@@ -402,7 +394,7 @@ function GroupSpoolRow({ spool, loaded, ...a }: { spool: FilamentSpool; loaded: 
       className={`flex flex-col gap-1 ${draggable ? 'cursor-grab' : ''} ${a.highlightIds?.has(spool.id) ? 'spool-new-row' : ''}`}
     >
       <div className="flex justify-between gap-2 font-medium tabular-nums text-caption text-[var(--ink-2)]">
-        <span className="truncate">{where}</span>
+        <span className="min-w-0 break-words">{where}</span>
         <span>{amount}</span>
       </div>
       <div className="h-1.5 rounded-full bg-[var(--plate)] overflow-hidden">

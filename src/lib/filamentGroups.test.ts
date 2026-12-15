@@ -60,8 +60,30 @@ describe('groupFilaments: what counts as equal', () => {
     }
   });
 
+  it('groups by unit across slot moves and rejoins shelf siblings on either unload path', () => {
+    const first = spool({ unitId: 'A', slotIndex: 0, location: null, homeLocation: 'Shelf A' });
+    const second = spool({ unitId: 'A', slotIndex: 1, location: null, homeLocation: 'Shelf B' });
+    const shelf = spool();
+    const members = (moved: FilamentSpool) =>
+      groupFilaments([moved, second, shelf]).map(g => g.spools.map(s => s.id));
+    expect(members({ ...first, slotIndex: 2 })).toEqual([[first.id, second.id], [shelf.id]]);
+    expect(members({ ...first, unitId: 'B' })).toEqual([[first.id], [second.id], [shelf.id]]);
+    for (const location of [first.homeLocation, 'Shelf C']) {
+      expect(members({ ...first, unitId: null, slotIndex: null, homeLocation: null, location }))
+        .toEqual([[first.id, shelf.id], [second.id]]);
+    }
+  });
+
   it('treats a missing manufacturer and an empty one alike', () => {
     expect(groupFilaments([spool({ manufacturer: null }), spool({ manufacturer: '' })])).toHaveLength(1);
+  });
+
+  it('ignores spaces at the edges of material and manufacturer', () => {
+    const groups = groupFilaments([
+      spool({ id: '1', material: 'PLA ', manufacturer: ' Prusa' }),
+      spool({ id: '2', material: 'PLA', manufacturer: 'Prusa ' }),
+    ]);
+    expect(groups).toHaveLength(1);
   });
 
   it('compares the color value when both spools have one, even if the names agree', () => {

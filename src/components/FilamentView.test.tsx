@@ -531,7 +531,7 @@ describe('FilamentView grouped inventory', () => {
     renderView();
     const card = await screen.findByTestId('group-card-am1');
     expect(card).toHaveTextContent('X1C · AMS A');
-    expect(card).toHaveTextContent('Fach 1, Fach 3');
+    expect(card).toHaveTextContent('Fach 1 · Stammplatz Regal A, Fach 3 · Stammplatz Regal A');
     expect(card).toHaveTextContent('Drucke buchen hier ab');
     expect(card).toHaveTextContent('1.350,0 g');
     expect(screen.getByTestId('group-card-g1')).not.toHaveTextContent('Drucke buchen hier ab');

@@ -236,7 +236,7 @@ describe('FilamentDashboard grouped cards', () => {
   it('shows a group of loaded spools with its unit, slots and booking hint, without dragging', () => {
     const loaded = [
       mk('u1a', { unitId: 'u1', slotIndex: 0, location: null, homeLocation: 'Regal A', remainingWeightG: 700 }),
-      mk('u1b', { unitId: 'u1', slotIndex: 2, location: null, homeLocation: 'Regal A', remainingWeightG: 650 }),
+      mk('u1b', { unitId: 'u1', slotIndex: 2, location: null, homeLocation: 'Regal B', remainingWeightG: 650 }),
     ];
     const onSpoolMouseDown = vi.fn();
     renderDashboard({
@@ -244,12 +244,16 @@ describe('FilamentDashboard grouped cards', () => {
     });
     const card = screen.getByTestId('group-card-u1a');
     expect(card).toHaveTextContent('X1C · AMS 1');
-    expect(card).toHaveTextContent('Fach 1, Fach 3');
+    expect(card).toHaveTextContent('Fach 1 · Stammplatz Regal A');
+    expect(card).toHaveTextContent('Fach 3 · Stammplatz Regal B');
     expect(card).toHaveTextContent('Drucke buchen hier ab');
     expect(card).toHaveTextContent('Eingelegt');
     expect(card).toHaveTextContent('1.350,0 g');
     fireEvent.mouseDown(card);
     expect(onSpoolMouseDown).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'PLA Schwarz: Spulen anzeigen' }));
+    expect(screen.getByTestId('spool-row-u1a')).toHaveTextContent('Fach 1 · Stammplatz Regal A');
+    expect(screen.getByTestId('spool-row-u1b')).toHaveTextContent('Fach 3 · Stammplatz Regal B');
   });
 
   it('shows a lone loaded spool with its unit and slot', () => {

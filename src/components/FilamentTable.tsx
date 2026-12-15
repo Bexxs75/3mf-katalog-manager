@@ -13,7 +13,7 @@ import { isFromInteractiveElement, startsOnButton } from '../lib/spoolCardEvents
 import { ResinBottleIcon } from './ResinBottleIcon';
 import { FilamentSpoolIcon } from './FilamentSpoolIcon';
 import { SpoolColorDot } from './SpoolColorDot';
-import { useGroupKindTexts, useGroupPlaceText, useGroupStatusLabel } from './spoolGroupParts';
+import { useGroupKindTexts, useGroupPlaceText, useGroupStatusLabel, useSpoolPlaceText } from './spoolGroupParts';
 import type { SpoolListProps } from './FilamentDashboard';
 
 interface Props extends SpoolListProps {
@@ -194,10 +194,7 @@ function SpoolRow({
   const pct = filamentStockPercent(spool);
   const loaded = spool.unitId !== null;
   const draggable = !!a.onSpoolMouseDown && !loaded;
-  const placeText =
-    group && group.place.kind === 'unit'
-      ? spool.slotIndex === null ? group.place.label : `${group.place.label} · ${t('filamentGroupSlot').replace('{n}', String(spool.slotIndex + 1))}`
-      : spool.location || t('noValue');
+  const placeText = useSpoolPlaceText(spool, group);
   const amountText = formatSpoolAmount(spool.remainingWeightG, spool.kind, language);
   const rowLabel = nested ? `: ${placeText}, ${amountText}` : '';
   return (
@@ -231,7 +228,7 @@ function SpoolRow({
         </span>
       </td>
       <td className={cell}>
-        <span className="tabular-nums text-caption font-semibold px-2 py-1 rounded-md bg-[var(--panel-2)] border border-[var(--line)] text-[var(--ink-2)] whitespace-nowrap">
+        <span className="tabular-nums text-caption font-semibold px-2 py-1 rounded-md bg-[var(--panel-2)] border border-[var(--line)] text-[var(--ink-2)] whitespace-normal break-words">
           {placeText}
         </span>
       </td>
@@ -354,7 +351,7 @@ function GroupRows({ group, kind, ...a }: { group: SpoolGroup; kind: SpoolKind }
           </span>
         </td>
         <td className={cell}>
-          <span className="tabular-nums text-caption font-semibold px-2 py-1 rounded-md bg-[var(--panel-2)] border border-[var(--line)] text-[var(--ink-2)] whitespace-nowrap">
+          <span className="tabular-nums text-caption font-semibold px-2 py-1 rounded-md bg-[var(--panel-2)] border border-[var(--line)] text-[var(--ink-2)] whitespace-normal break-words">
             {place.label}
           </span>
           {place.note && <div className="mt-1 text-caption text-[var(--ink-3)]">{place.note}</div>}

@@ -158,16 +158,20 @@ describe('FilamentTable grouped rows', () => {
   it('shows the unit, slots and booking hint of a loaded group and does not drag it', () => {
     const loaded = [
       mk('u1', { unitId: 'u1', slotIndex: 0, location: null, homeLocation: 'Regal A' }),
-      mk('u2', { unitId: 'u1', slotIndex: 2, location: null, homeLocation: 'Regal A' }),
+      mk('u2', { unitId: 'u1', slotIndex: 2, location: null, homeLocation: 'Regal B' }),
     ];
     const onSpoolMouseDown = vi.fn();
     renderTable({ spools: loaded, groups: groupFilaments(loaded, () => 'X1C · AMS 1'), showCount: true, onSpoolMouseDown });
     const row = screen.getByTestId('group-row-u1');
     expect(row).toHaveTextContent('X1C · AMS 1');
-    expect(row).toHaveTextContent('Fach 1, Fach 3');
+    expect(row).toHaveTextContent('Fach 1 · Stammplatz Regal A');
+    expect(row).toHaveTextContent('Fach 3 · Stammplatz Regal B');
     expect(row).toHaveTextContent('Eingelegt');
     fireEvent.mouseDown(row);
     expect(onSpoolMouseDown).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'PLA Schwarz: Spulen anzeigen' }));
+    expect(screen.getByTestId('spool-row-u1')).toHaveTextContent('Fach 1 · Stammplatz Regal A');
+    expect(screen.getByTestId('spool-row-u2')).toHaveTextContent('Fach 3 · Stammplatz Regal B');
   });
 
   it('keeps spools at different locations in one group, names the locations in the head and per spool in the rows', () => {
@@ -181,14 +185,14 @@ describe('FilamentTable grouped rows', () => {
     expect(screen.getByTestId('spool-row-m2')).toHaveTextContent('Regal 3');
   });
 
-  it('shows a single location alone and a dash when no spool has one', () => {
+  it('shows a location or placeholder for every shelf spool', () => {
     const same = [mk('s1'), mk('s2')];
     const { unmount } = renderTableWithUnmount({ spools: same, groups: groupFilaments(same), showCount: true });
-    expect(within(screen.getByTestId('group-row-s1')).getAllByRole('cell')[3]).toHaveTextContent(/^Regal A$/);
+    expect(within(screen.getByTestId('group-row-s1')).getAllByRole('cell')[3]).toHaveTextContent(/^Regal A, Regal A$/);
     unmount();
     const none = [mk('n1', { location: null }), mk('n2', { location: null })];
     renderTable({ spools: none, groups: groupFilaments(none), showCount: true });
-    expect(within(screen.getByTestId('group-row-n1')).getAllByRole('cell')[3]).toHaveTextContent('–');
+    expect(within(screen.getByTestId('group-row-n1')).getAllByRole('cell')[3]).toHaveTextContent('–, –');
   });
 
   it('sorts groups by their totals', () => {

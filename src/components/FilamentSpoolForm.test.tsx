@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
+import { groupFilaments } from '../lib/filamentGroups';
 import { FilamentSpoolForm } from './FilamentSpoolForm';
 import type { FilamentSpool, SpoolKind } from '../types';
 
@@ -744,14 +745,27 @@ describe('group print temperatures', () => {
     const commands = vi.mocked(invoke).mock.calls.map(([command]) => command);
     expect(commands.indexOf('update_filament_spool')).toBeLessThan(commands.indexOf('set_spool_print_temperatures'));
   });
-  it('keeps the group siblings when only the location of a shelf spool changes (Forgejo #171)', async () => {
-    const shelf = { ...spool, unitId: null, slotIndex: null, homeLocation: null, location: 'Regal 1' };
-    const { onSaved } = groupForm([shelf, { ...shelf, id: '2', location: 'Regal 3' }], shelf);
-    fireEvent.change(screen.getByPlaceholderText('Lagerort'), { target: { value: 'Regal 9' } });
-    expect(screen.getByRole('checkbox', { name: /alle 2 Spulen/ })).toBeChecked();
+  it.each([
+    ['shelf', { unitId: null, slotIndex: null, homeLocation: null, location: 'Regal 2' }],
+    ['loaded', {}],
+    ['padded material', { material: ' PLA ' }],
+    ['padded manufacturer', { manufacturer: ' Bambu Lab ', unitId: null, slotIndex: null, homeLocation: null, location: 'Regal 2' }],
+    ['name only', { manufacturer: null, colorHex: null }],
+    ['multicolor', { colorHexes: ['#1a1a1a', '#abcdef'] }],
+  ] satisfies [string, Partial<FilamentSpool>][])('keeps both siblings grouped after a location-only save (%s)', async (_, fields) => {
+    const first: FilamentSpool = { ...spool, ...fields };
+    const second = { ...first, id: '2', slotIndex: first.unitId ? 1 : null };
+    const { onSaved } = groupForm([first, second], first);
+    fireEvent.change(screen.getByDisplayValue('Regal 2'), { target: { value: 'Regal 9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(invoke).toHaveBeenCalledWith('set_spool_print_temperatures', expect.objectContaining({ ids: [2] }));
+    const update = vi.mocked(invoke).mock.calls.find(([cmd]) => cmd === 'update_filament_spool');
+    const { spool: saved } = update![1] as { spool: FilamentSpool };
+    expect(saved).toMatchObject({ location: 'Regal 9', unitId: first.unitId, slotIndex: first.slotIndex });
+    expect(groupFilaments([saved, second]).map(g => g.spools.map(s => s.id))).toEqual([['1', '2']]);
+    expect(invoke).toHaveBeenCalledWith('set_spool_print_temperatures', {
+      ids: [2], nozzleTempMin: null, nozzleTempMax: null, bedTempMin: null, bedTempMax: null,
+    });
   });
   it('does not update siblings when unchecked', async () => {
     const { onSaved } = groupForm();

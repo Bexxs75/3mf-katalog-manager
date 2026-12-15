@@ -303,13 +303,17 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
   const listed = [form.colorHex, ...form.extraColors.map((text) => (text.trim() === '' ? null : normalizeHex(text)))]
     .filter((hex): hex is string => hex !== null && isValidColorHex(hex));
   const colorHexes = listed.length > 1 ? listed : [];
+  // The group key compares these strings exactly. Preserve untouched values from older
+  // catalogs or API clients, even if they contain surrounding whitespace.
+  const material = form.material === editing?.material ? editing.material : form.material.trim();
+  const manufacturer = form.manufacturer === editing?.manufacturer ? editing.manufacturer : form.manufacturer.trim() || null;
   // The siblings belong to the saved spool's group: they only share its print values while the
   // fields that define the group (the same ones `groupFilaments` compares) are unchanged.
   const stillInGroup = editing !== null && placeKey({
     ...editing,
     kind: form.kind,
-    material: form.material.trim(),
-    manufacturer: form.manufacturer.trim() || null,
+    material,
+    manufacturer,
     location: form.location.trim() || null,
     diameterMm: form.kind === 'resin' && !Number.isFinite(diameter) ? 0 : diameter,
   }) === placeKey(editing) && sameSpoolColor({
@@ -345,8 +349,8 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
       printSpeedMin: form.kind === 'resin' ? editing?.printSpeedMin ?? null : speeds.printSpeedMin,
       printSpeedMax: form.kind === 'resin' ? editing?.printSpeedMax ?? null : speeds.printSpeedMax,
       id: editing?.id ?? '',
-      material: form.material.trim(),
-      manufacturer: form.manufacturer.trim() || null,
+      material,
+      manufacturer,
       color: form.color.trim() || null,
       location: form.location.trim() || null,
       diameterMm: form.kind === 'resin' && !Number.isFinite(diameter) ? 0 : diameter,
