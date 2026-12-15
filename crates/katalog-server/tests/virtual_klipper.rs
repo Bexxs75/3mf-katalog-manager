@@ -194,6 +194,32 @@ async fn open_jobs(web: &Web) -> Vec<Value> {
         .clone()
 }
 
+/// Exercises both HTTP limits without contacting a printer.
+#[tokio::test]
+async fn maximum_printer_batch_can_be_previewed_and_confirmed() {
+    let web = Web::new("192.168.1.0/24").await;
+    let conn = katalog_core::db::connect(&web.dir.join("catalog.db")).unwrap();
+    conn.execute_batch("INSERT INTO printers (id,name,position) VALUES (1,'P',0);
+        INSERT INTO filament_spools (id,material,diameter_mm,original_weight_g,remaining_weight_g,created_at)
+        VALUES (9223372036854775807,'PLA',1.75,10000,10000,'2026-09-24');").unwrap();
+    let slots = json!(vec![json!({"grams":1}); 16]).to_string();
+    let mut decisions = Vec::new();
+    for i in 0..500 {
+        let id = i64::MAX - i;
+        conn.execute("INSERT INTO printer_jobs (id,printer_id,remote_id,file_name,outcome,raw_status,ended_at,print_duration_s,used_mm,slots_json)
+            VALUES (?1,1,?1,'a','completed','completed',1,1,1,?2)", (id, &slots)).unwrap();
+        decisions.push(json!({"jobId":id.to_string(),"fileId":null,"slotSpoolIds":vec![i64::MAX.to_string();16]}));
+    }
+    drop(conn);
+    let args = json!({"decisions": decisions});
+    let preview = web.ok("preview_printer_job", args.clone()).await;
+    assert_eq!(preview.as_array().unwrap().len(), 500);
+    assert_eq!(preview[499][15]["grams"], 1.0);
+    let result = web.ok("confirm_printer_jobs", args).await;
+    assert_eq!(result["confirmed"], 500);
+    assert_eq!(remaining(&web).await, 2000.0);
+}
+
 /// connect -> status of a running print -> finished prints appear once -> booked off the spool.
 #[tokio::test]
 #[ignore = "needs the virtual printer container, see the file header"]

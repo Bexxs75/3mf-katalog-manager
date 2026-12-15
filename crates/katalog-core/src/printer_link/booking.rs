@@ -44,7 +44,7 @@ pub fn grams(
     spool_material: &str,
 ) -> f64 {
     let raw = match (slicer_weight_g, slicer_total_mm) {
-        (Some(w), Some(t)) if w > 0.0 && t > 0.0 => w * used_mm / t,
+        (Some(w), Some(t)) if w > 0.0 && t > 0.0 => w * (used_mm / t),
         _ => {
             let r = spool_diameter_mm / 2.0;
             used_mm * PI * r * r * density_g_cm3(spool_material) / 1000.0
@@ -233,11 +233,7 @@ pub(super) fn plan_with_stock(
             .transpose()?;
         let amount = if let Some(slot) = slot {
             // Slicer weights describe the whole print. Scale them by actual extrusion like the total.
-            let ratio = job
-                .slicer_total_mm
-                .filter(|t| *t > 0.0)
-                .map_or(1.0, |t| job.used_mm / t);
-            round_tenth(slot.grams * ratio)
+            round_tenth(slot.grams * super::slot_ratio(job.used_mm, job.slicer_total_mm))
         } else if let Some(spool) = &spool {
             grams(
                 job.used_mm,
@@ -597,6 +593,59 @@ mod db_tests {
         ).unwrap();
         d.spool_ids = vec![Some(100), Some(101)];
         (conn, d)
+    }
+
+    #[test]
+    fn mixed_queue_includes_scaled_slot_totals() {
+        let (conn, _) = two_slots();
+        conn.execute_batch("INSERT INTO printer_jobs (id,printer_id,remote_id,file_name,outcome,raw_status,ended_at,print_duration_s,used_mm,slicer_total_mm,slicer_weight_g)
+            VALUES (99,1,'other','b','completed','completed',1,1,100,100,1);").unwrap();
+        let jobs = crate::printer_link::views::list_open_printer_jobs(&conn).unwrap();
+        assert_eq!(jobs.len(), 2);
+        assert_eq!(jobs.iter().map(|j| j.grams.unwrap()).sum::<f64>(), 2.5);
+    }
+
+    #[test]
+    fn tiny_positive_slots_round_once_even_on_early_cancellation() {
+        for (outcome, used, total, weight) in [
+            ("completed", 100.0, None, 0.04),
+            ("partial", 0.1, Some(100.0), 40.0),
+        ] {
+            let (mut conn, d) = short_spool();
+            let raw = serde_json::json!([{"grams":weight},{"grams":weight}]).to_string();
+            conn.execute(
+                "UPDATE printer_jobs SET outcome=?1, used_mm=?2, slicer_total_mm=?3, slots_json=?4",
+                (outcome, used, total, raw),
+            )
+            .unwrap();
+            let jobs = crate::printer_link::views::list_open_printer_jobs(&conn).unwrap();
+            assert!(jobs[0].slots.is_empty());
+            assert_eq!(jobs[0].grams, Some(0.1));
+            assert_eq!(confirm_job(&mut conn, &d, "t").unwrap(), 0.1);
+            assert_eq!(remaining(&conn, 100), 0.2);
+        }
+    }
+
+    #[test]
+    fn overflowing_weights_only_fall_back_for_the_affected_job() {
+        let (conn, _) = two_slots();
+        conn.execute_batch(r#"INSERT INTO printer_jobs (id,printer_id,remote_id,file_name,outcome,raw_status,ended_at,print_duration_s,used_mm,slicer_total_mm,slots_json)
+            VALUES (99,1,'bad','b','completed','completed',1,1,100,100,'[{"grams":1e308}]'),
+                   (98,1,'scaled','c','completed','completed',1,1,100,1e-307,'[{"grams":2}]');"#).unwrap();
+        let jobs = crate::printer_link::views::list_open_printer_jobs(&conn).unwrap();
+        assert_eq!(jobs.len(), 3);
+        assert_eq!(jobs.iter().filter(|j| !j.slots.is_empty()).count(), 1);
+    }
+
+    #[test]
+    fn oversized_slot_json_is_ignored_even_if_valid() {
+        let (conn, d) = two_slots();
+        conn.execute(
+            "UPDATE printer_jobs SET slots_json=slots_json || ?1",
+            [" ".repeat(128 * 1024)],
+        )
+        .unwrap();
+        assert!(get_job(&conn, d.job_id).unwrap().unwrap().slots.is_empty());
     }
 
     #[test]

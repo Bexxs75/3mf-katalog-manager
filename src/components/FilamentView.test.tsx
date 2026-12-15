@@ -1,5 +1,5 @@
 import { expectLiteralInput } from '../test/expectLiteralInput';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
@@ -411,6 +411,50 @@ describe('FilamentView shares one printers instance with other consumers', () =>
 });
 
 describe('FilamentView printer-jobs dialog state', () => {
+  it('refreshes suggestions on displacement and waits for fresh stock and jobs on reopen', async () => {
+    let displaced = false;
+    let hold = false;
+    let release!: () => void;
+    const refresh = vi.fn(async () => {
+      if (hold) await new Promise<void>(resolve => { release = resolve; });
+      return [printerJob({ suggestedSpoolId: displaced ? 'store' : 'in' })];
+    });
+    vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+      if (cmd === 'list_filament_spools') return displaced
+        ? [{ ...LOADED, unitId: null, slotIndex: null }, { ...STORED, unitId: 'u1', slotIndex: 0 }]
+        : [LOADED, STORED];
+      if (cmd === 'list_printers') return [X1C];
+      if (cmd === 'load_spool') { displaced = true; return { displacedSpoolId: 'in' }; }
+      if (cmd === 'preview_printer_job') return [[{ grams: 2, materialMismatch: false }]];
+      return [];
+    });
+    function Host() {
+      const [jobs, setJobs] = useState([printerJob({})]);
+      const link = { ...printerLink(), enabled: true, jobs, refresh: async () => setJobs(await refresh()) };
+      return <FilamentView printerLink={link} printers={usePrinters()} />;
+    }
+    render(<LanguageProvider><Host /></LanguageProvider>);
+    const card = await screen.findByTestId('spool-card-store');
+    fireEvent.click(screen.getByRole('button', { name: 'Prüfen' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Bestätigen' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Später' }));
+    refresh.mockClear();
+    fireEvent.mouseDown(card, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.mouseMove(document, { clientX: 40, clientY: 40 });
+    fireEvent.mouseEnter(screen.getByTestId('slot-u1-0'));
+    fireEvent.mouseUp(document);
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(displaced).toBe(true);
+    hold = true;
+    vi.mocked(invoke).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Prüfen' }));
+    expect(screen.getByRole('button', { name: 'Alle 0 bestätigen' })).toBeDisabled();
+    expect(invoke).not.toHaveBeenCalledWith('preview_printer_job', expect.anything());
+    release();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Bestätigen' })).toBeEnabled());
+    expect(invoke).toHaveBeenCalledWith('preview_printer_job', { decisions: [{ jobId: '1', spoolId: 'store', fileId: null }] });
+  });
+
   it('resets jobsOpen once the job list empties, so the banner returns and no dialog pops up unasked', async () => {
     const { rerender } = render(<JobsWrapper jobs={[printerJob({ id: '1' })]} />);
     await waitFor(() => screen.getByTestId('slot-u1-0'));

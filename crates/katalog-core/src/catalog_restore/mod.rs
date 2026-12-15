@@ -1500,14 +1500,23 @@ fn validate_connection(
         validate_printer_invariants(conn)?;
         validate_printer_link_rows(conn)?;
         let mut slots = conn
-            .prepare("SELECT slots_json FROM printer_jobs WHERE slots_json IS NOT NULL")
+            .prepare(&format!("SELECT {}, used_mm, slicer_total_mm FROM printer_jobs WHERE slots_json IS NOT NULL",
+                crate::db::printer_link::BOUNDED_SLOTS_SQL))
             .map_err(|e| e.to_string())?;
-        for raw in slots
-            .query_map([], |r| r.get::<_, String>(0))
+        for valid in slots
+            .query_map([], |r| {
+                let ratio = crate::printer_link::slot_ratio(r.get(1)?, r.get(2)?);
+                Ok(r.get_ref(0)?
+                    .as_str()
+                    .ok()
+                    .and_then(|raw| crate::printer_link::decode_slots(raw.as_bytes(), ratio))
+                    .is_some())
+            })
             .map_err(|e| e.to_string())?
         {
-            crate::printer_link::decode_slots(&raw.map_err(|e| e.to_string())?)
-                .ok_or("Katalog-Datenbank enthaelt ungueltige Drucker-Faecher")?;
+            if !valid.map_err(|e| e.to_string())? {
+                return Err("Katalog-Datenbank enthaelt ungueltige Drucker-Faecher".into());
+            }
         }
         drop(slots);
         validate_print_info_rows(conn)?;

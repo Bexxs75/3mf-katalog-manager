@@ -351,6 +351,8 @@ fn printer_link_restore_rejects_invalid_slots() {
     for raw in [
         "{".to_owned(),
         r#"[{"grams":-1}]"#.to_owned(),
+        r#"[{"grams":1e308}]"#.to_owned(),
+        format!(r#"[{{"grams":1}}]{}"#, " ".repeat(128 * 1024)),
         serde_json::json!([{"grams":1,"color":"x".repeat(513)}]).to_string(),
         serde_json::json!(vec![serde_json::json!({"grams":1}); 17]).to_string(),
     ] {

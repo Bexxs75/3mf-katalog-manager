@@ -2250,6 +2250,8 @@ export interface Translations {
   modelPickerMoreHits: string;
   printerJobModelSearch: string;
   printerJobModelNoModel: string;
+  printerJobPreviewSingle: string;
+  printerJobsPreviewAll: string;
   printerJobConfirm: string;
   printerJobSkipSlot: string;
   printerJobIgnore: string;

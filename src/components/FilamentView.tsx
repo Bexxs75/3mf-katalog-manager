@@ -3,7 +3,7 @@ import { lockedKind } from '../lib/printTechnology';
 import { canEditMetadata, useCanEditMetadata } from '../lib/webSession';
 import { invalidateSpoolImage } from '../lib/spoolImages';
 import type { PrinterNavigation } from '../types';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../lib/transport';
 import { useLanguage, useT, useFormatCount } from '../i18n/LanguageContext';
 import { formatVolumeMl, formatWeightG } from '../i18n/format';
@@ -119,14 +119,22 @@ export function FilamentView({ printerLink, printers, onCatalogChanged, printerC
     return () => clearTimeout(timer);
   }, [highlightIds]);
 
-  const refresh = () => {
-    invoke<FilamentSpool[]>('list_filament_spools')
-      .then((result) => {
+  const stockRequest = useRef(0);
+  const [stockReady, setStockReady] = useState(false);
+  const refresh = useCallback(() => {
+    const current = ++stockRequest.current;
+    setStockReady(false);
+    Promise.all([invoke<FilamentSpool[]>('list_filament_spools'), printerLink.refresh()])
+      .then(([result]) => {
+        if (current !== stockRequest.current) return;
         setSpools(result);
+        setStockReady(true);
         setError(null);
       })
-      .catch((e) => setError(toAppError(e)));
-  };
+      .catch((e) => {
+        if (current === stockRequest.current) setError(toAppError(e));
+      });
+  }, [printerLink.refresh]);
 
   useEffect(refresh, []);
 
@@ -247,7 +255,7 @@ export function FilamentView({ printerLink, printers, onCatalogChanged, printerC
         })
         .catch((e) => setError(toAppError(e)));
     },
-    [fitsUnit, spools, web, t],
+    [fitsUnit, spools, web, t, refresh],
   );
 
   const unloadSpool = useCallback(
@@ -262,7 +270,7 @@ export function FilamentView({ printerLink, printers, onCatalogChanged, printerC
         })
         .catch((e) => setError(toAppError(e)));
     },
-    [spools],
+    [spools, refresh],
   );
 
   const changeUnloadedLocation = (location: string) => {
@@ -337,7 +345,7 @@ export function FilamentView({ printerLink, printers, onCatalogChanged, printerC
         )}
 
         {printerLink.enabled && !jobsOpen && (
-          <PrinterJobsBanner jobs={printerLink.jobs} onReview={() => setJobsOpen(true)} />
+          <PrinterJobsBanner jobs={printerLink.jobs} onReview={() => { refresh(); setJobsOpen(true); }} />
         )}
 
         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5">
@@ -561,7 +569,8 @@ export function FilamentView({ printerLink, printers, onCatalogChanged, printerC
 
       <PrinterJobsDialog
         open={jobsOpen && printerLink.jobs.length > 0}
-        jobs={printerLink.jobs}
+        stockError={error}
+        jobs={stockReady && !printerLink.refreshing && !printerLink.error && !printerLink.unavailable ? printerLink.jobs : []}
         spools={filamentSpools}
         models={models}
         link={printerLink}

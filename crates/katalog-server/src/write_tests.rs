@@ -1210,9 +1210,14 @@ async fn manager_http_auth_csrf_and_nonimage_body_limits_cover_every_write() {
             );
         }
         if !crate::write::image_command(cmd) {
+            let limit = if *cmd == "confirm_printer_jobs" {
+                crate::write::body_limit(cmd)
+            } else {
+                16 * 1024
+            };
             let request = f.request(
                 cmd,
-                Body::from(" ".repeat(16 * 1024 + 1)),
+                Body::from(" ".repeat(limit + 1)),
                 Some(&f.session),
                 Some("http://localhost:8080"),
                 true,

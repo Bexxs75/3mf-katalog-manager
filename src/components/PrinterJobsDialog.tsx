@@ -17,6 +17,7 @@ import { PrintFailureReasonField } from './PrintFailureReasonField';
 interface Props {
   open: boolean;
   jobs: PrinterJob[];
+  stockError?: AppError | null;
   spools: FilamentSpool[];
   models: ModelOption[];
   link: PrinterLinkState;
@@ -50,7 +51,7 @@ function Thumb({ job }: { job: PrinterJob }) {
 
 const stripExt = (name: string) => name.replace(/\.(b?gcode)$/i, '');
 
-export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link, onClose, onBooked }: Props) {
+export function PrinterJobsDialog({ open, jobs, stockError, spools: allSpools, models, link, onClose, onBooked }: Props) {
   const t = useT();
   const formatCount = useFormatCount();
   // Only filament can be deducted: resin bottles are neither suggestion
@@ -89,25 +90,33 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
     return { ids, decisions, open };
   }, [jobs, spoolById, choices, open]);
 
+  // Only the first batch row starts with the same stock as a standalone booking.
+  const [single, setSingle] = useState<{ selection: typeof selection; id: string }>();
+  const focused = single?.selection === selection ? single : undefined;
+  const request = useMemo(() => ({
+    ...selection,
+    decisions: focused ? selection.decisions.filter(d => d.jobId === focused.id) : selection.decisions,
+  }), [selection, focused]);
+
   const generation = useRef(0);
-  const [preview, setPreview] = useState<{ selection: typeof selection; plans: Map<string, JobPreview[]> }>();
+  const [preview, setPreview] = useState<{ selection: typeof request; plans: Map<string, JobPreview[]> }>();
   useEffect(() => {
     const current = ++generation.current;
-    if (!selection.open || !selection.decisions.length) return;
+    if (!request.open || !request.decisions.length) return;
     setActionError(null);
-    previewPrinterBatch(selection.decisions).then((batch) => {
+    previewPrinterBatch(request.decisions).then((batch) => {
       if (generation.current !== current) return;
-      if (batch.length !== selection.decisions.length ||
-          selection.decisions.some(({ jobId }, i) => batch[i]?.length !== selection.ids.get(jobId)?.length)) return;
-      const plans = new Map(selection.decisions.map(({ jobId }, i) => [jobId, batch[i]]));
-      setPreview({ selection, plans });
+      if (batch.length !== request.decisions.length ||
+          request.decisions.some(({ jobId }, i) => batch[i]?.length !== request.ids.get(jobId)?.length)) return;
+      const plans = new Map(request.decisions.map(({ jobId }, i) => [jobId, batch[i]]));
+      setPreview({ selection: request, plans });
     }).catch((e) => {
       if (generation.current === current) setActionError(toAppError(e));
     });
     return () => { generation.current++; };
-  }, [selection]);
+  }, [request]);
 
-  const plans = preview?.selection === selection ? preview.plans : undefined;
+  const plans = preview?.selection === request ? preview.plans : undefined;
   const rows = Object.fromEntries(jobs.map((job) => {
     const lines = selection.ids.get(job.id)!.map((spoolId, i) => ({
       spoolId, grams: job.slots?.[i]?.grams ?? null, materialMismatch: false,
@@ -150,9 +159,9 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
   /** Whether a reason is waiting; checked first so a decision without one stays a single, immediate call. */
   const hasReason = (jobId: string) => !!rows[jobId]?.reason && jobs.find((j) => j.id === jobId)?.outcome === 'partial';
 
-  const confirmJobs = (ids: string[]) => {
-    if (!plans) return;
-    const decisions = selection.decisions.filter((d) => ids.includes(d.jobId))
+  const confirmJobs = (jobId?: string) => {
+    if (!plans || pending.size || (jobId && request.decisions[0]?.jobId !== jobId)) return;
+    const decisions = (jobId ? request.decisions.slice(0, 1) : request.decisions)
       .map((d) => ({ ...d, fileId: rows[d.jobId].fileId }));
     if (decisions.length === 0) return;
     const confirmIds = decisions.map((d) => d.jobId);
@@ -184,7 +193,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
 
   const selected = (row: typeof rows[string]) => row.lines.filter((line) => line.spoolId);
   const bookable = selection.decisions;
-  const chosen = plans ? bookable.flatMap(({ jobId }) => selected(rows[jobId])) : [];
+  const chosen = plans && !focused ? bookable.flatMap(({ jobId }) => selected(rows[jobId])) : [];
   const total = chosen.reduce((s, line) => s + (line.grams ?? 0), 0);
   const restBySpool = new Map<string, number>();
   for (const r of chosen) {
@@ -195,7 +204,8 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
     }
   }
   const restText = [...restBySpool.values()].map((g) => formatStockG(Math.round(g * 10) / 10, language)).join(', ');
-  const allConfirmDisabled = !plans || bookable.length === 0 || bookable.some(({ jobId }) => pending.has(jobId));
+  const allConfirmDisabled = !plans || bookable.length === 0 || pending.size > 0;
+  const refreshError = stockError ?? link.error;
   const multiplePrinters = new Set(jobs.map((j) => j.printerId)).size > 1;
 
   return (
@@ -217,6 +227,10 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
         </div>
 
         <div className="flex-1 overflow-y-auto">
+          {!jobs.length && <div role="status" className="px-[18px] py-3 text-body">
+            {refreshError ? <ErrorText error={refreshError} />
+              : link.unavailable ? t('pmWebUnavailableBody') : t('loadingPreview')}
+          </div>}
           {jobs.map((job, i) => {
             const row = rows[job.id];
             if (!row) return null;
@@ -225,6 +239,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
             const isSuggestedModel = !!model && job.modelMatch?.fileId === model.id;
             const showHeader = i === 0 || jobs[i - 1].printerId !== job.printerId;
             const busy = pending.has(job.id);
+            const needsPreview = active.length > 0 && (request.decisions[0]?.jobId !== job.id || (!plans && !!actionError));
             const chip =
               job.outcome === 'completed'
                 ? <span className="tabular-nums text-caption font-semibold px-1.5 py-0.5 rounded bg-[var(--good-soft)] text-[var(--good)]">{t('printerJobCompleted')}</span>
@@ -341,11 +356,11 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
                   <div className="flex flex-col gap-1.5">
                     <button
                       type="button"
-                      disabled={!plans || !active.length || active.some((line) => line.grams === null) || busy}
-                      onClick={() => confirmJobs([job.id])}
+                      disabled={pending.size > 0 || (!needsPreview && (!plans || !active.length || active.some((line) => line.grams === null)))}
+                      onClick={() => needsPreview ? setSingle({ selection, id: job.id }) : confirmJobs(job.id)}
                       className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-7 px-2 rounded-md border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer disabled:opacity-50"
                     >
-                      {t('printerJobConfirm')}
+                      {needsPreview ? t('printerJobPreviewSingle') : t('printerJobConfirm')}
                     </button>
                     <button
                       type="button"
@@ -364,7 +379,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-[18px] py-3 bg-[var(--panel-2)] rounded-b-[10px]">
           <span className="text-body text-[var(--ink-2)]">
-            {!plans && bookable.length ? '–' : t('printerJobsTotal')
+            {focused ? null : !plans && bookable.length ? '–' : t('printerJobsTotal')
               .replace('{grams}', () => formatStockG(Math.round(total * 10) / 10, language))
               .replace('{rest}', () => restText || '–')}
             {failed > 0 && <span className="block text-[var(--crit)]">{formatCount(t('printerJobsConfirmFailed'), failed)}</span>}
@@ -381,11 +396,11 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
             </button>
             <button
               type="button"
-              disabled={allConfirmDisabled}
-              onClick={() => confirmJobs(bookable.map((d) => d.jobId))}
+              disabled={!focused && allConfirmDisabled}
+              onClick={() => focused ? setSingle(undefined) : confirmJobs()}
               className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-md border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-bold cursor-pointer disabled:opacity-50"
             >
-              {t('printerJobsConfirmAll').replace('{count}', () => String(bookable.length))}
+              {focused ? t('printerJobsPreviewAll') : t('printerJobsConfirmAll').replace('{count}', () => String(bookable.length))}
             </button>
           </div>
         </div>

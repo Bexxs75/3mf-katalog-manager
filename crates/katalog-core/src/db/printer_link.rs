@@ -398,23 +398,48 @@ fn insert_job(
     Ok(changed == 1)
 }
 
+// Check the byte count before SQLite materializes the column for the result or sort.
+// An empty string follows the invalid-row path, while NULL remains a legacy job.
+pub(crate) const BOUNDED_SLOTS_SQL: &str =
+    "CASE WHEN octet_length(slots_json) > 128 * 1024 THEN '' ELSE slots_json END";
+
 const JOB_COLUMNS: &str = "id, printer_id, remote_id, file_name, outcome, raw_status, ended_at, print_duration_s,
     used_mm, slicer_total_mm, slicer_weight_g, material, thumbnail_path, state, failure_reason, failure_note,
-    auto_closed, slots_json";
+    auto_closed";
 
 fn job_from_row(r: &Row) -> rusqlite::Result<PrinterJobRecord> {
     let id = r.get(0)?;
     let outcome: String = r.get(4)?;
-    let slicer_total_mm: Option<f64> = r.get(9)?;
-    let mut slots = match r.get::<_, Option<String>>(17) {
-        Ok(None) => Vec::new(),
-        value => value.ok().flatten().as_deref().and_then(crate::printer_link::decode_slots).unwrap_or_else(|| {
-            log::warn!(target: "drucker", "Invalid slots_json for print {id}, using total consumption");
-            Vec::new()
-        }),
+    let mut slicer_total_mm: Option<f64> = r.get(9)?;
+    let used_mm = r.get(8)?;
+    let mut slicer_weight_g: Option<f64> = r.get(10)?;
+    let ratio = crate::printer_link::slot_ratio(used_mm, slicer_total_mm);
+    // Borrow SQLite's bytes so oversized values are rejected before any copy.
+    let mut slots = match r.get_ref(17)? {
+        rusqlite::types::ValueRef::Null => Vec::new(),
+        value => value.as_str().ok()
+            .and_then(|raw| crate::printer_link::decode_slots(raw.as_bytes(), ratio))
+            .unwrap_or_else(|| {
+                log::warn!(target: "drucker", "Invalid slots_json for print {id}, using total consumption");
+                if slicer_weight_g.is_some_and(|g| !super::printers::round_tenth(g * ratio).is_finite()) {
+                    slicer_weight_g = None;
+                }
+                Vec::new()
+            }),
     };
     // Older rows can still carry full planned weights for an unscalable partial print.
     if outcome == "partial" && !slicer_total_mm.is_some_and(|t| t > 0.0) {
+        slots.clear();
+    } else if slots
+        .iter()
+        .any(|s| s.grams > 0.0 && super::printers::round_tenth(s.grams * ratio) == 0.0)
+    {
+        // A positive fraction is not an unused slot. Round once via the total path.
+        if !slicer_total_mm.is_some_and(|t| t > 0.0) {
+            // A completed print without a planned length uses the full slot sum.
+            slicer_total_mm = Some(used_mm);
+        }
+        slicer_weight_g = Some(slots.iter().map(|s| s.grams).sum());
         slots.clear();
     }
     Ok(PrinterJobRecord {
@@ -426,9 +451,9 @@ fn job_from_row(r: &Row) -> rusqlite::Result<PrinterJobRecord> {
         raw_status: r.get(5)?,
         ended_at: r.get(6)?,
         print_duration_s: r.get(7)?,
-        used_mm: r.get(8)?,
+        used_mm,
         slicer_total_mm,
-        slicer_weight_g: r.get(10)?,
+        slicer_weight_g,
         material: r.get(11)?,
         thumbnail_path: r.get(12)?,
         state: r.get(13)?,
@@ -441,7 +466,7 @@ fn job_from_row(r: &Row) -> rusqlite::Result<PrinterJobRecord> {
 
 pub fn list_open_jobs(conn: &Connection) -> Result<Vec<PrinterJobRecord>, DbError> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {JOB_COLUMNS} FROM printer_jobs WHERE state = 'open' ORDER BY printer_id, ended_at"
+        "SELECT {JOB_COLUMNS}, {BOUNDED_SLOTS_SQL} FROM printer_jobs WHERE state = 'open' ORDER BY printer_id, ended_at"
     ))?;
     let rows = stmt
         .query_map([], job_from_row)?
@@ -452,7 +477,7 @@ pub fn list_open_jobs(conn: &Connection) -> Result<Vec<PrinterJobRecord>, DbErro
 pub fn get_job(conn: &Connection, job_id: i64) -> Result<Option<PrinterJobRecord>, DbError> {
     Ok(conn
         .query_row(
-            &format!("SELECT {JOB_COLUMNS} FROM printer_jobs WHERE id = ?1"),
+            &format!("SELECT {JOB_COLUMNS}, {BOUNDED_SLOTS_SQL} FROM printer_jobs WHERE id = ?1"),
             params![job_id],
             job_from_row,
         )

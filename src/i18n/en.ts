@@ -2212,6 +2212,8 @@ export const en: Translations = {
   modelPickerMoreHits: "Showing the first {shown} of {total} matches. Enter a name to narrow the results.",
   printerJobModelSearch: 'Search model …',
   printerJobModelNoModel: 'No model',
+  printerJobPreviewSingle: 'Preview job',
+  printerJobsPreviewAll: 'Show all',
   printerJobConfirm: 'Confirm',
   printerJobSkipSlot: 'Skip slot',
   printerJobIgnore: 'Ignore',

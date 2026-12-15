@@ -33,7 +33,7 @@ function link(jobs: PrinterJob[]): PrinterLinkState {
       return j.slots ?? [{ grams: j.grams ?? 0, materialMismatch: j.materialMismatch, deductions: j.deductions, missingG: j.missingG }];
     }));
   return {
-    refreshKey: 0, enabled: true, connections: [], jobs, error: null, unavailable: false, refresh: vi.fn(), setEnabled: vi.fn(), testConnection: vi.fn(),
+    refreshKey: 0, refreshing: false, enabled: true, connections: [], jobs, error: null, unavailable: false, refresh: vi.fn(), setEnabled: vi.fn(), testConnection: vi.fn(),
     removeConnection: vi.fn(), clearApiKey: vi.fn(), includeOlderHistory: vi.fn(), syncNow: vi.fn(), ignoreJob: vi.fn().mockResolvedValue(undefined),
     confirmJobs: vi.fn().mockResolvedValue({ confirmed: 1, failed: 0 }),
     previewJob: vi.fn().mockResolvedValue({ grams: 0.9, materialMismatch: true }),
@@ -86,6 +86,33 @@ describe('PrinterJobsDialog', () => {
     expect(screen.getByText(/danach noch 0,0 g, 0,0 g/)).toBeInTheDocument();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Alle 2 bestätigen' })));
     expect(l.confirmJobs).toHaveBeenCalledWith(['1', '2'].map(jobId => ({ jobId, spoolId: '100', fileId: '7' })));
+  });
+
+  it('previews the later job alone before booking it first against shared stock', async () => {
+    const l = link([job({}), job({ id: '2' })]);
+    const alone = deferred<JobPreview[][]>();
+    const line = { grams: 400, materialMismatch: false };
+    vi.mocked(previewPrinterBatch).mockResolvedValueOnce([[line], [{ ...line, missingG: 187.6 }]])
+      .mockReturnValueOnce(alone.promise);
+    await renderDialog(l);
+    expect(screen.getByText(/es fehlen 187,6 g/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Einzelvorschau' }));
+    expect(previewPrinterBatch).toHaveBeenLastCalledWith([{ jobId: '2', spoolId: '100', fileId: null }]);
+    const confirm = screen.getByRole('button', { name: 'Bestätigen' });
+    expect(confirm).toBeDisabled();
+    await act(async () => alone.resolve([[line]]));
+    expect(screen.queryByText(/es fehlen/)).toBeNull();
+    await act(async () => fireEvent.click(confirm));
+    expect(l.confirmJobs).toHaveBeenCalledWith([{ jobId: '2', spoolId: '100', fileId: '7' }]);
+  });
+
+  it('still offers standalone booking when the batch request fails', async () => {
+    const l = link([job({}), job({ id: '2' })]);
+    vi.mocked(previewPrinterBatch).mockRejectedValueOnce(new Error('HTTP 413'));
+    await renderDialog(l);
+    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: 'Einzelvorschau' })[0]));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Bestätigen' })));
+    expect(l.confirmJobs).toHaveBeenCalledWith([{ jobId: '1', spoolId: '100', fileId: '7' }]);
   });
 
   it('keeps manual choices and discards older stock previews for identical selections', async () => {

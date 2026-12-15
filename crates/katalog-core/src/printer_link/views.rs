@@ -228,7 +228,13 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
             material: j.material,
             has_thumbnail: j.thumbnail_path.is_some(),
             suggested_spool_id: suggested.map(|s| s.to_string()),
-            grams: preview.as_ref().map(|p| p.grams),
+            grams: if slots.is_empty() {
+                preview.as_ref().map(|p| p.grams)
+            } else {
+                Some(crate::db::printers::round_tenth(
+                    slots.iter().map(|s| s.preview.grams).sum(),
+                ))
+            },
             material_mismatch: preview.as_ref().is_some_and(|p| p.material_mismatch),
             missing_g: preview.as_ref().map_or(0.0, |p| p.missing_g),
             deductions: preview.map(|p| p.deductions).unwrap_or_default(),
