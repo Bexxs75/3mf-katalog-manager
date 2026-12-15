@@ -148,3 +148,15 @@ describe('materialGrams', () => {
   });
   it('is empty without grams', () => { expect(materialGrams([row()])).toEqual([]); });
 });
+
+it('skips invalid stored times in ranges and aggregates', () => {
+  const valid = [row()];
+  const rows = [...valid, row({ endedAt: 1e18, rawStatus: 'error', grams: 42 })];
+  const now = valid[0].endedAt;
+  expect(byMonth(rows, now, 'UTC', null)).toEqual(byMonth(valid, now, 'UTC', null));
+  expect(byDays(rows, now, 'UTC')).toEqual(byDays(valid, now, 'UTC'));
+  for (const range of ['all', '30d', '12m'] as const) expect(inRange(rows, range, now, 'UTC')).toEqual(valid);
+  expect(totals(rows)).toEqual(totals(valid));
+  expect(reasonsBreakdown(rows)).toEqual(reasonsBreakdown(valid));
+  expect(materialGrams(rows)).toEqual(materialGrams(valid));
+});

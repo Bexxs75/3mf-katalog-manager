@@ -207,7 +207,10 @@ fn parse_job(j: &Value) -> Option<RemoteJob> {
     if status == "in_progress" {
         return None;
     }
-    let ended_at = j.get("end_time")?.as_f64()?;
+    // Unix seconds up to 2096 leave ample room for printer clock drift and
+    // keep both history timestamps and date formatting in a sensible range.
+    let timestamp = |v: &Value| v.as_f64().filter(|&t| t.is_finite() && t > 0.0 && t < 4e9);
+    let ended_at = timestamp(j.get("end_time")?)?;
     let job_id = j.get("job_id")?.as_str()?;
     // Printer time keeps the key stable when the measured clock offset changes.
     let remote_id = match j.get("start_time").and_then(Value::as_f64) {
@@ -884,6 +887,25 @@ mod parse_tests {
         ] {
             entry["start_time"] = invalid;
             assert_eq!(parse_job(&entry).unwrap().remote_id, "00003F");
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_end_time() {
+        let mut entry = fixture("history_completed.json")["result"]["jobs"][0].clone();
+        for invalid in [
+            serde_json::json!(1e18),
+            serde_json::json!(4e9),
+            serde_json::json!(0),
+            serde_json::json!(-0.5),
+            serde_json::json!("NaN"),
+            serde_json::json!(null),
+            serde_json::json!("1000"),
+            serde_json::json!(true),
+            serde_json::json!({}),
+        ] {
+            entry["end_time"] = invalid;
+            assert!(parse_job(&entry).is_none(), "end_time: {}", entry["end_time"]);
         }
     }
 

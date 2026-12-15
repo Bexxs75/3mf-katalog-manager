@@ -27,6 +27,7 @@ pub fn read_obj<R: Read>(reader: R, opts: &ReadOptions) -> Result<ObjData> {
     let mut line = Vec::new();
     let mut line_no = 0u64;
     let mut total = 0u64;
+    let mut indices = std::collections::HashMap::new();
     let mut names: Vec<String> = Vec::new();
     let mut face_mat: Vec<u32> = Vec::new(); // per triangle: 0 = none, k = names[k-1]
     let mut cur_mat = 0u32;
@@ -111,13 +112,10 @@ pub fn read_obj<R: Read>(reader: R, opts: &ReadOptions) -> Result<ObjData> {
             b"usemtl" => {
                 let rest: Vec<&[u8]> = toks.collect();
                 let name = String::from_utf8_lossy(&rest.join(&b' ')).into_owned();
-                cur_mat = match names.iter().position(|n| *n == name) {
-                    Some(k) => k as u32 + 1,
-                    None => {
-                        names.push(name);
-                        names.len() as u32
-                    }
-                };
+                cur_mat = *indices.entry(name).or_insert_with_key(|name| {
+                    names.push(name.clone());
+                    names.len() as u32
+                });
             }
             b"vt" | b"vn" | b"vp" | b"g" | b"o" | b"s" | b"mtllib" | b"l" | b"p" | b"usemap"
             | b"maplib" | b"lod" | b"bevel" | b"c_interp" | b"d_interp" | b"shadow_obj"
@@ -201,6 +199,18 @@ pub fn write_obj_file(path: impl AsRef<Path>, mesh: &Mesh) -> Result<()> {
 mod tests {
     use super::*;
     use crate::test_util::unit_cube;
+
+    #[test]
+    fn many_materials_keep_first_seen_indices() {
+        let mut src = String::from("v 0 0 0\nv 1 0 0\nv 0 1 0\n");
+        for i in 0..200_000 {
+            src.push_str(&format!("usemtl m{i}\n"));
+        }
+        src.push_str("f 1 2 3\nusemtl m0\nf 1 2 3\nusemtl m99999\nf 1 2 3\n");
+        let data = read_obj(src.as_bytes(), &ReadOptions::default()).unwrap();
+        assert_eq!(data.materials.len(), 200_000);
+        assert_eq!(data.mesh.tri_attr, [200_000, 1, 100_000]);
+    }
 
     #[test]
     fn roundtrip_with_attr() {

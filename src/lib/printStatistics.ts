@@ -4,6 +4,11 @@ import type { PrintStatRow } from '../types';
 
 /** Pure functions behind the statistics card. Times are Unix seconds; calendar days and months are those of `timeZone`. */
 
+// Older catalogs may contain unchecked Moonraker timestamps.
+export function validPrintTime(seconds: number): boolean {
+  return Number.isFinite(seconds) && seconds > 0 && seconds < 4e9;
+}
+
 export type StatRange = '30d' | '12m' | 'all';
 /** The three classes of the bars and key figures; every group but "succeeded" and "cancelled" counts as failed. */
 export type StatOutcome = 'succeeded' | 'cancelled' | 'failed';
@@ -71,6 +76,7 @@ function add(counts: Counts, row: PrintStatRow) {
 
 /** Rows inside the range; "30d" is today and the 29 days before it, "12m" this month and the 11 before it. */
 export function inRange(rows: PrintStatRow[], range: StatRange, now: number, timeZone?: string): PrintStatRow[] {
+  rows = rows.filter(r => validPrintTime(r.endedAt));
   if (range === 'all') return rows;
   if (range === '30d') {
     const today = dayNumber(now, timeZone);
@@ -96,6 +102,7 @@ const monthKey = (n: number) => `${Math.floor(n / 12)}-${String((n % 12) + 1).pa
  * future (a clock that ran ahead) count in the current month.
  */
 export function byMonth(rows: PrintStatRow[], now: number, timeZone: string | undefined, months: number | null): MonthBucket[] {
+  rows = rows.filter(r => validPrintTime(r.endedAt));
   const current = monthNumber(now, timeZone);
   const of = (r: PrintStatRow) => Math.min(current, monthNumber(r.endedAt, timeZone));
   const first = months !== null ? current - months + 1 : rows.reduce((m, r) => Math.min(m, of(r)), current);
@@ -121,6 +128,7 @@ export function byDays(rows: PrintStatRow[], now: number, timeZone: string | und
   const buckets: DayBucket[] = [];
   for (let i = count - 1; i >= 0; i--) buckets.push({ startDay: today - (i + 1) * step + 1, endDay: today - i * step, ...emptyCounts() });
   for (const row of rows) {
+    if (!validPrintTime(row.endedAt)) continue;
     const age = today - dayNumber(row.endedAt, timeZone);
     if (age < 0 || age >= count * step) continue;
     add(buckets[count - 1 - Math.floor(age / step)], row);
@@ -141,6 +149,7 @@ export interface Totals extends Counts {
 export function totals(rows: PrintStatRow[]): Totals {
   const out: Totals = { ...emptyCounts(), successRate: null, printSeconds: 0, grams: 0, withoutGrams: 0 };
   for (const row of rows) {
+    if (!validPrintTime(row.endedAt)) continue;
     add(out, row);
     out.printSeconds += row.printDurationS;
     if (row.grams != null && row.state === 'confirmed') out.grams += row.grams; else out.withoutGrams += 1;
@@ -165,7 +174,7 @@ export interface ReasonsBreakdown {
 
 /** Why prints that did not succeed ended: what the printer said, and what the user added. */
 export function reasonsBreakdown(rows: PrintStatRow[]): ReasonsBreakdown {
-  const bad = rows.filter(r => outcomeOf(r) !== 'succeeded');
+  const bad = rows.filter(r => validPrintTime(r.endedAt) && outcomeOf(r) !== 'succeeded');
   const status = new Map<PrintStatusGroup, number>();
   const reason = new Map<string | null, number>();
   for (const row of bad) {
@@ -199,7 +208,7 @@ export interface MaterialGrams {
 export function materialGrams(rows: PrintStatRow[]): MaterialGrams[] {
   const sums = new Map<string | null, number>();
   for (const row of rows) {
-    if (row.grams == null || row.state !== 'confirmed') continue;
+    if (!validPrintTime(row.endedAt) || row.grams == null || row.state !== 'confirmed') continue;
     const material = row.material?.trim() || null;
     sums.set(material, (sums.get(material) ?? 0) + row.grams);
   }

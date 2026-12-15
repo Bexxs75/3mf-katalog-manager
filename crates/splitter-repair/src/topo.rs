@@ -159,17 +159,19 @@ pub fn adjacency(m: &Mesh) -> Adjacency {
             }
         }
         for (a, b, hs) in nm_runs {
-            let mut groups: Vec<(u32, Vec<u32>)> = Vec::new();
+            // Keep first-seen sheet order: it determines the reference angle.
+            let mut indices = HashMap::new();
+            let mut groups: Vec<Vec<u32>> = Vec::new();
             for &h in &hs {
-                let r = dsu.find(h / 3);
-                match groups.iter_mut().find(|g| g.0 == r) {
-                    Some(g) => g.1.push(h),
-                    None => groups.push((r, vec![h])),
-                }
+                let index = *indices.entry(dsu.find(h / 3)).or_insert_with(|| {
+                    groups.push(Vec::new());
+                    groups.len() - 1
+                });
+                groups[index].push(h);
             }
             let mut rest = Vec::new();
             let mut pairs = Vec::new();
-            for (_, g) in &groups {
+            for g in &groups {
                 let (p, r) = pair_fan(m, a, b, g);
                 pairs.extend(p);
                 rest.extend(r);
@@ -222,21 +224,25 @@ fn pair_fan(m: &Mesh, a: u32, b: u32, hs: &[u32]) -> (Vec<(u32, u32)>, Vec<u32>)
     // inner side lies in direction −s.
     // First face on the inner side that runs the opposite way (a consistent partner);
     // if there is none, simply the next face on the inner side.
-    let choice: Vec<usize> = (0..n)
-        .map(|i| {
-            let step = |k: usize| {
-                if fan[i].1 > 0 {
-                    (i + n - k) % n
-                } else {
-                    (i + k) % n
-                }
-            };
-            (1..n)
-                .map(step)
-                .find(|&j| fan[j].1 != fan[i].1)
-                .unwrap_or(step(1))
-        })
-        .collect();
+    // Seed both sweeps across the wrap-around. If the opposite direction
+    // is absent, use the immediate neighbour in the same rotation direction.
+    let mut choice = vec![0; n];
+    let mut previous_negative = fan.iter().rposition(|f| f.1 < 0);
+    for i in 0..n {
+        if fan[i].1 < 0 {
+            previous_negative = Some(i);
+        } else {
+            choice[i] = previous_negative.unwrap_or((i + n - 1) % n);
+        }
+    }
+    let mut next_positive = fan.iter().position(|f| f.1 > 0);
+    for i in (0..n).rev() {
+        if fan[i].1 > 0 {
+            next_positive = Some(i);
+        } else {
+            choice[i] = next_positive.unwrap_or((i + 1) % n);
+        }
+    }
     let mut used = vec![false; n];
     let mut pairs = Vec::new();
     for i in 0..n {
@@ -466,6 +472,10 @@ pub fn boundary_loops(m: &Mesh, opp: &[u32]) -> Vec<Loop> {
             bnd.push(h);
         }
     }
+    // Pop in original order. Each half-edge is examined at most once.
+    for list in out_he.values_mut() {
+        list.reverse();
+    }
     let mut used = vec![false; opp.len()];
     let mut loops = Vec::new();
     for &start in &bnd {
@@ -486,8 +496,8 @@ pub fn boundary_loops(m: &Mesh, opp: &[u32]) -> Vec<Loop> {
                 break;
             }
             let next = out_he
-                .get(&v)
-                .and_then(|list| list.iter().copied().find(|&x| !used[x as usize]));
+                .get_mut(&v)
+                .and_then(|list| std::iter::from_fn(|| list.pop()).find(|&x| !used[x as usize]));
             match next {
                 Some(nh) => h = nh,
                 None => break,
@@ -518,9 +528,13 @@ pub fn boundary_chains(m: &Mesh, opp: &[u32]) -> Vec<(Vec<u32>, bool)> {
     keys.sort_unstable();
     let mut used_edge: std::collections::HashSet<(u32, u32)> = std::collections::HashSet::new();
     let key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
+    // The outer and inner walks both consume the first remaining neighbour.
+    for list in adj.values_mut() {
+        list.reverse();
+    }
     let mut chains = Vec::new();
     for &s in &keys {
-        for &first in &adj[&s] {
+        while let Some(first) = adj.get_mut(&s).unwrap().pop() {
             if used_edge.contains(&key(s, first)) {
                 continue;
             }
@@ -530,10 +544,9 @@ pub fn boundary_chains(m: &Mesh, opp: &[u32]) -> Vec<(Vec<u32>, bool)> {
             let mut closed = true;
             while cur != s {
                 chain.push(cur);
-                let next = adj[&cur]
-                    .iter()
-                    .copied()
-                    .find(|&n| !used_edge.contains(&key(cur, n)));
+                let list = adj.get_mut(&cur).unwrap();
+                let next =
+                    std::iter::from_fn(|| list.pop()).find(|&n| !used_edge.contains(&key(cur, n)));
                 match next {
                     Some(n) => {
                         used_edge.insert(key(cur, n));
@@ -549,4 +562,151 @@ pub fn boundary_chains(m: &Mesh, opp: &[u32]) -> Vec<(Vec<u32>, bool)> {
         }
     }
     chains
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boundary_walks_match_first_unused_scan() {
+        // Triangles share vertices but no edges. Rotate their starts so that
+        // directed walks and walks starting at the smallest vertex can differ.
+        let mesh = Mesh::new(
+            vec![[0.; 3]; 129],
+            (0..64)
+                .map(|i| {
+                    let mut t = [2 * i, 128, 2 * i + 1];
+                    t.rotate_left(i as usize % 3);
+                    t
+                })
+                .collect(),
+        );
+        let opp = vec![NONE; mesh.triangles.len() * 3];
+        let reference = |directed: bool| {
+            let mut edges: Vec<_> = (0..opp.len() as u32)
+                .map(|h| (he_from(&mesh, h), he_to(&mesh, h)))
+                .collect();
+            let mut walks = Vec::new();
+            while !edges.is_empty() {
+                let start = if directed {
+                    edges[0].0
+                } else {
+                    edges.iter().map(|&(a, b)| a.min(b)).min().unwrap()
+                };
+                let mut walk = Vec::new();
+                let mut v = start;
+                loop {
+                    walk.push(v);
+                    let i = edges
+                        .iter()
+                        .position(|&(a, b)| a == v || (!directed && b == v))
+                        .unwrap();
+                    let (a, b) = edges.remove(i);
+                    v = if a == v { b } else { a };
+                    if v == start {
+                        break;
+                    }
+                }
+                walks.push((walk, true));
+            }
+            walks
+        };
+        let directed = reference(true);
+        assert_eq!(
+            boundary_loops(&mesh, &opp)
+                .into_iter()
+                .map(|l| (l.verts, l.closed))
+                .collect::<Vec<_>>(),
+            directed
+        );
+        assert_eq!(
+            mesh.topology()
+                .boundary_loops()
+                .into_iter()
+                .map(|l| (l.vertices, l.closed))
+                .collect::<Vec<_>>(),
+            directed
+        );
+        assert_eq!(boundary_chains(&mesh, &opp), reference(false));
+    }
+
+    #[test]
+    fn many_boundaries_through_one_vertex() {
+        let n = 50_000;
+        let hub = 2 * n;
+        let mesh = Mesh::new(
+            vec![[0.; 3]; hub as usize + 1],
+            (0..n).map(|i| [2 * i, hub, 2 * i + 1]).collect(),
+        );
+        let opp = vec![NONE; mesh.triangles.len() * 3];
+        let loops = boundary_loops(&mesh, &opp);
+        let chains = boundary_chains(&mesh, &opp);
+        assert_eq!(loops.len(), n as usize);
+        assert_eq!(chains.len(), n as usize);
+        for (i, (l, (chain, closed))) in (0..n).zip(loops.into_iter().zip(chains)) {
+            assert_eq!(l.verts, [2 * i, hub, 2 * i + 1]);
+            assert_eq!(l.tris, [i; 3]);
+            assert_eq!(chain, l.verts);
+            assert!(l.closed && closed);
+        }
+    }
+
+    // Coincident radial directions put the fan in half-edge order (angle ties).
+    fn fan_mesh(signs: &[bool]) -> Mesh {
+        let mut positions = vec![[0., 0., 0.], [1., 0., 0.]];
+        positions.resize(signs.len() + 2, [0., 1., 0.]);
+        Mesh::new(
+            positions,
+            signs
+                .iter()
+                .zip(2..)
+                .map(|(&forward, v)| if forward { [0, 1, v] } else { [1, 0, v] })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn fan_matches_circular_scan() {
+        let n = 8;
+        for mask in 0..1 << n {
+            let signs: Vec<_> = (0..n).map(|i| mask & (1 << i) != 0).collect();
+            let hs: Vec<_> = (0..n as u32).map(|i| 3 * i).collect();
+            let choice = |i: usize| {
+                let step = |k| {
+                    if signs[i] {
+                        (i + n - k) % n
+                    } else {
+                        (i + k) % n
+                    }
+                };
+                (1..n)
+                    .map(step)
+                    .find(|&j| signs[i] != signs[j])
+                    .unwrap_or(step(1))
+            };
+            let mut pairs = Vec::new();
+            let mut rest = Vec::new();
+            for i in 0..n {
+                let j = choice(i);
+                if choice(j) != i {
+                    rest.push(hs[i]);
+                } else if i < j {
+                    pairs.push((hs[i], hs[j]));
+                }
+            }
+            assert_eq!(pair_fan(&fan_mesh(&signs), 0, 1, &hs), (pairs, rest));
+        }
+    }
+
+    #[test]
+    fn many_sheets_in_one_fan() {
+        let n = 50_000;
+        let mesh = fan_mesh(&vec![true; n]);
+        let adj = adjacency(&mesh);
+        assert_eq!(adj.nonmanifold, [(0, 1, n as u32)]);
+        for i in 0..n {
+            assert_eq!(adj.opp[3 * i], (3 * (i ^ 1)) as u32);
+        }
+    }
 }
