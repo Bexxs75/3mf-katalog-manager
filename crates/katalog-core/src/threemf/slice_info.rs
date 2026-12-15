@@ -5,6 +5,12 @@ use quick_xml::XmlVersion;
 use serde::{Deserialize, Serialize};
 use zip::ZipArchive;
 
+use super::print_info::MAX_PLATES;
+
+// Four times a 16-slot AMS setup, while bounding the number of records
+// decoded on every catalog listing even for a project with MAX_PLATES plates.
+const MAX_FILAMENTS_PER_PLATE: usize = 64;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SliceInfo {
     pub total_weight_g: f64,
@@ -219,7 +225,7 @@ fn scan_slice_info<R: Read + Seek>(
         }
         match event {
             Ok(Event::Start(e)) if local_name(e.name().as_ref()) == "plate" => {
-                in_plate = true;
+                in_plate = plates.len() < MAX_PLATES;
                 index_stated = false;
                 plate_counter += 1;
                 current_index = None;
@@ -277,6 +283,9 @@ fn scan_slice_info<R: Read + Seek>(
                             }
                             _ => {}
                         }
+                    }
+                    "filament" if current_filaments.len() >= MAX_FILAMENTS_PER_PLATE => {
+                        ids_complete = false;
                     }
                     "filament" => {
                         match get_attr(&e, "id").and_then(|v| v.trim().parse().ok()) {
@@ -433,6 +442,26 @@ mod tests {
             parse_slice_info(&mut archive).0.is_none(),
             "ein ueberlanger Config-Eintrag darf nicht komplett eingelesen werden"
         );
+    }
+
+    #[test]
+    fn bounds_slice_rows_and_keeps_reading_after_excess_filaments() {
+        let xml = format!(
+            "<config><plate>{}</plate>{}</config>",
+            r#"<filament id="1" used_g="1"/>"#.repeat(50_000),
+            "<plate><filament used_g='2'/></plate>".repeat(10_000)
+        );
+        let mut archive = build_zip(&[("Metadata/slice_info.config", &xml)]);
+        let (result, _) = read_slice_info_detailed(&mut archive);
+        assert_eq!(result.state, SliceState::Sliced);
+        let info = result.info.unwrap();
+        assert_eq!(info.plates.len(), MAX_PLATES);
+        assert_eq!(info.plates[0].filaments.len(), 64);
+        assert_eq!(info.total_weight_g, 64.0 + (MAX_PLATES - 1) as f64 * 2.0);
+        assert_eq!(result.plate_extras.len(), MAX_PLATES);
+        assert_eq!(result.plate_extras[0].used_filament_ids.len(), 64);
+        assert!(!result.plate_extras[0].filament_ids_complete);
+        assert!(serde_json::to_vec(&info).unwrap().len() < 160 * 1024);
     }
 
     #[test]

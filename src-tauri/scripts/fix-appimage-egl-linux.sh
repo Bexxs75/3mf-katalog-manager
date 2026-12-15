@@ -29,6 +29,17 @@
 
 set -euo pipefail
 
+# Pinned tagged x86_64 release (not `continuous`); the checksum is the SHA-256 of the file from
+# https://github.com/AppImage/appimagetool/releases/tag/1.9.1, checked 2026-12-15.
+APPIMAGETOOL_VERSION="1.9.1"
+APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+: "${APPIMAGETOOL_SHA256:?SHA-256 nicht gesetzt}"
+: "${APPIMAGETOOL_VERSION:?Version nicht gesetzt}"
+if [[ "$APPIMAGETOOL_VERSION" == continuous ]]; then
+    echo "Fehler: Festes appimagetool-Release erforderlich." >&2
+    exit 1
+fi
+
 APPIMAGE_PATH="${1:?Usage: $0 <pfad-zum-AppImage>}"
 
 if [ ! -f "$APPIMAGE_PATH" ]; then
@@ -92,7 +103,8 @@ fi
 # Download appimagetool itself as an AppImage and run it without FUSE (GitHub
 # Actions runners have no FUSE for AppImages; --appimage-extract-and-run works
 # around that reliably).
-wget -q "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -O appimagetool.AppImage
+wget -q "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage" -O appimagetool.AppImage
+printf '%s  appimagetool.AppImage\n' "$APPIMAGETOOL_SHA256" | sha256sum -c -
 chmod +x appimagetool.AppImage
 
 rm -f "$APPIMAGE_ABS"

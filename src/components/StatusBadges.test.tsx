@@ -41,3 +41,7 @@ it('omits optional badges when absent', () => {
   expect(screen.queryByText('In Warteschlange')).toBeNull();
   expect(screen.getAllByRole('listitem')).toHaveLength(1);
 });
+it('omits a printer badge with an invalid stored time', () => {
+  show({ lastPrinter: { printerName: 'Printer A', endedAt: 1e18 } });
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+});

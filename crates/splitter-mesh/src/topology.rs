@@ -280,14 +280,17 @@ impl Topology {
         by_from.sort_unstable();
         by_to.sort_unstable();
         let mut used: Vec<bool> = vec![false; self.triangles.len() * 3];
-        let find = |list: &[(u32, u32)], v: u32, used: &[bool]| -> Option<u32> {
-            let start = list.partition_point(|&(f, _)| f < v);
-            list[start..]
-                .iter()
-                .take_while(|&&(f, _)| f == v)
-                .map(|&(_, h)| h)
-                .find(|&h| !used[h as usize])
-        };
+        // A selected half-edge is consumed immediately. Keep separate cursors
+        // for each direction, skipping edges already walked from the other end.
+        fn cursors(
+            list: &[(u32, u32)],
+        ) -> std::collections::HashMap<u32, std::slice::Iter<'_, (u32, u32)>> {
+            list.chunk_by(|a, b| a.0 == b.0)
+                .map(|run| (run[0].0, run.iter()))
+                .collect()
+        }
+        let mut outgoing = cursors(&by_from);
+        let mut incoming = cursors(&by_to);
         let mut order: Vec<u32> = by_from.iter().map(|&(_, h)| h).collect();
         order.sort_unstable();
         let mut loops = Vec::new();
@@ -311,9 +314,10 @@ impl Topology {
                     break true;
                 }
                 at = next_v;
-                if let Some(n) = find(&by_from, at, &used) {
+                let unused = |&(_, h): &(u32, u32)| (!used[h as usize]).then_some(h);
+                if let Some(n) = outgoing.get_mut(&at).and_then(|it| it.find_map(unused)) {
                     cur = n;
-                } else if let Some(n) = find(&by_to, at, &used) {
+                } else if let Some(n) = incoming.get_mut(&at).and_then(|it| it.find_map(unused)) {
                     consistent = false; // walk against the half-edge direction
                     cur = n;
                 } else {
@@ -427,6 +431,23 @@ impl UnionFind {
 mod tests {
     use super::*;
     use crate::test_util::unit_cube;
+
+    #[test]
+    fn many_boundaries_through_one_vertex() {
+        let n = 50_000;
+        let hub = 2 * n;
+        let mesh = Mesh::new(
+            vec![[0.; 3]; hub as usize + 1],
+            (0..n).map(|i| [2 * i, hub, 2 * i + 1]).collect(),
+        );
+        let loops = Topology::build(&mesh).boundary_loops();
+        assert_eq!(loops.len(), n as usize);
+        for (i, l) in (0..n).zip(loops) {
+            assert_eq!(l.vertices, [2 * i, hub, 2 * i + 1]);
+            assert_eq!(l.half_edges, [3 * i, 3 * i + 1, 3 * i + 2]);
+            assert!(l.closed && l.consistent);
+        }
+    }
 
     #[test]
     fn cube_topology() {

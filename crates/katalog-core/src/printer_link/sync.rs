@@ -844,7 +844,7 @@ mod tests {
             }
             let base = page.fetch_add(1, Ordering::SeqCst) * 50;
             let jobs: Vec<_> = (0..50).map(|i| serde_json::json!({
-                "job_id": format!("{}", base + i), "end_time": 1e12 + (base + i) as f64,
+                "job_id": format!("{}", base + i), "end_time": 1.7e9 + (base + i) as f64,
                 "filament_used": 1.0, "filename": "界".repeat(600), "status": "界".repeat(600),
                 "metadata": {"filament_type": "界".repeat(600),
                     "thumbnails": [{"width": 1, "height": 1, "relative_path": "x".repeat(2048)}]}

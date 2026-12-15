@@ -56,6 +56,11 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- Moonraker imports skip jobs with invalid timestamps. Previously stored invalid end times no longer interrupt printer badges or print statistics.
+- The catalog keeps up to 1,024 plates and 64 filaments per plate from `slice_info.config` to limit the data loaded with each listing.
+- Linux packaging checks the appimagetool download against a pinned SHA-256 digest before running it. Packaging stops if the release or digest is missing.
+- The model splitter avoids repeated searches when importing OBJ files with many materials and processing meshes with many boundary edges at one vertex or many faces along one edge.
+
 - **Filament Manager (#171)** Changing a storage or home location keeps matching spools together even when the saved material or manufacturer has surrounding spaces. Dashboard and list show each spool’s location in collapsed and expanded groups, including the slot and home location for loaded spools.
 - The print status filter stays closer to its button in narrow catalog windows, and the folder toggle label truncates when toolbar space runs out.
 - Settings entries stay below the search field when scrolling the overview.
@@ -1163,6 +1168,11 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 - **3D-Vorschau zeigt jetzt Modelle bis 6 Mio. Dreiecke** (vorher 3 Mio.), zum Beispiel große Bambu-Studio-Projekte wie „Pocket Knights“ mit 3,4 Mio. Dreiecken. Die Desktop-App zeigt Modelle bis 10 Mio. Dreiecke vereinfacht und mit einem Hinweis; im Web endet die Vorschau bei 6 Mio. Darüber (bei STEP weiterhin 1,5 Mio.) erscheint wie bisher der Hinweis „zu groß für die 3D-Ansicht“; Katalog, Import und Slicer sind davon nicht betroffen. (Forgejo #133)
 
 ### Behoben
+
+- Der Moonraker-Import überspringt Druckaufträge mit ungültigen Zeitangaben. Bereits gespeicherte ungültige Endzeiten stören die Druckeranzeige und die Druckstatistik nicht mehr.
+- Der Katalog übernimmt aus `slice_info.config` bis zu 1.024 Platten und 64 Filamente je Platte. Das begrenzt die Datenmenge beim Laden der Liste.
+- Beim Erstellen des Linux-Pakets wird der Download von appimagetool vor dem Start anhand einer fest hinterlegten SHA-256-Prüfsumme geprüft. Fehlt die Version oder die Prüfsumme, bricht der Vorgang ab.
+- Der Modell-Splitter vermeidet wiederholte Suchläufe bei OBJ-Dateien mit vielen Materialien und bei Netzen mit vielen Randkanten an einem Punkt oder vielen Flächen an einer Kante.
 
 - **Filament-Manager (#171)** Beim Ändern von Lagerort oder Stammplatz bleiben gleiche Spulen auch dann zusammen, wenn Material oder Hersteller mit Leerzeichen am Anfang oder Ende gespeichert sind. Dashboard und Liste zeigen in ein- und ausgeklappten Gruppen den Lagerort jeder Spule, bei eingelegten Spulen Fach und Stammplatz.
 - Der Druckstatusfilter bleibt in schmalen Katalogfenstern näher an seiner Schaltfläche. Bei Platzmangel wird die Beschriftung der Schaltfläche zum Auf- und Zuklappen aller Ordner mit Auslassungspunkten gekürzt.
