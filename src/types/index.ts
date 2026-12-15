@@ -639,7 +639,12 @@ export interface OlderHistoryResult {
   error: string | null;
 }
 
-export interface PrinterJob {
+interface SpoolPlan {
+  deductions?: { spoolId: string; grams: number }[];
+  missingG?: number;
+}
+
+export interface PrinterJob extends SpoolPlan {
   id: string;
   printerId: string;
   printerName: string;
@@ -664,7 +669,7 @@ export interface JobDecision {
   fileId: string | null;
 }
 
-export interface JobPreview {
+export interface JobPreview extends SpoolPlan {
   grams: number;
   materialMismatch: boolean;
 }

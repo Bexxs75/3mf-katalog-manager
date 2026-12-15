@@ -67,6 +67,23 @@ describe('PrinterJobsDialog', () => {
     expect(onBooked).toHaveBeenCalled();
   });
 
+  it('shows the split and updates the shortage when another spool is chosen', async () => {
+    const l = link([job({ deductions: [{ spoolId: '100', grams: 0.3 }, { spoolId: '102', grams: 0.6 }], missingG: 0 })]);
+    const preview = deferred<{ grams: number; materialMismatch: boolean; missingG: number }>();
+    l.previewJob = vi.fn().mockReturnValue(preview.promise);
+    renderDialog(l);
+    expect(screen.getByText('Verteilt auf 2 Rollen: 0,3 g + 0,6 g')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Spule/ }));
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'PETG · Petrol · 900,0 g' }));
+    expect(screen.queryByText(/Verteilt auf/)).toBeNull();
+    const confirm = screen.getByRole('button', { name: 'Bestätigen' });
+    expect(confirm).toBeDisabled();
+    await act(async () => preview.resolve({ grams: 902, materialMismatch: true, missingG: 2 }));
+    expect(screen.getByText('Rolle reicht nicht, es fehlen 2,0 g')).toBeInTheDocument();
+    await act(async () => fireEvent.click(confirm));
+    expect(l.confirmJobs).toHaveBeenCalledWith([{ jobId: '1', spoolId: '101', fileId: '7' }]);
+  });
+
   it('blocks confirming without a spool', () => {
     renderDialog(link([job({ suggestedSpoolId: null, grams: null })]));
     expect(screen.getByRole('button', { name: 'Bestätigen' })).toBeDisabled();

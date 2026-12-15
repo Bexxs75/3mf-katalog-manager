@@ -2235,6 +2235,8 @@ export interface Translations {
   printerJobPartial: string;
   printerJobPartialPercent: string;
   printerJobLoadedIn: string;
+  printerJobSplit: string;
+  printerJobShortage: string;
   printerJobChooseSpool: string;
   printerJobMaterialWarning: string;
   printerJobModelNone: string;

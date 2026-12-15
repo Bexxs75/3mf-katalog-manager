@@ -2197,6 +2197,8 @@ export const de: Translations = {
   printerJobPartial: 'ABGEBROCHEN',
   printerJobPartialPercent: 'ABGEBROCHEN · {percent} %',
   printerJobLoadedIn: 'eingelegt im {printer}',
+  printerJobSplit: 'Verteilt auf {n} Rollen: {parts}',
+  printerJobShortage: 'Rolle reicht nicht, es fehlen {grams}',
   printerJobChooseSpool: 'Spule wählen',
   printerJobMaterialWarning: 'Drucker meldet {job}, gewählt ist {spool}',
   printerJobModelNone: 'Kein passendes Modell gefunden',

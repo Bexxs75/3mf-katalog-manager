@@ -67,6 +67,8 @@ pub struct OpenPrinterJobDto {
     pub suggested_spool_id: Option<String>,
     pub grams: Option<f64>,
     pub material_mismatch: bool,
+    pub deductions: Vec<DeductionDto>,
+    pub missing_g: f64,
     pub model_match: Option<ModelMatchDto>,
 }
 
@@ -75,6 +77,8 @@ pub struct OpenPrinterJobDto {
 pub struct JobPreviewDto {
     pub grams: f64,
     pub material_mismatch: bool,
+    pub deductions: Vec<DeductionDto>,
+    pub missing_g: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -146,22 +150,9 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
             )
             .map_err(|e| e.to_string())?;
         let suggested = booking::suggest_spool(conn, j.printer_id).map_err(|e| e.to_string())?;
-        let spool = match suggested {
-            Some(sid) => booking::spool_info(conn, sid).map_err(|e| e.to_string())?,
-            None => None,
-        };
-        let grams = spool.as_ref().map(|s| {
-            booking::grams(
-                j.used_mm,
-                j.slicer_total_mm,
-                j.slicer_weight_g,
-                s.diameter_mm,
-                &s.material,
-            )
-        });
-        let material_mismatch = spool
-            .as_ref()
-            .is_some_and(|s| !booking::materials_match(j.material.as_deref(), &s.material));
+        let preview = suggested
+            .map(|sid| job_preview(conn, &j, sid))
+            .transpose()?;
         // A report the user confirmed names the model by the sliced file, no guessing from the name.
         let confirmed = crate::db::slicer_reports::confirmed_model_for_name(conn, &j.file_name)
             .map_err(|e| e.to_string())?;
@@ -195,8 +186,10 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
             material: j.material,
             has_thumbnail: j.thumbnail_path.is_some(),
             suggested_spool_id: suggested.map(|s| s.to_string()),
-            grams,
-            material_mismatch,
+            grams: preview.as_ref().map(|p| p.grams),
+            material_mismatch: preview.as_ref().is_some_and(|p| p.material_mismatch),
+            missing_g: preview.as_ref().map_or(0.0, |p| p.missing_g),
+            deductions: preview.map(|p| p.deductions).unwrap_or_default(),
             model_match,
         });
     }
@@ -213,17 +206,37 @@ pub fn preview_printer_job(
         .ok_or("Druck nicht gefunden")?;
     let spool_id = parse_id(spool_id, "Spulen")?;
     booking::ensure_filament(conn, spool_id).map_err(|e| e.to_string())?;
+    job_preview(conn, &job, spool_id)
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DeductionDto {
+    pub spool_id: String,
+    pub grams: f64,
+}
+
+fn job_preview(
+    conn: &Connection,
+    job: &store::PrinterJobRecord,
+    spool_id: i64,
+) -> Result<JobPreviewDto, String> {
     let spool = booking::spool_info(conn, spool_id)
         .map_err(|e| e.to_string())?
         .ok_or("Spule nicht gefunden")?;
+    let plan = booking::plan_booking(conn, job, spool_id, &spool).map_err(|e| e.to_string())?;
     Ok(JobPreviewDto {
-        grams: booking::grams(
-            job.used_mm,
-            job.slicer_total_mm,
-            job.slicer_weight_g,
-            spool.diameter_mm,
-            &spool.material,
-        ),
+        grams: plan.grams,
+        missing_g: plan.missing_g,
+        deductions: plan
+            .parts
+            .into_iter()
+            .filter(|part| part.grams > 0.0)
+            .map(|part| DeductionDto {
+                spool_id: part.spool_id.to_string(),
+                grams: part.grams,
+            })
+            .collect(),
         material_mismatch: !booking::materials_match(job.material.as_deref(), &spool.material),
     })
 }
@@ -408,12 +421,17 @@ mod tests {
         assert_eq!(value, serde_json::json!({"confirmed": 1, "failed": 2}));
         let value = serde_json::to_value(JobPreviewDto {
             grams: 1.5,
+            deductions: vec![DeductionDto {
+                spool_id: "2".into(),
+                grams: 1.0,
+            }],
+            missing_g: 0.5,
             material_mismatch: true,
         })
         .unwrap();
         assert_eq!(
             value,
-            serde_json::json!({"grams": 1.5, "materialMismatch": true})
+            serde_json::json!({"grams": 1.5, "materialMismatch": true, "deductions": [{"spoolId": "2", "grams": 1.0}], "missingG": 0.5})
         );
         let decision: JobDecisionDto =
             serde_json::from_str(r#"{"jobId":"1","spoolId":"2","fileId":null}"#).unwrap();

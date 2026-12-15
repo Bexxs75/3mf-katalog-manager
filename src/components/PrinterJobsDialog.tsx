@@ -25,7 +25,7 @@ interface Props {
   onBooked: () => void;
 }
 
-interface RowState {
+interface RowState extends Pick<PrinterJob, 'deductions' | 'missingG'> {
   spoolId: string | null;
   fileId: string | null;
   grams: number | null;
@@ -78,32 +78,22 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
       const next: Record<string, RowState> = {};
       for (const j of jobs) {
         const existing = prev[j.id];
-        if (existing) {
-          let spoolId = existing.spoolId;
-          if (spoolId !== null && !spools.some((s) => s.id === spoolId)) {
-            // The chosen spool no longer exists (deleted or backup
-            // restored): clear the choice.
-            spoolId = null;
-          } else if (
-            !existing.userChosenSpool &&
-            spoolId === null &&
-            j.suggestedSpoolId !== null &&
-            spools.some((s) => s.id === j.suggestedSpoolId)
-          ) {
-            // No user choice yet and the suggestion is loaded now: apply it.
-            spoolId = j.suggestedSpoolId;
-          }
-          next[j.id] = spoolId === existing.spoolId ? existing : { ...existing, spoolId };
+        if (existing?.userChosenSpool) {
+          next[j.id] = spools.some((s) => s.id === existing.spoolId)
+            ? existing
+            : { ...existing, spoolId: null };
         } else {
           const suggested = j.suggestedSpoolId !== null && spools.some((s) => s.id === j.suggestedSpoolId) ? j.suggestedSpoolId : null;
           next[j.id] = {
+            fileId: existing ? existing.fileId : j.modelMatch?.fileId ?? null,
+            userChosenSpool: false,
+            reason: existing?.reason ?? null,
+            note: existing?.note ?? '',
             spoolId: suggested,
-            fileId: j.modelMatch?.fileId ?? null,
             grams: j.grams,
             mismatch: j.materialMismatch,
-            userChosenSpool: false,
-            reason: null,
-            note: '',
+            deductions: j.deductions,
+            missingG: j.missingG,
           };
         }
       }
@@ -133,7 +123,10 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
 
   const setSpool = (job: PrinterJob, spoolId: string) => {
     setActionError(null);
-    setRows((r) => ({ ...r, [job.id]: { ...r[job.id], spoolId, userChosenSpool: true } }));
+    setRows((r) => ({
+      ...r,
+      [job.id]: { ...r[job.id], spoolId, userChosenSpool: true, grams: null, mismatch: false, deductions: [], missingG: 0 },
+    }));
     link
       .previewJob(job.id, spoolId)
       .then((p) => {
@@ -141,7 +134,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
         setRows((r) => {
           const current = r[job.id];
           if (!current || current.spoolId !== spoolId) return r;
-          return { ...r, [job.id]: { ...current, grams: p.grams, mismatch: p.materialMismatch } };
+          return { ...r, [job.id]: { ...current, grams: p.grams, mismatch: p.materialMismatch, deductions: p.deductions, missingG: p.missingG } };
         });
       })
       .catch((e) => setActionError(toAppError(e)));
@@ -194,12 +187,14 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
   const restBySpool = new Map<string, number>();
   for (const j of bookable) {
     const r = rows[j.id];
-    const sid = r.spoolId as string;
-    const start = restBySpool.get(sid) ?? spoolById.get(sid)?.remainingWeightG ?? 0;
-    restBySpool.set(sid, Math.max(0, start - (r.grams ?? 0)));
+    const deductions = r.deductions ?? [{ spoolId: r.spoolId as string, grams: r.grams ?? 0 }];
+    for (const { spoolId, grams } of deductions) {
+      const start = restBySpool.get(spoolId) ?? spoolById.get(spoolId)?.remainingWeightG ?? 0;
+      restBySpool.set(spoolId, Math.max(0, start - grams));
+    }
   }
   const restText = [...restBySpool.values()].map((g) => formatStockG(Math.round(g * 10) / 10, language)).join(', ');
-  const allConfirmDisabled = bookable.length === 0 || bookable.some((j) => pending.has(j.id));
+  const allConfirmDisabled = bookable.length === 0 || bookable.some((j) => pending.has(j.id) || rows[j.id].grams === null);
   const multiplePrinters = new Set(jobs.map((j) => j.printerId)).size > 1;
 
   return (
@@ -264,6 +259,18 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
                   </div>
                   <div className="flex flex-col gap-1">
                     <SpoolPicker spools={spools} value={row.spoolId} onChange={(id) => setSpool(job, id)} label={t('printerJobsColSpool')} placeholder={t('printerJobChooseSpool')} />
+                    {spool && row.deductions && row.deductions.length > 1 && (
+                      <span className="text-small">
+                        {t('printerJobSplit')
+                          .replace('{n}', String(row.deductions.length))
+                          .replace('{parts}', row.deductions.map((part) => formatStockG(part.grams, language)).join(' + '))}
+                      </span>
+                    )}
+                    {spool && !!row.missingG && (
+                      <span className="text-small text-[var(--warn)]">
+                        <Icon name="warning" size={14} /> {t('printerJobShortage').replace('{grams}', formatStockG(row.missingG, language))}
+                      </span>
+                    )}
                     {row.mismatch && spool && job.material ? (
                       <span className="text-small text-[var(--warn)]"><Icon name="warning" size={14} /> {t('printerJobMaterialWarning').replace('{job}', () => job.material as string).replace('{spool}', () => spool.material)}</span>
                     ) : row.spoolId && row.spoolId === job.suggestedSpoolId ? (
@@ -312,7 +319,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
                   <div className="flex flex-col gap-1.5">
                     <button
                       type="button"
-                      disabled={!row.spoolId || busy}
+                      disabled={!row.spoolId || row.grams === null || busy}
                       onClick={() => confirmJobs([job.id])}
                       className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-7 px-2 rounded-md border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer disabled:opacity-50"
                     >

@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::error::DbError;
 use crate::db::models::NewPrintLogEntry;
-use crate::db::printer_link::{get_job, mark_job_confirmed, mark_job_ignored};
+use crate::db::printer_link::{get_job, mark_job_confirmed, mark_job_ignored, PrinterJobRecord};
 use crate::db::printers::round_tenth;
 use crate::error_code::ErrorCode;
 
@@ -79,13 +79,13 @@ pub struct SpoolInfo {
     pub remaining_weight_g: f64,
 }
 
-/// Spool in the first occupied slot of this printer's first unit.
+/// First nonempty spool in slot order, falling back to the first occupied slot.
 pub fn suggest_spool(conn: &Connection, printer_id: i64) -> Result<Option<i64>, DbError> {
     Ok(conn
         .query_row(
             "SELECT s.id FROM filament_spools s JOIN material_units u ON s.unit_id = u.id
              WHERE u.printer_id = ?1 AND s.kind = 'filament' AND u.kind <> 'resin_vat'
-             ORDER BY u.position, u.id, s.slot_index LIMIT 1",
+             ORDER BY (s.remaining_weight_g > 0) DESC, u.position, u.id, s.slot_index LIMIT 1",
             params![printer_id],
             |r| r.get(0),
         )
@@ -138,6 +138,74 @@ fn rfc3339_from_unix(secs: f64) -> String {
         .unwrap_or_default()
 }
 
+pub(super) struct Deduction {
+    pub spool_id: i64,
+    pub grams: f64,
+    rest: f64,
+}
+
+pub(super) struct BookingPlan {
+    pub grams: f64,
+    pub parts: Vec<Deduction>,
+    pub missing_g: f64,
+}
+
+impl BookingPlan {
+    fn take(&mut self, spool_id: i64, available: f64) {
+        let grams = self.missing_g.min(available.max(0.0));
+        self.parts.push(Deduction {
+            spool_id,
+            grams,
+            rest: round_tenth((available - grams).max(0.0)),
+        });
+        self.missing_g = round_tenth(self.missing_g - grams);
+    }
+}
+
+/// Preview and confirmation use the same stock order. Confirmation plans again
+/// inside its transaction, since another booking may have used some of the stock.
+pub(super) fn plan_booking(
+    conn: &Connection,
+    job: &PrinterJobRecord,
+    spool_id: i64,
+    spool: &SpoolInfo,
+) -> Result<BookingPlan, DbError> {
+    let grams = grams(
+        job.used_mm,
+        job.slicer_total_mm,
+        job.slicer_weight_g,
+        spool.diameter_mm,
+        &spool.material,
+    );
+    let mut plan = BookingPlan {
+        grams,
+        parts: Vec::new(),
+        missing_g: grams,
+    };
+    plan.take(spool_id, spool.remaining_weight_g);
+    if plan.missing_g > 0.0 {
+        let mut stmt = conn.prepare(
+            "SELECT s.id, s.remaining_weight_g
+             FROM filament_spools s JOIN filament_spools chosen ON chosen.id = ?1
+             LEFT JOIN material_units u ON u.id = s.unit_id
+             WHERE s.id <> chosen.id AND s.kind = 'filament' AND s.remaining_weight_g > 0
+               AND s.manufacturer IS chosen.manufacturer AND s.material = chosen.material
+               AND s.diameter_mm = chosen.diameter_mm AND s.color IS chosen.color
+               AND s.color_hex IS chosen.color_hex AND s.color_hexes IS chosen.color_hexes
+               AND (s.unit_id IS NULL OR (u.printer_id = ?2 AND u.kind <> 'resin_vat'))
+             ORDER BY CASE WHEN s.unit_id = chosen.unit_id THEN 0
+                           WHEN u.printer_id = ?2 THEN 1 ELSE 2 END,
+                      u.position, u.id, s.slot_index, s.id",
+        )?;
+        let mut rows = stmt.query(params![spool_id, job.printer_id])?;
+        while plan.missing_g > 0.0 {
+            let Some(row) = rows.next()? else { break };
+            plan.take(row.get(0)?, row.get(1)?);
+        }
+    }
+    Ok(plan)
+}
+
 /// Books an open print in ONE transaction. Returns the grams.
 pub fn confirm_job(conn: &mut Connection, d: &Decision, decided_at: &str) -> Result<f64, DbError> {
     let tx = conn.transaction()?;
@@ -147,18 +215,14 @@ pub fn confirm_job(conn: &mut Connection, d: &Decision, decided_at: &str) -> Res
     ensure_filament(&tx, d.spool_id)?;
     let spool = spool_info(&tx, d.spool_id)?
         .ok_or_else(|| DbError::Other("Spule nicht gefunden".into()))?;
-    let g = grams(
-        job.used_mm,
-        job.slicer_total_mm,
-        job.slicer_weight_g,
-        spool.diameter_mm,
-        &spool.material,
-    );
-    let rest = round_tenth((spool.remaining_weight_g - g).max(0.0));
-    tx.execute(
-        "UPDATE filament_spools SET remaining_weight_g = ?2 WHERE id = ?1",
-        params![d.spool_id, rest],
-    )?;
+    let plan = plan_booking(&tx, &job, d.spool_id, &spool)?;
+    let g = plan.grams;
+    for part in plan.parts {
+        tx.execute(
+            "UPDATE filament_spools SET remaining_weight_g = ?2 WHERE id = ?1",
+            params![part.spool_id, part.rest],
+        )?;
+    }
     if let Some(file_id) = d.file_id {
         let exists: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM files WHERE id = ?1 AND deleted_at IS NULL)",
@@ -377,6 +441,124 @@ mod db_tests {
         let conn = setup();
         assert_eq!(suggest_spool(&conn, 1).unwrap(), Some(100));
         assert_eq!(suggest_spool(&conn, 99).unwrap(), None);
+    }
+
+    #[test]
+    fn suggestion_skips_empty_slots_unless_all_are_empty() {
+        let conn = setup();
+        conn.execute_batch(
+            "UPDATE filament_spools SET remaining_weight_g = 0 WHERE id = 100;
+             INSERT INTO material_units (id, printer_id, name, kind, slot_count, position)
+                 VALUES (11, 1, 'AMS', 'bambu_ams', 4, 1);
+             UPDATE filament_spools SET unit_id = 11, slot_index = 0 WHERE id = 101;",
+        )
+        .unwrap();
+        assert_eq!(suggest_spool(&conn, 1).unwrap(), Some(101));
+        conn.execute("UPDATE filament_spools SET remaining_weight_g = 0", [])
+            .unwrap();
+        assert_eq!(suggest_spool(&conn, 1).unwrap(), Some(100));
+    }
+
+    fn short_spool() -> (Connection, Decision) {
+        let conn = setup();
+        conn.execute(
+            "UPDATE filament_spools SET remaining_weight_g = 0.3 WHERE id = 100",
+            [],
+        )
+        .unwrap();
+        let decision = Decision {
+            job_id: first_job(&conn),
+            spool_id: 100,
+            file_id: Some(file_id(&conn)),
+        };
+        (conn, decision)
+    }
+
+    fn remaining(conn: &Connection, id: i64) -> f64 {
+        spool_info(conn, id).unwrap().unwrap().remaining_weight_g
+    }
+
+    #[test]
+    fn split_uses_storage_and_logs_the_full_weight() {
+        let (mut conn, d) = short_spool();
+        conn.execute(
+            "UPDATE filament_spools SET material = 'PLA', remaining_weight_g = 1 WHERE id = 101",
+            [],
+        )
+        .unwrap();
+        let jobs = crate::printer_link::views::list_open_printer_jobs(&conn).unwrap();
+        let parts = &jobs[0].deductions;
+        assert_eq!(
+            parts.iter().map(|p| p.grams).collect::<Vec<_>>(),
+            [0.3, 0.6]
+        );
+        assert_eq!(jobs[0].missing_g, 0.0);
+        assert!(confirm_job(
+            &mut conn,
+            &Decision {
+                file_id: Some(999_999),
+                ..d
+            },
+            "t"
+        )
+        .is_err());
+        assert_eq!((remaining(&conn, 100), remaining(&conn, 101)), (0.3, 1.0));
+        assert_eq!(confirm_job(&mut conn, &d, "t").unwrap(), 0.9);
+        assert_eq!((remaining(&conn, 100), remaining(&conn, 101)), (0.0, 0.4));
+        let note: String = conn
+            .query_row("SELECT note FROM print_log", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(note, "Sovol SV08 · 0.9 g");
+    }
+
+    #[test]
+    fn split_uses_loaded_spool_before_storage_across_three_spools() {
+        let (mut conn, d) = short_spool();
+        conn.execute_batch(
+            "UPDATE filament_spools SET material = 'PLA' WHERE id = 101;
+             INSERT INTO material_units (id, printer_id, name, kind, slot_count, position)
+                 VALUES (11, 1, 'AMS', 'bambu_ams', 4, 1);
+             INSERT INTO filament_spools (id, material, diameter_mm, original_weight_g, remaining_weight_g, created_at, unit_id, slot_index)
+                 VALUES (102, 'PLA', 1.75, 1000, 0.4, '2026-09-24', 11, 0);",
+        ).unwrap();
+        confirm_job(&mut conn, &d, "t").unwrap();
+        assert_eq!(
+            [100, 102, 101].map(|id| remaining(&conn, id)),
+            [0.0, 0.0, 0.3]
+        );
+    }
+
+    #[test]
+    fn shortage_is_previewed_and_confirmation_still_records_total() {
+        let (mut conn, d) = short_spool();
+        let preview =
+            crate::printer_link::views::preview_printer_job(&conn, &d.job_id.to_string(), "100")
+                .unwrap();
+        assert_eq!(preview.missing_g, 0.6);
+        confirm_job(&mut conn, &d, "t").unwrap();
+        assert_eq!(remaining(&conn, 100), 0.0);
+        assert_eq!(remaining(&conn, 101), 0.5);
+        let booked: f64 = conn
+            .query_row("SELECT booked_g FROM printer_jobs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(booked, 0.9);
+    }
+
+    #[test]
+    fn differences_in_brand_material_diameter_or_color_exclude_a_spool() {
+        let (mut conn, d) = short_spool();
+        conn.execute_batch(
+            "INSERT INTO filament_spools (id, manufacturer, material, diameter_mm, color, color_hex, original_weight_g, remaining_weight_g, created_at)
+             VALUES (102, 'Other', 'PLA', 1.75, NULL, NULL, 1000, 1, '2026-09-24'),
+                    (103, NULL, 'PLA Matt', 1.75, NULL, NULL, 1000, 1, '2026-09-24'),
+                    (104, NULL, 'PLA', 2.85, NULL, NULL, 1000, 1, '2026-09-24'),
+                    (105, NULL, 'PLA', 1.75, 'Blue', NULL, 1000, 1, '2026-09-24'),
+                    (106, NULL, 'PLA', 1.75, NULL, '#112233', 1000, 1, '2026-09-24');",
+        ).unwrap();
+        confirm_job(&mut conn, &d, "t").unwrap();
+        for id in 102..=106 {
+            assert_eq!(remaining(&conn, id), 1.0);
+        }
     }
 
     #[test]
