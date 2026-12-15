@@ -3351,6 +3351,13 @@ export interface Translations {
   splitRegionActiveCircle: string;
   splitRegionSkipped: string;
   splitRegionSkippedOne: string;
+  splitHandleCenter: string;
+  splitHandleEdge: string;
+  splitHandleCorner: string;
+  splitHandleRotate: string;
+  splitHandleRadius: string;
+  splitHandleHint: string;
+  splitPreviewRegionLimit: string;
   splitDragHint: string;
   splitPreviewMoveLabel: string;
   splitPreviewMoveValue: string;
