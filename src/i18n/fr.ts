@@ -2197,6 +2197,7 @@ export const fr: Translations = {
   printerJobPartial: 'ANNULÉE',
   printerJobPartialPercent: 'ANNULÉE · {percent} %',
   printerJobLoadedIn: 'chargée dans {printer}',
+  printerJobReplacement: '{grams} sur une bobine de remplacement',
   printerJobSplit: 'Répartition sur {n} bobines : {parts}',
   printerJobShortage: 'Filament insuffisant, il manque {grams}',
   printerJobChooseSpool: 'Choisir une bobine',

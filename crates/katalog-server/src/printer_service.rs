@@ -345,6 +345,11 @@ fn execute_inner(app: &App, name: &str, args: &Value) -> Result<Value, ()> {
             encode(views::list_printer_connections(&conn).map_err(|_| ())?)
         }
         "list_open_printer_jobs" => encode(views::list_open_printer_jobs(&conn).map_err(|_| ())?),
+        "preview_printer_job" if args.get("decisions").is_some() => {
+            let decisions: Vec<views::JobDecisionDto> =
+                serde_json::from_value(args["decisions"].clone()).map_err(|_| ())?;
+            encode(views::preview_batch(&conn, &decisions).map_err(|_| ())?)
+        }
         "preview_printer_job" if args.get("slotSpoolIds").is_some() => {
             let ids: Vec<Option<String>> =
                 serde_json::from_value(args["slotSpoolIds"].clone()).map_err(|_| ())?;

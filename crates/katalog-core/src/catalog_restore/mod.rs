@@ -1499,6 +1499,17 @@ fn validate_connection(
         // spools could end up in the same slot.
         validate_printer_invariants(conn)?;
         validate_printer_link_rows(conn)?;
+        let mut slots = conn
+            .prepare("SELECT slots_json FROM printer_jobs WHERE slots_json IS NOT NULL")
+            .map_err(|e| e.to_string())?;
+        for raw in slots
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+        {
+            crate::printer_link::decode_slots(&raw.map_err(|e| e.to_string())?)
+                .ok_or("Katalog-Datenbank enthaelt ungueltige Drucker-Faecher")?;
+        }
+        drop(slots);
         validate_print_info_rows(conn)?;
         validate_bundle_rows(conn)?;
         validate_slicer_report_rows(conn)?;

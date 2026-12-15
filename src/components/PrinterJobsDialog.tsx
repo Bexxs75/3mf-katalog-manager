@@ -6,9 +6,9 @@ import { useLanguage, useT, useFormatCount } from '../i18n/LanguageContext';
 import { formatDateTime, formatDurationMinutes, formatLengthMm, formatStockG } from '../i18n/format';
 import { useCanEditMetadata } from '../lib/webSession';
 import { toAppError, type AppError } from '../lib/errors';
-import { getPrinterJobThumbnail, previewPrinterSlots, setPrinterJobFailure } from '../lib/api/printerLink';
+import { getPrinterJobThumbnail, previewPrinterBatch, setPrinterJobFailure } from '../lib/api/printerLink';
 import type { PrinterLinkState } from '../hooks/usePrinterLink';
-import type { FilamentSpool, PrinterJob } from '../types';
+import type { FilamentSpool, JobDecision, JobPreview, PrinterJob } from '../types';
 import { ModelPicker, type ModelOption } from './ModelPicker';
 import { SpoolPicker } from './SpoolPicker';
 import { ErrorText } from '../diagnostics/ErrorText';
@@ -25,17 +25,7 @@ interface Props {
   onBooked: () => void;
 }
 
-interface LineState extends Pick<PrinterJob, 'deductions' | 'missingG'> {
-  spoolId: string | null;
-  grams: number | null;
-  materialMismatch: boolean;
-  /** Chosen by the user instead of taken from the suggestion? Then a `spools`
-   * list arriving later must no longer overwrite the choice. */
-  userChosenSpool: boolean;
-}
-
 interface RowState {
-  lines: LineState[];
   fileId: string | null;
   /** Why a print that ended early failed; optional, never preselected. */
   reason: string | null;
@@ -67,7 +57,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
   // nor choice (the backend rejects them on confirm anyway).
   const spools = useMemo(() => allSpools.filter((s) => s.kind !== 'resin'), [allSpools]);
   const { language } = useLanguage();
-  const [rows, setRows] = useState<Record<string, RowState>>({});
+  const [details, setDetails] = useState<Record<string, RowState>>({});
   const [picking, setPicking] = useState<string | null>(null);
   // Anchor of the model button just clicked, set in onClick (there is one
   // button per job).
@@ -77,35 +67,58 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
   // Jobs with a running request, against double clicks and "Confirm all" in between.
   const [pending, setPending] = useState<Set<string>>(new Set());
 
+  // A missing override follows the current suggestion. Explicit null skips the slot.
+  const [choices, setChoices] = useState<Record<string, Record<number, string | null>>>({});
+  const spoolById = useMemo(() => new Map(spools.map((s) => [s.id, s])), [spools]);
+  const selection = useMemo(() => {
+    const ids = new Map<string, (string | null)[]>();
+    const decisions: JobDecision[] = [];
+    for (const job of jobs) {
+      const manual = choices[job.id];
+      const slots = job.slots?.length ? job.slots : null;
+      const selected = (slots ?? [job]).map((line, i) => {
+        const id = manual && i in manual ? manual[i] : line.suggestedSpoolId;
+        return id && spoolById.has(id) && slots?.[i].grams !== 0 ? id : null;
+      });
+      ids.set(job.id, selected);
+      if (selected.some(Boolean)) decisions.push({
+        jobId: job.id, fileId: null,
+        ...(slots ? { slotSpoolIds: selected } : { spoolId: selected[0]! }),
+      });
+    }
+    return { ids, decisions, open };
+  }, [jobs, spoolById, choices, open]);
+
+  const generation = useRef(0);
+  const [preview, setPreview] = useState<{ selection: typeof selection; plans: Map<string, JobPreview[]> }>();
   useEffect(() => {
-    setRows((prev) => {
-      const next: Record<string, RowState> = {};
-      for (const j of jobs) {
-        const existing = prev[j.id];
-        const lines = (j.slots?.length ? j.slots : [j]).map((line, i) => {
-          const prior = existing?.lines[i];
-          const id = prior?.userChosenSpool ? prior.spoolId : line.suggestedSpoolId;
-          const spoolId = spools.some((s) => s.id === id) ? id : null;
-          if (prior?.userChosenSpool) return { ...prior, spoolId };
-          return {
-            spoolId, userChosenSpool: false, grams: line.grams, materialMismatch: line.materialMismatch,
-            deductions: line.deductions, missingG: line.missingG,
-          };
-        });
-        next[j.id] = {
-          lines,
-          fileId: existing ? existing.fileId : j.modelMatch?.fileId ?? null,
-          reason: existing?.reason ?? null,
-          note: existing?.note ?? '',
-        };
-      }
-      return next;
+    const current = ++generation.current;
+    if (!selection.open || !selection.decisions.length) return;
+    setActionError(null);
+    previewPrinterBatch(selection.decisions).then((batch) => {
+      if (generation.current !== current) return;
+      if (batch.length !== selection.decisions.length ||
+          selection.decisions.some(({ jobId }, i) => batch[i]?.length !== selection.ids.get(jobId)?.length)) return;
+      const plans = new Map(selection.decisions.map(({ jobId }, i) => [jobId, batch[i]]));
+      setPreview({ selection, plans });
+    }).catch((e) => {
+      if (generation.current === current) setActionError(toAppError(e));
     });
-  }, [jobs, spools]);
+    return () => { generation.current++; };
+  }, [selection]);
+
+  const plans = preview?.selection === selection ? preview.plans : undefined;
+  const rows = Object.fromEntries(jobs.map((job) => {
+    const lines = selection.ids.get(job.id)!.map((spoolId, i) => ({
+      spoolId, grams: job.slots?.[i]?.grams ?? null, materialMismatch: false,
+      ...plans?.get(job.id)?.[i],
+    }));
+    const row = details[job.id] ?? { fileId: job.modelMatch?.fileId ?? null, reason: null, note: '' };
+    return [job.id, { ...row, lines }];
+  }));
 
   const dialogRef = useModalDialog({ open, onClose });
 
-  const spoolById = useMemo(() => new Map(spools.map((s) => [s.id, s])), [spools]);
   const modelById = useMemo(() => new Map(models.map((m) => [m.id, m])), [models]);
 
   if (!open) return null;
@@ -125,23 +138,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
 
   const setSpool = (job: PrinterJob, index: number, spoolId: string | null) => {
     setActionError(null);
-    const lines = rows[job.id].lines.map((line, i) => ({
-      ...line, spoolId: i === index ? spoolId : line.spoolId,
-      userChosenSpool: i === index || line.userChosenSpool,
-      grams: null, materialMismatch: false, deductions: [], missingG: 0,
-    }));
-    setRows((r) => ({ ...r, [job.id]: { ...r[job.id], lines } }));
-    const preview = job.slots?.length
-      ? previewPrinterSlots(job.id, lines.map((line) => line.spoolId))
-      : link.previewJob(job.id, spoolId!).then((p) => [p]);
-    preview.then((plans) => {
-      setRows((r) => {
-        const current = r[job.id];
-        if (!current || current.lines.some((line, i) => line.spoolId !== lines[i]?.spoolId)) return r;
-        const updated = current.lines.map((line, i) => ({ ...line, ...plans[i] }));
-        return { ...r, [job.id]: { ...current, lines: updated } };
-      });
-    }).catch((e) => setActionError(toAppError(e)));
+    setChoices((prev) => ({ ...prev, [job.id]: { ...prev[job.id], [index]: spoolId } }));
   };
 
   /** Saves the optional reason of a print that ended early. It runs before the decision, which closes the print. */
@@ -154,12 +151,9 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
   const hasReason = (jobId: string) => !!rows[jobId]?.reason && jobs.find((j) => j.id === jobId)?.outcome === 'partial';
 
   const confirmJobs = (ids: string[]) => {
-    const decisions = ids.map((jobId) => {
-      const { lines, fileId } = rows[jobId];
-      return jobs.find((job) => job.id === jobId)?.slots?.length
-        ? { jobId, fileId, slotSpoolIds: lines.map((line) => line.spoolId) }
-        : { jobId, fileId, spoolId: lines[0].spoolId! };
-    });
+    if (!plans) return;
+    const decisions = selection.decisions.filter((d) => ids.includes(d.jobId))
+      .map((d) => ({ ...d, fileId: rows[d.jobId].fileId }));
     if (decisions.length === 0) return;
     const confirmIds = decisions.map((d) => d.jobId);
     return withPending(confirmIds, async () => {
@@ -188,9 +182,9 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
       }
     });
 
-  const selected = (row?: RowState) => row?.lines.filter((line) => line.spoolId) ?? [];
-  const bookable = jobs.filter((j) => selected(rows[j.id]).length);
-  const chosen = bookable.flatMap((j) => selected(rows[j.id]));
+  const selected = (row: typeof rows[string]) => row.lines.filter((line) => line.spoolId);
+  const bookable = selection.decisions;
+  const chosen = plans ? bookable.flatMap(({ jobId }) => selected(rows[jobId])) : [];
   const total = chosen.reduce((s, line) => s + (line.grams ?? 0), 0);
   const restBySpool = new Map<string, number>();
   for (const r of chosen) {
@@ -201,7 +195,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
     }
   }
   const restText = [...restBySpool.values()].map((g) => formatStockG(Math.round(g * 10) / 10, language)).join(', ');
-  const allConfirmDisabled = bookable.length === 0 || bookable.some((j) => pending.has(j.id) || selected(rows[j.id]).some((line) => line.grams === null));
+  const allConfirmDisabled = !plans || bookable.length === 0 || bookable.some(({ jobId }) => pending.has(jobId));
   const multiplePrinters = new Set(jobs.map((j) => j.printerId)).size > 1;
 
   return (
@@ -257,7 +251,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
                         note={row.note}
                         hint={t('pfHint')}
                         disabled={busy}
-                        onChange={(reason, note) => setRows((r) => ({ ...r, [job.id]: { ...r[job.id], reason, note } }))}
+                        onChange={(reason, note) => setDetails((r) => ({ ...r, [job.id]: { fileId: row.fileId, reason, note } }))}
                       />
                     )}
                   </div>
@@ -276,12 +270,17 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
                             {!slot && <small className="block text-caption font-normal text-[var(--ink-3)]">{formatLengthMm(job.usedMm, language)}</small>}
                           </div>
                           <div className="flex flex-col gap-1">
-                            <SpoolPicker spools={spools} value={line.spoolId} onChange={(id) => setSpool(job, index, id)} label={[slotName, t('printerJobsColSpool')].filter(Boolean).join(' · ')} placeholder={t('printerJobChooseSpool')} />
+                            {slot?.grams !== 0 && <SpoolPicker spools={spools} value={line.spoolId} onChange={(id) => setSpool(job, index, id)} label={[slotName, t('printerJobsColSpool')].filter(Boolean).join(' · ')} placeholder={t('printerJobChooseSpool')} />}
                             {spool && line.deductions && line.deductions.length > 1 && (
                               <span className="text-small">
                                 {t('printerJobSplit')
                                   .replace('{n}', String(line.deductions.length))
                                   .replace('{parts}', line.deductions.map((part) => formatStockG(part.grams, language)).join(' + '))}
+                              </span>
+                            )}
+                            {spool && line.deductions?.length === 1 && line.deductions[0].spoolId !== spool.id && (
+                              <span className="text-small">
+                                {t('printerJobReplacement').replace('{grams}', formatStockG(line.deductions[0].grams, language))}
                               </span>
                             )}
                             {spool && !!line.missingG && (
@@ -333,7 +332,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
                         anchorRef={modelAnchorRef}
                         onClose={() => setPicking(null)}
                         onChange={(fileId) => {
-                          setRows((r) => ({ ...r, [job.id]: { ...r[job.id], fileId } }));
+                          setDetails((r) => ({ ...r, [job.id]: { reason: row.reason, note: row.note, fileId } }));
                           setPicking(null);
                         }}
                       />
@@ -342,7 +341,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
                   <div className="flex flex-col gap-1.5">
                     <button
                       type="button"
-                      disabled={!active.length || active.some((line) => line.grams === null) || busy}
+                      disabled={!plans || !active.length || active.some((line) => line.grams === null) || busy}
                       onClick={() => confirmJobs([job.id])}
                       className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-7 px-2 rounded-md border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer disabled:opacity-50"
                     >
@@ -365,7 +364,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-[18px] py-3 bg-[var(--panel-2)] rounded-b-[10px]">
           <span className="text-body text-[var(--ink-2)]">
-            {t('printerJobsTotal')
+            {!plans && bookable.length ? '–' : t('printerJobsTotal')
               .replace('{grams}', () => formatStockG(Math.round(total * 10) / 10, language))
               .replace('{rest}', () => restText || '–')}
             {failed > 0 && <span className="block text-[var(--crit)]">{formatCount(t('printerJobsConfirmFailed'), failed)}</span>}
@@ -383,7 +382,7 @@ export function PrinterJobsDialog({ open, jobs, spools: allSpools, models, link,
             <button
               type="button"
               disabled={allConfirmDisabled}
-              onClick={() => confirmJobs(bookable.map((j) => j.id))}
+              onClick={() => confirmJobs(bookable.map((d) => d.jobId))}
               className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-md border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-bold cursor-pointer disabled:opacity-50"
             >
               {t('printerJobsConfirmAll').replace('{count}', () => String(bookable.length))}

@@ -142,19 +142,20 @@ fn slot_types(raw: &Value) -> Option<Vec<String>> {
 
 fn filament_slots(meta: &Value) -> Option<Vec<super::FilamentSlot>> {
     let weights = meta.get("filament_weights")?.as_array()?;
-    let types = meta
-        .get("filament_type")
-        .and_then(slot_types)
-        .unwrap_or_default();
-    let colors = meta
-        .get("filament_colors")
-        .and_then(slot_types)
-        .unwrap_or_default();
+    if weights.len() > super::MAX_SLOTS {
+        return None;
+    }
+    let labels = |key: &str| match meta.get(key) {
+        None | Some(Value::Null) => Some(Vec::new()),
+        Some(raw) => slot_types(raw).filter(|v| v.len() == weights.len()),
+    };
+    let types = labels("filament_type")?;
+    let colors = labels("filament_colors")?;
     let label = |values: &[String], i: usize| {
         values
             .get(i)
             .filter(|s| !s.is_empty())
-            .map(|s| bounded_text(s, 512))
+            .map(|s| bounded_text(s, super::MAX_SLOT_LABEL_BYTES))
     };
     // Reject the whole array on invalid weights. Dropping an entry would shift later slots.
     let slots = weights
@@ -168,7 +169,14 @@ fn filament_slots(meta: &Value) -> Option<Vec<super::FilamentSlot>> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    slots.iter().any(|s| s.grams > 0.0).then_some(slots)
+    let sum: f64 = slots.iter().map(|s| s.grams).sum();
+    if let Some(total) = meta.get("filament_weight_total").and_then(Value::as_f64) {
+        // Allow independent rounding of the slot weights and total to hundredths.
+        if (sum - total).abs() > 0.005 * (slots.len() + 1) as f64 + 1e-9 {
+            return None;
+        }
+    }
+    (sum.is_finite() && sum > 0.0).then_some(slots)
 }
 
 /// Material of a print. Multi-material units (AMS, ACE, MMU) list every loaded slot
@@ -237,6 +245,7 @@ fn parse_job(j: &Value) -> Option<RemoteJob> {
                     None => p.to_string(),
                 })
         });
+    let slicer_total_mm = positive(meta.and_then(|m| m.get("filament_total")));
     Some(RemoteJob {
         remote_id,
         file_name: bounded_text(file_name, 512),
@@ -253,8 +262,11 @@ fn parse_job(j: &Value) -> Option<RemoteJob> {
             .unwrap_or(0.0),
         used_mm: used_mm.unwrap_or(0.0),
         deductible: used_mm.is_some(),
-        slicer_total_mm: positive(meta.and_then(|m| m.get("filament_total"))),
-        slots: meta.and_then(filament_slots).unwrap_or_default(),
+        slicer_total_mm,
+        slots: meta
+            .filter(|_| status == "completed" || slicer_total_mm.is_some())
+            .and_then(filament_slots)
+            .unwrap_or_default(),
         slicer_weight_g: positive(meta.and_then(|m| m.get("filament_weight_total"))),
         material,
         thumbnail_path: thumbnail_path.filter(|p| p.len() <= 1024),
@@ -1110,6 +1122,42 @@ mod parse_tests {
         assert_eq!(cancelled.material.as_deref(), Some("PLA"));
         assert_eq!(cancelled.slots[1].grams, 0.0);
         assert_eq!(cancelled.slicer_weight_g, Some(88.02));
+    }
+
+    #[test]
+    fn incomplete_or_inconsistent_weights_fall_back_to_total() {
+        for meta in [
+            serde_json::json!({"filament_weights":[1], "filament_type":"PLA;PETG"}),
+            serde_json::json!({"filament_weights":[1], "filament_colors":["red","blue"]}),
+            serde_json::json!({"filament_weights":[1,2], "filament_weight_total":30}),
+        ] {
+            assert!(filament_slots(&meta).is_none());
+        }
+    }
+
+    #[test]
+    fn slot_limit_preserves_sixteen_positions() {
+        for n in [16, 17] {
+            let meta = serde_json::json!({"filament_weights":vec![1;n]});
+            assert_eq!(filament_slots(&meta).is_some(), n == 16);
+        }
+    }
+
+    #[test]
+    fn partial_without_length_uses_actual_extrusion() {
+        let job = parse_job(&serde_json::json!({"job_id":"A","status":"cancelled","end_time":1,
+            "filament_used":1000,"metadata":{"filament_weights":[40,60],"filament_weight_total":100}})).unwrap();
+        assert!(job.slots.is_empty());
+        assert_eq!(
+            crate::printer_link::booking::grams(
+                job.used_mm,
+                job.slicer_total_mm,
+                job.slicer_weight_g,
+                1.75,
+                "PLA"
+            ),
+            3.0
+        );
     }
 
     #[test]

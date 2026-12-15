@@ -2197,6 +2197,7 @@ export const en: Translations = {
   printerJobPartial: 'ABORTED',
   printerJobPartialPercent: 'ABORTED · {percent} %',
   printerJobLoadedIn: 'loaded in {printer}',
+  printerJobReplacement: '{grams} from a replacement spool',
   printerJobSplit: 'Split across {n} spools: {parts}',
   printerJobShortage: 'Not enough filament, {grams} short',
   printerJobChooseSpool: 'Choose spool',

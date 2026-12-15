@@ -292,11 +292,18 @@ pub async fn list_open_printer_jobs(app: tauri::AppHandle) -> CmdResult<Vec<Open
 #[tauri::command]
 pub fn preview_printer_job(
     state: State<AppState>,
-    job_id: String,
+    job_id: Option<String>,
+    decisions: Option<Vec<JobDecisionDto>>,
     spool_id: Option<String>,
     slot_spool_ids: Option<Vec<Option<String>>>,
 ) -> CmdResult<views::PreviewResult> {
     let conn = lock_db(&state)?;
+    if let Some(decisions) = decisions {
+        return Ok(views::PreviewResult::Batch(views::preview_batch(
+            &conn, &decisions,
+        )?));
+    }
+    let job_id = job_id.unwrap_or_default();
     if let Some(ids) = slot_spool_ids {
         return Ok(views::PreviewResult::Slots(views::preview_slots(
             &conn, &job_id, &ids,

@@ -89,6 +89,7 @@ pub struct SlotDto {
 pub enum PreviewResult {
     Single(JobPreviewDto),
     Slots(Vec<JobPreviewDto>),
+    Batch(Vec<Vec<JobPreviewDto>>),
 }
 
 #[derive(Debug, Serialize, Clone)]
@@ -267,6 +268,9 @@ fn job_preview(
 }
 
 fn parse_slots(ids: &[Option<String>]) -> Result<Vec<Option<i64>>, String> {
+    if ids.len() > super::MAX_SLOTS {
+        return Err("Ungültige Fachanzahl".into());
+    }
     ids.iter()
         .map(|id| id.as_deref().map(|s| parse_id(s, "Spulen")).transpose())
         .collect()
@@ -320,13 +324,8 @@ pub fn test_printer_connection_gate(
     }
 }
 
-/// `decided_at` is the timestamp (RFC 3339) stored with every decision.
-pub fn confirm_printer_jobs(
-    conn: &mut Connection,
-    decisions: Vec<JobDecisionDto>,
-    decided_at: &str,
-) -> Result<ConfirmResultDto, String> {
-    let parsed = decisions
+fn parse_decisions(decisions: &[JobDecisionDto]) -> Result<Vec<Decision>, String> {
+    decisions
         .iter()
         .map(|d| {
             Ok(Decision {
@@ -343,7 +342,41 @@ pub fn confirm_printer_jobs(
                     .transpose()?,
             })
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, String>>()
+}
+
+pub fn preview_batch(
+    conn: &Connection,
+    decisions: &[JobDecisionDto],
+) -> Result<Vec<Vec<JobPreviewDto>>, String> {
+    let mut stock = std::collections::HashMap::new();
+    parse_decisions(decisions)?
+        .into_iter()
+        .map(|d| {
+            let job = store::get_job(conn, d.job_id)
+                .map_err(|e| e.to_string())?
+                .filter(|j| j.state == "open")
+                .ok_or("Druck nicht gefunden")?;
+            let plans = booking::plan_with_stock(conn, &job, &d.spool_ids, &mut stock)
+                .map_err(|e| e.to_string())?;
+            Ok(plans.into_iter().map(preview_dto).collect())
+        })
+        .collect()
+}
+
+#[test]
+fn rejects_oversized_slot_selections() {
+    assert!(parse_slots(&vec![None; 16]).is_ok());
+    assert!(parse_slots(&vec![None; 17]).is_err());
+}
+
+/// `decided_at` is the timestamp (RFC 3339) stored with every decision.
+pub fn confirm_printer_jobs(
+    conn: &mut Connection,
+    decisions: Vec<JobDecisionDto>,
+    decided_at: &str,
+) -> Result<ConfirmResultDto, String> {
+    let parsed = parse_decisions(&decisions)?;
     let (confirmed, failed) = booking::confirm_many(conn, &parsed, decided_at);
     Ok(ConfirmResultDto { confirmed, failed })
 }

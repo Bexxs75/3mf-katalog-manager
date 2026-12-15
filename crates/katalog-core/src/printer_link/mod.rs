@@ -43,6 +43,24 @@ impl JobOutcome {
     }
 }
 
+pub(crate) const MAX_SLOTS: usize = 16;
+pub(crate) const MAX_SLOT_LABEL_BYTES: usize = 512;
+
+pub(crate) fn decode_slots(raw: &str) -> Option<Vec<FilamentSlot>> {
+    let slots: Vec<FilamentSlot> = serde_json::from_str(raw).ok()?;
+    (slots.len() <= MAX_SLOTS
+        && slots.iter().any(|s| s.grams > 0.0)
+        && slots.iter().all(|s| {
+            s.grams >= 0.0
+                && s.grams.is_finite()
+                && s.material
+                    .iter()
+                    .chain(&s.color)
+                    .all(|label| label.len() <= MAX_SLOT_LABEL_BYTES)
+        }))
+    .then_some(slots)
+}
+
 /// Position in the list is the printer's zero-based slot index, including unused slots.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FilamentSlot {

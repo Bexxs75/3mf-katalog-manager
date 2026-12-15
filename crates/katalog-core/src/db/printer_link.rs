@@ -403,17 +403,31 @@ const JOB_COLUMNS: &str = "id, printer_id, remote_id, file_name, outcome, raw_st
     auto_closed, slots_json";
 
 fn job_from_row(r: &Row) -> rusqlite::Result<PrinterJobRecord> {
+    let id = r.get(0)?;
+    let outcome: String = r.get(4)?;
+    let slicer_total_mm: Option<f64> = r.get(9)?;
+    let mut slots = match r.get::<_, Option<String>>(17) {
+        Ok(None) => Vec::new(),
+        value => value.ok().flatten().as_deref().and_then(crate::printer_link::decode_slots).unwrap_or_else(|| {
+            log::warn!(target: "drucker", "Invalid slots_json for print {id}, using total consumption");
+            Vec::new()
+        }),
+    };
+    // Older rows can still carry full planned weights for an unscalable partial print.
+    if outcome == "partial" && !slicer_total_mm.is_some_and(|t| t > 0.0) {
+        slots.clear();
+    }
     Ok(PrinterJobRecord {
-        id: r.get(0)?,
+        id,
         printer_id: r.get(1)?,
         remote_id: r.get(2)?,
         file_name: r.get(3)?,
-        outcome: r.get(4)?,
+        outcome,
         raw_status: r.get(5)?,
         ended_at: r.get(6)?,
         print_duration_s: r.get(7)?,
         used_mm: r.get(8)?,
-        slicer_total_mm: r.get(9)?,
+        slicer_total_mm,
         slicer_weight_g: r.get(10)?,
         material: r.get(11)?,
         thumbnail_path: r.get(12)?,
@@ -421,18 +435,7 @@ fn job_from_row(r: &Row) -> rusqlite::Result<PrinterJobRecord> {
         failure_reason: r.get(14)?,
         failure_note: r.get(15)?,
         auto_closed: r.get::<_, i64>(16)? != 0,
-        slots: r
-            .get::<_, Option<String>>(17)?
-            .map(|s| serde_json::from_str(&s))
-            .transpose()
-            .map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    17,
-                    rusqlite::types::Type::Text,
-                    Box::new(e),
-                )
-            })?
-            .unwrap_or_default(),
+        slots,
     })
 }
 
@@ -513,6 +516,20 @@ mod tests {
             material: Some("PLA".into()),
             thumbnail_path: Some(".thumbs/a-300x300.png".into()),
             deductible: true,
+        }
+    }
+
+    #[test]
+    fn malformed_slots_do_not_hide_other_open_jobs() {
+        let conn = setup();
+        for name in ["bad", "good"] {
+            insert_job_if_new(&conn, 1, &job(name, 1.0)).unwrap();
+        }
+        conn.execute_batch(r#"UPDATE printer_jobs SET slots_json = CASE remote_id WHEN 'bad' THEN '{' ELSE '[{"grams":1}]' END;"#).unwrap();
+        let jobs = list_open_jobs(&conn).unwrap();
+        assert_eq!(jobs.len(), 2);
+        for j in jobs {
+            assert_eq!(j.slots.is_empty(), j.remote_id == "bad");
         }
     }
 

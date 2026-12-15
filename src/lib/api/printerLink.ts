@@ -42,6 +42,9 @@ export function includeOlderPrinterHistory(printerId: string) {
 export function listOpenPrinterJobs() {
   return invoke<PrinterJob[]>('list_open_printer_jobs');
 }
+export function previewPrinterBatch(decisions: JobDecision[]) {
+  return invoke<JobPreview[][]>('preview_printer_job', { decisions });
+}
 export function previewPrinterJob(jobId: string, spoolId: string) {
   return invoke<JobPreview>('preview_printer_job', { jobId, spoolId });
 }

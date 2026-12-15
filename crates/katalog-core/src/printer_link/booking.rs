@@ -209,11 +209,19 @@ pub(super) fn plan_rows(
     job: &PrinterJobRecord,
     ids: &[Option<i64>],
 ) -> Result<Vec<BookingPlan>, DbError> {
-    if ids.len() != job.slots.len().max(1) {
+    plan_with_stock(conn, job, ids, &mut HashMap::new())
+}
+
+pub(super) fn plan_with_stock(
+    conn: &Connection,
+    job: &PrinterJobRecord,
+    ids: &[Option<i64>],
+    stock: &mut HashMap<i64, f64>,
+) -> Result<Vec<BookingPlan>, DbError> {
+    if ids.len() > super::MAX_SLOTS || ids.len() != job.slots.len().max(1) {
         return Err(DbError::Other("Ungültige Fachanzahl".into()));
     }
     // A previous row may already have used this spool, including as a replacement.
-    let mut stock = HashMap::new();
     let mut plans = Vec::new();
     for (i, &id) in ids.iter().enumerate() {
         let slot = job.slots.get(i);
@@ -261,7 +269,7 @@ pub(super) fn plan_rows(
                 stock.get(&id).copied().unwrap_or(spool.remaining_weight_g),
             );
             if plan.missing_g > 0.0 {
-                plan.transfer(conn, job.printer_id, id, &stock)?;
+                plan.transfer(conn, job.printer_id, id, stock)?;
             }
             for part in &plan.parts {
                 stock.insert(part.spool_id, part.rest);
@@ -281,13 +289,13 @@ impl BookingPlan {
         stock: &HashMap<i64, f64>,
     ) -> Result<(), DbError> {
         let mut stmt = conn.prepare(
-            "SELECT s.id, s.remaining_weight_g
+            "SELECT s.id, s.remaining_weight_g, s.color_hexes, chosen.color_hexes
              FROM filament_spools s JOIN filament_spools chosen ON chosen.id = ?1
              LEFT JOIN material_units u ON u.id = s.unit_id
              WHERE s.id <> chosen.id AND s.kind = 'filament' AND s.remaining_weight_g > 0
                AND s.manufacturer IS chosen.manufacturer AND s.material = chosen.material
                AND s.diameter_mm = chosen.diameter_mm AND s.color IS chosen.color
-               AND s.color_hex IS chosen.color_hex AND s.color_hexes IS chosen.color_hexes
+               AND s.color_hex IS chosen.color_hex COLLATE NOCASE
                AND (s.unit_id IS NULL OR (u.printer_id = ?2 AND u.kind <> 'resin_vat'))
              ORDER BY CASE WHEN s.unit_id = chosen.unit_id THEN 0
                            WHEN u.printer_id = ?2 THEN 1 ELSE 2 END,
@@ -296,6 +304,15 @@ impl BookingPlan {
         let mut rows = stmt.query(params![spool_id, printer_id])?;
         while self.missing_g > 0.0 {
             let Some(row) = rows.next()? else { break };
+            let pattern = |raw: Option<String>| {
+                crate::db::printers::color_list_from_json(raw.as_deref())
+                    .into_iter()
+                    .map(|hex| hex.to_ascii_lowercase())
+                    .collect::<Vec<_>>()
+            };
+            if pattern(row.get(2)?) != pattern(row.get(3)?) {
+                continue;
+            }
             let id = row.get(0)?;
             self.take(id, stock.get(&id).copied().unwrap_or(row.get(1)?));
         }
@@ -313,8 +330,11 @@ pub fn confirm_job(conn: &mut Connection, d: &Decision, decided_at: &str) -> Res
     let first = d
         .spool_ids
         .iter()
-        .flatten()
-        .next()
+        .zip(&plans)
+        .find_map(|(id, plan)| {
+            id.as_ref()
+                .filter(|_| job.slots.is_empty() || plan.grams > 0.0)
+        })
         .ok_or_else(|| DbError::Other("Spule fehlt".into()))?;
     let g = round_tenth(
         plans
@@ -577,6 +597,61 @@ mod db_tests {
         ).unwrap();
         d.spool_ids = vec![Some(100), Some(101)];
         (conn, d)
+    }
+
+    #[test]
+    fn zero_slots_cannot_confirm_or_be_the_booked_spool() {
+        let (mut conn, mut d) = two_slots();
+        conn.execute_batch(r#"UPDATE printer_jobs SET slots_json='[{"grams":0},{"grams":2}]';"#)
+            .unwrap();
+        d.spool_ids[1] = None;
+        assert!(confirm_job(&mut conn, &d, "t").is_err());
+        d.spool_ids[1] = Some(101);
+        assert_eq!(confirm_job(&mut conn, &d, "t").unwrap(), 1.0);
+        assert_eq!(
+            conn.query_row("SELECT booked_spool_id FROM printer_jobs", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            101
+        );
+    }
+
+    #[test]
+    fn batch_preview_reserves_replacements_in_confirmation_order() {
+        use crate::printer_link::views;
+        let (mut conn, d) = two_slots();
+        conn.execute_batch("INSERT INTO printer_jobs (id,printer_id,remote_id,file_name,outcome,raw_status,ended_at,print_duration_s,used_mm,slicer_total_mm,slicer_weight_g)
+            VALUES (99,1,'other','b','completed','completed',1,1,100,100,1);").unwrap();
+        let decisions: Vec<views::JobDecisionDto> = serde_json::from_value(serde_json::json!([
+            {"jobId":d.job_id.to_string(),"slotSpoolIds":["100",null]},
+            {"jobId":"99","spoolId":"100"}
+        ]))
+        .unwrap();
+        let plans = views::preview_batch(&conn, &decisions).unwrap();
+        assert_eq!(plans[0][0].deductions[1].grams, 0.2);
+        assert_eq!(plans[1][0].deductions[0].spool_id, "101");
+        assert_eq!(plans[1][0].deductions[0].grams, 0.8);
+        assert_eq!(plans[1][0].missing_g, 0.2);
+        assert_eq!(remaining(&conn, 101), 1.0);
+        assert_eq!(
+            views::confirm_printer_jobs(&mut conn, decisions, "t")
+                .unwrap()
+                .confirmed,
+            2
+        );
+        assert_eq!(remaining(&conn, 101), 0.0);
+    }
+
+    #[test]
+    fn replacement_hex_case_is_ignored_but_pattern_order_matters() {
+        let (conn, d) = short_spool();
+        conn.execute_batch(r##"UPDATE filament_spools SET material='PLA',color_hex='#00C1AE',color_hexes='["#00C1AE","#ffffff","#000000"]';
+            UPDATE filament_spools SET color_hex='#00c1ae',color_hexes='[ "#00c1ae", "#FFFFFF", "#000000" ]' WHERE id=101;"##).unwrap();
+        let job = get_job(&conn, d.job_id).unwrap().unwrap();
+        let count = || plan_rows(&conn, &job, &d.spool_ids).unwrap()[0].parts.len();
+        assert_eq!(count(), 2);
+        conn.execute_batch(r##"UPDATE filament_spools SET color_hexes='["#00c1ae","#000000","#ffffff"]' WHERE id=101;"##).unwrap();
+        assert_eq!(count(), 1);
     }
 
     #[test]
