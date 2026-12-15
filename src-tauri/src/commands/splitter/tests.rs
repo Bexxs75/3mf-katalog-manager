@@ -216,6 +216,7 @@ fn planes_are_checked_before_anything_starts() {
     let ok = CutPlane {
         origin: [0.0; 3],
         normal: [0.0, 0.0, 1.0],
+        region: None,
     };
     assert!(check_planes(&[ok]).is_ok());
     assert_eq!(
@@ -225,7 +226,8 @@ fn planes_are_checked_before_anything_starts() {
     assert!(check_planes(&vec![ok; MAX_PLANES + 1]).is_err());
     assert!(check_planes(&[CutPlane {
         origin: [0.0; 3],
-        normal: [0.0; 3]
+        normal: [0.0; 3],
+        region: None,
     }])
     .is_err());
 }
@@ -706,6 +708,7 @@ fn a_real_engine_runs_the_generic_operations() {
     let planes = vec![CutPlane {
         origin: [0.0, 0.0, 5.0],
         normal: [0.0, 0.0, 1.0],
+        region: None,
     }];
     let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
     assert_eq!(cut.parts.len(), 2);
@@ -756,6 +759,7 @@ fn a_real_engine_joins_parts_cut_at_an_awkward_position() {
     let planes = vec![CutPlane {
         origin: [0.0, 0.0, 3.7013],
         normal: [0.0, 0.0, 1.0],
+        region: None,
     }];
     let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
     assert_eq!(cut.parts.len(), 2);
@@ -809,6 +813,7 @@ fn a_real_engine_joins_parts_with_a_rim_only() {
     let planes = vec![CutPlane {
         origin: [0.0, 0.0, 3.7013],
         normal: [0.0, 0.0, 1.0],
+        region: None,
     }];
     let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
     assert_eq!(cut.parts.len(), 2);
@@ -864,6 +869,7 @@ fn a_real_engine_joins_parts_with_a_rim_and_a_connector() {
     let planes = vec![CutPlane {
         origin: [0.0, 0.0, 3.7013],
         normal: [0.0, 0.0, 1.0],
+        region: None,
     }];
     let cut = run_cut(program, &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
     assert_eq!(cut.parts.len(), 2);
@@ -917,6 +923,7 @@ fn a_real_engine_cuts_a_model_end_to_end() {
     let planes = vec![CutPlane {
         origin: [0.0, 0.0, 5.0],
         normal: [0.0, 0.0, 1.0],
+        region: None,
     }];
     let result = run_cut(
         Path::new(&program),
@@ -945,6 +952,7 @@ fn a_real_engine_cuts_a_model_end_to_end() {
     let outside = vec![CutPlane {
         origin: [0.0, 0.0, 50.0],
         normal: [0.0, 0.0, 1.0],
+        region: None,
     }];
     let error = run_cut(
         Path::new(&program),
@@ -1151,6 +1159,7 @@ fn a_real_engine_sweeps_real_models() {
                 let planes = vec![CutPlane {
                     origin: [0.0, 0.0, z],
                     normal: [0.0, 0.0, 1.0],
+                    region: None,
                 }];
                 match run_cut(program, model, &work, planes, true, &cancel, &mut |_| {}) {
                     Ok(cut) => println!(
@@ -1458,6 +1467,7 @@ mod figures {
         let planes = vec![CutPlane {
             origin: [0.0, 0.0, 5.0],
             normal: [0.0, 0.0, 1.0],
+            region: None,
         }];
         let whole = run_cut(
             program,

@@ -158,10 +158,19 @@ pub(crate) fn cut_plane(
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            p.normalized()
-                .ok_or_else(|| EngineError::new(ErrorKind::InvalidPlane).param("plane", i + 1))
+            p.normalized().ok_or_else(|| {
+                let error = EngineError::new(ErrorKind::InvalidPlane).param("plane", i + 1);
+                if p.region.is_some_and(|r| !r.is_valid()) {
+                    error.detail("invalid_region")
+                } else {
+                    error
+                }
+            })
         })
         .collect::<Result<_, _>>()?;
+    if planes.iter().any(|p| p.region.is_some()) && !backend.supports_cut_region() {
+        return Err(EngineError::new(ErrorKind::Unsupported).detail("cut_region"));
+    }
     let output_dir = check_output_dir(&args.output_dir)?;
     let (file, size) = open_input(&args.input, max_bytes)?;
 
@@ -258,6 +267,7 @@ pub(crate) fn cut_plane(
     let mut object_ids = Vec::new();
     let mut exact = true;
     let mut capped = true;
+    let mut skipped_sections = 0u32;
     let mut did_cut = false;
     for object in &objects {
         check_cancel(cancel)?;
@@ -301,6 +311,7 @@ pub(crate) fn cut_plane(
                 }],
                 exact: true,
                 capped: true,
+                skipped_sections: 0,
             },
             Err(e) => {
                 return Err(match e {
@@ -315,6 +326,7 @@ pub(crate) fn cut_plane(
         };
         exact &= outcome.exact;
         capped &= outcome.capped;
+        skipped_sections += outcome.skipped_sections;
         for mut piece in outcome
             .pieces
             .into_iter()
@@ -346,7 +358,11 @@ pub(crate) fn cut_plane(
         }
     }
     if !did_cut || pieces.len() < 2 {
-        return Err(EngineError::new(ErrorKind::NothingToCut));
+        let mut error = EngineError::new(ErrorKind::NothingToCut);
+        if skipped_sections > 0 {
+            error = error.param("skipped", skipped_sections);
+        }
+        return Err(error);
     }
     progress.set_stage("write");
     progress.report(0, Some(pieces.len() as u64));
@@ -451,7 +467,8 @@ pub(crate) fn cut_plane(
             parts,
             backend: format!("{} {}", info.name, info.version),
             exact,
-            capped
+            capped,
+            skipped_sections
         }))
     })();
     if result.is_err() {

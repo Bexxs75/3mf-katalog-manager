@@ -263,6 +263,7 @@ mod tests {
                 planes: vec![CutPlane {
                     origin: [0.0, 0.0, 15.0],
                     normal: [0.0, 0.0, 1.0],
+                    region: None,
                 }],
                 complete: true,
             }],
@@ -313,7 +314,8 @@ mod tests {
     #[test]
     fn object_fit_without_best_up_still_reads() {
         // An older engine leaves the orientation out; the field stays absent on the wire.
-        let old: ObjectFit = serde_json::from_value(json!({"fits": true, "overshootMm": 0.0})).unwrap();
+        let old: ObjectFit =
+            serde_json::from_value(json!({"fits": true, "overshootMm": 0.0})).unwrap();
         assert_eq!(old.best_up, None);
         assert!(serde_json::to_value(&old).unwrap().get("bestUp").is_none());
     }

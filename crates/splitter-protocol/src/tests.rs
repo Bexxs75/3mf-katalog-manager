@@ -190,6 +190,7 @@ fn planes_normalise_and_reject_what_is_no_plane() {
     let plane = CutPlane {
         origin: [1.0, 2.0, 3.0],
         normal: [0.0, 0.0, 4.0],
+        region: None,
     }
     .normalized()
     .unwrap();
@@ -198,19 +199,22 @@ fn planes_normalise_and_reject_what_is_no_plane() {
     assert!(plane.distance([0.0, 0.0, 0.0]) < 0.0);
     assert!(CutPlane {
         origin: [0.0; 3],
-        normal: [0.0; 3]
+        normal: [0.0; 3],
+        region: None,
     }
     .normalized()
     .is_none());
     assert!(CutPlane {
         origin: [f64::NAN, 0.0, 0.0],
-        normal: [1.0, 0.0, 0.0]
+        normal: [1.0, 0.0, 0.0],
+        region: None,
     }
     .normalized()
     .is_none());
     assert!(CutPlane {
         origin: [0.0; 3],
-        normal: [f64::INFINITY, 0.0, 0.0]
+        normal: [f64::INFINITY, 0.0, 0.0],
+        region: None,
     }
     .normalized()
     .is_none());
@@ -308,4 +312,100 @@ fn a_death_by_signal_or_failed_allocation_counts_as_out_of_memory() {
         crashed(Some(3), None).to_string(),
         "engine exited with code 3"
     );
+}
+
+#[test]
+fn cut_regions_serialise_compactly_and_old_planes_stay_readable() {
+    use crate::{CutRegion, MAX_REGION_MM};
+    // old JSON: no region; and none is written back
+    let old: CutPlane =
+        serde_json::from_value(json!({"origin": [0, 0, 5], "normal": [0, 0, 1]})).unwrap();
+    assert_eq!(old.region, None);
+    assert_eq!(
+        serde_json::to_value(old).unwrap(),
+        json!({"origin": [0.0, 0.0, 5.0], "normal": [0.0, 0.0, 1.0]})
+    );
+    let plane: CutPlane = serde_json::from_value(json!({
+        "origin": [0, 0, 5], "normal": [0, 0, 2],
+        "region": {"shape": "rect", "width": 4, "height": 3, "centerU": 1, "rotationDeg": 45, "onlyEnclosed": true}
+    }))
+    .unwrap();
+    let region = plane.normalized().unwrap().region.unwrap();
+    assert_eq!(
+        region,
+        CutRegion::Rect {
+            width: 4.0,
+            height: 3.0,
+            center_u: 1.0,
+            center_v: 0.0,
+            rotation_deg: 45.0,
+            only_enclosed: true
+        }
+    );
+    assert!(region.only_enclosed());
+    // the flag is omitted when false
+    let circle = CutRegion::Circle {
+        radius: 2.0,
+        center_u: 0.0,
+        center_v: 0.0,
+        only_enclosed: false,
+    };
+    assert_eq!(
+        serde_json::to_value(circle).unwrap(),
+        json!({"shape": "circle", "radius": 2.0, "centerU": 0.0, "centerV": 0.0})
+    );
+    assert!(!circle.only_enclosed());
+    for bad in [
+        CutRegion::Circle {
+            radius: 0.0,
+            center_u: 0.0,
+            center_v: 0.0,
+            only_enclosed: false,
+        },
+        CutRegion::Circle {
+            radius: f64::NAN,
+            center_u: 0.0,
+            center_v: 0.0,
+            only_enclosed: false,
+        },
+        CutRegion::Circle {
+            radius: MAX_REGION_MM * 2.0,
+            center_u: 0.0,
+            center_v: 0.0,
+            only_enclosed: false,
+        },
+        CutRegion::Rect {
+            width: 1.0,
+            height: -1.0,
+            center_u: 0.0,
+            center_v: 0.0,
+            rotation_deg: 0.0,
+            only_enclosed: false,
+        },
+        CutRegion::Rect {
+            width: 1.0,
+            height: 1.0,
+            center_u: f64::INFINITY,
+            center_v: 0.0,
+            rotation_deg: 0.0,
+            only_enclosed: false,
+        },
+    ] {
+        assert!(!bad.is_valid(), "{bad:?}");
+        let p = CutPlane {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            region: Some(bad),
+        };
+        assert!(p.normalized().is_none());
+    }
+    // old results (no skippedSections) still read, and 0 is not written
+    let result: crate::CutPlaneResult = serde_json::from_value(json!({
+        "parts": [], "backend": "x 1", "exact": true, "capped": true}))
+    .unwrap();
+    assert_eq!(result.skipped_sections, 0);
+    assert!(serde_json::to_value(&result)
+        .unwrap()
+        .get("skippedSections")
+        .is_none());
 }

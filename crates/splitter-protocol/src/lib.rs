@@ -431,6 +431,14 @@ pub struct Capabilities {
 /// `plan_connectors` take `axis` and `tiltDeg` and report the axes of the planned connectors.
 pub const FEATURE_CONNECTOR_TILT: &str = "connector_tilt";
 
+/// Feature an engine lists in [`Capabilities::features`] when [`CutPlane::region`] is honoured.
+/// An engine without it ignores (or refuses) the field, so callers must not send a `region`
+/// to it; this engine answers a request with `region` that its geometry module cannot serve
+/// with [`ErrorKind::Unsupported`], never with a silent full cut.
+pub const FEATURE_CUT_REGION: &str = "cut_region";
+/// Largest extent (width, height, diameter, offset) of a [`CutRegion`], mm.
+pub const MAX_REGION_MM: f64 = 100_000.0;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PathArgs {
     pub path: String,
@@ -464,10 +472,105 @@ pub const MAX_PARTS: usize = 256;
 pub struct CutPlane {
     pub origin: [f64; 3],
     pub normal: [f64; 3],
+    /// Limits the cut to a part of the plane. `None` (the default, also for requests of older
+    /// callers) cuts the whole model. Only engines that list [`FEATURE_CUT_REGION`] know it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<CutRegion>,
+}
+
+/// Bounded cut face of a [`CutPlane`], in plane coordinates (mm): the origin is the plane's
+/// `origin`, `u` and `v` are the two in-plane axes derived from the unit normal `n`:
+/// `u = normalize(n x a)` with `a = (1,0,0)` (or `(0,1,0)` when `|n.x| >= 0.9`) and
+/// `v = n x u`, so `u x v = n`. Flipping the normal therefore mirrors the frame.
+///
+/// `onlyEnclosed` (default false) switches to "whole sections only": a cross section that the
+/// region does not cover completely is left uncut (no wall cut) and counted in
+/// [`CutPlaneResult::skipped_sections`].
+///
+/// The region is extruded along the normal into a prism; the part that is cut off is the
+/// material in front of the plane (`n . x > d`) inside that prism. A cross section that the
+/// region covers only partly is cut along the prism wall as well (a straight, normal-parallel
+/// wall); material outside the prism stays with the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "shape")]
+pub enum CutRegion {
+    /// Rectangle `width` (along `u`) x `height` (along `v`), centred at `(centerU, centerV)`
+    /// and turned by `rotationDeg` counter-clockwise (seen against the normal) about its centre.
+    #[serde(rename_all = "camelCase")]
+    Rect {
+        width: f64,
+        height: f64,
+        #[serde(default)]
+        center_u: f64,
+        #[serde(default)]
+        center_v: f64,
+        #[serde(default)]
+        rotation_deg: f64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        only_enclosed: bool,
+    },
+    /// Circle of `radius`, centred at `(centerU, centerV)`.
+    #[serde(rename_all = "camelCase")]
+    Circle {
+        radius: f64,
+        #[serde(default)]
+        center_u: f64,
+        #[serde(default)]
+        center_v: f64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        only_enclosed: bool,
+    },
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+impl CutRegion {
+    /// Variant A: cut only sections that lie completely inside the region; sections crossing
+    /// its edge stay uncut and are counted in [`CutPlaneResult::skipped_sections`].
+    pub fn only_enclosed(&self) -> bool {
+        match *self {
+            CutRegion::Rect { only_enclosed, .. } | CutRegion::Circle { only_enclosed, .. } => {
+                only_enclosed
+            }
+        }
+    }
+
+    /// All values finite, sizes above zero, everything within [`MAX_REGION_MM`].
+    pub fn is_valid(&self) -> bool {
+        let ok = |v: f64, positive: bool| {
+            v.is_finite() && v.abs() <= MAX_REGION_MM && (!positive || v > 0.0)
+        };
+        match *self {
+            CutRegion::Rect {
+                width,
+                height,
+                center_u,
+                center_v,
+                rotation_deg,
+                ..
+            } => {
+                ok(width, true)
+                    && ok(height, true)
+                    && ok(center_u, false)
+                    && ok(center_v, false)
+                    && rotation_deg.is_finite()
+                    && rotation_deg.abs() <= 36_000.0
+            }
+            CutRegion::Circle {
+                radius,
+                center_u,
+                center_v,
+                ..
+            } => ok(radius, true) && ok(center_u, false) && ok(center_v, false),
+        }
+    }
 }
 
 impl CutPlane {
-    /// The plane with a unit normal, or `None` when it cannot describe a plane.
+    /// The plane with a unit normal, or `None` when it cannot describe a plane (or its region is
+    /// invalid).
     pub fn normalized(&self) -> Option<CutPlane> {
         let [x, y, z] = self.normal;
         let length = (x * x + y * y + z * z).sqrt();
@@ -476,9 +579,10 @@ impl CutPlane {
             .iter()
             .chain(&self.normal)
             .all(|v| v.is_finite());
-        (finite && length > 1e-12).then(|| CutPlane {
+        (finite && length > 1e-12 && self.region.is_none_or(|r| r.is_valid())).then(|| CutPlane {
             origin: self.origin,
             normal: [x / length, y / length, z / length],
+            region: self.region,
         })
     }
 
@@ -582,6 +686,14 @@ pub struct CutPlaneResult {
     pub exact: bool,
     /// Whether the openings were capped.
     pub capped: bool,
+    /// Sections that crossed the edge of an `onlyEnclosed` region and stayed uncut. Absent
+    /// (0) from older engines and when nothing was skipped.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub skipped_sections: u32,
+}
+
+fn is_zero(v: &u32) -> bool {
+    *v == 0
 }
 
 /// Serialises a message as one protocol line, newline included.
