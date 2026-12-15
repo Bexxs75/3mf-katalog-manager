@@ -42,6 +42,8 @@ export interface SplitResult {
   /** False for an approximating geometry module: the result is a preview only. */
   exact: boolean;
   capped: boolean;
+  /** Cross sections that crossed the edge of an "only enclosed" cut face and stayed uncut; absent or 0 = none. */
+  skippedSections?: number;
 }
 
 export type PartFormat = '3mf' | 'stl';

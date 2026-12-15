@@ -7,7 +7,7 @@ import { createRenderLoop } from '../../lib/renderLoop';
 import { addViewerLights, createViewerFloor, placeViewerFloor, watchViewerFloorTheme } from '../../lib/viewerFloor';
 import { isWebGLUnavailable, markWebGLUnavailable } from '../../lib/webglAvailability';
 import type { GeometryColor, ParsedMesh } from '../../lib/parseModelGeometry';
-import { centerOf, partLabel, positionRange, sectionSegments, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
+import { centerOf, partLabel, positionRange, regionOutline, sectionSegments, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
 import {
   applyKeyMove, axisVector, bedOutline, bedOutlineFits, cellAnchors, closestOnLine, draggedPosition, keyMove, mmPerPixel, modelToWorld,
   previewCells, screenDragPosition, viewDirection, type PreviewCell, type PreviewView,
@@ -661,20 +661,34 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       const isSelected = k === selected;
       const normal = new THREE.Vector3(...plane.normal);
       const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+      // A plane with a cut face is drawn as that face only (the corners the engine uses), else as a square.
+      const face = regionOutline(plane);
+      let faceGeometry: THREE.BufferGeometry;
+      let edges: THREE.LineSegments | THREE.LineLoop;
+      const edgeMaterial = new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: isSelected ? 0.95 : 0.45 });
       const square = new THREE.Mesh(
-        new THREE.PlaneGeometry(extent, extent),
+        new THREE.BufferGeometry(),
         new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: isSelected ? 0.22 : 0.1, side: THREE.DoubleSide, depthWrite: false }),
       );
+      if (face) {
+        const flat = face.flat();
+        faceGeometry = new THREE.BufferGeometry();
+        faceGeometry.setAttribute('position', new THREE.Float32BufferAttribute(flat, 3));
+        // The outline is convex (rectangle or circle): a fan from the first corner fills it.
+        faceGeometry.setIndex(Array.from({ length: face.length - 2 }, (_, i) => [0, i + 1, i + 2]).flat());
+        square.geometry = faceGeometry;
+        edges = new THREE.LineLoop(faceGeometry, edgeMaterial);
+      } else {
+        faceGeometry = new THREE.PlaneGeometry(extent, extent);
+        square.geometry = faceGeometry;
+        square.quaternion.copy(quaternion);
+        square.position.set(...plane.origin);
+        edges = new THREE.LineSegments(new THREE.EdgesGeometry(faceGeometry), edgeMaterial);
+        edges.quaternion.copy(quaternion);
+        edges.position.copy(square.position);
+      }
       square.userData.ownGeometry = true;
-      square.quaternion.copy(quaternion);
-      square.position.set(...plane.origin);
-      const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(square.geometry),
-        new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: isSelected ? 0.95 : 0.45 }),
-      );
       edges.userData.ownGeometry = true;
-      edges.quaternion.copy(quaternion);
-      edges.position.copy(square.position);
       ctx.dynamic.add(square, edges);
       if (isSelected) {
         const triangles = meshes.reduce((sum, mesh) => sum + mesh.index.length / 3, 0);

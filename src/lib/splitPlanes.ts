@@ -17,10 +17,40 @@ export interface PlaneSpec {
   tilt: number;
   /** Direction the normal tilts to, degrees around the axis. */
   tiltDirection: number;
+  /** Limits the cut to a face on the plane. Absent = the whole model is cut (also for every older state). */
+  region?: RegionSpec;
 }
 
+export type RegionShape = 'rect' | 'circle';
+
+/** What the user edits of a bounded cut face; all lengths in mm, in the plane frame of {@link planeBasis}. */
+export interface RegionSpec {
+  shape: RegionShape;
+  width: number;
+  height: number;
+  radius: number;
+  centerU: number;
+  centerV: number;
+  /** Counter-clockwise seen against the normal, degrees (rectangle only). */
+  rotationDeg: number;
+  /** Cut only cross sections the face covers completely; the others stay uncut. */
+  onlyEnclosed: boolean;
+}
+
+/** A cut face as the engine receives it (engine feature `cut_region`); `onlyEnclosed` is left out when false. */
+export type CutRegion =
+  | { shape: 'rect'; width: number; height: number; centerU: number; centerV: number; rotationDeg: number; onlyEnclosed?: true }
+  | { shape: 'circle'; radius: number; centerU: number; centerV: number; onlyEnclosed?: true };
+
 /** What the engine receives: a point on the plane and its normal (pointing to side A). */
-export interface CutPlane { origin: Vec3; normal: Vec3 }
+export interface CutPlane { origin: Vec3; normal: Vec3; region?: CutRegion }
+
+/** The engine's limit for sizes and offsets of a cut face, mm. */
+export const MAX_REGION_MM = 100_000;
+/** Smallest size the form accepts for a cut face, mm. */
+export const MIN_REGION_MM = 0.1;
+/** Engine feature that must be listed before a `region` is ever sent. */
+export const FEATURE_CUT_REGION = 'cut_region';
 
 export interface Box { min: Vec3; max: Vec3 }
 
@@ -83,10 +113,68 @@ export function normalOf(spec: Pick<PlaneSpec, 'axis' | 'tilt' | 'tiltDirection'
  * centre parallel to the axis, at `position`, so tilting turns the plane about
  * the middle of the model instead of moving it away.
  */
-export function cutPlaneOf(spec: PlaneSpec, box: Box): CutPlane {
+export function cutPlaneOf(spec: PlaneSpec, box: Box, withRegion = true): CutPlane {
   const origin = centerOf(box);
   origin[axisIndex(spec.axis)] = spec.position;
-  return { origin, normal: normalOf(spec) };
+  const plane: CutPlane = { origin, normal: normalOf(spec) };
+  // `withRegion` is false for an engine without `cut_region`: it would ignore the field and cut everything.
+  if (spec.region && withRegion) plane.region = regionOf(spec.region);
+  return plane;
+}
+
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/**
+ * In-plane axes `[u, v]` of a unit normal, the frame a cut face is measured in. Mirrors `Plane::basis`
+ * of the engine (crates/splitter-kernel/src/plane.rs): `u = normalize(n x a)` with `a = +X`
+ * (`+Y` when `|n.x| >= 0.9`), `v = n x u`. For a normal of +Z that is u = +Y, v = -X.
+ */
+export function planeBasis(normal: Vec3): [Vec3, Vec3] {
+  const a: Vec3 = Math.abs(normal[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const u = normalize(cross(normal, a));
+  return [u, cross(normal, u)];
+}
+
+/** The cut face as the engine takes it. */
+export function regionOf(region: RegionSpec): CutRegion {
+  const enclosed = region.onlyEnclosed ? { onlyEnclosed: true as const } : {};
+  return region.shape === 'rect'
+    ? { shape: 'rect', width: region.width, height: region.height, centerU: region.centerU, centerV: region.centerV, rotationDeg: region.rotationDeg, ...enclosed }
+    : { shape: 'circle', radius: region.radius, centerU: region.centerU, centerV: region.centerV, ...enclosed };
+}
+
+const CIRCLE_SEGMENTS = 64;
+
+/** Corners of the cut face in model coordinates, counter-clockwise around the normal; null without a face. */
+export function regionOutline(plane: CutPlane): Vec3[] | null {
+  const region = plane.region;
+  if (!region) return null;
+  const [u, v] = planeBasis(normalize(plane.normal));
+  let points: [number, number][];
+  if (region.shape === 'rect') {
+    const [hw, hh] = [region.width / 2, region.height / 2];
+    const [s, c] = [Math.sin((region.rotationDeg * Math.PI) / 180), Math.cos((region.rotationDeg * Math.PI) / 180)];
+    points = ([[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]] as [number, number][])
+      .map(([x, y]) => [region.centerU + c * x - s * y, region.centerV + s * x + c * y]);
+  } else {
+    points = Array.from({ length: CIRCLE_SEGMENTS }, (_, i) => {
+      const angle = (2 * Math.PI * i) / CIRCLE_SEGMENTS;
+      return [region.centerU + region.radius * Math.cos(angle), region.centerV + region.radius * Math.sin(angle)];
+    });
+  }
+  return points.map(([x, y]) => [0, 1, 2].map(k => plane.origin[k] + u[k] * x + v[k] * y) as Vec3);
+}
+
+/** Size to start a new cut face with: half the model's extent in the plane, so it is visibly smaller than the model. */
+export function defaultRegion(spec: PlaneSpec, box: Box, shape: RegionShape = 'rect'): RegionSpec {
+  const [u, v] = planeBasis(normalOf(spec));
+  const extent = (axis: Vec3) => {
+    const values = corners(box).map(c => dot(c, axis));
+    return Math.max(...values) - Math.min(...values);
+  };
+  const half = (value: number) => clamp(roundMm(value / 2), 1, MAX_REGION_MM);
+  const [width, height] = [half(extent(u)), half(extent(v))];
+  return { shape, width, height, radius: clamp(roundMm(Math.min(width, height) / 2), MIN_REGION_MM, MAX_REGION_MM), centerU: 0, centerV: 0, rotationDeg: 0, onlyEnclosed: false };
 }
 
 export const signedDistance = (plane: CutPlane, point: Vec3) =>

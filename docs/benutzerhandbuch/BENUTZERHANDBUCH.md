@@ -1005,6 +1005,7 @@ In the preview, part **A** lies in the direction of the arrow and part **B** on 
 Further settings:
 
 - **Angled cut**: normally the plane is square to the axis. Here you tilt it by **Tilt** (at most 80°) and choose with **Tilt towards** the direction; **Make square** resets it.
+- **Limit the cut face**: normally a plane cuts the whole model. Here you limit it to a **Rectangle** (width, height, centre X and Y, rotation) or a **Circle** (radius, centre X and Y), all in mm; **Unlimited** is the default and cuts as before. Only what lies inside that face above the plane is cut off; the orange plane in the preview shrinks to the face. Centre X and Y are measured on the plane from the plane's middle, and the form says which model direction X and Y point to. The setting belongs to one plane. With **Cut only fully enclosed parts** off, parts that reach over the edge of the face are cut straight along that edge too; switched on, they stay uncut, and the splitter tells you how many cross sections were left out so that you can enlarge or move the face. The block only appears when the model splitter program supports it; an older version never sees it.
 - **Close the cut faces** (on by default): both parts are then closed and printable.
 - **Keep**: **Both parts**, **Only A** or **Only B**.
 
@@ -3045,6 +3046,7 @@ In der Vorschau liegt Teil **A** in Pfeilrichtung und Teil **B** auf der Gegense
 Weitere Einstellungen:
 
 - **Schräger Schnitt**: Normalerweise steht die Ebene gerade zur Achse. Hier kippst du sie mit **Neigung** (höchstens 80°) und wählst mit **Kipprichtung** die Richtung; **Gerade stellen** setzt sie zurück.
+- **Schnittfläche begrenzen**: Normalerweise schneidet eine Ebene das ganze Modell. Hier begrenzt du sie auf ein **Rechteck** (Breite, Höhe, Mitte X und Y, Drehung) oder einen **Kreis** (Radius, Mitte X und Y), alles in mm; **Unbegrenzt** ist die Voreinstellung und schneidet wie bisher. Abgetrennt wird nur, was in dieser Fläche über der Ebene liegt; die orange Ebene in der Vorschau schrumpft auf die Fläche. Mitte X und Y werden auf der Ebene von deren Mitte aus gemessen, das Formular nennt die Modellrichtung, in die X und Y zeigen. Die Einstellung gehört zu einer Ebene. Ist **Nur ganz umschlossene Teile schneiden** aus, werden auch Teile, die über den Rand der Fläche ragen, senkrecht an dieser Kante mitgeschnitten; ist es an, bleiben sie ungeschnitten, und der Splitter sagt dir, wie viele Querschnitte ausgelassen wurden, damit du die Fläche vergrößern oder verschieben kannst. Der Block erscheint nur, wenn das Splitter-Programm das unterstützt; eine ältere Version kennt ihn nicht.
 - **Schnittflächen schließen** (ab Werk an): Beide Teile sind danach geschlossen und druckbar.
 - **Behalten**: **Beide Teile**, **Nur A** oder **Nur B**.
 

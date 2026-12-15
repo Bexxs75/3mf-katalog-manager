@@ -121,6 +121,8 @@ pub struct SplitResultDto {
     pub backend: String,
     pub exact: bool,
     pub capped: bool,
+    /// Sections that crossed the edge of an `onlyEnclosed` cut face and stayed uncut (0: none).
+    pub skipped_sections: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -175,9 +177,15 @@ fn split_error(client: Option<&EngineClient>, error: ClientError) -> CmdError {
                 Some("negative_volume_failed") => "splitterErrNegativeVolume".to_string(),
                 Some("invalid_paint_strokes") => "splitterErrPaintStrokes".to_string(),
                 Some("paint_triangle_limit") => "splitterErrPaintTooFine".to_string(),
+                Some("cut_region") => "splitterErrRegionUnsupported".to_string(),
                 _ => e.message_key.to_string(),
             };
-            CmdError::coded_with(ErrorCode::SplitterFailed, [key])
+            let mut params = vec![key];
+            // A cut with `onlyEnclosed` that left every section uncut: the window names how many.
+            if let Some(skipped) = e.params.get("skipped") {
+                params.push(skipped.clone());
+            }
+            CmdError::coded_with(ErrorCode::SplitterFailed, params)
         }
         other => {
             let stderr = client.map(EngineClient::stderr_tail).unwrap_or_default();
@@ -659,6 +667,7 @@ pub async fn splitter_cut_plane(
         backend: result.backend,
         exact: result.exact,
         capped: result.capped,
+        skipped_sections: result.skipped_sections,
     };
     splitter.commit_for_window(
         reservation,

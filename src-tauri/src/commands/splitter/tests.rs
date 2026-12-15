@@ -1539,6 +1539,37 @@ fn a_negative_volume_that_cannot_be_taken_away_names_its_reason() {
 }
 
 #[test]
+fn a_cut_region_the_engine_cannot_serve_has_its_own_text() {
+    let error = split_error(
+        None,
+        ClientError::Engine(
+            splitter_protocol::EngineError::new(splitter_protocol::ErrorKind::Unsupported)
+                .detail("cut_region"),
+        ),
+    );
+    assert_eq!(error.message, "splitterFailed");
+    assert_eq!(
+        error.params,
+        vec!["splitterErrRegionUnsupported".to_string()]
+    );
+}
+
+#[test]
+fn nothing_to_cut_names_the_sections_an_enclosed_region_left_uncut() {
+    let error = split_error(
+        None,
+        ClientError::Engine(
+            splitter_protocol::EngineError::new(splitter_protocol::ErrorKind::NothingToCut)
+                .param("skipped", 3),
+        ),
+    );
+    assert_eq!(
+        error.params,
+        vec!["splitterErrNothingToCut".to_string(), "3".to_string()]
+    );
+}
+
+#[test]
 fn labelled_parts_carry_their_label_in_the_file_name() {
     let dir = TempDir::new("labels");
     let labels = vec!["Farbe 1 (Weiß)".to_string(), "Farbe 3 (Rot)".to_string()];
