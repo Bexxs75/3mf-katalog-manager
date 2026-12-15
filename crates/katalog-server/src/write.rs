@@ -156,6 +156,10 @@ pub(crate) fn image_command(command: &str) -> bool {
 pub(crate) fn body_limit(command: &str) -> usize {
     if image_command(command) {
         katalog_core::write::MAX_CUSTOM_IMAGE_BYTES * 4 / 3 + 16 * 1024
+    } else if matches!(command, "preview_printer_job" | "confirm_printer_jobs") {
+        // The dialog combines all printers. Allow 16 quoted i64 spool IDs,
+        // two more IDs and the JSON keys/separators per decision.
+        32 + web::MAX_PRINTERS as usize * katalog_core::db::printer_link::MAX_OPEN_JOBS * 464
     } else if command == "disk_sync_preview" {
         256 * 1024
     } else if command == "apply_date_rename" {

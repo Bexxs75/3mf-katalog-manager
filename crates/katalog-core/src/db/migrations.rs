@@ -300,6 +300,7 @@ CREATE INDEX IF NOT EXISTS idx_printer_keep_outs_printer_id ON printer_keep_outs
         exec(c, "ALTER TABLE filament_spools ADD COLUMN print_speed_max INTEGER")?;
         Ok(())
     }),
+    MigrationStep::Simple(|c| exec(c, "ALTER TABLE printer_jobs ADD COLUMN slots_json TEXT")),
 ];
 
 /// Derived from [`MIGRATIONS`] so the two can never drift apart.
@@ -4929,7 +4930,7 @@ mod print_speed_tests {
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
         assert_eq!(version, CURRENT_SCHEMA_VERSION);
-        assert_eq!(CURRENT_SCHEMA_VERSION, PRINT_SPEED_MIGRATION_VERSION);
+        assert_eq!(CURRENT_SCHEMA_VERSION, PRINT_SPEED_MIGRATION_VERSION + 1);
         // Running it again changes nothing.
         conn.pragma_update(None, "user_version", PRINT_SPEED_MIGRATION_VERSION - 1)
             .unwrap();

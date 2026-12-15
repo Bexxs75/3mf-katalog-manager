@@ -612,6 +612,7 @@ const COLUMN_TYPES: &[(&str, &str, ColType, bool)] = &[
     ("printer_jobs", "failure_reason", ColType::Text, true),
     ("printer_jobs", "failure_note", ColType::Text, true),
     ("printer_jobs", "auto_closed", ColType::Integer, false),
+    ("printer_jobs", "slots_json", ColType::Text, true),
     // Print data of a 3MF - see db/repository.rs (load_print_info).
     ("file_print_info", "file_id", ColType::Integer, false),
     ("file_print_info", "reader_version", ColType::Integer, false),
@@ -1498,6 +1499,26 @@ fn validate_connection(
         // spools could end up in the same slot.
         validate_printer_invariants(conn)?;
         validate_printer_link_rows(conn)?;
+        let mut slots = conn
+            .prepare(&format!("SELECT {}, used_mm, slicer_total_mm FROM printer_jobs WHERE slots_json IS NOT NULL",
+                crate::db::printer_link::BOUNDED_SLOTS_SQL))
+            .map_err(|e| e.to_string())?;
+        for valid in slots
+            .query_map([], |r| {
+                let ratio = crate::printer_link::slot_ratio(r.get(1)?, r.get(2)?);
+                Ok(r.get_ref(0)?
+                    .as_str()
+                    .ok()
+                    .and_then(|raw| crate::printer_link::decode_slots(raw.as_bytes(), ratio))
+                    .is_some())
+            })
+            .map_err(|e| e.to_string())?
+        {
+            if !valid.map_err(|e| e.to_string())? {
+                return Err("Katalog-Datenbank enthaelt ungueltige Drucker-Faecher".into());
+            }
+        }
+        drop(slots);
         validate_print_info_rows(conn)?;
         validate_bundle_rows(conn)?;
         validate_slicer_report_rows(conn)?;

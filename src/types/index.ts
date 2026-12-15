@@ -639,7 +639,19 @@ export interface OlderHistoryResult {
   error: string | null;
 }
 
-export interface PrinterJob {
+interface SpoolPlan {
+  deductions?: { spoolId: string; grams: number }[];
+  missingG?: number;
+}
+
+export interface PrinterSlot extends JobPreview {
+  material: string | null;
+  color: string | null;
+  suggestedSpoolId: string | null;
+}
+
+export interface PrinterJob extends SpoolPlan {
+  slots?: PrinterSlot[];
   id: string;
   printerId: string;
   printerName: string;
@@ -658,13 +670,12 @@ export interface PrinterJob {
   modelMatch: { fileId: string; fileName: string; sure: boolean } | null;
 }
 
-export interface JobDecision {
+export type JobDecision = {
   jobId: string;
-  spoolId: string;
   fileId: string | null;
-}
+} & ({ spoolId: string } | { slotSpoolIds: (string | null)[] });
 
-export interface JobPreview {
+export interface JobPreview extends SpoolPlan {
   grams: number;
   materialMismatch: boolean;
 }

@@ -67,21 +67,46 @@ pub struct OpenPrinterJobDto {
     pub suggested_spool_id: Option<String>,
     pub grams: Option<f64>,
     pub material_mismatch: bool,
+    pub deductions: Vec<DeductionDto>,
+    pub missing_g: f64,
     pub model_match: Option<ModelMatchDto>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<SlotDto>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotDto {
+    pub material: Option<String>,
+    pub color: Option<String>,
+    pub suggested_spool_id: Option<String>,
+    #[serde(flatten)]
+    pub preview: JobPreviewDto,
 }
 
 #[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum PreviewResult {
+    Single(JobPreviewDto),
+    Slots(Vec<JobPreviewDto>),
+    Batch(Vec<Vec<JobPreviewDto>>),
+}
+
+#[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct JobPreviewDto {
     pub grams: f64,
     pub material_mismatch: bool,
+    pub deductions: Vec<DeductionDto>,
+    pub missing_g: f64,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JobDecisionDto {
     pub job_id: String,
-    pub spool_id: String,
+    pub spool_id: Option<String>,
+    pub slot_spool_ids: Option<Vec<Option<String>>>,
     pub file_id: Option<String>,
 }
 
@@ -145,23 +170,31 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
                 |r| r.get(0),
             )
             .map_err(|e| e.to_string())?;
-        let suggested = booking::suggest_spool(conn, j.printer_id).map_err(|e| e.to_string())?;
-        let spool = match suggested {
-            Some(sid) => booking::spool_info(conn, sid).map_err(|e| e.to_string())?,
-            None => None,
-        };
-        let grams = spool.as_ref().map(|s| {
-            booking::grams(
-                j.used_mm,
-                j.slicer_total_mm,
-                j.slicer_weight_g,
-                s.diameter_mm,
-                &s.material,
+        let (suggested, preview, slots) = if j.slots.is_empty() {
+            let id = booking::suggest_spool(conn, j.printer_id).map_err(|e| e.to_string())?;
+            (
+                id,
+                id.map(|id| job_preview(conn, &j, id)).transpose()?,
+                Vec::new(),
             )
-        });
-        let material_mismatch = spool
-            .as_ref()
-            .is_some_and(|s| !booking::materials_match(j.material.as_deref(), &s.material));
+        } else {
+            let ids = booking::suggest_slots(conn, j.printer_id, j.slots.len())
+                .map_err(|e| e.to_string())?;
+            let plans = booking::plan_rows(conn, &j, &ids).map_err(|e| e.to_string())?;
+            let slots = j
+                .slots
+                .iter()
+                .zip(ids)
+                .zip(plans)
+                .map(|((slot, id), plan)| SlotDto {
+                    material: slot.material.clone(),
+                    color: slot.color.clone(),
+                    suggested_spool_id: id.map(|id| id.to_string()),
+                    preview: preview_dto(plan),
+                })
+                .collect();
+            (None, None, slots)
+        };
         // A report the user confirmed names the model by the sliced file, no guessing from the name.
         let confirmed = crate::db::slicer_reports::confirmed_model_for_name(conn, &j.file_name)
             .map_err(|e| e.to_string())?;
@@ -195,9 +228,18 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
             material: j.material,
             has_thumbnail: j.thumbnail_path.is_some(),
             suggested_spool_id: suggested.map(|s| s.to_string()),
-            grams,
-            material_mismatch,
+            grams: if slots.is_empty() {
+                preview.as_ref().map(|p| p.grams)
+            } else {
+                Some(crate::db::printers::round_tenth(
+                    slots.iter().map(|s| s.preview.grams).sum(),
+                ))
+            },
+            material_mismatch: preview.as_ref().is_some_and(|p| p.material_mismatch),
+            missing_g: preview.as_ref().map_or(0.0, |p| p.missing_g),
+            deductions: preview.map(|p| p.deductions).unwrap_or_default(),
             model_match,
+            slots,
         });
     }
     Ok(out)
@@ -212,20 +254,60 @@ pub fn preview_printer_job(
         .map_err(|e| e.to_string())?
         .ok_or("Druck nicht gefunden")?;
     let spool_id = parse_id(spool_id, "Spulen")?;
-    booking::ensure_filament(conn, spool_id).map_err(|e| e.to_string())?;
-    let spool = booking::spool_info(conn, spool_id)
+    job_preview(conn, &job, spool_id)
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DeductionDto {
+    pub spool_id: String,
+    pub grams: f64,
+}
+
+fn job_preview(
+    conn: &Connection,
+    job: &store::PrinterJobRecord,
+    spool_id: i64,
+) -> Result<JobPreviewDto, String> {
+    let mut plans = booking::plan_rows(conn, job, &[Some(spool_id)]).map_err(|e| e.to_string())?;
+    Ok(preview_dto(plans.remove(0)))
+}
+
+fn parse_slots(ids: &[Option<String>]) -> Result<Vec<Option<i64>>, String> {
+    if ids.len() > super::MAX_SLOTS {
+        return Err("Ungültige Fachanzahl".into());
+    }
+    ids.iter()
+        .map(|id| id.as_deref().map(|s| parse_id(s, "Spulen")).transpose())
+        .collect()
+}
+
+pub fn preview_slots(
+    conn: &Connection,
+    job_id: &str,
+    ids: &[Option<String>],
+) -> Result<Vec<JobPreviewDto>, String> {
+    let job = store::get_job(conn, parse_id(job_id, "Druck")?)
         .map_err(|e| e.to_string())?
-        .ok_or("Spule nicht gefunden")?;
-    Ok(JobPreviewDto {
-        grams: booking::grams(
-            job.used_mm,
-            job.slicer_total_mm,
-            job.slicer_weight_g,
-            spool.diameter_mm,
-            &spool.material,
-        ),
-        material_mismatch: !booking::materials_match(job.material.as_deref(), &spool.material),
-    })
+        .ok_or("Druck nicht gefunden")?;
+    let plans = booking::plan_rows(conn, &job, &parse_slots(ids)?).map_err(|e| e.to_string())?;
+    Ok(plans.into_iter().map(preview_dto).collect())
+}
+
+fn preview_dto(plan: booking::BookingPlan) -> JobPreviewDto {
+    JobPreviewDto {
+        grams: plan.grams,
+        missing_g: plan.missing_g,
+        deductions: plan
+            .parts
+            .into_iter()
+            .map(|part| DeductionDto {
+                spool_id: part.spool_id.to_string(),
+                grams: part.grams,
+            })
+            .collect(),
+        material_mismatch: plan.mismatch,
+    }
 }
 
 /// Gate before the connection test: if the printer connection is off, not a
@@ -248,18 +330,17 @@ pub fn test_printer_connection_gate(
     }
 }
 
-/// `decided_at` is the timestamp (RFC 3339) stored with every decision.
-pub fn confirm_printer_jobs(
-    conn: &mut Connection,
-    decisions: Vec<JobDecisionDto>,
-    decided_at: &str,
-) -> Result<ConfirmResultDto, String> {
-    let parsed = decisions
+fn parse_decisions(decisions: &[JobDecisionDto]) -> Result<Vec<Decision>, String> {
+    decisions
         .iter()
         .map(|d| {
             Ok(Decision {
                 job_id: parse_id(&d.job_id, "Druck")?,
-                spool_id: parse_id(&d.spool_id, "Spulen")?,
+                spool_ids: match (&d.spool_id, &d.slot_spool_ids) {
+                    (Some(id), None) => vec![Some(parse_id(id, "Spulen")?)],
+                    (None, Some(ids)) => parse_slots(ids)?,
+                    _ => return Err("Ungültige Spulenauswahl".into()),
+                },
                 file_id: d
                     .file_id
                     .as_deref()
@@ -267,7 +348,41 @@ pub fn confirm_printer_jobs(
                     .transpose()?,
             })
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, String>>()
+}
+
+pub fn preview_batch(
+    conn: &Connection,
+    decisions: &[JobDecisionDto],
+) -> Result<Vec<Vec<JobPreviewDto>>, String> {
+    let mut stock = std::collections::HashMap::new();
+    parse_decisions(decisions)?
+        .into_iter()
+        .map(|d| {
+            let job = store::get_job(conn, d.job_id)
+                .map_err(|e| e.to_string())?
+                .filter(|j| j.state == "open")
+                .ok_or("Druck nicht gefunden")?;
+            let plans = booking::plan_with_stock(conn, &job, &d.spool_ids, &mut stock)
+                .map_err(|e| e.to_string())?;
+            Ok(plans.into_iter().map(preview_dto).collect())
+        })
+        .collect()
+}
+
+#[test]
+fn rejects_oversized_slot_selections() {
+    assert!(parse_slots(&vec![None; 16]).is_ok());
+    assert!(parse_slots(&vec![None; 17]).is_err());
+}
+
+/// `decided_at` is the timestamp (RFC 3339) stored with every decision.
+pub fn confirm_printer_jobs(
+    conn: &mut Connection,
+    decisions: Vec<JobDecisionDto>,
+    decided_at: &str,
+) -> Result<ConfirmResultDto, String> {
+    let parsed = parse_decisions(&decisions)?;
     let (confirmed, failed) = booking::confirm_many(conn, &parsed, decided_at);
     Ok(ConfirmResultDto { confirmed, failed })
 }
@@ -408,22 +523,27 @@ mod tests {
         assert_eq!(value, serde_json::json!({"confirmed": 1, "failed": 2}));
         let value = serde_json::to_value(JobPreviewDto {
             grams: 1.5,
+            deductions: vec![DeductionDto {
+                spool_id: "2".into(),
+                grams: 1.0,
+            }],
+            missing_g: 0.5,
             material_mismatch: true,
         })
         .unwrap();
         assert_eq!(
             value,
-            serde_json::json!({"grams": 1.5, "materialMismatch": true})
+            serde_json::json!({"grams": 1.5, "materialMismatch": true, "deductions": [{"spoolId": "2", "grams": 1.0}], "missingG": 0.5})
         );
         let decision: JobDecisionDto =
             serde_json::from_str(r#"{"jobId":"1","spoolId":"2","fileId":null}"#).unwrap();
         assert_eq!(
             (
                 decision.job_id.as_str(),
-                decision.spool_id.as_str(),
+                decision.spool_id.as_deref(),
                 decision.file_id
             ),
-            ("1", "2", None)
+            ("1", Some("2"), None)
         );
     }
 

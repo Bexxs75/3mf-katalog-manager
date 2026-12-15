@@ -758,7 +758,7 @@ async fn protect(State(app): State<Arc<App>>, mut req: Request, next: Next) -> R
     let write_command = WRITE_COMMANDS.contains(&command.as_str());
     let write = (write_command || upload || companion_upload || restore) && app.config.write;
     let ui_crash = req.uri().path() == crate::ui_crash::ROUTE;
-    let limit = if ui_crash { crate::ui_crash::MAX_BODY } else if req.uri().path() == restore::ROUTE { 65536 } else if restore { restore_upload::MAX_ZIP_BYTES } else if upload { app.config.upload.as_ref().unwrap().max_bytes as usize } else if write { body_limit(&command) } else { 65536 };
+    let limit = if ui_crash { crate::ui_crash::MAX_BODY } else if req.uri().path() == restore::ROUTE { 65536 } else if restore { restore_upload::MAX_ZIP_BYTES } else if upload { app.config.upload.as_ref().unwrap().max_bytes as usize } else if write || command == "preview_printer_job" { body_limit(&command) } else { 65536 };
     let audit_name = if companion_upload { crate::write::ROUTE_WRITES[0] } else if req.uri().path() == restore::ROUTE { "backup_restore" } else if restore { if req.method() == Method::DELETE { "backup_discard" } else { "backup_upload" } } else { command.as_str() };
     let mut audit = (write && !upload).then(|| AuditCompletion::new(audit_name, req.headers(), cookie_name(secure(&app, req.headers())), app.clock.now()));
     if let Some(audit) = &audit { req.extensions_mut().insert(audit.progress.clone()); }

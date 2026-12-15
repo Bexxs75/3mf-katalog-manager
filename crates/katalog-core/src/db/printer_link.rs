@@ -44,6 +44,7 @@ pub struct PrinterJobRecord {
     pub used_mm: f64,
     pub slicer_total_mm: Option<f64>,
     pub slicer_weight_g: Option<f64>,
+    pub slots: Vec<crate::printer_link::FilamentSlot>,
     pub material: Option<String>,
     pub thumbnail_path: Option<String>,
     pub state: String,
@@ -372,8 +373,8 @@ fn insert_job(
     }
     let changed = conn.execute(
         "INSERT OR IGNORE INTO printer_jobs (printer_id, remote_id, file_name, outcome, raw_status, ended_at,
-             print_duration_s, used_mm, slicer_total_mm, slicer_weight_g, material, thumbnail_path, state, auto_closed)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, CASE WHEN ?14 THEN 'ignored' ELSE 'open' END, ?14
+             print_duration_s, used_mm, slicer_total_mm, slicer_weight_g, material, thumbnail_path, state, auto_closed, slots_json)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, CASE WHEN ?14 THEN 'ignored' ELSE 'open' END, ?14, ?15
          WHERE ?14 OR (SELECT COUNT(*) FROM printer_jobs WHERE printer_id = ?1 AND state = 'open') < ?13",
         params![
             printer_id,
@@ -390,40 +391,82 @@ fn insert_job(
             job.thumbnail_path,
             MAX_OPEN_JOBS as i64,
             auto_closed,
+            (!job.slots.is_empty()).then(|| serde_json::to_string(&job.slots)).transpose()
+                .map_err(|e| DbError::Other(e.to_string()))?,
         ],
     )?;
     Ok(changed == 1)
 }
+
+// Check the byte count before SQLite materializes the column for the result or sort.
+// An empty string follows the invalid-row path, while NULL remains a legacy job.
+pub(crate) const BOUNDED_SLOTS_SQL: &str =
+    "CASE WHEN octet_length(slots_json) > 128 * 1024 THEN '' ELSE slots_json END";
 
 const JOB_COLUMNS: &str = "id, printer_id, remote_id, file_name, outcome, raw_status, ended_at, print_duration_s,
     used_mm, slicer_total_mm, slicer_weight_g, material, thumbnail_path, state, failure_reason, failure_note,
     auto_closed";
 
 fn job_from_row(r: &Row) -> rusqlite::Result<PrinterJobRecord> {
+    let id = r.get(0)?;
+    let outcome: String = r.get(4)?;
+    let mut slicer_total_mm: Option<f64> = r.get(9)?;
+    let used_mm = r.get(8)?;
+    let mut slicer_weight_g: Option<f64> = r.get(10)?;
+    let ratio = crate::printer_link::slot_ratio(used_mm, slicer_total_mm);
+    // Borrow SQLite's bytes so oversized values are rejected before any copy.
+    let mut slots = match r.get_ref(17)? {
+        rusqlite::types::ValueRef::Null => Vec::new(),
+        value => value.as_str().ok()
+            .and_then(|raw| crate::printer_link::decode_slots(raw.as_bytes(), ratio))
+            .unwrap_or_else(|| {
+                log::warn!(target: "drucker", "Invalid slots_json for print {id}, using total consumption");
+                if slicer_weight_g.is_some_and(|g| !super::printers::round_tenth(g * ratio).is_finite()) {
+                    slicer_weight_g = None;
+                }
+                Vec::new()
+            }),
+    };
+    // Older rows can still carry full planned weights for an unscalable partial print.
+    if outcome == "partial" && !slicer_total_mm.is_some_and(|t| t > 0.0) {
+        slots.clear();
+    } else if slots
+        .iter()
+        .any(|s| s.grams > 0.0 && super::printers::round_tenth(s.grams * ratio) == 0.0)
+    {
+        // A positive fraction is not an unused slot. Round once via the total path.
+        if !slicer_total_mm.is_some_and(|t| t > 0.0) {
+            // A completed print without a planned length uses the full slot sum.
+            slicer_total_mm = Some(used_mm);
+        }
+        slicer_weight_g = Some(slots.iter().map(|s| s.grams).sum());
+        slots.clear();
+    }
     Ok(PrinterJobRecord {
-        id: r.get(0)?,
+        id,
         printer_id: r.get(1)?,
         remote_id: r.get(2)?,
         file_name: r.get(3)?,
-        outcome: r.get(4)?,
+        outcome,
         raw_status: r.get(5)?,
         ended_at: r.get(6)?,
         print_duration_s: r.get(7)?,
-        used_mm: r.get(8)?,
-        slicer_total_mm: r.get(9)?,
-        slicer_weight_g: r.get(10)?,
+        used_mm,
+        slicer_total_mm,
+        slicer_weight_g,
         material: r.get(11)?,
         thumbnail_path: r.get(12)?,
         state: r.get(13)?,
         failure_reason: r.get(14)?,
         failure_note: r.get(15)?,
         auto_closed: r.get::<_, i64>(16)? != 0,
+        slots,
     })
 }
 
 pub fn list_open_jobs(conn: &Connection) -> Result<Vec<PrinterJobRecord>, DbError> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {JOB_COLUMNS} FROM printer_jobs WHERE state = 'open' ORDER BY printer_id, ended_at"
+        "SELECT {JOB_COLUMNS}, {BOUNDED_SLOTS_SQL} FROM printer_jobs WHERE state = 'open' ORDER BY printer_id, ended_at"
     ))?;
     let rows = stmt
         .query_map([], job_from_row)?
@@ -434,7 +477,7 @@ pub fn list_open_jobs(conn: &Connection) -> Result<Vec<PrinterJobRecord>, DbErro
 pub fn get_job(conn: &Connection, job_id: i64) -> Result<Option<PrinterJobRecord>, DbError> {
     Ok(conn
         .query_row(
-            &format!("SELECT {JOB_COLUMNS} FROM printer_jobs WHERE id = ?1"),
+            &format!("SELECT {JOB_COLUMNS}, {BOUNDED_SLOTS_SQL} FROM printer_jobs WHERE id = ?1"),
             params![job_id],
             job_from_row,
         )
@@ -493,11 +536,47 @@ mod tests {
             print_duration_s: 394.65,
             used_mm: 303.2658,
             slicer_total_mm: Some(279.17),
+            slots: vec![],
             slicer_weight_g: Some(0.83),
             material: Some("PLA".into()),
             thumbnail_path: Some(".thumbs/a-300x300.png".into()),
             deductible: true,
         }
+    }
+
+    #[test]
+    fn malformed_slots_do_not_hide_other_open_jobs() {
+        let conn = setup();
+        for name in ["bad", "good"] {
+            insert_job_if_new(&conn, 1, &job(name, 1.0)).unwrap();
+        }
+        conn.execute_batch(r#"UPDATE printer_jobs SET slots_json = CASE remote_id WHEN 'bad' THEN '{' ELSE '[{"grams":1}]' END;"#).unwrap();
+        let jobs = list_open_jobs(&conn).unwrap();
+        assert_eq!(jobs.len(), 2);
+        for j in jobs {
+            assert_eq!(j.slots.is_empty(), j.remote_id == "bad");
+        }
+    }
+
+    #[test]
+    fn printer_link_migration_preserves_old_jobs_and_round_trips_slots() {
+        let mut conn = setup();
+        insert_job_if_new(&conn, 1, &job("old", 1.0)).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE printer_jobs DROP COLUMN slots_json; PRAGMA user_version = 71;",
+        )
+        .unwrap();
+        crate::db::run_migrations(&mut conn).unwrap();
+        let mut new = job("new", 2.0);
+        new.slots = vec![crate::printer_link::FilamentSlot {
+            grams: 0.35,
+            material: Some("PLA".into()),
+            color: Some("#000000".into()),
+        }];
+        insert_job_if_new(&conn, 1, &new).unwrap();
+        let jobs = list_open_jobs(&conn).unwrap();
+        assert!(jobs[0].slots.is_empty());
+        assert_eq!(jobs[1].slots, new.slots);
     }
 
     #[test]
@@ -535,6 +614,7 @@ mod tests {
             used_mm: 0.0,
             deductible: false,
             slicer_total_mm: None,
+            slots: vec![],
             slicer_weight_g: None,
             ..job(remote_id, ended_at)
         }

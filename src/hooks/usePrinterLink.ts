@@ -26,14 +26,18 @@ export function usePrinterLink() {
     };
   }, []);
 
+  const generation = useRef(0);
+  const [refreshing, setRefreshing] = useState(false);
   const refresh = useCallback(async () => {
+    const current = ++generation.current;
+    setRefreshing(true);
     try {
       const [on, conns, open] = await Promise.all([
         api.getPrinterLinkEnabled(),
         api.listPrinterConnections(),
         api.listOpenPrinterJobs(),
       ]);
-      if (!mounted.current) return;
+      if (!mounted.current || generation.current !== current) return;
       setEnabledState(on);
       setConnections(conns);
       setJobs(open);
@@ -41,12 +45,14 @@ export function usePrinterLink() {
       setError(null);
       setUnavailable(false);
     } catch (e) {
-      if (!mounted.current) return;
+      if (!mounted.current || generation.current !== current) return;
       const failure = toAppError(e);
       if (import.meta.env.VITE_TARGET === 'web' && failure.message === 'printerAddressNotAllowed') {
         setUnavailable(true);
         setError(null);
       } else setError(failure);
+    } finally {
+      if (mounted.current && generation.current === current) setRefreshing(false);
     }
   }, []);
 
@@ -77,6 +83,7 @@ export function usePrinterLink() {
 
   return {
     refreshKey,
+    refreshing,
     enabled,
     connections,
     jobs,

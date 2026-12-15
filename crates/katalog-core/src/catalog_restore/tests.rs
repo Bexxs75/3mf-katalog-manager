@@ -347,6 +347,29 @@ fn validate_catalog_db_bytes_accepts_printer_link_tables() {
 }
 
 #[test]
+fn printer_link_restore_rejects_invalid_slots() {
+    for raw in [
+        "{".to_owned(),
+        r#"[{"grams":-1}]"#.to_owned(),
+        r#"[{"grams":1e308}]"#.to_owned(),
+        format!(r#"[{{"grams":1}}]{}"#, " ".repeat(128 * 1024)),
+        serde_json::json!([{"grams":1,"color":"x".repeat(513)}]).to_string(),
+        serde_json::json!(vec![serde_json::json!({"grams":1}); 17]).to_string(),
+    ] {
+        let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
+            conn.execute(
+                "INSERT INTO printers (id,name,position) VALUES (1,'P',0)",
+                [],
+            )
+            .unwrap();
+            conn.execute("INSERT INTO printer_jobs (printer_id,remote_id,file_name,outcome,raw_status,ended_at,print_duration_s,used_mm,slots_json)
+                VALUES (1,'A','a','completed','completed',1,1,1,?1)", [&raw]).unwrap();
+        });
+        assert!(validate_catalog_db_bytes(&bytes, &sensitive, &trash, &[]).is_err());
+    }
+}
+
+#[test]
 fn validate_catalog_db_bytes_rejects_printer_jobs_with_wrong_types() {
     let (bytes, sensitive, trash) = backup_test_db_with(|conn| {
         conn.execute_batch(

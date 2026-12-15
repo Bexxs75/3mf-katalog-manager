@@ -2235,6 +2235,9 @@ export interface Translations {
   printerJobPartial: string;
   printerJobPartialPercent: string;
   printerJobLoadedIn: string;
+  printerJobReplacement: string;
+  printerJobSplit: string;
+  printerJobShortage: string;
   printerJobChooseSpool: string;
   printerJobMaterialWarning: string;
   printerJobModelNone: string;
@@ -2247,7 +2250,10 @@ export interface Translations {
   modelPickerMoreHits: string;
   printerJobModelSearch: string;
   printerJobModelNoModel: string;
+  printerJobPreviewSingle: string;
+  printerJobsPreviewAll: string;
   printerJobConfirm: string;
+  printerJobSkipSlot: string;
   printerJobIgnore: string;
   printerJobsLater: string;
   printerJobsConfirmAll: string;

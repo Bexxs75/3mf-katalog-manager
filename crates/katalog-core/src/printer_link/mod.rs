@@ -43,6 +43,69 @@ impl JobOutcome {
     }
 }
 
+pub(crate) const MAX_SLOTS: usize = 16;
+pub(crate) const MAX_SLOT_LABEL_BYTES: usize = 512;
+
+// Two 512-byte labels per slot, even if every byte is escaped as \uXXXX.
+pub(crate) const MAX_SLOTS_JSON_BYTES: usize = 128 * 1024;
+
+pub(crate) fn decode_slots(raw: &[u8], ratio: f64) -> Option<Vec<FilamentSlot>> {
+    use serde::de::{Deserializer, Error, SeqAccess, Visitor};
+
+    struct Slots;
+    impl<'de> Visitor<'de> for Slots {
+        type Value = Vec<FilamentSlot>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("filament slots")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut slots = Vec::new();
+            while let Some(slot) = seq.next_element::<FilamentSlot>()? {
+                if slots.len() == MAX_SLOTS
+                    || slot
+                        .material
+                        .iter()
+                        .chain(&slot.color)
+                        .any(|label| label.len() > MAX_SLOT_LABEL_BYTES)
+                {
+                    return Err(A::Error::custom("invalid filament slots"));
+                }
+                slots.push(slot);
+            }
+            Ok(slots)
+        }
+    }
+
+    if raw.len() > MAX_SLOTS_JSON_BYTES || !ratio.is_finite() || ratio < 0.0 {
+        return None;
+    }
+    let mut json = serde_json::Deserializer::from_slice(raw);
+    let slots = json.deserialize_seq(Slots).ok()?;
+    json.end().ok()?;
+    // Tenths must still be distinguishable in an f64, including after scaling.
+    let valid = |g: f64| (0.0..=(1_u64 << 52) as f64 / 10.0).contains(&g);
+    let sum: f64 = slots.iter().map(|s| s.grams).sum();
+    (sum > 0.0
+        && valid(sum)
+        && valid(sum * ratio)
+        && slots
+            .iter()
+            .all(|s| valid(s.grams) && valid(s.grams * ratio)))
+    .then_some(slots)
+}
+
+pub(crate) fn slot_ratio(used: f64, total: Option<f64>) -> f64 {
+    total.filter(|t| *t > 0.0).map_or(1.0, |t| used / t)
+}
+
+/// Position in the list is the printer's zero-based slot index, including unused slots.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FilamentSlot {
+    pub grams: f64,
+    pub material: Option<String>,
+    pub color: Option<String>,
+}
+
 /// A finished print as a printer reports it (vendor-neutral).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RemoteJob {
@@ -59,6 +122,7 @@ pub struct RemoteJob {
     pub deductible: bool,
     pub slicer_total_mm: Option<f64>,
     pub slicer_weight_g: Option<f64>,
+    pub slots: Vec<FilamentSlot>,
     pub material: Option<String>,
     pub thumbnail_path: Option<String>,
 }

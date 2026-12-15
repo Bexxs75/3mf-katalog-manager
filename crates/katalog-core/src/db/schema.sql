@@ -218,6 +218,7 @@ CREATE TABLE IF NOT EXISTS printer_jobs (
     -- Closed by the program, never offered for confirmation, never deducted: prints without usage and
     -- prints from the history before the connection. These rows are always state 'ignored'.
     auto_closed INTEGER NOT NULL DEFAULT 0 CHECK (auto_closed IN (0, 1)),
+    slots_json TEXT,
     UNIQUE (printer_id, remote_id)
 );
 

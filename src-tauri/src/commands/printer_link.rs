@@ -292,11 +292,25 @@ pub async fn list_open_printer_jobs(app: tauri::AppHandle) -> CmdResult<Vec<Open
 #[tauri::command]
 pub fn preview_printer_job(
     state: State<AppState>,
-    job_id: String,
-    spool_id: String,
-) -> CmdResult<JobPreviewDto> {
+    job_id: Option<String>,
+    decisions: Option<Vec<JobDecisionDto>>,
+    spool_id: Option<String>,
+    slot_spool_ids: Option<Vec<Option<String>>>,
+) -> CmdResult<views::PreviewResult> {
     let conn = lock_db(&state)?;
-    preview_printer_job_with_conn(&conn, &job_id, &spool_id)
+    if let Some(decisions) = decisions {
+        return Ok(views::PreviewResult::Batch(views::preview_batch(
+            &conn, &decisions,
+        )?));
+    }
+    let job_id = job_id.unwrap_or_default();
+    if let Some(ids) = slot_spool_ids {
+        return Ok(views::PreviewResult::Slots(views::preview_slots(
+            &conn, &job_id, &ids,
+        )?));
+    }
+    preview_printer_job_with_conn(&conn, &job_id, spool_id.as_deref().unwrap_or_default())
+        .map(views::PreviewResult::Single)
 }
 
 pub(crate) fn thumbnail_fetch_plan_with_conn(
@@ -547,6 +561,7 @@ mod tests {
                 used_mm: 303.2658,
                 deductible: true,
                 slicer_total_mm: Some(279.17),
+                slots: vec![],
                 slicer_weight_g: Some(0.83),
                 material: Some("PLA".into()),
                 thumbnail_path: Some(".thumbs/x-300x300.png".into()),
@@ -658,7 +673,8 @@ mod tests {
             &mut conn,
             vec![JobDecisionDto {
                 job_id,
-                spool_id: "100".into(),
+                spool_id: Some("100".into()),
+                slot_spool_ids: None,
                 file_id: None,
             }],
         )
@@ -685,7 +701,8 @@ mod tests {
             &mut conn,
             vec![JobDecisionDto {
                 job_id,
-                spool_id: "300".into(),
+                spool_id: Some("300".into()),
+                slot_spool_ids: None,
                 file_id: None,
             }],
         )
