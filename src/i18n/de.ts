@@ -1621,6 +1621,7 @@ export const de: Translations = {
   bundleSectionHeading: "Bündel",
   bundleSectionPartOf: "Teil von „{name}“ · {kind}",
   bundleSectionOpen: "Öffnen: {name}",
+  bundleOpenSelection: "Auswahl im Slicer öffnen ({count})",
   bundleMemberMenu: "Aktionen für das Teil",
   bundleSectionThisFile: "(diese Datei)",
   bundleSectionNotes: "Notizen und Druckprotokoll gehören zu dieser Datei, nicht zum Bündel.",

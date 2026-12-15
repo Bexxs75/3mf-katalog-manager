@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
+import { BundleSelectionProvider } from './BundleSelection';
+import { BundleMembers } from './BundleMembers';
 import { BundleBar, BundleDetailSection } from './BundleDetail';
 import type { BundleViewActions } from './BundlePanel';
 import { LanguageProvider } from '../i18n/LanguageContext';
@@ -47,6 +49,41 @@ describe('BundleBar for variants', () => {
 });
 
 describe('BundleBar for parts, slicer menu', () => {
+  it('shares selection between rows and cards and resets when the bundle changes or closes', () => {
+    const onOpenMember = vi.fn();
+    const onOpenInSlicer = vi.fn();
+    const page = (id: string) => {
+      const bundle = { ...bundleOf('parts'), id };
+      const props = { bundle, members: panelMembers(bundle, models), currentId: 'a', onOpenMember, onOpenInSlicer };
+      return <LanguageProvider><BundleSelectionProvider bundleId={id}>
+        <BundleBar {...props} />
+        <BundleMembers {...props} displayPreference="thumbnail" labelledBy="parts" />
+      </BundleSelectionProvider></LanguageProvider>;
+    };
+    const view = render(page('one'));
+    const housing = screen.getByRole('button', { name: '1. Housing' });
+    const wheel = screen.getByRole('button', { name: '2. Gear wheel' });
+    fireEvent.keyDown(housing, { key: ' ' });
+    fireEvent.click(screen.getByText('≈ 18 g', { selector: 'td' }), { metaKey: true });
+    expect(onOpenMember).not.toHaveBeenCalled();
+    const cards = within(screen.getByRole('list')).getAllByRole('button');
+    for (const card of cards) expect(card).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(wheel, { key: 'ContextMenu' });
+    fireEvent.click(screen.getByRole('menuitem'));
+    expect(onOpenInSlicer).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
+    fireEvent.keyDown(wheel, { key: 'Enter' });
+    expect(onOpenMember).toHaveBeenCalledExactlyOnceWith('b');
+    expect(housing).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.keyDown(cards[0], { key: ' ' });
+    expect(housing).toHaveAttribute('aria-pressed', 'true');
+    view.rerender(page('two'));
+    expect(screen.queryByText(/Auswahl im Slicer öffnen/)).toBeNull();
+    fireEvent.click(wheel, { ctrlKey: true });
+    view.rerender(<></>);
+    view.rerender(page('two'));
+    expect(screen.queryByText(/Auswahl im Slicer öffnen/)).toBeNull();
+  });
+
   it('opens the menu from any cell of a part row (not only the name) and opens just that part', () => {
     const onOpenInSlicer = vi.fn();
     bar('parts', 'a', onOpenInSlicer);

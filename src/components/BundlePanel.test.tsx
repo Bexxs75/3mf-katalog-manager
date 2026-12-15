@@ -252,6 +252,32 @@ describe('BundlePanel queue', () => {
 });
 
 describe('BundlePanel member menu', () => {
+  it('toggles parts without navigating, opens the selection and clears it on a plain click', () => {
+    const onOpenInSlicer = vi.fn();
+    const { onOpenMember } = setup('parts', { actions: { onOpenInSlicer } });
+    const [a, b, c] = within(screen.getByRole('list', { name: de.bundleMembers })).getAllByRole('button');
+    fireEvent.click(a, { ctrlKey: true });
+    fireEvent.click(b, { ctrlKey: true });
+    expect(onOpenMember).not.toHaveBeenCalled();
+    expect(a).toHaveAttribute('aria-pressed', 'true');
+    expect(b).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Auswahl im Slicer öffnen (2)' }));
+    expect(onOpenInSlicer).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
+    fireEvent.contextMenu(b);
+    fireEvent.click(screen.getByRole('menuitem'));
+    expect(onOpenInSlicer).toHaveBeenLastCalledWith(['a', 'b']);
+    fireEvent.contextMenu(c);
+    fireEvent.click(screen.getByRole('menuitem', { name: de.viewerOpenSlicer }));
+    expect(onOpenInSlicer).toHaveBeenLastCalledWith(['c']);
+    fireEvent.click(a, { metaKey: true });
+    expect(a).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Auswahl im Slicer öffnen (1)')).toBeInTheDocument();
+    fireEvent.click(b);
+    expect(onOpenMember).toHaveBeenCalledExactlyOnceWith('b');
+    expect(b).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText(/Auswahl im Slicer öffnen/)).toBeNull();
+  });
+
   it('offers "Open in slicer" for the right-clicked member and opens only that one', () => {
     const onOpenInSlicer = vi.fn();
     setup('variants', { actions: { onOpenInSlicer } });

@@ -1621,6 +1621,7 @@ export const es: Translations = {
   bundleSectionHeading: "Paquete",
   bundleSectionPartOf: "Parte de «{name}» · {kind}",
   bundleSectionOpen: "Abrir {name}",
+  bundleOpenSelection: "Abrir selección en el laminador ({count})",
   bundleMemberMenu: "Acciones de la pieza",
   bundleSectionThisFile: "(este archivo)",
   bundleSectionNotes: "Las notas y el registro de impresión pertenecen a este archivo, no al paquete.",
