@@ -56,6 +56,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Filament Manager (#171)** Changing a storage or home location keeps matching spools together even when the saved material or manufacturer has surrounding spaces. Dashboard and list show each spool’s location in collapsed and expanded groups, including the slot and home location for loaded spools.
 - The print status filter stays closer to its button in narrow catalog windows, and the folder toggle label truncates when toolbar space runs out.
 - Settings entries stay below the search field when scrolling the overview.
 - Model splitter: the fit panel shows the rotation note only when the model needs to be turned to fit.
@@ -1163,6 +1164,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- **Filament-Manager (#171)** Beim Ändern von Lagerort oder Stammplatz bleiben gleiche Spulen auch dann zusammen, wenn Material oder Hersteller mit Leerzeichen am Anfang oder Ende gespeichert sind. Dashboard und Liste zeigen in ein- und ausgeklappten Gruppen den Lagerort jeder Spule, bei eingelegten Spulen Fach und Stammplatz.
 - Der Druckstatusfilter bleibt in schmalen Katalogfenstern näher an seiner Schaltfläche. Bei Platzmangel wird die Beschriftung der Schaltfläche zum Auf- und Zuklappen aller Ordner mit Auslassungspunkten gekürzt.
 - Beim Scrollen in der Einstellungsübersicht bleiben die Einträge unterhalb des Suchfelds.
 - Modell-Splitter: Der Hinweis zum Drehen erscheint nur, wenn das Modell gedreht werden muss, damit es passt.

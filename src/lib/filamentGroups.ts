@@ -56,8 +56,8 @@ export function sameSpoolColor(a: FilamentSpool, b: FilamentSpool): boolean {
  */
 export function placeKey(spool: FilamentSpool): string {
   const where = spool.unitId !== null ? `unit:${spool.unitId}` : 'shelf';
-  // JSON keeps the parts apart even when a text contains the separator.
-  return JSON.stringify([spool.kind, spool.material, spool.manufacturer ?? '', where, spool.diameterMm]);
+  // Edge spaces never split a group (the form trims on save). JSON keeps the parts apart even when a text contains the separator.
+  return JSON.stringify([spool.kind, spool.material.trim(), (spool.manufacturer ?? '').trim(), where, spool.diameterMm]);
 }
 
 function describe(members: FilamentSpool[], unitLabel: (unitId: string) => string, key: string): SpoolGroup {

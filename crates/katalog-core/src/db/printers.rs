@@ -1269,6 +1269,124 @@ mod tests {
     }
 
     #[test]
+    fn location_edits_and_slot_moves_preserve_both_spools_group_fields() {
+        use crate::db::get_filament_spool;
+        use crate::read::manager::spool_record_to_dto;
+        use crate::write::{manager, web};
+
+        let mut conn = crate::db::connect_in_memory().unwrap();
+        let (_, a, b) = x1c_with_two_ams(&conn);
+        let add = |conn: &mut Connection| {
+            let input = serde_json::from_value(serde_json::json!({
+                "id": "", "material": " PLA ", "manufacturer": " Maker ",
+                "color": "Silk", "colorHex": "#abcdef", "colorHexes": ["#abcdef", "#123456"],
+                "diameterMm": 1.75, "originalWeightG": 1000, "remainingWeightG": 800,
+                "location": "Shelf"
+            }))
+            .unwrap();
+            web::add_filament_spool(conn, input)
+                .unwrap()
+                .value
+                .id
+                .parse::<i64>()
+                .unwrap()
+        };
+        let first = add(&mut conn);
+        let second = add(&mut conn);
+        let fields = |conn: &Connection, id| {
+            let s = get_filament_spool(conn, id).unwrap();
+            (
+                s.kind,
+                s.material,
+                s.manufacturer,
+                s.diameter_mm,
+                s.color,
+                s.color_hex,
+                s.color_hexes,
+            )
+        };
+        let original = fields(&conn, first);
+        let check = |conn: &Connection| {
+            assert_eq!(fields(conn, first), original);
+            assert_eq!(fields(conn, second), original);
+        };
+        for loaded in [false, true] {
+            if loaded {
+                load_spool(&conn, first, a, 0).unwrap();
+                load_spool(&conn, second, a, 1).unwrap();
+            }
+            for (target, via_web) in [("Shelf B", false), ("Shelf C", true)] {
+                let mut edit = spool_record_to_dto(get_filament_spool(&conn, first).unwrap());
+                edit.location = Some(target.into());
+                if via_web {
+                    web::update_filament_spool(&mut conn, first, edit, false).unwrap();
+                } else {
+                    manager::update_filament_spool(&conn, edit).unwrap();
+                }
+                check(&conn);
+                if loaded {
+                    assert_eq!(
+                        placement(&conn, first),
+                        (None, Some(target.into()), Some(a), Some(0))
+                    );
+                    assert_eq!(
+                        placement(&conn, second),
+                        (None, Some("Shelf".into()), Some(a), Some(1))
+                    );
+                } else {
+                    assert_eq!(
+                        placement(&conn, first),
+                        (Some(target.into()), None, None, None)
+                    );
+                    assert_eq!(
+                        placement(&conn, second),
+                        (Some("Shelf".into()), None, None, None)
+                    );
+                }
+            }
+        }
+        manager::set_spool_print_temperatures(
+            &conn,
+            manager::SpoolPrintTemperatures {
+                ids: vec![second],
+                nozzle_temp_min: Some(205),
+                nozzle_temp_max: None,
+                bed_temp_min: None,
+                bed_temp_max: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            get_filament_spool(&conn, second).unwrap().nozzle_temp_min,
+            Some(205)
+        );
+        check(&conn);
+        for unit in [a, b] {
+            load_spool(&conn, first, unit, 2).unwrap();
+            assert_eq!(
+                placement(&conn, first),
+                (None, Some("Shelf C".into()), Some(unit), Some(2))
+            );
+            assert_eq!(
+                placement(&conn, second),
+                (None, Some("Shelf".into()), Some(a), Some(1))
+            );
+            check(&conn);
+        }
+        unload_spool(&conn, first, None).unwrap();
+        unload_spool(&conn, second, Some("Shelf D")).unwrap();
+        assert_eq!(
+            placement(&conn, first),
+            (Some("Shelf C".into()), None, None, None)
+        );
+        assert_eq!(
+            placement(&conn, second),
+            (Some("Shelf D".into()), None, None, None)
+        );
+        check(&conn);
+    }
+
+    #[test]
     fn editing_a_loaded_spool_changes_its_home_location_not_its_slot() {
         let conn = crate::db::connect_in_memory().unwrap();
         let (_, ams_a, _) = x1c_with_two_ams(&conn);

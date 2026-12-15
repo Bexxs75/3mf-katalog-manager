@@ -1286,7 +1286,9 @@ unit (for example "X1C · AMS 1"). Cards are sorted by remaining share, lowest f
 shows every spool on its own card. Spools on the shelf stay in one group even when they lie at
 different storage locations: the card names the locations ("Shelf 1, Shelf 3"), and each spool
 below it shows its own location, so changing the location of one spool never takes it or its twin
-out of the group. Spools in a printer unit still never mix with shelf spools.
+out of the group. Spools in a printer unit still never mix with shelf spools. In both the dashboard
+and the list, the group header shows one location per spool, including repeats. For loaded spools,
+the header and expanded rows show each slot together with its home location if one is set.
 
 As an alternative to the tile view, there's a sortable list view ("List" next to "Dashboard"):
 
@@ -3327,7 +3329,9 @@ niedrigste zuerst. „Einzeln“ zeigt jede Spule auf einer eigenen Karte. Spule
 bei verschiedenen Lagerorten in einer Gruppe: Die Karte nennt die Lagerorte („Regal 1, Regal 3“),
 und jede Spule darunter zeigt ihren eigenen Lagerort. Eine Lagerortänderung nimmt eine Spule oder
 ihre Zwillingsspule deshalb nie aus der Gruppe. Spulen in einer Drucker-Einheit mischen sich
-weiterhin nie mit Regalspulen.
+weiterhin nie mit Regalspulen. In Dashboard und Liste steht im Gruppenkopf für jede Spule ein
+Lagerort, auch wenn mehrere Spulen am selben Ort liegen. Bei eingelegten Spulen zeigen der
+Gruppenkopf und die aufgeklappten Zeilen zu jedem Fach den Stammplatz, sofern einer angegeben ist.
 
 Alternativ zur Kachel-Ansicht gibt es eine sortierbare Listenansicht ("Liste" neben "Dashboard"):
 
