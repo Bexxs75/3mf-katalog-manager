@@ -42,8 +42,11 @@ export function useBundleSelection(bundleId: string, members: PanelMember[], cur
   };
   const pointer = (fileId: string) => ({
     onClick: (event: MouseEvent) => {
-      if (slicerMenu && (event.ctrlKey || event.metaKey)) toggle(fileId);
-      else open(fileId);
+      if (slicerMenu && (event.ctrlKey || event.metaKey)) {
+        toggle(fileId);
+        // WebKit does not focus a clicked button, so Enter would otherwise act on the previous focus.
+        (event.currentTarget as HTMLElement).focus();
+      } else open(fileId);
     },
     onContextMenu: slicerMenu ? (event: MouseEvent) => {
       event.preventDefault();

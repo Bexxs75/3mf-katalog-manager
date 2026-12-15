@@ -134,6 +134,17 @@ describe('viewer colors and lifecycle', () => {
       expect(notice).not.toBeInTheDocument();
     }
   });
+  it('shortens the simplified notice in a small preview so it does not cover the model', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(350);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(265);
+    try {
+      vi.mocked(invoke).mockResolvedValue(buffer(false, { simplified: true, sourceTriangles: 6_000_001 }));
+      render(page(true));
+      await screen.findByRole('button', { name: 'Einpassen' });
+      expect(screen.queryByText(/Vereinfachte Darstellung/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Vereinfachte Darstellung: 1 von 6.000.001 Dreiecken. Katalog, Export und Slicer nutzen das Original.')).toHaveTextContent('1 / 6.000.001');
+    } finally { width.mockRestore(); height.mockRestore(); }
+  });
   it.each([true, false])('explains unread file colors in text (palette=%s)', async (colors) => {
     vi.mocked(invoke).mockResolvedValue(buffer(colors, { colorsUnresolved: true }));
     render(page());

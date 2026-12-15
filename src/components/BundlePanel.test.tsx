@@ -257,7 +257,9 @@ describe('BundlePanel member menu', () => {
     const { onOpenMember } = setup('parts', { actions: { onOpenInSlicer } });
     const [a, b, c] = within(screen.getByRole('list', { name: de.bundleMembers })).getAllByRole('button');
     fireEvent.click(a, { ctrlKey: true });
+    expect(a).toHaveFocus();
     fireEvent.click(b, { ctrlKey: true });
+    expect(b).toHaveFocus();
     expect(onOpenMember).not.toHaveBeenCalled();
     expect(a).toHaveAttribute('aria-pressed', 'true');
     expect(b).toHaveAttribute('aria-pressed', 'true');

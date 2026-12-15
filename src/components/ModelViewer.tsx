@@ -542,10 +542,13 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
   const colorName = (color: GeometryColor) => color.filament === undefined ? color.name
     : `${t('viewerFilamentSlot').replace('{n}', String(color.filament))}${color.name ? ` · ${color.name}` : ''}`;
   const legendVisible = palette.length > 0 && fileColors && (!compact || legendOpen);
-  const simplifiedNote = simplification?.sourceTriangles !== undefined && (
-    <p className="text-caption text-[var(--ink-3)]">{t('viewerSimplified')
-      .replace('{0}', num(simplification.triangles)).replace('{1}', num(simplification.sourceTriangles))}</p>
-  );
+  const simplifiedText = simplification?.sourceTriangles !== undefined
+    ? t('viewerSimplified').replace('{0}', num(simplification.triangles)).replace('{1}', num(simplification.sourceTriangles)) : '';
+  // A small preview keeps only the icon and counts; the full sentence would cover the model.
+  const simplifiedNote = simplification?.sourceTriangles !== undefined && (compact
+    ? <p className="flex items-center gap-1 text-caption text-[var(--ink-3)]" title={simplifiedText} aria-label={simplifiedText}>
+      <Icon name="info" size={14} className="shrink-0" />{num(simplification.triangles)} / {num(simplification.sourceTriangles)}</p>
+    : <p className="text-caption text-[var(--ink-3)]">{simplifiedText}</p>);
   // Spelled out as text: an uncolored model alone would not tell anyone that colors are missing.
   const unresolvedNote = <p role="note" className="flex items-start gap-1.5 text-caption text-[var(--ink-2)]">
     <Icon name="info" size={14} className="shrink-0 mt-px" />{t('viewerColorsUnresolved')}</p>;
