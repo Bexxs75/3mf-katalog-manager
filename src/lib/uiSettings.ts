@@ -33,7 +33,7 @@ const adoptedWhileWriting = new Map<string, string | null>();
 // number, every announcement carries it, and a window that receives one moves its clock past it. Of two changes the
 // higher number wins; the same number (made at the same time) is decided by the window name, the same way in both.
 let clock = 0;
-const stamps = new Map<string, { rev: number; source: string }>();
+let stamps = new Map<string, { rev: number; source: string }>();
 const beats = (a: { rev: number; source: string }, b: { rev: number; source: string }) => a.rev !== b.rev ? a.rev > b.rev : a.source > b.source;
 let detachClose: (() => void) | undefined;
 let detachPeer: (() => void) | undefined;
@@ -54,24 +54,40 @@ function cacheBootValues(authoritative = false) {
     else if (authoritative) cache(key, null);
   }
 }
-function acceptSettings(settings: Settings, authoritative = settings.migrated_from_webview) {
+function acceptSettings(settings: Settings, authoritative = settings.migrated_from_webview, atReload?: typeof stamps) {
   backendWritable = settings.schema_version === 1;
   if (!backendWritable) {
     values = legacyValues();
     failed({ message: 'uiSettingsInvalid' });
     return;
   }
-  values = { ...settings.values };
+  const nextValues = { ...settings.values };
   // Continue the order of the window that stayed: a settings window opened later starts from the backend's table,
   // not from zero, so its changes are never older than changes the main window made before it opened.
   snapshotOk = true;
-  stamps.clear();
+  const nextStamps: typeof stamps = new Map();
   for (const [key, entry] of Object.entries(settings.revisions ?? {})) {
     if (Array.isArray(entry) && typeof entry[0] === 'number' && typeof entry[1] === 'string') {
-      stamps.set(key, { rev: entry[0], source: entry[1] });
+      nextStamps.set(key, { rev: entry[0], source: entry[1] });
       clock = Math.max(clock, entry[0]);
     }
   }
+  if (atReload) {
+    // Each edit or adoption replaces its stamp, even when another key already advanced the clock.
+    for (const [key, stamp] of stamps) {
+      if (stamp === atReload.get(key)) continue;
+      const stored = nextStamps.get(key);
+      if (stored && beats(stored, stamp)) {
+        queued.delete(key);
+        pending.delete(key);
+        continue;
+      }
+      nextStamps.set(key, stamp);
+      if (values?.[key] === undefined) delete nextValues[key]; else nextValues[key] = values[key];
+    }
+  }
+  values = nextValues;
+  stamps = nextStamps;
   failureEpisode = false;
   cacheBootValues(authoritative);
 }
@@ -237,7 +253,7 @@ export async function flushUiSettings() {
         const stamp = snapshotOk ? stamps.get(key) : undefined;
         const applied = await invoke<boolean | void>('set_ui_setting', stamp ? { key, value, rev: stamp.rev, source: stamp.source } : { key, value });
         // The backend holds a newer change than this one (the other window's): show what is stored instead.
-        if (applied === false) void reloadUiSettings().catch(failed);
+        if (applied === false) void reloadUiSettings(true).catch(failed);
         failureEpisode = false;
       } catch (cause) { failed(cause); }
       inFlightKey = undefined;
@@ -299,10 +315,14 @@ function migrationValues(legacy: Record<string, string>): Record<string, string>
   }
   return result;
 }
-export async function reloadUiSettings() {
+/** `keepNewer`: the reload answers a rejected write, so changes made while it runs stay. A restore reload replaces everything. */
+export async function reloadUiSettings(keepNewer = false) {
   if (!isDesktopUiSettings()) { notify(); return; }
+  const atReload = keepNewer ? new Map(stamps) : undefined;
+  // Writes still waiting at the start of the read may finish before the response arrives.
+  for (const key of [...queued.keys(), ...pending.keys()]) atReload?.delete(key);
   const settings = await withDeadline(invoke<Settings>('get_ui_settings'), 3000);
-  acceptSettings(settings, true);
+  acceptSettings(settings, true, atReload);
   notify();
 }
 

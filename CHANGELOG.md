@@ -57,6 +57,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- After a rejected settings change, reloading preferences no longer undoes newer changes made in either window or sends a queued edit with an outdated revision.
 - Moonraker imports skip jobs with invalid timestamps. Previously stored invalid end times no longer interrupt printer badges or print statistics.
 - The catalog keeps up to 1,024 plates and 64 filaments per plate from `slice_info.config` to limit the data loaded with each listing.
 - Linux packaging checks the appimagetool download against a pinned SHA-256 digest before running it. Packaging stops if the release or digest is missing.
@@ -1171,6 +1172,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- Nach einer abgelehnten Änderung setzt das Nachladen der Einstellungen neuere Änderungen aus beiden Fenstern nicht mehr zurück. Ausstehende Änderungen werden mit ihrer eigenen Revision gesendet.
 - Der Moonraker-Import überspringt Druckaufträge mit ungültigen Zeitangaben. Bereits gespeicherte ungültige Endzeiten stören die Druckeranzeige und die Druckstatistik nicht mehr.
 - Der Katalog übernimmt aus `slice_info.config` bis zu 1.024 Platten und 64 Filamente je Platte. Das begrenzt die Datenmenge beim Laden der Liste.
 - Beim Erstellen des Linux-Pakets wird der Download von appimagetool vor dem Start anhand einer fest hinterlegten SHA-256-Prüfsumme geprüft. Fehlt die Version oder die Prüfsumme, bricht der Vorgang ab.

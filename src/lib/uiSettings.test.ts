@@ -307,6 +307,56 @@ describe('a change from the other window against a write of this one', () => {
   const writes = (key: string) => backend.invoke.mock.calls.filter(([command, args]) => command === 'set_ui_setting' && args.key === key).map(([, args]) => args.value);
   beforeEach(() => { peer.handlers.clear(); });
 
+  describe('reload after a rejected write', () => {
+    const key = '3mf-katalog-theme';
+    afterEach(() => { vi.useRealTimers(); });
+
+    async function startReload() {
+      vi.useFakeTimers();
+      let answer!: (result: ReturnType<typeof snapshot>) => void;
+      const response = new Promise<ReturnType<typeof snapshot>>(resolve => { answer = resolve; });
+      let started!: () => void;
+      const reading = new Promise<void>(resolve => { started = resolve; });
+      backend.invoke.mockResolvedValueOnce(snapshot({})).mockResolvedValueOnce(false)
+        .mockImplementationOnce(() => { started(); return response; }).mockResolvedValue(true);
+      await initializeUiSettings();
+      uiSettings.setItem(key, 'dark');
+      await flushUiSettings();
+      await reading;
+      expect(backend.invoke.mock.calls.slice(1)).toEqual([
+        ['set_ui_setting', { key, value: 'dark', rev: 1, source: 'main' }],
+        ['get_ui_settings', undefined],
+      ]);
+      return async () => {
+        answer(snapshot({ [key]: 'white' }, true, { [key]: [20, 'settings'] }));
+        await vi.advanceTimersByTimeAsync(0);
+      };
+    }
+
+    it('keeps the peer value and revision adopted while the reload was pending', async () => {
+      const finishReload = await startReload();
+      peerChange(key, 'slate', 21);
+      expect(uiSettings.getItem(key)).toBe('slate');
+      await finishReload();
+      expect.soft(uiSettings.getItem(key)).toBe('slate');
+      // A delayed announcement of revision 20 must still lose to 21.
+      peerChange(key, 'white', 20);
+      expect(uiSettings.getItem(key)).toBe('slate');
+    });
+
+    it('sends a queued edit with its own revision and source after the reload', async () => {
+      const finishReload = await startReload();
+      peerChange(key, 'slate', 21);
+      uiSettings.setItem(key, 'light');
+      await finishReload();
+      await flushUiSettings();
+      expect(backend.invoke.mock.calls.slice(3)).toEqual([
+        ['set_ui_setting', { key, value: 'light', rev: 22, source: 'main' }],
+      ]);
+      expect(uiSettings.getItem(key)).toBe('light');
+    });
+  });
+
   it('drops an older write that still waits in the queue (the newer change of the other window wins)', async () => {
     backend.invoke.mockResolvedValueOnce(snapshot({})).mockResolvedValue(undefined);
     await initializeUiSettings();
