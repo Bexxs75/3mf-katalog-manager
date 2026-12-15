@@ -70,9 +70,28 @@ pub struct OpenPrinterJobDto {
     pub deductions: Vec<DeductionDto>,
     pub missing_g: f64,
     pub model_match: Option<ModelMatchDto>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<SlotDto>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotDto {
+    pub material: Option<String>,
+    pub color: Option<String>,
+    pub suggested_spool_id: Option<String>,
+    #[serde(flatten)]
+    pub preview: JobPreviewDto,
 }
 
 #[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum PreviewResult {
+    Single(JobPreviewDto),
+    Slots(Vec<JobPreviewDto>),
+}
+
+#[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct JobPreviewDto {
     pub grams: f64,
@@ -85,7 +104,8 @@ pub struct JobPreviewDto {
 #[serde(rename_all = "camelCase")]
 pub struct JobDecisionDto {
     pub job_id: String,
-    pub spool_id: String,
+    pub spool_id: Option<String>,
+    pub slot_spool_ids: Option<Vec<Option<String>>>,
     pub file_id: Option<String>,
 }
 
@@ -149,10 +169,31 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
                 |r| r.get(0),
             )
             .map_err(|e| e.to_string())?;
-        let suggested = booking::suggest_spool(conn, j.printer_id).map_err(|e| e.to_string())?;
-        let preview = suggested
-            .map(|sid| job_preview(conn, &j, sid))
-            .transpose()?;
+        let (suggested, preview, slots) = if j.slots.is_empty() {
+            let id = booking::suggest_spool(conn, j.printer_id).map_err(|e| e.to_string())?;
+            (
+                id,
+                id.map(|id| job_preview(conn, &j, id)).transpose()?,
+                Vec::new(),
+            )
+        } else {
+            let ids = booking::suggest_slots(conn, j.printer_id, j.slots.len())
+                .map_err(|e| e.to_string())?;
+            let plans = booking::plan_rows(conn, &j, &ids).map_err(|e| e.to_string())?;
+            let slots = j
+                .slots
+                .iter()
+                .zip(ids)
+                .zip(plans)
+                .map(|((slot, id), plan)| SlotDto {
+                    material: slot.material.clone(),
+                    color: slot.color.clone(),
+                    suggested_spool_id: id.map(|id| id.to_string()),
+                    preview: preview_dto(plan),
+                })
+                .collect();
+            (None, None, slots)
+        };
         // A report the user confirmed names the model by the sliced file, no guessing from the name.
         let confirmed = crate::db::slicer_reports::confirmed_model_for_name(conn, &j.file_name)
             .map_err(|e| e.to_string())?;
@@ -191,6 +232,7 @@ pub fn list_open_printer_jobs(conn: &Connection) -> Result<Vec<OpenPrinterJobDto
             missing_g: preview.as_ref().map_or(0.0, |p| p.missing_g),
             deductions: preview.map(|p| p.deductions).unwrap_or_default(),
             model_match,
+            slots,
         });
     }
     Ok(out)
@@ -205,7 +247,6 @@ pub fn preview_printer_job(
         .map_err(|e| e.to_string())?
         .ok_or("Druck nicht gefunden")?;
     let spool_id = parse_id(spool_id, "Spulen")?;
-    booking::ensure_filament(conn, spool_id).map_err(|e| e.to_string())?;
     job_preview(conn, &job, spool_id)
 }
 
@@ -221,24 +262,42 @@ fn job_preview(
     job: &store::PrinterJobRecord,
     spool_id: i64,
 ) -> Result<JobPreviewDto, String> {
-    let spool = booking::spool_info(conn, spool_id)
+    let mut plans = booking::plan_rows(conn, job, &[Some(spool_id)]).map_err(|e| e.to_string())?;
+    Ok(preview_dto(plans.remove(0)))
+}
+
+fn parse_slots(ids: &[Option<String>]) -> Result<Vec<Option<i64>>, String> {
+    ids.iter()
+        .map(|id| id.as_deref().map(|s| parse_id(s, "Spulen")).transpose())
+        .collect()
+}
+
+pub fn preview_slots(
+    conn: &Connection,
+    job_id: &str,
+    ids: &[Option<String>],
+) -> Result<Vec<JobPreviewDto>, String> {
+    let job = store::get_job(conn, parse_id(job_id, "Druck")?)
         .map_err(|e| e.to_string())?
-        .ok_or("Spule nicht gefunden")?;
-    let plan = booking::plan_booking(conn, job, spool_id, &spool).map_err(|e| e.to_string())?;
-    Ok(JobPreviewDto {
+        .ok_or("Druck nicht gefunden")?;
+    let plans = booking::plan_rows(conn, &job, &parse_slots(ids)?).map_err(|e| e.to_string())?;
+    Ok(plans.into_iter().map(preview_dto).collect())
+}
+
+fn preview_dto(plan: booking::BookingPlan) -> JobPreviewDto {
+    JobPreviewDto {
         grams: plan.grams,
         missing_g: plan.missing_g,
         deductions: plan
             .parts
             .into_iter()
-            .filter(|part| part.grams > 0.0)
             .map(|part| DeductionDto {
                 spool_id: part.spool_id.to_string(),
                 grams: part.grams,
             })
             .collect(),
-        material_mismatch: !booking::materials_match(job.material.as_deref(), &spool.material),
-    })
+        material_mismatch: plan.mismatch,
+    }
 }
 
 /// Gate before the connection test: if the printer connection is off, not a
@@ -272,7 +331,11 @@ pub fn confirm_printer_jobs(
         .map(|d| {
             Ok(Decision {
                 job_id: parse_id(&d.job_id, "Druck")?,
-                spool_id: parse_id(&d.spool_id, "Spulen")?,
+                spool_ids: match (&d.spool_id, &d.slot_spool_ids) {
+                    (Some(id), None) => vec![Some(parse_id(id, "Spulen")?)],
+                    (None, Some(ids)) => parse_slots(ids)?,
+                    _ => return Err("Ungültige Spulenauswahl".into()),
+                },
                 file_id: d
                     .file_id
                     .as_deref()
@@ -438,10 +501,10 @@ mod tests {
         assert_eq!(
             (
                 decision.job_id.as_str(),
-                decision.spool_id.as_str(),
+                decision.spool_id.as_deref(),
                 decision.file_id
             ),
-            ("1", "2", None)
+            ("1", Some("2"), None)
         );
     }
 

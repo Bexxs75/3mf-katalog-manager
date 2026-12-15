@@ -1,5 +1,6 @@
 //! Deduction: compute grams, check spool/material, confirm/ignore.
 
+use std::collections::HashMap;
 use std::f64::consts::PI;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -68,7 +69,7 @@ pub fn materials_match(job_material: Option<&str>, spool_material: &str) -> bool
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decision {
     pub job_id: i64,
-    pub spool_id: i64,
+    pub spool_ids: Vec<Option<i64>>,
     pub file_id: Option<i64>,
 }
 
@@ -90,6 +91,41 @@ pub fn suggest_spool(conn: &Connection, printer_id: i64) -> Result<Option<i64>, 
             |r| r.get(0),
         )
         .optional()?)
+}
+
+pub(super) fn suggest_slots(
+    conn: &Connection,
+    printer_id: i64,
+    count: usize,
+) -> Result<Vec<Option<i64>>, DbError> {
+    let unit: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM material_units WHERE printer_id = ?1 AND kind <> 'resin_vat'
+         AND slot_count >= ?2 ORDER BY position, id LIMIT 1",
+            params![printer_id, count as i64],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let mut ids = vec![None; count];
+    let mut stmt = conn.prepare(
+        "SELECT s.id, s.slot_index FROM filament_spools s JOIN material_units u ON s.unit_id = u.id
+         WHERE u.printer_id = ?1 AND s.kind = 'filament' AND u.kind <> 'resin_vat'
+           AND (?2 IS NULL OR (u.id = ?2 AND s.slot_index < ?3))
+         ORDER BY (s.remaining_weight_g > 0) DESC, u.position, u.id, s.slot_index",
+    )?;
+    let mut rows = stmt.query(params![printer_id, unit, count as i64])?;
+    for i in 0..count {
+        let Some(row) = rows.next()? else { break };
+        let index = if unit.is_some() {
+            row.get::<_, i64>(1)? as usize
+        } else {
+            i
+        };
+        if let Some(id) = ids.get_mut(index) {
+            *id = Some(row.get(0)?);
+        }
+    }
+    Ok(ids)
 }
 
 /// Spool data for the deduction. Resin bottles are not spools for the printer
@@ -148,11 +184,15 @@ pub(super) struct BookingPlan {
     pub grams: f64,
     pub parts: Vec<Deduction>,
     pub missing_g: f64,
+    pub mismatch: bool,
 }
 
 impl BookingPlan {
     fn take(&mut self, spool_id: i64, available: f64) {
         let grams = self.missing_g.min(available.max(0.0));
+        if grams == 0.0 {
+            return;
+        }
         self.parts.push(Deduction {
             spool_id,
             grams,
@@ -164,26 +204,82 @@ impl BookingPlan {
 
 /// Preview and confirmation use the same stock order. Confirmation plans again
 /// inside its transaction, since another booking may have used some of the stock.
-pub(super) fn plan_booking(
+pub(super) fn plan_rows(
     conn: &Connection,
     job: &PrinterJobRecord,
-    spool_id: i64,
-    spool: &SpoolInfo,
-) -> Result<BookingPlan, DbError> {
-    let grams = grams(
-        job.used_mm,
-        job.slicer_total_mm,
-        job.slicer_weight_g,
-        spool.diameter_mm,
-        &spool.material,
-    );
-    let mut plan = BookingPlan {
-        grams,
-        parts: Vec::new(),
-        missing_g: grams,
-    };
-    plan.take(spool_id, spool.remaining_weight_g);
-    if plan.missing_g > 0.0 {
+    ids: &[Option<i64>],
+) -> Result<Vec<BookingPlan>, DbError> {
+    if ids.len() != job.slots.len().max(1) {
+        return Err(DbError::Other("Ungültige Fachanzahl".into()));
+    }
+    // A previous row may already have used this spool, including as a replacement.
+    let mut stock = HashMap::new();
+    let mut plans = Vec::new();
+    for (i, &id) in ids.iter().enumerate() {
+        let slot = job.slots.get(i);
+        let spool = id
+            .map(|id| {
+                ensure_filament(conn, id)?;
+                spool_info(conn, id)?.ok_or_else(|| DbError::Other("Spule nicht gefunden".into()))
+            })
+            .transpose()?;
+        let amount = if let Some(slot) = slot {
+            // Slicer weights describe the whole print. Scale them by actual extrusion like the total.
+            let ratio = job
+                .slicer_total_mm
+                .filter(|t| *t > 0.0)
+                .map_or(1.0, |t| job.used_mm / t);
+            round_tenth(slot.grams * ratio)
+        } else if let Some(spool) = &spool {
+            grams(
+                job.used_mm,
+                job.slicer_total_mm,
+                job.slicer_weight_g,
+                spool.diameter_mm,
+                &spool.material,
+            )
+        } else {
+            return Err(DbError::Other("Spule fehlt".into()));
+        };
+        if !amount.is_finite() || amount < 0.0 {
+            return Err(DbError::Other("Ungültiges Filamentgewicht".into()));
+        }
+        let material = slot.map_or(job.material.as_deref(), |s| s.material.as_deref());
+        let mismatch = spool
+            .as_ref()
+            .is_some_and(|s| !materials_match(material, &s.material));
+        let mut plan = BookingPlan {
+            grams: amount,
+            parts: Vec::new(),
+            missing_g: 0.0,
+            mismatch,
+        };
+        if let (Some(id), Some(spool)) = (id, spool) {
+            plan.missing_g = amount;
+            plan.take(
+                id,
+                stock.get(&id).copied().unwrap_or(spool.remaining_weight_g),
+            );
+            if plan.missing_g > 0.0 {
+                plan.transfer(conn, job.printer_id, id, &stock)?;
+            }
+            for part in &plan.parts {
+                stock.insert(part.spool_id, part.rest);
+            }
+        }
+        plans.push(plan);
+    }
+    Ok(plans)
+}
+
+impl BookingPlan {
+    fn transfer(
+        &mut self,
+        conn: &Connection,
+        printer_id: i64,
+        spool_id: i64,
+        stock: &HashMap<i64, f64>,
+    ) -> Result<(), DbError> {
         let mut stmt = conn.prepare(
             "SELECT s.id, s.remaining_weight_g
              FROM filament_spools s JOIN filament_spools chosen ON chosen.id = ?1
@@ -197,13 +293,14 @@ pub(super) fn plan_booking(
                            WHEN u.printer_id = ?2 THEN 1 ELSE 2 END,
                       u.position, u.id, s.slot_index, s.id",
         )?;
-        let mut rows = stmt.query(params![spool_id, job.printer_id])?;
-        while plan.missing_g > 0.0 {
+        let mut rows = stmt.query(params![spool_id, printer_id])?;
+        while self.missing_g > 0.0 {
             let Some(row) = rows.next()? else { break };
-            plan.take(row.get(0)?, row.get(1)?);
+            let id = row.get(0)?;
+            self.take(id, stock.get(&id).copied().unwrap_or(row.get(1)?));
         }
+        Ok(())
     }
-    Ok(plan)
 }
 
 /// Books an open print in ONE transaction. Returns the grams.
@@ -212,12 +309,22 @@ pub fn confirm_job(conn: &mut Connection, d: &Decision, decided_at: &str) -> Res
     let job = get_job(&tx, d.job_id)?
         .filter(|j| j.state == "open")
         .ok_or_else(|| DbError::Other("Druck ist nicht mehr offen".into()))?;
-    ensure_filament(&tx, d.spool_id)?;
-    let spool = spool_info(&tx, d.spool_id)?
-        .ok_or_else(|| DbError::Other("Spule nicht gefunden".into()))?;
-    let plan = plan_booking(&tx, &job, d.spool_id, &spool)?;
-    let g = plan.grams;
-    for part in plan.parts {
+    let plans = plan_rows(&tx, &job, &d.spool_ids)?;
+    let first = d
+        .spool_ids
+        .iter()
+        .flatten()
+        .next()
+        .ok_or_else(|| DbError::Other("Spule fehlt".into()))?;
+    let g = round_tenth(
+        plans
+            .iter()
+            .zip(&d.spool_ids)
+            .filter(|(_, id)| id.is_some())
+            .map(|(p, _)| p.grams)
+            .sum(),
+    );
+    for part in plans.into_iter().flat_map(|p| p.parts) {
         tx.execute(
             "UPDATE filament_spools SET remaining_weight_g = ?2 WHERE id = ?1",
             params![part.spool_id, part.rest],
@@ -253,7 +360,7 @@ pub fn confirm_job(conn: &mut Connection, d: &Decision, decided_at: &str) -> Res
         )?;
         crate::db::set_print_status(&tx, file_id, "printed")?;
     }
-    if mark_job_confirmed(&tx, d.job_id, d.spool_id, d.file_id, g, decided_at)? != 1 {
+    if mark_job_confirmed(&tx, d.job_id, *first, d.file_id, g, decided_at)? != 1 {
         return Err(DbError::Other("Druck ist nicht mehr offen".into()));
     }
     tx.commit()?;
@@ -418,6 +525,7 @@ mod db_tests {
                 used_mm: 303.2658,
                 deductible: true,
                 slicer_total_mm: Some(279.17),
+                slots: vec![],
                 slicer_weight_g: Some(0.83),
                 material: Some("PLA".into()),
                 thumbnail_path: None,
@@ -434,6 +542,92 @@ mod db_tests {
     fn file_id(conn: &Connection) -> i64 {
         conn.query_row("SELECT id FROM files LIMIT 1", [], |r| r.get(0))
             .unwrap()
+    }
+
+    #[test]
+    fn slots_use_first_large_enough_unit_and_keep_gaps() {
+        let conn = setup();
+        assert_eq!(suggest_slots(&conn, 1, 2).unwrap(), [Some(100), None]);
+        conn.execute_batch(
+            "INSERT INTO material_units (id, printer_id, name, kind, slot_count, position)
+             VALUES (11, 1, 'AMS', 'bambu_ams', 4, 1), (12, 1, 'AMS 2', 'bambu_ams', 4, 2);
+             UPDATE filament_spools SET unit_id = 11, slot_index = 1 WHERE id = 101;
+             UPDATE filament_spools SET unit_id = 12, slot_index = 0 WHERE id = 100;",
+        )
+        .unwrap();
+        assert_eq!(suggest_slots(&conn, 1, 2).unwrap(), [None, Some(101)]);
+        conn.execute_batch(
+            "UPDATE filament_spools SET remaining_weight_g = 0 WHERE id = 101;
+             UPDATE filament_spools SET unit_id = 11, slot_index = 2 WHERE id = 100;",
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO filament_spools (id, material, diameter_mm, original_weight_g, remaining_weight_g, created_at, unit_id, slot_index)
+             VALUES (102, 'PLA', 1.75, 1000, 100, '2026-09-24', 11, 3);",
+        ).unwrap();
+        assert_eq!(suggest_slots(&conn, 1, 2).unwrap(), [None, Some(101)]);
+    }
+
+    fn two_slots() -> (Connection, Decision) {
+        let (conn, mut d) = short_spool();
+        conn.execute_batch(
+            r#"UPDATE printer_jobs SET used_mm = 50, slicer_total_mm = 100,
+                slots_json = '[{"grams":1,"material":"PLA"},{"grams":2,"material":"PETG"}]';
+               UPDATE filament_spools SET material = 'PLA', remaining_weight_g = 1 WHERE id = 101;"#,
+        ).unwrap();
+        d.spool_ids = vec![Some(100), Some(101)];
+        (conn, d)
+    }
+
+    #[test]
+    fn slot_transfer_reserves_stock_and_logs_the_sum_once() {
+        let (mut conn, d) = two_slots();
+        let jobs = crate::printer_link::views::list_open_printer_jobs(&conn).unwrap();
+        assert_eq!(jobs[0].slots[1].suggested_spool_id, None);
+        let previews = crate::printer_link::views::preview_slots(
+            &conn,
+            &d.job_id.to_string(),
+            &[Some("100".into()), Some("101".into())],
+        )
+        .unwrap();
+        assert_eq!(previews[0].deductions[1].grams, 0.2);
+        assert!(!previews[0].material_mismatch);
+        assert!(previews[1].material_mismatch);
+        assert_eq!(previews[1].missing_g, 0.2);
+        let decision = serde_json::from_value(serde_json::json!({
+            "jobId": d.job_id.to_string(), "fileId": d.file_id.unwrap().to_string(),
+            "slotSpoolIds": ["100", "101"]
+        }))
+        .unwrap();
+        let result =
+            crate::printer_link::views::confirm_printer_jobs(&mut conn, vec![decision], "t")
+                .unwrap();
+        assert_eq!((result.confirmed, result.failed), (1, 0));
+        assert_eq!((remaining(&conn, 100), remaining(&conn, 101)), (0.0, 0.0));
+        let note: String = conn
+            .query_row("SELECT note FROM print_log", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(note, "Sovol SV08 · 1.5 g");
+        assert!(confirm_job(&mut conn, &d, "t").is_err());
+    }
+
+    #[test]
+    fn slot_failure_rolls_back_all_updates_and_skipped_slots_are_not_charged() {
+        let (mut conn, mut d) = two_slots();
+        conn.execute_batch(
+            "CREATE TRIGGER fail_second BEFORE UPDATE ON filament_spools
+            WHEN OLD.id = 101 BEGIN SELECT RAISE(ABORT, 'second spool'); END;",
+        )
+        .unwrap();
+        assert!(confirm_job(&mut conn, &d, "t").is_err());
+        assert_eq!((remaining(&conn, 100), remaining(&conn, 101)), (0.3, 1.0));
+        assert_eq!(first_job(&conn), d.job_id);
+        conn.execute_batch("DROP TRIGGER fail_second").unwrap();
+        d.spool_ids = vec![None, None];
+        assert!(confirm_job(&mut conn, &d, "t").is_err());
+        d.spool_ids[1] = Some(101);
+        assert_eq!(confirm_job(&mut conn, &d, "t").unwrap(), 1.0);
+        assert_eq!((remaining(&conn, 100), remaining(&conn, 101)), (0.3, 0.0));
     }
 
     #[test]
@@ -468,7 +662,7 @@ mod db_tests {
         .unwrap();
         let decision = Decision {
             job_id: first_job(&conn),
-            spool_id: 100,
+            spool_ids: vec![Some(100)],
             file_id: Some(file_id(&conn)),
         };
         (conn, decision)
@@ -497,7 +691,7 @@ mod db_tests {
             &mut conn,
             &Decision {
                 file_id: Some(999_999),
-                ..d
+                ..d.clone()
             },
             "t"
         )
@@ -570,7 +764,7 @@ mod db_tests {
             &mut conn,
             &Decision {
                 job_id: job,
-                spool_id: 100,
+                spool_ids: vec![Some(100)],
                 file_id: Some(fid),
             },
             "2026-09-24T20:00:00Z",
@@ -613,7 +807,7 @@ mod db_tests {
             &mut conn,
             &Decision {
                 job_id: job,
-                spool_id: 100,
+                spool_ids: vec![Some(100)],
                 file_id: None,
             },
             "t",
@@ -633,7 +827,7 @@ mod db_tests {
             &mut conn,
             &Decision {
                 job_id: job,
-                spool_id: 101,
+                spool_ids: vec![Some(101)],
                 file_id: None,
             },
             "t",
@@ -657,7 +851,7 @@ mod db_tests {
             &mut conn,
             &Decision {
                 job_id: job,
-                spool_id: 100,
+                spool_ids: vec![Some(100)],
                 file_id: Some(999_999),
             },
             "t",
@@ -682,7 +876,7 @@ mod db_tests {
             &mut conn,
             &Decision {
                 job_id: job,
-                spool_id: 555,
+                spool_ids: vec![Some(555)],
                 file_id: None
             },
             "t"
@@ -704,7 +898,7 @@ mod db_tests {
             &mut conn,
             &Decision {
                 job_id: job,
-                spool_id: 200,
+                spool_ids: vec![Some(200)],
                 file_id: None,
             },
             "t",
@@ -754,7 +948,7 @@ mod db_tests {
             &mut conn,
             &Decision {
                 job_id: job,
-                spool_id: 100,
+                spool_ids: vec![Some(100)],
                 file_id: None
             },
             "t"
@@ -777,6 +971,7 @@ mod db_tests {
                 used_mm: if deductible { 150.0 } else { 0.0 },
                 deductible,
                 slicer_total_mm: None,
+                slots: vec![],
                 slicer_weight_g: None,
                 material: None,
                 thumbnail_path: None,
@@ -810,7 +1005,7 @@ mod db_tests {
             &mut conn,
             &Decision {
                 job_id: confirmed,
-                spool_id: 100,
+                spool_ids: vec![Some(100)],
                 file_id: None,
             },
             "t",
@@ -898,12 +1093,12 @@ mod db_tests {
             &[
                 Decision {
                     job_id: job,
-                    spool_id: 100,
+                    spool_ids: vec![Some(100)],
                     file_id: None,
                 },
                 Decision {
                     job_id: 424242,
-                    spool_id: 100,
+                    spool_ids: vec![Some(100)],
                     file_id: None,
                 },
             ],

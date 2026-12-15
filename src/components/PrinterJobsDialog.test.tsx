@@ -3,11 +3,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
 import { PrinterJobsDialog } from './PrinterJobsDialog';
-import { setPrinterJobFailure } from '../lib/api/printerLink';
+import { previewPrinterSlots, setPrinterJobFailure } from '../lib/api/printerLink';
 import type { PrinterLinkState } from '../hooks/usePrinterLink';
 import type { FilamentSpool, PrinterJob } from '../types';
 
-vi.mock('../lib/api/printerLink', () => ({ getPrinterJobThumbnail: vi.fn().mockResolvedValue(null), setPrinterJobFailure: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../lib/api/printerLink', () => ({ previewPrinterSlots: vi.fn(), getPrinterJobThumbnail: vi.fn().mockResolvedValue(null), setPrinterJobFailure: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn(() => Promise.resolve()), info: vi.fn(() => Promise.resolve()) }));
 beforeEach(() => {
   localStorage.setItem('3mf-katalog-language', 'de');
@@ -57,6 +57,26 @@ function deferred<T>() {
 }
 
 describe('PrinterJobsDialog', () => {
+  it('shows slot metadata, previews manual choices and submits skipped positions in one job', async () => {
+    const slots = [
+      { material: 'PLA', color: '#000000', suggestedSpoolId: '100', grams: 0.4, materialMismatch: false },
+      { material: 'PETG', color: '#00C1AE', suggestedSpoolId: null, grams: 66.4, materialMismatch: false },
+    ];
+    const l = link([job({ slots })]);
+    vi.mocked(previewPrinterSlots).mockResolvedValue([{ grams: 0.4, materialMismatch: false }, { grams: 66.4, materialMismatch: true }]);
+    renderDialog(l);
+    expect(screen.getByText('Fach 1 · PLA · #000000')).toBeInTheDocument();
+    expect(screen.getByText('Fach 2 · PETG · #00C1AE')).toBeInTheDocument();
+    expect(screen.getByText('66,4 g')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Fach 2 · Spule/ }));
+    await act(async () => fireEvent.mouseDown(screen.getByRole('option', { name: /PLA · Grau/ })));
+    expect(previewPrinterSlots).toHaveBeenCalledWith('1', ['100', '100']);
+    expect(screen.getByText(/Drucker meldet PETG, gewählt ist PLA/)).toBeInTheDocument();
+    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: 'Fach auslassen' })[0]));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Alle 1 bestätigen' })));
+    expect(l.confirmJobs).toHaveBeenCalledWith([{ jobId: '1', slotSpoolIds: [null, '100'], fileId: '7' }]);
+  });
+
   it('confirms a job with the suggested spool and model', async () => {
     const l = link([job({})]);
     const onBooked = renderDialog(l);

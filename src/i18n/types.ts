@@ -2250,6 +2250,7 @@ export interface Translations {
   printerJobModelSearch: string;
   printerJobModelNoModel: string;
   printerJobConfirm: string;
+  printerJobSkipSlot: string;
   printerJobIgnore: string;
   printerJobsLater: string;
   printerJobsConfirmAll: string;

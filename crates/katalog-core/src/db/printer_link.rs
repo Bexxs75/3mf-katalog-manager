@@ -44,6 +44,7 @@ pub struct PrinterJobRecord {
     pub used_mm: f64,
     pub slicer_total_mm: Option<f64>,
     pub slicer_weight_g: Option<f64>,
+    pub slots: Vec<crate::printer_link::FilamentSlot>,
     pub material: Option<String>,
     pub thumbnail_path: Option<String>,
     pub state: String,
@@ -372,8 +373,8 @@ fn insert_job(
     }
     let changed = conn.execute(
         "INSERT OR IGNORE INTO printer_jobs (printer_id, remote_id, file_name, outcome, raw_status, ended_at,
-             print_duration_s, used_mm, slicer_total_mm, slicer_weight_g, material, thumbnail_path, state, auto_closed)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, CASE WHEN ?14 THEN 'ignored' ELSE 'open' END, ?14
+             print_duration_s, used_mm, slicer_total_mm, slicer_weight_g, material, thumbnail_path, state, auto_closed, slots_json)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, CASE WHEN ?14 THEN 'ignored' ELSE 'open' END, ?14, ?15
          WHERE ?14 OR (SELECT COUNT(*) FROM printer_jobs WHERE printer_id = ?1 AND state = 'open') < ?13",
         params![
             printer_id,
@@ -390,6 +391,8 @@ fn insert_job(
             job.thumbnail_path,
             MAX_OPEN_JOBS as i64,
             auto_closed,
+            (!job.slots.is_empty()).then(|| serde_json::to_string(&job.slots)).transpose()
+                .map_err(|e| DbError::Other(e.to_string()))?,
         ],
     )?;
     Ok(changed == 1)
@@ -397,7 +400,7 @@ fn insert_job(
 
 const JOB_COLUMNS: &str = "id, printer_id, remote_id, file_name, outcome, raw_status, ended_at, print_duration_s,
     used_mm, slicer_total_mm, slicer_weight_g, material, thumbnail_path, state, failure_reason, failure_note,
-    auto_closed";
+    auto_closed, slots_json";
 
 fn job_from_row(r: &Row) -> rusqlite::Result<PrinterJobRecord> {
     Ok(PrinterJobRecord {
@@ -418,6 +421,18 @@ fn job_from_row(r: &Row) -> rusqlite::Result<PrinterJobRecord> {
         failure_reason: r.get(14)?,
         failure_note: r.get(15)?,
         auto_closed: r.get::<_, i64>(16)? != 0,
+        slots: r
+            .get::<_, Option<String>>(17)?
+            .map(|s| serde_json::from_str(&s))
+            .transpose()
+            .map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    17,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?
+            .unwrap_or_default(),
     })
 }
 
@@ -493,11 +508,33 @@ mod tests {
             print_duration_s: 394.65,
             used_mm: 303.2658,
             slicer_total_mm: Some(279.17),
+            slots: vec![],
             slicer_weight_g: Some(0.83),
             material: Some("PLA".into()),
             thumbnail_path: Some(".thumbs/a-300x300.png".into()),
             deductible: true,
         }
+    }
+
+    #[test]
+    fn printer_link_migration_preserves_old_jobs_and_round_trips_slots() {
+        let mut conn = setup();
+        insert_job_if_new(&conn, 1, &job("old", 1.0)).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE printer_jobs DROP COLUMN slots_json; PRAGMA user_version = 71;",
+        )
+        .unwrap();
+        crate::db::run_migrations(&mut conn).unwrap();
+        let mut new = job("new", 2.0);
+        new.slots = vec![crate::printer_link::FilamentSlot {
+            grams: 0.35,
+            material: Some("PLA".into()),
+            color: Some("#000000".into()),
+        }];
+        insert_job_if_new(&conn, 1, &new).unwrap();
+        let jobs = list_open_jobs(&conn).unwrap();
+        assert!(jobs[0].slots.is_empty());
+        assert_eq!(jobs[1].slots, new.slots);
     }
 
     #[test]
@@ -535,6 +572,7 @@ mod tests {
             used_mm: 0.0,
             deductible: false,
             slicer_total_mm: None,
+            slots: vec![],
             slicer_weight_g: None,
             ..job(remote_id, ended_at)
         }

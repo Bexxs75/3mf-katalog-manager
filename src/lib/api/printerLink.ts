@@ -45,6 +45,9 @@ export function listOpenPrinterJobs() {
 export function previewPrinterJob(jobId: string, spoolId: string) {
   return invoke<JobPreview>('preview_printer_job', { jobId, spoolId });
 }
+export function previewPrinterSlots(jobId: string, slotSpoolIds: (string | null)[]) {
+  return invoke<JobPreview[]>('preview_printer_job', { jobId, slotSpoolIds });
+}
 /** Each fetch opens its own connection in the backend; hundreds at once exhaust file handles. */
 const MAX_CONCURRENT_THUMBNAILS = 4;
 let runningThumbnails = 0;

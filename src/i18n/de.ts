@@ -2212,6 +2212,7 @@ export const de: Translations = {
   printerJobModelSearch: 'Modell suchen …',
   printerJobModelNoModel: 'Kein Modell',
   printerJobConfirm: 'Bestätigen',
+  printerJobSkipSlot: 'Fach auslassen',
   printerJobIgnore: 'Ignorieren',
   printerJobsLater: 'Später',
   printerJobsConfirmAll: 'Alle {count} bestätigen',

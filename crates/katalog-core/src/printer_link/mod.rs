@@ -43,6 +43,14 @@ impl JobOutcome {
     }
 }
 
+/// Position in the list is the printer's zero-based slot index, including unused slots.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FilamentSlot {
+    pub grams: f64,
+    pub material: Option<String>,
+    pub color: Option<String>,
+}
+
 /// A finished print as a printer reports it (vendor-neutral).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RemoteJob {
@@ -59,6 +67,7 @@ pub struct RemoteJob {
     pub deductible: bool,
     pub slicer_total_mm: Option<f64>,
     pub slicer_weight_g: Option<f64>,
+    pub slots: Vec<FilamentSlot>,
     pub material: Option<String>,
     pub thumbnail_path: Option<String>,
 }

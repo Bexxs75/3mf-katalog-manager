@@ -644,7 +644,14 @@ interface SpoolPlan {
   missingG?: number;
 }
 
+export interface PrinterSlot extends JobPreview {
+  material: string | null;
+  color: string | null;
+  suggestedSpoolId: string | null;
+}
+
 export interface PrinterJob extends SpoolPlan {
+  slots?: PrinterSlot[];
   id: string;
   printerId: string;
   printerName: string;
@@ -663,11 +670,10 @@ export interface PrinterJob extends SpoolPlan {
   modelMatch: { fileId: string; fileName: string; sure: boolean } | null;
 }
 
-export interface JobDecision {
+export type JobDecision = {
   jobId: string;
-  spoolId: string;
   fileId: string | null;
-}
+} & ({ spoolId: string } | { slotSpoolIds: (string | null)[] });
 
 export interface JobPreview extends SpoolPlan {
   grams: number;

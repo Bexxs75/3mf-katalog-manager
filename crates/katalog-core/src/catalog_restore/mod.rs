@@ -612,6 +612,7 @@ const COLUMN_TYPES: &[(&str, &str, ColType, bool)] = &[
     ("printer_jobs", "failure_reason", ColType::Text, true),
     ("printer_jobs", "failure_note", ColType::Text, true),
     ("printer_jobs", "auto_closed", ColType::Integer, false),
+    ("printer_jobs", "slots_json", ColType::Text, true),
     // Print data of a 3MF - see db/repository.rs (load_print_info).
     ("file_print_info", "file_id", ColType::Integer, false),
     ("file_print_info", "reader_version", ColType::Integer, false),
