@@ -348,7 +348,8 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
     // that would sit on top of each other are left out: centre first, then corners, edges and the rotation handle.
     const updateHandles = () => {
       handleSpotsOnScreen = [];
-      const group = ctx.regionHandles;
+      // createRenderLoop draws once before the scene is published and handles are added.
+      const group = sceneRef.current?.regionHandles;
       if (!group) return;
       const { clientWidth: width, clientHeight: height } = container;
       const grabs = group.children.filter(child => child.userData.handleId !== undefined);
