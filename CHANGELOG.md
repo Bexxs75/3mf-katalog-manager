@@ -58,6 +58,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Model splitter, bounded cut face:** the window no longer jumps out of place (grey or shifted up by hundreds of pixels) after choosing Rectangle, Circle or an axis button; number fields now accept "-", point and comma while you type and keep two decimals (0.01 mm), and Enter in a number field only takes the value instead of starting the cut; with "Only fully enclosed parts" the parts preview now also shows enclosed parts (such as pins on a wall strip) as cut; the handles keep a fixed size on screen, crowded ones are left out on small faces and the A/B tag fades behind a handle; the cut face outline no longer shows the diagonal or the rays of the fill; the text under several planes no longer claims that every plane cuts the whole model when one has a cut face; a failed cut scrolls its notice into view.
 - After a rejected settings change, reloading preferences no longer undoes newer changes made in either window or sends a queued edit with an outdated revision.
 - Moonraker imports skip jobs with invalid timestamps. Previously stored invalid end times no longer interrupt printer badges or print statistics.
 - The catalog keeps up to 1,024 plates and 64 filaments per plate from `slice_info.config` to limit the data loaded with each listing.
@@ -1174,6 +1175,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- **Modell-Splitter, begrenzte Schnittfläche:** Das Fenster springt nach Rechteck, Kreis oder einem Achsen-Knopf nicht mehr aus dem Bild (grau oder um Hunderte Pixel nach oben verschoben); Zahlenfelder nehmen beim Tippen „-“, Punkt und Komma an und behalten zwei Nachkommastellen (0,01 mm), und Enter in einem Zahlenfeld übernimmt nur den Wert, statt den Schnitt zu starten; mit „Nur ganz umschlossene Teile“ zeigt die Teile-Vorschau auch umschlossene Teile (etwa Zapfen auf einem Wandstreifen) als geschnitten; die Griffe behalten eine feste Größe auf dem Bildschirm, auf kleinen Flächen entfallen zu dicht liegende Griffe, und die A/B-Beschriftung tritt hinter einen Griff zurück; der Rand der Schnittfläche zeigt nicht mehr die Diagonale oder die Strahlen der Füllung; der Text bei mehreren Ebenen behauptet nicht mehr, jede Ebene schneide das ganze Modell, wenn eine eine Schnittfläche hat; ein misslungener Schnitt rollt seine Meldung ins Bild.
 - Nach einer abgelehnten Änderung setzt das Nachladen der Einstellungen neuere Änderungen aus beiden Fenstern nicht mehr zurück. Ausstehende Änderungen werden mit ihrer eigenen Revision gesendet.
 - Der Moonraker-Import überspringt Druckaufträge mit ungültigen Zeitangaben. Bereits gespeicherte ungültige Endzeiten stören die Druckeranzeige und die Druckstatistik nicht mehr.
 - Der Katalog übernimmt aus `slice_info.config` bis zu 1.024 Platten und 64 Filamente je Platte. Das begrenzt die Datenmenge beim Laden der Liste.

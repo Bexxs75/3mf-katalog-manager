@@ -75,3 +75,22 @@ export function uvToModel(plane: CutPlane, uv: [number, number]): Vec3 {
   const [u, v] = planeBasis(normalize(plane.normal));
   return [0, 1, 2].map(k => plane.origin[k] + u[k] * uv[0] + v[k] * uv[1]) as Vec3;
 }
+
+/** Which handle is kept when two sit too close on the screen: centre first, then the corners, the edges, and last the rotation handle. */
+const HANDLE_PRIORITY: Record<HandleId, number> = { center: 0, radius: 1, ne: 1, nw: 1, se: 1, sw: 1, e: 2, w: 2, n: 2, s: 2, rotate: 3 };
+
+/**
+ * The handles to show for their screen positions (px): in order of importance, a handle is left out when it is
+ * closer than `gap` to one that is already shown. A big face shows all of them, a face a few dozen px wide only
+ * the centre and the corners, a tiny one the centre alone.
+ */
+export function visibleHandles(spots: { id: HandleId; x: number; y: number }[], gap: number): Set<HandleId> {
+  const shown: { id: HandleId; x: number; y: number }[] = [];
+  for (const spot of [...spots].sort((a, b) => HANDLE_PRIORITY[a.id] - HANDLE_PRIORITY[b.id])) {
+    if (shown.every(other => Math.hypot(other.x - spot.x, other.y - spot.y) >= gap)) shown.push(spot);
+  }
+  const ids = new Set(shown.map(spot => spot.id));
+  // The rotation handle floats beside the face: only worth it while the face itself shows its edge handles.
+  if (!(['e', 'w', 'n', 's'] as HandleId[]).every(edge => ids.has(edge))) ids.delete('rotate');
+  return ids;
+}

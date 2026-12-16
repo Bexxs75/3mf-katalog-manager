@@ -8,9 +8,9 @@ import { addViewerLights, createViewerFloor, placeViewerFloor, watchViewerFloorT
 import { isWebGLUnavailable, markWebGLUnavailable } from '../../lib/webglAvailability';
 import type { GeometryColor, ParsedMesh } from '../../lib/parseModelGeometry';
 import { centerOf, partLabel, positionRange, regionOutline, sectionSegments, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
-import { dragRegion, handleSpots, rayToPlaneUv, uvToModel, type HandleId } from '../../lib/regionHandles';
-import { skippedBoxes } from '../../lib/regionPreview';
-import { MAX_REGION_PLANES, MAX_SKIPPED_BOXES, applyRegionClip, type RegionClip } from './regionClip';
+import { dragRegion, handleSpots, rayToPlaneUv, uvToModel, visibleHandles, type HandleId } from '../../lib/regionHandles';
+import { sectionBoxes } from '../../lib/regionPreview';
+import { MAX_COVERED_BOXES, MAX_REGION_PLANES, MAX_SKIPPED_BOXES, applyRegionClip, type RegionClip } from './regionClip';
 import {
   applyKeyMove, axisVector, bedOutline, bedOutlineFits, cellAnchors, closestOnLine, draggedPosition, keyMove, mmPerPixel, modelToWorld,
   previewCells, screenDragPosition, viewDirection, type PreviewCell, type PreviewView,
@@ -197,22 +197,32 @@ function dragArrow(length: number, colourValue: THREE.Color) {
 
 function vec(v: THREE.Vector3): Vec3 { return [v.x, v.y, v.z]; }
 
-/** A grab point on the cut face: a visible marker plus a larger invisible one that is easy to hit. */
-function grabPoint(id: HandleId, radius: number, colourValue: THREE.Color, position: THREE.Vector3) {
+/** Marker size on the screen in px (edge of the square, diameter of the sphere); the group is scaled to it every frame. */
+const HANDLE_MARKER_PX = 10;
+/** Radius in px of the invisible, easier to hit sphere around a marker. */
+const HANDLE_HIT_PX = 11;
+/** Handles closer than this on the screen (px) would melt into each other: the less important one is left out. */
+const HANDLE_GAP_PX = 18;
+/**
+ * A grab point on the cut face: a visible marker plus a larger invisible one that is easy to hit. Built for a
+ * marker of one unit half-size; `group.scale` turns that into HANDLE_MARKER_PX on the screen (see `updateHandles`).
+ */
+function grabPoint(id: HandleId, startScale: number, colourValue: THREE.Color, position: THREE.Vector3) {
   const group = new THREE.Group();
   group.userData.handleId = id;
   const material = new THREE.MeshBasicMaterial({ color: colourValue, depthTest: false, transparent: true });
   const shape = id === 'center' || id === 'rotate' || id === 'radius'
-    ? new THREE.SphereGeometry(radius * (id === 'center' ? 1.15 : 1), 16, 12)
-    : new THREE.BoxGeometry(radius * 1.5, radius * 1.5, radius * 1.5);
+    ? new THREE.SphereGeometry(id === 'center' ? 1.15 : 1, 16, 12)
+    : new THREE.BoxGeometry(1.6, 1.6, 1.6);
   const visible = new THREE.Mesh(shape, material);
-  const hit = new THREE.Mesh(new THREE.SphereGeometry(radius * 2.2, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(HANDLE_HIT_PX / (HANDLE_MARKER_PX / 2), 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
   for (const mesh of [visible, hit]) {
     mesh.userData.ownGeometry = true;
     mesh.renderOrder = 4;
     group.add(mesh);
   }
   group.position.copy(position);
+  group.scale.setScalar(startScale);
   return group;
 }
 
@@ -332,6 +342,30 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
 
     const labels: Label[] = [];
     const projected = new THREE.Vector3();
+    // Screen positions (px) of the handles that are shown, so a label never hides one.
+    let handleSpotsOnScreen: { x: number; y: number }[] = [];
+    // Handles keep their size on the screen (a model-relative size was 6 px on a small window and 20 px on a big one), and those
+    // that would sit on top of each other are left out: centre first, then corners, edges and the rotation handle.
+    const updateHandles = () => {
+      handleSpotsOnScreen = [];
+      const group = ctx.regionHandles;
+      if (!group) return;
+      const { clientWidth: width, clientHeight: height } = container;
+      const grabs = group.children.filter(child => child.userData.handleId !== undefined);
+      const spots = grabs.map(grab => {
+        const world = projected.copy(grab.position).applyMatrix4(dynamic.matrixWorld);
+        const distance = camera.position.distanceTo(world);
+        const unitsPerPx = (2 * Math.tan((camera.fov * Math.PI) / 360) * distance) / Math.max(height, 1);
+        grab.scale.setScalar((HANDLE_MARKER_PX / 2) * unitsPerPx);
+        const ndc = world.project(camera);
+        return { grab, x: ((ndc.x + 1) / 2) * width, y: ((1 - ndc.y) / 2) * height };
+      });
+      const keep = visibleHandles(spots.map(spot => ({ id: spot.grab.userData.handleId as HandleId, x: spot.x, y: spot.y })), HANDLE_GAP_PX);
+      for (const spot of spots) spot.grab.visible = keep.has(spot.grab.userData.handleId as HandleId);
+      // The stalk follows the rotation handle.
+      for (const child of group.children) if (child.userData.handleId === undefined) child.visible = spots.some(spot => spot.grab.userData.handleId === 'rotate' && spot.grab.visible);
+      handleSpotsOnScreen = spots.filter(spot => spot.grab.visible);
+    };
     const placeLabels = () => {
       const { clientWidth: width, clientHeight: height } = container;
       for (const label of labels) {
@@ -340,12 +374,15 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
         label.element.style.display = visible ? '' : 'none';
         // Nearer labels on top, so looking down a stack shows the part in front.
         label.element.style.zIndex = String(Math.round((1 - projected.z) * 1e6));
-        label.element.style.transform = `translate(${((projected.x + 1) / 2) * width}px, ${((1 - projected.y) / 2) * height}px) translate(-50%, -50%)`;
+        const [x, y] = [((projected.x + 1) / 2) * width, ((1 - projected.y) / 2) * height];
+        label.element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+        // A handle on the cut face stays visible and grabbable: the A/B tag steps back when one sits under it.
+        label.element.style.opacity = handleSpotsOnScreen.some(spot => Math.hypot(spot.x - x, spot.y - y) < 22) ? '0.2' : '';
       }
     };
     const { invalidate, stop } = createRenderLoop({
       update: () => controls.update(),
-      render: () => { renderer.render(scene, camera); placeLabels(); },
+      render: () => { updateHandles(); renderer.render(scene, camera); placeLabels(); },
     });
     controls.addEventListener?.('change', invalidate);
     // The themes decide by the plate behind the canvas: a dark plate gets the lighter part colours.
@@ -393,10 +430,13 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       const group = ctx.regionHandles;
       if (!group || !live.current.regionEditable) return null;
       ray(event);
-      const hit = raycaster.intersectObject(group, true)[0];
-      let node: THREE.Object3D | null = hit?.object ?? null;
-      while (node && node.userData.handleId === undefined) node = node.parent;
-      return node ? node.userData.handleId as HandleId : null;
+      // The ray does not skip hidden objects, so a handle left out for being too close to another one is passed over here.
+      for (const hit of raycaster.intersectObject(group, true)) {
+        let node: THREE.Object3D | null = hit.object;
+        while (node && node.userData.handleId === undefined) node = node.parent;
+        if (node && node.visible) return node.userData.handleId as HandleId;
+      }
+      return null;
     };
     // The pointer ray in model space, as the cut face is measured there.
     const modelRay = (event: PointerEvent): [Vec3, Vec3] => {
@@ -640,17 +680,17 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
     previewPlanes.forEach((plane, k) => { if (plane.region && regionSlot.length < MAX_REGION_PLANES) regionSlot.push(k); });
     setRegionLimited(previewPlanes.filter(plane => plane.region).length > MAX_REGION_PLANES);
     // "Only fully enclosed sections" in the preview is approximate: sections that touch the face edge keep their
-    // bounding box with the rest (see `skippedBoxes`). Left out while dragging a very large model.
+    // bounding box with the rest, except fully enclosed sections inside it (see `sectionBoxes`). Left out while dragging a very large model.
     const heavy = meshes.reduce((sum, mesh) => sum + mesh.index.length / 3, 0) > OUTLINE_WHILE_DRAGGING_LIMIT;
-    const skipped = new Map<number, ReturnType<typeof skippedBoxes>>();
+    const skipped = new Map<number, ReturnType<typeof sectionBoxes>>();
     for (const k of regionSlot) {
       const region = previewPlanes[k].region!;
       if (!region.onlyEnclosed || (dragging && heavy)) continue;
       const segments: number[] = [];
       for (const mesh of activeMeshes) segments.push(...sectionSegments(mesh.position, mesh.index, previewPlanes[k]));
-      skipped.set(k, skippedBoxes(segments, previewPlanes[k], Math.max(...sizeOf(box)), MAX_SKIPPED_BOXES));
+      skipped.set(k, sectionBoxes(segments, previewPlanes[k], Math.max(...sizeOf(box)), MAX_SKIPPED_BOXES, MAX_COVERED_BOXES));
     }
-    const regionClips = (sides: number[]): RegionClip[] => regionSlot.map(k => ({ plane: previewPlanes[k], side: sides[k] > 0 ? 1 : -1, skipped: skipped.get(k) ?? [] }));
+    const regionClips = (sides: number[]): RegionClip[] => regionSlot.map(k => ({ plane: previewPlanes[k], side: sides[k] > 0 ? 1 : -1, skipped: skipped.get(k)?.skipped ?? [], covered: skipped.get(k)?.covered ?? [] }));
     // Model-space offsets of every part (shown or not), so the floor does not jump when one side is hidden.
     const offsets: Vec3[] = [];
     setPartial(tooMany && !resultParts);
@@ -791,7 +831,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       const edgeMaterial = new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: isSelected ? 0.95 : 0.45 });
       const square = new THREE.Mesh(
         new THREE.BufferGeometry(),
-        new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: isSelected ? 0.22 : 0.1, side: THREE.DoubleSide, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: isSelected ? 0.22 : 0.1, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
       );
       if (face) {
         const flat = face.flat();
@@ -800,7 +840,11 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
         // The outline is convex (rectangle or circle): a fan from the first corner fills it.
         faceGeometry.setIndex(Array.from({ length: face.length - 2 }, (_, i) => [0, i + 1, i + 2]).flat());
         square.geometry = faceGeometry;
-        edges = new THREE.LineLoop(faceGeometry, edgeMaterial);
+        // The outline gets its own geometry without the fan's index: a line loop over that index drew every fan edge
+        // (the diagonal of a rectangle, the rays of a circle).
+        const outlineGeometry = new THREE.BufferGeometry();
+        outlineGeometry.setAttribute('position', new THREE.Float32BufferAttribute(flat, 3));
+        edges = new THREE.LineLoop(outlineGeometry, edgeMaterial);
       } else {
         faceGeometry = new THREE.PlaneGeometry(extent, extent);
         square.geometry = faceGeometry;
@@ -830,9 +874,9 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
           // Grab points on the cut face: centre, edges and corners (or the radius) and the rotation handle.
           const span = modelSpan(box);
           const handles = new THREE.Group();
-          const radius = span * 0.018;
+          const startScale = span * 0.018;
           for (const spot of handleSpots(plane.region, span * 0.12)) {
-            const grab = grabPoint(spot.id, radius, accent, new THREE.Vector3(...uvToModel(plane, spot.uv)));
+            const grab = grabPoint(spot.id, startScale, accent, new THREE.Vector3(...uvToModel(plane, spot.uv)));
             handles.add(grab);
             if (spot.id === 'rotate') {
               // A stalk from the top edge to the rotation handle.

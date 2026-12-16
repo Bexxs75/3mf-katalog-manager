@@ -39,10 +39,28 @@ export type UvBox = [number, number, number, number];
  * frame, and the preview keeps everything above the plane inside such a box with the rest. Boxes of
  * neighbouring or overhanging parts can differ from the engine's exact parts; at most `limit` boxes are
  * returned (more are merged into the last one).
+ *
+ * The box of an overhanging section also contains the sections of fully enclosed parts that stand inside it
+ * (pins on a wall strip), so those are cut after all: `coveredBoxes` gives their boxes and they win over the
+ * skipped ones (see `sectionBoxes`).
  */
 export function skippedBoxes(segments: ArrayLike<number>, plane: CutPlane, scale: number, limit = 4): UvBox[] {
+  return sectionBoxes(segments, plane, scale, limit).skipped;
+}
+
+const boxArea = (b: UvBox) => (b[2] - b[0]) * (b[3] - b[1]);
+const contains = (a: UvBox, b: UvBox, slack: number) => a[0] <= b[0] + slack && a[1] <= b[1] + slack && a[2] >= b[2] - slack && a[3] >= b[3] - slack;
+
+/**
+ * Both kinds of boxes of the section outlines: `skipped` = sections the face does not cover completely (they stay
+ * with the rest), `covered` = sections it covers completely (they are cut). A covered box that lies inside another
+ * covered one (the inner ring of a tube) is dropped; if there are still more than `coveredLimit`, the largest stay.
+ * The preview lets a covered box win over a skipped one, so a fully enclosed part inside the box of an overhanging
+ * section is still cut.
+ */
+export function sectionBoxes(segments: ArrayLike<number>, plane: CutPlane, scale: number, limit = 4, coveredLimit = 8): { skipped: UvBox[]; covered: UvBox[] } {
   const region = plane.region;
-  if (!region) return [];
+  if (!region) return { skipped: [], covered: [] };
   const count = Math.floor(segments.length / 6);
   const quantum = Math.max(scale, 1) * 1e-5;
   const key = (i: number) => `${Math.round(segments[i] / quantum)},${Math.round(segments[i + 1] / quantum)},${Math.round(segments[i + 2] / quantum)}`;
@@ -71,7 +89,12 @@ export function skippedBoxes(segments: ArrayLike<number>, plane: CutPlane, scale
     loops.set(root, loop);
   }
   const boxes = [...loops.values()].filter(loop => !loop.covered).map(loop => loop.box);
-  if (boxes.length <= limit) return boxes;
-  const merged = boxes.slice(limit - 1).reduce<UvBox>((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], [Infinity, Infinity, -Infinity, -Infinity]);
-  return [...boxes.slice(0, limit - 1), merged];
+  const skipped = boxes.length <= limit ? boxes
+    : [...boxes.slice(0, limit - 1), boxes.slice(limit - 1).reduce<UvBox>((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], [Infinity, Infinity, -Infinity, -Infinity])];
+  const all = [...loops.values()].filter(loop => loop.covered).map(loop => loop.box).sort((a, b) => boxArea(b) - boxArea(a));
+  const covered: UvBox[] = [];
+  for (const box of all) if (!covered.some(outer => contains(outer, box, margin))) covered.push(box);
+  // Only worth keeping where a skipped box could swallow them.
+  const needed = skipped.length ? covered.filter(box => skipped.some(over => contains(over, box, 0))) : [];
+  return { skipped, covered: needed.slice(0, coveredLimit) };
 }

@@ -123,6 +123,40 @@ describe('PlaneCutPanel cut face', () => {
   const shape = (label: string) => screen.getByRole('radio', { name: label });
   const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 
+  it('anchors every invisible radio at its own label, so focusing it can never scroll the outer window box (#189)', () => {
+    // jsdom does not scroll anything, so this only pins the pattern: a `sr-only` input is absolutely positioned and hangs on the nearest
+    // positioned ancestor. Without `relative` on the label that is a far-away box, and the focus scrolls the overflow-hidden app frame.
+    const { container } = show(<Form />);
+    openBlock();
+    fireEvent.click(shape(de.splitRegionRect));
+    const hidden = Array.from(container.querySelectorAll<HTMLInputElement>('input.sr-only'));
+    expect(hidden.length).toBeGreaterThanOrEqual(6); // 3 axes, 3 shapes
+    for (const input of hidden) expect(input.closest('label')).toHaveClass('relative');
+  });
+
+  it('lets a negative centre be typed and keeps two decimals (#189)', () => {
+    show(<Form />);
+    openBlock();
+    fireEvent.click(shape(de.splitRegionRect));
+    const centre = field(de.splitRegionCenterX);
+    fireEvent.change(centre, { target: { value: '-' } });
+    expect(centre.value).toBe('-');
+    fireEvent.change(centre, { target: { value: '-17.9' } });
+    expect(centre.value).toBe('-17.9');
+    expect(latest.planes[0].region?.centerU).toBe(-17.9);
+    fireEvent.change(centre, { target: { value: '39,15' } });
+    expect(latest.planes[0].region?.centerU).toBe(39.15);
+  });
+
+  it('does not claim that every plane cuts the whole model once a plane has a cut face (#189)', () => {
+    const { unmount } = show(<Form initial={first => [first, { ...defaultPlane(box, 'x'), position: 5 }]} />);
+    expect(screen.getByText(de.splitPlaneIntroMany)).toBeInTheDocument();
+    unmount();
+    show(<Form initial={first => [{ ...first, region: { shape: 'rect', width: 4, height: 4, radius: 2, centerU: 0, centerV: 0, rotationDeg: 0, onlyEnclosed: false } }, { ...defaultPlane(box, 'x'), position: 5 }]} />);
+    expect(screen.queryByText(de.splitPlaneIntroMany)).toBeNull();
+    expect(screen.getByText(de.splitPlaneIntroManyFace)).toBeInTheDocument();
+  });
+
   it('offers the block only with the engine ability', () => {
     const { unmount } = show(<Form canRegion={false} />);
     expect(screen.queryByText(de.splitRegionBlock)).toBeNull();

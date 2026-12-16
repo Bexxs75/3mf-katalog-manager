@@ -177,6 +177,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   }, []);
   const resultHeadingRef = useRef<HTMLHeadingElement>(null);
   const setupFocusRef = useRef<HTMLButtonElement>(null);
+  const failedRef = useRef<HTMLDivElement>(null);
   const sessionsRef = useRef(new Set<string>());
   const mountedRef = useRef(true);
   // A file with several figures: which of them the tools work on (null: all), and the one pointed at.
@@ -538,6 +539,10 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
+  // The failure notice sits at the top of the side panel; with the panel scrolled down to the cut face fields it would stay out of sight.
+  const failed = phase.kind === 'failed';
+  useEffect(() => { if (failed) failedRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [failed]);
+
   // Tiles that cannot be used now say why.
   const locked: Partial<Record<Tool, Key>> = {};
   if (toolsBlocked) for (const task of TASKS) locked[task.id] = 'splitToolUnavailable';
@@ -621,7 +626,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           <fieldset title={t('splitFormat')} className="m-0 px-1 h-8 border border-[var(--line-strong)] rounded-[3px] bg-[var(--panel)] shadow-sm flex items-center gap-1 text-small">
             <legend className="sr-only">{t('splitFormat')}</legend>
             {(['3mf', 'stl'] as PartFormat[]).map(f => (
-              <label key={f} className={`h-6 px-2 rounded-[2px] flex items-center gap-1 cursor-pointer font-semibold ${format === f ? 'bg-[var(--accent-soft)] text-[var(--ink)]' : 'text-[var(--ink-2)]'}`} title={t(f === '3mf' ? 'splitFormat3mfHint' : 'splitFormatStlHint')}>
+              <label key={f} className={`relative h-6 px-2 rounded-[2px] flex items-center gap-1 cursor-pointer font-semibold ${format === f ? 'bg-[var(--accent-soft)] text-[var(--ink)]' : 'text-[var(--ink-2)]'}`} title={t(f === '3mf' ? 'splitFormat3mfHint' : 'splitFormatStlHint')}>
                 <input type="radio" className="sr-only" name={`${id}-format`} checked={format === f} onChange={() => setFormat(f)} />
                 {f.toUpperCase()}
               </label>
@@ -632,7 +637,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
       </section>
 
       <aside aria-label={t('splitSidebarLabel')} className="flex-none flex flex-col min-[900px]:w-[360px] min-[900px]:min-h-0 border-t min-[900px]:border-t-0 min-[900px]:border-l border-[var(--line)] bg-[var(--panel)]">
-        <div className="p-3 space-y-4 min-[900px]:flex-1 min-[900px]:min-h-0 min-[900px]:overflow-y-auto">
+        <div className="relative p-3 space-y-4 min-[900px]:flex-1 min-[900px]:min-h-0 min-[900px]:overflow-y-auto">
           <section aria-label={t('splitModelChip')} className="space-y-1">
           <div className="rounded-[4px] border border-[var(--line)] bg-[var(--panel-2)] p-2 flex items-center gap-3">
             <div className="w-12 h-12 shrink-0 rounded-[3px] overflow-hidden border border-[var(--line)] bg-[var(--panel)] flex items-center justify-center text-[var(--ink-3)]">
@@ -684,7 +689,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             </div>
           )}
           {phase.kind === 'failed' && (
-            <div role="alert" className="space-y-2 rounded-[4px] border border-[var(--crit)] p-3">
+            <div ref={failedRef} role="alert" className="space-y-2 rounded-[4px] border border-[var(--crit)] p-3">
               <p className="m-0 text-small font-semibold">{t('splitFailedTitle')}</p>
               <p className="m-0 text-small text-[var(--crit)] break-words"><SplitErrorText error={phase.error} /></p>
               <button type="button" className={catalogActionButton} onClick={showCheck} disabled={running}>{t('splitCheckModel')}</button>
@@ -693,7 +698,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
           {phase.kind === 'result' && <div className="space-y-4 pt-3 border-t border-[var(--line)]">
             {!('files' in phase.result) && !!phase.result.skippedSections && (
-              <p role="status" className="m-0 text-small text-[var(--warn,var(--crit))]">{skippedText(t, phase.result.skippedSections)}</p>
+              <p role="status" className="m-0 text-small text-[var(--warn)]">{skippedText(t, phase.result.skippedSections)}</p>
             )}
             <SplitResultPanel onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
               saving={saving} saved={saved} error={saveError && !saveDialog ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} onOpenInSlicer={onOpenInSlicer} />

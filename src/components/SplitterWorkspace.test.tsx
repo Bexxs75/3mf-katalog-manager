@@ -234,6 +234,7 @@ describe('SplitterWorkspace', () => {
     // 75 % of the height becomes 75 % of the width.
     expect(planesOf()[0]).toEqual({ origin: [15, 5, 20], normal: [1, 0, 0] });
     fireEvent.change(screen.getByLabelText(de.splitTilt), { target: { value: '90' } });
+    fireEvent.blur(screen.getByLabelText(de.splitTilt)); // the typed 90 is clamped and shown clamped once the field is left
     expect((screen.getByLabelText(de.splitTilt) as HTMLInputElement).value).toBe('80');
     fireEvent.click(screen.getByRole('button', { name: de.splitPlaneAdd }));
     expect(planesOf()).toHaveLength(2);
@@ -260,13 +261,16 @@ describe('SplitterWorkspace', () => {
     expect(screen.getByRole('heading', { name: de.splitToolPlane })).toBeInTheDocument();
   });
 
-  it('runs the main action with Enter in a field and goes back with Escape', async () => {
+  it('runs the main action with Enter outside a number field, leaves it in a number field, and goes back with Escape', async () => {
     vi.mocked(splitter.cutPlane).mockResolvedValue(result);
     open();
     await screen.findByTestId('preview');
     goTo(de.splitToolPlane);
     const position = await screen.findByLabelText(de.splitPosition);
+    // Enter in a number field only takes the value over (#189); it must not start the cut.
     fireEvent.keyDown(position, { key: 'Enter' });
+    expect(splitter.cutPlane).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.body, { key: 'Enter' });
     expect(splitter.cutPlane).toHaveBeenCalledOnce();
     await screen.findByRole('heading', { name: formatCount(de.splitResultTitle, 2) });
     fireEvent.keyDown(document.body, { key: 'Escape' });
@@ -366,6 +370,21 @@ describe('SplitterWorkspace', () => {
     expect(alert).toHaveTextContent(de.splitFailedTitle);
     expect(alert).toHaveTextContent(de.splitterErrNothingToCut);
     expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled();
+  });
+
+  it('scrolls the failure notice into view, as it sits at the top of a side panel that may be scrolled down (#189)', async () => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this); };
+    try {
+      vi.mocked(splitter.cutPlane).mockRejectedValue({ message: 'splitterFailed', expected: true, params: ['splitterErrNothingToCut'] });
+      open();
+      await screen.findByTestId('preview');
+      goTo(de.splitToolPlane);
+      fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+      const alert = await screen.findByRole('alert');
+      expect(scrolled).toContain(alert);
+    } finally { Element.prototype.scrollIntoView = original; }
   });
 
   it('sends the cut face only to an engine that can serve it, and not for "Unlimited"', async () => {
@@ -677,7 +696,7 @@ it('retains every tool’s settings across tabs and results, and restores the cu
   expect(screen.getByLabelText(de.splitFitMargin)).toHaveValue(6);
   expect(screen.getByLabelText(de.splitFitOrientation)).toHaveValue('fixed');
   goTo(de.splitToolPlane);
-  expect(screen.getByLabelText(de.splitPosition)).toHaveValue(27);
+  expect(screen.getByLabelText(de.splitPosition)).toHaveValue('27');
   fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
   await screen.findByRole('heading', { name: formatCount(de.splitResultTitle, 2) });
   fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));

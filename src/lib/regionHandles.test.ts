@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dragRegion, handleSpots, rayToPlaneUv, uvToModel } from './regionHandles';
-import { insideRegion, sideOfPoint, skippedBoxes } from './regionPreview';
+import { dragRegion, handleSpots, rayToPlaneUv, uvToModel, visibleHandles } from './regionHandles';
+import { insideRegion, sectionBoxes, sideOfPoint, skippedBoxes } from './regionPreview';
 import { cutPlaneOf, normalOf, planeBasis, type CutRegion, type PlaneSpec } from './splitPlanes';
 
 const rect: CutRegion = { shape: 'rect', width: 20, height: 10, centerU: 5, centerV: -2, rotationDeg: 0 };
@@ -134,5 +134,50 @@ describe('region preview tests', () => {
     expect(boxes).toHaveLength(1);
     expect(boxes[0].map(Math.round)).toEqual([-3, -7, 3, -1]);
     expect(skippedBoxes([...square(10, 0, 1), ...square(20, 0, 1), ...over], plane, 10, 2)).toHaveLength(2);
+  });
+  it('sectionBoxes: fully enclosed sections inside the box of an overhanging one are still cut (pins on a wall strip)', () => {
+    const plane = { origin: [0, 0, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number], region: { shape: 'rect', width: 50, height: 10, centerU: 0, centerV: 0, rotationDeg: 0, onlyEnclosed: true } as CutRegion };
+    const square = (cx: number, cy: number, h: number) => {
+      const c: [number, number][] = [[cx - h, cy - h], [cx + h, cy - h], [cx + h, cy + h], [cx - h, cy + h]];
+      return c.flatMap(([x, y], i) => { const [x2, y2] = c[(i + 1) % 4]; return [x, y, 0, x2, y2, 0]; });
+    };
+    // Plane frame for +Z: u = +Y, v = -X. The face spans u -25..25, v -5..5.
+    const wall = square(0, 0, 30); // overhangs the face in both directions: skipped, its box holds the pins
+    const pinA = square(0, 15, 2); // covered
+    const pinB = square(0, -15, 2); // covered
+    const ring = square(0, 15, 1); // inner ring of pin A: covered, but inside pin A's box
+    const { skipped, covered } = sectionBoxes([...wall, ...pinA, ...pinB, ...ring], plane, 60);
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0].map(Math.round)).toEqual([-30, -30, 30, 30]);
+    expect(covered.map(b => b.map(Math.round))).toEqual(expect.arrayContaining([[13, -2, 17, 2], [-17, -2, -13, 2]]));
+    expect(covered).toHaveLength(2);
+    // The preview's rule (shader mirror): a point is part A when inside the face and not in a skipped box, or in a covered box.
+    const inBox = (b: number[], u: number, v: number) => u >= b[0] && v >= b[1] && u <= b[2] && v <= b[3];
+    const partA = (u: number, v: number) => insideRegion(plane.region, [u, v]) && (!skipped.some(b => inBox(b, u, v)) || covered.some(b => inBox(b, u, v)));
+    expect(partA(15, 0)).toBe(true); // a pin
+    expect(partA(-15, 0)).toBe(true); // the other pin
+    expect(partA(0, 0)).toBe(false); // wall inside the face stays with the rest
+    expect(partA(0, 29)).toBe(false); // outside the face
+    // Without an overhanging section there is nothing to override.
+    expect(sectionBoxes([...pinA, ...pinB], plane, 60)).toEqual({ skipped: [], covered: [] });
+  });
+});
+
+describe('visibleHandles (handles that would melt together are left out)', () => {
+  /** Handle positions of a face `w` x `h` px big on the screen, rotation handle 30 px above the top edge. */
+  const onScreen = (w: number, h: number) => handleSpots({ shape: 'rect', width: w, height: h, centerU: 0, centerV: 0, rotationDeg: 0 }, 30).map(spot => ({ id: spot.id, x: spot.uv[0], y: spot.uv[1] }));
+  it('shows everything on a big face', () => {
+    expect(visibleHandles(onScreen(200, 120), 18).size).toBe(10);
+  });
+  it('shows only the centre and the corners on a small face', () => {
+    expect([...visibleHandles(onScreen(28, 28), 18)].sort()).toEqual(['center', 'ne', 'nw', 'se', 'sw']);
+  });
+  it('shows the centre alone on a tiny face', () => {
+    expect([...visibleHandles(onScreen(8, 8), 18)]).toEqual(['center']);
+  });
+  it('keeps the circle radius handle only when it is clear of the centre', () => {
+    const spots = (r: number) => handleSpots({ shape: 'circle', radius: r, centerU: 0, centerV: 0 }, 0).map(spot => ({ id: spot.id, x: spot.uv[0], y: spot.uv[1] }));
+    expect(visibleHandles(spots(40), 18).has('radius')).toBe(true);
+    expect(visibleHandles(spots(10), 18).has('radius')).toBe(false);
   });
 });

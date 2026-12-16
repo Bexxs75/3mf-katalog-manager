@@ -1,13 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useT } from '../../i18n/LanguageContext';
 import {
-  MAX_PLANES, MAX_REGION_MM, MAX_TILT, MIN_REGION_MM, centerOf, changeAxis, clamp, cutPlaneOf, crossesBox, defaultPlane, defaultRegion, axisIndex, normalOf, planeBasis, positionRange, roundMm,
+  MAX_PLANES, MAX_REGION_MM, MAX_TILT, MIN_REGION_MM, centerOf, changeAxis, clamp, cutPlaneOf, crossesBox, defaultPlane, defaultRegion, axisIndex, normalOf, planeBasis, positionRange, roundFine, roundMm,
   type Axis, type Box, type PlaneSpec, type RegionShape, type RegionSpec, type Vec3,
 } from '../../lib/splitPlanes';
 import { applyKeyMove, keyMove } from '../../lib/planeDrag';
 import { catalogActionButton } from '../CatalogActionDialog';
 import { Icon } from '../Icon';
 import { setPlaneEditor, type PlaneEditor } from './planeEditorBridge';
+import { DecimalField } from './DecimalField';
 import { Advanced } from './ToolFields';
 
 export type KeepParts = 'both' | 'a' | 'b';
@@ -32,12 +33,6 @@ const AXES: Axis[] = ['x', 'y', 'z'];
 
 const fieldClass = 'h-8 px-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small tabular-nums';
 const labelClass = 'block text-small font-semibold mb-1';
-
-/** Parses a number field; an empty or broken value keeps the old one. */
-function numberFrom(text: string, fallback: number) {
-  const value = Number(text.replace(',', '.'));
-  return Number.isFinite(value) ? value : fallback;
-}
 
 /** Directions that tilt direction 0°, 90° and 180° lean to, as signed axis names (see `normalOf`). */
 const TILT_TOWARDS: Record<Axis, [string, string, string]> = {
@@ -88,10 +83,8 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
     else update({ region: region ? { ...region, shape } : defaultRegion(selected, box, shape) });
   };
   // Sizes stay within what the engine accepts, so a typed value can never make the cut fail on its own.
-  // An emptied field keeps its value (an empty text would read as 0).
-  const typed = (value: number, text: string) => (text.trim() === '' ? value : numberFrom(text, value));
-  const sizeField = (value: number, text: string) => clamp(roundMm(typed(value, text)), MIN_REGION_MM, MAX_REGION_MM);
-  const offsetField = (value: number, text: string) => clamp(roundMm(typed(value, text)), -MAX_REGION_MM, MAX_REGION_MM);
+  const sizeField = (value: number) => clamp(roundFine(value), MIN_REGION_MM, MAX_REGION_MM);
+  const offsetField = (value: number) => clamp(roundFine(value), -MAX_REGION_MM, MAX_REGION_MM);
   const [frameU, frameV] = planeBasis(normalOf(selected));
   const addPlane = () => {
     // A second plane on another axis is what people usually want (quarters).
@@ -119,7 +112,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
 
   return (
     <div ref={rootRef} className="space-y-4">
-      <p className="m-0 text-small text-[var(--ink-2)]">{planes.length > 1 ? t('splitPlaneIntroMany') : t('splitPlaneIntro')}</p>
+      <p className="m-0 text-small text-[var(--ink-2)]">{planes.length > 1 ? t(planes.some(p => p.region) ? 'splitPlaneIntroManyFace' : 'splitPlaneIntroMany') : t('splitPlaneIntro')}</p>
 
       <fieldset className="m-0 p-0 border-0">
         <legend className={labelClass}>{t('splitPlanesLegend')}</legend>
@@ -144,7 +137,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
         <legend className={labelClass}>{t('splitAxis')}</legend>
         <div className="flex gap-2" role="radiogroup" aria-label={t('splitAxis')}>
           {AXES.map(axis => (
-            <label key={axis} className={`flex-1 flex items-center justify-center gap-1.5 h-8 rounded-[3px] border cursor-pointer text-small font-semibold ${selected.axis === axis ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-[var(--line-strong)]'}`}>
+            <label key={axis} className={`relative flex-1 flex items-center justify-center gap-1.5 h-8 rounded-[3px] border cursor-pointer text-small font-semibold ${selected.axis === axis ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-[var(--line-strong)]'}`}>
               <input type="radio" className="sr-only" name={`${id}-axis`} checked={selected.axis === axis}
                 onChange={() => onChange({ ...settings, planes: planes.map(p => (p.id === selected.id ? changeAxis(p, axis, box) : p)) })} />
               <Icon name={`axis-${axis}`} size={18} />{axisName(axis)}
@@ -159,8 +152,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
           <input id={`${id}-position-range`} type="range" className="flex-1 min-w-0 accent-[var(--accent)]" min={min} max={max} step={0.1}
             value={clamp(selected.position, min, max)} aria-label={t('splitPositionSlider')} onKeyDown={onSliderKey}
             onChange={e => update({ position: roundMm(Number(e.target.value)) })} />
-          <input id={`${id}-position`} type="number" inputMode="decimal" className={`${fieldClass} w-24`} step={0.1} min={min} max={max}
-            value={selected.position} onChange={e => update({ position: roundMm(numberFrom(e.target.value, selected.position)) })} />
+          <DecimalField id={`${id}-position`} className={`${fieldClass} w-24`} value={selected.position} onValue={value => update({ position: roundFine(value) })} />
           <span className="text-small text-[var(--ink-2)]">mm</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 mt-2">
@@ -168,7 +160,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
           <span className="text-caption text-[var(--ink-3)] tabular-nums">{t('splitPositionRange').replace('{0}', String(min)).replace('{1}', String(max))}</span>
         </div>
         <p className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitDragHint')}</p>
-        {missesModel && <p role="status" className="m-0 mt-2 text-small text-[var(--warn,var(--crit))]">{t('splitPlaneMisses')}</p>}
+        {missesModel && <p role="status" className="m-0 mt-2 text-small text-[var(--warn)]">{t('splitPlaneMisses')}</p>}
       </div>
 
       {canRegion && (
@@ -189,7 +181,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
                 {(['none', 'rect', 'circle'] as const).map(shape => {
                   const current = region ? region.shape : 'none';
                   return (
-                    <label key={shape} className={`flex-1 flex items-center justify-center h-8 rounded-[3px] border cursor-pointer text-small font-semibold ${current === shape ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-[var(--line-strong)]'}`}>
+                    <label key={shape} className={`relative flex-1 flex items-center justify-center h-8 rounded-[3px] border cursor-pointer text-small font-semibold ${current === shape ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-[var(--line-strong)]'}`}>
                       <input type="radio" className="sr-only" name={`${id}-region-shape`} checked={current === shape} onChange={() => chooseShape(shape)} />
                       {t(shape === 'none' ? 'splitRegionNone' : shape === 'rect' ? 'splitRegionRect' : 'splitRegionCircle')}
                     </label>
@@ -202,22 +194,22 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
                 <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                   {region.shape === 'rect' ? (
                     <>
-                      <RegionNumber id={`${id}-region-width`} label={t('splitRegionWidth')} unit="mm" value={region.width} min={MIN_REGION_MM} max={MAX_REGION_MM}
-                        onChange={text => updateRegion({ width: sizeField(region.width, text) })} />
-                      <RegionNumber id={`${id}-region-height`} label={t('splitRegionHeight')} unit="mm" value={region.height} min={MIN_REGION_MM} max={MAX_REGION_MM}
-                        onChange={text => updateRegion({ height: sizeField(region.height, text) })} />
+                      <RegionNumber id={`${id}-region-width`} label={t('splitRegionWidth')} unit="mm" value={region.width} 
+                        onValue={value => updateRegion({ width: sizeField(value) })} />
+                      <RegionNumber id={`${id}-region-height`} label={t('splitRegionHeight')} unit="mm" value={region.height} 
+                        onValue={value => updateRegion({ height: sizeField(value) })} />
                     </>
                   ) : (
-                    <RegionNumber id={`${id}-region-radius`} label={t('splitRegionRadius')} unit="mm" value={region.radius} min={MIN_REGION_MM} max={MAX_REGION_MM}
-                      onChange={text => updateRegion({ radius: sizeField(region.radius, text) })} />
+                    <RegionNumber id={`${id}-region-radius`} label={t('splitRegionRadius')} unit="mm" value={region.radius} 
+                      onValue={value => updateRegion({ radius: sizeField(value) })} />
                   )}
-                  <RegionNumber id={`${id}-region-center-u`} label={t('splitRegionCenterX')} unit="mm" value={region.centerU} min={-MAX_REGION_MM} max={MAX_REGION_MM}
-                    onChange={text => updateRegion({ centerU: offsetField(region.centerU, text) })} />
-                  <RegionNumber id={`${id}-region-center-v`} label={t('splitRegionCenterY')} unit="mm" value={region.centerV} min={-MAX_REGION_MM} max={MAX_REGION_MM}
-                    onChange={text => updateRegion({ centerV: offsetField(region.centerV, text) })} />
+                  <RegionNumber id={`${id}-region-center-u`} label={t('splitRegionCenterX')} unit="mm" value={region.centerU}
+                    onValue={value => updateRegion({ centerU: offsetField(value) })} />
+                  <RegionNumber id={`${id}-region-center-v`} label={t('splitRegionCenterY')} unit="mm" value={region.centerV}
+                    onValue={value => updateRegion({ centerV: offsetField(value) })} />
                   {region.shape === 'rect' && (
-                    <RegionNumber id={`${id}-region-rotation`} label={t('splitRegionRotation')} unit="°" value={region.rotationDeg} min={0} max={359.9}
-                      onChange={text => updateRegion({ rotationDeg: roundMm(((typed(region.rotationDeg, text) % 360) + 360) % 360) })} />
+                    <RegionNumber id={`${id}-region-rotation`} label={t('splitRegionRotation')} unit="°" value={region.rotationDeg}
+                      onValue={value => updateRegion({ rotationDeg: roundFine(((value % 360) + 360) % 360) % 360 })} />
                   )}
                 </div>
                 <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitRegionDirections').replace('{0}', directionName(frameU)).replace('{1}', directionName(frameV))}</p>
@@ -247,8 +239,8 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
             <div>
               <label className={labelClass} htmlFor={`${id}-tilt`}>{t('splitTilt')}</label>
               <div className="flex items-center gap-2">
-                <input id={`${id}-tilt`} type="number" className={`${fieldClass} w-20`} min={-MAX_TILT} max={MAX_TILT} step={1} aria-describedby={`${id}-tilt-hint`}
-                  value={selected.tilt} onChange={e => update({ tilt: clamp(Math.round(numberFrom(e.target.value, selected.tilt)), -MAX_TILT, MAX_TILT) })} />
+                <DecimalField id={`${id}-tilt`} className={`${fieldClass} w-20`} describedBy={`${id}-tilt-hint`}
+                  value={selected.tilt} onValue={value => update({ tilt: clamp(Math.round(value), -MAX_TILT, MAX_TILT) })} />
                 <span className="text-small text-[var(--ink-2)]">°</span>
                 <button type="button" className={catalogActionButton} disabled={selected.tilt === 0} onClick={() => update({ tilt: 0 })}>{t('splitTiltReset')}</button>
               </div>
@@ -257,8 +249,8 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
             <div>
               <label className={labelClass} htmlFor={`${id}-direction`}>{t('splitTiltTurn')}</label>
               <div className="flex items-center gap-2">
-                <input id={`${id}-direction`} type="number" className={`${fieldClass} w-20`} min={0} max={359} step={15} disabled={selected.tilt === 0} aria-describedby={`${id}-direction-hint`}
-                  value={selected.tiltDirection} onChange={e => update({ tiltDirection: ((Math.round(numberFrom(e.target.value, selected.tiltDirection)) % 360) + 360) % 360 })} />
+                <DecimalField id={`${id}-direction`} className={`${fieldClass} w-20`} disabled={selected.tilt === 0} describedBy={`${id}-direction-hint`}
+                  value={selected.tiltDirection} onValue={value => update({ tiltDirection: ((Math.round(value) % 360) + 360) % 360 })} />
                 <span className="text-small text-[var(--ink-2)]">°</span>
               </div>
               <p id={`${id}-direction-hint`} className="m-0 mt-1 text-caption text-[var(--ink-2)]">
@@ -297,13 +289,13 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
   );
 }
 
-/** A labelled mm/degree field of the cut face; the parent turns the typed text into a value that is always valid. */
-function RegionNumber({ id, label, unit, value, min, max, onChange }: { id: string; label: string; unit: string; value: number; min: number; max: number; onChange: (text: string) => void }) {
+/** A labelled mm/degree field of the cut face; the parent turns the typed number into a value that is always valid. */
+function RegionNumber({ id, label, unit, value, onValue }: { id: string; label: string; unit: string; value: number; onValue: (value: number) => void }) {
   return (
     <div>
       <label className={labelClass} htmlFor={id}>{label}</label>
       <div className="flex items-center gap-1">
-        <input id={id} type="number" inputMode="decimal" className={`${fieldClass} w-full min-w-0`} step={0.1} min={min} max={max} value={value} onChange={e => onChange(e.target.value)} />
+        <DecimalField id={id} className={`${fieldClass} w-full min-w-0`} value={value} onValue={onValue} />
         <span className="text-small text-[var(--ink-2)]">{unit}</span>
       </div>
     </div>
