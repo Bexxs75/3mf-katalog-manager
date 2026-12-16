@@ -7,12 +7,15 @@ import { createRenderLoop } from '../../lib/renderLoop';
 import { addViewerLights, createViewerFloor, placeViewerFloor, watchViewerFloorTheme } from '../../lib/viewerFloor';
 import { isWebGLUnavailable, markWebGLUnavailable } from '../../lib/webglAvailability';
 import type { GeometryColor, ParsedMesh } from '../../lib/parseModelGeometry';
-import { centerOf, partLabel, positionRange, sectionSegments, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
+import { centerOf, partLabel, positionRange, regionOutline, sectionSegments, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
+import { dragRegion, handleSpots, rayToPlaneUv, uvToModel, type HandleId } from '../../lib/regionHandles';
+import { skippedBoxes } from '../../lib/regionPreview';
+import { MAX_REGION_PLANES, MAX_SKIPPED_BOXES, applyRegionClip, type RegionClip } from './regionClip';
 import {
   applyKeyMove, axisVector, bedOutline, bedOutlineFits, cellAnchors, closestOnLine, draggedPosition, keyMove, mmPerPixel, modelToWorld,
   previewCells, screenDragPosition, viewDirection, type PreviewCell, type PreviewView,
 } from '../../lib/planeDrag';
-import { getPlaneEditor, moveSelectedPlane, usePlaneEditor } from './planeEditorBridge';
+import { getPlaneEditor, moveSelectedPlane, patchSelectedRegion, usePlaneEditor } from './planeEditorBridge';
 import { useDefaultBed } from './useDefaultBed';
 import { capturePng, type PreviewCapture } from './previewCapture';
 import type { ConnectorMarker } from '../../lib/connectorPlan';
@@ -112,6 +115,8 @@ interface Scene {
   floor: ReturnType<typeof createViewerFloor>;
   /** The drag arrow of the selected plane, null when the planes cannot be edited here. */
   handle: THREE.Object3D | null;
+  /** The handles of the selected plane's cut face (children carry `userData.handleId`), null without a face or an editor. */
+  regionHandles: THREE.Group | null;
   labels: Label[];
   invalidate: () => void;
   frameScale: number;
@@ -192,6 +197,28 @@ function dragArrow(length: number, colourValue: THREE.Color) {
 
 function vec(v: THREE.Vector3): Vec3 { return [v.x, v.y, v.z]; }
 
+/** A grab point on the cut face: a visible marker plus a larger invisible one that is easy to hit. */
+function grabPoint(id: HandleId, radius: number, colourValue: THREE.Color, position: THREE.Vector3) {
+  const group = new THREE.Group();
+  group.userData.handleId = id;
+  const material = new THREE.MeshBasicMaterial({ color: colourValue, depthTest: false, transparent: true });
+  const shape = id === 'center' || id === 'rotate' || id === 'radius'
+    ? new THREE.SphereGeometry(radius * (id === 'center' ? 1.15 : 1), 16, 12)
+    : new THREE.BoxGeometry(radius * 1.5, radius * 1.5, radius * 1.5);
+  const visible = new THREE.Mesh(shape, material);
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(radius * 2.2, 8, 6), new THREE.MeshBasicMaterial({ visible: false }));
+  for (const mesh of [visible, hit]) {
+    mesh.userData.ownGeometry = true;
+    mesh.renderOrder = 4;
+    group.add(mesh);
+  }
+  group.position.copy(position);
+  return group;
+}
+
+/** Longest edge of the model, mm: handle sizes and the rotation handle's reach are fractions of it. */
+const modelSpan = (box: Box) => Math.max(...sizeOf(box), 1);
+
 /**
  * 3D preview of the plane cut: the model as it will be divided, every part a
  * clipped copy pulled apart along the plane normals and marked A or B, the
@@ -222,8 +249,17 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
   const editable = !!spec && !editor!.disabled;
   const range = spec ? positionRange(box, spec.axis) : ([0, 0] as [number, number]);
   // Read by the pointer handlers, which live as long as the renderer.
-  const live = useRef({ editable, spec, range, selected, planes });
-  live.current = { editable, spec, range, selected, planes };
+  // Handles of a cut face: only with an editor and a plane that has a face (the planes only carry one when the engine lists `cut_region`).
+  const regionEditable = editable && !!planes[selected]?.region;
+  const live = useRef({ editable, spec, range, selected, planes, regionEditable });
+  live.current = { editable, spec, range, selected, planes, regionEditable };
+  const handleTexts = useRef<Record<string, string>>({});
+  handleTexts.current = {
+    center: t('splitHandleCenter'), e: t('splitHandleEdge'), w: t('splitHandleEdge'), n: t('splitHandleEdge'), s: t('splitHandleEdge'),
+    ne: t('splitHandleCorner'), nw: t('splitHandleCorner'), se: t('splitHandleCorner'), sw: t('splitHandleCorner'),
+    rotate: t('splitHandleRotate'), radius: t('splitHandleRadius'),
+  };
+  const [regionLimited, setRegionLimited] = useState(false);
   // The painted colours are only drawn for a model without a cut and with colour ranges.
   const painted = !!paint && !resultParts && planes.length === 0 && paint.palette.length > 0 && meshes.some(m => m.groups?.length);
   const pick = useRef<{ painted: boolean; palette: GeometryColor[]; onPick?: (filament: number) => void }>({ painted: false, palette: [] });
@@ -328,7 +364,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
     observer?.observe(container);
     resize();
-    const ctx: Scene = { renderer, scene, camera, controls, root, geometries, dynamic, floor, handle: null, labels, invalidate, frameScale: 1 };
+    const ctx: Scene = { renderer, scene, camera, controls, root, geometries, dynamic, floor, handle: null, regionHandles: null, labels, invalidate, frameScale: 1 };
     sceneRef.current = ctx;
     // Only the 3D surface, no labels or buttons; nothing while the view is hidden or has no size.
     const capture: PreviewCapture = async () => {
@@ -351,6 +387,29 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       if (!ctx.handle || !live.current.editable) return false;
       ray(event);
       return raycaster.intersectObject(ctx.handle, true).length > 0;
+    };
+    // The grab point of the cut face under the pointer, if any.
+    const regionHandleAt = (event: PointerEvent): HandleId | null => {
+      const group = ctx.regionHandles;
+      if (!group || !live.current.regionEditable) return null;
+      ray(event);
+      const hit = raycaster.intersectObject(group, true)[0];
+      let node: THREE.Object3D | null = hit?.object ?? null;
+      while (node && node.userData.handleId === undefined) node = node.parent;
+      return node ? node.userData.handleId as HandleId : null;
+    };
+    // The pointer ray in model space, as the cut face is measured there.
+    const modelRay = (event: PointerEvent): [Vec3, Vec3] => {
+      const r = ray(event).clone();
+      dynamic.updateMatrixWorld(true);
+      r.applyMatrix4(new THREE.Matrix4().copy(dynamic.matrixWorld).invert());
+      return [vec(r.origin), vec(r.direction)];
+    };
+    const uvAt = (event: PointerEvent) => {
+      const plane = live.current.planes[live.current.selected];
+      if (!plane) return null;
+      const [origin, direction] = modelRay(event);
+      return rayToPlaneUv(plane, origin, direction);
     };
     // A click (press and release close together, so not an orbit drag) on a painted area picks its colour.
     let press: { x: number; y: number } | null = null;
@@ -408,12 +467,17 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
 
     type Drag = { pointerId: number; start: number; grabT: number | null; startY: number; origin: Vec3; axis: Vec3; perPx: number };
     let drag: Drag | null = null;
+    // Dragging a handle of the cut face; the camera stays still meanwhile, like for the plane arrow.
+    let regionDrag: { pointerId: number; id: HandleId; grab: [number, number] } | null = null;
+    let pendingRegion: ReturnType<typeof dragRegion> | null = null;
     let pending: number | null = null;
     let frame = 0;
     const flush = () => {
       frame = 0;
       if (pending !== null) moveSelectedPlane(pending);
       pending = null;
+      if (pendingRegion) patchSelectedRegion(pendingRegion);
+      pendingRegion = null;
     };
     const axisParam = (event: PointerEvent, d: Drag) => {
       const r = ray(event);
@@ -421,6 +485,20 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
     };
     const onPointerDown = (event: PointerEvent) => {
       const { editable: canEdit, spec: current, planes: currentPlanes, selected: index } = live.current;
+      const handleId = event.button === 0 ? regionHandleAt(event) : null;
+      const region = currentPlanes[index]?.region;
+      if (handleId && region) {
+        event.stopPropagation();
+        event.preventDefault();
+        const uv = uvAt(event);
+        regionDrag = { pointerId: event.pointerId, id: handleId, grab: uv ? [region.centerU - uv[0], region.centerV - uv[1]] : [0, 0] };
+        controls.enabled = false;
+        container.setPointerCapture?.(event.pointerId);
+        container.focus({ preventScroll: true });
+        container.style.cursor = 'grabbing';
+        setDragging(true);
+        return;
+      }
       if (event.button !== 0 || !canEdit || !current || !currentPlanes[index] || !overHandle(event)) return;
       event.stopPropagation();
       event.preventDefault();
@@ -440,9 +518,24 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       setDragging(true);
     };
     const onPointerMove = (event: PointerEvent) => {
+      if (regionDrag) {
+        if (event.pointerId !== regionDrag.pointerId) return;
+        event.stopPropagation();
+        const region = live.current.planes[live.current.selected]?.region;
+        const uv = uvAt(event);
+        // A pointer ray that misses the plane (edge-on view) leaves the face where it is.
+        if (region && uv) {
+          pendingRegion = dragRegion(region, regionDrag.id, uv, regionDrag.grab);
+          if (!frame) frame = requestAnimationFrame(flush);
+        }
+        return;
+      }
       if (!drag) {
         if (event.buttons === 0) {
-          if (overHandle(event)) container.style.cursor = 'grab';
+          const over = regionHandleAt(event);
+          container.title = over ? handleTexts.current[over] ?? '' : '';
+          if (over) container.style.cursor = 'grab';
+          else if (overHandle(event)) container.style.cursor = 'grab';
           else if (!hoverFigure(event)) container.style.cursor = '';
         }
         return;
@@ -458,6 +551,16 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       if (!frame) frame = requestAnimationFrame(flush);
     };
     const endDrag = (event: PointerEvent) => {
+      if (regionDrag && event.pointerId === regionDrag.pointerId) {
+        event.stopPropagation();
+        container.releasePointerCapture?.(event.pointerId);
+        regionDrag = null;
+        controls.enabled = true;
+        container.style.cursor = '';
+        if (frame) { cancelAnimationFrame(frame); flush(); }
+        setDragging(false);
+        return;
+      }
       if (!drag || event.pointerId !== drag.pointerId) return;
       event.stopPropagation();
       container.releasePointerCapture?.(event.pointerId);
@@ -507,6 +610,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
     if (!ctx || !container) return;
     disposeGroup(ctx.dynamic);
     ctx.handle = null;
+    ctx.regionHandles = null;
     ctx.labels.length = 0;
     labelLayer?.replaceChildren();
     ctx.root.updateMatrixWorld(true);
@@ -530,6 +634,23 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       cells = previewCells(previewPlanes, box, MAX_PREVIEW_PARTS) ?? [{ sides: [], center: centerOf(box) }];
     }
     const sideIndex = tooMany ? 0 : selected;
+    // Planes with a cut face divide the parts per pixel (part A = above the plane inside the face, B = the rest)
+    // instead of by a clipping plane. Beyond MAX_REGION_PLANES of them the preview falls back to the whole plane.
+    const regionSlot: number[] = [];
+    previewPlanes.forEach((plane, k) => { if (plane.region && regionSlot.length < MAX_REGION_PLANES) regionSlot.push(k); });
+    setRegionLimited(previewPlanes.filter(plane => plane.region).length > MAX_REGION_PLANES);
+    // "Only fully enclosed sections" in the preview is approximate: sections that touch the face edge keep their
+    // bounding box with the rest (see `skippedBoxes`). Left out while dragging a very large model.
+    const heavy = meshes.reduce((sum, mesh) => sum + mesh.index.length / 3, 0) > OUTLINE_WHILE_DRAGGING_LIMIT;
+    const skipped = new Map<number, ReturnType<typeof skippedBoxes>>();
+    for (const k of regionSlot) {
+      const region = previewPlanes[k].region!;
+      if (!region.onlyEnclosed || (dragging && heavy)) continue;
+      const segments: number[] = [];
+      for (const mesh of activeMeshes) segments.push(...sectionSegments(mesh.position, mesh.index, previewPlanes[k]));
+      skipped.set(k, skippedBoxes(segments, previewPlanes[k], Math.max(...sizeOf(box)), MAX_SKIPPED_BOXES));
+    }
+    const regionClips = (sides: number[]): RegionClip[] => regionSlot.map(k => ({ plane: previewPlanes[k], side: sides[k] > 0 ? 1 : -1, skipped: skipped.get(k) ?? [] }));
     // Model-space offsets of every part (shown or not), so the floor does not jump when one side is hidden.
     const offsets: Vec3[] = [];
     setPartial(tooMany && !resultParts);
@@ -623,7 +744,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
         const offset = new THREE.Vector3();
         sides.forEach((side, k) => offset.addScaledVector(new THREE.Vector3(...previewPlanes[k].normal), (side * spread) / 2));
         offsets.push([offset.x, offset.y, offset.z]);
-        const clipping = sides.map((side, k) => keepPlane(previewPlanes[k], side, new THREE.Matrix4().makeTranslation(offset.x, offset.y, offset.z).premultiply(toWorld)));
+        const clipping = sides.flatMap((side, k) => (regionSlot.includes(k) ? [] : [keepPlane(previewPlanes[k], side, new THREE.Matrix4().makeTranslation(offset.x, offset.y, offset.z).premultiply(toWorld))]));
         const isA = (sides[sideIndex] ?? 1) > 0;
         if (only && cells.length > 1 && (isA ? 'a' : 'b') !== only) return;
         // Further parts on the same side get lighter and darker shades, so neighbours stay apart.
@@ -635,6 +756,8 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
         // The figure under the pointer glows in the accent colour.
         const lit = hoveredFigure !== null && !paintMaterials ? surface.clone() : null;
         if (lit) { lit.emissive = accent.clone(); lit.emissiveIntensity = 0.45; }
+        const faces = regionClips(sides);
+        for (const material of [surface, inside, lit]) if (material) applyRegionClip(material, faces);
         const group = new THREE.Group();
         group.position.copy(offset);
         ctx.geometries.forEach((geometry, i) => {
@@ -661,20 +784,34 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       const isSelected = k === selected;
       const normal = new THREE.Vector3(...plane.normal);
       const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+      // A plane with a cut face is drawn as that face only (the corners the engine uses), else as a square.
+      const face = regionOutline(plane);
+      let faceGeometry: THREE.BufferGeometry;
+      let edges: THREE.LineSegments | THREE.LineLoop;
+      const edgeMaterial = new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: isSelected ? 0.95 : 0.45 });
       const square = new THREE.Mesh(
-        new THREE.PlaneGeometry(extent, extent),
+        new THREE.BufferGeometry(),
         new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: isSelected ? 0.22 : 0.1, side: THREE.DoubleSide, depthWrite: false }),
       );
+      if (face) {
+        const flat = face.flat();
+        faceGeometry = new THREE.BufferGeometry();
+        faceGeometry.setAttribute('position', new THREE.Float32BufferAttribute(flat, 3));
+        // The outline is convex (rectangle or circle): a fan from the first corner fills it.
+        faceGeometry.setIndex(Array.from({ length: face.length - 2 }, (_, i) => [0, i + 1, i + 2]).flat());
+        square.geometry = faceGeometry;
+        edges = new THREE.LineLoop(faceGeometry, edgeMaterial);
+      } else {
+        faceGeometry = new THREE.PlaneGeometry(extent, extent);
+        square.geometry = faceGeometry;
+        square.quaternion.copy(quaternion);
+        square.position.set(...plane.origin);
+        edges = new THREE.LineSegments(new THREE.EdgesGeometry(faceGeometry), edgeMaterial);
+        edges.quaternion.copy(quaternion);
+        edges.position.copy(square.position);
+      }
       square.userData.ownGeometry = true;
-      square.quaternion.copy(quaternion);
-      square.position.set(...plane.origin);
-      const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(square.geometry),
-        new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: isSelected ? 0.95 : 0.45 }),
-      );
       edges.userData.ownGeometry = true;
-      edges.quaternion.copy(quaternion);
-      edges.position.copy(square.position);
       ctx.dynamic.add(square, edges);
       if (isSelected) {
         const triangles = meshes.reduce((sum, mesh) => sum + mesh.index.length / 3, 0);
@@ -688,6 +825,28 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
           const line = new THREE.LineSegments(outline, new THREE.LineBasicMaterial({ color: accent }));
           line.userData.ownGeometry = true;
           ctx.dynamic.add(line);
+        }
+        if (regionEditable && plane.region) {
+          // Grab points on the cut face: centre, edges and corners (or the radius) and the rotation handle.
+          const span = modelSpan(box);
+          const handles = new THREE.Group();
+          const radius = span * 0.018;
+          for (const spot of handleSpots(plane.region, span * 0.12)) {
+            const grab = grabPoint(spot.id, radius, accent, new THREE.Vector3(...uvToModel(plane, spot.uv)));
+            handles.add(grab);
+            if (spot.id === 'rotate') {
+              // A stalk from the top edge to the rotation handle.
+              const top = handleSpots(plane.region, 0).find(h => h.id === 'rotate')!;
+              const stalk = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...uvToModel(plane, top.uv)), new THREE.Vector3(...uvToModel(plane, spot.uv))]),
+                new THREE.LineBasicMaterial({ color: accent, depthTest: false }));
+              stalk.userData.ownGeometry = true;
+              stalk.renderOrder = 4;
+              handles.add(stalk);
+            }
+          }
+          ctx.dynamic.add(handles);
+          ctx.regionHandles = handles;
         }
         if (editable && spec) {
           // The arrow sits at the edge of the square, clear of the model, on the plane itself.
@@ -792,7 +951,7 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       ctx.frameScale = frameScale;
     }
     ctx.invalidate();
-  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, spec?.axis, dragging, bed, sideColours, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts, fitBed?.on, fitBed?.plates, fitBed?.plateStride, fitBed?.outline?.width, fitBed?.outline?.depth, fitBed?.outline?.round, only, viewFrame, figures?.ofMesh, figures?.chosen, figures?.hovered]);
+  }, [planes, selected, spread, showCaps, meshes, box, resultParts, highlighted, editable, regionEditable, spec?.axis, dragging, bed, sideColours, painted, paint?.palette, paint?.selected, paint?.hovered, markers, fitted, fitParts, fitBed?.on, fitBed?.plates, fitBed?.plateStride, fitBed?.outline?.width, fitBed?.outline?.depth, fitBed?.outline?.round, only, viewFrame, figures?.ofMesh, figures?.chosen, figures?.hovered]);
 
   const showView = (view: PreviewView) => {
     const ctx = sceneRef.current;
@@ -846,6 +1005,8 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
       )}
       <div className="absolute left-3 bottom-3 right-20 flex flex-col items-start gap-1 pointer-events-none">
         {/* Read out with the preview; shown while it has the focus, so it does not cover the model all the time. */}
+        {regionEditable && !noWebGL && <p className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{t('splitHandleHint')}</p>}
+        {regionLimited && !noWebGL && <p role="status" className="m-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]">{t('splitPreviewRegionLimit').replace('{0}', String(MAX_REGION_PLANES))}</p>}
         {editable && <p id={`${id}-hint`} className={focused ? 'm-0 px-2 py-1 rounded bg-[var(--panel)] text-caption text-[var(--ink-2)]' : 'sr-only'}>{t('splitPreviewMoveHint')}</p>}
         {onOnly && (split || !!resultParts?.some(part => part.side)) && !noWebGL ? (
           <div role="group" aria-label={t('splitShowParts')} className="pointer-events-auto flex flex-wrap rounded-[4px] border border-[var(--line-strong)] bg-[var(--panel)] p-0.5 gap-0.5 shadow-sm">

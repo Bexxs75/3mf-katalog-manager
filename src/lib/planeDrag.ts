@@ -4,6 +4,7 @@
  * bed outline. Model space is mm with Z up, like everything in `splitPlanes`.
  */
 import { clamp, corners, dot, normalize, roundMm, signedDistance, type Box, type CutPlane, type Vec3 } from './splitPlanes';
+import { sideOfPoint } from './regionPreview';
 
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
@@ -175,7 +176,8 @@ export function cellAnchors(cells: PreviewCell[], planes: CutPlane[], positions:
   for (const array of positions) {
     for (let i = 0; i + 2 < array.length; i += 3 * stride) {
       const p: Vec3 = [array[i], array[i + 1], array[i + 2]];
-      const n = slot.get(key(planes.map(plane => (signedDistance(plane, p) >= 0 ? 1 : -1))));
+      // A plane with a cut face puts only the points above it and inside the face on side A.
+      const n = slot.get(key(planes.map(plane => sideOfPoint(plane, p))));
       if (n === undefined) continue;
       sums[n][0] += p[0]; sums[n][1] += p[1]; sums[n][2] += p[2]; sums[n][3] += 1;
     }

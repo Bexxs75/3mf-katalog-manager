@@ -137,9 +137,17 @@ fn plane(p: &PlanePlacement) -> CutPlane {
             };
             origin[k] = offset_mm;
             normal[k] = 1.0;
-            CutPlane { origin, normal }
+            CutPlane {
+                origin,
+                normal,
+                region: None,
+            }
         }
-        PlanePlacement::Free { origin, normal } => CutPlane { origin, normal },
+        PlanePlacement::Free { origin, normal } => CutPlane {
+            origin,
+            normal,
+            region: None,
+        },
     }
 }
 

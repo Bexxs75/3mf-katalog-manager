@@ -26,8 +26,8 @@ pub mod mesh_io;
 mod ops_add_connectors;
 mod ops_check_mesh;
 mod ops_colorlayer;
-mod ops_describe_model;
 mod ops_colorsplit;
+mod ops_describe_model;
 mod ops_fit_to_printer;
 mod ops_mesh;
 mod ops_objects;
@@ -542,11 +542,15 @@ impl Session {
                     .map(|c| c.to_string()),
             );
         }
+        let mut features = vec![splitter_protocol::FEATURE_CONNECTOR_TILT.into()];
+        if geometry::backend().is_some_and(|backend| backend.supports_cut_region()) {
+            features.push(splitter_protocol::FEATURE_CUT_REGION.into());
+        }
         Capabilities {
             formats: vec!["stl".into(), "3mf".into()],
             commands,
             geometry: geometry::backend().map(|backend| backend.info()),
-            features: vec![splitter_protocol::FEATURE_CONNECTOR_TILT.into()],
+            features,
         }
     }
 

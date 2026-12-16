@@ -2,7 +2,7 @@ import { fireEvent, screen } from '@testing-library/react';
 import { useMemo, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { de } from '../../i18n/de';
-import { cutPlaneOf, defaultPlane, type Box } from '../../lib/splitPlanes';
+import { cutPlaneOf, defaultPlane, type Box, type PlaneSpec } from '../../lib/splitPlanes';
 import { PlaneCutPanel, type PlaneCutSettings } from './PlaneCutPanel';
 import { SplitPreview } from './SplitPreview';
 import { getPlaneEditor } from './planeEditorBridge';
@@ -105,5 +105,86 @@ describe('PlaneCutPanel with the preview', () => {
     expect(getPlaneEditor()).not.toBeNull();
     unmount();
     expect(getPlaneEditor()).toBeNull();
+  });
+});
+
+describe('PlaneCutPanel cut face', () => {
+  const latest: { planes: PlaneSpec[] } = { planes: [] };
+  function Form({ canRegion = true, initial }: { canRegion?: boolean; initial?: (plane: PlaneSpec) => PlaneSpec[] }) {
+    const [settings, setSettings] = useState<PlaneCutSettings>(() => {
+      const plane = defaultPlane(box);
+      const planes = initial ? initial(plane) : [plane];
+      return { planes, selectedId: planes[0].id, cap: true, keep: 'both', spread: 0 };
+    });
+    latest.planes = settings.planes;
+    return <PlaneCutPanel box={box} settings={settings} onChange={setSettings} canRegion={canRegion} />;
+  }
+  const openBlock = () => fireEvent.click(screen.getByRole('button', { name: new RegExp(de.splitRegionBlock) }));
+  const shape = (label: string) => screen.getByRole('radio', { name: label });
+  const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+
+  it('offers the block only with the engine ability', () => {
+    const { unmount } = show(<Form canRegion={false} />);
+    expect(screen.queryByText(de.splitRegionBlock)).toBeNull();
+    unmount();
+    show(<Form />);
+    openBlock();
+    expect(shape(de.splitRegionNone)).toBeChecked();
+    expect(latest.planes[0].region).toBeUndefined();
+  });
+
+  it('starts a rectangle at half the model, edits it and drops it with "Unlimited"', () => {
+    show(<Form />);
+    openBlock();
+    fireEvent.click(shape(de.splitRegionRect));
+    // Box 20 x 10 x 40, z axis: u = +Y (10), v = -X (20).
+    expect(latest.planes[0].region).toMatchObject({ shape: 'rect', width: 5, height: 10, centerU: 0, centerV: 0, rotationDeg: 0, onlyEnclosed: false });
+    fireEvent.change(field(de.splitRegionWidth), { target: { value: '12.5' } });
+    fireEvent.change(field(de.splitRegionCenterX), { target: { value: '-3' } });
+    fireEvent.change(field(de.splitRegionRotation), { target: { value: '-90' } });
+    expect(latest.planes[0].region).toMatchObject({ width: 12.5, centerU: -3, rotationDeg: 270 });
+    // A size can never become 0 or negative, so the engine is never sent an invalid face.
+    fireEvent.change(field(de.splitRegionHeight), { target: { value: '0' } });
+    expect(latest.planes[0].region?.height).toBe(0.1);
+    fireEvent.change(field(de.splitRegionHeight), { target: { value: '9999999' } });
+    expect(latest.planes[0].region?.height).toBe(100000);
+    fireEvent.click(shape(de.splitRegionCircle));
+    expect(latest.planes[0].region).toMatchObject({ shape: 'circle', width: 12.5 });
+    expect(screen.queryByLabelText(de.splitRegionWidth)).toBeNull();
+    fireEvent.change(field(de.splitRegionRadius), { target: { value: '4' } });
+    expect(latest.planes[0].region?.radius).toBe(4);
+    fireEvent.click(shape(de.splitRegionNone));
+    expect(latest.planes[0].region).toBeUndefined();
+    expect(screen.queryByLabelText(de.splitRegionRadius)).toBeNull();
+  });
+
+  it('keeps the state per plane and only for that plane', () => {
+    show(<Form initial={first => [first, { ...defaultPlane(box, 'x'), position: 5 }]} />);
+    openBlock();
+    fireEvent.click(shape(de.splitRegionCircle));
+    fireEvent.click(screen.getByLabelText(de.splitRegionEnclosed));
+    expect(latest.planes[0].region).toMatchObject({ shape: 'circle', onlyEnclosed: true });
+    expect(latest.planes[1].region).toBeUndefined();
+    fireEvent.click(screen.getAllByRole('radio', { name: /Ebene 2/ })[0]);
+    expect(shape(de.splitRegionNone)).toBeChecked();
+    fireEvent.click(shape(de.splitRegionRect));
+    expect(latest.planes[1].region).toMatchObject({ shape: 'rect', onlyEnclosed: false });
+    fireEvent.click(screen.getAllByRole('radio', { name: /Ebene 1/ })[0]);
+    expect(shape(de.splitRegionCircle)).toBeChecked();
+    expect(screen.getByLabelText(de.splitRegionEnclosed)).toBeChecked();
+  });
+
+  it('explains the frame the face is measured in', () => {
+    show(<Form />);
+    openBlock();
+    fireEvent.click(shape(de.splitRegionRect));
+    // z axis: u = +Y, v = -X
+    expect(screen.getByText(de.splitRegionDirections.replace('{0}', '+Y').replace('{1}', '−X'))).toBeInTheDocument();
+  });
+
+  it('draws the plane as the face in the preview', () => {
+    const plane = { ...defaultPlane(box), region: { shape: 'rect' as const, width: 4, height: 4, radius: 1, centerU: 0, centerV: 0, rotationDeg: 0, onlyEnclosed: false } };
+    show(<SplitPreview meshes={meshes} box={box} planes={[cutPlaneOf(plane, box)]} selected={0} spread={0} showCaps />);
+    expect(screen.getByRole('img', { name: de.splitPreviewLabel })).toBeInTheDocument();
   });
 });

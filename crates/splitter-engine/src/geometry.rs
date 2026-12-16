@@ -80,6 +80,8 @@ pub struct CutOutcome {
     pub exact: bool,
     /// Whether the pieces were capped.
     pub capped: bool,
+    /// Sections left uncut because they crossed the edge of an `only_enclosed` region.
+    pub skipped_sections: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -104,6 +106,12 @@ pub trait Job {
 pub trait Backend: Send + Sync {
     /// Name, version and the operations this module offers (e.g. `plane_cut`).
     fn info(&self) -> GeometryInfo;
+
+    /// Whether [`CutPlane::region`] is honoured by [`Backend::cut_plane`]. A backend that says
+    /// `false` is never given a plane with a region (the protocol layer refuses the request).
+    fn supports_cut_region(&self) -> bool {
+        false
+    }
 
     /// Cuts `mesh` along all `planes` (already normalised, 1 to `MAX_PLANES`).
     fn cut_plane(
@@ -136,6 +144,40 @@ pub fn backend() -> Option<&'static dyn Backend> {
 pub mod kernel {
     use super::*;
     use splitter_kernel::{KernelChoice, Plane, Side, Splitter};
+    use splitter_protocol::CutRegion as WireRegion;
+
+    fn to_kernel_region(plane: &CutPlane) -> Option<splitter_kernel::CutRegion> {
+        use splitter_kernel::RegionShape;
+        let shape = match plane.region? {
+            WireRegion::Rect {
+                width,
+                height,
+                center_u,
+                center_v,
+                rotation_deg,
+                ..
+            } => RegionShape::Rect {
+                width,
+                height,
+                center: [center_u, center_v],
+                rotation_deg,
+            },
+            WireRegion::Circle {
+                radius,
+                center_u,
+                center_v,
+                ..
+            } => RegionShape::Circle {
+                radius,
+                center: [center_u, center_v],
+            },
+        };
+        Some(splitter_kernel::CutRegion {
+            origin: plane.origin,
+            shape,
+            only_enclosed: plane.region?.only_enclosed(),
+        })
+    }
 
     pub struct KernelBackend;
 
@@ -171,6 +213,10 @@ pub mod kernel {
             }
         }
 
+        fn supports_cut_region(&self) -> bool {
+            cfg!(feature = "manifold")
+        }
+
         fn cut_plane(
             &self,
             mesh: &Mesh,
@@ -180,6 +226,11 @@ pub mod kernel {
         ) -> Result<CutOutcome, GeometryError> {
             let total = planes.len() as u64;
             job.progress(0, Some(total));
+            let regions: Vec<Option<splitter_kernel::CutRegion>> =
+                planes.iter().map(to_kernel_region).collect();
+            if regions.iter().any(Option::is_some) && !self.supports_cut_region() {
+                return Err(GeometryError::Unsupported);
+            }
             let kernel_planes: Vec<Plane> = planes
                 .iter()
                 .map(|p| {
@@ -193,7 +244,7 @@ pub mod kernel {
             // The kernel always caps: an uncapped part is not printable, so `cap` is
             // accepted for the protocol but has no "off" here yet.
             let tree = Splitter::new(KernelChoice::Auto)
-                .split_multi(&to_kernel(mesh), &kernel_planes)
+                .split_multi_regions(&to_kernel(mesh), &kernel_planes, &regions)
                 .map_err(|e| GeometryError::Failed(e.to_string()))?;
             if job.cancelled() {
                 return Err(GeometryError::Cancelled);
@@ -202,7 +253,7 @@ pub mod kernel {
                 eprintln!("kernel: {}", splitter_protocol::redact_paths(warning));
             }
             let leaves = tree.leaf_ids();
-            if leaves.len() < 2 {
+            if leaves.len() < 2 && tree.skipped_sections == 0 {
                 return Err(GeometryError::NothingToCut);
             }
             let mut pieces = Vec::with_capacity(leaves.len());
@@ -245,6 +296,7 @@ pub mod kernel {
                 pieces,
                 exact: true,
                 capped: true,
+                skipped_sections: tree.skipped_sections as u32,
             })
         }
     }
@@ -332,6 +384,7 @@ pub mod stub {
                 pieces,
                 exact: false,
                 capped: false,
+                skipped_sections: 0,
             })
         }
     }

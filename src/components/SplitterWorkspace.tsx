@@ -11,7 +11,7 @@ import {
 } from '../lib/api/splitter';
 import { FIGURE_COMMANDS, chosenBox, figureOfMesh, figureRows, pickFigure, scopeIds } from '../lib/splitFigures';
 import type { LeaveGuard, SplitterControl, SplitterGuardState } from '../lib/splitterGuard';
-import { boundsOf, cutPlaneOf, defaultPlane, moveIntoBox, sizeOf, type CutPlane, type Box, type PlaneSpec } from '../lib/splitPlanes';
+import { FEATURE_CUT_REGION, boundsOf, cutPlaneOf, defaultPlane, moveIntoBox, sizeOf, type CutPlane, type Box, type PlaneSpec } from '../lib/splitPlanes';
 import { ErrorText } from '../diagnostics/ErrorText';
 import { catalogActionBase, catalogActionButton } from './CatalogActionDialog';
 import { SplitResultPreview } from './splitter/SplitResultPreview';
@@ -29,7 +29,7 @@ import { hasConnectorFaces, type ConnectorMarker } from '../lib/connectorPlan';
 import { MeshCheckPanel } from './splitter/MeshCheckPanel';
 import { PartCheckPanel } from './splitter/PartCheckPanel';
 import { useNumberFormat } from './splitter/useFormat';
-import { SplitErrorText } from './splitter/useSplitOperation';
+import { SplitErrorText, skippedText } from './splitter/useSplitOperation';
 import { SplitResultPanel, initialSelection } from './splitter/SplitResultPanel';
 import { SplitSaveDialog, type SaveChoice } from './splitter/SplitSaveDialog';
 import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
@@ -335,7 +335,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     setChosenFigures(next);
     setFitPreview(null);
   };
-  const cutPlanes = useMemo(() => (settings && box ? settings.planes.map(p => cutPlaneOf(p, box)) : []), [settings, box]);
+  // A cut face is sent (and drawn) only for an engine that lists `cut_region`; an older one would ignore it and cut everything.
+  const canRegion = engine.status === 'ready' && (engine.info.features ?? []).includes(FEATURE_CUT_REGION);
+  const cutPlanes = useMemo(() => (settings && box ? settings.planes.map(p => cutPlaneOf(p, box, canRegion)) : []), [settings, box, canRegion]);
   // The suggested planes of "Where to split?" are drawn until they are taken over into the plane tool.
   const wherePlanes = useMemo(() => (wherePreview && box ? wherePreview.map(p => cutPlaneOf(p, box)) : null), [wherePreview, box]);
   const takeOverPlanes = (planes: PlaneSpec[]) => {
@@ -690,6 +692,9 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           )}
 
           {phase.kind === 'result' && <div className="space-y-4 pt-3 border-t border-[var(--line)]">
+            {!('files' in phase.result) && !!phase.result.skippedSections && (
+              <p role="status" className="m-0 text-small text-[var(--warn,var(--crit))]">{skippedText(t, phase.result.skippedSections)}</p>
+            )}
             <SplitResultPanel onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
               saving={saving} saved={saved} error={saveError && !saveDialog ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} onOpenInSlicer={onOpenInSlicer} />
             <label className="block text-small">{t('splitSpread')} · <span className="tabular-nums">{resultSpread} mm</span>
@@ -725,7 +730,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
               {TASKS.filter(x => x.id !== 'check' && visited.has(x.id)).map(x => <div key={x.id} hidden={tool !== x.id}>
                 <fieldset disabled={running || toolsBlocked || phase.kind === 'result'} className="m-0 p-0 border-0 min-w-0">
                 {x.id === 'plane' && (box && settings
-                  ? <PlaneCutPanel box={box} settings={settings} onChange={changeSettings} />
+                  ? <PlaneCutPanel box={box} settings={settings} onChange={changeSettings} canRegion={canRegion} />
                   : loadFailure ? <p className="m-0 text-small text-[var(--ink-2)]">{t('splitRunModelFailed')}</p>
                     : <p role="status" className="m-0 text-small text-[var(--ink-2)]">{loadingText}</p>)}
                 {x.id === 'color' && <ColorSplitPanel key={scopeKey} fileId={fileId} onResult={acceptResult} onBusy={setOperationBusy} palette={geometry.status === 'ready' ? geometry.palette : []} selection={colorSelection} onSelection={setColorSelection} canInterlock={canInterlock} canParts={canColorParts} canLayer={canColorLayer} canLayerClearance={canLayerClearance} canLayerPegs={canLayerPegs} canLayerRebate={canLayerRebate} canLayerRibs={canLayerRibs} printProfile={printProfile} onConnectors={openConnectors} onHover={setColorHover} />}

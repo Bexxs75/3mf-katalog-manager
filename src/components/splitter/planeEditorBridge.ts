@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { Box } from '../../lib/splitPlanes';
+import type { Box, RegionSpec } from '../../lib/splitPlanes';
 import type { PlaneCutSettings } from './PlaneCutPanel';
 
 /**
@@ -44,5 +44,16 @@ export function moveSelectedPlane(position: number): boolean {
   const selected = settings.planes.find(p => p.id === settings.selectedId) ?? settings.planes[0];
   if (!selected || selected.position === position) return !!selected;
   editor.onChange({ ...settings, planes: settings.planes.map(p => (p.id === selected.id ? { ...p, position } : p)) });
+  return true;
+}
+
+/** Changes the cut face of the selected plane of the current editor (a handle drag in the preview); false when there is none, it is locked or the plane has no face. */
+export function patchSelectedRegion(patch: Partial<RegionSpec>): boolean {
+  const editor = current;
+  if (!editor || editor.disabled) return false;
+  const { settings } = editor;
+  const selected = settings.planes.find(p => p.id === settings.selectedId) ?? settings.planes[0];
+  if (!selected?.region) return false;
+  editor.onChange({ ...settings, planes: settings.planes.map(p => (p.id === selected.id ? { ...p, region: { ...selected.region!, ...patch } } : p)) });
   return true;
 }

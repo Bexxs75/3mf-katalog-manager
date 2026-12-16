@@ -8,7 +8,7 @@ use splitter_mesh::Mesh;
 use crate::holes::HoleFillReport;
 use crate::kernel::SplitDiagnostics;
 use crate::split::{finish_split, CutFace, EngineError, KernelUsed, Splitter};
-use crate::{Piece, Plane, Side};
+use crate::{CutRegion, Piece, Plane, Side};
 
 #[derive(Debug, Clone)]
 pub struct CutNode {
@@ -41,6 +41,8 @@ pub struct CutTree {
     pub holes: HoleFillReport,
     pub warnings: Vec<String>,
     pub diagnostics: SplitDiagnostics,
+    /// Sections that crossed the edge of an `only_enclosed` region and stayed uncut.
+    pub skipped_sections: usize,
 }
 
 impl CutTree {
@@ -99,6 +101,20 @@ impl Splitter {
     /// Applies `planes` in order. A plane that does not pass through a leaf leaves it alone.
     /// Cut faces are numbered from 1 across all cuts.
     pub fn split_multi(&self, mesh: &Mesh, planes: &[Plane]) -> Result<CutTree, EngineError> {
+        self.split_multi_regions(mesh, planes, &[])
+    }
+
+    /// As [`Splitter::split_multi`]; `regions[k]` (missing entries count as `None`) limits plane
+    /// `k` to a region (see [`crate::region`]). A region needs the Manifold kernel and fails
+    /// with [`KernelError::Unsupported`](crate::KernelError::Unsupported) otherwise. A bounded
+    /// plane that separates nothing from a leaf leaves it alone; if it separates nothing from
+    /// any leaf a warning says so.
+    pub fn split_multi_regions(
+        &self,
+        mesh: &Mesh,
+        planes: &[Plane],
+        regions: &[Option<CutRegion>],
+    ) -> Result<CutTree, EngineError> {
         let p = self.prepare(mesh)?;
         let mut warnings = p.warnings;
         let mut nodes = vec![node(None, None, p.piece, p.defects)];
@@ -106,16 +122,33 @@ impl Splitter {
         let mut faces: Vec<CutFace> = Vec::new();
         let mut next = 1u32;
         let mut diag = SplitDiagnostics::default();
+        let mut skipped = 0usize;
         for (k, plane) in planes.iter().enumerate() {
             let mut new_leaves = Vec::with_capacity(leaves.len() * 2);
+            let region = regions.get(k).copied().flatten();
+            let mut separated = false;
             for &leaf in &leaves {
                 let piece = nodes[leaf].piece.take().expect("leaf has a piece");
-                let c = self.raw_split(&piece, plane, nodes[leaf].defects, &mut warnings)?;
-                if c.raw.below.is_empty() || c.raw.above.is_empty() {
+                let c = match &region {
+                    None => {
+                        Some(self.raw_split(&piece, plane, nodes[leaf].defects, &mut warnings)?)
+                    }
+                    Some(r) => self.region_split(
+                        &piece,
+                        plane,
+                        r,
+                        nodes[leaf].defects,
+                        &mut warnings,
+                        &mut skipped,
+                    )?,
+                };
+                let Some(c) = c.filter(|c| !c.raw.below.is_empty() && !c.raw.above.is_empty())
+                else {
                     nodes[leaf].piece = Some(piece);
                     new_leaves.push(leaf);
                     continue;
-                }
+                };
+                separated = true;
                 diag.cap_conflicts += c.raw.diagnostics.cap_conflicts;
                 diag.shell_fallbacks += c.raw.diagnostics.shell_fallbacks;
                 let s = finish_split(c.raw, plane, k, &mut next, self.options.cap_attr);
@@ -129,6 +162,9 @@ impl Splitter {
                 faces.extend(s.faces);
             }
             leaves = new_leaves;
+            if region.is_some() && !separated {
+                warnings.push(format!("cut region of plane {} separated nothing", k + 1));
+            }
         }
         let mut tree = CutTree {
             nodes,
@@ -137,6 +173,7 @@ impl Splitter {
             holes: p.holes,
             warnings,
             diagnostics: diag,
+            skipped_sections: skipped,
         };
         refresh_faces(&mut tree);
         Ok(tree)

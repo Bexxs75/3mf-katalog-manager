@@ -368,6 +368,68 @@ describe('SplitterWorkspace', () => {
     expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled();
   });
 
+  it('sends the cut face only to an engine that can serve it, and not for "Unlimited"', async () => {
+    vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, features: ['cut_region'] });
+    vi.mocked(splitter.cutPlane).mockResolvedValue(result);
+    open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
+    // Unlimited (the default): the request is the one of old, without a region key.
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    await waitFor(() => expect(splitter.cutPlane).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(splitter.cutPlane).mock.calls[0][1]).toStrictEqual([{ origin: [10, 5, 20], normal: [0, 0, 1] }]);
+    await screen.findByRole('heading', { name: formatCount(de.splitResultTitle, 2) });
+    fireEvent.click(screen.getByRole('button', { name: de.splitBackToSettings }));
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.splitRegionBlock) }));
+    fireEvent.click(screen.getByRole('radio', { name: de.splitRegionCircle }));
+    fireEvent.change(screen.getByLabelText(de.splitRegionRadius), { target: { value: '4' } });
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    await waitFor(() => expect(splitter.cutPlane).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(splitter.cutPlane).mock.calls[1][1]).toStrictEqual([{ origin: [10, 5, 20], normal: [0, 0, 1], region: { shape: 'circle', radius: 4, centerU: 0, centerV: 0 } }]);
+  });
+
+  it('offers no cut face and sends none when the engine lacks cut_region', async () => {
+    vi.mocked(splitter.cutPlane).mockResolvedValue(result);
+    open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
+    await screen.findByRole('button', { name: de.splitRun });
+    expect(screen.queryByText(de.splitRegionBlock)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: de.splitRun }));
+    await waitFor(() => expect(splitter.cutPlane).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(splitter.cutPlane).mock.calls[0][1]).toStrictEqual([{ origin: [10, 5, 20], normal: [0, 0, 1] }]);
+  });
+
+  it('warns in yellow when sections reach over the edge of an enclosed cut face', async () => {
+    vi.mocked(splitter.cutPlane).mockResolvedValue({ ...result, skippedSections: 2 });
+    open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    const warning = await screen.findByText(de.splitRegionSkipped.replace('{0}', '2'));
+    expect(warning).toHaveAttribute('role', 'status');
+  });
+
+  it('adds the number of uncut sections to a cut that cut nothing', async () => {
+    vi.mocked(splitter.cutPlane).mockRejectedValue({ message: 'splitterFailed', expected: true, params: ['splitterErrNothingToCut', '3'] });
+    open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(de.splitterErrNothingToCut);
+    expect(alert).toHaveTextContent(de.splitRegionSkipped.replace('{0}', '3'));
+  });
+
+  it('gives an engine that cannot serve the cut face its own text', async () => {
+    vi.mocked(splitter.cutPlane).mockRejectedValue({ message: 'splitterFailed', expected: true, params: ['splitterErrRegionUnsupported'] });
+    open();
+    await screen.findByTestId('preview');
+    goTo(de.splitToolPlane);
+    fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(de.splitterErrRegionUnsupported);
+  });
+
   it('offers a model check after a failed cut and runs it', async () => {
     vi.mocked(splitter.cutPlane).mockRejectedValue({ message: 'splitterFailed', expected: true, params: ['splitterErrGeometryFailed'] });
     open();

@@ -646,6 +646,7 @@ fn the_stub_sorts_whole_triangles_and_says_so() {
     let plane = splitter_protocol::CutPlane {
         origin: [0.0, 0.0, 5.0],
         normal: [0.0, 0.0, 1.0],
+        region: None,
     };
     let options = geometry::CutOptions {
         cap: true,
@@ -676,3 +677,5 @@ mod objects_tests;
 mod ops_tests;
 #[path = "paint_apply_tests.rs"]
 mod paint_apply_tests;
+#[path = "region_tests.rs"]
+mod region_tests;

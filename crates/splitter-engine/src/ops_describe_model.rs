@@ -108,7 +108,11 @@ fn suggestion(
             origin[axis] = round(min[axis] + extent * i as f64 / pieces as f64);
             let mut normal = [0.0; 3];
             normal[axis] = 1.0;
-            CutPlane { origin, normal }
+            CutPlane {
+                origin,
+                normal,
+                region: None,
+            }
         })
         .collect();
     Some(CutSuggestion {

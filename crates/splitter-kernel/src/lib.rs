@@ -27,6 +27,7 @@ pub mod layer;
 pub mod manifold_kernel;
 pub mod own;
 pub mod plane;
+pub mod region;
 pub mod split;
 pub mod tree;
 
@@ -36,6 +37,7 @@ pub use kernel::{BoolOp, GeomKernel, KernelError, RawSplit, SplitDiagnostics};
 pub use manifold_kernel::ManifoldKernel;
 pub use own::OwnPlaneKernel;
 pub use plane::{Plane, PlaneError};
+pub use region::{CutRegion, RegionShape};
 pub use split::{
     finish_split, CapAttr, CutFace, EngineError, KernelChoice, KernelUsed, PlaneSplit,
     SplitOptions, SplitOutcome, Splitter,
