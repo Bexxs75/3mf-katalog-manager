@@ -1,3 +1,5 @@
+import { isMacPlatform } from './imageDrop';
+import { deferSplitterClose } from './splitterGuard';
 import { SETTINGS_EVENTS, currentWindowLabel, isSettingsChange } from './settingsEvents';
 
 /** Browser preferences must remain device-local, including before initialization. */
@@ -282,6 +284,28 @@ export async function flushUiSettingsBeforeRestart() {
 }
 function leaving() { void flushUiSettings(); }
 function visibilityChanged() { if (document.visibilityState === 'hidden') leaving(); }
+async function flushBeforeClose() {
+  try { await withDeadline(flushUiSettings(), 1000); }
+  catch (cause) { failed(cause); }
+}
+
+// Tauri's predefined macOS Quit calls terminate: directly, bypassing CloseRequested.
+// Keep the default menu and its label, replacing only the final application item.
+async function installMacQuit(quit: () => void) {
+  const { Menu, MenuItem, Submenu, PredefinedMenuItem } = await import('@tauri-apps/api/menu');
+  const menu = await Menu.default();
+  const [app] = await menu.items();
+  if (!(app instanceof Submenu)) throw new Error('Missing macOS application menu');
+  const items = await app.items();
+  const original = items[items.length - 1];
+  if (!(original instanceof PredefinedMenuItem)) throw new Error('Missing macOS Quit item');
+  const replacement = await MenuItem.new({ text: await original.text(), accelerator: 'Cmd+Q', action: quit });
+  await app.remove(original);
+  await app.append(replacement);
+  const previous = await menu.setAsAppMenu();
+  await previous?.close();
+}
+
 function attachLifecycle() {
   window.addEventListener('pagehide', leaving);
   document.addEventListener('visibilitychange', visibilityChanged);
@@ -290,16 +314,26 @@ function attachLifecycle() {
     if (currentWindowLabel() === 'settings') return;
     void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
       const win = getCurrentWindow();
+      const destroy = () => { void win.destroy().catch(cause => console.error('Could not close main window', cause)); };
+      if (isMacPlatform()) {
+        void installMacQuit(() => {
+          const quit = () => { void flushBeforeClose().then(destroy); };
+          if (!deferSplitterClose(quit)) quit();
+        }).catch(cause => console.warn('Could not install macOS Quit handler', cause));
+      }
       detachClose = await win.onCloseRequested(async (event) => {
         // Best-effort persistence must not veto the native close decision.
-        try { await withDeadline(flushUiSettings(), 1000); }
-        catch (cause) { failed(cause); }
+        await flushBeforeClose();
         // The backend has already hidden the window for "minimize to tray". Without a veto here the
         // JS wrapper destroys the window after this handler returns, which quits the app.
         try {
           const behavior = await invoke<{ action?: string; trayAvailable?: boolean } | null>('get_close_behavior');
-          if (behavior?.action === 'tray' && behavior.trayAvailable === true) event.preventDefault();
-        } catch { /* unknown state: keep the native decision */ }
+          if (behavior?.action === 'tray' && behavior.trayAvailable === true) {
+            event.preventDefault();
+            return;
+          }
+        } catch { /* still protect an unsaved result when the tray query fails */ }
+        if (deferSplitterClose(destroy)) event.preventDefault();
       });
     }).catch(failed);
   }
