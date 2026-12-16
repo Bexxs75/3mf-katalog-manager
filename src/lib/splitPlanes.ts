@@ -204,6 +204,8 @@ export function clamp(value: number, min: number, max: number) {
 
 /** Rounds to 0.1 mm, the step the form offers. */
 export const roundMm = (value: number) => Math.round(value * 10) / 10;
+/** Typed values keep 0.01 mm; the displays and the slider still round to 0.1. */
+export const roundFine = (value: number) => Math.round(value * 100) / 100;
 
 let nextId = 0;
 export function newPlaneId() {

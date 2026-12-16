@@ -134,6 +134,20 @@ describe('PlaneCutPanel cut face', () => {
     for (const input of hidden) expect(input.closest('label')).toHaveClass('relative');
   });
 
+  it('lets a negative centre be typed and keeps two decimals (#189)', () => {
+    show(<Form />);
+    openBlock();
+    fireEvent.click(shape(de.splitRegionRect));
+    const centre = field(de.splitRegionCenterX);
+    fireEvent.change(centre, { target: { value: '-' } });
+    expect(centre.value).toBe('-');
+    fireEvent.change(centre, { target: { value: '-17.9' } });
+    expect(centre.value).toBe('-17.9');
+    expect(latest.planes[0].region?.centerU).toBe(-17.9);
+    fireEvent.change(centre, { target: { value: '39,15' } });
+    expect(latest.planes[0].region?.centerU).toBe(39.15);
+  });
+
   it('offers the block only with the engine ability', () => {
     const { unmount } = show(<Form canRegion={false} />);
     expect(screen.queryByText(de.splitRegionBlock)).toBeNull();
