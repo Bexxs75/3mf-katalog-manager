@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dragRegion, handleSpots, rayToPlaneUv, uvToModel } from './regionHandles';
+import { dragRegion, handleSpots, rayToPlaneUv, uvToModel, visibleHandles } from './regionHandles';
 import { insideRegion, sectionBoxes, sideOfPoint, skippedBoxes } from './regionPreview';
 import { cutPlaneOf, normalOf, planeBasis, type CutRegion, type PlaneSpec } from './splitPlanes';
 
@@ -160,5 +160,24 @@ describe('region preview tests', () => {
     expect(partA(0, 29)).toBe(false); // outside the face
     // Without an overhanging section there is nothing to override.
     expect(sectionBoxes([...pinA, ...pinB], plane, 60)).toEqual({ skipped: [], covered: [] });
+  });
+});
+
+describe('visibleHandles (handles that would melt together are left out)', () => {
+  /** Handle positions of a face `w` x `h` px big on the screen, rotation handle 30 px above the top edge. */
+  const onScreen = (w: number, h: number) => handleSpots({ shape: 'rect', width: w, height: h, centerU: 0, centerV: 0, rotationDeg: 0 }, 30).map(spot => ({ id: spot.id, x: spot.uv[0], y: spot.uv[1] }));
+  it('shows everything on a big face', () => {
+    expect(visibleHandles(onScreen(200, 120), 18).size).toBe(10);
+  });
+  it('shows only the centre and the corners on a small face', () => {
+    expect([...visibleHandles(onScreen(28, 28), 18)].sort()).toEqual(['center', 'ne', 'nw', 'se', 'sw']);
+  });
+  it('shows the centre alone on a tiny face', () => {
+    expect([...visibleHandles(onScreen(8, 8), 18)]).toEqual(['center']);
+  });
+  it('keeps the circle radius handle only when it is clear of the centre', () => {
+    const spots = (r: number) => handleSpots({ shape: 'circle', radius: r, centerU: 0, centerV: 0 }, 0).map(spot => ({ id: spot.id, x: spot.uv[0], y: spot.uv[1] }));
+    expect(visibleHandles(spots(40), 18).has('radius')).toBe(true);
+    expect(visibleHandles(spots(10), 18).has('radius')).toBe(false);
   });
 });
