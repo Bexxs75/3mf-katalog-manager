@@ -71,6 +71,19 @@ fn error_codes_are_stable_and_unknown_codes_still_parse() {
 }
 
 #[test]
+fn skipped_sections_change_the_message_only_for_new_enclosed_cut_errors() {
+    let error = EngineError::new(ErrorKind::NothingToCut).param("skipped", 3);
+    assert_eq!(error.message_key, "splitterErrNoEnclosedSection");
+    let mut wire = serde_json::to_value(&error).unwrap();
+    assert_eq!(wire["code"], "nothing_to_cut");
+    assert_eq!(wire["params"]["skipped"], "3");
+    wire["messageKey"] = json!("splitterErrNothingToCut");
+    let legacy: EngineError = serde_json::from_value(wire).unwrap();
+    assert_eq!(legacy.message_key, "splitterErrNothingToCut");
+    assert_eq!(error.param("skipped", 0).message_key, legacy.message_key);
+}
+
+#[test]
 fn negotiation_picks_the_highest_common_version() {
     let r = |min, max| ProtocolRange { min, max };
     assert_eq!(negotiate(r(1, 3), r(2, 5)), Some(3));

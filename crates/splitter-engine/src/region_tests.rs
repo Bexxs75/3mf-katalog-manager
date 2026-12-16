@@ -226,6 +226,7 @@ fn a_region_over_empty_plane_is_nothing_to_cut() {
     request["planes"][0]["region"]["radius"] = json!(3.0);
     let error = call(request).unwrap_err();
     assert_eq!(error.code, ErrorKind::NothingToCut);
+    assert_eq!(error.message_key, "splitterErrNothingToCut");
     assert_eq!(std::fs::read_dir(dir.0.join("out")).unwrap().count(), 0);
 }
 
@@ -275,5 +276,6 @@ fn only_enclosed_skips_a_crossing_section_and_reports_it() {
     )
     .unwrap_err();
     assert_eq!(error.code, ErrorKind::NothingToCut);
+    assert_eq!(error.message_key, "splitterErrNoEnclosedSection");
     assert_eq!(error.params.get("skipped").map(String::as_str), Some("1"));
 }

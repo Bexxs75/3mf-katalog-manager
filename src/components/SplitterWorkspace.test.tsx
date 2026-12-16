@@ -432,15 +432,21 @@ describe('SplitterWorkspace', () => {
     expect(warning).toHaveClass('status-warn');
   });
 
-  it('adds the number of uncut sections to a cut that cut nothing', async () => {
-    vi.mocked(splitter.cutPlane).mockRejectedValue({ message: 'splitterFailed', expected: true, params: ['splitterErrNothingToCut', '3'] });
+  it.each([
+    ['splitterErrNoEnclosedSection', '1', de.splitterErrNoEnclosedSection, de.splitRegionSkippedOne],
+    ['splitterErrNothingToCut', '3', de.splitterErrNothingToCut, de.splitRegionSkipped.replace('{0}', '3')],
+  ])('keeps the engine message %s and separates its skipped count', async (key, count, message, detail) => {
+    vi.mocked(splitter.cutPlane).mockRejectedValue({ message: 'splitterFailed', expected: true, params: [key, count] });
     open();
     await screen.findByTestId('preview');
     goTo(de.splitToolPlane);
     fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(de.splitterErrNothingToCut);
-    expect(alert).toHaveTextContent(de.splitRegionSkipped.replace('{0}', '3'));
+    expect(alert).toHaveTextContent(message);
+    expect(within(alert).getByText(detail)).toHaveClass('block', 'mt-2');
+    if (key === 'splitterErrNoEnclosedSection') {
+      expect(alert).not.toHaveTextContent(de.splitterErrNothingToCut);
+    }
   });
 
   it('gives an engine that cannot serve the cut face its own text', async () => {

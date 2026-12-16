@@ -58,6 +58,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- List checkboxes have clearer borders in all themes and visible ticks and dashes in Windows High Contrast. The splitter now explains when no cross section fits inside the cut face and shows the skipped count on a separate line. (#189)
 - **Checkboxes (#189).** Checkmarks that disappeared on macOS in the Slate and Dark themes are now visible in all four themes.
 - Closing the main window or choosing Quit (Cmd+Q) on macOS now asks whether to save an unsaved splitter result, discard it or stay. The splitter highlights skipped cross sections in a warning box.
 
@@ -1178,6 +1179,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- Die Ränder der Listen-Kästchen sind in allen Designs deutlicher, Haken und Striche auch im Windows-Hochkontrast sichtbar. Der Splitter erklärt, wenn kein Querschnitt ganz in die Schnittfläche passt, und nennt die Zahl der übersprungenen Querschnitte in einer eigenen Zeile. (#189)
 - **Kontrollkästchen (#189).** Häkchen, die unter macOS in den Designs Schiefer und Dunkel verschwanden, sind jetzt in allen vier Designs sichtbar.
 - Beim Schließen des Hauptfensters oder beim Beenden mit Cmd+Q auf dem Mac fragt die App bei einem ungespeicherten Splitter-Ergebnis nach, ob du speichern, verwerfen oder bleiben möchtest. Der Splitter hebt übersprungene Querschnitte in einem Warnkasten hervor.
 

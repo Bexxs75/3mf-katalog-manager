@@ -3621,6 +3621,7 @@ export const fr: Translations = {
   splitterErrMeshUnreadable: "Le modèle est endommagé ou n’a pas de triangles lisibles.",
   splitterErrInvalidPlane: "Un plan de coupe est invalide. Vérifiez l’inclinaison et la position.",
   splitterErrTooManyPlanes: "Trop de plans de coupe à la fois.",
+  splitterErrNoEnclosedSection: "Aucune section ne se trouve entièrement dans la surface. Agrandissez la surface ou désactivez « Ne couper que les parties entièrement enveloppées ».",
   splitterErrNothingToCut: "Aucun plan ne traverse le modèle. Déplacez le plan dans le modèle.",
   splitterErrRegionUnsupported: "Cette version du diviseur ne peut pas limiter la surface de coupe. Réglez la surface sur « Illimitée » ou mettez le programme à jour.",
   splitterErrTooManyParts: "La coupe donnerait trop de pièces. Utilisez moins de plans.",

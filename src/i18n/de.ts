@@ -3621,6 +3621,7 @@ export const de: Translations = {
   splitterErrMeshUnreadable: "Das Modell ist beschädigt oder enthält keine lesbaren Dreiecke.",
   splitterErrInvalidPlane: "Eine Schnittebene ist ungültig. Prüfe Neigung und Position.",
   splitterErrTooManyPlanes: "Zu viele Schnittebenen auf einmal.",
+  splitterErrNoEnclosedSection: "Kein Querschnitt liegt ganz in der Fläche. Vergrößere die Fläche oder schalte „Nur ganz umschlossene Teile“ aus.",
   splitterErrNothingToCut: "Keine Ebene schneidet das Modell. Verschiebe die Ebene ins Modell.",
   splitterErrRegionUnsupported: "Diese Version des Modell-Splitters kann die Schnittfläche nicht begrenzen. Stelle die Fläche auf „Unbegrenzt“ oder aktualisiere das Programm.",
   splitterErrTooManyParts: "Der Schnitt ergäbe zu viele Teile. Nimm weniger Ebenen.",

@@ -329,7 +329,18 @@ impl EngineError {
     }
 
     pub fn param(mut self, key: &str, value: impl ToString) -> Self {
-        self.params.insert(key.to_string(), value.to_string());
+        let value = value.to_string();
+        // Only a failed cut with the enclosed-only filter supplies this count.
+        // Keep the wire code stable. Older engines send the original message key.
+        if self.code == ErrorKind::NothingToCut && key == "skipped" {
+            self.message_key = if value.parse::<u32>().unwrap_or_default() > 0 {
+                "splitterErrNoEnclosedSection"
+            } else {
+                self.code.message_key()
+            }
+            .to_string();
+        }
+        self.params.insert(key.to_string(), value);
         self
     }
 

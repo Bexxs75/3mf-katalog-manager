@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { render } from '@testing-library/react';
+import { BulkCheckbox } from '../components/BulkCheckbox';
+
 const css = readFileSync('src/styles/theme.css', 'utf8');
 
 // OKLCH -> linear sRGB (CSS Color 4 matrices). Clip to the display gamut,
@@ -36,6 +40,15 @@ for (const [theme, selector] of [['white', '[data-app="white"]'], ['light', '[da
     });
     it.each(['panel', 'panel-2', 'bg', 'sel'])('unchecked checkbox border on %s is at least 3:1', background => {
       expect(contrast(tokens['ink-2'], tokens[background])).toBeGreaterThanOrEqual(3);
+    });
+    it('keeps the empty BulkCheckbox border at least 3:1 against list surfaces', () => {
+      const { getByRole } = render(createElement(BulkCheckbox, { checked: false, onToggle() {} }));
+      const box = getByRole('checkbox').parentElement;
+      const border = box.className.match(/(?:^|\s)border-\[var\(--([\w-]+)\)\]/);
+      expect(border).toBeTruthy();
+      for (const background of ['panel', 'panel-2', 'bg', 'sel']) {
+        expect(contrast(tokens[border[1]], tokens[background]), background).toBeGreaterThanOrEqual(3);
+      }
     });
     it('checkbox mark on its fill is at least 3:1', () => {
       expect(contrast(tokens['accent-ink'], tokens.accent)).toBeGreaterThanOrEqual(3);

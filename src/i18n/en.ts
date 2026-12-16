@@ -3621,6 +3621,7 @@ export const en: Translations = {
   splitterErrMeshUnreadable: "The model is damaged or has no readable triangles.",
   splitterErrInvalidPlane: "A cut plane is invalid. Check tilt and position.",
   splitterErrTooManyPlanes: "Too many cut planes at once.",
+  splitterErrNoEnclosedSection: "No cross section lies entirely inside the cut face. Enlarge the face or turn off “Cut only fully enclosed parts”.",
   splitterErrNothingToCut: "No plane crosses the model. Move the plane into the model.",
   splitterErrRegionUnsupported: "This version of the model splitter cannot limit the cut face. Set the face to “Unlimited” or update the program.",
   splitterErrTooManyParts: "The cut would give too many parts. Use fewer planes.",
