@@ -9,8 +9,8 @@ import { isWebGLUnavailable, markWebGLUnavailable } from '../../lib/webglAvailab
 import type { GeometryColor, ParsedMesh } from '../../lib/parseModelGeometry';
 import { centerOf, partLabel, positionRange, regionOutline, sectionSegments, sizeOf, type Box, type CutPlane, type Vec3 } from '../../lib/splitPlanes';
 import { dragRegion, handleSpots, rayToPlaneUv, uvToModel, type HandleId } from '../../lib/regionHandles';
-import { skippedBoxes } from '../../lib/regionPreview';
-import { MAX_REGION_PLANES, MAX_SKIPPED_BOXES, applyRegionClip, type RegionClip } from './regionClip';
+import { sectionBoxes } from '../../lib/regionPreview';
+import { MAX_COVERED_BOXES, MAX_REGION_PLANES, MAX_SKIPPED_BOXES, applyRegionClip, type RegionClip } from './regionClip';
 import {
   applyKeyMove, axisVector, bedOutline, bedOutlineFits, cellAnchors, closestOnLine, draggedPosition, keyMove, mmPerPixel, modelToWorld,
   previewCells, screenDragPosition, viewDirection, type PreviewCell, type PreviewView,
@@ -640,17 +640,17 @@ export function SplitPreview({ meshes, box, viewBox, planes, selected, spread, s
     previewPlanes.forEach((plane, k) => { if (plane.region && regionSlot.length < MAX_REGION_PLANES) regionSlot.push(k); });
     setRegionLimited(previewPlanes.filter(plane => plane.region).length > MAX_REGION_PLANES);
     // "Only fully enclosed sections" in the preview is approximate: sections that touch the face edge keep their
-    // bounding box with the rest (see `skippedBoxes`). Left out while dragging a very large model.
+    // bounding box with the rest, except fully enclosed sections inside it (see `sectionBoxes`). Left out while dragging a very large model.
     const heavy = meshes.reduce((sum, mesh) => sum + mesh.index.length / 3, 0) > OUTLINE_WHILE_DRAGGING_LIMIT;
-    const skipped = new Map<number, ReturnType<typeof skippedBoxes>>();
+    const skipped = new Map<number, ReturnType<typeof sectionBoxes>>();
     for (const k of regionSlot) {
       const region = previewPlanes[k].region!;
       if (!region.onlyEnclosed || (dragging && heavy)) continue;
       const segments: number[] = [];
       for (const mesh of activeMeshes) segments.push(...sectionSegments(mesh.position, mesh.index, previewPlanes[k]));
-      skipped.set(k, skippedBoxes(segments, previewPlanes[k], Math.max(...sizeOf(box)), MAX_SKIPPED_BOXES));
+      skipped.set(k, sectionBoxes(segments, previewPlanes[k], Math.max(...sizeOf(box)), MAX_SKIPPED_BOXES, MAX_COVERED_BOXES));
     }
-    const regionClips = (sides: number[]): RegionClip[] => regionSlot.map(k => ({ plane: previewPlanes[k], side: sides[k] > 0 ? 1 : -1, skipped: skipped.get(k) ?? [] }));
+    const regionClips = (sides: number[]): RegionClip[] => regionSlot.map(k => ({ plane: previewPlanes[k], side: sides[k] > 0 ? 1 : -1, skipped: skipped.get(k)?.skipped ?? [], covered: skipped.get(k)?.covered ?? [] }));
     // Model-space offsets of every part (shown or not), so the floor does not jump when one side is hidden.
     const offsets: Vec3[] = [];
     setPartial(tooMany && !resultParts);
