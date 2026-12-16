@@ -144,7 +144,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
         <legend className={labelClass}>{t('splitAxis')}</legend>
         <div className="flex gap-2" role="radiogroup" aria-label={t('splitAxis')}>
           {AXES.map(axis => (
-            <label key={axis} className={`flex-1 flex items-center justify-center gap-1.5 h-8 rounded-[3px] border cursor-pointer text-small font-semibold ${selected.axis === axis ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-[var(--line-strong)]'}`}>
+            <label key={axis} className={`relative flex-1 flex items-center justify-center gap-1.5 h-8 rounded-[3px] border cursor-pointer text-small font-semibold ${selected.axis === axis ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-[var(--line-strong)]'}`}>
               <input type="radio" className="sr-only" name={`${id}-axis`} checked={selected.axis === axis}
                 onChange={() => onChange({ ...settings, planes: planes.map(p => (p.id === selected.id ? changeAxis(p, axis, box) : p)) })} />
               <Icon name={`axis-${axis}`} size={18} />{axisName(axis)}
@@ -189,7 +189,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
                 {(['none', 'rect', 'circle'] as const).map(shape => {
                   const current = region ? region.shape : 'none';
                   return (
-                    <label key={shape} className={`flex-1 flex items-center justify-center h-8 rounded-[3px] border cursor-pointer text-small font-semibold ${current === shape ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-[var(--line-strong)]'}`}>
+                    <label key={shape} className={`relative flex-1 flex items-center justify-center h-8 rounded-[3px] border cursor-pointer text-small font-semibold ${current === shape ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-[var(--line-strong)]'}`}>
                       <input type="radio" className="sr-only" name={`${id}-region-shape`} checked={current === shape} onChange={() => chooseShape(shape)} />
                       {t(shape === 'none' ? 'splitRegionNone' : shape === 'rect' ? 'splitRegionRect' : 'splitRegionCircle')}
                     </label>

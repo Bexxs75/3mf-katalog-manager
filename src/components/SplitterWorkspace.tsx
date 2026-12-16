@@ -621,7 +621,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           <fieldset title={t('splitFormat')} className="m-0 px-1 h-8 border border-[var(--line-strong)] rounded-[3px] bg-[var(--panel)] shadow-sm flex items-center gap-1 text-small">
             <legend className="sr-only">{t('splitFormat')}</legend>
             {(['3mf', 'stl'] as PartFormat[]).map(f => (
-              <label key={f} className={`h-6 px-2 rounded-[2px] flex items-center gap-1 cursor-pointer font-semibold ${format === f ? 'bg-[var(--accent-soft)] text-[var(--ink)]' : 'text-[var(--ink-2)]'}`} title={t(f === '3mf' ? 'splitFormat3mfHint' : 'splitFormatStlHint')}>
+              <label key={f} className={`relative h-6 px-2 rounded-[2px] flex items-center gap-1 cursor-pointer font-semibold ${format === f ? 'bg-[var(--accent-soft)] text-[var(--ink)]' : 'text-[var(--ink-2)]'}`} title={t(f === '3mf' ? 'splitFormat3mfHint' : 'splitFormatStlHint')}>
                 <input type="radio" className="sr-only" name={`${id}-format`} checked={format === f} onChange={() => setFormat(f)} />
                 {f.toUpperCase()}
               </label>
@@ -632,7 +632,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
       </section>
 
       <aside aria-label={t('splitSidebarLabel')} className="flex-none flex flex-col min-[900px]:w-[360px] min-[900px]:min-h-0 border-t min-[900px]:border-t-0 min-[900px]:border-l border-[var(--line)] bg-[var(--panel)]">
-        <div className="p-3 space-y-4 min-[900px]:flex-1 min-[900px]:min-h-0 min-[900px]:overflow-y-auto">
+        <div className="relative p-3 space-y-4 min-[900px]:flex-1 min-[900px]:min-h-0 min-[900px]:overflow-y-auto">
           <section aria-label={t('splitModelChip')} className="space-y-1">
           <div className="rounded-[4px] border border-[var(--line)] bg-[var(--panel-2)] p-2 flex items-center gap-3">
             <div className="w-12 h-12 shrink-0 rounded-[3px] overflow-hidden border border-[var(--line)] bg-[var(--panel)] flex items-center justify-center text-[var(--ink-3)]">

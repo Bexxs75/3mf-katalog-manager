@@ -184,7 +184,7 @@ export function PlateOverviewDialog({ model, onClose, onFinished, onReread }: Pr
                   <fieldset className="m-0 p-0 border-0 inline-flex rounded-md border border-[var(--line-strong)] overflow-hidden">
                     <legend className="sr-only">{t('poViewMode')}</legend>
                     {(['table', 'tiles'] as const).map(kind => (
-                      <label key={kind} className={`px-3 py-1 text-small cursor-pointer has-[:checked]:bg-[var(--accent-soft)] has-[:checked]:text-[var(--accent)] has-[:checked]:font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-[var(--accent)]`}>
+                      <label key={kind} className={`relative px-3 py-1 text-small cursor-pointer has-[:checked]:bg-[var(--accent-soft)] has-[:checked]:text-[var(--accent)] has-[:checked]:font-semibold has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-[var(--accent)]`}>
                         <input type="radio" name={viewName} className="sr-only" checked={view === kind} onChange={() => setView(kind)} />
                         {t(kind === 'table' ? 'poViewTable' : 'poViewTiles')}
                       </label>

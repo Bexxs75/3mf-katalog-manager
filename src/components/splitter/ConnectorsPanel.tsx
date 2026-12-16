@@ -31,7 +31,7 @@ export const FITS: { id: ConnectorFit; label: TextKey }[] = [
 ];
 
 /** A picture tile that holds a visually hidden radio button. */
-export const tile = 'flex gap-2 items-start p-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] cursor-pointer hover:border-[var(--accent)] has-[:checked]:border-[var(--accent)] has-[:checked]:bg-[var(--accent-soft)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--accent)]';
+export const tile = 'relative flex gap-2 items-start p-2 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] cursor-pointer hover:border-[var(--accent)] has-[:checked]:border-[var(--accent)] has-[:checked]:bg-[var(--accent-soft)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--accent)]';
 
 /**
  * Connectors for all cut faces of the last result in one run: the kind as three pictures, the fit

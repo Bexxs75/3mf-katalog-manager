@@ -101,7 +101,7 @@ export function DateRenameDialog({ fileIds, onClose, onDone, returnFocus }: Prop
         <div className="inline-flex rounded-[3px] border border-[var(--line-strong)] overflow-hidden">
           {SOURCES.map((option, index) => (
             <label key={option.value}
-              className={`px-3 h-8 inline-flex items-center text-small font-semibold cursor-pointer focus-within:outline focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-[var(--accent)] ${source === option.value ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-[var(--panel)] text-[var(--ink-2)] hover:text-[var(--ink)]'}`}>
+              className={`relative px-3 h-8 inline-flex items-center text-small font-semibold cursor-pointer focus-within:outline focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-[var(--accent)] ${source === option.value ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-[var(--panel)] text-[var(--ink-2)] hover:text-[var(--ink)]'}`}>
               <input type="radio" name="date-rename-source" className="sr-only" value={option.value}
                 {...(index === 0 ? { 'data-initial-focus': '' } : {})}
                 checked={source === option.value} disabled={applying}
