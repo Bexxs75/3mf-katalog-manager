@@ -3259,6 +3259,7 @@ export const es: Translations = {
   splitterPickCount: { one: "{count} modelo", other: "{count} modelos" },
   splitPlaneIntro: "Un plano divide el modelo en dos partes.",
   splitPlaneIntroMany: "Cada plano corta todo el modelo; cada plano puede duplicar el número de partes.",
+  splitPlaneIntroManyFace: "Cada plano corta el modelo; un plano con superficie de corte solo corta dentro de su superficie. Cada plano puede duplicar el número de partes.",
   splitPlanesLegend: "Planos de corte",
   splitPlaneItem: "Plano {0}: {1} en {2} mm",
   splitPlaneAdd: "Añadir plano",

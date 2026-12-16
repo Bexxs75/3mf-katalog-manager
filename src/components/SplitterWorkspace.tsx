@@ -693,7 +693,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
 
           {phase.kind === 'result' && <div className="space-y-4 pt-3 border-t border-[var(--line)]">
             {!('files' in phase.result) && !!phase.result.skippedSections && (
-              <p role="status" className="m-0 text-small text-[var(--warn,var(--crit))]">{skippedText(t, phase.result.skippedSections)}</p>
+              <p role="status" className="m-0 text-small text-[var(--warn)]">{skippedText(t, phase.result.skippedSections)}</p>
             )}
             <SplitResultPanel onHighlight={setHighlighted} headingRef={resultHeadingRef} result={phase.result} chosen={chosen} onChosen={setChosen}
               saving={saving} saved={saved} error={saveError && !saveDialog ? <SplitErrorText error={saveError} /> : null} onShowInCatalog={onShowInCatalog} onOpenInSlicer={onOpenInSlicer} />

@@ -3301,6 +3301,7 @@ export interface Translations {
   splitterPickCount: PluralForms;
   splitPlaneIntro: string;
   splitPlaneIntroMany: string;
+  splitPlaneIntroManyFace: string;
   splitPlanesLegend: string;
   splitPlaneItem: string;
   splitPlaneAdd: string;

@@ -112,7 +112,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
 
   return (
     <div ref={rootRef} className="space-y-4">
-      <p className="m-0 text-small text-[var(--ink-2)]">{planes.length > 1 ? t('splitPlaneIntroMany') : t('splitPlaneIntro')}</p>
+      <p className="m-0 text-small text-[var(--ink-2)]">{planes.length > 1 ? t(planes.some(p => p.region) ? 'splitPlaneIntroManyFace' : 'splitPlaneIntroMany') : t('splitPlaneIntro')}</p>
 
       <fieldset className="m-0 p-0 border-0">
         <legend className={labelClass}>{t('splitPlanesLegend')}</legend>
@@ -160,7 +160,7 @@ export function PlaneCutPanel({ box, settings, onChange, canRegion = false }: Pr
           <span className="text-caption text-[var(--ink-3)] tabular-nums">{t('splitPositionRange').replace('{0}', String(min)).replace('{1}', String(max))}</span>
         </div>
         <p className="m-0 mt-1 text-caption text-[var(--ink-2)]">{t('splitDragHint')}</p>
-        {missesModel && <p role="status" className="m-0 mt-2 text-small text-[var(--warn,var(--crit))]">{t('splitPlaneMisses')}</p>}
+        {missesModel && <p role="status" className="m-0 mt-2 text-small text-[var(--warn)]">{t('splitPlaneMisses')}</p>}
       </div>
 
       {canRegion && (

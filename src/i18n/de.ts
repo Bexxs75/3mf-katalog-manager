@@ -3259,6 +3259,7 @@ export const de: Translations = {
   splitterPickCount: { one: "{count} Modell", other: "{count} Modelle" },
   splitPlaneIntro: "Eine Ebene teilt das Modell in zwei Teile.",
   splitPlaneIntroMany: "Alle Ebenen schneiden das ganze Modell; jede Ebene kann die Zahl der Teile verdoppeln.",
+  splitPlaneIntroManyFace: "Jede Ebene schneidet das Modell, eine Ebene mit Schnittfläche nur innerhalb ihrer Fläche; jede Ebene kann die Zahl der Teile verdoppeln.",
   splitPlanesLegend: "Schnittebenen",
   splitPlaneItem: "Ebene {0}: {1} bei {2} mm",
   splitPlaneAdd: "Ebene hinzufügen",

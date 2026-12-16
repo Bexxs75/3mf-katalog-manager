@@ -3259,6 +3259,7 @@ export const fr: Translations = {
   splitterPickCount: { one: "{count} modèle", other: "{count} modèles" },
   splitPlaneIntro: "Un plan divise le modèle en deux parties.",
   splitPlaneIntroMany: "Chaque plan coupe tout le modèle ; chaque plan peut doubler le nombre de pièces.",
+  splitPlaneIntroManyFace: "Chaque plan coupe le modèle ; un plan avec surface de coupe ne coupe qu’à l’intérieur de sa surface. Chaque plan peut doubler le nombre de pièces.",
   splitPlanesLegend: "Plans de coupe",
   splitPlaneItem: "Plan {0} : {1} à {2} mm",
   splitPlaneAdd: "Ajouter un plan",

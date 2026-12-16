@@ -3259,6 +3259,7 @@ export const en: Translations = {
   splitterPickCount: { one: "{count} model", other: "{count} models" },
   splitPlaneIntro: "A plane divides the model into two parts.",
   splitPlaneIntroMany: "Every plane cuts the whole model; each plane can double the number of parts.",
+  splitPlaneIntroManyFace: "Every plane cuts the model; a plane with a cut face only cuts inside its face. Each plane can double the number of parts.",
   splitPlanesLegend: "Cut planes",
   splitPlaneItem: "Plane {0}: {1} at {2} mm",
   splitPlaneAdd: "Add plane",

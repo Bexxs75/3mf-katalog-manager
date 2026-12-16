@@ -148,6 +148,15 @@ describe('PlaneCutPanel cut face', () => {
     expect(latest.planes[0].region?.centerU).toBe(39.15);
   });
 
+  it('does not claim that every plane cuts the whole model once a plane has a cut face (#189)', () => {
+    const { unmount } = show(<Form initial={first => [first, { ...defaultPlane(box, 'x'), position: 5 }]} />);
+    expect(screen.getByText(de.splitPlaneIntroMany)).toBeInTheDocument();
+    unmount();
+    show(<Form initial={first => [{ ...first, region: { shape: 'rect', width: 4, height: 4, radius: 2, centerU: 0, centerV: 0, rotationDeg: 0, onlyEnclosed: false } }, { ...defaultPlane(box, 'x'), position: 5 }]} />);
+    expect(screen.queryByText(de.splitPlaneIntroMany)).toBeNull();
+    expect(screen.getByText(de.splitPlaneIntroManyFace)).toBeInTheDocument();
+  });
+
   it('offers the block only with the engine ability', () => {
     const { unmount } = show(<Form canRegion={false} />);
     expect(screen.queryByText(de.splitRegionBlock)).toBeNull();
