@@ -28,11 +28,17 @@ const pairs = [['ink-2', 'panel-2'], ['ink-3', 'bg'], ['ink-3', 'panel'], ['ink-
   ['accent', 'accent-soft'], ['accent', 'bg'], ['good', 'good-soft'], ['good', 'panel'],
   ['crit', 'crit-soft'], ['crit', 'panel'], ['warn', 'warn-soft'], ['warn', 'panel']];
 for (const [theme, selector] of [['white', '[data-app="white"]'], ['light', '[data-app]'], ['dark', '[data-app="dark"]'], ['slate', '[data-app="slate"]']]) {
-  describe(`${theme} text contrast`, () => {
+  describe(`${theme} theme contrast`, () => {
     const block = css.slice(css.indexOf(`${selector} {`)).split('}')[0];
     const tokens = Object.fromEntries(Array.from(block.matchAll(/--([\w-]+):\s*(oklch\([^;]+\));/g), match => [match[1], match[2]]));
-    it.each(['panel', 'panel-2', 'bg', 'sel'])('focus accent on %s is at least 3:1', background => {
+    it.each(['panel', 'panel-2', 'bg', 'sel'])('focus and checked checkbox accent on %s is at least 3:1', background => {
       expect(contrast(tokens.accent, tokens[background])).toBeGreaterThanOrEqual(3);
+    });
+    it.each(['panel', 'panel-2', 'bg', 'sel'])('unchecked checkbox border on %s is at least 3:1', background => {
+      expect(contrast(tokens['ink-2'], tokens[background])).toBeGreaterThanOrEqual(3);
+    });
+    it('checkbox mark on its fill is at least 3:1', () => {
+      expect(contrast(tokens['accent-ink'], tokens.accent)).toBeGreaterThanOrEqual(3);
     });
     it.each(pairs)('%s on %s is at least 4.5:1', (foreground, background) => {
       expect(contrast(tokens[foreground], tokens[background])).toBeGreaterThanOrEqual(4.5);
@@ -41,4 +47,9 @@ for (const [theme, selector] of [['white', '[data-app="white"]'], ['light', '[da
 }
 it('checks the luminance calculation against black and white', () => {
   expect(contrast('oklch(0 0 0)', 'oklch(1 0 0)')).toBeCloseTo(21, 5);
+});
+it('draws visible checked boxes and their marks with the tested theme colours', () => {
+  const checked = 'input[type="checkbox"]:not(.sr-only):checked';
+  expect(css.split(checked + ' {')[1]?.split('}')[0]).toContain('background-color: var(--accent)');
+  expect(css.split(checked + '::before {')[1]?.split('}')[0]).toContain('background-color: var(--accent-ink)');
 });

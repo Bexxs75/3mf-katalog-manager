@@ -58,6 +58,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Checkboxes (#189).** Checkmarks that disappeared on macOS in the Slate and Dark themes are now visible in all four themes.
 - Closing the main window or choosing Quit (Cmd+Q) on macOS now asks whether to save an unsaved splitter result, discard it or stay. The splitter highlights skipped cross sections in a warning box.
 
 - **Model splitter, bounded cut face:** the window no longer jumps out of place (grey or shifted up by hundreds of pixels) after choosing Rectangle, Circle or an axis button; number fields now accept "-", point and comma while you type and keep two decimals (0.01 mm), and Enter in a number field only takes the value instead of starting the cut; with "Only fully enclosed parts" the parts preview now also shows enclosed parts (such as pins on a wall strip) as cut; the handles keep a fixed size on screen, crowded ones are left out on small faces and the A/B tag fades behind a handle; the cut face outline no longer shows the diagonal or the rays of the fill; the text under several planes no longer claims that every plane cuts the whole model when one has a cut face; a failed cut scrolls its notice into view.
@@ -1177,6 +1178,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- **Kontrollkästchen (#189).** Häkchen, die unter macOS in den Designs Schiefer und Dunkel verschwanden, sind jetzt in allen vier Designs sichtbar.
 - Beim Schließen des Hauptfensters oder beim Beenden mit Cmd+Q auf dem Mac fragt die App bei einem ungespeicherten Splitter-Ergebnis nach, ob du speichern, verwerfen oder bleiben möchtest. Der Splitter hebt übersprungene Querschnitte in einem Warnkasten hervor.
 
 - **Modell-Splitter, begrenzte Schnittfläche:** Das Fenster springt nach Rechteck, Kreis oder einem Achsen-Knopf nicht mehr aus dem Bild (grau oder um Hunderte Pixel nach oben verschoben); Zahlenfelder nehmen beim Tippen „-“, Punkt und Komma an und behalten zwei Nachkommastellen (0,01 mm), und Enter in einem Zahlenfeld übernimmt nur den Wert, statt den Schnitt zu starten; mit „Nur ganz umschlossene Teile“ zeigt die Teile-Vorschau auch umschlossene Teile (etwa Zapfen auf einem Wandstreifen) als geschnitten; die Griffe behalten eine feste Größe auf dem Bildschirm, auf kleinen Flächen entfallen zu dicht liegende Griffe, und die A/B-Beschriftung tritt hinter einen Griff zurück; der Rand der Schnittfläche zeigt nicht mehr die Diagonale oder die Strahlen der Füllung; der Text bei mehreren Ebenen behauptet nicht mehr, jede Ebene schneide das ganze Modell, wenn eine eine Schnittfläche hat; ein misslungener Schnitt rollt seine Meldung ins Bild.
