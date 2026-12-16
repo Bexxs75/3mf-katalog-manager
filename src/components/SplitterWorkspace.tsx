@@ -177,6 +177,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
   }, []);
   const resultHeadingRef = useRef<HTMLHeadingElement>(null);
   const setupFocusRef = useRef<HTMLButtonElement>(null);
+  const failedRef = useRef<HTMLDivElement>(null);
   const sessionsRef = useRef(new Set<string>());
   const mountedRef = useRef(true);
   // A file with several figures: which of them the tools work on (null: all), and the one pointed at.
@@ -538,6 +539,10 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
+  // The failure notice sits at the top of the side panel; with the panel scrolled down to the cut face fields it would stay out of sight.
+  const failed = phase.kind === 'failed';
+  useEffect(() => { if (failed) failedRef.current?.scrollIntoView?.({ block: 'nearest' }); }, [failed]);
+
   // Tiles that cannot be used now say why.
   const locked: Partial<Record<Tool, Key>> = {};
   if (toolsBlocked) for (const task of TASKS) locked[task.id] = 'splitToolUnavailable';
@@ -684,7 +689,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             </div>
           )}
           {phase.kind === 'failed' && (
-            <div role="alert" className="space-y-2 rounded-[4px] border border-[var(--crit)] p-3">
+            <div ref={failedRef} role="alert" className="space-y-2 rounded-[4px] border border-[var(--crit)] p-3">
               <p className="m-0 text-small font-semibold">{t('splitFailedTitle')}</p>
               <p className="m-0 text-small text-[var(--crit)] break-words"><SplitErrorText error={phase.error} /></p>
               <button type="button" className={catalogActionButton} onClick={showCheck} disabled={running}>{t('splitCheckModel')}</button>

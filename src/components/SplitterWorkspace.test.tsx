@@ -372,6 +372,21 @@ describe('SplitterWorkspace', () => {
     expect(screen.getByRole('button', { name: de.splitRun })).toBeEnabled();
   });
 
+  it('scrolls the failure notice into view, as it sits at the top of a side panel that may be scrolled down (#189)', async () => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this); };
+    try {
+      vi.mocked(splitter.cutPlane).mockRejectedValue({ message: 'splitterFailed', expected: true, params: ['splitterErrNothingToCut'] });
+      open();
+      await screen.findByTestId('preview');
+      goTo(de.splitToolPlane);
+      fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
+      const alert = await screen.findByRole('alert');
+      expect(scrolled).toContain(alert);
+    } finally { Element.prototype.scrollIntoView = original; }
+  });
+
   it('sends the cut face only to an engine that can serve it, and not for "Unlimited"', async () => {
     vi.mocked(addons.getSplitterEngineInfo).mockResolvedValue({ ...info, features: ['cut_region'] });
     vi.mocked(splitter.cutPlane).mockResolvedValue(result);
