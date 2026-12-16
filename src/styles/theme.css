@@ -176,6 +176,36 @@ code, pre, kbd, samp, button, input, select, textarea, option, input::placeholde
 /* Portals and native controls inherit the same family as body despite the Tailwind reset. */
 html { font-family: 'Barlow', Helvetica, sans-serif; }
 
+/* macOS WebKit can leave checked controls blank even with color-scheme: dark.
+   Use the same colours as BulkCheckbox, leaving its hidden input and native
+   forced-colours rendering alone. Keep explicit utility sizes intact. */
+@media not (forced-colors: active) {
+  :where(input[type="checkbox"]:not(.sr-only)) {
+    -webkit-appearance: none;
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 1em;
+    height: 1em;
+    vertical-align: middle;
+    border: 1px solid var(--ink-2);
+    border-radius: 3px;
+  }
+  input[type="checkbox"]:not(.sr-only):checked {
+    background-color: var(--accent);
+    border-color: var(--accent);
+  }
+  input[type="checkbox"]:not(.sr-only):checked::before {
+    content: "";
+    width: 85%;
+    height: 85%;
+    background-color: var(--accent-ink);
+    clip-path: polygon(0 50%, 15% 35%, 38% 58%, 85% 11%, 100% 26%, 38% 88%);
+  }
+  input[type="checkbox"]:not(.sr-only):disabled { opacity: 0.6; }
+}
+
 /* Exactly one focus indicator per field: the accent border replaces the system
    ring (WebKit paints its blue ring even at outline-width 0, which gave a frame
    inside the app's own frame). Fields inside a focus-within wrapper have no
