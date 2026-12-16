@@ -1565,6 +1565,20 @@ fn nothing_to_cut_names_the_sections_an_enclosed_region_left_uncut() {
     );
     assert_eq!(
         error.params,
+        vec!["splitterErrNoEnclosedSection".to_string(), "3".to_string()]
+    );
+}
+
+#[test]
+fn older_engine_keeps_its_nothing_to_cut_message_with_a_skipped_count() {
+    let legacy = serde_json::from_value(serde_json::json!({
+        "code": "nothing_to_cut", "messageKey": "splitterErrNothingToCut",
+        "params": {"skipped": "3"}
+    }))
+    .unwrap();
+    let error = split_error(None, ClientError::Engine(legacy));
+    assert_eq!(
+        error.params,
         vec!["splitterErrNothingToCut".to_string(), "3".to_string()]
     );
 }

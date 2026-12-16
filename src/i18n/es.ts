@@ -3621,6 +3621,7 @@ export const es: Translations = {
   splitterErrMeshUnreadable: "El modelo está dañado o no tiene triángulos legibles.",
   splitterErrInvalidPlane: "Un plano de corte no es válido. Comprueba inclinación y posición.",
   splitterErrTooManyPlanes: "Demasiados planos de corte a la vez.",
+  splitterErrNoEnclosedSection: "Ninguna sección queda por completo dentro de la superficie. Amplía la superficie o desactiva «Cortar solo las partes totalmente encerradas».",
   splitterErrNothingToCut: "Ningún plano corta el modelo. Mueve el plano dentro del modelo.",
   splitterErrRegionUnsupported: "Esta versión del divisor no puede limitar la superficie de corte. Pon la superficie en «Sin límite» o actualiza el programa.",
   splitterErrTooManyParts: "El corte daría demasiadas partes. Usa menos planos.",

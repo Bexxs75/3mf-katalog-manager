@@ -206,6 +206,23 @@ html { font-family: 'Barlow', Helvetica, sans-serif; }
   input[type="checkbox"]:not(.sr-only):disabled { opacity: 0.6; }
 }
 
+/* The visible box is a span. Keep its fill and SVG strokes on the same
+   system palette even when forced colours replace author backgrounds. */
+@media (forced-colors: active) {
+  .bulk-checkbox {
+    forced-color-adjust: none;
+    background-color: Canvas;
+    border-color: ButtonText;
+    --accent: Highlight; /* Hover border and keyboard focus outline. */
+    box-shadow: none;
+  }
+  .bulk-checkbox[data-filled="true"] {
+    background-color: Highlight;
+    border-color: Highlight;
+  }
+  .bulk-checkbox path { stroke: HighlightText; }
+}
+
 /* Exactly one focus indicator per field: the accent border replaces the system
    ring (WebKit paints its blue ring even at outline-width 0, which gave a frame
    inside the app's own frame). Fields inside a focus-within wrapper have no

@@ -25,10 +25,11 @@ export function BulkCheckbox({ checked, onToggle, className = '', role, mixed = 
       className={`flex items-center justify-center w-7 h-7 -m-1.5 shrink-0 cursor-pointer ${className}`}
     >
       <span
-        className={`relative flex items-center justify-center w-4 h-4 rounded-[3px] border shadow-[0_1px_2px_rgba(0,0,0,0.4)] focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--accent)] ${
+        data-filled={filled}
+        className={`bulk-checkbox relative flex items-center justify-center w-4 h-4 rounded-[3px] border shadow-[0_1px_2px_rgba(0,0,0,0.4)] focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--accent)] ${
           filled
             ? 'bg-[var(--accent)] border-[var(--accent)]'
-            : 'bg-[var(--panel)]/90 border-[var(--line-strong)] hover:border-[var(--accent)]'
+            : 'bg-[var(--panel)]/90 border-[var(--ink-2)] hover:border-[var(--accent)]'
         }`}
       >
         {/* Keep the absolutely positioned accessible input inside the visible checkbox. */}

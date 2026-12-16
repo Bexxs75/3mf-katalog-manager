@@ -14,3 +14,15 @@ it('enlarges only the hit area and keeps selection clicks inside the label', () 
   expect(toggle).toHaveBeenCalledOnce();
   expect(open).not.toHaveBeenCalled();
 });
+
+it.each([
+  { checked: false, mixed: false, filled: 'false' },
+  { checked: true, mixed: false, filled: 'true' },
+  { checked: false, mixed: true, filled: 'true' },
+])('exposes the forced-colours fill for checked=$checked and mixed=$mixed', ({ checked, mixed, filled }) => {
+  render(<BulkCheckbox checked={checked} mixed={mixed} onToggle={vi.fn()} />);
+  const box = screen.getByRole('checkbox').parentElement!;
+  expect(box).toHaveClass('bulk-checkbox');
+  expect(box).toHaveAttribute('data-filled', filled);
+  expect(!!box.querySelector('path')).toBe(filled === 'true');
+});

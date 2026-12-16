@@ -3663,6 +3663,7 @@ export interface Translations {
   splitterErrMeshUnreadable: string;
   splitterErrInvalidPlane: string;
   splitterErrTooManyPlanes: string;
+  splitterErrNoEnclosedSection: string;
   splitterErrNothingToCut: string;
   splitterErrRegionUnsupported: string;
   splitterErrTooManyParts: string;

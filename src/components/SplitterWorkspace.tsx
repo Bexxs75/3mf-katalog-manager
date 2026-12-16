@@ -44,6 +44,17 @@ import { WoTeilen, type WhereTarget } from './splitter/WoTeilen';
 import { listPrinters } from '../lib/api/printers';
 import type { Printer } from '../types';
 
+function CutErrorText({ error }: { error: AppError }) {
+  const t = useT();
+  const key = error.message === 'splitterFailed' ? error.params?.[0] : undefined;
+  if (key !== 'splitterErrNoEnclosedSection' && key !== 'splitterErrNothingToCut') {
+    return <SplitErrorText error={error} />;
+  }
+  // Older engines can send a count with the original message. Respect their key.
+  const skipped = Number(error.params?.[1]);
+  return <>{t(key)}{skipped > 0 && <span className="mt-2 block">{skippedText(t, skipped)}</span>}</>;
+}
+
 type Key = { [K in keyof Translations]: Translations[K] extends string ? K : never }[keyof Translations];
 
 type Engine = { status: 'loading' } | { status: 'ready'; info: EngineInfo } | { status: 'failed'; error: AppError };
@@ -691,7 +702,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
           {phase.kind === 'failed' && (
             <div ref={failedRef} role="alert" className="space-y-2 rounded-[4px] border border-[var(--crit)] p-3">
               <p className="m-0 text-small font-semibold">{t('splitFailedTitle')}</p>
-              <p className="m-0 text-small text-[var(--crit)] break-words"><SplitErrorText error={phase.error} /></p>
+              <p className="m-0 text-small text-[var(--crit)] break-words"><CutErrorText error={phase.error} /></p>
               <button type="button" className={catalogActionButton} onClick={showCheck} disabled={running}>{t('splitCheckModel')}</button>
             </div>
           )}
