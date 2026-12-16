@@ -6,7 +6,7 @@ import { resolveDisplayImage } from '../lib/resolveDisplayImage';
 import { useModelImages } from '../hooks/useModelImages';
 import { useAiAccess } from '../hooks/AiAccessContext';
 import type { SavedParts } from '../lib/api/splitter';
-import { leaveKind, planLeave, type LeaveChoice, type LeaveGuard, type SplitterControl, type SplitterGuardState } from '../lib/splitterGuard';
+import { leaveKind, planLeave, registerSplitterCloseGuard, type LeaveChoice, type LeaveGuard, type SplitterControl, type SplitterGuardState } from '../lib/splitterGuard';
 import type { ModelFile } from '../types';
 import { isSplittableType } from './SplitModelButton';
 import { SplitterWorkspace } from './SplitterWorkspace';
@@ -60,6 +60,13 @@ export function SplitterView({ models, initialModel, aiMarker, onSaved, onShowIn
     setPending({ kind, proceed });
     return true;
   }, []);
+  useEffect(() => registerSplitterCloseGuard(proceed => {
+    if (!guardState.current.unsaved) return false;
+    // A repeated close must not replace the action behind an open dialog or save.
+    setPending(current => current ?? { kind: 'unsaved', proceed });
+    return true;
+  }), []);
+
   useEffect(() => {
     if (!leaveGuardRef) return;
     leaveGuardRef.current = requestLeave;

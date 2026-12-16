@@ -1,3 +1,4 @@
+import { registerSplitterCloseGuard } from './splitterGuard';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { initializeUiSettings, uiSettings, flushUiSettings, getUiSettingsError, reportUiSettingsRestoreError, resetUiSettings, reloadUiSettings, clearUiSettingsError } from './uiSettings';
@@ -518,4 +519,67 @@ describe('the start of a window against a busy backend', () => {
     await flushUiSettings();
     await vi.waitFor(() => expect(uiSettings.getItem('3mf-katalog-theme')).toBe('dark'));
   });
+});
+
+it('vetoes main window close until the splitter approves it', async () => {
+  let closeRequested!: (event: { preventDefault(): void }) => Promise<void>;
+  const destroy = vi.fn().mockResolvedValue(undefined);
+  const onCloseRequested = vi.fn(async callback => { closeRequested = callback; return vi.fn(); });
+  vi.doMock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ destroy, onCloseRequested }) }));
+  const guard = vi.fn((_proceed: () => void) => true);
+  const detach = registerSplitterCloseGuard(guard);
+  try {
+    backend.invoke.mockResolvedValueOnce(snapshot({})).mockResolvedValue({ action: 'exit' });
+    await initializeUiSettings();
+    await vi.waitFor(() => expect(onCloseRequested).toHaveBeenCalled());
+    const event = { preventDefault: vi.fn() };
+    await closeRequested(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(destroy).not.toHaveBeenCalled();
+    guard.mock.calls[0][0]();
+    expect(destroy).toHaveBeenCalledOnce();
+  } finally { detach(); vi.doUnmock('@tauri-apps/api/window'); }
+});
+
+it('leaves the settings window in charge of its own close', async () => {
+  window.history.replaceState(null, '', '/?window=settings');
+  const getCurrentWindow = vi.fn();
+  vi.doMock('@tauri-apps/api/window', () => ({ getCurrentWindow }));
+  try {
+    backend.invoke.mockResolvedValue(snapshot({}));
+    await initializeUiSettings();
+    expect(getCurrentWindow).not.toHaveBeenCalled();
+  } finally { vi.doUnmock('@tauri-apps/api/window'); }
+});
+
+it('routes macOS Cmd+Q through the splitter even when window close would hide to tray', async () => {
+  vi.stubGlobal('navigator', { platform: 'MacIntel' });
+  const destroy = vi.fn().mockResolvedValue(undefined);
+  vi.doMock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ destroy, onCloseRequested: async () => vi.fn() }) }));
+  class PredefinedMenuItem { async text() { return 'Quit Catalog'; } }
+  const original = new PredefinedMenuItem();
+  const append = vi.fn(), remove = vi.fn(), setAsAppMenu = vi.fn();
+  class Submenu { append = append; remove = remove; async items() { return [original]; } }
+  const menu = { items: async () => [new Submenu()], setAsAppMenu };
+  vi.doMock('@tauri-apps/api/menu', () => ({
+    Menu: { default: async () => menu }, MenuItem: { new: async (item: unknown) => item }, Submenu, PredefinedMenuItem,
+  }));
+  const guard = vi.fn((_proceed: () => void) => true);
+  const detach = registerSplitterCloseGuard(guard);
+  try {
+    backend.invoke.mockResolvedValueOnce(snapshot({})).mockResolvedValue({ action: 'tray', trayAvailable: true });
+    await initializeUiSettings();
+    await vi.waitFor(() => expect(setAsAppMenu).toHaveBeenCalled());
+    expect(remove).toHaveBeenCalledWith(original);
+    const quit = append.mock.calls[0][0];
+    expect(quit).toMatchObject({ text: 'Quit Catalog', accelerator: 'Cmd+Q' });
+    quit.action();
+    expect(destroy).not.toHaveBeenCalled();
+    guard.mock.calls[0][0]();
+    await vi.waitFor(() => expect(destroy).toHaveBeenCalledOnce());
+  } finally {
+    detach();
+    vi.doUnmock('@tauri-apps/api/menu');
+    vi.doUnmock('@tauri-apps/api/window');
+  }
 });

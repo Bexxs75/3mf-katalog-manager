@@ -40,3 +40,16 @@ export interface SplitterControl {
 
 /** The area registers this; App asks it before it switches away. True means "blocked, will proceed later". */
 export type LeaveGuard = (proceed: () => void) => boolean;
+
+let windowGuard: LeaveGuard | undefined;
+
+/** The main window has one splitter. Its existing dialog owns any deferred close. */
+export function registerSplitterCloseGuard(guard: LeaveGuard) {
+  windowGuard = guard;
+  return () => { if (windowGuard === guard) windowGuard = undefined; };
+}
+
+/** False leaves the normal window close path in charge. */
+export function deferSplitterClose(proceed: () => void): boolean {
+  return windowGuard?.(proceed) ?? false;
+}

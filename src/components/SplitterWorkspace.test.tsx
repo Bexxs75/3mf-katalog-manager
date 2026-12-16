@@ -238,6 +238,8 @@ describe('SplitterWorkspace', () => {
     expect((screen.getByLabelText(de.splitTilt) as HTMLInputElement).value).toBe('80');
     fireEvent.click(screen.getByRole('button', { name: de.splitPlaneAdd }));
     expect(planesOf()).toHaveLength(2);
+    // X is taken, so the new plane quarters the model along Y.
+    expect(planesOf()[1]).toEqual({ origin: [10, 5, 20], normal: [0, 1, 0] });
     expect(screen.getByTestId('preview').dataset.selected).toBe('1');
     fireEvent.change(screen.getByLabelText(de.splitPosition), { target: { value: '500' } });
     expect(screen.getByText(de.splitPlaneMisses)).toBeInTheDocument();
@@ -427,6 +429,7 @@ describe('SplitterWorkspace', () => {
     fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
     const warning = await screen.findByText(de.splitRegionSkipped.replace('{0}', '2'));
     expect(warning).toHaveAttribute('role', 'status');
+    expect(warning).toHaveClass('status-warn');
   });
 
   it('adds the number of uncut sections to a cut that cut nothing', async () => {

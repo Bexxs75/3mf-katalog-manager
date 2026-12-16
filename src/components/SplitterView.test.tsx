@@ -1,7 +1,7 @@
 import { expectLiteralInput } from '../test/expectLiteralInput';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { LeaveGuard } from '../lib/splitterGuard';
+import { deferSplitterClose, type LeaveGuard } from '../lib/splitterGuard';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
 import { de } from '../i18n/de';
 import type { ModelFile } from '../types';
@@ -119,6 +119,37 @@ describe('SplitterView leave question', () => {
     await screen.findByTestId('workspace');
   };
   beforeEach(() => { control.save.mockReset().mockResolvedValue(true); control.cancelRun.mockReset(); });
+
+  it('defers window close only for unsaved results and honours Stay and Discard', async () => {
+    await open();
+    const close = vi.fn();
+    expect(deferSplitterClose(close)).toBe(false);
+    fireEvent.click(screen.getByText('make running'));
+    expect(deferSplitterClose(close)).toBe(false);
+    fireEvent.click(screen.getByText('make unsaved'));
+    act(() => { expect(deferSplitterClose(close)).toBe(true); });
+    fireEvent.click(screen.getByRole('button', { name: de.splitLeaveStay }));
+    expect(close).not.toHaveBeenCalled();
+    act(() => { expect(deferSplitterClose(close)).toBe(true); });
+    fireEvent.click(screen.getByRole('button', { name: de.splitLeaveDiscard }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(control.save).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('waits for a successful save before closing the window (saved: %s)', async saved => {
+    await open();
+    const close = vi.fn();
+    let finish!: (ok: boolean) => void;
+    control.save.mockReturnValue(new Promise<boolean>(resolve => { finish = resolve; }));
+    fireEvent.click(screen.getByText('make unsaved'));
+    act(() => { deferSplitterClose(close); });
+    fireEvent.click(screen.getByRole('button', { name: de.splitLeaveSave }));
+    act(() => { expect(deferSplitterClose(close)).toBe(true); });
+    expect(close).not.toHaveBeenCalled();
+    await act(async () => { finish(saved); });
+    expect(close).toHaveBeenCalledTimes(saved ? 1 : 0);
+    expect(control.save).toHaveBeenCalledOnce();
+  });
 
   it('switches the model at once when nothing would be lost', async () => {
     await open();
