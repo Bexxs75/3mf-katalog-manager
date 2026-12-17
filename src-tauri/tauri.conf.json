@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "3MF Katalog Manager",
-  "version": "0.21.0",
+  "version": "0.21.0-1",
   "identifier": "com.thebexxs.mfkatalogmanager",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -29,7 +29,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "externalBin": ["binaries/mf-splitter-engine", "binaries/mf-splitter-mcp"],
+    "externalBin": [
+      "binaries/mf-splitter-engine",
+      "binaries/mf-splitter-mcp"
+    ],
     "macOS": {
       "signingIdentity": "-"
     },

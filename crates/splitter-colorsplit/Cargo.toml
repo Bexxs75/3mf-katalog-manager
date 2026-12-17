@@ -1,7 +1,7 @@
 [package]
 name = "splitter-colorsplit"
 description = "Colour separation for the model splitter: colour islands, watertight parts per colour (patch / interlock), suitability rating and savings estimate"
-version = "0.21.0"
+version = "0.21.0-1"
 edition = "2021"
 license = "MIT"
 publish = false

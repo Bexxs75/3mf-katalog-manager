@@ -1,7 +1,7 @@
 [package]
 name = "splitter-fit"
 description = "Fit-to-printer cut planning for the model splitter"
-version = "0.21.0"
+version = "0.21.0-1"
 edition = "2021"
 license = "MIT"
 publish = false

@@ -16,9 +16,12 @@
 //! Needs a boolean, so only the Manifold kernel can do it.
 
 use splitter_mesh::math::{add, scale, Vec3};
+#[cfg(feature = "manifold")]
 use splitter_mesh::Mesh;
 
-use crate::{FaceTag, Piece, Plane};
+#[cfg(feature = "manifold")]
+use crate::FaceTag;
+use crate::{Piece, Plane};
 
 /// Shape of a region in plane coordinates (see [`CutRegion`]).
 #[derive(Debug, Clone, Copy, PartialEq)]

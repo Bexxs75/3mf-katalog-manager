@@ -2349,7 +2349,7 @@ dependencies = [
 
 [[package]]
 name = "image-pack"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "base64 0.22.1",
  "minisign-verify",
@@ -2609,7 +2609,7 @@ dependencies = [
 
 [[package]]
 name = "katalog-core"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "base64 0.22.1",
  "bzip2",
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "katalog-server"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "argon2",
  "axum",
@@ -2865,7 +2865,7 @@ dependencies = [
 
 [[package]]
 name = "mf-katalog-manager"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "mf-splitter-mcp"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4784,7 +4784,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-3mf"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "flate2",
  "proptest",
@@ -4794,7 +4794,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-adapters"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "splitter-connectors",
  "splitter-kernel",
@@ -4805,7 +4805,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-assemble"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "proptest",
  "serde",
@@ -4817,7 +4817,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-bridge"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "getrandom 0.4.3",
  "libc",
@@ -4830,7 +4830,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-colorsplit"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "earcut",
  "proptest",
@@ -4842,7 +4842,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-connectors"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "proptest",
  "splitter-mesh",
@@ -4851,7 +4851,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-engine"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4873,7 +4873,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-fit"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "proptest",
  "serde",
@@ -4885,7 +4885,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-kernel"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "manifold-csg",
  "proptest",
@@ -4897,7 +4897,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-layout"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "proptest",
  "rayon",
@@ -4907,7 +4907,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-mesh"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "proptest",
  "splitter-testkit",
@@ -4915,7 +4915,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-paint"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "splitter-mesh",
  "zip 9.0.5",
@@ -4923,7 +4923,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-paintops"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "proptest",
  "splitter-mesh",
@@ -4932,7 +4932,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-plan"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4942,7 +4942,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-protocol"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4950,7 +4950,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-repair"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "proptest",
  "quick-xml 0.37.5",
@@ -4963,7 +4963,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-session"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "getrandom 0.4.3",
  "libc",
@@ -4975,7 +4975,7 @@ dependencies = [
 
 [[package]]
 name = "splitter-testkit"
-version = "0.21.0"
+version = "0.21.0-1"
 dependencies = [
  "proptest",
  "splitter-mesh",

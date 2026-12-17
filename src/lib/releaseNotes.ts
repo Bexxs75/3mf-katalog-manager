@@ -6,7 +6,7 @@ export interface ReleaseGroups { new: string[]; improved: string[]; fixed: strin
 export interface ReleaseNote { date: string; notes: Partial<Record<Language, ReleaseGroups>> & { en: ReleaseGroups } }
 export const releaseNotes: Record<string, ReleaseNote> = {
   "0.21.0": {
-    "date": "2026-12-08",
+    "date": "2026-12-17",
     "notes": {
       "en": {
         "new": [
