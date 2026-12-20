@@ -3344,6 +3344,7 @@ export const en: Translations = {
   splitFailedTitle: "The model could not be split",
   splitResultTitle: { one: "Done: {count} part", other: "Done: {count} parts" },
   splitResultHint: "Unticked parts are neither saved nor exported.",
+  splitResultChosen: "{0} of {1} parts chosen for saving.",
   splitResultNotExact: "Preview only: this geometry module does not cut exactly and does not close the cut faces. The parts are not printable.",
   splitPartName: "Part {0} ({1})",
   splitPartVolume: "{0} cm³",

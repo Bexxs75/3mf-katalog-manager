@@ -203,3 +203,15 @@ it('leaves the slicer section out when the caller cannot open slicers', () => {
   expect(screen.queryByRole('listbox')).toBeNull();
   expect(screen.queryByText(de.splitOpenNeedsSave)).toBeNull();
 });
+
+it('says how many of the parts will be saved, so "Fertig: 8 Teile" and 4 saved files do not contradict', () => {
+  const files = ['a', 'b', 'c', 'd'].map(n => `${n}.3mf`);
+  show(<SplitResultPanel headingRef={createRef()} result={{ sessionId: 's', files, connectorParts: [] }} chosen={new Set([0, 1])} onChosen={vi.fn()} saving={null} saved={null} error={null} />);
+  expect(screen.getByText(de.splitResultChosen.replace('{0}', '2').replace('{1}', '4'))).toBeInTheDocument();
+});
+
+it('shows no chosen-count line while every part is chosen, and no engine file name as tooltip', () => {
+  show(<SplitResultPanel headingRef={createRef()} result={{ sessionId: 's', files: ['part-01.3mf', 'part-02.3mf'], connectorParts: [] }} chosen={new Set([0, 1])} onChosen={vi.fn()} saving={null} saved={null} error={null} />);
+  expect(screen.queryByText(/von 2 Teilen/)).toBeNull();
+  expect(document.querySelector('[title*="part-0"]')).toBeNull();
+});

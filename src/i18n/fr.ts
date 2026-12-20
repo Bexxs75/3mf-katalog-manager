@@ -3344,6 +3344,7 @@ export const fr: Translations = {
   splitFailedTitle: "Le modèle n’a pas pu être divisé",
   splitResultTitle: { one: "Terminé : {count} pièce", other: "Terminé : {count} pièces" },
   splitResultHint: "Les pièces décochées ne sont ni enregistrées ni exportées.",
+  splitResultChosen: "{0} pièces sur {1} choisies pour l’enregistrement.",
   splitResultNotExact: "Aperçu seulement : ce module géométrique ne coupe pas exactement et ne ferme pas les faces de coupe. Les pièces ne sont pas imprimables.",
   splitPartName: "Pièce {0} ({1})",
   splitPartVolume: "{0} cm³",

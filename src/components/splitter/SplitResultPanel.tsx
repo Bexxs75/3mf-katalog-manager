@@ -41,6 +41,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
   const num = useNumberFormat();
   const id = useId();
   const fileOutput = 'files' in result;
+  const total = fileOutput ? result.files.length : result.parts.length;
   const toggle = (index: number, on: boolean) => {
     const next = new Set(chosen);
     if (on) next.add(index); else next.delete(index);
@@ -49,7 +50,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-3">
       <h3 ref={headingRef} id={`${id}-title`} tabIndex={-1} className="m-0 text-body font-semibold">
-        {count(t('splitResultTitle'), fileOutput ? result.files.length : result.parts.length)}
+        {count(t('splitResultTitle'), total)}
       </h3>
       {fileOutput && result.ribs && <p role="note" className="text-small">{t('splitRibsResult').replace('{placed}', num(result.ribs.placed)).replace('{without}', num(result.ribs.islandsWithout))}</p>}
       {fileOutput && result.connections && <div role="note" className="text-small">
@@ -104,6 +105,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
         })}</ul>
       </div>}
       {!fileOutput && !result.exact && <p role="note" className="m-0 px-3 py-2 rounded-[3px] border border-[var(--crit)] text-small">{t('splitResultNotExact')}</p>}
+      {chosen.size < total && <p role="status" className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultChosen').replace('{0}', num(chosen.size)).replace('{1}', num(total))}</p>}
       <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultHint')} {t(fileOutput && result.labels ? 'splitResultNamesColorHint' : 'splitResultNamesHint')}</p>
       <ul className="m-0 p-0 list-none space-y-1">
         {fileOutput ? result.files.map((file, index) => { const look = result.partColors?.[file]; const detail = result.partDetails?.[file]; const label = result.labels?.[file];
@@ -113,7 +115,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
           <label className="flex items-start gap-2 px-2 py-1.5 rounded-[3px] border border-[var(--line)] text-small">
             <input type="checkbox" className="mt-0.5" checked={chosen.has(index)} onChange={e => toggle(index, e.target.checked)} />
             <span aria-hidden="true" className="w-3 h-3 mt-1 shrink-0 border border-[var(--line-strong)]" style={{ background: look?.color || FILAMENT_PALETTE[(index * 5 + 4) % FILAMENT_PALETTE.length] }} />
-            <span className="min-w-0 flex-1 break-words" title={file}><span className="font-semibold">{label ?? t('splitSimplePart').replace('{0}', String(index + 1))}</span>{label ? `${detail?.role === 'base' ? ` · ${t('splitPartBase')}` : ''}${look?.name ? ` · ${look.name}` : ''}` : look && ` · ${t('splitFilament').replace('{0}', String(look.filament))}${look.name ? ` · ${look.name}` : ''}`}
+            <span className="min-w-0 flex-1 break-words"><span className="font-semibold">{label ?? t('splitSimplePart').replace('{0}', String(index + 1))}</span>{label ? `${detail?.role === 'base' ? ` · ${t('splitPartBase')}` : ''}${look?.name ? ` · ${look.name}` : ''}` : look && ` · ${t('splitFilament').replace('{0}', String(look.filament))}${look.name ? ` · ${look.name}` : ''}`}
               {detail && <span className="block text-caption tabular-nums text-[var(--ink-2)]">
                 {t('splitPartWeight').replace('{0}', num(detail.volumeMm3 / 1000 * PART_DENSITY, detail.volumeMm3 < 8000 ? 2 : 1))} · {t('splitPartSolids').replace('{0}', String(detail.solids))}
                 {detail.minThicknessMm != null && <> · <span className={thin ? 'font-semibold text-[var(--crit)]' : undefined}>{t('splitPartThinnest').replace('{0}', num(detail.minThicknessMm, 1))}{thin && ` (${t('splitPartThinWarn').replace('{0}', num(result.minWallMm!, 1))})`}</span></>}

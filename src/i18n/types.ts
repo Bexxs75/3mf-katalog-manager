@@ -3386,6 +3386,7 @@ export interface Translations {
   splitFailedTitle: string;
   splitResultTitle: PluralForms;
   splitResultHint: string;
+  splitResultChosen: string;
   splitResultNotExact: string;
   splitPartName: string;
   splitPartVolume: string;

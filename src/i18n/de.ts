@@ -3344,6 +3344,7 @@ export const de: Translations = {
   splitFailedTitle: "Das Modell konnte nicht geteilt werden",
   splitResultTitle: { one: "Fertig: {count} Teil", other: "Fertig: {count} Teile" },
   splitResultHint: "Abgewählte Teile werden nicht gespeichert und nicht exportiert.",
+  splitResultChosen: "{0} von {1} Teilen zum Speichern gewählt.",
   splitResultNotExact: "Nur Vorschau: Dieses Geometrie-Modul schneidet nicht exakt und schließt die Schnittflächen nicht. Die Teile sind nicht druckbar.",
   splitPartName: "Teil {0} ({1})",
   splitPartVolume: "{0} cm³",

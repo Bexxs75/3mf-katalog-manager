@@ -3344,6 +3344,7 @@ export const es: Translations = {
   splitFailedTitle: "No se pudo dividir el modelo",
   splitResultTitle: { one: "Listo: {count} parte", other: "Listo: {count} partes" },
   splitResultHint: "Las partes desmarcadas no se guardan ni se exportan.",
+  splitResultChosen: "{0} de {1} piezas elegidas para guardar.",
   splitResultNotExact: "Solo vista previa: este módulo geométrico no corta con exactitud ni cierra las caras de corte. Las partes no son imprimibles.",
   splitPartName: "Parte {0} ({1})",
   splitPartVolume: "{0} cm³",
