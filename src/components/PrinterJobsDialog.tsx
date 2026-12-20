@@ -284,7 +284,7 @@ export function PrinterJobsDialog({ open, jobs, stockError, spools: allSpools, m
                             {line.grams !== null ? formatStockG(line.grams, language) : '–'}
                             {!slot && <small className="block text-caption font-normal text-[var(--ink-3)]">{formatLengthMm(job.usedMm, language)}</small>}
                           </div>
-                          <div className="flex flex-col gap-1">
+                          <div className="flex flex-col gap-1 min-w-0">
                             {slot?.grams !== 0 && <SpoolPicker spools={spools} value={line.spoolId} onChange={(id) => setSpool(job, index, id)} label={[slotName, t('printerJobsColSpool')].filter(Boolean).join(' · ')} placeholder={t('printerJobChooseSpool')} />}
                             {spool && line.deductions && line.deductions.length > 1 && (
                               <span className="text-small">

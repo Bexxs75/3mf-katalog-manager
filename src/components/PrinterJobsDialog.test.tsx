@@ -63,6 +63,13 @@ function deferred<T>() {
 }
 
 describe('PrinterJobsDialog', () => {
+  it('lets the spool column shrink so the picker cannot overlap the model box (#187)', async () => {
+    await renderDialog(link([job({})]));
+    // jsdom has no layout: the cause (grid item min-content > track) is guarded by min-w-0 on the column that holds the picker.
+    const column = screen.getByRole('button', { name: /Spule/ }).closest('div.flex-col');
+    expect(column).toHaveClass('min-w-0');
+  });
+
   it('excludes a suggested zero slot when all consuming slots are skipped', async () => {
     const slots = [0, 3].map((grams) => ({
       grams, suggestedSpoolId: '100', material: 'PLA', color: null, materialMismatch: false,
