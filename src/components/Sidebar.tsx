@@ -291,11 +291,12 @@ export function Sidebar({
             <Icon name="folder" size={16} />
             {t('foldersHeading')}
           </span>
-          <span className="grid place-items-center text-[var(--ink-3)] cursor-default">
+          {/* Only the info symbol shows this tip; over the toggle button next to it the button's own title would otherwise appear on top of it. */}
+          <span className="group/info grid place-items-center text-[var(--ink-3)] cursor-default">
             <Icon name="info" size={16} />
-          </span>
-          <span className="pointer-events-none absolute top-[20px] right-0 z-20 w-[200px] rounded-[8px] bg-[var(--ink)] px-2.5 py-2 text-caption font-sans font-medium leading-[1.4] text-[var(--bg)] opacity-0 -translate-y-0.5 transition-opacity transition-transform group-hover:opacity-100 group-hover:translate-y-0">
-            {t('foldersInfoTooltip')}
+            <span className="pointer-events-none absolute top-[20px] right-0 z-20 w-[200px] rounded-[8px] bg-[var(--ink)] px-2.5 py-2 text-caption font-sans font-medium leading-[1.4] text-[var(--bg)] opacity-0 -translate-y-0.5 transition-opacity transition-transform group-hover/info:opacity-100 group-hover/info:translate-y-0">
+              {t('foldersInfoTooltip')}
+            </span>
           </span>
           <button type="button" aria-label={toggleLabel} title={toggleLabel} onClick={onToggleAllFolders}
             className="ml-auto shrink-0 w-[22px] h-[22px] grid place-items-center rounded-[3px] text-[var(--ink-3)] hover:text-[var(--ink)] hover:bg-[var(--panel-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
