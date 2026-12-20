@@ -89,6 +89,18 @@ it('does not scroll the list when the pointer only hovers an option', () => {
 });
 
 describe('AutocompleteInput list pointer handling', () => {
+  it('can place the list in the layout instead of floating over the next field (#187)', () => {
+    render(<AutocompleteInput value="" onChange={vi.fn()} listInFlow options={['PLA', 'PETG']} />);
+    fireEvent.focus(screen.getByRole('textbox'));
+    expect(screen.getByRole('listbox')).not.toHaveClass('absolute');
+  });
+
+  it('floats the list by default', () => {
+    render(<AutocompleteInput value="" onChange={vi.fn()} options={['PLA', 'PETG']} />);
+    fireEvent.focus(screen.getByRole('textbox'));
+    expect(screen.getByRole('listbox')).toHaveClass('absolute');
+  });
+
   it('keeps focus in the input when the list itself is pressed, e.g. on its scrollbar', () => {
     render(<AutocompleteInput value="" onChange={vi.fn()} onSubmit={vi.fn()} options={['Tag 1', 'Tag 2']} />);
     const input = screen.getByRole('combobox');

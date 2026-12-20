@@ -126,6 +126,15 @@ describe('FilamentSpoolForm', () => {
     }));
   });
 
+  it('shows the material and manufacturer suggestions in the layout, not over the next field (#187)', () => {
+    renderForm(null);
+    for (const placeholder of ['Material', 'Hersteller']) {
+      fireEvent.focus(screen.getByPlaceholderText(placeholder));
+      expect(screen.getAllByRole('listbox').every((list) => !list.classList.contains('absolute'))).toBe(true);
+      fireEvent.blur(screen.getByPlaceholderText(placeholder));
+    }
+  });
+
   it('suggests resin materials in the resin view and filament materials otherwise', () => {
     renderForm(null, 'resin');
     fireEvent.focus(screen.getByPlaceholderText('Material'));

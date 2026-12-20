@@ -550,6 +550,7 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
                 <label className="block text-caption font-semibold text-[var(--ink-2)] mb-1">{t('filamentMaterialLabel')}</label>
                 <AutocompleteInput
                   maxSuggestions={Infinity}
+                  listInFlow
                   value={form.material}
                   onChange={(v) => setForm((f) => ({ ...f, material: v }))}
                   options={resin ? RESIN_MATERIALS : FILAMENT_MATERIALS}
@@ -561,6 +562,7 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
                 <label className="block text-caption font-semibold text-[var(--ink-2)] mb-1">{t('filamentManufacturerLabel')}</label>
                 <AutocompleteInput
                   maxSuggestions={Infinity}
+                  listInFlow
                   value={form.manufacturer}
                   onChange={(v) => setForm((f) => ({ ...f, manufacturer: v }))}
                   options={manufacturerSuggestions(form.kind, knownManufacturers)}

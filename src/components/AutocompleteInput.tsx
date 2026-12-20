@@ -17,6 +17,8 @@ interface Props {
   'aria-label'?: string;
   listAriaLabel?: string;
   formatOption?: (value: string) => string;
+  /** List takes its own space below the field instead of floating over it, so it cannot cover the next form field and swallow a click meant for it. */
+  listInFlow?: boolean;
 }
 
 // Custom autocomplete instead of <datalist>: its suggestion list is rendered
@@ -24,7 +26,7 @@ interface Props {
 export function AutocompleteInput({
   value, onChange, options, placeholder, className, inputClassName, inputStyle,
   onSubmit, onEscape, maxLength, autoFocus, maxSuggestions = 8, maxSuggestionsWhenEmpty = maxSuggestions,
-  'aria-label': ariaLabel, listAriaLabel, formatOption,
+  'aria-label': ariaLabel, listAriaLabel, formatOption, listInFlow,
 }: Props) {
   const initialHighlight = onSubmit ? -1 : 0;
   const [open, setOpen] = useState(false);
@@ -146,7 +148,7 @@ export function AutocompleteInput({
       {open && filtered.length > 0 && (
         // A press on the list's scrollbar or padding must not move focus away from the input:
         // the blur would close the list before it can be scrolled (engines that blur on scrollbar presses).
-        <div id={listId} role="listbox" aria-label={listAriaLabel} onMouseDown={(e) => e.preventDefault()} className="absolute z-40 top-full left-0 right-0 mt-1 max-h-[220px] overflow-y-auto overflow-x-hidden bg-[var(--panel)] border border-[var(--line)] rounded-[3px] shadow-[var(--shadow)]">
+        <div id={listId} role="listbox" aria-label={listAriaLabel} onMouseDown={(e) => e.preventDefault()} className={`${listInFlow ? '' : 'absolute z-40 top-full left-0 right-0'} mt-1 max-h-[220px] overflow-y-auto overflow-x-hidden bg-[var(--panel)] border border-[var(--line)] rounded-[3px] shadow-[var(--shadow)]`}>
           {filtered.map((option, i) => (
             <div
               key={option}
