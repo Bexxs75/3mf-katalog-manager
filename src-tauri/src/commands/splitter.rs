@@ -1697,7 +1697,12 @@ pub(crate) fn place_in_catalog_folder(
     else {
         return Ok(None);
     };
-    let id = katalog_core::disk_apply::ensure_folder_chain(conn, &root, dir)?;
+    // The same rows the import writes; `disk_apply` is Linux-only, the db calls are not.
+    let root_is_new = !db::folder_path_exists(conn, &root).map_err(|e| e.to_string())?;
+    let id = db::ensure_folder_path(conn, &root, dir).map_err(|e| e.to_string())?;
+    if root_is_new {
+        db::attach_folder_to_parent_by_path(conn, &root).map_err(|e| e.to_string())?;
+    }
     for file in file_ids {
         conn.execute(
             "UPDATE files SET folder_id = ?1 WHERE id = ?2 AND folder_id IS NULL",
