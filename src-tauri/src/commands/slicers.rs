@@ -192,8 +192,50 @@ fn resolve_registered_slicer_and_model(
         model_path: file.path,
     })
 }
+/// The `.app` bundle a macOS slicer executable lives in: `<path>/<Name>.app/Contents/MacOS/<bin>`.
+/// `None` for a bare binary or any other layout. Read by hand (not `Path`) so it behaves the same on every system.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macos_app_bundle(executable_path: &str) -> Option<&str> {
+    let (bundle, bin) = executable_path.split_once(".app/Contents/MacOS/")?;
+    if bin.is_empty() || bin.contains('/') || bundle.is_empty() || bundle.ends_with('/') {
+        return None;
+    }
+    Some(&executable_path[..bundle.len() + ".app".len()])
+}
+/// Arguments for `/usr/bin/open` that start the slicer through Launch Services, so macOS holds the slicer
+/// (not this app) responsible for the files and folders it touches (#180). `-n` is required: without it `open`
+/// drops `--args` when the slicer is already running. `files` are already checked (no leading '-').
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn macos_open_args(executable_path: &str, files: &[String]) -> Option<Vec<String>> {
+    let bundle = macos_app_bundle(executable_path)?;
+    let mut args = vec![
+        "-n".to_string(),
+        "-a".to_string(),
+        bundle.to_string(),
+        "--args".to_string(),
+    ];
+    args.extend(files.iter().cloned());
+    Some(args)
+}
 /// The real process start, deliberately not unit-tested. `args` are the model files, already checked.
 fn spawn_slicer(executable_path: &str, args: &[String]) -> CmdResult<()> {
+    #[cfg(target_os = "macos")]
+    if let Some(open_args) = macos_open_args(executable_path, args) {
+        let output = std::process::Command::new("/usr/bin/open")
+            .args(&open_args)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            let detail = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "could not start the slicer via open ({}): {}",
+                output.status,
+                detail.trim()
+            )
+            .into());
+        }
+        return Ok(());
+    }
     let mut cmd = std::process::Command::new(executable_path);
     cmd.args(args);
     super::external_env::sanitize_external_command(&mut cmd);
@@ -438,6 +480,48 @@ pub fn scan_installed_slicers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn macos_app_bundle_is_derived_from_the_executable_path() {
+        assert_eq!(
+            macos_app_bundle("/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer"),
+            Some("/Applications/OrcaSlicer.app")
+        );
+        assert_eq!(
+            macos_app_bundle("/Users/a b/Apps/Bambu Studio.app/Contents/MacOS/BambuStudio"),
+            Some("/Users/a b/Apps/Bambu Studio.app")
+        );
+        assert_eq!(macos_app_bundle("/usr/local/bin/prusa-slicer"), None);
+        assert_eq!(
+            macos_app_bundle("/Applications/X.app/Contents/MacOS/"),
+            None
+        );
+        assert_eq!(
+            macos_app_bundle("/Applications/X.app/Contents/MacOS/a/b"),
+            None
+        );
+        assert_eq!(macos_app_bundle("C:\\Slicer\\slicer.exe"), None);
+    }
+
+    #[test]
+    fn macos_open_args_use_new_instance_and_keep_file_order() {
+        let files = vec!["/m/a b.3mf".to_string(), "/m/c.stl".to_string()];
+        assert_eq!(
+            macos_open_args(
+                "/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer",
+                &files
+            ),
+            Some(vec![
+                "-n".into(),
+                "-a".into(),
+                "/Applications/OrcaSlicer.app".into(),
+                "--args".into(),
+                "/m/a b.3mf".into(),
+                "/m/c.stl".into(),
+            ])
+        );
+        assert_eq!(macos_open_args("/usr/bin/slicer", &files), None);
+    }
 
     #[test]
     fn validate_slicer_path_rejects_missing_file() {
