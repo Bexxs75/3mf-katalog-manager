@@ -51,6 +51,20 @@ describe('FilamentSpoolForm', () => {
     renderForm(null);
     expect(document.querySelector('.scrollbar-stable')).toHaveClass('overflow-y-scroll');
   });
+  it('opens at the top, not at the scroll position of the last session', () => {
+    localStorage.setItem('3mf-katalog-language', 'de');
+    const form = (open: boolean) => (
+      <LanguageProvider>
+        <FilamentSpoolForm open={open} editing={null} knownLocations={[]} onClose={vi.fn()} onSaved={vi.fn()} />
+      </LanguageProvider>
+    );
+    const view = render(form(true));
+    const scroller = document.querySelector('.scrollbar-stable') as HTMLElement;
+    scroller.scrollTop = 300;
+    view.rerender(form(false));
+    view.rerender(form(true));
+    expect((document.querySelector('.scrollbar-stable') as HTMLElement).scrollTop).toBe(0);
+  });
   it('edits the home location of a spool that sits in a slot', () => {
     renderForm(LOADED);
     expect(screen.getByText('Stammplatz')).toBeInTheDocument();

@@ -216,9 +216,12 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
   // the hint is closed - otherwise it would silently save without an image.
   const [imageError, setImageError] = useState<AppError | null>(null);
   const imageErrorRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
+      // The panel stays mounted: without this it opens at the scroll position of the last session.
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
       setForm(editing ? toForm(editing) : { ...EMPTY_FORM, kind: defaultKind });
       setWeightTouched({ original: false, remaining: false });
       setError(null);
@@ -458,7 +461,7 @@ export function FilamentSpoolForm({ open, editing, knownLocations, knownManufact
           </button>
         </div>
 
-        <div className="flex-1 scrollbar-stable overflow-y-scroll px-4 py-4 flex flex-col gap-5">
+        <div ref={scrollRef} className="flex-1 scrollbar-stable overflow-y-scroll px-4 py-4 flex flex-col gap-5">
           {partial && <p role="status">{partial}</p>}
           {groupSaveFailed && (
             <p role="alert" className="text-small text-[var(--accent)] break-words">
