@@ -3052,7 +3052,7 @@ export interface Translations {
   splitNoPaint: string;
   splitObject: string;
   splitFilament: string;
-  splitIslands: string;
+  splitIslands: PluralForms;
   splitIslandsSmall: string;
   splitColorUnknown: string;
   splitRatingGreen: string;

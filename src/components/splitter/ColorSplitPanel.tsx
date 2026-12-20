@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { formatLayerHeightMm, formatNozzleMm } from '../../i18n/format';
-import { useLanguage, useT } from '../../i18n/LanguageContext';
+import { useFormatCount, useLanguage, useT } from '../../i18n/LanguageContext';
 import type { AnalyzeColorsResult, ConnectorSourcePart, FileSplitResult, PartDetail, SplitOpArgs, SplitOpResponse, SplitOpResults } from '../../lib/api/splitter';
 import { colorNameKey } from '../../lib/colorNames';
 import type { GeometryColor } from '../../lib/parseModelGeometry';
@@ -117,6 +117,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
   onConnectors?: () => void;
 }) {
   const t = useT();
+  const count = useFormatCount();
   const num = useNumberFormat();
   const id = useId();
   const operation = useSplitOperation(fileId, onBusy);
@@ -248,7 +249,7 @@ export function ColorSplitPanel({ fileId, onResult, onBusy, palette, selection: 
               onMouseEnter={() => onHover?.(filament)} onMouseLeave={() => onHover?.(null)} onFocus={() => onHover?.(filament)} onBlur={() => onHover?.(null)}
               className={`w-full flex gap-2 items-center text-left p-1 rounded-[3px] border bg-transparent text-[var(--ink)] cursor-pointer hover:border-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${chosen ? 'border-[var(--accent)] bg-[var(--panel-2)]' : 'border-transparent'}`}>
               <span aria-hidden="true" className="w-5 h-5 shrink-0 rounded-sm border border-[var(--line-strong)]" style={{ backgroundColor: color?.color || 'var(--panel-2)' }} />
-              <span>{t('splitFilament').replace('{0}', String(filament))}{color ? (color.name ? ` · ${color.name}` : '') : ` · ${t('splitColorUnknown')}`}<span className="block text-caption tabular-nums">{num(areaMm2, 1)} mm² · {t('splitIslands').replace('{0}', String(islands))}{small(filament) > 0 && ` · ${t('splitIslandsSmall').replace('{0}', String(small(filament))).replace('{1}', num(smallLimit, 1))}`}</span></span>
+              <span>{t('splitFilament').replace('{0}', String(filament))}{color ? (color.name ? ` · ${color.name}` : '') : ` · ${t('splitColorUnknown')}`}<span className="block text-caption tabular-nums">{num(areaMm2, 1)} mm² · {count(t('splitIslands'), islands)}{small(filament) > 0 && ` · ${t('splitIslandsSmall').replace('{0}', String(small(filament))).replace('{1}', num(smallLimit, 1))}`}</span></span>
             </button>
           </li>;
         })}</ul>

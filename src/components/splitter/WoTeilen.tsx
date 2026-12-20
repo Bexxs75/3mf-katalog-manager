@@ -30,6 +30,8 @@ interface Props {
   /** The ticked planes, to draw them in the preview until they are taken over; null for none. */
   onPreview?: (planes: PlaneSpec[] | null) => void;
   onApply: (planes: PlaneSpec[]) => void;
+  /** Ids of the planes the plane tool holds now; once they differ from the taken-over ones (undo, edit), "taken over" no longer stands. */
+  currentPlaneIds?: string[];
 }
 
 const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]';
@@ -51,7 +53,7 @@ function Status({ ok, children }: { ok: boolean; children: React.ReactNode }) {
  * sizes alone) and says whether it fits the printer's bed. If not, it suggests planes per axis,
  * which the user ticks and takes over into the straight-cut tool; nothing is split before "Split".
  */
-export function WoTeilen({ fileId, printer, scope, disabled, onPreview, onApply }: Props) {
+export function WoTeilen({ fileId, printer, scope, disabled, onPreview, onApply, currentPlaneIds }: Props) {
   const t = useT();
   const count = useFormatCount();
   const id = useId();
@@ -86,7 +88,8 @@ export function WoTeilen({ fileId, printer, scope, disabled, onPreview, onApply 
   const ticked: AxisSuggestion[] = summary && !fits ? summary.axes.filter(a => !unticked.has(a.axis)) : [];
   const specs = useMemo(() => planeSpecs(ticked), [summary, unticked, fits]);
   const specKey = specs.map(s => s.id).join('|');
-  const applied = appliedKey !== null && appliedKey === specKey;
+  const stillInTool = currentPlaneIds === undefined || currentPlaneIds.join('|') === specKey;
+  const applied = appliedKey !== null && appliedKey === specKey && stillInTool;
   const tooMany = specs.length > MAX_SUGGESTED_PLANES;
 
   const previewRef = useRef(onPreview);

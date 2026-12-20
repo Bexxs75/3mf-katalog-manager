@@ -406,3 +406,12 @@ describe('expected part count for one part per colour island', () => {
     expect(screen.getByText(de.splitIslandPartCountMany)).toBeInTheDocument();
   });
 });
+
+it('counts colour areas in the singular and the plural', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ sessionId: null, files: [], result: { objects: [{ ...analyzed.objects[0], filaments: [
+    { filament: 1, islands: 1, areaMm2: 12 }, { filament: 2, islands: 4, areaMm2: 24 }] }] } });
+  show(<ColorSplitPanel {...props()} palette={[]} />);
+  await screen.findAllByText(/Filament 1/);
+  expect(document.body.textContent).toMatch(/12 mm² · 1 Farbfläche(?!n)/);
+  expect(document.body.textContent).toMatch(/24 mm² · 4 Farbflächen/);
+});

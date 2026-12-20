@@ -164,6 +164,19 @@ describe('WoTeilen', () => {
     expect(screen.getByRole('button', { name: de.splitWhereApply.replace('{0}', '0') })).toBeDisabled();
   });
 
+  it('drops "taken over" once the plane tool no longer holds those planes (undo)', async () => {
+    describe_.mockResolvedValue(tooBig);
+    const { again } = show();
+    await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: de.splitWhereApply.replace('{0}', '3') }));
+    again({ currentPlaneIds: ['where-x-200', 'where-x-400', 'where-z-150.6'] });
+    expect(screen.getByText(formatCount(de.splitWhereApplied, 3, 'de'))).toBeInTheDocument();
+    // The arrow top left took the planes back: the tool holds its own plane again.
+    again({ currentPlaneIds: ['plane-1'] });
+    expect(screen.queryByText(formatCount(de.splitWhereApplied, 3, 'de'))).toBeNull();
+    expect(screen.getByRole('button', { name: de.splitWhereApply.replace('{0}', '3') })).toBeEnabled();
+  });
+
   it('remembers a closed panel for all models and lets the user\'s choice win over the automatic one', async () => {
     describe_.mockResolvedValue(tooBig);
     const first = show();

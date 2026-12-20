@@ -676,7 +676,7 @@ export function SplitterWorkspace({ fileId, modelName, modelImage, onChangeModel
             disabled={running || !!saving || phase.kind === 'result'} />}
 
           {phase.kind !== 'result' && printers && canDescribe && <WoTeilen fileId={fileId} printer={whereTarget} scope={scope} disabled={running || !!saving || !settings}
-            onPreview={setWherePreview} onApply={takeOverPlanes} />}
+            onPreview={setWherePreview} onApply={takeOverPlanes} currentPlaneIds={settings?.planes.map(p => p.id)} />}
 
           <div hidden={phase.kind === 'result'}>
             <AiProposalsPanel fileId={fileId} disabled={running || !!saving} onBusy={setOperationBusy} onRun={onAiRun} onResult={acceptResult} onPlanes={setAiPlanes} />
