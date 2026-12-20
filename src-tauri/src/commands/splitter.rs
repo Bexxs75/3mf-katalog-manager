@@ -1639,6 +1639,14 @@ pub async fn splitter_save_to_catalog(
     )
     .await?;
     let file_ids: Vec<String> = imported.imported.iter().map(|m| m.id.clone()).collect();
+    // A drop without target folder leaves the files without a folder row: file them into the
+    // catalog folder of the save target, like the disk scan does.
+    if !file_ids.is_empty() {
+        let conn = lock_db(&state)?;
+        if let Err(e) = place_in_catalog_folder(&conn, &folder, &file_ids) {
+            log::warn!(target: "splitter", "Teile ohne Katalogordner geblieben: {e}");
+        }
+    }
     let (bundle_id, bundle_error) = if link_original.unwrap_or(true) && !file_ids.is_empty() {
         let conn = lock_db(&state)?;
         let bundle = bundle_name_for(bundle_name.as_deref(), &display);
@@ -1663,6 +1671,41 @@ pub async fn splitter_save_to_catalog(
         bundle_error,
         imported: Some(imported),
     })
+}
+
+/// Gives freshly imported parts the catalog folder of `folder` (the save target): the nearest
+/// cataloged folder at or above it, with the missing levels below created like the disk scan
+/// does (`ensure_folder_chain`). A target outside every catalog folder leaves the parts as
+/// they are. Returns the folder id used.
+pub(crate) fn place_in_catalog_folder(
+    conn: &Connection,
+    folder: &Path,
+    file_ids: &[String],
+) -> Result<Option<i64>, String> {
+    let canonical = folder.canonicalize().ok();
+    let known = db::list_folders(conn).map_err(|e| e.to_string())?;
+    let nearest = |dir: &Path| {
+        known
+            .iter()
+            .filter(|f| dir.starts_with(Path::new(&f.path)))
+            .max_by_key(|f| f.path.len())
+    };
+    let Some((root, dir)) = [Some(folder), canonical.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|d| nearest(d).map(|f| (PathBuf::from(&f.path), d)))
+    else {
+        return Ok(None);
+    };
+    let id = katalog_core::disk_apply::ensure_folder_chain(conn, &root, dir)?;
+    for file in file_ids {
+        conn.execute(
+            "UPDATE files SET folder_id = ?1 WHERE id = ?2 AND folder_id IS NULL",
+            rusqlite::params![id, file],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(Some(id))
 }
 
 /// Name of a new parts bundle: the one the user typed (at most 120 characters, as the

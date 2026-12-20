@@ -1712,3 +1712,74 @@ fn parts_without_an_object_id_name_all_objects_of_their_file() {
         [Some("Quader_Teil01".to_string()), Some("Quader_Teil02".to_string())]
     );
 }
+
+fn folder_of(conn: &Connection, file: i64) -> Option<i64> {
+    conn.query_row("SELECT folder_id FROM files WHERE id = ?1", [file], |r| {
+        r.get(0)
+    })
+    .unwrap()
+}
+
+#[test]
+fn saved_parts_get_the_catalog_folder_of_the_save_target() {
+    // Issue 190: the import of the written parts is a drop without target folder, which
+    // leaves folder_id empty ("Ohne Ordner" in the list, wrong folder counts).
+    assert!(!super::super::import_jobs::places_into_target(
+        ImportSource::Dropped,
+        None
+    ));
+    let conn = db::connect_in_memory().unwrap();
+    let root = Path::new("/tmp/kat190");
+    let vases = root.join("Vasen");
+    let vases_id = db::ensure_folder_path(&conn, root, &vases).unwrap();
+    let original =
+        db::test_insert_minimal_file(&conn, "/tmp/kat190/Vasen/vase.3mf", Some(vases_id)).unwrap();
+    let new_part = |n: &str| {
+        db::test_insert_minimal_file(&conn, &format!("/tmp/kat190/Vasen/{n}"), None).unwrap()
+    };
+    let (a, b) = (new_part("vase_Teil01.3mf"), new_part("vase_Teil02.3mf"));
+    let ids = [a.to_string(), b.to_string()];
+    assert_eq!(folder_of(&conn, a), None);
+    // Saved next to the original, into the folder that is already cataloged.
+    assert_eq!(
+        place_in_catalog_folder(&conn, &vases, &ids).unwrap(),
+        Some(vases_id)
+    );
+    assert_eq!((folder_of(&conn, a), folder_of(&conn, b)), (Some(vases_id), Some(vases_id)));
+    // The bundle link is unaffected and original and parts share the folder.
+    let bundle = link_parts(&conn, original, "vase", &ids).unwrap();
+    let members = katalog_core::read::list_bundles(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|x| x.id == bundle)
+        .unwrap()
+        .members
+        .len();
+    assert_eq!(members, 3);
+    assert_eq!(folder_of(&conn, original), Some(vases_id));
+
+    // Into a new sub folder of a cataloged folder: the chain is created like the disk scan does.
+    let c = new_part("neu_Teil01.3mf");
+    let deeper = vases.join("Neu").join("Teile");
+    let deep_id = place_in_catalog_folder(&conn, &deeper, &[c.to_string()])
+        .unwrap()
+        .expect("inside the catalog");
+    assert_eq!(folder_of(&conn, c), Some(deep_id));
+    assert_ne!(deep_id, vases_id);
+    let parent: Option<i64> = conn
+        .query_row(
+            "SELECT p.path FROM folders f JOIN folders p ON p.id = f.parent_id WHERE f.id = ?1",
+            [deep_id],
+            |r| Ok(Some(r.get::<_, String>(0)?).map(|_| deep_id)),
+        )
+        .unwrap();
+    assert!(parent.is_some());
+
+    // Outside every catalog folder: nothing changes, as before.
+    let d = db::test_insert_minimal_file(&conn, "/tmp/elsewhere190/x.3mf", None).unwrap();
+    assert_eq!(
+        place_in_catalog_folder(&conn, Path::new("/tmp/elsewhere190"), &[d.to_string()]).unwrap(),
+        None
+    );
+    assert_eq!(folder_of(&conn, d), None);
+}

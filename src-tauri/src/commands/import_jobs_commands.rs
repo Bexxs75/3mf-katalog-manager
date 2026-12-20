@@ -56,7 +56,7 @@ pub(crate) fn submit_models(
 /// Whether the import resolves a target folder and moves the models into it. Files and
 /// folder contents always do. A drop only does when the caller named a folder; without
 /// one it is catalogued in place, as before.
-fn places_into_target(source: ImportSource, target: Option<&str>) -> bool {
+pub(crate) fn places_into_target(source: ImportSource, target: Option<&str>) -> bool {
     matches!(source, ImportSource::Files | ImportSource::FolderContents)
         || (source == ImportSource::Dropped && target.is_some())
 }
