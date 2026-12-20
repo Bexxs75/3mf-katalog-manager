@@ -199,7 +199,7 @@ export function PrinterColumn({
   };
 
   return (
-    <aside className="w-full lg:w-[260px] flex-none flex flex-col gap-3" aria-label={t('printersColumnTitle')}>
+    <aside className="w-full lg:w-[260px] flex-none flex flex-col gap-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto" aria-label={t('printersColumnTitle')}>
       <div className="flex items-center justify-between">
         <span className="text-compact-meta ui-label text-[var(--ink-3)]">{t('printersColumnTitle')}</span>
       </div>
