@@ -19,6 +19,7 @@ export function useModelWindow({ ids, containerRef, minWidth, gap, fallbackHeigh
   const [measured, setMeasured] = useState(false);
   const registry = useContext(ModelLayoutContext);
   const token = useRef({});
+  const basisRef = useRef('');
   useLayoutEffect(() => {
     if (!containerRef) discoveredContainer.current = rootRef.current?.closest<HTMLDivElement>('[data-catalog-scroller]') ?? null;
   });
@@ -30,7 +31,12 @@ export function useModelWindow({ ids, containerRef, minWidth, gap, fallbackHeigh
     const root = rootRef.current;
     if (!root) return;
     const container = scroller.current;
-    const card = root.querySelector<HTMLElement>('[data-model-id]');
+    const cards = Array.from(root.querySelectorAll<HTMLElement>('[data-model-id]'));
+    const card = cards[0];
+    const basis = `${minWidth}|${gap}|${fallbackHeight}`;
+    // Density changes may shrink the row height again; scrolling must not.
+    let reshape = basisRef.current !== basis;
+    basisRef.current = basis;
     const measure = () => {
       const rect = root.getBoundingClientRect();
       const width = rect.width;
@@ -39,9 +45,13 @@ export function useModelWindow({ ids, containerRef, minWidth, gap, fallbackHeigh
       const columns = minWidth ? Math.max(1, Math.floor((width + gap) / (minWidth + gap))) : 1;
       setMeasured(true);
       const offsetTop = container ? rect.top - container.getBoundingClientRect().top - container.clientTop + container.scrollTop : 0;
-      const measuredHeight = card?.getBoundingClientRect().height ?? 0;
+      const measuredHeight = Math.max(0, ...cards.map(item => item.getBoundingClientRect().height));
+      const shrinkable = reshape;
+      reshape = false;
       setGeometry(previous => {
-        const rowHeight = measuredHeight > 0 ? measuredHeight + gap : previous.rowHeight;
+        const next = measuredHeight > 0 ? measuredHeight + gap : previous.rowHeight;
+        // Rows differ in height; the tallest seen keeps the window from flipping between sizes.
+        const rowHeight = previous.columns === columns && !shrinkable ? Math.max(previous.rowHeight, next) : next;
         return previous.columns === columns && previous.rowHeight === rowHeight && previous.offsetTop === offsetTop
         ? previous : { columns, rowHeight, offsetTop };
       });
