@@ -128,6 +128,7 @@ Ab v0.16.0 gibt es einen Download pro System: Windows `.msi`, macOS `.dmg` (Inte
 | Anycubic Kobra 3 V2 | Klipper mit Rinkhals | Druckliste und Verbrauch lesbar; Material (PETG) und Gewicht kommen aus den Slicer-Daten; der Drucker meldet ein ACE-Modul, geprüft wurde nur ein Druck mit einem Farbeintrag | ☑️ Testbericht geprüft |
 | Prusa MK3S+ | OctoPrint 2.0.2 (Firmware 3.14.1) | Antworten von OctoPrint liegen vor (Zustand, Auftrag, Dateiliste mit Filamentlänge und Zählern). Die App kann OctoPrint noch nicht, die Anbindung ist geplant | ☑️ Testbericht geprüft |
 | Flashforge Adventurer 5M Pro | Klipper (Forge-X-Mod, Moonraker-API 1.4, Version als „?“ gemeldet) | Druckliste und Verbrauch ohne Anmeldung lesbar; der abgebrochene Druck zählt als Teildruck. Mit der App selbst nicht probiert | ☑️ Testbericht geprüft |
+| Prusa MK4S | PrusaLink 2.0.0 (Firmware 9.2.0) | PrusaLink-Antworten liegen vor (Zustand, Fortschritt, Restzeit, Dateiname). Sie enthalten weder Filamentlänge noch Gewicht, und der Auftrag ist nach dem Druck weg. Die App kann noch nicht mit PrusaLink sprechen, die Anbindung ist geplant | ☑️ Testbericht geprüft |
 
 *Im Alltag bestätigt*: mit der App am eigenen Drucker ausprobiert. *Im Dauereinsatz bestätigt*: von Nutzern über längere Zeit im Alltag eingesetzt und zurückgemeldet. *Testbericht geprüft*: die Daten aus dem anonymen [Testformular](https://3mfkatalog.de/druckertest.html) passen, ein Praxistest fehlt noch. Dein Drucker fehlt? Mit deinem Test kommt er dazu.
 

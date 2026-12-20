@@ -1,0 +1,19 @@
+{
+  "id": 444,
+  "state": "PRINTING",
+  "progress": 82,
+  "time_remaining": 720,
+  "time_printing": 3804,
+  "file": {
+    "refs": {
+      "icon": "/thumb/s/usb/Datei 2.BGC",
+      "thumbnail": "/thumb/l/usb/Datei 2.BGC",
+      "download": "/usb/Datei 2.BGC"
+    },
+    "name": "Datei 2.BGC",
+    "display_name": "Datei 1.bgcode",
+    "path": "/usb",
+    "size": 0,
+    "m_timestamp": 1797767229
+  }
+}

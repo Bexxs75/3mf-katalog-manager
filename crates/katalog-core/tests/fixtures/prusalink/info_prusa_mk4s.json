@@ -1,0 +1,7 @@
+{
+  "nozzle_diameter": 0.4,
+  "mmu": false,
+  "serial": "[entfernt]",
+  "hostname": "prusa-mk4",
+  "min_extrusion_temp": 170
+}
