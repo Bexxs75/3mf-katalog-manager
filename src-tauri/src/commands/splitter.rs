@@ -1641,10 +1641,15 @@ pub async fn splitter_save_to_catalog(
     let file_ids: Vec<String> = imported.imported.iter().map(|m| m.id.clone()).collect();
     // A drop without target folder leaves the files without a folder row: file them into the
     // catalog folder of the save target, like the disk scan does.
+    let mut imported = imported;
     if !file_ids.is_empty() {
         let conn = lock_db(&state)?;
         if let Err(e) = place_in_catalog_folder(&conn, &folder, &file_ids) {
             log::warn!(target: "splitter", "Teile ohne Katalogordner geblieben: {e}");
+        }
+        // The window merges these models into its list as they are.
+        if let Err(e) = sync_imported_folders(&conn, &mut imported.imported) {
+            log::warn!(target: "splitter", "Ordner der Teile nicht aktualisiert: {e}");
         }
     }
     let (bundle_id, bundle_error) = if link_original.unwrap_or(true) && !file_ids.is_empty() {
@@ -1671,6 +1676,23 @@ pub async fn splitter_save_to_catalog(
         bundle_error,
         imported: Some(imported),
     })
+}
+
+/// The import answered before the parts got their folder, so its models still say "no folder".
+/// The window puts them into its list unchanged (and keeps them there until a restart): read
+/// the folder the database now has back into them.
+pub(crate) fn sync_imported_folders(
+    conn: &Connection,
+    models: &mut [katalog_core::read::ModelFileDto],
+) -> Result<(), String> {
+    let ids = models.iter().map(|m| m.id.clone()).collect();
+    let current = katalog_core::read::list_files_by_ids(conn, ids).map_err(|e| e.to_string())?;
+    for model in models {
+        if let Some(now) = current.iter().find(|c| c.id == model.id) {
+            model.folder_id.clone_from(&now.folder_id);
+        }
+    }
+    Ok(())
 }
 
 /// Gives freshly imported parts the catalog folder of `folder` (the save target): the nearest

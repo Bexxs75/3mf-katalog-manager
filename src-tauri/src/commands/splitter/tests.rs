@@ -1783,3 +1783,27 @@ fn saved_parts_get_the_catalog_folder_of_the_save_target() {
     );
     assert_eq!(folder_of(&conn, d), None);
 }
+
+#[test]
+fn imported_models_of_a_catalog_save_carry_their_folder() {
+    // Issue 190: the window merges the answer's models into its list unchanged; their folder
+    // must be the one the database has after the placement, not the empty one of the import.
+    let conn = db::connect_in_memory().unwrap();
+    let root = Path::new("/tmp/kat190b");
+    let vases = root.join("Vasen");
+    let vases_id = db::ensure_folder_path(&conn, root, &vases).unwrap();
+    let ids: Vec<i64> = ["a", "b", "c"]
+        .iter()
+        .map(|n| {
+            db::test_insert_minimal_file(&conn, &format!("/tmp/kat190b/Vasen/{n}.3mf"), None)
+                .unwrap()
+        })
+        .collect();
+    let strings: Vec<String> = ids.iter().map(|i| i.to_string()).collect();
+    let mut models = katalog_core::read::list_files_by_ids(&conn, strings.clone()).unwrap();
+    assert!(models.iter().all(|m| m.folder_id.is_empty()));
+    place_in_catalog_folder(&conn, &vases, &strings).unwrap();
+    sync_imported_folders(&conn, &mut models).unwrap();
+    assert_eq!(models.len(), 3);
+    assert!(models.iter().all(|m| m.folder_id == vases_id.to_string()));
+}
