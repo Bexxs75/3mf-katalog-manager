@@ -1123,7 +1123,7 @@ export default function App() {
             <SplitterView models={store.models} initialModel={splitterPreselect} aiMarker={splitterAi} leaveGuardRef={splitterLeaveGuard}
               onOpenInSlicer={slicerLauncher.openManyInSlicer}
               onShowInCatalog={fileIds => { const id = fileIds[0] ?? null; changeMainView('catalog'); store.setSelectedId(id); setDetailModelId(previous => (previous && id ? id : null)); }}
-              onSaved={saved => { if (saved.imported) store.mergeImported(saved.imported); refreshBundles().catch(error => console.error('[bundles] refresh failed:', error)); }} />
+              onSaved={saved => { if (saved.imported) store.mergeSavedParts(saved.imported); refreshBundles().catch(error => console.error('[bundles] refresh failed:', error)); }} />
           ) : mainView === 'thingiverse' ? (
             <ThingiverseView onOpenSettings={() => openSettings('thingiverse')} />
           ) : mainView === 'printers' ? (

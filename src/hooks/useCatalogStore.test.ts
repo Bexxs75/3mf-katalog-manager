@@ -1102,3 +1102,79 @@ it('keeps a saved creator when a full-model read that started before the save ar
   await act(async () => { details.resolve([makeModelFile({ id: 'm1', creator: 'Old' })]); });
   expect(result.current.models[0].creator).toBe('New');
 });
+
+// Issue #190: "Teile im Katalog speichern" runs an import job. Its `import://finished` reaches the
+// window (useFileImport reloads the list) while the backend has not yet filed the parts into their
+// folder (place_in_catalog_folder runs after the job). The list then holds the parts without a
+// folder, and the splitter's answer, which has the right folder, must still win.
+describe('splitter save (#190)', () => {
+  const original = makeModelFile({ id: 'orig', folderId: 'technik', path: '/k/Technik/orig.3mf' });
+  const partsIn = (folderId: string | undefined) => ['p1', 'p2'].map(id =>
+    makeModelFile({ id, folderId, path: `/k/Technik/${id}.3mf` }));
+
+  function setup() {
+    // What the database holds; list_file_summaries reads it when the call is answered.
+    const db = { models: [original] as ReturnType<typeof makeModelFile>[] };
+    const held: { resolve: () => void }[] = [];
+    let holdNextSummaries = false;
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === 'list_file_summaries') {
+        const answer = db.models.map(m => makeModelFileSummary(m));
+        if (!holdNextSummaries) return Promise.resolve(answer);
+        holdNextSummaries = false;
+        return new Promise(resolve => held.push({ resolve: () => resolve(answer) }));
+      }
+      if (cmd === 'list_all_file_tags') return Promise.resolve({});
+      if (cmd === 'list_files_by_ids') {
+        const ids = ((args as { ids?: string[] } | undefined)?.ids) ?? [];
+        return Promise.resolve(db.models.filter(m => ids.includes(m.id)));
+      }
+      if (cmd === 'list_folders' || cmd === 'list_tag_counts' || cmd === 'list_trash') return Promise.resolve([]);
+      return Promise.resolve(undefined);
+    });
+    const hook = renderHook(() => {
+      const store = useCatalogStore({ preselectFirst: false });
+      useFileImport({ enabled: false, catalogBaseDir: '/k', activeFolderId: 'all', onImported: store.mergeImported,
+        refreshFiles: store.refreshFiles, refreshFolders: store.refreshFolders, refreshTags: store.refreshTags });
+      return store;
+    });
+    const finishImportJob = () => act(async () => events.handlers['import://finished']({
+      payload: { ...importResult, jobId: 'splitter-job', source: 'dropped', groups: { ...importResult.groups, archive: [] } },
+    }));
+    return { hook, db, held, holdNext: () => { holdNextSummaries = true; }, finishImportJob };
+  }
+  const folderOf = (models: { id: string; folderId?: string }[], id: string) => models.find(m => m.id === id)?.folderId;
+
+  it('the list read on the import event comes back before the save answer', async () => {
+    const { hook, db, finishImportJob } = setup();
+    await waitFor(() => expect(hook.result.current.models).toHaveLength(1));
+    // Job finished, parts not yet filed: the event's reload sees them without a folder.
+    db.models = [original, ...partsIn(undefined)];
+    await finishImportJob();
+    await waitFor(() => expect(hook.result.current.models).toHaveLength(3));
+    // Backend files the parts, then answers with the right folder.
+    db.models = [original, ...partsIn('technik')];
+    await act(async () => hook.result.current.mergeSavedParts({ imported: partsIn('technik'), duplicateCount: 0 }));
+    await waitFor(() => {
+      expect(folderOf(hook.result.current.models, 'p1')).toBe('technik');
+      expect(folderOf(hook.result.current.models, 'p2')).toBe('technik');
+    });
+  });
+
+  it('the list read on the import event comes back after the save answer', async () => {
+    const { hook, db, held, holdNext, finishImportJob } = setup();
+    await waitFor(() => expect(hook.result.current.models).toHaveLength(1));
+    db.models = [original, ...partsIn(undefined)];
+    holdNext();
+    await finishImportJob();
+    await waitFor(() => expect(held).toHaveLength(1));
+    db.models = [original, ...partsIn('technik')];
+    await act(async () => hook.result.current.mergeSavedParts({ imported: partsIn('technik'), duplicateCount: 0 }));
+    // The stale read (parts without folder) arrives last.
+    await act(async () => held[0].resolve());
+    await waitFor(() => expect(hook.result.current.models).toHaveLength(3));
+    expect(folderOf(hook.result.current.models, 'p1')).toBe('technik');
+    expect(folderOf(hook.result.current.models, 'p2')).toBe('technik');
+    expect(hook.result.current.selectedId).toBe('p2');
+  });
+});

@@ -385,6 +385,19 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
     [refreshFolders, refreshTags],
   );
 
+  // Parts the splitter saved into the catalog (issue #190). The save runs an import job whose
+  // `import://finished` already reloads the list, but the backend files the parts into their folder
+  // only after that job: the reload can read them without a folder, and mergeImported skips models
+  // the list already has. Reload once more now that the save is done; the newer load also discards
+  // a stale one still on its way.
+  const mergeSavedParts = useCallback(
+    (result: ImportResultDto) => {
+      mergeImported(result);
+      loadFiles().catch(e => console.error('[catalog] reload after splitter save failed:', e));
+    },
+    [mergeImported, loadFiles],
+  );
+
   const applyLocalDeletion = useCallback(
     (deletedIds: string[]) => {
       setModels((prev) => prev.filter((m) => !deletedIds.includes(m.id)));
@@ -825,7 +838,7 @@ export function useCatalogStore({ preselectFirst = true, detailModelId = null }:
     rescanFeedback,
     pendingScrollToId, setPendingScrollToId,
     refreshFolders, refreshFiles, refreshTags, refreshTrash,
-    selectModel, mergeImported, ensureFullModel,
+    selectModel, mergeImported, mergeSavedParts, ensureFullModel,
     restoreModel, deleteModelPermanently, emptyTrashAction,
     addTag, removeTag, deleteTag, renameTag, mergeTags, renameFile, deleteModel,
     togglePrintStatus, toggleFavorite,
