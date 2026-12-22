@@ -678,6 +678,7 @@ export const en: Translations = {
   impEmpty: "Empty file (0 bytes)",
   impInvalid: "Invalid file — could not be read",
   impReadFailed: "File could not be imported",
+  impSourceMissing: "Source file no longer exists (moved or deleted)",
   impUnsupported: "File type is not supported",
   impNotStarted: "Not started",
   impReasonCancelled: "Imported but not placed: import cancelled",

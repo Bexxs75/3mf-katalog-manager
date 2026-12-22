@@ -1365,3 +1365,23 @@ fn dropping_another_folder_of_the_same_name_reuses_the_subfolder() {
     assert_eq!(drops.len(), 1);
     assert_eq!(db::list_files(&conn).unwrap()[0].folder_id, Some(existing));
 }
+
+/// #198: the file dialog import moves the file into the catalog; importing the same path again
+/// must say that the source is gone, not the generic "could not be imported".
+#[test]
+fn a_source_file_that_no_longer_exists_is_skipped_as_source_missing() {
+    let fixture = Fixture::new();
+    let gone = fixture.0.join("moved-away.3mf");
+    let service = ImportJobs::default();
+    let job = service
+        .enqueue(ImportSource::Files, None, false, None)
+        .unwrap();
+    service.next().unwrap();
+    let mut conn = db::connect_in_memory().unwrap();
+    finish_models(&service, &job, &mut conn, std::slice::from_ref(&gone));
+    let result = job.result().unwrap();
+    assert_eq!(result.groups.skipped.len(), 1);
+    assert_eq!(result.groups.skipped[0].path, gone.to_string_lossy());
+    assert_eq!(result.groups.skipped[0].reason, "sourceMissing");
+    assert_partition(&result, 1);
+}

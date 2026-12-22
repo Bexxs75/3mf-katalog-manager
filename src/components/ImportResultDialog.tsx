@@ -6,7 +6,7 @@ import type { ImportJobResult } from '../types';
 import type { Translations } from '../i18n/types';
 import { countsWithArchiveModels } from '../lib/importCounts';
 import './import.css';
-const reasons: Record<string, keyof Translations> = { empty: 'impEmpty', invalid: 'impInvalid', failed: 'impReadFailed', unsupported: 'impUnsupported', notStarted: 'impNotStarted', cancelled: 'impReasonCancelled', targetMissing: 'impTargetMissing', moveFailed: 'impMoveFailed', protected: 'impProtected', jobFailed: 'impJobFailed', unsafe: 'impUnsafe', blocked: 'impBlocked', existing: 'impExisting', path: 'impPath', hash: 'impHash' };
+const reasons: Record<string, keyof Translations> = { empty: 'impEmpty', invalid: 'impInvalid', failed: 'impReadFailed', sourceMissing: 'impSourceMissing', unsupported: 'impUnsupported', notStarted: 'impNotStarted', cancelled: 'impReasonCancelled', targetMissing: 'impTargetMissing', moveFailed: 'impMoveFailed', protected: 'impProtected', jobFailed: 'impJobFailed', unsafe: 'impUnsafe', blocked: 'impBlocked', existing: 'impExisting', path: 'impPath', hash: 'impHash' };
 const tabs = ['impTabSkipped', 'impTabDuplicate', 'impTabNotPlaced', 'impTabArchive'] as const;
 interface Row { path: string; reason: string; nested?: boolean; existingFileId?: string | null; existingFileName?: string | null }
 interface Props { result: ImportJobResult; onClose: () => void; returnFocus?: RefObject<HTMLElement | null>; onSelectModel?: (id: string) => void;

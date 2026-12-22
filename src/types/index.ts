@@ -716,7 +716,7 @@ export interface ImportJobResult {
     imported: { path: string; fileId: string; folderId: string | null }[];
     importedNotPlaced: { path: string; fileId: string; reason: 'cancelled' | 'targetMissing' | 'moveFailed' | 'protected' | 'jobFailed' }[];
     duplicate: { path: string; kind: 'path' | 'hash'; existingFileId?: string | null; existingFileName?: string | null }[];
-    skipped: { path: string; reason: SkipReason | 'unsupported' | 'notStarted' }[];
+    skipped: { path: string; reason: SkipReason | 'unsupported' | 'notStarted' | 'sourceMissing' }[];
     archive: ImportArchiveResult[];
   };
   counts: ImportCounts;

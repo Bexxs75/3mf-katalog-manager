@@ -678,6 +678,7 @@ export const fr: Translations = {
   impEmpty: "Fichier vide (0 octet)",
   impInvalid: "Fichier invalide — lecture impossible",
   impReadFailed: "Impossible d’importer le fichier",
+  impSourceMissing: "Le fichier source n’existe plus (déplacé ou supprimé)",
   impUnsupported: "Type de fichier non pris en charge",
   impNotStarted: "Non commencé",
   impReasonCancelled: "Importé mais non déplacé : import annulé",

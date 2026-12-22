@@ -123,3 +123,16 @@ it('offers a labelled button that opens the named catalog file', () => {
   fireEvent.click(screen.getByRole('button', {name: 'Vorhandenes Modell: a (2).3mf'}));
   expect(onClose).toHaveBeenCalled(); expect(onSelectModel).toHaveBeenCalledWith('7');
 });
+
+// #198: a second dialog import of a file the first one moved into the catalog names the reason.
+it.each([
+  ['de', 'Quelldatei nicht mehr vorhanden (verschoben oder gelöscht)'],
+  ['en', 'Source file no longer exists (moved or deleted)'],
+  ['es', 'El archivo de origen ya no existe (movido o eliminado)'],
+  ['fr', 'Le fichier source n’existe plus (déplacé ou supprimé)'],
+])('says in %s that the source file is gone', (language, reason) => {
+  localStorage.setItem('3mf-katalog-language', language);
+  const skipped = [{ path: 'C:\\Splitter-Test\\deskbuddy-cyd-case.3mf', reason: 'sourceMissing' as const }];
+  render(<LanguageProvider><ImportResultDialog result={{ ...importResult, groups: { ...importResult.groups, skipped } }} onClose={vi.fn()} /></LanguageProvider>);
+  expect(screen.getByText(reason)).toBeVisible();
+});

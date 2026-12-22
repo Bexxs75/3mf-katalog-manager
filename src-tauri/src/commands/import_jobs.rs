@@ -141,6 +141,7 @@ fn skip_reason(key: &str) -> &str {
         "empty" => "Leere Datei (0 Byte)",
         "invalid" => "Datei ungültig – konnte nicht gelesen werden",
         "failed" => "Datei konnte nicht importiert werden",
+        "sourceMissing" => "Quelldatei nicht mehr vorhanden (verschoben oder gelöscht)",
         "unsupported" => "Dateityp wird nicht unterstützt",
         "path" => "Gleicher Pfad im Katalog",
         "hash" => "Gleicher Inhalt im Katalog oder Import",

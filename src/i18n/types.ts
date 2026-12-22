@@ -686,6 +686,7 @@ export interface Translations {
   impEmpty: string;
   impInvalid: string;
   impReadFailed: string;
+  impSourceMissing: string;
   impUnsupported: string;
   impNotStarted: string;
   impReasonCancelled: string;

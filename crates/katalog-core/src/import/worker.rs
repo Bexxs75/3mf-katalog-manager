@@ -333,6 +333,9 @@ pub fn run_models<A: ArchiveTypes>(
                 path,
                 if job.options.fixed_folder.is_some() || path.exists() {
                     "invalid"
+                } else if matches!(path.try_exists(), Ok(false)) {
+                    // Gone since it was picked, e.g. moved into the catalog by an earlier import.
+                    "sourceMissing"
                 } else {
                     "failed"
                 },

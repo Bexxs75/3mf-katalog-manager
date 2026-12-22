@@ -678,6 +678,7 @@ export const es: Translations = {
   impEmpty: "Archivo vacío (0 bytes)",
   impInvalid: "Archivo inválido: no se pudo leer",
   impReadFailed: "No se pudo importar el archivo",
+  impSourceMissing: "El archivo de origen ya no existe (movido o eliminado)",
   impUnsupported: "Tipo de archivo no compatible",
   impNotStarted: "Sin iniciar",
   impReasonCancelled: "Importado sin trasladar: importación cancelada",
