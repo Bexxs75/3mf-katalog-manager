@@ -76,6 +76,17 @@ describe('SplitterView', () => {
     expect(await screen.findByTestId('workspace')).toHaveAttribute('data-file', '2');
   });
 
+  // #198: "-" sorts before "." in the collation, so with the ending the saved parts came first.
+  it('lists a model before the parts saved from it, so Enter after a search picks the model', async () => {
+    renderView({ models: [model('p1', 'deskbuddy-cyd-case-geteilt_Teil01.3mf'), model('p2', 'deskbuddy-cyd-case-geteilt_Teil02.3mf'), model('o', 'deskbuddy-cyd-case.3mf')] });
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) }));
+    const search = within(picker()).getByRole('combobox', { name: de.splitterAreaSearch });
+    fireEvent.change(search, { target: { value: 'deskbuddy' } });
+    expect(within(picker()).getAllByRole('option').map(o => o.textContent)).toEqual(['deskbuddy-cyd-case.3mf3mf', 'deskbuddy-cyd-case-geteilt_Teil01.3mf3mf', 'deskbuddy-cyd-case-geteilt_Teil02.3mf3mf']);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(await screen.findByTestId('workspace')).toHaveAttribute('data-file', 'o');
+  });
+
   it('names the type of models loaded in full by their ending and counts in the singular', async () => {
     // A model whose detail was opened is loaded in full and has no `fileType` any more.
     const full = [{ id: '4', name: 'Kugel.3mf' } as ModelFile, { id: '5', name: 'Platte.step' } as ModelFile];

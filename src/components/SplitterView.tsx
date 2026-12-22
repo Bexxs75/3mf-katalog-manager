@@ -33,6 +33,8 @@ interface Props {
   leaveGuardRef?: MutableRefObject<LeaveGuard | null>;
 }
 
+const withoutEnding = (name: string) => displayName(name).replace(/\.[^./\\]*$/, '');
+
 /**
  * The splitter as its own area. It works on one model: opened from the catalog ("Open in splitter")
  * or picked here in a small dialog. Without a model it shows a large empty 3D area with the picker
@@ -98,7 +100,8 @@ export function SplitterView({ models, initialModel, aiMarker, onSaved, onShowIn
   const splittable = useMemo(() => models
     // A model loaded in full has no `fileType`; its name tells the type then.
     .filter(m => isSplittableType(modelFileType(m)))
-    .sort((a, b) => displayName(a.name).localeCompare(displayName(b.name))), [models]);
+    // Without the ending first: "-" sorts before ".", so "x.3mf" would follow its parts "x-geteilt_Teil01.3mf".
+    .sort((a, b) => withoutEnding(a.name).localeCompare(withoutEnding(b.name)) || displayName(a.name).localeCompare(displayName(b.name))), [models]);
   const current = selected ? models.find(m => m.id === selected.id) : undefined;
   const images = useModelImages(selected ? [selected.id] : []);
   const image = current ? resolveDisplayImage(current, 'thumbnail', images.get(current.id)) : null;
