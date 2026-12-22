@@ -68,9 +68,21 @@ pub async fn create_folder(
 /// already carries the new name (navigated into, or created in the dialog) is the target itself,
 /// not the place for another one of the same name (`Technik\Technik`, #198).
 fn target_in_picked(picked: &Path, name: &str) -> PathBuf {
-    let same_name = picked
-        .file_name()
-        .is_some_and(|last| comparison_path(Path::new(last)) == comparison_path(Path::new(name)));
+    // Windows (NTFS) and macOS (APFS) are case-insensitive by default, Linux is not.
+    target_in_picked_with(picked, name, cfg!(any(windows, target_os = "macos")))
+}
+
+/// [`target_in_picked`] with the file system's case sensitivity as a parameter (testable on any
+/// platform): `technik` and a picked `Technik` are the same folder where names ignore case.
+fn target_in_picked_with(picked: &Path, name: &str, case_insensitive: bool) -> PathBuf {
+    let same_name = picked.file_name().is_some_and(|last| {
+        let last = last.to_string_lossy();
+        if case_insensitive {
+            last.to_lowercase() == name.to_lowercase()
+        } else {
+            last == name
+        }
+    });
     if same_name {
         picked.to_path_buf()
     } else {
@@ -925,6 +937,20 @@ mod tests {
         assert!(!picked.join("Technik").exists());
         assert!(db::list_folders(&conn).unwrap().is_empty());
         std::fs::remove_dir_all(picked.parent().unwrap()).unwrap();
+    }
+
+    /// #198: on case-insensitive file systems (macOS, Windows) `technik` in picked `Technik` is
+    /// the same folder; on case-sensitive ones (Linux) it is a different one.
+    #[test]
+    fn picked_folder_name_case_follows_file_system_sensitivity() {
+        let picked = Path::new("/k/Katalog/Technik");
+        assert_eq!(target_in_picked_with(picked, "technik", true), picked);
+        assert_eq!(
+            target_in_picked_with(picked, "technik", false),
+            picked.join("technik")
+        );
+        assert_eq!(target_in_picked_with(picked, "Technik", false), picked);
+        assert_eq!(target_in_picked_with(picked, "Technik", true), picked);
     }
 
     #[test]
