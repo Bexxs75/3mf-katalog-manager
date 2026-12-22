@@ -52,13 +52,27 @@ pub async fn create_folder(
                 let Some(picked) = picked else {
                     return Ok(None);
                 };
-                picked.into_path().map_err(|e| e.to_string())?.join(&name)
+                target_in_picked(&picked.into_path().map_err(|e| e.to_string())?, &name)
             }
         }
     };
 
     let conn = lock_db(&state)?;
     create_folder_with_conn(&conn, parent, name, &new_dir, &state.sensitive_dirs).map(Some)
+}
+
+/// Target path of a new folder in the directory the user picked for it. A picked folder that
+/// already carries the new name (navigated into, or created in the dialog) is the target itself,
+/// not the place for another one of the same name (`Technik\Technik`, #198).
+fn target_in_picked(picked: &Path, name: &str) -> PathBuf {
+    let same_name = picked
+        .file_name()
+        .is_some_and(|last| comparison_path(Path::new(last)) == comparison_path(Path::new(name)));
+    if same_name {
+        picked.to_path_buf()
+    } else {
+        picked.join(name)
+    }
 }
 
 /// Target path of a new folder below the catalog folder `pid`.
@@ -884,6 +898,30 @@ mod tests {
             find_catalog_parent(Path::new("c:/users/MODELS-other"), &folders),
             None
         );
+    }
+
+    /// #198: picking (or creating) the folder of that name in the dialog must not nest it again.
+    #[test]
+    fn picked_folder_with_the_new_name_is_the_target_not_its_parent() {
+        let base = Path::new("/k/Katalog");
+        assert_eq!(target_in_picked(base, "Technik"), base.join("Technik"));
+        assert_eq!(
+            target_in_picked(&base.join("Technik"), "Technik"),
+            base.join("Technik")
+        );
+        // An existing folder of that name is reported as existing; nothing is nested into it.
+        let conn = db::connect_in_memory().unwrap();
+        let picked = unique_test_dir("create_picked_same_name").join("Technik");
+        std::fs::create_dir_all(&picked).unwrap();
+        let target = target_in_picked(&picked, "Technik");
+        let err = create_folder_with_conn(&conn, None, "Technik".into(), &target, &[]).unwrap_err();
+        assert!(
+            err.is(ErrorCode::FolderExists, &[&picked.display().to_string()]),
+            "{err:?}"
+        );
+        assert!(!picked.join("Technik").exists());
+        assert!(db::list_folders(&conn).unwrap().is_empty());
+        std::fs::remove_dir_all(picked.parent().unwrap()).unwrap();
     }
 
     #[test]
