@@ -43,17 +43,20 @@ pub async fn create_folder(
         })
         .transpose()?;
 
-    let new_dir = {
-        let conn = lock_db(&state)?;
-        match parent {
-            Some(pid) => new_dir_below_parent(&conn, pid, &name)?,
-            None => {
-                let picked = app.dialog().file().blocking_pick_folder();
-                let Some(picked) = picked else {
-                    return Ok(None);
-                };
-                target_in_picked(&picked.into_path().map_err(|e| e.to_string())?, &name)
-            }
+    // The catalog lock is taken only for the database read below, never while the native folder
+    // dialog is open: anything else that needs the database during the dialog (macOS froze with the
+    // main thread waiting on the mutex after the dialog closed, #198) would wait on a modal dialog.
+    let new_dir = match parent {
+        Some(pid) => {
+            let conn = lock_db(&state)?;
+            new_dir_below_parent(&conn, pid, &name)?
+        }
+        None => {
+            let picked = app.dialog().file().blocking_pick_folder();
+            let Some(picked) = picked else {
+                return Ok(None);
+            };
+            target_in_picked(&picked.into_path().map_err(|e| e.to_string())?, &name)
         }
     };
 
