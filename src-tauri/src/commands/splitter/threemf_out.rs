@@ -3,7 +3,7 @@
 //! settings of the original are not carried over yet.
 
 use katalog_core::geometry::RenderMesh;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::path::Path;
@@ -93,18 +93,70 @@ fn part_object_names(
     out
 }
 
+/// The engine's 3MF `source` without the build objects `unticked`: their meshes, their slicer
+/// settings and their origin records go with them, everything else stays as it is.
+fn without_objects(source: &Path, unticked: &BTreeSet<u32>) -> io::Result<Vec<u8>> {
+    let invalid = |e: splitter_3mf::Error| io::Error::new(io::ErrorKind::InvalidData, e.to_string());
+    let doc = splitter_3mf::Document::read(&std::fs::read(source)?).map_err(invalid)?;
+    let kept: BTreeSet<u32> = doc
+        .build_objects()
+        .map_err(invalid)?
+        .iter()
+        .map(|o| o.object_id)
+        .filter(|id| !unticked.contains(id))
+        .collect();
+    let mut doc = splitter_3mf::select::retain_objects(doc, &kept).map_err(invalid)?;
+    // The file lists its parts twice more (for putting them together again); both lists follow.
+    let key = splitter_3mf::origin::ORIGIN_COLLECTION_KEY;
+    if doc.root_model().metadata(key).is_some() {
+        let origins = splitter_3mf::origin_parts(&doc).map_err(invalid)?;
+        let records: Vec<&str> = origins.iter().filter_map(|p| p.raw.as_deref()).collect();
+        let root = doc.root_model_path().to_owned();
+        if let Some(model) = doc.model_mut(&root) {
+            model.set_metadata(key, &format!("[{}]", records.join(",")));
+        }
+    }
+    let info = splitter_3mf::split::SPLIT_INFO;
+    if let Some(mut json) = doc
+        .package
+        .get(info)
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+    {
+        if let Some(parts) = json.get_mut("parts").and_then(|p| p.as_array_mut()) {
+            parts.retain(|p| {
+                !p["object_id"]
+                    .as_u64()
+                    .is_some_and(|id| u32::try_from(id).is_ok_and(|id| unticked.contains(&id)))
+            });
+            doc.package
+                .set(info, serde_json::to_vec(&json).map_err(io::Error::other)?);
+        }
+    }
+    doc.write().map_err(invalid)
+}
+
 /// Copies the engine's 3MF `source` to the new file `target`, the parts `ids` named after the file
 /// (`stem`), so the parts can be told apart in the slicer's object list. Anything else in the project (the
 /// connectors the engine added, "Dowel n") keeps its name. No `ids` (the engine did not say which objects
 /// are the parts, as after "fit to printer" or a colour split): every object of the file is named. A project that cannot be read back is copied as
 /// it is: the name is only a label, the parts are what matters.
+///
+/// `unticked`: parts of this file the user does not want. They are left out; when that fails nothing
+/// is written, because a file that still holds them would be the wrong result.
 pub(crate) fn copy_3mf_named(
     source: &Path,
     target: &Path,
     ids: &[u32],
+    unticked: &BTreeSet<u32>,
     stem: &str,
 ) -> io::Result<()> {
-    let renamed = std::fs::read(source).ok().and_then(|bytes| {
+    let reduced = if unticked.is_empty() {
+        None
+    } else {
+        Some(without_objects(source, unticked)?)
+    };
+    let current = || reduced.clone().or_else(|| std::fs::read(source).ok());
+    let renamed = current().and_then(|bytes| {
         if stem.is_empty() {
             return None;
         }
@@ -132,7 +184,7 @@ pub(crate) fn copy_3mf_named(
         .write(true)
         .create_new(true)
         .open(target)?;
-    match renamed {
+    match renamed.or(reduced) {
         Some(bytes) => output.write_all(&bytes),
         None => io::copy(&mut std::fs::File::open(source)?, &mut output).map(|_| ()),
     }

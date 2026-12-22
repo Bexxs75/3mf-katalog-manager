@@ -48,7 +48,8 @@ fn cube_stl(path: &Path) {
     std::fs::write(path, bytes).unwrap();
 }
 
-/// `write_parts` for tests that are not about the original: it lies elsewhere.
+/// `write_parts` for tests that are not about the original: it lies elsewhere. The session holds
+/// the chosen parts only.
 fn write_any(
     session: &Path,
     parts: &[&CutPartInfo],
@@ -56,8 +57,22 @@ fn write_any(
     stem: &str,
     format: PartFormat,
 ) -> CmdResult<Vec<PathBuf>> {
+    let all: Vec<CutPartInfo> = parts.iter().map(|p| (*p).clone()).collect();
+    write_ticked(session, &all, parts, folder, stem, format)
+}
+
+/// Like `write_any`, for a session with the parts `all` of which only `parts` are ticked.
+fn write_ticked(
+    session: &Path,
+    all: &[CutPartInfo],
+    parts: &[&CutPartInfo],
+    folder: &Path,
+    stem: &str,
+    format: PartFormat,
+) -> CmdResult<Vec<PathBuf>> {
     write_parts(
         session,
+        all,
         parts,
         folder,
         stem,
@@ -1211,6 +1226,7 @@ fn saving_under_the_originals_name_never_touches_the_original() {
     // Exact names (the dialog's way): the one file would be `Vase.stl`, the original.
     let error = write_parts(
         &session,
+        &[],
         &refs,
         &dir.0,
         "Vase",
@@ -1226,6 +1242,7 @@ fn saving_under_the_originals_name_never_touches_the_original() {
     // The older way without a dialog takes the next free name and leaves the original alone.
     let written = write_parts(
         &session,
+        &[],
         &refs,
         &dir.0,
         "Vase",
@@ -1242,6 +1259,7 @@ fn saving_under_the_originals_name_never_touches_the_original() {
     std::fs::write(dir.0.join("Vase-geteilt.stl"), b"other").unwrap();
     let error = write_parts(
         &session,
+        &[],
         &refs,
         &dir.0,
         "Vase-geteilt",
@@ -1284,6 +1302,7 @@ fn the_original_is_recognised_through_links_and_other_spellings() {
     std::fs::copy(&original, session.join("out/part-01.3mf")).unwrap();
     let error = write_parts(
         &session,
+        &[],
         &[&part("part-01.3mf")],
         &dir.0.join("via"),
         "Vase",
@@ -1500,6 +1519,126 @@ mod figures {
             one.parts
         );
         assert_eq!(std::fs::read(&model).unwrap(), original);
+    }
+
+    /// The engine writes all parts on the same side of the cut into one file. A session whose
+    /// file `part-01.3mf` holds the parts "Links" (object 1) and "Rechts" (object 2).
+    fn shared_file_session(dir: &Path) -> (PathBuf, Vec<CutPartInfo>) {
+        let session = dir.join("session");
+        std::fs::create_dir_all(session.join("out")).unwrap();
+        two_figures(&session.join("out/part-01.3mf"));
+        let parts = [1, 2]
+            .map(|id| CutPartInfo {
+                object_id: Some(id),
+                ..part("part-01.3mf")
+            })
+            .to_vec();
+        (session, parts)
+    }
+
+    fn object_names(path: &Path) -> Vec<Option<String>> {
+        let doc = splitter_3mf::Document::read(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(splitter_3mf::verify::check_consistency(&doc), Vec::<String>::new());
+        doc.build_objects().unwrap().into_iter().map(|o| o.name).collect()
+    }
+
+    /// The panel promises that unticked parts are not saved; a part that shares its file with a
+    /// ticked one was written all the same.
+    #[test]
+    fn an_unticked_part_stays_out_of_the_file_it_shares() {
+        let dir = TempDir::new("unticked-3mf");
+        let (session, parts) = shared_file_session(&dir.0);
+        let folder = dir.0.join("saved");
+        std::fs::create_dir_all(&folder).unwrap();
+        let written = write_ticked(&session, &parts, &[&parts[0]], &folder, "Paar", PartFormat::ThreeMf).unwrap();
+        assert_eq!(written.len(), 1);
+        // One file: it is named like the stem, and so is its only part.
+        assert_eq!(object_names(&written[0]), [Some("Paar".to_string())]);
+        let xml = {
+            let mut zip = zip::ZipArchive::new(std::fs::File::open(&written[0]).unwrap()).unwrap();
+            std::io::read_to_string(zip.by_name("3D/3dmodel.model").unwrap()).unwrap()
+        };
+        assert_eq!(xml.matches("<object ").count(), 1, "{xml}");
+        assert_eq!(xml.matches("<item ").count(), 1, "{xml}");
+        assert!(!xml.contains("Rechts"), "{xml}");
+        // Both ticked: both stay, each with its own name.
+        let both = write_ticked(&session, &parts, &[&parts[0], &parts[1]], &folder, "Beide", PartFormat::ThreeMf).unwrap();
+        assert_eq!(
+            object_names(&both[0]),
+            [Some("Beide – Links".to_string()), Some("Beide – Rechts".to_string())]
+        );
+    }
+
+    #[test]
+    fn an_unticked_part_stays_out_of_the_stl_of_the_file_it_shares() {
+        let dir = TempDir::new("unticked-stl");
+        let (session, parts) = shared_file_session(&dir.0);
+        let folder = dir.0.join("saved");
+        std::fs::create_dir_all(&folder).unwrap();
+        let triangles = |path: &Path| -> usize {
+            let meshes = katalog_core::read::load_render_meshes(path).unwrap();
+            meshes.iter().map(|m| m.indices.len()).sum()
+        };
+        let one = write_ticked(&session, &parts, &[&parts[1]], &folder, "Eins", PartFormat::Stl).unwrap();
+        assert_eq!(triangles(&one[0]), 12, "one cube");
+        let both = write_ticked(&session, &parts, &[&parts[0], &parts[1]], &folder, "Beide", PartFormat::Stl).unwrap();
+        assert_eq!(triangles(&both[0]), 24, "two cubes");
+    }
+
+    /// With `MFK_SPLITTER_ENGINE` set: two figures cut in two give four parts in two files (one
+    /// per side). Unticking one part leaves three objects in the saved files, not four.
+    #[test]
+    fn a_real_cut_saves_only_the_ticked_parts() {
+        let Ok(program) = std::env::var("MFK_SPLITTER_ENGINE") else {
+            return;
+        };
+        let dir = TempDir::new("unticked-e2e");
+        let model = dir.0.join("two.3mf");
+        two_figures(&model);
+        let cancel = AtomicBool::new(false);
+        let planes = vec![CutPlane {
+            origin: [0.0, 0.0, 5.0],
+            normal: [0.0, 0.0, 1.0],
+            region: None,
+        }];
+        let work = dir.0.join("work");
+        let cut = run_cut(Path::new(&program), &model, &work, planes, true, &cancel, &mut |_| {}).unwrap();
+        assert_eq!(cut.parts.len(), 4, "{:?}", cut.parts);
+        let files: std::collections::BTreeSet<_> = cut.parts.iter().map(|p| p.file.clone()).collect();
+        assert_eq!(files.len(), 2, "one file per side: {files:?}");
+        println!("engine parts: {:?}", cut.parts.iter().map(|p| (&p.file, p.object_id, &p.sides)).collect::<Vec<_>>());
+        // Every part but the second one of the first file.
+        let first = &cut.parts[0].file;
+        let dropped = cut.parts.iter().filter(|p| &p.file == first).nth(1).unwrap();
+        let ticked: Vec<&CutPartInfo> = cut.parts.iter().filter(|p| !std::ptr::eq(*p, dropped)).collect();
+        let folder = dir.0.join("saved");
+        std::fs::create_dir_all(&folder).unwrap();
+        let written = write_ticked(&work, &cut.parts, &ticked, &folder, "Paar", PartFormat::ThreeMf).unwrap();
+        assert_eq!(written.len(), 2);
+        let counts: Vec<usize> = written.iter().map(|path| object_names(path).len()).collect();
+        println!("objects per saved file: {counts:?}");
+        assert_eq!(counts, [1, 2]);
+        // The lists for putting the parts together again name the saved parts only.
+        let doc = splitter_3mf::Document::read(&std::fs::read(&written[0]).unwrap()).unwrap();
+        let origins = splitter_3mf::origin::collection(&doc);
+        let info: serde_json::Value =
+            serde_json::from_slice(doc.package.get(splitter_3mf::split::SPLIT_INFO).unwrap()).unwrap();
+        let listed: Vec<u64> = info["parts"].as_array().unwrap().iter().filter_map(|p| p["object_id"].as_u64()).collect();
+        println!("origin records {}, split info objects {listed:?}", origins.len());
+        assert_eq!(origins.len(), 1, "{origins:?}");
+        assert_eq!(listed.len(), 1, "{info}");
+        assert!(!listed.contains(&u64::from(dropped.object_id.unwrap())));
+        let stl = write_ticked(&work, &cut.parts, &ticked, &folder, "PaarStl", PartFormat::Stl).unwrap();
+        let triangles: Vec<u64> = stl
+            .iter()
+            .map(|path| {
+                katalog_core::read::load_render_meshes(path).unwrap().iter().map(|m| m.indices.len() as u64).sum()
+            })
+            .collect();
+        let kept = |file: &str| ticked.iter().filter(|p| p.file == file).map(|p| p.triangles).sum::<u64>();
+        let expected: Vec<u64> = files.iter().map(|f| kept(f)).collect();
+        println!("stl triangles {triangles:?}, ticked parts {expected:?}");
+        assert_eq!(triangles, expected);
     }
 }
 

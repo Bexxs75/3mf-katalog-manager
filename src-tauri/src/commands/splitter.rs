@@ -1289,9 +1289,13 @@ pub(crate) fn labels_per_file<P: std::borrow::Borrow<CutPartInfo>>(
 /// Writes the chosen parts of a session into `folder` as new files. Several parts
 /// of a multi-object project can live in one engine file; each file is written once.
 /// Nothing is ever written onto `source`, the model that was split, nor onto any other file.
+///
+/// `session_parts`: every part of the session. One of them that shares its file with a chosen
+/// part, but is not chosen itself, is left out of the written file.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_parts(
     session_dir: &Path,
+    session_parts: &[CutPartInfo],
     parts: &[&CutPartInfo],
     folder: &Path,
     stem: &str,
@@ -1342,10 +1346,17 @@ pub(crate) fn write_parts(
         let source = session_dir.join("out").join(file);
         let target = folder.join(name);
         let engine_is_3mf = has_extension(&source, "3mf");
+        let in_file: Vec<_> = parts.iter().filter(|p| p.file == file).collect();
+        // Parts the engine put into this file that the user did not choose.
+        let unticked: std::collections::BTreeSet<u32> = session_parts
+            .iter()
+            .filter(|p| p.file == file)
+            .filter_map(|p| p.object_id)
+            .filter(|id| !in_file.iter().any(|p| p.object_id == Some(*id)))
+            .collect();
         let result = match (format, engine_is_3mf) {
             // The engine's 3MF gets the part name as object name, so the parts differ in the slicer.
             (PartFormat::ThreeMf, true) => {
-                let in_file: Vec<_> = parts.iter().filter(|p| p.file == file).collect();
                 // Parts the engine gave no object id (fit to printer, colour split, ...): all objects.
                 let ids: Vec<u32> = if in_file.iter().any(|p| p.object_id.is_none()) {
                     Vec::new()
@@ -1357,6 +1368,7 @@ pub(crate) fn write_parts(
                     &source,
                     &target,
                     &ids,
+                    &unticked,
                     stem.as_deref().unwrap_or_default(),
                 )
             }
@@ -1372,8 +1384,11 @@ pub(crate) fn write_parts(
             (PartFormat::Stl, true) => katalog_core::read::load_render_meshes(&source)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.message))
                 .and_then(|meshes| {
-                    let refs: Vec<&RenderMesh> =
-                        meshes.iter().filter(|m| !m.indices.is_empty()).collect();
+                    let refs: Vec<&RenderMesh> = meshes
+                        .iter()
+                        .filter(|m| !m.indices.is_empty())
+                        .filter(|m| !m.build_object.is_some_and(|id| unticked.contains(&id)))
+                        .collect();
                     stl::write_stl_file_new_as(&target, Some(&source), &refs, StlFormat::Binary)
                         .map(|_| ())
                         .map_err(std::io::Error::other)
@@ -1616,6 +1631,7 @@ pub async fn splitter_save_to_catalog(
         move || {
             write_parts(
                 &session.dir,
+                &session.parts,
                 &parts.iter().collect::<Vec<_>>(),
                 &folder,
                 &stem,
@@ -1876,6 +1892,7 @@ pub async fn splitter_export_parts(
         move || {
             write_parts(
                 &session.dir,
+                &session.parts,
                 &parts.iter().collect::<Vec<_>>(),
                 &folder,
                 &stem,
