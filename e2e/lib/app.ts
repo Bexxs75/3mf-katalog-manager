@@ -180,11 +180,14 @@ async function waitUntilShown() {
  * this time counted from the click is only the fallback when the native check does not work.
  */
 const SETTINGS_SHOW_SETTLE_MS = 3500;
-const SETTINGS_SHOWN_WAIT_MS = 8000;
+// Covers the slowest click-to-show seen on the runner with margin: in run 50851087032 the check gave up after 8 s and
+// the backend's reserve show() came 1.6 s later, while the fallback below had long let driver commands into the still
+// hidden window; msedgedriver died 0.11 s after that show() (#199).
+const SETTINGS_SHOWN_WAIT_MS = 20000;
 const SETTINGS_SHOWN_SETTLE_MS = 500;
 // The window title follows the app language (settingsTitle in src/i18n/*.ts); the main window title never equals one of these.
 const SETTINGS_TITLES = ['Einstellungen', 'Settings', 'Ajustes', 'Paramètres'];
-let nativeCheckFailureLogged = false;
+let settingsOpenCount = 0;
 
 /**
  * Windows only: polls (in one PowerShell process, every 200 ms) until the app process has a visible top-level window
@@ -258,16 +261,19 @@ async function openSettingsOnce(target?: keyof typeof SETTINGS_GROUP_FIRST | { s
     await click(await $('button[aria-label="Einstellungen"]'));
     // Before any driver command: a command in flight while the backend calls show() can kill the driver connection.
     const shown = process.platform === 'win32' ? await waitForSettingsWindowShown() : null;
-    if (process.platform === 'win32' && shown !== true && !nativeCheckFailureLogged) {
-      nativeCheckFailureLogged = true;
-      console.log(`[e2e settings] ${new Date().toISOString()} native settings window check ${shown === false ? 'saw no visible settings window' : 'did not work'}, falling back to timed waiting`);
-    }
+    const visibleAfterMs = Date.now() - clickedAt;
     try {
       await browser.waitUntil(async () => !!(await settingsItem(probe)) || !!(await settingsWindowHandle()), { timeout: 6000, interval: 200 });
       const handle = await settingsWindowHandle();
       if (handle) {
         if (shown === true) await sleep(SETTINGS_SHOWN_SETTLE_MS);
         else if (process.platform === 'win32') await sleep(Math.max(0, clickedAt + SETTINGS_SHOW_SETTLE_MS - Date.now()));
+        // Every open, before the driver enters the new window: if the driver dies, this tells whether it was already gone
+        // before the first command in the settings window (#199). Process list only, no driver command.
+        if (process.platform === 'win32') {
+          const native = shown === true ? `visible after ${visibleAfterMs} ms` : shown === false ? `not visible within ${SETTINGS_SHOWN_WAIT_MS} ms` : 'native check did not work';
+          console.log(`[e2e settings] ${new Date().toISOString()} open #${++settingsOpenCount} attempt ${attempt + 1}: ${native}; before switching ${Date.now() - clickedAt} ms after the click; ${await driverStateLine()}`);
+        }
         await browser.switchToWindow(handle);
       }
       await settingsItemAppears(probe, 6000);
