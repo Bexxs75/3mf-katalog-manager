@@ -32,4 +32,14 @@ try {
 Expand-Archive -Path $zip -DestinationPath $target -Force
 $driver = (Resolve-Path (Join-Path $target 'msedgedriver.exe')).Path
 Write-Host "msedgedriver: $driver"
-if ($env:GITHUB_ENV) { "MFK_E2E_NATIVE_DRIVER=$driver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append }
+# tauri-driver starts the native driver with --port/--host only. The red e2e-windows runs lose msedgedriver without a
+# crash event or a word on stderr (#199), so on CI a wrapper adds its own verbose log, which lands in the failure artifact.
+if ($env:GITHUB_ENV) {
+  $logDir = Join-Path $PSScriptRoot '..\out\app-logs'
+  New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+  $log = Join-Path (Resolve-Path $logDir).Path 'msedgedriver.log'
+  $wrapper = Join-Path $target 'msedgedriver-logged.cmd'
+  "@`"$driver`" %* --verbose --readable-timestamp --append-log `"--log-path=$log`"" | Out-File -FilePath $wrapper -Encoding ascii
+  Write-Host "msedgedriver wrapper: $wrapper (log: $log)"
+  "MFK_E2E_NATIVE_DRIVER=$wrapper" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+}
