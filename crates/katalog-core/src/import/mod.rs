@@ -107,6 +107,8 @@ pub enum ImportSource {
     Folder,
     FolderContents,
     Dropped,
+    /// Parts the splitter wrote and saved into the catalog: placed like a drop, labelled apart.
+    Splitter,
     SetupAdopt,
     Archive,
 }
@@ -928,7 +930,11 @@ impl<A: ArchiveTypes> ImportJobs<A> {
         sensitive: &[PathBuf],
     ) -> CmdResult<ImportSource> {
         let source = match source {
-            ImportSource::Dropped if self.drops.claim(paths, self.clock.now_ms()) => source,
+            ImportSource::Dropped | ImportSource::Splitter
+                if self.drops.claim(paths, self.clock.now_ms()) =>
+            {
+                source
+            }
             ImportSource::Dropped
                 if allow_picker
                     && paths.len() == 1

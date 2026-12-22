@@ -58,7 +58,7 @@ pub(crate) fn submit_models(
 /// one it is catalogued in place, as before.
 pub(crate) fn places_into_target(source: ImportSource, target: Option<&str>) -> bool {
     matches!(source, ImportSource::Files | ImportSource::FolderContents)
-        || (source == ImportSource::Dropped && target.is_some())
+        || (matches!(source, ImportSource::Dropped | ImportSource::Splitter) && target.is_some())
 }
 /// Target folder id, whether the models are moved into it, and whether the target is
 /// unusable (not a catalog folder). A drop's target is never replaced by the catalog
@@ -69,7 +69,7 @@ fn resolve_target(
     base: Option<&str>,
     folders: &[db::models::FolderRecord],
 ) -> (Option<String>, bool, bool) {
-    let dropped = source == ImportSource::Dropped;
+    let dropped = matches!(source, ImportSource::Dropped | ImportSource::Splitter);
     let placement = base.is_some() || dropped;
     let target = target.or_else(|| {
         folders

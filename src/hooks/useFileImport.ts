@@ -134,7 +134,7 @@ export function useFileImport(args: UseFileImportArgs) {
     let saved: ImportJobMeta[] = [];
     try {
       const parsed: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? '[]');
-      if (Array.isArray(parsed)) saved = parsed.filter(m => m && typeof m.jobId === 'string' && ['files','folder','folderContents','dropped','archive','setupAdopt'].includes(m.source));
+      if (Array.isArray(parsed)) saved = parsed.filter(m => m && typeof m.jobId === 'string' && ['files','folder','folderContents','dropped','splitter','archive','setupAdopt'].includes(m.source));
     } catch { /* Ignore stale session data. */ }
     for (const meta of saved) {
       if (!jobs.current.has(meta.jobId) && !completed.current.has(meta.jobId)) jobs.current.set(meta.jobId, {meta, progress: initialProgress(meta.jobId)});

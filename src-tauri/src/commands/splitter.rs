@@ -142,6 +142,10 @@ impl PartFormat {
     }
 }
 
+/// Import job source of the parts the splitter saves into the catalog (placed like a drop, but
+/// shown as "Splitter", not "Drag & Drop", in the import banner, #198).
+const SAVED_PARTS_SOURCE: ImportSource = ImportSource::Splitter;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedPartsDto {
@@ -1647,9 +1651,10 @@ pub async fn splitter_save_to_catalog(
     // A drop without target folder catalogues the files where they are.
     // The app wrote these files itself: register them like a drop so the import accepts them.
     state.import_jobs.observe_drop(&written);
+    // (the job is labelled `Splitter`, not "Ablegen": nothing was dropped by the user)
     let imported = super::legacy_models(
         app.clone(),
-        ImportSource::Dropped,
+        SAVED_PARTS_SOURCE,
         Some(written.clone()),
         None,
     )

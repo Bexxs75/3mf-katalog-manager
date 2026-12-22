@@ -643,6 +643,7 @@ export interface Translations {
   impQueued: string;
   impFiles: string;
   impDropped: string;
+  impSplitter: string;
   impFolder: string;
   impArchive: string;
   impSearching: string;

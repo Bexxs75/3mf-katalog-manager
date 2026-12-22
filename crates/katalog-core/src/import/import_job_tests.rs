@@ -583,6 +583,30 @@ fn folder_contents_without_placement_does_not_mirror_or_duplicate_existing_paths
 }
 
 #[test]
+fn splitter_source_is_authorized_like_a_drop_and_keeps_its_own_label() {
+    let fixture = Fixture::new();
+    let paths = vec![fixture.stl(1)];
+    let service = ImportJobs::default();
+    // Without the app having written the files itself, nothing is accepted.
+    assert!(service
+        .authorize_models(ImportSource::Splitter, &paths, false, &[])
+        .is_err());
+    service.observe_drop(&paths);
+    assert_eq!(
+        service
+            .authorize_models(ImportSource::Splitter, &paths, false, &[])
+            .unwrap(),
+        ImportSource::Splitter
+    );
+    // Stored job results and events name it "splitter"; "dropped" of older logs still reads.
+    assert_eq!(serde_json::to_string(&ImportSource::Splitter).unwrap(), "\"splitter\"");
+    assert_eq!(
+        serde_json::from_str::<ImportSource>("\"dropped\"").unwrap(),
+        ImportSource::Dropped
+    );
+}
+
+#[test]
 fn folder_contents_rejects_sensitive_roots() {
     let fixture = Fixture::new();
     let service = ImportJobs::default();

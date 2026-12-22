@@ -231,6 +231,7 @@ fn job_summary(result: &ImportJobResult, secs: f64) -> String {
         ImportSource::Folder => "Ordner",
         ImportSource::FolderContents => "Ordnerinhalt",
         ImportSource::Dropped => "Ablegen",
+        ImportSource::Splitter => "Splitter",
         ImportSource::SetupAdopt => "Übernahme",
         ImportSource::Archive => "Archiv",
     };

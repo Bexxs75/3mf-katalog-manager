@@ -1860,6 +1860,20 @@ fn folder_of(conn: &Connection, file: i64) -> Option<i64> {
 }
 
 #[test]
+fn saved_parts_import_job_is_labelled_splitter_not_drag_and_drop() {
+    use super::super::import_jobs::places_into_target;
+    assert_eq!(super::SAVED_PARTS_SOURCE, ImportSource::Splitter);
+    assert_ne!(super::SAVED_PARTS_SOURCE, ImportSource::Dropped);
+    // Placement stays that of a drop (issue 190 relies on it).
+    for target in [None, Some("1")] {
+        assert_eq!(
+            places_into_target(super::SAVED_PARTS_SOURCE, target),
+            places_into_target(ImportSource::Dropped, target)
+        );
+    }
+}
+
+#[test]
 fn saved_parts_get_the_catalog_folder_of_the_save_target() {
     // Issue 190: the import of the written parts is a drop without target folder, which
     // leaves folder_id empty ("Ohne Ordner" in the list, wrong folder counts).

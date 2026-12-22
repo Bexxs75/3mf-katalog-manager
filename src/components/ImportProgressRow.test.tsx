@@ -133,3 +133,8 @@ it('offers "view recently added" in the details dialog and dismisses the row aft
   expect(onShowNew).toHaveBeenCalledOnce(); expect(onDismiss).toHaveBeenCalledOnce();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+it('labels an import of splitter parts as such, not as drag & drop (#198)', () => {
+  render(<LanguageProvider><ImportProgressRow progress={{...importProgress,state:'finished' as ImportState}} meta={{jobId:'j1',source:'splitter'}} result={{...importResult,source:'splitter',groups:{...importResult.groups,archive:[]}}} queued={0} onCancel={vi.fn()} onDismiss={vi.fn()} /></LanguageProvider>);
+  expect(screen.getByText(/Aus dem Splitter im Katalog gespeichert/)).toBeVisible();
+  expect(screen.queryByText(/Drag & Drop/)).toBeNull();
+});

@@ -635,6 +635,7 @@ export const de: Translations = {
   impQueued: "Wartet",
   impFiles: "Import aus Dateidialog",
   impDropped: "Import per Drag & Drop",
+  impSplitter: "Aus dem Splitter im Katalog gespeichert",
   impFolder: "Ordner-Import",
   impArchive: "Archiv-Import",
   impSearching: "Dateien werden gesucht",
