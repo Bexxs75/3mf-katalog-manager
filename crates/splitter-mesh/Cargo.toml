@@ -1,6 +1,6 @@
 [package]
 name = "splitter-mesh"
-version = "0.21.0-2"
+version = "0.21.0-3"
 edition = "2021"
 license = "MIT"
 publish = false

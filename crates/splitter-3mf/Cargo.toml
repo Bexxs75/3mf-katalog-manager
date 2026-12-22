@@ -1,7 +1,7 @@
 [package]
 name = "splitter-3mf"
 description = "Lossless 3MF reading (Core, Bambu Studio/OrcaSlicer, PrusaSlicer) and writing of split parts; STL/OBJ export."
-version = "0.21.0-2"
+version = "0.21.0-3"
 edition = "2021"
 license = "MIT"
 publish = false
