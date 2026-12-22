@@ -215,3 +215,30 @@ it('shows no chosen-count line while every part is chosen, and no engine file na
   expect(screen.queryByText(/von 2 Teilen/)).toBeNull();
   expect(document.querySelector('[title*="part-0"]')).toBeNull();
 });
+
+const cutPart = (index: number, file: string, side: number) => ({ index, file, triangles: 12, volumeMm3: 500, bboxMin: [0, 0, 0] as [number, number, number], bboxMax: [10, 10, 5] as [number, number, number], sides: [side], watertight: true });
+const cutPanel = (parts: ReturnType<typeof cutPart>[]) => show(
+  <SplitResultPanel headingRef={createRef()} result={{ sessionId: 's', parts, backend: 'test', exact: true, capped: true }} chosen={new Set(parts.map(p => p.index))}
+    onChosen={vi.fn()} saving={null} saved={null} error={null} />);
+
+it('says how many files the parts become when parts on one side of the cut share a file', () => {
+  // Three figures cut in two: six parts, one file per side.
+  cutPanel([0, 1, 2, 3, 4, 5].map(i => cutPart(i, i < 3 ? 'part-01.3mf' : 'part-02.3mf', i < 3 ? 1 : -1)));
+  expect(screen.getByRole('heading')).toHaveTextContent('Fertig: 6 Teile in 2 Dateien');
+  expect(document.body).toHaveTextContent(de.splitResultNamesSharedHint);
+  expect(screen.getAllByRole('checkbox')).toHaveLength(6);
+  for (const language of [de, en, fr, es]) {
+    for (const form of [language.splitResultTitleFiles.one, language.splitResultTitleFiles.other]) {
+      expect(form).toContain('{parts}');
+      expect(form).toContain('{count}');
+    }
+    expect(language.splitResultNamesSharedHint).toContain('_Teil01');
+  }
+});
+
+it('keeps the plain title and names hint while every part has its own file', () => {
+  cutPanel([cutPart(0, 'part-01.stl', 1), cutPart(1, 'part-02.stl', -1)]);
+  expect(screen.getByRole('heading')).toHaveTextContent(/^Fertig: 2 Teile$/);
+  expect(document.body).toHaveTextContent(de.splitResultNamesHint);
+  expect(document.body).not.toHaveTextContent(de.splitResultNamesSharedHint);
+});

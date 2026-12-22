@@ -42,6 +42,9 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
   const id = useId();
   const fileOutput = 'files' in result;
   const total = fileOutput ? result.files.length : result.parts.length;
+  // Parts on the same side of a cut share one file: the title and the names hint must not sound like a file per part.
+  const fileCount = fileOutput ? total : new Set(result.parts.map(part => part.file ?? part.index)).size;
+  const shared = fileCount < total;
   const toggle = (index: number, on: boolean) => {
     const next = new Set(chosen);
     if (on) next.add(index); else next.delete(index);
@@ -50,7 +53,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-3">
       <h3 ref={headingRef} id={`${id}-title`} tabIndex={-1} className="m-0 text-body font-semibold">
-        {count(t('splitResultTitle'), total)}
+        {shared ? count(t('splitResultTitleFiles'), fileCount).replace('{parts}', num(total)) : count(t('splitResultTitle'), total)}
       </h3>
       {fileOutput && result.ribs && <p role="note" className="text-small">{t('splitRibsResult').replace('{placed}', num(result.ribs.placed)).replace('{without}', num(result.ribs.islandsWithout))}</p>}
       {fileOutput && result.connections && <div role="note" className="text-small">
@@ -106,7 +109,7 @@ export function SplitResultPanel({ headingRef, result, chosen, onHighlight, onCh
       </div>}
       {!fileOutput && !result.exact && <p role="note" className="m-0 px-3 py-2 rounded-[3px] border border-[var(--crit)] text-small">{t('splitResultNotExact')}</p>}
       {chosen.size < total && <p role="status" className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultChosen').replace('{0}', num(chosen.size)).replace('{1}', num(total))}</p>}
-      <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultHint')} {t(fileOutput && result.labels ? 'splitResultNamesColorHint' : 'splitResultNamesHint')}</p>
+      <p className="m-0 text-caption text-[var(--ink-2)]">{t('splitResultHint')} {t(fileOutput && result.labels ? 'splitResultNamesColorHint' : shared ? 'splitResultNamesSharedHint' : 'splitResultNamesHint')}</p>
       <ul className="m-0 p-0 list-none space-y-1">
         {fileOutput ? result.files.map((file, index) => { const look = result.partColors?.[file]; const detail = result.partDetails?.[file]; const label = result.labels?.[file];
           // Thin spots of the base are the model's own details; only a colour part that came out thin is flagged.

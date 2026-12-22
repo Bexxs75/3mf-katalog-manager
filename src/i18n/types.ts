@@ -3386,6 +3386,7 @@ export interface Translations {
   splitStageWrite: string;
   splitFailedTitle: string;
   splitResultTitle: PluralForms;
+  splitResultTitleFiles: PluralForms;
   splitResultHint: string;
   splitResultChosen: string;
   splitResultNotExact: string;
@@ -3430,6 +3431,7 @@ export interface Translations {
   splitSaveSetConnectors: string;
   splitSaveAnyway: string;
   splitResultNamesHint: string;
+  splitResultNamesSharedHint: string;
   splitSavingCatalog: string;
   splitSavingExport: string;
   splitSavedCatalog: PluralForms;
