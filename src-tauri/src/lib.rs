@@ -13,6 +13,7 @@ pub use katalog_core::obj;
 // Printer connection: connection and sync logic.
 pub use katalog_core::printer_link;
 pub use katalog_core::safe_file;
+mod model_picker_window;
 mod settings_window;
 mod single_instance;
 mod slicers;
@@ -257,8 +258,8 @@ pub fn run() {
         // VISIBLE is left out too: the startup code decides when the window is shown.
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                // The settings window keeps its size in the catalog settings (it asks before it does), not in this file.
-                .with_denylist(&[settings_window::SETTINGS_LABEL])
+                // The other windows keep their size in the catalog settings, not in this file.
+                .with_denylist(&[settings_window::SETTINGS_LABEL, model_picker_window::PICKER_LABEL])
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::SIZE
                         | tauri_plugin_window_state::StateFlags::MAXIMIZED
@@ -395,10 +396,12 @@ pub fn run() {
                 // window only hides in the tray (a settings window alone would stay on screen and keep the app alive).
                 // It first gets a moment (bounded) to store a change still waiting in its debounce.
                 if window.label() == "main" {
+                    model_picker_window::destroy(window.app_handle());
                     settings_window::destroy_after_flush(window.app_handle());
                 }
             }
             if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                model_picker_window::destroy(window.app_handle());
                 settings_window::destroy_after_flush(window.app_handle());
             }
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
@@ -421,6 +424,14 @@ pub fn run() {
             settings_window::close_settings_window,
             settings_window::get_settings_window_prefs,
             settings_window::set_settings_window_prefs,
+            model_picker_window::open_model_picker_window,
+            model_picker_window::model_picker_ready,
+            model_picker_window::set_model_picker_title,
+            model_picker_window::choose_picked_model,
+            model_picker_window::close_model_picker_window,
+            model_picker_window::get_model_picker_prefs,
+            model_picker_window::set_model_picker_prefs,
+            model_picker_window::set_model_picker_size,
             startup::save_window_theme,
             commands::discard_archive_imports,
             commands::start_import,

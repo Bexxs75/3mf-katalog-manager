@@ -1,6 +1,6 @@
 import { isMacPlatform } from './imageDrop';
 import { deferSplitterClose } from './splitterGuard';
-import { SETTINGS_EVENTS, currentWindowLabel, isSettingsChange } from './settingsEvents';
+import { SETTINGS_EVENTS, currentWindowLabel, isModelPickerPage, isSettingsChange } from './settingsEvents';
 
 /** Browser preferences must remain device-local, including before initialization. */
 export const isDesktopUiSettings = () => import.meta.env.VITE_TARGET !== 'web' && '__TAURI_INTERNALS__' in window;
@@ -160,7 +160,7 @@ export function initializeUiSettings(): Promise<void> {
     await listenPeer();
     try {
       let settings = await withDeadline(invoke<Settings>('get_ui_settings'), 3000);
-      if (settings.schema_version === 1 && !settings.migrated_from_webview) settings = await withDeadline(invoke<Settings>('migrate_ui_settings', { values: migrationValues(fallback) }), Math.max(0, 3000 - (Date.now() - startedAt)));
+      if (settings.schema_version === 1 && !settings.migrated_from_webview && !isModelPickerPage()) settings = await withDeadline(invoke<Settings>('migrate_ui_settings', { values: migrationValues(fallback) }), Math.max(0, 3000 - (Date.now() - startedAt)));
       acceptSettings(settings);
     } catch (cause) {
       values = fallback;
@@ -226,6 +226,8 @@ function change(key: string, value: string | null) {
   if (!isDesktopUiSettings()) { cache(key, value); notify(); return; }
   values ??= legacyValues();
   if ((values[key] ?? null) === value) return;
+  // The model picker may not store settings: a choice made there holds until it closes.
+  if (isModelPickerPage()) { if (value === null) delete values[key]; else values[key] = value; notify(); return; }
   adoptedWhileWriting.delete(key);
   const rev = ++clock;
   stamps.set(key, { rev, source: currentWindowLabel() });
@@ -310,8 +312,8 @@ function attachLifecycle() {
   window.addEventListener('pagehide', leaving);
   document.addEventListener('visibilitychange', visibilityChanged);
   if (import.meta.env.VITE_TARGET !== 'web' && '__TAURI_INTERNALS__' in window) {
-    // The settings window decides about its own closing (it may ask a question first), and it never hides in the tray.
-    if (currentWindowLabel() === 'settings') return;
+    // The other windows decide about their own closing (the settings may ask a question first) and never hide in the tray.
+    if (currentWindowLabel() !== 'main') return;
     void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
       const win = getCurrentWindow();
       const destroy = () => { void win.destroy().catch(cause => console.error('Could not close main window', cause)); };

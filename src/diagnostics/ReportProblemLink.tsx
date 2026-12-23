@@ -1,11 +1,13 @@
 import { isReadOnly } from '../lib/readOnly';
+import { isModelPickerPage } from '../lib/settingsEvents';
 import { useT } from '../i18n/LanguageContext';
 import { useDiagnostics } from './DiagnosticsContext';
 
 export function ReportProblemLink() {
   const t = useT();
   const { openBugReport } = useDiagnostics();
-  if (isReadOnly()) return null;
+  // The model picker may not collect logs or open a form.
+  if (isReadOnly() || isModelPickerPage()) return null;
   return (
     <button
       type="button"

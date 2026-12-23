@@ -55,10 +55,14 @@ impl WindowSize {
         (MIN_DIMENSION..=MAX_DIMENSION).contains(&self.width) && (MIN_DIMENSION..=MAX_DIMENSION).contains(&self.height)
     }
 
-    fn parse(value: &str) -> Option<Self> {
+    pub(super) fn parse(value: &str) -> Option<Self> {
         let (width, height) = value.split_once('x')?;
         let size = Self { width: width.parse().ok()?, height: height.parse().ok()? };
         size.is_valid().then_some(size)
+    }
+
+    pub(super) fn to_setting(self) -> String {
+        format!("{}x{}", self.width, self.height)
     }
 }
 
@@ -83,7 +87,7 @@ pub fn set_size(conn: &Connection, size: WindowSize) -> Result<bool, DbError> {
     if !size.is_valid() {
         return Ok(false);
     }
-    set_setting(conn, SETTING_SIZE, &format!("{}x{}", size.width, size.height))?;
+    set_setting(conn, SETTING_SIZE, &size.to_setting())?;
     Ok(true)
 }
 

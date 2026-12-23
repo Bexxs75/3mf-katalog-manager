@@ -130,6 +130,8 @@ pub fn create_window(app: &tauri::App) -> tauri::Result<()> {
 
 #[tauri::command]
 pub fn frontend_ready(window: WebviewWindow) -> Result<(), String> {
+    // A reloaded main page no longer waits for the choice of a picker opened before.
+    crate::model_picker_window::destroy(window.app_handle());
     show_once(&window).map_err(|e| e.to_string())
 }
 

@@ -27,7 +27,10 @@ export const SETTINGS_EVENTS = {
 
 export const SETTINGS_WINDOW_LABEL = 'settings';
 export const MAIN_WINDOW_LABEL = 'main';
-export type WindowLabel = typeof MAIN_WINDOW_LABEL | typeof SETTINGS_WINDOW_LABEL;
+/** The window that chooses the splitter's model. It only reads, so it never is the source of a change. */
+export const MODEL_PICKER_WINDOW_LABEL = 'model-picker';
+type WritingWindow = typeof MAIN_WINDOW_LABEL | typeof SETTINGS_WINDOW_LABEL;
+export type WindowLabel = WritingWindow | typeof MODEL_PICKER_WINDOW_LABEL;
 
 export type SettingsChange =
   /**
@@ -87,14 +90,19 @@ export const isSettingsChange = (value: unknown): value is SettingsChange => {
   return change.kind === 'backend' && typeof change.command === 'string';
 };
 
-/** Which window this page is: the settings window carries `?window=settings` in its address. */
+/** Which window this page is: every window but the main one carries its name in the address (`?window=settings`). */
 export function currentWindowLabel(search = typeof window === 'undefined' ? '' : window.location.search): WindowLabel {
-  return new URLSearchParams(search).get('window') === SETTINGS_WINDOW_LABEL ? SETTINGS_WINDOW_LABEL : MAIN_WINDOW_LABEL;
+  const name = new URLSearchParams(search).get('window');
+  return name === SETTINGS_WINDOW_LABEL || name === MODEL_PICKER_WINDOW_LABEL ? name : MAIN_WINDOW_LABEL;
 }
 
 /** True for the page of the settings window (never in the browser build). */
 export const isSettingsWindowPage = (search?: string) =>
   import.meta.env.VITE_TARGET !== 'web' && currentWindowLabel(search) === SETTINGS_WINDOW_LABEL;
+
+/** True for the page that chooses the splitter's model in a window of its own (never in the browser build). */
+export const isModelPickerPage = (search?: string) =>
+  import.meta.env.VITE_TARGET !== 'web' && currentWindowLabel(search) === MODEL_PICKER_WINDOW_LABEL;
 
 /**
  * Commands that write a setting (or a list a setting shows): after one of them the other window reads again.

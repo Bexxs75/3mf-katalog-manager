@@ -15,11 +15,13 @@ import { DiagnosticsProvider } from "./diagnostics/DiagnosticsContext";
 import { ErrorBoundary, CrashFallback } from "./diagnostics/ErrorBoundary";
 import { installContextMenuGuard } from "./lib/contextMenuGuard";
 import { installNumberInputWheelGuard } from "./lib/numberInputWheelGuard";
-import { isSettingsWindowPage } from "./lib/settingsEvents";
+import { isModelPickerPage, isSettingsWindowPage } from "./lib/settingsEvents";
 import "./styles/theme.css";
 
 // The settings window loads this page too; its own code stays out of the browser build.
 const SettingsWindowApp = import.meta.env.VITE_TARGET === 'web' ? () => null : lazy(() => import("./components/SettingsWindowApp"));
+// So does the window that chooses the splitter's model.
+const ModelPickerWindowApp = import.meta.env.VITE_TARGET === 'web' ? () => null : lazy(() => import("./components/splitter/ModelPickerWindowApp"));
 const settingsWindow = isSettingsWindowPage();
 
 installContextMenuGuard(document, import.meta.env.DEV);
@@ -40,6 +42,8 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
             <ErrorBoundary fallback={(reload) => <CrashFallback onReload={reload} />}>
               {settingsWindow
                 ? <UiSettingsGate baseline={false}><PrintTechnologyProvider><SlicerReportsProvider><Suspense fallback={null}><SettingsWindowApp /></Suspense></SlicerReportsProvider></PrintTechnologyProvider></UiSettingsGate>
+                : isModelPickerPage()
+                ? <UiSettingsGate baseline={false}><Suspense fallback={null}><ModelPickerWindowApp /></Suspense></UiSettingsGate>
                 : import.meta.env.VITE_TARGET === 'web'
                 ? <PhoneNotice><WebAuthGate><UiSettingsGate><StartupReady /><PrintTechnologyProvider><ModelLayoutProvider><App /></ModelLayoutProvider></PrintTechnologyProvider></UiSettingsGate></WebAuthGate></PhoneNotice>
                 : <UiSettingsGate><StartupReady /><PrintTechnologyProvider><SlicerReportsProvider><ModelLayoutProvider><App /></ModelLayoutProvider></SlicerReportsProvider></PrintTechnologyProvider></UiSettingsGate>}

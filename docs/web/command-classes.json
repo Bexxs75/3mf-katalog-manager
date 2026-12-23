@@ -288,6 +288,14 @@
     "open_settings_window": "C",
     "set_settings_window_prefs": "C",
     "set_settings_window_title": "C",
+    "open_model_picker_window": "C",
+    "model_picker_ready": "C",
+    "set_model_picker_title": "C",
+    "choose_picked_model": "C",
+    "close_model_picker_window": "C",
+    "get_model_picker_prefs": "C",
+    "set_model_picker_prefs": "C",
+    "set_model_picker_size": "C",
     "settings_window_ready": "C"
   },
   "routes": {

@@ -1,5 +1,6 @@
 import { uiSettings } from '../lib/uiSettings';
 import { invoke } from '../lib/transport';
+import { isModelPickerPage } from '../lib/settingsEvents';
 import { useUiSettingsRefresh } from './useSettingsSync';
 import { useEffect, useState, useCallback } from 'react';
 
@@ -49,7 +50,7 @@ export function useTheme() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-app', resolved);
-    if (import.meta.env.VITE_TARGET !== 'web' && '__TAURI_INTERNALS__' in window) {
+    if (import.meta.env.VITE_TARGET !== 'web' && '__TAURI_INTERNALS__' in window && !isModelPickerPage()) {
       void invoke('save_window_theme', { setting, resolved }).catch(error => console.warn('[theme] saving window background failed:', error));
     }
   }, [setting, resolved]);

@@ -35,7 +35,7 @@ const MIN_SIZE: (f64, f64) = (640.0, 480.0);
 /// Space left free next to a window that fills the screen (side, top and bottom with the title bar).
 const SCREEN_MARGIN: (f64, f64) = (16.0, 96.0);
 /// A window that never reports "ready" (a page that failed to load) is still shown after this long.
-const SHOW_RESERVE_MS: u64 = 3000;
+pub(crate) const SHOW_RESERVE_MS: u64 = 3000;
 /// Wait after showing before the placement is repeated, so the first configure event has arrived.
 const PLACE_AGAIN_DELAY_MS: u64 = 250;
 
@@ -47,11 +47,11 @@ static WINDOW_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the waiting thread of a window may still show it: it is still the same window (no close or newer window
 /// since), it still exists, and it is not visible yet.
-fn should_show_after_reserve(generation_at_open: u64, current_generation: u64, still_exists: bool, is_visible: bool) -> bool {
+pub(crate) fn should_show_after_reserve(generation_at_open: u64, current_generation: u64, still_exists: bool, is_visible: bool) -> bool {
     generation_at_open == current_generation && still_exists && !is_visible
 }
 
-fn only_label(actual: &str, expected: &str) -> CmdResult<()> {
+pub(crate) fn only_label(actual: &str, expected: &str) -> CmdResult<()> {
     if actual == expected {
         Ok(())
     } else {
@@ -72,7 +72,7 @@ pub(crate) fn settings_page(section: Option<&str>) -> String {
     }
 }
 
-fn clean_title(title: &str) -> String {
+pub(crate) fn clean_title(title: &str) -> String {
     let cleaned: String = title.chars().filter(|c| !c.is_control()).take(80).collect();
     if cleaned.trim().is_empty() { "Settings".to_string() } else { cleaned }
 }
@@ -113,7 +113,7 @@ pub(crate) fn initial_size(prefs: &prefs::Prefs, area: Option<(f64, f64)>) -> (f
 }
 
 /// Usable area (logical px) of the monitor the window is on; `None` if no monitor is known.
-fn screen_area(window: &WebviewWindow) -> Option<(f64, f64)> {
+pub(crate) fn screen_area(window: &WebviewWindow) -> Option<(f64, f64)> {
     let monitor = window.current_monitor().ok().flatten().or_else(|| window.primary_monitor().ok().flatten())?;
     let area = monitor.work_area().size;
     let scale = monitor.scale_factor();
@@ -150,26 +150,25 @@ static PLACE_AGAIN: AtomicBool = AtomicBool::new(false);
 
 /// Move to the main monitor before measuring so mixed-DPI displays use the destination scale.
 /// `first` is false for the repeat after showing: the window is visible then and is not moved to the corner first.
-fn place_on_monitor(created: &WebviewWindow, main: &WebviewWindow, first: bool) {
-    let Some(monitor) = main.current_monitor().ok().flatten().or_else(|| main.primary_monitor().ok().flatten()) else { return };
+/// True when the size could only be estimated, so placing should be repeated once the window is shown.
+pub(crate) fn place_on_monitor(created: &WebviewWindow, main: &WebviewWindow, first: bool, min_size: (f64, f64)) -> bool {
+    let Some(monitor) = main.current_monitor().ok().flatten().or_else(|| main.primary_monitor().ok().flatten()) else { return false };
     let area = monitor.work_area();
-    if area.size.width == 0 || area.size.height == 0 { return; }
+    if area.size.width == 0 || area.size.height == 0 { return false; }
     if first {
         let _ = created.set_position(tauri::PhysicalPosition::new(area.position.x, area.position.y));
     }
     if let (Ok(inner), Ok(outer), Ok(scale)) = (created.inner_size(), created.outer_size(), created.scale_factor()) {
-        let min_height = MIN_SIZE.1 * scale;
+        let min_height = min_size.1 * scale;
         if let Some(height) = height_to_fit_outer(f64::from(inner.height), f64::from(outer.height), f64::from(area.size.height), min_height) {
             let _ = created.set_size(tauri::PhysicalSize::new(inner.width, height as u32));
         }
     }
-    let (Ok(outer), Ok(inner)) = (created.outer_size(), created.inner_size()) else { return };
+    let (Ok(outer), Ok(inner)) = (created.outer_size(), created.inner_size()) else { return false };
     let Some((outer, confirmed)) = plausible_outer((outer.width, outer.height), (inner.width, inner.height)) else {
-        log::warn!(target: "settings_window", "the settings window reports no usable size yet; placing it after it is shown");
-        PLACE_AGAIN.store(true, Ordering::Release);
-        return;
+        log::warn!(target: "settings_window", "the window '{}' reports no usable size yet; placing it after it is shown", created.label());
+        return true;
     };
-    PLACE_AGAIN.store(first && !confirmed, Ordering::Release);
     let main_pos = main.outer_position().unwrap_or(area.position);
     let main_size = main.outer_size().unwrap_or(area.size);
     let (x, y) = centered_origin(
@@ -179,21 +178,21 @@ fn place_on_monitor(created: &WebviewWindow, main: &WebviewWindow, first: bool) 
     );
     // Native Wayland compositors may ignore absolute placement; keep transient_for as their hint.
     if let Err(error) = created.set_position(tauri::PhysicalPosition::new(x, y)) {
-        log::warn!(target: "settings_window", "could not position the settings window: {error}");
+        log::warn!(target: "settings_window", "could not position the window '{}': {error}", created.label());
     }
+    first && !confirmed
 }
 
 /// Repeats the placement once, shortly after the window was shown, when the first one could only estimate the size:
 /// by then the window system has reported the real frame and scale.
-fn replace_after_show(app: &AppHandle) {
-    if !PLACE_AGAIN.swap(false, Ordering::AcqRel) { return; }
+pub(crate) fn replace_after_show(app: &AppHandle, label: &'static str, min_size: (f64, f64), place_again: &AtomicBool) {
+    if !place_again.swap(false, Ordering::AcqRel) { return; }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(PLACE_AGAIN_DELAY_MS));
-        if let (Some(created), Some(main)) = (app.get_webview_window(SETTINGS_LABEL), app.get_webview_window(MAIN_LABEL)) {
-            place_on_monitor(&created, &main, false);
+        if let (Some(created), Some(main)) = (app.get_webview_window(label), app.get_webview_window(MAIN_LABEL)) {
             // A second miss stays a miss: no further attempts.
-            PLACE_AGAIN.store(false, Ordering::Release);
+            place_on_monitor(&created, &main, false, min_size);
         }
     });
 }
@@ -203,11 +202,11 @@ struct GotoPayload<'a> {
     section: &'a str,
 }
 
-fn focus(window: &WebviewWindow) {
+pub(crate) fn focus(window: &WebviewWindow) {
     // A failed step must not stop the rest: a hidden or minimized window still has to come forward.
     for (step, result) in [("unminimize", window.unminimize()), ("show", window.show()), ("set_focus", window.set_focus())] {
         if let Err(error) = result {
-            log::warn!(target: "settings_window", "could not {step} the settings window: {error}");
+            log::warn!(target: "settings_window", "could not {step} the window '{}': {error}", window.label());
         }
     }
 }
@@ -258,7 +257,7 @@ pub async fn open_settings_window(
     let generation = WINDOW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     match builder.build() {
         Ok(created) => {
-            place_on_monitor(&created, &window, true);
+            PLACE_AGAIN.store(place_on_monitor(&created, &window, true, MIN_SIZE), Ordering::Release);
             let reserve = created.clone();
             let reserve_app = app.clone();
             std::thread::spawn(move || {
@@ -269,7 +268,7 @@ pub async fn open_settings_window(
                 if should_show_after_reserve(generation, WINDOW_GENERATION.load(Ordering::SeqCst), still_exists, visible) {
                     log::warn!(target: "settings_window", "the page did not report ready; showing the window anyway");
                     let _ = reserve.show();
-                    replace_after_show(&reserve_app);
+                    replace_after_show(&reserve_app, SETTINGS_LABEL, MIN_SIZE, &PLACE_AGAIN);
                     // Tells the page the window is visible now, so its size settling starts here.
                     let _ = reserve_app.emit_to(SETTINGS_LABEL, EVENT_SHOWN, ());
                 }
@@ -291,7 +290,7 @@ pub async fn open_settings_window(
 pub fn settings_window_ready(app: AppHandle, window: WebviewWindow) -> CmdResult<()> {
     only_label(window.label(), SETTINGS_LABEL)?;
     focus(&window);
-    replace_after_show(&app);
+    replace_after_show(&app, SETTINGS_LABEL, MIN_SIZE, &PLACE_AGAIN);
     Ok(())
 }
 

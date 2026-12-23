@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import settingsWindowRust from '../../src-tauri/src/settings_window.rs?raw';
 import tauriLib from '../../src-tauri/src/lib.rs?raw';
 import defaultCapability from '../../src-tauri/capabilities/default.json';
+import pickerCapability from '../../src-tauri/capabilities/model-picker.json';
+import modelPickerRust from '../../src-tauri/src/model_picker_window.rs?raw';
+import { MODEL_PICKER_EVENTS } from './modelPicker';
 import settingsCapability from '../../src-tauri/capabilities/settings-window.json';
-import { SETTINGS_EVENTS, SETTINGS_WRITES, currentWindowLabel, isSettingsChange, isSettingsWindowPage, isSettingsWrite, isSortDirection, isSortKey } from './settingsEvents';
+import { SETTINGS_EVENTS, SETTINGS_WRITES, currentWindowLabel, isModelPickerPage, isSettingsChange, isSettingsWindowPage, isSettingsWrite, isSortDirection, isSortKey } from './settingsEvents';
 import { SETTINGS_TARGETS, resolveSettingsGoto } from './settingsNav';
 
 describe('the contract between the two sides', () => {
@@ -37,8 +40,16 @@ describe('the contract between the two sides', () => {
     expect(settingsCapability.permissions.some(permission => /destroy|close/.test(permission))).toBe(false);
     expect(settingsCapability.permissions.some(permission => /^(fs|shell|dialog|http|opener|updater)/.test(permission))).toBe(false);
   });
-  it('keeps the window out of the saved window state file', () => {
-    expect(tauriLib).toContain('.with_denylist(&[settings_window::SETTINGS_LABEL])');
+  it('uses the names of the model picker the Rust side uses, and lets that window listen only', () => {
+    expect(modelPickerRust).toContain('pub const PICKER_LABEL: &str = "model-picker";');
+    expect(modelPickerRust).toContain(`pub const EVENT_CHOSEN: &str = "${MODEL_PICKER_EVENTS.chosen}";`);
+    for (const command of ['open_model_picker_window', 'model_picker_ready', 'set_model_picker_title', 'choose_picked_model', 'close_model_picker_window',
+      'get_model_picker_prefs', 'set_model_picker_prefs', 'set_model_picker_size']) expect(tauriLib).toContain(`model_picker_window::${command},`);
+    expect(pickerCapability.windows).toEqual(['model-picker']);
+    expect(pickerCapability.permissions).toEqual(['core:event:allow-listen', 'core:event:allow-unlisten', 'log:default']);
+  });
+  it('keeps the other windows out of the saved window state file', () => {
+    expect(tauriLib).toContain('.with_denylist(&[settings_window::SETTINGS_LABEL, model_picker_window::PICKER_LABEL])');
   });
 });
 
@@ -60,7 +71,7 @@ describe('isSettingsChange', () => {
     expect(isSettingsChange({ source: 'main', kind: 'ui', key: 'k', value: 'v', rev: 3 })).toBe(true);
     expect(isSettingsChange({ source: 'main', kind: 'ui', key: 'k', value: 'v', rev: 'x' })).toBe(false);
     expect(isSettingsChange({ source: 'main', kind: 'backend', command: 'set_auto_tagging' })).toBe(true);
-    for (const bad of [null, 'x', 1, {}, { source: 'other', kind: 'ui', key: 'k', value: 'v' }, { source: 'main', kind: 'ui', key: 5, value: 'v' },
+    for (const bad of [null, 'x', 1, {}, { source: 'other', kind: 'ui', key: 'k', value: 'v' }, { source: 'model-picker', kind: 'ui', key: 'k', value: 'v' }, { source: 'main', kind: 'ui', key: 5, value: 'v' },
       { source: 'main', kind: 'ui', key: 'k', value: 5 }, { source: 'main', kind: 'backend' }, { source: 'main', kind: 'x', command: 'c' }]) {
       expect(isSettingsChange(bad)).toBe(false);
     }
@@ -75,6 +86,10 @@ describe('window label', () => {
     expect(currentWindowLabel('?window=settings&section=slicers')).toBe('settings');
     expect(isSettingsWindowPage('?window=settings')).toBe(true);
     expect(isSettingsWindowPage('')).toBe(false);
+    expect(currentWindowLabel('?window=model-picker&current=4')).toBe('model-picker');
+    expect(isModelPickerPage('?window=model-picker')).toBe(true);
+    expect(isSettingsWindowPage('?window=model-picker')).toBe(false);
+    expect(isModelPickerPage('?window=settings')).toBe(false);
   });
 });
 

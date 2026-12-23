@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "model-picker",
+  "description": "Capability for the window that chooses the model of the splitter: it listens for events and writes to the log; everything it asks for goes through checked, reading app commands",
+  "windows": ["model-picker"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "log:default"
+  ]
+}

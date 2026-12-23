@@ -8,6 +8,7 @@ import { leaveKind, planLeave, registerSplitterCloseGuard, type LeaveChoice, typ
 import type { Folder, ModelFile } from '../types';
 import { SplitterWorkspace } from './SplitterWorkspace';
 import { SplitterLeaveDialog } from './splitter/SplitterLeaveDialog';
+import { useModelPicker } from '../hooks/useModelPicker';
 import { ModelChooserDialog } from './splitter/ModelChooserDialog';
 import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
 import type { Tool } from './splitter/ToolAction';
@@ -41,7 +42,6 @@ export function SplitterView({ models, folders, initialModel, aiMarker, onSaved,
   const t = useT();
   const ai = useAiAccess();
   const [selected, setSelected] = useState<Chosen | null>(initialModel ?? null);
-  const [picking, setPicking] = useState(false);
   useEffect(() => { if (initialModel) setSelected(initialModel); }, [initialModel]);
   const pickButton = useRef<HTMLButtonElement>(null);
 
@@ -88,10 +88,14 @@ export function SplitterView({ models, folders, initialModel, aiMarker, onSaved,
   };
 
   const pick = (model: Chosen) => {
-    setPicking(false);
-    if (selected?.id === model.id) return;
+    if (selected?.id === model.id || pending) return;
     requestLeave(() => setSelected(model));
   };
+
+  const picker = useModelPicker({ models, folders, currentId: selected?.id, onPick: pick });
+  // A question is about the state it was asked in: no second choice may come in behind it.
+  const { close: closePicker } = picker;
+  useEffect(() => { if (pending) closePicker(); }, [pending, closePicker]);
 
   const current = selected ? models.find(m => m.id === selected.id) : undefined;
   const images = useModelImages(selected ? [selected.id] : []);
@@ -104,7 +108,7 @@ export function SplitterView({ models, folders, initialModel, aiMarker, onSaved,
       {!selected
         ? <div className="flex-1 min-h-0 flex flex-col overflow-y-auto min-[900px]:flex-row min-[900px]:overflow-hidden">
           <section aria-labelledby="splitter-empty" className="relative flex-none min-h-[360px] min-[900px]:flex-1 min-[900px]:min-h-0 p-4 flex bg-[var(--plate,var(--panel-2))]">
-            <button ref={pickButton} type="button" onClick={() => setPicking(true)} aria-describedby="splitter-empty-text"
+            <button ref={pickButton} type="button" onClick={picker.open} aria-describedby="splitter-empty-text"
               className="group ui-icon-accent-hover flex-1 min-h-0 flex flex-col items-center justify-center gap-4 p-6 rounded-[6px] border-2 border-dashed border-[var(--line-strong)] bg-transparent text-center cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
               <span className="inline-flex text-[var(--ink-3)] group-hover:text-[var(--accent)]"><Icon name="split" size={64} strokeWidth={1.2} /></span>
               <span id="splitter-empty" className="block text-title font-semibold text-[var(--ink)]">{t('splitterAreaEmptyTitle')}</span>
@@ -119,8 +123,8 @@ export function SplitterView({ models, folders, initialModel, aiMarker, onSaved,
         </div>
         : <SplitterWorkspace key={selected.id} fileId={selected.id} modelName={selected.name} modelImage={image} onSaved={onSaved}
             printProfile={{ nozzleMm: current?.printFacts?.nozzleMm ?? current?.printInfo?.nozzleMm.value ?? undefined, layerHeightMm: current?.printFacts?.layerHeightMm ?? current?.printInfo?.layerHeightMm ?? undefined }}
-            controlRef={control} onGuardChange={onGuardChange} onLeaveRequest={requestLeave} onShowInCatalog={onShowInCatalog} onOpenInSlicer={onOpenInSlicer} onChangeModel={() => setPicking(true)} />}
-      {picking && <ModelChooserDialog models={models} folders={folders} currentId={selected?.id} onPick={pick} onClose={() => setPicking(false)} />}
+            controlRef={control} onGuardChange={onGuardChange} onLeaveRequest={requestLeave} onShowInCatalog={onShowInCatalog} onOpenInSlicer={onOpenInSlicer} onChangeModel={picker.open} />}
+      {picker.dialogOpen && <ModelChooserDialog models={models} folders={folders} currentId={selected?.id} onPick={model => { picker.close(); pick(model); }} onClose={picker.close} />}
       {/* While saving, the save dialog asks for name and folder; the question waits behind it. */}
       {pending && !leaving && <SplitterLeaveDialog kind={pending.kind} busy={leaving} onChoose={choice => void choose(choice)} />}
     </div>

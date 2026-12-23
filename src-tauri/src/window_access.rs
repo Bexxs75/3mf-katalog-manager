@@ -4,9 +4,12 @@
 //! plugin and core calls, not the app's own commands. So the app commands are restricted here, in one place:
 //! every call passes `allows` before it reaches its command (see the wrapper around `generate_handler!` in `lib.rs`).
 //! The settings window gets an explicit list of what the settings panel needs; the main window keeps everything.
+//! The window that chooses the splitter's model gets a short list of its own that only reads the catalog.
 //! A window with any other label gets nothing, and every registered command must be sorted into exactly one of the
-//! two lists below (a test enforces it), so a new command is a deliberate decision, never an accident.
+//! lists `SETTINGS_WINDOW_COMMANDS`, `MODEL_PICKER_OWN_COMMANDS` and `MAIN_ONLY_COMMANDS` (a test enforces it), so a
+//! new command is a deliberate decision, never an accident.
 
+use crate::model_picker_window::PICKER_LABEL;
 use crate::settings_window::{MAIN_LABEL, SETTINGS_LABEL};
 
 /// The app commands the settings window may call: its own window calls, and the settings panel's reads and writes.
@@ -48,12 +51,26 @@ pub(crate) const SETTINGS_WINDOW_COMMANDS: &[&str] = &[
     "get_bug_report_info", "get_bug_report_url", "preview_log_export", "save_log_export", "open_bug_report_form",
 ];
 
-/// Every registered app command the settings window may not call: the main window's own work. Together with
-/// `SETTINGS_WINDOW_COMMANDS` this is the complete handler list of `lib.rs`. `allows` does not read it (the main
+/// The commands of the model picker window itself. What they store is only its own size and view.
+pub(crate) const MODEL_PICKER_OWN_COMMANDS: &[&str] = &[
+    "model_picker_ready", "set_model_picker_title", "choose_picked_model", "close_model_picker_window",
+    "get_model_picker_prefs", "set_model_picker_prefs", "set_model_picker_size",
+];
+
+/// What the model picker window reads: the list, its pictures, the geometry of the preview, and the stored look
+/// (theme, language, density) and whether to log in detail. No command that changes the catalog, a file or a setting may ever be added here.
+pub(crate) const MODEL_PICKER_READS: &[&str] = &[
+    "list_file_summaries", "list_folders", "list_file_images", "get_model_geometry", "get_ui_settings", "get_runtime_environment",
+    "get_verbose_logging",
+];
+
+/// Every registered app command only the main window may call. Together with `SETTINGS_WINDOW_COMMANDS` and
+/// `MODEL_PICKER_OWN_COMMANDS` this is the complete handler list of `lib.rs`; some of its reads are also open to the
+/// model picker (`MODEL_PICKER_READS`). `allows` does not read it (the main
 /// window may call everything); it exists so that the test below makes every new command get a deliberate home.
 #[cfg(test)]
 pub(crate) const MAIN_ONLY_COMMANDS: &[&str] = &[
-    "frontend_ready", "open_settings_window", "discard_archive_imports", "start_import", "start_dropped_import",
+    "frontend_ready", "open_settings_window", "open_model_picker_window", "discard_archive_imports", "start_import", "start_dropped_import",
     "start_adopt_import", "start_archive_import", "cancel_import", "get_import_result", "get_import_state",
     "list_file_summaries", "scan_source_folders", "import_source_files", "reject_source_files", "list_companions",
     "pick_companion_files", "add_companion", "remove_companion", "restore_companion", "companion_open_info",
@@ -95,12 +112,14 @@ pub(crate) const MAIN_ONLY_COMMANDS: &[&str] = &[
 ];
 
 /// True when the window with this label may call the command. The main window may call everything, the settings
-/// window only its list, and any other label nothing: the app has no third window, so one that shows up is unexpected.
+/// and the model picker window only their lists, and any other label nothing: one that shows up is unexpected.
 pub(crate) fn allows(window_label: &str, command: &str) -> bool {
     if window_label == MAIN_LABEL {
         true
     } else if window_label == SETTINGS_LABEL {
         SETTINGS_WINDOW_COMMANDS.contains(&command)
+    } else if window_label == PICKER_LABEL {
+        MODEL_PICKER_OWN_COMMANDS.contains(&command) || MODEL_PICKER_READS.contains(&command)
     } else {
         false
     }
@@ -125,6 +144,29 @@ mod tests {
         ] {
             assert!(!allows(SETTINGS_LABEL, command), "{command:?}");
         }
+    }
+
+    /// The exact list on purpose: a command added to the picker has to be added here too, after a look at what it does.
+    #[test]
+    fn the_model_picker_only_reads() {
+        let allowed: Vec<&str> = registered_commands().into_iter().filter(|command| allows(PICKER_LABEL, command)).collect();
+        let mut expected = vec![
+            "choose_picked_model", "close_model_picker_window", "get_model_geometry", "get_model_picker_prefs", "get_runtime_environment",
+            "get_ui_settings", "get_verbose_logging", "list_file_images", "list_file_summaries", "list_folders", "model_picker_ready",
+            "set_model_picker_prefs", "set_model_picker_size", "set_model_picker_title",
+        ];
+        let mut sorted = allowed.clone();
+        sorted.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(sorted, expected);
+        for command in [
+            "set_ui_setting", "migrate_ui_settings", "save_window_theme", "set_render_snapshot", "delete_files", "rename_file", "start_import",
+            "open_in_slicer", "open_in_file_manager", "splitter_run", "splitter_save_to_catalog", "reset_catalog", "open_settings_window",
+            "open_model_picker_window", "focus_main_window", "",
+        ] {
+            assert!(!allows(PICKER_LABEL, command), "{command:?}");
+        }
+        assert!(!allows(SETTINGS_LABEL, "choose_picked_model"));
     }
 
     #[test]
@@ -166,16 +208,16 @@ mod tests {
     fn every_registered_command_is_sorted_into_exactly_one_list() {
         let registered = registered_commands();
         assert!(registered.len() > 100, "the handler list was not read ({} entries)", registered.len());
-        let mut sorted_in: Vec<&str> = SETTINGS_WINDOW_COMMANDS.iter().chain(MAIN_ONLY_COMMANDS).copied().collect();
+        let mut sorted_in: Vec<&str> = SETTINGS_WINDOW_COMMANDS.iter().chain(MODEL_PICKER_OWN_COMMANDS).chain(MAIN_ONLY_COMMANDS).copied().collect();
         let (mut registered_sorted, total) = (registered.clone(), sorted_in.len());
         sorted_in.sort_unstable();
         registered_sorted.sort_unstable();
         let mut unique = sorted_in.clone();
         unique.dedup();
-        assert_eq!(total, unique.len(), "a command is in both lists or twice in one: {:?}", sorted_in.windows(2).filter(|p| p[0] == p[1]).collect::<Vec<_>>());
+        assert_eq!(total, unique.len(), "a command is in two lists or twice in one: {:?}", sorted_in.windows(2).filter(|p| p[0] == p[1]).collect::<Vec<_>>());
         let unsorted: Vec<_> = registered_sorted.iter().filter(|c| !unique.contains(c)).collect();
         let unknown: Vec<_> = unique.iter().filter(|c| !registered_sorted.contains(c)).collect();
-        assert!(unsorted.is_empty(), "registered but in neither list (decide who may call them): {unsorted:?}");
+        assert!(unsorted.is_empty(), "registered but in no list (decide who may call them): {unsorted:?}");
         assert!(unknown.is_empty(), "in a list but not registered: {unknown:?}");
     }
 
