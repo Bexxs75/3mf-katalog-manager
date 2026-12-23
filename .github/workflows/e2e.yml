@@ -90,7 +90,8 @@ jobs:
       - name: Install tauri-driver
         if: steps.tauri-driver-cache.outputs.cache-hit != 'true'
         shell: bash
-        run: cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
+        # --force: the app's rust-cache can restore an untracked ~/.cargo/bin/tauri-driver.
+        run: cargo install tauri-driver --locked --force --version "$TAURI_DRIVER_VERSION"
 
       - name: Install dependencies
         run: |
@@ -164,7 +165,8 @@ jobs:
       - name: Install tauri-driver
         if: steps.tauri-driver-cache.outputs.cache-hit != 'true'
         shell: bash
-        run: cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
+        # --force: the app's rust-cache can restore an untracked ~/.cargo/bin/tauri-driver.
+        run: cargo install tauri-driver --locked --force --version "$TAURI_DRIVER_VERSION"
 
       - name: Install msedgedriver matching WebView2
         shell: pwsh
