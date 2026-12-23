@@ -11,6 +11,7 @@ export const releaseNotes: Record<string, ReleaseNote> = {
       "en": {
         "new": [
           "Model splitter, built into the app: its own area in the left bar and \"Open in splitter\" in the model context menu. It cuts a model into parts with straight or tilted planes, closes the cut faces and saves the parts as new catalog models next to the original (the original is never changed) or exports them as 3MF or STL. A card \"Where to split?\" measures the model and suggests cutting planes for your printer's bed.",
+          "Splitter, choosing the model: a window of its own that you can move and resize, with the catalog folders on the left, the files in the middle and a large preview on the right that you can turn. The search looks through the whole catalog, and the window remembers its size and the last folder.",
           "Splitter, connectors: pegs, loose dowels or a ridge with groove, with a loose, normal or tight fit; where a part grows at a slant, they can be tilted. \"Fit to printer\" can add the connectors automatically and shows the plan before anything is cut.",
           "Splitter, colours: separate a model by colour (the parts keep the project's filaments), hold colour parts in their base part with pegs, an internal rebate or ribs, and paint a model in the 3D view with brush, fill, smart fill or height range; the result is a new painted 3MF for Bambu Studio and OrcaSlicer.",
           "Splitter, AI access (MCP): optional and off by default. An AI program you set up yourself can read the model's measurements and propose steps; nothing runs before you approve it in the splitter, and the AI sees no file paths and no printer names.",
@@ -23,12 +24,14 @@ export const releaseNotes: Record<string, ReleaseNote> = {
         "fixed": [
           "Colour layers: loose small colour pieces that stand only on a point or an edge are marked for printing with supports, so OrcaSlicer no longer rejects the file with \"empty first layer\"; parts no longer lie over the plate border or on top of each other.",
           "\"Reset catalog\" always saves a backup of the catalog first and empties nothing if that backup fails.",
-          "Settings window: Ctrl+W (Cmd+W on macOS) closes it, like Esc."
+          "Settings window: Ctrl+W (Cmd+W on macOS) closes it, like Esc.",
+          "Source link of a model: a click on the shortened link opens the full saved address in the default browser."
         ]
       },
       "de": {
         "new": [
           "Modell-Splitter, in die App eingebaut: eigener Bereich in der linken Leiste und „Im Splitter öffnen“ im Kontextmenü eines Modells. Er teilt ein Modell mit geraden oder schrägen Ebenen in Teile, schließt die Schnittflächen und speichert die Teile als neue Katalogmodelle neben dem Original (das Original wird nie verändert) oder exportiert sie als 3MF oder STL. Eine Karte „Wo teilen?“ vermisst das Modell und schlägt Schnittebenen für das Druckbett deines Druckers vor.",
+          "Splitter, Modellwahl: ein eigenes Fenster, das du verschieben und in der Größe ändern kannst, links die Ordner des Katalogs, in der Mitte die Dateien und rechts eine große, drehbare Vorschau. Die Suche geht durch den ganzen Katalog, und das Fenster merkt sich Größe und letzten Ordner.",
           "Splitter, Verbindungen: Zapfen, lose Dübel oder eine Leiste mit Nut, mit lockerem, normalem oder festem Sitz; wo ein Teil schräg wächst, lassen sie sich neigen. „An Drucker anpassen“ kann die Verbindungen automatisch setzen und zeigt den Plan, bevor etwas geschnitten wird.",
           "Splitter, Farben: ein Modell nach Farben trennen (die Teile behalten die Filamente des Projekts), Farbteile mit Zapfen, innerem Falz oder Rippen im Grundteil halten und ein Modell in der 3D-Ansicht mit Pinsel, Füllung, Smart-Füllung oder Höhenbereich bemalen; das Ergebnis ist eine neue bemalte 3MF für Bambu Studio und OrcaSlicer.",
           "Splitter, KI-Zugang (MCP): optional und standardmäßig aus. Ein KI-Programm, das du selbst einrichtest, kann die Maße des Modells lesen und Schritte vorschlagen; nichts läuft, bevor du es im Splitter bestätigst, und die KI sieht weder Dateipfade noch Druckernamen.",
@@ -41,12 +44,14 @@ export const releaseNotes: Record<string, ReleaseNote> = {
         "fixed": [
           "Farbschichten: Lose kleine Farbstücke, die nur auf einem Punkt oder einer Kante stehen, werden für den Druck mit Stützen markiert, sodass OrcaSlicer die Datei nicht mehr mit „leere erste Schicht“ ablehnt; Teile liegen nicht mehr über dem Plattenrand oder aufeinander.",
           "„Katalog zurücksetzen“ sichert den Katalog immer zuerst und leert nichts, wenn die Sicherung fehlschlägt.",
-          "Einstellungsfenster: Strg+W (Cmd+W auf macOS) schließt es, wie Esc."
+          "Einstellungsfenster: Strg+W (Cmd+W auf macOS) schließt es, wie Esc.",
+          "Quell-Link eines Modells: Ein Klick auf den gekürzten Link öffnet die vollständige gespeicherte Adresse im Standardbrowser."
         ]
       },
       "es": {
         "new": [
           "Divisor de modelos, integrado en la aplicación: área propia en la barra izquierda y «Abrir en el divisor» en el menú contextual de un modelo. Divide un modelo en piezas con planos rectos o inclinados, cierra las caras de corte y guarda las piezas como modelos nuevos del catálogo junto al original (el original nunca se modifica) o las exporta como 3MF o STL. Una tarjeta «¿Dónde dividir?» mide el modelo y sugiere planos de corte para la cama de tu impresora.",
+          "Divisor, elección del modelo: una ventana propia que puedes mover y redimensionar, con las carpetas del catálogo a la izquierda, los archivos en el centro y a la derecha una vista previa grande que se puede girar. La búsqueda recorre todo el catálogo y la ventana recuerda su tamaño y la última carpeta.",
           "Divisor, conexiones: pivotes, espigas sueltas o una cresta con ranura, con ajuste holgado, normal o apretado; donde una pieza crece en diagonal, se pueden inclinar. «Ajustar a la impresora» puede colocar las conexiones automáticamente y muestra el plan antes de cortar nada.",
           "Divisor, colores: separar un modelo por colores (las piezas conservan los filamentos del proyecto), sujetar las piezas de color en la pieza base con pivotes, un rebaje interior o nervios, y pintar un modelo en la vista 3D con pincel, relleno, relleno inteligente o rango de altura; el resultado es un nuevo 3MF pintado para Bambu Studio y OrcaSlicer.",
           "Divisor, acceso de IA (MCP): opcional y desactivado de forma predeterminada. Un programa de IA que configuras tú mismo puede leer las medidas del modelo y proponer pasos; nada se ejecuta antes de que lo apruebes en el divisor, y la IA no ve rutas de archivos ni nombres de impresoras.",
@@ -59,12 +64,14 @@ export const releaseNotes: Record<string, ReleaseNote> = {
         "fixed": [
           "Capas de color: las piezas de color pequeñas y sueltas que solo se apoyan en un punto o un borde se marcan para imprimirse con soportes, de modo que OrcaSlicer ya no rechaza el archivo con «primera capa vacía»; las piezas ya no quedan sobre el borde de la placa ni unas sobre otras.",
           "«Restablecer catálogo» guarda siempre primero una copia de seguridad del catálogo y no vacía nada si esa copia falla.",
-          "Ventana de ajustes: Ctrl+W (Cmd+W en macOS) la cierra, igual que Esc."
+          "Ventana de ajustes: Ctrl+W (Cmd+W en macOS) la cierra, igual que Esc.",
+          "Enlace de origen de un modelo: un clic en el enlace abreviado abre la dirección completa guardada en el navegador predeterminado."
         ]
       },
       "fr": {
         "new": [
           "Découpeur de modèles, intégré à l’application : zone dédiée dans la barre de gauche et « Ouvrir dans le découpeur » dans le menu contextuel d’un modèle. Il découpe un modèle en pièces avec des plans droits ou inclinés, referme les faces de coupe et enregistre les pièces comme nouveaux modèles du catalogue à côté de l’original (l’original n’est jamais modifié) ou les exporte en 3MF ou STL. Une carte « Où découper ? » mesure le modèle et propose des plans de coupe pour le plateau de ton imprimante.",
+          "Découpeur, choix du modèle : une fenêtre à part que tu peux déplacer et redimensionner, avec les dossiers du catalogue à gauche, les fichiers au milieu et à droite un grand aperçu que tu peux faire pivoter. La recherche parcourt tout le catalogue, et la fenêtre retient sa taille et le dernier dossier.",
           "Découpeur, connexions : tenons, chevilles libres ou nervure avec rainure, avec un jeu lâche, normal ou serré ; là où une pièce pousse en biais, elles peuvent être inclinées. « Adapter à l’imprimante » peut placer les connexions automatiquement et montre le plan avant toute coupe.",
           "Découpeur, couleurs : séparer un modèle par couleurs (les pièces gardent les filaments du projet), maintenir les pièces de couleur dans leur pièce de base avec des tenons, une feuillure intérieure ou des nervures, et peindre un modèle dans la vue 3D avec pinceau, remplissage, remplissage intelligent ou plage de hauteur ; le résultat est un nouveau 3MF peint pour Bambu Studio et OrcaSlicer.",
           "Découpeur, accès IA (MCP) : facultatif et désactivé par défaut. Un programme d’IA que tu configures toi-même peut lire les dimensions du modèle et proposer des étapes ; rien ne s’exécute avant que tu l’approuves dans le découpeur, et l’IA ne voit ni chemins de fichiers ni noms d’imprimantes.",
@@ -77,7 +84,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
         "fixed": [
           "Couches de couleur : les petites pièces de couleur libres qui ne reposent que sur un point ou une arête sont marquées pour être imprimées avec des supports, si bien qu’OrcaSlicer ne rejette plus le fichier avec « première couche vide » ; les pièces ne dépassent plus le bord du plateau et ne se chevauchent plus.",
           "« Réinitialiser le catalogue » enregistre toujours d’abord une sauvegarde du catalogue et ne vide rien si cette sauvegarde échoue.",
-          "Fenêtre des réglages : Ctrl+W (Cmd+W sous macOS) la ferme, comme Échap."
+          "Fenêtre des réglages : Ctrl+W (Cmd+W sous macOS) la ferme, comme Échap.",
+          "Lien source d’un modèle : un clic sur le lien raccourci ouvre l’adresse complète enregistrée dans le navigateur par défaut."
         ]
       }
     }
