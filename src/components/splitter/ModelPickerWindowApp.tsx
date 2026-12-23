@@ -117,7 +117,7 @@ export default function ModelPickerWindowApp({ initialSearch = window.location.s
 
   return <main className="h-screen overflow-hidden bg-[var(--panel)] text-[var(--ink)]">
     {ready
-      ? <ModelChooser models={catalog.models} folders={catalog.folders} currentId={currentId} prefs={prefs} onPrefsChange={saver.save} onPick={model => void pick(model)} onClose={() => void close()} />
+      ? <ModelChooser models={catalog.models} folders={catalog.folders} currentId={currentId} prefs={prefs} onPrefsChange={next => { setPrefs(next); saver.save(next); }} onPick={model => void pick(model)} onClose={() => void close()} />
       : <div className="mc-note h-full" role={failed ? 'alert' : 'status'}>
         {failed ? <Icon name="warning" size={32} /> : <span className="viewer-spinner" aria-hidden="true" />}
         <b>{t(failed ? 'mcLoadFailed' : 'mcLoading')}</b>
