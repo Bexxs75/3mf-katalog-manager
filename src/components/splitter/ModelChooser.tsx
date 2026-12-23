@@ -164,14 +164,16 @@ export function ModelChooser({ models: everything, folders, currentId, prefs: in
   const { startIndex, endIndex } = useWindowedRows({ containerRef: listBox, itemCount: hits.length, columns: 1, rowHeight, overscan: 3, offsetTop: ROWS_PAD });
   const visible = hits.slice(startIndex, endIndex);
   const images = useModelImages(visible.map(model => model.id));
-  // Only a new choice or a new list moves the view: a user who scrolls away from the choice stays there.
+  // A new window can render before it has a size; the choice can only be brought into view once it has one.
+  const laidOut = box.height > 0;
+  // Otherwise only a new choice or a new list moves the view: a user who scrolls away from the choice stays there.
   useLayoutEffect(() => {
     const element = listBox.current;
     if (!element || !hits.length) return;
     const top = selectedIndex * rowHeight;
     if (top < element.scrollTop) element.scrollTop = top;
     else if (element.clientHeight && top + rowHeight + 2 * ROWS_PAD > element.scrollTop + element.clientHeight) element.scrollTop = top + rowHeight + 2 * ROWS_PAD - element.clientHeight;
-  }, [selectedIndex, hits, rowHeight]);
+  }, [selectedIndex, hits, rowHeight, laidOut]);
 
   const onListKey = (event: KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing) return;

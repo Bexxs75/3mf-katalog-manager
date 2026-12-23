@@ -73,7 +73,7 @@ export function ModelChooserPreview({ model, folder, view, compact, onViewChange
     <div className="mc-view">
       {view === 'image'
         ? image ? <img className="mc-picture" src={image} alt={t('mcPictureOf').replace('{name}', name)} />
-          : <div className="mc-note mc-view-fill"><Icon name="model" size={56} strokeWidth={1.2} /><b>{t('mcNoPictureTitle')}</b><span>{t('mcNoPictureText')}</span></div>
+          : <div className="mc-note mc-view-fill"><Icon name="model" size={56} strokeWidth={1.2} /><b>{t('mcNoPictureTitle')}</b>{!isWebGLUnavailable() && <span>{t('mcNoPictureText')}</span>}</div>
         : <>
           {/* Kept from model to model: a new viewer would mean a new WebGL context each time. */}
           {settled && <div className="mc-view-fill" style={{ visibility: waiting ? 'hidden' : undefined }}>

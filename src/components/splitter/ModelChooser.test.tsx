@@ -5,6 +5,7 @@ import { LanguageProviderWithDiagnostics as LanguageProvider } from '../../test/
 import { UiDensityProvider } from '../../hooks/UiDensityContext';
 import { de } from '../../i18n/de';
 import { DEFAULT_CHOOSER_PREFS, type ChooserPrefs } from '../../lib/modelChooser';
+import { markWebGLUnavailable } from '../../lib/webglAvailability';
 import { makeModelFile } from '../../test/factories';
 import type { Folder, ModelFile } from '../../types';
 import { ModelChooser, ROW_HEIGHT, type ModelChooserProps } from './ModelChooser';
@@ -282,5 +283,31 @@ describe('small and wide windows', () => {
     expect(onPrefsChange).toHaveBeenLastCalledWith(expect.objectContaining({ treeWidth: 170 }));
     fireEvent.keyDown(handle, { key: 'ArrowRight' });
     expect(onPrefsChange).toHaveBeenLastCalledWith(expect.objectContaining({ treeWidth: 186 }));
+  });
+});
+
+describe('a window that is still without a size', () => {
+  it('brings the chosen model into view once the size is there', () => {
+    let resize = () => {};
+    vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { const before = resize; resize = () => { before(); callback(); }; } observe() {} disconnect() {} });
+    size(0, 0);
+    show({ models: Array.from({ length: 200 }, (_, i) => model(`x${i}`, `Modell ${String(i).padStart(3, '0')}.stl`, 'a')), currentId: 'x150' });
+    const list = screen.getByRole('listbox');
+    expect(list.scrollTop).toBe(0);
+    size(1100, 700);
+    act(() => resize());
+    expect(list.scrollTop).toBeGreaterThan(100 * ROW_HEIGHT.compact);
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('without a picture', () => {
+  it('promises the 3D view only where there is one', () => {
+    show({}, { view: 'image' });
+    expect(screen.getByText(de.mcNoPictureText)).toBeInTheDocument();
+    markWebGLUnavailable();
+    fireEvent.click(screen.getByRole('option', { name: 'Seife.3mf' }));
+    expect(screen.getByText(de.mcNoPictureTitle)).toBeInTheDocument();
+    expect(screen.queryByText(de.mcNoPictureText)).not.toBeInTheDocument();
   });
 });

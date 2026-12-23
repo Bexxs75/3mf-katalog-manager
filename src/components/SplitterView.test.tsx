@@ -74,6 +74,17 @@ describe('SplitterView', () => {
     expect(await screen.findByTestId('workspace')).toHaveAttribute('data-file', '1');
   });
 
+  it('drops the hover colour of the area from the click until the pointer moves over it again', async () => {
+    renderView();
+    const area = await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) });
+    expect(area.className).toContain('hover:bg-');
+    fireEvent.click(area);
+    await picker();
+    expect(area.className).not.toContain('hover:');
+    fireEvent.pointerMove(area);
+    expect(area.className).toContain('hover:bg-');
+  });
+
   it('closes the chooser with Escape', async () => {
     renderView();
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) }));
