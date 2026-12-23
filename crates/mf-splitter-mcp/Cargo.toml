@@ -1,6 +1,6 @@
 [package]
 name = "mf-splitter-mcp"
-version = "0.21.0-4"
+version = "0.21.0-5"
 edition = "2021"
 license = "MIT"
 description = "MCP server (stdio) that lets an AI client of the user read and propose splits in the running 3MF Katalog Manager"

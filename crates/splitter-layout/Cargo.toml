@@ -1,7 +1,7 @@
 [package]
 name = "splitter-layout"
 description = "Size, position, lay-flat and bed packing for the model splitter"
-version = "0.21.0-4"
+version = "0.21.0-5"
 edition = "2021"
 license = "MIT"
 publish = false

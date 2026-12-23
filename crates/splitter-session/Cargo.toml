@@ -1,6 +1,6 @@
 [package]
 name = "splitter-session"
-version = "0.21.0-4"
+version = "0.21.0-5"
 edition = "2021"
 license = "MIT"
 description = "Lifecycle of the model splitter: pinned sessions, per-job cancellation, expiring handles and approval bindings"
