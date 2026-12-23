@@ -5,7 +5,6 @@ import { LanguageProviderWithDiagnostics as LanguageProvider } from '../../test/
 import { UiDensityProvider } from '../../hooks/UiDensityContext';
 import { de } from '../../i18n/de';
 import { DEFAULT_CHOOSER_PREFS, type ChooserPrefs } from '../../lib/modelChooser';
-import { markWebGLUnavailable } from '../../lib/webglAvailability';
 import { makeModelFile } from '../../test/factories';
 import type { Folder, ModelFile } from '../../types';
 import { ModelChooser, ROW_HEIGHT, type ModelChooserProps } from './ModelChooser';
@@ -298,16 +297,5 @@ describe('a window that is still without a size', () => {
     act(() => resize());
     expect(list.scrollTop).toBeGreaterThan(100 * ROW_HEIGHT.compact);
     vi.unstubAllGlobals();
-  });
-});
-
-describe('without a picture', () => {
-  it('promises the 3D view only where there is one', () => {
-    show({}, { view: 'image' });
-    expect(screen.getByText(de.mcNoPictureText)).toBeInTheDocument();
-    markWebGLUnavailable();
-    fireEvent.click(screen.getByRole('option', { name: 'Seife.3mf' }));
-    expect(screen.getByText(de.mcNoPictureTitle)).toBeInTheDocument();
-    expect(screen.queryByText(de.mcNoPictureText)).not.toBeInTheDocument();
   });
 });

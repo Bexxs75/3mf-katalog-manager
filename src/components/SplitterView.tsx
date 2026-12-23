@@ -98,6 +98,12 @@ export function SplitterView({ models, folders, initialModel, aiMarker, onSaved,
   // The window for the choice can open under the resting pointer, so the page never hears that it left the area:
   // no hover colour from the click until the pointer moves over the area again.
   const [hoverOff, setHoverOff] = useState(false);
+  // The pointer may still move between the click and the window; losing the focus to it drops the colour again.
+  useEffect(() => {
+    const onBlur = () => setHoverOff(true);
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, []);
   // A question is about the state it was asked in: no second choice may come in behind it.
   const { close: closePicker } = picker;
   useEffect(() => { if (pending) closePicker(); }, [pending, closePicker]);

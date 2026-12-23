@@ -3325,7 +3325,6 @@ export interface Translations {
   mcView: string;
   mcPictureOf: string;
   mcNoPictureTitle: string;
-  mcNoPictureText: string;
   mcNoPreviewTitle: string;
   mcNoPreviewText: string;
   mcUnknown: string;

@@ -83,6 +83,8 @@ describe('SplitterView', () => {
     expect(area.className).not.toContain('hover:');
     fireEvent.pointerMove(area);
     expect(area.className).toContain('hover:bg-');
+    fireEvent.blur(window);
+    expect(area.className).not.toContain('hover:');
   });
 
   it('closes the chooser with Escape', async () => {
