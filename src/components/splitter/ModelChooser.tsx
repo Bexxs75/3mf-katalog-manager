@@ -186,7 +186,7 @@ export function ModelChooser({ models: everything, folders, currentId, prefs: in
 
   const showPlace = searching || folder === ALL_MODELS || (hasSubfolders && prefs.subfolders);
   const listPixels = narrow ? 248 : listWidth;
-  const nameLength = Math.max(16, Math.floor((listPixels - 128) / (density === 'comfort' ? 7.2 : 6.3)) * (showPlace ? 1 : 2) - (showPlace ? 0 : 3));
+  const nameLength = Math.max(16, Math.floor((listPixels - 114) / (density === 'comfort' ? 6.8 : 5.9)) * (showPlace ? 1 : 2) - (showPlace ? 0 : 3));
   const optionId = (index: number) => `${id}-option-${index}`;
   const activeOption = selected && selectedIndex >= startIndex && selectedIndex < endIndex ? optionId(selectedIndex) : undefined;
   const folderName = active ? displayName(active.name) : t(folder === NO_FOLDER ? 'noFolderLabel' : 'allModelsLabel');
