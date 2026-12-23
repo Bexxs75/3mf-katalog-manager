@@ -153,6 +153,28 @@ fn deterministic_across_threads() {
     assert!(verify_packing(&items, &bed, &o1, &r1, 1e-6).is_empty());
 }
 
+/// Found by `packing_is_valid`: two copies shifted along their shared diagonal are 3.57 mm
+/// apart, but rounding made the collinear diagonals look like they cross (distance 0).
+#[test]
+fn copies_along_a_shared_diagonal_do_not_count_as_touching() {
+    let m = pyramid(47.87662086713629, 2.0);
+    let items = [PackItem {
+        mesh: &m,
+        count: Count::Exact(3),
+    }];
+    let bed = Bed::circle(80.5045007187775, 50.0);
+    let opts = PackOptions {
+        spacing: 2.697567345782118,
+        edge_margin: 0.0,
+        resolution: 0.7,
+        rotation_step_deg: None,
+        ..PackOptions::default()
+    };
+    let r = pack(&items, &bed, &opts).unwrap();
+    assert_eq!(r.placements.len(), 3);
+    assert_eq!(verify_packing(&items, &bed, &opts, &r, 1e-6), vec![]);
+}
+
 #[test]
 fn grid_of_cubes_density() {
     let m = cuboid([0.0; 3], [20.0, 20.0, 20.0]);

@@ -140,6 +140,10 @@ fn seg_point_dist2(a: P2, b: P2, p: P2) -> f64 {
 }
 
 fn segments_intersect(a: P2, b: P2, c: P2, d: P2) -> bool {
+    // Rounding can give collinear segments alternating signs below; disjoint boxes never cross.
+    if (0..2).any(|k| a[k].max(b[k]) < c[k].min(d[k]) || c[k].max(d[k]) < a[k].min(b[k])) {
+        return false;
+    }
     let d1 = cross(c, d, a);
     let d2 = cross(c, d, b);
     let d3 = cross(a, b, c);
