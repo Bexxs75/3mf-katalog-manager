@@ -85,11 +85,14 @@ pub async fn open_model_picker_window(
         .inner_size(width, height)
         .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
         .resizable(true)
+        // An owned window has no taskbar button on Windows: minimized, it would be hard to find again.
+        .minimizable(false)
         .visible(false)
-        .background_color(crate::startup::saved_background(&app));
-    // Stays above the main window without being modal.
-    #[cfg(target_os = "linux")]
-    let builder = builder.transient_for(&window).map_err(|e| format!("model picker window: {e}"))?;
+        .background_color(crate::startup::saved_background(&app))
+        // Stays above the main window without being modal: owned by it on Windows, its child window on macOS,
+        // transient for it on Linux.
+        .parent(&window)
+        .map_err(|e| format!("model picker window: {e}"))?;
     let generation = WINDOW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let created = builder.build().map_err(|error| format!("could not open the model picker window: {error}"))?;
     PLACE_AGAIN.store(place_on_monitor(&created, &window, true, MIN_SIZE), Ordering::Release);
