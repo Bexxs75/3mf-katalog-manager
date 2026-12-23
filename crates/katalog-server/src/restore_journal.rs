@@ -30,6 +30,10 @@ pub(crate) struct Files {
     pub backups: Directory,
     pub db_name: String,
 }
+#[cfg(test)]
+thread_local! {
+    static CRASH_BEFORE_FINISH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 pub(crate) fn parent(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -74,6 +78,10 @@ impl Files {
         )
     }
     pub fn finish(&self) -> io::Result<()> {
+        #[cfg(test)]
+        if CRASH_BEFORE_FINISH.with(std::cell::Cell::get) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         self.auth.unlink(NAME)?;
         self.auth.sync()
     }
@@ -119,23 +127,31 @@ pub(crate) fn pending(config: &Config) -> io::Result<bool> {
 /// Finishes an interrupted restore, or explains why the start has to stop. Nothing has been
 /// changed when it is refused, and no catalog file is ever overwritten.
 pub(crate) fn recover(config: &Config) -> Result<(), String> {
-    let failed = |reason: String| {
-        format!(
-            "{}: Ein abgebrochenes Einspielen einer Sicherung kann nicht abgeschlossen werden. {reason}",
-            ErrorCode::RestoreRecoveryFailed.as_str()
-        )
-    };
-    if !pending(config).map_err(|e| failed(e.to_string()))? {
+    let Some(record) = check(config)? else {
         return Ok(());
+    };
+    Files::open(config)
+        .and_then(|files| recover_record(&files, &record))
+        .map_err(|e| failed(&e.to_string()))
+}
+fn failed(reason: &str) -> String {
+    format!(
+        "{}: Ein abgebrochenes Einspielen einer Sicherung kann nicht abgeschlossen werden. {reason}",
+        ErrorCode::RestoreRecoveryFailed.as_str()
+    )
+}
+/// The pending journal, if it certainly belongs to the configured catalog. Changes nothing, so it
+/// can run before the lock is taken: that already writes to a file named after the catalog.
+pub(crate) fn check(config: &Config) -> Result<Option<Record>, String> {
+    if !pending(config).map_err(|e| failed(&e.to_string()))? {
+        return Ok(None);
     }
     let journal = config.auth_file.with_file_name(NAME);
     let record = read_record(config)
-        .map_err(|e| failed(format!("Journal {} nicht lesbar: {e}.", journal.display())))?;
+        .map_err(|e| failed(&format!("Journal {} nicht lesbar: {e}.", journal.display())))?;
     refuse_doubtful(config, &record)
-        .map_err(|reason| failed(format!("{reason} Es wurde nichts verändert.")))?;
-    Files::open(config)
-        .and_then(|files| recover_record(&files, &record))
-        .map_err(|e| failed(e.to_string()))
+        .map_err(|reason| failed(&format!("{reason} Es wurde nichts verändert.")))?;
+    Ok(Some(record))
 }
 fn read_record(config: &Config) -> io::Result<Record> {
     let auth = Directory::open(&parent(&config.auth_file).canonicalize()?)?;
@@ -165,15 +181,16 @@ fn refuse_doubtful(config: &Config, record: &Record) -> Result<(), String> {
         Err(e) => Err(format!("{}: {e}.", path.display())),
     };
     let bak = dir.join(format!(".bak-{}", record.id));
+    let snapshot = dir.join(format!("backups/restore-{}.db", record.id));
     let moved = present(&bak)?;
-    if !moved
-        && !present(&dir.join(format!(".restore-new-{}", record.id)))?
-        && !present(&dir.join(format!("backups/restore-{}.db", record.id)))?
-    {
+    let incoming = present(&dir.join(format!(".restore-new-{}", record.id)))?;
+    // The snapshot is no proof: several data folders can share one backup folder.
+    if !moved && !incoming {
         return Err(format!(
-            "Im Ordner {} fehlen die zugehörigen Dateien (.bak-{}): KATALOG_DB muss auf den Ordner von damals zeigen.",
+            "Im Ordner {} fehlt die zugehörige Datei {}. Entweder zeigt KATALOG_DB auf einen anderen Ordner als damals, oder die Datei wurde entfernt; dann {} dorthin kopieren, falls vorhanden.",
             dir.display(),
-            record.id
+            bak.display(),
+            snapshot.display()
         ));
     }
     let active = present(&config.db_path)?;
@@ -181,12 +198,13 @@ fn refuse_doubtful(config: &Config, record: &Record) -> Result<(), String> {
         return check_installed(&config.db_path);
     }
     let rollback = moved || record.phase == Phase::OldMoved || !active;
-    if rollback && active && record.db.is_none() {
+    // Without a name: a catalog that is there may be another one, and once the incoming one has
+    // left its temporary name, it was installed, perhaps under another name.
+    if rollback && record.db.is_none() && (active || !incoming) {
         return Err(format!(
-            "Das Journal {} stammt aus einer älteren Version und nennt keinen Katalognamen; {name} könnte ein anderer Katalog sein und wird nicht ersetzt. Der Katalog von vor dem Einspielen liegt in {} (falls vorhanden) und in {}. Entweder {name} an einen anderen Ort verschieben und neu starten, dann wird der alte Katalog zurückgeholt, oder das Journal an einen anderen Ort verschieben, dann bleibt {name} in Gebrauch.",
+            "Das Journal {} stammt aus einer älteren Version und nennt keinen Katalognamen; ob {name} gemeint ist, ist unklar. Der Katalog von vor dem Einspielen liegt in {}. Entscheide selbst: Soll er wieder gelten, {name} (falls vorhanden) an einen anderen Ort verschieben und ihn unter diesem Namen dorthin kopieren; sonst {name} so lassen. Danach das Journal an einen anderen Ort verschieben und neu starten.",
             config.auth_file.with_file_name(NAME).display(),
-            bak.display(),
-            dir.join("backups").display()
+            if moved { &bak } else { &snapshot }.display()
         ));
     }
     if rollback {
@@ -237,6 +255,14 @@ fn recover_record(files: &Files, record: &Record) -> io::Result<()> {
         // Both there: an earlier recovery has put the old catalog back already.
         let done = active && exists(&files.db, &discarded)?;
         if !done && (moved || record.phase == Phase::OldMoved || !active) {
+            if record.db.is_none() {
+                // Once the catalog is back, a repeated run could not tell it from another one.
+                files.save(&Record {
+                    id: record.id.clone(),
+                    phase: record.phase,
+                    db: Some(files.db_name.clone()),
+                })?;
+            }
             // Keep the fallback until the journal removal is durable: recovery
             // itself may crash after restoring the active name.
             let mut input = if moved {
@@ -261,9 +287,10 @@ fn recover_record(files: &Files, record: &Record) -> io::Result<()> {
             files.db.rename_noreplace(&new, &files.db, &files.db_name)?;
         }
     }
-    remove_if_exists(&files.db, &new)?;
     files.db.sync()?;
-    files.finish()
+    files.finish()?;
+    // Last, because until then this file ties the journal to the folder.
+    remove_if_exists(&files.db, &new)
 }
 
 #[cfg(test)]

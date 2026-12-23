@@ -48,12 +48,12 @@ Recovery retains .bak and the automatic backup so it can itself be interrupted.
 Malformed or inaccessible recovery state stops startup with restoreRecoveryFailed;
 it must not be bypassed by creating an empty catalog.
 
-The journal records the file name of the catalog, and the id in the names of `.bak-<id>`,
-`.restore-new-<id>` and `backups/restore-<id>.db` ties it to the folder. If KATALOG_DB names
+The journal records the file name of the catalog, and the id in the names of `.bak-<id>`
+and `.restore-new-<id>` ties it to the folder; at least one of them must still be there. If KATALOG_DB names
 another catalog or folder at the next start, the server stops with restoreRecoveryFailed, changes
 nothing and names the catalog to start with. Journals of earlier versions have no
-name: they are finished only where nothing can be replaced, otherwise the log says what to
-move. Leftover SQLite files (`-journal`, `-wal`, `-shm`) next to the catalog also stop a rollback.
+name: they are finished only where the target is certain, otherwise the log says what to
+do. Leftover SQLite files (`-journal`, `-wal`, `-shm`) next to the catalog also stop a rollback.
 Apart from the prepared copy `.restore-new-<id>`, the recovery overwrites and deletes no catalog file.
 
 # Katalog auf dem Webserver einspielen
@@ -91,11 +91,11 @@ Recovery-Lauf kann wiederholt werden. Ungültiger Recovery-Zustand verhindert de
 Start mit dem Code restoreRecoveryFailed.
 
 Das Journal enthält den Dateinamen des Katalogs, und die Kennung in den Namen von
-`.bak-<id>`, `.restore-new-<id>` und `backups/restore-<id>.db` bindet es an den Ordner. Nennt
+`.bak-<id>` und `.restore-new-<id>` bindet es an den Ordner; eine der beiden muss noch da sein. Nennt
 KATALOG_DB beim nächsten Start einen anderen Katalog oder Ordner, bricht der Server mit
 restoreRecoveryFailed ab, verändert nichts und nennt den Katalog, mit dem zu starten ist. Journale
-früherer Versionen haben keinen Namen: Sie werden nur abgeschlossen, wo nichts
-ersetzt würde; sonst steht im Log, was zu verschieben ist. Auch übrig gebliebene SQLite-Dateien
+früherer Versionen haben keinen Namen: Sie werden nur abgeschlossen, wo das Ziel
+sicher ist; sonst steht im Log, was zu tun ist. Auch übrig gebliebene SQLite-Dateien
 (`-journal`, `-wal`, `-shm`) neben dem Katalog verhindern das Zurückholen. Liegt beim Zurückholen
 schon ein Katalog da, bleibt er als `.restore-discarded-<id>` erhalten. Hat inzwischen das Image
 gewechselt, aktualisiert der normale Start ein älteres Schema danach mit Sicherung. Außer der

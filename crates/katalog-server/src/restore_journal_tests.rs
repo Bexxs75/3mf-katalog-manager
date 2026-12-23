@@ -102,6 +102,7 @@ fn a_journal_without_a_name_is_finished_where_nothing_can_be_lost() {
     for phase in ["Prepared", "OldMoved"] {
         let f = Folder::new();
         f.catalog(&bak(), 1);
+        f.catalog(&format!(".restore-new-{ID}"), 2);
         f.journal(phase, None);
         recover(&f.config("catalog.db")).unwrap();
         assert_eq!(f.models("catalog.db"), 1);
@@ -115,6 +116,60 @@ fn a_journal_without_a_name_is_finished_where_nothing_can_be_lost() {
     recover(&f.config("catalog.db")).unwrap();
     assert_eq!(f.models("catalog.db"), 1);
     assert!(!f.0.join(NAME).exists());
+}
+
+/// The incoming catalog is gone from its temporary name, so it was installed under some name.
+#[test]
+fn a_journal_without_a_name_is_not_finished_under_a_new_name() {
+    let f = Folder::new();
+    f.catalog(&bak(), 1);
+    f.catalog("catalog.db", 2);
+    f.journal("OldMoved", None);
+    f.refused("new.db");
+}
+
+#[test]
+fn a_rollback_can_be_repeated_after_a_crash_before_the_journal_is_removed() {
+    for (phase, moved) in [("Prepared", false), ("Prepared", true), ("OldMoved", true)] {
+        for name in [None, Some("catalog.db")] {
+            let f = Folder::new();
+            let old = if moved { bak() } else { "catalog.db".into() };
+            f.catalog(&old, 1);
+            f.catalog(&format!(".restore-new-{ID}"), 2);
+            f.journal(phase, name);
+            let config = f.config("catalog.db");
+            CRASH_BEFORE_FINISH.with(|crash| crash.set(true));
+            assert!(recover(&config).is_err());
+            assert!(f.0.join(NAME).exists());
+            CRASH_BEFORE_FINISH.with(|crash| crash.set(false));
+            recover(&config).unwrap();
+            assert_eq!(f.models("catalog.db"), 1, "{phase} {moved} {name:?}");
+            assert!(!f.0.join(NAME).exists());
+        }
+    }
+}
+
+/// Two data folders can share one backup folder: a snapshot there proves nothing.
+#[test]
+fn a_snapshot_alone_does_not_tie_the_journal_to_the_folder() {
+    let f = Folder::new();
+    f.catalog("catalog.db", 3);
+    f.catalog(&format!("backups/restore-{ID}.db"), 1);
+    f.journal("OldMoved", Some("catalog.db"));
+    f.refused("catalog.db");
+}
+
+/// Taking the lock writes to a file named after the catalog, here the interrupted one itself.
+#[test]
+fn a_journal_of_another_catalog_is_refused_before_the_lock_is_taken() {
+    let f = Folder::new();
+    f.catalog(&bak(), 1);
+    f.catalog("a.db.lock", 2);
+    f.catalog("a.db", 3);
+    f.journal("Installed", Some("a.db.lock"));
+    let before = f.content();
+    assert!(crate::catalog_start::prepare(&f.config("a.db")).is_err());
+    assert!(f.content() == before);
 }
 
 #[test]

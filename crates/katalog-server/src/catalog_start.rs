@@ -116,7 +116,9 @@ pub(crate) fn prepare(config: &Config) -> Result<Option<InstanceLock>, String> {
             )
         })
     };
-    if !pending {
+    if pending {
+        crate::restore_journal::check(config)?;
+    } else {
         // Refuse what cannot be used before a lock file is left next to it.
         if state()? == CatalogState::Missing {
             if let Some(found) = remains(config)? {
