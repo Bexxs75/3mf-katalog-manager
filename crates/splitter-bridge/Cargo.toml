@@ -1,6 +1,6 @@
 [package]
 name = "splitter-bridge"
-version = "0.21.0-3"
+version = "0.21.0-4"
 edition = "2021"
 license = "MIT"
 description = "Local, authenticated channel between the 3MF Katalog Manager and its MCP bridge (mf-splitter-mcp)"

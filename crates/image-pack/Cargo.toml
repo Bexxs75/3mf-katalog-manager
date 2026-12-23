@@ -1,6 +1,6 @@
 [package]
 name = "image-pack"
-version = "0.21.0-3"
+version = "0.21.0-4"
 edition = "2021"
 license = "MIT"
 description = "Optional manufacturer picture packs: signed, validated, installed and read locally."
