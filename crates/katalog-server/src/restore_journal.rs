@@ -198,11 +198,11 @@ fn refuse_doubtful(config: &Config, record: &Record) -> Result<(), String> {
         return check_installed(&config.db_path);
     }
     let rollback = moved || record.phase == Phase::OldMoved || !active;
-    // Without a name: a catalog that is there may be another one, and once the incoming one has
-    // left its temporary name, it was installed, perhaps under another name.
-    if rollback && record.db.is_none() && (active || !incoming) {
+    // Without a name only the gap between the two renames is certain: the old catalog has been
+    // moved away, the incoming one still has its temporary name and the target is free.
+    if rollback && record.db.is_none() && (active || !incoming || !moved) {
         return Err(format!(
-            "Das Journal {} stammt aus einer älteren Version und nennt keinen Katalognamen; ob {name} gemeint ist, ist unklar. Der Katalog von vor dem Einspielen liegt in {}. Entscheide selbst: Soll er wieder gelten, {name} (falls vorhanden) an einen anderen Ort verschieben und ihn unter diesem Namen dorthin kopieren; sonst {name} so lassen. Danach das Journal an einen anderen Ort verschieben und neu starten.",
+            "Das Journal {} stammt aus einer älteren Version und nennt keinen Katalognamen; ob {name} gemeint ist, ist unklar. Wurde KATALOG_DB seitdem geändert, zuerst mit dem früheren Wert starten. Sonst: Der Katalog von vor dem Einspielen liegt in {}. Entscheide selbst: Soll er wieder gelten, {name} (falls vorhanden) an einen anderen Ort verschieben und ihn unter diesem Namen dorthin kopieren; sonst {name} so lassen. Danach das Journal an einen anderen Ort verschieben und neu starten.",
             config.auth_file.with_file_name(NAME).display(),
             if moved { &bak } else { &snapshot }.display()
         ));

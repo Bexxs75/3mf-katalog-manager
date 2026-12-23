@@ -126,6 +126,13 @@ fn a_journal_without_a_name_is_not_finished_under_a_new_name() {
     f.catalog("catalog.db", 2);
     f.journal("OldMoved", None);
     f.refused("new.db");
+    // Not moved away yet: the catalog is still there under its own name.
+    let f = Folder::new();
+    f.catalog("catalog.db", 1);
+    f.catalog(&format!(".restore-new-{ID}"), 2);
+    f.catalog(&format!("backups/restore-{ID}.db"), 1);
+    f.journal("Prepared", None);
+    f.refused("new.db");
 }
 
 #[test]

@@ -40,7 +40,7 @@ or recovering filesystem/upload journals:
 | Durable phase | Recovery |
 | --- | --- |
 | Prepared | Keep the old catalog, or put .bak back if the first rename already happened. |
-| OldMoved | Put a copy of .bak back, even if the new database rename already happened. Use the automatic database snapshot if .bak is unavailable. A catalog found in its place is kept as `.restore-discarded-<id>`. |
+| OldMoved | Put a copy of .bak back, even if the new database rename already happened. Use the automatic database snapshot if .bak is unavailable but `.restore-new-<id>` is still there; if both are missing, the start stops. A catalog found in its place is kept as `.restore-discarded-<id>`. |
 | Installed | Keep the new catalog and finish initializing both empty journals. If the image was changed meanwhile, the normal start then upgrades an older schema after a backup. |
 
 The journal is removed only after the directory changes are synced.
