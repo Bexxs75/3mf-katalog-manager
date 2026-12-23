@@ -71,6 +71,21 @@ it('stores the view before it hands over the model', async () => {
   expect(order.indexOf('set_model_picker_prefs')).toBeLessThan(order.indexOf('choose_picked_model'));
 });
 
+it('says that the file is missing when taking the model fails for that reason, also without the 3D view', async () => {
+  await show();
+  const apply = await screen.findByRole('button', { name: de.mcApply });
+  const answer = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, ...rest) => {
+    if (command === 'choose_picked_model') throw { message: 'fileNotFound', code: 'notFound', expected: true };
+    return answer(command, ...rest);
+  });
+  fireEvent.click(apply);
+  expect(await screen.findByText(de.mcFileMissing)).toBeInTheDocument();
+  expect(apply).toBeDisabled();
+  fireEvent.click(screen.getByRole('option', { name: 'Box.stl' }));
+  expect(apply).toBeEnabled();
+});
+
 it.each([{ key: 'Escape' }, { key: 'w', ctrlKey: true }])('closes with %o', async key => {
   await show();
   await screen.findAllByRole('option');

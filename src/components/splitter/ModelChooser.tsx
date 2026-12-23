@@ -41,7 +41,8 @@ export interface ModelChooserProps {
   /** Read once, when the chooser appears. */
   prefs: ChooserPrefs;
   onPrefsChange: (prefs: ChooserPrefs) => void;
-  onPick: (model: { id: string; name: string }) => void;
+  /** May answer `missing` when the file turned out to be gone: the model is then not offered any more. */
+  onPick: (model: { id: string; name: string }) => void | Promise<'missing' | void>;
   onClose: () => void;
   titleId?: string;
   /** The fallback dialog has no title bar of its own: the header then moves it and carries the close button. */
@@ -100,7 +101,10 @@ export function ModelChooser({ models: everything, folders, currentId, prefs: in
     return next;
   }), []);
   const usable = !!selected && !missingFiles.has(selected.id);
-  const take = () => { if (usable) onPick({ id: selected.id, name: selected.name }); };
+  const pick = async (model: ModelFile) => {
+    if (await onPick({ id: model.id, name: model.name }) === 'missing') onFileState(model.id, true);
+  };
+  const take = () => { if (usable) void pick(selected); };
 
   const beforeSearch = useRef<string | null>(null);
   const search = (next: string) => {
@@ -259,7 +263,7 @@ export function ModelChooser({ models: everything, folders, currentId, prefs: in
                   const name = displayName(model.name);
                   return <div key={model.id} id={optionId(index)} role="option" aria-selected={index === selectedIndex} aria-label={name} aria-setsize={hits.length} aria-posinset={index + 1}
                     title={name} className={`mc-row ${showPlace ? 'mc-row-place' : ''}`} style={{ top: index * rowHeight + ROWS_PAD, height: rowHeight - 2 }}
-                    onClick={() => setChosenId(model.id)} onDoubleClick={() => { if (!missingFiles.has(model.id)) onPick({ id: model.id, name: model.name }); }}>
+                    onClick={() => setChosenId(model.id)} onDoubleClick={() => { if (!missingFiles.has(model.id)) void pick(model); }}>
                     <span className="mc-thumb">{image ? <img src={image} alt="" /> : <Icon name="model" size={20} />}</span>
                     <span className="mc-row-text">
                       <span className="mc-row-name"><Marked text={shortenMiddle(name, nameLength)} query={query.trim()} /></span>

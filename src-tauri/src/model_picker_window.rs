@@ -4,16 +4,19 @@
 //! `window_access`). It cannot send events either: what it wants from the main window goes through the commands here,
 //! which check who asks. The main window tells it about a changed catalog with `model-picker-catalog-changed`.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use katalog_core::db::model_picker::{self as prefs, View};
 use katalog_core::db::settings_window::WindowSize;
+use katalog_core::error_code::ErrorCode;
+use katalog_core::read::GeometryErrorCode;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::commands::{lock_db, AppState, CmdResult};
+use crate::commands::{lock_db, AppState, CmdError, CmdResult};
 use crate::settings_window::{
     clean_title, fit_size, focus, only_label, place_on_monitor, replace_after_show, screen_area, should_show_after_reserve,
     valid_section, MAIN_LABEL, SHOW_RESERVE_MS,
@@ -131,13 +134,35 @@ struct Chosen {
     id: String,
 }
 
+/// Fails with the code the window knows when the file is gone. Any other trouble with it is for the splitter to name.
+fn require_file(path: &Path) -> CmdResult<()> {
+    match std::fs::metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(CmdError::coded(ErrorCode::FileNotFound).with_code(GeometryErrorCode::NotFound))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Hands the taken model to the main window, brings that forward and closes this window. The main window checks
-/// that the model exists and can be split, and asks first when a result there is not saved.
+/// that the model exists and can be split, and asks first when a result there is not saved. The file is looked for
+/// here, because the 3D view, which would notice that it is gone, is not always shown.
 #[tauri::command]
-pub fn choose_picked_model(app: AppHandle, window: WebviewWindow, id: String) -> CmdResult<()> {
+pub async fn choose_picked_model(app: AppHandle, window: WebviewWindow, state: State<'_, AppState>, id: String) -> CmdResult<()> {
     only_label(window.label(), PICKER_LABEL)?;
     if !valid_section(&id) {
         return Err("not a model id".into());
+    }
+    let generation = WINDOW_GENERATION.load(Ordering::SeqCst);
+    let path = {
+        let conn = lock_db(&state)?;
+        katalog_core::read::load_geometry_source(&conn, &id)?.path
+    };
+    // A network drive may take its time to answer.
+    tauri::async_runtime::spawn_blocking(move || require_file(&path)).await.map_err(|error| error.to_string())??;
+    // Closed or already answered (a second double click) meanwhile.
+    if WINDOW_GENERATION.load(Ordering::SeqCst) != generation || app.get_webview_window(PICKER_LABEL).is_none() {
+        return Ok(());
     }
     app.emit_to(MAIN_LABEL, EVENT_CHOSEN, Chosen { id }).map_err(|error| format!("could not hand over the model: {error}"))?;
     if let Some(main) = app.get_webview_window(MAIN_LABEL) {
@@ -213,6 +238,19 @@ mod tests {
         assert!(main_is_hidden(Ok(false)));
         assert!(!main_is_hidden(Ok(true)));
         assert!(!main_is_hidden(Err(tauri::Error::WindowNotFound)));
+    }
+
+    #[test]
+    fn only_a_missing_file_is_refused_with_the_code_the_window_knows() {
+        let dir = std::env::temp_dir().join(format!("model-picker-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("model.stl");
+        std::fs::write(&file, b"solid").unwrap();
+        assert!(require_file(&file).is_ok());
+        std::fs::remove_file(&file).unwrap();
+        let error = serde_json::to_value(require_file(&file).unwrap_err()).unwrap();
+        assert_eq!(error["code"], "notFound");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

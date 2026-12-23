@@ -4,6 +4,7 @@ import { useTheme } from '../../hooks/useTheme';
 import { invalidateModelImages } from '../../hooks/useModelImages';
 import { listFileSummaries } from '../../lib/api/files';
 import { listFolders } from '../../lib/api/folders';
+import { toAppError } from '../../lib/errors';
 import { listen } from '../../lib/events';
 import type { ChooserPrefs } from '../../lib/modelChooser';
 import { MODEL_PICKER_EVENTS, chooserPrefsSaver, closeModelPickerWindow, loadChooserPrefs } from '../../lib/modelPicker';
@@ -74,7 +75,10 @@ export default function ModelPickerWindowApp({ initialSearch = window.location.s
   }, [saver]);
   const pick = async ({ id }: { id: string }) => {
     await saver.flush();
-    try { await invoke<void>('choose_picked_model', { id }); } catch (error) { console.error('[model-picker] handing over the model failed:', error); }
+    try { await invoke<void>('choose_picked_model', { id }); } catch (error) {
+      if (toAppError(error).code === 'notFound') return 'missing' as const;
+      console.error('[model-picker] handing over the model failed:', error);
+    }
   };
 
   useEffect(() => {
@@ -117,7 +121,7 @@ export default function ModelPickerWindowApp({ initialSearch = window.location.s
 
   return <main className="h-screen overflow-hidden bg-[var(--panel)] text-[var(--ink)]">
     {ready
-      ? <ModelChooser models={catalog.models} folders={catalog.folders} currentId={currentId} prefs={prefs} onPrefsChange={next => { setPrefs(next); saver.save(next); }} onPick={model => void pick(model)} onClose={() => void close()} />
+      ? <ModelChooser models={catalog.models} folders={catalog.folders} currentId={currentId} prefs={prefs} onPrefsChange={next => { setPrefs(next); saver.save(next); }} onPick={pick} onClose={() => void close()} />
       : <div className="mc-note h-full" role={failed ? 'alert' : 'status'}>
         {failed ? <Icon name="warning" size={32} /> : <span className="viewer-spinner" aria-hidden="true" />}
         <b>{t(failed ? 'mcLoadFailed' : 'mcLoading')}</b>
