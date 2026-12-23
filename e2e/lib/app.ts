@@ -302,6 +302,8 @@ export async function openSettings(target?: keyof typeof SETTINGS_GROUP_FIRST | 
   }
 }
 
+const SETTINGS_CLOSE_SETTLE_MS = 2000;
+
 export async function closeSettings() {
   if (await inSettingsWindow()) {
     const settingsHandle = await browser.getWindowHandle().catch(() => undefined);
@@ -315,6 +317,9 @@ export async function closeSettings() {
         if (!isNoSuchWindow(error)) throw error;
       }
       await browser.waitUntil(async () => {
+        // msedgedriver (Windows) can die when the window goes away while a command in it is still unanswered (#199):
+        // give it time to close first, and look into it only if it is still listed, i.e. it stays open and asks.
+        await sleep(SETTINGS_CLOSE_SETTLE_MS);
         const handles = await handlesOrEmpty();
         if (settingsHandle ? !handles.includes(settingsHandle) : handles.length < 2) return true;
         try { if (await $('[role="alertdialog"]').isExisting()) await browser.keys(['Escape']); } catch { /* the window just went */ }
