@@ -16,7 +16,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Splitter, colours: separate a model by colour (the parts keep the project's filaments), hold colour parts in their base part with pegs, an internal rebate or ribs, and paint a model in the 3D view with brush, fill, smart fill or height range; the result is a new painted 3MF for Bambu Studio and OrcaSlicer.",
           "Splitter, AI access (MCP): optional and off by default. An AI program you set up yourself can read the model's measurements and propose steps; nothing runs before you approve it in the splitter, and the AI sees no file paths and no printer names.",
           "Printer Manager: a printer can get its own photo, a nozzle material (a note appears when abrasive filament meets a brass nozzle), a searchable list of checked printer templates when you add one, and the new Bambu AMS 3P template (7 slots).",
-          "Picture packs (mechanism): optional, signed packs with manufacturer pictures for the printer templates can be installed under Settings → Services → Add-ons. No pictures are offered yet."
+          "Picture packs (mechanism): optional, signed packs with manufacturer pictures for the printer templates can be installed under Settings → Services → Add-ons. No pictures are offered yet.",
+          "Web version (Docker): it now runs without the desktop app. At start it creates a missing catalog and upgrades an older one, after a checked backup. If something fails, it does not start and your catalog stays as it was. After the upgrade, older versions can no longer open the catalog."
         ],
         "improved": [
           "Splitter: plainer wording (\"gap\", \"colour areas\"), and numbers follow the app language."
@@ -36,7 +37,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Splitter, Farben: ein Modell nach Farben trennen (die Teile behalten die Filamente des Projekts), Farbteile mit Zapfen, innerem Falz oder Rippen im Grundteil halten und ein Modell in der 3D-Ansicht mit Pinsel, Füllung, Smart-Füllung oder Höhenbereich bemalen; das Ergebnis ist eine neue bemalte 3MF für Bambu Studio und OrcaSlicer.",
           "Splitter, KI-Zugang (MCP): optional und standardmäßig aus. Ein KI-Programm, das du selbst einrichtest, kann die Maße des Modells lesen und Schritte vorschlagen; nichts läuft, bevor du es im Splitter bestätigst, und die KI sieht weder Dateipfade noch Druckernamen.",
           "Druckerverwaltung: Ein Drucker kann ein eigenes Foto bekommen, ein Düsenmaterial (ein Hinweis erscheint, wenn abrasives Filament auf eine Messingdüse trifft), beim Hinzufügen eine durchsuchbare Liste geprüfter Druckervorlagen und die neue Vorlage Bambu AMS 3P (7 Plätze).",
-          "Bilder-Pakete (Mechanismus): Optionale, signierte Pakete mit Herstellerbildern für die Druckervorlagen lassen sich unter Einstellungen → Dienste → Add-ons installieren. Bisher werden keine Bilder angeboten."
+          "Bilder-Pakete (Mechanismus): Optionale, signierte Pakete mit Herstellerbildern für die Druckervorlagen lassen sich unter Einstellungen → Dienste → Add-ons installieren. Bisher werden keine Bilder angeboten.",
+          "Web-Version (Docker): Sie läuft jetzt ohne Desktop-App. Beim Start legt sie einen fehlenden Katalog an und aktualisiert einen älteren, vorher mit geprüfter Sicherung. Klappt etwas nicht, startet sie nicht und dein Katalog bleibt, wie er war. Nach der Aktualisierung können ältere Versionen den Katalog nicht mehr öffnen."
         ],
         "improved": [
           "Splitter: einfachere Begriffe („Spiel“, „Farbbereiche“), und Zahlen folgen der Sprache der App."
@@ -56,7 +58,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Divisor, colores: separar un modelo por colores (las piezas conservan los filamentos del proyecto), sujetar las piezas de color en la pieza base con pivotes, un rebaje interior o nervios, y pintar un modelo en la vista 3D con pincel, relleno, relleno inteligente o rango de altura; el resultado es un nuevo 3MF pintado para Bambu Studio y OrcaSlicer.",
           "Divisor, acceso de IA (MCP): opcional y desactivado de forma predeterminada. Un programa de IA que configuras tú mismo puede leer las medidas del modelo y proponer pasos; nada se ejecuta antes de que lo apruebes en el divisor, y la IA no ve rutas de archivos ni nombres de impresoras.",
           "Gestor de impresoras: una impresora puede tener su propia foto, un material de boquilla (aparece un aviso cuando un filamento abrasivo se encuentra con una boquilla de latón), una lista con búsqueda de plantillas de impresoras verificadas al añadir una y la nueva plantilla Bambu AMS 3P (7 ranuras).",
-          "Paquetes de imágenes (mecanismo): en Ajustes → Servicios → Add-ons se pueden instalar paquetes opcionales y firmados con imágenes de fabricantes para las plantillas de impresoras. Por ahora no se ofrece ninguna imagen."
+          "Paquetes de imágenes (mecanismo): en Ajustes → Servicios → Add-ons se pueden instalar paquetes opcionales y firmados con imágenes de fabricantes para las plantillas de impresoras. Por ahora no se ofrece ninguna imagen.",
+          "Versión web (Docker): ahora funciona sin la aplicación de escritorio. Al iniciarse crea el catálogo si falta y actualiza uno más antiguo, tras una copia de seguridad comprobada. Si algo falla, no se inicia y tu catálogo queda como estaba. Después de la actualización, las versiones anteriores ya no pueden abrir el catálogo."
         ],
         "improved": [
           "Divisor: términos más sencillos («holgura», «zonas de color») y los números siguen el idioma de la aplicación."
@@ -76,7 +79,8 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Découpeur, couleurs : séparer un modèle par couleurs (les pièces gardent les filaments du projet), maintenir les pièces de couleur dans leur pièce de base avec des tenons, une feuillure intérieure ou des nervures, et peindre un modèle dans la vue 3D avec pinceau, remplissage, remplissage intelligent ou plage de hauteur ; le résultat est un nouveau 3MF peint pour Bambu Studio et OrcaSlicer.",
           "Découpeur, accès IA (MCP) : facultatif et désactivé par défaut. Un programme d’IA que tu configures toi-même peut lire les dimensions du modèle et proposer des étapes ; rien ne s’exécute avant que tu l’approuves dans le découpeur, et l’IA ne voit ni chemins de fichiers ni noms d’imprimantes.",
           "Gestionnaire d’imprimantes : une imprimante peut recevoir sa propre photo, un matériau de buse (une note apparaît quand un filament abrasif rencontre une buse en laiton), une liste avec recherche de modèles d’imprimantes vérifiés à l’ajout et le nouveau modèle Bambu AMS 3P (7 emplacements).",
-          "Paquets d’images (mécanisme) : des paquets facultatifs et signés avec des images de fabricants pour les modèles d’imprimantes s’installent dans Réglages → Services → Add-ons. Aucune image n’est proposée pour l’instant."
+          "Paquets d’images (mécanisme) : des paquets facultatifs et signés avec des images de fabricants pour les modèles d’imprimantes s’installent dans Réglages → Services → Add-ons. Aucune image n’est proposée pour l’instant.",
+          "Version web (Docker) : elle fonctionne maintenant sans l’application de bureau. Au démarrage, elle crée un catalogue manquant et met à niveau un catalogue plus ancien, après une sauvegarde vérifiée. Si une étape échoue, elle ne démarre pas et ton catalogue reste tel quel. Après la mise à niveau, les versions plus anciennes ne peuvent plus ouvrir le catalogue."
         ],
         "improved": [
           "Découpeur : termes plus simples (« jeu », « zones de couleur ») et les nombres suivent la langue de l’application."

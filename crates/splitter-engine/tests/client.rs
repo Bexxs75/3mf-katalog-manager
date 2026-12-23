@@ -295,9 +295,19 @@ fn an_incompatible_engine_is_refused() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let error = EngineClient::spawn(&fake, &options(false))
-        .err()
-        .expect("refused");
+    // A test running beside this one may start a process while the script is still open for writing; that
+    // process holds the file for a moment, and Linux then refuses to run it ("text file busy").
+    let error = (0..100)
+        .find_map(
+            |_| match EngineClient::spawn(&fake, &options(false)).err() {
+                Some(ClientError::Spawn(std::io::ErrorKind::ExecutableFileBusy)) => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    None
+                }
+                other => Some(other.expect("refused")),
+            },
+        )
+        .expect("the script stayed busy");
     assert!(
         matches!(error, ClientError::Incompatible { engine: Some(r) } if r.min == 5 && r.max == 6),
         "{error:?}"

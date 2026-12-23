@@ -634,7 +634,7 @@ needed; this is independent of `KATALOG_WRITE` (read-only mode limits browsers, 
 | nothing, and `/config` does not exist (not mounted) | No start, nothing is created. |
 | catalog of an older version | Checked, upgraded on a copy, backed up to `update-backups` next to the catalog, the backup is checked, then the result is taken over in one step. |
 | catalog of a **newer** version | No start, nothing is changed. Use the newer image. |
-| empty (0 bytes) or damaged file, database of another program, unreadable folder, dead link | No start, nothing is overwritten. |
+| empty (0 bytes) or unreadable (damaged) file, database of another program, unreadable folder, dead link | No start, nothing is overwritten. |
 | interrupted write (crash) | SQLite's own journal is applied first, then as above. |
 
 - **Without a checked backup there is no upgrade.** If any step fails, the server exits with the
@@ -654,6 +654,8 @@ needed; this is independent of `KATALOG_WRITE` (read-only mode limits browsers, 
   meanwhile. Killing it is safe, the next start begins again.
 - **A new catalog is empty.** To fill it, turn on `KATALOG_WRITE=1` and either uploads
   (`KATALOG_UPLOAD_DIR`) or file management (`KATALOG_FILE_OPS=1`), whose disk comparison finds files in `/models`.
+- **Mount the whole folder**, not only `catalog.db`: otherwise the container sees neither the lock nor changes that SQLite still keeps in `catalog.db-wal`.
+- **Damage deep inside a catalog** is searched for only before an upgrade, not at every start.
 - **Limit:** an empty host folder mounted by mistake looks like a first start. If your
   models are suddenly gone, check the mount before you go on; nothing is lost in the right folder.
 
@@ -669,7 +671,7 @@ unabhängig von `KATALOG_WRITE` (der Lesemodus begrenzt den Browser, nicht den S
 | nichts, und `/config` gibt es nicht (nicht eingehängt) | Kein Start, nichts wird angelegt. |
 | Katalog einer älteren Version | Er wird geprüft, an einer Kopie aktualisiert und nach `update-backups` neben dem Katalog gesichert; die Sicherung wird geprüft, dann wird das Ergebnis in einem Schritt übernommen. |
 | Katalog einer **neueren** Version | Kein Start, nichts wird verändert. Das neuere Image verwenden. |
-| leere (0 Byte) oder beschädigte Datei, Datenbank eines anderen Programms, nicht lesbarer Ordner, toter Link | Kein Start, nichts wird überschrieben. |
+| leere (0 Byte) oder nicht lesbare (beschädigte) Datei, Datenbank eines anderen Programms, nicht lesbarer Ordner, toter Link | Kein Start, nichts wird überschrieben. |
 | abgebrochener Schreibvorgang (Absturz) | Zuerst wird das Journal von SQLite angewendet, dann wie oben. |
 
 - **Ohne geprüfte Sicherung keine Aktualisierung.** Schlägt ein Schritt fehl, endet der Server mit dem
@@ -689,6 +691,8 @@ unabhängig von `KATALOG_WRITE` (der Lesemodus begrenzt den Browser, nicht den S
   solange `unhealthy` zeigen. Ein Abbruch ist unschädlich, der nächste Start beginnt neu.
 - **Ein neuer Katalog ist leer.** Zum Füllen `KATALOG_WRITE=1` einschalten und dazu Uploads
   (`KATALOG_UPLOAD_DIR`) oder die Dateiverwaltung (`KATALOG_FILE_OPS=1`), deren Abgleich Dateien in `/models` findet.
+- **Den ganzen Ordner einhängen**, nicht nur `catalog.db`: Sonst sieht der Container weder die Sperre noch Änderungen, die SQLite noch in `catalog.db-wal` hält.
+- **Schäden tief im Katalog** werden nur vor einer Aktualisierung gesucht, nicht bei jedem Start.
 - **Grenze:** Ein versehentlich eingehängter leerer Ordner sieht aus wie ein erster Start. Sind
   deine Modelle plötzlich weg, zuerst die Einbindung prüfen; im richtigen Ordner ist nichts verloren.
 

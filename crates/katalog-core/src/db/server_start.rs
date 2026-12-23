@@ -9,7 +9,6 @@ use std::{
     time::Duration,
 };
 
-const TEMP_PREFIX: &str = ".catalog-work";
 const SIDECARS: [&str; 3] = ["-journal", "-wal", "-shm"];
 /// Tables whose rows no migration may drop or invent.
 const COUNTED: [&str; 5] = [
@@ -161,12 +160,16 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Working copies carry the name of their catalog: another one in the same folder has its own
+/// lock and may be at work, too.
+fn temp_prefix(catalog: &Path) -> String {
+    let name = catalog.file_name().unwrap_or_default().to_string_lossy();
+    format!(".{name}-work")
+}
+
 /// Exactly the names `create_private_temp` makes here, and SQLite's side files of them.
-fn is_temp_name(name: &str) -> bool {
-    let Some(rest) = name
-        .strip_prefix(TEMP_PREFIX)
-        .and_then(|r| r.strip_prefix('.'))
-    else {
+fn is_temp_name(name: &str, prefix: &str) -> bool {
+    let Some(rest) = name.strip_prefix(prefix).and_then(|r| r.strip_prefix('.')) else {
         return false;
     };
     let Some((numbers, side)) = rest.split_once(".db") else {
@@ -179,9 +182,9 @@ fn is_temp_name(name: &str) -> bool {
             .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn remove_leftovers_in(dir: &Path) {
+fn remove_leftovers_in(dir: &Path, prefix: &str) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        if is_temp_name(&entry.file_name().to_string_lossy())
+        if is_temp_name(&entry.file_name().to_string_lossy(), prefix)
             && entry.file_type().is_ok_and(|t| t.is_file())
         {
             let _ = std::fs::remove_file(entry.path());
@@ -194,17 +197,19 @@ fn remove_leftovers_in(dir: &Path) {
 /// be using them then.
 pub fn remove_leftovers(path: &Path, _lock: &InstanceLock) {
     if let Ok(path) = path.canonicalize() {
-        remove_leftovers_in(parent(&path));
-        remove_leftovers_in(&parent(&path).join(repository::BACKUP_DIR_NAME));
+        let prefix = temp_prefix(&path);
+        remove_leftovers_in(parent(&path), &prefix);
+        remove_leftovers_in(&parent(&path).join(repository::BACKUP_DIR_NAME), &prefix);
     }
 }
 
 /// A private database file next to the catalog, removed again with its side files.
 struct TempCatalog(PathBuf);
 impl TempCatalog {
-    fn new(dir: &Path) -> Result<Self, DbError> {
-        remove_leftovers_in(dir);
-        crate::safe_file::create_private_temp(dir, TEMP_PREFIX, ".db")
+    fn new(dir: &Path, catalog: &Path) -> Result<Self, DbError> {
+        let prefix = temp_prefix(catalog);
+        remove_leftovers_in(dir, &prefix);
+        crate::safe_file::create_private_temp(dir, &prefix, ".db")
             .map(|(path, _)| Self(path))
             .map_err(|e| other(explain_io(dir, &e)))
     }
@@ -282,7 +287,7 @@ fn open_existing(path: &Path) -> Result<Connection, DbError> {
 /// an interrupted start leaves no half catalog behind. The caller holds the instance lock.
 pub fn create_catalog(path: &Path, _lock: &InstanceLock) -> Result<(), DbError> {
     let dir = parent(path);
-    let temp = TempCatalog::new(dir)?;
+    let temp = TempCatalog::new(dir, path)?;
     let mut conn = open_existing(&temp.0)?;
     repository::init(&mut conn)?;
     check_copy(&conn, migrations::CURRENT_SCHEMA_VERSION, &[])?;
@@ -336,7 +341,7 @@ fn upgrade_with(path: &Path, before_takeover: impl Fn()) -> Result<Option<Upgrad
             "{step} fehlgeschlagen, der Katalog bleibt unverändert auf Schema {from}: {e}"
         ))
     };
-    let temp = TempCatalog::new(dir)?;
+    let temp = TempCatalog::new(dir, &path)?;
     let work = (|| {
         let mut work = open_existing(&temp.0)?;
         copy_database(&conn, &mut work)?;
@@ -352,14 +357,20 @@ fn upgrade_with(path: &Path, before_takeover: impl Fn()) -> Result<Option<Upgrad
     let backup = (|| {
         std::fs::create_dir_all(&backups).map_err(|e| other(explain_io(&backups, &e)))?;
         crate::safe_file::harden_permissions(&backups);
-        let temp = TempCatalog::new(&backups)?;
+        let temp = TempCatalog::new(&backups, &path)?;
         crate::backup::write_copy(&conn, &temp.0).map_err(other)?;
         check_copy(&open_existing(&temp.0)?, from, &rows)?;
         std::fs::File::open(&temp.0)
             .and_then(|f| f.sync_all())
             .and_then(|()| crate::backup::publish_schema(&temp.0, &backups, from, to))
-            .and_then(|path| sync_dir(&backups).map(|()| path))
-            .and_then(|path| sync_dir(dir).map(|()| path))
+            .and_then(|published| {
+                let synced = sync_dir(&backups).and_then(|()| sync_dir(dir));
+                if synced.is_err() {
+                    // The catalog is untouched; repeated starts must not pile up copies.
+                    let _ = std::fs::remove_file(&published);
+                }
+                synced.map(|()| published)
+            })
             .map_err(|e| other(explain_io(&backups, &e)))
     })()
     .map_err(|e| unchanged("Sicherung vor der Aktualisierung", e))?;

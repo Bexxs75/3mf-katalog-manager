@@ -213,7 +213,7 @@ async fn older_catalog_is_upgraded_after_a_checked_backup_without_write_mode() {
     let old_version = version(&config.db_path);
     drop(initialize(config.clone()).await.unwrap());
     // Killed right after the takeover: the catalog is current, but full copies (with keys) remain.
-    let leftovers = [".", "update-backups"].map(|d| dir.0.join(d).join(".catalog-work.1-2-3.db"));
+    let leftovers = [".", "update-backups"].map(|d| dir.0.join(d).join(".catalog.db-work.1-2-3.db"));
     for leftover in &leftovers {
         fs::write(leftover, b"crashed").unwrap();
     }
