@@ -1,7 +1,7 @@
 //! Durable replacement decision. Before Installed recovery rolls back; afterwards
 //! it finishes the new catalog's empty ledgers before opening any runtime.
 use crate::config::Config;
-use katalog_core::upload_fs::Directory;
+use katalog_core::{error_code::ErrorCode, upload_fs::Directory};
 use serde::{Deserialize, Serialize};
 use std::{
     io::{self, Write},
@@ -20,6 +20,9 @@ pub(crate) enum Phase {
 pub(crate) struct Record {
     pub id: String,
     pub phase: Phase,
+    /// File name of the catalog being replaced. Earlier versions did not write it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db: Option<String>,
 }
 pub(crate) struct Files {
     pub db: Directory,
@@ -113,63 +116,159 @@ pub(crate) fn pending(config: &Config) -> io::Result<bool> {
         Err(e) => Err(e),
     }
 }
-pub(crate) fn recover(config: &Config) -> io::Result<()> {
-    if !pending(config)? {
+/// Finishes an interrupted restore, or explains why the start has to stop. Nothing has been
+/// changed when it is refused, and no catalog file is ever overwritten.
+pub(crate) fn recover(config: &Config) -> Result<(), String> {
+    let failed = |reason: String| {
+        format!(
+            "{}: Ein abgebrochenes Einspielen einer Sicherung kann nicht abgeschlossen werden. {reason}",
+            ErrorCode::RestoreRecoveryFailed.as_str()
+        )
+    };
+    if !pending(config).map_err(|e| failed(e.to_string()))? {
         return Ok(());
     }
-    let files = Files::open(config)?;
-    let record: Record = serde_json::from_reader(files.auth.read_private(NAME, 4096)?)?;
+    let journal = config.auth_file.with_file_name(NAME);
+    let record = read_record(config)
+        .map_err(|e| failed(format!("Journal {} nicht lesbar: {e}.", journal.display())))?;
+    refuse_doubtful(config, &record)
+        .map_err(|reason| failed(format!("{reason} Es wurde nichts verändert.")))?;
+    Files::open(config)
+        .and_then(|files| recover_record(&files, &record))
+        .map_err(|e| failed(e.to_string()))
+}
+fn read_record(config: &Config) -> io::Result<Record> {
+    let auth = Directory::open(&parent(&config.auth_file).canonicalize()?)?;
+    let record: Record = serde_json::from_reader(auth.read_private(NAME, 4096)?)?;
     if record.id.len() != 32 || !record.id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    recover_record(&files, &record)
+    Ok(record)
+}
+/// KATALOG_DB may have been changed since the crash, or the catalog replaced by hand. The random
+/// id in the file names ties the journal to its folder, the recorded name to its catalog.
+fn refuse_doubtful(config: &Config, record: &Record) -> Result<(), String> {
+    let name = config
+        .db_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("KATALOG_DB nennt keine Datei.")?;
+    if let Some(expected) = record.db.as_deref().filter(|expected| *expected != name) {
+        return Err(format!(
+            "Es betrifft den Katalog {expected}, KATALOG_DB nennt aber {name}: zuerst einmal mit {expected} starten, danach den Namen ändern."
+        ));
+    }
+    let dir = parent(&config.db_path);
+    let present = |path: &Path| match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("{}: {e}.", path.display())),
+    };
+    let bak = dir.join(format!(".bak-{}", record.id));
+    let moved = present(&bak)?;
+    if !moved
+        && !present(&dir.join(format!(".restore-new-{}", record.id)))?
+        && !present(&dir.join(format!("backups/restore-{}.db", record.id)))?
+    {
+        return Err(format!(
+            "Im Ordner {} fehlen die zugehörigen Dateien (.bak-{}): KATALOG_DB muss auf den Ordner von damals zeigen.",
+            dir.display(),
+            record.id
+        ));
+    }
+    let active = present(&config.db_path)?;
+    if record.phase == Phase::Installed {
+        return check_installed(&config.db_path);
+    }
+    let rollback = moved || record.phase == Phase::OldMoved || !active;
+    if rollback && active && record.db.is_none() {
+        return Err(format!(
+            "Das Journal {} stammt aus einer älteren Version und nennt keinen Katalognamen; {name} könnte ein anderer Katalog sein und wird nicht ersetzt. Der Katalog von vor dem Einspielen liegt in {} (falls vorhanden) und in {}. Entweder {name} an einen anderen Ort verschieben und neu starten, dann wird der alte Katalog zurückgeholt, oder das Journal an einen anderen Ort verschieben, dann bleibt {name} in Gebrauch.",
+            config.auth_file.with_file_name(NAME).display(),
+            bak.display(),
+            dir.join("backups").display()
+        ));
+    }
+    if rollback {
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let side = dir.join(format!("{name}{suffix}"));
+            if present(&side)? {
+                return Err(format!(
+                    "{} gehört zu einem anderen Stand des Katalogs und würde den zurückgeholten beschädigen: {name} und diese Datei zusammen an einen anderen Ort verschieben, dann neu starten.",
+                    side.display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+/// An older schema is fine: the normal start upgrades it afterwards, with a backup.
+fn check_installed(db: &Path) -> Result<(), String> {
+    use katalog_core::db::server_start::{catalog_state, CatalogState};
+    match catalog_state(db).map_err(|e| format!("{}: {e}.", db.display()))? {
+        // A missing committed catalog is never replaced by an empty SQLite DB.
+        CatalogState::Missing => Err(format!("{} fehlt.", db.display())),
+        // Someone worked with it since; the start rolls the unfinished write back.
+        CatalogState::NeedsRecovery => Ok(()),
+        CatalogState::Current | CatalogState::Outdated { .. } => {
+            let check = rusqlite::Connection::open_with_flags(
+                db,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .and_then(|c| c.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)))
+            .map_err(|e| format!("{}: {e}.", db.display()))?;
+            if check == "ok" {
+                Ok(())
+            } else {
+                Err(format!("{} ist beschädigt ({check}).", db.display()))
+            }
+        }
+    }
 }
 fn recover_record(files: &Files, record: &Record) -> io::Result<()> {
     let bak = format!(".bak-{}", record.id);
     let new = format!(".restore-new-{}", record.id);
-    match record.phase {
-        Phase::Prepared | Phase::OldMoved => {
-            if exists(&files.db, &bak)? {
-                // Keep the fallback until the journal removal is durable: recovery
-                // itself may crash after restoring the active name.
-                let mut input = files.db.read(&bak)?;
-                remove_if_exists(&files.db, &new)?;
-                let mut output = files.db.create(&new)?;
-                io::copy(&mut input, &mut output)?;
-                output.sync_all()?;
-                files.db.rename(&new, &files.db_name)?;
-            } else if record.phase == Phase::OldMoved || !exists(&files.db, &files.db_name)? {
-                let mut input = files.backups.read(&format!("restore-{}.db", record.id))?;
-                remove_if_exists(&files.db, &new)?;
-                let mut output = files.db.create(&new)?;
-                io::copy(&mut input, &mut output)?;
-                output.sync_all()?;
-                files.db.rename(&new, &files.db_name)?;
+    let discarded = format!(".restore-discarded-{}", record.id);
+    if record.phase == Phase::Installed {
+        files.reset_ledgers()?;
+    } else {
+        let moved = exists(&files.db, &bak)?;
+        let active = exists(&files.db, &files.db_name)?;
+        // Both there: an earlier recovery has put the old catalog back already.
+        let done = active && exists(&files.db, &discarded)?;
+        if !done && (moved || record.phase == Phase::OldMoved || !active) {
+            // Keep the fallback until the journal removal is durable: recovery
+            // itself may crash after restoring the active name.
+            let mut input = if moved {
+                files.db.read(&bak)?
+            } else {
+                files.backups.read(&format!("restore-{}.db", record.id))?
+            };
+            remove_if_exists(&files.db, &new)?;
+            let mut output = files.db.create(&new)?;
+            io::copy(&mut input, &mut output)?;
+            output.sync_all()?;
+            if active {
+                // Usually the incoming catalog, but it may have been used or replaced since.
+                files
+                    .db
+                    .rename_noreplace(&files.db_name, &files.db, &discarded)?;
+                files.db.sync()?;
+                eprintln!(
+                    "Abgebrochenes Einspielen zurückgenommen; der dabei vorgefundene Katalog liegt in {discarded}."
+                );
             }
-        }
-        Phase::Installed => {
-            // A missing committed catalog is never replaced by an empty SQLite DB.
-            use std::os::fd::AsRawFd;
-            let file = files.db.read(&files.db_name)?;
-            let conn = katalog_core::db::open_read_only(Path::new(&format!(
-                "/proc/self/fd/{}",
-                file.as_raw_fd()
-            )))
-            .map_err(|_| io::ErrorKind::InvalidData)?;
-            let check: String = conn
-                .query_row("PRAGMA quick_check", [], |r| r.get(0))
-                .map_err(|_| io::ErrorKind::InvalidData)?;
-            if check != "ok" {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            drop(conn);
-            files.reset_ledgers()?;
+            files.db.rename_noreplace(&new, &files.db, &files.db_name)?;
         }
     }
     remove_if_exists(&files.db, &new)?;
     files.db.sync()?;
     files.finish()
 }
+
+#[cfg(test)]
+#[path = "restore_journal_tests.rs"]
+mod recovery_tests;
 
 #[cfg(test)]
 mod tests {
@@ -200,6 +299,7 @@ mod tests {
             let record = Record {
                 id: "0123456789abcdef0123456789abcdef".into(),
                 phase,
+                db: None,
             };
             let old = katalog_core::db::connect(&path.join("catalog.db")).unwrap();
             let new_path = path.join(".restore-new-0123456789abcdef0123456789abcdef");
@@ -263,6 +363,7 @@ mod tests {
         let record = Record {
             id: "0123456789abcdef0123456789abcdef".into(),
             phase: Phase::OldMoved,
+            db: None,
         };
         let backup = path.join("backups/restore-0123456789abcdef0123456789abcdef.db");
         drop(katalog_core::db::connect(&backup).unwrap());

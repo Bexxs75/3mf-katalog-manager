@@ -64,6 +64,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Web version, interrupted restore (#209).** If restoring a backup was cut off by a crash and `KATALOG_DB` was then changed to another catalog in the same folder, the next start could overwrite that catalog. The server now recognises which catalog is meant and otherwise stops without changing anything; it no longer overwrites a catalog here. An interrupted restore is also finished after changing to a newer image.
 - **List scrolling in the web version and app (#192).** In the list view with bundles of different row heights, scrolling could end in an endless measuring loop and the "Something went wrong" screen; the row height is now taken from the tallest visible card and no longer jumps.
 - **Spool list (#191).** The printer column stays visible while you scroll the spool list.
 - **Not in the web version:** **Model splitter, saved parts (#190).** Parts saved from the splitter now land in the catalog folder of the save target, no longer under "No folder".
@@ -1203,6 +1204,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- **Web-Version, unterbrochenes Einspielen (#209).** Wurde das Einspielen einer Sicherung durch einen Absturz abgebrochen und `KATALOG_DB` danach auf einen anderen Katalog im selben Ordner umgestellt, konnte der nächste Start diesen überschreiben. Der Server erkennt jetzt, welcher Katalog gemeint ist, und bricht sonst ohne Änderung ab; er überschreibt hier keinen Katalog mehr. Ein unterbrochenes Einspielen wird auch nach dem Wechsel auf ein neueres Image abgeschlossen.
 - **Listen-Scrollen in Web-Version und App (#192).** In der Listenansicht mit Bündeln unterschiedlicher Zeilenhöhe konnte das Scrollen in eine endlose Messschleife und auf den Bildschirm „Etwas ist schiefgelaufen“ führen; die Zeilenhöhe richtet sich jetzt nach der höchsten sichtbaren Karte und springt nicht mehr.
 - **Spulenliste (#191).** Die Druckerspalte bleibt beim Scrollen der Spulenliste sichtbar.
 - **Nicht in der Web-Version:** **Modell-Splitter, gespeicherte Teile (#190).** Aus dem Splitter gespeicherte Teile landen jetzt im Katalogordner des Speicherziels, nicht mehr unter „Ohne Ordner“.
