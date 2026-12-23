@@ -40,6 +40,51 @@ pub fn create_schema(conn: &Connection, dir: &Path, from: i64, to: i64) -> Resul
     create_named(conn, dir, &schema_file_name(from, to))
 }
 
+/// Fills the empty file `path` with a copy of the catalog without its keys.
+pub(crate) fn write_copy(conn: &Connection, path: &Path) -> Result<(), String> {
+    let mut dst = Connection::open(path).map_err(|e| e.to_string())?;
+    // A page budget covering the whole database, so the copy finishes in a single
+    // step: `run_to_completion` sleeps `pause_between_pages` after every step that
+    // isn't the last one, and the caller already holds the catalog lock for the
+    // duration, so there is no concurrent writer for that pause to make room for.
+    rusqlite::backup::Backup::new(conn, &mut dst)
+        .map_err(|e| e.to_string())?
+        .run_to_completion(i32::MAX, std::time::Duration::from_millis(250), None)
+        .map_err(|e| e.to_string())?;
+    // Update backups can be handed on or restored elsewhere: keys stay out of them.
+    crate::db::scrub_secrets(&dst).map_err(|e| e.to_string())
+}
+
+/// Moves a finished, checked copy to its name as a schema backup without replacing one.
+/// Rotation is up to the caller, once the copy has served its purpose.
+pub(crate) fn publish_schema(
+    temp: &Path,
+    dir: &Path,
+    from: i64,
+    to: i64,
+) -> std::io::Result<PathBuf> {
+    let name = schema_file_name(from, to);
+    let mut path = dir.join(&name);
+    let mut suffix = 1;
+    loop {
+        match crate::file_rename::rename_no_replace(temp, &path) {
+            Ok(()) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                suffix += 1;
+                path = dir.join(format!("{}_{suffix}.db", name.trim_end_matches(".db")));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+pub(crate) fn prune_after(dir: &Path, newest: &Path) {
+    // A surplus file that cannot be deleted must not undo what already succeeded.
+    if let Err(e) = prune_preserving(dir, KEEP, Some(newest)) {
+        log::warn!(target: "update", "Alte Sicherungen konnten nicht aufgeräumt werden: {e}");
+    }
+}
+
 fn create_named(conn: &Connection, dir: &Path, name: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     crate::safe_file::harden_permissions(dir);
@@ -62,22 +107,7 @@ fn create_named(conn: &Connection, dir: &Path, name: &str) -> Result<PathBuf, St
         }
     }
     crate::safe_file::harden_permissions(&path);
-    let copied = (|| -> Result<(), String> {
-        let mut dst = Connection::open(&path).map_err(|e| e.to_string())?;
-        // A page budget covering the whole database, so the copy finishes in a single
-        // step: `run_to_completion` sleeps `pause_between_pages` after every step that
-        // isn't the last one, and the caller already holds the catalog lock for the
-        // duration, so there is no concurrent writer for that pause to make room for.
-        rusqlite::backup::Backup::new(conn, &mut dst)
-            .map_err(|e| e.to_string())?
-            .run_to_completion(i32::MAX, std::time::Duration::from_millis(250), None)
-            .map_err(|e| e.to_string())?;
-        // Update backups can be handed on or restored elsewhere: keys stay out of them.
-        crate::db::scrub_secrets(&dst).map_err(|e| e.to_string())?;
-        drop(dst);
-        Ok(())
-    })();
-    if let Err(error) = copied {
+    if let Err(error) = write_copy(conn, &path) {
         // An incomplete copy must not count toward retention on a later attempt.
         let _ = std::fs::remove_file(&path);
         return Err(error);
@@ -86,9 +116,7 @@ fn create_named(conn: &Connection, dir: &Path, name: &str) -> Result<PathBuf, St
     // A stray old backup that can't be deleted (e.g. permissions, a locked file on
     // Windows) must not block this install forever: the new backup above already
     // succeeded, so just leave the surplus for the next prune to try again.
-    if let Err(e) = prune_preserving(dir, KEEP, Some(&path)) {
-        log::warn!(target: "update", "Alte Sicherungen konnten nicht aufgeräumt werden: {e}");
-    }
+    prune_after(dir, &path);
     Ok(path)
 }
 

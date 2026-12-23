@@ -4,7 +4,7 @@
 //! whether the server applied the change. Re-sending the same request id lets
 //! the server answer from the first execution instead of applying it twice.
 //! The store is deliberately not persisted: it only has to bridge the short
-//! window in which a client retries, and the server never migrates schemas.
+//! window in which a client retries.
 use axum::{
     body::{Body, Bytes},
     http::{header, HeaderValue, StatusCode},

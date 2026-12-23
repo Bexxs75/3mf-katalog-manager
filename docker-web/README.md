@@ -641,7 +641,7 @@ needed; this is independent of `KATALOG_WRITE` (read-only mode limits browsers, 
   reason in the log (`docker compose logs katalog-web`), and the catalog stays at its old version.
 - **Going back:** the upgrade is one-way; an older desktop app or image can no longer open the
   catalog. Stop everything, replace `catalog.db` with the file from `update-backups` and start the old
-  version. The two newest of these backups are kept. For safety they contain no printer API keys and no
+  version. The two newest of these backups are kept (after killed upgrades there can be more until the next successful one). For safety they contain no printer API keys and no
   Thingiverse key; enter those again afterwards.
 - **Only one program at a time:** a second web server or a running desktop app makes the start fail
   with `catalogInUse`. With `KATALOG_LOCK=off` the server creates and upgrades nothing; start it once
@@ -676,7 +676,7 @@ unabhängig von `KATALOG_WRITE` (der Lesemodus begrenzt den Browser, nicht den S
   Grund im Log (`docker compose logs katalog-web`), und der Katalog bleibt auf seinem alten Stand.
 - **Zurück zur alten Version:** Die Aktualisierung geht nur in eine Richtung; eine ältere Desktop-App oder ein
   älteres Image kann den Katalog danach nicht mehr öffnen. Alles beenden, `catalog.db` durch die Datei aus
-  `update-backups` ersetzen und die alte Version starten. Die zwei neuesten dieser Sicherungen bleiben erhalten.
+  `update-backups` ersetzen und die alte Version starten. Die zwei neuesten dieser Sicherungen bleiben erhalten (nach gewaltsam abgebrochenen Aktualisierungen bis zur nächsten erfolgreichen auch mehr).
   Sie enthalten zur Sicherheit keine Drucker-API-Schlüssel und keinen Thingiverse-Schlüssel; diese danach neu eintragen.
 - **Nur ein Programm zur selben Zeit:** Läuft ein zweiter Webserver oder die Desktop-App, scheitert der
   Start mit `catalogInUse`. Mit `KATALOG_LOCK=off` legt der Server nichts an und aktualisiert nichts; einmal

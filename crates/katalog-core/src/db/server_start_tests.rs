@@ -85,6 +85,8 @@ fn keys_stay_in_the_catalog_but_not_in_the_backup_and_leftovers_are_removed() {
     old_catalog(&path, |conn| thingiverse::set_token(conn, &token).unwrap());
     let leftover = dir.join(format!("{TEMP_PREFIX}.1-2-3.db"));
     std::fs::write(&leftover, b"crashed").unwrap();
+    let foreign = dir.join(format!("{TEMP_PREFIX}.mine.db"));
+    std::fs::write(&foreign, b"not ours").unwrap();
     let done = upgrade(&path).unwrap().unwrap();
     let has_key = |path: &Path| {
         thingiverse::get_token(&Connection::open(path).unwrap())
@@ -94,6 +96,45 @@ fn keys_stay_in_the_catalog_but_not_in_the_backup_and_leftovers_are_removed() {
     assert!(has_key(&path));
     assert!(!has_key(&done.backup));
     assert!(!leftover.exists());
+    assert!(foreign.exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Earlier copies leave the rotation only after the new state is in place.
+#[test]
+fn a_failed_takeover_keeps_catalog_and_earlier_backups_and_adds_no_copy() {
+    let dir = crate::unique_test_dir("server_start_takeover");
+    let path = dir.join("catalog.db");
+    old_catalog(&path, |_| {});
+    let backups = dir.join(repository::BACKUP_DIR_NAME);
+    std::fs::create_dir(&backups).unwrap();
+    for minute in 1..=2 {
+        std::fs::write(
+            backups.join(format!(
+                "Katalog-Sicherung_2026-01-01_000{minute}_vor-Schema-Migration_40_auf_50.db"
+            )),
+            b"earlier",
+        )
+        .unwrap();
+    }
+    let before = std::fs::read(&path).unwrap();
+    // A folder where SQLite wants its journal makes writing to the catalog fail.
+    let journal = with_suffix(&path.canonicalize().unwrap(), "-journal");
+    for _ in 0..3 {
+        let failure = upgrade_with(&path, || {
+            assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 3);
+            std::fs::create_dir(&journal).unwrap();
+        })
+        .unwrap_err()
+        .to_string();
+        std::fs::remove_dir(&journal).unwrap();
+        assert!(failure.contains("Übernahme"), "{failure}");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 2);
+    }
+    let done = upgrade(&path).unwrap().unwrap();
+    assert!(done.backup.exists());
+    assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 2);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

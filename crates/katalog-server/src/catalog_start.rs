@@ -68,6 +68,14 @@ fn remains(config: &Config) -> Result<Option<PathBuf>, String> {
     })
 }
 
+fn remains_error(db: &Path, found: &Path) -> String {
+    format!(
+        "Katalog {} fehlt, aber {} zeigt, dass es hier schon einen gab. Es wird kein leerer Katalog angelegt: Datei zurückholen (Sicherungen: update-backups, backups) oder KATALOG_DB prüfen; für einen Neuanfang diese Reste wegräumen.",
+        db.display(),
+        found.display()
+    )
+}
+
 /// The folder may be missing in a fresh volume, but not the volume itself: a folder created
 /// directly below `/` would vanish with the container, and the catalog with it.
 fn create_folder(db: &Path) -> Result<(), String> {
@@ -90,16 +98,14 @@ fn create_folder(db: &Path) -> Result<(), String> {
 
 pub(crate) fn prepare(config: &Config) -> Result<Option<InstanceLock>, String> {
     let db = &config.db_path;
-    let mut held = None;
-    let mut have_lock = false;
-    if crate::restore_journal::pending(config)
-        .map_err(|_| ErrorCode::RestoreRecoveryFailed.as_str())?
-    {
-        held = lock(db)?;
-        have_lock = true;
-        crate::restore_journal::recover(config)
-            .map_err(|_| ErrorCode::RestoreRecoveryFailed.as_str())?;
-    }
+    let recovery_failed = |_: std::io::Error| ErrorCode::RestoreRecoveryFailed.as_str().to_string();
+    let pending = crate::restore_journal::pending(config).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            let folder = crate::restore_journal::parent(&config.auth_file);
+            return server_start::explain_io(folder, &e);
+        }
+        recovery_failed(e)
+    })?;
     let state = || {
         server_start::catalog_state(db).map_err(|e| {
             format!(
@@ -108,25 +114,28 @@ pub(crate) fn prepare(config: &Config) -> Result<Option<InstanceLock>, String> {
             )
         })
     };
-    let before = state()?;
-    if before == CatalogState::Missing {
-        if let Some(found) = remains(config)? {
-            return Err(format!(
-                "Katalog {} fehlt, aber {} zeigt, dass es hier schon einen gab. Es wird kein leerer Katalog angelegt: Datei zurückholen (Sicherungen: update-backups, backups) oder KATALOG_DB prüfen; für einen Neuanfang diese Reste wegräumen.",
-                db.display(),
-                found.display()
-            ));
-        }
-        if std::env::var_os("KATALOG_LOCK").is_none_or(|v| v != "off") {
-            create_folder(db)?;
-            // The folder is there now, so links in the paths can be resolved for real.
-            crate::config::validate_password_path(Some(db), &config.auth_file)?;
+    if !pending {
+        // Refuse what cannot be used before a lock file is left next to it.
+        if state()? == CatalogState::Missing {
+            if let Some(found) = remains(config)? {
+                return Err(remains_error(db, &found));
+            }
+            if std::env::var_os("KATALOG_LOCK").is_none_or(|v| v != "off") {
+                create_folder(db)?;
+                // The folder is there now, so links in the paths can be resolved for real.
+                crate::config::validate_password_path(Some(db), &config.auth_file)?;
+            }
         }
     }
-    if !have_lock {
-        held = lock(db)?;
+    let held = lock(db)?;
+    // Decide only now: until it released the lock, another process may have finished the work
+    // or left an unfinished restore behind.
+    crate::restore_journal::recover(config).map_err(recovery_failed)?;
+    if let Some(guard) = &held {
+        server_start::remove_leftovers(db, guard);
     }
-    if before == CatalogState::Current {
+    let now = state()?;
+    if now == CatalogState::Current {
         return Ok(held);
     }
     let Some(guard) = &held else {
@@ -135,10 +144,13 @@ pub(crate) fn prepare(config: &Config) -> Result<Option<InstanceLock>, String> {
             db.display()
         ));
     };
-    // Look again: another process may have finished the work before it released the lock.
-    match state()? {
+    match now {
         CatalogState::Current => {}
         CatalogState::Missing => {
+            // Also reached when a catalog vanished while this process waited.
+            if let Some(found) = remains(config)? {
+                return Err(remains_error(db, &found));
+            }
             server_start::create_catalog(db, guard).map_err(|e| {
                 format!("Katalog {} konnte nicht angelegt werden: {e}", db.display())
             })?;

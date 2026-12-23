@@ -1,6 +1,6 @@
 //! Creates an empty catalog database with the current schema (for the web image smoke test).
 //!   cargo run -p katalog-core --no-default-features --example make_smoke_catalog -- <path/catalog.db>
-//! The web server never migrates, so the file must match the schema of this build exactly.
+//! The web server would create the same file itself; a prepared one keeps the smoke test independent of that.
 
 use std::path::Path;
 

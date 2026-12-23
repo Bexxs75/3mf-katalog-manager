@@ -211,6 +211,13 @@ async fn older_catalog_is_upgraded_after_a_checked_backup_without_write_mode() {
     old_catalog(&config.db_path);
     let old_version = version(&config.db_path);
     drop(initialize(config.clone()).await.unwrap());
+    // Killed right after the takeover: the catalog is current, but full copies (with keys) remain.
+    let leftovers = [".", "update-backups"].map(|d| dir.0.join(d).join(".catalog-work.1-2-3.db"));
+    for leftover in &leftovers {
+        fs::write(leftover, b"crashed").unwrap();
+    }
+    drop(initialize(config.clone()).await.unwrap());
+    assert!(leftovers.iter().all(|l| !l.exists()));
     assert_eq!(version(&config.db_path), supported());
     assert_eq!(model_count(&config.db_path), 1);
     let backups = names(&dir.0.join("update-backups"));
@@ -357,6 +364,12 @@ async fn folder_without_write_permission_is_named_and_dead_links_are_refused() {
     mode(&inner, 0o700);
     assert!(closed.contains("nicht erreichbar"), "{closed}");
     assert!(names(&inner).is_empty());
+
+    // The whole data folder belongs to someone else.
+    mode(&dir.0, 0o000);
+    let foreign = initialize(config.clone()).await.unwrap_err();
+    mode(&dir.0, 0o700);
+    assert!(foreign.contains("beschreibbar"), "{foreign}");
 }
 
 #[tokio::test]

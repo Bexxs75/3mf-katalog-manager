@@ -47,7 +47,7 @@ fn other(text: impl Into<String>) -> DbError {
 pub fn explain_io(path: &Path, e: &io::Error) -> String {
     match e.kind() {
         io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => format!(
-            "{} ist für den Benutzer des Servers nicht beschreibbar ({e}); Eigentümer/Rechte des Ordners und der Dateien prüfen, nicht schreibgeschützt (:ro) einhängen",
+            "{} ist für den Benutzer des Servers nicht les- und beschreibbar ({e}); Eigentümer/Rechte des Ordners und der Dateien prüfen, nicht schreibgeschützt (:ro) einhängen",
             path.display()
         ),
         _ => format!("{}: {e}", path.display()),
@@ -161,24 +161,49 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Exactly the names `create_private_temp` makes here, and SQLite's side files of them.
+fn is_temp_name(name: &str) -> bool {
+    let Some(rest) = name
+        .strip_prefix(TEMP_PREFIX)
+        .and_then(|r| r.strip_prefix('.'))
+    else {
+        return false;
+    };
+    let Some((numbers, side)) = rest.split_once(".db") else {
+        return false;
+    };
+    (side.is_empty() || SIDECARS.contains(&side))
+        && numbers.split('-').count() == 3
+        && numbers
+            .split('-')
+            .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn remove_leftovers_in(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if is_temp_name(&entry.file_name().to_string_lossy())
+            && entry.file_type().is_ok_and(|t| t.is_file())
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Removes working copies of a killed start. They are as large as the catalog and hold the keys
+/// that backups leave out. Only the holder of the instance lock may do this: nobody else can
+/// be using them then.
+pub fn remove_leftovers(path: &Path, _lock: &InstanceLock) {
+    if let Ok(path) = path.canonicalize() {
+        remove_leftovers_in(parent(&path));
+        remove_leftovers_in(&parent(&path).join(repository::BACKUP_DIR_NAME));
+    }
+}
+
 /// A private database file next to the catalog, removed again with its side files.
 struct TempCatalog(PathBuf);
 impl TempCatalog {
     fn new(dir: &Path) -> Result<Self, DbError> {
-        // Only the holder of the catalog lock gets here, so older ones are from a crash. They
-        // hold keys the backups leave out.
-        for entry in std::fs::read_dir(dir)
-            .map_err(|e| other(explain_io(dir, &e)))?
-            .flatten()
-        {
-            let ours = entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with(&format!("{TEMP_PREFIX}."));
-            if ours && entry.file_type().is_ok_and(|t| t.is_file()) {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
+        remove_leftovers_in(dir);
         crate::safe_file::create_private_temp(dir, TEMP_PREFIX, ".db")
             .map(|(path, _)| Self(path))
             .map_err(|e| other(explain_io(dir, &e)))
@@ -276,6 +301,11 @@ pub fn create_catalog(path: &Path, _lock: &InstanceLock) -> Result<(), DbError> 
 /// SQLite transaction, which keeps the file itself (owner, link, bind mount) and is rolled back
 /// by SQLite after a crash.
 pub fn upgrade_catalog(path: &Path, _lock: &InstanceLock) -> Result<Option<Upgrade>, DbError> {
+    upgrade_with(path, || {})
+}
+
+/// `before_takeover` lets tests make exactly the last step fail.
+fn upgrade_with(path: &Path, before_takeover: impl Fn()) -> Result<Option<Upgrade>, DbError> {
     let path = path
         .canonicalize()
         .map_err(|e| other(format!("Katalog nicht erreichbar: {e}")))?;
@@ -316,38 +346,39 @@ pub fn upgrade_catalog(path: &Path, _lock: &InstanceLock) -> Result<Option<Upgra
     })()
     .map_err(|e| unchanged("Aktualisierung (an einer Kopie)", e))?;
 
+    // Written and checked under a temporary name: a crash leaves nothing that looks like a
+    // backup and would push a good one out of the rotation.
+    let backups = dir.join(repository::BACKUP_DIR_NAME);
     let backup = (|| {
-        let backups = dir.join(repository::BACKUP_DIR_NAME);
-        let copy = crate::backup::create_schema(&conn, &backups, from, to).map_err(other)?;
-        let checked = open_existing(&copy)
-            .and_then(|c| check_copy(&c, from, &rows))
-            .and_then(|()| {
-                std::fs::File::open(&copy)
-                    .and_then(|f| f.sync_all())
-                    .and_then(|()| sync_dir(&backups))
-                    .and_then(|()| sync_dir(dir))
-                    .map_err(|e| other(e.to_string()))
-            });
-        if let Err(e) = checked {
-            let _ = std::fs::remove_file(&copy);
-            return Err(e);
-        }
-        Ok(copy)
+        std::fs::create_dir_all(&backups).map_err(|e| other(explain_io(&backups, &e)))?;
+        crate::safe_file::harden_permissions(&backups);
+        let temp = TempCatalog::new(&backups)?;
+        crate::backup::write_copy(&conn, &temp.0).map_err(other)?;
+        check_copy(&open_existing(&temp.0)?, from, &rows)?;
+        std::fs::File::open(&temp.0)
+            .and_then(|f| f.sync_all())
+            .and_then(|()| crate::backup::publish_schema(&temp.0, &backups, from, to))
+            .and_then(|path| sync_dir(&backups).map(|()| path))
+            .and_then(|path| sync_dir(dir).map(|()| path))
+            .map_err(|e| other(explain_io(&backups, &e)))
     })()
     .map_err(|e| unchanged("Sicherung vor der Aktualisierung", e))?;
 
-    copy_database(&work, &mut conn).map_err(|e| {
-        other(format!(
-            "Übernahme der Aktualisierung fehlgeschlagen; Sicherung: {}: {e}",
+    before_takeover();
+    let taken_over = copy_database(&work, &mut conn).and_then(|()| check_copy(&conn, to, &rows));
+    if let Err(e) = taken_over {
+        // SQLite has rolled the catalog back; then this copy is surplus, and repeated starts
+        // must not fill the disk with more of them. In any doubt it stays.
+        if check_copy(&conn, from, &rows).is_ok() {
+            let _ = std::fs::remove_file(&backup);
+            return Err(unchanged("Übernahme der Aktualisierung", e));
+        }
+        return Err(other(format!(
+            "Übernahme der Aktualisierung fehlgeschlagen; Sicherung des alten Stands: {}: {e}",
             backup.display()
-        ))
-    })?;
-    check_copy(&conn, to, &rows).map_err(|e| {
-        other(format!(
-            "Katalog nach der Aktualisierung nicht in Ordnung; Sicherung: {}: {e}",
-            backup.display()
-        ))
-    })?;
+        )));
+    }
+    crate::backup::prune_after(&backups, &backup);
     conn.close().map_err(|(_, e)| e)?;
     Ok(Some(Upgrade { from, to, backup }))
 }
