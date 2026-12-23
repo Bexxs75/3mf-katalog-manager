@@ -114,9 +114,11 @@ pub(crate) fn prepare(config: &Config) -> Result<Option<InstanceLock>, String> {
             )
         })
     };
+    let mut seen = false;
     if !pending {
         // Refuse what cannot be used before a lock file is left next to it.
-        if state()? == CatalogState::Missing {
+        seen = state()? != CatalogState::Missing;
+        if !seen {
             if let Some(found) = remains(config)? {
                 return Err(remains_error(db, &found));
             }
@@ -147,7 +149,13 @@ pub(crate) fn prepare(config: &Config) -> Result<Option<InstanceLock>, String> {
     match now {
         CatalogState::Current => {}
         CatalogState::Missing => {
-            // Also reached when a catalog vanished while this process waited.
+            if seen {
+                return Err(format!(
+                    "Katalog {} ist während des Starts verschwunden. Es wird kein leerer Katalog angelegt.",
+                    db.display()
+                ));
+            }
+            // Another process may have left remains while this one waited.
             if let Some(found) = remains(config)? {
                 return Err(remains_error(db, &found));
             }

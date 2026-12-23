@@ -83,9 +83,9 @@ fn keys_stay_in_the_catalog_but_not_in_the_backup_and_leftovers_are_removed() {
     let path = dir.join("catalog.db");
     let token = crate::thingiverse::Token::parse("0123456789abcdef0123456789abcdef").unwrap();
     old_catalog(&path, |conn| thingiverse::set_token(conn, &token).unwrap());
-    let leftover = dir.join(format!("{TEMP_PREFIX}.1-2-3.db"));
+    let leftover = dir.join(".catalog.db-work.1-2-3.db");
     std::fs::write(&leftover, b"crashed").unwrap();
-    let foreign = dir.join(format!("{TEMP_PREFIX}.mine.db"));
+    let foreign = dir.join(".catalog.db-work.mine.db");
     std::fs::write(&foreign, b"not ours").unwrap();
     let done = upgrade(&path).unwrap().unwrap();
     let has_key = |path: &Path| {
@@ -165,5 +165,24 @@ fn a_linked_catalog_keeps_its_link_and_file() {
     assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
     assert_eq!(std::fs::metadata(&link).unwrap().ino(), inode);
     assert_eq!(catalog_state(&link).unwrap(), CatalogState::Current);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Two catalogs may share a folder, each under its own lock, and may have any name.
+#[test]
+fn cleaning_up_never_removes_a_catalog_or_the_work_of_another_one() {
+    let dir = crate::unique_test_dir("server_start_foreign");
+    let odd = dir.join(".catalog-work.1-2-3.db");
+    old_catalog(&odd, |_| {});
+    let path = dir.join("catalog.db");
+    old_catalog(&path, |_| {});
+    remove_leftovers(&odd, &InstanceLock::acquire(&odd, "test").unwrap());
+    assert!(odd.exists(), "removed the catalog itself");
+    assert!(upgrade(&path).unwrap().is_some());
+    assert!(odd.exists(), "removed the other catalog");
+    let work = TempCatalog::new(&dir, &odd).unwrap();
+    remove_leftovers(&path, &InstanceLock::acquire(&path, "test").unwrap());
+    assert!(work.0.exists(), "removed the other catalog's working copy");
+    drop(work);
     std::fs::remove_dir_all(dir).unwrap();
 }
