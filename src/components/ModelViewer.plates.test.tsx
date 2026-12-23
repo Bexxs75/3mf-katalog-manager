@@ -310,3 +310,21 @@ it('preserves orbit position and target on same-mode resizes but refits for a ch
   expect(target.toArray()).toEqual([10, 20, 30]);
   expect(camera.projectionMatrix.elements[0] * 900).toBeCloseTo(camera.projectionMatrix.elements[5] * 650);
 });
+
+it('shares a box of given height with the plate bar and tells its caller how loading goes', async () => {
+  vi.mocked(invoke).mockResolvedValue(buffer(3));
+  const onStatus = vi.fn();
+  const view = (id: string) => <LanguageProvider><ModelViewer surfaceClassName="flex-1 min-h-0" fileId={id} needsSnapshot={false} onSnapshotCaptured={() => {}} onStatus={onStatus} /></LanguageProvider>;
+  const {container, rerender} = render(view('one'));
+  await screen.findByRole('group', {name: 'Druckplatte'});
+  // The surface itself must not take the whole height, or the plate bar would lie outside the box.
+  expect(container.querySelector('[data-viewer-surface]')).not.toHaveClass('h-full');
+  expect(container.querySelector('[data-viewer-surface]')!.parentElement).toHaveClass('h-full', 'min-h-0');
+  expect(onStatus.mock.calls.map(([id, status]) => [id, status])).toEqual([['one', 'loading'], ['one', 'ready']]);
+  onStatus.mockClear();
+  vi.mocked(invoke).mockRejectedValue({code: 'notFound', message: 'x', expected: true});
+  rerender(view('two'));
+  await screen.findByRole('alert');
+  expect(onStatus.mock.calls[0].slice(0, 2)).toEqual(['two', 'loading']);
+  expect(onStatus).toHaveBeenLastCalledWith('two', 'error', expect.objectContaining({code: 'notFound'}));
+});

@@ -1,17 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { useT } from '../i18n/LanguageContext';
-import { displayName } from '../lib/displayName';
-import { modelFileType } from '../lib/stlExport';
 import { resolveDisplayImage } from '../lib/resolveDisplayImage';
 import { useModelImages } from '../hooks/useModelImages';
 import { useAiAccess } from '../hooks/AiAccessContext';
 import type { SavedParts } from '../lib/api/splitter';
 import { leaveKind, planLeave, registerSplitterCloseGuard, type LeaveChoice, type LeaveGuard, type SplitterControl, type SplitterGuardState } from '../lib/splitterGuard';
-import type { ModelFile } from '../types';
-import { isSplittableType } from './SplitModelButton';
+import type { Folder, ModelFile } from '../types';
 import { SplitterWorkspace } from './SplitterWorkspace';
 import { SplitterLeaveDialog } from './splitter/SplitterLeaveDialog';
-import { SplitterModelPicker } from './splitter/SplitterModelPicker';
+import { ModelChooserDialog } from './splitter/ModelChooserDialog';
 import { SplitToolTiles, TASKS } from './splitter/SplitTaskTiles';
 import type { Tool } from './splitter/ToolAction';
 import { Icon } from './Icon';
@@ -21,6 +18,7 @@ type Pending = { kind: 'running' | 'unsaved'; proceed: () => void };
 
 interface Props {
   models: ModelFile[];
+  folders: Folder[];
   /** Model chosen by "Open in splitter" in the catalog. */
   initialModel?: Chosen | null;
   /** Opened with "Edit with AI in the splitter": hints at connecting an AI program while none is connected. */
@@ -33,15 +31,13 @@ interface Props {
   leaveGuardRef?: MutableRefObject<LeaveGuard | null>;
 }
 
-const withoutEnding = (name: string) => displayName(name).replace(/\.[^./\\]*$/, '');
-
 /**
  * The splitter as its own area. It works on one model: opened from the catalog ("Open in splitter")
- * or picked here in a small dialog. Without a model it shows a large empty 3D area with the picker
+ * or chosen here. Without a model it shows a large empty 3D area with the picker
  * button and the tools greyed out. Changing the model or leaving with a running calculation or an
  * unsaved result asks first.
  */
-export function SplitterView({ models, initialModel, aiMarker, onSaved, onShowInCatalog, onOpenInSlicer, leaveGuardRef }: Props) {
+export function SplitterView({ models, folders, initialModel, aiMarker, onSaved, onShowInCatalog, onOpenInSlicer, leaveGuardRef }: Props) {
   const t = useT();
   const ai = useAiAccess();
   const [selected, setSelected] = useState<Chosen | null>(initialModel ?? null);
@@ -97,11 +93,6 @@ export function SplitterView({ models, initialModel, aiMarker, onSaved, onShowIn
     requestLeave(() => setSelected(model));
   };
 
-  const splittable = useMemo(() => models
-    // A model loaded in full has no `fileType`; its name tells the type then.
-    .filter(m => isSplittableType(modelFileType(m)))
-    // Without the ending first: "-" sorts before ".", so "x.3mf" would follow its parts "x-geteilt_Teil01.3mf".
-    .sort((a, b) => withoutEnding(a.name).localeCompare(withoutEnding(b.name)) || displayName(a.name).localeCompare(displayName(b.name))), [models]);
   const current = selected ? models.find(m => m.id === selected.id) : undefined;
   const images = useModelImages(selected ? [selected.id] : []);
   const image = current ? resolveDisplayImage(current, 'thumbnail', images.get(current.id)) : null;
@@ -129,7 +120,7 @@ export function SplitterView({ models, initialModel, aiMarker, onSaved, onShowIn
         : <SplitterWorkspace key={selected.id} fileId={selected.id} modelName={selected.name} modelImage={image} onSaved={onSaved}
             printProfile={{ nozzleMm: current?.printFacts?.nozzleMm ?? current?.printInfo?.nozzleMm.value ?? undefined, layerHeightMm: current?.printFacts?.layerHeightMm ?? current?.printInfo?.layerHeightMm ?? undefined }}
             controlRef={control} onGuardChange={onGuardChange} onLeaveRequest={requestLeave} onShowInCatalog={onShowInCatalog} onOpenInSlicer={onOpenInSlicer} onChangeModel={() => setPicking(true)} />}
-      {picking && <SplitterModelPicker models={splittable} selectedId={selected?.id} onPick={pick} onClose={() => setPicking(false)} />}
+      {picking && <ModelChooserDialog models={models} folders={folders} currentId={selected?.id} onPick={pick} onClose={() => setPicking(false)} />}
       {/* While saving, the save dialog asks for name and folder; the question waits behind it. */}
       {pending && !leaving && <SplitterLeaveDialog kind={pending.kind} busy={leaving} onChoose={choice => void choose(choice)} />}
     </div>

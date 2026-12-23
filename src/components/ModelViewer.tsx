@@ -32,6 +32,8 @@ interface Props extends ViewerActions {
   onError?: () => void;
   onContextLost?: () => void;
   showRotationControls?: boolean;
+  /** Told whenever loading starts, succeeds or fails, for a caller that shows something of its own meanwhile. */
+  onStatus?: (fileId: string, status: 'loading' | 'ready' | 'error', error: AppError | null) => void;
 }
 
 function visibleBounds(object: THREE.Object3D) {
@@ -151,7 +153,7 @@ function fitViewer(ctx: ViewerContext) {
   placeViewerFloor(ctx.floor, box);
 }
 
-export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourceId, needsSnapshot, onSnapshotCaptured, onError, onContextLost, showRotationControls, model, onOpenInSlicer, onRemoveFromCatalog, inTrash }: Props) {
+export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourceId, needsSnapshot, onSnapshotCaptured, onError, onContextLost, showRotationControls, onStatus, model, onOpenInSlicer, onRemoveFromCatalog, inTrash }: Props) {
   const t = useT();
   const num = useNumberFormat();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -184,6 +186,8 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
   const [legend, setLegend] = useState<{ colorIndex: number; objectName?: string; plate?: number | null }[]>([]);
   const [error, setError] = useState<AppError | null>(null);
   const [noWebGL, setNoWebGL] = useState(false);
+  // Not on a changed `fileId`: in that commit `status` still belongs to the model before it.
+  useEffect(() => { onStatus?.(fileId, status, error); }, [status, error]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Measuring must also work without a renderer, so recovery cards follow the
   // same breakpoints as the controls when the surface or its layout changes.
@@ -580,7 +584,8 @@ export function ModelViewer({ surfaceClassName = 'h-full', fileId, externalSourc
   };
 
   return (
-    <div className={`w-full flex flex-col ${surfaceClassName === 'h-full' ? 'h-full' : ''}`}>
+    // A surface that grows ("flex-1 ...") fills a box of given height together with the plate bar below it.
+    <div className={`w-full flex flex-col ${surfaceClassName === 'h-full' ? 'h-full' : surfaceClassName.startsWith('flex-1') ? 'h-full min-h-0' : ''}`}>
     <div data-viewer-surface data-compact={compact} className={`relative w-full shrink-0 ${surfaceClassName}`}>
       <div ref={containerRef} className="absolute inset-0" style={{ visibility: status === 'error' ? 'hidden' : undefined }} />
       {status === 'loading' && (
