@@ -61,6 +61,16 @@ impl InstanceLock {
             .create(true)
             .truncate(false)
             .open(path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let own = file.metadata()?;
+            if std::fs::metadata(db).is_ok_and(|m| (m.dev(), m.ino()) == (own.dev(), own.ino())) {
+                return Err(LockError::Io(io::Error::other(
+                    "the lock file is a link to the catalog",
+                )));
+            }
+        }
         match file.try_lock() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => return Err(LockError::InUse),
@@ -218,6 +228,27 @@ mod tests {
             .unwrap()
             .starts_with("desktop, pid="));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Writing the owner's line into the sidecar would otherwise empty the catalog itself.
+    #[cfg(unix)]
+    #[test]
+    fn a_sidecar_that_is_the_catalog_itself_is_refused_unchanged() {
+        for hard in [false, true] {
+            let dir = fixture();
+            let db = dir.join("catalog.db");
+            std::fs::write(&db, b"catalog").unwrap();
+            let sidecar = InstanceLock::path_for(&db).unwrap();
+            if hard {
+                std::fs::hard_link(&db, &sidecar).unwrap();
+            } else {
+                std::os::unix::fs::symlink(&db, &sidecar).unwrap();
+            }
+            let result = InstanceLock::acquire(&db, "server");
+            assert_eq!(std::fs::read(&db).unwrap(), b"catalog");
+            assert!(matches!(result, Err(LockError::Io(_))));
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[cfg(unix)]
