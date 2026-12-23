@@ -360,7 +360,10 @@ fn upgrade_with(path: &Path, before_takeover: impl Fn()) -> Result<Option<Upgrad
         let temp = TempCatalog::new(&backups, &path)?;
         crate::backup::write_copy(&conn, &temp.0).map_err(other)?;
         check_copy(&open_existing(&temp.0)?, from, &rows)?;
-        std::fs::File::open(&temp.0)
+        // Windows flushes only a file that is open for writing.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&temp.0)
             .and_then(|f| f.sync_all())
             .and_then(|()| crate::backup::publish_schema(&temp.0, &backups, from, to))
             .and_then(|published| {

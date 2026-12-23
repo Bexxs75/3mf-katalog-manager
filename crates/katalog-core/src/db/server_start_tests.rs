@@ -74,6 +74,7 @@ fn an_interrupted_write_is_rolled_back_before_the_upgrade() {
         .unwrap();
     assert!(longest < 20, "half-written names survived");
     assert_eq!(row_counts(&conn).unwrap()[0], Some(40));
+    drop(conn);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -147,6 +148,7 @@ fn an_existing_file_is_never_replaced_by_a_new_catalog() {
     assert!(create_catalog(&path, &lock).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), b"appeared meanwhile");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    drop(lock);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
