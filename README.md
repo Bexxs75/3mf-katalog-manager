@@ -234,8 +234,9 @@ The application code is licensed under MIT — see [LICENSE](LICENSE). The optio
 The web backend remains read-only by default. `KATALOG_WRITE=1` enables the 32
 commands for metadata and material/printer management listed in `katalog_server::WRITE_COMMANDS`; metadata editing is available in the browser, while manager views follow in stage 6 part B. This requires authentication and an explicit, nonempty
 `KATALOG_ALLOWED_HOSTS`, with CSRF and a matching Origin on write requests.
-`KATALOG_ALLOW_NO_AUTH=1` cannot be combined with writes. The catalog must already
-have the exact supported schema; the server never migrates it.
+`KATALOG_ALLOW_NO_AUTH=1` cannot be combined with writes. At start the server
+creates a missing catalog and upgrades an older one after a checked backup, in read-only
+mode, too; a newer one is refused. See [details](docker-web/README.md#creating-and-upgrading-the-catalog-english).
 
 Keep `/config` writable for SQLite and authentication data. Model shares remain
 read-only. **Choose web or local operation: do not run the desktop app and web server
@@ -252,7 +253,9 @@ for limits and the audit contract.
 Der Webserver bleibt standardmäßig lesend. `KATALOG_WRITE=1` aktiviert die 32
 Commands für Metadaten sowie Material- und Druckerverwaltung aus `katalog_server::WRITE_COMMANDS`; Metadaten sind im Browser bearbeitbar, die Manager-Ansichten folgen in Stufe 6 Teil B. Anmeldung, eine explizite nicht leere `KATALOG_ALLOWED_HOSTS`-Liste,
 CSRF und ein passender Origin sind Pflicht. `KATALOG_ALLOW_NO_AUTH=1` ist damit
-unvereinbar. Der Server benötigt exakt das unterstützte Schema und migriert nie.
+unvereinbar. Beim Start legt der Server einen fehlenden Katalog an und
+aktualisiert einen älteren nach geprüfter Sicherung, auch im Lesemodus; einen neueren lehnt er ab.
+Siehe [Details](docker-web/README.md#katalog-anlegen-und-aktualisieren-deutsch).
 
 `/config` muss für SQLite und Authentifizierungsdaten schreibbar bleiben;
 Modellfreigaben bleiben lesend. **Entweder Web oder lokal: Desktop-App und

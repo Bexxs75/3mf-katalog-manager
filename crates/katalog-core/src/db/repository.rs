@@ -28,13 +28,13 @@ pub fn open_read_only(path: &Path) -> Result<Connection, DbError> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(|e| match &e {
             rusqlite::Error::SqliteFailure(code, _) if code.code == rusqlite::ErrorCode::ReadOnly =>
-                DbError::Other("Katalog kann nicht schreibgeschützt geöffnet werden: Ein heißes Journal muss zuerst von der Desktop-App (oder dem schreibenden Modus) wiederhergestellt werden".into()),
+                DbError::Other("Katalog kann nicht schreibgeschützt geöffnet werden: Ein heißes Journal muss zuerst beim Start der Desktop-App oder des Webservers wiederhergestellt werden".into()),
             _ => DbError::from(e),
         })?;
     let supported = super::migrations::CURRENT_SCHEMA_VERSION;
     if version < supported {
         return Err(DbError::Other(
-            "Katalog muss zuerst von der Desktop-App (oder dem schreibenden Modus) migriert werden"
+            "Katalog muss zuerst beim Start der Desktop-App oder des Webservers migriert werden"
                 .into(),
         ));
     }
@@ -56,7 +56,7 @@ pub fn open_read_write(path: &Path) -> Result<Connection, DbError> {
     let supported = super::migrations::CURRENT_SCHEMA_VERSION;
     if version != supported {
         return Err(DbError::Other(format!(
-            "Katalogschema {version}, erwartet {supported}; Migration nur in der Desktop-App"
+            "Katalogschema {version}, erwartet {supported}; Migration nur beim Start der Desktop-App oder des Webservers"
         )));
     }
     conn.pragma_update(None, "foreign_keys", true)?;

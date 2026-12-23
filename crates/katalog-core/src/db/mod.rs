@@ -27,6 +27,7 @@ pub mod settings_window;
 pub mod thingiverse;
 pub use thingiverse::scrub_secrets;
 mod migrations;
+pub mod server_start;
 
 pub use migrations::run_migrations;
 // Used by the desktop backup tests.

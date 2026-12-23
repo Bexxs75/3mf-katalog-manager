@@ -39,3 +39,5 @@ mod source_dirs;
 mod folder_missing;
 
 mod restore_journal;
+
+mod catalog_start;

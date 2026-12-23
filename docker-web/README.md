@@ -1,6 +1,6 @@
 # docker-web: Web-Version des 3MF Katalog Manager (Entwurf, nicht öffentlich)
 
-**Deutsch.** Image (ca. 69 MB Download, Summe der komprimierten Schichten; entpackt ca. 180 MB) mit `katalog-server`, STEP-Vorschau und der Web-Oberfläche. Es zeigt einen **vorhandenen** Katalog **standardmäßig nur lesend** im Browser; kein gestreamter Desktop. Gleiche Ordner wie das Desktop-Image: `./config` (Programmdaten, Heimatordner der App) und `./models`.
+**Deutsch.** Image (ca. 69 MB Download, Summe der komprimierten Schichten; entpackt ca. 180 MB) mit `katalog-server`, STEP-Vorschau und der Web-Oberfläche. Es zeigt den Katalog **standardmäßig nur lesend** im Browser und läuft auch ohne Desktop-App; kein gestreamter Desktop. Gleiche Ordner wie das Desktop-Image: `./config` (Programmdaten, Heimatordner der App) und `./models`.
 
 ```
 cd docker-web
@@ -9,11 +9,11 @@ docker compose up -d --build
 cat config/web-initial-password.txt # beim ersten Start steht dort (nicht im Log) das Zufallspasswort
 ```
 - Erreichbar unter `http://127.0.0.1:8080`. Für andere Geräte im Heimnetz `KATALOG_BIND_IP` auf die Adresse des Servers setzen und `KATALOG_ALLOWED_HOSTS` eintragen (Pflicht, sonst startet der Server nicht; Compose leitet für `localhost`/`127.0.0.1` den Standard aus `KATALOG_PORT` ab). Von außen nur per VPN oder Reverse Proxy mit HTTPS.
-- Der Katalog muss zuvor von der Desktop-App (oder dem Desktop-Image) in der **gleichen Version** angelegt oder migriert sein; der Webserver migriert nie.
+- Fehlt der Katalog, legt der Webserver beim Start einen leeren an; einen älteren aktualisiert er nach einer geprüften Sicherung. Details: [Katalog anlegen und aktualisieren](#katalog-anlegen-und-aktualisieren-deutsch).
 - Passwort: erster Start aus `KATALOG_PASSWORD(_FILE)` (z. B. `/config/.kasmvnc-password` des Desktop-Images) oder zufällig; ein erzeugtes Zufallspasswort steht **nicht** im Log, sondern in `config/web-initial-password.txt` (Rechte 0600, der Start-Hinweis im Log nennt nur den Pfad); nach dem ersten Anmelden ändern, die Datei wird dann entfernt. Kann sie nicht geschrieben werden, bricht die Ersteinrichtung ab. Danach als Argon2-Hash in `config/web-auth.json`, änderbar in der Oberfläche. Vergessen: Der Aufruf geht über einen eigenen Container: `docker compose run --rm -it katalog-web set-password` (das Image enthält zwar eine einfache `sh` als Teil von Debian, aber der Einstiegspunkt ist `katalog-server`, deshalb hier kein `exec` mit Shell nötig).
 - Das Dateisystem des Containers ist schreibgeschützt, Modelle werden nur lesend eingebunden, der Prozess läuft ohne Root und ohne Linux-Fähigkeiten. Bei `read_only: true` braucht SQLite ein beschreibbares `/tmp` (tmpfs, in `docker-compose.yml` gesetzt), sonst meldet der Server beim ersten Laden „disk I/O error“.
 
-**English.** Image (about 69 MB download, sum of the compressed layers; about 180 MB unpacked) with `katalog-server`, the STEP preview and the web UI. It shows an **existing** catalog **read-only by default** in the browser; no streamed desktop. Same folders as the desktop image: `./config` (app data, the app's home) and `./models`. Run `docker compose up -d --build` in `docker-web/`; a random password is written on first start to `config/web-initial-password.txt` (mode 0600, owner only; it is not printed to the log, which only names the path), and the file is removed once the password has been changed. Reachable at `http://127.0.0.1:8080` by default; set `KATALOG_BIND_IP` and `KATALOG_ALLOWED_HOSTS` (mandatory, the server refuses to start otherwise; Compose derives the `localhost`/`127.0.0.1` default from `KATALOG_PORT`) for other devices in the home network, use a VPN or an HTTPS reverse proxy for access from outside. The catalog must already exist in the same version (the web server never migrates). The password is stored as an Argon2 hash in `config/web-auth.json` and can be changed in the UI; to reset it use `docker compose run --rm -it katalog-web set-password`. With `read_only: true` SQLite needs a writable `/tmp` (tmpfs, set in `docker-compose.yml`), otherwise the server reports "disk I/O error" on the first load.
+**English.** Image (about 69 MB download, sum of the compressed layers; about 180 MB unpacked) with `katalog-server`, the STEP preview and the web UI. It shows the catalog **read-only by default** in the browser and works without the desktop app; no streamed desktop. Same folders as the desktop image: `./config` (app data, the app's home) and `./models`. Run `docker compose up -d --build` in `docker-web/`; a random password is written on first start to `config/web-initial-password.txt` (mode 0600, owner only; it is not printed to the log, which only names the path), and the file is removed once the password has been changed. Reachable at `http://127.0.0.1:8080` by default; set `KATALOG_BIND_IP` and `KATALOG_ALLOWED_HOSTS` (mandatory, the server refuses to start otherwise; Compose derives the `localhost`/`127.0.0.1` default from `KATALOG_PORT`) for other devices in the home network, use a VPN or an HTTPS reverse proxy for access from outside. At start the web server creates a missing catalog (empty) and upgrades an older one after a checked backup, see [Creating and upgrading the catalog](#creating-and-upgrading-the-catalog-english). The password is stored as an Argon2 hash in `config/web-auth.json` and can be changed in the UI; to reset it use `docker compose run --rm -it katalog-web set-password`. With `read_only: true` SQLite needs a writable `/tmp` (tmpfs, set in `docker-compose.yml`), otherwise the server reports "disk I/O error" on the first load.
 
 **Healthcheck:** the image has no curl (it is Debian slim, so a plain `sh` exists, but no HTTP client), so `katalog-server health` asks the server's own `/api/health` (exit code 0 = healthy); the Dockerfile `HEALTHCHECK` and the Compose `healthcheck:` use it.
 
@@ -621,6 +621,76 @@ die ursprüngliche Upload-Konfiguration einschließlich `KATALOG_UPLOAD_DIR` akt
   - Behind an HTTPS reverse proxy, set `KATALOG_TRUST_PROXY=1` with `KATALOG_TRUSTED_PROXIES=<proxy IP/CIDR>` and have the proxy send `X-Forwarded-For` and `X-Forwarded-Proto`; otherwise even signing in fails with “Origin not allowed”.
   - Bambu Studio rejects unknown (self-signed) certificates; OrcaSlicer does not. A certificate from a CA trusted by the system works.
 - **Tested with Bambu Studio 2.9.1.70 and OrcaSlicer 2.4.2/2.5.0 on Windows 11, macOS 15 and Ubuntu 24.04 (Firefox, Chrome/Chromium, Edge, Safari).**
+
+### Creating and upgrading the catalog (English)
+
+The web server needs no desktop app. At every start, before it answers requests, it does what is
+needed; this is independent of `KATALOG_WRITE` (read-only mode limits browsers, not the start):
+
+| Found at `KATALOG_DB` | What happens |
+|---|---|
+| nothing, `/config` is mounted and writable | A new, empty catalog is created, with its folders. |
+| nothing, but traces of an earlier catalog (`catalog.db-wal`/`-journal`, `update-backups`, `backups`, `trash`, `web-fsops.json`, `web-uploads.json`, …) | No start: the catalog was lost or lies elsewhere. The log names the trace. |
+| nothing, and `/config` does not exist (not mounted) | No start, nothing is created. |
+| catalog of an older version | Checked, upgraded on a copy, backed up to `update-backups` next to the catalog, the backup is checked, then the result is taken over in one step. |
+| catalog of a **newer** version | No start, nothing is changed. Use the newer image. |
+| empty (0 bytes) or damaged file, database of another program, unreadable folder, dead link | No start, nothing is overwritten. |
+| interrupted write (crash) | SQLite's own journal is applied first, then as above. |
+
+- **Without a checked backup there is no upgrade.** If any step fails, the server exits with the
+  reason in the log (`docker compose logs katalog-web`), and the catalog stays at its old version.
+- **Going back:** the upgrade is one-way; an older desktop app or image can no longer open the
+  catalog. Stop everything, replace `catalog.db` with the file from `update-backups` and start the old
+  version. The two newest of these backups are kept. For safety they contain no printer API keys and no
+  Thingiverse key; enter those again afterwards.
+- **Only one program at a time:** a second web server or a running desktop app makes the start fail
+  with `catalogInUse`. With `KATALOG_LOCK=off` the server creates and upgrades nothing; start it once
+  without that setting (or use the desktop app).
+- **Write permission:** the user of the container (`PUID`/`PGID` in Compose, 65532 with a plain
+  `docker run`) must be allowed to write to the catalog's folder; do not mount it `:ro`. The root file system
+  of the container may stay read-only.
+- **Space and time:** an upgrade needs free space of about three times the catalog's size next to it, and
+  about once its size in `/tmp`. With a large catalog it can take minutes, and the container can show `unhealthy`
+  meanwhile. Killing it is safe, the next start begins again.
+- **A new catalog is empty.** To fill it, turn on `KATALOG_WRITE=1` and either uploads
+  (`KATALOG_UPLOAD_DIR`) or file management (`KATALOG_FILE_OPS=1`), whose disk comparison finds files in `/models`.
+- **Limit:** an empty host folder mounted by mistake looks like a first start. If your
+  models are suddenly gone, check the mount before you go on; nothing is lost in the right folder.
+
+### Katalog anlegen und aktualisieren (Deutsch)
+
+Der Webserver braucht keine Desktop-App. Bei jedem Start erledigt er vor der ersten Anfrage, was nötig ist,
+unabhängig von `KATALOG_WRITE` (der Lesemodus begrenzt den Browser, nicht den Start):
+
+| Gefunden unter `KATALOG_DB` | Was passiert |
+|---|---|
+| nichts, `/config` ist eingehängt und beschreibbar | Ein neuer, leerer Katalog wird samt Ordnern angelegt. |
+| nichts, aber Spuren eines früheren Katalogs (`catalog.db-wal`/`-journal`, `update-backups`, `backups`, `trash`, `web-fsops.json`, `web-uploads.json`, …) | Kein Start: Der Katalog ging verloren oder liegt woanders. Das Log nennt die Spur. |
+| nichts, und `/config` gibt es nicht (nicht eingehängt) | Kein Start, nichts wird angelegt. |
+| Katalog einer älteren Version | Er wird geprüft, an einer Kopie aktualisiert und nach `update-backups` neben dem Katalog gesichert; die Sicherung wird geprüft, dann wird das Ergebnis in einem Schritt übernommen. |
+| Katalog einer **neueren** Version | Kein Start, nichts wird verändert. Das neuere Image verwenden. |
+| leere (0 Byte) oder beschädigte Datei, Datenbank eines anderen Programms, nicht lesbarer Ordner, toter Link | Kein Start, nichts wird überschrieben. |
+| abgebrochener Schreibvorgang (Absturz) | Zuerst wird das Journal von SQLite angewendet, dann wie oben. |
+
+- **Ohne geprüfte Sicherung keine Aktualisierung.** Schlägt ein Schritt fehl, endet der Server mit dem
+  Grund im Log (`docker compose logs katalog-web`), und der Katalog bleibt auf seinem alten Stand.
+- **Zurück zur alten Version:** Die Aktualisierung geht nur in eine Richtung; eine ältere Desktop-App oder ein
+  älteres Image kann den Katalog danach nicht mehr öffnen. Alles beenden, `catalog.db` durch die Datei aus
+  `update-backups` ersetzen und die alte Version starten. Die zwei neuesten dieser Sicherungen bleiben erhalten.
+  Sie enthalten zur Sicherheit keine Drucker-API-Schlüssel und keinen Thingiverse-Schlüssel; diese danach neu eintragen.
+- **Nur ein Programm zur selben Zeit:** Läuft ein zweiter Webserver oder die Desktop-App, scheitert der
+  Start mit `catalogInUse`. Mit `KATALOG_LOCK=off` legt der Server nichts an und aktualisiert nichts; einmal
+  ohne diese Einstellung starten (oder die Desktop-App verwenden).
+- **Schreibrecht:** Der Benutzer des Containers (`PUID`/`PGID` in Compose, 65532 bei einfachem `docker run`)
+  muss in den Katalogordner schreiben dürfen; nicht mit `:ro` einhängen. Das Dateisystem des Containers
+  selbst darf schreibgeschützt bleiben.
+- **Platz und Dauer:** Eine Aktualisierung braucht neben dem Katalog etwa das Dreifache seiner Größe an freiem
+  Platz und etwa einmal seine Größe in `/tmp`. Bei großen Katalogen kann sie Minuten dauern, der Container kann
+  solange `unhealthy` zeigen. Ein Abbruch ist unschädlich, der nächste Start beginnt neu.
+- **Ein neuer Katalog ist leer.** Zum Füllen `KATALOG_WRITE=1` einschalten und dazu Uploads
+  (`KATALOG_UPLOAD_DIR`) oder die Dateiverwaltung (`KATALOG_FILE_OPS=1`), deren Abgleich Dateien in `/models` findet.
+- **Grenze:** Ein versehentlich eingehängter leerer Ordner sieht aus wie ein erster Start. Sind
+  deine Modelle plötzlich weg, zuerst die Einbindung prüfen; im richtigen Ordner ist nichts verloren.
 
 ### Catalog instance lock (English)
 

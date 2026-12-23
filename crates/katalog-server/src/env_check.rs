@@ -297,6 +297,7 @@ mod tests {
     /// Literals only used by tests (child processes, ignored manual tests); never read in production.
     const TEST_ONLY: &[&str] = &[
         "KATALOG_CORE_HOT_JOURNAL_TEST",
+        "KATALOG_CORE_SERVER_START_TEST",
         "KATALOG_LARGE_BUDGET",
         "KATALOG_LARGE_MODEL",
         "KATALOG_LOCK_TEST_BUSY",

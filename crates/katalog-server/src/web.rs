@@ -447,8 +447,8 @@ async fn open_catalog(config: &Config) -> Result<Option<WriteGate>, String> {
         }
     })
 }
-/// Takes the catalog lock before the catalog is opened for writing. A file that cannot even
-/// be opened read-only is rejected by `open_catalog` without leaving a lock file behind.
+/// Takes the catalog lock, creates a missing catalog or upgrades an older one, then opens it.
+/// A file that cannot be used at all is rejected without leaving a lock file behind.
 async fn open_locked(
     config: &Config,
 ) -> Result<
@@ -458,37 +458,11 @@ async fn open_locked(
     ),
     String,
 > {
-    use katalog_core::db::instance_lock::InstanceLock;
-    if crate::restore_journal::pending(config)
-        .map_err(|_| ErrorCode::RestoreRecoveryFailed.as_str())?
-    {
-        let lock = InstanceLock::from_env(&config.db_path, "server").map_err(|e| e.to_string())?;
-        crate::restore_journal::recover(config)
-            .map_err(|_| ErrorCode::RestoreRecoveryFailed.as_str())?;
-        return Ok((
-            lock,
-            open_catalog(config)
-                .await
-                .map_err(|_| ErrorCode::RestoreRecoveryFailed.as_str())?,
-        ));
-    }
-    let path = config.db_path.clone();
-    let openable =
-        tokio::task::spawn_blocking(move || katalog_core::db::open_read_only(&path).is_ok())
-            .await
-            .unwrap_or(false);
-    let early = if openable {
-        InstanceLock::from_env(&config.db_path, "server").map_err(|e| e.to_string())?
-    } else {
-        None
-    };
-    let writer = open_catalog(config).await?;
-    let lock = if openable {
-        early
-    } else {
-        InstanceLock::from_env(&config.db_path, "server").map_err(|e| e.to_string())?
-    };
-    Ok((lock, writer))
+    let prepared = config.clone();
+    let lock = tokio::task::spawn_blocking(move || crate::catalog_start::prepare(&prepared))
+        .await
+        .map_err(|_| "Katalogprüfung fehlgeschlagen".to_string())??;
+    Ok((lock, open_catalog(config).await?))
 }
 pub async fn try_build_app(mut config: AppConfig) -> Result<Router, String> {
     crate::config::validate_upload_config(&mut config.config)?;
