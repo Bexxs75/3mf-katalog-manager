@@ -1,5 +1,6 @@
 use super::runtime_environment::DesktopFeature;
 use super::*;
+use std::sync::mpsc::Receiver;
 
 const GITHUB_REPO_URL_PREFIX: &str = "https://github.com/Bexxs75/3mf-katalog-manager/";
 const DISCORD_INVITE_URL: &str = "https://discord.gg/abfVNfFqu3";
@@ -59,13 +60,13 @@ fn web_address(url: &str) -> Option<String> {
     reqwest::Url::parse(url).ok().map(String::from)
 }
 
-fn spawn_url_opener(url: &str, environment: RuntimeEnvironment) -> CmdResult<std::process::Child> {
+fn spawn_url_opener(url: &str, environment: RuntimeEnvironment) -> CmdResult<Receiver<bool>> {
     environment.require_desktop(DesktopFeature::ExternalAction)?;
     let url = web_address(url).ok_or_else(|| CmdError::coded(ErrorCode::OnlyWebAddresses))?;
     let (program, args) = url_opener(crate::diagnostics::form_url::current_os(), &url);
     let mut cmd = std::process::Command::new(program);
     super::external_env::sanitize_external_command(&mut cmd);
-    cmd.args(args).spawn().map_err(|e| {
+    cmd.args(args).spawn().map(watch_opener).map_err(|e| {
         log::warn!("{program} could not be started: {e}");
         CmdError::coded(ErrorCode::BrowserOpenFailed)
     })
@@ -76,32 +77,41 @@ pub(crate) fn open_url(url: &str, environment: RuntimeEnvironment) -> CmdResult<
     spawn_url_opener(url, environment).map(|_| ())
 }
 
-/// False when the opener gave up within `limit`, for example because no default
-/// browser is set. One that is still running counts as opened: `xdg-open` can
-/// stay in the foreground for as long as the browser runs.
-#[cfg(not(target_os = "windows"))]
-fn opener_succeeded(mut child: std::process::Child, limit: std::time::Duration) -> bool {
+/// Reports whether the opener ended successfully. The thread also reaps it when
+/// nobody listens: a child without `wait` stays a zombie on Unix.
+fn watch_opener(mut child: std::process::Child) -> Receiver<bool> {
     let (done, result) = std::sync::mpsc::channel();
-    // Waiting in a thread also reaps an opener that outlives the limit.
     std::thread::spawn(move || {
         let _ = done.send(child.wait().is_ok_and(|status| status.success()));
     });
-    result.recv_timeout(limit).unwrap_or(true)
+    result
+}
+
+/// False when the opener gave up within `limit`, for example because no default
+/// browser is set. One that is still running counts as opened: `xdg-open` can
+/// stay in the foreground for as long as the browser runs.
+async fn opener_succeeded(result: Receiver<bool>, limit: std::time::Duration) -> bool {
+    tauri::async_runtime::spawn_blocking(move || result.recv_timeout(limit).unwrap_or(true))
+        .await
+        .unwrap_or(true)
 }
 
 /// Opens a model's source link. The address comes from the catalog or an imported
 /// file, so it is untrusted; `web_address` lets only web addresses through.
-#[tauri::command(async)]
-pub fn open_source_url(url: String, environment: State<'_, RuntimeEnvironment>) -> CmdResult<()> {
-    let child = spawn_url_opener(&url, *environment)?;
-    #[cfg(not(target_os = "windows"))]
-    if !opener_succeeded(child, std::time::Duration::from_secs(5)) {
-        return Err(CmdError::coded(ErrorCode::BrowserOpenFailed));
-    }
+#[tauri::command]
+pub async fn open_source_url(
+    url: String,
+    environment: State<'_, RuntimeEnvironment>,
+) -> CmdResult<()> {
+    let result = spawn_url_opener(&url, *environment)?;
     // The exit code of rundll32 says nothing about whether the browser opened.
-    #[cfg(target_os = "windows")]
-    drop(child);
-    Ok(())
+    if cfg!(target_os = "windows")
+        || opener_succeeded(result, std::time::Duration::from_secs(5)).await
+    {
+        Ok(())
+    } else {
+        Err(CmdError::coded(ErrorCode::BrowserOpenFailed))
+    }
 }
 
 /// Own version immediately and without network, so the UI doesn't wait on `check_app_update`.
@@ -258,14 +268,44 @@ mod url_opener_tests {
     }
 
     #[cfg(unix)]
+    fn sh(script: &str) -> std::process::Child {
+        std::process::Command::new("sh")
+            .args(["-c", script])
+            .spawn()
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn waiting_for_the_opener_does_not_hold_the_async_worker() {
+        let result = watch_opener(sh("sleep 2"));
+        let limit = std::time::Duration::from_secs(1);
+        let mut waiting = std::pin::pin!(opener_succeeded(result, limit));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(std::future::Future::poll(waiting.as_mut(), &mut context).is_pending());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_opener_nobody_listens_to_is_still_reaped() {
+        let child = sh("exit 0");
+        // A zombie keeps its entry until someone waits for it.
+        let entry = std::path::PathBuf::from(format!("/proc/{}", child.id()));
+        drop(watch_opener(child));
+        let gone = (0..1000).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            !entry.exists()
+        });
+        assert!(gone);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn an_opener_that_gives_up_is_a_failure_and_one_still_running_is_not() {
         let run = |script: &str, limit_ms| {
-            let child = std::process::Command::new("sh")
-                .args(["-c", script])
-                .spawn()
-                .unwrap();
-            opener_succeeded(child, std::time::Duration::from_millis(limit_ms))
+            let result = watch_opener(sh(script));
+            let limit = std::time::Duration::from_millis(limit_ms);
+            tauri::async_runtime::block_on(opener_succeeded(result, limit))
         };
         assert!(run("exit 0", 10_000));
         assert!(!run("exit 3", 10_000));

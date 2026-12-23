@@ -268,7 +268,11 @@ mod command_tests {
             "containerExternalUnavailable",
         );
         expected(
-            open_source_url("https://example.com/".into(), app.state()).unwrap_err(),
+            tauri::async_runtime::block_on(open_source_url(
+                "https://example.com/".into(),
+                app.state(),
+            ))
+            .unwrap_err(),
             "containerExternalUnavailable",
         );
         expected(
