@@ -46,6 +46,11 @@ function show(extra: Partial<React.ComponentProps<typeof WoTeilen>> = {}) {
   return { onApply, onPreview, again };
 }
 const header = () => screen.getByRole('button', { name: new RegExp(de.splitWhereTitle) });
+/** The panel is open and the reset that follows every answer has run: a click before that would be undone by it. */
+const opened = async () => {
+  await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+  await act(async () => {});
+};
 
 beforeEach(() => { localStorage.setItem('3mf-katalog-language', 'de'); describe_.mockReset(); });
 afterEach(() => localStorage.clear());
@@ -122,7 +127,7 @@ describe('WoTeilen', () => {
   it('does not fit: opens by itself, says how much is missing in the best position and offers every axis ticked', async () => {
     describe_.mockResolvedValue(tooBig);
     const { onPreview } = show();
-    await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+    await opened();
     expect(header()).toHaveTextContent(formatCount(de.splitWhereNoFitCuts, 3, 'de'));
     const panel = document.getElementById(header().getAttribute('aria-controls')!)!;
     expect(panel).toHaveTextContent(de.splitWhereMissingUpright.replace('{0}', '44,2').replace('{1}', '252 × 252 × 256'));
@@ -143,14 +148,14 @@ describe('WoTeilen', () => {
   it('names a turned best position', async () => {
     describe_.mockResolvedValue({ ...tooBig, objects: [object(1, [600, 50, 300], { fits: false, overshootMm: 309, bestUp: 'y' })] });
     show();
-    await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+    await opened();
     expect(screen.getByRole('region', { name: de.splitWhereTitle })).toHaveTextContent(de.splitWhereMissingTurned.replace('{0}', '309').replace('{1}', '252 × 252 × 256').replace('{2}', 'Y'));
   });
 
   it('unticking an axis changes the count and what is taken over; nothing ticked disables taking over', async () => {
     describe_.mockResolvedValue(tooBig);
     const { onApply, onPreview } = show();
-    await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+    await opened();
     fireEvent.click(screen.getByRole('checkbox', { name: /Z \(Höhe\)/ }));
     const apply = screen.getByRole('button', { name: de.splitWhereApply.replace('{0}', '2') });
     expect(onPreview).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'where-x-200' }), expect.objectContaining({ id: 'where-x-400' })]);
@@ -167,7 +172,7 @@ describe('WoTeilen', () => {
   it('drops "taken over" once the plane tool no longer holds those planes (undo)', async () => {
     describe_.mockResolvedValue(tooBig);
     const { again } = show();
-    await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+    await opened();
     fireEvent.click(screen.getByRole('button', { name: de.splitWhereApply.replace('{0}', '3') }));
     again({ currentPlaneIds: ['where-x-200', 'where-x-400', 'where-z-150.6'] });
     expect(screen.getByText(formatCount(de.splitWhereApplied, 3, 'de'))).toBeInTheDocument();
@@ -180,7 +185,7 @@ describe('WoTeilen', () => {
   it('remembers a closed panel for all models and lets the user\'s choice win over the automatic one', async () => {
     describe_.mockResolvedValue(tooBig);
     const first = show();
-    await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+    await opened();
     fireEvent.click(header());
     expect(header()).toHaveAttribute('aria-expanded', 'false');
     expect(localStorage.getItem('3mf-katalog-split-where-open')).toBe('closed');
@@ -210,7 +215,7 @@ describe('WoTeilen', () => {
       ...tooBig, objects: [object(1, [600, 50, 300], { fits: false, overshootMm: 44.2, bestUp: 'z' }), { ...object(2, [10, 10, 10], { fits: true, overshootMm: 0, bestUp: 'z' }) }],
     });
     const { again } = show();
-    await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+    await opened();
     expect(describe_).toHaveBeenCalledTimes(1);
     expect(screen.getByText(de.splitWherePlanes.replace('{0}', '3'))).toBeInTheDocument();
     again({ scope: [2] });
@@ -265,7 +270,7 @@ describe('WoTeilen', () => {
   it('cannot take planes over while something runs, nor more than the tool carries', async () => {
     describe_.mockResolvedValue(tooBig);
     show({ disabled: true });
-    await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+    await opened();
     expect(screen.getByRole('button', { name: de.splitWhereApply.replace('{0}', '3') })).toBeDisabled();
   });
 
@@ -273,7 +278,7 @@ describe('WoTeilen', () => {
     const planes = Array.from({ length: 17 }, (_, i) => plane(0, 10 + i * 5));
     describe_.mockResolvedValue({ ...tooBig, suggestions: [{ objectId: 1, axis: 'x', extentMm: 600, limitMm: 30, planes, complete: false }] });
     const { onPreview } = show();
-    await waitFor(() => expect(header()).toHaveAttribute('aria-expanded', 'true'));
+    await opened();
     expect(screen.getByText(de.splitWhereTooMany.replace('{0}', '16'))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ebenen übernehmen/ })).toBeDisabled();
     expect(onPreview).toHaveBeenLastCalledWith(null);
