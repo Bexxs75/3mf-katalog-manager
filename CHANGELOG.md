@@ -7,6 +7,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), versio
 
 Versioned retroactively on 2026-09-12: the project ran entirely under the scaffold version number `0.1.0` until then, without marked milestones. The following version boundaries were drawn afterward based on development days and natural feature completions (each at a documentation commit); none of them was actually tagged or released live at the time.
 
+## [Unreleased]
+
+### Changed
+
+- **Not in the web version:** **Model splitter, choosing the model in its own window:** the model is now chosen in a window you can move and resize like the settings: the folders of your catalog on the left, the files in the middle (sorted by name, date, size or volume, with or without subfolders) and a large preview on the right that you can turn, with dimensions, objects, plates and file size. A click or the arrow keys only show a model; a double click, Enter or "Use model" takes it. The search always looks through the whole catalog, names the folder of each hit and lists parts saved from a split last. The window remembers its size, the column widths, the order and the last folder, follows theme and language, and closes together with the splitter. Where no second window can be opened, the same view appears as a movable dialog inside the app. New texts in German, English, Spanish and French (Spanish and French not checked by native speakers).
+
 ## [0.21.0] - 2026-12-17
 
 > **Web version (browser and slim Docker image):** the following is **not** part of the web version in 0.21.0: the model splitter (including its AI access), AI access (MCP), opening models and bundle parts in the slicer, and optional picture packs. Entries that do not exist in the web version start with **Not in the web version:**.
@@ -1147,6 +1153,12 @@ Alle nennenswerten Änderungen an diesem Projekt werden hier dokumentiert.
 Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.0.0/), Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unter der Scaffold-Versionsnummer `0.1.0`, ohne dass Meilensteine markiert wurden. Die folgenden Versionsgrenzen wurden nachträglich anhand von Entwicklungs-Tagen und natürlichen Feature-Abschlüssen (jeweils an einem Dokumentations-Commit) gezogen, keine davon wurde zum jeweiligen Zeitpunkt live getaggt oder veröffentlicht.
+
+## [Unreleased]
+
+### Geändert
+
+- **Nicht in der Web-Version:** **Modell-Splitter, Modellwahl im eigenen Fenster:** Das Modell wählst du jetzt in einem Fenster, das sich wie die Einstellungen verschieben und in der Größe ändern lässt: links die Ordner deines Katalogs, in der Mitte die Dateien (sortiert nach Name, Datum, Größe oder Volumen, mit oder ohne Unterordner) und rechts eine große, drehbare Vorschau mit Maßen, Objekten, Druckplatten und Dateigröße. Ein Klick oder die Pfeiltasten zeigen ein Modell nur an; Doppelklick, Enter oder „Übernehmen“ wählt es. Die Suche geht immer durch den ganzen Katalog, nennt zu jedem Treffer den Ordner und zeigt gespeicherte Teile einer Teilung zuletzt. Das Fenster merkt sich Größe, Spaltenbreiten, Sortierung und den letzten Ordner, folgt Design und Sprache und schließt zusammen mit dem Splitter. Lässt sich kein zweites Fenster öffnen, erscheint dieselbe Ansicht als verschiebbarer Dialog in der App. Neue Texte auf Deutsch, Englisch, Spanisch und Französisch (Spanisch und Französisch nicht von Muttersprachlern geprüft).
 
 ## [0.21.0] - 2026-12-17
 

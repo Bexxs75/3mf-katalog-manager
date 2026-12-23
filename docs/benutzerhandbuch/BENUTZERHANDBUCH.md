@@ -966,7 +966,15 @@ The splitter is part of the desktop app (and of the desktop container). The brow
 
 ### Opening the splitter and overview
 
-If you come via the rail, the splitter first asks **Which model do you want to split?**: a small dialog (**Choose a model from the catalog**) with search and pictures, which you can also use with the keyboard. After **Open in splitter** the model is loaded right away. A large model can take up to a minute to load; the window says so.
+If you come via the rail, the splitter first asks **Which model do you want to split?**. A click there (or **Change model** later) opens the window **Choose a model**, which you can move and resize:
+
+- **Left:** the folders of your catalog with the number of 3MF and STL models. In a narrow window a button above the list opens them.
+- **Middle:** the files of the folder, with **Include subfolders** and a choice of order. The search at the top always looks through the whole catalog, shows the folder of each hit and lists parts saved from an earlier split last.
+- **Right:** a large preview you can turn (**3D view**) or the picture of the model, with dimensions, objects, build plates and file size.
+
+A click or the arrow keys only show a model. **Use model**, a double click or Enter takes it; Escape closes the window. You can drag the borders between the columns, or focus them with Tab and move them with the left and right arrow keys. The window remembers its size, the columns, the order and the last folder. If your system cannot open a second window, the same view appears as a dialog in the app that you move by its header.
+
+After you have chosen, or with **Open in splitter** in the catalog, the model is loaded right away. A large model can take up to a minute to load; the window says so.
 
 <!-- Screenshot needed: bilder/en/46-splitter-overview.png (the splitter with a model, tool tiles and sidebar; evidence: vmtest-0210-ki/belege-kubuntu-kde/35-quader-geoeffnet.png, belege-ubuntu-gnome/g23-wo-teilen.png) -->
 
@@ -3007,7 +3015,15 @@ Der Splitter gehört zum Desktop-Programm (und zum Desktop-Container). Die Brows
 
 ### Splitter öffnen und Überblick
 
-Kommst du über die Leiste, fragt der Splitter zuerst **Welches Modell möchtest du teilen?**: ein kleiner Dialog (**Modell aus dem Katalog wählen**) mit Suche und Bildern, der sich auch mit der Tastatur bedienen lässt. Nach **Im Splitter öffnen** wird das Modell sofort geladen. Ein großes Modell kann bis zu einer Minute zum Laden brauchen; das Fenster sagt es dir.
+Kommst du über die Leiste, fragt der Splitter zuerst **Welches Modell möchtest du teilen?**. Ein Klick darauf (oder später auf **Modell wechseln**) öffnet das Fenster **Modell wählen**, das du verschieben und in der Größe ändern kannst:
+
+- **Links:** die Ordner deines Katalogs mit der Zahl ihrer 3MF- und STL-Modelle. In einem schmalen Fenster öffnet sie eine Schaltfläche über der Liste.
+- **Mitte:** die Dateien des Ordners, mit **Unterordner einbeziehen** und wählbarer Sortierung. Die Suche oben geht immer durch den ganzen Katalog, zeigt zu jedem Treffer den Ordner und führt gespeicherte Teile einer früheren Teilung zuletzt auf.
+- **Rechts:** eine große drehbare Vorschau (**3D-Ansicht**) oder das Bild des Modells, dazu Maße, Objekte, Druckplatten und Dateigröße.
+
+Ein Klick oder die Pfeiltasten zeigen ein Modell nur an. **Übernehmen**, ein Doppelklick oder Enter wählt es; Escape schließt das Fenster. Die Ränder zwischen den Spalten kannst du ziehen oder mit Tab ansteuern und mit den Pfeiltasten links und rechts verschieben. Das Fenster merkt sich Größe, Spalten, Sortierung und den letzten Ordner. Kann dein System kein zweites Fenster öffnen, erscheint dieselbe Ansicht als Dialog in der App, den du an seiner Kopfzeile verschiebst.
+
+Nach der Wahl, oder mit **Im Splitter öffnen** im Katalog, wird das Modell sofort geladen. Ein großes Modell kann bis zu einer Minute zum Laden brauchen; das Fenster sagt es dir.
 
 ![Der Splitter mit geladenem Modell, Werkzeug-Kacheln und Seitenleiste](bilder/46-splitter-oberflaeche.png)
 
