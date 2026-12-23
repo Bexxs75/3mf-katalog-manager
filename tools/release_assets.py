@@ -380,22 +380,43 @@ def splitter_manifest(version, dist_dir):
     (dist / f"{SPLITTER_NAME}-{version}.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
 def check_ci_run(sha, stream=None):
-    """The newest CI-checks run for the commit decides: it must be completed and successful.
+    """Build gate: the newest CI-checks run for the commit decides.
 
-    Reads the JSON list of "gh run list --workflow ci-checks.yml --commit SHA" from stdin
-    (fields databaseId, status, conclusion, createdAt). An older green run never outweighs
-    a newer one that is still running or red.
+    Reads from stdin the JSON list of "gh run view --json databaseId,status,conclusion,createdAt,jobs",
+    one object per run of the commit. A green run passes. So does a run in which only macOS is
+    missing: every other job succeeded and the macOS job is unfinished or never got a runner
+    (cancelled without a single step). That allows a DRAFT only; publishing still needs a fully
+    green run (release-preflight.sh draft). An older run never outweighs a newer one.
     """
     runs = json.load(stream or sys.stdin)
     short = sha[:8]
     if not runs:
         fail(f"No ci-checks.yml run exists for {short}. Push the commit to the release branch and wait for the run before building.")
     latest = max(runs, key=lambda r: (r.get("createdAt") or "", r.get("databaseId") or 0))
-    if latest.get("status") != "completed":
-        fail(f"The newest CI checks run ({latest.get('databaseId')}) for {short} is still {latest.get('status')}. Wait until it is green, then start the release again.")
-    if latest.get("conclusion") != "success":
-        fail(f"The newest CI checks run ({latest.get('databaseId')}) for {short} did not succeed: {latest.get('conclusion')}.")
-    print(f"CI checks are green for {short} (run {latest.get('databaseId')}).")
+    run_id = latest.get("databaseId")
+    if latest.get("status") == "completed" and latest.get("conclusion") == "success":
+        print(f"CI checks are green for {short} (run {run_id}).")
+        return
+    jobs = latest.get("jobs") or []
+    mac = [j for j in jobs if j["name"].startswith("desktop-compile (macos")]
+    others = [j for j in jobs if j not in mac]
+    # Without these an incomplete or renamed job list would pass.
+    for prefix in ("ci-checks", "desktop-compile (windows"):
+        if not any(j["name"].startswith(prefix) for j in others):
+            fail(f"CI checks run {run_id} for {short} is not green and lists no job \"{prefix}\".")
+    for j in others:
+        if (j.get("status"), j.get("conclusion")) != ("completed", "success"):
+            fail(f"CI checks run {run_id} for {short}: job \"{j['name']}\" is {j.get('conclusion') or j.get('status')}. Wait until it is green.")
+    if len(mac) != 1:
+        fail(f"CI checks run {run_id} for {short} is not green and has no single macOS job.")
+    steps = mac[0].get("steps") or []
+    if mac[0].get("status") == "completed":
+        waiting = mac[0].get("conclusion") == "success" or (mac[0].get("conclusion") == "cancelled" and not steps)
+    else:
+        waiting = not any(s.get("conclusion") == "failure" for s in steps)
+    if not waiting:
+        fail(f"CI checks run {run_id} for {short}: the macOS job failed or was cancelled while running.")
+    print(f"::warning::Draft only: macOS CI is still missing for {short} (run {run_id}). Do not publish before the whole run is green.")
 
 def main(argv):
     cmd, *args = argv

@@ -27,6 +27,14 @@ class DockerWebPublish(unittest.TestCase):
         # The latest decision sits in the same job as the push, after the serialisation.
         self.assertLess(job.index("HIGHEST="), job.index("docker push"))
 
+class CiGateJobNames(unittest.TestCase):
+    def test_ci_checks_has_the_jobs_the_release_gate_looks_for(self):
+        # check_ci_run tells the jobs apart by name; a renamed or new job needs a look there.
+        text = (ROOT / ".github/workflows/ci-checks.yml").read_text(encoding="utf-8")
+        jobs = text[text.index("\njobs:"):]
+        self.assertEqual(re.findall(r"^  ([\w-]+):$", jobs, re.M), ["ci-checks", "desktop-compile"])
+        self.assertEqual(re.findall(r"- os: (\w+)-latest", jobs), ["windows", "macos"])
+
 class SplitterEngine(unittest.TestCase):
     """The engine ships inside the app as a sidecar (E2): every build stages it, no add-on download."""
 
