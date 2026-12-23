@@ -81,6 +81,8 @@ export function SplitterView({ models, folders, initialModel, aiMarker, onSaved,
       setLeaving(false);
       if (!saved) { setPending(null); return; }
     }
+    // The calculation finished while its question was open: now there is a result to lose, so ask about that.
+    if (pending.kind === 'running' && leaveKind(guardState.current) === 'unsaved') { setPending({ ...pending, kind: 'unsaved' }); return; }
     if (plan.cancelRun) control.current?.cancelRun();
     const { proceed } = pending;
     setPending(null);

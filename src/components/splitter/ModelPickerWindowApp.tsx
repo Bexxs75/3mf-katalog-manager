@@ -34,6 +34,7 @@ export default function ModelPickerWindowApp({ initialSearch = window.location.s
   const [failed, setFailed] = useState(false);
   const [saver] = useState(chooserPrefsSaver);
 
+  const reload = useRef(() => {});
   // Listens before the first read, so no change can fall between the two.
   const run = useRef(0);
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function ModelPickerWindowApp({ initialSearch = window.location.s
         if (alive && mine === run.current) setFailed(true);
       }
     };
+    reload.current = () => { void load(); };
     void loadChooserPrefs().then(loaded => { if (alive) setPrefs(loaded); });
     Promise.resolve(listen(MODEL_PICKER_EVENTS.catalogChanged, () => { void load(); }))
       .then(fn => { if (alive) stop = fn; else fn(); })
@@ -109,7 +111,8 @@ export default function ModelPickerWindowApp({ initialSearch = window.location.s
     invoke<void>('set_model_picker_title', { title: t('splitterAreaPick') }).catch(error => console.warn('[model-picker] setting the window title failed:', error));
   }, [t]);
 
-  const ready = catalog !== null && prefs !== null;
+  // A list that could not be read again may name models that are gone.
+  const ready = catalog !== null && prefs !== null && !failed;
   useEffect(() => { if (ready) document.querySelector<HTMLElement>('[data-initial-focus]')?.focus(); }, [ready]);
 
   return <main className="h-screen overflow-hidden bg-[var(--panel)] text-[var(--ink)]">
@@ -118,7 +121,10 @@ export default function ModelPickerWindowApp({ initialSearch = window.location.s
       : <div className="mc-note h-full" role={failed ? 'alert' : 'status'}>
         {failed ? <Icon name="warning" size={32} /> : <span className="viewer-spinner" aria-hidden="true" />}
         <b>{t(failed ? 'mcLoadFailed' : 'mcLoading')}</b>
-        {failed && <button type="button" className="mc-button" onClick={() => void close()}>{t('cancel')}</button>}
+        {failed && <>
+          <button type="button" className="mc-button mc-button-main" onClick={() => reload.current()}>{t('splitterRetry')}</button>
+          <button type="button" className="mc-button" onClick={() => void close()}>{t('cancel')}</button>
+        </>}
       </div>}
   </main>;
 }

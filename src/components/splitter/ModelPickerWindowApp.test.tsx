@@ -94,6 +94,18 @@ it('says so when the catalog cannot be read and can still be closed', async () =
   await waitFor(() => expect(calls('close_model_picker_window')).toHaveLength(1));
 });
 
+it('does not go on offering an old list when reading it again failed', async () => {
+  await show();
+  await screen.findAllByRole('option');
+  failing = true;
+  act(() => bus.handlers.get('model-picker-catalog-changed')!({ payload: null }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(de.mcLoadFailed);
+  expect(screen.queryByRole('option')).toBeNull();
+  failing = false;
+  fireEvent.click(screen.getByRole('button', { name: de.splitterRetry }));
+  expect(await screen.findByRole('option', { name: 'Box.stl' })).toBeInTheDocument();
+});
+
 it('follows the settings of the main window but never stores one', async () => {
   await show();
   await screen.findAllByRole('option');

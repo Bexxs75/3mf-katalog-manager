@@ -13,9 +13,11 @@ import { AiAccessContext } from '../hooks/AiAccessContext';
 vi.mock('@tauri-apps/plugin-log', () => ({ error: vi.fn(() => Promise.resolve()), info: vi.fn(() => Promise.resolve()) }));
 // The content itself is covered by the workspace tests; here only what the area hands over matters.
 const control = { save: vi.fn(), cancelRun: vi.fn() };
+let reportGuard: ((s: { running: boolean; unsaved: boolean }) => void) | undefined;
 vi.mock('./SplitterWorkspace', () => ({
   SplitterWorkspace: ({ fileId, modelName, controlRef, onGuardChange, onChangeModel, onLeaveRequest }: { fileId: string; modelName: string; controlRef?: { current: unknown }; onGuardChange?: (s: { running: boolean; unsaved: boolean }) => void; onChangeModel?: () => void; onLeaveRequest?: (proceed: () => void) => boolean }) => {
     if (controlRef) controlRef.current = control;
+    reportGuard = onGuardChange;
     return <div data-testid="workspace" data-file={fileId}>
       <p>{modelName}</p>
       <button onClick={() => onGuardChange?.({ running: false, unsaved: true })}>make unsaved</button>
@@ -212,6 +214,19 @@ describe('SplitterView leave question', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: de.splitLeaveStopRun }));
     await waitFor(() => expect(screen.getByTestId('workspace')).toHaveAttribute('data-file', '2'));
     expect(control.cancelRun).toHaveBeenCalledOnce();
+  });
+
+  it('asks about the result when the calculation finished while the question was open', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'make running' }));
+    await pickModel('Anker.stl');
+    const running = await screen.findByRole('dialog', { name: de.splitLeaveTitleRunning });
+    act(() => reportGuard!({ running: false, unsaved: true }));
+    fireEvent.click(within(running).getByRole('button', { name: de.splitLeaveStopRun }));
+    const unsaved = await screen.findByRole('dialog', { name: de.splitLeaveTitleUnsaved });
+    expect(screen.getByTestId('workspace')).toHaveAttribute('data-file', '1');
+    fireEvent.click(within(unsaved).getByRole('button', { name: de.splitLeaveDiscard }));
+    await waitFor(() => expect(screen.getByTestId('workspace')).toHaveAttribute('data-file', '2'));
   });
 
   it('answers the same question for leaving the area', async () => {

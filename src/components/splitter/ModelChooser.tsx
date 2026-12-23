@@ -92,8 +92,14 @@ export function ModelChooser({ models: everything, folders, currentId, prefs: in
   const [chosenId, setChosenId] = useState<string | null>(currentId ?? null);
   const selectedIndex = Math.max(0, hits.findIndex(model => model.id === chosenId));
   const selected = hits[selectedIndex] as ModelFile | undefined;
-  const [missingFile, setMissingFile] = useState<string | null>(null);
-  const usable = !!selected && selected.id !== missingFile;
+  const [missingFiles, setMissingFiles] = useState<ReadonlySet<string>>(new Set());
+  const onFileState = useCallback((modelId: string, missing: boolean) => setMissingFiles(old => {
+    if (old.has(modelId) === missing) return old;
+    const next = new Set(old);
+    if (missing) next.add(modelId); else next.delete(modelId);
+    return next;
+  }), []);
+  const usable = !!selected && !missingFiles.has(selected.id);
   const take = () => { if (usable) onPick({ id: selected.id, name: selected.name }); };
 
   const beforeSearch = useRef<string | null>(null);
@@ -253,7 +259,7 @@ export function ModelChooser({ models: everything, folders, currentId, prefs: in
                   const name = displayName(model.name);
                   return <div key={model.id} id={optionId(index)} role="option" aria-selected={index === selectedIndex} aria-label={name} aria-setsize={hits.length} aria-posinset={index + 1}
                     title={name} className={`mc-row ${showPlace ? 'mc-row-place' : ''}`} style={{ top: index * rowHeight + ROWS_PAD, height: rowHeight - 2 }}
-                    onClick={() => setChosenId(model.id)} onDoubleClick={() => { if (model.id !== missingFile) onPick({ id: model.id, name: model.name }); }}>
+                    onClick={() => setChosenId(model.id)} onDoubleClick={() => { if (!missingFiles.has(model.id)) onPick({ id: model.id, name: model.name }); }}>
                     <span className="mc-thumb">{image ? <img src={image} alt="" /> : <Icon name="model" size={20} />}</span>
                     <span className="mc-row-text">
                       <span className="mc-row-name"><Marked text={shortenMiddle(name, nameLength)} query={query.trim()} /></span>
@@ -268,7 +274,7 @@ export function ModelChooser({ models: everything, folders, currentId, prefs: in
         </div>
         <div className="mc-preview">
           {selected
-            ? <ModelChooserPreview model={selected} folder={placeOf(selected)} view={prefs.view} compact={compactView} onViewChange={view => change({ view })} onFileMissing={setMissingFile} />
+            ? <ModelChooserPreview model={selected} folder={placeOf(selected)} view={prefs.view} compact={compactView} onViewChange={view => change({ view })} onFileState={onFileState} />
             : <div className="mc-note mc-view"><Icon name="model" size={56} strokeWidth={1.2} /><b>{t('mcNoPreviewTitle')}</b><span>{t('mcNoPreviewText')}</span></div>}
         </div>
       </div>

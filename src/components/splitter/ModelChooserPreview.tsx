@@ -14,18 +14,20 @@ import { ModelViewer } from '../ModelViewer';
 /** The 3D view loads a model only after the choice rested this long: stepping through the list must not read every file. */
 export const VIEW_DELAY_MS = 250;
 
+const contentOf = (model: ModelFile) => `${model.contentHash ?? ''}|${model.fileModifiedAt ?? ''}|${model.fileSizeBytes}`;
+
 interface Props {
   model: ModelFile;
   folder: string;
   view: '3d' | 'image';
   compact: boolean;
   onViewChange: (view: '3d' | 'image') => void;
-  /** The file of this model is gone, so it cannot be used. */
-  onFileMissing: (modelId: string) => void;
+  /** Whether the file of this model turned out to be gone, so that it cannot be used, or to be there. */
+  onFileState: (modelId: string, missing: boolean) => void;
 }
 
 /** The right side of the chooser: name, large view (3D or picture) and the facts the catalog already knows. */
-export function ModelChooserPreview({ model, folder, view, compact, onViewChange, onFileMissing }: Props) {
+export function ModelChooserPreview({ model, folder, view, compact, onViewChange, onFileState }: Props) {
   const t = useT();
   const { language } = useLanguage();
   const { preference } = useDisplayPreference();
@@ -39,6 +41,13 @@ export function ModelChooserPreview({ model, folder, view, compact, onViewChange
     return () => clearTimeout(timer);
   }, [model.id]);
   const [loaded, setLoaded] = useState<string | null>(null);
+  // The viewer loads by id only. When the shown model gets new content under the same id, a new viewer has to read it.
+  const [shown, setShown] = useState({ id: model.id, content: contentOf(model), round: 0 });
+  if (shown.id !== model.id || shown.content !== contentOf(model)) {
+    const changed = shown.id === model.id;
+    setShown({ id: model.id, content: contentOf(model), round: shown.round + (changed ? 1 : 0) });
+    if (changed) setLoaded(null);
+  }
   // Without WebGL the viewer shows its explanation at once and never reports a model as loaded.
   const waiting = settled !== model.id || (loaded !== model.id && !isWebGLUnavailable());
 
@@ -69,10 +78,11 @@ export function ModelChooserPreview({ model, folder, view, compact, onViewChange
           {/* Kept from model to model: a new viewer would mean a new WebGL context each time. */}
           {settled && <div className="mc-view-fill" style={{ visibility: waiting ? 'hidden' : undefined }}>
             {/* Without the model on purpose: its error card then only explains and offers no action on the catalog. */}
-            <ModelViewer surfaceClassName="flex-1 min-h-0" fileId={settled} needsSnapshot={false} onSnapshotCaptured={() => {}} showRotationControls
+            <ModelViewer key={shown.round} surfaceClassName="flex-1 min-h-0" fileId={settled} needsSnapshot={false} onSnapshotCaptured={() => {}} showRotationControls
               onStatus={(id, status, error) => {
                 setLoaded(status === 'loading' ? null : id);
-                if (status === 'error' && error?.code === 'notFound') onFileMissing(id);
+                if (status === 'ready') onFileState(id, false);
+                else if (status === 'error' && error?.code === 'notFound') onFileState(id, true);
               }} />
           </div>}
           {waiting && <>

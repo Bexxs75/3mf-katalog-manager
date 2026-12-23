@@ -58,7 +58,9 @@ pub(crate) const MODEL_PICKER_OWN_COMMANDS: &[&str] = &[
 ];
 
 /// What the model picker window reads: the list, its pictures, the geometry of the preview, and the stored look
-/// (theme, language, density) and whether to log in detail. No command that changes the catalog, a file or a setting may ever be added here.
+/// (theme, language, density) and whether to log in detail. No command that changes the catalog, a file or a setting
+/// on request may ever be added here. (`get_ui_settings` sets a damaged settings file aside and `get_verbose_logging` ends an
+/// expired log period, as at every start; the window cannot influence either.)
 pub(crate) const MODEL_PICKER_READS: &[&str] = &[
     "list_file_summaries", "list_folders", "list_file_images", "get_model_geometry", "get_ui_settings", "get_runtime_environment",
     "get_verbose_logging",

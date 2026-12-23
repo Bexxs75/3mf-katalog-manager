@@ -42,6 +42,16 @@ it('opens a window and passes a choice on only when the model exists and can be 
   expect(onPick).toHaveBeenCalledExactlyOnceWith({ id: '1', name: 'Box.stl' });
 });
 
+it('ignores a choice while no window is open', async () => {
+  const { result } = await start();
+  act(() => bus.chosen!({ payload: { id: '1' } }));
+  act(() => result.current.open());
+  await waitFor(() => expect(called('open_model_picker_window')).toBe(1));
+  act(() => result.current.close());
+  act(() => bus.chosen!({ payload: { id: '1' } }));
+  expect(onPick).not.toHaveBeenCalled();
+});
+
 it.each(['window', 'listener'])('uses the dialog when the %s fails', async what => {
   if (what === 'window') vi.mocked(invoke).mockImplementation(async command => { if (command === 'open_model_picker_window') throw new Error('no window'); return null; });
   else bus.listenFails = true;

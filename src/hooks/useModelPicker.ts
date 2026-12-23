@@ -42,11 +42,13 @@ export function useModelPicker(options: Options) {
     let alive = true;
     let stop: (() => void) | undefined;
     Promise.resolve(listen<{ id?: unknown }>(MODEL_PICKER_EVENTS.chosen, event => {
-      if (!alive) return;
-      windowUsed.current = false;
+      // Other windows can send events too; a choice only counts while the window for it is open.
+      if (!alive || !windowUsed.current) return;
       const model = latest.current.models.find(entry => entry.id === event.payload?.id);
-      if (model && isSplittableType(modelFileType(model))) latest.current.onPick({ id: model.id, name: model.name });
-      else console.warn('[model-picker] the chosen model is not in the catalog any more');
+      if (model && isSplittableType(modelFileType(model))) {
+        windowUsed.current = false;
+        latest.current.onPick({ id: model.id, name: model.name });
+      } else console.warn('[model-picker] the chosen model is not in the catalog any more');
     })).then(fn => {
       if (!alive) { fn(); return; }
       stop = fn;

@@ -46,6 +46,12 @@ fn initial_size(remembered: Option<WindowSize>, area: Option<(f64, f64)>) -> (f6
     fit_size(wanted, MIN_SIZE, area)
 }
 
+/// The window never stands alone: with the main window in the tray it is neither opened nor shown. A window
+/// system that cannot tell must not keep the window from opening.
+fn main_is_hidden(visible: tauri::Result<bool>) -> bool {
+    matches!(visible, Ok(false))
+}
+
 /// Opens the window, or brings the open one forward. `async` for the same reason as `open_settings_window`:
 /// creating a window from the thread that owns the windows blocks on itself.
 #[tauri::command]
@@ -58,6 +64,10 @@ pub async fn open_model_picker_window(
 ) -> CmdResult<()> {
     only_label(window.label(), MAIN_LABEL)?;
     let _open = OPEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    // The page stores its settings before it asks for this window; the main window can go to the tray meanwhile.
+    if main_is_hidden(window.is_visible()) {
+        return Ok(());
+    }
     if let Some(existing) = app.get_webview_window(PICKER_LABEL) {
         focus(&existing);
         return Ok(());
@@ -85,7 +95,8 @@ pub async fn open_model_picker_window(
         std::thread::sleep(Duration::from_millis(SHOW_RESERVE_MS));
         let still_exists = app.get_webview_window(PICKER_LABEL).is_some();
         let visible = created.is_visible().unwrap_or(true);
-        if should_show_after_reserve(generation, WINDOW_GENERATION.load(Ordering::SeqCst), still_exists, visible) {
+        let main_gone = app.get_webview_window(MAIN_LABEL).is_none_or(|main| main_is_hidden(main.is_visible()));
+        if !main_gone && should_show_after_reserve(generation, WINDOW_GENERATION.load(Ordering::SeqCst), still_exists, visible) {
             log::warn!(target: "model_picker", "the page did not report ready; showing the window anyway");
             let _ = created.show();
             replace_after_show(&app, PICKER_LABEL, MIN_SIZE, &PLACE_AGAIN);
@@ -98,6 +109,11 @@ pub async fn open_model_picker_window(
 #[tauri::command]
 pub fn model_picker_ready(app: AppHandle, window: WebviewWindow) -> CmdResult<()> {
     only_label(window.label(), PICKER_LABEL)?;
+    // The main window went to the tray while this one was being created: its close found nothing to close yet.
+    if app.get_webview_window(MAIN_LABEL).is_none_or(|main| main_is_hidden(main.is_visible())) {
+        destroy(&app);
+        return Ok(());
+    }
     focus(&window);
     replace_after_show(&app, PICKER_LABEL, MIN_SIZE, &PLACE_AGAIN);
     Ok(())
@@ -190,6 +206,13 @@ mod tests {
         assert_eq!(picker_page(None), "index.html?window=model-picker");
         assert_eq!(picker_page(Some("42")), "index.html?window=model-picker&current=42");
         assert_eq!(picker_page(Some("1&window=main")), "index.html?window=model-picker");
+    }
+
+    #[test]
+    fn only_a_main_window_known_to_be_hidden_keeps_the_picker_away() {
+        assert!(main_is_hidden(Ok(false)));
+        assert!(!main_is_hidden(Ok(true)));
+        assert!(!main_is_hidden(Err(tauri::Error::WindowNotFound)));
     }
 
     #[test]

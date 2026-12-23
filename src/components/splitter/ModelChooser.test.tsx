@@ -214,6 +214,32 @@ describe('preview', () => {
     fireEvent.doubleClick(screen.getByRole('option', { name: 'Box.stl' }));
     expect(onPick).not.toHaveBeenCalled();
   });
+  it('remembers every missing file and offers one again that came back', () => {
+    vi.useFakeTimers();
+    const { onPick } = show();
+    rest();
+    act(() => viewer.props!.onStatus('2', 'error', { code: 'notFound' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Lose.stl' }));
+    rest();
+    act(() => viewer.props!.onStatus('3', 'error', { code: 'notFound' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Box.stl' }));
+    expect(screen.getByRole('button', { name: de.mcApply })).toBeDisabled();
+    rest();
+    act(() => viewer.props!.onStatus('2', 'ready', null));
+    fireEvent.click(screen.getByRole('button', { name: de.mcApply }));
+    expect(onPick).toHaveBeenCalledExactlyOnceWith({ id: '2', name: 'Box.stl' });
+  });
+  it('loads the 3D view again when the file of the shown model changed', () => {
+    vi.useFakeTimers();
+    const { update } = show();
+    rest();
+    act(() => viewer.props!.onStatus('2', 'ready', null));
+    update({ models: models.map(entry => ({ ...entry })) });
+    expect(viewer.mounts).toBe(1);
+    update({ models: models.map(entry => entry.id === '2' ? { ...entry, contentHash: 'new' } : entry) });
+    expect(viewer.mounts).toBe(2);
+    expect(screen.getByText(de.viewerLoading)).toBeInTheDocument();
+  });
   it('switches to the picture, remembers it and loads no 3D view then', () => {
     vi.useFakeTimers();
     const { onPrefsChange } = show();
