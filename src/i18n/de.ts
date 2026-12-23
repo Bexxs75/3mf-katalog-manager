@@ -2692,6 +2692,7 @@ export const de: Translations = {
   errArchiveTargetMissing: "Der Zielordner existiert nicht: {0}",
   errArchiveTypeUnknown: "Unbekannter Archiv-Dateityp.",
   errOnlyWebAddresses: "Im Browser können nur Web-Adressen geöffnet werden.",
+  errBrowserOpenFailed: "Der Link konnte nicht geöffnet werden. Bitte prüfe, ob ein Standardbrowser eingestellt ist.",
   errLogPreviewExpired: "Die Vorschau ist veraltet. Bitte zeige sie erneut an.",
   errRemovalBackupFailed: "Vor dem Entfernen konnte der Katalog nicht gesichert werden, deshalb wurde nichts entfernt. Grund: {0}",
   errRemovalBackupTooLarge: "Es wurde nichts entfernt. Der Katalog ist für die automatische Sicherung zu groß (die Datenbank übersteigt die Grenze von 256 MiB, bis zu der sich eine Sicherung wiederherstellen lässt). Bitte melde dich im Forum oder per Issue, bevor du Modelle entfernst.",

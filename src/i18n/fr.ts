@@ -2692,6 +2692,7 @@ export const fr: Translations = {
   errArchiveTargetMissing: "Le dossier de destination n’existe pas : {0}",
   errArchiveTypeUnknown: "Type de fichier d’archive inconnu.",
   errOnlyWebAddresses: "Seules les adresses web peuvent être ouvertes dans le navigateur.",
+  errBrowserOpenFailed: "Le lien n’a pas pu être ouvert. Vérifie qu’un navigateur par défaut est défini.",
   errLogPreviewExpired: "L’aperçu est périmé. Affiche-le de nouveau.",
   errRemovalBackupFailed: "Le catalogue n’a pas pu être sauvegardé avant le retrait, rien n’a donc été retiré. Raison : {0}",
   errRemovalBackupTooLarge: "Rien n’a été retiré. Le catalogue est trop volumineux pour la sauvegarde automatique (sa base de données dépasse la limite de 256 Mio jusqu’à laquelle une sauvegarde peut être restaurée). Merci de nous contacter sur le forum ou via une issue avant de retirer des modèles.",

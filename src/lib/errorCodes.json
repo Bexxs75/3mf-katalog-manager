@@ -275,6 +275,7 @@
     "archiveTargetMissing",
     "archiveTypeUnknown",
     "onlyWebAddresses",
+    "browserOpenFailed",
     "logPreviewExpired",
     "removalBackupFailed",
     "removalBackupTooLarge",

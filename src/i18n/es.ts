@@ -2692,6 +2692,7 @@ export const es: Translations = {
   errArchiveTargetMissing: "La carpeta de destino no existe: {0}",
   errArchiveTypeUnknown: "Tipo de archivo comprimido desconocido.",
   errOnlyWebAddresses: "En el navegador solo se pueden abrir direcciones web.",
+  errBrowserOpenFailed: "No se pudo abrir el enlace. Comprueba que haya un navegador predeterminado.",
   errLogPreviewExpired: "La vista previa está desactualizada. Muéstrala de nuevo.",
   errRemovalBackupFailed: "No se pudo hacer una copia de seguridad del catálogo antes de quitar los modelos, por eso no se quitó nada. Motivo: {0}",
   errRemovalBackupTooLarge: "No se quitó nada. El catálogo es demasiado grande para la copia de seguridad automática (su base de datos supera el límite de 256 MiB hasta el cual se puede restaurar una copia). Ponte en contacto con nosotros en el foro o mediante una issue antes de quitar modelos.",

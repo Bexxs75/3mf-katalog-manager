@@ -2692,6 +2692,7 @@ export const en: Translations = {
   errArchiveTargetMissing: "The target folder does not exist: {0}",
   errArchiveTypeUnknown: "Unknown archive file type.",
   errOnlyWebAddresses: "Only web addresses can be opened in the browser.",
+  errBrowserOpenFailed: "The link could not be opened. Please check that a default browser is set.",
   errLogPreviewExpired: "The preview is out of date. Please show it again.",
   errRemovalBackupFailed: "The catalog could not be backed up before the removal, so nothing was removed. Reason: {0}",
   errRemovalBackupTooLarge: "Nothing was removed. The catalog is too large for the automatic backup (its database exceeds the 256 MiB limit up to which a backup can be restored). Please contact us in the forum or open an issue before you remove any models.",

@@ -47,6 +47,8 @@ import { isSafeHttpUrl } from '../lib/safeUrl';
 import { sourceHost } from '../lib/sourceHost';
 import { formatDate } from '../i18n/format';
 import { useEditableSourceUrl } from '../hooks/useEditableSourceUrl';
+import { useOpenSourceUrl } from '../hooks/useOpenSourceUrl';
+import { formatAppError } from '../lib/errorMessage';
 import { shortTagLabel, tagLabel } from '../lib/autoTags';
 import type { AppError } from '../lib/errors';
 import { ErrorText } from '../diagnostics/ErrorText';
@@ -139,6 +141,7 @@ export function DetailPanel({
     handleKeyDown: handleSourceUrlKeyDown,
     handleBlur: handleSourceUrlBlur,
   } = useEditableSourceUrl(model, onSetSourceUrl);
+  const source = useOpenSourceUrl(model?.sourceUrl);
 
   useEffect(() => {
     setConfirmDelete(false);
@@ -327,7 +330,7 @@ export function DetailPanel({
             <span className="flex-none w-[108px] text-small text-[var(--ink-2)]">
               {t('metaSourceUrl')}
             </span>
-            <span className="flex-1 flex items-center justify-end gap-1.5 min-w-0 font-medium tabular-nums text-small">
+            <span className={`flex-1 flex items-center justify-end gap-1.5 min-w-0 font-medium tabular-nums text-small ${source.error ? 'flex-wrap' : ''}`}>
               {editingSourceUrl ? (
                 <input
                   value={sourceUrlDraft}
@@ -339,7 +342,7 @@ export function DetailPanel({
                   className="flex-1 min-w-0 h-6 px-1.5 rounded-[3px] border border-[var(--line-strong)] bg-transparent text-[var(--ink)] outline-none font-medium tabular-nums text-small"
                 />
               ) : isSafeHttpUrl(model.sourceUrl) ? (
-                <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl}
+                <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl} onOpen={source.open}
                   className="flex-1 min-w-0 truncate text-right text-[var(--accent)] hover:underline"
                 >
                   {sourceHost(model.sourceUrl) ?? model.sourceUrl}
@@ -358,6 +361,7 @@ export function DetailPanel({
               >
                 <Icon name="edit" size={14} />
               </span>}</>
+              {source.error && <span role="alert" className="basis-full text-right text-small font-normal text-[var(--crit)]">{formatAppError(t, source.error)}</span>}
             </span>
           </div>
         </div>
@@ -571,9 +575,9 @@ export function DetailPanel({
                 className="flex-1 min-w-0 px-2 py-1 rounded-md border border-[var(--line-strong)] bg-transparent text-[var(--ink)] outline-none"
               />
             ) : (
-              <span className="flex-1 flex items-center justify-end gap-1.5 min-w-0">
+              <span className={`flex-1 flex items-center justify-end gap-1.5 min-w-0 ${source.error ? 'flex-wrap' : ''}`}>
                 {isSafeHttpUrl(model.sourceUrl) ? (
-                  <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl}
+                  <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl} onOpen={source.open}
                     className="flex-1 min-w-0 truncate text-right text-[var(--accent)] hover:underline"
                   >
                     {sourceHost(model.sourceUrl) ?? model.sourceUrl}
@@ -593,6 +597,7 @@ export function DetailPanel({
                 >
                   <Icon name="edit" size={14} />
                 </span>}</>
+                {source.error && <span role="alert" className="basis-full text-right text-small font-normal text-[var(--crit)]">{formatAppError(t, source.error)}</span>}
               </span>
             )}
           </div>

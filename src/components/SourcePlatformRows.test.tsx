@@ -1,9 +1,12 @@
 import type { ReactElement } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
 import { DetailPanel } from './DetailPanel';
 import { ModelDetailPage } from './ModelDetailPage';
 import { LanguageProvider } from '../i18n/LanguageContext';
+import { RuntimeEnvironmentProvider } from '../hooks/useRuntimeEnvironment';
+import { de } from '../i18n/de';
 import { UiDensityProvider } from '../hooks/UiDensityContext';
 import { makeModelFile } from '../test/factories';
 import { platformDisplayName } from '../lib/sourcePlatform';
@@ -82,6 +85,40 @@ describe.each(views)('%s', (_name, density, ui) => {
     const el = screen.getByText(long);
     expect(el.className).toContain('break-all');
     expect(el.className).not.toContain('truncate');
+  });
+
+  describe('source link', () => {
+    const url = 'https://makerworld.com/de/models/1?from=search#profileId-2';
+    const opened = () => vi.mocked(invoke).mock.calls.filter(([command]) => command === 'open_source_url');
+    beforeEach(() => vi.mocked(invoke).mockReset().mockResolvedValue([]));
+
+    it('opens the full stored address, not the shortened one', () => {
+      render(ui(makeModelFile({ sourceUrl: url })));
+      fireEvent.click(screen.getByText('makerworld.com'));
+      expect(opened()).toEqual([['open_source_url', { url }]]);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says when the link could not be opened, keeps the focus and drops the message with the model', async () => {
+      vi.mocked(invoke).mockImplementation(command => command === 'open_source_url'
+        ? Promise.reject({ message: 'browserOpenFailed', expected: true }) : Promise.resolve([]));
+      const { rerender } = render(ui(makeModelFile({ sourceUrl: url })));
+      const link = screen.getByText('makerworld.com');
+      link.focus();
+      fireEvent.click(link);
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(de.errBrowserOpenFailed));
+      expect(screen.getByText('makerworld.com')).toHaveFocus();
+      rerender(ui(makeModelFile({ sourceUrl: 'https://example.com/other' })));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('still offers only copying in the container', () => {
+      render(<RuntimeEnvironmentProvider value={{ container: true }}>{ui(makeModelFile({ sourceUrl: url }))}</RuntimeEnvironmentProvider>);
+      expect(screen.getByText(url)).toBeVisible();
+      fireEvent.click(screen.getByText(url));
+      expect(screen.getByRole('button', { name: de.externalLinkCopyLabel.replace('{target}', url) })).toBeVisible();
+      expect(opened()).toEqual([]);
+    });
   });
 });
 

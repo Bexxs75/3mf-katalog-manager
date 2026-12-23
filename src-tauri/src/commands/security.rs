@@ -48,18 +48,62 @@ fn url_opener(os: &str, url: &str) -> (&'static str, Vec<String>) {
     }
 }
 
-/// Opens an http(s) URL in the default browser.
-pub(crate) fn open_url(url: &str, environment: RuntimeEnvironment) -> CmdResult<()> {
-    environment.require_desktop(DesktopFeature::ExternalAction)?;
+/// The address to hand to the system, or `None` unless it is an http(s) address.
+/// The parser percent-encodes spaces, quotes and control characters. That matters
+/// most on Windows: rundll32 and the browser behind it read a raw command line,
+/// where a quote in the address could end the argument and start another one.
+fn web_address(url: &str) -> Option<String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err(CmdError::coded(ErrorCode::OnlyWebAddresses));
+        return None;
     }
-    let (program, args) = url_opener(crate::diagnostics::form_url::current_os(), url);
+    reqwest::Url::parse(url).ok().map(String::from)
+}
+
+fn spawn_url_opener(url: &str, environment: RuntimeEnvironment) -> CmdResult<std::process::Child> {
+    environment.require_desktop(DesktopFeature::ExternalAction)?;
+    let url = web_address(url).ok_or_else(|| CmdError::coded(ErrorCode::OnlyWebAddresses))?;
+    let (program, args) = url_opener(crate::diagnostics::form_url::current_os(), &url);
     let mut cmd = std::process::Command::new(program);
     super::external_env::sanitize_external_command(&mut cmd);
-    cmd.args(args).spawn().map_err(|e| e.to_string())?;
+    cmd.args(args).spawn().map_err(|e| {
+        log::warn!("{program} could not be started: {e}");
+        CmdError::coded(ErrorCode::BrowserOpenFailed)
+    })
+}
+
+/// Opens an http(s) URL in the default browser.
+pub(crate) fn open_url(url: &str, environment: RuntimeEnvironment) -> CmdResult<()> {
+    spawn_url_opener(url, environment).map(|_| ())
+}
+
+/// False when the opener gave up within `limit`, for example because no default
+/// browser is set. One that is still running counts as opened: `xdg-open` can
+/// stay in the foreground for as long as the browser runs.
+#[cfg(not(target_os = "windows"))]
+fn opener_succeeded(mut child: std::process::Child, limit: std::time::Duration) -> bool {
+    let (done, result) = std::sync::mpsc::channel();
+    // Waiting in a thread also reaps an opener that outlives the limit.
+    std::thread::spawn(move || {
+        let _ = done.send(child.wait().is_ok_and(|status| status.success()));
+    });
+    result.recv_timeout(limit).unwrap_or(true)
+}
+
+/// Opens a model's source link. The address comes from the catalog or an imported
+/// file, so it is untrusted; `web_address` lets only web addresses through.
+#[tauri::command(async)]
+pub fn open_source_url(url: String, environment: State<'_, RuntimeEnvironment>) -> CmdResult<()> {
+    let child = spawn_url_opener(&url, *environment)?;
+    #[cfg(not(target_os = "windows"))]
+    if !opener_succeeded(child, std::time::Duration::from_secs(5)) {
+        return Err(CmdError::coded(ErrorCode::BrowserOpenFailed));
+    }
+    // The exit code of rundll32 says nothing about whether the browser opened.
+    #[cfg(target_os = "windows")]
+    drop(child);
     Ok(())
 }
+
 /// Own version immediately and without network, so the UI doesn't wait on `check_app_update`.
 #[tauri::command]
 pub fn get_app_version() -> String {
@@ -161,5 +205,70 @@ mod url_opener_tests {
         )
         .is_err());
         assert!(open_url("C:\\Users", RuntimeEnvironment { container: false }).is_err());
+    }
+
+    #[test]
+    fn a_web_address_passes_unchanged_with_path_query_and_fragment() {
+        for url in [
+            "https://makerworld.com/de/models/1?from=search&x=%C3%A4#profileId-2",
+            "http://example.com/modell",
+            FORM,
+        ] {
+            assert_eq!(web_address(url).as_deref(), Some(url));
+        }
+    }
+
+    #[test]
+    fn characters_that_could_split_the_command_line_are_encoded() {
+        for url in [
+            "https://example.com/a\" --new-window \"b",
+            "https://example.com/?q=a\" --x",
+            "https://example.com/#a\" --x",
+            "https://example.com/a\r\n--x\tb",
+            "https://example.com\\a\\b",
+        ] {
+            let opened = web_address(url).unwrap();
+            assert!(opened.starts_with("https://example.com/"), "{opened}");
+            assert!(
+                !opened.contains(|c: char| c.is_whitespace()
+                    || c.is_control()
+                    || matches!(c, '"' | '\\')),
+                "{opened}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_schemes_options_and_broken_addresses_are_refused() {
+        for url in [
+            "",
+            "--help",
+            "-a Calculator",
+            "example.com",
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "file:///etc/passwd",
+            "ms-settings:display",
+            "\\\\server\\share",
+            "https://",
+            "http://a b/",
+        ] {
+            assert_eq!(web_address(url), None, "{url}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_opener_that_gives_up_is_a_failure_and_one_still_running_is_not() {
+        let run = |script: &str, limit_ms| {
+            let child = std::process::Command::new("sh")
+                .args(["-c", script])
+                .spawn()
+                .unwrap();
+            opener_succeeded(child, std::time::Duration::from_millis(limit_ms))
+        };
+        assert!(run("exit 0", 10_000));
+        assert!(!run("exit 3", 10_000));
+        assert!(run("sleep 2; exit 3", 50));
     }
 }

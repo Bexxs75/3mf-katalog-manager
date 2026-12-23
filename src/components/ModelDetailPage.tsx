@@ -48,6 +48,8 @@ import { ModelPreview } from './ModelPreview';
 import { resolveDisplayImage } from '../lib/resolveDisplayImage';
 import type { DisplayPreference } from '../hooks/useDisplayPreference';
 import { useEditableSourceUrl } from '../hooks/useEditableSourceUrl';
+import { useOpenSourceUrl } from '../hooks/useOpenSourceUrl';
+import { formatAppError } from '../lib/errorMessage';
 import { usePrintLog } from '../hooks/usePrintLog';
 import { useFilamentCheck } from '../hooks/useFilamentCheck';
 import { formatPrice } from '../i18n/format';
@@ -196,6 +198,7 @@ export function ModelDetailPage({
     handleKeyDown: handleSourceKeyDown,
     handleBlur: handleSourceBlur,
   } = useEditableSourceUrl(model, onSetSourceUrl);
+  const source = useOpenSourceUrl(model.sourceUrl);
   const images = useModelImages([model.id]);
   const resolvedImage = resolveDisplayImage(model, displayPreference, images.get(model.id));
   const [showCustomImage, setShowCustomImage] = useState(
@@ -405,7 +408,7 @@ export function ModelDetailPage({
               ) : model.sourceUrl ? (
                 <span className="text-right">
                   {isSafeHttpUrl(model.sourceUrl) ? (
-                    <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl} className="underline decoration-[var(--line-strong)] underline-offset-2">
+                    <ExternalLink url={model.sourceUrl} label={model.sourceUrl} title={model.sourceUrl} onOpen={source.open} className="underline decoration-[var(--line-strong)] underline-offset-2">
                       {sourceHost(model.sourceUrl) ?? model.sourceUrl}
                     </ExternalLink>
                   ) : (
@@ -413,6 +416,7 @@ export function ModelDetailPage({
                     <span className="text-[var(--ink-2)]">{model.sourceUrl}</span>
                   )}{' '}
                   <>{canEdit && <button aria-label={t('pmEdit')} onClick={startEditingSource} className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] text-[var(--ink-3)]"><Icon name="edit" size={14} /></button>}</>
+                  {source.error && <span role="alert" className="block text-small text-[var(--crit)]">{formatAppError(t, source.error)}</span>}
                 </span>
               ) : (
                 <>{canEdit && <button onClick={startEditingSource} className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] text-[var(--ink-3)] underline decoration-dotted">

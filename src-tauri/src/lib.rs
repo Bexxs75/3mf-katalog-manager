@@ -672,6 +672,7 @@ pub fn run() {
             commands::splitter_ai_cancel,
             commands::open_release_url,
             commands::open_discord_invite,
+            commands::open_source_url,
             commands::get_upgrade_notice,
             commands::dismiss_upgrade_notice,
             commands::open_update_backup_folder,

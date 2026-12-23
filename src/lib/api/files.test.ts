@@ -96,6 +96,12 @@ describe('files api', () => {
     await filesApi.setRenderSnapshot('m1', 'abc');
     expect(invoke).toHaveBeenCalledWith('set_render_snapshot', { fileId: 'm1', imageBase64: 'abc' });
   });
+  it('openSourceUrl', async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    await filesApi.openSourceUrl('https://example.com/a?b=1#c');
+    expect(invoke).toHaveBeenCalledWith('open_source_url', { url: 'https://example.com/a?b=1#c' });
+  });
+
   it('setSourceUrl', async () => {
     vi.mocked(invoke).mockResolvedValue(undefined);
     await filesApi.setSourceUrl('m1', 'https://example.com');

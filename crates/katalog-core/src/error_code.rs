@@ -424,6 +424,8 @@ error_codes! {
     ArchiveTargetMissing => "archiveTargetMissing",
     ArchiveTypeUnknown => "archiveTypeUnknown",
     OnlyWebAddresses => "onlyWebAddresses",
+    /// No default browser, or the system could not start it.
+    BrowserOpenFailed => "browserOpenFailed",
     LogPreviewExpired => "logPreviewExpired",
     /// params: what went wrong while writing the backup.
     RemovalBackupFailed => "removalBackupFailed",

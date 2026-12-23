@@ -2734,6 +2734,7 @@ export interface Translations {
   errArchiveTargetMissing: string;
   errArchiveTypeUnknown: string;
   errOnlyWebAddresses: string;
+  errBrowserOpenFailed: string;
   errLogPreviewExpired: string;
   errRemovalBackupFailed: string;
   errRemovalBackupTooLarge: string;
