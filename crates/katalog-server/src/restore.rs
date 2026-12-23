@@ -195,6 +195,7 @@ pub(super) fn prepare(
     let record = Record {
         id: format!("{:016x}{}", app.clock.now(), &random[..16]),
         phase: Phase::Prepared,
+        db: Some(files.db_name.clone()),
     };
     // Reject an aliased active name before creating a replacement intent.
     files

@@ -659,6 +659,7 @@ async fn restore_startup_recovers_before_opening_missing_database_and_cleans_old
         let record = Record {
             id: "0123456789abcdef0123456789abcdef".into(),
             phase,
+            db: None,
         };
         let new_path = f
             .dir
@@ -743,6 +744,52 @@ async fn restore_crash_injection_each_durable_phase_recovers_on_startup() {
         );
         assert!(!f.dir.join("config/web-restore.json").exists());
         drop((conn, router));
+    }
+}
+
+/// KATALOG_DB names another catalog of the same folder at the start after the crash.
+#[tokio::test]
+async fn restore_interrupted_for_one_catalog_never_touches_another() {
+    use crate::restore_journal::Phase;
+    for crash in [Phase::Prepared, Phase::OldMoved, Phase::Installed] {
+        let mut f = Fixture::new(true);
+        let (catalog, _) = stage(&f.app.config, &f.archive("")).unwrap();
+        let (files, mut record) = super::super::restore::prepare(&f.app, &catalog).unwrap();
+        files.save(&record).unwrap();
+        super::super::restore::exchange(&f.app, &files, &mut record, |phase| {
+            if phase == crash {
+                Err(ErrorCode::RestoreFailed)
+            } else {
+                Ok(())
+            }
+        })
+        .expect_err("injected interruption");
+        drop(Arc::get_mut(&mut f.app).unwrap().writer.take());
+        let other = f.dir.join("config/other.db");
+        let conn = db::connect(&other).unwrap();
+        db::test_insert_minimal_file(&conn, "/models/kept.stl", None).unwrap();
+        drop(conn);
+        let before = std::fs::read(&other).unwrap();
+        let start = |config: Config| {
+            try_build_app(AppConfig {
+                config,
+                auth: f.app.data.lock().unwrap().auth.clone(),
+                clock: Arc::new(SystemClock),
+            })
+        };
+        let mut switched = f.app.config.clone();
+        switched.db_path = other.clone();
+        let result = start(switched).await;
+        assert!(std::fs::read(&other).unwrap() == before, "{crash:?}: lost");
+        assert!(result.unwrap_err().contains("catalog.db"));
+        // The right name still finishes the job.
+        drop(start(f.app.config.clone()).await.unwrap());
+        let conn = db::open_read_only(&f.app.config.db_path).unwrap();
+        assert_eq!(
+            conn.query_row("SELECT count(*) FROM files", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            i64::from(crash == Phase::Installed)
+        );
     }
 }
 

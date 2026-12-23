@@ -128,6 +128,7 @@ async fn catalog_is_not_created_next_to_remains_of_an_older_one() {
         ("web-fsops.json", false),
         ("web-uploads.json", false),
         (".bak-0123456789abcdef0123456789abcdef", false),
+        ("catalog.db.bak-20261223120000", false),
         ("update-backups", true),
         ("backups", true),
         ("trash", true),

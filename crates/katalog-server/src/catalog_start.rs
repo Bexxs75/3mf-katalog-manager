@@ -36,7 +36,9 @@ fn remains(config: &Config) -> Result<Option<PathBuf>, String> {
         ["-journal", "-wal", "-shm"]
             .iter()
             .any(|suffix| name == format!("{db_name}{suffix}"))
-            || [".bak-", ".restore-new-"]
+            // The desktop app's fallback copy, left alone if a restore there was interrupted.
+            || name.starts_with(&format!("{db_name}.bak-"))
+            || [".bak-", ".restore-new-", ".restore-discarded-"]
                 .iter()
                 .any(|prefix| name.starts_with(prefix))
             || ["update-backups", "backups", "trash"].contains(&name)
@@ -115,7 +117,9 @@ pub(crate) fn prepare(config: &Config) -> Result<Option<InstanceLock>, String> {
         })
     };
     let mut seen = false;
-    if !pending {
+    if pending {
+        crate::restore_journal::check(config)?;
+    } else {
         // Refuse what cannot be used before a lock file is left next to it.
         seen = state()? != CatalogState::Missing;
         if !seen {
@@ -132,7 +136,7 @@ pub(crate) fn prepare(config: &Config) -> Result<Option<InstanceLock>, String> {
     let held = lock(db)?;
     // Decide only now: until it released the lock, another process may have finished the work
     // or left an unfinished restore behind.
-    crate::restore_journal::recover(config).map_err(recovery_failed)?;
+    crate::restore_journal::recover(config)?;
     if let Some(guard) = &held {
         server_start::remove_leftovers(db, guard);
     }
