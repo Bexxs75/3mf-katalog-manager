@@ -385,7 +385,7 @@ describe('SplitterWorkspace', () => {
       goTo(de.splitToolPlane);
       fireEvent.click(await screen.findByRole('button', { name: de.splitRun }));
       const alert = await screen.findByRole('alert');
-      expect(scrolled).toContain(alert);
+      await waitFor(() => expect(scrolled).toContain(alert));
     } finally { Element.prototype.scrollIntoView = original; }
   });
 
