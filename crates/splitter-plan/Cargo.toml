@@ -1,6 +1,6 @@
 [package]
 name = "splitter-plan"
-version = "0.21.0-5"
+version = "0.21.0-6"
 edition = "2021"
 license = "MIT"
 description = "Typed AI plan for the model splitter: strict schema, semantic checks and mapping to engine requests"

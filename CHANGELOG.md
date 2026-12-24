@@ -65,6 +65,7 @@ Versioned retroactively on 2026-09-12: the project ran entirely under the scaffo
 
 ### Fixed
 
+- **Not in the web version:** **Model chooser and settings window stay in front (#210).** On Windows and macOS, both windows now stay above the main window when you click into it (on Linux they already did); they are still not modal and can no longer be minimized. The settings window now closes, saving first, when something in it opens in the main window (for example the Printer Manager, the keyboard tips or "What's new"), so it does not cover what opens there. In the splitter, the hover colour no longer stays on the model selection area after the chooser window has opened.
 - **Web version, interrupted restore (#209).** If restoring a backup was cut off by a crash and `KATALOG_DB` was then changed to another catalog in the same folder, the next start could overwrite that catalog. The server now recognises which catalog is meant and otherwise stops without changing anything; it no longer overwrites a catalog here. An interrupted restore is also finished after changing to a newer image.
 - **List scrolling in the web version and app (#192).** In the list view with bundles of different row heights, scrolling could end in an endless measuring loop and the "Something went wrong" screen; the row height is now taken from the tallest visible card and no longer jumps.
 - **Spool list (#191).** The printer column stays visible while you scroll the spool list.
@@ -1206,6 +1207,7 @@ Rückwirkend versioniert am 2026-09-12: das Projekt lief bis dahin komplett unte
 
 ### Behoben
 
+- **Nicht in der Web-Version:** **Modellwahl und Einstellungsfenster bleiben vorne (#210).** Unter Windows und macOS bleiben beide Fenster jetzt über dem Hauptfenster, wenn du hineinklickst (unter Linux war das schon so); sie sperren es weiterhin nicht und lassen sich nicht mehr minimieren. Das Einstellungsfenster schließt sich jetzt, nachdem es gespeichert hat, wenn du daraus etwas im Hauptfenster öffnest (zum Beispiel den Printer Manager, die Tastenkürzel oder „Neuigkeiten“), damit es das Geöffnete nicht verdeckt. Im Splitter bleibt die Fläche zur Modellwahl nicht mehr farbig hervorgehoben, nachdem sich das Auswahlfenster geöffnet hat.
 - **Web-Version, unterbrochenes Einspielen (#209).** Wurde das Einspielen einer Sicherung durch einen Absturz abgebrochen und `KATALOG_DB` danach auf einen anderen Katalog im selben Ordner umgestellt, konnte der nächste Start diesen überschreiben. Der Server erkennt jetzt, welcher Katalog gemeint ist, und bricht sonst ohne Änderung ab; er überschreibt hier keinen Katalog mehr. Ein unterbrochenes Einspielen wird auch nach dem Wechsel auf ein neueres Image abgeschlossen.
 - **Listen-Scrollen in Web-Version und App (#192).** In der Listenansicht mit Bündeln unterschiedlicher Zeilenhöhe konnte das Scrollen in eine endlose Messschleife und auf den Bildschirm „Etwas ist schiefgelaufen“ führen; die Zeilenhöhe richtet sich jetzt nach der höchsten sichtbaren Karte und springt nicht mehr.
 - **Spulenliste (#191).** Die Druckerspalte bleibt beim Scrollen der Spulenliste sichtbar.

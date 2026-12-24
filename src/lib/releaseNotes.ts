@@ -28,6 +28,7 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Colour layers: loose small colour pieces that stand only on a point or an edge are marked for printing with supports, so OrcaSlicer no longer rejects the file with \"empty first layer\"; parts no longer lie over the plate border or on top of each other.",
           "\"Reset catalog\" always saves a backup of the catalog first and empties nothing if that backup fails.",
           "Settings window: Ctrl+W (Cmd+W on macOS) closes it, like Esc.",
+          "Model chooser and settings window: on Windows and macOS they now stay in front of the main window. The settings window closes when it opens something in the main window, and the splitter's model selection area no longer stays highlighted.",
           "Source link of a model: a click on the shortened link opens the full saved address in the default browser."
         ]
       },
@@ -51,6 +52,7 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Farbschichten: Lose kleine Farbstücke, die nur auf einem Punkt oder einer Kante stehen, werden für den Druck mit Stützen markiert, sodass OrcaSlicer die Datei nicht mehr mit „leere erste Schicht“ ablehnt; Teile liegen nicht mehr über dem Plattenrand oder aufeinander.",
           "„Katalog zurücksetzen“ sichert den Katalog immer zuerst und leert nichts, wenn die Sicherung fehlschlägt.",
           "Einstellungsfenster: Strg+W (Cmd+W auf macOS) schließt es, wie Esc.",
+          "Modellwahl und Einstellungsfenster: Unter Windows und macOS bleiben sie jetzt vor dem Hauptfenster. Das Einstellungsfenster schließt sich, wenn du daraus etwas im Hauptfenster öffnest, und die Fläche zur Modellwahl im Splitter bleibt nicht mehr hervorgehoben.",
           "Quell-Link eines Modells: Ein Klick auf den gekürzten Link öffnet die vollständige gespeicherte Adresse im Standardbrowser."
         ]
       },
@@ -74,6 +76,7 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Capas de color: las piezas de color pequeñas y sueltas que solo se apoyan en un punto o un borde se marcan para imprimirse con soportes, de modo que OrcaSlicer ya no rechaza el archivo con «primera capa vacía»; las piezas ya no quedan sobre el borde de la placa ni unas sobre otras.",
           "«Restablecer catálogo» guarda siempre primero una copia de seguridad del catálogo y no vacía nada si esa copia falla.",
           "Ventana de ajustes: Ctrl+W (Cmd+W en macOS) la cierra, igual que Esc.",
+          "Elección del modelo y ventana de ajustes: en Windows y macOS ahora permanecen delante de la ventana principal. La ventana de ajustes se cierra cuando abre algo en la ventana principal, y la zona de elección del modelo del divisor ya no se queda resaltada.",
           "Enlace de origen de un modelo: un clic en el enlace abreviado abre la dirección completa guardada en el navegador predeterminado."
         ]
       },
@@ -97,6 +100,7 @@ export const releaseNotes: Record<string, ReleaseNote> = {
           "Couches de couleur : les petites pièces de couleur libres qui ne reposent que sur un point ou une arête sont marquées pour être imprimées avec des supports, si bien qu’OrcaSlicer ne rejette plus le fichier avec « première couche vide » ; les pièces ne dépassent plus le bord du plateau et ne se chevauchent plus.",
           "« Réinitialiser le catalogue » enregistre toujours d’abord une sauvegarde du catalogue et ne vide rien si cette sauvegarde échoue.",
           "Fenêtre des réglages : Ctrl+W (Cmd+W sous macOS) la ferme, comme Échap.",
+          "Choix du modèle et fenêtre des réglages : sous Windows et macOS, elles restent désormais devant la fenêtre principale. La fenêtre des réglages se ferme quand elle ouvre quelque chose dans la fenêtre principale, et la zone de choix du modèle du découpeur ne reste plus surlignée.",
           "Lien source d’un modèle : un clic sur le lien raccourci ouvre l’adresse complète enregistrée dans le navigateur par défaut."
         ]
       }

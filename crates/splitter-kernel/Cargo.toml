@@ -1,7 +1,7 @@
 [package]
 name = "splitter-kernel"
 description = "Geometry kernel interface, plane cut with numbered caps, multi-cut trees and booleans for the model splitter"
-version = "0.21.0-5"
+version = "0.21.0-6"
 edition = "2021"
 license = "MIT"
 publish = false
