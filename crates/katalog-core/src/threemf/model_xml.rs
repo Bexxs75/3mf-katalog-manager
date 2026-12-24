@@ -214,8 +214,12 @@ fn get_attr(e: &BytesStart, name: &str) -> Option<String> {
 }
 
 fn model_id(e: &BytesStart, name: &str) -> Result<String, ThreeMfError> {
-    let id = get_attr(e, name).unwrap_or_default();
-    if id.len() > 256 {
+    Ok(optional_model_id(e, name)?.unwrap_or_default())
+}
+
+fn optional_model_id(e: &BytesStart, name: &str) -> Result<Option<String>, ThreeMfError> {
+    let id = get_attr(e, name);
+    if id.as_ref().is_some_and(|id| id.len() > 256) {
         return Err(limit_error("bytes in one id", 256));
     }
     Ok(id)
@@ -270,7 +274,7 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
                 Object {
                     object_type,
                     name: get_attr(e, "name"),
-                    pid: get_attr(e, "pid"),
+                    pid: optional_model_id(e, "pid")?,
                     pindex: get_attr(e, "pindex").and_then(|v| v.parse().ok()),
                     mesh: None,
                     components: Vec::new(),
@@ -322,7 +326,7 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
                     mesh.triangles
                         .push([index("v1")?, index("v2")?, index("v3")?]);
                     mesh.properties.push((
-                        get_attr(e, "pid"),
+                        optional_model_id(e, "pid")?,
                         get_attr(e, "p1").and_then(|v| v.parse().ok()),
                     ));
                     if ctx.paint {
@@ -847,6 +851,22 @@ mod streaming_tests {
             "x".repeat(MAX_EVENT_BYTES / 2)
         );
         assert!(parse_model_xml(&fits).is_ok());
+    }
+
+    #[test]
+    fn bounds_optional_material_ids() {
+        let xml = |object: &str, triangle: &str| {
+            format!("<model><object id='1' {object}><mesh><vertices><vertex/><vertex/><vertex/></vertices><triangles><triangle v1='0' v2='1' v3='2' {triangle}/></triangles></mesh></object></model>")
+        };
+        let model = parse_model_xml(&xml("", "")).unwrap();
+        let obj = &model.objects["1"];
+        assert_eq!(obj.pid, None);
+        assert_eq!(obj.mesh.as_ref().unwrap().properties[0].0, None);
+        let fits = format!("pid='{}'", "ä".repeat(128));
+        parse_model_xml(&xml(&fits, &fits)).unwrap();
+        let over = format!("pid='{}x'", "ä".repeat(128));
+        assert_limit(parse_model_xml(&xml(&over, "")));
+        assert_limit(parse_model_xml(&xml("", &over)));
     }
 
     #[test]
