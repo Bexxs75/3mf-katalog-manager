@@ -47,6 +47,7 @@ impl CheckedCatalog {
         &self,
         config: &Config,
         local: &katalog_core::db::thingiverse::LocalSettings,
+        local_sources: &[katalog_core::db::models::SourceFolderRecord],
         output: &mut File,
     ) -> Result<(), ImportError> {
         self.path()
@@ -70,6 +71,7 @@ impl CheckedCatalog {
             },
             &config.file_roots,
             &InspectionFs(&self.directory),
+            local_sources,
             &[],
             local,
         );

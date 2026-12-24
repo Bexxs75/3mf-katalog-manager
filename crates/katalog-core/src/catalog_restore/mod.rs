@@ -1862,12 +1862,14 @@ fn validate_trash_path(
 /// Capture local settings while holding the host's operation gate; keep that gate
 /// until activation. This function never replaces or writes the active connection.
 /// Desktop variant: every imported path is resolved (no host boundary).
+#[allow(clippy::too_many_arguments)]
 pub fn prepare_catalog(
     bytes: &[u8],
     sensitive_dirs: &[PathBuf],
     policy: &TrashPolicy<'_>,
     known_folders: &[String],
     fs: &dyn RestoreFs,
+    local_sources: &[db::models::SourceFolderRecord],
     local_slicers: &[db::models::RegisteredSlicer],
     local_thingiverse: &db::thingiverse::LocalSettings,
 ) -> CmdResult<Box<dyn TemporaryCatalog>> {
@@ -1878,6 +1880,7 @@ pub fn prepare_catalog(
         known_folders,
         fs,
         None,
+        local_sources,
         local_slicers,
         local_thingiverse,
     )
@@ -1888,12 +1891,14 @@ pub fn prepare_catalog(
 /// lexically and never resolved on the filesystem (a dead network mount must not
 /// stall activation while the host holds its gates). `known_roots` must come
 /// from host configuration, never from the backup.
+#[allow(clippy::too_many_arguments)]
 pub fn prepare_catalog_within(
     bytes: &[u8],
     sensitive_dirs: &[PathBuf],
     policy: &TrashPolicy<'_>,
     known_roots: &[PathBuf],
     fs: &dyn RestoreFs,
+    local_sources: &[db::models::SourceFolderRecord],
     local_slicers: &[db::models::RegisteredSlicer],
     local_thingiverse: &db::thingiverse::LocalSettings,
 ) -> CmdResult<Box<dyn TemporaryCatalog>> {
@@ -1909,6 +1914,7 @@ pub fn prepare_catalog_within(
         &known,
         fs,
         Some(&boundary),
+        local_sources,
         local_slicers,
         local_thingiverse,
     )
@@ -1926,6 +1932,7 @@ fn prepare_with_boundary(
     known_folders: &[String],
     fs: &dyn RestoreFs,
     boundary: Option<&[PathBuf]>,
+    local_sources: &[db::models::SourceFolderRecord],
     local_slicers: &[db::models::RegisteredSlicer],
     local_thingiverse: &db::thingiverse::LocalSettings,
 ) -> CmdResult<Box<dyn TemporaryCatalog>> {
@@ -1947,7 +1954,9 @@ fn prepare_with_boundary(
     let tx = incoming
         .unchecked_transaction()
         .map_err(|e| e.to_string())?;
-    // Source paths are optional. Drop unsafe ones before startup can probe them.
+    // Only source rows may use the active catalog's additional UNC roots.
+    let mut source_roots = known_folders.to_vec();
+    source_roots.extend(local_sources.iter().map(|source| source.path.clone()));
     for table in ["source_folders", "source_rejected"] {
         let mut stmt = tx
             .prepare(&format!("SELECT id, path FROM {table}"))
@@ -1958,7 +1967,7 @@ fn prepare_with_boundary(
         let mut rejected = Vec::new();
         for row in rows {
             let (id, path) = row.map_err(|e| e.to_string())?;
-            if validate_imported_path_length(&path, known_folders).is_err() {
+            if validate_imported_path_length(&path, &source_roots).is_err() {
                 rejected.push(id);
             }
         }

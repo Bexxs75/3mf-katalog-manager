@@ -218,12 +218,14 @@ pub(super) fn prepare(
             .map_err(|_| ErrorCode::RestoreFailed)?;
         let local = katalog_core::db::thingiverse::local_settings(&conn)
             .map_err(|_| ErrorCode::RestoreFailed)?;
+        let local_sources = katalog_core::db::sources::list_source_folders(&conn)
+            .map_err(|_| ErrorCode::RestoreFailed)?;
         let mut output = files
             .db
             .create(&new)
             .map_err(|_| ErrorCode::RestoreFailed)?;
         catalog
-            .prepare_to(&app.config, &local, &mut output)
+            .prepare_to(&app.config, &local, &local_sources, &mut output)
             .map_err(|_| ErrorCode::BackupInvalidDatabase)?;
         files.db.sync().map_err(|_| ErrorCode::RestoreFailed)?;
         let backup = format!("restore-{}.db", record.id);

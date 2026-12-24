@@ -3537,7 +3537,7 @@ fn desktop_and_web_archives_roundtrip_with_both_trash_formats() {
         let (db_bytes, settings) = read_catalog_archive(std::io::Cursor::new(bytes)).unwrap();
         assert_eq!(settings, "{}");
         let mut ready =
-            prepare_catalog(&db_bytes, &[], &policy, &[], &fs, &[], &local_settings).unwrap();
+            prepare_catalog(&db_bytes, &[], &policy, &[], &fs, &[], &[], &local_settings).unwrap();
         for table in ["files", "companion_files"] {
             let count: i64 = ready
                 .connection()
@@ -3577,6 +3577,7 @@ fn preparation_never_takes_the_ai_access_settings_from_a_foreign_catalog() {
         &policy,
         &[],
         &StdRestoreFs::new(dir.clone()),
+        &[],
         &[],
         &settings,
     )
@@ -3642,6 +3643,7 @@ fn preparation_scrubs_foreign_secrets_and_preserves_local_state_and_source_bytes
         &policy,
         &[],
         &StdRestoreFs::new(dir.clone()),
+        &[],
         &slicers,
         &settings,
     )
@@ -3881,6 +3883,7 @@ fn printer_geometry_survives_backup_export_and_restore() {
         &[],
         &StdRestoreFs::new(dir.clone()),
         &[],
+        &[],
         &settings,
     )
     .unwrap();
@@ -3963,7 +3966,7 @@ fn run4_restore_rejects_migration_comment_injection_without_creating_trigger() {
     let fs = StdRestoreFs::new(dir.clone());
     let local_settings = db::thingiverse::local_settings(&db::connect_in_memory().unwrap()).unwrap();
     let bytes = std::fs::read(&path).unwrap();
-    assert!(prepare_catalog(&bytes, &[], &policy, &[], &fs, &[], &local_settings).is_err());
+    assert!(prepare_catalog(&bytes, &[], &policy, &[], &fs, &[], &[], &local_settings).is_err());
     assert!(validate_connection(&mut conn, &[], &policy, &[], &fs, None).is_err());
     let triggers: i64 = conn.query_row("SELECT count(*) FROM sqlite_schema WHERE type='trigger'", [], |r| r.get(0)).unwrap();
     assert_eq!(triggers, 0);
@@ -3997,7 +4000,10 @@ fn restore_filters_untrusted_source_paths() {
     let path = dir.join("incoming.db");
     let incoming = db::connect(&path).unwrap();
     let trusted = r"\\nas\share\models";
-    for source in [trusted, r"\\unknown\share", "relative"] {
+    let sibling = r"\\nas\share\downloads";
+    let local = db::connect_in_memory().unwrap();
+    db::sources::insert_source_folder(&local, sibling, "t").unwrap();
+    for source in [trusted, sibling, r"\\unknown\share", "relative"] {
         incoming
             .execute(
                 "INSERT INTO source_folders(path, added_at) VALUES (?1, 't')",
@@ -4012,7 +4018,7 @@ fn restore_filters_untrusted_source_paths() {
             .unwrap();
     }
     db::printer_link::set_setting(&incoming, "source_check_on_start", "1").unwrap();
-    for source in [trusted, r"\\unknown\share\a.gcode"] {
+    for source in [trusted, sibling, r"\\unknown\share\a.gcode"] {
         incoming
             .execute(
                 "INSERT INTO slicer_reports (reported_at, reported_path, file_name, file_size_bytes, summary_json)
@@ -4031,8 +4037,9 @@ fn restore_filters_untrusted_source_paths() {
         &std::fs::read(path).unwrap(),
         &[],
         &policy,
-        &[r"\\nas\share".into()],
+        &[trusted.into()],
         &StdRestoreFs::new(dir.clone()),
+        &db::sources::list_source_folders(&local).unwrap(),
         &[],
         &settings,
     )
@@ -4041,12 +4048,12 @@ fn restore_filters_untrusted_source_paths() {
     for table in ["source_folders", "source_rejected"] {
         let paths: String = conn
             .query_row(
-                &format!("SELECT group_concat(path) FROM {table}"),
+                &format!("SELECT group_concat(path ORDER BY id) FROM {table}"),
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(paths, trusted);
+        assert_eq!(paths, format!("{trusted},{sibling}"));
     }
     let reports: String = conn
         .query_row("SELECT group_concat(reported_path) FROM slicer_reports", [], |r| r.get(0))

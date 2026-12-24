@@ -692,6 +692,7 @@ mod tests {
             &[dir.join("models")],
             &fs,
             &[],
+            &[],
             &local,
         )
         .map(drop);
@@ -764,6 +765,7 @@ mod tests {
             },
             &[],
             &fs,
+            &[],
             &[],
             &local,
         )

@@ -288,12 +288,15 @@ fn replace_catalog_db_with_copy_fn(
 
     // Prepare through the platform adapter before touching the active connection.
     {
-        let known_folders = {
+        let (known_folders, local_sources) = {
             let guard = state
                 .db
                 .lock()
                 .map_err(|_| "database lock poisoned".to_string())?;
-            imported_paths::folder_paths(&guard)?
+            (
+                imported_paths::folder_paths(&guard)?,
+                db::sources::list_source_folders(&guard)?,
+            )
         };
         let roots: Vec<PathBuf> = known_folders.iter().map(PathBuf::from).collect();
         let directory = RestoreDirectory::new()?;
@@ -307,6 +310,7 @@ fn replace_catalog_db_with_copy_fn(
             },
             &known_folders,
             &directory.adapter(),
+            &local_sources,
             &local_slicers,
             &local_thingiverse,
         )?;

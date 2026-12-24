@@ -836,7 +836,7 @@ async fn restore_activation_uses_the_preview_boundary_for_imported_paths() {
         katalog_core::db::thingiverse::local_settings(&db::connect_in_memory().unwrap()).unwrap();
     let prepare = |catalog: &CheckedCatalog| {
         let mut output = std::fs::File::create(f.dir.join("prepared.db")).unwrap();
-        catalog.prepare_to(&f.app.config, &local, &mut output)
+        catalog.prepare_to(&f.app.config, &local, &[], &mut output)
     };
 
     let outside = format!(
