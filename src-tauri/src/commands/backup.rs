@@ -3981,12 +3981,13 @@ mod companion_tests {
                 "image",
                 None,
             );
+            // A rooted path without a drive is rejected on Windows, so use native paths.
             conn.execute(
-                "INSERT INTO source_folders (path, added_at) VALUES ('/downloads', 't')",
-                [],
+                "INSERT INTO source_folders (path, added_at) VALUES (?1, 't')",
+                [n("/downloads")],
             )
             .unwrap();
-            conn.execute("INSERT INTO source_rejected (path, size_bytes, rejected_at) VALUES ('/downloads/x.stl', 12, 't')", []).unwrap();
+            conn.execute("INSERT INTO source_rejected (path, size_bytes, rejected_at) VALUES (?1, 12, 't')", [n("/downloads/x.stl")]).unwrap();
             crate::db::printer_link::set_setting(&conn, "source_check_on_start", "1").unwrap();
         }
         let zip_path = dir.join("backup.zip");

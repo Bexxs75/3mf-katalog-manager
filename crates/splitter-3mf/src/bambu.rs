@@ -681,6 +681,63 @@ pub fn new_filament_settings(colours: &[(u32, String)]) -> Json {
     ])
 }
 
+/// Filament use of one sliced plate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SlicedFilament {
+    pub id: u32,
+    pub material: Option<String>,
+    pub colour: Option<String>,
+    pub used_m: Option<f64>,
+    pub used_g: Option<f64>,
+}
+
+/// Slice result of one plate from `Metadata/slice_info.config`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SlicedPlate {
+    pub index: u32,
+    /// Predicted print time in seconds.
+    pub prediction_s: Option<f64>,
+    pub weight_g: Option<f64>,
+    pub filaments: Vec<SlicedFilament>,
+    /// `(identify_id, name, skipped)` of the objects on the plate.
+    pub objects: Vec<(Option<u32>, String, bool)>,
+}
+
+/// Typed view of `slice_info.config`: one entry per sliced plate (empty for unsliced projects).
+pub fn sliced_plates(root: &XmlElement) -> Vec<SlicedPlate> {
+    let f = |s: Option<&str>| {
+        s.and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+    };
+    root.elements_named("plate")
+        .map(|p| SlicedPlate {
+            index: num(meta(p, "index")).unwrap_or(0),
+            prediction_s: f(meta(p, "prediction")),
+            weight_g: f(meta(p, "weight")),
+            filaments: p
+                .elements_named("filament")
+                .map(|x| SlicedFilament {
+                    id: num(x.attr("id")).unwrap_or(0),
+                    material: x.attr("type").map(str::to_owned),
+                    colour: x.attr("color").map(str::to_owned),
+                    used_m: f(x.attr("used_m")),
+                    used_g: f(x.attr("used_g")),
+                })
+                .collect(),
+            objects: p
+                .elements_named("object")
+                .map(|o| {
+                    (
+                        num(o.attr("identify_id")),
+                        o.attr("name").unwrap_or_default().to_owned(),
+                        o.attr("skipped") == Some("true"),
+                    )
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -799,61 +856,4 @@ mod tests {
             Some("#DB5182")
         );
     }
-}
-
-/// Filament use of one sliced plate.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SlicedFilament {
-    pub id: u32,
-    pub material: Option<String>,
-    pub colour: Option<String>,
-    pub used_m: Option<f64>,
-    pub used_g: Option<f64>,
-}
-
-/// Slice result of one plate from `Metadata/slice_info.config`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SlicedPlate {
-    pub index: u32,
-    /// Predicted print time in seconds.
-    pub prediction_s: Option<f64>,
-    pub weight_g: Option<f64>,
-    pub filaments: Vec<SlicedFilament>,
-    /// `(identify_id, name, skipped)` of the objects on the plate.
-    pub objects: Vec<(Option<u32>, String, bool)>,
-}
-
-/// Typed view of `slice_info.config`: one entry per sliced plate (empty for unsliced projects).
-pub fn sliced_plates(root: &XmlElement) -> Vec<SlicedPlate> {
-    let f = |s: Option<&str>| {
-        s.and_then(|v| v.trim().parse::<f64>().ok())
-            .filter(|v| v.is_finite())
-    };
-    root.elements_named("plate")
-        .map(|p| SlicedPlate {
-            index: num(meta(p, "index")).unwrap_or(0),
-            prediction_s: f(meta(p, "prediction")),
-            weight_g: f(meta(p, "weight")),
-            filaments: p
-                .elements_named("filament")
-                .map(|x| SlicedFilament {
-                    id: num(x.attr("id")).unwrap_or(0),
-                    material: x.attr("type").map(str::to_owned),
-                    colour: x.attr("color").map(str::to_owned),
-                    used_m: f(x.attr("used_m")),
-                    used_g: f(x.attr("used_g")),
-                })
-                .collect(),
-            objects: p
-                .elements_named("object")
-                .map(|o| {
-                    (
-                        num(o.attr("identify_id")),
-                        o.attr("name").unwrap_or_default().to_owned(),
-                        o.attr("skipped") == Some("true"),
-                    )
-                })
-                .collect(),
-        })
-        .collect()
 }

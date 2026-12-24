@@ -590,7 +590,7 @@ impl CutPlane {
             .iter()
             .chain(&self.normal)
             .all(|v| v.is_finite());
-        (finite && length > 1e-12 && self.region.is_none_or(|r| r.is_valid())).then(|| CutPlane {
+        (finite && length > 1e-12 && self.region.is_none_or(|r| r.is_valid())).then_some(CutPlane {
             origin: self.origin,
             normal: [x / length, y / length, z / length],
             region: self.region,

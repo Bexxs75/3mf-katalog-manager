@@ -280,7 +280,7 @@ fn mitred(region: &Region2, d: f64) -> Result<Region2, RimError> {
             let normal = |s: P2, e: P2| {
                 let (dx, dy) = (e[0] - s[0], e[1] - s[1]);
                 let len = dx.hypot(dy);
-                (len > 1e-9).then(|| [-dy / len, dx / len])
+                (len > 1e-9).then_some([-dy / len, dx / len])
             };
             let (n1, n2) = normal(a, p)
                 .zip(normal(p, b))

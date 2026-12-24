@@ -84,7 +84,7 @@ impl Quat {
 
     pub fn normalized(self) -> Option<Quat> {
         let n = (self.w * self.w + self.x * self.x + self.y * self.y + self.z * self.z).sqrt();
-        (n > 1e-300 && n.is_finite()).then(|| Quat {
+        (n > 1e-300 && n.is_finite()).then_some(Quat {
             w: self.w / n,
             x: self.x / n,
             y: self.y / n,
