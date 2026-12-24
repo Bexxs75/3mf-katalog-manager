@@ -101,12 +101,13 @@ fn parse_ascii(text: &str) -> Result<StlGeometry, StlError> {
         };
         let coords: Vec<f64> = rest
             .split_whitespace()
+            .take(4)
             .map(|v| v.parse::<f64>())
             .collect::<Result<_, _>>()
-            .map_err(|_| StlError::Parse(format!("invalid vertex coordinates: {line}")))?;
+            .map_err(|_| StlError::Parse(format!("invalid vertex coordinates: {line:.200}")))?;
         if coords.len() != 3 {
             return Err(StlError::Parse(format!(
-                "invalid vertex coordinates: {line}"
+                "invalid vertex coordinates: {line:.200}"
             )));
         }
         vertices.push([coords[0], coords[1], coords[2]]);
@@ -129,4 +130,12 @@ fn triangles_for(triangle_count: usize) -> Vec<[u32; 3]> {
             [base, base + 1, base + 2]
         })
         .collect()
+}
+
+#[test]
+fn bounds_ascii_vertex_error() {
+    let line = format!("vertex 1 2 3 4 {}", "ä".repeat(500));
+    let err = parse(line.as_bytes()).unwrap_err().to_string();
+    assert!(err.ends_with(&line.chars().take(200).collect::<String>()));
+    assert!(err.chars().count() < 260);
 }

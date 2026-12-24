@@ -25,6 +25,8 @@ pub(super) fn parse_with_limits(
     max_vertices: usize,
     max_triangles: Option<u64>,
 ) -> Result<ObjGeometry, ObjError> {
+    const MAX_TRIANGLES: u64 = 60_000_000;
+    let max_triangles = max_triangles.unwrap_or(MAX_TRIANGLES).min(MAX_TRIANGLES);
     let mut vertices: Vec<[f64; 3]> = Vec::new();
     let mut triangles: Vec<[u32; 3]> = Vec::new();
 
@@ -47,37 +49,36 @@ pub(super) fn parse_with_limits(
                     .take(3)
                     .map(|t| t.parse::<f64>())
                     .collect::<Result<_, _>>()
-                    .map_err(|_| ObjError::Parse(format!("invalid vertex coordinates: {line}")))?;
+                    .map_err(|_| {
+                        ObjError::Parse(format!("invalid vertex coordinates: {line:.200}"))
+                    })?;
                 if coords.len() != 3 {
                     return Err(ObjError::Parse(format!(
-                        "invalid vertex coordinates: {line}"
+                        "invalid vertex coordinates: {line:.200}"
                     )));
                 }
                 // Y-up (file) -> internal Z-up (see the doc comment above).
                 vertices.push([coords[0], -coords[2], coords[1]]);
             }
             "f" => {
-                let mut face_indices = Vec::new();
-                for token in tokens {
-                    // Each vertex after the first two adds a fan triangle. Check
-                    // while reading so even one huge polygon stops at the budget.
-                    if face_indices.len() >= 2
-                        && max_triangles.is_some_and(|limit| {
-                            triangles.len() as u64 + face_indices.len() as u64 - 1 > limit
-                        })
-                    {
+                // Stream the fan so even one huge face needs no index buffer.
+                let short_face =
+                    || ObjError::Parse(format!("face needs at least 3 vertices: {line:.200}"));
+                let first =
+                    resolve_index(tokens.next().ok_or_else(short_face)?, vertices.len(), line)?;
+                let mut previous =
+                    resolve_index(tokens.next().ok_or_else(short_face)?, vertices.len(), line)?;
+                let mut remaining = tokens.peekable();
+                if remaining.peek().is_none() {
+                    return Err(short_face());
+                }
+                for token in remaining {
+                    if triangles.len() as u64 >= max_triangles {
                         return Err(ObjError::TooLarge);
                     }
-                    face_indices.push(resolve_index(token, vertices.len(), line)?);
-                }
-                if face_indices.len() < 3 {
-                    return Err(ObjError::Parse(format!(
-                        "face needs at least 3 vertices: {line}"
-                    )));
-                }
-                // Fan triangulation for n-gon faces (quads etc.) - the standard assumption for simple OBJ loaders, convexity assumed.
-                for i in 1..face_indices.len() - 1 {
-                    triangles.push([face_indices[0], face_indices[i], face_indices[i + 1]]);
+                    let next = resolve_index(token, vertices.len(), line)?;
+                    triangles.push([first, previous, next]);
+                    previous = next;
                 }
             }
             // vt/vn/o/g/s/mtllib/usemtl and anything unknown: deliberately ignored.
@@ -98,9 +99,9 @@ pub(super) fn parse_with_limits(
 /// enough in real exports that a parser without it would fail on real files.
 fn resolve_index(token: &str, vertex_count: usize, line: &str) -> Result<u32, ObjError> {
     let vertex_part = token.split('/').next().unwrap_or(token);
-    let raw: i64 = vertex_part
-        .parse()
-        .map_err(|_| ObjError::Parse(format!("invalid face index '{token}' in: {line}")))?;
+    let raw: i64 = vertex_part.parse().map_err(|_| {
+        ObjError::Parse(format!("invalid face index '{token:.200}' in: {line:.200}"))
+    })?;
 
     let resolved = if raw < 0 {
         vertex_count as i64 + raw
@@ -110,7 +111,7 @@ fn resolve_index(token: &str, vertex_count: usize, line: &str) -> Result<u32, Ob
 
     if resolved < 0 || resolved >= vertex_count as i64 {
         return Err(ObjError::Parse(format!(
-            "face index out of range '{token}' in: {line}"
+            "face index out of range '{token:.200}' in: {line:.200}"
         )));
     }
     Ok(resolved as u32)
@@ -247,5 +248,20 @@ f 1 2 9
     #[test]
     fn rejects_a_file_with_no_vertices() {
         assert!(parse("# just a comment\n").is_err());
+    }
+
+    #[test]
+    fn bounds_obj_errors_and_face_growth() {
+        for prefix in ["v ", "f ", "f 1/", "f 99/"] {
+            let line = format!("{prefix}{}", "ä".repeat(500));
+            let err = parse(&format!("v 0 0 0\n{line}")).unwrap_err().to_string();
+            assert!(err.chars().count() < 460);
+            assert!(!err.contains(&"ä".repeat(201)));
+        }
+        let obj = format!("{TRIANGLE_OBJ}f 1 1 1 invalid");
+        assert!(matches!(
+            parse_with_triangle_limit(&obj, Some(2)),
+            Err(ObjError::TooLarge)
+        ));
     }
 }
