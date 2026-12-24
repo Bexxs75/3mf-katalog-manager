@@ -335,6 +335,8 @@ function attachLifecycle() {
             return;
           }
         } catch { /* still protect an unsaved result when the tray query fails */ }
+        // Closing this window takes the settings window along; let it store its last change first.
+        try { await invoke('wait_for_settings_flush'); } catch { /* closing must not depend on it */ }
         if (deferSplitterClose(destroy)) event.preventDefault();
       });
     }).catch(failed);

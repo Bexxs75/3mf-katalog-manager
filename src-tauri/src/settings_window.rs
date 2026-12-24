@@ -248,11 +248,14 @@ pub async fn open_settings_window(
         .inner_size(width, height)
         .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
         .resizable(true)
+        // An owned window has no taskbar button on Windows: minimized, it would be hard to find again.
+        .minimizable(false)
         .visible(false)
-        .background_color(crate::startup::saved_background(&app));
-    // Transient for the main window: it stays above it and follows it when minimized, without being modal.
-    #[cfg(target_os = "linux")]
-    let builder = builder.transient_for(&window).map_err(|e| format!("settings window: {e}"))?;
+        .background_color(crate::startup::saved_background(&app))
+        // Stays above the main window without being modal: owned by it on Windows, its child window on macOS,
+        // transient for it on Linux.
+        .parent(&window)
+        .map_err(|e| format!("settings window: {e}"))?;
     // A new window starts a new generation; the lock above keeps opens apart, `destroy` bumps it on every close.
     let generation = WINDOW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     match builder.build() {
@@ -355,6 +358,24 @@ pub(crate) fn destroy_after_flush(app: &AppHandle) {
     });
 }
 
+/// The main window calls this before it closes itself: on Windows it takes the windows it owns with it at once,
+/// which would cut off the flush started by its close request. Bounded like the flush itself.
+#[tauri::command]
+pub async fn wait_for_settings_flush(window: WebviewWindow) -> CmdResult<()> {
+    only_label(window.label(), MAIN_LABEL)?;
+    tauri::async_runtime::spawn_blocking(|| wait_while(&FLUSHING, Duration::from_millis(FLUSH_WAIT_MS * 2)))
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn wait_while(flag: &AtomicBool, limit: Duration) {
+    let start = std::time::Instant::now();
+    while flag.load(Ordering::SeqCst) && start.elapsed() < limit {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Destroys the settings window if it exists.
 pub(crate) fn destroy(app: &AppHandle) {
     // Whatever waits to show the window must not touch it (or a successor) from now on.
@@ -427,6 +448,19 @@ pub fn set_settings_window_prefs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waiting_for_the_flush_ends_with_it_or_at_the_limit() {
+        let flag = std::sync::Arc::new(AtomicBool::new(true));
+        let start = std::time::Instant::now();
+        wait_while(&flag, Duration::from_millis(60));
+        assert!(start.elapsed() >= Duration::from_millis(60));
+        let other = flag.clone();
+        let done = std::thread::spawn(move || other.store(false, Ordering::SeqCst));
+        wait_while(&flag, Duration::from_secs(10));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        done.join().unwrap();
+    }
 
     #[test]
     fn reserve_shows_only_the_same_hidden_existing_window() {

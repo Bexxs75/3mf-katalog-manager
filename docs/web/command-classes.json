@@ -283,6 +283,7 @@
     "update_unit": "web",
     "upload_custom_image": "B",
     "close_settings_window": "C",
+    "wait_for_settings_flush": "C",
     "focus_main_window": "C",
     "get_settings_window_prefs": "C",
     "open_settings_window": "C",

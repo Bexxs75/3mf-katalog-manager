@@ -78,13 +78,24 @@ describe('SplitterView', () => {
     renderView();
     const area = await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) });
     expect(area.className).toContain('hover:bg-');
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const moveTo = (screenX: number) => fireEvent(area, new MouseEvent('pointermove', { bubbles: true, screenX, screenY: 5 }));
+    moveTo(10);
     fireEvent.click(area);
     await picker();
     expect(area.className).not.toContain('hover:');
-    fireEvent.pointerMove(area);
+    // What the web view reports when a window opens over the resting pointer.
+    moveTo(10);
+    expect(area.className).not.toContain('hover:');
+    focused.mockReturnValue(false);
+    moveTo(11);
+    expect(area.className).not.toContain('hover:');
+    focused.mockReturnValue(true);
+    moveTo(12);
     expect(area.className).toContain('hover:bg-');
     fireEvent.blur(window);
     expect(area.className).not.toContain('hover:');
+    focused.mockRestore();
   });
 
   it('closes the chooser with Escape', async () => {
