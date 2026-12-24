@@ -764,10 +764,40 @@ impl<'a> SevenZHeader<'a> {
         let packed = inputs
             .checked_sub(pairs)
             .ok_or_else(|| unreadable("invalid 7z stream counts"))?;
+        if pairs > self.bytes.len() / 2 {
+            return Err(unreadable("truncated 7z bind pairs"));
+        }
+        // OrderedCoderIter follows output index -> input index. Each stream
+        // can participate only once, so the graph is disjoint chains or cycles.
+        let mut bound = vec![false; inputs];
+        let mut next = vec![u32::MAX; outputs];
         for _ in 0..pairs {
-            if self.number()? >= inputs as u64 || self.number()? >= outputs as u64 {
+            let input = self.number()?;
+            let output = self.number()?;
+            if input >= inputs as u64 || output >= outputs as u64 {
                 return Err(unreadable("invalid 7z bind pair"));
             }
+            if bound[input as usize] || next[output as usize] != u32::MAX {
+                return Err(unreadable("duplicate 7z bind pair index"));
+            }
+            bound[input as usize] = true;
+            next[output as usize] = input as u32; // bounded by MAX_7Z_HEADER_BYTES
+        }
+        // Walk from every unbound index. A cycle has no such start, even
+        // when disconnected from the packed stream the decoder will use.
+        let mut remaining = pairs;
+        for start in 0..outputs {
+            if bound.get(start) == Some(&true) {
+                continue;
+            }
+            let mut index = start;
+            while index < outputs && next[index] != u32::MAX {
+                remaining -= 1;
+                index = next[index] as usize;
+            }
+        }
+        if remaining != 0 {
+            return Err(unreadable("cyclic 7z bind pairs"));
         }
         if packed != 1 {
             for _ in 0..packed {
@@ -927,6 +957,17 @@ fn open_7z(
     // whole packet into its own buffer, so a few KiB of zeros can cost hundreds of
     // MiB of resident memory. A single thread streams through the dictionary only.
     reader.set_thread_count(1);
+    // The memory sum below budgets each coder once. Match the decoder's
+    // actual traversal without assuming one input per coder (e.g. BCJ2).
+    for block in &reader.archive().blocks {
+        let mut seen = vec![false; block.coders.len()];
+        for (index, _) in block.ordered_coder_iter() {
+            if seen[index] {
+                return Err(unreadable("repeated 7z coder"));
+            }
+            seen[index] = true;
+        }
+    }
     // LZMA/LZMA2 reserve memory up to the unpacked size of the block (at most the
     // dictionary size). So limit the block sizes BEFORE decoding - `sevenz-rust2`
     // itself has no memory limit.
@@ -1142,6 +1183,83 @@ mod tests {
         signature.extend_from_slice(&[0; 4]);
         signature.extend_from_slice(&header);
         signature
+    }
+
+    // Three tiny LZMA2 coders, with no payload. [1,0,1,1] walks 0 -> 1 -> 1.
+    fn graph_streams(pairs: [u8; 4]) -> Vec<u8> {
+        let mut streams = vec![6, 0, 1, 9, 0, 0, 7, 11, 1, 0, 3];
+        streams.extend([0x21, 0x21, 1, 0].repeat(3));
+        streams.extend(pairs);
+        streams.extend([12, 0, 0, 0, 0, 8, 0, 0]);
+        streams
+    }
+
+    #[test]
+    fn sevenz_encoded_header_checks_bind_graph() {
+        let check = |pairs| check_7z_encoded_header(&[vec![0x17], graph_streams(pairs)].concat());
+        check([1, 0, 2, 1]).unwrap();
+        for pairs in [[1, 0, 1, 1], [1, 0, 2, 0], [1, 2, 2, 1]] {
+            assert!(check(pairs).is_err(), "{pairs:?}");
+        }
+    }
+
+    fn data_block_fixture(streams: Vec<u8>) -> Vec<u8> {
+        fn crc(bytes: &[u8]) -> [u8; 4] {
+            let mut crc = flate2::Crc::new();
+            crc.update(bytes);
+            crc.sum().to_le_bytes()
+        }
+        let header = [vec![1, 4], streams, vec![5, 1, 0, 0]].concat();
+        let mut start = 0u64.to_le_bytes().to_vec();
+        start.extend((header.len() as u64).to_le_bytes());
+        start.extend(crc(&header));
+        let mut bytes = b"7z\xbc\xaf\x27\x1c\x00\x04".to_vec();
+        bytes.extend(crc(&start));
+        bytes.extend(start);
+        bytes.extend(header);
+        bytes
+    }
+
+    fn check_data_block(name: &str, bytes: &[u8]) -> Result<(), ArchiveError> {
+        let path = std::env::temp_dir().join(format!("{name}-{}.7z", std::process::id()));
+        std::io::Write::write_all(&mut File::create_new(&path).unwrap(), bytes).unwrap();
+        let result = open_7z(&path, None).map(drop);
+        std::fs::remove_file(path).unwrap();
+        result
+    }
+
+    #[test]
+    fn sevenz_data_block_accepts_bcj_filters() {
+        // LZMA2 feeds the first filter input. BCJ2 has three more packed inputs.
+        let bcj = vec![
+            6, 0, 1, 9, 0, 0, 7, 11, 1, 0, 2, 0x21, 0x21, 1, 0,
+            4, 3, 3, 1, 3, 1, 0, 12, 0, 0, 0, 8, 0, 0,
+        ];
+        let bcj2 = vec![
+            6, 0, 4, 9, 0, 0, 0, 0, 0, 7, 11, 1, 0, 2, 0x21, 0x21, 1, 0,
+            0x14, 3, 3, 1, 0x1b, 4, 1, 1, 0, 0, 2, 3, 4, 12, 0, 0, 0, 8, 0, 0,
+        ];
+        check_data_block("bcj", &data_block_fixture(bcj)).unwrap();
+        check_data_block("bcj2", &data_block_fixture(bcj2)).unwrap();
+    }
+
+    #[test]
+    fn sevenz_data_block_rejects_repeated_coder() {
+        let bytes = data_block_fixture(graph_streams([1, 0, 1, 1]));
+        let reader = sevenz_rust2::ArchiveReader::new(
+            std::io::Cursor::new(&bytes),
+            sevenz_rust2::Password::empty(),
+        )
+        .unwrap();
+        assert_eq!(
+            reader.archive().blocks[0]
+                .ordered_coder_iter()
+                .map(|(i, _)| i)
+                .collect::<Vec<_>>(),
+            [0, 1, 1]
+        );
+        let result = check_data_block("repeated-coder", &bytes);
+        assert!(matches!(result, Err(ArchiveError::Unreadable(_))));
     }
 
     #[test]
