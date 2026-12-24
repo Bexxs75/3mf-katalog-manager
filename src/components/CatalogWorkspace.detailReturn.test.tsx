@@ -51,6 +51,8 @@ const props = {
   bulkAddTag: vi.fn(),
   setRemoveTagMenuOpen: vi.fn(),
   bulkRemoveTag: vi.fn(),
+  taggedSelectedCount: 0,
+  bulkRemoveAllTags: vi.fn(async () => {}),
   setDetailModelId: vi.fn(),
   addTag: vi.fn(),
   removeTag: vi.fn(),

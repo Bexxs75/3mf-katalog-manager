@@ -1875,6 +1875,10 @@ export const fr: Translations = {
   bulkAddTagLabel: 'Ajouter un tag',
   bulkRemoveTagLabel: 'Retirer un tag',
   noTagsInSelectionEmptyState: 'Les modèles sélectionnés n\'ont aucun tag.',
+  bulkRemoveAllTags: "Retirer tous les tags",
+  removeAllTagsQuestion: { one: "Retirer tous les tags de {count} modèle ?", other: "Retirer tous les tags de {count} modèles ?" },
+  removeAllTagsHint: "Les tags automatiques aussi. Cette action est irréversible.",
+  removeAllTagsTickLabel: "Oui, retirer tous les tags des {count} modèles",
   createCollectionLabel: '+ Nouvelle collection',
 
   createFolderLabel: '+ Nouveau dossier',

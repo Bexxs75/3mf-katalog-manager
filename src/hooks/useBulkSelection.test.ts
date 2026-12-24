@@ -297,3 +297,31 @@ describe('bulkDelete failure reporting', () => {
     expect(result.current.deleteFailures).toEqual(['one', 'locked']);
   });
 });
+
+it('removes every tag from every selected model and leaves the others alone', async () => {
+  vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
+  const models = [
+    makeModelFile({ id: 'm1', tags: ['mehrteilig', 'own'] }),
+    makeModelFile({ id: 'm2', tags: [] }),
+    makeModelFile({ id: 'm3', tags: ['other'] }),
+  ];
+  const { result, setModels, refreshTags } = setup(models);
+  act(() => result.current.selectAllVisible(['m1', 'm2']));
+  expect(result.current.taggedSelectedCount).toBe(1);
+  await act(async () => result.current.bulkRemoveAllTagsAction());
+  expect(vi.mocked(invoke).mock.calls).toEqual([
+    ['remove_tag', { fileId: 'm1', tag: 'mehrteilig' }],
+    ['remove_tag', { fileId: 'm1', tag: 'own' }],
+  ]);
+  expect(setModels.mock.calls[0][0](models).map((m: { tags: string[] }) => m.tags)).toEqual([[], [], ['other']]);
+  expect(refreshTags).toHaveBeenCalled();
+});
+
+it('shows what was removed when a removal fails halfway, and passes the error on', async () => {
+  vi.mocked(invoke).mockReset().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('locked'));
+  const models = [makeModelFile({ id: 'm1', tags: ['a', 'b'] })];
+  const { result, setModels } = setup(models);
+  act(() => result.current.selectAllVisible(['m1']));
+  await act(async () => { await expect(result.current.bulkRemoveAllTagsAction()).rejects.toThrow('locked'); });
+  expect(setModels.mock.calls[0][0](models)[0].tags).toEqual(['b']);
+});

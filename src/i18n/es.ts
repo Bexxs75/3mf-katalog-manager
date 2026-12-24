@@ -1875,6 +1875,10 @@ export const es: Translations = {
   bulkAddTagLabel: 'Añadir etiqueta',
   bulkRemoveTagLabel: 'Quitar etiqueta',
   noTagsInSelectionEmptyState: 'Los modelos seleccionados no tienen etiquetas.',
+  bulkRemoveAllTags: "Quitar todas las etiquetas",
+  removeAllTagsQuestion: { one: "¿Quitar todas las etiquetas de {count} modelo?", other: "¿Quitar todas las etiquetas de {count} modelos?" },
+  removeAllTagsHint: "También las automáticas. Esto no se puede deshacer.",
+  removeAllTagsTickLabel: "Sí, quitar todas las etiquetas de los {count} modelos",
   createCollectionLabel: '+ Nueva colección',
 
   createFolderLabel: '+ Nueva carpeta',

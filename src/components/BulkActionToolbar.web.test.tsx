@@ -1,11 +1,13 @@
 import { chooseSelect } from '../test/select';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.hoisted(() => vi.stubEnv('VITE_TARGET', 'web'));
 import { BulkActionToolbar } from './BulkActionToolbar';
 import { LanguageProvider } from '../i18n/LanguageContext';
 import { authenticationFailed, login } from '../lib/webSession';
 import { clickBulkMore } from '../test/bulkBar';
+import { useBulkSelection } from '../hooks/useBulkSelection';
+import { makeModelFile } from '../test/factories';
 
 const requests: { command: string; args: unknown }[] = [];
 beforeEach(async () => {
@@ -50,4 +52,15 @@ it('opens web move from Ablegen, retains the dialog after the menu closes and mo
   expect(requests.filter(request => request.command === 'move_files_to_folder')).toEqual([
     { command: 'move_files_to_folder', args: { fileIds: ['a', 'b'], folderId: 'target' } },
   ]);
+});
+
+it('removes every tag of every selected model over the web API', async () => {
+  const models = [makeModelFile({ id: 'a', tags: ['x', 'y'] }), makeModelFile({ id: 'b', tags: ['z'] })];
+  const { result } = renderHook(() => useBulkSelection({ models, setModels: vi.fn(), refreshFolders: vi.fn(), refreshTags: vi.fn(), refreshTrash: vi.fn(), refetchAfterPartialDelete: vi.fn(), bulkAddToCollection: vi.fn(), bulkRemoveFromCollection: vi.fn() }));
+  await act(async () => { await result.current.selectAllVisible(['a', 'b']); });
+  await act(async () => { await result.current.bulkRemoveAllTagsAction(); });
+  expect(requests.filter(request => request.command === 'remove_tag').map(request => request.args)).toEqual(expect.arrayContaining([
+    { fileId: 'a', tag: 'x' }, { fileId: 'a', tag: 'y' }, { fileId: 'b', tag: 'z' },
+  ]));
+  expect(requests.filter(request => request.command === 'remove_tag')).toHaveLength(3);
 });

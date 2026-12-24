@@ -1902,6 +1902,10 @@ export interface Translations {
   bulkAddTagLabel: string;
   bulkRemoveTagLabel: string;
   noTagsInSelectionEmptyState: string;
+  bulkRemoveAllTags: string;
+  removeAllTagsQuestion: PluralForms;
+  removeAllTagsHint: string;
+  removeAllTagsTickLabel: string;
   createCollectionLabel: string;
 
   createFolderLabel: string;

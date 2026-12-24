@@ -66,7 +66,7 @@ it('blocks bulk selection and all bulk handlers without mutating local models', 
     const b = result.current;
     b.toggleBulkSelect('1'); b.selectAllVisible(['1']);
     await b.bulkDelete(); await b.bulkAddToQueue(); await b.bulkSetPrintStatus('printed');
-    await b.bulkAddTagAction('new'); await b.bulkRemoveTagAction('old'); await b.bulkAddToCollectionAction('c'); await b.bulkRemoveFromCollectionAction();
+    await b.bulkAddTagAction('new'); await b.bulkRemoveTagAction('old'); await b.bulkRemoveAllTagsAction(); await b.bulkAddToCollectionAction('c'); await b.bulkRemoveFromCollectionAction();
   });
   expect(result.current.selectedForBulk.size).toBe(0); expect(invoke).not.toHaveBeenCalled(); expect(mutation).not.toHaveBeenCalled();
 });

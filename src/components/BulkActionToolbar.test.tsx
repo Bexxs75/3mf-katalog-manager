@@ -3,7 +3,7 @@ import { modelMenuActions } from '../lib/modelMenuActions';
 import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { LanguageProviderWithDiagnostics as LanguageProvider } from '../test/renderWithDiagnostics';
 import { BulkActionToolbar } from './BulkActionToolbar';
 import { ImportLockContext } from '../hooks/ImportLockContext';
@@ -723,4 +723,50 @@ it('offers no creator entry without a handler', () => {
   renderToolbar({});
   fireEvent.click(screen.getByRole('button', { name: 'Ablegen' }));
   expect(screen.queryByRole('menuitem', { name: 'Ersteller setzen' })).toBeNull();
+});
+
+describe('Remove all tags', () => {
+  const entry = () => screen.queryByRole('button', { name: 'Alle Tags entfernen' });
+
+  it('is offered when any selected model has a tag, even without a common one', () => {
+    renderToolbar({ removeTagMenuOpen: true, tagsInAllSelection: [], taggedSelectedCount: 1, onBulkRemoveAllTags: vi.fn(async () => {}) });
+    expect(entry()).toBeInTheDocument();
+  });
+
+  it('is not offered when no selected model has a tag', () => {
+    renderToolbar({ removeTagMenuOpen: true, tagsInSelection: [], taggedSelectedCount: 0, onBulkRemoveAllTags: vi.fn(async () => {}) });
+    expect(entry()).not.toBeInTheDocument();
+  });
+
+  it('asks with the number of affected models and only removes after confirming', async () => {
+    const onBulkRemoveAllTags = vi.fn(async () => {});
+    renderToolbar({ selectedCount: 5, removeTagMenuOpen: true, taggedSelectedCount: 3, onBulkRemoveAllTags });
+    fireEvent.click(entry()!);
+    expect(screen.getByTestId('bulk-remove-tags-question')).toHaveTextContent('Alle Tags von 3 Modellen entfernen?');
+    expect(onBulkRemoveAllTags).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(entry()!); });
+    expect(onBulkRemoveAllTags).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('bulk-remove-tags-question')).not.toBeInTheDocument();
+  });
+
+  it('cancels with Escape without removing or clearing the selection', () => {
+    const onBulkRemoveAllTags = vi.fn(async () => {});
+    const { props, view } = renderToolbar({ removeTagMenuOpen: true, taggedSelectedCount: 1, onBulkRemoveAllTags });
+    fireEvent.click(entry()!);
+    // The confirmation asks the caller to close the menu; do that here as the app would.
+    expect(props.onRemoveTagMenuOpenChange).toHaveBeenCalledWith(false);
+    view.rerender(<LanguageProvider><BulkActionToolbar {...props} removeTagMenuOpen={false} /></LanguageProvider>);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('bulk-remove-tags-question')).not.toBeInTheDocument();
+    expect(onBulkRemoveAllTags).not.toHaveBeenCalled();
+    expect(props.onClearSelection).not.toHaveBeenCalled();
+  });
+
+  it('needs the extra tick from 20 affected models on', () => {
+    renderToolbar({ selectedCount: 20, removeTagMenuOpen: true, taggedSelectedCount: 20, onBulkRemoveAllTags: vi.fn(async () => {}) });
+    fireEvent.click(entry()!);
+    expect(entry()).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(entry()).toBeEnabled();
+  });
 });
