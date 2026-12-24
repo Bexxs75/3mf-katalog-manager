@@ -1,7 +1,7 @@
 [package]
 name = "splitter-connectors"
 description = "Parametric peg/socket connectors, placement on cut faces and application through a narrow boolean trait"
-version = "0.21.0-6"
+version = "0.21.0-7"
 edition = "2021"
 license = "MIT"
 publish = false
