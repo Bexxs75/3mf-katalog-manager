@@ -3990,3 +3990,61 @@ fn run4_restore_rejects_non_model_active_paths() {
     assert!(validate_catalog_db_bytes(&bytes, &[], &dir, &[]).is_ok());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn restore_filters_untrusted_source_paths() {
+    let dir = unique_test_dir("prepare-sources");
+    let path = dir.join("incoming.db");
+    let incoming = db::connect(&path).unwrap();
+    let trusted = r"\\nas\share\models";
+    for source in [trusted, r"\\unknown\share", "relative"] {
+        incoming
+            .execute(
+                "INSERT INTO source_folders(path, added_at) VALUES (?1, 't')",
+                [source],
+            )
+            .unwrap();
+        incoming
+            .execute(
+                "INSERT INTO source_rejected(path, size_bytes, rejected_at) VALUES (?1, 1, 't')",
+                [source],
+            )
+            .unwrap();
+    }
+    db::printer_link::set_setting(&incoming, "source_check_on_start", "1").unwrap();
+    let settings = db::thingiverse::local_settings(&incoming).unwrap();
+    drop(incoming);
+    let policy = TrashPolicy {
+        desktop_trash: None,
+        catalog_roots: &[],
+    };
+    let mut ready = prepare_catalog(
+        &std::fs::read(path).unwrap(),
+        &[],
+        &policy,
+        &[r"\\nas\share".into()],
+        &StdRestoreFs::new(dir.clone()),
+        &[],
+        &settings,
+    )
+    .unwrap();
+    let conn = ready.connection();
+    for table in ["source_folders", "source_rejected"] {
+        let paths: String = conn
+            .query_row(
+                &format!("SELECT group_concat(path) FROM {table}"),
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(paths, trusted);
+    }
+    assert_eq!(
+        db::printer_link::get_setting(conn, "source_check_on_start")
+            .unwrap()
+            .as_deref(),
+        Some("1")
+    );
+    drop(ready);
+    std::fs::remove_dir_all(dir).unwrap();
+}

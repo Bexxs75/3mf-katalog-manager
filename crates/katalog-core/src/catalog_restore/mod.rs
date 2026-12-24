@@ -1947,6 +1947,28 @@ fn prepare_with_boundary(
     let tx = incoming
         .unchecked_transaction()
         .map_err(|e| e.to_string())?;
+    // Source paths are optional. Drop unsafe ones before startup can probe them.
+    for table in ["source_folders", "source_rejected"] {
+        let mut stmt = tx
+            .prepare(&format!("SELECT id, path FROM {table}"))
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        let mut rejected = Vec::new();
+        for row in rows {
+            let (id, path) = row.map_err(|e| e.to_string())?;
+            if validate_imported_path_length(&path, known_folders).is_err() {
+                rejected.push(id);
+            }
+        }
+        let mut delete = tx
+            .prepare(&format!("DELETE FROM {table} WHERE id = ?1"))
+            .map_err(|e| e.to_string())?;
+        for id in rejected {
+            delete.execute([id]).map_err(|e| e.to_string())?;
+        }
+    }
     sanitize_printer_connections(&tx)?;
     sanitize_imported_file_identity(&tx)?;
     // The base-dir preference is not portable, so settings restore leaves it untouched.
