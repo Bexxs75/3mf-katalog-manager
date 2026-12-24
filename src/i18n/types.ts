@@ -1700,6 +1700,7 @@ export interface Translations {
   archiveStatusTooLarge: string;
   archiveStatusEncrypted: string;
   archiveStatusUnreadable: string;
+  archiveStatusMemoryLimit: string;
   archiveStatusUnsupported: string;
   archiveConflictText: string;
   archiveConflictNew: string;

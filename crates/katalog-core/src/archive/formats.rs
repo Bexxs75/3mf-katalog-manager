@@ -641,6 +641,7 @@ fn sevenz_meta(entry: &sevenz_rust2::ArchiveEntry, encrypted: bool) -> EntryMeta
 
 // Header decoding happens inside ArchiveReader::new, before entry limits can
 // apply. Keep both its input and the sum of declared coder outputs bounded.
+const MAX_7Z_HEADER_MEMORY: u64 = 64 * 1024 * 1024;
 const MAX_7Z_HEADER_BYTES: u64 = 16 * 1024 * 1024;
 /// Tighter bound when the caller restricts decoder memory (server use): the
 /// parsed header holds one record per entry, so a 16 MiB header can mean
@@ -652,7 +653,13 @@ struct SevenZHeader<'a> {
     bytes: &'a [u8],
 }
 
-impl SevenZHeader<'_> {
+impl<'a> SevenZHeader<'a> {
+    fn take(&mut self, count: usize) -> Result<&'a [u8], ArchiveError> {
+        let bytes = self.bytes;
+        self.skip(count)?;
+        Ok(&bytes[..count])
+    }
+
     fn skip(&mut self, count: usize) -> Result<(), ArchiveError> {
         self.bytes = self
             .bytes
@@ -715,8 +722,9 @@ impl SevenZHeader<'_> {
         self.skip(defined.checked_mul(4).ok_or(ArchiveError::LimitExceeded)?)
     }
 
-    fn folder_outputs(&mut self) -> Result<usize, ArchiveError> {
+    fn folder_outputs(&mut self, memory_limit: u64) -> Result<usize, ArchiveError> {
         let coders = self.count()?;
+        let mut memory = 0u64;
         let mut inputs = 0usize;
         let mut outputs = 0usize;
         for _ in 0..coders {
@@ -724,7 +732,7 @@ impl SevenZHeader<'_> {
             if flags & 0xc0 != 0 || flags & 0x0f == 0 {
                 return Err(unreadable("unsupported 7z header coder"));
             }
-            self.skip(usize::from(flags & 0x0f))?;
+            let id = self.take(usize::from(flags & 0x0f))?;
             let (coder_inputs, coder_outputs) = if flags & 0x10 == 0 {
                 (1, 1)
             } else {
@@ -739,9 +747,15 @@ impl SevenZHeader<'_> {
             if inputs > MAX_7Z_HEADER_BYTES as usize || outputs > MAX_7Z_HEADER_BYTES as usize {
                 return Err(ArchiveError::LimitExceeded);
             }
-            if flags & 0x20 != 0 {
-                let properties = self.count()?;
-                self.skip(properties)?;
+            let props = if flags & 0x20 != 0 {
+                let len = self.count()?;
+                self.take(len)?
+            } else {
+                &[]
+            };
+            memory = memory.saturating_add(sevenz_coder_memory(id, props).unwrap_or(0));
+            if memory > memory_limit {
+                return Err(ArchiveError::MemoryLimit);
             }
         }
         let pairs = outputs
@@ -768,10 +782,14 @@ impl SevenZHeader<'_> {
 
 #[cfg(test)]
 fn check_7z_encoded_header(bytes: &[u8]) -> Result<(), ArchiveError> {
-    check_7z_encoded_header_with(bytes, MAX_7Z_HEADER_BYTES)
+    check_7z_encoded_header_with(bytes, MAX_7Z_HEADER_BYTES, MAX_7Z_HEADER_MEMORY)
 }
 
-fn check_7z_encoded_header_with(bytes: &[u8], max_bytes: u64) -> Result<(), ArchiveError> {
+fn check_7z_encoded_header_with(
+    bytes: &[u8],
+    max_bytes: u64,
+    memory_limit: u64,
+) -> Result<(), ArchiveError> {
     let mut header = SevenZHeader { bytes };
     header.expect(0x17)?; // kEncodedHeader
     let mut section = header.byte()?;
@@ -806,7 +824,7 @@ fn check_7z_encoded_header_with(bytes: &[u8], max_bytes: u64) -> Result<(), Arch
     let mut outputs = 0usize;
     for _ in 0..folders {
         outputs = outputs
-            .checked_add(header.folder_outputs()?)
+            .checked_add(header.folder_outputs(memory_limit)?)
             .ok_or(ArchiveError::LimitExceeded)?;
     }
     header.expect(0x0c)?; // kCodersUnpackSize
@@ -826,12 +844,13 @@ fn check_7z_encoded_header_with(bytes: &[u8], max_bytes: u64) -> Result<(), Arch
 
 #[cfg(test)]
 fn check_7z_header<R: Read + Seek>(reader: &mut R) -> Result<(), ArchiveError> {
-    check_7z_header_with(reader, MAX_7Z_HEADER_BYTES)
+    check_7z_header_with(reader, MAX_7Z_HEADER_BYTES, MAX_7Z_HEADER_MEMORY)
 }
 
 fn check_7z_header_with<R: Read + Seek>(
     reader: &mut R,
     max_bytes: u64,
+    memory_limit: u64,
 ) -> Result<(), ArchiveError> {
     let mut signature = [0u8; 32];
     reader.read_exact(&mut signature)?;
@@ -859,7 +878,7 @@ fn check_7z_header_with<R: Read + Seek>(
     let mut header = vec![0; size as usize];
     reader.read_exact(&mut header)?;
     if header[0] == 0x17 {
-        check_7z_encoded_header_with(&header, max_bytes)?;
+        check_7z_encoded_header_with(&header, max_bytes, memory_limit)?;
     }
     reader.rewind()?;
     Ok(())
@@ -870,10 +889,8 @@ fn check_7z_header_with<R: Read + Seek>(
 /// coder properties like the library does: the LZMA/LZMA2 dictionary and the PPMd
 /// model are sized by what the header declares, so the declared value is the
 /// number to bound (a decoder may use less, e.g. a dictionary capped by the data).
-fn sevenz_coder_memory(coder: &sevenz_rust2::Coder) -> Option<u64> {
+fn sevenz_coder_memory(id: &[u8], props: &[u8]) -> Option<u64> {
     use sevenz_rust2::EncoderMethod;
-    let props = coder.properties();
-    let id = coder.encoder_method_id();
     if id == EncoderMethod::ID_LZMA2 {
         let bits = u64::from(*props.first()?);
         return Some(match bits {
@@ -902,7 +919,8 @@ fn open_7z(
     } else {
         MAX_7Z_HEADER_BYTES
     };
-    check_7z_header_with(&mut file, header_bytes)?;
+    let limit = memory_limit.unwrap_or(1024 * 1024 * 1024);
+    check_7z_header_with(&mut file, header_bytes, limit.min(MAX_7Z_HEADER_MEMORY))?;
     let mut reader = sevenz_rust2::ArchiveReader::new(file, sevenz_rust2::Password::empty())
         .map_err(sevenz_error)?;
     // The library defaults to one worker per CPU for LZMA2. Each worker decodes a
@@ -925,18 +943,16 @@ fn open_7z(
     // adds up; blocks are decoded one after the other, so the largest block counts.
     // A malformed property (too short to read) is rejected by the library at
     // decode time; only the declared sizes matter here.
-    if let Some(limit) = memory_limit {
-        let hungry = reader.archive().blocks.iter().any(|block| {
-            block
-                .coders
-                .iter()
-                .filter_map(sevenz_coder_memory)
-                .fold(0u64, u64::saturating_add)
-                > limit
-        });
-        if hungry {
-            return Err(ArchiveError::MemoryLimit);
-        }
+    let hungry = reader.archive().blocks.iter().any(|block| {
+        block
+            .coders
+            .iter()
+            .filter_map(|c| sevenz_coder_memory(c.encoder_method_id(), c.properties()))
+            .fold(0u64, u64::saturating_add)
+            > limit
+    });
+    if hungry {
+        return Err(ArchiveError::MemoryLimit);
     }
     let encrypted = reader.archive().blocks.iter().any(|block| {
         block
@@ -1276,5 +1292,24 @@ mod tests {
             EntryKind::File,
             "Regular file"
         );
+    }
+
+    #[test]
+    fn sevenz_bounds_dictionary_before_archive_reader() {
+        let dir = crate::unique_test_dir("dictionary");
+        let path = dir.join("header.7z");
+        // Invalid CRC and no payload: ArchiveReader would reject this as unreadable.
+        for (property, limit) in [(40, None), (28, Some(32 * 1024 * 1024))] {
+            let mut bytes = encoded_header_fixture(&[1]);
+            let coder = bytes
+                .windows(5)
+                .position(|w| w == [1, 0x21, 0x21, 1, 16])
+                .unwrap();
+            bytes[coder + 4] = property;
+            std::fs::write(&path, bytes).unwrap();
+            let result = open_7z(&path, limit);
+            assert!(matches!(result, Err(ArchiveError::MemoryLimit)));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

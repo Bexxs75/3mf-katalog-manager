@@ -27,6 +27,7 @@ function info(overrides: Partial<ArchiveInfo>): ArchiveInfo {
 const ARCHIVES = [
   info({}),
   info({ path: '/dl/Drache.7z', suggestedFolderName: 'Drache' }),
+  info({ path: '/dl/Gross.7z', suggestedFolderName: 'Gross', modelCount: 0, status: 'memoryLimit' }),
   info({ path: '/dl/Lies.rar', suggestedFolderName: 'Lies', modelCount: 0, status: 'noModels' }),
 ];
 
@@ -62,6 +63,7 @@ describe('ArchiveImportDialog', () => {
     renderDialog('/katalog');
     expect(screen.getByText('/katalog')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Entpacken (2)' })).toBeEnabled();
+    expect(screen.getByText('Entpacken erfordert zu viel Arbeitsspeicher')).toBeInTheDocument();
     expect(screen.getByText('keine Modelle gefunden – wird übersprungen')).toBeInTheDocument();
   });
 

@@ -106,7 +106,7 @@ pub struct ExtractOptions<'a> {
     /// dictionary, PPMd model). The 7z library allocates the dictionary named in
     /// the coder properties up front - independent of how much data the block
     /// really holds - so a tiny crafted archive could otherwise ask for 4 GiB.
-    /// `None` = no check (desktop).
+    /// `None` uses 1 GiB for data blocks. Encoded headers also have a 64 MiB ceiling.
     pub sevenz_memory_limit: Option<u64>,
     /// Polled between entries and while copying; when set, extraction stops with
     /// `ArchiveError::Cancelled` and everything created so far is removed.
@@ -293,7 +293,7 @@ pub enum InspectStatus {
     Encrypted,
     Unreadable,
     Unsupported,
-    /// 7z decoder memory above the caller's bound (only with a bound set).
+    /// Decoder memory above the applicable limit.
     MemoryLimit,
 }
 

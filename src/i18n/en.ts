@@ -1673,6 +1673,7 @@ export const en: Translations = {
   archiveStatusTooLarge: 'too large (over 2 GB or over 10,000 entries)',
   archiveStatusEncrypted: 'encrypted – not supported',
   archiveStatusUnreadable: 'damaged or unreadable',
+  archiveStatusMemoryLimit: 'requires too much memory to unpack',
   archiveStatusUnsupported: 'format not supported',
   archiveConflictText: 'Folder "{name}" already exists:',
   archiveConflictNew: 'Create a new numbered folder',

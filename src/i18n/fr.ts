@@ -1673,6 +1673,7 @@ export const fr: Translations = {
   archiveStatusTooLarge: 'trop volumineuse (plus de 2 Go ou plus de 10 000 entrées)',
   archiveStatusEncrypted: 'chiffrée – non prise en charge',
   archiveStatusUnreadable: 'endommagée ou illisible',
+  archiveStatusMemoryLimit: 'mémoire nécessaire à la décompression trop élevée',
   archiveStatusUnsupported: 'format non pris en charge',
   archiveConflictText: 'Le dossier « {name} » existe déjà :',
   archiveConflictNew: 'Créer un nouveau dossier numéroté',

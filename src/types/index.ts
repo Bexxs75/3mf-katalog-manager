@@ -263,7 +263,7 @@ export interface ImportResultDto {
   skipped?: SkippedFile[];
 }
 
-export type ArchiveStatus = 'ok' | 'noModels' | 'tooLarge' | 'encrypted' | 'unreadable' | 'unsupported';
+export type ArchiveStatus = 'ok' | 'noModels' | 'tooLarge' | 'encrypted' | 'unreadable' | 'unsupported' | 'memoryLimit';
 
 export interface ArchiveInfo {
   path: string;

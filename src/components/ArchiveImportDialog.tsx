@@ -30,6 +30,7 @@ type StatusKey =
   | 'archiveStatusTooLarge'
   | 'archiveStatusEncrypted'
   | 'archiveStatusUnreadable'
+  | 'archiveStatusMemoryLimit'
   | 'archiveStatusUnsupported';
 
 const STATUS_KEY: Record<Exclude<ArchiveStatus, 'ok'>, StatusKey> = {
@@ -37,6 +38,7 @@ const STATUS_KEY: Record<Exclude<ArchiveStatus, 'ok'>, StatusKey> = {
   tooLarge: 'archiveStatusTooLarge',
   encrypted: 'archiveStatusEncrypted',
   unreadable: 'archiveStatusUnreadable',
+  memoryLimit: 'archiveStatusMemoryLimit',
   unsupported: 'archiveStatusUnsupported',
 };
 

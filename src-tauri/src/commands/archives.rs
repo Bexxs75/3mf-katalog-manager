@@ -21,6 +21,7 @@ pub enum ArchiveStatusDto {
     Encrypted,
     Unreadable,
     Unsupported,
+    MemoryLimit,
 }
 
 impl From<InspectStatus> for ArchiveStatusDto {
@@ -31,9 +32,8 @@ impl From<InspectStatus> for ArchiveStatusDto {
             InspectStatus::TooLarge => ArchiveStatusDto::TooLarge,
             InspectStatus::Encrypted => ArchiveStatusDto::Encrypted,
             InspectStatus::Unreadable => ArchiveStatusDto::Unreadable,
-            InspectStatus::Unsupported | InspectStatus::MemoryLimit => {
-                ArchiveStatusDto::Unsupported
-            }
+            InspectStatus::Unsupported => ArchiveStatusDto::Unsupported,
+            InspectStatus::MemoryLimit => ArchiveStatusDto::MemoryLimit,
         }
     }
 }

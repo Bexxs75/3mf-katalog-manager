@@ -1673,6 +1673,7 @@ export const es: Translations = {
   archiveStatusTooLarge: 'demasiado grande (más de 2 GB o más de 10 000 entradas)',
   archiveStatusEncrypted: 'cifrado – no compatible',
   archiveStatusUnreadable: 'dañado o ilegible',
+  archiveStatusMemoryLimit: 'se necesita demasiada memoria para descomprimir',
   archiveStatusUnsupported: 'formato no compatible',
   archiveConflictText: 'La carpeta «{name}» ya existe:',
   archiveConflictNew: 'Crear una carpeta nueva numerada',
