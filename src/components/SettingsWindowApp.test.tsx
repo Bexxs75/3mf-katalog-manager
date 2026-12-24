@@ -142,7 +142,8 @@ describe('the settings window page', () => {
     fireEvent.click(screen.getByRole('button', { name: de.keyboardTipsTitle }));
     await waitFor(() => expect(emitted('settings-action')).toEqual([{ action: 'open-tips' }]));
     expect(calls('focus_main_window')).toHaveLength(1);
-    expect(bus.order.indexOf('emit:settings-action')).toBeGreaterThan(-1);
+    // It would cover what the main window opens.
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
   });
 
   it('sends a sort change to the main window without taking its focus', async () => {
@@ -150,6 +151,7 @@ describe('the settings window page', () => {
     chooseSelect(document.querySelector<HTMLElement>('[aria-labelledby="settings-sort"]')!, 'size');
     await waitFor(() => expect(emitted('settings-action')).toEqual([{ action: 'set-sort', value: 'size' }]));
     expect(calls('focus_main_window')).toHaveLength(0);
+    expect(calls('close_settings_window')).toHaveLength(0);
   });
 
   it('reports a failed ask instead of swallowing it', async () => {
@@ -161,6 +163,7 @@ describe('the settings window page', () => {
     fireEvent.click(screen.getByRole('button', { name: de.keyboardTipsTitle }));
     await waitFor(() => expect(error).toHaveBeenCalledWith(expect.stringContaining('main window could not be asked'), 'open-tips', expect.any(Error)));
     expect(emitted('settings-action')).toEqual([]);
+    expect(calls('close_settings_window')).toHaveLength(0);
   });
 });
 
