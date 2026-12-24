@@ -1825,6 +1825,7 @@ export const en: Translations = {
   trashDropEntryLabel: "Permanently drop from the catalog (file stays on disk)",
   webFileDropEntry: "Permanently drop the entry from the catalog? The file stays on the server.",
   bulkDeleteFailed: { one: "{count} file could not be moved to trash (it may be locked or read-only): {names}", other: "{count} files could not be moved to trash (they may be locked or read-only): {names}" },
+  bulkRemoveAllTagsFailed: { one: "Not all tags could be removed from {count} model: {names}", other: "Not all tags could be removed from {count} models: {names}" },
   bulkDeleteFailedMore: '+{count} more',
   bulkDeleteFailedDismiss: 'Dismiss message',
   dateRenameMenu: "Rename with date …",

@@ -317,11 +317,23 @@ it('removes every tag from every selected model and leaves the others alone', as
   expect(refreshTags).toHaveBeenCalled();
 });
 
-it('shows what was removed when a removal fails halfway, and passes the error on', async () => {
+it('shows what was removed when a removal fails halfway, and keeps the failed models for the notice', async () => {
   vi.mocked(invoke).mockReset().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('locked'));
   const models = [makeModelFile({ id: 'm1', tags: ['a', 'b'] })];
   const { result, setModels } = setup(models);
   act(() => result.current.selectAllVisible(['m1']));
-  await act(async () => { await expect(result.current.bulkRemoveAllTagsAction()).rejects.toThrow('locked'); });
+  await act(async () => result.current.bulkRemoveAllTagsAction());
   expect(setModels.mock.calls[0][0](models)[0].tags).toEqual(['b']);
+  expect(result.current.tagRemoveFailures).toEqual([models[0].name]);
+  act(() => result.current.dismissTagRemoveFailures());
+  expect(result.current.tagRemoveFailures).toEqual([]);
+});
+
+it('gives other tagged models another key, although their number stays', () => {
+  const { result } = setup([makeModelFile({ id: 'm1', tags: ['a'] }), makeModelFile({ id: 'm2', tags: ['a'] })]);
+  act(() => result.current.selectAllVisible(['m1']));
+  const first = result.current.taggedSelectedKey;
+  act(() => result.current.selectAllVisible(['m2']));
+  expect(result.current.taggedSelectedCount).toBe(1);
+  expect(result.current.taggedSelectedKey).not.toBe(first);
 });

@@ -329,6 +329,21 @@ describe('the main window going away', () => {
     expect(calls('close_settings_window')).toHaveLength(0);
   });
 
+  it('still stores what waits when the size step fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await setup();
+    const handler = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command: string, args?: InvokeArgs) => {
+      if (command === 'get_settings_window_prefs') throw new Error('database locked');
+      return handler(command, args);
+    });
+    uiSettings.setItem('3mf-katalog-test-key', 'v');
+    fireEvent.click(screen.getByRole('button', { name: de.settingsDone }));
+    await waitFor(() => expect(calls('close_settings_window')).toHaveLength(1));
+    expect(calls('set_ui_setting').map(([, args]) => (args as { key: string }).key)).toContain('3mf-katalog-test-key');
+    error.mockRestore();
+  });
+
   it('still answers when storing failed', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await setup();

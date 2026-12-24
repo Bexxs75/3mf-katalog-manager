@@ -93,6 +93,8 @@ export function useBulkSelection({
   }, [models]);
 
   const dismissDeleteFailures = useCallback(() => setDeleteFailures([]), []);
+  const [tagRemoveFailures, setTagRemoveFailures] = useState<string[]>([]);
+  const dismissTagRemoveFailures = useCallback(() => setTagRemoveFailures([]), []);
 
   const bulkDelete = useCallback(async () => {
     if (!canManageFiles()) return Promise.resolve();
@@ -206,19 +208,26 @@ export function useBulkSelection({
       const tags = pending.get(id)!;
       while (tags.length) { await filesApi.removeTag(id, tags[0]); tags.shift(); }
     });
+    setTagRemoveFailures([]);
     const removed = new Map<string, Set<string>>([...pending.keys()].map(id => [id, new Set()]));
     const calls = [...pending].flatMap(([id, tags]) => tags.map(tag => filesApi.removeTag(id, tag).then(() => { removed.get(id)!.add(tag); })));
-    // Unlike one tag, many calls can fail halfway: the list shows what really went before the error is passed on.
-    return Promise.allSettled(calls).then((results) => {
+    // Unlike one tag, many calls can fail halfway: the list shows what really went, and the failures are
+    // kept here because the toolbar that asked may be gone by then.
+    return Promise.allSettled(calls).then(() => {
       setModels(prev => prev.map(m => (removed.has(m.id) ? { ...m, tags: m.tags.filter(tag => !removed.get(m.id)!.has(tag)) } : m)));
       refreshTags();
-      const failed = results.find(result => result.status === 'rejected');
-      if (failed) throw failed.reason;
+      setTagRemoveFailures(models.filter(m => pending.has(m.id) && removed.get(m.id)!.size < pending.get(m.id)!.length).map(m => m.name));
     });
   }, [models, selectedForBulk, setModels, refreshTags]);
 
   const taggedSelectedCount = useMemo(
     () => models.filter(m => selectedForBulk.has(m.id) && m.tags.length > 0).length,
+    [models, selectedForBulk],
+  );
+
+  // Changes whenever other models would lose their tags, even if their number stays.
+  const taggedSelectedKey = useMemo(
+    () => models.filter(m => selectedForBulk.has(m.id) && m.tags.length > 0).map(m => m.id).sort().join('\n'),
     [models, selectedForBulk],
   );
 
@@ -274,5 +283,8 @@ export function useBulkSelection({
     bulkRemoveTagAction,
     bulkRemoveAllTagsAction,
     taggedSelectedCount,
+    taggedSelectedKey,
+    tagRemoveFailures,
+    dismissTagRemoveFailures,
   };
 }

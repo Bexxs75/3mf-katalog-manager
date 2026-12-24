@@ -1825,6 +1825,7 @@ export const de: Translations = {
   trashDropEntryLabel: "Endgültig aus dem Katalog streichen (Datei bleibt auf der Platte)",
   webFileDropEntry: "Eintrag endgültig aus dem Katalog streichen? Die Datei bleibt auf dem Server.",
   bulkDeleteFailed: { one: "{count} Datei konnte nicht in den Papierkorb gelegt werden (vielleicht ist sie gesperrt oder schreibgeschützt): {names}", other: "{count} Dateien konnten nicht in den Papierkorb gelegt werden (vielleicht sind sie gesperrt oder schreibgeschützt): {names}" },
+  bulkRemoveAllTagsFailed: { one: "Bei {count} Modell konnten nicht alle Tags entfernt werden: {names}", other: "Bei {count} Modellen konnten nicht alle Tags entfernt werden: {names}" },
   bulkDeleteFailedMore: '+{count} weitere',
   bulkDeleteFailedDismiss: 'Meldung schließen',
   dateRenameMenu: "Mit Datum umbenennen …",

@@ -1852,6 +1852,7 @@ export interface Translations {
   trashDropEntryLabel: string;
   webFileDropEntry: string;
   bulkDeleteFailed: PluralForms;
+  bulkRemoveAllTagsFailed: PluralForms;
   bulkDeleteFailedMore: string;
   bulkDeleteFailedDismiss: string;
   dateRenameMenu: string;

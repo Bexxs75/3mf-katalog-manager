@@ -1825,6 +1825,7 @@ export const es: Translations = {
   trashDropEntryLabel: "Quitar definitivamente del catálogo (el archivo permanece en el disco)",
   webFileDropEntry: "¿Quitar definitivamente la entrada del catálogo? El archivo permanece en el servidor.",
   bulkDeleteFailed: { one: "No se pudo mover {count} archivo a la papelera (puede estar bloqueado o ser de solo lectura): {names}", other: "No se pudieron mover {count} archivos a la papelera (pueden estar bloqueados o ser de solo lectura): {names}" },
+  bulkRemoveAllTagsFailed: { one: "No se pudieron quitar todas las etiquetas de {count} modelo: {names}", other: "No se pudieron quitar todas las etiquetas de {count} modelos: {names}" },
   bulkDeleteFailedMore: '+{count} más',
   bulkDeleteFailedDismiss: 'Cerrar el mensaje',
   dateRenameMenu: "Renombrar con fecha …",

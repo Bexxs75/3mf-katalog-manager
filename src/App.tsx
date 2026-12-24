@@ -1060,6 +1060,7 @@ export default function App() {
               tagsInSelection={bulk.tagsInSelection}
               bulkRemoveTag={bulk.bulkRemoveTagAction}
               taggedSelectedCount={bulk.taggedSelectedCount}
+              taggedSelectedKey={bulk.taggedSelectedKey}
               bulkRemoveAllTags={bulk.bulkRemoveAllTagsAction}
               setDetailModelId={setDetailModelId}
               addTag={store.addTag}
@@ -1301,6 +1302,7 @@ export default function App() {
               onView={() => suggestions.openDialog(document.querySelector<HTMLElement>('[data-catalog-main]'))}
               onClose={() => { suggestions.dismissNotice(); setTimeout(() => document.querySelector<HTMLElement>('[data-catalog-main]')?.focus(), 0); }} />
             <BulkDeleteFailureBanner names={bulk.deleteFailures} onClose={bulk.dismissDeleteFailures} />
+            <BulkDeleteFailureBanner message="bulkRemoveAllTagsFailed" names={bulk.tagRemoveFailures} onClose={bulk.dismissTagRemoveFailures} />
             <SlicerManyErrorNotice error={slicerLauncher.manyError} onClose={slicerLauncher.dismissManyError} />
             <StartSyncBanner notice={startSync.notice} onView={() => { startSync.dismiss(); requestDiskSync(); }} onClose={() => { startSync.dismiss(); setTimeout(() => document.querySelector<HTMLElement>('[data-catalog-main]')?.focus(), 0); }} />
             <DateRenameBanner outcome={dateRenameOutcome} onClose={dismissDateRenameNotice} />

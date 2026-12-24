@@ -1825,6 +1825,7 @@ export const fr: Translations = {
   trashDropEntryLabel: "Retirer définitivement du catalogue (le fichier reste sur le disque)",
   webFileDropEntry: "Retirer définitivement l’entrée du catalogue ? Le fichier reste sur le serveur.",
   bulkDeleteFailed: { one: "{count} fichier n'a pas pu être mis à la corbeille (il est peut-être verrouillé ou en lecture seule) : {names}", other: "{count} fichiers n'ont pas pu être mis à la corbeille (ils sont peut-être verrouillés ou en lecture seule) : {names}" },
+  bulkRemoveAllTagsFailed: { one: "Impossible de retirer toutes les étiquettes de {count} modèle : {names}", other: "Impossible de retirer toutes les étiquettes de {count} modèles : {names}" },
   bulkDeleteFailedMore: '+{count} autres',
   bulkDeleteFailedDismiss: 'Fermer le message',
   dateRenameMenu: "Renommer avec la date …",

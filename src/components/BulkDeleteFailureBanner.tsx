@@ -5,6 +5,7 @@ import { Icon } from './Icon';
 interface Props {
   names: string[];
   onClose: () => void;
+  message?: 'bulkDeleteFailed' | 'bulkRemoveAllTagsFailed';
 }
 
 // A large selection can fail wholesale (for example a read-only folder); the
@@ -12,10 +13,10 @@ interface Props {
 const MAX_NAMES = 3;
 
 /**
- * Persistent notice after a bulk delete left files behind. It stays until
+ * Persistent notice after a bulk action (delete, removing all tags) left files behind. It stays until
  * dismissed because the user would otherwise assume everything was removed.
  */
-export function BulkDeleteFailureBanner({ names, onClose }: Props) {
+export function BulkDeleteFailureBanner({ names, onClose, message = 'bulkDeleteFailed' }: Props) {
   const t = useT();
   const formatCount = useFormatCount();
   if (names.length === 0) return null;
@@ -25,7 +26,7 @@ export function BulkDeleteFailureBanner({ names, onClose }: Props) {
   }
   return (
     <div role="alert" className="pointer-events-auto max-w-[min(90vw,480px)] flex items-start gap-2.5 px-3.5 py-2.5 rounded-[4px] border border-red-400 bg-[var(--panel)] shadow-[var(--shadow)] text-[length:var(--font-size-title)] text-red-400">
-      <p className="flex-1 min-w-0 break-words">{formatCount(t('bulkDeleteFailed'), names.length).replace('{names}', () => list)}</p>
+      <p className="flex-1 min-w-0 break-words">{formatCount(t(message), names.length).replace('{names}', () => list)}</p>
       <button
         type="button"
         onClick={onClose}

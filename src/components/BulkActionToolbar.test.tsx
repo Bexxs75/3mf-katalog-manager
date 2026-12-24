@@ -762,6 +762,15 @@ describe('Remove all tags', () => {
     expect(props.onClearSelection).not.toHaveBeenCalled();
   });
 
+  it('closes the question when other models are affected, although their number stays', () => {
+    const onBulkRemoveAllTags = vi.fn(async () => {});
+    const { props, view } = renderToolbar({ removeTagMenuOpen: true, taggedSelectedCount: 1, taggedSelectedKey: 'm1', onBulkRemoveAllTags });
+    fireEvent.click(entry()!);
+    view.rerender(<LanguageProvider><BulkActionToolbar {...props} removeTagMenuOpen={false} taggedSelectedKey="m2" /></LanguageProvider>);
+    expect(screen.queryByTestId('bulk-remove-tags-question')).not.toBeInTheDocument();
+    expect(onBulkRemoveAllTags).not.toHaveBeenCalled();
+  });
+
   it('needs the extra tick from 20 affected models on', () => {
     renderToolbar({ selectedCount: 20, removeTagMenuOpen: true, taggedSelectedCount: 20, onBulkRemoveAllTags: vi.fn(async () => {}) });
     fireEvent.click(entry()!);

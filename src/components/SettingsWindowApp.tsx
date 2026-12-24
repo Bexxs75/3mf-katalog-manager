@@ -216,10 +216,15 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
       await applySizeRules(reference.current, size => new Promise<SizeAnswer>(resolve => {
         setPrompt({ size: size.size, direction: size.direction, answer: resolve });
       }));
-      setPrompt(null);
-      await flushUiSettings();
     } catch (error) {
       console.error('[settings] the size step before closing failed; closing anyway:', error);
+    }
+    setPrompt(null);
+    // Apart from the size step: a failure there must not lose what was changed in this window.
+    try {
+      await flushUiSettings();
+    } catch (error) {
+      console.error('[settings] saving before closing failed; closing anyway:', error);
     }
     try {
       // An app command, not a window call: the window may not destroy itself, the backend checks who asks.

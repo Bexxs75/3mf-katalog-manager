@@ -76,6 +76,8 @@ interface BulkActionToolbarProps {
   onBulkRemoveTag: (tag: string) => void;
   /** Selected models that carry at least one tag. */
   taggedSelectedCount?: number;
+  /** Stands for which models those are; a change closes the open question. */
+  taggedSelectedKey?: string;
   onBulkRemoveAllTags?: () => Promise<unknown>;
   /** Ids of the selected models; together with `onDateRenamed` this enables the date rename entry. */
   selectedIds?: string[];
@@ -160,6 +162,7 @@ export function BulkActionToolbar({
   tagsInSelection,
   onBulkRemoveTag,
   taggedSelectedCount = 0,
+  taggedSelectedKey,
   onBulkRemoveAllTags,
   selectedIds,
   onDateRenamed,
@@ -184,6 +187,7 @@ export function BulkActionToolbar({
   const removeTick = useBulkDeleteTick(selectedCount, confirmRemove);
   const [confirmRemoveTags, setConfirmRemoveTags] = useState(false);
   const removeTagsTick = useBulkDeleteTick(taggedSelectedCount, confirmRemoveTags);
+  useEffect(() => { setConfirmRemoveTags(false); }, [taggedSelectedKey]);
   const [removePassword, setRemovePassword] = useState('');
   // In the web version one call removing this many entries or more needs the password.
   const removeNeedsPassword = import.meta.env.VITE_TARGET === 'web' && selectedCount >= REMOVAL_PASSWORD_FROM;
