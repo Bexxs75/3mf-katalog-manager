@@ -36,58 +36,41 @@ fn limit_error(what: &str, max: usize) -> ThreeMfError {
     ThreeMfError::ResourceLimitExceeded(format!("more than {max} {what} in model file"))
 }
 
-/// Fails reads once more than `MAX_EVENT_BYTES` were consumed without a closing
-/// `>`: the XML reader would otherwise buffer an endless text node or tag in memory.
+/// Bound what quick-xml can buffer between two completed events.
 struct EventLimitReader<R> {
     inner: R,
     run: usize,
-    tripped: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl<R> EventLimitReader<R> {
+    fn remaining(&self) -> std::io::Result<usize> {
+        // Allow one extra byte to detect overflow even with a large input buffer.
+        if self.run > MAX_EVENT_BYTES {
+            return Err(std::io::Error::other("xml event too large"));
+        }
+        Ok(MAX_EVENT_BYTES + 1 - self.run)
+    }
 }
 
 impl<R: std::io::Read> std::io::Read for EventLimitReader<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        self.account(&buf[..n]);
-        self.check()?;
+        let len = buf.len().min(self.remaining()?);
+        let n = self.inner.read(&mut buf[..len])?;
+        self.run += n;
         Ok(n)
     }
 }
 
 impl<R: BufRead> BufRead for EventLimitReader<R> {
     fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
-        self.check()?;
-        self.inner.fill_buf()
+        let remaining = self.remaining()?;
+        let buf = self.inner.fill_buf()?;
+        Ok(&buf[..buf.len().min(remaining)])
     }
-    fn consume(&mut self, amt: usize) {
-        if let Ok(buf) = self.inner.fill_buf() {
-            let seg = &buf[..amt.min(buf.len())];
-            self.run = match seg.iter().rposition(|&b| b == b'>') {
-                Some(pos) => seg.len() - pos - 1,
-                None => self.run.saturating_add(seg.len()),
-            };
-            if self.run > MAX_EVENT_BYTES {
-                self.tripped.set(true);
-            }
-        }
-        self.inner.consume(amt);
-    }
-}
 
-impl<R> EventLimitReader<R> {
-    fn account(&mut self, seg: &[u8]) {
-        self.run = match seg.iter().rposition(|&b| b == b'>') {
-            Some(pos) => seg.len() - pos - 1,
-            None => self.run.saturating_add(seg.len()),
-        };
-        if self.run > MAX_EVENT_BYTES {
-            self.tripped.set(true);
-        }
-    }
-    fn check(&self) -> std::io::Result<()> {
-        if self.tripped.get() {
-            return Err(std::io::Error::other("xml event too large"));
-        }
-        Ok(())
+    fn consume(&mut self, amt: usize) {
+        self.run += amt;
+        self.inner.consume(amt);
     }
 }
 
@@ -230,6 +213,22 @@ fn get_attr(e: &BytesStart, name: &str) -> Option<String> {
     })
 }
 
+fn model_id(e: &BytesStart, name: &str) -> Result<String, ThreeMfError> {
+    let id = get_attr(e, name).unwrap_or_default();
+    if id.len() > 256 {
+        return Err(limit_error("bytes in one id", 256));
+    }
+    Ok(id)
+}
+
+fn reference_path(e: &BytesStart) -> Result<Option<String>, ThreeMfError> {
+    let path = get_attr(e, "path");
+    if path.as_ref().is_some_and(|p| p.len() > 1024) {
+        return Err(limit_error("bytes in one model path", 1024));
+    }
+    Ok(path.map(|p| p.trim_start_matches('/').to_string()))
+}
+
 #[derive(Default)]
 struct ParseCtx {
     model: ParsedModel,
@@ -264,7 +263,7 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
                 return Err(limit_error("objects", MAX_OBJECTS));
             }
             ctx.objects += 1;
-            let id = get_attr(e, "id").unwrap_or_default();
+            let id = model_id(e, "id")?;
             let object_type = get_attr(e, "type");
             ctx.current_object = Some((
                 id,
@@ -338,8 +337,8 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
             }
             ctx.components += 1;
             if let Some((_, obj)) = ctx.current_object.as_mut() {
-                let object_id = get_attr(e, "objectid").unwrap_or_default();
-                let path = get_attr(e, "path").map(|p| p.trim_start_matches('/').to_string());
+                let object_id = model_id(e, "objectid")?;
+                let path = reference_path(e)?;
                 let transform = get_attr(e, "transform")
                     .map(|t| Matrix3x4::parse(&t))
                     .transpose()?;
@@ -354,8 +353,8 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
             if ctx.model.build_items.len() >= MAX_BUILD_ITEMS {
                 return Err(limit_error("build items", MAX_BUILD_ITEMS));
             }
-            let object_id = get_attr(e, "objectid").unwrap_or_default();
-            let path = get_attr(e, "path").map(|p| p.trim_start_matches('/').to_string());
+            let object_id = model_id(e, "objectid")?;
+            let path = reference_path(e)?;
             let transform = get_attr(e, "transform")
                 .map(|t| Matrix3x4::parse(&t))
                 .transpose()?;
@@ -366,13 +365,11 @@ fn handle_start(ctx: &mut ParseCtx, name: &str, e: &BytesStart) -> Result<(), Th
             });
         }
         "basematerials" => {
-            ctx.basematerials_id = get_attr(e, "id").unwrap_or_default();
+            ctx.basematerials_id = model_id(e, "id")?;
             ctx.current_basematerials = Some(Vec::new());
         }
         "colorgroup" => {
-            ctx.model
-                .color_groups
-                .insert(get_attr(e, "id").unwrap_or_default());
+            ctx.model.color_groups.insert(model_id(e, "id")?);
         }
         "base" => {
             if ctx.materials >= MAX_MATERIALS {
@@ -464,20 +461,31 @@ pub(super) fn parse_model_xml_reader_with_preview<R: BufRead>(
 /// `paint` keeps per-triangle paint strings, which only the preview needs.
 /// `dialect` is the default for them until the file's own `Application` entry
 /// names a slicer.
-pub(super) fn parse_model_xml_reader_with_limits<R: BufRead>(source: R, limits: (usize, usize), paint: bool, dialect: Dialect) -> Result<ParsedModel, ThreeMfError> {
-    let tripped = std::rc::Rc::new(std::cell::Cell::new(false));
-    let mut reader = Reader::from_reader(EventLimitReader { inner: source, run: 0, tripped: tripped.clone() });
-    let mut ctx = ParseCtx { limits, paint, paint_dialect: dialect, ..ParseCtx::default() };
+pub(super) fn parse_model_xml_reader_with_limits<R: BufRead>(
+    source: R,
+    limits: (usize, usize),
+    paint: bool,
+    dialect: Dialect,
+) -> Result<ParsedModel, ThreeMfError> {
+    let mut reader = Reader::from_reader(EventLimitReader {
+        inner: source,
+        run: 0,
+    });
+    let mut ctx = ParseCtx {
+        limits,
+        paint,
+        paint_dialect: dialect,
+        ..ParseCtx::default()
+    };
     let mut buf = Vec::new();
 
     loop {
-        let event = match reader.read_event_into(&mut buf) {
-            Ok(event) => event,
-            Err(_) if tripped.get() => {
-                return Err(limit_error("bytes in one XML event", MAX_EVENT_BYTES))
-            }
-            Err(e) => return Err(e.into()),
-        };
+        let event = reader.read_event_into(&mut buf);
+        if reader.get_ref().run > MAX_EVENT_BYTES {
+            return Err(limit_error("bytes in one XML event", MAX_EVENT_BYTES));
+        }
+        let event = event?;
+        reader.get_mut().run = 0;
         match event {
             Event::Eof => break,
             Event::Start(e) => {
@@ -839,5 +847,42 @@ mod streaming_tests {
             "x".repeat(MAX_EVENT_BYTES / 2)
         );
         assert!(parse_model_xml(&fits).is_ok());
+    }
+
+    #[test]
+    fn bounds_model_ids_and_reference_paths() {
+        for (tag, attr, max) in [
+            ("object", "id", 256),
+            ("basematerials", "id", 256),
+            ("colorgroup", "id", 256),
+            ("component", "objectid", 256),
+            ("item", "objectid", 256),
+            ("component", "p:path", 1024),
+            ("item", "path", 1024),
+        ] {
+            let xml = |n| {
+                format!(
+                    "<model><object id='1'><{tag} {attr}='{}'/></object></model>",
+                    "ä".repeat(n)
+                )
+            };
+            parse_model_xml(&xml(max / 2)).unwrap();
+            assert_limit(parse_model_xml(&xml(max / 2 + 1)));
+        }
+    }
+
+    #[test]
+    fn greater_than_does_not_reset_event_limit() {
+        let run = ">".repeat(MAX_EVENT_BYTES + 1);
+        assert_limit(parse_model_xml(&format!("<model><!--{run}--></model>")));
+        assert_limit(parse_model_xml(&format!("<model>{run}</model>")));
+    }
+
+    #[test]
+    fn large_ignored_subtree_resets_per_event() {
+        let tag = "<ignored attr='small'/>";
+        let tags = tag.repeat(MAX_EVENT_BYTES / tag.len() + 1);
+        let xml = format!("<model><extension>{tags}</extension><item objectid='1'/></model>");
+        assert_eq!(parse_model_xml(&xml).unwrap().build_items.len(), 1);
     }
 }
