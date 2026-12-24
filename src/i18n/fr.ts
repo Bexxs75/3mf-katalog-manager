@@ -3716,7 +3716,6 @@ export const fr: Translations = {
   mcView: "Type d’aperçu",
   mcPictureOf: "Image d’aperçu de {name}",
   mcNoPictureTitle: "Pas d’image d’aperçu",
-  mcNoPictureText: "La vue 3D affiche quand même le modèle.",
   mcNoPreviewTitle: "Pas d’aperçu",
   mcNoPreviewText: "Cette liste ne contient aucun modèle à afficher.",
   mcUnknown: "inconnu",

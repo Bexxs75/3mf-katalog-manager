@@ -230,7 +230,7 @@ it.each([false, true])('never vetoes or destroys the window when close flush han
     await closing;
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(destroy).not.toHaveBeenCalled();
-    expect(backend.invoke.mock.calls.map(([command]) => command)).toEqual(['get_ui_settings', 'set_ui_setting', 'get_close_behavior']);
+    expect(backend.invoke.mock.calls.map(([command]) => command)).toEqual(['get_ui_settings', 'set_ui_setting', 'get_close_behavior', 'wait_for_settings_flush']);
   } finally { vi.useRealTimers(); vi.doUnmock('@tauri-apps/api/window'); }
 });
 

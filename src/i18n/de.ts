@@ -3716,7 +3716,6 @@ export const de: Translations = {
   mcView: "Art der Vorschau",
   mcPictureOf: "Vorschaubild von {name}",
   mcNoPictureTitle: "Kein Vorschaubild",
-  mcNoPictureText: "Die 3D-Ansicht zeigt das Modell trotzdem.",
   mcNoPreviewTitle: "Keine Vorschau",
   mcNoPreviewText: "In dieser Liste gibt es kein Modell zum Anzeigen.",
   mcUnknown: "unbekannt",

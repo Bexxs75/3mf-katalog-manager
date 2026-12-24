@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react';
 import { useT } from '../i18n/LanguageContext';
 import { resolveDisplayImage } from '../lib/resolveDisplayImage';
 import { useModelImages } from '../hooks/useModelImages';
@@ -95,6 +95,24 @@ export function SplitterView({ models, folders, initialModel, aiMarker, onSaved,
   };
 
   const picker = useModelPicker({ models, folders, currentId: selected?.id, onPick: pick });
+  // The window for the choice can open under the resting pointer, so the page never hears that it left the area:
+  // no hover colour from the click until the pointer moves over the area again.
+  const [hoverOff, setHoverOff] = useState(false);
+  // A window opening over the area makes the web view report a move at the unchanged position (with or without
+  // the focus still here), which must not count as the pointer coming back.
+  const pointerAt = useRef('');
+  const pointerMoved = (event: ReactPointerEvent) => {
+    const at = `${event.screenX},${event.screenY}`;
+    const moved = at !== pointerAt.current;
+    pointerAt.current = at;
+    if (moved && document.hasFocus()) setHoverOff(false);
+  };
+  // The pointer may still move between the click and the window; losing the focus to it drops the colour again.
+  useEffect(() => {
+    const onBlur = () => setHoverOff(true);
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, []);
   // A question is about the state it was asked in: no second choice may come in behind it.
   const { close: closePicker } = picker;
   useEffect(() => { if (pending) closePicker(); }, [pending, closePicker]);
@@ -110,8 +128,8 @@ export function SplitterView({ models, folders, initialModel, aiMarker, onSaved,
       {!selected
         ? <div className="flex-1 min-h-0 flex flex-col overflow-y-auto min-[900px]:flex-row min-[900px]:overflow-hidden">
           <section aria-labelledby="splitter-empty" className="relative flex-none min-h-[360px] min-[900px]:flex-1 min-[900px]:min-h-0 p-4 flex bg-[var(--plate,var(--panel-2))]">
-            <button ref={pickButton} type="button" onClick={picker.open} aria-describedby="splitter-empty-text"
-              className="group ui-icon-accent-hover flex-1 min-h-0 flex flex-col items-center justify-center gap-4 p-6 rounded-[6px] border-2 border-dashed border-[var(--line-strong)] bg-transparent text-center cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
+            <button ref={pickButton} type="button" onClick={() => { setHoverOff(true); picker.open(); }} onPointerMove={pointerMoved} aria-describedby="splitter-empty-text"
+              className={`${hoverOff ? '' : 'group ui-icon-accent-hover hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] '}flex-1 min-h-0 flex flex-col items-center justify-center gap-4 p-6 rounded-[6px] border-2 border-dashed border-[var(--line-strong)] bg-transparent text-center cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]`}>
               <span className="inline-flex text-[var(--ink-3)] group-hover:text-[var(--accent)]"><Icon name="split" size={64} strokeWidth={1.2} /></span>
               <span id="splitter-empty" className="block text-title font-semibold text-[var(--ink)]">{t('splitterAreaEmptyTitle')}</span>
               <span id="splitter-empty-text" className="block max-w-[520px] text-small text-[var(--ink-2)]">{t('splitterAreaEmptyText')}</span>

@@ -61,13 +61,18 @@ function useMainState(): SettingsMainState {
   return state;
 }
 
-/** Hands the main window an action; `focus` brings that window forward first (it opens a dialog or a view there). */
+/**
+ * Hands the main window an action; `focus` brings that window forward first (it opens a dialog or a view there).
+ * False when it could not be asked.
+ */
 async function askMainWindow(request: SettingsAction, focus = true) {
   try {
     if (focus) await invoke('focus_main_window');
     await emit(SETTINGS_EVENTS.action, request);
+    return true;
   } catch (error) {
     console.error('[settings] the main window could not be asked:', request.action, error);
+    return false;
   }
 }
 
@@ -95,9 +100,9 @@ function useMirroredUpdater(mirror: UpdaterMirror): UpdaterView {
 }
 
 /** The slicer reports list lives here too, but its inbox dialog is the main window's. */
-function ForwardedSlicerInbox({ children }: { children: ReactNode }) {
+function ForwardedSlicerInbox({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
   const reports = useSlicerReports();
-  const value = useMemo(() => ({ ...reports, openInbox: () => { void askMainWindow({ action: 'open-slicer-inbox' }); } }), [reports]);
+  const value = useMemo(() => ({ ...reports, openInbox: onOpen }), [reports, onOpen]);
   return <SlicerReportsContext.Provider value={value}>{children}</SlicerReportsContext.Provider>;
 }
 
@@ -233,6 +238,11 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
     return () => { alive = false; stop?.(); };
   }, [closeWindow]);
 
+  // This window stays above the main window, so it closes (saving first) to show what opens there.
+  const handOff = useCallback((request: SettingsAction) => {
+    void askMainWindow(request).then(asked => { if (asked) void closeWindow(); });
+  }, [closeWindow]);
+  const openSlicerInbox = useCallback(() => handOff({ action: 'open-slicer-inbox' }), [handOff]);
   // Ctrl+W (Cmd+W on macOS) closes a window in most apps. The window has no menu bar that would carry the shortcut,
   // so it is handled here, through the same closing path as Escape and the Done button. An open dialog keeps the key
   // out, as it does for Escape. The main window has no such shortcut and is not touched.
@@ -259,17 +269,17 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
   return (
     <ImportLockContext.Provider value={main.importActive}>
       <MirroredPrintDataReread state={main.reread}>
-        <ForwardedSlicerInbox>
+        <ForwardedSlicerInbox onOpen={openSlicerInbox}>
           <div className="h-screen bg-[var(--bg)] text-[var(--ink)] overflow-hidden" style={{ fontSize: 'var(--fs-body)' }}>
             <SettingsRefreshContext.Provider value={revision}>
               <SettingsPanel
                 overlay
                 page
                 onClose={() => void closeWindow()}
-                onOpenPrinters={() => void askMainWindow({ action: 'open-printers' })}
-                onOpenTips={() => void askMainWindow({ action: 'open-tips' })}
-                onOpenWhatsNew={() => void askMainWindow({ action: 'open-whats-new' })}
-                onCheckSourceFolders={() => void askMainWindow({ action: 'check-source-folders' })}
+                onOpenPrinters={() => handOff({ action: 'open-printers' })}
+                onOpenTips={() => handOff({ action: 'open-tips' })}
+                onOpenWhatsNew={() => handOff({ action: 'open-whats-new' })}
+                onCheckSourceFolders={() => handOff({ action: 'check-source-folders' })}
                 request={request}
                 section={section}
                 entrySection={entrySection}
@@ -287,16 +297,16 @@ export default function SettingsWindowApp({ initialSearch = window.location.sear
                 slicers={slicers.slicers} primarySlicerId={slicers.primaryId}
                 onAddSlicer={() => void slicers.addSlicer()} addSlicerError={slicers.addSlicerError}
                 onRemoveSlicer={slicers.removeSlicer} onSetPrimarySlicer={slicers.setPrimary}
-                onScanCatalogIssues={() => void askMainWindow({ action: 'scan-catalog-issues' })}
+                onScanCatalogIssues={() => handOff({ action: 'scan-catalog-issues' })}
                 cleanupScanning={main.cleanupScanning} cleanupError={main.cleanupError}
                 onExportCatalog={backup.exportCatalog}
                 // The backend already uses the new catalog: both windows load again.
                 onImportCatalog={() => void backup.importCatalog(() => { void askMainWindow({ action: 'reload-main' }, false); window.location.reload(); })}
                 catalogBackupError={backup.catalogBackupError} onClearCatalogBackupError={backup.clearCatalogBackupError}
                 catalogModelCount={main.modelCount} catalogFolderCount={main.folderCount}
-                onCatalogReset={() => void askMainWindow({ action: 'catalog-reset-done' })}
+                onCatalogReset={() => handOff({ action: 'catalog-reset-done' })}
                 catalogBaseDir={catalogBaseDir}
-                onOpenCatalogSetup={() => void askMainWindow({ action: 'open-catalog-setup' })}
+                onOpenCatalogSetup={() => handOff({ action: 'open-catalog-setup' })}
                 update={update}
               />
             </SettingsRefreshContext.Provider>

@@ -74,6 +74,30 @@ describe('SplitterView', () => {
     expect(await screen.findByTestId('workspace')).toHaveAttribute('data-file', '1');
   });
 
+  it('drops the hover colour of the area from the click until the pointer moves over it again', async () => {
+    renderView();
+    const area = await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) });
+    expect(area.className).toContain('hover:bg-');
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const moveTo = (screenX: number) => fireEvent(area, new MouseEvent('pointermove', { bubbles: true, screenX, screenY: 5 }));
+    moveTo(10);
+    fireEvent.click(area);
+    await picker();
+    expect(area.className).not.toContain('hover:');
+    // What the web view reports when a window opens over the resting pointer.
+    moveTo(10);
+    expect(area.className).not.toContain('hover:');
+    focused.mockReturnValue(false);
+    moveTo(11);
+    expect(area.className).not.toContain('hover:');
+    focused.mockReturnValue(true);
+    moveTo(12);
+    expect(area.className).toContain('hover:bg-');
+    fireEvent.blur(window);
+    expect(area.className).not.toContain('hover:');
+    focused.mockRestore();
+  });
+
   it('closes the chooser with Escape', async () => {
     renderView();
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(de.splitterAreaEmptyTitle.replace('?', '\\?')) }));

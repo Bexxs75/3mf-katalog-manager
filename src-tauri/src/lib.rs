@@ -422,6 +422,7 @@ pub fn run() {
             settings_window::set_settings_window_title,
             settings_window::focus_main_window,
             settings_window::close_settings_window,
+            settings_window::wait_for_settings_flush,
             settings_window::get_settings_window_prefs,
             settings_window::set_settings_window_prefs,
             model_picker_window::open_model_picker_window,

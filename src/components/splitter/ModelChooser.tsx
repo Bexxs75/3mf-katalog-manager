@@ -116,13 +116,19 @@ export function ModelChooser({ models: everything, folders, currentId, prefs: in
   const clearSearch = () => { search(''); searchField.current?.focus(); };
 
   const [box, setBox] = useState({ width: 0, height: 0 });
+  const [laidOut, setLaidOut] = useState(false);
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
-    const read = () => setBox(old => old.width === element.clientWidth && old.height === element.clientHeight ? old : { width: element.clientWidth, height: element.clientHeight });
+    const list = listBox.current;
+    const read = () => {
+      setBox(old => old.width === element.clientWidth && old.height === element.clientHeight ? old : { width: element.clientWidth, height: element.clientHeight });
+      setLaidOut(!!list?.clientHeight);
+    };
     read();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read);
     observer?.observe(element);
+    if (list) observer?.observe(list);
     return () => observer?.disconnect();
   }, []);
   const narrow = box.width > 0 && box.width < NARROW_WIDTH;
@@ -164,14 +170,15 @@ export function ModelChooser({ models: everything, folders, currentId, prefs: in
   const { startIndex, endIndex } = useWindowedRows({ containerRef: listBox, itemCount: hits.length, columns: 1, rowHeight, overscan: 3, offsetTop: ROWS_PAD });
   const visible = hits.slice(startIndex, endIndex);
   const images = useModelImages(visible.map(model => model.id));
-  // Only a new choice or a new list moves the view: a user who scrolls away from the choice stays there.
+  // A new window can render before the list has a height; the choice can only be brought into view once it has one.
+  // Otherwise only a new choice or a new list moves the view: a user who scrolls away from the choice stays there.
   useLayoutEffect(() => {
     const element = listBox.current;
     if (!element || !hits.length) return;
     const top = selectedIndex * rowHeight;
     if (top < element.scrollTop) element.scrollTop = top;
     else if (element.clientHeight && top + rowHeight + 2 * ROWS_PAD > element.scrollTop + element.clientHeight) element.scrollTop = top + rowHeight + 2 * ROWS_PAD - element.clientHeight;
-  }, [selectedIndex, hits, rowHeight]);
+  }, [selectedIndex, hits, rowHeight, laidOut]);
 
   const onListKey = (event: KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing) return;

@@ -72,7 +72,7 @@ pub(crate) const MODEL_PICKER_READS: &[&str] = &[
 /// window may call everything); it exists so that the test below makes every new command get a deliberate home.
 #[cfg(test)]
 pub(crate) const MAIN_ONLY_COMMANDS: &[&str] = &[
-    "frontend_ready", "open_settings_window", "open_model_picker_window", "discard_archive_imports", "start_import", "start_dropped_import",
+    "frontend_ready", "open_settings_window", "wait_for_settings_flush", "open_model_picker_window", "discard_archive_imports", "start_import", "start_dropped_import",
     "start_adopt_import", "start_archive_import", "cancel_import", "get_import_result", "get_import_state",
     "list_file_summaries", "scan_source_folders", "import_source_files", "reject_source_files", "list_companions",
     "pick_companion_files", "add_companion", "remove_companion", "restore_companion", "companion_open_info",

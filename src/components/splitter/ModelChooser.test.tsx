@@ -284,3 +284,18 @@ describe('small and wide windows', () => {
     expect(onPrefsChange).toHaveBeenLastCalledWith(expect.objectContaining({ treeWidth: 186 }));
   });
 });
+
+describe('a window that is still without a size', () => {
+  it('brings the chosen model into view once the size is there', () => {
+    let resize = () => {};
+    vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { const before = resize; resize = () => { before(); callback(); }; } observe() {} disconnect() {} });
+    size(0, 0);
+    show({ models: Array.from({ length: 200 }, (_, i) => model(`x${i}`, `Modell ${String(i).padStart(3, '0')}.stl`, 'a')), currentId: 'x150' });
+    const list = screen.getByRole('listbox');
+    expect(list.scrollTop).toBe(0);
+    size(1100, 700);
+    act(() => resize());
+    expect(list.scrollTop).toBeGreaterThan(100 * ROW_HEIGHT.compact);
+    vi.unstubAllGlobals();
+  });
+});

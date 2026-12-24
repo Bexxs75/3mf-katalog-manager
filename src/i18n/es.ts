@@ -3716,7 +3716,6 @@ export const es: Translations = {
   mcView: "Tipo de vista previa",
   mcPictureOf: "Imagen de vista previa de {name}",
   mcNoPictureTitle: "Sin imagen de vista previa",
-  mcNoPictureText: "La vista 3D muestra el modelo de todos modos.",
   mcNoPreviewTitle: "Sin vista previa",
   mcNoPreviewText: "En esta lista no hay ningún modelo que mostrar.",
   mcUnknown: "desconocido",
