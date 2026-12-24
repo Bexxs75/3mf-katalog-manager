@@ -20,13 +20,18 @@ pub fn parse_with_triangle_limit(
     parse_with_limits(text, usize::MAX, max_triangles)
 }
 
+/// The ceiling also applies without a caller limit (desktop import); a stricter one wins.
+fn triangle_limit(requested: Option<u64>) -> u64 {
+    const MAX_TRIANGLES: u64 = 60_000_000;
+    requested.unwrap_or(MAX_TRIANGLES).min(MAX_TRIANGLES)
+}
+
 pub(super) fn parse_with_limits(
     text: &str,
     max_vertices: usize,
     max_triangles: Option<u64>,
 ) -> Result<ObjGeometry, ObjError> {
-    const MAX_TRIANGLES: u64 = 60_000_000;
-    let max_triangles = max_triangles.unwrap_or(MAX_TRIANGLES).min(MAX_TRIANGLES);
+    let max_triangles = triangle_limit(max_triangles);
     let mut vertices: Vec<[f64; 3]> = Vec::new();
     let mut triangles: Vec<[u32; 3]> = Vec::new();
 
@@ -248,6 +253,13 @@ f 1 2 9
     #[test]
     fn rejects_a_file_with_no_vertices() {
         assert!(parse("# just a comment\n").is_err());
+    }
+
+    #[test]
+    fn triangle_limit_has_a_default_and_keeps_a_stricter_one() {
+        assert_eq!(triangle_limit(None), 60_000_000);
+        assert_eq!(triangle_limit(Some(u64::MAX)), 60_000_000);
+        assert_eq!(triangle_limit(Some(2)), 2);
     }
 
     #[test]
