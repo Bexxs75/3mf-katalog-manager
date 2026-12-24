@@ -4012,6 +4012,15 @@ fn restore_filters_untrusted_source_paths() {
             .unwrap();
     }
     db::printer_link::set_setting(&incoming, "source_check_on_start", "1").unwrap();
+    for source in [trusted, r"\\unknown\share\a.gcode"] {
+        incoming
+            .execute(
+                "INSERT INTO slicer_reports (reported_at, reported_path, file_name, file_size_bytes, summary_json)
+                 VALUES ('2026-01-01T00:00:00Z', ?1, 'a.gcode', 1, '{}')",
+                [source],
+            )
+            .unwrap();
+    }
     let settings = db::thingiverse::local_settings(&incoming).unwrap();
     drop(incoming);
     let policy = TrashPolicy {
@@ -4039,6 +4048,10 @@ fn restore_filters_untrusted_source_paths() {
             .unwrap();
         assert_eq!(paths, trusted);
     }
+    let reports: String = conn
+        .query_row("SELECT group_concat(reported_path) FROM slicer_reports", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(reports, trusted);
     assert_eq!(
         db::printer_link::get_setting(conn, "source_check_on_start")
             .unwrap()

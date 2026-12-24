@@ -1969,6 +1969,25 @@ fn prepare_with_boundary(
             delete.execute([id]).map_err(|e| e.to_string())?;
         }
     }
+    // An open slicer report can be imported from the inbox, which reads its path.
+    let unsafe_reports: Vec<i64> = {
+        let mut stmt = tx
+            .prepare("SELECT id, reported_path FROM slicer_reports WHERE state = 'open'")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        rows.into_iter()
+            .filter(|(_, path)| validate_imported_path_length(path, known_folders).is_err())
+            .map(|(id, _)| id)
+            .collect()
+    };
+    for id in unsafe_reports {
+        tx.execute("DELETE FROM slicer_reports WHERE id = ?1", [id])
+            .map_err(|e| e.to_string())?;
+    }
     sanitize_printer_connections(&tx)?;
     sanitize_imported_file_identity(&tx)?;
     // The base-dir preference is not portable, so settings restore leaves it untouched.
