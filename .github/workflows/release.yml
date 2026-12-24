@@ -34,17 +34,21 @@ jobs:
       # Passed through env instead of being pasted into the script, so the input
       # can never be interpreted as shell code.
       # A red or missing CI run on exactly this commit must stop the build: an
-      # earlier green run says nothing about the commit that is released.
-      - name: CI checks passed on this exact commit
+      # earlier green run says nothing about the commit that is released. Only a
+      # macOS job that has not run yet is tolerated (slow GitHub runners); the
+      # draft must not be published before the whole run is green.
+      - name: CI checks passed on this exact commit (macOS may still be pending)
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           # Selected by workflow file (not by display name) and decided by the newest run.
-          gh run list --repo "$GITHUB_REPOSITORY" --workflow ci-checks.yml --commit "$SHA" --limit 20 \
-            --json databaseId,status,conclusion,createdAt \
-            | python3 tools/release_assets.py check-ci-run "$SHA"
+          ids=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci-checks.yml --commit "$SHA" --limit 20 \
+            --json databaseId -q '.[].databaseId')
+          for id in $ids; do
+            gh run view "$id" --repo "$GITHUB_REPOSITORY" --json databaseId,status,conclusion,createdAt,jobs
+          done | jq -s . | python3 tools/release_assets.py check-ci-run "$SHA"
       # Passed through env instead of being pasted into the script, so the input
       # can never be interpreted as shell code.
       - name: Version matches every file set-version writes

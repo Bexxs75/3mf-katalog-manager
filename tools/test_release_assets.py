@@ -18,6 +18,36 @@ class CiGate(unittest.TestCase):
     def test_cancelled_fails(self):
         with self.assertRaises(SystemExit): self.gate([self.run_(1, "completed", "cancelled", "2026-11-22T10:00:00Z")])
 
+class CiGateMacPending(unittest.TestCase):
+    def job(self, name, status="completed", conclusion="success", steps=("success",)):
+        return {"name": name, "status": status, "conclusion": conclusion, "steps": [{"conclusion": c} for c in steps]}
+    def gate(self, mac, linux=None, status="completed", conclusion="failure", drop=None):
+        import io
+        jobs = [linux or self.job("ci-checks"), self.job("desktop-compile (windows-latest, x)"), mac]
+        jobs = [j for j in jobs if not (drop and j["name"].startswith(drop))]
+        run = {"databaseId": 1, "status": status, "conclusion": conclusion, "createdAt": "2026-12-23T10:00:00Z", "jobs": jobs}
+        ra.check_ci_run("0123456789abcdef", io.StringIO(json.dumps([run])))
+    def mac(self, *a, **k):
+        return self.job("desktop-compile (macos-latest, y)", *a, **k)
+    def refused(self, *a, **k):
+        with self.assertRaises(SystemExit): self.gate(*a, **k)
+    def test_mac_queued_or_running_passes(self):
+        self.gate(self.mac("queued", "", ()), status="in_progress", conclusion="")
+        self.gate(self.mac("in_progress", "", ("success", "")), status="in_progress", conclusion="")
+    def test_mac_runner_not_acquired_passes(self):
+        self.gate(self.mac("completed", "cancelled", ()))
+    def test_mac_failed_or_cancelled_while_running_refused(self):
+        self.refused(self.mac("completed", "failure", ("failure",)))
+        self.refused(self.mac("completed", "failure", ()))
+        self.refused(self.mac("completed", "cancelled", ("success", "cancelled")))
+        self.refused(self.mac("in_progress", "", ("failure", "")), status="in_progress", conclusion="")
+    def test_linux_red_or_running_refused(self):
+        self.refused(self.mac("queued", "", ()), linux=self.job("ci-checks", conclusion="failure"))
+        self.refused(self.mac("queued", "", ()), linux=self.job("ci-checks", "in_progress", ""))
+    def test_missing_job_refused(self):
+        for name in ("ci-checks", "desktop-compile (windows", "desktop-compile (macos"):
+            self.refused(self.mac("queued", "", ()), drop=name)
+
 class Names(unittest.TestCase):
     def test_asset_names(self):
         self.assertEqual(ra.asset_name("0.15.0", "Windows-x64", ".msi"), "3MF-Katalog-Manager-0.15.0-Windows-x64.msi")
