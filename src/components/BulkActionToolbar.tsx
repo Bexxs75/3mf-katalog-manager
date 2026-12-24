@@ -74,6 +74,9 @@ interface BulkActionToolbarProps {
   onRemoveTagMenuOpenChange: (value: boolean) => void;
   tagsInSelection: string[];
   onBulkRemoveTag: (tag: string) => void;
+  /** Selected models that carry at least one tag. */
+  taggedSelectedCount?: number;
+  onBulkRemoveAllTags?: () => Promise<unknown>;
   /** Ids of the selected models; together with `onDateRenamed` this enables the date rename entry. */
   selectedIds?: string[];
   onDateRenamed?: (outcome: DateRenameOutcome) => void;
@@ -156,6 +159,8 @@ export function BulkActionToolbar({
   onRemoveTagMenuOpenChange,
   tagsInSelection,
   onBulkRemoveTag,
+  taggedSelectedCount = 0,
+  onBulkRemoveAllTags,
   selectedIds,
   onDateRenamed,
   bundleActions,
@@ -177,6 +182,8 @@ export function BulkActionToolbar({
   const bulkDeleteTick = useBulkDeleteTick(selectedCount, confirmBulkDelete);
   // Removing from the catalog is final (tags, print log, collections are gone), so it gets the same safeguard.
   const removeTick = useBulkDeleteTick(selectedCount, confirmRemove);
+  const [confirmRemoveTags, setConfirmRemoveTags] = useState(false);
+  const removeTagsTick = useBulkDeleteTick(taggedSelectedCount, confirmRemoveTags);
   const [removePassword, setRemovePassword] = useState('');
   // In the web version one call removing this many entries or more needs the password.
   const removeNeedsPassword = import.meta.env.VITE_TARGET === 'web' && selectedCount >= REMOVAL_PASSWORD_FROM;
@@ -196,15 +203,15 @@ export function BulkActionToolbar({
   const collectionRef = moreRef;
   const addTagRef = moreRef;
   const removeTagFocusRef = moreRef;
-  const previousConfirmation = useRef<'remove' | 'delete' | null>(null);
+  const previousConfirmation = useRef<'remove' | 'removeTags' | 'delete' | null>(null);
   useEffect(() => {
-    const current = confirmRemove ? 'remove' : confirmBulkDelete ? 'delete' : null;
+    const current = confirmRemove ? 'remove' : confirmRemoveTags ? 'removeTags' : confirmBulkDelete ? 'delete' : null;
     if (current) cancelRef.current?.focus();
     else if (previousConfirmation.current) {
-      (previousConfirmation.current === 'remove' ? moreRef : deleteRef).current?.focus();
+      (previousConfirmation.current === 'delete' ? deleteRef : moreRef).current?.focus();
     }
     previousConfirmation.current = current;
-  }, [confirmRemove, confirmBulkDelete]);
+  }, [confirmRemove, confirmRemoveTags, confirmBulkDelete]);
 
   // The result of a read of the chosen files belongs to that selection.
   useEffect(() => {
@@ -219,6 +226,7 @@ export function BulkActionToolbar({
     setMoreOpen(false);
     setLicenseOpen(false); setCreatorOpen(false);
     setConfirmRemove(false);
+    setConfirmRemoveTags(false);
     if (confirmBulkDelete) onConfirmBulkDeleteChange(false);
     if (addToCollectionMenuOpen) onAddToCollectionMenuOpenChange(false);
     if (addTagMenuOpen) onAddTagMenuOpenChange(false);
@@ -230,7 +238,7 @@ export function BulkActionToolbar({
   const anyMenuOpen = moreOpen || licenseOpen || creatorOpen || addToCollectionMenuOpen || addTagMenuOpen || removeTagMenuOpen;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (shouldIgnoreCatalogShortcut(e, { allowInteractive: anyMenuOpen || confirmRemove || confirmBulkDelete, allowMenus: anyMenuOpen, preserveEscapeSelection: !anyMenuOpen && !confirmRemove && !confirmBulkDelete })) return;
+      if (shouldIgnoreCatalogShortcut(e, { allowInteractive: anyMenuOpen || confirmRemove || confirmRemoveTags || confirmBulkDelete, allowMenus: anyMenuOpen, preserveEscapeSelection: !anyMenuOpen && !confirmRemove && !confirmRemoveTags && !confirmBulkDelete })) return;
       if (e.key !== 'Escape') return;
       // The dialog handles its own Escape; it must not also clear the selection.
       if (dateRenameIds) return;
@@ -247,6 +255,10 @@ export function BulkActionToolbar({
         if (!busy) setConfirmRemove(false);
         return;
       }
+      if (confirmRemoveTags) {
+        if (!busy) setConfirmRemoveTags(false);
+        return;
+      }
       if (confirmBulkDelete) {
         onConfirmBulkDeleteChange(false);
         return;
@@ -256,11 +268,11 @@ export function BulkActionToolbar({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [anyMenuOpen, moreOpen, licenseOpen, creatorOpen, addToCollectionMenuOpen, addTagMenuOpen, removeTagFocusRef, selectedCount, confirmRemove, confirmBulkDelete, busy, dateRenameIds, onConfirmBulkDeleteChange, onClearSelection, onAddToCollectionMenuOpenChange, onAddTagMenuOpenChange, onRemoveTagMenuOpenChange]);
+  }, [anyMenuOpen, moreOpen, licenseOpen, creatorOpen, addToCollectionMenuOpen, addTagMenuOpen, removeTagFocusRef, selectedCount, confirmRemove, confirmRemoveTags, confirmBulkDelete, busy, dateRenameIds, onConfirmBulkDeleteChange, onClearSelection, onAddToCollectionMenuOpenChange, onAddTagMenuOpenChange, onRemoveTagMenuOpenChange]);
   // A confirmation replaces the bar's buttons, so a menu left open behind it
   // would be invisible: Escape would seem to do nothing, and the menu would
   // reappear after cancelling. Opening a confirmation therefore closes the menus.
-  const confirmationOpen = confirmRemove || confirmBulkDelete;
+  const confirmationOpen = confirmRemove || confirmRemoveTags || confirmBulkDelete;
   useEffect(() => {
     if (!confirmationOpen) return;
     setMoreOpen(false);
@@ -382,6 +394,14 @@ export function BulkActionToolbar({
           {t('noTagsInSelectionEmptyState')}
         </div>
       )}
+      {onBulkRemoveAllTags && taggedSelectedCount > 0 && (
+        <button
+          onClick={() => { setError(null); setConfirmRemoveTags(true); }}
+          className="w-full text-left mt-1 px-3 py-1.5 border-t border-[var(--line)] text-body font-semibold text-[var(--ink)] hover:bg-[var(--panel-2)] cursor-pointer whitespace-nowrap"
+        >
+          {t('bulkRemoveAllTags')}
+        </button>
+      )}
     </ViewportPopover>
   );
 
@@ -404,6 +424,21 @@ export function BulkActionToolbar({
             catch (e) { setError(toAppError(e)); }
             finally { setBusy(false); }
           }}>{t('removeEntry')}</button>
+        </div>
+      ) : confirmRemoveTags ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-small font-semibold text-[var(--ink)]" data-testid="bulk-remove-tags-question"><HighlightedCount sentence={formatCount(t('removeAllTagsQuestion'), taggedSelectedCount)} count={taggedSelectedCount} /></span>
+          <span className="text-small text-[var(--ink-2)]">{t('removeAllTagsHint')}</span>
+          <BulkDeleteTick count={taggedSelectedCount} ticked={removeTagsTick.ticked} onChange={removeTagsTick.setTicked} disabled={busy} label="removeAllTagsTickLabel" />
+          {error && <span role="alert" className="font-medium tabular-nums text-[length:var(--font-size-meta)] text-[var(--accent)]"><ErrorText error={error} /></span>}
+          <button ref={cancelRef} className="h-8 px-3 rounded-[3px] border border-[var(--line-strong)] bg-[var(--panel)] text-[var(--ink)] text-small font-semibold cursor-pointer hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50" disabled={busy} onClick={() => setConfirmRemoveTags(false)}>{t('cancel')}</button>
+          <button className="hover:bg-[var(--panel-2)] hover:text-[var(--ink)] h-8 px-3 rounded-[3px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-small font-semibold cursor-pointer disabled:opacity-50" disabled={busy || removeTagsTick.blocked} onClick={async () => {
+            if (!onBulkRemoveAllTags || !canEditMetadata() || busy || removeTagsTick.blocked) return;
+            setBusy(true); setError(null);
+            try { await onBulkRemoveAllTags(); setConfirmRemoveTags(false); }
+            catch (e) { setError(toAppError(e)); }
+            finally { setBusy(false); }
+          }}>{t('bulkRemoveAllTags')}</button>
         </div>
       ) : !isReadOnly() && confirmBulkDelete ? (
         <>

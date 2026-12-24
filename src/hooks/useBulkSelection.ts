@@ -197,6 +197,31 @@ export function useBulkSelection({
     [models, selectedForBulk, setModels, refreshTags, setRemoveTagMenuOpen],
   );
 
+  // Every tag, automatic ones included, from every selected model. Not undoable; the toolbar asks first.
+  const bulkRemoveAllTagsAction = useCallback(() => {
+    if (!canEditMetadata()) return Promise.resolve();
+    const pending = new Map(models.filter(m => selectedForBulk.has(m.id) && m.tags.length > 0).map(m => [m.id, [...m.tags]]));
+    if (isReadOnly()) return runWebBatch([...pending.keys()], async id => {
+      // A model refused as busy is tried again; what is already gone is not sent twice.
+      const tags = pending.get(id)!;
+      while (tags.length) { await filesApi.removeTag(id, tags[0]); tags.shift(); }
+    });
+    const removed = new Map<string, Set<string>>([...pending.keys()].map(id => [id, new Set()]));
+    const calls = [...pending].flatMap(([id, tags]) => tags.map(tag => filesApi.removeTag(id, tag).then(() => { removed.get(id)!.add(tag); })));
+    // Unlike one tag, many calls can fail halfway: the list shows what really went before the error is passed on.
+    return Promise.allSettled(calls).then((results) => {
+      setModels(prev => prev.map(m => (removed.has(m.id) ? { ...m, tags: m.tags.filter(tag => !removed.get(m.id)!.has(tag)) } : m)));
+      refreshTags();
+      const failed = results.find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
+    });
+  }, [models, selectedForBulk, setModels, refreshTags]);
+
+  const taggedSelectedCount = useMemo(
+    () => models.filter(m => selectedForBulk.has(m.id) && m.tags.length > 0).length,
+    [models, selectedForBulk],
+  );
+
   // All tags of the selection, for the "Remove tag" menu.
   const tagsInSelection = useMemo(() => {
     const set = new Set<string>();
@@ -247,5 +272,7 @@ export function useBulkSelection({
     bulkRemoveFromCollectionAction,
     bulkAddTagAction,
     bulkRemoveTagAction,
+    bulkRemoveAllTagsAction,
+    taggedSelectedCount,
   };
 }

@@ -144,6 +144,8 @@ interface CatalogWorkspaceProps {
   tagsInSelection: string[];
   tagsInAllSelection: string[];
   bulkRemoveTag: (tag: string) => void;
+  taggedSelectedCount: number;
+  bulkRemoveAllTags: () => Promise<unknown>;
   setDetailModelId: (id: string | null) => void;
   addTag: (id: string, tag: string) => void;
   removeTag: (id: string, tag: string) => void;
@@ -295,6 +297,8 @@ export function CatalogWorkspace({
   tagsInSelection,
   tagsInAllSelection,
   bulkRemoveTag,
+  taggedSelectedCount,
+  bulkRemoveAllTags,
   setDetailModelId,
   addTag,
   removeTag,
@@ -799,6 +803,8 @@ export function CatalogWorkspace({
             onRemoveTagMenuOpenChange={setRemoveTagMenuOpen}
             tagsInSelection={tagsInSelection}
             onBulkRemoveTag={bulkRemoveTag}
+            taggedSelectedCount={taggedSelectedCount}
+            onBulkRemoveAllTags={bulkRemoveAllTags}
             onDateRenamed={onDateRenamed}
             bundleActions={bundleActions}
           />

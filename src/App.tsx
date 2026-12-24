@@ -1059,6 +1059,8 @@ export default function App() {
               tagsInAllSelection={bulk.tagsInAllSelection}
               tagsInSelection={bulk.tagsInSelection}
               bulkRemoveTag={bulk.bulkRemoveTagAction}
+              taggedSelectedCount={bulk.taggedSelectedCount}
+              bulkRemoveAllTags={bulk.bulkRemoveAllTagsAction}
               setDetailModelId={setDetailModelId}
               addTag={store.addTag}
               removeTag={store.removeTag}
