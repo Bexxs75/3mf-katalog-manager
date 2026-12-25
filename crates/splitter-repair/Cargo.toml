@@ -20,6 +20,6 @@ unsafe_code = "forbid"
 [dev-dependencies]
 splitter-testkit = { path = "../splitter-testkit" }
 proptest = { version = "1", default-features = false, features = ["std"] }
-quick-xml = "0.37"
+quick-xml = "0.42"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
