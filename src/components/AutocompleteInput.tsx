@@ -164,7 +164,8 @@ export function AutocompleteInput({
                 e.preventDefault();
                 selectOption(option);
               }}
-              onMouseEnter={() => { keyboardMove.current = false; setHighlighted(i); }}
+              // Move, not enter: a list opening under a resting pointer must not replace the typed text on Enter.
+              onMouseMove={() => { keyboardMove.current = false; setHighlighted(i); }}
               className={`w-full min-w-0 break-words whitespace-normal px-2.5 py-1.5 text-body cursor-pointer ${
                 i === highlighted ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-[var(--ink)]'
               }`}

@@ -83,7 +83,7 @@ it('does not scroll the list when the pointer only hovers an option', () => {
   fireEvent.focus(screen.getByRole('combobox'));
   const option = screen.getAllByRole('option')[15];
   option.scrollIntoView = scrollIntoView;
-  fireEvent.mouseEnter(option);
+  fireEvent.mouseMove(option);
   expect(option).toHaveAttribute('aria-selected', 'true');
   expect(scrollIntoView).not.toHaveBeenCalled();
 });
@@ -161,4 +161,15 @@ describe('AutocompleteInput list pointer handling', () => {
     render(<AutocompleteInput value="" onChange={() => {}} options={['Regal 1']} />);
     expect(screen.queryByText('Regal 1')).not.toBeInTheDocument();
   });
+});
+
+it('submits the typed text when the list merely opens under a resting pointer', () => {
+  const onSubmit = vi.fn();
+  render(<AutocompleteInput value="box" onChange={() => {}} options={['sandbox']} onSubmit={onSubmit} aria-label="resting" />);
+  const input = screen.getByRole('combobox', { name: 'resting' });
+  fireEvent.focus(input);
+  // A list that appears under the pointer gets enter/over events, but no movement.
+  fireEvent.mouseOver(screen.getByRole('option', { name: 'sandbox' }));
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(onSubmit).toHaveBeenCalledWith('box');
 });
