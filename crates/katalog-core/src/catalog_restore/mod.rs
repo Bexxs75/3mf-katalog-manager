@@ -1416,6 +1416,18 @@ fn reject_executable_schema(conn: &Connection) -> Result<(), String> {
             ));
         }
         drop(schema_stmt);
+    // The app only declares ON DELETE CASCADE/SET NULL. Other actions write values while the
+    // restore cleans up, e.g. a default path over an already checked one.
+    let writes_on_cleanup = conn
+        .prepare(
+            "SELECT 1 FROM sqlite_schema m, pragma_foreign_key_list(m.name) f
+             WHERE m.type = 'table' AND (f.on_delete = 'SET DEFAULT' OR f.on_update <> 'NO ACTION')",
+        )
+        .and_then(|mut stmt| stmt.exists([]))
+        .map_err(|e| e.to_string())?;
+    if writes_on_cleanup {
+        return Err("Katalog-Datenbank enthaelt nicht erlaubte Schema-Objekte: foreign key".into());
+    }
     Ok(())
 }
 

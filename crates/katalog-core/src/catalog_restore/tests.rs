@@ -4127,3 +4127,17 @@ fn an_unknown_network_folder_is_named_as_the_reason() {
     let error = validate_catalog_db_bytes(&bytes, &[], &test_temp_dir(), &[]).unwrap_err();
     assert!(error == CmdError::coded(ErrorCode::BackupNetworkFolderUnknown), "{error:?}");
 }
+
+#[test]
+fn a_foreign_key_that_would_write_a_value_on_delete_is_rejected() {
+    // ON DELETE SET DEFAULT would let the cleanup rewrite an already checked path.
+    for action in ["ON DELETE SET DEFAULT", "ON UPDATE CASCADE"] {
+        let conn = crate::db::connect_in_memory().unwrap();
+        conn.execute_batch(&format!(
+            "ALTER TABLE slicer_reports ADD COLUMN x INTEGER REFERENCES files(id) {action}"
+        ))
+        .unwrap();
+        assert!(reject_executable_schema(&conn).is_err(), "{action}");
+    }
+    assert!(reject_executable_schema(&crate::db::connect_in_memory().unwrap()).is_ok());
+}
