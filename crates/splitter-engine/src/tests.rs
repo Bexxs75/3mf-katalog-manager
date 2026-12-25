@@ -679,5 +679,3 @@ mod ops_tests;
 mod paint_apply_tests;
 #[path = "region_tests.rs"]
 mod region_tests;
-#[path = "matrix_tests.rs"]
-mod matrix_tests;

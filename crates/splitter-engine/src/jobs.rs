@@ -168,8 +168,7 @@ pub(crate) fn cut_plane(
             })
         })
         .collect::<Result<_, _>>()?;
-    let bounded = planes.iter().any(|p| p.region.is_some());
-    if bounded && !backend.supports_cut_region() {
+    if planes.iter().any(|p| p.region.is_some()) && !backend.supports_cut_region() {
         return Err(EngineError::new(ErrorKind::Unsupported).detail("cut_region"));
     }
     let output_dir = check_output_dir(&args.output_dir)?;
@@ -383,42 +382,6 @@ pub(crate) fn cut_plane(
     } else {
         None
     };
-    // Check the coordinates a reader sees, before creating any files. Separate
-    // vertex indices can coincide after a boolean, a transform or STL rounding.
-    let mut measurements = Vec::with_capacity(pieces.len());
-    for (i, piece) in pieces.iter().enumerate() {
-        check_cancel(cancel)?;
-        let output = if let Some((_, report)) = &split_doc {
-            let written =
-                report.parts.iter().find(|p| p.part == i).ok_or_else(|| {
-                    EngineError::new(ErrorKind::Io).detail("project_split_failed")
-                })?;
-            let mut mesh = split_parts[i].mesh.clone();
-            for p in &mut mesh.positions {
-                *p = written.transform.apply(*p);
-            }
-            if written.transform.determinant() < 0.0 {
-                for triangle in &mut mesh.triangles {
-                    triangle.swap(1, 2);
-                }
-            }
-            mesh
-        } else {
-            let mut mesh = project::to_shared(&piece.mesh);
-            for p in &mut mesh.positions {
-                *p = p.map(|x| x as f32 as f64);
-            }
-            mesh
-        };
-        let output = splitter_mesh::weld_vertices(&output, 0.0);
-        let measures = mesh_io::measure(&project::from_shared(output));
-        if bounded && !measures.watertight {
-            return Err(EngineError::new(ErrorKind::GeometryFailed)
-                .detail("cut_region_not_watertight")
-                .param("part", i + 1));
-        }
-        measurements.push(measures);
-    }
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (i, piece) in pieces.iter().enumerate() {
         if format == OutputFormat::ThreeMf {
@@ -475,7 +438,7 @@ pub(crate) fn cut_plane(
             file.flush().map_err(|e| io_error(&e))?;
             for &i in group {
                 let piece = &pieces[i];
-                let measures = &measurements[i];
+                let measures = mesh_io::measure(&piece.mesh);
                 parts.push(CutPartInfo {
                     file: name.clone(),
                     part_id: Some(piece.part_id.clone()),

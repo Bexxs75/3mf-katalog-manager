@@ -183,7 +183,7 @@ fn accept(
                 },
             ));
         }
-        let flat = p.volume <= 0.0;
+        let flat = p.volume <= 1e-9 * (p.outer_area + p.cut_area).powf(1.5);
         if flat {
             warnings.push(if p.cut_ids.is_empty() {
                 "empty_shells_dropped"

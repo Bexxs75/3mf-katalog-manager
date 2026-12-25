@@ -249,14 +249,10 @@ pub mod kernel {
             if job.cancelled() {
                 return Err(GeometryError::Cancelled);
             }
-            let leaves = tree.leaf_ids();
-            // A missed object is normal in a multi-object job. The job reports
-            // NothingToCut if none of its objects were separated.
-            if leaves.len() > 1 || regions.iter().all(Option::is_none) {
-                for warning in &tree.warnings {
-                    eprintln!("kernel: {}", splitter_protocol::redact_paths(warning));
-                }
+            for warning in &tree.warnings {
+                eprintln!("kernel: {}", splitter_protocol::redact_paths(warning));
             }
+            let leaves = tree.leaf_ids();
             if leaves.len() < 2 && tree.skipped_sections == 0 {
                 return Err(GeometryError::NothingToCut);
             }

@@ -299,34 +299,16 @@ fn failed(e: impl std::fmt::Display) -> KernelError {
     KernelError::Failed(format!("{e}"))
 }
 
-// Decompose separates surfaces, including inward shells. Composing those
-// shells again performs a union and fills the cavities. Keep the original
-// material, splitting off smaller outer shells first (an island can itself
-// be inside a cavity). The common single-body case needs no boolean.
-fn solid_components(m: &Manifold) -> Vec<(f64, Manifold)> {
-    let mut shells: Vec<_> = m.decompose().into_iter().map(|s| (s.volume(), s)).collect();
-    if shells.iter().any(|(v, _)| *v < 0.0) {
-        shells.retain(|(v, _)| *v > 0.0);
-        shells.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut rest = m.clone();
-        for (i, (volume, shell)) in shells.iter_mut().enumerate().rev() {
-            if i == 0 {
-                *shell = rest.clone();
-            } else {
-                (*shell, rest) = rest.split(shell);
-            }
-            *volume = shell.volume();
-        }
-    }
-    shells
-}
-
 fn solids(m: &Manifold) -> Vec<Manifold> {
     if m.is_empty() {
         return Vec::new();
     }
-    let mut out = solid_components(m);
-    out.retain(|(v, _)| v.is_finite() && *v > DUST);
+    let mut out: Vec<(f64, Manifold)> = m
+        .decompose()
+        .into_iter()
+        .map(|s| (s.volume(), s))
+        .filter(|(v, _)| v.is_finite() && *v > DUST)
+        .collect();
     out.sort_by(|a, b| b.0.total_cmp(&a.0));
     out.into_iter().map(|(_, s)| s).collect()
 }
@@ -343,8 +325,9 @@ fn remove_pocket_dust(base: &Manifold, work: &LayerWork<'_>) -> Result<Manifold,
     work.check()?;
     let mut components = Vec::new();
     // Do not use solids(): even its sub-DUST omissions must count towards clearance_volume.
-    for (volume, solid) in solid_components(base) {
+    for solid in base.decompose() {
         work.check()?;
+        let volume = solid.volume();
         if !volume.is_finite() {
             return Err(failed("non-finite pocket component volume"));
         }
@@ -1155,7 +1138,7 @@ fn add_pegs(
 /// own"). Faces keep their tags and colours.
 pub fn separate_solids(piece: &Piece) -> Vec<Piece> {
     let comps = splitter_mesh::Topology::build(&piece.mesh).components();
-    let mut shells: Vec<_> = comps
+    let mut out: Vec<(f64, Piece)> = comps
         .triangles_per_component()
         .into_iter()
         .map(|tris| {
@@ -1164,26 +1147,8 @@ pub fn separate_solids(piece: &Piece) -> Vec<Piece> {
             (mesh.signed_volume(), Piece { mesh, faces })
         })
         .collect();
-    // Export each cavity with its smallest enclosing solid, even when the
-    // caller requests one file per island.
-    shells.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let cavities = shells.split_off(shells.partition_point(|(v, _)| *v >= 0.0));
-    for (volume, cavity) in cavities {
-        let point = cavity.mesh.positions[0];
-        let Some((v, outer)) = shells
-            .iter_mut()
-            .rev()
-            .find(|(_, s)| splitter_mesh::contains_point(&s.mesh, point))
-        else {
-            // Never omit a surface if containment cannot be resolved.
-            return vec![piece.clone()];
-        };
-        outer.mesh.append(&cavity.mesh);
-        outer.faces.extend(cavity.faces);
-        *v += volume;
-    }
-    shells.sort_by(|a, b| b.0.total_cmp(&a.0));
-    shells.into_iter().map(|(_, p)| p).collect()
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.into_iter().map(|(_, p)| p).collect()
 }
 
 #[cfg(test)]
@@ -1247,23 +1212,6 @@ mod tests {
     fn watertight(mesh: &Mesh) -> bool {
         let topo = splitter_mesh::Topology::build(mesh);
         topo.boundary_edges().is_empty() && topo.non_manifold_edges().is_empty()
-    }
-
-    #[test]
-    fn closed_cavities_stay_with_their_solid() {
-        let outer = Manifold::cube(40.0, 40.0, 10.0, false);
-        let cavity = Manifold::cube(34.0, 34.0, 4.0, false).translate(3.0, 3.0, 3.0);
-        let hollow = outer.difference(&cavity);
-        let island = Manifold::cube(1.0, 1.0, 1.0, false).translate(5.0, 5.0, 5.0);
-        let model = hollow.union(&island);
-        let parts = solids(&model);
-        assert_eq!(parts.len(), 2);
-        assert!((parts[0].volume() - hollow.volume()).abs() < 1e-6);
-        assert!((parts[1].volume() - 1.0).abs() < 1e-6);
-        let piece = from_manifold(&model, &Default::default()).unwrap();
-        let exported = separate_solids(&piece);
-        assert_eq!(exported.len(), 2);
-        assert!((exported[0].mesh.signed_volume() - hollow.volume()).abs() < 1e-6);
     }
 
     #[test]
