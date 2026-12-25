@@ -4,11 +4,11 @@ import { canonicalTag, otherTagNames, shortTagLabel, sortTagsForDisplay, tagLabe
 
 describe('tagLabel', () => {
   it('translates every auto tag into every language', () => {
-    expect(tagLabel('mehrteilig', 'en')).toBe('multipart');
-    expect(tagLabel('miniatur', 'es')).toBe('miniatura');
-    expect(tagLabel('grossformat', 'fr')).toBe('grand format');
-    expect(tagLabel('mehrfarbig', 'de')).toBe('mehrfarbig');
-    expect(tagLabel('mehrfarbig', 'fr')).toBe('multicolore');
+    expect(tagLabel('mehrteilig', 'en')).toBe('Multipart');
+    expect(tagLabel('miniatur', 'es')).toBe('Miniatura');
+    expect(tagLabel('grossformat', 'fr')).toBe('Grand format');
+    expect(tagLabel('mehrfarbig', 'de')).toBe('Mehrfarbig');
+    expect(tagLabel('mehrfarbig', 'fr')).toBe('Multicolore');
   });
 
   it('leaves other tags untouched', () => {
@@ -40,10 +40,11 @@ describe('dictionary entries for everyday terms', () => {
     ['lampe', 'lamp', 'lámpara', 'lampe'],
     ['klein', 'small', 'pequeño', 'petit'],
   ])('shows %s in every language and maps each name back to it', (key, en, es, fr) => {
-    expect(tagLabel(key, 'de')).toBe(key);
-    expect(tagLabel(key, 'en')).toBe(en);
-    expect(tagLabel(key, 'es')).toBe(es);
-    expect(tagLabel(key, 'fr')).toBe(fr);
+    const shown = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
+    expect(tagLabel(key, 'de')).toBe(shown(key));
+    expect(tagLabel(key, 'en')).toBe(shown(en));
+    expect(tagLabel(key, 'es')).toBe(shown(es));
+    expect(tagLabel(key, 'fr')).toBe(shown(fr));
     for (const name of [key, en, es, fr]) expect(canonicalTag(name)).toBe(key);
   });
 
@@ -137,11 +138,11 @@ describe('shortTagLabel', () => {
 
 describe('otherTagNames', () => {
   it('lists the names in the other languages without the displayed one', () => {
-    expect(otherTagNames('mehrfarbig', 'de')).toEqual(['multicolor', 'multicolore']);
-    expect(otherTagNames('mehrfarbig', 'en')).toEqual(['mehrfarbig', 'multicolore']);
+    expect(otherTagNames('mehrfarbig', 'de')).toEqual(['Multicolor', 'Multicolore']);
+    expect(otherTagNames('mehrfarbig', 'en')).toEqual(['Mehrfarbig', 'Multicolore']);
   });
   it('finds the entry from any language name and returns nothing for an ordinary tag', () => {
-    expect(otherTagNames('Multicolor', 'de')).toEqual(['multicolor', 'multicolore']);
+    expect(otherTagNames('Multicolor', 'de')).toEqual(['Multicolor', 'Multicolore']);
     expect(otherTagNames('kabelhalter', 'de')).toEqual([]);
     expect(otherTagNames('constructor', 'de')).toEqual([]);
   });
@@ -157,4 +158,14 @@ it('every dictionary entry has four names and no alias belongs to different entr
       owner.set(alias, key);
     }
   }
+});
+
+describe('capitalised display of automatic tags', () => {
+  it('shows an initial capital while the stored key stays lower case', () => {
+    expect(canonicalTag('Box')).toBe('box');
+    expect(tagLabel('box', 'de')).toBe('Box');
+    expect(tagLabel('werkzeug', 'de')).toBe('Werkzeug');
+    expect(tagLabel('wandhalterung', 'en')).toBe('Wall mount');
+    expect(tagLabel('eigener tag', 'de')).toBe('eigener tag');
+  });
 });

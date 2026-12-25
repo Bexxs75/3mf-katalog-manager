@@ -22,20 +22,20 @@ describe('BlockedAutoTagsSettings', () => {
     setup();
     const rows = await screen.findAllByRole('listitem');
     expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveTextContent('#miniatur');
+    expect(rows[0]).toHaveTextContent('#Miniatur');
     expect(rows[1]).toHaveTextContent('#kabelhalter');
     expect(rows[1]).not.toHaveTextContent('auch gesperrt');
-    expect(rows[2]).toHaveTextContent('#mehrfarbig');
-    expect(rows[2]).toHaveTextContent('auch gesperrt: multicolor');
-    expect(within(rows[0]).getByRole('button', { name: 'Sperre für #miniatur aufheben' })).toHaveTextContent(de.blockedAutoTagUnblock);
+    expect(rows[2]).toHaveTextContent('#Mehrfarbig');
+    expect(rows[2]).toHaveTextContent('auch gesperrt: Multicolor');
+    expect(within(rows[0]).getByRole('button', { name: 'Sperre für #Miniatur aufheben' })).toHaveTextContent(de.blockedAutoTagUnblock);
   });
 
   it('lifts a block, reloads the list and moves focus to the next row', async () => {
     vi.mocked(api.listBlockedAutoTags).mockResolvedValueOnce(['miniatur', 'kabelhalter']).mockResolvedValue(['kabelhalter']);
     setup();
-    fireEvent.click(await screen.findByRole('button', { name: 'Sperre für #miniatur aufheben' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sperre für #Miniatur aufheben' }));
     await waitFor(() => expect(api.unblockAutoTag).toHaveBeenCalledWith('miniatur'));
-    await waitFor(() => expect(screen.queryByText('#miniatur')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('#Miniatur')).toBeNull());
     expect(screen.getByRole('button', { name: 'Sperre für #kabelhalter aufheben' })).toHaveFocus();
   });
 
@@ -43,7 +43,7 @@ describe('BlockedAutoTagsSettings', () => {
     vi.mocked(api.listBlockedAutoTags).mockResolvedValueOnce(['miniatur']).mockResolvedValue([]);
     setup();
     expect(screen.getByText(de.blockedAutoTagsTitle)).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: 'Sperre für #miniatur aufheben' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sperre für #Miniatur aufheben' }));
     const empty = await screen.findByText(de.blockedAutoTagsEmpty);
     await waitFor(() => expect(empty).toHaveFocus());
     expect(screen.queryByRole('list')).toBeNull();
@@ -60,9 +60,9 @@ describe('BlockedAutoTagsSettings', () => {
     vi.mocked(api.listBlockedAutoTags).mockResolvedValue(['miniatur']);
     vi.mocked(api.unblockAutoTag).mockRejectedValue(new Error('Datenbank gesperrt'));
     setup();
-    fireEvent.click(await screen.findByRole('button', { name: 'Sperre für #miniatur aufheben' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sperre für #Miniatur aufheben' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(de.autoTagBlockError);
-    expect(screen.getByText('#miniatur')).toBeInTheDocument();
+    expect(screen.getByText('#Miniatur')).toBeInTheDocument();
   });
 
   it('says so when the list cannot be loaded instead of claiming nothing is blocked', async () => {
@@ -77,7 +77,7 @@ describe('BlockedAutoTagsSettings', () => {
     setup();
     expect(await screen.findByRole('alert')).toHaveClass('text-[var(--crit)]');
     fireEvent.click(screen.getByRole('button', { name: de.settingReload }));
-    expect(await screen.findByText('#miniatur')).toBeInTheDocument();
+    expect(await screen.findByText('#Miniatur')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });

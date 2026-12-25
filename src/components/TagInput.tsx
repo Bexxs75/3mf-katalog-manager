@@ -15,10 +15,11 @@ interface Props {
   inputStyle?: CSSProperties;
   stripHash?: boolean;
   onEscape?: () => void;
+  listInFlow?: boolean;
 }
 
 // Shared tag rules for the compact panel, comfortable panel and detail page.
-export function TagInput({ allTags, tags, onAddTag, inputClassName, inputStyle, onEscape, stripHash = false, value, onChange, autoFocus }: Props) {
+export function TagInput({ allTags, tags, onAddTag, inputClassName, inputStyle, onEscape, stripHash = false, value, onChange, autoFocus, listInFlow }: Props) {
   const canEdit = useCanEditMetadata();
   const [localDraft, setLocalDraft] = useState('');
   const draft = value ?? localDraft;
@@ -35,7 +36,8 @@ export function TagInput({ allTags, tags, onAddTag, inputClassName, inputStyle, 
   return <AutocompleteInput
     autoFocus={autoFocus}
     maxLength={100}
-    maxSuggestionsWhenEmpty={Infinity}
+    maxSuggestions={Infinity}
+    listInFlow={listInFlow}
     value={draft}
     onChange={setDraft}
     options={options}

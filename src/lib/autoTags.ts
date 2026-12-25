@@ -18,10 +18,13 @@ for (const [canonical, names] of Object.entries(TABLE)) {
   for (const name of Object.values(names)) ALIAS_TO_CANONICAL.set(aliasKey(name), canonical);
 }
 
+// Display only: the stored key stays lower case, but users expect their "Box" to read like it.
+const capitalised = (name: string) => name.charAt(0).toLocaleUpperCase() + name.slice(1);
+
 export function tagLabel(tag: string, language: Language): string {
   // hasOwnProperty instead of index access: "constructor" etc. would otherwise
   // return an inherited property (Object.hasOwn needs ES2022, target is ES2020).
-  return Object.prototype.hasOwnProperty.call(TABLE, tag) ? TABLE[tag][language] : tag;
+  return Object.prototype.hasOwnProperty.call(TABLE, tag) ? capitalised(TABLE[tag][language]) : tag;
 }
 
 const MAX_TAG_LABEL_CODEPOINTS = 29;
@@ -56,7 +59,7 @@ export function otherTagNames(tag: string, language: Language): string[] {
   for (const name of Object.values(TABLE[key])) {
     if (seen.has(aliasKey(name))) continue;
     seen.add(aliasKey(name));
-    names.push(name);
+    names.push(capitalised(name));
   }
   return names;
 }

@@ -84,14 +84,14 @@ describe.each(['compact', 'comfort'])('tag chips in the %s detail panel', (densi
     await waitFor(() => expect(api.blockAutoTag).toHaveBeenCalledWith('miniatur'));
     expect(onRemoveTag).toHaveBeenCalledWith('miniatur');
     const status = await screen.findByRole('status');
-    await waitFor(() => expect(status).toHaveTextContent('„#miniatur“ wird nicht mehr automatisch vergeben.'));
+    await waitFor(() => expect(status).toHaveTextContent('„#Miniatur“ wird nicht mehr automatisch vergeben.'));
     const undo = within(status).getByRole('button', { name: de.undoButton });
     expect(undo).toHaveFocus();
 
     fireEvent.click(undo);
     await waitFor(() => expect(api.unblockAutoTag).toHaveBeenCalledWith('miniatur'));
     expect(onAddTag).toHaveBeenCalledWith('miniatur');
-    await waitFor(() => expect(status).toHaveTextContent('Sperre für „#miniatur“ aufgehoben'));
+    await waitFor(() => expect(status).toHaveTextContent('Sperre für „#Miniatur“ aufgehoben'));
     expect(within(status).queryByRole('button')).toBeNull();
     expect(status).toHaveFocus();
   });

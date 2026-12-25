@@ -38,10 +38,14 @@ export function AutocompleteInput({
   const keyboardMove = useRef(false);
 
   const listId = useId();
+  const needle = value.trim().toLowerCase();
+  const shown = (option: string) => (formatOption?.(option) ?? option).toLowerCase();
+  // Entries that start with the typed text come first; the sort is stable, so each group keeps its order.
   const filtered = (
-    value.trim() === ''
+    needle === ''
       ? options
-      : options.filter((o) => o.toLowerCase().includes(value.trim().toLowerCase()))
+      : options.filter((o) => shown(o).includes(needle) || o.toLowerCase().includes(needle))
+        .sort((a, b) => Number(!shown(a).startsWith(needle)) - Number(!shown(b).startsWith(needle)))
   ).slice(0, value.trim() === '' ? maxSuggestionsWhenEmpty : maxSuggestions);
 
   // Native autofocus can scroll clipping ancestors before the surrounding

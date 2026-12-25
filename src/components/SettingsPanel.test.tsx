@@ -484,7 +484,7 @@ describe('SettingsPanel blocked automatic tags', () => {
     expect(screen.getByText('Gesperrte automatische Tags')).not.toBeVisible();
     section('autoTags');
     expect(screen.getByText('Gesperrte automatische Tags')).toBeVisible();
-    expect(await screen.findByRole('button', { name: 'Sperre für #miniatur aufheben' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sperre für #Miniatur aufheben' })).toBeInTheDocument();
   });
 });
 

@@ -609,7 +609,7 @@ describe('BulkActionToolbar focus handover from a group menu', () => {
     clickBulkMore('Tag entfernen');
     expect(view.props.onRemoveTagMenuOpenChange).toHaveBeenCalledWith(true);
     view.view.rerender(<LanguageProvider><BulkActionToolbar {...view.props} removeTagMenuOpen /></LanguageProvider>);
-    expect(screen.getByRole('button', { name: '#miniatur' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: '#Miniatur' })).toHaveFocus();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Ablegen' })).toHaveFocus();
   });
@@ -621,7 +621,7 @@ describe('BulkActionToolbar focus handover from a group menu', () => {
 
   it('returns focus to "Ablegen" after a tag was picked and the list closed', () => {
     const view = renderToolbar({ removeTagMenuOpen: true });
-    const tag = screen.getByRole('button', { name: '#miniatur' });
+    const tag = screen.getByRole('button', { name: '#Miniatur' });
     expect(tag).toHaveFocus();
     view.view.rerender(<LanguageProvider><BulkActionToolbar {...view.props} removeTagMenuOpen={false} /></LanguageProvider>);
     expect(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Ablegen' })).toHaveFocus();

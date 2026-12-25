@@ -51,7 +51,7 @@ describe('AutoTaggingSetting', () => {
     vi.mocked(api.getAutoTagging).mockResolvedValue(false);
     setup();
     expect(await screen.findByText(de.autoTaggingBlockedNote)).toBeInTheDocument();
-    const unblock = await screen.findByRole('button', { name: 'Sperre für #miniatur aufheben' });
+    const unblock = await screen.findByRole('button', { name: 'Sperre für #Miniatur aufheben' });
     expect(unblock).toBeEnabled();
     expect(unblock.closest('[class*="opacity-[0"]')).toBeNull();
   });

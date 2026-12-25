@@ -1218,6 +1218,8 @@ export default function App() {
               onTogglePrintStatus={() => runModelSelection(contextModels.filter(model => (model.printStatus === 'printed') === contextModels.every(model => model.printStatus === 'printed')), model => store.togglePrintStatus(model.id))}
               organize={{
                 tags: [...new Set(contextModels.flatMap(model => model.tags))].sort(),
+                allTags: store.tags.map(tag => tag.label),
+                sharedTags: contextModels.reduce<string[]>((shared, model) => shared.filter(tag => model.tags.includes(tag)), contextModels[0]?.tags ?? []),
                 collections: collections.collections,
                 onAddTag: tag => runModelSelection(contextFileIds, id => store.addTag(id, tag)),
                 onRemoveTag: tag => runModelSelection(contextFileIds, id => store.removeTag(id, tag)),

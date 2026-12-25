@@ -80,9 +80,9 @@ it('lists the block list through the web command and lifts a block', async () =>
   blocked = ['miniatur', 'kabelhalter'];
   setup();
   expect(await screen.findByText(de.blockedAutoTagsTitle)).toBeInTheDocument();
-  fireEvent.click(await screen.findByRole('button', { name: 'Sperre für #miniatur aufheben' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Sperre für #Miniatur aufheben' }));
   await waitFor(() => expect(calls.find(c => c.command === 'unblock_auto_tag')?.args).toEqual({ tag: 'miniatur' }));
-  await waitFor(() => expect(screen.queryByText('#miniatur')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('#Miniatur')).toBeNull());
   expect(screen.getByText('#kabelhalter')).toBeInTheDocument();
 });
 
@@ -91,7 +91,7 @@ it('keeps the unblock buttons disabled and sends nothing for a read-only session
   blocked = ['miniatur'];
   await getSession();
   setup();
-  const button = await screen.findByRole('button', { name: 'Sperre für #miniatur aufheben' });
+  const button = await screen.findByRole('button', { name: 'Sperre für #Miniatur aufheben' });
   expect(button).toBeDisabled();
   fireEvent.click(button);
   expect(calls.map(c => c.command)).not.toContain('unblock_auto_tag');

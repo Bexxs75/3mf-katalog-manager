@@ -370,3 +370,24 @@ describe('creator entry of the model menu', () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+describe('ContextMenu add tag', () => {
+  it('offers the existing tags and still accepts a new one', async () => {
+    const onAddTag = vi.fn();
+    const menu = () => render(<LanguageProvider><ContextMenu x={0} y={0} onClose={() => {}} onOpenInSlicer={() => {}} onDelete={() => {}} inQueue={false} onToggleQueue={() => {}}
+      printed={false} onTogglePrintStatus={() => {}} fileId="42" currentName="Wuerfel.stl" onRename={vi.fn()}
+      organize={{ tags: [], allTags: ['Halter', 'box'], sharedTags: [], collections: [], onAddTag, onRemoveTag: vi.fn(), onCollection: vi.fn(), onLicense: vi.fn(), onCreator: vi.fn() }} /></LanguageProvider>);
+    const open = () => { fireEvent.click(screen.getByText('Organisieren')); fireEvent.click(screen.getByRole('menuitem', { name: 'Tag hinzufügen' })); return screen.getByRole('combobox'); };
+    const first = menu();
+    fireEvent.focus(open());
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Box', 'Halter']);
+    await act(async () => { fireEvent.mouseDown(screen.getByRole('option', { name: 'Box' })); });
+    expect(onAddTag).toHaveBeenLastCalledWith('box');
+    first.unmount();
+    menu();
+    const input = open();
+    fireEvent.change(input, { target: { value: 'Neu' } });
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+    expect(onAddTag).toHaveBeenLastCalledWith('Neu');
+  });
+});

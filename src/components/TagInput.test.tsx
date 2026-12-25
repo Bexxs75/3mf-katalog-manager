@@ -72,14 +72,14 @@ describe('TagInput', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(onAddTag).not.toHaveBeenCalled();
   });
-  it('shows all available tags when empty, limits typed matches and excludes canonical aliases', () => {
+  it('shows all available tags when empty, lists all typed matches and excludes canonical aliases', () => {
     const available = Array.from({ length: 20 }, (_, i) => `Tag ${String(i).padStart(2, '0')}`);
     const { input, onAddTag } = setup(['Multipart', 'bereits', ...[...available].reverse()], ['mehrteilig', 'bereits']);
     fireEvent.focus(input);
     expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(available);
     expect(screen.queryByRole('option', { name: 'bereits' })).not.toBeInTheDocument();
     fireEvent.change(input, { target: { value: 't' } });
-    expect(screen.getAllByRole('option')).toHaveLength(8);
+    expect(screen.getAllByRole('option')).toHaveLength(20);
     expect(screen.queryByRole('option', { name: 'Multipart' })).not.toBeInTheDocument();
     fireEvent.change(input, { target: { value: 'Multipart' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -92,10 +92,23 @@ it('sorts by translated labels and submits the stored canonical label', () => {
   const { input, onAddTag } = setup(['mehrfarbig', 'miniatur', 'mehrteilig'], []);
   fireEvent.focus(input);
   expect(screen.getByRole('listbox', { name: 'Tag suggestions' })).toBeInTheDocument();
-  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['mini', 'multicolor', 'multipart']);
+  expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Mini', 'Multicolor', 'Multipart']);
   fireEvent.keyDown(input, { key: 'ArrowUp' });
   const selected = screen.getByRole('option', { selected: true });
   expect(input).toHaveAttribute('aria-activedescendant', selected.id);
   fireEvent.keyDown(input, { key: 'Enter' });
   expect(onAddTag).toHaveBeenCalledWith('mehrteilig');
+});
+
+describe('TagInput order while typing', () => {
+  it('puts tags that start with the typed letter first and finds them by their shown name', () => {
+    const { input } = setup(['Abbau', 'Zubehör', 'box', 'Bolzen'], []);
+    fireEvent.change(input, { target: { value: 'b' } });
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Bolzen', 'Box', 'Abbau', 'Zubehör']);
+  });
+  it('lists every match, not only the first eight', () => {
+    const { input } = setup(Array.from({ length: 12 }, (_, i) => `Teil ${i}`), []);
+    fireEvent.change(input, { target: { value: 'teil' } });
+    expect(screen.getAllByRole('option')).toHaveLength(12);
+  });
 });

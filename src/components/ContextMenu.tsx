@@ -19,6 +19,8 @@ import { useFormatError } from '../diagnostics/useFormatError';
 import { isSlicedOutput } from '../lib/fileKind';
 import { useAiAccess } from '../hooks/AiAccessContext';
 import { ReportProblemLink } from '../diagnostics/ReportProblemLink';
+import { TagInput } from './TagInput';
+import { canonicalTag, tagLabel } from '../lib/autoTags';
 
 /** Bundle entries of the file menu; an action that does not apply to the selection is left out. */
 export interface BundleMenuActions {
@@ -40,7 +42,12 @@ interface Props {
   favorite?: boolean | 'mixed';
   onToggleFavorite?: () => void;
   organize?: {
+    /** Tags on any of the models (for removing). */
     tags: string[];
+    /** Tags of the whole catalog, offered when adding. */
+    allTags?: string[];
+    /** Tags every model already has; not offered again. */
+    sharedTags?: string[];
     collections: { id: string; name: string }[];
     onAddTag: (tag: string) => unknown;
     onRemoveTag: (tag: string) => unknown;
@@ -348,11 +355,13 @@ function ModelContextMenu({
       ) : view !== 'menu' ? (
         <div className="px-3 py-2 max-w-[320px]">
           <button className={MENU_BUTTON} disabled={renaming} onClick={() => setView('menu')}>{t('cancel')}</button>
-          {view === 'addTag' && <form onSubmit={event => { event.preventDefault(); if (tag.trim() && organize) void run(() => organize.onAddTag(tag.trim())); }}>
-            <label>{t('bulkAddTagLabel')}<input autoFocus spellCheck={false} autoCorrect="off" autoCapitalize="off" maxLength={100} value={tag} onChange={event => setTag(event.target.value)} className="w-full border border-[var(--line)] bg-[var(--panel)]" /></label>
+          {view === 'addTag' && organize && <form onSubmit={event => { event.preventDefault(); if (tag.trim()) void run(() => organize.onAddTag(canonicalTag(tag.trim()))); }}>
+            <div>{t('bulkAddTagLabel')}</div>
+            <TagInput allTags={organize.allTags ?? []} tags={organize.sharedTags ?? []} value={tag} onChange={setTag} listInFlow
+              onAddTag={added => void run(() => organize.onAddTag(added))} inputClassName="w-full border border-[var(--line)] bg-[var(--panel)]" />
             <button className={MENU_BUTTON} disabled={!tag.trim() || renaming}>{t('confirmSlicerName')}</button>
           </form>}
-          {view === 'removeTag' && organize?.tags.map(tag => <button className={MENU_BUTTON} key={tag} disabled={renaming} onClick={() => void run(() => organize.onRemoveTag(tag))}>{tag}</button>)}
+          {view === 'removeTag' && organize?.tags.map(tag => <button className={MENU_BUTTON} key={tag} disabled={renaming} onClick={() => void run(() => organize.onRemoveTag(tag))}>{tagLabel(tag, language)}</button>)}
           {view === 'collection' && organize?.collections.map(collection => <button className={MENU_BUTTON} key={collection.id} disabled={renaming} onClick={() => void run(() => organize.onCollection(collection.id))}>{collection.name}</button>)}
           {view === 'license' && organize && <LicenseEditor value={null} bulk onSave={async license => { await organize.onLicense(license); onClose(); }} />}
           {view === 'creator' && organize && <CreatorEditor value={null} bulk onSave={async creator => { await organize.onCreator(creator); onClose(); }} />}

@@ -16,7 +16,7 @@ describe('13 Tags für Mehrfachauswahl', () => {
     await click(single);
     await typeKeys('werkzeug');
     await browser.keys(['Enter']);
-    await browser.waitUntil(async () => (await tags('Kegel.stl'))?.includes('#werkzeug') === true);
+    await browser.waitUntil(async () => (await tags('Kegel.stl'))?.includes('#Werkzeug') === true);
     await closeDetails();
     await selectCards(names);
     await moreAction('Tag hinzufügen', 'Ablegen');
@@ -24,12 +24,12 @@ describe('13 Tags für Mehrfachauswahl', () => {
     await typeKeys('werk');
     const list = $('[data-navigation-menu] [role="listbox"][aria-label="Tag-Vorschläge"]');
     await list.waitForDisplayed();
-    expect(await list.$('[role="option"]').getText()).toBe('werkzeug');
+    expect(await list.$('[role="option"]').getText()).toBe('Werkzeug');
     await browser.keys(['ArrowDown']);
     expect(await list.$('[role="option"]').getAttribute('aria-selected')).toBe('true');
     await browser.keys(['Enter']);
     await input().waitForExist({ reverse: true });
-    for (const name of names) await browser.waitUntil(async () => (await tags(name))?.includes('#werkzeug') === true);
+    for (const name of names) await browser.waitUntil(async () => (await tags(name))?.includes('#Werkzeug') === true);
 
     const before = await Promise.all(names.map(tags));
     await moreAction('Tag hinzufügen', 'Ablegen');
@@ -41,7 +41,7 @@ describe('13 Tags für Mehrfachauswahl', () => {
     await button('Auswahl aufheben');
     for (const name of names) {
       await click(await cardByName(name));
-      expect(await detailPanel().getText()).toContain('werkzeug');
+      expect(await detailPanel().getText()).toContain('Werkzeug');
       expect(await detailPanel().getText()).not.toContain('verworfen');
       await closeDetails();
     }
