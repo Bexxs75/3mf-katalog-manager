@@ -40,8 +40,8 @@ export function startDroppedImport(paths: string[], targetFolderId?: string) {
   return invoke<StartedImport>('start_dropped_import', { paths, targetFolderId });
 }
 /** Imports the file of an open slicer report and links it; `false` if nothing was imported. */
-export function importSlicerReport(id: string, modelFileId: string, folderId?: string) {
-  return invoke<boolean>('import_slicer_report', { id, modelFileId, folderId });
+export function importSlicerReport(id: string, reportedPath: string, modelFileId: string, folderId?: string) {
+  return invoke<boolean>('import_slicer_report', { id, reportedPath, modelFileId, folderId });
 }
 export function startAdoptImport(path: string) {
   return invoke<StartedImport>('start_adopt_import', { path });

@@ -2890,7 +2890,7 @@ export const en: Translations = {
   srHandledLinked: "assigned: {model}",
   srHandledDismissed: "dismissed",
   srReportedAt: "reported {time}",
-  srImportFailed: "The file could not be added to the catalog. Nothing was changed.",
+  srImportFailed: "Adding the file to the catalog did not fully succeed. The report stays open.",
   errSlicerReportNotFound: "This report no longer exists or was already handled.",
   errSlicerReportModelInvalid: "The chosen model is not in the catalog (any more). G-code and resin entries are not models.",
   errSlicerReportActionInvalid: "This action is not possible here.",

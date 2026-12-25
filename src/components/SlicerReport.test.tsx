@@ -144,7 +144,7 @@ describe('settings', () => {
   });
 });
 
-function Harness({ onImport = vi.fn().mockResolvedValue(true) }: { onImport?: (reportId: string, modelId: string) => Promise<boolean> }) {
+function Harness({ onImport = vi.fn().mockResolvedValue(true) }: { onImport?: (reportId: string, reportedPath: string, modelId: string) => Promise<boolean> }) {
   const { openInbox, inboxOpen } = useSlicerReports();
   return <>
     <button onClick={openInbox}>open</button>
@@ -212,8 +212,8 @@ describe('notice and inbox', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'open' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: /Auch in den Katalog aufnehmen/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Zuordnen' }));
-    await waitFor(() => expect(onImport).toHaveBeenCalledWith('1', '7'));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Die Datei konnte nicht in den Katalog aufgenommen werden. Nichts wurde geändert.');
+    await waitFor(() => expect(onImport).toHaveBeenCalledWith('1', '/home/u/out/Box_PETG_0.2_1h10m.gcode', '7'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Das Aufnehmen in den Katalog ist nicht vollständig gelungen. Die Meldung bleibt offen.');
     expect(calls('resolve_slicer_report')).toHaveLength(0);
   });
 

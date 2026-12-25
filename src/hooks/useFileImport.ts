@@ -194,8 +194,8 @@ export function useFileImport(args: UseFileImportArgs) {
     // A file the system opened: the same job as a dropped file, vouched for by the backend through its id.
     importExternal: (sourceId: string) => track(addExternalToCatalog(sourceId, args.activeFolderId === 'all' ? args.rootFolderId : args.activeFolderId), {source: 'dropped', targetName: args.catalogBaseDir ? args.targetName ?? args.catalogBaseDir : undefined}),
     // A file named by a slicer report (it moves the file). The job events refresh the lists and show progress.
-    importReport: (reportId: string, modelId: string) =>
-      api.importSlicerReport(reportId, modelId, args.activeFolderId === 'all' ? args.rootFolderId : args.activeFolderId),
+    importReport: (reportId: string, reportedPath: string, modelId: string) =>
+      api.importSlicerReport(reportId, reportedPath, modelId, args.activeFolderId === 'all' ? args.rootFolderId : args.activeFolderId),
     importFolder: () => track(api.startImport('folder'), {source: 'folder'}),
     // Start errors reach the caller (the source folder dialog shows them); progress problems go to `error`.
     importSourceFiles: async (paths: string[]) => {

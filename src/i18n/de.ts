@@ -2890,7 +2890,7 @@ export const de: Translations = {
   srHandledLinked: "zugeordnet: {model}",
   srHandledDismissed: "verworfen",
   srReportedAt: "gemeldet {time}",
-  srImportFailed: "Die Datei konnte nicht in den Katalog aufgenommen werden. Nichts wurde geändert.",
+  srImportFailed: "Das Aufnehmen in den Katalog ist nicht vollständig gelungen. Die Meldung bleibt offen.",
   errSlicerReportNotFound: "Diese Meldung gibt es nicht mehr oder sie wurde schon bearbeitet.",
   errSlicerReportModelInvalid: "Das gewählte Modell gibt es im Katalog nicht (mehr). G-Code- und Resin-Einträge sind keine Modelle.",
   errSlicerReportActionInvalid: "Diese Aktion ist hier nicht möglich.",

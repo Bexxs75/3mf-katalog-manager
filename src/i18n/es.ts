@@ -2890,7 +2890,7 @@ export const es: Translations = {
   srHandledLinked: "asignado: {model}",
   srHandledDismissed: "descartado",
   srReportedAt: "notificado {time}",
-  srImportFailed: "No se pudo añadir el archivo al catálogo. No se ha cambiado nada.",
+  srImportFailed: "No se pudo completar la incorporación al catálogo. El aviso sigue abierto.",
   errSlicerReportNotFound: "Esta notificación ya no existe o ya se gestionó.",
   errSlicerReportModelInvalid: "El modelo elegido no está (ya) en el catálogo. Las entradas de G-code y resina no son modelos.",
   errSlicerReportActionInvalid: "Esta acción no es posible aquí.",

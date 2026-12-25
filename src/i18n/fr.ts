@@ -2890,7 +2890,7 @@ export const fr: Translations = {
   srHandledLinked: "associé : {model}",
   srHandledDismissed: "ignoré",
   srReportedAt: "signalé {time}",
-  srImportFailed: "Le fichier n'a pas pu être ajouté au catalogue. Rien n'a été modifié.",
+  srImportFailed: "L’ajout au catalogue n’a pas entièrement réussi. Le signalement reste ouvert.",
   errSlicerReportNotFound: "Ce signalement n'existe plus ou a déjà été traité.",
   errSlicerReportModelInvalid: "Le modèle choisi n'est pas (ou plus) dans le catalogue. Les entrées G-code et résine ne sont pas des modèles.",
   errSlicerReportActionInvalid: "Cette action n'est pas possible ici.",

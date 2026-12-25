@@ -288,6 +288,7 @@ pub fn resolve_slicer_report(
 pub async fn import_slicer_report(
     app: tauri::AppHandle,
     id: String,
+    reported_path: String,
     model_file_id: String,
     folder_id: Option<String>,
 ) -> CmdResult<bool> {
@@ -298,7 +299,7 @@ pub async fn import_slicer_report(
             let share = state.import_jobs.gate.import();
             let (path, report, model) = {
                 let conn = lock_db(&state)?;
-                let (path, report, model) = check_report_import(&conn, &id, &model_file_id)?;
+                let (path, report, model) = check_report_import(&conn, &id, &reported_path, &model_file_id)?;
                 state.import_jobs.observe_drop(std::slice::from_ref(&path));
                 (path, report, model)
             };
@@ -320,10 +321,12 @@ pub async fn import_slicer_report(
 
 /// Everything that must hold before the file is moved: an open report, its file, a linkable model.
 /// The path comes from the stored report, never from the interface. A restore removes open reports
-/// with unknown network paths.
+/// with unknown network paths. `shown` is the path the inbox displayed: after a restore the same id
+/// may name another report.
 fn check_report_import(
     conn: &Connection,
     id: &str,
+    shown: &str,
     model_file_id: &str,
 ) -> CmdResult<(PathBuf, i64, i64)> {
     use katalog_core::db::error::DbError;
@@ -333,7 +336,7 @@ fn check_report_import(
         Some(id) => db::slicer_reports::get(conn, id)?,
         None => None,
     }
-    .filter(|r| r.state == "open")
+    .filter(|r| r.state == "open" && r.reported_path == shown)
     .ok_or_else(|| DbError::coded(ErrorCode::SlicerReportNotFound))?;
     let model = match model_file_id.parse().ok() {
         Some(model) if db::slicer_reports::is_linkable_model(conn, model)? => model,
@@ -452,17 +455,21 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         let conn = conn();
         let model = add_model(&conn).to_string();
-        let id = add_report(&conn, file.to_str().unwrap()).to_string();
+        let shown = file.to_str().unwrap();
+        let id = add_report(&conn, shown).to_string();
 
-        assert_eq!(check_report_import(&conn, &id, &model).unwrap().0, file);
-        assert!(check_report_import(&conn, &id, "999999").is_err());
+        assert_eq!(check_report_import(&conn, &id, shown, &model).unwrap().0, file);
+        assert!(check_report_import(&conn, &id, "/other.3mf", &model).is_err());
+        assert!(check_report_import(&conn, &id, shown, "999999").is_err());
         for bad in ["999", "x"] {
-            assert!(check_report_import(&conn, bad, &model).is_err());
+            assert!(check_report_import(&conn, bad, shown, &model).is_err());
         }
         db::slicer_reports::dismiss(&conn, id.parse().unwrap(), "2026-11-05T11:00:00Z").unwrap();
-        assert!(check_report_import(&conn, &id, &model).is_err());
-        let gone = add_report(&conn, dir.join("gone.3mf").to_str().unwrap()).to_string();
-        assert!(check_report_import(&conn, &gone, &model).is_err());
+        assert!(check_report_import(&conn, &id, shown, &model).is_err());
+        let missing = dir.join("gone.3mf");
+        let missing = missing.to_str().unwrap();
+        let gone = add_report(&conn, missing).to_string();
+        assert!(check_report_import(&conn, &gone, missing, &model).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

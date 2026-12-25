@@ -12,7 +12,7 @@ interface Props {
   /** Catalog entries; G-code and resin entries are left out of the choice. */
   models: Array<ModelOption & { fileType?: string }>;
   /** Moves a reported file into the catalog and links it; `false` or a rejection: the report stays open. */
-  onImportReport: (reportId: string, modelId: string) => Promise<boolean>;
+  onImportReport: (reportId: string, reportedPath: string, modelId: string) => Promise<boolean>;
 }
 
 /**
@@ -57,7 +57,7 @@ export function SlicerReportInbox({ models, onImportReport }: Props) {
     try {
       // With the tick the backend imports and links in one step; without it only the link is stored.
       if (!withImport) await resolve(r.id, 'link', model.id);
-      else if (!await onImportReport(r.id, model.id)) {
+      else if (!await onImportReport(r.id, r.reportedPath, model.id)) {
         setError({ text: t('srImportFailed') });
         setBusy(false);
         return;
