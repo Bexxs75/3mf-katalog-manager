@@ -322,7 +322,10 @@ fn manifold_connectors_on_i2a_cut_partial_and_body_volume_balance() {
             assert!((part["volumeMm3"].as_f64().unwrap() - volume).abs() < 1e-4);
             let source = load(&dir.0.join("connected").join(part["file"].as_str().unwrap()));
             assert_eq!(source.objects.len(), 1);
-            splitter_testkit::assert_watertight(&source.mesh(&source.objects[0]).unwrap());
+            let id = (!part["dowel"].as_bool().unwrap())
+                .then(|| part["objectId"].as_u64().unwrap() as u32);
+            let selected = source.selected(id).unwrap();
+            splitter_testkit::assert_watertight(&source.mesh(&selected[0]).unwrap());
             assert!(splitter_3mf::origin::origin_parts(&source.doc).unwrap()[0]
                 .record
                 .is_some());
@@ -1050,10 +1053,29 @@ fn disjoint_rectangles_cut_two_pins_at_the_same_height() {
     }
 }
 
+#[test]
+fn rejects_duplicate_untouched_connector_objects_before_export() {
+    let dir = TestDir::new("duplicate-untouched");
+    let mut args = connector_args(&dir);
+    let path = dir.0.join("input.3mf");
+    let id = load(&path).objects[0].object_id;
+    let parts = args["parts"].as_array_mut().unwrap();
+    parts.push(json!({"input":path, "partId":"extra", "caps":[]}));
+    parts.push(json!({"input":path, "objectId":id, "partId":"alias", "caps":[]}));
+    let error = call("add_connectors", args).unwrap_err();
+    assert!(format!("{error:?}").contains("duplicate_connector_object"));
+    assert_eq!(std::fs::read_dir(dir.0.join("connected")).unwrap().count(), 0);
+}
+
 #[cfg(feature = "manifold")]
 #[test]
 fn connectors_on_one_cube_do_not_duplicate_the_other_cubes_halves() {
-    for peg in ["partial", "body"] {
+    for (peg, subset) in [
+        ("partial", true),
+        ("body", true),
+        ("partial", false),
+        ("body", false),
+    ] {
         let dir = TestDir::new(&format!("two-cubes-{peg}"));
         let left = models::cube(40.0);
         let mut right = left.clone();
@@ -1070,7 +1092,7 @@ fn connectors_on_one_cube_do_not_duplicate_the_other_cubes_halves() {
         let cut: splitter_protocol::CutPlaneResult = serde_json::from_value(result).unwrap();
         assert_eq!(cut.parts.len(), 4);
         assert_eq!(cut.parts[0].file, cut.parts[1].file);
-        let inputs: Vec<_> = cut
+        let mut inputs: Vec<_> = cut
             .parts
             .iter()
             .map(|p| {
@@ -1080,6 +1102,9 @@ fn connectors_on_one_cube_do_not_duplicate_the_other_cubes_halves() {
                 })
             })
             .collect();
+        if subset {
+            inputs = vec![inputs[0].clone(), inputs[2].clone()];
+        }
         let cap = &cut.parts[0].caps[0];
         let out = dir.0.join("connected");
         std::fs::create_dir(&out).unwrap();
@@ -1094,11 +1119,24 @@ fn connectors_on_one_cube_do_not_duplicate_the_other_cubes_halves() {
         let parts = result["parts"].as_array().unwrap();
         assert_eq!(parts.len(), if peg == "body" { 5 } else { 4 });
         let upper = if peg == "body" { 31936.0 } else { 32064.0 };
-        for (part, volume) in parts.iter().zip([upper, 32000.0, 31936.0, 32000.0, 128.0]) {
+        let mut volumes = [upper, 32000.0, 31936.0, 32000.0, 128.0];
+        if subset {
+            volumes.swap(1, 2);
+        }
+        let mut untouched = [1, 3].into_iter();
+        for (part, volume) in parts.iter().zip(volumes) {
             let saved = load(&out.join(part["file"].as_str().unwrap()));
             assert_eq!(saved.objects.len(), 1);
-            let mesh = saved.mesh(&saved.objects[0]).unwrap();
+            let id = (!part["dowel"].as_bool().unwrap())
+                .then(|| part["objectId"].as_u64().unwrap() as u32);
+            let mesh = saved.mesh(&saved.selected(id).unwrap()[0]).unwrap();
             splitter_testkit::assert_volume_close(&mesh, volume, 1e-6);
+            if volume == 32000.0 {
+                let original = &cut.parts[untouched.next().unwrap()];
+                let source = load(&dir.0.join("out").join(&original.file));
+                let object = source.selected(original.object_id).unwrap().remove(0);
+                assert_eq!(mesh.bounding_box(), source.mesh(&object).unwrap().bounding_box());
+            }
         }
     }
 }

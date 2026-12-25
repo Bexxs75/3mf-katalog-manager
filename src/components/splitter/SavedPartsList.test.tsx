@@ -92,6 +92,20 @@ it('offers the same action in the context menu: for the chosen parts, or for jus
   expect(onOpen).toHaveBeenLastCalledWith(['104']);
 });
 
+it('closes the menu and accepts a new Ctrl+click in the listbox', () => {
+  const { option, chosen } = setup();
+  fireEvent.contextMenu(option(2), { ctrlKey: true });
+  fireEvent.mouseDown(option(3), { ctrlKey: true });
+  fireEvent.click(option(3), { ctrlKey: true });
+  expect(chosen()).toEqual([2, 3]);
+  expect(screen.queryByRole('menu')).toBeNull();
+
+  fireEvent.contextMenu(option(2), { ctrlKey: true });
+  fireEvent.mouseDown(option(2), { ctrlKey: true });
+  fireEvent.click(option(2), { ctrlKey: true });
+  expect(chosen()).toEqual([3]);
+});
+
 it('keeps the context selection when WebKit follows contextmenu with a Ctrl+click', () => {
   const { onOpen, option, chosen } = setup();
   fireEvent.contextMenu(option(2), { ctrlKey: true });

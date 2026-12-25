@@ -278,7 +278,7 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
             let spec = spec_printer;
             // Parts and dowels on one plate never overlap: their boxes keep the minimum gap.
             let mut boxes: Vec<(usize, [f64; 3], [f64; 3])> = Vec::new();
-            for part in &result.parts {
+            for (index, part) in result.parts.iter().enumerate() {
                 assert!(part.watertight);
                 let placement = part.placement.expect("every file lies on the bed");
                 let file = dir.0.join("connected").join(&part.file);
@@ -311,11 +311,8 @@ fn connectors_after_fit_keep_the_volume_and_lay_every_part_on_the_bed() {
                 assert!(part.dowel || reach > 20.0, "{name} {}: {reach}", part.file);
                 // The file's transform is the placement the answer names, from model coordinates.
                 if !part.dowel {
-                    let source = fitted
-                        .files
-                        .iter()
-                        .find(|f| f.part.object_id == part.object_id)
-                        .unwrap();
+                    assert_eq!(part.object_id, Some(object.object_id));
+                    let source = &fitted.files[index];
                     let before = Document::read(
                         &std::fs::read(dir.0.join("out").join(&source.part.file)).unwrap(),
                     )

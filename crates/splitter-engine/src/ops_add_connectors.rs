@@ -401,19 +401,41 @@ struct Face {
     rb: c::Region2,
 }
 
+struct Loaded {
+    parts: BTreeMap<usize, Part>,
+    // At the first request index for each file, all objects explicitly requested from it.
+    requested: BTreeMap<usize, BTreeSet<u32>>,
+}
+
 /// Every part a selected pair touches, read from its file, by its index in the request.
 fn load_parts(
     args: &wire::AddConnectorsArgs,
     owners: &[Owner<'_>],
     max: u64,
     cancel: &AtomicBool,
-) -> Result<BTreeMap<usize, Part>, EngineError> {
+) -> Result<Loaded, EngineError> {
     if !args.parts.iter().all(|p| {
         std::path::Path::new(&p.input)
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("3mf"))
     }) {
         return Err(project::unsupported("connector_requires_3mf"));
+    }
+    let mut first = BTreeMap::new();
+    let mut requested = BTreeMap::<usize, BTreeSet<u32>>::new();
+    for (k, part) in args.parts.iter().enumerate() {
+        let path = std::fs::canonicalize(&part.input).map_err(|e| jobs::io_error(&e))?;
+        let index = *first.entry(path).or_insert(k);
+        let ids = requested.entry(index).or_default();
+        // An omitted ID is valid only for a single-object file, so it overlaps any other entry.
+        if index != k && (part.object_id.is_none() || ids.is_empty()) {
+            return Err(ops_mesh::bad("duplicate_connector_object"));
+        }
+        if let Some(id) = part.object_id {
+            if !ids.insert(id) {
+                return Err(ops_mesh::bad("duplicate_connector_object"));
+            }
+        }
     }
     let mut parts = BTreeMap::new();
     for o in owners {
@@ -427,7 +449,7 @@ fn load_parts(
             }
         }
     }
-    Ok(parts)
+    Ok(Loaded { parts, requested })
 }
 
 /// Both regions of every pair, verified before Boolean operations alter any outline.
@@ -645,7 +667,7 @@ pub(crate) fn plan(
     let owners = owners(&args, &s)?;
     progress.set_stage("read");
     progress.report(0, None);
-    let parts = load_parts(&args, &owners, max, cancel)?;
+    let parts = load_parts(&args, &owners, max, cancel)?.parts;
     let meshes = parts.into_iter().map(|(k, p)| (k, p.mesh)).collect();
     let pairs = plan_loaded(&args, &s, &owners, &meshes, cancel)?;
     Ok(json!(wire::PlanConnectorsResult { pairs }))
@@ -755,14 +777,8 @@ fn plan_loaded(
 }
 
 /// A part file with its loose dowels: built together so their origin count and part ids agree.
-/// Returns the part's file followed by one file per dowel.
-fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<Vec<Vec<u8>>, EngineError> {
-    // A straight cut can group several objects in one file. Each connector result owns one.
-    if dowels.is_empty() && part.input.objects.len() == 1 {
-        return Ok(vec![part
-            .input
-            .encode(&[(part.object.clone(), part.mesh.clone())])?]);
-    }
+/// Returns the new build ID and the part's file followed by one file per dowel.
+fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<(u32, Vec<Vec<u8>>), EngineError> {
     let doc0 = &part.input.doc;
     let mut pieces = vec![project::split_part(
         doc0,
@@ -786,6 +802,15 @@ fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<Vec<Vec<u8>>, Eng
     )
     .map_err(|_| ops_mesh::failed("project_update_failed"))?;
     ops_mesh::retain_origins(doc0, &mut doc, &pieces, &report, 1)?;
+    let id = report
+        .parts
+        .iter()
+        .find(|p| p.part == 0)
+        .ok_or_else(|| ops_mesh::failed("project_update_failed"))?
+        .object_id;
+    if pieces.len() == 1 && part.input.objects.len() == 1 {
+        return Ok((id, vec![doc.write().map_err(project::invalid)?]));
+    }
     let all: BTreeSet<_> = doc
         .build_objects()
         .map_err(project::invalid)?
@@ -802,7 +827,12 @@ fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<Vec<Vec<u8>>, Eng
             .collect();
         files.push(project::select(&doc, &keep, &all)?);
     }
-    Ok(files)
+    Ok((id, files))
+}
+
+fn untouched_file(input: &Input, id: u32) -> Result<Vec<u8>, EngineError> {
+    let all = input.objects.iter().map(|o| o.object_id).collect();
+    project::select(&input.doc, &BTreeSet::from([id]), &all)
 }
 
 /// The file with every build item moved on by `delta` (model coordinates of the bed before the
@@ -852,7 +882,10 @@ pub(crate) fn run(
     let owners = owners(&args, &s)?;
     progress.set_stage("read");
     progress.report(0, None);
-    let mut parts = load_parts(&args, &owners, max, cancel)?;
+    let Loaded {
+        mut parts,
+        requested,
+    } = load_parts(&args, &owners, max, cancel)?;
     let faces = {
         let parts = &parts;
         faces(&owners, &|i| &parts[&i].mesh)?
@@ -1029,16 +1062,50 @@ pub(crate) fn run(
             move_mesh(mesh, &Transform(t));
         }
     }
-    // Every part in request order, then all dowels.
+    // Requested parts in order, then unlisted siblings in build order, then dowels.
     let mut files = Vec::new();
     let mut results = Vec::new();
+    let mut sibling_files = Vec::new();
+    let mut sibling_results = Vec::new();
     let mut dowel_files = Vec::new();
     let mut dowel_results = Vec::new();
     let mut next_dowel = 0;
     for (k, input) in args.parts.iter().enumerate() {
         jobs::check_cancel(cancel)?;
         let old = input.placement.map(Transform);
-        if let Some(part) = parts.get(&k) {
+        let modified = parts.remove(&k);
+        let touched = modified.is_some();
+        let part = match modified.or_else(|| untouched.remove(&k)) {
+            Some(part) => part,
+            None => read_part(input, max, cancel)?,
+        };
+        if let Some(ids) = requested.get(&k) {
+            for object in &part.input.objects {
+                if object.object_id == part.object.object_id || ids.contains(&object.object_id) {
+                    continue;
+                }
+                if args.parts.len() + dowels.len() + sibling_files.len()
+                    >= splitter_protocol::MAX_PARTS
+                {
+                    return Err(EngineError::new(splitter_protocol::ErrorKind::TooManyParts));
+                }
+                jobs::check_cancel(cancel)?;
+                let mesh = splitter_mesh::weld_vertices(
+                    &part.input.mesh_cancellable(object, cancel)?,
+                    0.0,
+                );
+                sibling_files.push(untouched_file(&part.input, object.object_id)?);
+                sibling_results.push((
+                    Some(object.object_id),
+                    false,
+                    splitter_mesh::analyze(&mesh).is_clean(),
+                    mesh.signed_volume(),
+                    None,
+                    0,
+                ));
+            }
+        }
+        if touched {
             let own: Vec<(usize, &Mesh)> = dowels
                 .iter()
                 .enumerate()
@@ -1046,7 +1113,8 @@ pub(crate) fn run(
                 .map(|(d, (_, m))| (d, m))
                 .collect();
             let meshes: Vec<&Mesh> = own.iter().map(|(_, m)| *m).collect();
-            let mut encoded = encode_with_dowels(part, &meshes)?.into_iter();
+            let (id, encoded) = encode_with_dowels(&part, &meshes)?;
+            let mut encoded = encoded.into_iter();
             let new = placed.get(&k).copied().or(old);
             let mut file = encoded.next().expect("part file");
             if let (Some(old), Some(new)) = (old, new) {
@@ -1054,7 +1122,7 @@ pub(crate) fn run(
             }
             files.push(file);
             results.push((
-                Some(part.object.object_id),
+                Some(id),
                 false,
                 true,
                 part.mesh.signed_volume(),
@@ -1071,19 +1139,10 @@ pub(crate) fn run(
                 next_dowel += 1;
             }
         } else {
-            let part = match untouched.remove(&k) {
-                Some(part) => part,
-                None => read_part(input, max, cancel)?,
-            };
             let mut file = if part.input.objects.len() == 1 {
                 std::fs::read(&input.input).map_err(|e| jobs::io_error(&e))?
             } else {
-                let all = part.input.objects.iter().map(|o| o.object_id).collect();
-                project::select(
-                    &part.input.doc,
-                    &BTreeSet::from([part.object.object_id]),
-                    &all,
-                )?
+                untouched_file(&part.input, part.object.object_id)?
             };
             let new = placed.get(&k).copied().or(old);
             if let (Some(old), Some(new)) = (old, new) {
@@ -1104,6 +1163,8 @@ pub(crate) fn run(
         }
     }
     debug_assert_eq!(next_dowel, dowels.len());
+    files.extend(sibling_files);
+    results.extend(sibling_results);
     files.extend(dowel_files);
     results.extend(dowel_results);
     let names = ops_mesh::write_files(&args.output_dir, &files, cancel, progress)?;
@@ -1152,14 +1213,15 @@ fn connector_files_contain_only_the_selected_half_or_dowel() {
                 mesh,
             };
             for dowels in [vec![], vec![&dowel]] {
-                let files = encode_with_dowels(&part, &dowels).unwrap();
+                let (id, files) = encode_with_dowels(&part, &dowels).unwrap();
                 assert_eq!(files.len(), 1 + dowels.len());
                 for (i, bytes) in files.iter().enumerate() {
                     let doc = Document::read(bytes).unwrap();
                     let objects = doc.build_objects().unwrap();
                     assert_eq!(objects.len(), 1);
                     let input = Input { doc, objects };
-                    let saved = input.mesh(&input.objects[0]).unwrap();
+                    let selected = input.selected((i == 0).then_some(id)).unwrap();
+                    let saved = input.mesh(&selected[0]).unwrap();
                     let expected = if i == 0 { &part.mesh } else { &dowel };
                     assert_eq!(saved.bounding_box(), expected.bounding_box());
                     assert_eq!(saved.triangles.len(), expected.triangles.len());

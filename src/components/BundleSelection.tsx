@@ -27,7 +27,7 @@ export function useBundleSelection(bundleId: string, members: PanelMember[], cur
   const slicerMenu = !container && onOpenInSlicer !== undefined;
   const local = useSelectedIds(bundleId);
   const { selected, setSelected } = useContext(Selection) ?? local;
-  const [menu, setMenu] = useState<{ x: number; y: number; fileId: string } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; fileId: string; ctrlKey?: boolean } | null>(null);
   useEffect(() => setMenu(null), [bundleId]);
   const models = members.map(member => member.model);
   const ids = models.filter(model => selected.has(model.id)).map(model => model.id);
@@ -42,6 +42,11 @@ export function useBundleSelection(bundleId: string, members: PanelMember[], cur
   };
   const pointer = (fileId: string) => ({
     onClick: (event: MouseEvent) => {
+      // WebKit can deliver a trailing Ctrl+click from the same context-menu gesture.
+      if (event.ctrlKey && menu?.ctrlKey && menu.fileId === fileId) {
+        setMenu({ ...menu, ctrlKey: false });
+        return;
+      }
       if (slicerMenu && (event.ctrlKey || event.metaKey)) {
         toggle(fileId);
         // WebKit does not focus a clicked button, so Enter would otherwise act on the previous focus.
@@ -52,7 +57,7 @@ export function useBundleSelection(bundleId: string, members: PanelMember[], cur
     },
     onContextMenu: slicerMenu ? (event: MouseEvent) => {
       event.preventDefault();
-      setMenu({ fileId, x: event.clientX, y: event.clientY });
+      setMenu({ fileId, x: event.clientX, y: event.clientY, ctrlKey: event.ctrlKey });
     } : undefined,
   });
   const keyboard = (fileId: string) => slicerMenu ? {

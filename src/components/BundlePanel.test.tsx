@@ -265,7 +265,10 @@ describe('BundlePanel member menu', () => {
     expect(b).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Auswahl im Slicer öffnen (2)' }));
     expect(onOpenInSlicer).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
-    fireEvent.contextMenu(b);
+    fireEvent.contextMenu(b, { ctrlKey: true });
+    fireEvent.click(b, { ctrlKey: true });
+    expect(b).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('menuitem')).toHaveFocus();
     fireEvent.click(screen.getByRole('menuitem'));
     expect(onOpenInSlicer).toHaveBeenLastCalledWith(['a', 'b']);
     fireEvent.contextMenu(c);

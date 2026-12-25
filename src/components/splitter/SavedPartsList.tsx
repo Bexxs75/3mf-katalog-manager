@@ -27,16 +27,20 @@ export function SavedPartsList({ parts, onOpen }: Props) {
   const id = useId();
   const [selection, setSelection] = useState<ListSelection>(emptySelection);
   const [active, setActive] = useState(0);
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; ctrlIndex?: number } | null>(null);
   const items = useRef<(HTMLLIElement | null)[]>([]);
   const chosen = selectedIndexes(selection);
   const open = () => onOpen((chosen.length ? chosen : parts.map((_, index) => index)).map(index => parts[index].id));
   const openLabel = t(chosen.length ? 'openSelectionInSlicer' : 'splitOpenAllInSlicer');
 
   const focusItem = (index: number) => { setActive(index); items.current[index]?.focus(); };
-  const click = (index: number, event: MouseEvent | KeyboardEvent) => {
+  const click = (index: number, event: MouseEvent) => {
     // WebKit can deliver a trailing Ctrl+click after opening the context menu.
-    if (menu && event.ctrlKey) return;
+    if (event.ctrlKey && menu?.ctrlIndex === index) {
+      setMenu({ x: menu.x, y: menu.y });
+      return;
+    }
+    setMenu(null);
     setActive(index);
     setSelection(previous => clickSelect(previous, index, { additive: event.ctrlKey || event.metaKey, range: event.shiftKey }));
   };
@@ -68,7 +72,7 @@ export function SavedPartsList({ parts, onOpen }: Props) {
     setActive(index);
     // Like a file manager: a right click on a part outside the selection chooses just that part.
     if (!selection.selected.has(index)) setSelection({ selected: new Set([index]), anchor: index });
-    setMenu({ x: event.clientX, y: event.clientY });
+    setMenu({ x: event.clientX, y: event.clientY, ctrlIndex: event.ctrlKey ? index : undefined });
   };
 
   return (
@@ -77,7 +81,7 @@ export function SavedPartsList({ parts, onOpen }: Props) {
         {t('splitSavedPartsTitle')} <span role="status" className="text-caption font-normal text-[var(--ink-2)] tabular-nums">· {t('splitSavedPartsCount').replace('{0}', String(chosen.length)).replace('{1}', String(parts.length))}</span>
       </h4>
       <p id={`${id}-hint`} className="m-0 text-caption text-[var(--ink-2)]">{t('splitSavedPartsHint')}</p>
-      <ul role="listbox" aria-multiselectable="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-hint`} onKeyDown={onKeyDown}
+      <ul role="listbox" aria-multiselectable="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-hint`} onKeyDown={onKeyDown} onMouseDown={() => setMenu(null)}
         className="m-0 p-0 list-none rounded-[4px] border border-[var(--line)] divide-y divide-[var(--line)]">
         {parts.map((part, index) => {
           const on = selection.selected.has(index);

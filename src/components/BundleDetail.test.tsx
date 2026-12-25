@@ -101,6 +101,21 @@ describe('BundleBar for parts, slicer menu', () => {
     expect(screen.getByRole('menu', { name: de.bundleMemberMenu })).toBeInTheDocument();
   });
 
+  it('keeps both rows and menu focus through the WebKit Ctrl+click sequence', () => {
+    const onOpenInSlicer = vi.fn();
+    bar('parts', 'a', onOpenInSlicer);
+    const rows = within(screen.getByRole('table', { name: de.bundlePartsCaption })).getAllByRole('row');
+    const cell = within(rows[2]).getByText('≈ 18 g');
+    fireEvent.click(rows[1], { ctrlKey: true });
+    fireEvent.click(cell, { ctrlKey: true });
+    fireEvent.contextMenu(cell, { ctrlKey: true });
+    fireEvent.click(cell, { ctrlKey: true });
+    const action = screen.getByRole('menuitem');
+    expect(action).toHaveFocus();
+    fireEvent.click(action);
+    expect(onOpenInSlicer).toHaveBeenCalledExactlyOnceWith(['a', 'b']);
+  });
+
   it('shows no menu where the app cannot open a slicer', () => {
     bar('parts');
     const rows = within(screen.getByRole('table', { name: de.bundlePartsCaption })).getAllByRole('row');
