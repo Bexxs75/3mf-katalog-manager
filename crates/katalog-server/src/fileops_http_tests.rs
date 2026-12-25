@@ -4880,10 +4880,20 @@ async fn permanent_delete_asks_for_the_password_once_per_sign_in() {
     let req = f.request("GET", "/api/session", Body::empty());
     let v = value(router(f.app.clone()).oneshot(req).await.unwrap()).await;
     assert_eq!(v["deleteConfirmed"], true);
+    // Emptying the trash follows the same rule.
+    let summary = value(f.invoke("empty_trash_summary", json!({})).await).await;
+    let empty = json!({"expectedCount":1,"maxDeletedAt":summary["maxDeletedAt"]});
     // Another sign-in starts locked again.
+    let confirmed = f.session.clone();
     f.session = new_session(&mut f.app.data.lock().unwrap(), "other", 100).unwrap();
     assert_eq!(
         f.invoke("delete_file_permanently", without(&ids[2])).await.status(),
         403
     );
+    assert_eq!(
+        f.invoke("empty_trash_start", empty.clone()).await.status(),
+        403
+    );
+    f.session = confirmed;
+    assert_eq!(f.invoke("empty_trash_start", empty).await.status(), 200);
 }

@@ -425,16 +425,21 @@ export function ContextMenuFrame({ x, y, onClose, onEscape = onClose, children }
   useLayoutEffect(() => {
     const menu = ref.current;
     if (!menu) return;
-    const place = () => {
+    // While it grows or shrinks the menu only moves up and left: moving back when a list closes would
+    // pull the button away from under the pointer between press and release.
+    const place = (keep?: boolean) => {
       const bounds = menu.getBoundingClientRect();
       const left = Math.max(MENU_MARGIN, Math.min(x, window.innerWidth - MENU_MARGIN - bounds.width));
       const top = Math.max(MENU_MARGIN, Math.min(y, window.innerHeight - MENU_MARGIN - bounds.height));
-      setPosition(old => old.left === left && old.top === top ? old : { left, top });
+      setPosition(old => {
+        const next = keep ? { left: Math.min(old.left, left), top: Math.min(old.top, top) } : { left, top };
+        return old.left === next.left && old.top === next.top ? old : next;
+      });
     };
     place();
     // A list that opens inside the menu grows it without the children here changing.
     if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(place);
+    const observer = new ResizeObserver(() => place(true));
     observer.observe(menu);
     return () => observer.disconnect();
   }, [x, y, children]);
