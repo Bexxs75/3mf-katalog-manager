@@ -35,6 +35,8 @@ export function SavedPartsList({ parts, onOpen }: Props) {
 
   const focusItem = (index: number) => { setActive(index); items.current[index]?.focus(); };
   const click = (index: number, event: MouseEvent | KeyboardEvent) => {
+    // WebKit can deliver a trailing Ctrl+click after opening the context menu.
+    if (menu && event.ctrlKey) return;
     setActive(index);
     setSelection(previous => clickSelect(previous, index, { additive: event.ctrlKey || event.metaKey, range: event.shiftKey }));
   };

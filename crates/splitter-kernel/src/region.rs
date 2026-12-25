@@ -105,6 +105,23 @@ impl CutRegion {
     }
 }
 
+/// A separating axis in the plane rules out contact anywhere along the prism.
+#[cfg(any(feature = "manifold", test))]
+fn misses_prism(points: &[Vec3], poly: &[Vec3], plane: &Plane) -> bool {
+    use splitter_mesh::math::dot;
+
+    let (u, v) = plane.basis();
+    [u, v].into_iter().any(|axis| {
+        let (lo, hi) = poly
+            .iter()
+            .map(|&p| dot(p, axis))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), d| {
+                (lo.min(d), hi.max(d))
+            });
+        points.iter().all(|&p| dot(p, axis) < lo) || points.iter().all(|&p| dot(p, axis) > hi)
+    })
+}
+
 /// Closed prism over the convex counter-clockwise polygon `poly` (in the plane), from
 /// `lo` to `hi` along the normal. All faces carry the internal wall tag.
 #[cfg(feature = "manifold")]
@@ -168,6 +185,12 @@ mod split {
             let poly = region
                 .polygon(plane)
                 .ok_or_else(|| EngineError::InvalidInput("degenerate cut region".into()))?;
+            // Recutting a previous cap at exactly the same height can leave an invalid
+            // intermediate mesh for the boolean, even when this prism is far away.
+            if misses_prism(&piece.mesh.positions, &poly, plane) {
+                warnings.push("cut region contains no material".into());
+                return Ok(None);
+            }
             let c = self.raw_split(piece, plane, input_defects, warnings)?;
             if c.raw.above.is_empty() || c.raw.below.is_empty() {
                 return Ok(None);
@@ -258,4 +281,27 @@ mod split {
             Err(KernelError::Unsupported("a cut region needs the Manifold kernel").into())
         }
     }
+}
+
+#[test]
+fn prism_bounds_ignore_height_and_include_rotated_corners() {
+    let plane = Plane::from_point_normal([0.0; 3], [0.0, 0.0, 1.0]).unwrap();
+    let region = CutRegion {
+        origin: [0.0; 3],
+        only_enclosed: false,
+        shape: RegionShape::Rect {
+            width: 10.0,
+            height: 10.0,
+            center: [0.0; 2],
+            rotation_deg: 45.0,
+        },
+    };
+    let poly = region.polygon(&plane).unwrap();
+    assert!(misses_prism(&[[8.0, 0.0, 0.0]], &poly, &plane));
+    assert!(!misses_prism(&[[6.0, 0.0, 100.0]], &poly, &plane));
+    assert!(!misses_prism(
+        &[[-8.0, 0.0, 1.0], [8.0, 0.0, 1.0]],
+        &poly,
+        &plane
+    ));
 }

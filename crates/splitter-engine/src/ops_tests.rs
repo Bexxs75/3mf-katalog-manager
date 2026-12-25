@@ -1009,3 +1009,96 @@ fn probe_refuses_bad_rays_and_objects() {
         assert_eq!(error.code, ErrorKind::BadRequest, "{args}");
     }
 }
+
+#[cfg(feature = "manifold")]
+#[test]
+fn disjoint_rectangles_cut_two_pins_at_the_same_height() {
+    // The first rectangle clips the pin's curved side. Recutting its cap for the
+    // distant second rectangle used to fail only when both heights matched.
+    let mut left = models::cylinder(2.5, 7.0, 24);
+    left.translate([180.0, 190.0, 0.0]);
+    let mut right = models::cylinder(2.0, 10.0, 16);
+    right.translate([210.0, 190.0, 0.0]);
+    for p in left.positions.iter_mut().chain(&mut right.positions) {
+        *p = p.map(|x| x as f32 as f64);
+    }
+    let other = models::cube(1.0);
+    let doc =
+        Document::from_meshes(&[("Left", &left), ("Right", &right), ("Other", &other)]).unwrap();
+    let rect = |x, y, z| {
+        json!({"origin": [x,y,z], "normal": [0,0,1],
+        "region": {"shape":"rect", "width":10, "height":10}})
+    };
+    for z in [3.5, 3.0] {
+        let dir = TestDir::new("two-rectangles");
+        let path = dir.0.join("pins.3mf");
+        std::fs::write(&path, doc.write().unwrap()).unwrap();
+        let result = call(
+            "cut_plane",
+            json!({"input":path, "outputDir":dir.0.join("out"),
+            "planes":[rect(182,194,3.0), rect(210,190,z)]}),
+        )
+        .unwrap();
+        let cut: splitter_protocol::CutPlaneResult = serde_json::from_value(result).unwrap();
+        assert_eq!(cut.parts.len(), 5);
+        assert!(cut.parts.iter().all(|p| p.watertight));
+        for (x, height) in [(180.0, 3.0), (210.0, z)] {
+            assert!(cut.parts.iter().any(|p| p.bbox_min[0] < x
+                && p.bbox_max[0] > x
+                && (p.bbox_min[2] - height).abs() < 1e-6));
+        }
+    }
+}
+
+#[cfg(feature = "manifold")]
+#[test]
+fn connectors_on_one_cube_do_not_duplicate_the_other_cubes_halves() {
+    for peg in ["partial", "body"] {
+        let dir = TestDir::new(&format!("two-cubes-{peg}"));
+        let left = models::cube(40.0);
+        let mut right = left.clone();
+        right.translate([70.0, 0.0, 0.0]);
+        let doc = Document::from_meshes(&[("Left", &left), ("Right", &right)]).unwrap();
+        let path = dir.0.join("cubes.3mf");
+        std::fs::write(&path, doc.write().unwrap()).unwrap();
+        let result = call(
+            "cut_plane",
+            json!({"input":path, "outputDir":dir.0.join("out"),
+            "planes":[{"origin":[0,0,20], "normal":[0,0,1]}]}),
+        )
+        .unwrap();
+        let cut: splitter_protocol::CutPlaneResult = serde_json::from_value(result).unwrap();
+        assert_eq!(cut.parts.len(), 4);
+        assert_eq!(cut.parts[0].file, cut.parts[1].file);
+        let inputs: Vec<_> = cut
+            .parts
+            .iter()
+            .map(|p| {
+                json!({
+                    "input":dir.0.join("out").join(&p.file), "partId":p.part_id,
+                    "objectId":p.object_id, "caps":p.caps
+                })
+            })
+            .collect();
+        let cap = &cut.parts[0].caps[0];
+        let out = dir.0.join("connected");
+        std::fs::create_dir(&out).unwrap();
+        let result = call(
+            "add_connectors",
+            json!({"parts":inputs, "outputDir":out,
+            "pairs":[{"capA":cap.cap_id, "capB":cap.pair.as_ref().unwrap().cap_id}],
+            "spec":{"shape":"cuboid", "peg":peg, "sizeMm":4, "lengthMm":4, "clearanceMm":0},
+            "count":{"kind":"fixed","count":1}}),
+        )
+        .unwrap();
+        let parts = result["parts"].as_array().unwrap();
+        assert_eq!(parts.len(), if peg == "body" { 5 } else { 4 });
+        let upper = if peg == "body" { 31936.0 } else { 32064.0 };
+        for (part, volume) in parts.iter().zip([upper, 32000.0, 31936.0, 32000.0, 128.0]) {
+            let saved = load(&out.join(part["file"].as_str().unwrap()));
+            assert_eq!(saved.objects.len(), 1);
+            let mesh = saved.mesh(&saved.objects[0]).unwrap();
+            splitter_testkit::assert_volume_close(&mesh, volume, 1e-6);
+        }
+    }
+}

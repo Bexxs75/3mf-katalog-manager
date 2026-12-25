@@ -92,6 +92,20 @@ it('offers the same action in the context menu: for the chosen parts, or for jus
   expect(onOpen).toHaveBeenLastCalledWith(['104']);
 });
 
+it('keeps the context selection when WebKit follows contextmenu with a Ctrl+click', () => {
+  const { onOpen, option, chosen } = setup();
+  fireEvent.contextMenu(option(2), { ctrlKey: true });
+  fireEvent.click(option(2), { ctrlKey: true });
+  expect(chosen()).toEqual([2]);
+  fireEvent.click(screen.getByRole('menuitem', { name: de.openSelectionInSlicer }));
+  expect(onOpen).toHaveBeenCalledWith(['102']);
+
+  fireEvent.click(option(1), { ctrlKey: true });
+  fireEvent.contextMenu(option(2), { ctrlKey: true });
+  fireEvent.click(option(2), { ctrlKey: true });
+  expect(chosen()).toEqual([1, 2]);
+});
+
 it('opens the context menu from the keyboard (menu key)', () => {
   const { onOpen, option } = setup();
   option(0).focus();

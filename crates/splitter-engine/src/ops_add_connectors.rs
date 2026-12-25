@@ -757,7 +757,8 @@ fn plan_loaded(
 /// A part file with its loose dowels: built together so their origin count and part ids agree.
 /// Returns the part's file followed by one file per dowel.
 fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<Vec<Vec<u8>>, EngineError> {
-    if dowels.is_empty() {
+    // A straight cut can group several objects in one file. Each connector result owns one.
+    if dowels.is_empty() && part.input.objects.len() == 1 {
         return Ok(vec![part
             .input
             .encode(&[(part.object.clone(), part.mesh.clone())])?]);
@@ -785,7 +786,6 @@ fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<Vec<Vec<u8>>, Eng
     )
     .map_err(|_| ops_mesh::failed("project_update_failed"))?;
     ops_mesh::retain_origins(doc0, &mut doc, &pieces, &report, 1)?;
-    let generated: BTreeSet<_> = report.parts.iter().map(|p| p.object_id).collect();
     let all: BTreeSet<_> = doc
         .build_objects()
         .map_err(project::invalid)?
@@ -800,12 +800,7 @@ fn encode_with_dowels(part: &Part, dowels: &[&Mesh]) -> Result<Vec<Vec<u8>>, Eng
             .filter(|p| p.part == i)
             .map(|p| p.object_id)
             .collect();
-        // The part keeps the other objects of its file; a dowel file holds the dowel only.
-        files.push(project::select(
-            &doc,
-            &keep,
-            if i == 0 { &generated } else { &all },
-        )?);
+        files.push(project::select(&doc, &keep, &all)?);
     }
     Ok(files)
 }
@@ -1034,7 +1029,7 @@ pub(crate) fn run(
             move_mesh(mesh, &Transform(t));
         }
     }
-    // Every part in request order, then all dowels; untouched parts keep their file as it is.
+    // Every part in request order, then all dowels.
     let mut files = Vec::new();
     let mut results = Vec::new();
     let mut dowel_files = Vec::new();
@@ -1080,7 +1075,16 @@ pub(crate) fn run(
                 Some(part) => part,
                 None => read_part(input, max, cancel)?,
             };
-            let mut file = std::fs::read(&input.input).map_err(|e| jobs::io_error(&e))?;
+            let mut file = if part.input.objects.len() == 1 {
+                std::fs::read(&input.input).map_err(|e| jobs::io_error(&e))?
+            } else {
+                let all = part.input.objects.iter().map(|o| o.object_id).collect();
+                project::select(
+                    &part.input.doc,
+                    &BTreeSet::from([part.object.object_id]),
+                    &all,
+                )?
+            };
             let new = placed.get(&k).copied().or(old);
             if let (Some(old), Some(new)) = (old, new) {
                 if old != new {
@@ -1121,4 +1125,46 @@ pub(crate) fn run(
         )
         .collect();
     Ok(json!(wire::AddConnectorsResult { parts }))
+}
+
+#[test]
+fn connector_files_contain_only_the_selected_half_or_dowel() {
+    use splitter_3mf::Document;
+    use splitter_testkit::models;
+
+    let left = models::cuboid([40.0, 40.0, 20.0]);
+    let mut right = left.clone();
+    right.translate([70.0, 0.0, 0.0]);
+    let dowel = models::cube(4.0);
+    let halves = [("Left", &left), ("Right", &right)];
+    for count in [1, 2] {
+        let doc = Document::from_meshes(&halves[..count]).unwrap();
+        let objects = doc.build_objects().unwrap();
+        for object in &objects {
+            let input = Input {
+                doc: doc.clone(),
+                objects: objects.clone(),
+            };
+            let mesh = input.mesh(object).unwrap();
+            let part = Part {
+                input,
+                object: object.clone(),
+                mesh,
+            };
+            for dowels in [vec![], vec![&dowel]] {
+                let files = encode_with_dowels(&part, &dowels).unwrap();
+                assert_eq!(files.len(), 1 + dowels.len());
+                for (i, bytes) in files.iter().enumerate() {
+                    let doc = Document::read(bytes).unwrap();
+                    let objects = doc.build_objects().unwrap();
+                    assert_eq!(objects.len(), 1);
+                    let input = Input { doc, objects };
+                    let saved = input.mesh(&input.objects[0]).unwrap();
+                    let expected = if i == 0 { &part.mesh } else { &dowel };
+                    assert_eq!(saved.bounding_box(), expected.bounding_box());
+                    assert_eq!(saved.triangles.len(), expected.triangles.len());
+                }
+            }
+        }
+    }
 }
