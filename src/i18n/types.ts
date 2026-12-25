@@ -2508,6 +2508,7 @@ export interface Translations {
   errBackupEntryTooLarge: string;
   errBackupSettingsNotUtf8: string;
   errBackupInvalidDatabase: string;
+  errBackupNetworkFolderUnknown: string;
   errWebLoginRequired: string;
   errWebSessionExpired: string;
   errWebPasswordIncorrect: string;

@@ -197,7 +197,7 @@ pub async fn import_catalog(
             .db
             .lock()
             .map_err(|_| CmdError::from("database lock poisoned"))?;
-        imported_paths::folder_paths(&conn)?
+        imported_paths::restore_roots(&conn)?
     };
     validate_backup_for_import(
         &db_bytes,
@@ -294,7 +294,7 @@ fn replace_catalog_db_with_copy_fn(
                 .lock()
                 .map_err(|_| "database lock poisoned".to_string())?;
             (
-                imported_paths::folder_paths(&guard)?,
+                imported_paths::restore_roots(&guard)?,
                 db::sources::list_source_folders(&guard)?,
             )
         };

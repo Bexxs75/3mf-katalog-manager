@@ -46,6 +46,18 @@ fn is_drive(path: &str) -> bool {
     bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\'
 }
 
+pub(super) const UNKNOWN_NETWORK_FOLDER: &str =
+    "Netzwerkpfad liegt nicht in einem bekannten Katalogordner";
+
+/// The root of a share, a drive or the file system: it has no last component to be named after.
+pub(super) fn is_root(path: &str) -> bool {
+    match windows_path(path) {
+        Ok(Some((unc, parts))) => parts.len() == if unc { 2 } else { 1 },
+        Ok(None) => path == "/",
+        Err(_) => false,
+    }
+}
+
 /// Pure lexical policy: unknown network paths must never reach filesystem calls.
 pub(super) fn validate_path(path: &str, known_folders: &[String]) -> Result<(), String> {
     if let Some((unc, parts)) = windows_path(path)? {
@@ -54,7 +66,7 @@ pub(super) fn validate_path(path: &str, known_folders: &[String]) -> Result<(), 
         }) {
             return Ok(());
         }
-        return Err("Netzwerkpfad liegt nicht in einem bekannten Katalogordner".into());
+        return Err(UNKNOWN_NETWORK_FOLDER.into());
     }
     // On Windows a rooted path without a drive still depends on process state.
     if cfg!(windows) || path.starts_with('\\') || !Path::new(path).is_absolute() {

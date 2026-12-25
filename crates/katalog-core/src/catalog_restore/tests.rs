@@ -4068,3 +4068,62 @@ fn restore_filters_untrusted_source_paths() {
     drop(ready);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A catalog whose folder is the root of a share or drive: the app stores the whole path as the
+/// folder name, because there is no last component (#228).
+fn root_catalog_bytes(name: &str, path: &str, file_path: &str) -> Vec<u8> {
+    catalog_bytes(|conn| {
+        conn.execute(
+            "INSERT INTO folders (name, path) VALUES (?1, ?2)",
+            params![name, path],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO files (name, folder_id, path, file_type, file_size_bytes, object_count, imported_at)
+             VALUES ('x.3mf', ?1, ?2, '3mf', 1, 1, '2026-01-01T00:00:00Z')",
+            params![conn.last_insert_rowid(), file_path],
+        )
+        .unwrap();
+    })
+    .0
+}
+
+#[test]
+fn a_catalog_on_a_share_or_drive_root_can_be_restored() {
+    let trash = test_temp_dir();
+    let mut roots = vec![
+        (r"\\h\s", r"\\h\s\x.3mf"),
+        (r"\\h\s\", r"\\h\s\x.3mf"),
+        (r"\\?\UNC\h\s", r"\\?\UNC\h\s\x.3mf"),
+    ];
+    if cfg!(windows) {
+        roots.push((r"D:\", r"D:\x.3mf"));
+        roots.push((r"\\?\D:\", r"\\?\D:\x.3mf"));
+    }
+    for (root, file) in roots {
+        let bytes = root_catalog_bytes(root, root, file);
+        let result = validate_catalog_db_bytes(&bytes, &[], &trash, &[root.to_string()]);
+        assert!(result.is_ok(), "{root}: {result:?}");
+    }
+}
+
+#[test]
+fn only_a_root_may_be_its_own_folder_name() {
+    let trash = test_temp_dir();
+    let known = [r"\\h\s".to_string()];
+    for (name, path) in [
+        (r"\\h\s\sub", r"\\h\s\sub"),
+        (r"\\h\s", r"\\h\s\sub"),
+        (r"..\..", r"\\h\s"),
+    ] {
+        let bytes = root_catalog_bytes(name, path, r"\\h\s\sub\x.3mf");
+        assert!(validate_catalog_db_bytes(&bytes, &[], &trash, &known).is_err(), "{name} {path}");
+    }
+}
+
+#[test]
+fn an_unknown_network_folder_is_named_as_the_reason() {
+    let bytes = root_catalog_bytes("s", r"\\h\s\s", r"\\h\s\s\x.3mf");
+    let error = validate_catalog_db_bytes(&bytes, &[], &test_temp_dir(), &[]).unwrap_err();
+    assert!(error == CmdError::coded(ErrorCode::BackupNetworkFolderUnknown), "{error:?}");
+}

@@ -73,6 +73,7 @@
     "backupEntryTooLarge",
     "backupSettingsNotUtf8",
     "backupInvalidDatabase",
+    "backupNetworkFolderUnknown",
     "webLoginRequired",
     "webSessionExpired",
     "webPasswordIncorrect",

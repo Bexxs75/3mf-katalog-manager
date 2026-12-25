@@ -1562,7 +1562,10 @@ fn validate_connection(
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
         for (name, path) in paths {
-            validate_file_name(&name).map_err(|e| e.message)?;
+            // A share or drive root is stored with its whole path as the name.
+            if !(name == path && imported_paths::is_root(&path)) {
+                validate_file_name(&name).map_err(|e| e.message)?;
+            }
             validate_imported_path_length(&path, known_folders)?;
             reject_sensitive_bounded(
                 fs,
@@ -1753,7 +1756,12 @@ fn validate_connection(
     // file is not a usable catalog database.
     result.map_err(|e| {
         log::warn!(target: "backup", "invalid catalog database: {e}");
-        CmdError::coded(ErrorCode::BackupInvalidDatabase)
+        // Not damaged: the user can fix this by setting the folder up first.
+        CmdError::coded(if e.contains(imported_paths::UNKNOWN_NETWORK_FOLDER) {
+            ErrorCode::BackupNetworkFolderUnknown
+        } else {
+            ErrorCode::BackupInvalidDatabase
+        })
     })
 }
 /// The names are shown in the settings and compared with every new tag, so a

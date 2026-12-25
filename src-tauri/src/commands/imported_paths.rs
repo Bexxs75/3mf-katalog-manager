@@ -8,6 +8,19 @@ pub(super) fn folder_paths(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Network roots a restore may trust: the cataloged folders plus the catalog folder chosen on this
+/// computer. The latter lets a fresh catalog restore models from a share (#228). Never from the backup.
+pub(super) fn restore_roots(
+    conn: &rusqlite::Connection,
+) -> Result<Vec<String>, crate::db::error::DbError> {
+    let mut roots = folder_paths(conn)?;
+    roots.extend(crate::db::printer_link::get_setting(
+        conn,
+        katalog_core::import::file_names::SETTING_CATALOG_BASE_DIR,
+    )?);
+    Ok(roots)
+}
+
 // Parse Windows prefixes as text so this policy is testable on every host. In
 // particular, a verbatim drive prefix must be recognized before the UNC prefix.
 fn windows_path(path: &str) -> Result<Option<(bool, Vec<String>)>, String> {
@@ -74,6 +87,19 @@ pub(super) fn validate_path(path: &str, known_folders: &[String]) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chosen_catalog_folder_is_a_trusted_restore_root() {
+        let conn = crate::db::connect_in_memory().unwrap();
+        assert!(restore_roots(&conn).unwrap().is_empty());
+        crate::db::printer_link::set_setting(
+            &conn,
+            katalog_core::import::file_names::SETTING_CATALOG_BASE_DIR,
+            r"\\h\s\models",
+        )
+        .unwrap();
+        assert_eq!(restore_roots(&conn).unwrap(), [r"\\h\s\models"]);
+    }
 
     #[test]
     fn windows_prefixes_and_trusted_unc_roots_are_checked_without_io() {

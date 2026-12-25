@@ -145,6 +145,7 @@ error_codes! {
     BackupEntryTooLarge => "backupEntryTooLarge",
     BackupSettingsNotUtf8 => "backupSettingsNotUtf8",
     BackupInvalidDatabase => "backupInvalidDatabase",
+    BackupNetworkFolderUnknown => "backupNetworkFolderUnknown",
     // Web server: session, host checks and request shape. Every wording lives in the
     // interface; a server fault always uses `webServerInternal` and never carries text
     // from the database or the operating system.
