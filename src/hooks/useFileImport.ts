@@ -193,8 +193,13 @@ export function useFileImport(args: UseFileImportArgs) {
     importFolderContents: () => track(api.startImport('folderContents', args.activeFolderId === 'all' ? args.rootFolderId : args.activeFolderId), {source: 'folderContents', targetName: args.catalogBaseDir ? args.targetName ?? args.catalogBaseDir : undefined}),
     // A file the system opened: the same job as a dropped file, vouched for by the backend through its id.
     importExternal: (sourceId: string) => track(addExternalToCatalog(sourceId, args.activeFolderId === 'all' ? args.rootFolderId : args.activeFolderId), {source: 'dropped', targetName: args.catalogBaseDir ? args.targetName ?? args.catalogBaseDir : undefined}),
-    // Files named by a slicer report: the same job as a dropped file, asked for explicitly (it moves the files).
-    importPaths: (paths: string[]) => track(api.startDroppedImport(paths, args.activeFolderId === 'all' ? args.rootFolderId : args.activeFolderId), {source: 'dropped', targetName: args.catalogBaseDir ? args.targetName ?? args.catalogBaseDir : undefined}),
+    // A file named by a slicer report: the same job as a dropped file, asked for explicitly (it moves the file).
+    // Start errors reach the inbox, which then leaves the report open.
+    importReport: async (reportId: string) => {
+      const folderId = args.activeFolderId === 'all' ? args.rootFolderId : args.activeFolderId;
+      const started = await api.importSlicerReport(reportId, folderId);
+      await track(Promise.resolve(started), {source: 'dropped', targetName: args.catalogBaseDir ? args.targetName ?? args.catalogBaseDir : undefined});
+    },
     importFolder: () => track(api.startImport('folder'), {source: 'folder'}),
     // Start errors reach the caller (the source folder dialog shows them); progress problems go to `error`.
     importSourceFiles: async (paths: string[]) => {

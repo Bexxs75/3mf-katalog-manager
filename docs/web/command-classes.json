@@ -1,6 +1,7 @@
 {
   "_comment": "Classification of every desktop command (generate_handler! in src-tauri/src/lib.rs) for the web build. web = allowed by READ_COMMANDS/WRITE_COMMANDS in katalog-server and WEB_READ_COMMANDS/WEB_WRITE_COMMANDS in readOnly.ts; web-only = server only; B = feasible web variant not built yet; C = not transferable. UI settings commands are C: they persist the desktop WebView preferences only; web preferences intentionally remain in each browser's localStorage. New commands must be classified for commandParity.test.ts.",
   "commands": {
+    "import_slicer_report": "C",
     "list_source_dirs": "web-only",
     "get_ui_settings": "C",
     "set_ui_setting": "C",

@@ -1278,7 +1278,7 @@ export default function App() {
             />
           )}
 
-          {!web && slicerReports.inboxOpen && <SlicerReportInbox models={store.models} onImportPaths={async (paths) => { await fileImport.importPaths(paths); }} />}
+          {!web && slicerReports.inboxOpen && <SlicerReportInbox models={store.models} onImportReport={fileImport.importReport} />}
 
           <NoticeStack>
             {!web && <PrintTechnologyPrompt firstRun={firstRunRef.current} wait={setupDialogOpen || !upgradeNoticeSettled || !whatsNew.settled || whatsNew.versions.length > 0}

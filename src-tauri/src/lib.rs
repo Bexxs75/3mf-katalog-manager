@@ -545,6 +545,7 @@ pub fn run() {
             commands::send_slicer_test_report,
             commands::list_slicer_reports,
             commands::resolve_slicer_report,
+            commands::import_slicer_report,
             commands::delete_file,
             commands::set_print_status,
             commands::set_favorite,

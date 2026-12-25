@@ -144,12 +144,12 @@ describe('settings', () => {
   });
 });
 
-function Harness({ onImport = vi.fn().mockResolvedValue(undefined) }: { onImport?: (paths: string[]) => Promise<void> }) {
+function Harness({ onImport = vi.fn().mockResolvedValue(undefined) }: { onImport?: (reportId: string) => Promise<void> }) {
   const { openInbox, inboxOpen } = useSlicerReports();
   return <>
     <button onClick={openInbox}>open</button>
     <SlicerReportNotice />
-    {inboxOpen && <SlicerReportInbox models={MODELS} onImportPaths={onImport} />}
+    {inboxOpen && <SlicerReportInbox models={MODELS} onImportReport={onImport} />}
   </>;
 }
 
@@ -203,15 +203,15 @@ describe('notice and inbox', () => {
     await waitFor(() => expect(status).toHaveFocus());
   });
 
-  it('adds the file to the catalog only with the tick, and keeps the link when the import fails', async () => {
+  it('adds the file to the catalog only with the tick, and keeps the report open when the import cannot start', async () => {
     const onImport = vi.fn().mockRejectedValue({ message: 'boom', expected: true });
     wrap(<Harness onImport={onImport} />);
     fireEvent.click(await screen.findByRole('button', { name: 'open' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: /Auch in den Katalog aufnehmen/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Zuordnen' }));
-    await waitFor(() => expect(onImport).toHaveBeenCalledWith(['/home/u/out/Box_PETG_0.2_1h10m.gcode']));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Die Datei konnte nicht in den Katalog aufgenommen werden. Die Zuordnung ist gespeichert.');
-    expect(calls('resolve_slicer_report')).toHaveLength(1);
+    await waitFor(() => expect(onImport).toHaveBeenCalledWith('1'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Die Datei konnte nicht in den Katalog aufgenommen werden. Nichts wurde geändert.');
+    expect(calls('resolve_slicer_report')).toHaveLength(0);
   });
 
   it('lets the user choose another model and never offers G-code entries', async () => {

@@ -39,6 +39,9 @@ export function startImport(source: 'files' | 'folder' | 'folderContents', targe
 export function startDroppedImport(paths: string[], targetFolderId?: string) {
   return invoke<StartedImport>('start_dropped_import', { paths, targetFolderId });
 }
+export function importSlicerReport(id: string, folderId?: string) {
+  return invoke<StartedImport>('import_slicer_report', { id, folderId });
+}
 export function startAdoptImport(path: string) {
   return invoke<StartedImport>('start_adopt_import', { path });
 }

@@ -11,8 +11,8 @@ import { ModelPicker, type ModelOption } from './ModelPicker';
 interface Props {
   /** Catalog entries; G-code and resin entries are left out of the choice. */
   models: Array<ModelOption & { fileType?: string }>;
-  /** Moves the reported files into the catalog (the normal import, explicitly asked for). */
-  onImportPaths: (paths: string[]) => Promise<void>;
+  /** Moves a reported file into the catalog (the normal import, explicitly asked for). Rejects if it cannot start. */
+  onImportReport: (reportId: string) => Promise<void>;
 }
 
 /**
@@ -20,7 +20,7 @@ interface Props {
  * link (the print connection then knows the model), "Also add to the catalog" is a separate tick that says
  * it moves the file. Nothing happens without a click.
  */
-export function SlicerReportInbox({ models, onImportPaths }: Props) {
+export function SlicerReportInbox({ models, onImportReport }: Props) {
   const t = useT();
   const { language } = useLanguage();
   const { reports, open, resolve, closeInbox } = useSlicerReports();
@@ -53,6 +53,17 @@ export function SlicerReportInbox({ models, onImportPaths }: Props) {
     if (!model) return;
     setBusy(true);
     setError(null);
+    const withImport = include[r.id] === true && !r.isTest;
+    // Import first: the backend only takes an open report, and a failed start leaves it in the inbox.
+    if (withImport) {
+      try {
+        await onImportReport(r.id);
+      } catch (e) {
+        setError({ text: t('srImportFailed'), error: toAppError(e) });
+        setBusy(false);
+        return;
+      }
+    }
     try {
       await resolve(r.id, 'link', model.id);
     } catch (e) {
@@ -60,19 +71,9 @@ export function SlicerReportInbox({ models, onImportPaths }: Props) {
       setBusy(false);
       return;
     }
-    const withImport = include[r.id] === true && !r.isTest;
-    let message = (withImport ? t('srAssignedIncluded') : `${t('srAssigned')} ${t('srAssignedKept')}`)
-      .replace('{file}', r.fileName).replace('{model}', model.name);
-    if (withImport) {
-      try {
-        await onImportPaths([r.reportedPath]);
-      } catch (e) {
-        setError({ text: t('srImportFailed'), error: toAppError(e) });
-        message = t('srAssigned').replace('{file}', r.fileName).replace('{model}', model.name);
-      }
-    }
     setBusy(false);
-    afterAction(message);
+    afterAction((withImport ? t('srAssignedIncluded') : `${t('srAssigned')} ${t('srAssignedKept')}`)
+      .replace('{file}', r.fileName).replace('{model}', model.name));
   };
 
   const dismiss = async (r: SlicerReport) => {

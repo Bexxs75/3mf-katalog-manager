@@ -39,7 +39,7 @@ pub(crate) const SETTINGS_WINDOW_COMMANDS: &[&str] = &[
     "get_print_technology", "set_print_technology", "get_import_rename_enabled", "set_import_rename_enabled",
     "get_drag_out_enabled", "set_drag_out_enabled", "get_close_behavior", "set_close_behavior", "set_tray_labels",
     "get_linux_menu_status", "set_linux_menu_enabled", "answer_linux_menu_prompt",
-    "get_slicer_report_setup", "set_slicer_report_enabled", "send_slicer_test_report", "list_slicer_reports", "resolve_slicer_report",
+    "get_slicer_report_setup", "set_slicer_report_enabled", "send_slicer_test_report", "list_slicer_reports", "resolve_slicer_report", "import_slicer_report",
     "get_thingiverse_settings", "set_thingiverse_enabled", "test_thingiverse_token", "remove_thingiverse_token",
     // Optional picture packs (installed into the app's data folder, never into the catalog) and their credits.
     "list_image_packs", "list_available_image_packs", "install_image_pack", "remove_image_pack", "image_pack_image",
