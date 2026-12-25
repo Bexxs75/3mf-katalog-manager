@@ -103,7 +103,7 @@ From v0.16.0, there is one download per system: Windows `.msi`, macOS `.dmg` (In
 |---|---|
 | Windows (`.msi`) | available, unsigned |
 | macOS, Intel and Apple Silicon (`.dmg`) | available, unsigned |
-| Linux (`.AppImage`) | available; `.deb`, `.rpm` and AUR planned |
+| Linux (`.AppImage`) | available |
 | 3MF, STL, OBJ | catalog and 3D preview |
 | STEP (`.stp`/`.step`) | catalog and 3D preview (included from v0.16.0) |
 | G-code (`.gcode`/`.bgcode`) | catalog and print data; embedded preview picture if the file has one |
