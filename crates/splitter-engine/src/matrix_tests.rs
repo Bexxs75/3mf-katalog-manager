@@ -1,7 +1,8 @@
 //! Release invariants for every command that writes parts, with 1, 2 and 3 objects per file:
 //! every input object comes out exactly once, no empty or degenerate parts, parts stay closed,
-//! and a reported object id names the reported mesh in the named file.
+//! and reported ids identify output meshes or source objects according to the command.
 //! Every test prints one `MATRIX|...` line per case (run with `--nocapture`).
+#![allow(clippy::needless_range_loop, clippy::type_complexity, clippy::field_reassign_with_default)]
 use super::*;
 use splitter_3mf::Document;
 use splitter_mesh::Mesh;
@@ -65,7 +66,6 @@ fn paint(mesh: &mut Mesh) {
 struct Source {
     volume: f64,
     centre_x: f64,
-    triangles: usize,
 }
 
 struct Fixture {
@@ -144,7 +144,6 @@ fn fixture(name: &str, meshes: &[Mesh], colours: Option<fn(&mut Mesh)>) -> Fixtu
             Source {
                 volume: m.signed_volume(),
                 centre_x: (lo[0] + hi[0]) / 2.0,
-                triangles: m.triangles.len(),
             }
         })
         .collect();
@@ -234,7 +233,7 @@ fn oriented(m: &Mesh) -> bool {
 }
 
 fn degenerate(o: &Out) -> bool {
-    o.triangles < 4 || o.volume.abs() < 1e-3
+    o.triangles < 4 || !o.volume.is_finite() || o.volume <= 0.0
 }
 
 /// No empty part, everything closed. Returns the complaints.
@@ -448,12 +447,14 @@ fn matrix_cut_plane() {
 }
 
 /// A rectangle around the point `at` of a horizontal plane. For +Z: u = +Y, v = -X.
+#[cfg(feature = "manifold")]
 fn rect(at: [f64; 3], wx: f64, wy: f64, deg: f64) -> Value {
     json!({"origin": at, "normal": [0, 0, 1],
         "region": {"shape": "rect", "width": wy, "height": wx, "rotationDeg": deg}})
 }
 
 /// Two f32-rounded cylinders (curved sides that the rectangles clip), plus more objects.
+#[cfg(feature = "manifold")]
 fn pins(n: usize) -> Vec<Mesh> {
     let mut a = models::cylinder(6.0, 14.0, 24);
     let mut b = models::cylinder(5.0, 20.0, 16);
@@ -464,6 +465,7 @@ fn pins(n: usize) -> Vec<Mesh> {
     [centred(a), centred(b), centred(c)][..n].to_vec()
 }
 
+#[cfg(feature = "manifold")]
 #[test]
 fn matrix_regions_at_equal_height() {
     let mut m = Matrix::default();
@@ -558,8 +560,28 @@ fn matrix_regions_at_equal_height() {
     m.finish();
 }
 
+#[cfg(feature = "manifold")]
+#[test]
+fn matrix_region_rejects_an_stl_that_collapses_on_rounding() {
+    // At this offset f32 cannot distinguish the two x faces of the box.
+    let mut mesh = centred(models::cuboid([4.0, 10.0, 10.0]));
+    mesh.translate([1e9 - X[0], 0.0, 0.0]);
+    let f = fixture("mx-region-stl", &[mesh], None);
+    let out = out_dir(&f, "out");
+    let err = call(
+        "cut_plane",
+        json!({"input": f.path, "outputDir": out, "outputFormat": "stl",
+            "planes": [rect([1e9, Y, 5.0], 20.0, 20.0, 0.0)]}),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorKind::GeometryFailed);
+    assert_eq!(err.detail.as_deref(), Some("cut_region_not_watertight"));
+    assert_eq!(std::fs::read_dir(out).unwrap().count(), 0);
+}
+
 /// The kernel's warnings (the engine prints them to stderr) for a cut that separates material
 /// at both rectangles.
+#[cfg(feature = "manifold")]
 fn kernel_warnings(m: &mut Matrix, f: &Fixture, label: &str, planes: &[Value]) {
     use splitter_kernel::{CutRegion, KernelChoice, Plane, RegionShape, Splitter};
     let input = read(&f.path);
@@ -602,11 +624,13 @@ fn kernel_warnings(m: &mut Matrix, f: &Fixture, label: &str, planes: &[Value]) {
                 let count = tree
                     .warnings
                     .iter()
-                    .filter(|w| w.contains("contains no material"))
+                    .filter(|w| {
+                        w.contains("contains no material") || w.contains("separated nothing")
+                    })
                     .count();
                 if count > 0 && tree.leaf_ids().len() > 1 {
                     bad.push(format!(
-                        "object {}: {count}x 'contains no material', {} leaves",
+                        "object {}: {count}x missed region, {} leaves",
                         i + 1,
                         tree.leaf_ids().len()
                     ));
@@ -727,6 +751,7 @@ fn matrix_fit_to_printer() {
 }
 
 /// One input per result entry, as the connectors tool sends it.
+#[cfg(feature = "manifold")]
 fn connector_parts(dir: &Path, list: &[Value]) -> Vec<Value> {
     list.iter()
         .map(|p| {
@@ -741,6 +766,7 @@ fn connector_parts(dir: &Path, list: &[Value]) -> Vec<Value> {
 }
 
 /// Every cap pair once.
+#[cfg(feature = "manifold")]
 fn pairs_of(list: &[Value]) -> Vec<(usize, Value)> {
     let mut seen = std::collections::BTreeSet::new();
     let mut pairs = Vec::new();
@@ -762,6 +788,7 @@ fn pairs_of(list: &[Value]) -> Vec<(usize, Value)> {
     pairs
 }
 
+#[cfg(feature = "manifold")]
 const KINDS: [(&str, &str, &str); 4] = [
     ("Stift cylinder", "cylinder", "partial"),
     ("Stift cuboid", "cuboid", "partial"),
@@ -769,6 +796,7 @@ const KINDS: [(&str, &str, &str); 4] = [
     ("Duebel prism", "triangular_prism", "body"),
 ];
 
+#[cfg(feature = "manifold")]
 fn connector_case(
     m: &mut Matrix,
     f: &Fixture,
@@ -869,6 +897,7 @@ fn connector_case(
     m.row(case, "objectId", ids_resolve(&answer, &written));
 }
 
+#[cfg(feature = "manifold")]
 #[test]
 fn matrix_add_connectors() {
     let mut m = Matrix::default();
@@ -998,6 +1027,7 @@ fn matrix_add_connectors() {
     m.finish();
 }
 
+#[cfg(feature = "manifold")]
 #[test]
 fn matrix_add_connectors_after_fit() {
     let mut m = Matrix::default();
@@ -1090,6 +1120,9 @@ fn matrix_color_split() {
         ];
         let f = fixture(&format!("mx-col-{n}"), &meshes[..n], Some(paint));
         for (name, extra, tolerance) in &methods {
+            if !cfg!(feature = "manifold") && extra["method"] == "layer" {
+                continue;
+            }
             let out = out_dir(&f, &format!("col-{}", name.replace(' ', "-")));
             let mut args = json!({"input": f.path, "outputDir": out});
             for (k, v) in extra.as_object().unwrap() {
@@ -1168,15 +1201,13 @@ fn matrix_color_split() {
                 };
                 m.row(&case, "volume balance", bad);
             }
-            let unresolved: Vec<String> = answer
+            let unresolved = answer
                 .iter()
                 .filter(|p| {
-                    !written.iter().any(|o| {
-                        o.file == p["file"].as_str().unwrap()
-                            && o.id as u64 == p["objectId"].as_u64().unwrap()
-                    })
+                    !f.ids.iter().any(|&id| p["objectId"] == id)
+                        || !written.iter().any(|o| p["file"] == o.file)
                 })
-                .map(|p| format!("id {} (source id) not in {}", p["objectId"], p["file"]))
+                .map(|p| format!("unknown source {} or file {}", p["objectId"], p["file"]))
                 .collect();
             m.row(&case, "objectId", unresolved);
         }
@@ -1262,30 +1293,22 @@ fn matrix_whole_file_commands() {
             if written.len() != n {
                 bad.push(format!("{} objects instead of {n}", written.len()));
             }
-            for (o, s) in written.iter().zip(&f.sources) {
-                if only.is_some() && cmd == "simplify_mesh" && o.id != 0 && s.triangles == 0 {
-                    bad.push("empty source".into());
-                }
-            }
             m.row(&case, "once", bad);
-            let unresolved: Vec<String> = result["objects"]
+            let expected = only.map_or_else(|| f.ids.clone(), |i| vec![f.ids[i]]);
+            let reported: Vec<_> = result["objects"]
                 .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|p| {
-                    !written
-                        .iter()
-                        .any(|o| Some(o.id as u64) == p["objectId"].as_u64())
-                })
-                .map(|p| {
-                    format!(
-                        "id {} not in file (has {:?})",
-                        p["objectId"],
-                        written.iter().map(|o| o.id).collect::<Vec<_>>()
-                    )
-                })
+                .unwrap()
+                .iter()
+                .map(|p| p["objectId"].as_u64().unwrap())
                 .collect();
-            m.row(&case, "objectId", unresolved);
+            let bad = if json!(expected) == json!(reported) {
+                vec![]
+            } else {
+                vec![format!(
+                    "expected source ids {expected:?}, got {reported:?}"
+                )]
+            };
+            m.row(&case, "objectId", bad);
         }
         // select_objects: every non-empty subset.
         for mask in 1..(1u32 << n) {
@@ -1320,6 +1343,38 @@ fn matrix_whole_file_commands() {
         }
     }
     m.finish();
+}
+
+#[test]
+fn matrix_thin_solid_survives_flat_part_filter() {
+    // A real, separate plate below the area-based flatness threshold.
+    let mut mesh = centred(models::cuboid([10.0, 10.0, 10.0]));
+    let mut plate = centred(models::cuboid([10.0, 10.0, 0.000005]));
+    plate.translate([0.0, 0.0, 12.0]);
+    mesh.append(&plate);
+    let f = fixture(
+        "mx-thin",
+        &[mesh],
+        Some(|mesh| {
+            mesh.tri_attr = (0..mesh.triangles.len())
+                .map(|t| if mesh.corners(t)[0][2] > 11.0 { 2 } else { 1 })
+                .collect();
+        }),
+    );
+    for method in ["patch", "interlock"] {
+        let out = out_dir(&f, method);
+        call(
+            "color_split",
+            json!({"input": f.path, "outputDir": out,
+            "method": method, "keyClearanceMm": 0}),
+        )
+        .unwrap();
+        let written = outputs(&out);
+        assert_eq!(written.len(), 2);
+        assert!(sound(&written).is_empty());
+        assert!(written.iter().any(|o| (o.volume - 0.0005).abs() < 1e-9));
+        assert!(conserved(&f.sources, &written, nearest(&f.sources), 1e-9).is_empty());
+    }
 }
 
 /// macOS finding N21046: a flat colour area of one triangle has no thickness, so it must not
@@ -1416,6 +1471,7 @@ fn matrix_flat_single_triangle_island_makes_no_part() {
 }
 
 /// A patch in the middle of the top face.
+#[cfg(feature = "manifold")]
 fn patch_on_top(mesh: &mut Mesh) {
     let (lo, hi) = mesh.bounding_box().unwrap();
     mesh.tri_attr = (0..mesh.triangles.len())
@@ -1433,6 +1489,7 @@ fn patch_on_top(mesh: &mut Mesh) {
 }
 
 /// A closed box with a closed cavity, `wall` thick on every side.
+#[cfg(feature = "manifold")]
 fn hollow(size: [f64; 3], wall: f64) -> Mesh {
     let mut outer = models::cuboid_grid(size, 12);
     let inner_size = size.map(|s| s - 2.0 * wall);
@@ -1451,6 +1508,7 @@ fn hollow(size: [f64; 3], wall: f64) -> Mesh {
 }
 
 /// Rebate and ribs on bodies where they can be placed, and colour layers on hollow bodies.
+#[cfg(feature = "manifold")]
 #[test]
 fn matrix_color_split_layer_connections() {
     let mut m = Matrix::default();

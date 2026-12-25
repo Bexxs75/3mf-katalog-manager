@@ -450,15 +450,8 @@ fn two_planes_only_one_with_region() {
         v.sort_by(f64::total_cmp);
         assert!(rel_close(v[0], pin, 1e-9), "{v:?}");
         assert!(v[1] > 3000.0 && v[2] > 3000.0, "{v:?}");
-        // a leaf without material under the region only produces a note
-        assert!(
-            t.warnings
-                .iter()
-                .all(|w| w.contains("contains no material")),
-            "{:?}",
-            t.warnings
-        );
-        assert_eq!(t.warnings.len(), order, "{:?}", t.warnings);
+        // A miss on one leaf is silent when another leaf was cut.
+        assert!(t.warnings.is_empty(), "{:?}", t.warnings);
         assert_eq!(t.faces.len(), 2);
     }
 }

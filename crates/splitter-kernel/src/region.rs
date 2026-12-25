@@ -167,7 +167,7 @@ mod split {
     impl Splitter {
         /// Cuts `piece` at `plane`, limited to `region`. `Ok(None)`: nothing to separate (the
         /// plane misses the piece, the region covers no material, or the region covers all of
-        /// it); the reason goes to `warnings` where it is not the plane that misses.
+        /// it). The tree reports a miss only if the entire operation did nothing.
         pub(crate) fn region_split(
             &self,
             piece: &Piece,
@@ -188,7 +188,6 @@ mod split {
             // Recutting a previous cap at exactly the same height can leave an invalid
             // intermediate mesh for the boolean, even when this prism is far away.
             if misses_prism(&piece.mesh.positions, &poly, plane) {
-                warnings.push("cut region contains no material".into());
                 return Ok(None);
             }
             let c = self.raw_split(piece, plane, input_defects, warnings)?;
@@ -210,7 +209,6 @@ mod split {
             let k = ManifoldKernel;
             let mut part = k.boolean(&above, &pr, BoolOp::Intersection)?;
             if part.is_empty() {
-                warnings.push("cut region contains no material".into());
                 return Ok(None);
             }
             if region.only_enclosed {
@@ -222,9 +220,6 @@ mod split {
                 *skipped += crossing.len();
                 let keep: Vec<u32> = whole.into_iter().flatten().collect();
                 if keep.is_empty() {
-                    warnings.push(
-                        "cut region covers no section completely; nothing was cut off".into(),
-                    );
                     return Ok(None);
                 }
                 if keep.len() != part.faces.len() {
@@ -235,9 +230,33 @@ mod split {
                     part = Piece { mesh, faces };
                 }
             }
-            let mut rest = k.boolean(piece, &part, BoolOp::Difference)?;
+            // Subtracting the clipped part re-intersects the model with its own
+            // rounded surface, leaving slivers along curved walls. Cut with the
+            // prism itself for wall cuts. For a fully enclosed upper half
+            // reuse the plane split. For selected whole features subtract only
+            // those features, preserving any existing coplanar faces.
+            let mut rest = if !part.faces.contains(&WALL) {
+                if above.mesh.positions.iter().all(|&p| {
+                    use splitter_mesh::math::{cross, dot, sub};
+                    (0..poly.len()).all(|i| {
+                        let edge = sub(poly[(i + 1) % poly.len()], poly[i]);
+                        dot(cross(edge, sub(p, poly[i])), plane.normal) >= 0.0
+                    })
+                }) {
+                    part = above;
+                    c.raw.below
+                } else {
+                    k.boolean(piece, &part, BoolOp::Difference)?
+                }
+            } else {
+                let mut cutter = prism(&poly, plane.normal, 0.0, top + margin);
+                // prism emits alternating bottom and top triangles before the walls.
+                for i in 0..poly.len() - 2 {
+                    cutter.faces[2 * i] = FaceTag::NEW_CAP;
+                }
+                k.boolean(piece, &cutter, BoolOp::Difference)?
+            };
             if rest.is_empty() {
-                warnings.push("cut region covers the whole piece; nothing was cut".into());
                 return Ok(None);
             }
             retag(&mut part);

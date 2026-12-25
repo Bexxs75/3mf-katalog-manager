@@ -107,8 +107,7 @@ impl Splitter {
     /// As [`Splitter::split_multi`]; `regions[k]` (missing entries count as `None`) limits plane
     /// `k` to a region (see [`crate::region`]). A region needs the Manifold kernel and fails
     /// with [`KernelError::Unsupported`](crate::KernelError::Unsupported) otherwise. A bounded
-    /// plane that separates nothing from a leaf leaves it alone; if it separates nothing from
-    /// any leaf a warning says so.
+    /// plane that misses a leaf leaves it alone. Warn only if no cut succeeded.
     pub fn split_multi_regions(
         &self,
         mesh: &Mesh,
@@ -126,7 +125,6 @@ impl Splitter {
         for (k, plane) in planes.iter().enumerate() {
             let mut new_leaves = Vec::with_capacity(leaves.len() * 2);
             let region = regions.get(k).copied().flatten();
-            let mut separated = false;
             for &leaf in &leaves {
                 let piece = nodes[leaf].piece.take().expect("leaf has a piece");
                 let c = match &region {
@@ -148,7 +146,6 @@ impl Splitter {
                     new_leaves.push(leaf);
                     continue;
                 };
-                separated = true;
                 diag.cap_conflicts += c.raw.diagnostics.cap_conflicts;
                 diag.shell_fallbacks += c.raw.diagnostics.shell_fallbacks;
                 let s = finish_split(c.raw, plane, k, &mut next, self.options.cap_attr);
@@ -162,9 +159,13 @@ impl Splitter {
                 faces.extend(s.faces);
             }
             leaves = new_leaves;
-            if region.is_some() && !separated {
-                warnings.push(format!("cut region of plane {} separated nothing", k + 1));
-            }
+        }
+        if leaves.len() == 1 && regions.iter().take(planes.len()).any(Option::is_some) {
+            warnings.push(if skipped > 0 {
+                "cut region covers no section completely; separated nothing".into()
+            } else {
+                "cut region separated nothing".into()
+            });
         }
         let mut tree = CutTree {
             nodes,

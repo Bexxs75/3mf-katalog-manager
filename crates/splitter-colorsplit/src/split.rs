@@ -1297,9 +1297,24 @@ fn split_with_hosts(
                 cf.parts_b.push(new);
             }
         }
-        let tol = flat_tolerance(part.outer_area + part.cut_area);
-        if !part.unsplit && part.volume.abs() <= tol {
-            flat_parts += 1;
+        let area = part.outer_area + part.cut_area;
+        let tol = flat_tolerance(area);
+        if !part.unsplit && (m.triangles.len() < 4 || part.volume.abs() <= tol) {
+            // World-coordinate cancellation can give a doubled face positive
+            // volume. Recheck near the part before discarding anything: a very
+            // thin solid can also fall below the flatness threshold.
+            let origin = m.positions.first().copied().unwrap_or_default();
+            part.volume = (0..m.triangles.len())
+                .map(|t| {
+                    let [a, b, c] = m.corners(t).map(|p| sub(p, origin));
+                    dot(a, cross(b, c))
+                })
+                .sum::<f64>()
+                / 6.0;
+            if m.triangles.len() < 4 || part.volume.abs() <= f64::EPSILON * area.powf(1.5) {
+                part.volume = 0.0;
+                flat_parts += 1;
+            }
         }
         // Without cut faces the part is a closed piece of the input as it was (an inside-out
         // shell in the input stays one; that is not the split's doing).
