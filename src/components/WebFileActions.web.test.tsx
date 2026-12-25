@@ -12,14 +12,18 @@ import { useEffect, useState } from 'react';
 import { authenticationFailed, getSession, login } from '../lib/webSession';
 let calls: { command: string; args: Record<string, unknown> }[];
 let enabled: boolean;
+let confirmed: boolean;
 let response: (command: string) => unknown;
 beforeEach(async () => {
-  localStorage.clear(); calls = []; enabled = true;
+  localStorage.clear(); calls = []; enabled = true; confirmed = false;
   response = command => command === 'list_folders' ? [{ id: '42', name: 'Target', path: '/private/server', parentId: null }] : command === 'delete_files' || command === 'move_files_to_folder' ? [{ id: '7', ok: true }] : null;
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
-    if (!url.includes('/invoke/')) return Response.json({ authenticated: true, writable: true, fileOps: enabled, csrfToken: 'csrf' });
+    if (!url.includes('/invoke/')) return Response.json({ authenticated: true, writable: true, fileOps: enabled, csrfToken: 'csrf', deleteConfirmed: confirmed });
     const command = url.split('/').pop()!; calls.push({ command, args: JSON.parse(String(options?.body)) });
-    const result = response(command); return result instanceof Response ? result : Response.json(result);
+    const result = response(command);
+    // Like the server: remembered once a password was right, even if the operation then fails.
+    if (String(options?.body).includes('"password"') && !(result instanceof Response && result.status === 403)) confirmed = true;
+    return result instanceof Response ? result : Response.json(result);
   }));
   await login('test');
 });
@@ -123,7 +127,7 @@ it('opens keyboard-requested trash confirmation without issuing a request', asyn
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Abbrechen' }));
   expect(closed).toHaveBeenCalledOnce(); expect(calls).toEqual([]);
 });
-it('refreshes a conflicting trash summary and requires a new password confirmation', async () => {
+it('refreshes a conflicting trash summary and requires a new confirmation', async () => {
   let summaries = 0;
   response = command => command === 'empty_trash_summary' ? { count: ++summaries, bytes: 456, maxDeletedAt: '2026-10-01T00:00:00Z' }
     : Response.json({ kind: 'conflict' }, { status: 409 });
@@ -132,8 +136,8 @@ it('refreshes a conflicting trash summary and requires a new password confirmati
   fireEvent.change(screen.getByLabelText('Passwort zur Bestätigung'), { target: { value: 'secret' } });
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Papierkorb leeren' }));
   await screen.findByText('Dateien / Bytes: 2 / 456');
-  expect(screen.getByLabelText('Passwort zur Bestätigung')).toHaveValue('');
-  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Papierkorb leeren' })).toBeDisabled();
+  // The password was right, only the snapshot was stale: a new confirmation by button is enough.
+  await waitFor(() => expect(screen.queryByLabelText('Passwort zur Bestätigung')).toBeNull());
   expect(calls.map(c => c.command)).toEqual(['empty_trash_summary', 'empty_trash_start', 'empty_trash_summary']);
 });
 
@@ -274,8 +278,13 @@ it('asks again when the server no longer remembers the password', async () => {
   mount({ trash: true }); fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
   fireEvent.change(screen.getByLabelText('Passwort zur Bestätigung'), { target: { value: 'secret' } });
   await confirm('Endgültig löschen');
-  response = () => Response.json({ kind: 'password_required' }, { status: 403 });
+  response = () => { confirmed = false; return Response.json({ kind: 'password_required' }, { status: 403 }); };
   fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Endgültig löschen' }));
   expect(await screen.findByLabelText('Passwort zur Bestätigung')).toBeInTheDocument();
+});
+it('takes the confirmation from the server, so another tab does not ask again', async () => {
+  mount({ trash: true }); confirmed = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Endgültig löschen' }));
+  await waitFor(() => expect(screen.queryByLabelText('Passwort zur Bestätigung')).toBeNull());
 });

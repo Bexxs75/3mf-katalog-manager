@@ -1,7 +1,7 @@
 import { Select } from './Select';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject, type ReactNode } from 'react';
 import { useLanguage, useT } from '../i18n/LanguageContext';
-import { canManageFiles, getSnapshot, setDeleteConfirmed, subscribe, useCanManageFiles } from '../lib/webSession';
+import { canManageFiles, getSession, getSnapshot, subscribe, useCanManageFiles } from '../lib/webSession';
 import { emptyWebTrash, fileOp, fileOpsBatch, type FileLabels, type TrashSummary } from '../lib/fileOps';
 import { invoke } from '../lib/transport';
 import { messageOf } from '../lib/errors';
@@ -106,12 +106,15 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
   if (import.meta.env.VITE_TARGET !== 'web' || (!allowed && !action)) return null;
   const labels = { rename: t('renameLabel'), move: c.move, trash: c.trashLabel, restore: t('restoreLabel'), permanent: t(keptOnDisk ? 'trashDropEntryLabel' : 'deletePermanentlyLabel'), empty: t('emptyTrashButton') };
   // While a run is active, closing means "stop before the next file/block"; the request already sent is never aborted.
+  // The server alone knows whether this sign-in already gave the password (other tabs, aborted runs).
+  const refreshConfirmation = (value: Action) => { if (value === 'permanent' || value === 'empty') void getSession().catch(() => {}); };
   const close = () => {
     if (submitting.current) { cancelRequested.current = true; setCancelling(true); return; }
     setAction(null); setPassword(''); onConfirmationClosed?.();
   };
   const open = (value: Action, button: HTMLButtonElement) => {
     opener.current = button;
+    refreshConfirmation(value);
     if (value === 'trash' && onTrashRequest) { onTrashRequest(); return; }
     ids.current = [...fileIds]; snapshotNames.current = { names: [...(names ?? [])], hidden: hiddenCount };
     setAction(value); setError(null); setNotice(null); setPassword(''); setTarget('');
@@ -134,15 +137,12 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
       if (action === 'restore') await fileOp('restore_file', { fileId: ids.current[0] }, { labels: labelsOf() });
       if (action === 'permanent') {
         const result = await fileOp<{ kept_on_disk: boolean }>('delete_file_permanently', { fileId: ids.current[0], confirm: true, ...(secret ? { password: secret } : {}) }, { quietKept: true });
-        setDeleteConfirmed(true);
         if (result.kept_on_disk) { setNotice(c.kept); return; }
       }
       if (action === 'empty' && summary) await emptyWebTrash(summary, secret, (done, total) => setProgress([done, total]), () => cancelRequested.current);
-      if (action === 'empty') setDeleteConfirmed(true);
       setAction(null); onConfirmationClosed?.(); onDone?.();
     } catch (reason) {
       setError(messageOf(reason));
-      if ((reason as { kind?: string } | null)?.kind === 'password_required') setDeleteConfirmed(false);
       // A changed snapshot needs a fresh count and a new, explicit password confirmation.
       if (action === 'empty' && canManageFiles()) {
         setSummary(null); setLoading(true);
@@ -151,7 +151,7 @@ export function WebFileActions({ hideTrigger = false, requestMoveConfirm = false
         finally { setLoading(false); }
       }
     }
-    finally { submitting.current = false; cancelRequested.current = false; setCancelling(false); setBusy(false); }
+    finally { refreshConfirmation(action); submitting.current = false; cancelRequested.current = false; setCancelling(false); setBusy(false); }
   };
   const actions: Action[] = menuAction ? [menuAction] : empty ? ['empty'] : trash ? (desktopTrash ? ['permanent'] : ['restore', 'permanent']) : [...(fileIds.length === 1 && name ? ['rename' as const] : []), 'move', 'trash'];
   // `contents`: the buttons join the caller's (wrapping) action row; the dialog is portalled anyway.
